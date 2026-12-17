@@ -101,7 +101,7 @@ func TestMeetingRecapOnStoredTranscripts(t *testing.T) {
 			financeOK(f.t, f.s, "DELETE", "/api/companies/"+f.cid+"/transcripts/cap_1", nil, f.ownerC)
 		}},
 		"expired": {recapSourceExpired, func(f *recapFixture) {
-			if n, e := f.s.RunCaptionRetention(f.t.Context(), time.Now().Add(91*24*time.Hour)); n != 1 || e != nil {
+			if n, e := f.s.RunRetention(f.t.Context(), time.Now().Add(91*24*time.Hour)); n < 1 || e != nil {
 				f.t.Fatal(n, e)
 			}
 		}},
@@ -266,7 +266,7 @@ func TestMeetingRecapStaleScrubsUneditedTasks(t *testing.T) {
 			financeOK(f.t, f.s, "DELETE", "/api/companies/"+f.cid+"/transcripts/cap_1", nil, f.ownerC)
 		}},
 		"expired": {true, func(f *recapFixture) {
-			if n, e := f.s.RunCaptionRetention(f.t.Context(), time.Now().Add(91*24*time.Hour)); n != 1 || e != nil {
+			if n, e := f.s.RunRetention(f.t.Context(), time.Now().Add(91*24*time.Hour)); n < 1 || e != nil {
 				f.t.Fatal(n, e)
 			}
 		}},
@@ -327,5 +327,70 @@ func TestMeetingRecapStaleScrubsUneditedTasks(t *testing.T) {
 				t.Fatal("no task_updated activity", updates)
 			}
 		})
+	}
+}
+
+// Product owner, 2026-12-17: company admins never read direct-message call
+// transcripts, so not the recaps made from them either.
+func TestMeetingRecapAdminOutsideADirectMessageCall(t *testing.T) {
+	f, _ := newStoredRecapFixture(t)
+	recap := f.approve(f.draft("dm"), f.member)
+	id := recap["id"].(string)
+	addPerson(t, f.s, f.ownerC, f.cid, "recap-dm-admin@example.com", "admin")
+	c := login(t, f.s, "recap-dm-admin@example.com")
+	if v := f.get(id, c); v["state"] != "approved" {
+		t.Fatal("control: an admin reads a group call's recap", v)
+	}
+	if e := f.s.db.Model(&Conversation{}).Where("id=?", f.room).Update("kind", "dm").Error; e != nil {
+		t.Fatal(e)
+	}
+	for _, p := range []string{"/recaps/" + id, "/recaps", "/recap-sources", "/recap-sources?transcript=cap_1"} {
+		if st, b, _ := req(t, f.s, "GET", f.root+p, nil, c); st != 404 {
+			t.Fatal("admin outside a DM call", p, st, b)
+		}
+	}
+}
+
+// T051: a hold that keeps the transcript keeps its recaps (and the tasks'
+// text), unread; the recap ends only when the released transcript expires.
+func TestMeetingRecapFollowsTranscriptHolds(t *testing.T) {
+	f, _ := newStoredRecapFixture(t)
+	recap := f.approve(f.draft("hold"))
+	id := recap["id"].(string)
+	st, b := f.task(recap, 0)
+	if st != 200 {
+		t.Fatal(st, b)
+	}
+	taskID := b["id"].(string)
+	hold := holdOn(t, f.s, f.cid, f.room, "recordings", "")
+	// Past its retention at read time: unreadable, but kept.
+	past := time.Now().Add(-time.Minute)
+	if e := f.s.db.Model(&ConnectCaptionSession{}).Where("id=?", "cap_1").Update("expires_at", past).Error; e != nil {
+		t.Fatal(e)
+	}
+	if st, _, _ := req(t, f.s, "GET", f.root+"/recaps/"+id, nil, f.ownerC); st != 404 {
+		t.Fatal("a held, expired transcript's recap is still readable", st)
+	}
+	if _, e := f.s.RunMeetingRecapMaintenance(t.Context(), 10); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := f.s.RunRetention(t.Context(), time.Now().Add(91*24*time.Hour)); e != nil {
+		t.Fatal(e)
+	}
+	var row ConnectMeetingRecap
+	var task Task
+	f.s.db.First(&row, "id=?", id)
+	f.s.db.First(&task, "id=?", taskID)
+	if row.State != recapStateApproved || len(row.Summary) == 0 || task.Title == recapTaskScrubbedTitle || f.count(&ConnectMeetingRecapItem{}, "recap_id=? AND title<>''", id) == 0 {
+		t.Fatal("the hold did not keep the recap", row.State, row.StaleReason, task.Title)
+	}
+	releaseHold(t, f.s, hold)
+	if _, e := f.s.RunRetention(t.Context(), time.Now().Add(91*24*time.Hour)); e != nil {
+		t.Fatal(e)
+	}
+	f.s.db.First(&row, "id=?", id)
+	f.s.db.First(&task, "id=?", taskID)
+	if row.State != recapStateStale || row.StaleReason != recapSourceExpired || task.Title != recapTaskScrubbedTitle {
+		t.Fatal("released and expired, the recap stayed", row.State, row.StaleReason, task.Title)
 	}
 }

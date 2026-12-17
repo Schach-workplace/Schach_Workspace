@@ -268,6 +268,15 @@ func recapTimestamp(ms int64) string {
 // deleted or expired, or consent withdrawn, unedited tasks also lose the
 // recap's text (scrubRecapTasks); a correction leaves them as they are.
 func markRecapStale(tx *gorm.DB, recap *ConnectMeetingRecap, state, reason, actor string) error {
+	if state == recapStateStale && reason == recapSourceExpired {
+		held, e := recapTranscriptHeld(tx, *recap)
+		if e != nil {
+			return e
+		}
+		if held {
+			return errRecapHeld
+		}
+	}
 	now := time.Now().UTC()
 	updated := tx.Model(&ConnectMeetingRecap{}).Where("company_id=? AND id=? AND state IN ?", recap.CompanyID, recap.ID, []string{recapStateDraft, recapStateApproved}).
 		Updates(map[string]any{"state": state, "stale_reason": reason, "summary": "[]", "updated_at": now, "checked_at": now})
@@ -299,6 +308,24 @@ func markRecapStale(tx *gorm.DB, recap *ConnectMeetingRecap, state, reason, acto
 		action = "meeting_recap_discarded"
 	}
 	return connectAudit(tx, recap.CompanyID, actor, "meeting_recap:"+recap.ID, action, before, map[string]any{"state": state, "reason": reason, "callId": recap.CallID})
+}
+
+// errRecapHeld: the transcript is past its retention but an audited hold
+// keeps it (T051), so the recap is kept too, unchanged, and nobody reads it
+// (the uniform 404), exactly like the held transcript. Release lets the
+// registry purge the transcript, whose hook then ends the recap.
+var errRecapHeld = errors.New("meeting recap kept by a retention hold")
+
+// recapTranscriptHeld: an active hold keeps the recap's transcript. The
+// transcripts source is held by holds on transcripts and on recordings
+// (HeldWith), or on everything; a recap is derived from that text and
+// follows it, so the same holds keep it. Meeting chat holds do not: a recap
+// holds no chat.
+func recapTranscriptHeld(tx *gorm.DB, recap ConnectMeetingRecap) (bool, error) {
+	var n int64
+	e := tx.Model(&ConnectRetentionHold{}).Where("company_id=? AND released_at IS NULL AND (conversation_id='' OR conversation_id=?) AND (kind='' OR kind IN ?) AND (item_id='' OR item_id=?)",
+		recap.CompanyID, recap.ConversationID, []string{transcriptRetentionSource().Kind, transcriptRetentionSource().HeldWith}, recap.TranscriptID).Count(&n).Error
+	return n > 0, e
 }
 
 // recapTranscriptHook is what the transcript store (T045) calls in the
@@ -339,7 +366,7 @@ func markMeetingRecapsStale(tx *gorm.DB, source TranscriptSource, companyID, tra
 				continue
 			}
 		}
-		if e := markRecapStale(tx, &recaps[i], recapStateStale, found, ""); e != nil {
+		if e := markRecapStale(tx, &recaps[i], recapStateStale, found, ""); e != nil && !errors.Is(e, errRecapHeld) {
 			return e
 		}
 	}
@@ -391,8 +418,11 @@ func (s *Server) RunMeetingRecapMaintenance(ctx context.Context, limit int) (int
 				}
 			}
 			if reason != "" {
-				ended = true
-				return markRecapStale(tx, &recap, recapStateStale, reason, "")
+				e := markRecapStale(tx, &recap, recapStateStale, reason, "")
+				if !errors.Is(e, errRecapHeld) {
+					ended = true
+					return e
+				}
 			}
 			return tx.Model(&ConnectMeetingRecap{}).Where("id=?", recap.ID).Update("checked_at", time.Now().UTC()).Error
 		})

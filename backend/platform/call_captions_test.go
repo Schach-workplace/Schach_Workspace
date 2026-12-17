@@ -1042,7 +1042,7 @@ func TestTranscriptRetentionAndDeletion(t *testing.T) {
 	if row.ExpiresAt == nil || row.ExpiresAt.Sub(*row.EndedAt) != 90*24*time.Hour {
 		t.Fatalf("retention %v %v", row.EndedAt, row.ExpiresAt)
 	}
-	if n, e := f.s.RunCaptionRetention(t.Context(), row.ExpiresAt.Add(-time.Second)); n != 0 || e != nil {
+	if n, e := runRetentionKinds(t, f.s, row.ExpiresAt.Add(-time.Second), "transcripts"); n != 0 || e != nil {
 		t.Fatal("deleted early", n, e)
 	}
 	// Past the expiry nobody reads it, also before the job ran.
@@ -1051,7 +1051,7 @@ func TestTranscriptRetentionAndDeletion(t *testing.T) {
 		t.Fatalf("expired transcript readable: %d", st)
 	}
 	changes := recordTranscriptChanges(t)
-	if n, e := f.s.RunCaptionRetention(t.Context(), time.Now()); n != 1 || e != nil {
+	if n, e := runRetentionKinds(t, f.s, row.ExpiresAt.Add(time.Minute), "transcripts"); n != 1 || e != nil {
 		t.Fatal(n, e)
 	}
 	if _, reason, e := (transcriptStore{}).Current(f.s.db, f.cid, id); reason != "source_expired" || e != nil {
@@ -1114,7 +1114,7 @@ func TestTranscriptDeletionBeatsLateCaptions(t *testing.T) {
 		<-first
 		if round%2 == 0 {
 			financeOK(t, f.s, "DELETE", f.root+"/transcripts/"+id, nil, f.ownerC)
-		} else if n, e := f.s.RunCaptionRetention(t.Context(), time.Now().Add(91*24*time.Hour)); n != 1 || e != nil {
+		} else if n, e := runRetentionKinds(t, f.s, time.Now().Add(91*24*time.Hour), "transcripts"); n != 1 || e != nil {
 			t.Fatal(n, e)
 		}
 		writers.Wait()
@@ -1392,7 +1392,32 @@ func TestMigration98DownUpOnPostgres(t *testing.T) {
 			}
 		}
 	}
-	if n, e := f.s.RunCaptionRetention(t.Context(), time.Now().Add(91*24*time.Hour)); n != 1 || e != nil {
+	if n, e := runRetentionKinds(t, f.s, time.Now().Add(91*24*time.Hour), "transcripts"); n != 1 || e != nil {
 		t.Fatal("retention after down/up", n, e)
+	}
+}
+
+// Product owner (2026-12-17): company admins read transcripts of meetings
+// and group calls, never of direct-message calls; the people captured still
+// do.
+func TestTranscriptsOfDirectMessageCallsAreNotForAdmins(t *testing.T) {
+	f := newCaptionFixture(t)
+	addPerson(t, f.s, f.ownerC, f.cid, "caption-dm-admin@example.com", "admin")
+	adminC := login(t, f.s, "caption-dm-admin@example.com")
+	id, _ := f.captioned()
+	if st, _ := f.transcript(id, adminC); st != 200 {
+		t.Fatalf("an admin cannot read a group call's transcript: %d", st)
+	}
+	if e := f.s.db.Model(&Conversation{}).Where("id=?", f.room).Updates(map[string]any{"kind": "dm", "pair_key": "caption-dm-pair", "public": false}).Error; e != nil {
+		t.Fatal(e)
+	}
+	if st, b := f.transcript(id, adminC); st != 404 {
+		t.Fatalf("an admin reads a direct-message call's transcript: %d %v", st, b)
+	}
+	if list := asList(financeOK(t, f.s, "GET", f.root+"/transcripts", nil, adminC)["transcripts"]); len(list) != 0 {
+		t.Fatalf("the company list names a direct-message transcript: %v", list)
+	}
+	if st, b := f.transcript(id, f.memberC); st != 200 || b["transcript"].(map[string]any)["access"] != "participant" {
+		t.Fatalf("a person captured lost the transcript: %d %v", st, b)
 	}
 }

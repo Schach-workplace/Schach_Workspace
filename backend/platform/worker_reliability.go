@@ -307,7 +307,7 @@ func (s *Server) communicationBacklog(ctx context.Context, now time.Time) ([]wor
 		}
 	}
 	out = append(out, b)
-	for _, job := range []string{jobMissedCalls, jobCallOccupancy, jobMediaCleanup, jobParticipantExpiry} {
+	for _, job := range s.failureJobs() {
 		b = workerBacklog{Queue: job}
 		if e := db.Model(&CommunicationJobFailure{}).Where("job=? AND dead_lettered_at IS NULL", job).Count(&b.Pending).Error; e != nil {
 			return nil, e
@@ -318,6 +318,16 @@ func (s *Server) communicationBacklog(ctx context.Context, now time.Time) ([]wor
 		out = append(out, b)
 	}
 	return out, nil
+}
+
+// failureJobs lists the jobs that record failures per item, including one
+// per retention content type (T051).
+func (s *Server) failureJobs() []string {
+	jobs := []string{jobMissedCalls, jobCallOccupancy, jobMediaCleanup, jobParticipantExpiry}
+	for _, src := range s.retentionSources() {
+		jobs = append(jobs, src.job())
+	}
+	return jobs
 }
 
 func (s *Server) logCommunicationBacklog(ctx context.Context) error {
@@ -492,7 +502,7 @@ func (s *Server) listWorkerDeadLetters(w http.ResponseWriter, r *http.Request) e
 			return pageDeadLetters(db.Model(&CommunicationCallJob{}).Where("done=? AND dead_lettered_at IS NULL AND attempts>=?", false, communicationCallJobOverdueAttempts), callCols, after, limit, callJobView("call_jobs_overdue", true))
 		}},
 	}
-	for _, job := range []string{jobMissedCalls, jobCallOccupancy, jobMediaCleanup, jobParticipantExpiry} {
+	for _, job := range s.failureJobs() {
 		sources[job] = source{[]string{"item_id"}, func(after []string) ([]deadLetterView, []string, error) {
 			return pageDeadLetters(db.Model(&CommunicationJobFailure{}).Where("job=? AND dead_lettered_at IS NOT NULL", job), []string{"item_id"}, after, limit, func(row CommunicationJobFailure) (deadLetterView, []string) {
 				return deadLetterView{Queue: job, ID: row.ItemID, CompanyID: row.CompanyID, Attempts: row.Attempts, ErrorClass: row.LastError, DeadLetteredAt: at(row.DeadLetteredAt)}, []string{row.ItemID}

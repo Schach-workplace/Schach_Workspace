@@ -218,6 +218,11 @@ type Server struct {
 	// meetingReactions rate-limits and briefly buffers meeting reactions
 	// (T040; per replica, never stored).
 	meetingReactions *meetingReactionHub
+
+	// T051: content types added to the retention registry at run time and
+	// smaller run bounds; both are set by tests only.
+	extraRetention  []retentionSource
+	retentionBounds *retentionBounds
 }
 
 type routeEntry struct {
@@ -380,6 +385,10 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS connect_caption_sessions_active ON connect_caption_sessions(call_id) WHERE state = 'active'").Error; err != nil {
+		return err
+	}
+	// T051: admin policy, retention holds and audit exports (migration 99).
+	if err := db.AutoMigrate(connectPolicyModels()...); err != nil {
 		return err
 	}
 	// T046: meeting recaps (migration 100).
@@ -722,6 +731,11 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 	data := map[string]any{"code": a.Code, "message": a.Message}
 	if len(a.Rows) > 0 {
 		data["rows"] = a.Rows
+	}
+	var refusal *retentionRefusal
+	if errors.As(err, &refusal) {
+		// T051: what the change would delete now, with a new confirmation.
+		data["effect"] = refusal.effect
 	}
 	var rejection *replayRejection
 	if errors.As(err, &rejection) {

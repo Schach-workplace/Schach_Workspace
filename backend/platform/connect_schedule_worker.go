@@ -89,11 +89,53 @@ func (s *Server) scheduledKeepFor() time.Duration {
 // RunScheduledMessagePurge deletes finished rows past scheduledKeepFor, in
 // batches of at most 500 ids (a bounded subquery on the finished_at index;
 // GORM ignores Limit on Delete). It runs every minute, not every second.
+// T051: rows under a retention hold stay. Each room's rows go in one
+// transaction that takes the locks a hold takes (room, then company policy)
+// and checks the holds again, so a hold that answered success always wins.
 func (s *Server) RunScheduledMessagePurge(ctx context.Context, now time.Time) (int, error) {
 	cutoff := now.UTC().Add(-s.scheduledKeepFor())
-	batch := s.db.WithContext(ctx).Model(&ConnectScheduledMessage{}).Select("id").Where("status <> ? AND finished_at IS NOT NULL AND finished_at < ?", scheduleScheduled, cutoff).Order("finished_at").Limit(500)
-	res := s.db.WithContext(ctx).Where("id IN (?)", batch).Delete(&ConnectScheduledMessage{})
-	return int(res.RowsAffected), res.Error
+	free, args := scheduledRetentionSource().notHeld("")
+	var rows []ConnectScheduledMessage
+	if e := s.db.WithContext(ctx).Select("id", "company_id", "conversation_id").Where("status <> ? AND finished_at IS NOT NULL AND finished_at < ?", scheduleScheduled, cutoff).Where(free, args...).Order("finished_at").Limit(500).Find(&rows).Error; e != nil {
+		return 0, e
+	}
+	type room struct{ company, conversation string }
+	order, ids := []room{}, map[room][]string{}
+	for _, row := range rows {
+		key := room{row.CompanyID, row.ConversationID}
+		if ids[key] == nil {
+			order = append(order, key)
+		}
+		ids[key] = append(ids[key], row.ID)
+	}
+	deleted := 0
+	var failures []error
+	for _, key := range order {
+		if ctx.Err() != nil {
+			break
+		}
+		n := 0
+		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
+		e := s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
+			var c []Conversation
+			if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND id=?", key.company, key.conversation).Limit(1).Find(&c).Error; e != nil {
+				return e
+			}
+			if e := shareCompanyPolicy(tx, key.company); e != nil {
+				return e
+			}
+			res := tx.Where("company_id=? AND id IN ? AND status <> ?", key.company, ids[key], scheduleScheduled).Where(free, args...).Delete(&ConnectScheduledMessage{})
+			n = int(res.RowsAffected)
+			return res.Error
+		})
+		cancel()
+		if e != nil {
+			failures = append(failures, e)
+			continue
+		}
+		deleted += n
+	}
+	return deleted, errors.Join(failures...)
 }
 
 // scheduleVerdict is a permanent dispatch outcome: the row fails with reason.

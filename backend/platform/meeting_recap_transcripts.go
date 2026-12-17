@@ -11,14 +11,16 @@ import (
 // T045 reports every change to a transcript in the same transaction. Recaps
 // made from the changed text then end.
 //
-// T051 MARKER: a recap has no retention of its own. It follows its
-// transcript's: when RunCaptionRetention expires the transcript it calls
-// this hook (source_expired) and the recap keeps no text; Current also
-// reports an expired transcript before the job runs, so every read and the
-// maintenance loop end it too. When T051's retention registry takes over
-// RunCaptionRetention (and its holds), the registered transcript policy must
-// keep calling transcriptSourceChanged, or register recaps next to it. Not
-// built here.
+// Retention (T051 registry): a recap has no retention of its own and no
+// registry source of its own; it follows its transcript's. The registry's
+// "transcripts" source (connect_retention_line.go) purges an expired
+// transcript through closeTranscript, which fires this hook
+// (source_expired): the recap keeps no text and unedited tasks are scrubbed.
+// Holds: whatever keeps the transcript keeps its recaps (holds on
+// transcripts, on recordings through HeldWith, or on everything;
+// recapTranscriptHeld). While held past retention, the transcript and its
+// recaps are kept unchanged and unreadable (errRecapHeld, uniform 404);
+// read-time expiry and the maintenance loop never end a held recap.
 func init() { transcriptSourceChanged = recapTranscriptHook(transcriptStore{}) }
 
 // captionHostExpr is the current host of a caption session's call, the same

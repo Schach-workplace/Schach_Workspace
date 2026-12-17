@@ -17,6 +17,7 @@ import {
   type NavRoom,
 } from "../../shared/communication/spaces";
 import { parseTagText } from "../../shared/communication/threads";
+import { RetentionNotice } from "./RetentionNotice";
 
 export default function ChannelDetails({
   conversation,
@@ -242,6 +243,7 @@ export default function ChannelDetails({
           ))}
         </Box>
       )}
+      <RetentionNotice company={w.company} conversationId={conversation.id} />
       {!!saved && (
         <Text style={ui.subtitle} accessibilityLiveRegion="polite">{saved}</Text>
       )}

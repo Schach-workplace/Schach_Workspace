@@ -176,10 +176,20 @@ func (s *Server) withRecapScope(w http.ResponseWriter, r *http.Request, admins b
 			if e := tx.First(&room, "company_id=? AND id=?", a.Company.ID, rc.call.ConversationID).Error; e != nil {
 				return e
 			}
+			if !recapAdminReads(a, room) {
+				return missing()
+			}
 			rc.outside, rc.room = true, recapAdminScope(a, room)
 		}
 		return fn(tx, a, rc)
 	}, opts...)
+}
+
+// recapAdminReads: the admin rule applies to the caller in this room. Company
+// admins never read direct-message call transcripts (product owner,
+// 2026-12-17; T045's captionAdminRoomSQL), so neither recaps made from them.
+func recapAdminReads(a *access, room Conversation) bool {
+	return leadership(a.Member.Role) && room.Kind != "dm"
 }
 
 // recapAdminScope is how a company admin reads: the call's room, all of its
@@ -259,7 +269,7 @@ func (s *Server) recapReader(tx *gorm.DB, a *access, rc *recapScope, transcriptI
 	if people[a.User.ID] {
 		return recapReadsAsParticipant, nil
 	}
-	if !leadership(a.Member.Role) {
+	if !recapAdminReads(a, rc.room.Conversation) {
 		return "", nil
 	}
 	ok, e := s.opts.Transcripts.CanRead(tx, recapAdminScope(a, rc.room.Conversation), transcriptID)
@@ -300,7 +310,7 @@ func (s *Server) loadRecap(tx *gorm.DB, a *access, rc *recapScope, id string) (r
 // gone nobody can read that, so the recap's own people, and an admin, then
 // still learn that it is stale (a stale recap holds no text).
 func (s *Server) recapAccess(tx *gorm.DB, a *access, rc *recapScope, recap ConnectMeetingRecap, addressed bool) (string, error) {
-	admin := leadership(a.Member.Role) && recap.ApprovedAt != nil && recap.State != recapStateDiscarded
+	admin := recapAdminReads(a, rc.room.Conversation) && recap.ApprovedAt != nil && recap.State != recapStateDiscarded
 	if !addressed && !admin {
 		return "", nil
 	}
@@ -413,7 +423,11 @@ func (s *Server) refreshRecap(tx *gorm.DB, a *access, recap *ConnectMeetingRecap
 		}
 	}
 	if reason != "" {
-		return nil, nil, markRecapStale(tx, recap, recapStateStale, reason, "")
+		e := markRecapStale(tx, recap, recapStateStale, reason, "")
+		if errors.Is(e, errRecapHeld) {
+			e = missing()
+		}
+		return nil, nil, e
 	}
 	return segments, job, nil
 }
@@ -475,7 +489,7 @@ func (s *Server) recapSources(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}
 		scope := rc.room
-		if leadership(a.Member.Role) {
+		if recapAdminReads(a, rc.room.Conversation) {
 			scope = recapAdminScope(a, rc.room.Conversation)
 		}
 		listed, e := s.opts.Transcripts.ForCall(tx, scope, rc.call.ID)
@@ -857,7 +871,7 @@ func (s *Server) listRecaps(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		q := tx.Where("company_id=? AND call_id=? AND state<>?", a.Company.ID, rc.call.ID, recapStateDiscarded)
-		if leadership(a.Member.Role) {
+		if recapAdminReads(a, rc.room.Conversation) {
 			q = q.Where("(created_by=? OR approved_at IS NOT NULL)", a.User.ID)
 		} else {
 			q = q.Where("(created_by=? OR id IN ?)", a.User.ID, append(addressed, ""))

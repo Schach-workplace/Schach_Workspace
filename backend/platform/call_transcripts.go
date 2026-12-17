@@ -1,7 +1,6 @@
 package platform
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -56,7 +55,7 @@ func (s *Server) listTranscripts(w http.ResponseWriter, r *http.Request) error {
 		if occurrence := r.URL.Query().Get("occurrence"); occurrence != "" {
 			q = q.Where("occurrence_id=?", occurrence)
 		}
-		if !captionAdminReader(a) {
+		if !captionAdminReader(a) || a.Conversation.Kind == "dm" {
 			filter, args := captionReaderSQL(a)
 			q = q.Where("history_sequence>=?", a.HistoryFromSequence).Where(filter, args...)
 		}
@@ -80,7 +79,7 @@ func (s *Server) listCompanyTranscripts(w http.ResponseWriter, r *http.Request) 
 			return denied()
 		}
 		var e error
-		if out, e = transcriptViews(tx, a, tx.Where("company_id=?", a.CompanyID)); e != nil {
+		if out, e = transcriptViews(tx, a, tx.Where("company_id=?", a.CompanyID).Where(captionAdminRoomSQL)); e != nil {
 			return e
 		}
 		for i := range out {
@@ -116,6 +115,10 @@ func transcriptViews(tx *gorm.DB, a *conversationScope, q *gorm.DB) ([]transcrip
 	}
 	out := []transcriptView{}
 	for _, session := range rows {
+		session, e := withTranscriptExpiry(tx, session)
+		if e != nil {
+			return nil, e
+		}
 		access, e := transcriptAccess(tx, a, session, now)
 		if e != nil {
 			return nil, e
@@ -393,44 +396,7 @@ func (s *Server) deleteTranscript(w http.ResponseWriter, r *http.Request) error 
 	return respond(w, 200, map[string]any{"ok": true})
 }
 
-// RunCaptionRetention deletes the text of transcripts whose retention ended
-// (T045.04), with an audit row each. It runs in the media cleanup job next
-// to the recording retention.
-// T051 MARKER: this job moves into T051's retention registry as one
-// registered policy next to RunRecordingRetention (the recording retention,
-// 90 days, captionRetentionDays). Retention holds are NOT built: every
-// transcript expires with its retention whatever hold may be needed; holds
-// are deferred to T051. Not built here.
-func (s *Server) RunCaptionRetention(ctx context.Context, now time.Time) (int, error) {
-	now = now.UTC()
-	var rows []ConnectCaptionSession
-	if e := s.db.WithContext(ctx).Where("state=? AND expires_at<=?", captionEnded, now).Order("expires_at,id").Limit(100).Find(&rows).Error; e != nil {
-		return 0, e
-	}
-	count := 0
-	var failures []error
-	for _, row := range rows {
-		if ctx.Err() != nil {
-			break
-		}
-		expired := false
-		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
-		e := s.withCaptionsLocked(item, row.ID, func(tx *gorm.DB, scope *conversationScope, _ CommunicationCall, session *ConnectCaptionSession) error {
-			if session.State != captionEnded || session.ExpiresAt == nil || session.ExpiresAt.After(now) {
-				return nil
-			}
-			expired = true
-			if e := closeTranscript(tx, session, captionExpired, "retention", "", now); e != nil {
-				return e
-			}
-			return appendCommunicationEventWithCall(tx, scope, eventCallCaptionsChanged, "", 0, session.CallID)
-		})
-		cancel()
-		if e != nil {
-			failures = append(failures, e)
-		} else if expired {
-			count++
-		}
-	}
-	return count, errors.Join(failures...)
-}
+// Transcript retention (T045.04) is a source of the T051 retention job
+// (transcriptRetentionSource, connect_retention_line.go): ended_at plus the
+// room's recording retention (90 days at most), unless an audited hold on
+// transcripts or recordings keeps the transcript, its segments and revisions.

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -312,23 +311,15 @@ func meetingAdmittedMembers(tx *gorm.DB, c Conversation, m ConnectMeeting, o Con
 	return out, nil
 }
 
-// meetingChatRetention is THE retention of meeting chat, polls and hand rows
-// in room c. Product decision (T040): it follows the room's message
-// retention; there is no separate meeting retention. Today no room has its
-// own retention, so this is the company-wide
-// COMMUNICATION_MESSAGE_RETENTION_DAYS. T051 (admin policy, audit and
-// retention) adds per-channel retention: this function must then return the
-// channel's retention, and meetingRetentionCandidates its shortest possible
-// value. Change it here only.
-func (s *Server) meetingChatRetention(c Conversation) time.Duration {
-	return time.Duration(s.opts.MessageRetentionDays) * 24 * time.Hour
-}
-
-// meetingRetentionShortest bounds the candidate search of the retention job:
-// no room keeps meeting content for less. Today every room has the global
-// retention; with per-channel retention (T051) it must be the shortest one.
-func (s *Server) meetingRetentionShortest() time.Duration {
-	return time.Duration(s.opts.MessageRetentionDays) * 24 * time.Hour
+// meetingChatRetention is THE retention of meeting chat, polls, hand rows
+// and guest display names in room c. Product decision (T040): it follows the
+// room's message retention (T051: room override, company value, deployment
+// default); there is no separate meeting retention. The T051 retention job
+// purges them (meetingRetentionSources); a read error is returned, never
+// replaced by a default.
+func (s *Server) meetingChatRetention(tx *gorm.DB, c Conversation) (time.Duration, error) {
+	days, e := s.messageRetentionDays(tx, c.CompanyID, c.ID)
+	return time.Duration(days) * 24 * time.Hour, e
 }
 
 // chatWindow: which of an occurrence's chat lines a reader who is not (or no
@@ -742,7 +733,7 @@ func handViews(tx *gorm.DB, c Conversation, m ConnectMeeting, o ConnectMeetingOc
 			return nil, e
 		}
 		for _, g := range rows {
-			guestNames[g.ID] = g.DisplayName
+			guestNames[g.ID] = guestDisplayName(g.DisplayName)
 		}
 	}
 	out := []meetingHandView{}
@@ -832,8 +823,12 @@ func (s *Server) loadMeetingLiveView(tx *gorm.DB, m ConnectMeeting, o ConnectMee
 	if e != nil {
 		return meetingLiveView{}, e
 	}
+	retention, e := s.meetingChatRetention(tx, c)
+	if e != nil {
+		return meetingLiveView{}, e
+	}
 	out := meetingLiveView{OccurrenceID: o.ID, State: state, Admitted: admitted, Chat: []meetingChatView{}, Hands: []meetingHandView{}, Polls: []meetingPollView{}, Reactions: []meetingReactionView{},
-		ReactionEmoji: meetingReactionEmoji, RetentionDays: int(s.meetingChatRetention(c) / (24 * time.Hour)), ChatCursor: q.chatAfter, Removed: []int64{}}
+		ReactionEmoji: meetingReactionEmoji, RetentionDays: int(retention / (24 * time.Hour)), ChatCursor: q.chatAfter, Removed: []int64{}}
 	out.Live = out.State == "live"
 	switch {
 	case out.State == "live" && admitted:
@@ -1943,122 +1938,8 @@ func (s *Server) guestSendMeetingReaction(w http.ResponseWriter, r *http.Request
 
 // --- Retention -------------------------------------------------------------------------------
 
-// meetingRoom is one room holding meeting content.
-type meetingRoom struct{ CompanyID, ConversationID string }
-
-// meetingRetentionCandidates pages through the rooms that hold content
-// older than the shortest retention (meetingRetentionShortest), in key
-// order, so every such room is reached however many rooms hold only newer
-// content. It returns the next page after the cursor.
-func (s *Server) meetingRetentionCandidates(ctx context.Context, before time.Time, after meetingRoom) ([]meetingRoom, error) {
-	seen := map[meetingRoom]bool{}
-	keyset := "(company_id>? OR (company_id=? AND conversation_id>?))"
-	queries := []*gorm.DB{
-		s.db.WithContext(ctx).Model(&ConnectMeetingChatMessage{}).Where("content_purged=? AND created_at<?", false, before),
-		s.db.WithContext(ctx).Model(&ConnectMeetingPoll{}).Where("content_purged=? AND created_at<?", false, before),
-		s.db.WithContext(ctx).Model(&ConnectMeetingHand{}).Where("raised_at<?", before),
-	}
-	for _, q := range queries {
-		var rows []meetingRoom
-		if e := q.Distinct("company_id", "conversation_id").Where(keyset, after.CompanyID, after.CompanyID, after.ConversationID).
-			Order("company_id, conversation_id").Limit(meetingRetentionPage).Scan(&rows).Error; e != nil {
-			return nil, e
-		}
-		for _, r := range rows {
-			seen[r] = true
-		}
-	}
-	out := make([]meetingRoom, 0, len(seen))
-	for r := range seen {
-		out = append(out, r)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].CompanyID != out[j].CompanyID {
-			return out[i].CompanyID < out[j].CompanyID
-		}
-		return out[i].ConversationID < out[j].ConversationID
-	})
-	if len(out) > meetingRetentionPage {
-		out = out[:meetingRetentionPage]
-	}
-	return out, nil
-}
-
-// RunMeetingChatRetention purges meeting content older than its room's
-// retention (meetingChatRetention): a purged line keeps no body, guest name
-// or request hash and is no longer shown; a purged poll keeps no question,
-// options or votes; a hand row (who raised a hand, when) is deleted. Only
-// rooms with expired content are visited, paged in key order.
-func (s *Server) RunMeetingChatRetention(ctx context.Context) (int, error) {
-	now := time.Now().UTC()
-	before := now.Add(-s.meetingRetentionShortest())
-	purged := 0
-	after := meetingRoom{}
-	for {
-		rooms, e := s.meetingRetentionCandidates(ctx, before, after)
-		if e != nil {
-			return purged, e
-		}
-		for _, r := range rooms {
-			if ctx.Err() != nil {
-				return purged, ctx.Err()
-			}
-			after = r
-			n, e := s.purgeMeetingRoom(ctx, r, now)
-			purged += n
-			if e != nil {
-				return purged, e
-			}
-		}
-		if len(rooms) < meetingRetentionPage {
-			return purged, nil
-		}
-	}
-}
-
-// purgeMeetingRoom purges one room's expired meeting content.
-func (s *Server) purgeMeetingRoom(ctx context.Context, r meetingRoom, now time.Time) (int, error) {
-	var c Conversation
-	cutoff := now
-	if e := s.db.WithContext(ctx).Where("company_id=? AND id=?", r.CompanyID, r.ConversationID).Limit(1).Find(&c).Error; e != nil {
-		return 0, e
-	}
-	if c.ID != "" {
-		cutoff = now.Add(-s.meetingChatRetention(c))
-	}
-	purged := 0
-	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&ConnectMeetingChatMessage{}).Where("company_id=? AND conversation_id=? AND content_purged=? AND created_at<?", r.CompanyID, r.ConversationID, false, cutoff).
-			Updates(map[string]any{"body": "", "author_name": "", "request_hash": "", "content_purged": true})
-		if res.Error != nil {
-			return res.Error
-		}
-		purged += int(res.RowsAffected)
-		var polls []ConnectMeetingPoll
-		if e := tx.Select("id").Where("company_id=? AND conversation_id=? AND content_purged=? AND created_at<?", r.CompanyID, r.ConversationID, false, cutoff).Find(&polls).Error; e != nil {
-			return e
-		}
-		for _, p := range polls {
-			if e := tx.Model(&ConnectMeetingPollVoter{}).Where("poll_id=?", p.ID).Updates(map[string]any{"choice": -1, "voted_at": nil}).Error; e != nil {
-				return e
-			}
-			if e := tx.Model(&ConnectMeetingPoll{}).Where("id=?", p.ID).Updates(map[string]any{"question": "Expired poll", "options": "[]", "state": "closed", "request_hash": "", "content_purged": true}).Error; e != nil {
-				return e
-			}
-			purged++
-		}
-		res = tx.Where("company_id=? AND conversation_id=? AND raised_at<?", r.CompanyID, r.ConversationID, cutoff).Delete(&ConnectMeetingHand{})
-		if res.Error != nil {
-			return res.Error
-		}
-		purged += int(res.RowsAffected)
-		return nil
-	})
-	if e != nil {
-		return 0, e
-	}
-	return purged, nil
-}
+// Meeting chat, polls, hands and guest names expire through the T051
+// retention job: see meetingRetentionSources (connect_retention_line.go).
 
 func (s *Server) meetingLiveRoutes() {
 	base := "/api/companies/{cid}/meetings/{mid}/occurrences/{oid}"

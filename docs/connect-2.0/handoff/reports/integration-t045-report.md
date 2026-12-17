@@ -85,3 +85,10 @@ Not run: the full `go test -short ./...` (only the patterns above), `-race`, the
 5. The live caption view (`GET .../captions`, the last two minutes) is shown to people connected to the call and is not audited for admins; only the stored transcript read is.
 6. Holds (T051), lab evidence (real Whisper, LiveKit audio, latency, devices, screen readers) are still pending, as listed in the evidence document.
 7. When T042 (breakout rooms) merges, captions in breakout calls need their own check.
+
+## Final checks (2026-12-17)
+
+- Independent review: nothing Critical or Important. Fixed after it: the REST read of live captions now needs an active call grant of the current membership epoch, as the realtime hint does (`a699ef03`, `TestLiveCaptionsNeedACurrentCallGrant` fails without it). Minor, recorded: only the starter can delete a transcript; the admin read audit commits in its own transaction before text is sent.
+- Merged with the line after T042 (97): conflicts in server.go and the matrix test, both sides kept.
+- Full Go vet and -short (only the known ffmpeg failure); PostgreSQL 18: migrations, migrate, rehearsal, and caption, transcript, breakout, recording, consent, meeting, guest, handoff, renew and stage tests, migration 98, upgrade runner and TestRevocationMatrix: pass. Web 1450/1450, mobile 1666/1666.
+- Open product question: company admins can read transcripts of direct-message calls.

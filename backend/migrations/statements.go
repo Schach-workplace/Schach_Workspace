@@ -148,13 +148,16 @@ func UnregisteredNotValid(fsys fs.FS, registry []OnlineConstraint) ([]OnlineCons
 	if e != nil {
 		return nil, e
 	}
-	known := map[string]OnlineConstraint{}
+	// Keyed by the whole entry: a later migration may add a constraint of the
+	// same name again (T051's 99 replaces the job check of 81), and each
+	// declaration needs its own entry.
+	known := map[OnlineConstraint]bool{}
 	for _, c := range registry {
-		known[c.Name] = c
+		known[c] = true
 	}
 	missing := []OnlineConstraint{}
 	for _, c := range declared {
-		if k, ok := known[c.Name]; !ok || k != c {
+		if !known[c] {
 			missing = append(missing, c)
 		}
 	}

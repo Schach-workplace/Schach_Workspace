@@ -97,16 +97,25 @@ func (s *Server) globalOffboard(w http.ResponseWriter, r *http.Request) error {
 				if !member.Active {
 					continue
 				}
-				if member.Role == "founder" {
-					founders := 0
-					for _, m := range members {
-						if m.CompanyID == member.CompanyID && m.UserID != uid && m.Active && m.Role == "founder" {
-							founders++
-						}
+				// T051: a suspended account administers nothing, so it does
+				// not count as the remaining founder or administrator.
+				founders, administrators := 0, 0
+				for _, m := range members {
+					if m.CompanyID != member.CompanyID || m.UserID == uid || !m.Active || users[m.UserID].Suspended {
+						continue
 					}
-					if founders == 0 {
-						return invalid("Transfer company ownership before global offboarding.")
+					if m.Role == "founder" {
+						founders++
 					}
+					if leadership(m.Role) {
+						administrators++
+					}
+				}
+				if member.Role == "founder" && founders == 0 {
+					return invalid("Transfer company ownership before global offboarding.")
+				}
+				if leadership(member.Role) && administrators == 0 {
+					return invalid("Appoint another administrator before global offboarding.")
 				}
 				var owned int64
 				if e := tx.Model(&ConversationMember{}).Joins("JOIN conversations c ON c.id=conversation_members.conversation_id AND c.company_id=conversation_members.company_id").Where("conversation_members.company_id=? AND conversation_members.user_id=? AND conversation_members.role=? AND conversation_members.active=? AND c.archived=?", member.CompanyID, uid, "owner", true, false).Count(&owned).Error; e != nil {
