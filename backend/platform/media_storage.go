@@ -209,7 +209,11 @@ func (s *FileMediaStore) RemoveStaleQuarantine(ctx context.Context, cutoff time.
 }
 
 // ClamAV INSTREAM scans bytes, so the scanner never needs filesystem privileges.
-type ClamAVScanner struct{ Address string }
+type ClamAVScanner struct {
+	Address string
+	// Timeout bounds one scan; zero means 30 seconds (attachments).
+	Timeout time.Duration
+}
 
 // Ping checks that clamd answers without submitting any content.
 func (s ClamAVScanner) Ping(ctx context.Context) error {
@@ -235,7 +239,11 @@ func (s ClamAVScanner) Ping(ctx context.Context) error {
 }
 
 func (s ClamAVScanner) Scan(ctx context.Context, reader io.Reader) error {
-	bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
+	limit := s.Timeout
+	if limit <= 0 {
+		limit = 30 * time.Second
+	}
+	bounded, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	conn, e := (&net.Dialer{}).DialContext(bounded, "tcp", s.Address)
 	if e != nil {

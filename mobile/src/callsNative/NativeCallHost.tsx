@@ -9,6 +9,7 @@ import { useWorkspace } from "../Workspace";
 import { nativeCallMirror } from "../../../shared/communication/nativeCallMirror";
 import { dismissNative, nativeCalls, onNativeCallAction, onNativeCallPending, takePendingNativeActions, type NativeCallAction } from "./bridge";
 import { answerFromNative, validateNativeCall, type AnswerContext } from "./controller";
+import { RecordingConsentModal, useRecordingConsentPrompt } from "../RecordingConsent";
 
 /** How often natively ringing calls are re-checked while the app runs. */
 export const NATIVE_RECONCILE_MS = 3000;
@@ -42,6 +43,9 @@ function Host() {
   const answering = useRef(false);
   const latest = useRef(w);
   latest.current = w;
+  // T044: a call answered on the native surface asks for recording consent
+  // over the app when the token waits for it (declining keeps the person out).
+  const recordingConsent = useRecordingConsentPrompt();
 
   async function answer(action: NativeCallAction) {
     const ws = latest.current;
@@ -85,7 +89,7 @@ function Host() {
         connect: (company, device, id, kind, check) =>
           answerNativeCall(company, device, id, kind === "video" ? "video" : "audio", check, () =>
             latest.current.company === company && latest.current.session?.user.id === userId,
-          ),
+          recordingConsent.ask),
         setCall: (connection) => latest.current.setCall(connection as never),
       };
       const result = await answerFromNative(ctx, action);
@@ -150,5 +154,5 @@ function Host() {
     }, NATIVE_RECONCILE_MS);
     return () => clearInterval(timer);
   }, [w.session?.user.id, w.device]);
-  return null;
+  return <RecordingConsentModal sheet={recordingConsent.sheet} />;
 }

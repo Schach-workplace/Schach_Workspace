@@ -12,6 +12,8 @@ import { IosCallKitCoordinator, type IosCallKitApi, type IosCallKitHooks, type I
 import { iosCallKitNative, type IosCallKitNative } from "./iosCallKitNative";
 import type { CallKitInvitation, CallView } from "./iosCallKitPolicy";
 import { setActiveIosCallKit, useIosCallKitPresentsCalls } from "./iosCallKitState";
+import { withRecordingConsent, type RecordingConsentAsk } from "../callRecordingClient";
+import { RecordingConsentModal, useRecordingConsentPrompt } from "../RecordingConsent";
 
 const POLL_MS = 3000;
 const HINTED_POLL_MS = 15000;
@@ -58,11 +60,17 @@ export async function callKitPrejoin(kind: "audio" | "video"): Promise<IosCallKi
  * in-app join it does not start LiveKit's audio session: CallKit activates it
  * and the native module hands it to WebRTC.
  */
-export async function connectCallKitCall(invitation: CallKitInvitation, prejoin: { audioOnly: boolean; warning: string }) {
+export async function connectCallKitCall(
+  invitation: CallKitInvitation,
+  prejoin: { audioOnly: boolean; warning: string },
+  /** T044: asks for recording consent when the token waits for it. */
+  consent?: RecordingConsentAsk,
+) {
   const { token, endpoint } = client;
-  const connection = await client.requestCallKit<CallConnection>(
-    `/companies/${invitation.companyId}/calls/${invitation.callId}/token`, "POST", { deviceId: invitation.deviceId, lifecycleReports: true },
-  );
+  const connection = await withRecordingConsent(invitation.companyId, invitation.callId, () =>
+    client.requestCallKit<CallConnection>(
+      `/companies/${invitation.companyId}/calls/${invitation.callId}/token`, "POST", { deviceId: invitation.deviceId, lifecycleReports: true },
+    ), consent);
   if (!token || token !== client.token || endpoint !== client.endpoint)
     throw new Error("The account changed during call setup.");
   return {
@@ -86,13 +94,17 @@ function Host({ native }: { native: IosCallKitNative }) {
   latest.current = w;
   const coordinator = useRef<IosCallKitCoordinator | undefined>(undefined);
   const presents = useIosCallKitPresentsCalls();
+  // T044: a CallKit answer asks for recording consent over the app when the
+  // token waits for it (declining keeps the person out of the call).
+  const recordingConsent = useRecordingConsentPrompt();
+  const ask = recordingConsent.ask;
 
   useEffect(() => {
     const hooks: IosCallKitHooks = {
       signedIn: () => !!client.token,
       sessionKey: () => client.token,
       prejoin: callKitPrejoin,
-      connect: (invitation, prejoin) => connectCallKitCall(invitation, prejoin),
+      connect: (invitation, prejoin) => connectCallKitCall(invitation, prejoin, ask),
       setCall: (connection) => latest.current.setCall(connection),
       leave: (endedCallId) => {
         if (latest.current.call?.call.id === endedCallId) latest.current.setCall(null);
@@ -120,7 +132,7 @@ function Host({ native }: { native: IosCallKitNative }) {
       setActiveIosCallKit(undefined);
       coordinator.current = undefined;
     };
-  }, [native]);
+  }, [native, ask]);
 
   // VoIP registration: once per signed-in device (rotations arrive as events).
   const userId = w.session?.user.id;
@@ -203,5 +215,5 @@ function Host({ native }: { native: IosCallKitNative }) {
     };
   }, [polling, company, device]);
 
-  return null;
+  return <RecordingConsentModal sheet={recordingConsent.sheet} />;
 }

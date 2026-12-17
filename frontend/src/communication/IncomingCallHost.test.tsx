@@ -662,3 +662,95 @@ it('does not answer when the prejoin check finds the microphone blocked', async 
     delete (navigator as { permissions?: unknown }).permissions;
   }
 });
+
+// T044: a recording waiting for this person's consent is answered on the
+// ringing sheet before the join token; declining keeps them out.
+function recordingRoutes(onConsent: (decision: string) => void) {
+  const base = request.getMockImplementation()!;
+  let decided = '';
+  const view = (myConsent: string) => ({
+    id: 'rec_1',
+    callId: 'call-1',
+    conversationId: 'dm',
+    state: 'recording',
+    myConsent,
+    capturing: true,
+    canStop: false,
+    canPlay: false,
+  });
+  request.mockImplementation(async (path: string, options: { body?: { decision?: string } } = {}) => {
+    if (path === '/companies/c1/calls/call-1/recording')
+      return { recording: view(decided || 'pending'), canRecord: false, available: true };
+    if (path === '/companies/c1/calls/call-1/recording/consent') {
+      decided = options.body?.decision ?? '';
+      onConsent(decided);
+      return { recording: view(decided) };
+    }
+    return base(path, options as never);
+  });
+  let first = true;
+  const granted = token;
+  token = async () => {
+    if (first) {
+      first = false;
+      throw new ApiError('Consent first.', 409, 'recording_consent_required');
+    }
+    return granted();
+  };
+}
+
+it('asks for recording consent before joining and retries the token once (T044)', async () => {
+  const decisions: string[] = [];
+  recordingRoutes((decision) => decisions.push(decision));
+  incoming = [invitation];
+  renderOnTasks();
+  await ringing();
+  fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Consent to recording' }));
+  await screen.findByRole('dialog', { name: 'Audio call' }, ROOM_LOAD);
+  expect(decisions).toEqual(['granted']);
+  expect(calls('/companies/c1/calls/call-1/token')).toHaveLength(2);
+  expect(await screen.findByRole('status', { name: /^Recording\. / })).toBeTruthy();
+});
+
+it('stays out of a recorded call the person declines (T044)', async () => {
+  const decisions: string[] = [];
+  recordingRoutes((decision) => decisions.push(decision));
+  incoming = [invitation];
+  renderOnTasks();
+  await ringing();
+  fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(decisions).toEqual(['declined']);
+  expect(calls('/companies/c1/calls/call-1/token')).toHaveLength(1);
+  expect(screen.queryByRole('dialog', { name: 'Audio call' })).toBeNull();
+  expect(document.body.textContent).toMatch(/cannot join this call while it is recorded/);
+});
+
+// Fix round 1 (I4): hiding the tab with the consent sheet open neither loses
+// the answer nor stops later calls from ringing.
+it('keeps the consent sheet while the tab is hidden and rings again afterwards (T044)', async () => {
+  const decisions: string[] = [];
+  recordingRoutes((decision) => decisions.push(decision));
+  incoming = [invitation];
+  renderOnTasks();
+  await ringing();
+  fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
+  await screen.findByRole('button', { name: 'Consent to recording' });
+  const visible = (state: string) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  };
+  try {
+    visible('hidden');
+    visible('visible');
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    await waitFor(() => expect(decisions).toEqual(['declined']));
+    incoming = [{ ...invitation, id: 'call-2', callerName: 'Priya' }];
+    act(() => realtime.hint('call_started'));
+    await screen.findByText(/Priya is calling/);
+  } finally {
+    visible('visible');
+  }
+});

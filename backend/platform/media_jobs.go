@@ -180,6 +180,21 @@ func (s *Server) reconcileMediaObjects(ctx context.Context, inventory MediaInven
 	for _, row := range rows {
 		states[row.ID] = row.State
 	}
+	// T044: stored call recordings share the media store under their own
+	// artifact keys. A recording that is stored or being stored keeps its
+	// bytes; the bytes of a failed, expired or deleted one are removed like
+	// purged media.
+	var recordings []ConnectCallRecording
+	if e := s.db.WithContext(ctx).Select("artifact_key", "state").Where("artifact_key IN ?", keys).Find(&recordings).Error; e != nil {
+		return e
+	}
+	for _, rec := range recordings {
+		if in(rec.State, recordingProcessing, recordingReady) {
+			states[rec.ArtifactKey] = "recording"
+		} else if _, known := states[rec.ArtifactKey]; !known {
+			states[rec.ArtifactKey] = "purged"
+		}
+	}
 	for _, key := range keys {
 		state, known := states[key]
 		switch {

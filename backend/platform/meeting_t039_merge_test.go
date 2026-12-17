@@ -242,9 +242,10 @@ func TestMeetingRemovedAdminGainsNothingAsOrganizer(t *testing.T) {
 	}
 }
 
-// Extra: recording stays with the occurrence's host (T044's wider rule is not
-// in this line yet): a company admin, in the call or not, and a co-host may
-// not record.
+// Extra: meetingCanRecord stays with the occurrence's host: a company admin,
+// in the call or not, and a co-host are not the host. T044's wider rule
+// (recordingMayControl: the host, or a company admin who is in the call)
+// feeds the moderation view's canRecord.
 func TestMeetingAdminOutsideTheCallCannotRecord(t *testing.T) {
 	f := newModerationFixture(t)
 	f.s.db.Model(&Membership{}).Where("company_id=? AND user_id=?", f.cid, f.alice).Update("role", "admin")
@@ -274,7 +275,34 @@ func TestMeetingAdminOutsideTheCallCannotRecord(t *testing.T) {
 	f.join(f.bobC)
 	f.must(f.ownerC, "promote_cohost", member(f.bob))
 	if may(f.bob) || may(f.alice) {
-		t.Error("a co-host or an admin in the call may record")
+		t.Error("a co-host or an admin in the call is the host")
+	}
+	// T044 integration: once the admin's device is connected, the admin may
+	// control a recording (and is offered it); the co-host who is no admin
+	// still may not.
+	f.s.db.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id IN ?", f.call, []string{f.alice, f.bob}).Update("state", participantMediaActive)
+	control := func(user string) bool {
+		t.Helper()
+		scope, e := conversationAccess(f.s.db, user, f.cid, f.room)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var full CommunicationCall
+		f.s.db.First(&full, "id=?", f.call)
+		ok, e := recordingMayControl(f.s.db, scope, full)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return ok
+	}
+	if !control(f.alice) || control(f.bob) {
+		t.Errorf("recordingMayControl: admin in the call %v, co-host %v", control(f.alice), control(f.bob))
+	}
+	if me := meOf(f.state(f.aliceC)); me["canRecord"] != true {
+		t.Errorf("an admin in the call is not offered recording: %v", me)
+	}
+	if me := meOf(f.state(f.bobC)); me["canRecord"] != false {
+		t.Errorf("a co-host is offered recording: %v", me)
 	}
 }
 

@@ -2,7 +2,7 @@
 import { act, createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import Calls, {
+import Calls, { startNativeChatCall,
   ActiveCall,
   callScope,
   connectNativeCall,
@@ -81,9 +81,34 @@ vi.mock("./client", () => ({
   },
 }));
 const callRequests: string[] = [];
+// T044: the company socket's hints, driven by the test.
+const realtime = vi.hoisted(() => {
+  const hints = new Set<(hint: { kind: string; conversationId: string; eventKind?: string }) => void>();
+  return {
+    hints,
+    hint(eventKind: string, conversationId = "a", kind = "changed") {
+      for (const listener of [...hints]) listener({ kind, conversationId, eventKind });
+    },
+  };
+});
+vi.mock("./realtime", () => ({
+  acquireRealtime: () => ({
+    connection: {
+      status: "open",
+      onHint(listener: never) {
+        realtime.hints.add(listener);
+        return () => realtime.hints.delete(listener);
+      },
+      onStatus: () => () => {},
+      // T039/T033: not driven by these tests.
+      onModeration: () => () => {},
+      onCallMoved: () => () => {},
+      onSync: () => () => {},
+    },
+    release() {},
+  }),
+}));
 vi.mock("./Workspace", () => ({ useWorkspace: () => env.w }));
-// The company socket is not opened here; huddle refreshes come from reads.
-vi.mock("./realtime", () => ({ acquireRealtime: () => null }));
 // T033: the realtime call_moved frames, driven by the test.
 const moved = vi.hoisted(() => {
   const listeners = new Set<(m: { callId: string; deviceId: string; deviceEpoch: number }) => void>();
@@ -316,6 +341,7 @@ beforeEach(() => {
   env.requests = [];
   env.pushed = [];
   env.uuid = 0;
+  realtime.hints.clear();
   env.cameraRequests = 0;
   env.tracks = [];
   env.remoteParticipants = [];
@@ -1062,7 +1088,8 @@ it("reports app_closed when the call is cleared elsewhere and nothing after endi
   await render(createElement(ActiveCall));
   await press("End call for everyone");
   await act(async () => { await vi.advanceTimersByTimeAsync(10); });
-  expect(env.requests.map((r) => r.path)).toEqual(["/companies/c/calls/call-8/end"]);
+  // T044: the call screen also reads the recording status when it opens.
+  expect(env.requests.map((r) => r.path).filter((path) => !path.endsWith("/recording"))).toEqual(["/companies/c/calls/call-8/end"]);
 });
 
 it("sends no reports for a connection without a reservation (older server)", async () => {
@@ -1839,4 +1866,217 @@ it("gives a moderator the queue and the webinar's questions in the call (T043)",
     "/companies/c/conversations/a/webinar/questions/q",
     { state: "approved" },
   ]);
+});
+
+// T044: call recording with consent.
+const recordingView = (overrides: Record<string, unknown> = {}) => ({
+  id: "rec-1",
+  callId: "call-1",
+  conversationId: "a",
+  state: "consent_pending",
+  reason: "",
+  requestedBy: "u",
+  requestedAt: "2026-12-17T10:00:00Z",
+  version: 1,
+  myConsent: "granted",
+  pendingUserIds: ["v"],
+  consentRequired: 2,
+  consentGranted: 1,
+  capturing: false,
+  canStop: false,
+  canPlay: false,
+  ...overrides,
+});
+const recordingCall = (recording?: unknown) => ({
+  token: "t",
+  url: "u",
+  canEnd: true,
+  call: { id: "call-1", kind: "audio", version: 1, conversationId: "a", createdBy: "u" },
+  ...(recording === undefined ? {} : { recording }),
+});
+const recordingRequests = () =>
+  env.requests.filter((r) => r.path.includes("/recording")).map((r) => `${r.method ?? "GET"} ${r.path}${r.body ? " " + JSON.stringify(r.body) : ""}`);
+
+it("lets the host record, shows a prominent banner and stops on request (T044)", async () => {
+  let status: any = { recording: null, canRecord: true, available: true };
+  env.respond = (path, method) => {
+    if (path.endsWith("/recording") && method !== "POST") return status;
+    if (path.endsWith("/recording") && method === "POST") return { recording: recordingView() };
+    if (path.endsWith("/recording/stop")) return { recording: recordingView({ state: "stopping", capturing: true }) };
+    return {};
+  };
+  workspace({ call: recordingCall(null) });
+  await render(createElement(ActiveCall));
+  expect(container.textContent).toContain("Recording off");
+  expect(container.querySelector('[aria-label^="Recording"]')).toBeNull();
+  status = { ...status, recording: recordingView() };
+  await press("Record");
+  expect(recordingRequests()).toEqual([
+    "GET /companies/c/calls/call-1/recording",
+    'POST /companies/c/calls/call-1/recording {"retryKey":"key-1"}',
+    "GET /companies/c/calls/call-1/recording",
+  ]);
+  expect(container.textContent).toContain("Recording requested");
+  expect(container.textContent).toContain("Waiting for 1 person to consent");
+  expect(() => button("Record")).toThrow();
+  // Everyone consented: the server says so through a room event.
+  status = { recording: recordingView({ state: "recording", capturing: true, canStop: true, consentGranted: 2, pendingUserIds: [] }), canRecord: false, available: true };
+  await act(async () => realtime.hint("call_recording_changed"));
+  const banner = container.querySelector('[aria-label^="Recording."]')!;
+  expect(banner.getAttribute("role")).toBe("alert");
+  expect(banner.textContent).toContain("This call is being recorded");
+  expect(container.textContent).not.toContain("Recording off");
+  await press("Stop recording");
+  expect(recordingRequests()).toContain('POST /companies/c/calls/call-1/recording/stop {"recordingId":"rec-1"}');
+});
+
+it("hides recording for people who cannot record and when the server is not configured (T044)", async () => {
+  let status: any = { recording: null, canRecord: true, available: false };
+  env.respond = (path) => (path.endsWith("/recording") ? status : {});
+  workspace({ call: recordingCall() });
+  await render(createElement(ActiveCall));
+  expect(() => button("Record")).toThrow();
+  status = { recording: null, canRecord: false, available: true };
+  await act(async () => realtime.hint("call_state_changed"));
+  expect(() => button("Record")).toThrow();
+  // Another room's events do not re-read this call.
+  const reads = recordingRequests().length;
+  await act(async () => realtime.hint("call_recording_changed", "other-room"));
+  expect(recordingRequests()).toHaveLength(reads);
+});
+
+it("asks for consent in the call and lets a consenting person withdraw (T044)", async () => {
+  let status: any = { recording: recordingView({ myConsent: "pending", requestedBy: "v" }), canRecord: false, available: true };
+  env.respond = (path, method) => {
+    if (path.endsWith("/recording") && method !== "POST") return status;
+    if (path.endsWith("/consent")) return { recording: status.recording };
+    return {};
+  };
+  workspace({ call: recordingCall(recordingView({ myConsent: "pending", requestedBy: "v" })) });
+  await render(createElement(ActiveCall));
+  expect(container.textContent).toContain("Nothing is recorded until everyone in the call consents");
+  expect(container.textContent).toContain("deleted after 90 days");
+  status = { ...status, recording: recordingView({ state: "recording", capturing: true, requestedBy: "v" }) };
+  await press("Consent to recording");
+  expect(recordingRequests()).toContain('POST /companies/c/calls/call-1/recording/consent {"recordingId":"rec-1","decision":"granted"}');
+  expect(() => button("Consent to recording")).toThrow();
+  expect(container.textContent).toContain("This call is being recorded");
+  await press("Withdraw consent");
+  expect(recordingRequests()).toContain('POST /companies/c/calls/call-1/recording/consent {"recordingId":"rec-1","decision":"declined"}');
+});
+
+it("declines in the call with an explicit decision (T044)", async () => {
+  const status = { recording: recordingView({ myConsent: "pending", requestedBy: "v" }), canRecord: false, available: true };
+  env.respond = (path) => (path.endsWith("/recording") ? status : path.endsWith("/consent") ? { recording: null } : {});
+  workspace({ call: recordingCall() });
+  await render(createElement(ActiveCall));
+  await press("Decline");
+  expect(recordingRequests()).toContain('POST /companies/c/calls/call-1/recording/consent {"recordingId":"rec-1","decision":"declined"}');
+});
+
+it("asks for consent before joining a recorded call and joins after it (T044)", async () => {
+  let consented = false;
+  env.respond = (path, method) => {
+    if (path.endsWith("/conversations/a/calls")) return { calls: [{ id: "call-1", kind: "audio", state: "active" }] };
+    if (path.endsWith("/token")) {
+      if (!consented) throw Object.assign(new Error("Consent first."), { status: 409, code: "recording_consent_required" });
+      return { token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 }, recording: recordingView({ state: "recording" }) };
+    }
+    if (path.endsWith("/recording")) return { recording: recordingView({ state: "recording", myConsent: "pending" }), canRecord: false, available: true };
+    if (path.endsWith("/consent") && method === "POST") {
+      consented = true;
+      return { recording: recordingView({ state: "recording" }) };
+    }
+    return {};
+  };
+  await render();
+  await press("Join audio call");
+  expect(container.textContent).toContain("Consent to recording");
+  expect(env.w.setCall).not.toHaveBeenCalled();
+  await press("Consent to recording");
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  expect(env.requests.filter((r) => r.path.endsWith("/token"))).toHaveLength(2);
+  expect(env.w.setCall).toHaveBeenCalledWith(expect.objectContaining({ token: "t", recording: expect.objectContaining({ id: "rec-1" }) }));
+  expect(() => button("Consent to recording")).toThrow();
+});
+
+// Integration (T034 + T044): joining a huddle or voice room answers the
+// recording consent question like any other join.
+it("asks for consent before joining a recorded voice room (T044)", async () => {
+  let consented = false;
+  env.respond = (path, method) => {
+    if (path.endsWith("/huddle") && method === "POST")
+      return { call: { id: "hcall", kind: "audio", state: "active", version: 1, mode: "voice_room" }, created: false, voiceRoom: null };
+    if (path.endsWith("/huddle")) return voiceRoomState();
+    if (path.endsWith("/token")) {
+      if (!consented) throw Object.assign(new Error("Consent first."), { status: 409, code: "recording_consent_required" });
+      return { token: "t", url: "u", call: { id: "hcall", kind: "audio", version: 1, mode: "voice_room" } };
+    }
+    if (path.endsWith("/recording")) return { recording: recordingView({ callId: "hcall", state: "recording", myConsent: "pending" }), canRecord: false, available: true };
+    if (path.endsWith("/consent") && method === "POST") {
+      consented = true;
+      return { recording: recordingView({ callId: "hcall", state: "recording" }) };
+    }
+    return { calls: [] };
+  };
+  await render(createElement(Calls, { focused: true }));
+  await press("Join voice room");
+  expect(container.textContent).toContain("Consent to recording");
+  expect(env.w.setCall).not.toHaveBeenCalled();
+  await press("Consent to recording");
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  expect(env.requests.filter((r) => r.path.endsWith("/token"))).toHaveLength(2);
+  expect(env.w.setCall).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ id: "hcall" }) }));
+});
+
+it("stays out of a recorded call after a decline and says why (T044)", async () => {
+  env.respond = (path) => {
+    if (path.endsWith("/conversations/a/calls")) return { calls: [{ id: "call-1", kind: "audio", state: "active" }] };
+    if (path.endsWith("/token")) throw Object.assign(new Error("Consent first."), { status: 409, code: "recording_consent_required" });
+    if (path.endsWith("/recording")) return { recording: recordingView({ state: "recording", myConsent: "pending" }) };
+    return {};
+  };
+  await render();
+  await press("Join audio call");
+  await press("Decline");
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  expect(env.requests.filter((r) => r.path.endsWith("/token"))).toHaveLength(1);
+  expect(env.w.setCall).not.toHaveBeenCalled();
+  expect(env.w.setError).toHaveBeenCalledWith(expect.stringMatching(/cannot join this call while it is being recorded/));
+});
+
+// Fix round 1 (I2): the socket is open, but the hint never arrives.
+it("re-reads the recording without any hint, so capture always shows (T044)", async () => {
+  vi.useFakeTimers();
+  try {
+    let status: any = { recording: recordingView({ requestedBy: "v" }), canRecord: false, available: true };
+    env.respond = (path) => (path.endsWith("/recording") ? status : {});
+    workspace({ call: recordingCall(status.recording) });
+    await render(createElement(ActiveCall));
+    expect(container.textContent).toContain("Recording requested");
+    status = { ...status, recording: recordingView({ state: "recording", capturing: true, requestedBy: "v" }) };
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    expect(container.textContent).toContain("This call is being recorded");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Fix round 1 (I4): a call started from a chat asks like every other join.
+it("passes the consent prompt on when a call is started from a chat (T044)", async () => {
+  let consented = false;
+  env.respond = (path, method) => {
+    if (path.endsWith("/conversations/a/calls")) return { id: "call-1" };
+    if (path.endsWith("/token")) {
+      if (!consented) throw Object.assign(new Error("Consent first."), { status: 409, code: "recording_consent_required" });
+      return { token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 } };
+    }
+    if (path.endsWith("/recording")) return { recording: recordingView({ state: "recording", myConsent: "pending" }) };
+    if (path.endsWith("/consent") && method === "POST") consented = true;
+    return {};
+  };
+  const ask = vi.fn(async () => "granted" as const);
+  const connection = await startNativeChatCall("c", "a", "d", "audio", "key", () => true, ask);
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(connection.token).toBe("t");
 });

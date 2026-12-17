@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"gorm.io/gorm"
 	"log"
 	"log/slog"
@@ -190,6 +191,10 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 			return missing()
 		}
 		canEnd = callMayEnd(a, call)
+		// T044: no media before consent to a pending or running recording.
+		if e := recordingJoinRefusal(tx, a.CompanyID, call.ID, a.UserID); e != nil {
+			return e
+		}
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", input.DeviceID, a.UserID, hash, true).Error; e != nil {
 			return missing()
@@ -362,6 +367,17 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		// transport.
 		if e := stageGrantAllowed(tx, scope, call, grant, time.Now().UTC()); e != nil {
 			return e
+		}
+		// T044: a transport upgrade (a join or a full reconnect) needs consent
+		// to the call's pending or running recording, like the token.
+		if joining {
+			if e := recordingJoinRefusal(tx, cid, callID, grant.UserID); e != nil {
+				var api *apiError
+				if errors.As(e, &api) {
+					return denied()
+				}
+				return e
+			}
 		}
 		if fn != nil {
 			return fn(tx, grant)

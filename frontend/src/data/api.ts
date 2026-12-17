@@ -3,6 +3,11 @@ import { businessAttemptGeneration } from '../../../shared/business/attempts';
 import { companyLogoPath } from '../../../shared/companySettings';
 const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 
+/** Absolute URL of a server path that already starts with `/api` (media sources). */
+export function serverURL(apiPath: string) {
+  return `${base}${apiPath}`;
+}
+
 export function companyLogoURL(companyId: string, logoId: string) {
   return `${base}/api${companyLogoPath(companyId, logoId)}`;
 }

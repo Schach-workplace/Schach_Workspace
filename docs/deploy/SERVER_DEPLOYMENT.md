@@ -308,6 +308,28 @@ That message means `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` are empty. Call signal
 6. Test two phones on Wi-Fi first, then on mobile data. If Wi-Fi works but mobile data fails, add a **TURN** relay with TLS on 443: either LiveKit's own (`turn:` section in `deploy/livekit.yaml`) or an external coturn (`deploy/coturn.example.conf` plus `CALL_TURN_URLS` and `CALL_TURN_SHARED_SECRET` in `.env`). The server refuses to start on an inconsistent relay setting. Ports, choices and checks: [`docs/connect-2.0/lab/RTC_CONNECTIVITY.md`](../connect-2.0/lab/RTC_CONNECTIVITY.md).
 7. Phone browsers must be allowed microphone (and camera) access. Native apps need a development or release build, not Expo Go.
 
+### Call recording (optional, off by default)
+
+Recording needs the recorder service (LiveKit Egress), which is in the `recording` profile of `deploy/compose.livekit.yaml` and does not start on its own.
+
+1. In `deploy/livekit.yaml`, uncomment the `redis:` section.
+2. In `.env`, set `RECORDING_EGRESS=livekit` and `RECORDING_COMPANY_IDS` (the companies approved for recording, comma separated, or `*` for all).
+3. Start with the profile: add `--profile recording` to the `docker compose ... up -d` command above.
+
+| Setting | Meaning |
+|---|---|
+| `RECORDING_EGRESS` | `livekit` turns recording on. Empty keeps it unavailable. |
+| `RECORDING_COMPANY_IDS` | Companies approved for recording. Required. |
+| `RECORDING_STAGING_ROOT` | Private volume shared with the recorder, as the app sees it. Set by the compose file. |
+| `RECORDING_EGRESS_OUTPUT_DIR` | The same volume as the recorder sees it. Set by the compose file. |
+| `RECORDING_RETENTION_DAYS` | 1 to 90 (default 90). |
+| `RECORDING_MAX_BYTES` | Largest recording kept (default and S3 maximum: 5 GiB). |
+| `RECORDING_KEEP_PART_BEFORE_WITHDRAWAL` | `true` keeps the part of a recording before someone withdrew consent. Leave it empty (the whole recording is deleted) until the lab check in `docs/connect-2.0/evidence/T044_RECORDING.md` has passed. |
+
+The server refuses to start on a partial setup, including a missing media store or scanner. Set ClamAV's `StreamMaxLength` to at least `RECORDING_MAX_BYTES`; a recording larger than the scanner accepts is never made playable.
+
+Keeping the part before a withdrawal uses `ffmpeg`, which is in the app image. Without it, such a recording is deleted in full. Keep the clocks of the app and recorder hosts in sync (NTP): when they disagree by more than a second, the recording is also deleted in full.
+
 ## 11. Updating to a new version
 
 Use the deploy script. It refuses local edits on the server, shows the new commits and any database migrations, checks that CI passed (when the GitHub CLI is signed in), backs up and verifies the database, builds while the old version keeps running, then starts the new one and waits for the health check. If a release without migrations fails to start, it puts the previous version back on its own; with migrations it prints the exact restore steps.
