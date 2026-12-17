@@ -12,6 +12,7 @@ import { useWebCallActive } from './callPresence';
 import { startRingtone } from './ringtone';
 import { registerWebDevice } from './webDevice';
 import { webPrejoin } from './callPrejoin';
+import { LOBBY_ANSWER_CODES } from '../../../shared/communication/meetingLobby';
 import '../styles/connect-dialogs.css';
 
 // The host is part of the shell; the media stack loads only once answered.
@@ -32,8 +33,6 @@ const AUTH_REFUSED = [401, 403];
 // Answer/decline refusals that mean the invitation is gone (caller cancelled,
 // call ended or missed, access changed): clear it instead of retrying.
 const GONE = [403, 404, 409, 410];
-// The meeting lobby's answers to someone who is not admitted (T038).
-const LOBBY = ['meeting_lobby_waiting', 'meeting_locked', 'meeting_full'];
 
 // Shared browser preflight (T005): an insecure origin or a browser without
 // getUserMedia cannot publish a microphone, so answering would only fail
@@ -234,7 +233,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
       if (!alive.current) return;
       if (e instanceof ApiError && e.code === 'answered_elsewhere') {
         settle(invitation, `The call from ${invitation.callerName} was answered on another device.`);
-      } else if (e instanceof ApiError && LOBBY.includes(e.code ?? '')) {
+      } else if (e instanceof ApiError && LOBBY_ANSWER_CODES.includes(e.code ?? '')) {
         // T038: a meeting's call; the server says why the person is not in yet.
         settle(invitation, e.message);
       } else if (e instanceof ApiError && GONE.includes(e.status)) {

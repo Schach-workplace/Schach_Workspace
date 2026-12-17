@@ -70,6 +70,9 @@ export const lobbyPaths = {
     `${base(company, meeting)}/${enc(entry)}/${action}`,
 };
 
+/** The lobby's answers (409) to someone who answers a meeting's ringing call without being admitted. */
+export const LOBBY_ANSWER_CODES: readonly string[] = ["meeting_lobby_waiting", "meeting_locked", "meeting_full"];
+
 export function lobbyErrorText(code: string | undefined, fallback: string): string {
   switch (code) {
     case "meeting_full":
