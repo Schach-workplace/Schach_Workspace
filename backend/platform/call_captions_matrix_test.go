@@ -32,7 +32,7 @@ func (f *matrixFixture) prepareCaptions() {
 	if e := f.s.db.Model(&ConnectCaptionSession{}).Where("id=?", id).Update("lease_token", "matrix").Error; e != nil {
 		f.t.Fatal(e)
 	}
-	u := &captionUtterance{run: &captionRun{session: ConnectCaptionSession{ID: id}, token: "matrix"}, speaker: &captionSpeaker{user: f.actor, version: 1}, at: time.Now().UTC()}
+	u := &captionUtterance{run: &captionRun{session: ConnectCaptionSession{ID: id}, token: "matrix"}, speaker: &captionSpeaker{user: f.actor, version: 1}, at: time.Now().UTC(), end: time.Now().UTC()}
 	if n, e := f.s.captions.store(u, CaptionText{Text: "matrix private sentence", EndMS: 900}, time.Now().UTC()); n != 1 || e != nil {
 		f.t.Fatal("matrix caption not stored", n, e)
 	}
@@ -101,9 +101,13 @@ var captionSurfaces = []matrixSurface{
 	{"transcript_read", func(f *matrixFixture) string {
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/transcripts/"+f.captions.transcript, nil, f.actorC)
 		got := f.answer("transcript_read", st, strings.Contains(w.Body.String(), "matrix private sentence"), w.Body.String())
-		lst, _, lw := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/transcripts", nil, f.actorC)
-		if listed := lst == 200 && strings.Contains(lw.Body.String(), f.captions.transcript); listed != (got == probeAllow) {
-			f.t.Errorf("transcript_read: %s, but listed %v (%d)", got, listed, lst)
+		listed := false
+		for _, path := range []string{"/conversations/" + f.target + "/transcripts", "/transcripts"} {
+			lst, _, lw := req(f.t, f.s, "GET", "/api/companies/"+f.cid+path, nil, f.actorC)
+			listed = listed || lst == 200 && strings.Contains(lw.Body.String(), f.captions.transcript)
+		}
+		if listed != (got == probeAllow) {
+			f.t.Errorf("transcript_read: %s, but listed %v", got, listed)
 		}
 		return got
 	}},
@@ -112,6 +116,11 @@ var captionSurfaces = []matrixSurface{
 		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/transcripts/"+f.captions.transcript+"/segments/"+f.captions.segment+"/corrections", map[string]any{"revision": 1, "text": "matrix corrected sentence"}, f.actorC)
 		segment, _ := b["segment"].(map[string]any)
 		return f.answer("transcript_correct", st, segment != nil && segment["revision"] == float64(2), w.Body.String())
+	}},
+	// The company's whole transcript list, for its admins.
+	{"transcript_company", func(f *matrixFixture) string {
+		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/transcripts", nil, f.actorC)
+		return f.answer("transcript_company", st, strings.Contains(w.Body.String(), f.captions.transcript), w.Body.String())
 	}},
 	// The company captions switch.
 	{"caption_settings", func(f *matrixFixture) string {
@@ -141,6 +150,10 @@ var captionSurfaces = []matrixSurface{
 				}
 			}
 		}
+		if st, _, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/transcripts", nil, f.eveC); st != 404 {
+			f.t.Errorf("caption_cross_tenant: company list: %d", st)
+			out = probeAllow
+		}
 		for _, method := range []string{"GET", "PUT"} {
 			var body any
 			if method == "PUT" {
@@ -169,9 +182,6 @@ func captionAllowances(allowed map[string]bool, role, transition string) {
 	// company socket that survived: a new sign-in and a new access epoch end
 	// the old one.
 	allowed["caption_hint"] = allowed["call_join"] && !in(transition, "role_change_relogin", "access_epoch")
-	// The transcript is room content within the reader's history window (the
-	// actor agreed and had joined, so the participant rule holds).
-	allowed["transcript_read"] = allowed["media"]
 	// Correcting one's own words also needs to take part in the room: a
 	// reader of an announcement channel may (like removing an own message),
 	// a viewer, a non-member or a blocked person may not.
@@ -179,5 +189,10 @@ func captionAllowances(allowed map[string]bool, role, transition string) {
 	// The switch follows the company role under a valid session; room
 	// changes do not touch it.
 	allowed["caption_settings"] = role == "admin" && !in(transition, "role_change", "role_change_relogin", "logout", "dm_logout", "company_departure", "account_suspension")
+	allowed["transcript_company"] = allowed["caption_settings"]
+	// The transcript is room content within the reader's history window (the
+	// actor agreed and had joined, so the participant rule holds). A company
+	// admin reads it whatever happens to their place in the room.
+	allowed["transcript_read"] = allowed["media"] || allowed["caption_settings"]
 	allowed["caption_cross_tenant"] = false
 }

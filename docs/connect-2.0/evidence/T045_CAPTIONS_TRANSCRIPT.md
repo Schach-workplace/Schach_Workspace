@@ -83,6 +83,10 @@ The display choice is kept per device and forgotten at sign-out (`caption_displa
 
 Outsiders get the uniform 404. Audit actions: `connect_call_captions_started`, `_consent`, `_ended`, `connect_call_caption_corrected`, `connect_call_transcript_deleted`, `connect_captions_setting`.
 
+## Read contract for T046 (E024)
+
+`backend/platform/transcript_contract.go` is the only way other code reads a transcript. A segment has a stable id, a revision, its session, call and occurrence, the speaker's user id, start and end, the text, the SHA-256 of that text, and the consent state. A withdrawn segment stays listed without text or hash, so a recap built on it can be recognised as stale. `transcriptStore` matches T046's `TranscriptSource`. `transcriptSourceChanged` is called in the same transaction as every correction, withdrawal, deletion and expiry.
+
 ## Configuration
 
 | Setting | Meaning |

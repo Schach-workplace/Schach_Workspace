@@ -144,6 +144,7 @@ type captionLiveKit struct {
 	mu      sync.Mutex
 	started []map[string]any
 	stopped []string
+	failing int // StopEgress calls still to refuse
 }
 
 func (l *captionLiveKit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -161,6 +162,11 @@ func (l *captionLiveKit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/StartTrackEgress"):
 		l.started = append(l.started, body)
 		_ = json.NewEncoder(w).Encode(map[string]any{"egress_id": "EG_captions"})
+	case strings.HasSuffix(r.URL.Path, "/ListEgress"):
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"egress_id": "EG_captions", "status": "EGRESS_ACTIVE"}}})
+	case strings.HasSuffix(r.URL.Path, "/StopEgress") && l.failing > 0:
+		l.failing--
+		w.WriteHeader(503)
 	case strings.HasSuffix(r.URL.Path, "/StopEgress"):
 		l.stopped = append(l.stopped, body["egress_id"].(string))
 		_ = json.NewEncoder(w).Encode(map[string]any{"egress_id": "EG_captions"})
@@ -171,7 +177,11 @@ func (l *captionLiveKit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func TestLiveKitCaptionAudioStreamsOneTrack(t *testing.T) {
 	s, _ := testServer(t)
-	provider := &captionLiveKit{}
+	// The first two stops fail: they are retried.
+	provider := &captionLiveKit{failing: 2}
+	previous := captionStopRetry
+	captionStopRetry = 10 * time.Millisecond
+	defer func() { captionStopRetry = previous }()
 	livekit := httptest.NewServer(provider)
 	defer livekit.Close()
 	app := httptest.NewServer(s)

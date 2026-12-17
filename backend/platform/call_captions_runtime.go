@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -20,10 +21,13 @@ import (
 //
 // Consent is enforced at every step: a stream is opened only for a person
 // with a current granted decision who is connected to the call; a withdrawal
-// cancels that speaker's context (the stream closes, the buffered audio is
-// cleared, a running transcription is killed); and the storing transaction
-// accepts an utterance only under the exact decision version it was captured
-// with.
+// closes the stream and clears the unfinished utterance; and an utterance
+// goes to the engine, and its text into the database, only if all of its
+// audio was captured while the person agreed (captionAdmitted). How long the
+// engine takes does not matter: capture times decide.
+//
+// Capture is never unsupervised: it ends by itself when the session was not
+// confirmed (tick) for captionLease, whatever keeps the ticks from running.
 //
 // Bounds: captionMaxSessions sessions per process, captionMaxSpeakers
 // speakers per session, captionMaxUtterance of audio per speaker buffer and
@@ -36,6 +40,7 @@ const (
 	captionUnclaimedLimit     = time.Minute
 	captionReopenDelay        = 3 * time.Second
 	captionTranscribeTimeout  = 45 * time.Second
+	captionTickTimeout        = 10 * time.Second
 	captionMaxSpeakers        = 32
 	captionQueue              = 32
 	defaultCaptionMaxSessions = 4
@@ -89,6 +94,9 @@ type captionRun struct {
 	cancel   context.CancelFunc
 	speakers map[string]*captionSpeaker // by user id; guarded by captionRuntime.mu
 	ending   bool
+	// confirmed is until when (Unix ns) capture may run without another
+	// successful tick.
+	confirmed atomic.Int64
 	// pending counts capture goroutines and utterances not settled yet.
 	pending sync.WaitGroup
 }
@@ -97,18 +105,24 @@ type captionSpeaker struct {
 	user, identity string
 	version        int64
 	ctx            context.Context
-	cancel         context.CancelFunc // revocation: everything held is dropped
+	cancel         context.CancelFunc // withdrawal: the unfinished utterance is dropped
 	flush          chan struct{}      // ordinary end: what was said is kept
 	flushed        bool
 	done           chan struct{}
 	endedAt        time.Time // when the capture goroutine ended
 }
 
+// captionUtterance was captured from at until end.
 type captionUtterance struct {
 	run     *captionRun
 	speaker *captionSpeaker
-	at      time.Time
+	at, end time.Time
 	pcm     []int16
+}
+
+func (run *captionRun) confirm() { run.confirmed.Store(time.Now().Add(captionLease).UnixNano()) }
+func (run *captionRun) supervised() bool {
+	return time.Now().UnixNano() < run.confirmed.Load()
 }
 
 func newCaptionRuntime(s *Server) *captionRuntime {
@@ -157,7 +171,10 @@ func (s *Server) runCaptionWorker(ctx context.Context) {
 	ticker := time.NewTicker(captionTick)
 	defer ticker.Stop()
 	for {
-		if e := s.captions.tick(ctx, time.Now().UTC()); e != nil && ctx.Err() == nil {
+		bounded, cancel := context.WithTimeout(ctx, captionTickTimeout)
+		e := s.captions.tick(bounded, time.Now().UTC())
+		cancel()
+		if e != nil && ctx.Err() == nil {
 			slog.Warn("caption tick failed", "error_class", workerErrorClass(e, "database"))
 		}
 		select {
@@ -235,13 +252,20 @@ func (c *captionRuntime) captionEndReason(tx *gorm.DB, call CommunicationCall, s
 	if !enabled {
 		return "company_disabled", nil
 	}
-	// The T044 rule without a session: still the host, still allowed here.
-	host, e := recordingHostAllowed(tx, call, ConnectCallRecording{CompanyID: session.CompanyID, ConversationID: session.ConversationID, RequestedBy: session.RequestedBy})
+	host, e := captionStarterAllowed(tx, call, session)
 	if e != nil {
 		return "", e
 	}
 	if !host {
 		return "host_lost_permission", nil
+	}
+	// Guests cannot consent yet, so captions do not run with one in the call.
+	guest, e := captionGuestInCall(tx, session.CompanyID, call.ID)
+	if e != nil {
+		return "", e
+	}
+	if guest {
+		return "guest_joined", nil
 	}
 	// No process captures it (no engine anywhere, or no capacity): the
 	// failure is explicit instead of captions that never appear.
@@ -331,6 +355,7 @@ func (c *captionRuntime) claim(ctx context.Context, now time.Time) error {
 		row.LeaseToken = token
 		run := &captionRun{session: row, room: call.Room, token: token, speakers: map[string]*captionSpeaker{}}
 		run.ctx, run.cancel = context.WithCancel(context.Background())
+		run.confirm()
 		c.mu.Lock()
 		// A run of an earlier lease of this session no longer counts.
 		if old := c.runs[row.ID]; old != nil {
@@ -427,6 +452,7 @@ func (c *captionRuntime) sync(ctx context.Context, run *captionRun, now time.Tim
 		c.stopSpeakers(run, false)
 		return e
 	}
+	run.confirm()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.runs[run.session.ID] != run || run.ending {
@@ -567,9 +593,19 @@ func (c *captionRuntime) capture(run *captionRun, sp *captionSpeaker) {
 		sp.endedAt = time.Now().UTC()
 		c.mu.Unlock()
 	}()
-	stream, e := c.s.opts.CaptionAudio.Open(sp.ctx, CaptionAudioRequest{Room: run.room, Identity: sp.identity, SessionID: run.session.ID})
+	// A stop while the source still opens ends the opening too.
+	opening, cancel := context.WithCancel(sp.ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-sp.flush:
+			cancel()
+		case <-opening.Done():
+		}
+	}()
+	stream, e := c.s.opts.CaptionAudio.Open(opening, CaptionAudioRequest{Room: run.room, Identity: sp.identity, SessionID: run.session.ID})
 	if e != nil {
-		if !errors.Is(e, errCaptionNoTrack) && sp.ctx.Err() == nil {
+		if !errors.Is(e, errCaptionNoTrack) && opening.Err() == nil {
 			slog.Warn("caption audio unavailable", "session", run.session.ID)
 		}
 		return
@@ -590,7 +626,7 @@ func (c *captionRuntime) capture(run *captionRun, sp *captionSpeaker) {
 			c.enqueue(run, sp, segmenter.finish())
 			return
 		case chunk, open := <-stream.Chunks():
-			if sp.ctx.Err() != nil {
+			if sp.ctx.Err() != nil || !run.supervised() {
 				clear(chunk.PCM)
 				return
 			}
@@ -604,6 +640,10 @@ func (c *captionRuntime) capture(run *captionRun, sp *captionSpeaker) {
 			}
 			clear(chunk.PCM)
 		case <-idle.C:
+			if !run.supervised() {
+				slog.Warn("caption capture stopped: its session was not confirmed", "session", run.session.ID)
+				return
+			}
 			if time.Since(heard) > captionSilence {
 				c.enqueue(run, sp, segmenter.finish())
 			}
@@ -616,7 +656,7 @@ func (c *captionRuntime) enqueue(run *captionRun, sp *captionSpeaker, audio *cap
 		return
 	}
 	run.pending.Add(1)
-	u := &captionUtterance{run: run, speaker: sp, at: audio.At, pcm: audio.PCM}
+	u := &captionUtterance{run: run, speaker: sp, at: audio.At, end: audio.End, pcm: audio.PCM}
 	select {
 	case c.queue <- u:
 	default:
@@ -636,14 +676,22 @@ func (c *captionRuntime) gap(run *captionRun) {
 
 func (c *captionRuntime) transcribe(u *captionUtterance) {
 	defer u.settle()
-	if u.speaker.ctx.Err() != nil {
+	ctx, cancel := context.WithTimeout(u.run.ctx, captionTranscribeTimeout)
+	defer cancel()
+	// Not even the local engine hears audio that may not be stored.
+	admitted, e := false, error(nil)
+	if ctx.Err() == nil {
+		_, admitted, e = captionAdmitted(c.s.db.WithContext(ctx), u, time.Now().UTC(), false)
+	}
+	if e != nil && ctx.Err() == nil {
+		slog.Warn("caption not checked", "session", u.run.session.ID, "error_class", workerErrorClass(e, "database"))
+		c.gap(u.run)
+	}
+	if e != nil || !admitted {
 		return
 	}
-	// Derived from the speaker: a withdrawal kills a running transcription.
-	ctx, cancel := context.WithTimeout(u.speaker.ctx, captionTranscribeTimeout)
-	defer cancel()
 	text, e := c.s.opts.CaptionEngine.Transcribe(ctx, CaptionAudio{PCM: u.pcm, Language: u.run.session.Language})
-	if u.speaker.ctx.Err() != nil {
+	if u.run.ctx.Err() != nil {
 		return
 	}
 	if e != nil {
@@ -669,41 +717,67 @@ func (c *captionRuntime) transcribe(u *captionUtterance) {
 	}
 }
 
+// captionAdmitted decides whether an utterance may be transcribed and
+// stored: this process still holds the session's lease, the session runs (or
+// ended ordinarily a moment ago, after the audio), the company allows
+// captions, and the speaker agreed during the whole utterance. After a
+// withdrawal only audio that ended before it counts, also when the person
+// has agreed again since; a decision older than that is refused.
+func captionAdmitted(tx *gorm.DB, u *captionUtterance, now time.Time, lock bool) (ConnectCaptionSession, bool, error) {
+	var session ConnectCaptionSession
+	var consent ConnectCaptionConsent
+	q := tx
+	if lock {
+		q = lockCommunicationRow(tx, "UPDATE")
+	}
+	if e := q.First(&session, "id=?", u.run.session.ID).Error; e != nil {
+		return session, false, e
+	}
+	if session.LeaseToken != u.run.token {
+		return session, false, nil
+	}
+	drains := session.State == captionEnded && in(session.Reason, captionDrainReasons...) && session.EndedAt != nil &&
+		u.at.Before(*session.EndedAt) && !u.end.After(session.EndedAt.Add(captionEndSlack)) && now.Sub(*session.EndedAt) < captionDrainWindow
+	if session.State != captionActive && !drains {
+		return session, false, nil
+	}
+	if enabled, e := captionsEnabled(tx, session.CompanyID); e != nil || !enabled {
+		return session, false, e
+	}
+	if e := tx.Limit(1).Find(&consent, "session_id=? AND user_id=?", session.ID, u.speaker.user).Error; e != nil {
+		return session, false, e
+	}
+	if consent.Version == u.speaker.version {
+		return session, consent.Decision == transcriptConsentGranted, nil
+	}
+	// Decisions alternate, so WithdrawnAt ended this utterance's agreement
+	// only when at most one withdrawal and one new agreement followed it.
+	newer := consent.Version - u.speaker.version
+	return session, (newer == 1 || newer == 2) && consent.WithdrawnAt != nil && !u.end.After(*consent.WithdrawnAt), nil
+}
+
 // store writes one caption. Everything that could have changed since the
 // audio was captured is re-checked under the session row lock (which a
-// withdrawal and an end take too): the lease, the session state, the company
-// switch and the speaker's decision version. It returns 0 when the text must
-// not be stored.
+// withdrawal, an end and a deletion take too). It returns 0 when the text
+// must not be stored.
 func (c *captionRuntime) store(u *captionUtterance, text CaptionText, now time.Time) (int64, error) {
 	sequence := int64(0)
 	ctx, cancel := workerFinishContext(context.Background())
 	defer cancel()
 	e := c.s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var session ConnectCaptionSession
-		if e := lockCommunicationRow(tx, "UPDATE").First(&session, "id=?", u.run.session.ID).Error; e != nil {
+		session, admitted, e := captionAdmitted(tx, u, now, true)
+		if e != nil || !admitted {
 			return e
 		}
-		if session.LeaseToken != u.run.token {
-			return nil
+		// The end counts from the utterance's real end, so gaps in the stream
+		// never make speech look older than it is.
+		spoken := u.at.Add(time.Duration(text.EndMS) * time.Millisecond)
+		if rest := lengthOf(len(u.pcm)) - time.Duration(text.EndMS)*time.Millisecond; len(u.pcm) > 0 && u.end.Add(-rest).After(spoken) {
+			spoken = u.end.Add(-rest)
 		}
-		drains := session.State == captionEnded && in(session.Reason, captionDrainReasons...) && session.EndedAt != nil && u.at.Before(*session.EndedAt) && now.Sub(*session.EndedAt) < captionDrainWindow
-		if session.State != captionActive && !drains {
-			return nil
-		}
-		if enabled, e := captionsEnabled(tx, session.CompanyID); e != nil || !enabled {
-			return e
-		}
-		var consent ConnectCaptionConsent
-		if e := tx.Limit(1).Find(&consent, "session_id=? AND user_id=?", session.ID, u.speaker.user).Error; e != nil {
-			return e
-		}
-		if consent.Decision != transcriptConsentGranted || consent.Version != u.speaker.version {
-			return nil
-		}
-		offset := max(u.at.Sub(session.StartedAt).Milliseconds(), 0)
-		start := offset + max(text.StartMS, 0)
-		row := ConnectCaptionSegment{ID: newID("seg"), CompanyID: session.CompanyID, SessionID: session.ID, Sequence: session.LastSequence + 1, SpeakerID: u.speaker.user, ConsentVersion: consent.Version, ConsentState: transcriptConsentGranted,
-			StartMS: start, EndMS: max(offset+text.EndMS, start), Language: text.Language, Revision: 1, Text: text.Text, TextHash: transcriptTextHash(text.Text), CreatedAt: now, UpdatedAt: now}
+		start := max(u.at.Sub(session.StartedAt).Milliseconds()+max(text.StartMS, 0), 0)
+		row := ConnectCaptionSegment{ID: newID("seg"), CompanyID: session.CompanyID, SessionID: session.ID, Sequence: session.LastSequence + 1, SpeakerID: u.speaker.user, ConsentVersion: u.speaker.version, ConsentState: transcriptConsentGranted,
+			StartMS: start, EndMS: max(spoken.Sub(session.StartedAt).Milliseconds(), start), Language: text.Language, Revision: 1, Text: text.Text, TextHash: transcriptTextHash(text.Text), CreatedAt: now, UpdatedAt: now}
 		if e := tx.Create(&row).Error; e != nil {
 			return e
 		}

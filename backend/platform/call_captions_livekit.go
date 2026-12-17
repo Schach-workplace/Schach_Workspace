@@ -31,7 +31,11 @@ const (
 	captionConnectLimit = 20 * time.Second
 	captionStreamChunks = 64
 	captionFrameLimit   = 64 << 10
+	captionStopAttempts = 6
 )
+
+// captionStopRetry is the first wait between attempts to stop an egress.
+var captionStopRetry = time.Second
 
 type liveKitCaptionAudio struct {
 	// provider is used only for its LiveKit room service client.
@@ -92,13 +96,24 @@ func (s *liveKitCaptionStream) Close() {
 	}
 }
 
-// stop ends the egress. If the provider cannot be reached the egress still
-// ends by itself: its socket is closed and its address is no longer valid.
+// stop ends the egress, retrying while the provider does not answer. Its
+// audio is refused either way: the socket is closed and the address is no
+// longer valid, and a track egress whose socket is gone ends by itself.
 func (a *liveKitCaptionAudio) stop(id string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if e := a.egress.Stop(ctx, id); e != nil {
-		slog.Warn("caption egress not stopped; its stream is closed")
+	wait := captionStopRetry
+	for attempt := 1; ; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		e := a.egress.Stop(ctx, id)
+		cancel()
+		if e == nil {
+			return
+		}
+		if attempt == captionStopAttempts {
+			slog.Error("caption egress not stopped; its stream is closed and its address refused", "attempts", attempt)
+			return
+		}
+		time.Sleep(wait)
+		wait *= 2
 	}
 }
 

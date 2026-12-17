@@ -149,6 +149,20 @@ it('lets the host turn captions on in a language the engine supports', async () 
   expect(sent(CAPTIONS)).toEqual([{ retryKey: expect.any(String), language: 'hi' }]);
 });
 
+it('shows captions that started although the realtime hint was lost', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    room();
+    await waitFor(() => expect(request).toHaveBeenCalled());
+    expect(screen.queryByRole('log')).toBeNull();
+    status = { ...status, session: session({ myConsent: 'pending' }) };
+    await act(async () => void (await vi.advanceTimersByTimeAsync(11_000)));
+    expect(await screen.findByRole('region', { name: 'Caption what you say?' })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('offers nothing when captions are unavailable or the server has none', async () => {
   status = { ...status, available: false };
   const view = room();
@@ -160,8 +174,8 @@ it('offers nothing when captions are unavailable or the server has none', async 
   expect(screen.queryByRole('button', { name: /captions/i })).toBeNull();
 });
 
-it('reads, corrects and withdraws from a transcript', async () => {
-  const transcript = { id: 'cap_1', callId: 'call', startedAt: '2026-12-17T10:00:00Z', expiresAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), complete: true, canWithdraw: true, gaps: 1 };
+it('reads, corrects and deletes a transcript', async () => {
+  const transcript = { id: 'cap_1', callId: 'call', startedAt: '2026-12-17T10:00:00Z', expiresAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), complete: true, canDelete: true, gaps: 1 };
   let segments = [
     { segmentId: 'seg_1', sequence: 1, revision: 1, speakerName: 'Asha', startMs: 65_000, language: 'en', text: 'Bud jet', consentState: 'granted', canCorrect: true },
     { segmentId: 'seg_2', sequence: 2, revision: 1, speakerName: 'Ben', startMs: 70_000, text: 'leaked', consentState: 'withdrawn' },
@@ -172,7 +186,7 @@ it('reads, corrects and withdraws from a transcript', async () => {
     segments = [{ ...segments[0], text: body.text, revision: 2, originalText: 'Bud jet', editedByName: 'Asha' }, segments[1]];
     return {};
   };
-  routes[`POST ${CAPTIONS}/consent`] = () => ({});
+  routes['DELETE /companies/c1/transcripts/cap_1'] = () => ({ ok: true });
   render(<CallTranscripts conversation="room" api={webCaptionApi('c1')} />);
   fireEvent.click(await screen.findByRole('button', { name: /Open transcript from/ }));
   const list = await screen.findByRole('list', { name: 'Transcript' });
@@ -188,11 +202,12 @@ it('reads, corrects and withdraws from a transcript', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save correction' }));
   await screen.findByText('Corrected by Asha');
   expect(sent('/companies/c1/transcripts/cap_1/segments/seg_1/corrections')).toEqual([{ revision: 1, text: 'Budget' }]);
-  fireEvent.click(screen.getByRole('button', { name: 'Withdraw my consent' }));
-  expect(sent(`${CAPTIONS}/consent`)).toEqual([]);
-  fireEvent.click(screen.getByRole('button', { name: 'Withdraw consent' }));
+  const deleted = () => request.mock.calls.filter(([, o]) => o?.method === 'DELETE').length;
+  fireEvent.click(screen.getByRole('button', { name: 'Delete transcript' }));
+  expect(deleted()).toBe(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
   await waitFor(() => expect(screen.queryByRole('list', { name: 'Transcript' })).toBeNull());
-  expect(sent(`${CAPTIONS}/consent`)).toEqual([{ sessionId: 'cap_1', decision: 'declined' }]);
+  expect(deleted()).toBe(1);
 });
 
 it('shows the company switch only to its administrators', async () => {
@@ -209,4 +224,17 @@ it('shows the company switch only to its administrators', async () => {
   expect(box.checked).toBe(true);
   fireEvent.click(box);
   await waitFor(() => expect(enabled).toBe(false));
+});
+
+it('lists and opens every company transcript for an admin, and says reads are recorded', async () => {
+  const row = { id: 'cap_9', callId: 'call', startedAt: '2026-12-17T10:00:00Z', expiresAt: new Date(Date.now() + 86_400_000).toISOString(), complete: true, access: 'admin', roomTitle: 'Finance', meetingTitle: 'Budget' };
+  routes['GET /companies/c1/conversations/room/transcripts'] = () => ({ transcripts: [] });
+  routes['GET /companies/c1/caption-settings'] = () => ({ enabled: true, configured: true });
+  routes['GET /companies/c1/transcripts'] = () => ({ transcripts: [row] });
+  routes['GET /companies/c1/transcripts/cap_9'] = () => ({ transcript: row, segments: [], next: 0 });
+  render(<CallTranscripts conversation="room" api={webCaptionApi('c1')} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'All company transcripts' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Open transcript of Budget from/ }));
+  expect(await screen.findByText(/You read this as a company admin, and that is recorded/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Delete transcript' })).toBeNull();
 });

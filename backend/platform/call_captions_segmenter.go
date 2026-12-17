@@ -20,14 +20,17 @@ const (
 	captionSpeechPower = 330 * 330
 )
 
-// captionSpeech is one utterance; At is when its first sample was captured.
+// captionSpeech is one utterance, captured from At until End. End is never
+// earlier than the last sample really was: a stream with small gaps holds
+// fewer samples than the time it spans.
 type captionSpeech struct {
-	At  time.Time
-	PCM []int16
+	At, End time.Time
+	PCM     []int16
 }
 
 type captionSegmenter struct {
 	at      time.Time // capture time of buffer[0]
+	end     time.Time // capture time after the last sample
 	buffer  []int16
 	scanned int // samples already classified
 	speech  int // frames of speech in the buffer
@@ -48,7 +51,7 @@ func (g *captionSegmenter) discard() {
 func (g *captionSegmenter) finish() *captionSpeech {
 	var out *captionSpeech
 	if g.speech*captionFrame >= samplesOf(captionMinSpeech) {
-		out = &captionSpeech{At: g.at, PCM: append([]int16(nil), g.buffer...)}
+		out = &captionSpeech{At: g.at, End: g.end, PCM: append([]int16(nil), g.buffer...)}
 	}
 	g.discard()
 	return out
@@ -59,7 +62,7 @@ func (g *captionSegmenter) push(chunk CaptionChunk) []captionSpeech {
 	if len(chunk.PCM) == 0 {
 		return out
 	}
-	if len(g.buffer) > 0 && chunk.At.Sub(g.at.Add(lengthOf(len(g.buffer)))) > captionSkip {
+	if len(g.buffer) > 0 && chunk.At.Sub(g.end) > captionSkip {
 		if u := g.finish(); u != nil {
 			out = append(out, *u)
 		}
@@ -67,12 +70,17 @@ func (g *captionSegmenter) push(chunk CaptionChunk) []captionSpeech {
 	for offset := 0; offset < len(chunk.PCM); {
 		if len(g.buffer) == 0 {
 			g.at = chunk.At.Add(lengthOf(offset))
+			g.end = g.at
 		}
 		// One frame at a time, so the buffer never exceeds its bound however
 		// large the chunk is.
 		n := min(captionFrame-(len(g.buffer)-g.scanned), len(chunk.PCM)-offset)
 		g.buffer = append(g.buffer, chunk.PCM[offset:offset+n]...)
 		offset += n
+		g.end = g.end.Add(lengthOf(n))
+		if real := chunk.At.Add(lengthOf(offset)); real.After(g.end) {
+			g.end = real
+		}
 		if len(g.buffer)-g.scanned < captionFrame {
 			continue
 		}

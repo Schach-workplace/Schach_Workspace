@@ -11,7 +11,7 @@ import (
 )
 
 // T045.03 and T045.04: reading, correcting, deleting and expiring
-// transcripts. The access rule is transcriptViewer (transcript_contract.go).
+// transcripts. The access rule is transcriptAccess (transcript_contract.go).
 
 const transcriptPage = 200
 
@@ -28,49 +28,77 @@ type transcriptView struct {
 	EndedAt        *time.Time `json:"endedAt"`
 	ExpiresAt      *time.Time `json:"expiresAt"`
 	// Gaps counts utterances that were heard but could not be transcribed.
-	Gaps        int64 `json:"gaps"`
-	CanDelete   bool  `json:"canDelete"`
-	CanWithdraw bool  `json:"canWithdraw"`
+	Gaps      int64 `json:"gaps"`
+	CanDelete bool  `json:"canDelete"`
+	// Access is participant, or admin: this reader's reads are recorded.
+	Access string `json:"access"`
+	// Only in the company list, for rooms an admin may not know.
+	RoomTitle    string `json:"roomTitle,omitempty"`
+	MeetingTitle string `json:"meetingTitle,omitempty"`
 }
 
-func viewTranscript(tx *gorm.DB, session ConnectCaptionSession, viewer string) (transcriptView, error) {
-	var consented int64
-	if e := tx.Model(&ConnectCaptionConsent{}).Where("session_id=? AND user_id=? AND decision=?", session.ID, viewer, transcriptConsentGranted).Count(&consented).Error; e != nil {
-		return transcriptView{}, e
-	}
+func viewTranscript(session ConnectCaptionSession, viewer, access string) transcriptView {
 	return transcriptView{ID: session.ID, CallID: session.CallID, ConversationID: session.ConversationID, OccurrenceID: session.OccurrenceID, State: session.State, Complete: transcriptComplete(session), Revision: session.Revision,
 		RequestedBy: session.RequestedBy, StartedAt: session.StartedAt, EndedAt: session.EndedAt, ExpiresAt: session.ExpiresAt, Gaps: session.Gaps,
-		CanDelete: session.RequestedBy == viewer && session.State == captionEnded, CanWithdraw: consented > 0}, nil
+		CanDelete: access == transcriptAccessParticipant && session.RequestedBy == viewer && session.State == captionEnded, Access: access}
 }
+
+// transcriptListLimit bounds both lists; the access filter applies before it.
+const transcriptListLimit = 50
 
 // listTranscripts is GET /conversations/{id}/transcripts: the transcripts of
 // the room the reader may see, newest first; ?occurrence= narrows to one
-// meeting occurrence.
+// meeting occurrence. A company admin sees all of them.
 func (s *Server) listTranscripts(w http.ResponseWriter, r *http.Request) error {
 	out := []transcriptView{}
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		q := tx.Where("company_id=? AND conversation_id=? AND state=? AND history_sequence>=?", a.CompanyID, a.Conversation.ID, captionEnded, a.HistoryFromSequence)
+		q := tx.Where("company_id=? AND conversation_id=?", a.CompanyID, a.Conversation.ID)
 		if occurrence := r.URL.Query().Get("occurrence"); occurrence != "" {
 			q = q.Where("occurrence_id=?", occurrence)
 		}
-		var rows []ConnectCaptionSession
-		if e := q.Order("started_at DESC, id").Limit(50).Find(&rows).Error; e != nil {
+		if !captionAdminReader(a) {
+			filter, args := captionReaderSQL(a)
+			q = q.Where("history_sequence>=?", a.HistoryFromSequence).Where(filter, args...)
+		}
+		var e error
+		out, e = transcriptViews(tx, a, q)
+		return e
+	})
+	if e != nil {
+		return e
+	}
+	return respond(w, 200, map[string]any{"transcripts": out})
+}
+
+// listCompanyTranscripts is GET /companies/{cid}/transcripts: every
+// transcript of the company for its admins, also of rooms and calls they
+// were not in. It names them; their text is read, and audited, one by one.
+func (s *Server) listCompanyTranscripts(w http.ResponseWriter, r *http.Request) error {
+	out := []transcriptView{}
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		if !captionAdminReader(a) {
+			return denied()
+		}
+		var e error
+		if out, e = transcriptViews(tx, a, tx.Where("company_id=?", a.CompanyID)); e != nil {
 			return e
 		}
-		now := time.Now().UTC()
-		for _, session := range rows {
-			allowed, e := transcriptViewer(tx, a, session, now)
-			if e != nil {
+		for i := range out {
+			titles := []string{}
+			if e := tx.Model(&Conversation{}).Where("company_id=? AND id=?", a.CompanyID, out[i].ConversationID).Pluck("title", &titles).Error; e != nil {
 				return e
 			}
-			if !allowed {
-				continue
+			if len(titles) > 0 {
+				out[i].RoomTitle = titles[0]
 			}
-			view, e := viewTranscript(tx, session, a.UserID)
-			if e != nil {
+			titles = []string{}
+			if e := tx.Model(&ConnectMeeting{}).Joins("JOIN connect_meeting_occurrences o ON o.company_id=connect_meetings.company_id AND o.meeting_id=connect_meetings.id").
+				Where("o.company_id=? AND o.id=?", a.CompanyID, out[i].OccurrenceID).Limit(1).Pluck("connect_meetings.title", &titles).Error; e != nil {
 				return e
 			}
-			out = append(out, view)
+			if len(titles) > 0 {
+				out[i].MeetingTitle = titles[0]
+			}
 		}
 		return nil
 	})
@@ -78,6 +106,25 @@ func (s *Server) listTranscripts(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	return respond(w, 200, map[string]any{"transcripts": out})
+}
+
+func transcriptViews(tx *gorm.DB, a *conversationScope, q *gorm.DB) ([]transcriptView, error) {
+	now := time.Now().UTC()
+	var rows []ConnectCaptionSession
+	if e := q.Where("state=? AND expires_at>?", captionEnded, now).Order("started_at DESC, id").Limit(transcriptListLimit).Find(&rows).Error; e != nil {
+		return nil, e
+	}
+	out := []transcriptView{}
+	for _, session := range rows {
+		access, e := transcriptAccess(tx, a, session, now)
+		if e != nil {
+			return nil, e
+		}
+		if access != "" {
+			out = append(out, viewTranscript(session, a.UserID, access))
+		}
+	}
+	return out, nil
 }
 
 // transcriptRoomScope resolves the room of /transcripts/{tid} routes so the
@@ -108,6 +155,26 @@ type transcriptLine struct {
 	CanCorrect   bool   `json:"canCorrect"`
 }
 
+// withTranscriptRead runs fn with the reader's scope of the transcript's
+// room or, for a company admin without access to that room, with their
+// company scope. Everyone else gets the room's own refusal.
+func (s *Server) withTranscriptRead(r *http.Request, fn func(*gorm.DB, *conversationScope) error) error {
+	e := s.withCommunicationRead(r, fn)
+	var refused *apiError
+	if !errors.As(e, &refused) || refused.Status != 403 && refused.Status != 404 {
+		return e
+	}
+	room := r.PathValue("id")
+	r.SetPathValue("id", "")
+	defer r.SetPathValue("id", room)
+	return s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		if !captionAdminReader(a) {
+			return refused
+		}
+		return fn(tx, a)
+	})
+}
+
 func mayCorrect(a *conversationScope, session ConnectCaptionSession, row ConnectCaptionSegment) bool {
 	return a.canParticipate() && (row.SpeakerID == a.UserID || session.RequestedBy == a.UserID)
 }
@@ -125,16 +192,15 @@ func (s *Server) getTranscript(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	var view transcriptView
+	var scope *conversationScope
 	lines := []transcriptLine{}
 	next := int64(0)
-	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		session, e := readableTranscript(tx, a, id)
+	e = s.withTranscriptRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		session, access, e := accessibleTranscript(tx, a, id)
 		if e != nil {
 			return e
 		}
-		if view, e = viewTranscript(tx, session, a.UserID); e != nil {
-			return e
-		}
+		view, scope = viewTranscript(session, a.UserID, access), a
 		var rows []ConnectCaptionSegment
 		if e := tx.Where("company_id=? AND session_id=? AND sequence>?", a.CompanyID, session.ID, after).Order("sequence").Limit(transcriptPage + 1).Find(&rows).Error; e != nil {
 			return e
@@ -163,7 +229,7 @@ func (s *Server) getTranscript(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		for _, row := range rows {
-			line := transcriptLine{TranscriptSegment: transcriptSegment(session, row), SpeakerName: a.companyUsers[row.SpeakerID].Name, CanCorrect: row.ConsentState == transcriptConsentGranted && mayCorrect(a, session, row)}
+			line := transcriptLine{TranscriptSegment: transcriptSegment(session, row), SpeakerName: a.companyUsers[row.SpeakerID].Name, CanCorrect: access == transcriptAccessParticipant && row.ConsentState == transcriptConsentGranted && mayCorrect(a, session, row)}
 			if revisions := history[row.ID]; len(revisions) > 1 {
 				last := revisions[len(revisions)-1]
 				line.OriginalText, line.EditedBy, line.EditedByName = revisions[0].Text, last.EditorID, a.companyUsers[last.EditorID].Name
@@ -173,6 +239,11 @@ func (s *Server) getTranscript(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	})
 	if e != nil {
+		return e
+	}
+	// An admin's read is recorded (every page) before any text is sent; the
+	// read above ran in a read-only snapshot.
+	if e := s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error { return auditTranscriptRead(tx, scope, id) }); e != nil {
 		return e
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
@@ -200,9 +271,12 @@ func (s *Server) correctTranscript(w http.ResponseWriter, r *http.Request) error
 	}
 	var out TranscriptSegment
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		session, e := readableTranscript(tx, a, id)
+		session, access, e := accessibleTranscript(tx, a, id)
 		if e != nil {
 			return e
+		}
+		if access != transcriptAccessParticipant {
+			return denied() // an admin's access is for reading only
 		}
 		if e := lockCommunicationRow(tx, "UPDATE").First(&session, "id=?", session.ID).Error; e != nil {
 			return e
@@ -291,9 +365,12 @@ func (s *Server) deleteTranscript(w http.ResponseWriter, r *http.Request) error 
 		return e
 	}
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		session, e := readableTranscript(tx, a, id)
+		session, access, e := accessibleTranscript(tx, a, id)
 		if e != nil {
 			return e
+		}
+		if access != transcriptAccessParticipant {
+			return denied() // an admin's access is for reading only
 		}
 		if session.RequestedBy != a.UserID {
 			return denied()

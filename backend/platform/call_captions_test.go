@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,22 +24,52 @@ import (
 type fakeCaptionAudio struct {
 	mu      sync.Mutex
 	opened  []string
-	streams map[string]*fakeCaptionStream // by identity
+	streams map[string]*fakeCaptionStream // open streams by identity
+	opening chan struct{}                 // when set, Open reports here and waits until it is cancelled
 }
 
 type fakeCaptionStream struct {
-	chunks chan CaptionChunk
-	once   sync.Once
-	closed chan struct{}
+	source   *fakeCaptionAudio
+	identity string
+	chunks   chan CaptionChunk
+	once     sync.Once
+	closed   chan struct{}
 }
 
 func (s *fakeCaptionStream) Chunks() <-chan CaptionChunk { return s.chunks }
-func (s *fakeCaptionStream) Close()                      { s.once.Do(func() { close(s.closed) }) }
 
-func (a *fakeCaptionAudio) Open(_ context.Context, request CaptionAudioRequest) (CaptionAudioStream, error) {
+// Close also forgets the stream, so a test can never speak into the closed
+// stream of an earlier session of the same person.
+func (s *fakeCaptionStream) Close() {
+	s.once.Do(func() {
+		s.source.mu.Lock()
+		if s.source.streams[s.identity] == s {
+			delete(s.source.streams, s.identity)
+		}
+		s.source.mu.Unlock()
+		close(s.closed)
+	})
+}
+
+// open reports whether the capture still runs.
+func (s *fakeCaptionStream) open() bool {
+	select {
+	case <-s.closed:
+		return false
+	default:
+		return true
+	}
+}
+
+func (a *fakeCaptionAudio) Open(ctx context.Context, request CaptionAudioRequest) (CaptionAudioStream, error) {
+	if a.opening != nil {
+		a.opening <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	stream := &fakeCaptionStream{chunks: make(chan CaptionChunk, 64), closed: make(chan struct{})}
+	stream := &fakeCaptionStream{source: a, identity: request.Identity, chunks: make(chan CaptionChunk, 64), closed: make(chan struct{})}
 	a.opened = append(a.opened, request.Identity)
 	a.streams[request.Identity] = stream
 	return stream, nil
@@ -149,7 +180,18 @@ func (f *captionFixture) join(c *http.Cookie, device string) {
 
 func (f *captionFixture) startCaptions() string {
 	f.t.Helper()
-	return financeOK(f.t, f.s, "POST", f.root+"/calls/"+f.call+"/captions", map[string]any{"retryKey": newID("rk")}, f.ownerC)["session"].(map[string]any)["id"].(string)
+	id := financeOK(f.t, f.s, "POST", f.root+"/calls/"+f.call+"/captions", map[string]any{"retryKey": newID("rk")}, f.ownerC)["session"].(map[string]any)["id"].(string)
+	// The session started a while ago, so spoken audio lies within it.
+	if e := f.s.db.Model(&ConnectCaptionSession{}).Where("id=?", id).Update("started_at", time.Now().UTC().Add(-30*time.Second)).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	return id
+}
+
+// heardNow is audio whose last sample was captured just now, as a real
+// source delivers it.
+func heardNow(pcm []int16) CaptionChunk {
+	return CaptionChunk{At: time.Now().UTC().Add(-lengthOf(len(pcm))), PCM: pcm}
 }
 
 func (f *captionFixture) decide(c *http.Cookie, session, decision string) (int, map[string]any) {
@@ -190,7 +232,7 @@ func (f *captionFixture) say(user string, amplitude int16) {
 	f.t.Helper()
 	identity := f.identity(user)
 	eventually(f.t, "stream of "+user, func() bool { return f.audio.stream(identity) != nil })
-	f.audio.stream(identity).chunks <- CaptionChunk{At: time.Now().UTC(), PCM: append(tone(amplitude, time.Second), make([]int16, samplesOf(captionSilence+100*time.Millisecond))...)}
+	f.audio.stream(identity).chunks <- heardNow(append(tone(amplitude, time.Second), make([]int16, samplesOf(captionSilence+100*time.Millisecond))...))
 }
 
 func (f *captionFixture) segments(session string) []ConnectCaptionSegment {
@@ -523,129 +565,408 @@ func TestCaptionStartRules(t *testing.T) {
 	}
 }
 
-// Withdrawn consent stops capture at once: the stream closes before the
-// answer, a running transcription is dropped, the stored words are withheld
-// from everyone, and agreeing again does not bring them back.
-func TestCaptionWithdrawalStopsCaptureAndWithholdsText(t *testing.T) {
+// A withdrawal cuts by capture time (product owner, 2026-12-17): capture
+// stops before the answer, the sentence being spoken is dropped whole, and
+// what was said before stays, also when the engine is slow to answer.
+func TestCaptionWithdrawalCutsByCaptureTime(t *testing.T) {
 	f := newCaptionFixture(t)
+	changes := recordTranscriptChanges(t)
 	id := f.startCaptions()
 	f.decide(f.memberC, id, "granted")
 	f.tick()
 	f.say(f.member, 2000)
-	stored := f.waitSegments(id, 1)[0]
-	usable := func() bool {
-		snapshot, reason, e := transcriptStore{}.Current(f.s.db, f.cid, id)
-		if e != nil || reason != "" || len(snapshot.Segments) == 0 || snapshot.Segments[0].SegmentID != stored.ID {
-			t.Fatalf("current %+v %q %v", snapshot, reason, e)
-		}
-		source := snapshot.Segments[0]
-		return source.ConsentState == "granted" && source.TextHash == stored.TextHash && source.Text == stored.Text
-	}
-	if !usable() {
-		t.Fatal("a fresh source is not usable")
-	}
-	changes := recordTranscriptChanges(t)
+	first := f.waitSegments(id, 1)[0]
+	// A finished sentence is with a slow engine, and the next one is half
+	// said, when the person withdraws.
 	f.engine.mu.Lock()
 	f.engine.block, f.engine.busy = make(chan struct{}), make(chan struct{}, 4)
 	f.engine.mu.Unlock()
 	f.say(f.member, 3000)
 	<-f.engine.busy
 	stream := f.audio.stream(f.identity(f.member))
+	stream.chunks <- heardNow(tone(3500, 2*time.Second))
+	eventually(t, "half a sentence heard", func() bool { return len(stream.chunks) == 0 })
 	if st, b := f.decide(f.memberC, id, "declined"); st != 200 || b["session"].(map[string]any)["myConsent"] != "declined" {
 		t.Fatal(st, b)
 	}
-	select {
-	case <-stream.closed:
-	default:
+	if stream.open() {
 		t.Fatal("the stream was still open when the withdrawal was answered")
 	}
 	f.engine.mu.Lock()
 	close(f.engine.block)
 	f.engine.block, f.engine.busy = nil, nil
 	f.engine.mu.Unlock()
-	if usable() || !slices.Equal(*changes, []string{"consent_withdrawn:" + stored.ID}) {
-		t.Fatalf("a withdrawn source is still usable, changes %v", *changes)
+	rows := f.waitSegments(id, 2)
+	for _, row := range rows {
+		if row.ConsentState != "granted" || row.Text == "" {
+			t.Fatalf("text from before the withdrawal was lost: %+v", row)
+		}
 	}
-	st, b := f.transcript(id, f.ownerC)
-	line := asList(b["segments"])[0].(map[string]any)
-	if st != 200 || line["text"] != "" || line["textHash"] != "" || line["consentState"] != "withdrawn" {
-		t.Fatalf("withheld line %v", line)
+	if rows[1].Text != "words 3000" || slices.Contains(f.engine.amplitudes(), 3500) {
+		t.Fatalf("rows %+v, engine heard %v", rows, f.engine.amplitudes())
+	}
+	// Kept text is unchanged and still current, so nothing made from it is
+	// told that it is stale.
+	snapshot, reason, e := transcriptStore{}.Current(f.s.db, f.cid, id)
+	if len(*changes) != 0 || e != nil || reason != "" || snapshot.Segments[0].SegmentID != first.ID || snapshot.Segments[0].ConsentState != "granted" || snapshot.Segments[0].TextHash != first.TextHash {
+		t.Fatalf("kept text: changes %v, current %+v %q %v", *changes, snapshot, reason, e)
+	}
+	// Others still read the earlier part; the person who withdrew does not.
+	if st, b := f.transcript(id, f.ownerC); st != 200 || len(asList(b["segments"])) != 2 {
+		t.Fatalf("transcript after the withdrawal %d %v", st, b)
 	}
 	if st, _ := f.transcript(id, f.memberC); st != 404 {
 		t.Fatalf("a person who withdrew reads the transcript: %d", st)
 	}
-	if lines := asList(f.status(f.ownerC)["captions"]); len(lines) != 0 {
-		t.Fatalf("live view after withdrawal %v", lines)
-	}
-	// Agreeing again captures new speech only.
-	if st, _ := f.decide(f.memberC, id, "granted"); st != 200 {
-		t.Fatal(st)
-	}
+	// While declined nothing opens; agreeing again captures new speech only.
 	f.tick()
-	eventually(t, "a new stream", func() bool { return f.audio.stream(f.identity(f.member)) != stream })
+	if f.audio.stream(f.identity(f.member)) != nil {
+		t.Fatal("captured after the withdrawal")
+	}
+	f.decide(f.memberC, id, "granted")
+	f.tick()
 	f.say(f.member, 4000)
-	rows := f.waitSegments(id, 2)
-	if len(rows) != 2 || rows[0].ConsentState != "withdrawn" || rows[1].Text != "words 4000" || rows[1].ConsentVersion != 3 {
+	if rows := f.waitSegments(id, 3); len(rows) != 3 || rows[2].Text != "words 4000" || rows[2].ConsentVersion != 3 {
 		t.Fatalf("after agreeing again %+v", rows)
 	}
-	// Withdrawing still works after the captions ended.
 	f.stopCaptions(id)
-	if st, _ := f.decide(f.memberC, id, "declined"); st != 200 {
-		t.Fatal(st)
-	}
-	if rows := f.segments(id); rows[1].ConsentState != "withdrawn" {
-		t.Fatalf("after the end %+v", rows[1])
-	}
-	if st, b := f.decide(f.memberC, id, "granted"); st != 409 || errorCode(b) != "captions_not_active" {
-		t.Fatalf("granting an ended session %d %v", st, b)
+	if st, b := f.decide(f.memberC, id, "declined"); st != 409 || errorCode(b) != "captions_not_active" {
+		t.Fatalf("deciding after the end %d %v", st, b)
 	}
 }
 
-// An utterance captured under an earlier decision can never be stored, also
-// when the process that holds it never heard of the withdrawal.
-func TestCaptionStoreRechecksConsentLeaseAndState(t *testing.T) {
+// Audio another process still captured after a withdrawal never reaches the
+// engine or the database, whenever it is processed; only audio that ended
+// before the withdrawal does.
+func TestCaptionAdmissionUsesCaptureTimes(t *testing.T) {
 	f := newCaptionFixture(t)
 	id := f.startCaptions()
-	if e := f.s.db.Model(&ConnectCaptionSession{}).Where("id=?", id).Update("lease_token", "mine").Error; e != nil {
+	if e := f.s.db.Model(&ConnectCaptionSession{}).Where("id=?", id).Updates(map[string]any{"lease_token": "mine", "lease_until": time.Now().UTC().Add(time.Hour)}).Error; e != nil {
 		t.Fatal(e)
 	}
-	utterance := func(token, user string, version int64) *captionUtterance {
-		return &captionUtterance{run: &captionRun{session: f.session(id), token: token}, speaker: &captionSpeaker{user: user, version: version}, at: time.Now().UTC()}
+	run := &captionRun{session: f.session(id), token: "mine", speakers: map[string]*captionSpeaker{}}
+	run.ctx, run.cancel = context.WithCancel(t.Context())
+	defer run.cancel()
+	said := func(user string, version int64, from, to time.Time) *captionUtterance {
+		run.pending.Add(1)
+		return &captionUtterance{run: run, speaker: &captionSpeaker{user: user, version: version}, at: from, end: to, pcm: tone(700, 100*time.Millisecond)}
 	}
-	store := func(u *captionUtterance) int64 {
-		n, e := f.s.captions.store(u, CaptionText{Text: "hello", EndMS: 500}, time.Now().UTC())
-		if e != nil {
-			t.Fatal(e)
+	stored := func(u *captionUtterance) bool {
+		before, heard := len(f.segments(id)), len(f.engine.amplitudes())
+		f.s.captions.transcribe(u)
+		after := len(f.segments(id))
+		if after == before && len(f.engine.amplitudes()) != heard {
+			t.Error("the engine heard audio that may not be stored")
 		}
-		return n
+		return after > before
 	}
-	if n := store(utterance("other", f.owner, 1)); n != 0 {
-		t.Fatal("stored without the lease")
-	}
-	if n := store(utterance("mine", f.member, 1)); n != 0 {
+	now := time.Now().UTC()
+	if stored(said(f.member, 1, now.Add(-time.Second), now)) {
 		t.Fatal("stored without consent")
 	}
-	held := utterance("mine", f.owner, 1)
-	if n := store(held); n != 1 {
+	run.token = "other"
+	if stored(said(f.owner, 1, now.Add(-time.Second), now)) {
+		t.Fatal("stored without the lease")
+	}
+	run.token = "mine"
+	if !stored(said(f.owner, 1, now.Add(-time.Second), now)) {
 		t.Fatal("a consented utterance was refused")
 	}
+	time.Sleep(20 * time.Millisecond)
 	f.decide(f.ownerC, id, "declined")
-	f.decide(f.ownerC, id, "granted")
-	if n := store(held); n != 0 {
-		t.Fatal("stored audio from before a withdrawal")
+	var consent ConnectCaptionConsent
+	f.s.db.First(&consent, "session_id=? AND user_id=?", id, f.owner)
+	cut := *consent.WithdrawnAt
+	for _, agreedAgain := range []bool{false, true} {
+		if agreedAgain {
+			f.decide(f.ownerC, id, "granted")
+		}
+		if !stored(said(f.owner, 1, cut.Add(-time.Second), cut)) {
+			t.Fatalf("agreed again %v: the earlier part was lost", agreedAgain)
+		}
+		if stored(said(f.owner, 1, cut.Add(-time.Second), cut.Add(time.Millisecond))) {
+			t.Fatalf("agreed again %v: an utterance across the withdrawal was kept", agreedAgain)
+		}
+		if stored(said(f.owner, 1, cut.Add(time.Millisecond), cut.Add(time.Second))) {
+			t.Fatalf("agreed again %v: speech after the withdrawal was kept", agreedAgain)
+		}
 	}
-	// Audio captured after the end is refused, before it is kept.
-	late := utterance("mine", f.owner, 3)
+	// A second withdrawal moves the time: the first agreement is too old now.
+	f.decide(f.ownerC, id, "declined")
+	if stored(said(f.owner, 1, cut.Add(-time.Second), cut)) {
+		t.Fatal("kept an utterance whose agreement cannot be told any more")
+	}
+	f.decide(f.ownerC, id, "granted")
+	// The end: the last words count, speech after it does not.
 	if e := f.s.endCaptions(t.Context(), id, "call_ended"); e != nil {
 		t.Fatal(e)
 	}
-	if n := store(late); n != 2 {
+	ended := *f.session(id).EndedAt
+	if !stored(said(f.owner, 5, ended.Add(-time.Second), ended)) {
 		t.Fatal("the last words before the end were lost")
 	}
-	late.at = time.Now().UTC()
-	if n := store(late); n != 0 {
-		t.Fatal("stored audio from after the end")
+	if stored(said(f.owner, 5, ended, ended.Add(time.Second))) || stored(said(f.owner, 5, ended.Add(-time.Second), ended.Add(captionEndSlack+time.Second))) {
+		t.Fatal("stored speech from after the end")
 	}
+}
+
+// A segment that was stored while the withdrawal was on its way loses its
+// text if it reached past that moment.
+func TestCaptionWithdrawalEmptiesSegmentsPastIt(t *testing.T) {
+	f := newCaptionFixture(t)
+	changes := recordTranscriptChanges(t)
+	id := f.startCaptions()
+	f.decide(f.memberC, id, "granted")
+	f.tick()
+	f.say(f.member, 2000)
+	f.waitSegments(id, 1)
+	f.say(f.member, 3000)
+	rows := f.waitSegments(id, 2)
+	// The second segment ends a minute from now on this server's clock.
+	past := time.Since(f.session(id).StartedAt).Milliseconds() + 60_000
+	f.s.db.Model(&ConnectCaptionSegment{}).Where("id=?", rows[1].ID).Update("end_ms", past)
+	f.decide(f.memberC, id, "declined")
+	rows = f.segments(id)
+	var kept []ConnectCaptionRevision
+	f.s.db.Order("segment_id").Find(&kept)
+	if rows[0].Text != "words 2000" || rows[0].ConsentState != "granted" || rows[1].Text != "" || rows[1].TextHash != "" || rows[1].ConsentState != "withdrawn" || len(kept) != 1 || kept[0].SegmentID != rows[0].ID {
+		t.Fatalf("rows %+v, revisions %+v", rows, kept)
+	}
+	if !slices.Equal(*changes, []string{"consent_withdrawn:" + rows[1].ID}) {
+		t.Fatalf("changes %v", *changes)
+	}
+	_, b := f.transcript(id, f.ownerC)
+	if line := asList(b["segments"])[1].(map[string]any); line["text"] != "" || line["consentState"] != "withdrawn" || line["canCorrect"] != false {
+		t.Fatalf("line %v", line)
+	}
+	if st, b, _ := req(t, f.s, "POST", f.root+"/transcripts/"+id+"/segments/"+rows[1].ID+"/corrections", map[string]any{"revision": 1, "text": "back"}, f.ownerC); st != 409 || errorCode(b) != "consent_withdrawn" {
+		t.Fatalf("correcting withdrawn text %d %v", st, b)
+	}
+	if lines := asList(f.status(f.ownerC)["captions"]); len(lines) != 1 {
+		t.Fatalf("live captions %v", lines)
+	}
+}
+
+// Company admins read every transcript of their own company, in the room or
+// not; each of those reads is audited, and nobody else's is. Reading only.
+func TestTranscriptAdminReadsAreAudited(t *testing.T) {
+	f := newCaptionFixture(t)
+	inside := addPerson(t, f.s, f.ownerC, f.cid, "caption-admin@example.com", "admin")
+	addPerson(t, f.s, f.ownerC, f.cid, "caption-outside@example.com", "admin")
+	addPerson(t, f.s, f.ownerC, f.cid, "caption-member@example.com", "member")
+	addPerson(t, f.s, f.ownerC, f.otherCID, "caption-foreign@example.com", "admin")
+	insideC, outsideC := login(t, f.s, "caption-admin@example.com"), login(t, f.s, "caption-outside@example.com")
+	memberC, foreignC := login(t, f.s, "caption-member@example.com"), login(t, f.s, "caption-foreign@example.com")
+	id, rows := f.captioned()
+	// This admin joins the room later: the history window does not matter.
+	var room Conversation
+	f.s.db.First(&room, "id=?", f.room)
+	financeOK(t, f.s, "POST", f.root+"/conversations/"+f.room+"/members", map[string]any{"expectedVersion": room.Version, "userId": inside, "role": "member", "active": true}, f.ownerC)
+	reads := func() int { return len(connectAudits(t, f.s, f.cid, "connect_call_transcript_read")) }
+	for _, c := range []*http.Cookie{f.ownerC, f.memberC} {
+		if st, b := f.transcript(id, c); st != 200 || b["transcript"].(map[string]any)["access"] != "participant" {
+			t.Fatal(st, b)
+		}
+	}
+	if reads() != 0 {
+		t.Fatal("a participant's read was recorded as an admin's")
+	}
+	for n, c := range []*http.Cookie{insideC, outsideC, outsideC} {
+		st, b := f.transcript(id, c)
+		if st != 200 || len(asList(b["segments"])) != 2 || b["transcript"].(map[string]any)["access"] != "admin" || asList(b["segments"])[0].(map[string]any)["canCorrect"] != false || reads() != n+1 {
+			t.Fatalf("admin read %d: %d %v, %d audits", n, st, b, reads())
+		}
+	}
+	list := asList(financeOK(t, f.s, "GET", f.root+"/transcripts", nil, outsideC)["transcripts"])
+	if len(list) != 1 || list[0].(map[string]any)["id"] != id {
+		t.Fatalf("company list %v", list)
+	}
+	// Corrections and deletion stay where they were.
+	for c, want := range map[*http.Cookie]int{insideC: 403, outsideC: 404} {
+		if st, _, _ := req(t, f.s, "POST", f.root+"/transcripts/"+id+"/segments/"+rows[0].ID+"/corrections", map[string]any{"revision": 1, "text": "x"}, c); st != want {
+			t.Fatalf("admin correction %d, want %d", st, want)
+		}
+		if st, _, _ := req(t, f.s, "DELETE", f.root+"/transcripts/"+id, nil, c); st != want {
+			t.Fatalf("admin delete %d, want %d", st, want)
+		}
+	}
+	// Not for members, nor for another company's admin.
+	if st, _ := f.transcript(id, memberC); st != 404 {
+		t.Fatalf("a member outside the room: %d", st)
+	}
+	if st, _, _ := req(t, f.s, "GET", f.root+"/transcripts", nil, memberC); st != 403 {
+		t.Fatalf("a member's company list: %d", st)
+	}
+	for _, path := range []string{f.root + "/transcripts", f.root + "/transcripts/" + id, "/api/companies/" + f.otherCID + "/transcripts/" + id} {
+		if st, _, _ := req(t, f.s, "GET", path, nil, foreignC); st != 404 {
+			t.Fatalf("another company's admin %s: %d", path, st)
+		}
+	}
+	if list := asList(financeOK(t, f.s, "GET", "/api/companies/"+f.otherCID+"/transcripts", nil, foreignC)["transcripts"]); len(list) != 0 || reads() != 3 {
+		t.Fatalf("another company's list %v, %d audits", list, reads())
+	}
+	// An admin who lost the role reads nothing.
+	financeOK(t, f.s, "PATCH", f.root+"/people/"+inside, map[string]any{"role": "member"}, f.ownerC)
+	if st, _ := f.transcript(id, login(t, f.s, "caption-admin@example.com")); st != 404 {
+		t.Fatalf("former admin %d", st)
+	}
+	// Without its audit row an admin gets no text.
+	if e := f.s.db.Callback().Create().Before("gorm:create").Register("caption_audit_down", func(tx *gorm.DB) {
+		if row, ok := tx.Statement.Dest.(*Activity); ok && row.Action == "connect_call_transcript_read" {
+			_ = tx.AddError(errors.New("audit unavailable"))
+		}
+	}); e != nil {
+		t.Fatal(e)
+	}
+	if st, b := f.transcript(id, outsideC); st == 200 || b["segments"] != nil {
+		t.Fatalf("an unaudited read was served: %d %v", st, b)
+	}
+}
+
+// A company admin who is in the call starts and stops captions like the
+// host; from outside the call they cannot.
+func TestCaptionsMayBeControlledByAdminsInTheCall(t *testing.T) {
+	f := newCaptionFixture(t)
+	if e := f.s.db.Model(&Membership{}).Where("company_id=? AND user_id IN ?", f.cid, []string{f.member, f.peer}).Update("role", "admin").Error; e != nil {
+		t.Fatal(e)
+	}
+	path := f.root + "/calls/" + f.call + "/captions"
+	if in, out := f.status(f.memberC), f.status(f.peerC); in["canStart"] != true || out["canStart"] != false {
+		t.Fatalf("in the call %v, outside %v", in, out)
+	}
+	if st, _, _ := req(t, f.s, "POST", path, map[string]any{"retryKey": "p"}, f.peerC); st != 403 {
+		t.Fatalf("an admin outside the call started captions: %d", st)
+	}
+	id := financeOK(t, f.s, "POST", path, map[string]any{"retryKey": "m"}, f.memberC)["session"].(map[string]any)["id"].(string)
+	if st, _, _ := req(t, f.s, "POST", path+"/stop", map[string]any{"sessionId": id}, f.peerC); st != 403 {
+		t.Fatalf("an admin outside the call stopped captions: %d", st)
+	}
+	// The host did not start them, is not captioned, and still reads them.
+	f.tick()
+	if row := f.session(id); row.State != captionActive {
+		t.Fatalf("the admin's captions ended: %+v", row)
+	}
+	f.say(f.member, 2000)
+	f.waitSegments(id, 1)
+	f.stopCaptions(id)
+	if st, b := f.transcript(id, f.ownerC); st != 200 || b["transcript"].(map[string]any)["access"] != "participant" {
+		t.Fatalf("host %d %v", st, b)
+	}
+	id = f.startCaptions()
+	financeOK(t, f.s, "POST", path+"/stop", map[string]any{"sessionId": id}, f.memberC)
+}
+
+// The lists apply the access rule before their limit.
+func TestTranscriptListFiltersBeforeItsLimit(t *testing.T) {
+	f := newCaptionFixture(t)
+	id, _ := f.captioned()
+	row := f.session(id)
+	for i := range transcriptListLimit + 5 {
+		other := row
+		other.ID, other.RetryKey, other.StartedAt, other.HistorySequence = newID("cap"), newID("rk"), row.StartedAt.Add(time.Duration(i+1)*time.Second), row.HistorySequence+1
+		if e := f.s.db.Create(&other).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	list := asList(financeOK(t, f.s, "GET", f.root+"/conversations/"+f.room+"/transcripts", nil, f.memberC)["transcripts"])
+	if len(list) != 1 || list[0].(map[string]any)["id"] != id {
+		t.Fatalf("%d transcripts", len(list))
+	}
+}
+
+// Until guests can consent, captions neither start nor keep running with a
+// guest in the call or just gone. The tables are T037's.
+func TestCaptionsRefuseGuests(t *testing.T) {
+	f := newCaptionFixture(t)
+	if e := f.s.db.Exec("CREATE TABLE connect_meeting_guest_grants (id varchar(80) PRIMARY KEY, company_id varchar(80), call_id varchar(80), active boolean, checked_at timestamp, created_at timestamp)").Error; e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { f.s.db.Exec("DROP TABLE connect_meeting_guest_grants") })
+	path := f.root + "/calls/" + f.call + "/captions"
+	old := time.Now().UTC().Add(-time.Hour)
+	set := func(active bool, seen time.Time) {
+		f.s.db.Exec("DELETE FROM connect_meeting_guest_grants")
+		if e := f.s.db.Exec("INSERT INTO connect_meeting_guest_grants(id,company_id,call_id,active,checked_at,created_at) VALUES('gg',?,?,?,?,?)", f.cid, f.call, active, seen, old).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	for name, guest := range map[string]func(){"in the call": func() { set(true, old) }, "just left": func() { set(false, time.Now().UTC().Add(-5*time.Second)) }} {
+		guest()
+		if st, b, _ := req(t, f.s, "POST", path, map[string]any{"retryKey": name}, f.ownerC); st != 409 || errorCode(b) != "captions_guest_present" {
+			t.Fatalf("guest %s: %d %v", name, st, b)
+		}
+	}
+	set(false, time.Now().UTC().Add(-31*time.Second))
+	id := f.startCaptions()
+	f.tick()
+	identity := f.identity(f.owner)
+	eventually(t, "stream", func() bool { return f.audio.stream(identity) != nil })
+	stream := f.audio.stream(identity)
+	set(true, old)
+	f.tick()
+	if row := f.session(id); row.State != captionEnded || row.Reason != "guest_joined" {
+		t.Fatalf("with a guest %+v", row)
+	}
+	eventually(t, "capture ended", func() bool { return !stream.open() })
+}
+
+// Whenever captions stop, for any reason, the audio source is closed. If the
+// ticks themselves stop, capture ends on its own.
+func TestCaptionCaptureIsNeverUnsupervised(t *testing.T) {
+	f := newCaptionFixture(t)
+	identity := f.identity(f.owner)
+	running := func() (string, *fakeCaptionStream) {
+		id := f.startCaptions()
+		f.tick()
+		eventually(t, "stream", func() bool { return f.audio.stream(identity) != nil })
+		return id, f.audio.stream(identity)
+	}
+	run := func(id string) *captionRun {
+		f.s.captions.mu.Lock()
+		defer f.s.captions.mu.Unlock()
+		return f.s.captions.runs[id]
+	}
+	closed := func(why string, stream *fakeCaptionStream) {
+		t.Helper()
+		eventually(t, "audio closed: "+why, func() bool { return !stream.open() })
+	}
+	id, stream := running()
+	f.stopCaptions(id)
+	closed("host stopped", stream)
+
+	// Stopped by another process: this one follows at its next tick.
+	id, stream = running()
+	if e := f.s.endCaptions(t.Context(), id, "capture_unavailable"); e != nil {
+		t.Fatal(e)
+	}
+	f.tick()
+	closed("ended elsewhere", stream)
+	eventually(t, "released", func() bool { return transcriptComplete(f.session(id)) })
+
+	// The database does not answer: consent cannot be confirmed.
+	id, stream = running()
+	down, cancel := context.WithCancel(t.Context())
+	cancel()
+	if e := f.s.captions.sync(down, run(id), time.Now().UTC()); e == nil {
+		t.Fatal("a tick without a database succeeded")
+	}
+	closed("database unreachable", stream)
+	eventually(t, "capture gone", func() bool { return f.audio.stream(identity) == nil })
+	f.tick()
+	eventually(t, "captured again", func() bool { return f.audio.stream(identity) != nil })
+
+	// No tick at all: the confirmation runs out, also while audio flows.
+	stream = f.audio.stream(identity)
+	run(id).confirmed.Store(time.Now().Add(-time.Second).UnixNano())
+	closed("not confirmed", stream)
+	f.stopCaptions(id)
+
+	// A stop while the source still opens ends the opening.
+	f.audio.opening = make(chan struct{}, 1)
+	id = f.startCaptions()
+	f.tick()
+	<-f.audio.opening
+	f.stopCaptions(id)
 }
 
 // T045.03: corrections are audited revisions by the speaker or the host.
@@ -741,6 +1062,54 @@ func TestTranscriptRetentionAndDeletion(t *testing.T) {
 	}
 }
 
+// Deletion and retention against captions that are still being stored: once a
+// transcript is deleted no text of it exists, whatever the interleaving.
+func TestTranscriptDeletionBeatsLateCaptions(t *testing.T) {
+	f := newCaptionFixture(t)
+	for round := range 8 {
+		id := f.startCaptions()
+		f.s.db.Model(&ConnectCaptionSession{}).Where("id=?", id).Updates(map[string]any{"lease_token": "late", "lease_until": time.Now().UTC().Add(time.Hour)})
+		if e := f.s.endCaptions(t.Context(), id, "call_ended"); e != nil {
+			t.Fatal(e)
+		}
+		ended := *f.session(id).EndedAt
+		run := &captionRun{session: f.session(id), token: "late"}
+		var writers sync.WaitGroup
+		var stored atomic.Int64
+		first := make(chan struct{})
+		var once sync.Once
+		for range 4 {
+			writers.Add(1)
+			go func() {
+				defer writers.Done()
+				for range 10 {
+					u := &captionUtterance{run: run, speaker: &captionSpeaker{user: f.owner, version: 1}, at: ended.Add(-time.Second), end: ended}
+					n, e := f.s.captions.store(u, CaptionText{Text: "late words", EndMS: 900}, time.Now().UTC())
+					if e != nil {
+						t.Error(e)
+					}
+					if n > 0 {
+						stored.Add(1)
+						once.Do(func() { close(first) })
+					}
+				}
+			}()
+		}
+		<-first
+		if round%2 == 0 {
+			financeOK(t, f.s, "DELETE", f.root+"/transcripts/"+id, nil, f.ownerC)
+		} else if n, e := f.s.RunCaptionRetention(t.Context(), time.Now().Add(91*24*time.Hour)); n != 1 || e != nil {
+			t.Fatal(n, e)
+		}
+		writers.Wait()
+		var revisions int64
+		f.s.db.Model(&ConnectCaptionRevision{}).Count(&revisions)
+		if left := f.segments(id); len(left) != 0 || revisions != 0 {
+			t.Fatalf("round %d: %d segments and %d revisions survived the deletion (%d had been stored)", round, len(left), revisions, stored.Load())
+		}
+	}
+}
+
 // Stopping keeps the sentence that was being spoken; ending the call ends
 // the captions in the same commit.
 func TestCaptionEndKeepsLastWords(t *testing.T) {
@@ -749,7 +1118,7 @@ func TestCaptionEndKeepsLastWords(t *testing.T) {
 	f.tick()
 	identity := f.identity(f.owner)
 	eventually(t, "stream", func() bool { return f.audio.stream(identity) != nil })
-	f.audio.stream(identity).chunks <- CaptionChunk{At: time.Now().UTC(), PCM: tone(1500, time.Second)}
+	f.audio.stream(identity).chunks <- heardNow(tone(1500, time.Second))
 	eventually(t, "chunk read", func() bool { return len(f.audio.stream(identity).chunks) == 0 })
 	f.stopCaptions(id)
 	if rows := f.segments(id); len(rows) != 1 || rows[0].Text != "words 1500" {
@@ -895,6 +1264,14 @@ func TestCaptionSegmenter(t *testing.T) {
 	}
 	if g.finish() != nil {
 		t.Fatal("an empty segmenter finished an utterance")
+	}
+	// Small gaps stay in one utterance, which still ends when it really did.
+	g = &captionSegmenter{}
+	for i := range 5 {
+		g.push(chunk(time.Duration(i)*1300*time.Millisecond, tone(1000, time.Second)))
+	}
+	if out := g.finish(); out == nil || len(out.PCM) != samplesOf(5*time.Second) || out.End != at.Add(6200*time.Millisecond) {
+		t.Fatalf("with gaps %+v", out)
 	}
 }
 

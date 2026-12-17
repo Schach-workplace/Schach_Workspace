@@ -1,6 +1,5 @@
-// T045: the room's caption transcripts this person may read (the host and
-// the people who agreed and joined), with corrections, withdrawal and
-// deletion. Nothing is cached: the server re-checks access on every read.
+// T045: the room's caption transcripts this person may read (the host,
+// the people who agreed and joined, and company admins), with corrections and deletion. Nothing is cached: the server re-checks access on every read.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TextInput } from "react-native";
 import { Box, Text } from "./GluestackUI";
@@ -44,7 +43,7 @@ function Line({ line, onCorrect }: { line: TranscriptLine; onCorrect: (line: Tra
     <Box style={style.line}>
       <Text style={style.speaker}>{line.speakerName} · {captionTime(line.startMs)}</Text>
       {line.consentState === "withdrawn" ? (
-        <Text style={style.meta}>Hidden: this person withdrew their consent.</Text>
+        <Text style={style.meta}>Not kept: this person withdrew their consent.</Text>
       ) : draft === null ? (
         <Text accessibilityLanguage={line.language || undefined} style={style.text}>{line.text}</Text>
       ) : (
@@ -83,7 +82,7 @@ function Line({ line, onCorrect }: { line: TranscriptLine; onCorrect: (line: Tra
 function Transcript({ view, api, revision, onGone }: { view: TranscriptView; api: CaptionApi; revision: number; onGone: () => void }) {
   const [lines, setLines] = useState<TranscriptLine[] | null>(null);
   const [error, setError] = useState("");
-  const [confirm, setConfirm] = useState<"" | "delete" | "withdraw">("");
+  const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const sequence = useRef(0);
   const load = useCallback(async () => {
@@ -111,11 +110,11 @@ function Transcript({ view, api, revision, onGone }: { view: TranscriptView; api
     void load();
     return () => void sequence.current++;
   }, [load, revision]);
-  async function act(action: () => Promise<unknown>) {
+  async function remove() {
     setBusy(true);
     setError("");
     try {
-      await action();
+      await api.remove(view.id);
       onGone();
     } catch (e) {
       setError(captionErrorText(e));
@@ -143,43 +142,33 @@ function Transcript({ view, api, revision, onGone }: { view: TranscriptView; api
           <Text style={style.meta}>
             Written by speech recognition, so it can be wrong.
             {!view.complete && " The last words are still being written."}
+            {view.adminAccess && " You read this as a company admin, and that is recorded."}
             {view.gaps > 0 && " Some speech could not be captioned and is missing here."}
           </Text>
           {lines.map((line) => <Line key={line.segmentId} line={line} onCorrect={correct} />)}
           {!lines.length && <Text style={style.text}>Nothing was captioned.</Text>}
         </>
       )}
-      {!!confirm && (
-        <Text accessibilityLiveRegion="polite" style={style.text}>
-          {confirm === "delete"
-            ? "Delete this transcript for everyone?"
-            : "Withdraw? Your text is hidden from everyone for good, and you can no longer read this transcript."}
-        </Text>
+      {confirm && <Text accessibilityLiveRegion="polite" style={style.text}>Delete this transcript for everyone?</Text>}
+      {view.canDelete && (
+        <Box style={style.actions}>
+          {confirm ? (
+            <>
+              <Action title="Delete permanently" primary disabled={busy} onPress={() => void remove()} />
+              <Action title="Keep" disabled={busy} onPress={() => setConfirm(false)} />
+            </>
+          ) : (
+            <Action title="Delete transcript" onPress={() => setConfirm(true)} />
+          )}
+        </Box>
       )}
-      <Box style={style.actions}>
-        {confirm ? (
-          <>
-            <Action
-              title={confirm === "delete" ? "Delete permanently" : "Withdraw consent"}
-              primary
-              disabled={busy}
-              onPress={() => void act(() => (confirm === "delete" ? api.remove(view.id) : api.decide(view.callId, view.id, "declined")))}
-            />
-            <Action title="Keep" disabled={busy} onPress={() => setConfirm("")} />
-          </>
-        ) : (
-          <>
-            {view.canWithdraw && <Action title="Withdraw my consent" onPress={() => setConfirm("withdraw")} />}
-            {view.canDelete && <Action title="Delete transcript" onPress={() => setConfirm("delete")} />}
-          </>
-        )}
-      </Box>
     </Box>
   );
 }
 
-/** The company administrator's captions switch; nobody else sees it (403). */
-function CompanySwitch({ api }: { api: CaptionApi }) {
+/** The company administrator's captions switch and list; nobody else sees them (403). */
+function CompanyCaptions({ api, revision }: { api: CaptionApi; revision: number }) {
+  const [all, setAll] = useState<TranscriptView[] | null>(null);
   const [settings, setSettings] = useState<CaptionSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -190,7 +179,12 @@ function CompanySwitch({ api }: { api: CaptionApi }) {
       alive = false;
     };
   }, [api]);
-  if (!settings?.configured) return null;
+  const list = () =>
+    api.companyTranscripts().then(setAll, (e) => {
+      setAll(null);
+      setError(captionErrorText(e));
+    });
+  if (!settings) return null;
   const toggle = () => {
     setBusy(true);
     setError("");
@@ -201,17 +195,55 @@ function CompanySwitch({ api }: { api: CaptionApi }) {
   };
   return (
     <Box style={style.row}>
-      <Text style={style.text}>Live captions are {settings.enabled ? "allowed" : "off"} in this company.</Text>
-      <Action title={settings.enabled ? "Turn off live captions for the company" : "Allow live captions in the company"} disabled={busy} onPress={toggle} />
+      {settings.configured && (
+        <>
+          <Text style={style.text}>Live captions are {settings.enabled ? "allowed" : "off"} in this company.</Text>
+          <Action title={settings.enabled ? "Turn off live captions for the company" : "Allow live captions in the company"} disabled={busy} onPress={toggle} />
+        </>
+      )}
+      <Action title={all ? "Close company transcripts" : "All company transcripts"} onPress={() => (all ? setAll(null) : void list())} />
+      {all && !all.length && <Text style={style.meta}>There are no transcripts.</Text>}
+      {!!all && <TranscriptRows rows={all} api={api} revision={revision} onGone={() => void list()} />}
       {!!error && <Text accessibilityRole="alert" style={style.error}>{error}</Text>}
     </Box>
+  );
+}
+
+function TranscriptRows({ rows, api, revision, onGone }: { rows: TranscriptView[]; api: CaptionApi; revision: number; onGone: () => void }) {
+  const [open, setOpen] = useState("");
+  return (
+    <>
+      {rows.map((view) => {
+        const place = view.meetingTitle || view.roomTitle;
+        return (
+          <Box key={view.id} style={style.row}>
+            <Text style={style.text}>{[place, when(view), expiry(view)].filter(Boolean).join(" · ")}</Text>
+            <Action
+              title={open === view.id ? "Close" : "Open"}
+              accessibilityLabel={`${open === view.id ? "Close" : "Open"} transcript${place ? ` of ${place}` : ""} from ${when(view)}`}
+              onPress={() => setOpen(open === view.id ? "" : view.id)}
+            />
+            {open === view.id && (
+              <Transcript
+                view={view}
+                api={api}
+                revision={revision}
+                onGone={() => {
+                  setOpen("");
+                  onGone();
+                }}
+              />
+            )}
+          </Box>
+        );
+      })}
+    </>
   );
 }
 
 export default function CallTranscripts({ company, conversationId }: { company: string; conversationId: string }) {
   const api = useMemo(() => nativeCaptionApi(company), [company]);
   const [rows, setRows] = useState<TranscriptView[]>([]);
-  const [open, setOpen] = useState("");
   const [revision, setRevision] = useState(0);
   const sequence = useRef(0);
   const load = useCallback(async () => {
@@ -244,34 +276,14 @@ export default function CallTranscripts({ company, conversationId }: { company: 
   }, [company, conversationId, load]);
   return (
     <Box style={style.section}>
-      <CompanySwitch api={api} />
+      <CompanyCaptions api={api} revision={revision} />
       {!!rows.length && (
         <>
           <Text accessibilityRole="header" style={style.heading}>Call transcripts</Text>
-          <Text style={style.meta}>Private to the host and the people who agreed to captions.</Text>
+          <Text style={style.meta}>The host, the people who agreed and company admins can read these.</Text>
         </>
       )}
-      {rows.map((view) => (
-        <Box key={view.id} style={style.row}>
-          <Text style={style.text}>{[when(view), expiry(view)].filter(Boolean).join(" · ")}</Text>
-          <Action
-            title={open === view.id ? "Close" : "Open"}
-            accessibilityLabel={`${open === view.id ? "Close" : "Open"} transcript from ${when(view)}`}
-            onPress={() => setOpen(open === view.id ? "" : view.id)}
-          />
-          {open === view.id && (
-            <Transcript
-              view={view}
-              api={api}
-              revision={revision}
-              onGone={() => {
-                setOpen("");
-                void load();
-              }}
-            />
-          )}
-        </Box>
-      ))}
+      <TranscriptRows rows={rows} api={api} revision={revision} onGone={() => void load()} />
     </Box>
   );
 }

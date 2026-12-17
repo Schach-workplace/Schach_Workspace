@@ -33,6 +33,12 @@ Everything not explicitly allowed below is denied.
 - Access: meeting participants from the company and admins; never guests.
 - **Explicit denies:** no recording without consent events; no silent start; consent change stops recording fail-closed; no access after deletion or after the viewer loses company access.
 
+**Captions and transcripts, confirmed by the product owner, 2026-12-17:**
+
+- **Who starts and stops.** The meeting host, or a company admin who is in the call.
+- **Withdrawing consent.** Text captured before the withdrawal is kept and stays readable. Nothing captured from that moment on is kept. The audio's capture time decides, not when the text was ready. A segment that spans the withdrawal is dropped whole.
+- **Admin reads.** Company admins may read any transcript in their own company, also when they were not in the meeting or are not in the room. Every such read is audited. This is reading only: who may correct or delete a transcript does not change.
+
 ## T002.04 — Do-not-disturb, device takeover and read receipts
 
 - **Read receipts:** shown in DMs and small groups only. Each user can turn off sharing their own receipts (opt-out); a user who opts out also does not see others' receipts. No "seen by" in channels.

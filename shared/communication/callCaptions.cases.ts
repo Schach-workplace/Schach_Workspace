@@ -2,7 +2,7 @@
 // show captions the same way.
 export function registerCallCaptionsCases(it: any, expect: any, implementation: typeof import("./callCaptions")) {
   const {
-    CaptionFeed, CAPTION_COLORS, CAPTION_CONTRASTS, CAPTION_LINES_KEPT, CAPTION_POLL_MS, captionApi, captionBanner, captionErrorText,
+    CaptionFeed, CAPTION_COLORS, CAPTION_CONTRASTS, CAPTION_IDLE_POLL_MS, CAPTION_LINES_KEPT, CAPTION_POLL_MS, captionApi, captionBanner, captionErrorText,
     captionsNeedConsent, captionTerms, captionTime, cleanCaptionDisplay, createCaptionDisplay, DEFAULT_CAPTION_DISPLAY, readCaptionSession,
     readCaptionStatus, readTranscriptLine,
   } = implementation;
@@ -28,7 +28,7 @@ export function registerCallCaptionsCases(it: any, expect: any, implementation: 
       expect(captionsNeedConsent(readCaptionSession(session(over)))).toBe(false);
     expect(captionBanner(readCaptionSession(session({ myConsent: "declined" })))).toMatch(/not captioned/);
     expect(captionBanner(readCaptionSession(session({ state: "ended" })))).toBe("");
-    expect(captionTerms(90).join(" ")).toMatch(/company's own servers.*90 days/);
+    expect(captionTerms(90).join(" ")).toMatch(/company's own servers.*company admins.*90 days.*said before stays/);
   });
 
   it("follows live captions: reads after the last one, merges and stays bounded", async () => {
@@ -53,6 +53,34 @@ export function registerCallCaptionsCases(it: any, expect: any, implementation: 
     await settle();
     expect(feed.status.captions).toHaveLength(CAPTION_LINES_KEPT);
     expect(feed.status.captions[0].sequence).toBe(4);
+  });
+
+  it("notices captions that started or stopped although every hint was lost", async () => {
+    const clock = timers();
+    let answer = readCaptionStatus({ session: null, available: true });
+    const feed = new CaptionFeed(async () => answer, clock);
+    await feed.refresh();
+    expect([feed.status.session, clock.tasks.at(-1)!.ms]).toEqual([null, CAPTION_IDLE_POLL_MS]);
+    answer = status([line(1)]);
+    clock.tasks.at(-1)!.fn();
+    await settle();
+    expect([feed.status.session?.id, clock.tasks.at(-1)!.ms]).toEqual(["cap_1", CAPTION_POLL_MS]);
+    answer = readCaptionStatus({ session: null, available: true });
+    clock.tasks.at(-1)!.fn();
+    await settle();
+    expect([feed.status.session, feed.status.captions]).toEqual([null, []]);
+  });
+
+  it("keeps asking after a failure, but not a server without captions", async () => {
+    const clock = timers();
+    let failure: unknown = new Error("offline");
+    const feed = new CaptionFeed(async () => Promise.reject(failure), clock);
+    await feed.refresh();
+    expect(clock.tasks).toHaveLength(1);
+    failure = Object.assign(new Error("Not found."), { status: 404 });
+    clock.tasks[0].fn();
+    await settle();
+    expect(clock.tasks).toHaveLength(1);
   });
 
   it("never overlaps reads and reads once more after a hint during one", async () => {

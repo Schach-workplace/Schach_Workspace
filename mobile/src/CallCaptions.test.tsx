@@ -158,8 +158,8 @@ it("lets the host choose a supported language and turn captions on and off", asy
   expect(sent(`${CAPTIONS}/stop`)).toEqual([{ sessionId: "cap" }]);
 });
 
-it("reads, corrects and withdraws from a transcript; withdrawn text stays hidden", async () => {
-  const transcript = { id: "cap", callId: "call", startedAt: "2026-12-17T10:00:00Z", expiresAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), complete: true, canWithdraw: true };
+it("reads, corrects and deletes a transcript; withdrawn text stays hidden", async () => {
+  const transcript = { id: "cap", callId: "call", startedAt: "2026-12-17T10:00:00Z", expiresAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), complete: true, canDelete: true };
   env.respond = (path) => {
     if (path.endsWith("/transcripts")) return { transcripts: [transcript] };
     if (path === "/companies/c/transcripts/cap")
@@ -186,7 +186,23 @@ it("reads, corrects and withdraws from a transcript; withdrawn text stays hidden
   });
   await press("Save correction");
   expect(sent("/companies/c/transcripts/cap/segments/s1/corrections")).toEqual([{ revision: 4, text: "Budget" }]);
-  await press("Withdraw my consent");
-  await press("Withdraw consent");
-  expect(sent(`${CAPTIONS}/consent`)).toEqual([{ sessionId: "cap", decision: "declined" }]);
+  await press("Delete transcript");
+  expect(env.requests.some((r) => r.method === "DELETE")).toBe(false);
+  await press("Delete permanently");
+  expect(env.requests.filter((r) => r.method === "DELETE").map((r) => r.path)).toEqual(["/companies/c/transcripts/cap"]);
+});
+
+it("lists and opens every company transcript for an admin, and says reads are recorded", async () => {
+  const row = { id: "cap_9", callId: "call", startedAt: "2026-12-17T10:00:00Z", complete: true, access: "admin", roomTitle: "Finance", meetingTitle: "Budget" };
+  env.respond = (path) => {
+    if (path === "/companies/c/transcripts") return { transcripts: [row] };
+    if (path === "/companies/c/transcripts/cap_9") return { transcript: row, segments: [], next: 0 };
+    if (path.endsWith("/caption-settings")) return { enabled: true, configured: true };
+    return { transcripts: [] };
+  };
+  await render(createElement(CallTranscripts, { company: "c", conversationId: "room" }));
+  await press("All company transcripts");
+  await press("Open transcript of Budget from");
+  expect(container.textContent).toContain("You read this as a company admin, and that is recorded.");
+  expect(button("Delete transcript")).toBeUndefined();
 });

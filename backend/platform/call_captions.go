@@ -18,19 +18,23 @@ import (
 //   - speech is recognised only by the self-hosted Whisper engine
 //     (call_captions_engine.go). Without a configured engine and audio source
 //     captions are unavailable and nothing is ever captured (fail closed);
-//   - captions are off until the host starts them (the T044 host rule), in a
-//     company the deployment approved and whose administrator has not turned
-//     them off;
+//   - captions are off until the host, or a company admin who is in the call,
+//     starts them, in a company the deployment approved and
+//     whose administrator has not turned them off, and while no guest is in
+//     the call (guests cannot consent yet);
 //   - only a person who consented to captions is captured, on that person's
 //     own microphone track. Nobody has to consent to stay in the call: the
 //     speech of everyone else is never sent to the engine, captioned or
 //     stored. Consent to be recorded (T044) is not consent to be transcribed;
-//   - withdrawing stops that person's capture at once, discards what was not
-//     stored yet, and withholds their stored text from every reader for good;
+//   - withdrawing cuts by capture time: what the person said before that
+//     moment is kept, nothing from that moment on is, and an utterance that
+//     spans it is dropped whole, however late the engine answers;
 //   - live captions reach the people connected to the call. The transcript
-//     (call_transcripts.go) is private to the host and the people who
-//     consented and joined, re-checked on every read, and its text is deleted
-//     after the recording retention (90 days) by the media cleanup job.
+//     (call_transcripts.go) is private to the host, the person who started
+//     the captions, the people who consented and joined, and the company's
+//     admins (whose reads are audited). Access is re-checked on every read,
+//     and the text is deleted after the recording retention (90 days) by the
+//     media cleanup job.
 
 const eventCallCaptionsChanged = "call_captions_changed"
 
@@ -42,19 +46,18 @@ const (
 	// captionDrainWindow: audio captured before an ordinary end may still be
 	// transcribed and stored for this long.
 	captionDrainWindow = time.Minute
-	captionTextLimit   = 2000
+	// captionEndSlack bounds audio from after the end: another process closes
+	// its streams at its next tick.
+	captionEndSlack  = 2 * captionTick
+	captionTextLimit = 2000
 )
 
 // captionDrainReasons are the ordinary ends after which the last words that
 // were already captured are still stored. Every other end discards them.
-var captionDrainReasons = []string{"call_ended", "host_stopped"}
+var captionDrainReasons = []string{"call_ended", "host_stopped", "guest_joined"}
 
-// The T044 seam. Everything captions take from recording goes through these
-// three functions: who may start and stop, who counts as connected to media,
-// and how long content is kept.
-func captionHost(tx *gorm.DB, a *conversationScope, call CommunicationCall) (bool, error) {
-	return meetingCanRecord(tx, a, call)
-}
+// Who counts as connected to media, and how long content is kept, are T044's
+// answers; the access rules are in call_captions_access.go.
 func captionConnected(state string) bool { return in(state, recordingSubjectStates...) }
 func (s *Server) captionRetentionDays() int {
 	return min(max(int(s.recordingRetention()/(24*time.Hour)), 1), 90)
@@ -68,6 +71,9 @@ func captionsActiveError() error {
 }
 func captionsNotActive() error {
 	return &apiError{409, "captions_not_active", "Live captions are no longer on in this call.", nil}
+}
+func captionGuestPresentError() error {
+	return &apiError{409, "captions_guest_present", "Live captions cannot run while a guest is in the call or has just left it.", nil}
 }
 func captionHostAbsent() error {
 	return &apiError{409, "captions_host_absent", "Join the call before you turn on captions.", nil}
@@ -246,7 +252,7 @@ func captionView(tx *gorm.DB, session ConnectCaptionSession, viewer string, host
 
 // captionNoticeBody is the plain notice older clients read in the room
 // (%d: the retention in days).
-const captionNoticeBody = "Live captions are on for this call. Only people who agree in the app are captioned; everyone else is not transcribed. Speech is recognised on the company's own servers. The transcript is private to the host and the people who agreed, and is deleted after %d days."
+const captionNoticeBody = "Live captions are on for this call. Only people who agree in the app are captioned; everyone else is not transcribed. Speech is recognised on the company's own servers. The transcript can be read by the host, the people who agreed, and company admins. It is deleted after %d days."
 
 func (s *Server) startCaptions(w http.ResponseWriter, r *http.Request) error {
 	call, e := s.callScope(r)
@@ -283,7 +289,7 @@ func (s *Server) startCaptions(w http.ResponseWriter, r *http.Request) error {
 			view, e = captionView(tx, existing, a.UserID, true)
 			return e
 		}
-		host, e := captionHost(tx, a, call)
+		host, e := captionMayControl(tx, a, call)
 		if e != nil {
 			return e
 		}
@@ -313,6 +319,11 @@ func (s *Server) startCaptions(w http.ResponseWriter, r *http.Request) error {
 			return e
 		} else if current != nil {
 			return captionsActiveError()
+		}
+		if guest, e := captionGuestInCall(tx, a.CompanyID, call.ID); e != nil {
+			return e
+		} else if guest {
+			return captionGuestPresentError()
 		}
 		occurrence, e := captionOccurrence(tx, a.CompanyID, call.ID)
 		if e != nil {
@@ -375,9 +386,11 @@ func captionSessionInCall(tx *gorm.DB, a *conversationScope, call *Communication
 	return &session, nil
 }
 
-// consentCaptions records one person's decision. Granting needs a running
-// session; withdrawing works until the transcript is deleted.
+// consentCaptions records one person's decision on a running session. A
+// withdrawal counts from the moment its request arrived, not from when the
+// database locks were free.
 func (s *Server) consentCaptions(w http.ResponseWriter, r *http.Request) error {
+	now := time.Now().UTC()
 	call, e := s.callScope(r)
 	if e != nil {
 		return e
@@ -408,18 +421,18 @@ func (s *Server) consentCaptions(w http.ResponseWriter, r *http.Request) error {
 		if e := lockCommunicationRow(tx, "UPDATE").Limit(1).Find(&consent, "session_id=? AND user_id=?", session.ID, a.UserID).Error; e != nil {
 			return e
 		}
-		if session.State != captionActive && (session.State != captionEnded || input.Decision == "granted" || consent.UserID == "") {
+		if session.State != captionActive {
 			return captionsNotActive()
 		}
 		if consent.Decision != input.Decision {
-			if e := decideCaptions(tx, session, &consent, a.UserID, input.Decision, time.Now().UTC()); e != nil {
+			if e := decideCaptions(tx, session, &consent, a.UserID, input.Decision, now); e != nil {
 				return e
 			}
 			if e := appendCommunicationEventWithCall(tx, a, eventCallCaptionsChanged, "", 0, call.ID); e != nil {
 				return e
 			}
 		}
-		host, e := captionHost(tx, a, call)
+		host, e := captionMayControl(tx, a, call)
 		if e != nil {
 			return e
 		}
@@ -431,8 +444,8 @@ func (s *Server) consentCaptions(w http.ResponseWriter, r *http.Request) error {
 	}
 	if input.Decision == "declined" {
 		// Capture stops now in this process; another process stops at its
-		// next tick, and nothing it still holds can be stored (the consent
-		// version is re-checked in the storing transaction).
+		// next tick, and nothing it captured after this moment can be stored
+		// (the storing transaction compares capture times).
 		s.captions.revoke(view.ID, user)
 	}
 	return respond(w, 200, map[string]any{"session": view})
@@ -442,40 +455,52 @@ func (s *Server) consentCaptions(w http.ResponseWriter, r *http.Request) error {
 // the person's locked row (zero when they never decided).
 func decideCaptions(tx *gorm.DB, session *ConnectCaptionSession, consent *ConnectCaptionConsent, user, decision string, now time.Time) error {
 	before := consent.Decision
-	if consent.UserID == "" {
-		*consent = ConnectCaptionConsent{SessionID: session.ID, UserID: user, CompanyID: session.CompanyID, Decision: decision, Source: "participant", Version: 1, DecidedAt: now}
-		if e := tx.Create(consent).Error; e != nil {
-			return e
-		}
-	} else {
-		consent.Decision, consent.Source, consent.DecidedAt = decision, "participant", now
-		consent.Version++
-		if e := tx.Save(consent).Error; e != nil {
-			return e
-		}
-	}
-	withheld := int64(0)
+	found := consent.UserID != ""
+	consent.SessionID, consent.UserID, consent.CompanyID = session.ID, user, session.CompanyID
+	consent.Decision, consent.Source, consent.DecidedAt = decision, "participant", now
+	consent.Version++
 	if decision == "declined" {
-		// The text already stored is withheld from every reader, for good:
-		// agreeing again later does not bring it back.
-		held := tx.Model(&ConnectCaptionSegment{}).Where("company_id=? AND session_id=? AND speaker_id=? AND consent_state=?", session.CompanyID, session.ID, user, transcriptConsentGranted)
-		segments := []string{}
-		if e := held.Session(&gorm.Session{}).Pluck("id", &segments).Error; e != nil {
+		consent.WithdrawnAt = &now
+	}
+	write := tx.Create
+	if found {
+		write = tx.Save
+	}
+	if e := write(consent).Error; e != nil {
+		return e
+	}
+	after := map[string]any{"decision": decision, "source": "participant"}
+	if before == transcriptConsentGranted && decision == "declined" {
+		dropped, e := cutCaptions(tx, session, user, now)
+		if e != nil {
 			return e
 		}
-		if withheld = int64(len(segments)); withheld > 0 {
-			if e := held.Session(&gorm.Session{}).Updates(map[string]any{"consent_state": transcriptConsentWithdrawn, "updated_at": now}).Error; e != nil {
-				return e
-			}
-			if e := bumpTranscript(tx, session, now); e != nil {
-				return e
-			}
-			if e := transcriptSourceChanged(tx, session.CompanyID, session.ID, segments, transcriptWithdrawn); e != nil {
-				return e
-			}
-		}
+		after["droppedSegments"] = dropped
 	}
-	return captionAudit(tx, *session, user, "connect_call_captions_consent", map[string]any{"decision": before}, map[string]any{"decision": decision, "source": "participant", "withheldSegments": withheld})
+	return captionAudit(tx, *session, user, "connect_call_captions_consent", map[string]any{"decision": before}, after)
+}
+
+// cutCaptions applies a withdrawal to what is stored already. Text from
+// before it stays as it is. A segment that reached past it (stored while the
+// request waited, or by a process with another clock) loses its text: the
+// row stays as an empty, withdrawn line, and anything made from it is told.
+func cutCaptions(tx *gorm.DB, session *ConnectCaptionSession, user string, now time.Time) (int, error) {
+	late := []string{}
+	if e := tx.Model(&ConnectCaptionSegment{}).Where("company_id=? AND session_id=? AND speaker_id=? AND consent_state=? AND end_ms>?", session.CompanyID, session.ID, user, transcriptConsentGranted, now.Sub(session.StartedAt).Milliseconds()).
+		Order("sequence").Pluck("id", &late).Error; e != nil || len(late) == 0 {
+		return 0, e
+	}
+	if e := tx.Where("company_id=? AND segment_id IN ?", session.CompanyID, late).Delete(&ConnectCaptionRevision{}).Error; e != nil {
+		return 0, e
+	}
+	if e := tx.Model(&ConnectCaptionSegment{}).Where("company_id=? AND id IN ?", session.CompanyID, late).
+		Updates(map[string]any{"text": "", "text_hash": "", "consent_state": transcriptConsentWithdrawn, "updated_at": now}).Error; e != nil {
+		return 0, e
+	}
+	if e := bumpTranscript(tx, session, now); e != nil {
+		return 0, e
+	}
+	return len(late), transcriptSourceChanged(tx, session.CompanyID, session.ID, late, transcriptWithdrawn)
 }
 
 func bumpTranscript(tx *gorm.DB, session *ConnectCaptionSession, now time.Time) error {
@@ -504,7 +529,7 @@ func (s *Server) stopCaptions(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		host, e := captionHost(tx, a, call)
+		host, e := captionMayControl(tx, a, call)
 		if e != nil {
 			return e
 		}
@@ -578,7 +603,7 @@ func (s *Server) captionStatus(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
 			return missing()
 		}
-		host, e := captionHost(tx, a, call)
+		host, e := captionMayControl(tx, a, call)
 		if e != nil {
 			return e
 		}
@@ -729,6 +754,7 @@ func (s *Server) callCaptionRoutes() {
 	s.route("POST /api/companies/{cid}/calls/{call}/captions/consent", s.consentCaptions)
 	s.route("POST /api/companies/{cid}/calls/{call}/captions/stop", s.stopCaptions)
 	s.route("GET /api/companies/{cid}/conversations/{id}/transcripts", s.listTranscripts)
+	s.route("GET /api/companies/{cid}/transcripts", s.listCompanyTranscripts)
 	s.route("GET /api/companies/{cid}/transcripts/{tid}", s.getTranscript)
 	s.route("DELETE /api/companies/{cid}/transcripts/{tid}", s.deleteTranscript)
 	s.route("POST /api/companies/{cid}/transcripts/{tid}/segments/{seg}/corrections", s.correctTranscript)

@@ -50,6 +50,9 @@ type ConnectCaptionConsent struct {
 	Source    string    `gorm:"size:16;not null"`
 	Version   int64     `gorm:"not null;default:1"`
 	DecidedAt time.Time `gorm:"not null"`
+	// WithdrawnAt is when the person last declined (kept after they agree
+	// again): the capture-time cut of everything said under an earlier grant.
+	WithdrawnAt *time.Time
 }
 
 func (ConnectCaptionConsent) TableName() string { return "connect_caption_consents" }

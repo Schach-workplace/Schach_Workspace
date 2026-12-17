@@ -1,5 +1,5 @@
-// T045: the room's caption transcripts the viewer may read (the host and the
-// people who agreed and joined), with corrections, withdrawal and deletion.
+// T045: the room's caption transcripts the viewer may read (the host,
+// the people who agreed and joined, and company admins), with corrections and deletion.
 // Nothing is cached: the server re-checks access on every read.
 import { Button } from '@/components/ui/button';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -59,7 +59,7 @@ function Line({ line, onCorrect }: { line: TranscriptLine; onCorrect: (line: Tra
         )}
       </div>
       {line.consentState === 'withdrawn' ? (
-        <p className="connect-hint">Hidden: this person withdrew their consent.</p>
+        <p className="connect-hint">Not kept: this person withdrew their consent.</p>
       ) : draft === null ? (
         <p lang={line.language || undefined}>{line.text}</p>
       ) : (
@@ -96,7 +96,7 @@ function Transcript({ id, api, revision, onClose, onChanged }: { id: string; api
   const [view, setView] = useState<TranscriptView | null>(null);
   const [lines, setLines] = useState<TranscriptLine[]>([]);
   const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState<'' | 'delete' | 'withdraw'>('');
+  const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const sequence = useRef(0);
   const load = useCallback(async () => {
@@ -126,11 +126,11 @@ function Transcript({ id, api, revision, onClose, onChanged }: { id: string; api
     void load();
     return () => void sequence.current++;
   }, [load, revision]);
-  async function act(action: () => Promise<unknown>) {
+  async function remove() {
     setBusy(true);
     setError('');
     try {
-      await action();
+      await api.remove(id);
       onChanged();
       onClose();
     } catch (e) {
@@ -172,8 +172,9 @@ function Transcript({ id, api, revision, onClose, onChanged }: { id: string; api
       {view && (
         <>
           <p className="connect-hint">
-            Written by speech recognition, so it can be wrong. Private to the host and the people who agreed to captions.{' '}
+            Written by speech recognition, so it can be wrong. The host, the people who agreed and company admins can read it.{' '}
             {expiryText(view)}.{!view.complete && ' The last words are still being written.'}
+            {view.adminAccess && ' You read this as a company admin, and that is recorded.'}
             {view.gaps > 0 && ' Some speech could not be captioned and is missing here.'}
           </p>
           {lines.length ? (
@@ -185,48 +186,35 @@ function Transcript({ id, api, revision, onClose, onChanged }: { id: string; api
           ) : (
             <p>Nothing was captioned.</p>
           )}
-          <div className="connect-recording-actions">
-            {confirm ? (
-              <>
-                <span role="status">
-                  {confirm === 'delete'
-                    ? 'Delete this transcript for everyone?'
-                    : 'Withdraw? Your text is hidden from everyone for good, and you can no longer read this transcript.'}
-                </span>
-                <Button className="button button-secondary" disabled={busy} onClick={() => setConfirm('')}>
-                  Keep
-                </Button>
-                <Button
-                  className="button button-secondary connect-danger"
-                  disabled={busy}
-                  onClick={() => void act(() => (confirm === 'delete' ? api.remove(id) : api.decide(view.callId, id, 'declined')))}
-                >
-                  {confirm === 'delete' ? 'Delete permanently' : 'Withdraw consent'}
-                </Button>
-              </>
-            ) : (
-              <>
-                {view.canWithdraw && (
-                  <Button className="button button-secondary" onClick={() => setConfirm('withdraw')}>
-                    Withdraw my consent
+          {view.canDelete && (
+            <div className="connect-recording-actions">
+              {confirm ? (
+                <>
+                  <span role="status">Delete this transcript for everyone?</span>
+                  <Button className="button button-secondary" disabled={busy} onClick={() => setConfirm(false)}>
+                    Keep
                   </Button>
-                )}
-                {view.canDelete && (
-                  <Button className="button button-secondary connect-danger" onClick={() => setConfirm('delete')}>
-                    Delete transcript
+                  <Button className="button button-secondary connect-danger" disabled={busy} onClick={() => void remove()}>
+                    Delete permanently
                   </Button>
-                )}
-              </>
-            )}
-          </div>
+                </>
+              ) : (
+                <Button className="button button-secondary connect-danger" onClick={() => setConfirm(true)}>
+                  Delete transcript
+                </Button>
+              )}
+            </div>
+          )}
         </>
       )}
     </Modal>
   );
 }
 
-/** The company administrator's captions switch; nobody else sees it (403). */
-function CompanySwitch({ api }: { api: CaptionApi }) {
+/** The company administrator's captions switch and list; nobody else sees them (403). */
+function CompanyCaptions({ api, revision }: { api: CaptionApi; revision: number }) {
+  const [all, setAll] = useState<TranscriptView[] | null>(null);
+  const [open, setOpen] = useState('');
   const [settings, setSettings] = useState<CaptionSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -240,8 +228,15 @@ function CompanySwitch({ api }: { api: CaptionApi }) {
       alive = false;
     };
   }, [api]);
-  if (!settings?.configured) return null;
+  const list = () =>
+    api.companyTranscripts().then(setAll, (e) => {
+      setAll(null);
+      setError(captionErrorText(e));
+    });
+  if (!settings) return null;
   return (
+    <div>
+      {settings.configured && (
     <label className="connect-caption-announce">
       <input
         type="checkbox"
@@ -257,12 +252,52 @@ function CompanySwitch({ api }: { api: CaptionApi }) {
         }}
       />
       Allow live captions in this company
-      {!!error && (
-        <span role="alert" className="connect-error">
-          {error}
-        </span>
-      )}
     </label>
+      )}
+      <Button
+        className="button button-secondary button-small"
+        aria-expanded={!!all}
+        onClick={() => (all ? setAll(null) : void list())}
+      >
+        All company transcripts
+      </Button>
+      {all && !all.length && <p className="connect-hint">There are no transcripts.</p>}
+      {!!all?.length && <TranscriptRows label="All company transcripts" rows={all} onOpen={setOpen} />}
+      {!!error && (
+        <p role="alert" className="connect-error">
+          {error}
+        </p>
+      )}
+      {!!open && (
+        <Transcript id={open} api={api} revision={revision} onClose={() => setOpen('')} onChanged={() => void list()} />
+      )}
+    </div>
+  );
+}
+
+function TranscriptRows({ label, rows, onOpen }: { label: string; rows: TranscriptView[]; onOpen: (id: string) => void }) {
+  return (
+    <ul aria-label={label} className="connect-call-history">
+      {rows.map((view) => {
+        const place = view.meetingTitle || view.roomTitle;
+        const name = `transcript${place ? ` of ${place}` : ''} from ${when(view)}`;
+        return (
+          <li key={view.id}>
+            <span>
+              {name[0].toUpperCase() + name.slice(1)}
+              <span className="connect-hint"> · {expiryText(view)}</span>
+            </span>
+            <Button
+              className="button button-secondary button-small"
+              aria-label={`Open ${name}`}
+              onClick={() => onOpen(view.id)}
+            >
+              Open
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -282,26 +317,8 @@ export default function CallTranscripts({ conversation, api, revision = 0 }: { c
   }, [load, revision]);
   return (
     <div className="connect-call-recordings">
-      <CompanySwitch api={api} />
-      {!!rows.length && (
-        <ul aria-label="Call transcripts" className="connect-call-history">
-          {rows.map((view) => (
-            <li key={view.id}>
-              <span>
-                Transcript from {when(view)}
-                <span className="connect-hint"> · {expiryText(view)}</span>
-              </span>
-              <Button
-                className="button button-secondary button-small"
-                aria-label={`Open transcript from ${when(view)}`}
-                onClick={() => setOpen(view.id)}
-              >
-                Open
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <CompanyCaptions api={api} revision={revision} />
+      {!!rows.length && <TranscriptRows label="Call transcripts" rows={rows} onOpen={setOpen} />}
       {!!open && <Transcript id={open} api={api} revision={revision} onClose={() => setOpen('')} onChanged={() => void load()} />}
     </div>
   );

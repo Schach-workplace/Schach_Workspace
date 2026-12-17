@@ -49,8 +49,9 @@ CREATE INDEX connect_caption_sessions_occurrence ON connect_caption_sessions(com
 CREATE INDEX connect_caption_sessions_expiry ON connect_caption_sessions(expires_at) WHERE state = 'ended';
 -- One decision per person and session, the same vocabulary as the recording
 -- consent of T044. Consent to be recorded is not consent to be transcribed.
--- version counts decisions; an utterance is stored only under the decision
--- version it was captured with.
+-- version counts decisions. withdrawn_at is when the person last declined:
+-- speech captured up to then under their earlier agreement is kept, nothing
+-- after it is.
 CREATE TABLE connect_caption_consents (
  session_id varchar(80) NOT NULL,
  user_id varchar(80) NOT NULL,
@@ -59,14 +60,16 @@ CREATE TABLE connect_caption_consents (
  source varchar(16) NOT NULL CHECK (source IN ('requester','participant')),
  version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
  decided_at timestamptz NOT NULL,
+ withdrawn_at timestamptz,
  PRIMARY KEY (session_id,user_id),
  FOREIGN KEY (company_id,session_id) REFERENCES connect_caption_sessions(company_id,id)
 );
 -- One caption: what one consenting speaker said in one utterance. speaker_id
 -- comes from the server-minted call grant, never from the audio. start_ms and
 -- end_ms count from the session start. text is the current revision and
--- text_hash the SHA-256 of exactly that text. consent_state turns to
--- withdrawn, for good, when the speaker withdraws.
+-- text_hash the SHA-256 of exactly that text. consent_state is withdrawn,
+-- and the text gone, for a segment that reached past the speaker's
+-- withdrawal.
 CREATE TABLE connect_caption_segments (
  id varchar(80) PRIMARY KEY,
  company_id varchar(80) NOT NULL,

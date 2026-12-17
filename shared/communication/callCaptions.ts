@@ -3,7 +3,7 @@
 // The server is the authority: it decides who may start captions, whose
 // speech is captured (only people who agreed), who reads the live captions
 // (people connected to the call) and who reads a transcript (the host and the
-// people who agreed and joined). Speech is recognised on the company's own
+// people who agreed and joined, and company admins). Speech is recognised on the company's own
 // servers. Clients render the server's view, send each person's decision and
 // follow the live captions with CaptionFeed. Older servers have no captions
 // route (404): clients then show nothing.
@@ -71,7 +71,11 @@ export interface TranscriptView {
   expiresAt: string;
   gaps: number;
   canDelete: boolean;
-  canWithdraw: boolean;
+  /** An admin without a part in the call: each read is recorded. */
+  adminAccess: boolean;
+  /** Only in the company list. */
+  roomTitle: string;
+  meetingTitle: string;
 }
 
 export interface TranscriptLine {
@@ -94,8 +98,13 @@ export interface TranscriptLine {
 export const CALL_CAPTIONS_EVENT_KIND = "call_captions_changed";
 /** Live captions kept on screen, oldest dropped first. */
 export const CAPTION_LINES_KEPT = 50;
-/** Re-read while captions are on, in case a realtime hint was lost. */
+/**
+ * Re-read during the whole call, in case a realtime hint was lost: often
+ * while captions are on, and also while they look off, so a screen never
+ * claims that nobody is captioned when captions run.
+ */
 export const CAPTION_POLL_MS = 4000;
+export const CAPTION_IDLE_POLL_MS = 10000;
 
 type Fields = Record<string, unknown>;
 const record = (value: unknown): Fields => (value && typeof value === "object" ? (value as Fields) : {});
@@ -170,7 +179,9 @@ export function readTranscriptView(value: unknown): TranscriptView | null {
     expiresAt: text(v.expiresAt),
     gaps: count(v.gaps),
     canDelete: v.canDelete === true,
-    canWithdraw: v.canWithdraw === true,
+    adminAccess: v.access === "admin",
+    roomTitle: text(v.roomTitle),
+    meetingTitle: text(v.meetingTitle),
   };
 }
 
@@ -223,8 +234,8 @@ export const captionsNeedConsent = (view: CaptionSessionView | null | undefined)
 export const captionTerms = (retentionDays: number): string[] => [
   "If you agree, what you say is turned into text on the company's own servers. No audio or text goes to an outside service.",
   "If you decline, you stay in the call and your speech is not captioned or stored.",
-  `The transcript is private to the host and the people who agreed, and is deleted after ${retentionDays} days.`,
-  "You can withdraw at any time. Captioning of your speech stops at once and your earlier text is hidden from everyone.",
+  `The transcript can be read by the host, the people who agreed, and company admins. It is deleted after ${retentionDays} days.`,
+  "You can withdraw at any time. Captioning of your speech stops at once. What you said before stays in the transcript, and you can no longer read it.",
 ];
 
 /** One line for the call screen while captions are on. */
@@ -245,6 +256,7 @@ const errorText: Record<string, string> = {
   captions_active: "Live captions are already on.",
   captions_not_active: "Live captions are no longer on.",
   captions_host_absent: "Join the call before you turn on captions.",
+  captions_guest_present: "Captions cannot run while a guest is in the call or has just left it.",
   consent_withdrawn: "This person withdrew their consent, so the text is hidden.",
   version_conflict: "Someone changed this line first. Check the new text and try again.",
   forbidden: "You cannot do this.",
@@ -283,6 +295,7 @@ const part = (value: string) => encodeURIComponent(value);
 export const captionPaths = {
   call: (cid: string, call: string) => `/companies/${part(cid)}/calls/${part(call)}/captions`,
   transcripts: (cid: string, room: string) => `/companies/${part(cid)}/conversations/${part(room)}/transcripts`,
+  companyTranscripts: (cid: string) => `/companies/${part(cid)}/transcripts`,
   transcript: (cid: string, id: string) => `/companies/${part(cid)}/transcripts/${part(id)}`,
   correction: (cid: string, id: string, segment: string) =>
     `/companies/${part(cid)}/transcripts/${part(id)}/segments/${part(segment)}/corrections`,
@@ -306,6 +319,10 @@ export function captionApi(company: string, request: CaptionRequest) {
     enabled: record(value).enabled === true,
     configured: record(value).configured === true,
   });
+  const transcripts = async (path: string) =>
+    list(record(await request(path)).transcripts)
+      .map(readTranscriptView)
+      .filter((view): view is TranscriptView => !!view);
   return {
     status: async (call: string, after = 0) =>
       readCaptionStatus(await request(captionPaths.call(company, call) + (after ? `?after=${after}` : ""))),
@@ -314,10 +331,9 @@ export function captionApi(company: string, request: CaptionRequest) {
     stop: (call: string, sessionId: string) => session(`${captionPaths.call(company, call)}/stop`, { sessionId }),
     decide: (call: string, sessionId: string, decision: CaptionDecision) =>
       session(`${captionPaths.call(company, call)}/consent`, { sessionId, decision }),
-    transcripts: async (room: string) =>
-      list(record(await request(captionPaths.transcripts(company, room))).transcripts)
-        .map(readTranscriptView)
-        .filter((view): view is TranscriptView => !!view),
+    transcripts: (room: string) => transcripts(captionPaths.transcripts(company, room)),
+    /** Every transcript of the company; only for its admins (403). */
+    companyTranscripts: () => transcripts(captionPaths.companyTranscripts(company)),
     transcript: async (id: string, after = 0) =>
       readTranscriptPage(await request(captionPaths.transcript(company, id) + (after ? `?after=${after}` : ""))),
     correct: async (id: string, line: Pick<TranscriptLine, "segmentId" | "revision">, value: string) => {
@@ -343,7 +359,7 @@ interface FeedTimers {
 /**
  * Follows the captions of one call: reads the state when it opens, on
  * refresh() (call events) and on hint() (a caption was stored), and polls
- * while captions are on. Reads never overlap: a hint during a read runs one
+ * as long as the call screen is open. Reads never overlap: a hint during a read runs one
  * more. Lines are merged by id and bounded; when captions end, the viewer
  * leaves or someone withdraws, the words disappear from the screen.
  */
@@ -397,6 +413,7 @@ export class CaptionFeed {
     this.reading = true;
     if (this.timer !== undefined) this.timers.clearTimeout(this.timer);
     this.timer = undefined;
+    let absent = false;
     do {
       this.again = false;
       const full = this.full;
@@ -405,15 +422,20 @@ export class CaptionFeed {
         const next = await this.read(full ? 0 : this.last);
         if (this.closed) return;
         this.apply(next, full);
-      } catch {
-        // Keep the state; an older server (404) simply never has captions.
-        // A failed full read is still owed.
+        absent = false;
+      } catch (error) {
+        // Keep the state. A failed full read is still owed. An older server
+        // has no captions (404): asked again only when the call changes.
         this.full = this.full || full;
+        absent = record(error).status === 404;
       }
     } while (this.again && !this.closed);
     this.reading = false;
-    if (!this.closed && captionsActive(this.status.session))
-      this.timer = this.timers.setTimeout(() => void this.load(), CAPTION_POLL_MS);
+    if (!this.closed && !absent)
+      this.timer = this.timers.setTimeout(
+        () => void this.load(),
+        captionsActive(this.status.session) ? CAPTION_POLL_MS : CAPTION_IDLE_POLL_MS,
+      );
   }
 
   private apply(next: CaptionStatus, full: boolean) {
