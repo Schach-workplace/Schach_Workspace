@@ -147,6 +147,8 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"scheduled messages", second, budget, func(c context.Context) error { return ignore(s.RunScheduledMessages(c, now(), 100)) }},
 		{"scheduled message purge", minute, budget, func(c context.Context) error { return ignore(s.RunScheduledMessagePurge(c, now())) }},
 		{"meeting reminders", second, budget, func(c context.Context) error { return ignore(s.RunMeetingReminders(c, now())) }},
+		{"meeting guest revocation", second, budget, func(c context.Context) error { return ignore(s.RunMeetingGuestRevocations(c)) }},
+		{"meeting guest presence", second, budget, func(c context.Context) error { return ignore(s.RunMeetingGuestPresence(c, now())) }},
 		{"communication push", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationPush(c, now())) }},
 		// T030: ring stops for native Android devices (call_cancel data messages).
 		{"call push cancels", 2 * second, budget, func(c context.Context) error { return ignore(s.RunCallPushCancels(c, now())) }},
@@ -156,6 +158,8 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},
 		{"communication retention", minute, budget, func(c context.Context) error { return ignore(s.RunMessageRetention(c)) }},
 		{"call stats retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallStatsRetention(c, now())) }},
+		{"meeting chat retention", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingChatRetention(c)) }},
+		{"meeting hand sweep", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingHandSweep(c)) }},
 		{"call transition retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallTransitionRetention(c, now())) }},
 		{"communication media cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunMediaCleanup(c)) }},
 		{"communication media reconcile", minute, budget, func(c context.Context) error {

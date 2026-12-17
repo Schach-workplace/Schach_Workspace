@@ -167,6 +167,19 @@ type Server struct {
 	meetingClock func() time.Time
 	// automation holds the T050 rate limits and outgoing-request policy.
 	automation automationRuntime
+	// routeTable lists every registered pattern and whether it is a meeting
+	// guest surface (T037); the guest isolation sweep walks it.
+	routeTable []routeEntry
+	// guestRedeems limits meeting link redemptions per client address (T037).
+	guestRedeems *attemptLimiter
+	// meetingReactions rate-limits and briefly buffers meeting reactions
+	// (T040; per replica, never stored).
+	meetingReactions *meetingReactionHub
+}
+
+type routeEntry struct {
+	pattern string
+	guest   bool
 }
 type apiError struct {
 	Status  int
@@ -282,6 +295,18 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(automationModels()...); err != nil {
 		return err
 	}
+	// T037: meeting guest links, guests and their call grants (migration 91).
+	if err := migrateMeetingGuests(db); err != nil {
+		return err
+	}
+	// T040: meeting chat, hands and polls (migration 92).
+	if err := migrateMeetingLive(db); err != nil {
+		return err
+	}
+	// T038: meeting lobby settings, member lobby entries and host notices (migration 93).
+	if err := migrateMeetingLobby(db); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -360,6 +385,8 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	}
 	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit), resetAddresses: newAttemptLimiter(passwordResetAddressLimit), resetEmails: newAttemptLimiter(passwordResetEmailLimit), inviteActors: newAttemptLimiter(invitationActorLimit), inviteAddresses: newAttemptLimiter(invitationAddressLimit)}
 	s.peopleImports = newAttemptLimiter(3)
+	s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
+	s.meetingReactions = newMeetingReactionHub()
 	s.automation = newAutomationRuntime()
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
@@ -380,7 +407,23 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 
 type endpoint func(http.ResponseWriter, *http.Request) error
 
-func (s *Server) route(pattern string, fn endpoint) {
+// route registers a member (or public) endpoint. Such an endpoint never
+// serves a request that presents a meeting guest credential (T037: guests are
+// deny-by-default; only guestRoute endpoints accept them).
+func (s *Server) route(pattern string, fn endpoint) { s.register(pattern, fn, false) }
+
+// guestRoute registers a meeting guest surface (T037), always under
+// /api/meeting-guest/. Its handler authenticates the guest credential itself
+// and never a member session.
+func (s *Server) guestRoute(pattern string, fn endpoint) {
+	if !strings.HasPrefix(pattern[strings.IndexByte(pattern, ' ')+1:], guestRoutePrefix) {
+		panic("guest route outside " + guestRoutePrefix + ": " + pattern)
+	}
+	s.register(pattern, fn, true)
+}
+
+func (s *Server) register(pattern string, fn endpoint, guest bool) {
+	s.routeTable = append(s.routeTable, routeEntry{pattern: pattern, guest: guest})
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		begin := time.Now()
 		queries := &queryMeasurement{}
@@ -398,6 +441,10 @@ func (s *Server) route(pattern string, fn endpoint) {
 			}
 		}()
 		w = measured
+		if !guest && presentsGuestCredential(r) {
+			s.writeError(w, guestNotAllowed())
+			return
+		}
 		if err := fn(w, r); err != nil {
 			if measured.status == 0 {
 				s.writeError(w, err)
@@ -427,6 +474,9 @@ func (s *Server) routes() {
 	s.milestoneRoutes()
 	s.scheduleRoutes()
 	s.attentionRoutes()
+	s.meetingGuestRoutes()
+	s.meetingLiveRoutes()
+	s.meetingLobbyRoutes()
 	// Public liveness covers the process and database only. Calling, scanning
 	// and alert readiness is reported by the authenticated readiness endpoint.
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {

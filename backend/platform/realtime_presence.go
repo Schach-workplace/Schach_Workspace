@@ -899,6 +899,9 @@ func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
 	case "s":
 		g.presencePreferenceChanged(company, user, fields["s"] == "1", now)
 	case "m":
+		// T040: a meeting live change or reaction (realtime_meeting.go).
+		g.receiveRemoteMeetingLive(fields)
+	case "d":
 		// T033: a call of this person moved to another of their devices.
 		epoch, _ := strconv.ParseInt(fields["e"], 10, 64)
 		g.deliverCallMoved(company, user, fields["i"], fields["d"], epoch)

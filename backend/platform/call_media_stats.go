@@ -215,7 +215,17 @@ func failCallForConnectivity(tx *gorm.DB, a *conversationScope, call *Communicat
 	if event != "left" || reason != "connectivity_failed" || call.ConnectedAt != nil || !in(callPhase(*call), callPhaseRinging, callPhaseConnecting) {
 		return false, nil
 	}
-	if a.Conversation.Kind != "dm" {
+	_, meeting, e := meetingCallBinding(tx, call.CompanyID, call.ID)
+	if e != nil {
+		return false, e
+	}
+	if meeting {
+		// A meeting carries on with its guests, also in a direct room.
+		if guests, e := meetingGuestsInCall(tx, call.ID); e != nil || guests > 0 {
+			return false, e
+		}
+	}
+	if a.Conversation.Kind != "dm" || meeting {
 		var rows []CommunicationCallParticipant
 		if e := tx.Where("call_id=? AND user_id<>?", call.ID, p.UserID).Find(&rows).Error; e != nil {
 			return false, e

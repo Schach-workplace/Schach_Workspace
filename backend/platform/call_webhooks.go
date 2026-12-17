@@ -65,7 +65,7 @@ type liveKitWebhookEvent struct {
 		CreationTimeMs  providerInt `json:"creationTimeMs"`
 	} `json:"room"`
 	// Participant names the provider participant of participant_* events;
-	// its identity is the Schach grant identity (user.device.grant).
+	// its identity is the Schach grant identity (opaque, see call_identity.go).
 	// SID is the provider participant session (a full reconnect with the same
 	// identity is a new session); JoinedAt/JoinedAtMs its join time.
 	Participant *struct {

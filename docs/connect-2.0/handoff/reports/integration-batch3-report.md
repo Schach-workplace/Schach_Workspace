@@ -156,3 +156,11 @@ Three existing tests changed because the rules changed: `TestMeetingJoinReusesRu
   - `admitCallPeople` must not admit someone T039 marks as removed.
 - `backend/platform/meeting_call_seam.go` is the one place where meetings touch calls. The contract is in its comments.
 - Evidence: the "Batch 3 integration" sections of the T037, T038 and T040 documents in `docs/connect-2.0/evidence/`.
+
+## FINAL 2026-12-17 (merged into connect-2.0-handoff)
+
+- Migrations renumbered: T037 91, T040 92, T038 93 (both trees byte-identical).
+- Merge `f913ba2c` of the newer main line (T033, T048, T050). Resolutions: `issueCallGrant` (T033) mints T037's opaque identity with the display name and no metadata; `/token` keeps T038's lobby answer; T033's `call_moved` broker kind is now `"d"`, because T040 uses `"m"`.
+- `e94675a5`: `/renew` and `/handoff` of a meeting call check the lobby before minting a grant or relay credentials (a removed member whose reservation had no active grant could get both). Test: `TestMeetingCallRenewAndHandoffAskTheLobby`, which fails without the fix.
+- Tests on the final tree: Go -short (only the known ffmpeg failure), matrix on SQLite and PostgreSQL 18, migrations and upgrade runner on PostgreSQL 18, meeting, guest, lobby and call tests on both databases, web 1304/1304, mobile 1525/1525.
+- Second review: nothing Critical or Important. Open, needs a product decision: when a host moves a running meeting call to a new occurrence (recurring series), members admitted to the old occurrence are not admitted to the new one and lose media until they ask again through its lobby. Either admit the present members as `admitCallPeople` does, or document it.

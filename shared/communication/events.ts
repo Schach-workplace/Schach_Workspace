@@ -32,6 +32,8 @@ export const COMMUNICATION_EVENT_KINDS = [
   // T036: meeting series/occurrence changes and occurrence reminders.
   "meeting_updated",
   "meeting_reminder",
+  // T038: someone waits in a meeting's lobby (addressed to the host only).
+  "meeting_lobby",
   // T034: huddle / voice room roster, session or definition changed (room
   // audience; hints and replay only, sessions ring nobody).
   "call_session_changed",
@@ -70,6 +72,8 @@ export const REALTIME_V2_FRAME_TYPES = [
   "presence",
   "presence_subscribe",
   "typing",
+  // T040: meeting live changes and reactions (ephemeral, never stored).
+  "meeting_live",
   // T033: the user's call moved to another of their devices (own sockets only).
   "call_moved",
 ] as const;

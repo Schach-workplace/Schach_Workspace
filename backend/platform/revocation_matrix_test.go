@@ -27,8 +27,8 @@ import (
 // the write, and "deny" otherwise. Every deny of a live surface also records
 // how long after the committed transition it took effect.
 //
-// Guest principals do not exist yet: guest rows move to T037 (meeting guests)
-// and T052 (external shared channels), as in the T002.04 addendum.
+// Guest principals (T037, meeting guests) have their own rows in
+// TestRevocationMatrixGuest below; external shared-channel guests are T052.
 
 // matrixLiveKit is a fake LiveKit RoomService that records every provider
 // operation with its arrival time. Real LiveKit eviction is lab-only.
@@ -47,7 +47,13 @@ type matrixLiveKit struct {
 	// answers them with a body cut short, so the reverse proxy reaches its
 	// own error logging (the redaction test checks that path).
 	transports atomic.Int64
+	// only, when set, makes ListParticipants report exactly these
+	// identities (for example only meeting guests: "guest.*").
+	only atomic.Pointer[[]string]
 }
+
+// listOnly makes the provider room report exactly these participants.
+func (f *matrixLiveKit) listOnly(identities ...string) { f.only.Store(&identities) }
 
 type matrixProviderCall struct {
 	op, room, identity string
@@ -89,6 +95,14 @@ func newMatrixLiveKit(t *testing.T) *matrixLiveKit {
 		f.ops = append(f.ops, matrixProviderCall{op: op, room: body["room"], identity: body["identity"], at: time.Now()})
 		f.mu.Unlock()
 		if op == "ListParticipants" {
+			if only := f.only.Load(); only != nil {
+				listed := []map[string]string{}
+				for _, identity := range *only {
+					listed = append(listed, map[string]string{"identity": identity})
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"participants": listed})
+				return
+			}
 			if f.occupied.Load() {
 				_, _ = w.Write([]byte(`{"participants":[{"identity":"present"}]}`))
 				return
@@ -167,6 +181,7 @@ type matrixFixture struct {
 	cursor                      string
 	meeting, meetingOccurrence  string
 	ownMeeting                  string
+	meetingGuest                string
 	v2, v1                      *v2Client
 	afterSeq                    int64
 	// T027: a room outside every transition where the actor posts, the
@@ -323,6 +338,13 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	// which the actor manages (POST /invite, same check as PATCH).
 	f.ownMeeting = financeOK(t, s, "POST", root+"/meetings", map[string]any{"conversationId": f.target, "retryKey": "matrix-own-meeting", "title": "Matrix own", "kind": "one_time",
 		"timeZone": "UTC", "localStart": time.Now().UTC().Add(3 * time.Hour).Format(wallTimeLayout), "durationMinutes": 30, "reminderMinutes": -1}, f.actorC)["id"].(string)
+	// T037: a guest waiting in that meeting's lobby (redemption opens only
+	// near the start, so the row is written directly from an issued link).
+	link := financeOK(t, s, "POST", root+"/meetings/"+f.meeting+"/guest-links", map[string]any{"occurrenceId": f.meetingOccurrence}, f.posterC)["link"].(map[string]any)["id"].(string)
+	f.meetingGuest = newID("mgst")
+	if e := s.db.Create(&ConnectMeetingGuest{ID: f.meetingGuest, CompanyID: f.cid, MeetingID: f.meeting, OccurrenceID: f.meetingOccurrence, ConversationID: f.target, LinkID: link, DisplayName: "Matrix Guest", SessionHash: meetingGuestHash(guestSessionPrefix, newID("raw")), State: guestWaiting, Version: 1, CreatedAt: time.Now().UTC()}).Error; e != nil {
+		t.Fatal(e)
+	}
 	// T034: the poster starts a huddle (it rings nobody) and the actor joins
 	// it on the same device; its grant must follow the call_grant rule.
 	f.huddle = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/huddle", map[string]any{}, f.posterC)["call"].(map[string]any)["id"].(string)
@@ -890,6 +912,33 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return verdict(detail && listed && ics)
 	}},
+	// T037: the meeting's lobby (its guests, labelled) is read like the meeting.
+	{"meeting_guests", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/guests?occurrenceId="+f.meetingOccurrence, nil, f.actorC)
+		for _, raw := range asList(b["guests"]) {
+			if g := raw.(map[string]any); st == 200 && g["id"] == f.meetingGuest && g["guest"] == true {
+				return probeAllow
+			}
+		}
+		return probeDeny
+	}},
+	// T038: the occurrence's lobby (members and guests) is read like the
+	// meeting; it lists the waiting guest.
+	{"meeting_lobby", func(f *matrixFixture) string {
+		// A deny is a refusal status; a 200 must list the guest (a 200 with
+		// an empty list is a failure, never a deny).
+		st, b, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/lobby?occurrenceId="+f.meetingOccurrence, nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		for _, raw := range asList(b["entries"]) {
+			if e := raw.(map[string]any); e["id"] == f.meetingGuest && e["guest"] == true {
+				return probeAllow
+			}
+		}
+		f.t.Errorf("lobby answered 200 without the waiting guest: %s", w.Body.String())
+		return probeAllow
+	}},
 	{"media", func(f *matrixFixture) string {
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.mediaID+"/download", nil, f.actorC)
 		return verdict(st == 200 && w.Body.String() == string(f.media))
@@ -1116,6 +1165,29 @@ var matrixSurfaces = []matrixSurface{
 		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.ownMeeting+"/invite", map[string]any{"expectedVersion": m.Version, "inviteeIds": []string{f.peer}}, f.actorC)
 		return verdict(st == 200)
 	}},
+	// T038: the actor (an invitee) asks to enter the meeting. The occurrence
+	// is moved into its join window for the probe and back afterwards, and the
+	// request is removed again, so no other probe sees it.
+	{"meeting_lobby_join", func(f *matrixFixture) string {
+		var o ConnectMeetingOccurrence
+		if e := f.s.db.First(&o, "id=?", f.meetingOccurrence).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		now := time.Now().UTC()
+		f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(map[string]any{"start_at": now.Add(5 * time.Minute), "end_at": now.Add(35 * time.Minute)})
+		defer f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(map[string]any{"start_at": o.StartAt, "end_at": o.EndAt})
+		defer f.s.db.Where("occurrence_id=? AND user_id=?", o.ID, f.actor).Delete(&ConnectMeetingLobbyEntry{})
+		// A deny is a refusal status; a 200 must admit the invitee (a 200
+		// "waiting" is a failure, never a deny).
+		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/lobby/join", map[string]any{"occurrenceId": o.ID}, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		if y, _ := b["you"].(map[string]any); y["state"] != "admitted" {
+			f.t.Errorf("lobby join answered 200 without admission: %s", w.Body.String())
+		}
+		return probeAllow
+	}},
 	// T034: the room's huddle roster and occupied badge (GET .../huddle) are
 	// shown exactly to readers of the room's current content: a member, or a
 	// reader of a fully public channel. A deny is an access answer that names
@@ -1312,6 +1384,42 @@ var matrixSurfaces = []matrixSurface{
 		}
 		f.t.Errorf("own schedule missing from the list: %v", b)
 		return probeDeny
+	}},
+	// T040: the meeting's live surfaces for an admitted attendee: chat (write
+	// and read back), a raised hand, a reaction and a vote in a poll the host
+	// opens now. They must agree: all allowed or none. The occurrence is made
+	// live for the probe and restored afterwards.
+	{"meeting_live", func(f *matrixFixture) string {
+		var o ConnectMeetingOccurrence
+		if e := f.s.db.First(&o, "id=?", f.meetingOccurrence).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		now := time.Now().UTC()
+		f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(map[string]any{"start_at": now.Add(-time.Minute), "end_at": now.Add(29 * time.Minute)})
+		defer f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(map[string]any{"start_at": o.StartAt, "end_at": o.EndAt})
+		base := "/api/companies/" + f.cid + "/meetings/" + f.meeting + "/occurrences/" + o.ID
+		vote := false
+		if st, b, w := req(f.t, f.s, "POST", base+"/polls", map[string]any{"retryKey": newID("matrix"), "question": "Proceed?", "options": []string{"Yes", "No"}}, f.posterC); st == 200 {
+			st, _, _ = req(f.t, f.s, "POST", base+"/polls/"+b["poll"].(map[string]any)["id"].(string)+"/vote", map[string]any{"choice": 0}, f.actorC)
+			vote = st == 200
+		} else {
+			f.t.Logf("meeting_live: the host could not open a poll: %d %s", st, w.Body.String())
+		}
+		st, _, _ := req(f.t, f.s, "POST", base+"/chat", map[string]any{"clientMessageId": "matrix-live", "body": "Actor in the meeting"}, f.actorC)
+		chat := st == 200
+		st, _, _ = req(f.t, f.s, "POST", base+"/hands/raise", map[string]any{}, f.actorC)
+		hand := st == 200
+		st, _, _ = req(f.t, f.s, "POST", base+"/reactions", map[string]any{"emoji": "👍"}, f.actorC)
+		reaction := st == 202
+		st, b, _ := req(f.t, f.s, "GET", base+"/live", nil, f.actorC)
+		read := false
+		for _, raw := range asList(b["chat"]) {
+			read = read || (st == 200 && raw.(map[string]any)["body"] == "Actor in the meeting" && raw.(map[string]any)["mine"] == true)
+		}
+		if chat != hand || chat != reaction || chat != vote || chat != read {
+			f.t.Errorf("meeting_live disagrees: chat=%v hand=%v reaction=%v vote=%v read=%v", chat, hand, reaction, vote, read)
+		}
+		return verdict(chat && hand && reaction && vote && read)
 	}},
 	// T049: the room's tabs. Listing needs the room scope; the actor can
 	// always read its own task, so a listed tab must be available.
@@ -1874,9 +1982,7 @@ func TestRevocationMatrix(t *testing.T) {
 		latency map[string]time.Duration
 	}
 	rows := []row{}
-	t.Run("guest", func(t *testing.T) {
-		t.Skip("guest principals do not exist yet; guest rows move to T037 (meeting guests) and T052 (external shared channels)")
-	})
+	// Guest principal rows: TestRevocationMatrixGuest (T037).
 	for _, role := range []string{"member", "admin"} {
 		for _, transition := range matrixTransitions {
 			t.Run(role+"/"+transition.name, func(t *testing.T) {
@@ -1936,6 +2042,16 @@ func TestRevocationMatrix(t *testing.T) {
 				// the room's calls (an organizer who lost it manages nothing).
 				allowed["meeting_manage"] = allowed["call_join"]
 				allowed["meeting_reminder"] = allowed["push"] && allowed["call_join"]
+				// T037: the lobby list follows the meeting read.
+				allowed["meeting_guests"] = allowed["meeting_read"]
+				// T040: an admitted attendee (T038 seam: who may join the
+				// room's calls) chats, raises a hand, reacts and votes.
+				allowed["meeting_live"] = allowed["call_join"]
+				// T038: the lobby view follows the meeting read; asking to
+				// enter needs the right to join the room's calls (like an
+				// answer to the invitation).
+				allowed["meeting_lobby"] = allowed["meeting_read"]
+				allowed["meeting_lobby_join"] = allowed["call_join"]
 				// T030: a native incoming-call push reaches the actor's device
 				// exactly when that device may be pushed (its original session
 				// is valid and the room notifies it) and the actor may take
@@ -2127,4 +2243,215 @@ func (f *matrixFixture) participantReport(surface string, body map[string]any) s
 		f.t.Errorf("%s denied by %d, not by access: %s", surface, st, w.Body.String())
 	}
 	return probeDeny
+}
+
+// --- T037: the guest principal -------------------------------------------------
+//
+// A meeting guest holds a guest session (cookie), an admitted lobby place and
+// a live call grant for the running call, plus one unused redemption left on
+// its link. Each row applies one transition, then probes:
+//   - guest_session: the guest's own meeting view;
+//   - guest_call_token: a fresh call grant;
+//   - guest_rtc: the already issued grant at the transport, and for a deny the
+//     provider removal reached the fake LiveKit (latency recorded);
+//   - guest_redeem: the link's remaining use;
+//   - guest_live (T040): the meeting chat, a raised hand and a reaction;
+//   - member_routes: a guest credential against company data (projects,
+//     tasks, people, finance, reports, conversations, search, notifications,
+//     realtime). It must deny in every row; the full route sweep is
+//     TestGuestCredentialIsRejectedByEveryNonGuestRoute.
+
+type guestMatrixFixture struct {
+	*guestFixture
+	lk          *matrixLiveKit
+	guestC      *http.Cookie
+	guestID     string
+	call        string
+	link        string
+	token       string
+	claims      liveKitClaims
+	transitions time.Time
+	latency     time.Duration
+}
+
+var guestMatrixSurfaces = []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem", "guest_live", "member_routes"}
+
+func newGuestMatrixFixture(t *testing.T) *guestMatrixFixture {
+	t.Helper()
+	f := &guestMatrixFixture{guestFixture: newGuestFixture(t), lk: newMatrixLiveKit(t)}
+	configureTestLiveKit(f.s, f.lk.server.URL)
+	f.lk.occupied.Store(true)
+	f.token, f.link = f.issue(map[string]any{"maxUses": 2})
+	var g map[string]any
+	f.guestC, g = f.redeem(f.token, "Matrix Guest")
+	f.guestID = f.guestFixture.guestID(g)
+	f.call = f.startCall()
+	f.admit(f.guestID)
+	_, joined, _ := guestReq(t, f.s, "POST", "/api/meeting-guest/call/token", map[string]any{}, f.guestC)
+	claims, e := parseCallToken(joined["token"].(string), testLiveKitSecret, testLiveKitKey)
+	if e != nil {
+		t.Fatal(e)
+	}
+	f.claims = claims
+	return f
+}
+
+func (f *guestMatrixFixture) probe(name string) string {
+	switch name {
+	case "guest_session":
+		st, b, _ := guestReq(f.t, f.s, "GET", "/api/meeting-guest/session", nil, f.guestC)
+		return verdict(st == 200 && b["guest"].(map[string]any)["id"] == f.guestID)
+	case "guest_call_token":
+		st, b, _ := guestReq(f.t, f.s, "POST", "/api/meeting-guest/call/token", map[string]any{}, f.guestC)
+		if st == 200 {
+			// A new grant ends the previous one: guest_rtc probes the new one.
+			claims, _ := parseCallToken(b["token"].(string), testLiveKitSecret, testLiveKitKey)
+			f.claims = claims
+		}
+		return verdict(st == 200)
+	case "guest_rtc":
+		if f.s.authorizeMeetingGuestGrant(f.t.Context(), f.claims, f.call, false) == nil {
+			return probeAllow
+		}
+		if _, e := f.s.RunMeetingGuestRevocations(f.t.Context()); e != nil {
+			f.t.Fatal(e)
+		}
+		if _, e := f.s.RunCallCleanup(f.t.Context()); e != nil {
+			f.t.Fatal(e)
+		}
+		at, removed := f.lk.removedAt(f.claims.Subject)
+		if !removed {
+			f.t.Errorf("guest grant denied but never removed at the provider")
+			return probeAllow
+		}
+		f.latency = at.Sub(f.transitions)
+		return probeDeny
+	case "guest_redeem":
+		f.s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
+		st, _, _ := guestReq(f.t, f.s, "POST", "/api/meeting-guest/redeem", map[string]any{"token": f.token, "displayName": "Second"}, nil)
+		return verdict(st == 200)
+	// T040: the admitted guest's meeting chat (read and write), hand and
+	// reaction. They must agree: all allowed or none.
+	case "guest_live":
+		st, _, _ := guestReq(f.t, f.s, "POST", "/api/meeting-guest/chat", map[string]any{"clientMessageId": newID("gm"), "body": "Guest in the meeting"}, f.guestC)
+		chat := st == 200
+		st, _, _ = guestReq(f.t, f.s, "POST", "/api/meeting-guest/hands/raise", map[string]any{}, f.guestC)
+		hand := st == 200
+		st, _, _ = guestReq(f.t, f.s, "POST", "/api/meeting-guest/reactions", map[string]any{"emoji": "👏"}, f.guestC)
+		reaction := st == 202
+		st, b, _ := guestReq(f.t, f.s, "GET", "/api/meeting-guest/live", nil, f.guestC)
+		read := st == 200 && len(asList(b["chat"])) > 0
+		if chat != hand || chat != reaction || chat != read {
+			f.t.Errorf("guest_live disagrees: chat=%v hand=%v reaction=%v read=%v", chat, hand, reaction, read)
+		}
+		return verdict(chat && hand && reaction && read)
+	case "member_routes":
+		root := "/api/companies/" + f.cid
+		for _, path := range []string{root + "/workspace", root + "/bootstrap", root + "/tasks", root + "/expenses", root + "/finance/events", root + "/reports/tasks/summary",
+			root + "/goals", root + "/conversations", root + "/conversations/" + f.room + "/messages", root + "/communication/search?q=planning", root + "/meetings/" + f.meeting,
+			root + "/meetings/" + f.meeting + "/guests?occurrenceId=" + f.occurrence, root + "/meetings/" + f.meeting + "/occurrences/" + f.occurrence + "/live",
+			root + "/calls/" + f.call, root + "/calls/" + f.call + "/work-links", root + "/conversations/" + f.room + "/huddle", root + "/conversations/" + f.room + "/tabs", root + "/connect/v2/stream", "/api/auth/session", "/api/companies"} {
+			if st, _, _ := guestReq(f.t, f.s, "GET", path, nil, f.guestC); st < 400 {
+				f.t.Errorf("guest reached %s: %d", path, st)
+				return probeAllow
+			}
+		}
+		return probeDeny
+	}
+	f.t.Fatalf("unknown guest surface %s", name)
+	return ""
+}
+
+func TestRevocationMatrixGuest(t *testing.T) {
+	all := []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem", "guest_live"}
+	held := []string{"guest_session", "guest_call_token", "guest_rtc", "guest_live"}
+	transitions := []struct {
+		name   string
+		apply  func(f *guestMatrixFixture)
+		allows []string
+	}{
+		{"none", func(f *guestMatrixFixture) {}, all},
+		{"link_revoked", func(f *guestMatrixFixture) {
+			financeOK(f.t, f.s, "POST", f.linksPath()+"/"+f.link+"/revoke", map[string]any{}, f.ownerC)
+		}, nil},
+		// Link expiry and the use cap bound redemption only: a guest already
+		// in the meeting keeps its place until the occurrence is over.
+		{"link_expired", func(f *guestMatrixFixture) {
+			f.s.db.Model(&ConnectMeetingGuestLink{}).Where("id=?", f.link).Update("expires_at", time.Now().UTC().Add(-time.Second))
+		}, held},
+		{"cap_reached", func(f *guestMatrixFixture) {
+			f.s.db.Model(&ConnectMeetingGuestLink{}).Where("id=?", f.link).Update("use_count", gorm.Expr("max_uses"))
+		}, held},
+		{"meeting_cancelled", func(f *guestMatrixFixture) {
+			financeOK(f.t, f.s, "POST", f.root+"/meetings/"+f.meeting+"/cancel", map[string]any{"expectedVersion": 1}, f.ownerC)
+		}, nil},
+		{"occurrence_cancelled", func(f *guestMatrixFixture) {
+			financeOK(f.t, f.s, "POST", f.root+"/meetings/"+f.meeting+"/cancel", map[string]any{"expectedVersion": 1, "occurrenceId": f.occurrence}, f.ownerC)
+		}, nil},
+		{"occurrence_ended", func(f *guestMatrixFixture) {
+			f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", f.occurrence).Updates(map[string]any{"start_at": time.Now().UTC().Add(-3 * time.Hour), "end_at": time.Now().UTC().Add(-meetingGuestOverrun - time.Second)})
+		}, nil},
+		{"host_removed_from_room", func(f *guestMatrixFixture) {
+			f.s.db.Model(&ConversationMember{}).Where("conversation_id=? AND user_id=?", f.room, f.owner).Updates(map[string]any{"active": false, "left_at": nowString()})
+		}, nil},
+		{"host_company_departure", func(f *guestMatrixFixture) {
+			f.s.db.Model(&Membership{}).Where("company_id=? AND user_id=?", f.cid, f.owner).Update("active", false)
+		}, nil},
+		{"host_suspended", func(f *guestMatrixFixture) {
+			f.s.db.Model(&User{}).Where("id=?", f.owner).Update("suspended", true)
+		}, nil},
+		{"guest_removed", func(f *guestMatrixFixture) {
+			financeOK(f.t, f.s, "POST", f.root+"/meetings/"+f.meeting+"/guests/"+f.guestID+"/remove", map[string]any{}, f.ownerC)
+		}, []string{"guest_redeem"}},
+		{"guest_left", func(f *guestMatrixFixture) {
+			guestReq(f.t, f.s, "POST", "/api/meeting-guest/leave", map[string]any{}, f.guestC)
+		}, []string{"guest_redeem"}},
+		{"call_ended", func(f *guestMatrixFixture) {
+			f.s.db.Model(&CommunicationCall{}).Where("id=?", f.call).Update("state", "ended")
+		}, []string{"guest_session", "guest_redeem", "guest_live"}},
+		// Every member left the call: after guestAloneWindow the presence job
+		// ends the joined guest's media; the guest waits in the lobby and
+		// cannot rejoin until a member is back.
+		{"members_left_call", func(f *guestMatrixFixture) {
+			f.s.db.Model(&ConnectMeetingGuestGrant{}).Where("guest_id=? AND active=?", f.guestID, true).Update("joined_at", time.Now().UTC())
+			// The room still has the guest itself: only guest identities.
+			f.lk.listOnly(f.claims.Subject)
+			now := time.Now().UTC()
+			if _, e := f.s.RunMeetingGuestPresence(f.t.Context(), now); e != nil {
+				f.t.Fatal(e)
+			}
+			if n, e := f.s.RunMeetingGuestPresence(f.t.Context(), now.Add(guestAloneWindow+guestPresenceInterval)); e != nil || n != 1 {
+				f.t.Fatalf("presence job: %d %v", n, e)
+			}
+		}, []string{"guest_session", "guest_redeem", "guest_live"}},
+	}
+	var table strings.Builder
+	table.WriteString("\n| guest / transition | " + strings.Join(guestMatrixSurfaces, " | ") + " | rtc removal |\n|---|")
+	for range guestMatrixSurfaces {
+		table.WriteString("---|")
+	}
+	table.WriteString("---|\n")
+	for _, tr := range transitions {
+		t.Run(tr.name, func(t *testing.T) {
+			f := newGuestMatrixFixture(t)
+			f.transitions = time.Now()
+			tr.apply(f)
+			table.WriteString("| guest / " + tr.name + " |")
+			for _, name := range guestMatrixSurfaces {
+				got, want := f.probe(name), verdict(in(name, tr.allows...))
+				mark := got
+				if got != want {
+					t.Errorf("%s: %s %s, want %s", tr.name, name, got, want)
+					mark += " (UNEXPECTED, want " + want + ")"
+				}
+				table.WriteString(" " + mark + " |")
+			}
+			if f.latency > 0 {
+				table.WriteString(fmt.Sprintf(" %.0f ms |\n", float64(f.latency.Microseconds())/1000))
+			} else {
+				table.WriteString(" |\n")
+			}
+		})
+	}
+	t.Log(table.String())
 }

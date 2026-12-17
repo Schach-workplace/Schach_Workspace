@@ -33,6 +33,8 @@ const (
 	// occurrence reminder addressed to its invitees.
 	eventMeetingUpdated  = "meeting_updated"
 	eventMeetingReminder = "meeting_reminder"
+	// T038: someone waits in a meeting's lobby; addressed to the host only.
+	eventMeetingLobby = "meeting_lobby"
 	// T034: a huddle or voice room roster, session or definition changed
 	// (room audience). Control only, like the T028 kinds: sessions ring nobody.
 	eventCallSessionChanged = "call_session_changed"
@@ -46,7 +48,7 @@ var communicationEventKinds = []string{
 	eventCallStarted, eventCallEnded, eventCallMissed,
 	eventWorkLinked, eventWorkActionsDeclared, eventExpenseLinked, eventSelectedContentExported,
 	eventCallStateChanged, eventCallInvitationChanged,
-	eventMeetingUpdated, eventMeetingReminder,
+	eventMeetingUpdated, eventMeetingReminder, eventMeetingLobby,
 	eventCallSessionChanged,
 }
 

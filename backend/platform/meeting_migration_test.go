@@ -17,10 +17,6 @@ func TestMeetingMigration83MirrorsCoversModelsAndDownUp(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	down, e := os.ReadFile("../migrations/83_connect_meetings.down.sql")
-	if e != nil {
-		t.Fatal(e)
-	}
 	for _, name := range []string{"83_connect_meetings.up.sql", "83_connect_meetings.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
@@ -47,11 +43,9 @@ func TestMeetingMigration83MirrorsCoversModelsAndDownUp(t *testing.T) {
 		return
 	}
 	f.create(f.ownerC, nil)
-	for _, sql := range []string{string(down), string(up)} {
-		if e := f.s.db.Exec(sql).Error; e != nil {
-			t.Fatal(e)
-		}
-	}
+	// Guests, lobby and live content (91 and later) reference these tables, so
+	// they go down first and come back after.
+	redoMigrations(t, f.s.db, 83)
 	var left int64
 	f.s.db.Model(&ConnectMeeting{}).Count(&left)
 	if left != 0 {
@@ -65,9 +59,5 @@ func TestMeetingMigration83MirrorsCoversModelsAndDownUp(t *testing.T) {
 	if len(occurrencesOf(made)) != 1 {
 		t.Fatalf("meeting after down/up %v", made)
 	}
-	for _, sql := range []string{string(down), string(up)} {
-		if e := f.s.db.Exec(sql).Error; e != nil {
-			t.Fatal(e)
-		}
-	}
+	redoMigrations(t, f.s.db, 83)
 }

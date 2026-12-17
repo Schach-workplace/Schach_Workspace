@@ -30,6 +30,7 @@
 // before its snapshot) is sent again with a bounded backoff. On v1 there is
 // neither, and nothing is sent.
 import { REALTIME_PROTOCOL_VERSION } from "./events";
+import { parseMeetingLiveFrame, type MeetingLiveFrame } from "./meetingLive";
 import {
   PRESENCE_ROSTER_RETRIES,
   PRESENCE_ROSTER_RETRY_MS,
@@ -154,6 +155,7 @@ export class RealtimeConnection {
   private readonly rooms = new Map<string, Room>();
   private readonly hintListeners = new Set<(hint: RealtimeHint) => void>();
   private readonly syncListeners = new Set<(sync: RealtimeSync) => void>();
+  private readonly meetingLiveListeners = new Set<(frame: MeetingLiveFrame) => void>();
   private readonly callMovedListeners = new Set<(moved: RealtimeCallMoved) => void>();
   private lastSync?: RealtimeSync;
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
@@ -275,6 +277,15 @@ export class RealtimeConnection {
   onHint(listener: (hint: RealtimeHint) => void): () => void {
     this.hintListeners.add(listener);
     return () => this.hintListeners.delete(listener);
+  }
+
+  /**
+   * T040: meeting live changes (chat, hands, polls: re-read the live view)
+   * and reactions (carried in the frame, never stored).
+   */
+  onMeetingLive(listener: (frame: MeetingLiveFrame) => void): () => void {
+    this.meetingLiveListeners.add(listener);
+    return () => this.meetingLiveListeners.delete(listener);
   }
 
   /** Read-state and receipt changes of this user (T017.04). */
@@ -466,6 +477,11 @@ export class RealtimeConnection {
         const userId = typeof frame.userId === "string" ? frame.userId : "";
         if (!room || !userId || (frame.state !== "start" && frame.state !== "stop")) return;
         this.typing.apply({ conversationId: room, userId, state: frame.state, ttlMs: Number(frame.ttlMs) || undefined });
+        return;
+      }
+      case "meeting_live": {
+        const parsed = parseMeetingLiveFrame(frame);
+        if (parsed) for (const listener of [...this.meetingLiveListeners]) listener(parsed);
         return;
       }
       case "refetch_required":

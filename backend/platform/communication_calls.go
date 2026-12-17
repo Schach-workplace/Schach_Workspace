@@ -3,7 +3,6 @@ package platform
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"gorm.io/gorm"
 	"log"
 	"log/slog"
@@ -169,6 +168,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	var issued callGrantIssue
 	var participant *CommunicationCallParticipant
 	canEnd := false
+	var admission error
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -180,6 +180,14 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", input.DeviceID, a.UserID, hash, true).Error; e != nil {
 			return missing()
+		}
+		// T038: a meeting's call grants media only after lobby admission (the
+		// request is made here for older clients; see meetingCallAdmission).
+		if pending, e := meetingCallAdmission(tx, a, call, s.meetingNow()); e != nil {
+			return e
+		} else if pending != nil {
+			admission = pending
+			return nil
 		}
 		// T028: a join token requires the person's answer reservation on this
 		// device. Older clients that never call /answer take it here.
@@ -202,6 +210,9 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
+	if admission != nil {
+		return admission
+	}
 	return respond(w, 200, callJoinAnswer(r, s.opts.SecureCookies, call, issued, canEnd, *participant))
 }
 func (s *Server) authorizeCallGrant(ctx context.Context, claims liveKitClaims, cid, callID string, joining bool) error {
@@ -211,10 +222,7 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 	if joining && (claims.Issuer != s.opts.LiveKitAPIKey || claims.Expires <= time.Now().Unix() || claims.NotBefore > time.Now().Unix()) {
 		return denied()
 	}
-	var metadata struct {
-		GrantID string `json:"schachGrant"`
-	}
-	if json.Unmarshal([]byte(claims.Metadata), &metadata) != nil || metadata.GrantID == "" {
+	if _, _, ok := memberCallGrantRef(claims); !ok {
 		return denied()
 	}
 	// The per-second presence check (fn == nil) only reads: it uses one
@@ -229,8 +237,8 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		}
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var grant CommunicationCallGrant
-		if e := tx.First(&grant, "id=? AND company_id=? AND call_id=? AND active=?", metadata.GrantID, cid, callID, true).Error; e != nil {
+		grant, e := memberCallGrant(tx, claims, cid, callID)
+		if e != nil {
 			return missing()
 		}
 		if grant.Identity != claims.Subject {
@@ -265,6 +273,12 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		// T020: public channels too. A grant issued before a leave, ban or
 		// rejoin names an older membership epoch.
 		if scope.Epoch != grant.MemberEpoch || !scope.can(roomCall) {
+			return denied()
+		}
+		// T038: a meeting call's media needs lobby admission (or the host).
+		if allowed, e := meetingCallMediaAllowed(tx, scope, call); e != nil {
+			return e
+		} else if !allowed {
 			return denied()
 		}
 		var device CommunicationDevice
@@ -406,7 +420,11 @@ func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 		// End ends it for everyone.
 		phase, reason, action := callPhaseEnded, "ended_for_everyone", "connect_call_ended"
 		before := callPhase(call)
-		if before == callPhaseRinging && call.CreatedBy == a.UserID {
+		_, meeting, e := meetingCallBinding(tx, a.CompanyID, call.ID)
+		if e != nil {
+			return e
+		}
+		if before == callPhaseRinging && call.CreatedBy == a.UserID && !meeting {
 			phase, reason, action = callPhaseCancelled, "caller_cancelled", "connect_call_cancelled"
 		}
 		if _, e := finishCall(tx, a, &call, phase, reason, "server", time.Now().UTC()); e != nil {

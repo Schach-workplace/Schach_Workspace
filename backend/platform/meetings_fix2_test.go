@@ -301,7 +301,11 @@ func TestMeetingStartRefusesAnotherMeetingsCall(t *testing.T) {
 	financeOK(t, f.s, "PATCH", f.root+"/meetings/"+secondID+"/occurrences/"+secondOcc, map[string]any{"expectedVersion": row.Version, "localStart": moved.Format(wallTimeLayout)}, f.ownerC)
 	// After the first meeting ended, its call (still running) is reused.
 	clock = base.Add(36 * time.Minute)
-	joined := financeOK(t, f.s, "POST", f.root+"/meetings/"+secondID+"/start", map[string]any{"occurrenceId": secondOcc, "callKind": "video"}, f.bobC)
+	// Only its host moves it; an attendee gets the same 409.
+	if st, b, _ := req(t, f.s, "POST", f.root+"/meetings/"+secondID+"/start", map[string]any{"occurrenceId": secondOcc, "callKind": "video"}, f.bobC); st != 409 || errorCodeOf(b) != "room_call_busy" {
+		t.Fatalf("an attendee moved the first meeting's call: %d %v", st, b)
+	}
+	joined := financeOK(t, f.s, "POST", f.root+"/meetings/"+secondID+"/start", map[string]any{"occurrenceId": secondOcc, "callKind": "video"}, f.ownerC)
 	if joined["callId"] != callID {
 		t.Fatalf("ended meeting's call not reused: %v want %s", joined["callId"], callID)
 	}

@@ -122,6 +122,10 @@ func scheduleOccurrences(tx *gorm.DB, m *ConnectMeeting, now time.Time) error {
 			"reminder_at": nil, "reminder_lease_token": "", "reminder_lease_until": nil}).Error; e != nil {
 			return e
 		}
+		// T037: a removed occurrence's guests and links end for good.
+		if e := endOccurrenceGuests(tx, o.ID, "occurrence_removed"); e != nil {
+			return e
+		}
 	}
 	return nil
 }
@@ -304,13 +308,27 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 	if e != nil {
 		return next, e
 	}
-	remove := tx.Model(&ConnectMeetingOccurrence{}).Where("company_id=? AND meeting_id=? AND state<>? AND start_at>? AND call_id=''", current.CompanyID, current.ID, meetingRemoved, now)
-	if len(keptIDs) > 0 {
-		remove = remove.Where("id NOT IN ?", keptIDs)
+	removing := func() *gorm.DB {
+		q := tx.Model(&ConnectMeetingOccurrence{}).Where("company_id=? AND meeting_id=? AND state<>? AND start_at>? AND call_id=''", current.CompanyID, current.ID, meetingRemoved, now)
+		if len(keptIDs) > 0 {
+			q = q.Where("id NOT IN ?", keptIDs)
+		}
+		return q
 	}
-	if e := remove.
+	// T037: the ids are read first (same filter, same transaction) so the
+	// guests and links of every occurrence the split removes end for good.
+	var removedIDs []string
+	if e := removing().Order("id").Pluck("id", &removedIDs).Error; e != nil {
+		return next, e
+	}
+	if e := removing().
 		Updates(map[string]any{"state": meetingRemoved, "version": gorm.Expr("version+1"), "sequence": sequence, "reminder_at": nil, "reminder_lease_token": "", "reminder_lease_until": nil}).Error; e != nil {
 		return next, e
+	}
+	for _, id := range removedIDs {
+		if e := endOccurrenceGuests(tx, id, "occurrence_removed"); e != nil {
+			return next, e
+		}
 	}
 	if e := tx.Model(&ConnectMeeting{}).Where("id=? AND version=?", current.ID, current.Version).Updates(map[string]any{"recurrence": string(endedRaw), "rrule": ended.rrule(lastAt),
 		"next_series_id": next.ID, "version": current.Version + 1, "sequence": sequence, "updated_at": stamp}).Error; e != nil {

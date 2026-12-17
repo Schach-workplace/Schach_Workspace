@@ -597,7 +597,7 @@ export function meetingErrorText(code: string | undefined, fallback: string): st
     case "meeting_superseded":
       return "This series was changed from a later date on. Refresh to open the current series.";
     case "room_call_busy":
-      return "A call is already in progress in this room.";
+      return "A call is already in progress in this room. Start the meeting from that call, or wait until it ends.";
     default:
       return fallback;
   }

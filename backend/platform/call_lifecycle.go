@@ -428,7 +428,10 @@ func finishCall(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, 
 // a call nobody is present in any more ends deterministically: cancelled when
 // nobody else ever answered, ended (last_leave) otherwise. Provider events
 // pass allowEnd=false: only explicit leaves, the participant expiry sweeper or
-// the occupancy reconciliation end a call. It returns the event kind to append
+// the occupancy reconciliation end a call. A meeting's call (meetingCallBinding)
+// nobody else answered is ended, not cancelled, and while guests are in it the
+// last member's leave does not end it: T037's alone rule (a member may come
+// back within guestAloneWindow) and the occupancy reconciliation do. It returns the event kind to append
 // to the room ("" for none): only the first time the call becomes active.
 // Reconnect flips change the phase silently; clients read it with the call.
 func settleCallPhase(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, allowEnd bool, source string, now time.Time) (string, error) {
@@ -456,12 +459,22 @@ func settleCallPhase(tx *gorm.DB, scope *conversationScope, call *CommunicationC
 		}
 	}
 	if allowEnd && present == 0 && reserved {
+		_, meeting, e := meetingCallBinding(tx, call.CompanyID, call.ID)
+		if e != nil {
+			return "", e
+		}
+		guests := int64(0)
+		if meeting {
+			if guests, e = meetingGuestsInCall(tx, call.ID); e != nil {
+				return "", e
+			}
+		}
 		phase, reason := callPhaseEnded, "last_leave"
 		// T034: a session is never "cancelled": nobody was rung.
-		if call.AnsweredAt == nil && !callSession(*call) {
+		if call.AnsweredAt == nil && !callSession(*call) && !meeting {
 			phase, reason = callPhaseCancelled, "caller_left"
 		}
-		if callPhaseTransitionAllowed(current, phase) {
+		if guests == 0 && callPhaseTransitionAllowed(current, phase) {
 			_, e := finishCall(tx, scope, call, phase, reason, source, now)
 			return "", e
 		}
@@ -545,7 +558,12 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 		takeover = true
 	}
 	if !creator && phase == callPhaseRinging && callRingRemaining(*call, now) <= 0 {
-		return nil, "", callExpired()
+		// A meeting's call does not expire: people join it late.
+		if _, bound, e := meetingCallBinding(tx, call.CompanyID, call.ID); e != nil {
+			return nil, "", e
+		} else if !bound {
+			return nil, "", callExpired()
+		}
 	}
 	previous := ""
 	if found {
@@ -717,6 +735,7 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	var participant *CommunicationCallParticipant
+	var admission error
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -727,6 +746,14 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 		device, e := callDevice(tx, a, input.DeviceID)
 		if e != nil {
 			return e
+		}
+		// T038: nobody answers a meeting's call from its lobby: the same gate
+		// as the token path, before the reservation is taken.
+		if pending, e := meetingCallAdmission(tx, a, call, s.meetingNow()); e != nil {
+			return e
+		} else if pending != nil {
+			admission = pending
+			return nil
 		}
 		now := time.Now().UTC()
 		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, now)
@@ -741,6 +768,9 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 	})
 	if e != nil {
 		return e
+	}
+	if admission != nil {
+		return admission
 	}
 	return respond(w, 200, map[string]any{"call": call, "participant": participantView(*participant, true)})
 }

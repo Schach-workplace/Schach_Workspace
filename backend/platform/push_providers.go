@@ -100,7 +100,7 @@ func nativePushData(hint PushHint) (map[string]string, string) {
 	if hint.CallID != "" {
 		return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID, "callId": hint.CallID}, hint.CallID
 	}
-	if hint.alertKind == "meeting_reminder" {
+	if hint.alertKind == "meeting_reminder" || hint.alertKind == "meeting_lobby" {
 		// T036: a reminder collapses only with itself, never with the room.
 		return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID}, hint.EventID
 	}
@@ -119,6 +119,8 @@ func nativePushTitle(hint PushHint) string {
 		return "Mentioned in chat"
 	case "meeting_reminder":
 		return "Meeting reminder"
+	case "meeting_lobby":
+		return "Someone is waiting in your meeting lobby"
 	case "thread_reply":
 		return "New reply in a thread you follow"
 	case "call_missed":

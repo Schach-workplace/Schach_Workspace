@@ -305,6 +305,12 @@ func TestMeetingJoinReusesRunningRoomCall(t *testing.T) {
 	roomCall := financeOK(t, f.s, "POST", f.root+"/conversations/"+f.room+"/calls", map[string]any{"kind": "video", "retryKey": "room-first"}, f.bobC)["id"].(string)
 	soon := f.create(f.ownerC, map[string]any{"localStart": wallIn(5*time.Minute, "UTC")})
 	occurrence := occurrencesOf(soon)[0]["id"].(string)
+	// Only someone in the call makes it the meeting's call: Alice joins it.
+	if st, b, _ := req(t, f.s, "POST", f.root+"/meetings/"+soon["id"].(string)+"/start", map[string]any{"occurrenceId": occurrence, "callKind": "video"}, f.aliceC); st != 409 || errorCodeOf(b) != "room_call_busy" {
+		t.Fatalf("not in the call: %d %v", st, b)
+	}
+	device := financeOK(t, f.s, "POST", "/api/devices", map[string]any{"platform": "web", "name": "Alice web"}, f.aliceC)["id"].(string)
+	financeOK(t, f.s, "POST", f.root+"/calls/"+roomCall+"/token", map[string]any{"deviceId": device}, f.aliceC)
 	joined := financeOK(t, f.s, "POST", f.root+"/meetings/"+soon["id"].(string)+"/start", map[string]any{"occurrenceId": occurrence, "callKind": "video"}, f.aliceC)
 	if joined["callId"] != roomCall {
 		t.Fatalf("second call: %v want %s", joined["callId"], roomCall)

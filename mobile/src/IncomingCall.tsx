@@ -9,6 +9,7 @@ import { client } from "./client";
 import { acquireRealtime } from "./realtime";
 import { isCallEventKind } from "../../shared/communication/events";
 import { CALL_GONE_CODES } from "../../shared/communication/callLifecycle";
+import { LOBBY_ANSWER_CODES, lobbyErrorText } from "../../shared/communication/meetingLobby";
 import { CallIconButton } from "./ConnectPresentation";
 import { PersonAvatar } from "./ConnectUI";
 import { colors, space, typeScale } from "./mobileTheme";
@@ -26,6 +27,8 @@ const HINTED_POLL_MS = 15000;
 export function goneMessage(error: unknown, callerName: string) {
   const { code, status } = (error ?? {}) as { code?: unknown; status?: unknown };
   if (code === "answered_elsewhere") return `The call from ${callerName} was answered on another device.`;
+  // T038: a meeting's call, and the person is not admitted: say why.
+  if (typeof code === "string" && LOBBY_ANSWER_CODES.includes(code)) return lobbyErrorText(code, "");
   if ((typeof code === "string" && CALL_GONE_CODES.includes(code)) || status === 404 || status === 410)
     return `The call from ${callerName} is no longer available.`;
   return undefined;

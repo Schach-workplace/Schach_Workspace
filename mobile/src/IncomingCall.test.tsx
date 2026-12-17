@@ -237,6 +237,22 @@ it("keeps ringing on the other devices when the microphone is blocked (T029.02)"
   expect(container.querySelector('[aria-label="Answer voice call"]')).not.toBeNull();
 });
 
+it("stops ringing and says so when a meeting's call keeps the person in the lobby", async () => {
+  state.respond = (path) => {
+    if (path.endsWith("/answer"))
+      throw Object.assign(new Error("You are in the lobby."), { status: 409, code: "meeting_lobby_waiting" });
+    return ringing(path);
+  };
+  const errors: unknown[] = [];
+  state.setError = (value) => errors.push(value);
+  await act(async () => root.render(createElement(IncomingCall)));
+  await tick(0);
+  await press("Answer voice call");
+  expect(state.requests).not.toContain("native-join");
+  expect(errors).toEqual(["You are in the lobby. The host will let you in."]);
+  expect(container.querySelector('[aria-label="Answer voice call"]')).toBeNull();
+});
+
 it("stops ringing when the call was answered on another device (QA-028-01)", async () => {
   state.respond = (path) => {
     if (path.endsWith("/answer"))

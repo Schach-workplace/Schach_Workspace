@@ -2,7 +2,6 @@ package platform
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -208,17 +207,23 @@ func (s *Server) issueCallGrant(tx *gorm.DB, a *conversationScope, call Communic
 	now := time.Now().UTC()
 	grant := CommunicationCallGrant{CheckedAt: now, ID: newID("grant"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, UserID: a.UserID, DeviceID: device.ID, SessionHash: sessionHash, MemberEpoch: a.Epoch, DeviceEpoch: p.DeviceEpoch, Active: true, ExpiresAt: now.Add(2 * time.Minute)}
 	// Provider cleanup addresses an immutable grant identity, so old leased
-	// jobs cannot remove a later authorized rejoin on the same device.
-	grant.Identity = a.UserID + "." + device.ID + "." + grant.ID
+	// jobs cannot remove a later authorized rejoin on the same device. It is
+	// opaque (T037: meeting guests see it), see call_identity.go.
+	grant.Identity = newMemberCallIdentity()
+	name, e := memberCallDisplayName(tx, a.UserID)
+	if e != nil {
+		return callGrantIssue{}, e
+	}
 	if _, e := closeDeviceGrants(tx, call, a.UserID, device.ID); e != nil {
 		return callGrantIssue{}, e
 	}
 	if e := tx.Create(&grant).Error; e != nil {
 		return callGrantIssue{}, e
 	}
-	metadata, _ := json.Marshal(map[string]string{"schachGrant": grant.ID})
+	// T037: the display name and no metadata; nothing in the token names a
+	// user, device, grant or company to the other participants.
 	sources := callPublishSources(call.Kind, a)
-	token, e := signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, JWTID: grant.ID, NotBefore: now.Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: string(metadata), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
+	token, e := signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, Name: name, JWTID: grant.ID, NotBefore: now.Unix() - 1, Expires: grant.ExpiresAt.Unix(), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 	if e != nil {
 		return callGrantIssue{}, e
 	}
@@ -356,6 +361,13 @@ func (s *Server) renewReservationLocked(r *http.Request, tx *gorm.DB, a *convers
 	if e := participantHistory(tx, *p, "grant_renewed", from, cause, "server", now); e != nil {
 		return nil, e
 	}
+	// T038: a meeting's call grants media (and relay credentials) only to
+	// people the lobby admitted; the transaction rolls back otherwise.
+	if ok, e := meetingCallMediaAllowed(tx, a, *call); e != nil {
+		return nil, e
+	} else if !ok {
+		return nil, denied()
+	}
 	issued, e := s.issueCallGrant(tx, a, *call, device, a.sessionHash, *p)
 	if e != nil {
 		return nil, e
@@ -476,6 +488,13 @@ func (s *Server) handoffCall(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 		}
+		// T038: a meeting's call grants media (and relay credentials) only to
+		// people the lobby admitted; the transaction rolls back otherwise.
+		if ok, e := meetingCallMediaAllowed(tx, a, call); e != nil {
+			return e
+		} else if !ok {
+			return denied()
+		}
 		issued, e := s.issueCallGrant(tx, a, call, device, a.sessionHash, p)
 		if e != nil {
 			return e
@@ -559,7 +578,7 @@ func (s *Server) RunCallTransitionRetention(ctx context.Context, now time.Time) 
 // provider removal and the renewal's handed_off answer.
 func (g *realtimeGateway) callMoved(company, user, call, device string, epoch int64) {
 	g.deliverCallMoved(company, user, call, device, epoch)
-	g.broker.publishEphemeral("k", "m", "o", g.replicaID, "c", company, "u", user, "i", call, "d", device, "e", strconv.FormatInt(epoch, 10))
+	g.broker.publishEphemeral("k", "d", "o", g.replicaID, "c", company, "u", user, "i", call, "d", device, "e", strconv.FormatInt(epoch, 10))
 }
 
 func (g *realtimeGateway) deliverCallMoved(company, user, call, device string, epoch int64) {
