@@ -108,3 +108,22 @@ Every fix below has a test that fails without it: each fix was removed one at a 
 - Rate limits are per replica and in memory, like the other attempt limiters.
 - The page fill reads at most 20 batches. A channel with thousands of consecutive notice-thread replies returns a short page with `hasMore` set.
 - No client changed, so web and mobile were not run again this round.
+
+## Round 3: merge of connect-2.0-handoff (T046, migration 100)
+
+Merge commit 2889ce50. The conflicts were additive only: `online.go` (100, then 101), `Migrate` (the recap models, then the external channels) and the revocation matrix allowances (T052, then T046). Migration 101 now follows 100 with no gap. All runs below were made in this worktree, with no scratch copy.
+
+| Run | Result |
+|---|---|
+| `go vet ./...`, `cmp` of the 100/101 mirrors | Clean, identical |
+| PostgreSQL `./migrations`, `./cmd/migration-rehearsal` | Pass |
+| PostgreSQL `TestNativeVersionedUpgradeRunner`, `TestMigration101IsShortLocking`, `TestMigration101MirrorsCoversModelsAndDownUp` | Pass |
+| SQLite round-2 set (`-short`, now with `Recap`) | Pass |
+| PostgreSQL round-2 set | Pass |
+| `TestRevocationMatrix` (+`External`, +`Guest`) on 2889ce50, SQLite and PostgreSQL | Fail: `recap_approve` and `recap_task` were denied on admin rows none, access_epoch, channel and dm_none |
+| The same runs on 79451dd3, SQLite then PostgreSQL (`-timeout 90m`, `--cpus=4`, one at a time) | Pass |
+| Web `tsc` and vitest; mobile `tsc` and vitest | Clean. 1519 and 1714 tests pass |
+
+Matrix cause: revoking an external guest sends `policy_changed`, which ends open recap drafts by T046's design (fail closed). The admin's `external_revoke` probe ran before the recap probes. Fix 79451dd3 (test only) moves `external_access` and `external_revoke` after T051's admin surfaces. T046 ordered its own surfaces the same way. No product code changed.
+
+Concern: revoking an external guest also ends every open recap draft in that room. This is consistent with T046's rule, but users will have to generate those drafts again.
