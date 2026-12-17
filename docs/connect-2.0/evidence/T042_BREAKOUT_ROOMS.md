@@ -1,6 +1,6 @@
 # T042 evidence: breakout rooms
 
-Scope: T042.01 (breakout sets, rooms, assignments, generations), T042.02 (moves with grant fencing), T042.03 (announcements and countdown), T042.04 (closing and safe return). QA-042-01, QA-042-02 and the automated parts of E021. Base `94fc162` (T039 head, branch `c2/t039`), branch `c2/t042`. Acceptance: "correct audio isolation and return to main".
+Scope: T042.01 (breakout sets, rooms, assignments, generations), T042.02 (moves with grant fencing), T042.03 (announcements and countdown), T042.04 (closing and safe return). QA-042-01, QA-042-02 and the automated parts of E021. Branch `c2/t042`, from `c2/t039` at `94fc162`; `c2/t039` was merged again at `210864b` (its fix rounds 1 and 2). Acceptance: "correct audio isolation and return to main".
 
 **What this does not prove.** The call provider in every test is a fake that keeps people per room and passes a text marker to the others in the same room. No real LiveKit room, real audio, browser across networks or physical device was used. Real audio isolation is **pending lab**; see the last section.
 
@@ -40,6 +40,16 @@ So a person never holds two usable grants, and never gets the second room while 
 
 Refusals: not assigned or another room `403 breakout_not_assigned`; an older assignment generation `409 breakout_stale`; rooms closed or past their deadline `409 breakouts_closed`; main room while assigned `409 breakout_assigned`. Removed people, guests still waiting in the lobby and people outside the conversation cannot be assigned (`404 participant_not_found`), get no grant, and lose an existing one in the commit that removed them. Someone who leaves the conversation and returns has to be assigned again.
 
+## Restrictions and presence (T039 fix round 2)
+
+- **Every connect** to a breakout room goes through T039's check: a token that allows more than its holder may publish now is refused with `403 call_token_outdated`, and the client gets a fresh one for the same room by itself. At the connect the provider is told the current permissions again.
+- **A mute follows the person**: muted in the main room, they stay muted in a breakout room, in the next one and back in the main room, until they unmute themselves.
+- **Presence**: someone connected to a breakout room is in the call (`in_call_at`, written at the connect and every 10 seconds). A host in a breakout room therefore keeps the role. A host who is really away for 2 minutes can be replaced, also by a co-host who is in a breakout room.
+
+## Seats
+
+A breakout set belongs to one meeting, and nobody joins the meeting by moving. No breakout code asks for a seat, so a full meeting (50 people, the product owner's limit of 2026-12-17) moves freely.
+
 ## Guests
 
 A guest is never alone in a room: opening or moving needs a member in the same room (`422 breakout_guest_alone`), a grant needs a member actually present there (`409 meeting_host_absent`), and a guest left without a member for two minutes goes back to the main room. This is the product owner's T037 rule applied to breakout rooms.
@@ -58,9 +68,9 @@ Announcements (at most 500 characters, retry-safe, 100 per opening) go to the ma
 | Countdown or timed opening ends | job, or the first request after it |
 | Call ends, host ends the meeting for all | the same commit that ends it |
 | Meeting or occurrence cancelled, call ended some other way | job |
-| No host or co-host in any room for 5 minutes (crashed host) | job, after asking the provider |
+| No host or co-host connected to the main or a breakout room for 5 minutes (crashed host) | job, from T039's presence |
 
-The job (`RunMeetingBreakouts`, every second, in the communication worker) keeps all its state in the database, so a restart or a second replica continues where it stopped. An unanswered provider query changes nothing. While everyone is in breakout rooms the empty main room does not end the call.
+The job (`RunMeetingBreakouts`, every second, in the communication worker) keeps all its state in the database, so a restart or a second replica continues where it stopped. A provider outage closes nothing and moves no guest. While everyone is in breakout rooms the empty main room does not end the call.
 
 ## Clients
 
@@ -71,11 +81,30 @@ The job (`RunMeetingBreakouts`, every second, in the communication worker) keeps
 
 ## Revocation matrix
 
-New member columns: `breakout_read` (equals `meeting_read`), `breakout_manage` (equals `meeting_moderate`), `breakout_grant` (equals `call_grant`; a deny also requires the provider removal), `breakout_token` (equals `call_join`, except after a new room membership or an archive, which empty the rooms). Denies must be a real 401, 403, 404 or 409. The cross-tenant column probes all breakout routes under both company paths, including another tenant's transport with a valid grant. New guest column: `guest_breakout`.
+New member columns: `breakout_read` (equals `meeting_read`), `breakout_manage` (equals `meeting_moderate`), `breakout_grant` (equals `call_grant`; a deny also requires the provider removal), `breakout_token` (equals `call_join`, except after a new room membership or an archive, which empty the rooms). Denies must be a real 401, 403, 404 or 409. The cross-tenant column probes all breakout routes under both company paths, including another tenant's transport with a valid grant. New guest column: `guest_breakout` (the same transitions for a guest in a breakout room).
 
 ## Test results
 
-RESULTS_PLACEHOLDER
+Two sets of runs: before and after `c2/t039` was merged again. Only the second set covers the current code.
+
+**Current code (`891e0f7a`)**
+
+| Run | Result |
+| --- | --- |
+| Docker `golang:1.26`, SQLite: `go vet ./...`, then without `-short` all T042 tests, `TestMigration92*`, `TestMigration98*`, `TestMeeting*`, `TestGuest*` and both revocation matrices | vet clean; all 66 top-level tests pass; no unexpected matrix cell |
+| Web: `tsc`, and the 12 test files T042 touches | clean; 83 tests pass |
+| Mobile: `tsc`, and the 7 test files T042 touches | clean; 62 tests pass |
+
+**Before the second merge (commits between `f431228` and `0e4dcf5f`). To be repeated on the current code.**
+
+| Run | Result |
+| --- | --- |
+| PostgreSQL 18: T042, `TestMeeting*`, `TestGuest*`, both matrices | all pass except the T037 test `TestMeetingGuestCallStatesComeFromTheSeam`, which fails on PostgreSQL for a reason T039's evidence describes (a call state the CHECK does not allow). All 66 matrix rows equal to SQLite |
+| Full `go test -short ./...`, SQLite | two failures: `TestIntelligenceVoiceBoundsAndCleanup` (known, needs ffmpeg) and `TestRevocationMatrixGuest`, a mistake in the new test fixture, since fixed |
+| Migration 98 on PostgreSQL 18, after all 80 others: up, down, up | 5 tables and 2 columns, then none, then back. The file has since lost one unused column (`moderator_absent_since`) |
+| Seven deliberate faults put into the code one at a time (old grant not ended, no wait for the provider, assignment generation ignored, room not checked, breakouts not counted in occupancy, places kept on close, provider room reused) | each made at least one T042 test fail |
+
+**Not run on the current code:** full Go `-short`, PostgreSQL, full web and mobile vitest.
 
 ## QA and E2E mapping (automated parts)
 
@@ -87,12 +116,15 @@ RESULTS_PLACEHOLDER
 | Older apps | `TestBreakoutOlderClientsStayInMain` |
 | Return after a disconnect, crashed host, call or meeting end | `TestBreakoutCloseIsDurable`, `TestBreakoutCrashedHostAndDisconnects`, `TestBreakoutRoomsKeepTheCallAlive` |
 | Concurrent moves, returns and joins | `TestBreakoutConcurrentMovesKeepOnePlace` |
-| Mute follows the person | `TestBreakoutModerationFollowsThePerson` |
+| Mute follows the person, old tokens refused | `TestBreakoutModerationFollowsThePerson`, `TestBreakoutMuteSurvivesMovesAndOldTokens` |
+| Host in a breakout room is present; takeover when really away | `TestBreakoutHostPresenceAndTakeover` |
+| A full meeting moves without seats | `TestBreakoutMovesNeverNeedASeat` |
 
 E021 asks for a host and six attendees; the automated run uses a host, three members and, separately, a guest.
 
 ## Residual risks
 
+- If every server replica is down for more than 5 minutes, open rooms close at the restart, because nobody could be seen in the meantime. Everyone returns to the main room.
 - Built before T028 (final), T038 and T040 merged. The functions to rewire are in the first section of `meeting_breakout_access.go`; the contracts are in the task report.
 - A move costs a short gap in the call: removal at the provider, then a new connection, with up to a second between attempts.
 - While the provider is unreachable a moved person is in neither room.
