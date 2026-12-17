@@ -883,12 +883,19 @@ func TestCaptionsRefuseGuests(t *testing.T) {
 	f := newCaptionFixture(t)
 	path := f.root + "/calls/" + f.call + "/captions"
 	old := time.Now().UTC().Add(-time.Hour)
-	identity := guestIdentityPrefix + "gst_caption.g1"
+	// A real guest (PostgreSQL holds the grant's foreign keys).
+	meeting := financeOK(t, f.s, "POST", f.root+"/meetings", map[string]any{"conversationId": f.room, "retryKey": "caption-guest", "title": "Captioned review", "kind": "one_time",
+		"timeZone": "UTC", "localStart": wallIn(5*time.Minute, "UTC"), "durationMinutes": 60, "inviteeIds": []string{f.member}}, f.ownerC)
+	occurrence := occurrencesOf(meeting)[0]["id"].(string)
+	link := financeOK(t, f.s, "POST", f.root+"/meetings/"+meeting["id"].(string)+"/guest-links", map[string]any{"occurrenceId": occurrence}, f.ownerC)["token"].(string)
+	_, redeemed, _ := req(t, f.s, "POST", "/api/meeting-guest/redeem", map[string]any{"token": link, "displayName": "Caption guest"}, nil)
+	guestID := redeemed["guest"].(map[string]any)["id"].(string)
+	identity := guestIdentityPrefix + guestID + ".g1"
 	var call CommunicationCall
 	f.s.db.First(&call, "id=?", f.call)
 	set := func(active bool, seen time.Time) {
 		f.s.db.Where("call_id=?", f.call).Delete(&ConnectMeetingGuestGrant{})
-		if e := f.s.db.Create(&ConnectMeetingGuestGrant{ID: "gg", CompanyID: f.cid, GuestID: "gst_caption", OccurrenceID: "occ", ConversationID: f.room, CallID: f.call, Identity: identity, Active: active, ExpiresAt: seen.Add(time.Hour), CheckedAt: seen, CreatedAt: old}).Error; e != nil {
+		if e := f.s.db.Create(&ConnectMeetingGuestGrant{ID: "gg", CompanyID: f.cid, GuestID: guestID, OccurrenceID: occurrence, ConversationID: f.room, CallID: f.call, Identity: identity, Active: active, ExpiresAt: seen.Add(time.Hour), CheckedAt: seen, CreatedAt: old}).Error; e != nil {
 			t.Fatal(e)
 		}
 	}
