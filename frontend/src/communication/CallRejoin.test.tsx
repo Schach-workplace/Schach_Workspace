@@ -37,7 +37,7 @@ const meeting = (publishSources: string[]) => ({ meetingId: 'm', occurrenceId: '
 const ALL = ['microphone', 'camera', 'screen_share', 'screen_share_audio'];
 const last = () => rooms[rooms.length - 1];
 let tokens: (() => unknown)[] = [];
-const command = vi.fn(async (path: string) => {
+const command = vi.fn(async (path: string, _body?: unknown) => {
   if (!path.endsWith('/token')) return { calls: [call] };
   const next = tokens.shift();
   if (!next) throw new Error('no more tokens');
