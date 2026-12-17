@@ -113,6 +113,8 @@ func nativePushTitle(hint PushHint) string {
 	switch hint.alertKind {
 	case "message_created":
 		return "New chat message"
+	case "message_automated":
+		return "New automated chat message"
 	case "message_mention":
 		return "Mentioned in chat"
 	case "meeting_reminder":

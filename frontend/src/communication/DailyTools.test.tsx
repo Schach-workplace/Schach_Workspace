@@ -108,6 +108,19 @@ it('searches with resolved filters and renders snippets as text with marked matc
   expect(select).toHaveBeenCalledWith('room-1', 'm1');
 });
 
+it('marks automated messages in search results (T050)', async () => {
+  const api = searchServer({
+    '/connect/v2/search/messages': {
+      results: [hit('m1', 'Zephyr approved', { automation: { workflowId: 'wfl', workflowName: 'Intake bot' } }), hit('m2', 'Zephyr typed')],
+      rooms: [room1],
+    },
+  });
+  render(<DailyTools conversation="" data={searchData} command={api.command as any} select={vi.fn()} />);
+  await typeAndSearch('zephyr');
+  expect(screen.getAllByText(/Ana Lima/)).toHaveLength(2);
+  expect(screen.getAllByText(/Ana Lima \(Automated · Intake bot\)/)).toHaveLength(1);
+});
+
 it('loads further pages with the signed cursor and starts over when the server asks', async () => {
   const api = searchServer({});
   let call = 0;

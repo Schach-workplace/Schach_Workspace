@@ -23,6 +23,8 @@ import {
   type RoomTab,
 } from '../../../shared/communication/workLinks';
 import { ApiError } from '../data/api';
+import RoomAutomations from './RoomAutomations';
+import AutomatedBadge from './AutomatedBadge';
 import '../styles/connect-dialogs.css';
 interface Intake {
   id: string;
@@ -424,6 +426,8 @@ export default function WorkflowTools({
       {source && conversation && (
         <div role="group" aria-label="Work published from this message" className="connect-workflow-tabs">
           <h4>Published from this message</h4>
+          {/* T050: the source (and the draft title taken from it) was written by a workflow. */}
+          <AutomatedBadge automation={source.automation} />
           {messageLinks.length === 0 && (
             <p className="connect-hint">Nothing you can see was published from this message.</p>
           )}
@@ -776,6 +780,8 @@ export default function WorkflowTools({
           </Button>
         </div>
       )}
+      {/* T050: room automations (only when the tenant flag is on). */}
+      {conversation && <RoomAutomations conversationId={conversation.id} people={data.people ?? []} command={command} />}
       {error && (
         <p role="alert" className="connect-error">
           {error}

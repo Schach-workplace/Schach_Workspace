@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   dndUntil,
-  reasonLabels,
+  itemReason,
   type NotificationCenter as Center,
   type NotificationItem,
 } from '../../../shared/communication/notifications';
@@ -201,10 +201,10 @@ export default function NotificationCenter({
                   <button
                     type="button"
                     className={'connect-notification-item' + (item.read ? '' : ' unread')}
-                    aria-label={`${reasonLabels[item.reason]} in ${room}${item.read ? '' : ', unread'}`}
+                    aria-label={`${itemReason(item)} in ${room}${item.read ? '' : ', unread'}`}
                     onClick={() => onOpen(item)}
                   >
-                    <strong>{reasonLabels[item.reason]}</strong>
+                    <strong>{itemReason(item)}</strong>
                     <span>{room}</span>
                     <time dateTime={item.createdAt}>{when(item.createdAt)}</time>
                   </button>

@@ -114,7 +114,8 @@ export default function ChatControls({
           <Text style={ui.subtitle}>
             Message revision {message.revision}
           </Text>
-          {message.senderId === w.session?.user.id && canSend && (
+          {/* T050: a workflow's words cannot be rewritten, only removed. */}
+          {message.senderId === w.session?.user.id && canSend && !message.automation && (
             <>
               <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Edit your message</Text>
               <FormatBar

@@ -145,7 +145,9 @@ func eligibleCommunicationMedia(tx *gorm.DB, a *conversationScope, id string) (C
 		if e != nil || parent.Removed {
 			return m, missing()
 		}
-	} else if m.UserID != a.UserID {
+	} else if m.UserID != a.UserID || boardExportMedia(tx, m) {
+		// T048.03: a board export is never an upload of its creator; it is
+		// read only through its board's authorization.
 		return m, missing()
 	}
 	return m, nil
@@ -559,14 +561,20 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 	if e != nil {
 		return e
 	}
+	// T018.03: bytes keep moving only while the reader may still see the file.
+	fence := s.fenceMediaStream(w, r, m.ID)
+	defer fence.stop()
+	return s.streamCommunicationMedia(fence, r, m, contentType, preview)
+}
+
+// streamCommunicationMedia writes an authorized media object through its
+// fence (T048.03 board exports share it with attachments).
+func (s *Server) streamCommunicationMedia(fence *mediaStreamFence, r *http.Request, m CommunicationMedia, contentType string, preview bool) error {
+	var w http.ResponseWriter = fence
 	disposition := "attachment"
 	if preview {
 		disposition = "inline"
 	}
-	// T018.03: bytes keep moving only while the reader may still see the file.
-	fence := s.fenceMediaStream(w, r, m.ID)
-	defer fence.stop()
-	w = fence
 	reader, e := s.opts.MediaStore.Open(withMediaCompany(r.Context(), m.CompanyID), m.ID)
 	if errors.Is(e, fs.ErrNotExist) {
 		return mediaUnavailable()
@@ -630,13 +638,25 @@ const mediaStreamChunk = 32 << 10
 const mediaStreamFailureLimit = 3
 
 func (s *Server) fenceMediaStream(w http.ResponseWriter, r *http.Request, media string) *mediaStreamFence {
+	return s.fenceMediaStreamWith(w, r, media, func(tx *gorm.DB, a *conversationScope) error {
+		m, e := s.media(tx, a, media)
+		if e == nil && m.State != "clean" {
+			e = missing()
+		}
+		return e
+	})
+}
+
+// fenceMediaStreamWith re-runs check (the request's own read authorization)
+// on every recheck interval while the stream lasts.
+func (s *Server) fenceMediaStreamWith(w http.ResponseWriter, r *http.Request, media string, check func(*gorm.DB, *conversationScope) error) *mediaStreamFence {
 	every := s.opts.MediaStreamRecheck
 	if every <= 0 {
 		every = time.Second
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	f := &mediaStreamFence{ResponseWriter: w, cancel: cancel, media: media}
-	check := r.WithContext(ctx)
+	recheck := r.WithContext(ctx)
 	go func() {
 		ticker := time.NewTicker(every)
 		defer ticker.Stop()
@@ -647,13 +667,7 @@ func (s *Server) fenceMediaStream(w http.ResponseWriter, r *http.Request, media 
 				return
 			case <-ticker.C:
 			}
-			e := s.withCommunicationRead(check, func(tx *gorm.DB, a *conversationScope) error {
-				m, e := s.media(tx, a, media)
-				if e == nil && m.State != "clean" {
-					e = missing()
-				}
-				return e
-			})
+			e := s.withCommunicationRead(recheck, check)
 			if ctx.Err() != nil {
 				return
 			}

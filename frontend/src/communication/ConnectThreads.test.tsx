@@ -142,6 +142,34 @@ describe('Connect threads, forum and follow (T022)', () => {
     expect(within(thread).getByText('2 replies · Not following')).toBeTruthy();
   });
 
+  it('marks automated messages in the timeline and the thread, never a person’s (T050)', async () => {
+    const automation = { workflowId: 'wfl', workflowName: 'Intake bot' };
+    const automatedRoot = { ...root, senderId: 'me', automation };
+    setChat({
+      messages: [automatedRoot, message(5, { body: 'Typed by Alex' })],
+      command: vi.fn(async (path: string) =>
+        path === '/conversations/chat/messages/m1/thread'
+          ? { root: automatedRoot, messages: [{ ...reply(3), automation }, reply(2)], hasMore: false, cursor: 'c', thread: summary() }
+          : { conversations: [] },
+      ),
+    });
+    const { container } = render(<Connect />);
+    const row = (id: string) => container.querySelector(`[data-message-id="${id}"]`)!;
+    expect(row('m1').querySelector('.connect-automated')?.textContent).toBe('Automated · Intake bot');
+    expect(row('m5').querySelector('.connect-automated')).toBeNull();
+    // Its publisher may remove it, never rewrite it.
+    fireEvent.click(within(row('m1') as HTMLElement).getByRole('button', { name: /^More actions/ }));
+    const menu = await screen.findByRole('dialog', { name: 'Message actions' });
+    expect(within(menu).getByRole('button', { name: 'Remove' })).toBeTruthy();
+    expect(within(menu).queryByRole('button', { name: 'Edit' })).toBeNull();
+    fireEvent.click(within(menu).getByRole('button', { name: /close/i }));
+    fireEvent.click(within(row('m1') as HTMLElement).getByRole('button', { name: 'Open thread' }));
+    const thread = await screen.findByRole('dialog', { name: 'Thread' });
+    // The root and one of the two replies.
+    expect(thread.querySelectorAll('.connect-automated')).toHaveLength(2);
+    expect(thread.querySelector('[data-thread-reply-id="m2"] .connect-automated')).toBeNull();
+  });
+
   it('lets a topic author tag and resolve a forum topic', async () => {
     let current = summary({ forum: true, canEdit: true, tags: [], followState: 'participating' });
     setChat({
