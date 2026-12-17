@@ -194,11 +194,21 @@ func (s *Server) buildSearchIndexes(ctx context.Context) {
 		slog.Info("another runner is building the search indexes; this worker leaves them to it")
 		return
 	}
-	if e != nil {
-		slog.Warn("search indexes are missing; run cmd/migrate with the schema owner", "error", e)
-		return
-	}
 	for _, name := range built {
 		slog.Info("search index built concurrently", "index", name)
 	}
+	if e != nil {
+		slog.Warn(onlineFailureMessage(e), "error", e)
+	}
+}
+
+// onlineFailureMessage names what an ApplyOnline failure at worker start
+// means. A constraint with violating rows is not fixed by cmd/migrate or a
+// restart; an index or validation that did not finish is.
+func onlineFailureMessage(e error) string {
+	var violation *migrations.ConstraintViolation
+	if errors.As(e, &violation) {
+		return "online constraint validation found violating rows; fix the rows, then run cmd/migrate (re-running alone cannot resume it)"
+	}
+	return "online indexes or constraint validation not finished; run cmd/migrate with the schema owner (it resumes)"
 }

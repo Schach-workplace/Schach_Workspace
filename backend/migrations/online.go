@@ -68,6 +68,12 @@ type OnlineConstraint struct {
 
 // OnlineConstraints lists the constraints to validate, in version order.
 var OnlineConstraints = []OnlineConstraint{
+	// T021 formats (72) and T026 Web Push (77) predate this registry; their
+	// files leave VALIDATE to an operator. Registered by T055 so cmd/migrate
+	// validates them (every existing row satisfies them by construction).
+	{72, "messages", "messages_format_check"},
+	{72, "message_revisions", "message_revisions_format_check"},
+	{77, "communication_devices", "communication_devices_push_provider_check"},
 	{78, "conversations", "conversation_layout"},
 	{78, "communication_threads", "communication_threads_room"},
 	{78, "communication_thread_tags", "communication_thread_tags_thread"},
@@ -138,7 +144,10 @@ WHERE c.relnamespace = current_schema()::regnamespace AND c.relname IN ?`, names
 // keeps two runners from building at once (the second returns
 // ErrOnlineIndexBusy without building). Indexes whose migration is not
 // applied yet are skipped. Returns the names it built. It then validates
-// every OnlineConstraints entry its migration added NOT VALID.
+// every OnlineConstraints entry its migration added NOT VALID. A failing
+// index or constraint does not stop the independent ones after it; every
+// failure is returned (errors.Join), and a constraint whose rows break it is
+// a *ConstraintViolation, which a re-run cannot resume.
 func ApplyOnline(ctx context.Context, db *gorm.DB) ([]string, error) {
 	if db.Dialector.Name() != "postgres" {
 		return nil, nil
@@ -165,11 +174,19 @@ func ApplyOnline(ctx context.Context, db *gorm.DB) ([]string, error) {
 	if !pending {
 		return nil, nil
 	}
-	built := []string{}
+	built, failures := []string{}, []error{}
 	// One pinned connection: the session lock and the builds share it.
 	e = db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
+		// Each statement gets a fresh instance on the pinned connection:
+		// gorm keeps the first error on a shared instance and skips every
+		// later statement, which would stop the independent steps below.
+		fresh := func() *gorm.DB {
+			s := conn.Session(&gorm.Session{NewDB: true})
+			s.Error = nil
+			return s
+		}
 		var locked bool
-		if e := conn.Raw("SELECT pg_try_advisory_lock(hashtext(current_schema()), 19487212)").Scan(&locked).Error; e != nil {
+		if e := fresh().Raw("SELECT pg_try_advisory_lock(hashtext(current_schema()), 19487212)").Scan(&locked).Error; e != nil {
 			return e
 		}
 		if !locked {
@@ -180,9 +197,9 @@ func ApplyOnline(ctx context.Context, db *gorm.DB) ([]string, error) {
 		defer func() {
 			unlock, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			conn.WithContext(unlock).Exec("SELECT pg_advisory_unlock(hashtext(current_schema()), 19487212)")
+			fresh().WithContext(unlock).Exec("SELECT pg_advisory_unlock(hashtext(current_schema()), 19487212)")
 		}()
-		state, e := OnlineIndexState(ctx, conn)
+		state, e := OnlineIndexState(ctx, fresh())
 		if e != nil {
 			return e
 		}
@@ -191,7 +208,7 @@ func ApplyOnline(ctx context.Context, db *gorm.DB) ([]string, error) {
 				continue
 			}
 			var applied int64
-			if e := conn.Raw("SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?", index.Table, index.Column).Scan(&applied).Error; e != nil {
+			if e := fresh().Raw("SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?", index.Table, index.Column).Scan(&applied).Error; e != nil {
 				return e
 			}
 			if applied == 0 {
@@ -199,17 +216,22 @@ func ApplyOnline(ctx context.Context, db *gorm.DB) ([]string, error) {
 			}
 			if _, exists := state[index.Name]; exists {
 				// Present but invalid: an earlier concurrent build was interrupted.
-				if e := conn.Exec("DROP INDEX CONCURRENTLY IF EXISTS " + index.Name).Error; e != nil {
-					return fmt.Errorf("drop invalid index %s: %w", index.Name, e)
+				if e := fresh().Exec("DROP INDEX CONCURRENTLY IF EXISTS " + index.Name).Error; e != nil {
+					failures = append(failures, fmt.Errorf("drop invalid index %s (re-run to resume): %w", index.Name, e))
+					continue
 				}
 			}
-			if e := conn.Exec("CREATE INDEX CONCURRENTLY IF NOT EXISTS " + index.Name + " " + index.Definition).Error; e != nil {
-				return fmt.Errorf("build index %s: %w", index.Name, e)
+			if e := fresh().Exec("CREATE INDEX CONCURRENTLY IF NOT EXISTS " + index.Name + " " + index.Definition).Error; e != nil {
+				failures = append(failures, fmt.Errorf("build index %s (re-run to resume): %w", index.Name, e))
+				if ctx.Err() != nil {
+					return errors.Join(failures...)
+				}
+				continue
 			}
 			built = append(built, index.Name)
 		}
 		// Constraints added NOT VALID: check the existing rows now.
-		present, validated, e := OnlineConstraintState(ctx, conn)
+		present, validated, e := OnlineConstraintState(ctx, fresh())
 		if e != nil {
 			return e
 		}
@@ -217,13 +239,43 @@ func ApplyOnline(ctx context.Context, db *gorm.DB) ([]string, error) {
 			if !present[c.Name] || validated[c.Name] {
 				continue
 			}
-			if e := conn.Exec("ALTER TABLE " + c.Table + " VALIDATE CONSTRAINT " + c.Name).Error; e != nil {
-				return fmt.Errorf("validate constraint %s: %w", c.Name, e)
+			// Each constraint is independent: one that fails does not stop
+			// the others from being validated.
+			if e := fresh().Exec("ALTER TABLE " + c.Table + " VALIDATE CONSTRAINT " + c.Name).Error; e != nil {
+				failures = append(failures, validationFailure(c, e))
+				if ctx.Err() != nil {
+					break
+				}
 			}
 		}
-		return nil
+		return errors.Join(failures...)
 	})
 	return built, e
+}
+
+// ConstraintViolation reports that VALIDATE CONSTRAINT found existing rows
+// that break the constraint. Unlike an interrupted index build or a lock
+// timeout, re-running cannot fix it: the rows must be corrected first.
+type ConstraintViolation struct {
+	Table, Name string
+	Err         error
+}
+
+func (v *ConstraintViolation) Error() string {
+	return fmt.Sprintf("constraint %s on %s has violating rows — fix the rows; this is not resumable by re-running (%v)", v.Name, v.Table, v.Err)
+}
+
+func (v *ConstraintViolation) Unwrap() error { return v.Err }
+
+// validationFailure classifies a VALIDATE CONSTRAINT error: a check or
+// foreign key violation (SQLSTATE 23514, 23503) needs the rows fixed; any
+// other error (a lock timeout, a cancelled context) is resumable.
+func validationFailure(c OnlineConstraint, e error) error {
+	var state interface{ SQLState() string }
+	if errors.As(e, &state) && (state.SQLState() == "23514" || state.SQLState() == "23503") {
+		return &ConstraintViolation{Table: c.Table, Name: c.Name, Err: e}
+	}
+	return fmt.Errorf("validate constraint %s on %s (re-run to resume): %w", c.Name, c.Table, e)
 }
 
 // ApplyOnlineWait is ApplyOnline for an operator: while another runner holds
