@@ -123,10 +123,23 @@ Ten deliberate breakages (holds ignored, no confirmation, self-approval, no reda
 
 The first matrix run failed one transition, `from_join_leave`: after leaving a `from_join` public channel, a person can still discover it and could read its retention, while the test expected a denial. The **expected value** was changed, not the access: retention is metadata like the topic, which that person can already read, and a company administrator may already change a public channel without joining it. The code changed in one respect: whether the channel is on hold is now hidden from such a person (`TestRetentionOfDiscoverableChannelHidesHold`).
 
+### Fix round 1 (code at `e6a023f8`)
+
+| Run | Result |
+| --- | --- |
+| Failing tests first, on `f3d9a8f0` plus the new tests, SQLite and PostgreSQL 18 | all 8 tests fail as the review described; the hold race needs PostgreSQL and fails there |
+| Go vet, `./platform ./migrations` | clean |
+| T051 tests, migration tests and neighbours, `-short`, SQLite | 91 of 91 pass |
+| `TestHoldWinsAgainstConcurrentPurge`, two sessions, PostgreSQL 18 (at `2bc5f8ab`, same locking code) | 4 of 4 orders pass in 51 s. Sampled every 2 s, sessions only wait for the one ahead of them; no deadlock |
+| Web: tsc, `ConnectPolicy` and `policy` tests | clean, 21 pass |
+| Mobile: tsc, `policy`, `RetentionNotice`, `ConnectList` tests | clean, 35 pass |
+
+**Not run on this code yet:** full Go `-short`, the revocation matrix on either database, the other T051 tests on PostgreSQL, and the full web and mobile suites. The table above this one is from before the fix round.
+
 ## Limits
 
-- Every commit of a retention change counts again while it holds the company policy row, so the job waits for that company meanwhile. No timing was measured for a large tenant.
-- No timing or load figure was measured for the job on a large tenant.
+- Every commit of a retention change counts again while it holds the company policy row, so the job waits for that company meanwhile.
+- No timing or load figure was measured on a large tenant, for this recount or for the job.
 - An administrator cannot set a retention or a hold on a private conversation they are not in. The company value and a company-wide hold still cover it.
 
 ## Pending
