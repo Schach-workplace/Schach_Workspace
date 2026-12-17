@@ -341,7 +341,7 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
-		for tick := 1; ; tick++ {
+		for seen := time.Now(); ; {
 			select {
 			case <-ctx.Done():
 				return
@@ -351,7 +351,7 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 					return
 				}
 				if id, connected := userID.Load().(string); connected {
-					s.meetingSeen(ctx, tick, r.PathValue("call"), id)
+					seen = s.meetingSeen(ctx, seen, r.PathValue("call"), id)
 				}
 			}
 		}

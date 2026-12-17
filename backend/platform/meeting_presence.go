@@ -137,17 +137,24 @@ func meetingConnected(tx *gorm.DB, companyID, callID, principalID, identity stri
 }
 
 // meetingSeen keeps in_call_at fresh while the socket is open. The gateways
-// call it on every one-second tick; it writes every callPresenceInterval.
-func (s *Server) meetingSeen(ctx context.Context, tick int, callID, principalID string) {
-	if tick%int(callPresenceInterval/time.Second) != 0 {
-		return
+// call it after every authorization check with the time of the last write; it
+// writes once callPresenceInterval has passed, however long the checks take,
+// and returns the new time. A failed write is tried again at the next check.
+func (s *Server) meetingSeen(ctx context.Context, last time.Time, callID, principalID string) time.Time {
+	now := time.Now()
+	if now.Sub(last) < callPresenceInterval {
+		return last
 	}
 	// Bounded: a busy row must not hold up the next authorization check.
 	write, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	if e := s.db.WithContext(write).Model(&ConnectMeetingParticipant{}).Where("call_id=? AND principal_id=? AND removed=?", callID, principalID, false).Update("in_call_at", time.Now().UTC()).Error; e != nil && ctx.Err() == nil {
-		slog.Warn("meeting presence not recorded", "call", callID, "error", e)
+	if e := s.db.WithContext(write).Model(&ConnectMeetingParticipant{}).Where("call_id=? AND principal_id=? AND removed=?", callID, principalID, false).Update("in_call_at", now.UTC()).Error; e != nil {
+		if ctx.Err() == nil {
+			slog.Warn("meeting presence not recorded", "call", callID, "error", e)
+		}
+		return last
 	}
+	return now
 }
 
 // meetingRunningCall is the occurrence's call while it runs (no ID: none).
@@ -166,8 +173,9 @@ func meetingRunningCall(tx *gorm.DB, o ConnectMeetingOccurrence) (CommunicationC
 }
 
 // meetingHostAway: the call runs and its host has not been in it for
-// meetingHostAwayAfter (counted from the call's start for a host who never
-// joined).
+// meetingHostAwayAfter. The count starts no earlier than the call and the
+// scheduled start: a call may start up to 15 minutes early (meetingJoinLead),
+// and nobody is late before the meeting is due.
 func meetingHostAway(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence, call CommunicationCall, hostID string, now time.Time) (bool, error) {
 	if !meetingClaimFromAwayHost || call.ID == "" {
 		return false, nil
@@ -179,6 +187,9 @@ func meetingHostAway(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence, 
 	since, e := time.Parse(time.RFC3339Nano, call.CreatedAt)
 	if e != nil {
 		return false, nil // Unknown start: keep the host.
+	}
+	if o.StartAt.After(since) {
+		since = o.StartAt
 	}
 	if p.InCallAt != nil && p.InCallAt.After(since) {
 		since = *p.InCallAt

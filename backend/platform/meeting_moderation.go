@@ -200,8 +200,8 @@ func meetingHostOf(m ConnectMeeting, c ConnectMeetingControl) string {
 }
 
 // meetingOccurrenceHostAvailable: someone who may host the occurrence is
-// still able to (the current host, or else the organizer). Guest access
-// (T037) derives from it.
+// still able to (the current host, or else the organizer, unless they were
+// removed from it). Guest access (T037) derives from it.
 func meetingOccurrenceHostAvailable(tx *gorm.DB, m ConnectMeeting, occurrenceID string) (bool, error) {
 	var c ConnectMeetingControl
 	if e := tx.Where("company_id=? AND occurrence_id=?", m.CompanyID, occurrenceID).Limit(1).Find(&c).Error; e != nil {
@@ -211,6 +211,9 @@ func meetingOccurrenceHostAvailable(tx *gorm.DB, m ConnectMeeting, occurrenceID 
 		if ok, e := meetingHostPresent(tx, m, occurrenceID, c.HostID); e != nil || ok {
 			return ok, e
 		}
+	}
+	if p, e := readParticipant(tx, m.CompanyID, occurrenceID, m.OrganizerID, false); e != nil || p.Removed {
+		return false, e
 	}
 	return meetingHostAuthorized(tx, m)
 }
@@ -230,6 +233,12 @@ func readParticipant(tx *gorm.DB, companyID, occurrenceID, principalID string, l
 func meetingRoleOf(a *conversationScope, m ConnectMeeting, c ConnectMeetingControl, p ConnectMeetingParticipant) string {
 	if a.previewOnly() || !a.can(roomCall) {
 		return meetingRoleNone
+	}
+	// Someone removed from the occurrence is never its host or a co-host,
+	// whatever made them one (the organizer route manages the series and does
+	// not look at a single occurrence).
+	if p.Removed {
+		return meetingRoleParticipant
 	}
 	if meetingHostOf(m, c) == a.UserID {
 		return meetingRoleHost
@@ -278,7 +287,11 @@ func meetingCanRecord(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o Con
 	if c.EndedAt != nil || m.State != meetingScheduled || o.State != meetingScheduled {
 		return false, nil
 	}
-	return meetingRoleOf(a, m, c, ConnectMeetingParticipant{}) == meetingRoleHost, nil
+	p, e := readParticipant(tx, a.CompanyID, o.ID, a.UserID, false)
+	if e != nil {
+		return false, e
+	}
+	return meetingRoleOf(a, m, c, p) == meetingRoleHost, nil
 }
 
 // --- Call seams (T028) ----------------------------------------------------------
@@ -641,7 +654,7 @@ func loadModerationView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 		}
 		p := byID[id]
 		role := meetingRoleParticipant
-		if id == host {
+		if id == host && !p.Removed {
 			role = meetingRoleHost
 		} else if p.Role == meetingRoleCohost {
 			// Shown as co-host only while the grant's membership epoch holds.
@@ -1161,12 +1174,12 @@ func (x *moderation) transferHost(t moderationTarget) error {
 // previous host is an ordinary participant from then on.
 func (x *moderation) claimHost() error {
 	previous := meetingHostOf(x.m, x.c)
-	if previous == x.a.UserID {
-		return nil
-	}
 	self, e := x.participant(principalMember, x.a.UserID)
 	if e != nil {
 		return e
+	}
+	if previous == x.a.UserID && !self.Removed {
+		return nil
 	}
 	reason, e := meetingClaim(x.tx, x.a, x.m, x.o, x.c, x.call, x.role, self, x.now)
 	if e != nil {
@@ -1591,6 +1604,13 @@ func (x *moderation) self(action string) error {
 // the room or the company, suspended), a room admin or a co-host of one of
 // its occurrences takes it over (closes the T036 gap: nobody could manage
 // the meeting). Audited as connect_meeting_organizer_transferred.
+//
+// This route manages the series, not a call: unlike claim_host it does not
+// ask the new organizer to be in a running call (claimer_not_present) and
+// does not let a co-host in the call go first (cohost_present). It gives no
+// way around them either: it needs an organizer who lost access, not one who
+// is away, an explicit host of an occurrence stays, and a person removed from
+// an occurrence does not host it as organizer (meetingRoleOf).
 func (s *Server) transferMeetingOrganizer(w http.ResponseWriter, r *http.Request) error {
 	m, e := s.meetingScope(r)
 	if e != nil {

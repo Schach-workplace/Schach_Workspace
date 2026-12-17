@@ -235,6 +235,7 @@ func TestMeetingClaimFromAnAwayHost(t *testing.T) {
 	f.must(f.ownerC, "mute_all", map[string]any{"allowUnmute": false})
 	started := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)
 	f.s.db.Model(&CommunicationCall{}).Where("id=?", f.call).Update("created_at", started)
+	f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", f.occurrence).Update("start_at", time.Now().UTC().Add(-time.Hour))
 
 	// Away for less than two minutes: nobody claims.
 	f.seen(90*time.Second, f.owner)
@@ -295,6 +296,7 @@ func TestMeetingClaimFromAHostWhoNeverJoined(t *testing.T) {
 		t.Fatalf("claim right after the start %d %v", st, b)
 	}
 	f.s.db.Model(&CommunicationCall{}).Where("id=?", f.call).Updates(map[string]any{"created_at": time.Now().UTC().Add(-3 * time.Minute).Format(time.RFC3339Nano)})
+	f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", f.occurrence).Update("start_at", time.Now().UTC().Add(-3*time.Minute))
 	f.s.db.Model(&CommunicationCall{}).Where("id=?", f.call).Update("state", "ended")
 	if st, b := f.moderate(f.bobC, "claim_host", nil); st != 409 || errorCode(b) != "host_present" {
 		t.Fatalf("claim while no call runs %d %v", st, b)
@@ -333,4 +335,121 @@ func TestMeetingLapsedCohostIsHeldByTheAudioLock(t *testing.T) {
 	// A moderator can still ask them to unmute, like anyone.
 	f.must(f.ownerC, "request_unmute", member(f.bob))
 	f.must(f.bobC, "unmute_self", nil)
+}
+
+// Fix round 3: someone removed from the occurrence is never its host or a
+// co-host, also when they take the series over as organizer (which they may:
+// that route manages the series, not this occurrence).
+func TestMeetingRemovedOrganizerIsNotHost(t *testing.T) {
+	f := newModerationFixture(t)
+	f.s.db.Model(&Membership{}).Where("company_id=? AND user_id=?", f.cid, f.alice).Update("role", "admin")
+	f.join(f.aliceC)
+	f.join(f.bobC)
+	f.must(f.ownerC, "promote_cohost", member(f.bob))
+	gC, gid, _, _ := f.admittedWithGrant("Supplier Sam")
+	f.must(f.ownerC, "remove", member(f.alice))
+	financeOK(t, f.s, "POST", f.root+"/conversations/"+f.room+"/leave", map[string]any{"transferTo": f.peer}, f.ownerC)
+	var m ConnectMeeting
+	f.s.db.First(&m, "id=?", f.meeting)
+	taken := financeOK(t, f.s, "POST", f.root+"/meetings/"+f.meeting+"/organizer", map[string]any{"userId": f.alice, "expectedVersion": m.Version}, f.aliceC)
+	if taken["organizerId"] != f.alice {
+		t.Fatalf("series takeover %v", taken)
+	}
+	view := f.state(f.aliceC)
+	if me := meOf(view); me["role"] != "participant" || me["canModerate"] != false || me["canManageRoles"] != false || me["canEndForAll"] != false || me["canRecord"] != false || me["canClaimHost"] != false {
+		t.Errorf("a removed organizer is offered host controls: %v", me)
+	}
+	if view["hostAvailable"] != false || participantOf(view, f.alice)["role"] == "host" {
+		t.Errorf("a removed organizer is shown as the host: %v", view)
+	}
+	for _, c := range []struct {
+		action string
+		extra  map[string]any
+	}{
+		{"end_for_all", nil}, {"lock", map[string]any{"locked": true}}, {"mute_all", map[string]any{"allowUnmute": false}}, {"set_allow_unmute", map[string]any{"allowUnmute": false}},
+		{"mute", member(f.bob)}, {"request_unmute", member(f.bob)}, {"stop_video", member(f.bob)}, {"stop_share", member(f.bob)}, {"allow_share", member(f.bob)}, {"remove", member(f.bob)},
+		{"promote_cohost", member(f.bob)}, {"demote_cohost", member(f.bob)}, {"transfer_host", member(f.bob)}, {"readmit", member(f.peer)},
+		{"deny_guest", guestTarget(gid)}, {"admit_guest", guestTarget(gid)}, {"claim_host", nil}, {"unmute_self", nil}, {"start_video_self", nil},
+	} {
+		if st, b := f.moderate(f.aliceC, c.action, c.extra); st != 403 {
+			t.Errorf("a removed organizer may %s: %d %v", c.action, st, errorCode(b))
+		}
+	}
+	var o ConnectMeetingOccurrence
+	f.s.db.First(&m, "id=?", f.meeting)
+	f.s.db.First(&o, "id=?", f.occurrence)
+	scope, e := conversationAccess(f.s.db, f.alice, f.cid, f.room)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if may, e := meetingCanRecord(f.s.db, scope, m, o); e != nil || may {
+		t.Errorf("a removed organizer may record: %v %v", may, e)
+	}
+	// With nobody else to host, the occurrence has no host for its guests.
+	if st, _, _ := guestReq(t, f.s, "GET", "/api/meeting-guest/session", nil, gC); st == 200 {
+		t.Error("a removed organizer keeps the guests in")
+	}
+	// The co-host in the call takes over, may let them back in, and then they
+	// are an ordinary participant.
+	f.must(f.bobC, "claim_host", nil)
+	f.must(f.bobC, "readmit", member(f.alice))
+	if me := meOf(f.state(f.aliceC)); me["role"] != "participant" || me["removed"] != false {
+		t.Errorf("re-admitted organizer %v", me)
+	}
+}
+
+// Calls can start up to 15 minutes early: nobody takes the host role over
+// before the meeting is due, only two minutes after the scheduled start.
+func TestMeetingClaimWaitsForTheScheduledStart(t *testing.T) {
+	f := newModerationFixture(t)
+	f.join(f.bobC)
+	f.must(f.ownerC, "promote_cohost", member(f.bob))
+	f.s.db.Model(&CommunicationCall{}).Where("id=?", f.call).Update("created_at", time.Now().UTC().Add(-12*time.Minute).Format(time.RFC3339Nano))
+	starts := func(in time.Duration) {
+		f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", f.occurrence).Update("start_at", time.Now().UTC().Add(in))
+	}
+	for _, in := range []time.Duration{3 * time.Minute, -time.Minute} {
+		starts(in)
+		f.join(f.bobC)
+		if st, b := f.moderate(f.bobC, "claim_host", nil); st != 409 || errorCode(b) != "host_present" {
+			t.Fatalf("claim with the start %v from now: %d %v", in, st, b)
+		}
+		if b := f.state(f.bobC); b["hostAvailable"] != true || meOf(b)["canClaimHost"] != false {
+			t.Fatalf("offered with the start %v from now", in)
+		}
+	}
+	starts(-3 * time.Minute)
+	f.must(f.bobC, "claim_host", nil)
+}
+
+// The presence write follows the clock, not the number of checks: slow
+// checks do not stretch it past the 30 s that count as in the call.
+func TestMeetingPresenceHeartbeatFollowsTheClock(t *testing.T) {
+	f := newModerationFixture(t)
+	f.join(f.aliceC)
+	f.seen(25*time.Second, f.alice)
+	at := func() time.Time {
+		var p ConnectMeetingParticipant
+		f.s.db.First(&p, "occurrence_id=? AND principal_id=?", f.occurrence, f.alice)
+		return *p.InCallAt
+	}
+	before, recent := at(), time.Now().Add(-callPresenceInterval/2)
+	for range 30 {
+		if last := f.s.meetingSeen(t.Context(), recent, f.call, f.alice); !last.Equal(recent) {
+			t.Fatal("written before the interval passed")
+		}
+	}
+	if !at().Equal(before) {
+		t.Fatal("presence moved before the interval passed")
+	}
+	due := time.Now().Add(-callPresenceInterval)
+	if last := f.s.meetingSeen(t.Context(), due, f.call, f.alice); !last.After(due) || !at().After(before) {
+		t.Fatal("the first check after the interval did not write")
+	}
+	// A failed write is due again at the next check.
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if last := f.s.meetingSeen(gone, due, f.call, f.alice); !last.Equal(due) {
+		t.Fatal("a failed write counted as done")
+	}
 }
