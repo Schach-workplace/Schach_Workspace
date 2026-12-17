@@ -1,3 +1,4 @@
+import type { MessageAutomation } from '../../../shared/communication/attribution';
 import type { MessageImage, MessageRecording } from '../../../shared/communication/media';
 import type { MessageForward } from '../../../shared/communication/scheduling';
 
@@ -51,6 +52,8 @@ export interface Message {
   format?: string;
   /** T027: the source of a forwarded copy, as this reader may see it. */
   forwardedFrom?: MessageForward;
+  /** T050: set when a workflow posted the message (its publisher is the sender). */
+  automation?: MessageAutomation;
   replyToId: string;
   sequence: number;
   revision: number;

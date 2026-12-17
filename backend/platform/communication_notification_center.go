@@ -27,6 +27,8 @@ type notificationItem struct {
 	OccurrenceID string `json:"occurrenceId,omitempty"`
 	CreatedAt    string `json:"createdAt"`
 	Read           bool   `json:"read"`
+	// Automated (T050): a workflow posted the message.
+	Automated bool `json:"automated,omitempty"`
 }
 
 // Center reads at most this many recent inbox rows and returns at most
@@ -104,6 +106,7 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 				messages[m.ID] = m
 			}
 		}
+		automations := messageAutomations(tx, a.CompanyID, messageIDs)
 		roots := map[string][]string{}
 		for _, m := range messages {
 			if m.ReplyToID != "" {
@@ -150,6 +153,7 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 				}
 				item.Reason = classifyMessage(m, a.UserID, row.ConversationKind == "dm", followedReply(followed[row.ConversationID], m.ReplyToID, m.Sequence))
 				item.MessageID = m.ID
+				item.Automated = automations[m.ID] != nil
 				if m.ReplyToID != "" {
 					item.ThreadRootID = m.ReplyToID
 				}

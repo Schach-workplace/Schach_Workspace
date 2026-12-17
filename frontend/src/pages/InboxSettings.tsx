@@ -8,6 +8,8 @@ import AttentionPreferences from '../components/AttentionPreferences';
 import AttentionInbox from '../components/AttentionInbox';
 import ChatMentions from '../components/ChatMentions';
 import AuthenticatorSettings from '../components/AuthenticatorSettings';
+import AutomationAdmin from '../components/AutomationAdmin';
+import { hasCalendarReturn } from '../calendarReturn';
 import { CompanyLogoControls, CompanyMark } from '../components/CompanyLogo';
 import {
   Bell,
@@ -259,7 +261,7 @@ export function InboxPage({
 export function SettingsPage() {
   const store = useWorkspace();
   const data = store.data!;
-  const [tab, setTab] = useState('company');
+  const [tab, setTab] = useState(() => (hasCalendarReturn() ? 'workflow' : 'company'));
   const [editing, setEditing] = useState<'current' | 'new' | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -567,6 +569,13 @@ export function SettingsPage() {
               )}
             </div>
           </Card>
+          {store.mode === 'api' && store.companyId && (
+            <AutomationAdmin
+              key={`automation:${store.companyId}:${store.session?.user.id}`}
+              company={store.companyId}
+              admin={canAdmin(data)}
+            />
+          )}
           {store.mode === 'demo' && (
             <Card as="section" className="panel settings-section demo-settings">
               <div className="section-header">

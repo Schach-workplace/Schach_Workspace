@@ -69,6 +69,17 @@ export interface RealtimeSync {
   receiptRevision: number;
 }
 
+/**
+ * T033: one of this user's calls moved to another of their devices
+ * (deviceId now holds it under deviceEpoch). Sent only to the user's own
+ * sockets; a device that held the call under a lower epoch ends it quietly.
+ */
+export interface RealtimeCallMoved {
+  callId: string;
+  deviceId: string;
+  deviceEpoch: number;
+}
+
 export type RealtimeStatus = "connecting" | "open" | "closed" | "unavailable";
 
 /** A probe's answer after a socket failed before hello. */
@@ -145,6 +156,7 @@ export class RealtimeConnection {
   private readonly hintListeners = new Set<(hint: RealtimeHint) => void>();
   private readonly syncListeners = new Set<(sync: RealtimeSync) => void>();
   private readonly meetingLiveListeners = new Set<(frame: MeetingLiveFrame) => void>();
+  private readonly callMovedListeners = new Set<(moved: RealtimeCallMoved) => void>();
   private lastSync?: RealtimeSync;
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
   private readonly timers: Timers;
@@ -280,6 +292,12 @@ export class RealtimeConnection {
   onSync(listener: (sync: RealtimeSync) => void): () => void {
     this.syncListeners.add(listener);
     return () => this.syncListeners.delete(listener);
+  }
+
+  /** T033: this user's call moved to another of their devices. */
+  onCallMoved(listener: (moved: RealtimeCallMoved) => void): () => void {
+    this.callMovedListeners.add(listener);
+    return () => this.callMovedListeners.delete(listener);
   }
 
   /** The latest sync revisions seen on this connection, if any. */
@@ -433,6 +451,15 @@ export class RealtimeConnection {
         const sync = { readRevision, receiptRevision };
         this.lastSync = sync;
         for (const listener of [...this.syncListeners]) listener(sync);
+        return;
+      }
+      case "call_moved": {
+        const callId = typeof frame.callId === "string" ? frame.callId : "";
+        const deviceId = typeof frame.deviceId === "string" ? frame.deviceId : "";
+        const deviceEpoch = Number(frame.deviceEpoch);
+        if (!callId || !deviceId || !Number.isSafeInteger(deviceEpoch) || deviceEpoch <= 0) return;
+        const moved = { callId, deviceId, deviceEpoch };
+        for (const listener of [...this.callMovedListeners]) listener(moved);
         return;
       }
       case "presence":

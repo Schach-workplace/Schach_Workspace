@@ -1,3 +1,4 @@
+import type { MessageAutomation } from "../../shared/communication/attribution";
 import type { MessageForward } from "../../shared/communication/scheduling";
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
@@ -91,6 +92,8 @@ export interface Message {
   format?: string;
   /** T027: the source of a forwarded copy, as this reader may see it. */
   forwardedFrom?: MessageForward;
+  /** T050: set when a workflow posted the message (its publisher is the sender). */
+  automation?: MessageAutomation;
   sequence: number;
   revision: number;
   removed: boolean;
@@ -277,7 +280,7 @@ export interface CallConnection {
     sessionGeneration?: number;
   };
   /** T028: this device's answer reservation (absent from older servers). */
-  participant?: { reservationId?: string; state?: string };
+  participant?: { reservationId?: string; state?: string; deviceEpoch?: number };
   /** The registered device the token was issued to (set by the client). */
   deviceId?: string;
   /** T031: the call's company when it was answered through CallKit, which

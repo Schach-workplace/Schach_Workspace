@@ -257,11 +257,13 @@ it("shows the sent message preview and refreshes unread counts on returning to C
   ws.conversations = [
     { id: "dm", kind: "dm", peerId: "v" },
     { id: "group", kind: "group", title: "Delivery" },
+    { id: "bot", kind: "group", title: "Intake" },
   ];
   let unread = 1;
   ws.request = vi.fn(async () => ({
     conversations: [
       { conversationId: "dm", unread: 0, latestSenderId: "u", latestText: "Sent the checklist" },
+      { conversationId: "bot", unread: 0, latestSenderId: "u", latestText: "Request received", latestAutomation: { workflowId: "wfl", workflowName: "Intake" } },
       { conversationId: "group", unread, latestSenderId: "v", latestText: "Ready to review" },
     ],
   }));
@@ -269,6 +271,8 @@ it("shows the sent message preview and refreshes unread counts on returning to C
     await act(async () => root.render(<ConnectList />));
     expect(host.querySelector('[aria-label="Sam, You: Sent the checklist"]')).toBeTruthy();
     expect(host.querySelector('[aria-label="Delivery, 1 unread message, Ready to review"]')).toBeTruthy();
+    // T050: a workflow's message is never previewed as "You:".
+    expect(host.querySelector('[aria-label="Intake, Automated: Request received"]')).toBeTruthy();
     ws.focused = false;
     await act(async () => root.render(<ConnectList />));
     unread = 0;

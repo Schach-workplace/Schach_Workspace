@@ -74,6 +74,8 @@ export const REALTIME_V2_FRAME_TYPES = [
   "typing",
   // T040: meeting live changes and reactions (ephemeral, never stored).
   "meeting_live",
+  // T033: the user's call moved to another of their devices (own sockets only).
+  "call_moved",
 ] as const;
 
 /** Inbox projections derived from a registered event (message_created + mention). */

@@ -226,14 +226,23 @@ func (s *Server) revokeCallGrantIfDenied(ctx context.Context, grant Communicatio
 			return false, e
 		}
 	}
+	revoked := false
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var c Conversation
 		if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", grant.CompanyID, grant.ConversationID).Error; e != nil {
 			return e
 		}
-		if e := tx.Model(&CommunicationCallGrant{}).Where("id=?", grant.ID).Update("active", false).Error; e != nil {
-			return e
+		closed := tx.Model(&CommunicationCallGrant{}).Where("id=? AND active=?", grant.ID, true).Update("active", false)
+		if closed.Error != nil {
+			return closed.Error
 		}
+		if closed.RowsAffected == 0 {
+			// T033: closed since the scan. Whoever closed it queued its provider
+			// removal. A renewal keeps the reservation (same device epoch), so
+			// the replaced grant must not release it.
+			return nil
+		}
+		revoked = true
 		if e := releaseParticipantForGrant(tx, grant, "access_revoked", time.Now().UTC()); e != nil {
 			return e
 		}
@@ -249,7 +258,7 @@ func (s *Server) revokeCallGrantIfDenied(ctx context.Context, grant Communicatio
 	if e != nil {
 		return false, e
 	}
-	return true, nil
+	return revoked, nil
 }
 
 // A call is unanswered until a different company user has actually upgraded

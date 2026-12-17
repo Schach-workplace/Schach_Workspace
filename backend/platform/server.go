@@ -98,6 +98,9 @@ type Options struct {
 	// Production marks a production deployment (ENVIRONMENT=production); it
 	// requires a configured replay key (T016).
 	Production bool
+	// CalendarProvider is the optional calendar connector (T050.04); nil
+	// (the default, and without CONNECT_CALENDAR_* configuration) disables it.
+	CalendarProvider CalendarProvider
 }
 type Server struct {
 	credentialAdmission *credentialAdmission
@@ -162,6 +165,8 @@ type Server struct {
 	// meetingClock is the meeting scheduler's clock (T036); nil is time.Now.
 	// Tests set it to move a series into the past.
 	meetingClock func() time.Time
+	// automation holds the T050 rate limits and outgoing-request policy.
+	automation automationRuntime
 	// routeTable lists every registered pattern and whether it is a meeting
 	// guest surface (T037); the guest isolation sweep walks it.
 	routeTable []routeEntry
@@ -277,6 +282,19 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectRoomTab{}, &CommunicationActionItemTask{}); err != nil {
 		return err
 	}
+	// T033: renewal and handoff measurements (migration 88).
+	if err := db.AutoMigrate(&CommunicationCallTransition{}); err != nil {
+		return err
+	}
+	// T048: boards and notes, their revision ledger and exports (migration 89).
+	if err := db.AutoMigrate(&ConnectBoard{}, &ConnectBoardElement{}, &ConnectBoardRevision{}, &ConnectBoardExport{}); err != nil {
+		return err
+	}
+	// T050: tenant flags, service accounts, webhooks, workflows, runs and the
+	// calendar connector (migration 90).
+	if err := db.AutoMigrate(automationModels()...); err != nil {
+		return err
+	}
 	// T037: meeting guest links, guests and their call grants (migration 91).
 	if err := migrateMeetingGuests(db); err != nil {
 		return err
@@ -369,6 +387,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	s.peopleImports = newAttemptLimiter(3)
 	s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
 	s.meetingReactions = newMeetingReactionHub()
+	s.automation = newAutomationRuntime()
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)
@@ -447,6 +466,7 @@ func (s *Server) routes() {
 	s.historicalReportRoutes()
 	s.communicationRoutes()
 	s.workIntegrationRoutes()
+	s.automationRoutes()
 	s.peopleRoutes()
 	s.developmentRoutes()
 	s.knowledgeRoutes()

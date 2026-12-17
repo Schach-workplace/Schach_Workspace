@@ -1,3 +1,4 @@
+import { attributedAuthor, automatedLabel, type MessageAutomation } from "../../shared/communication/attribution";
 import { connectStyle, conversationType } from "./ConnectPresentation";
 import { conversationDisplayName as conversationName } from "../../shared/communication/identity";
 import { useCallback, useEffect, useEffectEvent, useState, useRef } from "react";
@@ -86,6 +87,8 @@ type ConversationSummary = {
   unread: number;
   latestText?: string;
   latestSenderId?: string;
+  /** T050: the latest message was posted by a workflow. */
+  latestAutomation?: MessageAutomation;
 };
 
 export { conversationName };
@@ -416,7 +419,7 @@ function List() {
           const text = summary?.latestText?.trim().replace(/\s+/g, " ");
           const latest =
             !c.archived && summary?.latestSenderId
-              ? `${summary.latestSenderId === w.session?.user.id ? "You: " : ""}${text || "Attachment"}`
+              ? `${summary.latestAutomation ? "Automated: " : summary.latestSenderId === w.session?.user.id ? "You: " : ""}${text || "Attachment"}`
               : "";
           const subtitle =
             latest || (c.kind === "channel" ? roomSubtitle(c) : conversationType(c));
@@ -1209,6 +1212,7 @@ export function SearchSheet({
           >
             <Box style={connectStyle.conversationText}>
               <Text style={connectStyle.sectionTitle}>{roomName(m.conversationId)}</Text>
+              {!!m.automation && <Text style={ui.subtitle}>{automatedLabel(m.automation)}</Text>}
               <Text style={ui.body} numberOfLines={3}>{m.body || "Attachment"}</Text>
             </Box>
           </Pressable>
@@ -1218,7 +1222,8 @@ export function SearchSheet({
           // Plain-text snippet (never markup) with matching words marked.
           const snippet = searchSnippet(m.body, m.format, terms);
           const plain = snippet.segments.map((s) => s.text).join("");
-          const sender = people.find((p) => p.id === m.senderId)?.name;
+          const person = people.find((p) => p.id === m.senderId)?.name;
+          const sender = person ? attributedAuthor(person, m.automation) : automatedLabel(m.automation);
           const where = roomName(m.conversationId);
           return (
             <Pressable
@@ -1320,5 +1325,5 @@ export function SearchSheet({
   );
 }
 type SearchMode = "messages" | "rooms" | "people";
-type ListedMessage = { id: string; body: string; conversationId: string };
+type ListedMessage = { id: string; body: string; conversationId: string; automation?: MessageAutomation };
 const searchMark = { fontWeight: "700" as const, backgroundColor: colors.accentSoft, color: colors.text };

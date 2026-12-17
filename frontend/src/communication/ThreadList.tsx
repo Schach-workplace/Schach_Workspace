@@ -1,6 +1,7 @@
 // T022.01–.03: the room's threads (a forum's topics), newest activity first,
 // with the reader's follow state and unread replies. Filters: following,
 // forum tag and resolved. Rows come only from the server's scoped list.
+import { attributedAuthor } from '../../../shared/communication/attribution';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -141,7 +142,7 @@ export default function ThreadList({
         {rows.map((row) => {
           const unread = threadUnreadLabel(row.unread);
           const state = followStateLabel(row);
-          const author = names[row.root.senderId] ?? 'Company member';
+          const author = attributedAuthor(names[row.root.senderId] ?? 'Company member', row.root.automation);
           return (
             <li key={row.rootId}>
               <Button

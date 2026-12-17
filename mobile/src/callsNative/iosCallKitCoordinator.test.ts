@@ -333,6 +333,34 @@ describe("CallKit end, mute and the app's own call", () => {
     expect(t.log).toEqual(["outgoing:call_5", "connected:call_5", "requestEnd:call_5"]);
   });
 
+  it("ends only the moved call, as answered elsewhere, and never restarts it (T033)", async () => {
+    const t = setup();
+    t.coordinator.start();
+    t.native.emit("incomingPush", ring);
+    await t.flush();
+    t.native.emit("answer", { callId: "call_1" });
+    await t.flush();
+    t.coordinator.syncActiveCall({ id: "call_1", kind: "audio", name: "Workspace call" });
+    t.native.emit("incomingPush", { ...ring, callId: "call_2" });
+    await t.flush();
+    t.log.length = 0;
+    t.coordinator.movedAway("call_unknown");
+    t.coordinator.movedAway("call_1");
+    t.coordinator.movedAway("call_1");
+    expect(t.log).toEqual([`ended:call_1:${CX_ENDED.answeredElsewhere}`]);
+    expect(t.coordinator.phase("call_2")).toBe("ringing");
+    // The app still shows "moved" for call_1: CallKit is not started again,
+    // closing that screen asks CallKit for nothing, and nothing is released.
+    t.coordinator.syncActiveCall({ id: "call_1", kind: "audio", name: "Workspace call" });
+    t.coordinator.syncActiveCall(null);
+    expect(t.log).toEqual([`ended:call_1:${CX_ENDED.answeredElsewhere}`]);
+    expect(t.api.release).not.toHaveBeenCalled();
+    expect(t.hooks.leave).not.toHaveBeenCalled();
+    // Joining it again later is a new CallKit call.
+    t.coordinator.syncActiveCall({ id: "call_1", kind: "audio", name: "Workspace call" });
+    expect(t.log.at(-1)).toBe("outgoing:call_1");
+  });
+
   it("mirrors mute both ways without echo loops", async () => {
     const t = setup();
     t.coordinator.start();

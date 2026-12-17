@@ -57,7 +57,7 @@ const (
 
 // realtimeV2FrameTypes mirrors REALTIME_V2_FRAME_TYPES in
 // shared/communication/events.ts (TestRealtimeFrameTypesMatchSharedRegistry).
-var realtimeV2FrameTypes = []string{"hello", "subscribe", "unsubscribe", "subscribed", "ready", "hint", "refetch_required", "revoked", "ping", "pong", "error", "sync", "presence", "presence_subscribe", "typing", "meeting_live"}
+var realtimeV2FrameTypes = []string{"hello", "subscribe", "unsubscribe", "subscribed", "ready", "hint", "refetch_required", "revoked", "ping", "pong", "error", "sync", "presence", "presence_subscribe", "typing", "meeting_live", "call_moved"}
 
 var (
 	frameRefetchAll = []byte(`{"v":2,"type":"refetch_required"}`)

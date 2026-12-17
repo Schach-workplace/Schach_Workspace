@@ -37,7 +37,7 @@ const CALL_SEGMENT = "[^/?#]+";
 const CALL_ROUTES: readonly [string, RegExp][] = [
   ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/incoming$`)],
   ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}$`)],
-  ["POST", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}/(answer|decline|participant|token)$`)],
+  ["POST", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}/(answer|decline|participant|token|renew|handoff)$`)],
 ];
 
 /** T030: the (method, path) pairs requestCall accepts; no dot segments. */
@@ -257,7 +257,7 @@ export class NativeClient {
   /**
    * T030 native call requests: GET the incoming list or one call's state, and
    * POST answer, decline, participant (the release of a reservation whose join
-   * failed) or token (the join). Only these (method, path) pairs pass; a "."
+   * failed), token (the join), renew or handoff (T033). Only these (method, path) pairs pass; a "."
    * or ".." segment (also percent-encoded) never does. A 403 or 404 here means
    * "this call is gone for you", never a change of company access, so the
    * global scope reset does not run. They run in their own abort scope:
@@ -480,6 +480,54 @@ export class NativeClient {
       path,
       path.split("/messages/")[0],
     );
+  }
+  /**
+   * T048 files, boards and board exports of a room: one exchange answered as
+   * { status, body } and never thrown (status 0 when the server cannot be
+   * reached or the account changed meanwhile), as the shared BoardTransport
+   * expects. A 403 or 404 here concerns this room's files or boards (no right
+   * to post, an older server without the routes, a linked source room the
+   * reader cannot read) and is answered in place, not treated as a change of
+   * company access; a 401 still ends the session.
+   */
+  async requestKnowledge(
+    companyId: string,
+    method: "GET" | "POST" | "DELETE",
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; body: any }> {
+    if (!/^\/conversations\/[^/?]+\/(files|boards)(\/|\?|$)/.test(path))
+      return { status: 400, body: { error: { code: "invalid_path", message: "Choose a files or boards path." } } };
+    const current = this.generation;
+    const abort = new AbortController();
+    this.requests.add(abort);
+    try {
+      let response: Response;
+      try {
+        response = await fetch(this.endpoint + "/api/companies/" + encodeURIComponent(companyId) + path, {
+          method,
+          signal: abort.signal,
+          headers: {
+            Accept: "application/json",
+            ...(this.token ? { Authorization: "Bearer " + this.token } : {}),
+            ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch {
+        return { status: 0, body: null };
+      }
+      const value: unknown = await response.json().catch(() => null);
+      if (current !== this.generation || abort.signal.aborted) return { status: 0, body: null };
+      if (response.status === 401) {
+        this.forgetToken();
+        this.clearGeneration();
+        this.onPolicyChange?.(401);
+      }
+      return { status: response.status, body: value };
+    } finally {
+      this.requests.delete(abort);
+    }
   }
   private async send<T>(
     path: string,

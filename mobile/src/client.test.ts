@@ -380,6 +380,41 @@ it("sends additive evidence as multipart file with bearer auth and no JSON conte
   }
   expect(send).not.toHaveBeenCalled();
 });
+it("answers T048 files and boards exchanges in place without treating room refusals as access loss", async () => {
+  const c = new NativeClient();
+  c.endpoint = "https://workspace.example.in";
+  c.token = "session";
+  c.onPolicyChange = vi.fn();
+  const answers = [
+    { status: 200, body: { boards: [] } },
+    { status: 403, body: { error: { code: "forbidden" } } },
+    { status: 404, body: { error: { code: "not_found" } } },
+  ];
+  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => {
+    const a = answers.shift()!;
+    return { ok: a.status < 300, status: a.status, json: async () => a.body } as Response;
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  expect(await c.requestKnowledge("co", "GET", "/conversations/room-a/boards")).toEqual({ status: 200, body: { boards: [] } });
+  const [url, init] = fetchMock.mock.calls[0];
+  expect(url).toBe("https://workspace.example.in/api/companies/co/conversations/room-a/boards");
+  expect((init!.headers as Record<string, string>).Authorization).toBe("Bearer session");
+  expect(await c.requestKnowledge("co", "POST", "/conversations/room-a/boards", { kind: "board" })).toMatchObject({ status: 403 });
+  expect(JSON.parse(String(fetchMock.mock.calls[1][1]!.body))).toEqual({ kind: "board" });
+  expect(await c.requestKnowledge("co", "GET", "/conversations/room-a/files/m1")).toMatchObject({ status: 404 });
+  expect(c.onPolicyChange).not.toHaveBeenCalled();
+  expect(c.generation).toBe(0);
+  // Only room file and board paths are accepted.
+  expect(await c.requestKnowledge("co", "GET", "/conversations/room-a/messages")).toMatchObject({ status: 400 });
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  // A network failure is status 0, never thrown; a 401 still ends the session.
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+  expect(await c.requestKnowledge("co", "GET", "/conversations/room-a/boards")).toEqual({ status: 0, body: null });
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 401, json: async () => ({}) }) as unknown as Response));
+  expect(await c.requestKnowledge("co", "GET", "/conversations/room-a/boards")).toMatchObject({ status: 401 });
+  expect(c.onPolicyChange).toHaveBeenCalledWith(401);
+  expect(c.token).toBe("");
+});
 
 it.each([true, false])(
   "contextual thread404 reauthorizes metadata before choosing source absence vs policy denial (%s)",
@@ -538,9 +573,10 @@ describe("T030 native call requests", () => {
   it("accepts only the call routes with their method and no dot segments", () => {
     expect(callRoute("GET", "/companies/co/calls/incoming")).toBe(true);
     expect(callRoute("GET", "/companies/co/calls/call-1")).toBe(true);
-    for (const action of ["answer", "decline", "participant", "token"])
+    for (const action of ["answer", "decline", "participant", "token", "renew", "handoff"])
       expect(callRoute("POST", `/companies/co/calls/call-1/${action}`)).toBe(true);
     expect(callRoute("POST", "/companies/co/calls/incoming")).toBe(false);
+    expect(callRoute("GET", "/companies/co/calls/call-1/renew")).toBe(false);
     expect(callRoute("DELETE", "/companies/co/calls/call-1")).toBe(false);
     expect(callRoute("GET", "/companies/co/calls/call-1/answer")).toBe(false);
     expect(callRoute("POST", "/companies/co/calls/call-1/end")).toBe(false);

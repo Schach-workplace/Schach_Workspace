@@ -17,6 +17,7 @@ export function registerCallMediaCases(
     remoteVideoNotice,
     callStatusLabel,
     isConnectivityError,
+    isLocalMediaError,
     connectivityFailureMessage,
     probeIceRoutes,
     createJoinTimer,
@@ -202,6 +203,11 @@ export function registerCallMediaCases(
     expect(isConnectivityError(new Error("could not establish signal connection"))).toBe(true);
     expect(isConnectivityError(Object.assign(new Error("Permission denied"), { name: "NotAllowedError" }))).toBe(false);
     expect(isConnectivityError(undefined)).toBe(false);
+    expect(isLocalMediaError(Object.assign(new Error("Could not start audio source"), { name: "NotReadableError" }))).toBe(true);
+    expect(isLocalMediaError(Object.assign(new Error("Permission denied"), { name: "NotAllowedError" }))).toBe(true);
+    expect(isLocalMediaError(err)).toBe(false);
+    expect(isLocalMediaError(new Error("join failed"))).toBe(false);
+    expect(isLocalMediaError(undefined)).toBe(false);
     const base = { connectError: false, connected: false, elapsedMs: 1000, relayOffered: true };
     expect(connectivityFailureMessage(base)).toBe("");
     expect(connectivityFailureMessage({ ...base, connected: true, connectError: true })).toBe("");

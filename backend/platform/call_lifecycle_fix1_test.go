@@ -230,7 +230,13 @@ func TestParticipantExpiryEndsStalledParticipations(t *testing.T) {
 		if e := f.s.authorizeCallGrant(t.Context(), claims, f.cid, f.call, true); e != nil {
 			t.Fatal(e)
 		}
-		if e := markParticipantSignaling(f.s.db, CommunicationCallGrant{CallID: f.call, UserID: f.member, DeviceID: f.web}, "gateway", time.Now().UTC()); e != nil {
+		// T033: only the active grant of the current device epoch moves the
+		// reservation, so the gateway's own grant row is used here.
+		var grant CommunicationCallGrant
+		if e := f.s.db.First(&grant, "call_id=? AND user_id=? AND device_id=? AND active=?", f.call, f.member, f.web, true).Error; e != nil {
+			t.Fatal(e)
+		}
+		if e := markParticipantSignaling(f.s.db, grant, "gateway", time.Now().UTC()); e != nil {
 			t.Fatal(e)
 		}
 		f.age(t, f.member, time.Hour)

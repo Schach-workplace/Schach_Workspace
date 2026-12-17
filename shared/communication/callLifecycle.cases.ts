@@ -151,6 +151,21 @@ export function registerCallLifecycleCases(
     expect(events()).toEqual(["1:media_active:", "2:first_audio:"]);
   });
 
+  it("reports media_active when a renewed connection sends and receives nothing (T033, muted)", async () => {
+    const { reporter, events } = recorder();
+    const room = fakeRoom();
+    const unbind = bindCallLifecycleRoom(room, reporter, 5);
+    room.emit("localTrackPublished");
+    // The drop: the reconnector reports it, then the renewed room connects.
+    void reporter.report("reconnecting", "network_lost");
+    await wait(30);
+    expect(events()).toEqual(["1:media_active:", "2:reconnecting:network_lost"]);
+    room.emit("connected");
+    await wait(30);
+    expect(events().slice(2)).toEqual(["3:media_active:listen_only"]);
+    unbind();
+  });
+
   it("reports media_active after connecting when nothing is published or received", async () => {
     const { reporter, events } = recorder();
     const room = fakeRoom("connected");
