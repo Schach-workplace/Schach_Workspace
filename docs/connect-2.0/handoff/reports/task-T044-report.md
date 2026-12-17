@@ -127,7 +127,7 @@ On the two join paths the review named in `Calls.tsx` (web line 212, mobile line
 4. **Guest consent** (merge step 2 below).
 5. **Confirm with the product owner:** admin playback covers every recorded call, including one-to-one calls. The decision says "any meeting". To narrow it, change `recordingAdminReader` and the two lists.
 6. **The consent question comes after `/answer`** on incoming calls, so a person who declines has already stopped their other devices ringing. Asking first needs the recording state in `GET /calls/incoming`.
-7. **The admin retention hold** in T002.03 is not built; it belongs to T051.
+7. **The admin retention hold** in T002.03 is not built; it belongs to T051. Until then the policy's "90 days unless an audited hold" has no hold: every recording expires at 90 days (noted at `RunRecordingRetention`).
 
 ### Tests
 
@@ -177,3 +177,16 @@ The plain `golang:1.26` image has no ffmpeg, so the real-media test skips there.
    - `recordingSubjects`, `recordingDecisions` and `recordingConsentGaps` are unchanged since `901e8a5`, where `recordingSubjects` began to count people who dropped out in the last 30 s.
 8. **Migration 96** is renumbered at the merge. The number is in the file names (also under `encore/api/migrations`), the `TestMigration96*` tests and a comment in `server.go`. It changed in this round and was never released, so there is no upgrade path from its earlier form. `OnlineConstraints` is unchanged.
 9. **App image.** The Dockerfile now installs `ffmpeg` and creates `/app/recording-staging`. The image has not been built.
+
+# Product decision: stage listeners (2026-12-17)
+
+On a stage, only speakers are recorded subjects.
+
+- A listener is not asked for consent and does not block a start. They join a recorded stage without consent, and they publish nothing.
+- A listener's withdrawal or missing consent does not stop or delete the recording.
+- Promotion to speaker still needs consent first.
+- A demoted speaker stops being a subject from then on, but what was already captured of them keeps the normal rules (`captured_at`).
+- Listeners get no participant playback unless they were captured as speakers.
+- The server reports `myConsent: "not_required"` to a listener who has not asked to speak, so no client prompts them. The banner still shows the recording.
+
+This replaces the concern that every stage joiner must consent, and the concern that a listener's withdrawal stops the recording. Details are in `integration-t044-report.md`.

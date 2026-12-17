@@ -997,8 +997,13 @@ func (s *Server) reconcileRecording(tx *gorm.DB, call CommunicationCall, rec *Co
 // T051 MARKER: this job moves into T051's retention registry as one
 // registered policy (90 days, audited holds); it runs from the "communication
 // media cleanup" worker until then. Not built here.
+// Retention holds are NOT built: the policy says "90 days unless an audited
+// hold", but no hold exists yet, so every recording expires at 90 days
+// whatever legal or audit need there may be. Holds are deferred to T051
+// (its hold model applies here when this job moves into the registry).
 // The expired state commits first, so access ends before the bytes go; a
-// failed byte delete is finished by media reconciliation. Every deletion is
+// failed byte delete is finished by the durable discard job queued with the
+// move to expired (moveRecordingState), which retries. Every deletion is
 // audited (transition row and connect: audit entry).
 func (s *Server) RunRecordingRetention(ctx context.Context, now time.Time) (int, error) {
 	now = now.UTC()

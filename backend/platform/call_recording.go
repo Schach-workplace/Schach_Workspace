@@ -155,6 +155,10 @@ type ConnectCallRecordingConsent struct {
 	DecidedAt   time.Time `gorm:"not null"`
 	// GrantedAt is when the person first agreed; it stays after a withdrawal.
 	GrantedAt *time.Time `gorm:""`
+	// CapturedAt is when the person was first seen as a subject of the
+	// recording while it could capture, with their consent
+	// (markRecordingCaptured); participant playback requires it.
+	CapturedAt *time.Time `gorm:""`
 }
 
 func (ConnectCallRecordingConsent) TableName() string { return "connect_call_recording_consents" }
@@ -450,6 +454,13 @@ func advanceRecordingConsent(tx *gorm.DB, rec *ConnectCallRecording, actor strin
 	if e != nil || !moved {
 		return moved, e
 	}
+	subjects, e := recordingSubjects(tx, *rec)
+	if e != nil {
+		return false, e
+	}
+	if e := markRecordingCaptured(tx, *rec, subjects); e != nil {
+		return false, e
+	}
 	return true, enqueueRecordingJob(tx, *rec, "start")
 }
 
@@ -507,13 +518,33 @@ func stopCallRecordingsLocked(tx *gorm.DB, scope *conversationScope, call Commun
 // recordingJoinRefusal refuses media to a person who has not consented to
 // the call's pending or running recording (until the recorder is known to
 // have ended), and to everyone while a stray egress is being stopped.
+//
+// Product decision 2026-12-17: on a stage only speakers are recorded
+// subjects. A listener publishes nothing (callGrantSources), so a listener
+// joins without consent; becoming a speaker needs it
+// (recordingSpeakerRefusal).
 func recordingJoinRefusal(tx *gorm.DB, companyID, callID, userID string) error {
+	return recordingMediaRefusal(tx, companyID, callID, userID, false)
+}
+
+// recordingSpeakerRefusal is the check for a stage promotion: the person
+// will publish, so consent is required whatever their role is now.
+func recordingSpeakerRefusal(tx *gorm.DB, companyID, callID, userID string) error {
+	return recordingMediaRefusal(tx, companyID, callID, userID, true)
+}
+
+func recordingMediaRefusal(tx *gorm.DB, companyID, callID, userID string, speaking bool) error {
 	if e := strayEgressRefusal(tx, companyID, callID); e != nil {
 		return e
 	}
 	rec, e := activeRecording(tx, companyID, callID, false)
 	if e != nil || rec == nil {
 		return e
+	}
+	if !speaking {
+		if listener, e := recordingStageListener(tx, companyID, callID, userID); e != nil || listener {
+			return e
+		}
 	}
 	var consent ConnectCallRecordingConsent
 	if e := tx.First(&consent, "recording_id=? AND user_id=?", rec.ID, userID).Error; e == gorm.ErrRecordNotFound {
@@ -525,6 +556,46 @@ func recordingJoinRefusal(tx *gorm.DB, companyID, callID, userID string) error {
 		return recordingConsentRequired()
 	}
 	return nil
+}
+
+// markRecordingJoined stamps a person whose media just reached the provider
+// (the gateway's join commit) or who was just made a stage speaker, while
+// the call's recording may capture: a subject. A stage listener is not
+// stamped. recordingJoinRefusal stays read-only: the gateway runs it in a
+// read-only transaction before the upgrade.
+func markRecordingJoined(tx *gorm.DB, companyID, callID, userID string, speaking bool) error {
+	rec, e := activeRecording(tx, companyID, callID, false)
+	if e != nil || rec == nil {
+		return e
+	}
+	if !speaking {
+		if listener, e := recordingStageListener(tx, companyID, callID, userID); e != nil || listener {
+			return e
+		}
+	}
+	return markRecordingCaptured(tx, *rec, []string{userID})
+}
+
+// recordingStageListener: the call is a stage and the person can publish
+// nothing there: not a speaker (in any epoch), and no permission change of
+// one of their grants is waiting for the provider (a demotion in flight
+// still counts as speaking). The same rule as recordingSubjects.
+func recordingStageListener(tx *gorm.DB, companyID, callID, userID string) (bool, error) {
+	var call CommunicationCall
+	if e := tx.Select("id", "stage").Where("company_id=? AND id=?", companyID, callID).Limit(1).Find(&call).Error; e != nil || !call.Stage {
+		return false, e
+	}
+	var speaking int64
+	if e := tx.Model(&ConnectStageParticipant{}).Where("call_id=? AND user_id=? AND role=?", callID, userID, stageSpeaker).Count(&speaking).Error; e != nil || speaking > 0 {
+		return false, e
+	}
+	var changing int64
+	if e := tx.Model(&CommunicationCallGrant{}).Where("company_id=? AND call_id=? AND user_id=?", companyID, callID, userID).
+		Where("identity IN (?)", tx.Model(&ConnectMeetingProviderOp{}).Select("identity").Where("call_id=? AND done=?", callID, false)).
+		Count(&changing).Error; e != nil {
+		return false, e
+	}
+	return changing == 0, nil
 }
 
 func recordingPlayable(rec ConnectCallRecording, now time.Time) bool {
@@ -590,6 +661,26 @@ func recordingView(tx *gorm.DB, rec ConnectCallRecording, a *conversationScope, 
 		view.MyConsent = "pending"
 	default:
 		view.MyConsent = "not_required"
+	}
+	// Product decision 2026-12-17: a stage listener is no subject and is
+	// not asked (no consent sheet, no prompt before joining), unless they
+	// asked to speak or were invited to: a promotion needs consent first.
+	if active && view.MyConsent != "granted" {
+		listener, e := recordingStageListener(tx, rec.CompanyID, rec.CallID, viewer)
+		if e != nil {
+			return nil, e
+		}
+		if listener {
+			var asking int64
+			if e := tx.Model(&ConnectStageParticipant{}).Where("call_id=? AND user_id=? AND request<>?", rec.CallID, viewer, "").Count(&asking).Error; e != nil {
+				return nil, e
+			}
+			if asking == 0 {
+				view.MyConsent = "not_required"
+			} else if view.MyConsent == "declined" {
+				view.MyConsent = "pending"
+			}
+		}
 	}
 	if active {
 		subjects, pending, e := recordingConsentGaps(tx, rec)
@@ -799,6 +890,17 @@ func (s *Server) consentRecording(w http.ResponseWriter, r *http.Request) error 
 		if !in(rec.State, recordingActiveStates...) {
 			return recordingNotActive()
 		}
+		// Only someone who may hold media in the call may agree to be
+		// recorded in it: not a meeting member the lobby has not admitted,
+		// nor one removed from the occurrence (T038/T039). Declining
+		// (withdrawing) stays open to everyone in the room.
+		if input.Decision == "granted" {
+			if ok, e := meetingCallMediaAllowed(tx, a, call); e != nil {
+				return e
+			} else if !ok {
+				return denied()
+			}
+		}
 		var consent ConnectCallRecordingConsent
 		found := true
 		if e := lockCommunicationRow(tx, "UPDATE").First(&consent, "recording_id=? AND user_id=?", rec.ID, a.UserID).Error; e == gorm.ErrRecordNotFound {
@@ -832,6 +934,14 @@ func (s *Server) consentRecording(w http.ResponseWriter, r *http.Request) error 
 				if _, e := advanceRecordingConsent(tx, rec, a.UserID, now); e != nil {
 					return e
 				}
+				// Agreeing while present to a recording that may capture.
+				subjects, e := recordingSubjects(tx, *rec)
+				if e != nil {
+					return e
+				}
+				if e := markRecordingCaptured(tx, *rec, subjects); e != nil {
+					return e
+				}
 			} else {
 				subjects, e := recordingSubjects(tx, *rec)
 				if e != nil {
@@ -839,13 +949,21 @@ func (s *Server) consentRecording(w http.ResponseWriter, r *http.Request) error 
 				}
 				captured := in(a.UserID, subjects...)
 				if !captured && before == "granted" && rec.State != recordingConsentPending {
-					// They consented, were in the call and left: the recording
-					// holds them, so this is a withdrawal too.
-					var joined int64
-					if e := tx.Model(&CommunicationCallGrant{}).Where("company_id=? AND call_id=? AND user_id=? AND joined_at IS NOT NULL", a.CompanyID, call.ID, a.UserID).Count(&joined).Error; e != nil {
-						return e
+					// They consented, were captured and left (or, on a stage,
+					// were demoted): the recording holds them, so this is a
+					// withdrawal too. On a stage only a speaker is captured
+					// (product decision 2026-12-17), so a listener's withdrawal
+					// counts only when they were captured as a speaker before;
+					// elsewhere having joined the call is enough (fail closed).
+					if consent.CapturedAt != nil {
+						captured = true
+					} else if !call.Stage {
+						var joined int64
+						if e := tx.Model(&CommunicationCallGrant{}).Where("company_id=? AND call_id=? AND user_id=? AND joined_at IS NOT NULL", a.CompanyID, call.ID, a.UserID).Count(&joined).Error; e != nil {
+							return e
+						}
+						captured = joined > 0
 					}
-					captured = joined > 0
 				}
 				// A captured person's decline ends the request or the
 				// recording; anyone else's decline only keeps them out.
@@ -1210,7 +1328,9 @@ func (l *limitedSeeker) Seek(offset int64, whence int) (int64, error) {
 
 // deleteRecording lets the host remove a finished or failed recording
 // before its retention ends. The state commits first (access ends), then
-// the bytes go; a failed delete is finished by media reconciliation.
+// the bytes go. A failed byte delete here is finished by the durable discard
+// job that moveRecordingState queued in the same commit as the move to
+// deleted; that job retries until the bytes are gone.
 func (s *Server) deleteRecording(w http.ResponseWriter, r *http.Request) error {
 	rec, e := s.recordingRoomScope(r)
 	if e != nil {

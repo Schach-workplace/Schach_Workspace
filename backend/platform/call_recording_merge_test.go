@@ -86,6 +86,12 @@ func TestRecordingGuestsAreRefusedOnTheMergedLine(t *testing.T) {
 		t.Fatalf("start right after a guest left: %d %s", st, code)
 	}
 	f.s.db.Model(&ConnectMeetingGuestGrant{}).Where("call_id=?", callID).Update("checked_at", time.Now().UTC().Add(-time.Minute))
+	// Review fix: past the grace the guest still counts while the provider
+	// removal endGuestGrantLocked queued is not done.
+	if st, code := start(); st != 409 || code != "recording_guests_present" {
+		t.Fatalf("start while the guest's provider removal is pending: %d %s", st, code)
+	}
+	f.s.db.Model(&CommunicationCallJob{}).Where("call_id=? AND operation=?", callID, "RemoveParticipant").Update("done", true)
 	if st, code := start(); st != 200 {
 		t.Fatalf("start a minute after the guest left: %d %s", st, code)
 	}

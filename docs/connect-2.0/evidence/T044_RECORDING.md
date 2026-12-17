@@ -82,7 +82,7 @@ Who may record (`recordingMayControl`) and play (`recordingReader`), confirmed b
 
 - **Start and stop:** the host, or a company admin (founder, CEO or admin role) who is connected to the call. The host is the meeting organizer, or the person who started the call when there is no meeting (T039 replaces this).
 - **Play and list:**
-  - the host, and people who consented and were really connected, with current access to the room and only within their room history window;
+  - the host, and people who consented, were really connected and were a subject of this recording while it could capture (`captured_at` on their consent row, set by `markRecordingCaptured`), with current access to the room and only within their room history window. Having been in the call only before or after the recording is not enough (integration review fix);
   - company admins, for every recording of their own company. They do not need access to the room.
 - Every check runs again for each request, ranges included, and every second while bytes stream. Losing the admin role ends a running playback.
 - Any failed check is a 404. Every playback request is audited, with a separate action when admin access was used; without the audit row nothing is served.
@@ -90,9 +90,13 @@ Who may record (`recordingMayControl`) and play (`recordingReader`), confirmed b
 - Each admin right is one switch: `companyAdminsMayRecord` and `companyAdminsMayPlayRecordings`.
 - The consent sheet and both lists say that company admins can play recordings.
 
-Guests and recordings exclude each other until guest consent is built: nothing is recorded while a guest is, or was in the last 30 seconds, in the call.
+Guests and recordings exclude each other until guest consent is built: nothing is recorded while a guest is, or was in the last 30 seconds, in the call, or while the provider removal of a guest who left is not confirmed.
 
-The admin retention hold in T002.03 is not built (T051).
+On a stage only speakers are recorded subjects (product decision 2026-12-17). Listeners are not asked, do not block a start, join without consent, and their withdrawal does not stop the recording. Promotion still needs consent, and listeners play only what captured them as speakers.
+
+Only someone who may hold media in the call may consent: a meeting member the lobby has not admitted, or one removed from the occurrence (T039), is refused (`meetingCallMediaAllowed`). Withdrawing stays open.
+
+**Retention holds are not built.** The policy reads "90 days unless an audited hold", but no hold exists: every recording expires at 90 days. Holds (the admin retention hold in T002.03) are deferred to T051.
 
 ## Storage and retention
 
@@ -108,6 +112,11 @@ Recordings expire 90 days after they are ready. The setting can shorten this but
 | `recording_state` | `call_join` | Same rule as reading the call. |
 | `recording_admin_start` | `call_join`, admins only | A company admin who is in a call they do not host. |
 | `recording_play` | `media`, plus company admins | Admins keep access while their session, account and role hold, whatever happens to the room. Play and list must agree. |
+| `recording_consent` | `call_join` | Agreeing to a pending recording of the call. |
+| `recording_stop` | `call_join` | The actor stops a recording of the call it hosts. |
+| `recording_delete` | `recording_room_list` | The requester deletes their own recording through the room scope and the reader rule. |
+| `recording_room_list` | `media`, or admins with `room_search` | The room list shows what the reader may play there; admins see all of a room they can still open. |
+| `recording_company_list` | company admins | Members are always refused. |
 
 A 200 answer with the wrong content is an error, not a deny. The cross-tenant column also probes ten recording requests under both company paths; each must be 404.
 

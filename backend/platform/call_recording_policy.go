@@ -181,11 +181,13 @@ func recordingAdminReader(a *conversationScope) bool {
 
 // recordingReaderSQL is the host and participant rule as a filter on
 // connect_call_recordings: whoever asked for it, the host, or a person who
-// consented and really was in the call (the gateway upgraded one of their
-// grants; consenting alone never buys access).
+// consented, was a subject of this recording while it could capture
+// (captured_at, markRecordingCaptured) and really was in the call (the
+// gateway upgraded one of their grants). Consenting alone never buys
+// access, nor does having been in the call before or after the recording.
 func recordingReaderSQL(a *conversationScope) (string, []any) {
 	return `(connect_call_recordings.requested_by=? OR ` + recordingHostSQL + ` OR (
-		EXISTS (SELECT 1 FROM connect_call_recording_consents c WHERE c.recording_id=connect_call_recordings.id AND c.user_id=? AND c.decision='granted')
+		EXISTS (SELECT 1 FROM connect_call_recording_consents c WHERE c.recording_id=connect_call_recordings.id AND c.user_id=? AND c.decision='granted' AND c.captured_at IS NOT NULL)
 		AND EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.company_id=connect_call_recordings.company_id AND g.call_id=connect_call_recordings.call_id AND g.user_id=? AND g.joined_at IS NOT NULL)))`,
 		[]any{a.UserID, a.UserID, a.UserID, a.UserID}
 }
@@ -231,12 +233,17 @@ func recordingReader(tx *gorm.DB, a *conversationScope, rec ConnectCallRecording
 
 // recordingGuestInCall reports whether a guest may hold media in the call: an
 // active grant, or one that ended (endGuestGrantLocked stamps checked_at),
-// was swept or was created less than callReconnectGrace ago. T037's table
-// exists from migration 91 on; an error is returned, never "no guest".
+// was swept or was created less than callReconnectGrace ago, or one whose
+// provider removal (the RemoveParticipant job endGuestGrantLocked queues) is
+// not done yet, however long ago it ended: the guest's provider session may
+// outlive the grant until then (members count the same way,
+// recordingSubjects). T037's table exists from migration 91 on; an error is
+// returned, never "no guest".
 func recordingGuestInCall(tx *gorm.DB, companyID, callID string) (bool, error) {
 	since := time.Now().UTC().Add(-callReconnectGrace)
+	removing := tx.Model(&CommunicationCallJob{}).Select("identity").Where("call_id=? AND operation=? AND done=?", callID, "RemoveParticipant", false)
 	var n int64
-	e := tx.Model(&ConnectMeetingGuestGrant{}).Where("company_id=? AND call_id=? AND (active=? OR checked_at>? OR created_at>?)", companyID, callID, true, since, since).Count(&n).Error
+	e := tx.Model(&ConnectMeetingGuestGrant{}).Where("company_id=? AND call_id=? AND (active=? OR checked_at>? OR created_at>? OR identity IN (?))", companyID, callID, true, since, since, removing).Count(&n).Error
 	return n > 0, e
 }
 
@@ -260,9 +267,16 @@ func recordingGuestsPresent() error {
 // recordingConsentBroken: someone is being captured who never agreed (a
 // subject who never granted, or a guest). A person who agreed and then
 // withdrew is not: withdrawn_at marks where their consent ended.
+//
+// Every check of a recording that may capture runs through here (the start
+// blocker, the reconciler, a stop), so it also records the subjects who
+// agreed as captured (markRecordingCaptured).
 func recordingConsentBroken(tx *gorm.DB, rec ConnectCallRecording) (bool, error) {
-	_, pending, e := recordingConsentGaps(tx, rec)
+	subjects, pending, e := recordingConsentGaps(tx, rec)
 	if e != nil {
+		return false, e
+	}
+	if e := markRecordingCaptured(tx, rec, subjects); e != nil {
 		return false, e
 	}
 	if len(pending) > 0 {
@@ -278,4 +292,21 @@ func recordingConsentBroken(tx *gorm.DB, rec ConnectCallRecording) (bool, error)
 		}
 	}
 	return recordingGuestInCall(tx, rec.CompanyID, rec.CallID)
+}
+
+// markRecordingCaptured stamps captured_at on the consent rows of people who
+// are subjects of a recording while it may capture and who agreed to it.
+// Participant playback requires the stamp (recordingReaderSQL): a person who
+// was in the call only before or after the recording, or who consented
+// without being present, never gets it. It is set at the start (the move to
+// requested), by every capture-state check (recordingConsentBroken), on a
+// consent given while present, and when media is admitted during the
+// recording or a stage promotion (markRecordingJoined). The first stamp stays.
+func markRecordingCaptured(tx *gorm.DB, rec ConnectCallRecording, users []string) error {
+	if len(users) == 0 || !in(rec.State, recordingCaptureStates...) {
+		return nil
+	}
+	return tx.Model(&ConnectCallRecordingConsent{}).
+		Where("recording_id=? AND user_id IN ? AND decision=? AND granted_at IS NOT NULL AND captured_at IS NULL", rec.ID, users, "granted").
+		UpdateColumn("captured_at", time.Now().UTC()).Error
 }

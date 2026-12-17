@@ -437,6 +437,11 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 				if e := tx.Model(&grant).Update("joined_at", now).Error; e != nil {
 					return e
 				}
+				// T044 review fix: media admitted while a recording may
+				// capture makes the person a captured subject.
+				if e := markRecordingJoined(tx, grant.CompanyID, grant.CallID, grant.UserID, false); e != nil {
+					return e
+				}
 				// T039/T043: a restriction or stage role change decided before this
 				// connection reaches the provider now, and the person counts as in
 				// the call.

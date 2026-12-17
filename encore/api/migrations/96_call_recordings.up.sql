@@ -71,6 +71,8 @@ CREATE INDEX connect_call_recordings_expiry ON connect_call_recordings(expires_a
 CREATE INDEX connect_call_recordings_egress ON connect_call_recordings(egress_id) WHERE egress_id <> '';
 -- One decision per person and recording; a change (a withdrawal) replaces it
 -- and is audited; granted_at keeps when the person first agreed. source: requester (the host's own request) or participant.
+-- captured_at: when the person was first a subject while the recorder could
+-- capture, with consent; participant playback requires it.
 CREATE TABLE connect_call_recording_consents (
  recording_id varchar(80) NOT NULL,
  user_id varchar(80) NOT NULL,
@@ -80,8 +82,10 @@ CREATE TABLE connect_call_recording_consents (
  version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
  decided_at timestamptz NOT NULL,
  granted_at timestamptz,
+ captured_at timestamptz,
  PRIMARY KEY (recording_id,user_id),
  CHECK (decision <> 'granted' OR granted_at IS NOT NULL),
+ CHECK (captured_at IS NULL OR granted_at IS NOT NULL),
  FOREIGN KEY (company_id,recording_id) REFERENCES connect_call_recordings(company_id,id),
  FOREIGN KEY (company_id,user_id) REFERENCES memberships(company_id,user_id)
 );

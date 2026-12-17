@@ -101,8 +101,72 @@ Not run here (the coordinator runs them): the full Go suite, and the PostgreSQL 
 
 - **Guest consent is still not built.** Guests and recordings exclude each other. A host who wants to record a meeting with guests has to remove them first. The full design (guest consent storage, audit, routes, the `GuestMeeting` sheet, guests in `recordingSubjects`) is still open, as in the merge notes.
 - **The host of a past recording follows the call's current binding.** `recordingHostSQL` and `callRecordingHost` read the occurrence the call is bound to now. A room call reused by a later occurrence with another host gives that host the "host" reading right to older recordings of the same call. The room history window still applies, and admins see everything anyway. Storing the occurrence on the recording would need a column in migration 96. I left that for review rather than widen T044's schema during the merge.
-- **A stage listener's withdrawal stops the recording.** A listener who consented on joining and later withdraws counts as "captured" in T044's consent handler, because they joined. Their withdrawal therefore stops the recording, and while `RECORDING_KEEP_PART_BEFORE_WITHDRAWAL` is off it deletes everything. This fails closed, but on a large stage any listener can end the recording. Narrowing it needs a product decision.
-- **Every stage joiner must consent, listeners included,** while a recording is pending or running. This is stricter than the subject rule, and it keeps late joiners and promotions safe.
+- **A stage listener's withdrawal stops the recording.** A listener who consented on joining and later withdraws counts as "captured" in T044's consent handler, because they joined. Their withdrawal therefore stops the recording, and while `RECORDING_KEEP_PART_BEFORE_WITHDRAWAL` is off it deletes everything. This fails closed, but on a large stage any listener can end the recording. Narrowing it needs a product decision. (Resolved by the product decision on stage listeners below.)
+- **Every stage joiner must consent, listeners included,** while a recording is pending or running. This is stricter than the subject rule, and it keeps late joiners and promotions safe. (Superseded by the product decision on stage listeners below.)
 - **Consent requests from the CallKit and native-host prompts** use the ordinary request scope (`client.request`), not `requestCallKit`, because they go through T044's shared recording client. A 403 there could reset the selected company's scope. The prompt only appears while the app shows the sheet.
 - **The per-second guest check now also queries the call's recording** (two indexed reads per guest per second).
 - Fix round 1 of T044 was not re-reviewed before this merge, and no lab evidence (real LiveKit Egress, S3, ClamAV) exists. I added none.
+
+## Review fixes
+
+Branch `c2/t044-fix`, from `c2/t044-integrate`. An independent review of the integration found five items. All five are fixed.
+
+1. **Playback for people who were never captured (important).** Before the fix, participant playback needed two things: consent `granted`, and any grant on the call with `joined_at` set. A person who left before the recording started could therefore consent during it and play it later. So could a meeting member removed before it started (T039).
+   - Consent rows now have `captured_at`, added to migration 96 in both copies. The database requires `granted_at` whenever `captured_at` is set.
+   - `markRecordingCaptured` sets it only while the recording may capture (`requested`, `recording` or `stopping`), and only for subjects who agreed. It runs at four points:
+     - the move to `requested` (`advanceRecordingConsent`);
+     - every capture-state check (`recordingConsentBroken`: the start blocker, the reconciler and stops);
+     - a consent given while present;
+     - media reaching the provider during the recording (`markRecordingJoined`, in the gateway's join commit), and a stage promotion. `recordingJoinRefusal` stays read-only: on PostgreSQL the gateway runs it in a read-only transaction before the upgrade (the first PostgreSQL run caught a stamp there).
+   - `recordingReaderSQL` now requires `captured_at`, in addition to the joined grant.
+   - A `granted` consent is refused (403) when `meetingCallMediaAllowed` fails: a lobby member who was not admitted, or a removed member. Declining stays open, so a captured person can still withdraw.
+   - Tests: `TestRecordingLeftEarlyGetsNoPlayback` and `TestRecordingRemovedMeetingMemberGetsNoPlayback`. In both, a member who was present during the recording still plays it.
+2. **A guest whose provider removal is pending (important).** `recordingGuestInCall` now also counts a guest grant whose identity has an unfinished `RemoveParticipant` job on the call. This is the same query that members get in `recordingSubjects`.
+   - New test: `TestRecordingGuestCountsUntilProviderRemovalDone`. Start is refused and consent is broken while the job is open; both are allowed once it is done.
+   - Updated test: `TestRecordingGuestsAreRefusedOnTheMergedLine` now marks the removal job done before it expects a start to succeed.
+3. **Retention holds.** These are not built and are deferred to T051. The policy says "90 days unless an audited hold", but no hold exists yet, so every recording expires at 90 days. This is noted at `RunRecordingRetention`, in `evidence/T044_RECORDING.md` and in `task-T044-report.md`.
+4. **Revocation matrix.** New columns:
+   - `recording_consent` and `recording_stop` follow `call_join`.
+   - `recording_room_list` follows `media`, or for admins `room_search`.
+   - `recording_delete` follows `recording_room_list`.
+   - `recording_company_list` is for admins only.
+
+   Revoked, removed and outsider rows are denied, as in the existing recording columns. The matrix fixture now sets the actor's media up while the recording runs, then restores the participant row afterwards.
+5. **Wrong comment.** The comments in `deleteRecording` and `RunRecordingRetention` claimed that media reconciliation finishes a failed byte delete. They now say that the durable discard job does it: `moveRecordingState` queues that job, and it retries.
+
+**Mutation checks.** Each fix was reverted and the matching tests run:
+
+| Reverted | Result |
+|---|---|
+| `captured_at` condition in `recordingReaderSQL` | Both playback tests fail: the absent person and the removed member each get 200. |
+| Pending-removal clause in `recordingGuestInCall` | Both guest tests fail: start returns 200. |
+| The `meetingCallMediaAllowed` consent refusal | The removed-member test fails at the consent step (200). The playback check alone still holds through `captured_at`. |
+
+**Remaining concerns.**
+- A legacy client whose participant row stays `accepted` while its media flows is not a subject, so it gets no `captured_at`. Through the real gateway this does not happen: the gateway marks signaling (`connecting`) in the same transaction as the join check, and that check stamps the person.
+- The stage-listener withdrawal concern above is resolved by the product decision below.
+- After a listener asks to speak, their consent sheet appears with the next recording status update (an event or the 15 s poll). The request action itself does not send a recording event.
+
+## Product decision: stage listeners (2026-12-17)
+
+On a stage, only speakers are recorded subjects and need consent.
+
+- **Listeners are not asked.** A listener is someone who is not a speaker in any epoch and has no provider permission change in flight. Such a person:
+  - is not asked for consent;
+  - does not block a recording from starting;
+  - joins a recorded stage without consent. `recordingJoinRefusal` exempts them, and the token still gives them no publishing.
+- **Withdrawal.** A listener's withdrawal, or missing consent, does not stop or delete the recording. In `consentRecording`, a withdrawal from someone who is not a current subject counts only when `captured_at` is set, which means they were captured as a speaker earlier. Outside stages, the old "joined the call" fallback stays.
+- **Promotion.** It still needs consent first: `setRole` calls `recordingSpeakerRefusal`, which checks whatever the person's current role is, and the promotion stamps `captured_at`.
+- **Demotion.** A speaker who is demoted stops being a subject once the provider confirms the change. Anything already captured of them keeps the normal rules: their `captured_at` stays, so their withdrawal still stops the recording.
+- **Playback.** A listener plays a recording only if they were captured as a speaker (finding 1).
+- **Clients.** The server reports `myConsent: "not_required"` to a stage listener who has not asked to speak, so the web and mobile consent sheet and the web pre-join prompt stay closed. Once the listener asks to speak or is invited, it reports `"pending"` and the sheet appears. The API shape is unchanged and no client code changed. The banner depends only on the recording's state, so a listener still sees "Recording".
+- **Test.** `TestRecordingStageListenersAreNoSubjects` covers:
+  - a listener joins while the stage is recording, without consent, and cannot publish;
+  - the listener is not asked;
+  - the listener consents and then withdraws, and the recording goes on and is stored;
+  - asking to speak brings the question back;
+  - promotion without consent is refused;
+  - the speaker plays the recording, and the listener does not.
+- **Mutation checks.**
+  - With the listener exemption removed from `recordingJoinRefusal`, the join is refused (409).
+  - With the `call.Stage` guard removed from the withdrawal fallback, the recording fails with `consent_withdrawn`.
