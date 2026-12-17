@@ -62,7 +62,18 @@ New tables only: `connect_release_cohorts`, `connect_release_tenants`, `connect_
 
 ## Test results
 
-RESULTS_PLACEHOLDER
+One developer machine, 2026-12-17. **The final full suites of fix round 1 have not run:** the work was paused while they were queued.
+
+| Check | Commit | Result |
+|---|---|---|
+| `go vet ./platform`; release, migration 97, realtime, capability, worker, call and upload tests (SQLite) | 6d20cafd (run on the same files just before the commit) | Pass |
+| The same new HTTP-level tests against the first version | e8673df5 | Fail as the review described (I2 to I5), so each finding is reproduced |
+| Web and mobile: `tsc`, realtime, client and header tests | acec1bb2 (no client change since) | Clean, pass |
+| Mirror of migration 97 (`cmp`) | 6d20cafd | Identical |
+
+Results of the first version (32493de1), **not valid for the current code** until repeated: full Go `-short` (only the known ffmpeg failure), release tests and migration 97 up/down/up on PostgreSQL 18, the revocation matrix on SQLite and PostgreSQL 18, and full web and mobile vitest.
+
+**Still to run on the current code:** `go vet ./...` and full `-short`; release tests and migration 97 up/down/up on PostgreSQL 18 (the migration has two new tables and changed columns); `TestRevocationMatrix` on both databases; the release and realtime tests with `-race`; full web and mobile vitest.
 
 ## Known limits
 
