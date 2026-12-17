@@ -1007,14 +1007,15 @@ func (f *matrixFixture) recapRoot() string {
 }
 
 // recapVerdict allows only the expected success and denies only a real denial:
-// 401, 403, 404, or the 409 of a draft invalidated by the transition. Anything
-// else (a validation error, a 5xx) is a broken probe, not a deny.
-func (f *matrixFixture) recapVerdict(surface string, ok int, st int, b map[string]any) string {
+// 401, 403, 404, or, where a surface names one, the 409 that says the
+// transition ended the authority the recap was made under. Anything else (a
+// validation error, another conflict, a 5xx) is a broken probe, not a deny.
+func (f *matrixFixture) recapVerdict(surface string, ok int, st int, b map[string]any, ended string) string {
 	f.t.Helper()
 	if st == ok {
 		return probeAllow
 	}
-	if !in(strconv.Itoa(st), "401", "403", "404") && !(st == 409 && recapErrorCode(b) == "recap_stale") {
+	if !in(strconv.Itoa(st), "401", "403", "404") && !(st == 409 && ended != "" && recapErrorCode(b) == ended) {
 		f.t.Errorf("%s: %d is not a denial: %v", surface, st, b)
 	}
 	return probeDeny
@@ -1028,7 +1029,7 @@ func init() {
 			if leaked := strings.Contains(w.Body.String(), f.word); leaked != (st == 200) {
 				f.t.Errorf("recap sources %d, transcript text present %v", st, leaked)
 			}
-			return f.recapVerdict("recap_sources", 200, st, b)
+			return f.recapVerdict("recap_sources", 200, st, b, "")
 		}},
 		// T046: an approved recap addressed to the actor.
 		{"recap_read", func(f *matrixFixture) string {
@@ -1036,17 +1037,17 @@ func init() {
 			if shown := strings.Contains(w.Body.String(), "Matrix summary"); shown != (st == 200) {
 				f.t.Errorf("recap read %d, summary present %v", st, shown)
 			}
-			return f.recapVerdict("recap_read", 200, st, b)
+			return f.recapVerdict("recap_read", 200, st, b, "")
 		}},
 		// T046: starting a recap: a contribution made from the transcript.
 		{"recap_create", func(f *matrixFixture) string {
 			st, b, _ := req(f.t, f.s, "POST", f.recapRoot(), recapSelectionBody(f.transcripts, "matrix-new", "seg_matrix"), f.actorC)
-			return f.recapVerdict("recap_create", 202, st, b)
+			return f.recapVerdict("recap_create", 202, st, b, "")
 		}},
 		// T046: approving the draft the actor reviewed before the transition.
 		{"recap_approve", func(f *matrixFixture) string {
 			st, b, _ := req(f.t, f.s, "POST", f.recapRoot()+"/"+f.recapDraft+"/approve", f.recapApproval, f.actorC)
-			return f.recapVerdict("recap_approve", 200, st, b)
+			return f.recapVerdict("recap_approve", 200, st, b, "recap_stale")
 		}},
 		// T046: turning the actor's approved item into a task.
 		{"recap_task", func(f *matrixFixture) string {
@@ -1056,7 +1057,7 @@ func init() {
 			if (made == 1) != (st == 200) {
 				f.t.Errorf("recap task %d, tasks made %d", st, made)
 			}
-			return f.recapVerdict("recap_task", 200, st, b)
+			return f.recapVerdict("recap_task", 200, st, b, "recap_basis_expired")
 		}},
 	}
 	// Their expected verdicts are derived per row in TestRevocationMatrix.
