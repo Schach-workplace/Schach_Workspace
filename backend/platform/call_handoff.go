@@ -196,13 +196,17 @@ type callGrantIssue struct {
 	token   string
 	rtc     callRTCGrant
 	sources []string
+	// meeting (T039) names the meeting occurrence the call is bound to and
+	// what this grant may publish in it; nil outside a meeting.
+	meeting map[string]any
 }
 
 // issueCallGrant mints a join grant for the reserving device in the caller's
 // transaction (after the access check and the reservation): the device's
 // older grants end, the provider token names an immutable grant identity and
 // the reservation's device epoch, the publishable sources follow the room
-// policy (T032), and T029 relay credentials ride along.
+// policy (T032) narrowed by meeting moderation (T039, callGrantSources), and
+// T029 relay credentials ride along.
 func (s *Server) issueCallGrant(tx *gorm.DB, a *conversationScope, call CommunicationCall, device CommunicationDevice, sessionHash string, p CommunicationCallParticipant) (callGrantIssue, error) {
 	now := time.Now().UTC()
 	grant := CommunicationCallGrant{CheckedAt: now, ID: newID("grant"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, UserID: a.UserID, DeviceID: device.ID, SessionHash: sessionHash, MemberEpoch: a.Epoch, DeviceEpoch: p.DeviceEpoch, Active: true, ExpiresAt: now.Add(2 * time.Minute)}
@@ -222,8 +226,17 @@ func (s *Server) issueCallGrant(tx *gorm.DB, a *conversationScope, call Communic
 	}
 	// T037: the display name and no metadata; nothing in the token names a
 	// user, device, grant or company to the other participants.
-	sources := callPublishSources(call.Kind, a)
-	token, e := signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, Name: name, JWTID: grant.ID, NotBefore: now.Unix() - 1, Expires: grant.ExpiresAt.Unix(), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
+	sources, e := callGrantSources(tx, a, call, a.UserID)
+	if e != nil {
+		return callGrantIssue{}, e
+	}
+	var meeting map[string]any
+	if _, o, ok, e := meetingOfCall(tx, call); e != nil {
+		return callGrantIssue{}, e
+	} else if ok {
+		meeting = map[string]any{"meetingId": o.MeetingID, "occurrenceId": o.ID, "publishSources": sources}
+	}
+	token, e := signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, Name: name, JWTID: grant.ID, NotBefore: now.Unix() - 1, Expires: grant.ExpiresAt.Unix(), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": len(sources) > 0, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 	if e != nil {
 		return callGrantIssue{}, e
 	}
@@ -231,7 +244,7 @@ func (s *Server) issueCallGrant(tx *gorm.DB, a *conversationScope, call Communic
 	// the access check and the reservation, in the same commit. A renewal
 	// therefore also renews an expired relay credential.
 	rtc, e := issueCallRTC(tx, s.opts.CallRTC, a, call, grant)
-	return callGrantIssue{grant: grant, token: token, rtc: rtc, sources: sources}, e
+	return callGrantIssue{grant: grant, token: token, rtc: rtc, sources: sources, meeting: meeting}, e
 }
 
 // callJoinAnswer is the join answer shared by /token, /renew and /handoff.
@@ -241,9 +254,14 @@ func callJoinAnswer(r *http.Request, secure bool, call CommunicationCall, issued
 		scheme = "wss"
 	}
 	gateway := scheme + "://" + r.Host + "/api/companies/" + call.CompanyID + "/calls/" + call.ID + "/transport"
-	return map[string]any{"token": issued.token, "url": gateway, "expiresAt": issued.grant.ExpiresAt, "call": call, "canEnd": canEnd, "participant": participantView(p, true), "rtc": issued.rtc,
+	out := map[string]any{"token": issued.token, "url": gateway, "expiresAt": issued.grant.ExpiresAt, "call": call, "canEnd": canEnd, "participant": participantView(p, true), "rtc": issued.rtc,
 		// T032: the sources this grant may publish (older clients ignore it).
 		"publish": map[string]any{"sources": issued.sources}}
+	if issued.meeting != nil {
+		// T039: the meeting the call belongs to (clients load its moderation).
+		out["meeting"] = issued.meeting
+	}
+	return out
 }
 
 // renewCallGrant (T033.01/.02) issues a new join grant for the device's
@@ -363,6 +381,8 @@ func (s *Server) renewReservationLocked(r *http.Request, tx *gorm.DB, a *convers
 	}
 	// T038: a meeting's call grants media (and relay credentials) only to
 	// people the lobby admitted; the transaction rolls back otherwise.
+	// T039: nor to someone removed from the occurrence, nor after it was
+	// ended for everyone (meetingCallMediaAllowed checks both).
 	if ok, e := meetingCallMediaAllowed(tx, a, *call); e != nil {
 		return nil, e
 	} else if !ok {
@@ -490,6 +510,8 @@ func (s *Server) handoffCall(w http.ResponseWriter, r *http.Request) error {
 		}
 		// T038: a meeting's call grants media (and relay credentials) only to
 		// people the lobby admitted; the transaction rolls back otherwise.
+		// T039: nor to someone removed from the occurrence, nor after it was
+		// ended for everyone (meetingCallMediaAllowed checks both).
 		if ok, e := meetingCallMediaAllowed(tx, a, call); e != nil {
 			return e
 		} else if !ok {

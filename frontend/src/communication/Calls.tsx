@@ -311,6 +311,19 @@ export default function Calls({
           report={report ?? ((id, body) => command(`/calls/${id}/participant`, body))}
           renew={(id, body) => command<CallConnection>(`/calls/${id}/renew`, body)}
           moved={moved}
+          company={companyId}
+          // T039: a fresh token for this device when the server refuses the
+          // one in use (a host restricted the person after it was issued).
+          rejoin={() =>
+            command<CallConnection>(`/calls/${connection.call.id}/token`, {
+              deviceId: connection.deviceId,
+              lifecycleReports: true,
+            }).catch((e: unknown) => {
+              // The call screen closes; the reason stays shown here.
+              if (alive.current) setError((e as Error).message);
+              throw e;
+            })
+          }
         />
       ) : (
         <>

@@ -137,6 +137,9 @@ type Server struct {
 	// receiptPeers coalesces "receipts changed" hints to other participants
 	// (T017): at most one per reader and room per interval, never dropped.
 	receiptPeers receiptPeerCoalescer
+	// callParticipants overrides the call provider participant seam (T039,
+	// tests); nil uses LiveKit when calling is configured.
+	callParticipants CallParticipantProvider
 
 	reportQuestionActors     sync.Map
 	reportQuestionAdmissions chan struct{}
@@ -305,6 +308,11 @@ func Migrate(db *gorm.DB) error {
 	}
 	// T038: meeting lobby settings, member lobby entries and host notices (migration 93).
 	if err := migrateMeetingLobby(db); err != nil {
+		return err
+	}
+	// T039: meeting controls, participants, moderation notices and provider
+	// operations (migration 94).
+	if err := migrateMeetingModeration(db); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
@@ -477,6 +485,7 @@ func (s *Server) routes() {
 	s.meetingGuestRoutes()
 	s.meetingLiveRoutes()
 	s.meetingLobbyRoutes()
+	s.meetingModerationRoutes()
 	// Public liveness covers the process and database only. Calling, scanning
 	// and alert readiness is reported by the authenticated readiness endpoint.
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {

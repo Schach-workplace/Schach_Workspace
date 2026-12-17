@@ -111,6 +111,11 @@ func TestMigration93MirrorsAndCoversModels(t *testing.T) {
 			t.Fatalf("table %s missing", statement.Schema.Table)
 		}
 		for _, field := range statement.Schema.Fields {
+			// T039's migration 94 adds connect_meeting_lobbies.bound_at
+			// (TestMigration94MirrorsAndCoversModels).
+			if statement.Schema.Table == "connect_meeting_lobbies" && field.DBName == "bound_at" {
+				continue
+			}
 			if field.DBName != "" && !bytes.Contains(up, []byte("\n "+field.DBName+" ")) {
 				t.Errorf("%s.%s is not created by migration 93", statement.Schema.Table, field.DBName)
 			}
@@ -300,7 +305,8 @@ func TestMeetingLobbyMemberAdmissionAndHostNotice(t *testing.T) {
 	if st, _ := f.decide(f.entryOf(f.peer).ID, "reject", f.ownerC); st != 200 {
 		t.Fatal("reject", st)
 	}
-	if st, b := f.callToken(call, peerDevice, f.peerC); st != 429 || errorCode(b) != "lobby_request_limited" {
+	// T039: never re-admitted since the removal, so still removed.
+	if st, b := f.callToken(call, peerDevice, f.peerC); st != 403 || errorCode(b) != "meeting_removed" {
 		t.Fatalf("token right after rejection %d %v", st, b)
 	}
 	if st, b := f.join(f.peerC); st != 429 || errorCode(b) != "lobby_request_limited" {

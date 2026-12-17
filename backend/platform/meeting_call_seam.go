@@ -146,7 +146,18 @@ func takeRunningCall(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o Conn
 	if e := tx.Where("company_id=? AND id=? AND conversation_id=?", a.CompanyID, bound.MeetingID, a.Conversation.ID).Limit(1).Find(&previous).Error; e != nil {
 		return e
 	}
-	if previous.ID == "" || !isMeetingHost(a, previous) {
+	var previousOccurrence ConnectMeetingOccurrence
+	if e := tx.Where("company_id=? AND meeting_id=? AND id=?", a.CompanyID, bound.MeetingID, bound.OccurrenceID).Limit(1).Find(&previousOccurrence).Error; e != nil {
+		return e
+	}
+	if previous.ID == "" || previousOccurrence.ID == "" {
+		return roomCallBusyError()
+	}
+	// T039: a host or co-host of the occurrence the call runs for.
+	if host, e := isMeetingHost(tx, a, previous, previousOccurrence); e != nil || !host {
+		if e != nil {
+			return e
+		}
 		return roomCallBusyError()
 	}
 	return nil
@@ -190,10 +201,18 @@ func admitCallPeople(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o Conn
 		return e
 	}
 	held := l.Locked || l.LobbyMode != lobbyModeGuests
+	hosts, e := meetingHostIDs(tx, m, o)
+	if e != nil {
+		return e
+	}
+	host, e := isMeetingHost(tx, a, m, o)
+	if e != nil {
+		return e
+	}
 	// Decided for everyone before anything is written.
 	admit := []*ConnectMeetingLobbyEntry{}
 	for _, user := range people {
-		if in(user, meetingHostIDs(m)...) {
+		if in(user, hosts...) {
 			continue
 		}
 		entry, e := lockMemberEntry(tx, o.ID, user)
@@ -203,7 +222,7 @@ func admitCallPeople(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o Conn
 		if entry.State == lobbyAdmitted || entry.TurnedAway {
 			continue
 		}
-		if held && !entrants[user] && !isMeetingHost(a, m) {
+		if held && !entrants[user] && !host {
 			return roomCallBusyError()
 		}
 		entry.UserID = user
@@ -320,8 +339,14 @@ func bindMeetingLobbyCall(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurre
 	if e != nil {
 		return e
 	}
-	l.CallID = callID
-	return saveMeetingLobby(tx, &l, now)
+	// T039: "away" (meetingHostAway) counts from the bind, never from the
+	// creation of an older call the meeting adopted.
+	bound := time.Now().UTC()
+	l.CallID, l.BoundAt = callID, &bound
+	if e := saveMeetingLobby(tx, &l, now); e != nil {
+		return e
+	}
+	return seedMeetingParticipants(tx, m, o, call, bound)
 }
 
 // meetingCallAdmission is the ONLY place where the member call path asks the
@@ -362,6 +387,16 @@ func meetingCallAdmission(tx *gorm.DB, a *conversationScope, call CommunicationC
 	if e != nil {
 		return nil, e
 	}
+	// T039: ended for everyone, or removed from this occurrence: no media
+	// (the lobby route is the way to ask again).
+	if e := meetingOccurrenceEndedForAll(tx, a.CompanyID, o.ID); e != nil {
+		return nil, e
+	}
+	if p, e := readParticipant(tx, a.CompanyID, o.ID, a.UserID, false); e != nil {
+		return nil, e
+	} else if p.Removed {
+		return nil, meetingRemovedError()
+	}
 	res, e := requestMeetingEntry(tx, a, m, o, l, now)
 	if e != nil {
 		return nil, e
@@ -377,12 +412,14 @@ func meetingCallAdmission(tx *gorm.DB, a *conversationScope, call CommunicationC
 
 // meetingCallMediaAllowed is the read-only sibling of meetingCallAdmission for
 // a member's existing grant (the transport's per-second check and the call
-// revocation job, through withAuthorizedCallGrant). scope is the grant
-// holder's current access to the call's room. While an occurrence's lobby is
-// bound to the call (also after the occurrence is over), the call must be
-// live and the member its host (isMeetingHost: the same rule as the token
-// path) or admitted; a bound occurrence that cannot be found admits nobody. A
-// removed or departed member therefore loses media within about a second.
+// revocation job, through withAuthorizedCallGrant) and for /renew and
+// /handoff. scope is the grant holder's current access to the call's room.
+// While an occurrence's lobby is bound to the call (also after the occurrence
+// is over), the call must be live, the occurrence not ended for everyone
+// (T039), the member not removed from it (T039) and its host or co-host
+// (isMeetingHost: the same rule as the token path) or admitted; a bound
+// occurrence that cannot be found admits nobody. A removed or departed member
+// therefore loses media within about a second.
 func meetingCallMediaAllowed(tx *gorm.DB, scope *conversationScope, call CommunicationCall) (bool, error) {
 	bound, ok, e := meetingCallBinding(tx, scope.CompanyID, call.ID)
 	if e != nil || !ok {
@@ -395,7 +432,19 @@ func meetingCallMediaAllowed(tx *gorm.DB, scope *conversationScope, call Communi
 	if e := tx.Where("company_id=? AND id=? AND conversation_id=?", scope.CompanyID, bound.MeetingID, scope.Conversation.ID).Limit(1).Find(&m).Error; e != nil || m.ID == "" {
 		return false, e
 	}
-	if isMeetingHost(scope, m) {
+	var o ConnectMeetingOccurrence
+	if e := tx.Where("company_id=? AND meeting_id=? AND id=?", scope.CompanyID, m.ID, bound.OccurrenceID).Limit(1).Find(&o).Error; e != nil || o.ID == "" {
+		return false, e
+	}
+	c, e := readMeetingControl(tx, m, o)
+	if e != nil || c.EndedAt != nil {
+		return false, e
+	}
+	p, e := readParticipant(tx, scope.CompanyID, o.ID, scope.UserID, false)
+	if e != nil || p.Removed {
+		return false, e
+	}
+	if moderatorRole(meetingRoleOf(scope, m, c, lapseCohost(p, scope.Epoch))) {
 		return true, nil
 	}
 	var admitted int64

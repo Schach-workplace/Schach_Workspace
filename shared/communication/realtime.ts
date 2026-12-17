@@ -80,6 +80,15 @@ export interface RealtimeCallMoved {
   deviceEpoch: number;
 }
 
+/** T039: a meeting moderation action that affects this user. */
+export interface RealtimeModeration {
+  revision: number;
+  action: string;
+  meetingId: string;
+  occurrenceId: string;
+  callId: string;
+}
+
 export type RealtimeStatus = "connecting" | "open" | "closed" | "unavailable";
 
 /** A probe's answer after a socket failed before hello. */
@@ -157,6 +166,7 @@ export class RealtimeConnection {
   private readonly syncListeners = new Set<(sync: RealtimeSync) => void>();
   private readonly meetingLiveListeners = new Set<(frame: MeetingLiveFrame) => void>();
   private readonly callMovedListeners = new Set<(moved: RealtimeCallMoved) => void>();
+  private readonly moderationListeners = new Set<(moderation: RealtimeModeration) => void>();
   private lastSync?: RealtimeSync;
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
   private readonly timers: Timers;
@@ -298,6 +308,12 @@ export class RealtimeConnection {
   onCallMoved(listener: (moved: RealtimeCallMoved) => void): () => void {
     this.callMovedListeners.add(listener);
     return () => this.callMovedListeners.delete(listener);
+  }
+
+  /** Meeting moderation actions that affect this user (T039). */
+  onModeration(listener: (moderation: RealtimeModeration) => void): () => void {
+    this.moderationListeners.add(listener);
+    return () => this.moderationListeners.delete(listener);
   }
 
   /** The latest sync revisions seen on this connection, if any. */
@@ -460,6 +476,14 @@ export class RealtimeConnection {
         if (!callId || !deviceId || !Number.isSafeInteger(deviceEpoch) || deviceEpoch <= 0) return;
         const moved = { callId, deviceId, deviceEpoch };
         for (const listener of [...this.callMovedListeners]) listener(moved);
+        return;
+      }
+      case "moderation": {
+        const revision = Number(frame.revision);
+        const str = (v: unknown) => (typeof v === "string" ? v : "");
+        if (!Number.isSafeInteger(revision) || !str(frame.action) || !str(frame.meetingId) || !str(frame.occurrenceId)) return;
+        const moderation = { revision, action: str(frame.action), meetingId: str(frame.meetingId), occurrenceId: str(frame.occurrenceId), callId: str(frame.callId) };
+        for (const listener of [...this.moderationListeners]) listener(moderation);
         return;
       }
       case "presence":

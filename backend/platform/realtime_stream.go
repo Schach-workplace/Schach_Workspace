@@ -92,7 +92,7 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	var accessEpoch int64
+	var accessEpoch, moderationRevision int64
 	shareLastSeen := false
 	if e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		var m Membership
@@ -109,6 +109,14 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		shareLastSeen = setting.ShareLastSeen
+		// T039: a new socket starts at the user's current moderation notice
+		// revision, so it is never replayed actions from before it connected
+		// (its client reads the moderation state over HTTP).
+		var counter ConnectMeetingNoticeCounter
+		if e := tx.Where("company_id = ? AND user_id = ?", a.CompanyID, a.UserID).Limit(1).Find(&counter).Error; e != nil {
+			return e
+		}
+		moderationRevision = counter.Revision
 		return nil
 	}); e != nil {
 		return e
@@ -121,7 +129,7 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 	ws.SetReadLimit(64 << 10)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := &gatewayConn{companyID: r.PathValue("cid"), userID: u.ID, sessionHash: hash, accessEpoch: accessEpoch, request: r, ws: ws, ctx: ctx, cancel: cancel, subs: map[string]*gatewaySub{}, notify: make(chan struct{}, 1), done: make(chan struct{}), shareLastSeen: shareLastSeen}
+	c := &gatewayConn{companyID: r.PathValue("cid"), userID: u.ID, sessionHash: hash, accessEpoch: accessEpoch, request: r, ws: ws, ctx: ctx, cancel: cancel, subs: map[string]*gatewaySub{}, notify: make(chan struct{}, 1), done: make(chan struct{}), shareLastSeen: shareLastSeen, moderationRevision: moderationRevision}
 	c.lastSeen.Store(time.Now().UnixNano())
 	if !g.register(c) {
 		_ = ws.Close(websocket.StatusGoingAway, "Server restarting.")

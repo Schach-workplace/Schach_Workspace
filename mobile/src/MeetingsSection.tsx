@@ -22,6 +22,7 @@ import MeetingLiveSheet from "./MeetingLiveSheet";
 import MeetingLobbySheet from "./MeetingLobbySheet";
 import MeetingPrejoinSheet from "./MeetingPrejoinSheet";
 import type { PrejoinDevices } from "../../shared/communication/meetingLobby";
+import MeetingModerationSheet from "./MeetingModerationSheet";
 import { copy as copyStyle } from "./copy";
 import {
   MEETING_REMINDER_CHOICES,
@@ -122,6 +123,8 @@ export default function MeetingsSection({
   // lobby is open.
   const [joining, setJoining] = useState<MeetingOccurrence | null>(null);
   const [lobbyFor, setLobbyFor] = useState<MeetingOccurrence | null>(null);
+  // T039: the occurrence whose people and host controls are open.
+  const [controlsFor, setControlsFor] = useState<MeetingOccurrence | null>(null);
   const generation = useRef(0);
   const load = useCallback(async () => {
     if (!company) return;
@@ -234,6 +237,7 @@ export default function MeetingsSection({
                     {canJoinNow(o, now()) && <Action primary title="Join" disabled={!!busy} onPress={() => setJoining(o)} />}
                     {canJoinNow(o, now()) && <Action title="Lobby" disabled={!!busy} onPress={() => setLobbyFor(o)} />}
                     <Action title="Guests" disabled={!!busy} onPress={() => setGuestsFor(o)} />
+                    <Action title="People & controls" disabled={!!busy} onPress={() => setControlsFor(o)} />
                     <Action title="Meeting chat" disabled={!!busy} onPress={() => setLiveFor(o)} />
                     {o.canManage && (
                       <Action
@@ -340,6 +344,16 @@ export default function MeetingsSection({
           title={guestsFor.title ?? "Meeting"}
           canManage={!!guestsFor.canManage}
           onClose={() => setGuestsFor(null)}
+        />
+      )}
+      {controlsFor && (
+        <MeetingModerationSheet
+          company={company}
+          meetingId={controlsFor.meetingId}
+          occurrenceId={controlsFor.id}
+          title={controlsFor.title ?? "Meeting"}
+          userId={w.session?.user.id ?? ""}
+          onClose={() => setControlsFor(null)}
         />
       )}
       {scheduling && (
