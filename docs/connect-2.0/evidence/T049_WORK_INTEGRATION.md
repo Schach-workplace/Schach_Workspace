@@ -169,3 +169,10 @@ Existing tests that guard the rest: `communication_conversion_test.go`, `communi
 - Tab changes have no realtime event. Clients reload tabs on panel open and on their existing 15-second refresh. A `tabs_changed` event would need a new event kind and a schema bump, so it is left for a later task.
 - An unavailable link reveals only that some item exists, and how many (records: only to a former recipient). It reveals no kind, ID or title.
 - The diagnostic items open against T010/T011 (C07 event spelling, C08 browser export) are outside T049's change set and were not modified.
+
+## Batch 2 integration notes
+
+- `GET /calls/{call}/work-links` follows the final T028 call read (`GET /calls/{call}`): 404 outside the room, 403 in the room without the right to its calls. Test: `TestCallWorkLinksFollowTheCallReadRule`.
+- Web `WorkflowTools`: a refresh keeps the previous tabs and message links until the new answer arrives. They are keyed by room and by message revision, and a failed read clears them.
+- Mobile `LinkedWork`: the linked-work rows behave the same on a poll. They are keyed by room and access epoch, so another room or a change of access withholds them until they are authorized again. Before, every poll withheld them.
+- The seam checks the explicit owner on the canonical value, so padded or escaped spellings of an empty or null owner are refused.

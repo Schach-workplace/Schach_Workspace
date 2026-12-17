@@ -206,3 +206,10 @@ All Go runs used Docker `golang:1.26`. PostgreSQL was a disposable `postgres:18`
 - Revocation does not end the session in the revoking commit (see "Session end"). The empty session ends at the next participant-expiry sweep, at most the connect window after its creation and then one worker interval. The departed person's transport is cut at once.
 - Older clients resync once per roster change (unknown kind) and can join a session as if it were a call.
 - `TestNativeVersionedUpgradeRunner` (PostgreSQL) rejects the gap below 89 on this branch alone (78/79 and 81–88 are not here). This is expected and the same as T028.
+
+## Batch 2 integration follow-ups
+
+- `releaseParticipantForGrant` releases only the reservation the grant was issued for: same device and `ReservationEpoch == grant.MemberEpoch` (`TestRevokingAnOldGrantKeepsAFreshReservation`). Ringing calls keep the T028 takeover on sign-out.
+- An archived voice room refuses a rename with 409 `voice_room_archived` unless the same request restores it. A PATCH that changes nothing returns the room without a version bump, audit row or event (`TestVoiceRoomPatchRefusesArchivedChangesAndIgnoresNoOps`).
+- `crossTenantSurface` probes the huddle, voice room, answer and token endpoints under both company paths: never 200, and no session id in the body.
+- The "nobody is present" scan is `sessionAbandonedSQL`, the SQL form of the final T028 `participantPresent` (`TestSessionAbandonedSQLMatchesParticipantPresent`).
