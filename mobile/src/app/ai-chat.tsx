@@ -6,6 +6,7 @@ import { backOrReplace } from "../backNavigation";
 import { client } from "../client";
 import { copy } from "../copy";
 import { useWorkspace } from "../Workspace";
+import { CallOutlet } from "../calls/stage/callOutlet";
 
 export default function AiChatRoute() {
   const w = useWorkspace();
@@ -31,16 +32,20 @@ export default function AiChatRoute() {
       </Text>
     );
   return (
-    <AiChatScreen
-      key={JSON.stringify([
-        client.generation,
-        company,
-        w.policyEpoch,
-        w.work.readBasis,
-        project,
-      ])}
-      initialProject={project}
-      onClose={() => backOrReplace("/(tabs)/work")}
-    />
+    <>
+      <AiChatScreen
+        key={JSON.stringify([
+          client.generation,
+          company,
+          w.policyEpoch,
+          w.work.readBasis,
+          project,
+        ])}
+        initialProject={project}
+        onClose={() => backOrReplace("/(tabs)/work")}
+      />
+      {/* T041: a modal screen on iOS covers the app's root. */}
+      <CallOutlet sheet />
+    </>
   );
 }

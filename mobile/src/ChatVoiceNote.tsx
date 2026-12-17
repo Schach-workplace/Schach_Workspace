@@ -6,6 +6,7 @@ import { recordingTime } from "../../shared/communication/waveform";
 import type { MessageRecording } from "../../shared/communication/media";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
 import { useVoiceWaveform } from "./VoiceWaveforms";
+import { CALL_AUDIO_PLAY, callHoldsAudio, stopForCall, useCallHoldsAudio } from "./callAudio";
 
 type VoiceNoteProps = {
   recording: MessageRecording;
@@ -20,10 +21,29 @@ type VoiceNoteProps = {
 export default function ChatVoiceNote({ recording, uri, headers, token, active, onPlay, onDownload }: VoiceNoteProps) {
   const waveform = useVoiceWaveform(uri, token, recording.size);
   const card = { name: recording.fileName, bars: waveform?.bars, onDownload };
-  return active ? (
+  // T041: a call owns the audio session. A note it stopped waits to be played
+  // again by the person; it does not start by itself when the call ends.
+  const inCall = useCallHoldsAudio();
+  const [stopped, setStopped] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  if (active && inCall && !stopped) setStopped(true);
+  if (!inCall && blocked) setBlocked(false);
+  return active && !inCall && !stopped ? (
     <PlayingVoiceNote {...card} uri={uri} headers={headers} decodedDuration={waveform?.duration} />
   ) : (
-    <VoiceCard {...card} duration={waveform?.duration ?? 0} onToggle={onPlay} />
+    <VoiceCard
+      {...card}
+      duration={waveform?.duration ?? 0}
+      notice={blocked ? CALL_AUDIO_PLAY : ""}
+      onToggle={() => {
+        if (callHoldsAudio()) {
+          setBlocked(true);
+          return;
+        }
+        setStopped(false);
+        onPlay();
+      }}
+    />
   );
 }
 
@@ -35,6 +55,7 @@ type VoiceCardProps = {
   playing?: boolean;
   loading?: boolean;
   failed?: boolean;
+  notice?: string;
   onToggle: () => void;
   onDownload: () => void;
   onSeek?: (seconds: number) => void;
@@ -53,10 +74,19 @@ function PlayingVoiceNote({ uri, headers, decodedDuration, ...card }: Pick<Voice
 
   useEffect(() => {
     mounted.current = true;
+    // Paused before the call's session starts (see callAudio.ts).
+    const done = stopForCall(() => {
+      mounted.current = false;
+      player.pause();
+      return true;
+    });
     void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).then(() => {
       if (mounted.current) player.play();
     }).catch(() => { if (mounted.current) setFailed(true); });
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+      done();
+    };
   }, [player]);
 
   const duration = Number.isFinite(status.duration) && status.duration > 0 ? status.duration : decodedDuration ?? 0;
@@ -88,7 +118,7 @@ function PlayingVoiceNote({ uri, headers, decodedDuration, ...card }: Pick<Voice
   );
 }
 
-function VoiceCard({ name, bars, duration, current = 0, playing, loading, failed, onToggle, onDownload, onSeek }: VoiceCardProps) {
+function VoiceCard({ name, bars, duration, current = 0, playing, loading, failed, notice, onToggle, onDownload, onSeek }: VoiceCardProps) {
   const [trackWidth, setTrackWidth] = useState(0);
   const position = Math.min(Math.max(0, current), duration);
   const fraction = duration > 0 ? position / duration : 0;
@@ -145,6 +175,7 @@ function VoiceCard({ name, bars, duration, current = 0, playing, loading, failed
           <Text style={styles.downloadIcon} accessible={false}>↓</Text>
         </Pressable>
       </Box>
+      {!!notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
       {failed && <Text accessibilityRole="alert" style={styles.error}>This audio could not play here.</Text>}
     </Box>
   );
@@ -180,5 +211,6 @@ const styles = StyleSheet.create({
   download: { width: metrics.touch, height: metrics.touch, justifyContent: "center", alignItems: "center", borderRadius: metrics.radius },
   downloadPressed: { backgroundColor: colors.surfaceMuted },
   downloadIcon: { color: colors.secondary, fontSize: typeScale.title, fontWeight: "600" },
+  notice: { color: colors.secondary, paddingBottom: space.sm, fontSize: typeScale.meta },
   error: { color: colors.error, paddingBottom: space.sm, fontSize: typeScale.meta },
 });

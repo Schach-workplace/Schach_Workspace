@@ -2,6 +2,7 @@ package platform
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -385,11 +386,20 @@ func meetingSeatsTaken(tx *gorm.DB, companyID, occurrenceID string) (int64, erro
 
 // reserveMeetingSeat (T038.04) must run in the transaction that writes the
 // admission, under lockAdmission: one seat is held for the host, so the
-// capacity-th other person is refused with 409 meeting_full.
-func reserveMeetingSeat(tx *gorm.DB, l ConnectMeetingLobby) error {
+// capacity-th other person is refused with 409 meeting_full. T041: the
+// capacity is never above the call's participant cap (callSeats, the server's
+// callCapacity), so people are refused in the lobby and not after admission.
+func reserveMeetingSeat(tx *gorm.DB, l ConnectMeetingLobby, callSeats int) error {
 	taken, e := meetingSeatsTaken(tx, l.CompanyID, l.OccurrenceID)
 	if e != nil {
 		return e
+	}
+	if callSeats > 0 && callSeats < l.Capacity {
+		if taken >= int64(callSeats-1) {
+			// Raising the meeting's limit would not help: say why.
+			return &apiError{409, "meeting_full", fmt.Sprintf("This meeting is full: a call holds at most %d people.", callSeats), nil}
+		}
+		return nil
 	}
 	if taken >= int64(l.Capacity-1) {
 		return meetingFullError()
@@ -489,7 +499,7 @@ func updateLobbyEntry(tx *gorm.DB, entry *ConnectMeetingLobbyEntry, changes map[
 // pass at any time; an admitted person who left rejoins until the occurrence
 // end plus meetingGuestOverrun; a new request needs the join window, an
 // unlocked meeting and the request rate.
-func requestMeetingEntry(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, l ConnectMeetingLobby, now time.Time) (memberAdmission, error) {
+func requestMeetingEntry(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, l ConnectMeetingLobby, callSeats int, now time.Time) (memberAdmission, error) {
 	var out memberAdmission
 	if !a.can(roomCall) || a.previewOnly() {
 		return out, denied()
@@ -520,7 +530,7 @@ func requestMeetingEntry(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o 
 		if !now.Before(o.EndAt.Add(meetingGuestOverrun)) {
 			return out, meetingNotOpenError()
 		}
-		if e := reserveMeetingSeat(tx, l); e != nil {
+		if e := reserveMeetingSeat(tx, l, callSeats); e != nil {
 			return out, e
 		}
 		to, _, e := admissionStep(lobbyMember, entry.State, admissionRejoin)
@@ -554,7 +564,7 @@ func requestMeetingEntry(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o 
 	// Auto-admit only someone the host never turned away for this occurrence
 	// (the sticky marker survives requests, leaves and rejoins).
 	if l.LobbyMode == lobbyModeGuests && invited && !entry.TurnedAway {
-		if e := reserveMeetingSeat(tx, l); e != nil {
+		if e := reserveMeetingSeat(tx, l, callSeats); e != nil {
 			return out, e
 		}
 		to = lobbyAdmitted
@@ -607,12 +617,12 @@ func admitFromCall(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o Connec
 // meetingStartAdmission is the lobby step of POST /start (the caller holds the
 // meeting and occurrence locks of startMeeting): the same request as POST
 // /lobby/join. A caller who now waits gets pending, answered after commit.
-func meetingStartAdmission(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, now time.Time) (pending error, err error) {
+func meetingStartAdmission(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, callSeats int, now time.Time) (pending error, err error) {
 	l, e := loadMeetingLobby(tx, m, o)
 	if e != nil {
 		return nil, e
 	}
-	res, e := requestMeetingEntry(tx, a, m, o, l, now)
+	res, e := requestMeetingEntry(tx, a, m, o, l, callSeats, now)
 	if e != nil {
 		return nil, e
 	}
@@ -871,7 +881,7 @@ func (s *Server) joinMeetingLobby(w http.ResponseWriter, r *http.Request) error 
 		if e != nil {
 			return e
 		}
-		res, e := requestMeetingEntry(tx, a, current, o, l, now)
+		res, e := requestMeetingEntry(tx, a, current, o, l, s.callCapacity(), now)
 		if e != nil {
 			return e
 		}
@@ -1113,7 +1123,7 @@ func findLobbySubject(tx *gorm.DB, a *conversationScope, meetingID, id string) (
 // T039: the actor is a moderator of the subject's occurrence (its host or a
 // co-host), and the moderation target rules hold here too: nobody acts on
 // the host, only the host removes a co-host, and nobody removes themselves.
-func decideLobbySubject(tx *gorm.DB, a *conversationScope, meetingID, kind, id, action string, expected int64, now time.Time) (lobbySubject, error) {
+func decideLobbySubject(tx *gorm.DB, a *conversationScope, meetingID, kind, id, action string, expected int64, callSeats int, now time.Time) (lobbySubject, error) {
 	current, e := lockMeeting(tx, a, meetingID)
 	if e != nil {
 		return lobbySubject{}, e
@@ -1144,7 +1154,7 @@ func decideLobbySubject(tx *gorm.DB, a *conversationScope, meetingID, kind, id, 
 		return subject, e
 	}
 	if subject.Kind == lobbyGuest {
-		return decideGuest(tx, a, current, o, l, subject, action, expected, now)
+		return decideGuest(tx, a, current, o, l, callSeats, subject, action, expected, now)
 	}
 	entry := subject.Member
 	if e := lockCommunicationRow(tx, "UPDATE").First(&entry, "id=?", entry.ID).Error; e != nil {
@@ -1156,7 +1166,7 @@ func decideLobbySubject(tx *gorm.DB, a *conversationScope, meetingID, kind, id, 
 	if (expected != 0 || action != admissionRemove) && expected != entry.Version {
 		return subject, conflict()
 	}
-	subject.Member, e = decideMemberEntryLocked(tx, a, current, o, l, entry, action, now)
+	subject.Member, e = decideMemberEntryLocked(tx, a, current, o, l, callSeats, entry, action, now)
 	return subject, e
 }
 
@@ -1192,7 +1202,7 @@ func lobbyTargetAllowed(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 // hands, host notices, the audit and the room event. Removal is one state
 // with T039: a removed member is marked removed in the occurrence's
 // moderation row too (no role, no call grant), and any admission clears it.
-func decideMemberEntryLocked(tx *gorm.DB, a *conversationScope, current ConnectMeeting, o ConnectMeetingOccurrence, l ConnectMeetingLobby, entry ConnectMeetingLobbyEntry, action string, now time.Time) (ConnectMeetingLobbyEntry, error) {
+func decideMemberEntryLocked(tx *gorm.DB, a *conversationScope, current ConnectMeeting, o ConnectMeetingOccurrence, l ConnectMeetingLobby, callSeats int, entry ConnectMeetingLobbyEntry, action string, now time.Time) (ConnectMeetingLobbyEntry, error) {
 	to, reason, e := admissionStep(lobbyMember, entry.State, action)
 	if e != nil {
 		return entry, e
@@ -1223,7 +1233,7 @@ func decideMemberEntryLocked(tx *gorm.DB, a *conversationScope, current ConnectM
 		if e != nil || !scope.can(roomCall) || scope.previewOnly() {
 			return entry, &apiError{409, "lobby_entry_ended", "This person can no longer join calls in this room.", nil}
 		}
-		if e := reserveMeetingSeat(tx, l); e != nil {
+		if e := reserveMeetingSeat(tx, l, callSeats); e != nil {
 			return entry, e
 		}
 		changes["admitted_at"] = now
@@ -1261,7 +1271,7 @@ func decideMemberEntryLocked(tx *gorm.DB, a *conversationScope, current ConnectM
 
 // decideGuest is decideLobbySubject for a T037 guest (the admit and remove
 // semantics of T037, now through the one state machine and with seats).
-func decideGuest(tx *gorm.DB, a *conversationScope, current ConnectMeeting, o ConnectMeetingOccurrence, l ConnectMeetingLobby, subject lobbySubject, action string, expected int64, now time.Time) (lobbySubject, error) {
+func decideGuest(tx *gorm.DB, a *conversationScope, current ConnectMeeting, o ConnectMeetingOccurrence, l ConnectMeetingLobby, callSeats int, subject lobbySubject, action string, expected int64, now time.Time) (lobbySubject, error) {
 	g := subject.Guest
 	if e := lockCommunicationRow(tx, "UPDATE").First(&g, "id=?", g.ID).Error; e != nil {
 		return subject, e
@@ -1287,7 +1297,7 @@ func decideGuest(tx *gorm.DB, a *conversationScope, current ConnectMeeting, o Co
 		} else if denial != "" {
 			return subject, &apiError{409, "guest_session_ended", "This guest's access has ended.", nil}
 		}
-		if e := reserveMeetingSeat(tx, l); e != nil {
+		if e := reserveMeetingSeat(tx, l, callSeats); e != nil {
 			return subject, e
 		}
 		res := tx.Model(&ConnectMeetingGuest{}).Where("id=? AND version=? AND state=?", g.ID, g.Version, guestWaiting).Updates(map[string]any{"state": guestAdmitted, "admitted_by": a.UserID, "admitted_at": now, "version": g.Version + 1})
@@ -1339,7 +1349,7 @@ func (s *Server) decideMeetingLobby(action string) func(http.ResponseWriter, *ht
 		ctx, frames := withMeetingHandFrames(r.Context())
 		r = r.WithContext(ctx)
 		e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-			subject, e := decideLobbySubject(tx, a, m.ID, "", r.PathValue("eid"), action, input.ExpectedVersion, now)
+			subject, e := decideLobbySubject(tx, a, m.ID, "", r.PathValue("eid"), action, input.ExpectedVersion, s.callCapacity(), now)
 			if e != nil {
 				return e
 			}

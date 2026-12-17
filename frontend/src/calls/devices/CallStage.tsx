@@ -1,163 +1,158 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ParticipantTile,
-  isTrackReference,
-  useIsMuted,
-  useMaybeRoomContext,
-  useTracks,
-} from '@livekit/components-react';
-import { Track } from 'livekit-client';
-import {
-  callLayout,
-  galleryColumns,
-  pinLostNotice,
-  tileKey,
-  type LayoutMode,
-  type LayoutTile,
-} from '../../../../shared/communication/callLayout';
-import type { DeviceRoomLike } from './deviceRoom';
-import { DEVICE_ROOM_EVENTS } from './webDevices';
+import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { Maximize, Minimize } from 'lucide-react';
+import { galleryColumns, pageLabel, type StagePerson } from '../../../../shared/communication/callLayout';
+import type { CallMediaState } from '../../../../shared/communication/callMediaSession';
+import { degradedLabel } from '../../../../shared/communication/callVideo';
+import { QualityBars, StageTile } from '../stage/StageTile';
+import { useCallStage } from '../stage/useCallStage';
+import { useFullscreen } from '../stage/useFullscreen';
 import './callDevices.css';
+import '../stage/stage.css';
 
-type TrackRef = ReturnType<typeof useTracks>[number];
-
-function participantName(ref: TrackRef) {
-  const participant = ref.participant as { name?: string; identity?: string; isLocal?: boolean };
-  if (participant.isLocal) return 'You';
-  return participant.name || participant.identity || 'Participant';
-}
-
-function tileName(ref: TrackRef) {
-  const name = participantName(ref);
-  if (ref.source !== Track.Source.ScreenShare) return name;
-  return name === 'You' ? 'Your screen' : `${name}'s screen`;
-}
-
-function StageTile({ trackRef }: { trackRef: TrackRef }) {
-  const muted = useIsMuted(trackRef);
-  if (
-    !trackRef.participant.isLocal &&
-    trackRef.source === Track.Source.Camera &&
-    (muted || !isTrackReference(trackRef))
-  ) {
-    return (
-      <div className="lk-participant-tile connect-call-camera-off">
-        <span role="status">Their camera is off</span>
-      </div>
-    );
-  }
-  return <ParticipantTile trackRef={trackRef} />;
+/**
+ * What a meeting adds to the stage (T041 seam for host controls, hands and
+ * chat). The stage knows nothing about meetings: it calls these with the
+ * person on a tile (`person.identity` is the provider identity the server
+ * lists in T039's ModerationParticipant.identities).
+ */
+export interface CallStageSlots {
+  /** After a person's name, e.g. a role or a raised hand. */
+  tileBadge?: (person: StagePerson) => ReactNode;
+  /** Buttons before a tile's pin, e.g. Mute or Remove. */
+  tileActions?: (person: StagePerson) => ReactNode;
+  /** In the bar above the videos, e.g. Raise hand or Show chat. */
+  toolbar?: ReactNode;
+  /** Beside the videos (below on small screens), e.g. chat or people. */
+  panel?: ReactNode;
+  /** Identities to show first, e.g. raised hands in their order. */
+  priority?: readonly string[];
 }
 
 /**
- * T032.03 on the web: speaker view (a big stage and a strip) and gallery
- * view, with a pin per tile. A remote screen share takes the stage; when it
- * stops (by the sharer, the browser or a lost grant) the shared layout falls
- * back on the next render and a pin on it is dropped with a notice.
+ * The video stage (T032.03, T041): speaker view (a big stage and a strip) and
+ * gallery view in pages, a pin per tile, full screen, and the state of the
+ * links. A remote screen share takes the stage; when it stops (by the sharer,
+ * the browser or a lost grant) the shared layout falls back on the next render
+ * and a pin on it is dropped with a notice. Page Up and Page Down turn pages
+ * while the focus is in the stage.
  */
-export function CallStage() {
-  const room = useMaybeRoomContext() as unknown as DeviceRoomLike | undefined;
-  const tracks = useTracks([
-    { source: Track.Source.Camera, withPlaceholder: true },
-    { source: Track.Source.ScreenShare, withPlaceholder: false },
-  ]);
-  const [mode, setMode] = useState<LayoutMode>('speaker');
-  const [pinned, setPinned] = useState<string | undefined>();
-  const [speakers, setSpeakers] = useState<string[]>([]);
-  const [notice, setNotice] = useState('');
-  const previous = useRef<string | undefined>(undefined);
-
-  useEffect(() => {
-    if (!room) return;
-    const changed = (list: { identity?: string }[] | undefined) =>
-      setSpeakers((list ?? []).map((p) => p.identity ?? '').filter(Boolean));
-    room.on(DEVICE_ROOM_EVENTS.ActiveSpeakersChanged, changed);
-    return () => {
-      room.off(DEVICE_ROOM_EVENTS.ActiveSpeakersChanged, changed);
-    };
-  }, [room]);
-
-  const refs = useMemo(() => {
-    const map = new Map<string, TrackRef>();
-    for (const ref of tracks) map.set(tileKey(ref.participant.identity, ref.source), ref);
-    return map;
-  }, [tracks]);
-  const tiles: LayoutTile[] = useMemo(
-    () =>
-      [...refs.entries()].map(([key, ref]) => ({
-        key,
-        participant: ref.participant.identity,
-        local: !!ref.participant.isLocal,
-        source: ref.source === Track.Source.ScreenShare ? 'screen_share' : 'camera',
-        hasVideo: isTrackReference(ref) && !ref.publication?.isMuted,
-      })),
-    [refs],
+export function CallStage({
+  media,
+  slots = {},
+}: {
+  /** T029's link state, for the degraded mode. */
+  media?: Pick<CallMediaState, 'reconnecting' | 'videoCap'>;
+  slots?: CallStageSlots;
+}) {
+  const { layout, people, refs, video, degraded, count, view, dispatch, signals, size, ownQuality } = useCallStage({
+    media,
+    priority: slots.priority,
+  });
+  const root = useRef<HTMLDivElement>(null);
+  const fullscreen = useFullscreen(
+    useCallback(() => root.current?.closest<HTMLElement>('[role="dialog"]') ?? root.current, []),
   );
-  const layout = callLayout({ tiles, mode, pinned, speakers, previousStage: previous.current });
+
+  // Pinning moves the tile between the strip and the stage: the focus follows
+  // its button, so keyboard users are not thrown to the start of the dialog.
+  const refocus = useRef<string | undefined>(undefined);
   useEffect(() => {
-    previous.current = layout.stage;
-  }, [layout.stage]);
-  useEffect(() => {
-    if (!layout.pinLost) return;
-    setPinned(undefined);
-    setNotice(pinLostNotice(true));
-  }, [layout.pinLost]);
+    const key = refocus.current;
+    refocus.current = undefined;
+    if (!key || root.current?.contains(document.activeElement)) return;
+    [...(root.current?.querySelectorAll<HTMLElement>('[data-pin]') ?? [])].find((b) => b.dataset.pin === key)?.focus();
+  });
+
+  const turn = (by: number) => dispatch({ type: 'page', page: Math.min(layout.pages - 1, Math.max(0, layout.page + by)) });
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (layout.pages < 2 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if ((event.target as HTMLElement).closest('input, select, textarea, [contenteditable="true"], aside')) return;
+    if (event.key !== 'PageDown' && event.key !== 'PageUp') return;
+    event.preventDefault();
+    turn(event.key === 'PageDown' ? 1 : -1);
+  };
 
   const tile = (key: string, big: boolean) => {
+    const person = people.get(key);
     const ref = refs.get(key);
-    if (!ref) return null;
-    const name = tileName(ref);
-    const isPinned = layout.pinned === key;
+    if (!person || !ref) return null;
     return (
-      <figure key={key} className={big ? 'connect-call-tile connect-call-tile-stage' : 'connect-call-tile'} aria-label={name}>
-        <StageTile trackRef={ref} />
-        <figcaption>
-          <span>{name}</span>
-          <button
-            type="button"
-            className="connect-call-pin"
-            aria-pressed={isPinned}
-            onClick={() => {
-              setNotice('');
-              setPinned(isPinned ? undefined : key);
-            }}
-          >
-            {isPinned ? `Unpin ${name}` : `Pin ${name}`}
-          </button>
-        </figcaption>
-      </figure>
+      <StageTile
+        key={key}
+        person={person}
+        trackRef={ref}
+        big={big}
+        showVideo={video.show.has(key)}
+        active={person.source === 'camera' && person.identity === signals.active}
+        pinned={layout.pinned === key}
+        quality={signals.quality.get(person.identity)}
+        badge={slots.tileBadge?.(person)}
+        actions={slots.tileActions?.(person)}
+        onPin={() => {
+          refocus.current = key;
+          dispatch({ type: 'pin', key });
+        }}
+      />
     );
   };
 
+  const notice = view.notice || fullscreen.problem;
   return (
-    <div className="connect-call-video" aria-label="Call video feeds">
-      <div role="group" aria-label="Layout" className="connect-call-layout-switch">
-        <button type="button" aria-pressed={mode === 'speaker'} onClick={() => setMode('speaker')}>
-          Speaker view
-        </button>
-        <button type="button" aria-pressed={mode === 'gallery'} onClick={() => setMode('gallery')}>
-          Gallery view
-        </button>
+    <div ref={root} className="connect-call-video" role="group" aria-label="Call video feeds" onKeyDown={onKeyDown}>
+      <div className="connect-call-stage-bar">
+        <span className="connect-call-people">{count === 1 ? 'Only you are here' : `${count} people`}</span>
+        <QualityBars quality={ownQuality} prefix="You: " />
+        {slots.toolbar}
+        <div role="group" aria-label="Layout" className="connect-call-layout-switch">
+          <button type="button" aria-pressed={view.mode === 'speaker'} onClick={() => dispatch({ type: 'mode', mode: 'speaker' })}>
+            Speaker view
+          </button>
+          <button type="button" aria-pressed={view.mode === 'gallery'} onClick={() => dispatch({ type: 'mode', mode: 'gallery' })}>
+            Gallery view
+          </button>
+        </div>
+        {fullscreen.supported && (
+          <button type="button" className="connect-call-stage-button" aria-pressed={fullscreen.on} onClick={() => void fullscreen.toggle()}>
+            {fullscreen.on ? <Minimize size={14} aria-hidden="true" /> : <Maximize size={14} aria-hidden="true" />}
+            Full screen
+          </button>
+        )}
       </div>
+      {degraded !== 'none' && <p className="connect-call-degraded">{degradedLabel(degraded)}</p>}
       {!!notice && (
         <p aria-live="polite" className="connect-hint">
           {notice}
         </p>
       )}
-      {layout.mode === 'speaker' ? (
-        <div className="connect-call-speaker">
-          {layout.stage && tile(layout.stage, true)}
-          {layout.strip.length > 0 && <div className="connect-call-strip">{layout.strip.map((key) => tile(key, false))}</div>}
+      <div className="connect-call-stage-body">
+        <div className="connect-call-stage-main">
+          {layout.mode === 'speaker' ? (
+            <div className="connect-call-speaker">
+              {layout.stage && tile(layout.stage, true)}
+              {layout.strip.length > 0 && <div className="connect-call-strip">{layout.strip.map((key) => tile(key, false))}</div>}
+            </div>
+          ) : (
+            <div
+              className="connect-call-gallery"
+              style={{ gridTemplateColumns: `repeat(${galleryColumns(layout.gallery.length, size.width, size.height)}, minmax(0, 1fr))` }}
+            >
+              {layout.gallery.map((key) => tile(key, false))}
+            </div>
+          )}
+          {layout.pages > 1 && (
+            <div role="group" aria-label="Video pages" className="connect-call-pages">
+              <button type="button" className="connect-call-stage-button" disabled={layout.page === 0} onClick={() => turn(-1)}>
+                Previous
+              </button>
+              <span aria-live="polite">{pageLabel(layout)}</span>
+              <button type="button" className="connect-call-stage-button" disabled={layout.page === layout.pages - 1} onClick={() => turn(1)}>
+                Next
+              </button>
+            </div>
+          )}
         </div>
-      ) : (
-        <div
-          className="connect-call-gallery"
-          style={{ gridTemplateColumns: `repeat(${galleryColumns(layout.gallery.length, 16, 9)}, minmax(0, 1fr))` }}
-        >
-          {layout.gallery.map((key) => tile(key, false))}
-          {layout.overflow > 0 && <p className="connect-hint">{layout.overflow} more in the call</p>}
-        </div>
-      )}
+        {slots.panel && <aside className="connect-call-stage-panel">{slots.panel}</aside>}
+      </div>
     </div>
   );
 }

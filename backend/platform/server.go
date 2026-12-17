@@ -68,6 +68,9 @@ type Options struct {
 	LiveKitAPIKey    string
 	LiveKitAPISecret string
 	CallEmptyGrace   time.Duration
+	// CallCapacity is the most people one call admits (T041.03); zero means
+	// callCapacityDefault (50).
+	CallCapacity int
 	// CallRTC holds the optional external TURN/STUN routes delivered with
 	// call join grants (T029.01).
 	CallRTC      CallRTCOptions
@@ -124,6 +127,10 @@ type Server struct {
 	// searchBackfillAfterRead, when set (tests), runs between a batch's read
 	// and its write, inside the batch transaction.
 	searchBackfillAfterRead func()
+	// callSeatExempt, when set, frees a seat from the call participant cap
+	// (T041) and leaves it uncounted: the hook T043 uses for stage listeners,
+	// who follow the stage audience cap instead. Nil: every seat is capped.
+	callSeatExempt func(CommunicationCall, callSeat) bool
 	// T022 thread backfill: threadsDone is set once every thread from
 	// before migration 78 has its rows (the marker row is written);
 	// threadBackfillMu guards the pass state below.

@@ -924,6 +924,8 @@ type moderation struct {
 	// epochs holds the current membership epoch of the members this action
 	// is about (the actor and the target).
 	epochs map[string]int64
+	// callSeats is the call participant cap (T041) a lobby admission obeys.
+	callSeats int
 }
 
 func (x *moderation) audit(action string, before, after map[string]any) error {
@@ -1132,7 +1134,7 @@ func (s *Server) postMeetingModeration(w http.ResponseWriter, r *http.Request) e
 		if e != nil {
 			return e
 		}
-		x = &moderation{tx: tx, a: a, m: current, o: o, c: c, l: l, now: now, role: meetingRoleOf(a, current, c, self), epochs: map[string]int64{a.UserID: a.Epoch}}
+		x = &moderation{tx: tx, a: a, m: current, o: o, c: c, l: l, callSeats: s.callCapacity(), now: now, role: meetingRoleOf(a, current, c, self), epochs: map[string]int64{a.UserID: a.Epoch}}
 		if x.role == meetingRoleNone {
 			return denied()
 		}
@@ -1596,7 +1598,7 @@ func (x *moderation) remove(t moderationTarget) error {
 		if t.guest.State != guestWaiting && t.guest.State != guestAdmitted {
 			return nil
 		}
-		if _, e := decideGuest(x.tx, x.a, x.m, x.o, x.l, lobbySubject{Kind: lobbyGuest, Guest: t.guest}, admissionRemove, 0, x.now); e != nil {
+		if _, e := decideGuest(x.tx, x.a, x.m, x.o, x.l, x.callSeats, lobbySubject{Kind: lobbyGuest, Guest: t.guest}, admissionRemove, 0, x.now); e != nil {
 			return e
 		}
 		x.changed, x.event = true, true
@@ -1614,7 +1616,7 @@ func (x *moderation) remove(t moderationTarget) error {
 		return nil
 	}
 	if entry.State == lobbyAdmitted || entry.State == lobbyWaiting {
-		if _, e := decideMemberEntryLocked(x.tx, x.a, x.m, x.o, x.l, entry, admissionRemove, x.now); e != nil {
+		if _, e := decideMemberEntryLocked(x.tx, x.a, x.m, x.o, x.l, x.callSeats, entry, admissionRemove, x.now); e != nil {
 			return e
 		}
 	} else {
@@ -1675,11 +1677,11 @@ func (x *moderation) readmit(t moderationTarget) error {
 	}
 	switch entry.State {
 	case lobbyRemoved, lobbyRejected:
-		if _, e := decideMemberEntryLocked(x.tx, x.a, x.m, x.o, x.l, entry, admissionReadmit, x.now); e != nil {
+		if _, e := decideMemberEntryLocked(x.tx, x.a, x.m, x.o, x.l, x.callSeats, entry, admissionReadmit, x.now); e != nil {
 			return e
 		}
 	case lobbyWaiting:
-		if _, e := decideMemberEntryLocked(x.tx, x.a, x.m, x.o, x.l, entry, admissionAdmit, x.now); e != nil {
+		if _, e := decideMemberEntryLocked(x.tx, x.a, x.m, x.o, x.l, x.callSeats, entry, admissionAdmit, x.now); e != nil {
 			return e
 		}
 	default:
@@ -1750,7 +1752,7 @@ func (x *moderation) lobby(t moderationTarget, admit bool, expectedVersion int64
 		}
 		action = admissionReject
 	}
-	if _, e := decideGuest(x.tx, x.a, x.m, x.o, x.l, lobbySubject{Kind: lobbyGuest, Guest: t.guest}, action, expectedVersion, x.now); e != nil {
+	if _, e := decideGuest(x.tx, x.a, x.m, x.o, x.l, x.callSeats, lobbySubject{Kind: lobbyGuest, Guest: t.guest}, action, expectedVersion, x.now); e != nil {
 		return e
 	}
 	x.changed = true

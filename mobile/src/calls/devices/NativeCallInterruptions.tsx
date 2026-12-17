@@ -27,6 +27,7 @@ import { callMediaCall, onCallMediaEvent } from "./nativeCallMedia";
 export function NativeCallInterruptions({
   kind,
   foreground,
+  minimized = false,
   reporter,
   pushToTalk = false,
   controller: controllerOut,
@@ -34,6 +35,8 @@ export function NativeCallInterruptions({
 }: {
   kind: string;
   foreground: boolean;
+  /** T041.01: the call is in the mini-player (the camera pauses). */
+  minimized?: boolean;
   reporter?: InterruptionReporter;
   /** Push to talk: an interruption ends with the microphone still off. */
   pushToTalk?: boolean;
@@ -85,14 +88,15 @@ export function NativeCallInterruptions({
   useEffect(() => {
     void controller.foreground(foreground);
   }, [controller, foreground]);
-  // A camera that comes on while in the background goes off until the foreground.
+  useEffect(() => {
+    void controller.minimized(minimized);
+  }, [controller, minimized]);
+  // A camera that comes on by itself while paused goes off again (the controller decides).
   const cameraWas = useRef(isCameraEnabled);
-  const foregroundRef = useRef(foreground);
-  foregroundRef.current = foreground;
   useEffect(() => {
     const was = cameraWas.current;
     cameraWas.current = isCameraEnabled;
-    if (isCameraEnabled && !was && !foregroundRef.current) void controller.cameraChanged();
+    if (isCameraEnabled && !was) void controller.cameraChanged();
   }, [controller, isCameraEnabled]);
 
   const rotate = callMayRotate({ kind, remoteShare });

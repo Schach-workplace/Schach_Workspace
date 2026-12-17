@@ -1,5 +1,6 @@
 import KeyboardFrame from "./KeyboardFrame";
 import { FeedbackLayer } from "./FeedbackBanner";
+import { CallOutlet } from "./calls/stage/callOutlet";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 import { useState, type ReactNode } from "react";
 import { Modal, ScrollView, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
@@ -158,6 +159,7 @@ export function Sheet({
             <FeedbackLayer sheet />
           </SafeAreaView>
         </Dialog.Content>
+        <CallOutlet sheet />
       </Dialog>
     );
   }
@@ -177,6 +179,7 @@ export function Sheet({
           <KeyboardFrame enabled={keyboard}>{contents}</KeyboardFrame>
           <FeedbackLayer sheet />
         </Box>
+        <CallOutlet sheet />
       </SafeAreaView>
     </Modal>
   );

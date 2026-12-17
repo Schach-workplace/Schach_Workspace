@@ -749,13 +749,16 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 		}
 		// T038: nobody answers a meeting's call from its lobby: the same gate
 		// as the token path, before the reservation is taken.
-		if pending, e := meetingCallAdmission(tx, a, call, s.meetingNow()); e != nil {
+		if pending, e := meetingCallAdmission(tx, a, call, s.callCapacity(), s.meetingNow()); e != nil {
 			return e
 		} else if pending != nil {
 			admission = pending
 			return nil
 		}
 		now := time.Now().UTC()
+		if e := s.requireCallSeat(tx, call, callSeat{UserID: a.UserID}, now); e != nil {
+			return e
+		}
 		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, now)
 		if e != nil {
 			return e
