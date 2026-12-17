@@ -6,8 +6,8 @@ Connect 2.0 adds chat, calls, meetings and collaboration to Schach Workspace (Go
 
 | | Tasks |
 |---|---|
-| Merged into this branch | **41 of 57** |
-| Ongoing (code exists, not merged) | **13** |
+| Merged into this branch | **44 of 57** |
+| Ongoing (code exists, not merged) | **10** |
 | Not started, or needs people | **3** (T035, T054, T057) |
 
 What you see checked out is the merged, tested code. The ongoing work is packed in `docs/connect-2.0/handoff/unfinished-branches.bundle`, because mixing half-finished code in would break the build.
@@ -47,7 +47,7 @@ Then read, in this order:
 | M2 Realtime | T013, T014, T015, T016, T017, T018 |
 | M3 Chat | T019, T020, T021, T022, T023, T024, T025, T026, T027 |
 | M4 Calls | T028, T029, T030, T031, T032, T033, T034 |
-| M5 Meetings | T036 |
+| M5 Meetings | T036, T037, T038, T040 |
 | M6 Collaboration | T047, T048 |
 | M7 Work | T049, T050 |
 | M8 Release | T053*, T055 |
@@ -68,9 +68,6 @@ Each row is a branch in the bundle. Branches named `c2-wip/<task>` are snapshots
 
 | Task | Branch | Migration now | State | Next step |
 |---|---|---|---|---|
-| T037 Meeting links, guests | `c2/batch3-integrate` | 89, becomes 91 | Approved alone; combining exposed 3 bugs, fixes committed, not re-reviewed (a 60-second call end, "Meet now" takeover, ordinary call becoming a meeting) | Full tests, re-review, renumber, merge |
-| T040 Meeting chat, hands, polls | `c2/batch3-integrate` | 90, becomes 92 | Same branch | Same |
-| T038 Pre-join, lobby | `c2/batch3-integrate` | 91, becomes 93 | Same branch | Same |
 | T039 Host controls | `c2/t039` | 92, becomes 94 | Three fix rounds done; last small fix in tests | Short re-review, then merge using `T039-MERGE-NOTES.md` |
 | T041 Meeting layouts | `c2/t041` | none | Review fixes and the 50-person limit done; final tests running | Re-review, merge |
 | T042 Breakout rooms | `c2/t042` | 98 | Built on T039. **Never reviewed** | Take the last T039 commit, full tests, first review |
@@ -104,7 +101,7 @@ Each row is a branch in the bundle. Branches named `c2-wip/<task>` are snapshots
 ```
  1. T033 reconnect ............ MERGED 2026-12-17 (migration 88)
  2. T048 + T050 ............... MERGED 2026-12-17 (89, 90)
- 3. T037 + T040 + T038 ........ finish review fixes, merge (91-93)    needs 1, 2
+ 3. T037 + T040 + T038 ........ MERGED 2026-12-17 (91-93)
  4. T039 host controls ........ merge with its notes (94)             needs 3
       |
       +-- 5a. T041 layouts .... re-review, merge                      needs 4 (T035 for real media)
@@ -148,7 +145,7 @@ Several tasks were started before their dependency was merged, using a small sta
 
 ### Migration numbers
 
-This branch ends at **90**. Numbers must stay unbroken, so renumber when you merge, in both `backend/migrations` and `encore/api/migrations` (byte-identical), plus the tests, comments and evidence that name the number. Register every `NOT VALID` constraint in `backend/migrations/online.go`.
+This branch ends at **93**. Numbers must stay unbroken, so renumber when you merge, in both `backend/migrations` and `encore/api/migrations` (byte-identical), plus the tests, comments and evidence that name the number. Register every `NOT VALID` constraint in `backend/migrations/online.go`.
 
 ### Traps when merging
 - **T039:** follow `T039-MERGE-NOTES.md`. Keep T043's `callGrantSources` as the only token check, and keep calling `meetingSeen` in the gateways, or every host counts as away after 2 minutes.
