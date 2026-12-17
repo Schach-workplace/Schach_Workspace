@@ -100,11 +100,6 @@ type Options struct {
 }
 type Server struct {
 	credentialAdmission *credentialAdmission
-	// release is this replica's SLO window for the release guard (T056).
-	release *releaseMonitor
-	// routePatterns lists every registered route pattern (T056 checks that
-	// the release thresholds name real endpoints).
-	routePatterns map[string]bool
 	db                  *gorm.DB
 	opts                Options
 	mux                 *http.ServeMux
@@ -112,6 +107,11 @@ type Server struct {
 	mediaCursor         mediaReconcileCursor
 	reportSnapshots     map[string]*reportSnapshot
 	questionCursorKey   [32]byte
+	// release collects this replica's counts for the release guard and
+	// routePatterns lists every registered route (T056 checks that the
+	// thresholds name real endpoints).
+	release       *releaseMonitor
+	routePatterns map[string]bool
 	// searchIndexed is set once the search backfill has found no row left
 	// to fill (T023); until then message search also matches unfilled rows
 	// on their body.
@@ -246,7 +246,7 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 	// T056: release cohort, tenant allow/deny list and audit (migration 97).
-	if err := db.AutoMigrate(&ConnectReleaseCohort{}, &ConnectReleaseTenant{}, &ConnectReleaseAudit{}); err != nil {
+	if err := db.AutoMigrate(&ConnectReleaseCohort{}, &ConnectReleaseTenant{}, &ConnectReleaseAudit{}, &ConnectReleaseSample{}, &ConnectReleaseFailure{}); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
@@ -353,13 +353,22 @@ func (s *Server) route(pattern string, fn endpoint) {
 		begin := time.Now()
 		queries := &queryMeasurement{}
 		measured := &measuredResponse{ResponseWriter: w}
-		r = r.WithContext(context.WithValue(r.Context(), measurementKey{}, queries))
+		caller := &requestCaller{}
+		r = r.WithContext(context.WithValue(context.WithValue(r.Context(), measurementKey{}, queries), requestCallerKey{}, caller))
+		expected := false
 		defer func() {
 			queries.mu.Lock()
 			count, duration, rows := queries.count, queries.duration, queries.rows
 			queries.mu.Unlock()
 			metric := RequestMetric{Endpoint: pattern, Status: measured.status, Bytes: measured.bytes, Duration: time.Since(begin), Queries: count, QueryDuration: duration, QueryRows: rows}
-			s.release.observe(metric)
+			// The person left before the answer: not a server failure.
+			canceled := errors.Is(r.Context().Err(), context.Canceled)
+			if canceled && metric.Status == http.StatusInternalServerError {
+				metric.Status = statusClientClosedRequest
+			}
+			if !canceled && !expected {
+				s.release.observe(releaseObservation{Endpoint: pattern, Status: metric.Status, Duration: metric.Duration, Company: r.PathValue("cid"), User: caller.user()})
+			}
 			if s.opts.MetricSink != nil {
 				s.opts.MetricSink(metric)
 			} else {
@@ -368,6 +377,8 @@ func (s *Server) route(pattern string, fn endpoint) {
 		}()
 		w = measured
 		if err := fn(w, r); err != nil {
+			var answer *apiError
+			expected = errors.As(err, &answer) && releaseExpected[answer.Code]
 			if measured.status == 0 {
 				s.writeError(w, err)
 			} else {
@@ -496,8 +507,9 @@ func (s *Server) routes() {
 
 // corsAllowedHeaders lists the request headers an allowed cross-origin web
 // client may send. X-Part-SHA256 carries the checksum of a resumable media
-// part (T047); the server verifies it on every part.
-const corsAllowedHeaders = "Content-Type, X-Part-SHA256"
+// part (T047); the server verifies it on every part. X-Schach-Client names
+// the client version (T056).
+const corsAllowedHeaders = "Content-Type, X-Part-SHA256, X-Schach-Client"
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")

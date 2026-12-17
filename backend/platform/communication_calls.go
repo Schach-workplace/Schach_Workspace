@@ -62,9 +62,20 @@ type CommunicationCallGrant struct {
 func (s *Server) callsConfigured() bool {
 	return s.opts.LiveKitURL != "" && s.opts.LiveKitAPIKey != "" && len(s.opts.LiveKitAPISecret) >= 32
 }
+
+// requireCalls answers that calling is not set up only to a signed-in person.
+func (s *Server) requireCalls(r *http.Request) error {
+	if s.callsConfigured() {
+		return nil
+	}
+	if _, _, e := s.authenticate(r); e != nil {
+		return e
+	}
+	return &apiError{503, "calls_unconfigured", "Calling is not configured.", nil}
+}
 func (s *Server) createCall(w http.ResponseWriter, r *http.Request) error {
-	if !s.callsConfigured() {
-		return &apiError{503, "calls_unconfigured", "Calling is not configured.", nil}
+	if e := s.requireCalls(r); e != nil {
+		return e
 	}
 	var input struct {
 		Kind     string `json:"kind"`
@@ -136,8 +147,8 @@ func (s *Server) callScope(r *http.Request) (CommunicationCall, error) {
 	return call, nil
 }
 func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
-	if !s.callsConfigured() {
-		return &apiError{503, "calls_unconfigured", "Calling is not configured.", nil}
+	if e := s.requireCalls(r); e != nil {
+		return e
 	}
 	call, e := s.callScope(r)
 	if e != nil {

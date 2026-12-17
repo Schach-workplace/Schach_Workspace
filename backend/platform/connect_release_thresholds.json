@@ -1,12 +1,20 @@
 {
-  "version": 1,
+  "version": 2,
   "cohort": "connect_2_0",
   "haltWindowSeconds": 900,
   "expansionWindowSeconds": 86400,
+  "fullSampleMembers": 500,
+  "minUsers": 3,
+  "minCompanies": 2,
   "classes": {
     "send": ["POST /api/companies/{cid}/conversations/{id}/messages"],
-    "call_setup": ["POST /api/companies/{cid}/conversations/{id}/calls", "POST /api/companies/{cid}/calls/{call}/token"],
-    "search": ["GET /api/companies/{cid}/connect/v2/search/messages"]
+    "call_setup": [
+      "POST /api/companies/{cid}/conversations/{id}/calls",
+      "POST /api/companies/{cid}/calls/{call}/token",
+      "POST /api/companies/{cid}/meetings/{mid}/start"
+    ],
+    "search": ["GET /api/companies/{cid}/connect/v2/search/messages"],
+    "v2_connect": ["GET /api/companies/{cid}/connect/v2/stream"]
   },
   "rules": [
     {
@@ -16,25 +24,30 @@
       "warn": 0.01,
       "critical": 0.05,
       "minSamples": 1000,
-      "haltMinSamples": 100,
-      "source": "proposed (SRE sign-off pending): server 5xx share of all API requests; supports the 99.9% availability SLO in 04_DELIVERY_AND_GATES.md"
+      "floorSamples": 100,
+      "haltMinSamples": 300,
+      "source": "proposed (SRE sign-off pending): server 5xx share; supports the 99.9% availability SLO in 04_DELIVERY_AND_GATES.md"
     },
     {
       "id": "send_commit_p95_ms",
-      "signal": "p95_ms",
+      "signal": "slow_share",
       "class": "send",
-      "warn": 300,
+      "limitMs": 300,
+      "warn": 0.05,
       "minSamples": 200,
-      "haltMinSamples": 50,
+      "floorSamples": 20,
+      "haltMinSamples": 100,
       "source": "T053 send_commit p95 300 ms (04_DELIVERY_AND_GATES.md)"
     },
     {
       "id": "send_commit_p99_ms",
-      "signal": "p99_ms",
+      "signal": "slow_share",
       "class": "send",
-      "warn": 1000,
+      "limitMs": 1000,
+      "warn": 0.01,
       "minSamples": 200,
-      "haltMinSamples": 50,
+      "floorSamples": 20,
+      "haltMinSamples": 100,
       "source": "T053 send_commit p99 1000 ms (04_DELIVERY_AND_GATES.md)"
     },
     {
@@ -44,7 +57,8 @@
       "warn": 0.999,
       "critical": 0.99,
       "minSamples": 200,
-      "haltMinSamples": 50,
+      "floorSamples": 20,
+      "haltMinSamples": 100,
       "source": "proposed (SRE sign-off pending): share of sends committed without a server error; 0 lost acknowledged writes is a T053 audit target, not a request metric"
     },
     {
@@ -54,26 +68,46 @@
       "warn": 0.99,
       "critical": 0.95,
       "minSamples": 200,
-      "haltMinSamples": 20,
-      "source": "04_DELIVERY_AND_GATES.md call setup: >=99% successful joins, sample >=200 attempts; critical 95% proposed for 'significant join degradation'"
+      "floorSamples": 10,
+      "haltMinSamples": 50,
+      "source": "04_DELIVERY_AND_GATES.md call setup: >=99% successful joins, sample >=200 attempts (at the 500-person pilot); critical 95% proposed for 'significant join degradation'"
+    },
+    {
+      "id": "v2_connect_success",
+      "signal": "success_rate",
+      "class": "v2_connect",
+      "warn": 0.98,
+      "critical": 0.9,
+      "minSamples": 200,
+      "floorSamples": 10,
+      "haltMinSamples": 50,
+      "source": "proposed (SRE sign-off pending): v2 sockets refused with 5xx, closed by a server fault or cut within 30 s"
     },
     {
       "id": "search_p95_ms",
-      "signal": "p95_ms",
+      "signal": "slow_share",
       "class": "search",
-      "warn": 750,
+      "limitMs": 750,
+      "warn": 0.05,
       "minSamples": 100,
-      "haltMinSamples": 50,
+      "floorSamples": 20,
+      "haltMinSamples": 100,
       "optional": true,
       "source": "T053 search p95 750 ms (04_DELIVERY_AND_GATES.md); optional: low search traffic does not block expansion"
     },
     {
-      "id": "outbox_oldest_pending_s",
-      "signal": "gauge",
-      "gauge": "outbox_oldest_pending_seconds",
-      "warn": 30,
-      "critical": 300,
-      "source": "04_DELIVERY_AND_GATES.md worker: alert on oldest > 30 s for normal chat; critical 300 s proposed (stuck delivery)"
+      "id": "outbox_delayed_rooms",
+      "signal": "stuck_rooms",
+      "olderThanSeconds": 30,
+      "warn": 3,
+      "source": "04_DELIVERY_AND_GATES.md worker: oldest > 30 s for normal chat; three rooms proposed so one undeliverable event is not an incident"
+    },
+    {
+      "id": "outbox_stuck_rooms",
+      "signal": "stuck_rooms",
+      "olderThanSeconds": 300,
+      "critical": 5,
+      "source": "proposed (SRE sign-off pending): five rooms undelivered for 300 s means delivery is stuck"
     }
   ]
 }

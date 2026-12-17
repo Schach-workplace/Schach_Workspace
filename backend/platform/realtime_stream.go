@@ -93,7 +93,7 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	var accessEpoch int64
-	shareLastSeen := false
+	shareLastSeen, capability := false, requestClientCapability(r)
 	if e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		var m Membership
 		if e := tx.Where("company_id = ? AND user_id = ? AND active = ?", a.CompanyID, a.UserID, true).First(&m).Error; e != nil {
@@ -106,7 +106,7 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 		// T056: the release cohort gates v2 per tenant after the membership
 		// check (outsiders keep the uniform 404). Outside the cohort the
 		// answer is the gateway-disabled 404, so clients use v1.
-		if !s.releaseOn(tx, a.CompanyID).Enabled {
+		if !s.releaseOn(tx, a.CompanyID, capability).Enabled {
 			return &apiError{404, "not_found", "Realtime v2 is not available; use the conversation stream.", nil}
 		}
 		// T025.04: whether this person shares last seen (no row: not shared).
@@ -127,14 +127,28 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 	ws.SetReadLimit(64 << 10)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := &gatewayConn{companyID: r.PathValue("cid"), userID: u.ID, sessionHash: hash, accessEpoch: accessEpoch, request: r, ws: ws, ctx: ctx, cancel: cancel, subs: map[string]*gatewaySub{}, notify: make(chan struct{}, 1), done: make(chan struct{}), shareLastSeen: shareLastSeen}
+	c := &gatewayConn{companyID: r.PathValue("cid"), userID: u.ID, sessionHash: hash, accessEpoch: accessEpoch, capability: capability, request: r, ws: ws, ctx: ctx, cancel: cancel, subs: map[string]*gatewaySub{}, notify: make(chan struct{}, 1), done: make(chan struct{}), shareLastSeen: shareLastSeen}
 	c.lastSeen.Store(time.Now().UnixNano())
+	if hook := g.beforeRegister.Load(); hook != nil && *hook != nil {
+		(*hook)()
+	}
 	if !g.register(c) {
 		_ = ws.Close(websocket.StatusGoingAway, "Server restarting.")
 		return nil
 	}
 	defer g.unregister(c)
 	go g.writeLoop(c)
+	// T056: the gate was read before the socket was registered. Read it again
+	// now, so a kill switch engaged in between closes this socket at once: it
+	// is either registered in time for that sweep or refused here.
+	if !s.releaseOn(s.db.WithContext(r.Context()), c.companyID, capability).Enabled {
+		g.releaseClose(c)
+		<-c.done
+		ws.CloseNow()
+		return nil
+	}
+	ended := s.observeReleaseSocket(c)
+	defer ended()
 	g.enqueue(c, gatewayFrame{data: g.helloFrame()})
 	// T025: a new live device; last seen is stored only for people who share it.
 	g.presenceConnected(c)
@@ -151,6 +165,7 @@ func (g *realtimeGateway) readLoop(c *gatewayConn) {
 	for {
 		_, b, e := c.ws.Read(c.ctx)
 		if e != nil {
+			c.cut.Store(websocket.CloseStatus(e) == -1 && c.ctx.Err() == nil)
 			return
 		}
 		c.lastSeen.Store(time.Now().UnixNano())
@@ -209,6 +224,7 @@ func (g *realtimeGateway) subscribeError(c *gatewayConn, room string, e error) b
 		g.revokeConn(c)
 		return false
 	}
+	c.fault.Store(true)
 	g.closeWith(c, websocket.StatusTryAgainLater, "Retry shortly.", true)
 	return false
 }

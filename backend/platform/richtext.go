@@ -74,7 +74,7 @@ func validateMessageContent(format, body string) error {
 func (s *Server) connectCapabilities(w http.ResponseWriter, r *http.Request) error {
 	var release map[string]any
 	if e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		release = s.releaseCapability(tx, a.CompanyID)
+		release = s.releaseCapability(tx, a.CompanyID, requestClientCapability(r))
 		return nil
 	}); e != nil {
 		return e

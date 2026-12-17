@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -94,17 +95,38 @@ func releaseAudits(t *testing.T, s *Server) []ConnectReleaseAudit {
 	return rows
 }
 
-// feedHealthy records synthetic traffic that meets every threshold, enough
-// samples for the expansion window.
-func feedHealthy(s *Server, at time.Time) {
-	for i := 0; i < 1200; i++ {
-		s.release.observeAt(at, RequestMetric{Endpoint: "GET /api/companies/{cid}/workspace", Status: 200, Duration: 20 * time.Millisecond})
+// feed records n synthetic events spread over a number of people.
+func (f *releaseFix) feed(at time.Time, company, endpoint, class string, status int, took time.Duration, n, users int) {
+	for i := 0; i < n; i++ {
+		f.s.release.observeAt(at, releaseObservation{Endpoint: endpoint, Class: class, Status: status, Duration: took, Company: company, User: fmt.Sprintf("u%d", i%users)})
 	}
-	for i := 0; i < 250; i++ {
-		s.release.observeAt(at, RequestMetric{Endpoint: "POST /api/companies/{cid}/conversations/{id}/messages", Status: 200, Duration: 40 * time.Millisecond})
-		s.release.observeAt(at, RequestMetric{Endpoint: "POST /api/companies/{cid}/calls/{call}/token", Status: 200, Duration: 90 * time.Millisecond})
-		s.release.observeAt(at, RequestMetric{Endpoint: "GET /api/companies/{cid}/connect/v2/search/messages", Status: 200, Duration: 120 * time.Millisecond})
-	}
+}
+
+// feedHealthy records traffic that meets every threshold, with enough samples
+// for the expansion window.
+func (f *releaseFix) feedHealthy(at time.Time) {
+	f.feed(at, f.cid, "GET /api/companies/{cid}/workspace", "", 200, 20*time.Millisecond, 1200, 5)
+	f.feed(at, f.cid, "POST /api/companies/{cid}/conversations/{id}/messages", "", 200, 40*time.Millisecond, 250, 5)
+	f.feed(at, f.cid, "POST /api/companies/{cid}/calls/{call}/token", "", 200, 90*time.Millisecond, 250, 5)
+	f.feed(at, f.cid, "GET /api/companies/{cid}/connect/v2/search/messages", "", 200, 120*time.Millisecond, 250, 5)
+	f.feed(at, f.cid, "", releaseClassConnect, 200, 0, 250, 5)
+}
+
+// releaseBody releases the kill switch after reconciliation.
+func (f *releaseFix) releaseBody(version int64) map[string]any {
+	return map[string]any{"engaged": false, "reason": "INC resolved", "reconciled": true, "expectedVersion": version}
+}
+
+func (f *releaseFix) serve(t *testing.T) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(f.s)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = f.s.DrainRealtime(ctx)
+		server.Close()
+	})
+	return server
 }
 
 func TestReleaseBucketIsStableAndMonotonic(t *testing.T) {
@@ -236,6 +258,7 @@ func TestReleaseAdminIsOperatorOnlyAndAudited(t *testing.T) {
 		{"PUT", releaseRoot, map[string]any{"expectedVersion": 0, "percentage": 5, "reviewRef": "x"}},
 		{"PUT", releaseRoot + "/tenants/" + f.cid, map[string]any{"expectedVersion": 0, "mode": "allow", "reviewRef": "x"}},
 		{"PUT", releaseRoot + "/tenants/" + f.otherCID, map[string]any{"expectedVersion": 0, "mode": "allow", "reviewRef": "x"}},
+		{"PUT", releaseRoot + "/min-client", map[string]any{"expectedVersion": 0, "capability": 1, "reviewRef": "x"}},
 		{"POST", releaseRoot + "/kill-switch", map[string]any{"engaged": true, "reason": "x"}},
 		{"POST", releaseRoot + "/expansion-freeze", map[string]any{"frozen": true, "reason": "x"}},
 		{"POST", releaseRoot + "/evaluate", map[string]any{}},
@@ -290,7 +313,7 @@ func TestReleaseExpansionLadderAndGuards(t *testing.T) {
 	if st, b := f.setPercentage(t, 5); st != 409 || !strings.Contains(fmt.Sprint(b), "insufficient") {
 		t.Fatalf("expansion without evidence: %d %v", st, b)
 	}
-	feedHealthy(f.s, now)
+	f.feedHealthy(now)
 	// Skipping a ladder step is refused.
 	if st, _ := f.setPercentage(t, 25); st != 422 {
 		t.Fatalf("skipped a step: %d", st)
@@ -317,7 +340,7 @@ func TestReleaseExpansionLadderAndGuards(t *testing.T) {
 	if st, _ := f.allow(t, f.otherCID, "allow"); st != 409 {
 		t.Fatalf("frozen allow-list addition: %d", st)
 	}
-	if st, _, _ := req(t, f.s, "POST", releaseRoot+"/expansion-freeze", map[string]any{"frozen": false, "reason": "REL-3 closed"}, f.opC); st != 200 {
+	if st, _, _ := req(t, f.s, "POST", releaseRoot+"/expansion-freeze", map[string]any{"frozen": false, "reason": "REL-3 closed", "expectedVersion": f.version(t)}, f.opC); st != 200 {
 		t.Fatal(st)
 	}
 	if st, b := f.setPercentage(t, 25); st != 200 {
@@ -333,10 +356,10 @@ func TestReleaseExpansionLadderAndGuards(t *testing.T) {
 	if st, b := f.setPercentage(t, 5); st != 200 {
 		t.Fatalf("contraction while killed: %d %v", st, b)
 	}
-	if st, _, _ := req(t, f.s, "POST", releaseRoot+"/kill-switch", map[string]any{"engaged": false, "reason": "INC-3 resolved"}, f.opC); st != 409 {
+	if st, _, _ := req(t, f.s, "POST", releaseRoot+"/kill-switch", map[string]any{"engaged": false, "reason": "INC-3 resolved", "expectedVersion": f.version(t)}, f.opC); st != 409 {
 		t.Fatalf("release without reconcile: %d", st)
 	}
-	if st, _, w := req(t, f.s, "POST", releaseRoot+"/kill-switch", map[string]any{"engaged": false, "reason": "INC-3 resolved", "reconciled": true}, f.opC); st != 200 {
+	if st, _, w := req(t, f.s, "POST", releaseRoot+"/kill-switch", f.releaseBody(f.version(t)), f.opC); st != 200 {
 		t.Fatalf("release: %d %s", st, w.Body.String())
 	}
 	// A deny entry removes a tenant even inside the percentage.
@@ -392,7 +415,7 @@ func TestReleasePercentageSelectsTenantsByStableHash(t *testing.T) {
 	if st, _ := f.allow(t, f.cid, "allow"); st != 200 {
 		t.Fatal(st)
 	}
-	feedHealthy(f.s, time.Now())
+	f.feedHealthy(time.Now())
 	for _, p := range []int{5, 25, 100} {
 		if st, b := f.setPercentage(t, p); st != 200 {
 			t.Fatalf("%d%%: %d %v", p, st, b)
@@ -407,210 +430,286 @@ func TestReleasePercentageSelectsTenantsByStableHash(t *testing.T) {
 func TestReleaseSLOEvaluationSynthetic(t *testing.T) {
 	th := releaseThresholdConfig()
 	healthy := func() releaseSnapshot {
-		m := newReleaseMonitor(th)
-		now := time.Now()
-		for i := 0; i < 2000; i++ {
-			m.observeAt(now, RequestMetric{Endpoint: "GET /api/x", Status: 200, Duration: 10 * time.Millisecond})
+		classes := map[string]releaseClassStats{}
+		for _, class := range []string{"api", "send", "call_setup", "v2_connect"} {
+			classes[class] = releaseClassStats{Success: 1000, Companies: 3}
 		}
-		for i := 0; i < 300; i++ {
-			m.observeAt(now, RequestMetric{Endpoint: "POST /api/companies/{cid}/conversations/{id}/messages", Status: 201, Duration: 50 * time.Millisecond})
-			m.observeAt(now, RequestMetric{Endpoint: "POST /api/companies/{cid}/conversations/{id}/calls", Status: 200, Duration: 50 * time.Millisecond})
+		return releaseSnapshot{Tracks: map[string]map[string]releaseClassStats{"v2": classes, "v1": {}}, StuckKnown: true, Members: 500, Cohort: 3}
+	}
+	for _, halt := range []bool{true, false} {
+		if ev := evaluateReleaseSLO(th, healthy(), halt); ev.Status != releaseHealthy {
+			t.Fatalf("healthy (halt %v): %+v", halt, ev)
 		}
-		snap := m.snapshot(now, time.Hour)
-		snap.Gauges["outbox_oldest_pending_seconds"] = 2
-		return snap
 	}
-	if ev := evaluateReleaseSLO(th, healthy(), false); ev.Status != releaseHealthy {
-		t.Fatalf("healthy: %+v", ev)
+	fail := func(class string, failures int64, users, companies int) func(*releaseSnapshot) {
+		return func(s *releaseSnapshot) {
+			c := s.Tracks["v2"][class]
+			c.Success, c.ServerErr, c.FailingUsers, c.FailingCompanies = c.Success-failures, failures, users, companies
+			s.Tracks["v2"][class] = c
+		}
 	}
-	cases := []struct {
-		name   string
-		mutate func(*releaseSnapshot)
-		status string
-		rule   string
+	slow := func(class string, slow1, slow2 int64, users int) func(*releaseSnapshot) {
+		return func(s *releaseSnapshot) {
+			c := s.Tracks["v2"][class]
+			c.Slow1, c.Slow2, c.SlowUsers = slow1, slow2, users
+			s.Tracks["v2"][class] = c
+		}
+	}
+	stuck := func(age float64, companies ...string) func(*releaseSnapshot) {
+		return func(s *releaseSnapshot) {
+			for _, c := range companies {
+				s.Stuck = append(s.Stuck, releaseStuckRoom{c, age})
+			}
+		}
+	}
+	onlyCompany := func(next func(*releaseSnapshot), class string) func(*releaseSnapshot) {
+		return func(s *releaseSnapshot) {
+			next(s)
+			c := s.Tracks["v2"][class]
+			c.Companies = 1
+			s.Tracks["v2"][class] = c
+		}
+	}
+	for _, c := range []struct {
+		name, rule, status string
+		mutate             func(*releaseSnapshot)
 	}{
-		{"error rate warning", func(s *releaseSnapshot) {
-			c := s.Classes["api"]
-			c.ServerErr += 30
-			c.Total += 30
-			s.Classes["api"] = c
-		}, releaseWarning, "api_error_rate"},
-		{"error rate critical", func(s *releaseSnapshot) {
-			c := s.Classes["api"]
-			c.ServerErr += 300
-			c.Total += 300
-			s.Classes["api"] = c
-		}, releaseCritical, "api_error_rate"},
-		{"send p95", func(s *releaseSnapshot) {
-			c := s.Classes["send"]
-			c.Hist = [releaseHistBins]int64{}
-			c.Hist[releaseBin(400)] = c.Total
-			s.Classes["send"] = c
-		}, releaseWarning, "send_commit_p95_ms"},
-		{"send p99", func(s *releaseSnapshot) {
-			c := s.Classes["send"]
-			c.Hist[releaseBin(2000)] += 10
-			c.Hist[releaseBin(50)] -= 10
-			s.Classes["send"] = c
-		}, releaseWarning, "send_commit_p99_ms"},
-		{"call setup critical", func(s *releaseSnapshot) {
-			c := s.Classes["call_setup"]
-			c.Success -= 30
-			c.ServerErr += 30
-			s.Classes["call_setup"] = c
-		}, releaseCritical, "call_setup_success"},
-		{"call setup warning", func(s *releaseSnapshot) {
-			c := s.Classes["call_setup"]
-			c.Success -= 6
-			c.ServerErr += 6
-			s.Classes["call_setup"] = c
-		}, releaseWarning, "call_setup_success"},
-		{"delivery critical", func(s *releaseSnapshot) {
-			c := s.Classes["send"]
-			c.Success -= 9
-			c.ServerErr += 9
-			s.Classes["send"] = c
-		}, releaseCritical, "message_delivery_success"},
-		{"outbox lag", func(s *releaseSnapshot) { s.Gauges["outbox_oldest_pending_seconds"] = 45 }, releaseWarning, "outbox_oldest_pending_s"},
-		{"outbox stuck", func(s *releaseSnapshot) { s.Gauges["outbox_oldest_pending_seconds"] = 900 }, releaseCritical, "outbox_oldest_pending_s"},
-		{"no call samples", func(s *releaseSnapshot) { delete(s.Classes, "call_setup") }, releaseInsufficient, "call_setup_success"},
-		{"no gauge", func(s *releaseSnapshot) { delete(s.Gauges, "outbox_oldest_pending_seconds") }, releaseInsufficient, "outbox_oldest_pending_s"},
-	}
-	for _, c := range cases {
+		{"error rate warning", "api_error_rate", releaseWarning, fail("api", 20, 5, 2)},
+		{"error rate critical", "api_error_rate", releaseCritical, fail("api", 60, 5, 2)},
+		{"one person", "api_error_rate", releaseNotice, fail("api", 900, 1, 1)},
+		{"two people", "api_error_rate", releaseNotice, fail("api", 900, 2, 2)},
+		{"one company of several", "api_error_rate", releaseWarning, fail("api", 900, 9, 1)},
+		{"the only company with traffic", "api_error_rate", releaseCritical, onlyCompany(fail("api", 900, 9, 1), "api")},
+		{"send p95 at the limit", "", releaseHealthy, slow("send", 50, 0, 9)},
+		{"send p95", "send_commit_p95_ms", releaseWarning, slow("send", 51, 0, 9)},
+		{"send p99", "send_commit_p99_ms", releaseWarning, slow("send", 20, 11, 9)},
+		{"one slow person", "send_commit_p95_ms", releaseNotice, slow("send", 900, 0, 1)},
+		{"delivery", "message_delivery_success", releaseCritical, fail("send", 11, 4, 2)},
+		{"call setup warning", "call_setup_success", releaseWarning, fail("call_setup", 20, 4, 2)},
+		{"call setup critical", "call_setup_success", releaseCritical, fail("call_setup", 60, 4, 2)},
+		{"v2 sockets fail", "v2_connect_success", releaseCritical, fail("v2_connect", 110, 4, 2)},
+		{"search", "search_p95_ms", releaseWarning, func(s *releaseSnapshot) {
+			s.Tracks["v2"]["search"] = releaseClassStats{Success: 200, Slow1: 20, SlowUsers: 5, Companies: 2}
+		}},
+		{"one undeliverable event", "", releaseHealthy, stuck(90000, "a")},
+		{"delivery late", "outbox_delayed_rooms", releaseWarning, stuck(45, "a", "a", "b")},
+		{"delivery stuck in one company", "outbox_stuck_rooms", releaseWarning, stuck(400, "a", "a", "a", "a", "a")},
+		{"delivery stuck", "outbox_stuck_rooms", releaseCritical, stuck(400, "a", "a", "a", "a", "b")},
+		{"outbox unreadable", "outbox_stuck_rooms", releaseInsufficient, func(s *releaseSnapshot) { s.StuckKnown = false }},
+		{"no calls", "call_setup_success", releaseInsufficient, func(s *releaseSnapshot) { delete(s.Tracks["v2"], "call_setup") }},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			snap := healthy()
 			c.mutate(&snap)
-			ev := evaluateReleaseSLO(th, snap, false)
-			if ev.Status != c.status {
-				t.Fatalf("status %s want %s: %+v", ev.Status, c.status, ev.Findings)
-			}
-			found := false
-			for _, finding := range ev.Findings {
-				found = found || finding.Rule == c.rule
-			}
-			if !found {
-				t.Fatalf("rule %s not reported: %+v", c.rule, ev.Findings)
+			ev := evaluateReleaseSLO(th, snap, true)
+			if ev.Status != c.status || (c.rule != "" && !strings.Contains(ev.summary(), c.rule+" "+c.status)) {
+				t.Fatalf("%s: %s", ev.Status, ev.summary())
 			}
 		})
 	}
-	// The halt window uses the smaller halt sample minimums: few samples
-	// never trigger an automatic action.
-	m := newReleaseMonitor(th)
-	for i := 0; i < 5; i++ {
-		m.observeAt(time.Now(), RequestMetric{Endpoint: "GET /api/x", Status: 500, Duration: time.Millisecond})
-	}
-	snap := m.snapshot(time.Now(), time.Hour)
-	snap.Gauges["outbox_oldest_pending_seconds"] = 0
-	if ev := evaluateReleaseSLO(th, snap, true); ev.Status == releaseCritical || ev.Status == releaseWarning {
-		t.Fatalf("5 samples halted: %+v", ev)
+	// v1 trouble is reported, never acted on.
+	snap := healthy()
+	snap.Tracks["v1"]["api"] = releaseClassStats{ServerErr: 5000, FailingUsers: 50, FailingCompanies: 9, Companies: 9}
+	if ev := evaluateReleaseSLO(th, snap, true); ev.Status != releaseHealthy || ev.Tracks["v1"]["api"].ServerErr != 5000 {
+		t.Fatalf("v1: %+v", ev)
 	}
 }
 
-func TestReleaseMonitorWindowAndPercentiles(t *testing.T) {
+// The expansion minimum follows the cohort's headcount; the halt minimum does
+// not, so a handful of failures never acts by itself.
+func TestReleaseSampleMinimumsScale(t *testing.T) {
 	th := releaseThresholdConfig()
-	m := newReleaseMonitor(th)
+	calls := func(n, members int64) releaseSnapshot {
+		classes := map[string]releaseClassStats{"call_setup": {Success: n, Companies: 1}}
+		for _, class := range []string{"api", "send", "v2_connect"} {
+			classes[class] = releaseClassStats{Success: 5000, Companies: 1}
+		}
+		return releaseSnapshot{Tracks: map[string]map[string]releaseClassStats{"v2": classes}, StuckKnown: true, Members: members, Cohort: 1}
+	}
+	for _, c := range []struct {
+		samples, members int64
+		status           string
+	}{{10, 8, releaseHealthy}, {9, 8, releaseInsufficient}, {39, 100, releaseInsufficient}, {40, 100, releaseHealthy}, {199, 500, releaseInsufficient}, {200, 500, releaseHealthy}, {200, 9000, releaseHealthy}} {
+		if ev := evaluateReleaseSLO(th, calls(c.samples, c.members), false); ev.Status != c.status {
+			t.Fatalf("%+v: %s (%s)", c, ev.Status, ev.summary())
+		}
+	}
+	if ev := evaluateReleaseSLO(th, calls(40, 8), true); ev.Status != releaseInsufficient {
+		t.Fatalf("halt minimum scaled: %s", ev.Status)
+	}
+}
+
+func TestReleaseEvidenceCountsAndWindows(t *testing.T) {
+	f := newReleaseFix(t)
+	f.mustAllow(t)
 	now := time.Now()
-	old := now.Add(-2 * time.Hour)
-	m.observeAt(old, RequestMetric{Endpoint: "GET /api/x", Status: 500})
-	for i := 0; i < 95; i++ {
-		m.observeAt(now, RequestMetric{Endpoint: "POST /api/companies/{cid}/conversations/{id}/messages", Status: 200, Duration: 80 * time.Millisecond})
+	send := "POST /api/companies/{cid}/conversations/{id}/messages"
+	f.feed(now.Add(-2*time.Hour), f.cid, send, "", 500, 0, 7, 7)
+	f.feed(now, f.cid, send, "", 200, 80*time.Millisecond, 95, 5)
+	f.feed(now, f.cid, send, "", 200, 400*time.Millisecond, 3, 2)
+	f.feed(now, f.cid, send, "", 200, 2*time.Second, 2, 1)
+	f.feed(now, f.cid, send, "", 503, 0, 5, 4)
+	f.feed(now, f.otherCID, send, "", 500, 0, 11, 3)
+	// Not counted: client errors, upgrades, nobody signed in, no company.
+	f.feed(now, f.cid, send, "", 404, 0, 50, 5)
+	f.feed(now, f.cid, send, "", 101, 0, 50, 5)
+	f.s.release.observeAt(now, releaseObservation{Endpoint: send, Status: 500, Company: f.cid})
+	f.s.release.observeAt(now, releaseObservation{Endpoint: send, Status: 500, User: "u"})
+	f.feed(now, "cmp_made_up", send, "", 500, 0, 50, 5)
+	halt, expansion, e := f.s.releaseEvaluations(t.Context(), now)
+	if e != nil {
+		t.Fatal(e)
 	}
-	for i := 0; i < 5; i++ {
-		m.observeAt(now, RequestMetric{Endpoint: "POST /api/companies/{cid}/conversations/{id}/messages", Status: 503, Duration: 900 * time.Millisecond})
+	want := releaseClassStats{Success: 100, ServerErr: 5, Slow1: 5, Slow2: 2, Companies: 1, FailingCompanies: 1, FailingUsers: 4, SlowUsers: 2}
+	if got := halt.Tracks["v2"]["send"]; got != want {
+		t.Fatalf("v2 send\n got %+v\nwant %+v", got, want)
 	}
-	// WebSocket upgrades are not request latency.
-	m.observeAt(now, RequestMetric{Endpoint: "GET /api/companies/{cid}/connect/v2/stream", Status: 101, Duration: time.Hour})
-	snap := m.snapshot(now, time.Hour)
-	api, send := snap.Classes["api"], snap.Classes["send"]
-	if api.Total != 100 || api.ServerErr != 5 || send.Total != 100 || send.Success != 95 {
-		t.Fatalf("window counts: api %+v send %+v", api, send)
+	if got := halt.Tracks["v1"]["send"]; got.ServerErr != 11 || got.Companies != 1 {
+		t.Fatalf("v1 send %+v", got)
 	}
-	if p := send.percentileMs(0.95); p < 80 || p > 100 {
-		t.Fatalf("p95 upper bound %v", p)
+	if got := expansion.Tracks["v2"]["send"]; got.ServerErr != 12 {
+		t.Fatalf("24 h window %+v", got)
 	}
-	if p := send.percentileMs(0.99); p < 900 || p > 1000 {
-		t.Fatalf("p99 upper bound %v", p)
+	// Writing again changes nothing; a later count in the same bucket adds up.
+	f.feed(now, f.cid, send, "", 503, 0, 1, 1)
+	for i := 0; i < 2; i++ {
+		if halt, _, e = f.s.releaseEvaluations(t.Context(), now); e != nil || halt.Tracks["v2"]["send"].ServerErr != 6 {
+			t.Fatalf("rewrite %v %+v", e, halt.Tracks["v2"]["send"])
+		}
 	}
-	// Old buckets are pruned beyond the expansion window.
-	m.observeAt(now.Add(48*time.Hour), RequestMetric{Endpoint: "GET /api/x", Status: 200})
-	m.mu.Lock()
-	n := len(m.buckets)
-	m.mu.Unlock()
-	if n != 1 {
-		t.Fatalf("%d buckets kept", n)
+	// No identifier leaves the two evidence tables.
+	b, _ := json.Marshal(f.state(t)["halt"])
+	if strings.Contains(string(b), f.cid) || strings.Contains(string(b), releaseUserKey("u0")) {
+		t.Fatalf("identifier in the answer: %s", b)
+	}
+	var stored []ConnectReleaseFailure
+	if e := f.s.db.Find(&stored).Error; e != nil || len(stored) == 0 {
+		t.Fatal(e, len(stored))
+	}
+	for _, row := range stored {
+		if strings.HasPrefix(row.UserKey, "u") || len(row.UserKey) != 32 {
+			t.Fatalf("raw user stored: %q", row.UserKey)
+		}
+	}
+	// Old evidence is deleted.
+	if e := f.s.pruneRelease(t.Context(), now.Add(26*time.Hour)); e != nil {
+		t.Fatal(e)
+	}
+	var left, people int64
+	f.s.db.Model(&ConnectReleaseSample{}).Count(&left)
+	f.s.db.Model(&ConnectReleaseFailure{}).Count(&people)
+	if left != 0 || people != 0 {
+		t.Fatalf("%d samples and %d failures kept", left, people)
 	}
 }
 
 func TestReleaseGuardAutoHaltsAndFreezes(t *testing.T) {
 	f := newReleaseFix(t)
-	if st, _ := f.allow(t, f.cid, "allow"); st != 200 {
-		t.Fatal(st)
-	}
+	f.mustAllow(t)
 	now := time.Now()
-	// Warning: the send p95 is above 300 ms in the halt window.
-	for i := 0; i < 120; i++ {
-		f.s.release.observeAt(now, RequestMetric{Endpoint: "POST /api/companies/{cid}/conversations/{id}/messages", Status: 200, Duration: 600 * time.Millisecond})
+	tick := func(want string) {
+		t.Helper()
+		if ev, _, e := f.s.releaseGuardTick(t.Context(), now); e != nil || ev.Status != want {
+			t.Fatalf("tick: %v %s (%s), want %s", e, ev.Status, ev.summary(), want)
+		}
 	}
-	ev, e := f.s.releaseGuardTick(t.Context(), now)
-	if e != nil || ev.Status != releaseWarning {
-		t.Fatalf("warning tick: %v %+v", e, ev)
-	}
+	// Warning: more than 5% of the sends take longer than 300 ms.
+	f.feed(now, f.cid, "POST /api/companies/{cid}/conversations/{id}/messages", "", 200, 600*time.Millisecond, 120, 4)
+	tick(releaseWarning)
 	state := f.state(t)
-	if state["expansionFrozen"] != true || state["killed"] != false || !strings.Contains(state["freezeReason"].(string), "send_commit_p95_ms") {
+	if state["expansionFrozen"] != true || state["killed"] != false || !strings.Contains(fmt.Sprint(state["freezeReasons"]), "send_commit_p95_ms") {
 		t.Fatalf("not frozen: %v", state)
 	}
-	// Clearing the freeze is refused while the breach persists.
-	if st, _, _ := req(t, f.s, "POST", releaseRoot+"/expansion-freeze", map[string]any{"frozen": false, "reason": "try"}, f.opC); st != 409 {
+	if st, _, _ := req(t, f.s, "POST", releaseRoot+"/expansion-freeze", map[string]any{"frozen": false, "reason": "try", "expectedVersion": f.version(t)}, f.opC); st != 409 {
 		t.Fatalf("freeze cleared during a breach: %d", st)
 	}
-	// Critical: call setup success collapses.
-	for i := 0; i < 40; i++ {
-		f.s.release.observeAt(now, RequestMetric{Endpoint: "POST /api/companies/{cid}/calls/{call}/token", Status: 503, Duration: 10 * time.Millisecond})
+	// A person engages the switch; then call setup collapses as well. The
+	// guard's own reason is added to the open ones.
+	if st, _, _ := req(t, f.s, "POST", releaseRoot+"/kill-switch", map[string]any{"engaged": true, "reason": "INC-9 by hand"}, f.opC); st != 200 {
+		t.Fatal(st)
 	}
-	ev, e = f.s.releaseGuardTick(t.Context(), now)
-	if e != nil || ev.Status != releaseCritical {
-		t.Fatalf("critical tick: %v %+v", e, ev)
-	}
+	f.s.release.mu.Lock()
+	f.s.release.cohort[f.cid] = true // traffic another replica served before the switch
+	f.s.release.mu.Unlock()
+	f.feed(now, f.cid, "POST /api/companies/{cid}/calls/{call}/token", "", 503, 0, 60, 4)
+	tick(releaseCritical)
 	state = f.state(t)
-	if state["killed"] != true || !strings.Contains(state["killReason"].(string), "call_setup_success") {
-		t.Fatalf("not halted: %v", state)
+	if reasons := fmt.Sprint(state["killReasons"]); state["killed"] != true || !strings.Contains(reasons, "call_setup_success") || !strings.Contains(reasons, "INC-9") {
+		t.Fatalf("reasons: %v", state["killReasons"])
 	}
 	if r := f.capability(t, f.cid, f.memberC); r["enabled"] != false {
 		t.Fatalf("auto-halt did not disable the cohort: %v", r)
 	}
-	// A second tick does not write another audit row.
-	if _, e := f.s.releaseGuardTick(t.Context(), now); e != nil {
-		t.Fatal(e)
-	}
-	system := 0
+	// The same episode is recorded once.
+	tick(releaseCritical)
+	system := []string{}
 	for _, a := range releaseAudits(t, f.s) {
 		if a.Actor == releaseSystemActor {
-			system++
-			if !strings.HasPrefix(a.Action, "connect:release_auto_") {
-				t.Fatalf("system action %s", a.Action)
-			}
+			system = append(system, a.Action)
 		}
 	}
-	if system != 2 {
-		t.Fatalf("%d system audit rows", system)
+	if strings.Join(system, ",") != "connect:release_auto_freeze,connect:release_auto_halt" {
+		t.Fatalf("system audit rows: %v", system)
 	}
-	// Releasing the kill switch is refused while the critical breach persists.
-	if st, _, _ := req(t, f.s, "POST", releaseRoot+"/kill-switch", map[string]any{"engaged": false, "reason": "x", "reconciled": true}, f.opC); st != 409 {
-		t.Fatalf("kill released during a critical breach: %d", st)
+	// Neither this nor any other replica releases the switch meanwhile.
+	if st, b, _ := req(t, f.s, "POST", releaseRoot+"/kill-switch", f.releaseBody(f.version(t)), f.opC); st != 409 || !strings.Contains(fmt.Sprint(b), "slo_breached") {
+		t.Fatalf("kill released during a critical breach: %d %v", st, b)
 	}
-	// The operator endpoint runs the same evaluation.
-	st, b, _ := req(t, f.s, "POST", releaseRoot+"/evaluate", map[string]any{}, f.opC)
-	if st != 200 || b["halt"].(map[string]any)["status"] != releaseCritical {
-		t.Fatalf("evaluate: %d %v", st, b)
+	// Once the window is clean the operator can release; the guard stays quiet.
+	for _, table := range []string{"connect_release_samples", "connect_release_failures"} {
+		if e := f.s.db.Exec("DELETE FROM " + table).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	if st, b, _ := req(t, f.s, "POST", releaseRoot+"/kill-switch", f.releaseBody(f.version(t)), f.opC); st != 200 {
+		t.Fatalf("release: %d %v", st, b)
+	}
+	tick(releaseInsufficient)
+	if f.state(t)["killed"] != false {
+		t.Fatal("the guard halted again without new evidence")
+	}
+}
+
+// Stuck delivery stays visible while the switch is engaged: the companies
+// that would come back are still the ones it is judged for.
+func TestReleaseStuckDeliveryBlocksTheRelease(t *testing.T) {
+	f := newReleaseFix(t)
+	f.mustAllow(t)
+	var members []Membership
+	if e := f.s.db.Where("company_id=?", f.cid).Find(&members).Error; e != nil {
+		t.Fatal(e)
+	}
+	ids := []string{}
+	for _, m := range members {
+		ids = append(ids, m.UserID)
+	}
+	for i := 0; i < 5; i++ {
+		room := newConversation(t, f.s, f.opC, f.cid, ids, "group")
+		if st, _, w := req(t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+room+"/messages", map[string]any{"clientMessageId": fmt.Sprintf("stuck-%d", i), "body": "Waiting"}, f.memberC); st != 200 {
+			t.Fatal(st, w.Body.String())
+		}
+	}
+	old := time.Now().UTC().Add(-10 * time.Minute).Format(time.RFC3339Nano)
+	if e := f.s.db.Exec("UPDATE communication_events SET created_at=?", old).Error; e != nil {
+		t.Fatal(e)
+	}
+	stuck := f.s.db.Exec("UPDATE communication_outboxes SET delivered=?", false)
+	if stuck.Error != nil || stuck.RowsAffected < 5 {
+		t.Fatal(stuck.Error, stuck.RowsAffected)
+	}
+	f.evaluate(t)
+	if s := f.state(t); s["killed"] != true || !strings.Contains(fmt.Sprint(s["killReasons"]), "outbox_stuck_rooms") {
+		t.Fatalf("stuck delivery ignored: %v", s["halt"])
+	}
+	if st, _, _ := req(t, f.s, "POST", releaseRoot+"/kill-switch", f.releaseBody(f.version(t)), f.opC); st != 409 {
+		t.Fatalf("released while delivery is stuck: %d", st)
 	}
 }
 
 func TestReleaseGuardWithoutCohortDoesNothing(t *testing.T) {
 	f := newReleaseFix(t)
-	for i := 0; i < 400; i++ {
-		f.s.release.observeAt(time.Now(), RequestMetric{Endpoint: "GET /api/x", Status: 500})
-	}
-	if _, e := f.s.releaseGuardTick(t.Context(), time.Now()); e != nil {
+	f.feed(time.Now(), f.cid, "GET /api/companies/{cid}/workspace", "", 500, 0, 400, 5)
+	if _, _, e := f.s.releaseGuardTick(t.Context(), time.Now()); e != nil {
 		t.Fatal(e)
 	}
 	var n int64
@@ -618,6 +717,147 @@ func TestReleaseGuardWithoutCohortDoesNothing(t *testing.T) {
 	if n != 0 || len(releaseAudits(t, f.s)) != 0 {
 		t.Fatalf("guard created state for an unconfigured cohort: %d", n)
 	}
+}
+
+// I6: a minimum client keeps builds that cannot fall back off v2.
+func TestReleaseMinimumClient(t *testing.T) {
+	for raw, want := range map[string]int{"": 0, "web/1.1.0 cap=1": 1, "ios/1.0.0 cap=12": 12, "web/1.1.0": 0, "web/1.1.0 cap=1; device=x": 0, "desktop/1 cap=9": 0, "web/1.1.0 cap=1000": 0} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("X-Schach-Client", raw)
+		if got := requestClientCapability(r); got != want {
+			t.Fatalf("%q: %d want %d", raw, got, want)
+		}
+	}
+	f := newReleaseFix(t)
+	f.mustAllow(t)
+	server := f.serve(t)
+	query := "?client=" + url.QueryEscape("web/1.1.0 cap=1")
+	dial := func(suffix string) (*v2Client, int) {
+		c, resp, _ := dialTestSocket(t, t.Context(), server, v2URL(server, f.cid)+suffix, f.memberC)
+		if resp == nil {
+			t.Fatal("no answer")
+		}
+		return c, resp.StatusCode
+	}
+	old, st := dial("")
+	if st != 101 {
+		t.Fatalf("no minimum yet: %d", st)
+	}
+	current, st := dial(query)
+	if st != 101 {
+		t.Fatal(st)
+	}
+	set := func(capability int) int {
+		st, _, _ := req(t, f.s, "PUT", releaseRoot+"/min-client", map[string]any{"expectedVersion": f.version(t), "capability": capability, "reviewRef": "REL-7"}, f.opC)
+		return st
+	}
+	if st := set(releaseClientCapability + 1); st != 422 {
+		t.Fatalf("a minimum nobody can meet: %d", st)
+	}
+	if st := set(1); st != 200 {
+		t.Fatal(st)
+	}
+	old.waitClosed(5 * time.Second)
+	if _, st := dial(""); st != 404 {
+		t.Fatalf("an old client got v2: %d", st)
+	}
+	if _, st := dial(query); st != 101 {
+		t.Fatalf("a current client lost v2: %d", st)
+	}
+	select {
+	case <-current.closed:
+		t.Fatal("the current client was disconnected")
+	default:
+	}
+	r := httptest.NewRequest("GET", "/api/companies/"+f.cid+"/connect/v2/capabilities", nil)
+	r.AddCookie(f.memberC)
+	r.Header.Set("X-Schach-Client", "android/1.0.0 cap=1")
+	w := httptest.NewRecorder()
+	f.s.ServeHTTP(w, r)
+	if !strings.Contains(w.Body.String(), `"enabled":true`) || f.capability(t, f.cid, f.memberC)["enabled"] != false {
+		t.Fatalf("capability answer ignores the client: %s", w.Body.String())
+	}
+	last := releaseAudits(t, f.s)
+	if last[len(last)-1].Action != "connect:release_min_client" {
+		t.Fatalf("not audited: %+v", last)
+	}
+}
+
+// A socket that passed the gate just before the switch is closed at once, not
+// at the next guard tick.
+func TestReleaseKillDuringRegistrationClosesTheSocket(t *testing.T) {
+	f := newReleaseFix(t)
+	f.mustAllow(t)
+	server := f.serve(t)
+	var once sync.Once
+	hook := func() {
+		once.Do(func() {
+			if st, _, _ := req(t, f.s, "POST", releaseRoot+"/kill-switch", map[string]any{"engaged": true, "reason": "INC race"}, f.opC); st != 200 {
+				t.Errorf("kill %d", st)
+			}
+		})
+	}
+	f.s.realtime.beforeRegister.Store(&hook)
+	c, _, e := dialV2(t, t.Context(), server, f.cid, f.memberC)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if code := c.waitClosed(3 * time.Second); code != 1012 {
+		t.Fatalf("close code %d", code)
+	}
+	for _, frame := range c.snapshot() {
+		t.Fatalf("a frame was sent after the switch: %s", frame.raw)
+	}
+}
+
+// Failed and abnormal v2 sockets are part of the evidence.
+func TestReleaseCountsSocketOutcomes(t *testing.T) {
+	f := newReleaseFix(t)
+	f.mustAllow(t)
+	server := f.serve(t)
+	count := func() releaseClassStats {
+		t.Helper()
+		halt, _, e := f.s.releaseEvaluations(t.Context(), time.Now())
+		if e != nil {
+			t.Fatal(e)
+		}
+		return halt.Tracks["v2"][releaseClassConnect]
+	}
+	await := func(success, failed int64) {
+		t.Helper()
+		var c releaseClassStats
+		for i := 0; i < 100; i++ {
+			if c = count(); c.Success == success && c.ServerErr == failed {
+				return
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+		t.Fatalf("sockets %+v, want %d ok and %d failed", c, success, failed)
+	}
+	polite := mustDialV2(t, t.Context(), server, f.cid, f.memberC)
+	_ = polite.ws.Close(1000, "bye")
+	await(1, 0)
+	mustDialV2(t, t.Context(), server, f.cid, f.memberC).ws.CloseNow()
+	await(1, 1)
+	faulted := mustDialV2(t, t.Context(), server, f.cid, f.memberC)
+	f.s.realtime.mu.Lock()
+	conns := []*gatewayConn{}
+	for _, c := range f.s.realtime.conns {
+		conns = append(conns, c)
+	}
+	f.s.realtime.mu.Unlock()
+	for _, c := range conns {
+		f.s.realtime.unavailableConn(c)
+	}
+	faulted.waitClosed(5 * time.Second)
+	await(1, 2)
+	// Leaving the cohort is not a failure.
+	moved := mustDialV2(t, t.Context(), server, f.cid, f.memberC)
+	if st, _, _ := req(t, f.s, "POST", releaseRoot+"/kill-switch", map[string]any{"engaged": true, "reason": "drill"}, f.opC); st != 200 {
+		t.Fatal(st)
+	}
+	moved.waitClosed(5 * time.Second)
+	await(2, 2)
 }
 
 // The alert rules are code: the plan targets reused from T053 must match.
@@ -630,17 +870,25 @@ func TestReleaseThresholdsMatchT053Targets(t *testing.T) {
 		}
 		byID[r.ID] = r
 	}
-	check := func(id string, warn float64, minSamples int64) {
+	check := func(id string, limitMs, warn float64, minSamples int64) {
 		r, ok := byID[id]
-		if !ok || r.Warn != warn || r.MinSamples < minSamples {
+		if !ok || r.LimitMs != limitMs || r.Warn != warn || r.MinSamples < minSamples {
 			t.Fatalf("%s: %+v", id, r)
 		}
 	}
-	check("send_commit_p95_ms", 300, 1)
-	check("send_commit_p99_ms", 1000, 1)
-	check("search_p95_ms", 750, 1)
-	check("call_setup_success", 0.99, 200)
-	check("outbox_oldest_pending_s", 30, 0)
+	// "p95 at most 300 ms" is "at most 5% above 300 ms".
+	check("send_commit_p95_ms", 300, 0.05, 200)
+	check("send_commit_p99_ms", 1000, 0.01, 200)
+	check("search_p95_ms", 750, 0.05, 1)
+	check("call_setup_success", 0, 0.99, 200)
+	if byID["outbox_delayed_rooms"].OlderThanSeconds != 30 || th.MinUsers < 3 || th.MinCompanies < 2 {
+		t.Fatalf("breadth or outbox age: %+v", th)
+	}
+	for _, r := range th.Rules {
+		if r.Signal != "stuck_rooms" && r.HaltMinSamples < 50 {
+			t.Fatalf("%s acts on %d samples", r.ID, r.HaltMinSamples)
+		}
+	}
 	if th.Cohort != releaseCohortConnect2 || th.HaltWindowSeconds <= 0 || th.ExpansionWindowSeconds < 86400 {
 		t.Fatalf("windows: %+v", th)
 	}
@@ -702,7 +950,7 @@ func TestMigration97MirrorsAndCoversModels(t *testing.T) {
 		}
 	}
 	s, _ := testServer(t)
-	for _, model := range []any{&ConnectReleaseCohort{}, &ConnectReleaseTenant{}, &ConnectReleaseAudit{}} {
+	for _, model := range []any{&ConnectReleaseCohort{}, &ConnectReleaseTenant{}, &ConnectReleaseAudit{}, &ConnectReleaseSample{}, &ConnectReleaseFailure{}} {
 		statement := &gorm.Statement{DB: s.db}
 		if e := statement.Parse(model); e != nil {
 			t.Fatal(e)
@@ -715,16 +963,5 @@ func TestMigration97MirrorsAndCoversModels(t *testing.T) {
 				t.Errorf("%s.%s is not created by migration 97", statement.Schema.Table, field.DBName)
 			}
 		}
-	}
-}
-
-// The guard's evaluation is JSON-safe (no Inf/NaN reaches the operator API).
-func TestReleaseEvaluationEncodes(t *testing.T) {
-	th := releaseThresholdConfig()
-	m := newReleaseMonitor(th)
-	m.observeAt(time.Now(), RequestMetric{Endpoint: "POST /api/companies/{cid}/conversations/{id}/messages", Status: 200, Duration: time.Hour})
-	ev := evaluateReleaseSLO(th, m.snapshot(time.Now(), time.Hour), false)
-	if _, e := json.Marshal(ev); e != nil {
-		t.Fatal(e)
 	}
 }

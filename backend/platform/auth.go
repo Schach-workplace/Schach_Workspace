@@ -80,6 +80,7 @@ func (s *Server) authenticate(r *http.Request) (User, string, error) {
 	if u.Suspended || u.SessionEpoch < 1 || sr.SessionEpoch != u.SessionEpoch {
 		return u, "", &apiError{401, "unauthenticated", "Please sign in again.", nil}
 	}
+	noteRequestUser(r.Context(), u.ID)
 	return u, hash, nil
 }
 func (s *Server) sessionFor(db *gorm.DB, u User) (Session, error) {

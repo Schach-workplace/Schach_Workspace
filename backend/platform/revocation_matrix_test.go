@@ -1033,6 +1033,7 @@ var releaseAdminSurface = matrixSurface{"release_admin", func(f *matrixFixture) 
 		{"PUT", root, map[string]any{"expectedVersion": 0, "percentage": 5, "reviewRef": "matrix"}},
 		{"PUT", root + "/tenants/" + f.cid, tenant},
 		{"PUT", root + "/tenants/" + f.otherCID, tenant},
+		{"PUT", root + "/min-client", map[string]any{"expectedVersion": 0, "capability": 1, "reviewRef": "matrix"}},
 		{"POST", root + "/kill-switch", map[string]any{"engaged": true, "reason": "matrix"}},
 		{"POST", root + "/expansion-freeze", map[string]any{"frozen": true, "reason": "matrix"}},
 		{"POST", root + "/evaluate", map[string]any{}},
