@@ -294,3 +294,26 @@ func TestCaptionHintReachesOnlyPeopleInTheCall(t *testing.T) {
 		t.Fatal("a person outside the call got a hint")
 	}
 }
+
+// Review fix: reading live captions needs the same live join grant as the
+// hint. A connected person whose grant was revoked (an archive, an
+// announcement-only switch, a DM block) reads no live captions.
+func TestLiveCaptionsNeedACurrentCallGrant(t *testing.T) {
+	f := newCaptionFixture(t)
+	id := f.startCaptions()
+	f.tick()
+	f.say(f.owner, 1000)
+	f.waitSegments(id, 1)
+	path := "/api/companies/" + f.cid + "/calls/" + f.call + "/captions"
+	out := financeOK(t, f.s, "GET", path, nil, f.memberC)
+	if out["live"] != true || len(out["captions"].([]any)) == 0 {
+		t.Fatalf("a member in the call reads no live captions: %v", out)
+	}
+	if e := f.s.db.Model(&CommunicationCallGrant{}).Where("call_id=? AND user_id=?", f.call, f.member).Update("active", false).Error; e != nil {
+		t.Fatal(e)
+	}
+	out = financeOK(t, f.s, "GET", path, nil, f.memberC)
+	if out["live"] == true || len(out["captions"].([]any)) != 0 {
+		t.Fatalf("a revoked grant still reads live captions: %v", out)
+	}
+}

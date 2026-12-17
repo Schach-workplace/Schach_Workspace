@@ -642,6 +642,17 @@ func liveCaptions(tx *gorm.DB, a *conversationScope, session ConnectCaptionSessi
 	if !captionConnected(me.State) {
 		return false, lines, nil
 	}
+	// The same rule as the live hint (realtime_captions.go): only a person
+	// who still holds a live join grant of their current room membership.
+	// A grant revoked by an archive, an announcement-only switch, a DM block
+	// or a removal no longer reads live captions.
+	var granted int64
+	if e := tx.Model(&CommunicationCallGrant{}).Where("company_id=? AND call_id=? AND user_id=? AND member_epoch=? AND active=?", a.CompanyID, session.CallID, a.UserID, a.Epoch, true).Count(&granted).Error; e != nil {
+		return false, lines, e
+	}
+	if granted == 0 {
+		return false, lines, nil
+	}
 	since := now.Add(-captionLiveWindow)
 	if me.ReservedAt != nil && me.ReservedAt.After(since) {
 		since = *me.ReservedAt
