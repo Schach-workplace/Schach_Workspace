@@ -511,6 +511,26 @@ func requestMeetingEntry(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o 
 	return out, nil
 }
 
+// admitFromCall admits one person who is already in the call that becomes the
+// meeting's call (admitCallPeople, which checked the seats). entry is the
+// person's locked row, with only UserID set when they never asked to enter.
+func admitFromCall(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, entry *ConnectMeetingLobbyEntry, callID string, now time.Time) error {
+	before, userID := entry.State, entry.UserID
+	if entry.ID == "" {
+		*entry = ConnectMeetingLobbyEntry{ID: newID("mlbe"), CompanyID: a.CompanyID, MeetingID: m.ID, OccurrenceID: o.ID, ConversationID: o.ConversationID, UserID: userID,
+			State: lobbyAdmitted, Version: 1, AdmittedAt: &now, DecidedBy: a.UserID, CreatedAt: now}
+		if e := tx.Create(entry).Error; e != nil {
+			return e
+		}
+	} else if e := updateLobbyEntry(tx, entry, map[string]any{"state": lobbyAdmitted, "admitted_at": now, "end_reason": "", "decided_by": a.UserID}); e != nil {
+		return e
+	}
+	if e := deleteLobbyNotices(tx, a.CompanyID, entry.ID); e != nil {
+		return e
+	}
+	return connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+m.ID, "connect_meeting_lobby_admitted", map[string]any{"entryId": entry.ID, "userId": userID, "state": before}, map[string]any{"entryId": entry.ID, "userId": userID, "occurrenceId": o.ID, "state": lobbyAdmitted, "reason": "in_call", "callId": callID})
+}
+
 // meetingStartAdmission is the lobby step of POST /start (the caller holds the
 // meeting and occurrence locks of startMeeting): the same request as POST
 // /lobby/join. A caller who now waits gets pending, answered after commit.
@@ -739,7 +759,7 @@ func (s *Server) getMeetingLobby(w http.ResponseWriter, r *http.Request) error {
 			return missing()
 		}
 		var e error
-		out, e = loadMeetingLobbyView(tx, a, current, o, time.Now().UTC())
+		out, e = loadMeetingLobbyView(tx, a, current, o, s.meetingNow())
 		return e
 	})
 	if e != nil {
@@ -763,7 +783,7 @@ func (s *Server) joinMeetingLobby(w http.ResponseWriter, r *http.Request) error 
 	if e := input.valid(); e != nil {
 		return e
 	}
-	now := time.Now().UTC()
+	now := s.meetingNow()
 	var out meetingLobbyView
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, o, l, e := lockAdmission(tx, a, m.ID, input.OccurrenceID)
@@ -803,7 +823,7 @@ func (s *Server) leaveMeetingLobby(w http.ResponseWriter, r *http.Request) error
 	if e := input.valid(); e != nil {
 		return e
 	}
-	now := time.Now().UTC()
+	now := s.meetingNow()
 	var out meetingLobbyView
 	// The person's raised hand is lowered in this commit; its hands
 	// frame goes out after it (T040).
@@ -868,7 +888,7 @@ func (s *Server) lockMeetingLobby(w http.ResponseWriter, r *http.Request) error 
 	if !clean(input.OccurrenceID, 80) || input.Locked == nil {
 		return invalid("Choose an occurrence and whether it is locked.")
 	}
-	now := time.Now().UTC()
+	now := s.meetingNow()
 	var out meetingLobbyView
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, o, l, e := lockAdmission(tx, a, m.ID, input.OccurrenceID)
@@ -923,7 +943,7 @@ func (s *Server) meetingLobbySettings(w http.ResponseWriter, r *http.Request) er
 	if !clean(input.OccurrenceID, 80) || input.Capacity != nil && (*input.Capacity < meetingCapacityMin || *input.Capacity > meetingCapacityMax) || input.LobbyMode != "" && !in(input.LobbyMode, lobbyModeGuests, lobbyModeEveryone) {
 		return invalid("Choose an occurrence, a capacity from 2 to 150 and who waits in the lobby.")
 	}
-	now := time.Now().UTC()
+	now := s.meetingNow()
 	var out meetingLobbyView
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, o, l, e := lockAdmission(tx, a, m.ID, input.OccurrenceID)
@@ -1151,7 +1171,7 @@ func (s *Server) decideMeetingLobby(action string) func(http.ResponseWriter, *ht
 		if e := decode(w, r, &input); e != nil {
 			return e
 		}
-		now := time.Now().UTC()
+		now := s.meetingNow()
 		var out lobbyEntryView
 		// A removed person's raised hand is lowered in this commit; its hands
 		// frame goes out after it (T040).

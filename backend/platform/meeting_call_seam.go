@@ -10,7 +10,7 @@ import (
 // roomCallBusyError: the room's running call belongs to another meeting
 // occurrence that has not ended.
 func roomCallBusyError() error {
-	return &apiError{409, "room_call_busy", "A call is already in progress in this room.", nil}
+	return &apiError{409, "room_call_busy", "A call is already in progress in this room. Start the meeting from that call, or wait until it ends.", nil}
 }
 
 // meetingCallLive: the call is still running in T028's lifecycle (legacy
@@ -36,16 +36,21 @@ func meetingCallLive(call CommunicationCall) bool {
 // Contract:
 //   - runs inside the caller's room transaction (a is the authorized scope of
 //     the meeting's conversation, a.can(roomCall) already checked);
-//   - if occurrence.CallID names a call that is still live (meetingCallLive),
-//     it returns that call (join): concurrent starts are serialized by the
-//     room row lock, so an occurrence never gets two live calls;
-//   - otherwise, if a call is live in the meeting's room, it returns that
-//     call only when it belongs to no meeting that is still on: it was
-//     started without a meeting (from the room with POST
-//     /conversations/{id}/calls) or every occurrence linked to it has ended
-//     (end_at <= now) or was cancelled. The caller links it to the
-//     occurrence, so the meeting never splits across two calls. The running
-//     call keeps its own kind;
+//   - if occurrence.CallID names a call that is still live (meetingCallLive)
+//     and runs for this occurrence, it returns that call (join): concurrent
+//     starts are serialized by the room row lock, so an occurrence never gets
+//     two live calls;
+//   - a live call of the room that runs for another occurrence
+//     (meetingCallBinding) is never taken over while that occurrence is still
+//     on (back-to-back meetings; the link would also make the second
+//     occurrence history). Once it has ended or was cancelled, only a host of
+//     that occurrence moves the call to this one; nobody else can put the
+//     people of an overrunning meeting into a lobby of their own. Otherwise
+//     409 room_call_busy;
+//   - a live ordinary call (POST /conversations/{id}/calls) becomes the
+//     meeting's call only when the caller is in it, and everyone in it is
+//     admitted in this commit (admitCallPeople); otherwise 409
+//     room_call_busy. The running call keeps its own kind;
 //   - a huddle or voice room session (T034, callSession) is never joined,
 //     linked or bound: its people joined the room's own open session, and
 //     linking it would put them behind the meeting's lobby. The meeting gets
@@ -61,36 +66,49 @@ func meetingCallLive(call CommunicationCall) bool {
 //
 // now is the scheduler clock (it decides which occurrences have ended); the
 // call lifecycle keeps its own wall clock.
-func startMeetingCall(tx *gorm.DB, a *conversationScope, occurrence *ConnectMeetingOccurrence, kind string, now time.Time) (string, error) {
+func startMeetingCall(tx *gorm.DB, a *conversationScope, m ConnectMeeting, occurrence *ConnectMeetingOccurrence, kind string, now time.Time) (string, error) {
 	if occurrence.CallID != "" {
 		var call CommunicationCall
 		e := tx.First(&call, "company_id=? AND conversation_id=? AND id=?", a.CompanyID, a.Conversation.ID, occurrence.CallID).Error
-		if e == nil && meetingCallLive(call) {
-			return call.ID, nil
-		}
 		if e != nil && e != gorm.ErrRecordNotFound {
 			return "", e
 		}
+		if e == nil && meetingCallLive(call) {
+			bound, ok, e := meetingCallBinding(tx, a.CompanyID, call.ID)
+			if e != nil {
+				return "", e
+			}
+			if !ok || bound.OccurrenceID == occurrence.ID {
+				return call.ID, nil
+			}
+		}
 	}
-	// The most recent live call of the room (state active is the legacy
+	// The live calls of the room, newest first (state active is the legacy
 	// projection of every non-terminal phase; mode "" leaves out sessions).
 	var candidates []CommunicationCall
 	if e := tx.Where("company_id=? AND conversation_id=? AND state=? AND mode=?", a.CompanyID, a.Conversation.ID, "active", "").Order("created_at DESC, id DESC").Find(&candidates).Error; e != nil {
 		return "", e
 	}
+	var refusal error
 	for _, running := range candidates {
 		if !meetingCallLive(running) {
 			continue
 		}
-		var busy int64
-		if e := tx.Model(&ConnectMeetingOccurrence{}).Where("company_id=? AND call_id=? AND id<>? AND state=? AND end_at>?", a.CompanyID, running.ID, occurrence.ID, meetingScheduled, now).Count(&busy).Error; e != nil {
+		e := takeRunningCall(tx, a, m, *occurrence, running, now)
+		if e == nil {
+			occurrence.CallID = running.ID
+			return running.ID, nil
+		}
+		var api *apiError
+		if !errors.As(e, &api) {
 			return "", e
 		}
-		if busy > 0 {
-			return "", roomCallBusyError()
+		if refusal == nil {
+			refusal = e
 		}
-		occurrence.CallID = running.ID
-		return running.ID, nil
+	}
+	if refusal != nil {
+		return "", refusal
 	}
 	// A fresh retry key: idempotency comes from occurrence.CallID under the
 	// room lock, and an ended call must not be returned for a new start.
@@ -100,6 +118,110 @@ func startMeetingCall(tx *gorm.DB, a *conversationScope, occurrence *ConnectMeet
 	}
 	occurrence.CallID = call.ID
 	return call.ID, nil
+}
+
+// takeRunningCall decides whether the running call of the room becomes the
+// occurrence's call (see startMeetingCall) and, for an ordinary call, admits
+// the people in it. A refusal is an apiError and writes nothing (the caller
+// rolls back).
+func takeRunningCall(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, running CommunicationCall, now time.Time) error {
+	var on int64
+	if e := tx.Model(&ConnectMeetingOccurrence{}).Where("company_id=? AND call_id=? AND id<>? AND state=? AND end_at>?", a.CompanyID, running.ID, o.ID, meetingScheduled, now).Count(&on).Error; e != nil {
+		return e
+	}
+	if on > 0 {
+		return roomCallBusyError()
+	}
+	bound, ok, e := meetingCallBinding(tx, a.CompanyID, running.ID)
+	if e != nil {
+		return e
+	}
+	if !ok {
+		return admitCallPeople(tx, a, m, o, running, now)
+	}
+	if bound.OccurrenceID == o.ID {
+		return nil
+	}
+	var previous ConnectMeeting
+	if e := tx.Where("company_id=? AND id=? AND conversation_id=?", a.CompanyID, bound.MeetingID, a.Conversation.ID).Limit(1).Find(&previous).Error; e != nil {
+		return e
+	}
+	if previous.ID == "" || !isMeetingHost(a, previous) {
+		return roomCallBusyError()
+	}
+	return nil
+}
+
+// admitCallPeople admits everyone in an ordinary running call to the
+// occurrence it becomes the call of, so the start cuts nobody: the caller
+// must be in the call, and they must all fit (409 meeting_full, nothing
+// changes). What the host already decided for this occurrence stands: someone
+// the host turned away is not admitted, and under the lock or "everyone
+// waits" an attendee cannot bring people past the host (409 room_call_busy;
+// the host starts the meeting from the call instead). Presence is measured on
+// the call runtime's wall clock. The caller of startMeetingCall holds the
+// room, meeting and occurrence locks and has been admitted.
+func admitCallPeople(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, call CommunicationCall, now time.Time) error {
+	var rows []CommunicationCallParticipant
+	if e := tx.Where("call_id=?", call.ID).Order("user_id").Find(&rows).Error; e != nil {
+		return e
+	}
+	wall := time.Now().UTC()
+	inCall, people := false, []string{}
+	for _, p := range rows {
+		if !participantPresent(p, wall) {
+			continue
+		}
+		if p.UserID == a.UserID {
+			inCall = true
+			continue
+		}
+		people = append(people, p.UserID)
+	}
+	if !inCall {
+		return roomCallBusyError()
+	}
+	l, e := loadMeetingLobby(tx, m, o)
+	if e != nil {
+		return e
+	}
+	entrants, e := meetingLobbyEntrants(tx, m, o, people)
+	if e != nil {
+		return e
+	}
+	held := l.Locked || l.LobbyMode != lobbyModeGuests
+	// Decided for everyone before anything is written.
+	admit := []*ConnectMeetingLobbyEntry{}
+	for _, user := range people {
+		if in(user, meetingHostIDs(m)...) {
+			continue
+		}
+		entry, e := lockMemberEntry(tx, o.ID, user)
+		if e != nil {
+			return e
+		}
+		if entry.State == lobbyAdmitted || entry.TurnedAway {
+			continue
+		}
+		if held && !entrants[user] && !isMeetingHost(a, m) {
+			return roomCallBusyError()
+		}
+		entry.UserID = user
+		admit = append(admit, &entry)
+	}
+	taken, e := meetingSeatsTaken(tx, l.CompanyID, l.OccurrenceID)
+	if e != nil {
+		return e
+	}
+	if taken+int64(len(admit)) > int64(l.Capacity-1) {
+		return &apiError{409, "meeting_full", "The running call has more people than this meeting has seats. Raise the limit, or wait until the call ends.", nil}
+	}
+	for _, entry := range admit {
+		if e := admitFromCall(tx, a, m, o, entry, call.ID, now); e != nil {
+			return e
+		}
+	}
+	return nil
 }
 
 // meetingCallForGuest is the ONLY place where a meeting guest (T037) reaches
@@ -152,8 +274,17 @@ func meetingCallBinding(tx *gorm.DB, companyID, callID string) (ConnectMeetingLo
 	if callID == "" {
 		return bound, false, nil
 	}
-	e := tx.Where("company_id=? AND call_id=?", companyID, callID).Limit(1).Find(&bound).Error
+	// call_id<>'' lets the planner use the partial unique index: this runs
+	// every second for every call grant.
+	e := tx.Where("company_id=? AND call_id=? AND call_id<>''", companyID, callID).Limit(1).Find(&bound).Error
 	return bound, bound.OccurrenceID != "", e
+}
+
+// meetingGuestsInCall counts the guests with live media in a call.
+func meetingGuestsInCall(tx *gorm.DB, callID string) (int64, error) {
+	var n int64
+	e := tx.Model(&ConnectMeetingGuestGrant{}).Where("call_id=? AND active=? AND joined_at IS NOT NULL", callID, true).Count(&n).Error
+	return n, e
 }
 
 // bindMeetingLobbyCall binds the call startMeetingCall returned to the
