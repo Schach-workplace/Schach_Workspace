@@ -103,3 +103,9 @@ The web and mobile runs and the mutation checks ran before the restart, on the s
 - Impact preview for `webinars` plucks a `COALESCE` timestamp. This is fine on PostgreSQL; on SQLite (tests only) the "oldest" day of webinars may fail to scan.
 - Board export impact uses `min(files, messages)` like shared files, although exports do not belong to a message (the count can be high; deletion is not affected).
 - Legal sign-off on retention periods and holds is still pending (T051 evidence).
+
+## Review fixes (2026-12-17)
+
+- Independent review: nothing Critical or Important.
+- Fixed: a user (creator or room manager) could delete a board export under a legal hold; `deleteBoardExport` now refuses with 409 `on_hold` under the policy lock. Test: `TestDeletedBoardExportMediaIsHidden` (fails without the fix).
+- Minor, recorded: the webinar registration delete takes no room/policy lock (only registrations of people who lost access, which grant nothing); the lowest retention is 1 day with a signed preview and audit; holds have no per-person scope (company, room, kind, item); a hold on messages without `includeFiles` lets a purged message's files go (by design).

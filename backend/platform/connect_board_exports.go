@@ -587,6 +587,21 @@ func (s *Server) deleteBoardExport(w http.ResponseWriter, r *http.Request) error
 		if x.CreatedBy != a.UserID && !(a.canManage() && a.canParticipate()) {
 			return denied()
 		}
+		// A legal hold keeps the export from its people too, not only from
+		// retention (review of T051). The policy lock serializes with a hold
+		// being placed.
+		if x.ID != "" {
+			if e := shareCompanyPolicy(tx, a.CompanyID); e != nil {
+				return e
+			}
+			for _, kind := range []string{"board_exports", "files"} {
+				if held, e := retentionHeld(tx, a.CompanyID, x.ConversationID, kind, x.ID); e != nil {
+					return e
+				} else if held {
+					return &apiError{409, "on_hold", "This export is on hold and cannot be deleted.", nil}
+				}
+			}
+		}
 		if e := purgeBoardExportRows(tx, []ConnectBoardExport{x}, []CommunicationMedia{m}); e != nil {
 			return e
 		}

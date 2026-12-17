@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // T048 fix round 1: exports follow the history floor, are capped per person,
@@ -447,6 +448,17 @@ func TestDeletedBoardExportMediaIsHidden(t *testing.T) {
 		if st, _, _ := req(t, f.s, "GET", f.root+"/files/"+id, nil, f.memberC); st != 404 {
 			t.Errorf("%s: file link answered %d", when, st)
 		}
+	}
+	// A legal hold keeps the export from its creator too (T051 review).
+	hold := ConnectRetentionHold{ID: newID("hold"), CompanyID: f.cid, Kind: "board_exports", Reason: "x", PlacedBy: f.owner, PlacedAt: time.Now().UTC()}
+	if e := f.s.db.Create(&hold).Error; e != nil {
+		t.Fatal(e)
+	}
+	if st, b, _ := req(t, f.s, "DELETE", f.root+"/boards/"+board+"/exports/"+one, nil, f.memberC); st != 409 || errorCode(b) != "on_hold" {
+		t.Fatalf("an export on hold was deleted: %d %v", st, b)
+	}
+	if e := f.s.db.Model(&hold).Updates(map[string]any{"released_at": time.Now().UTC(), "released_by": f.owner}).Error; e != nil {
+		t.Fatal(e)
 	}
 	if st, _, _ := req(t, f.s, "DELETE", f.root+"/boards/"+board+"/exports/"+one, nil, f.memberC); st != 200 {
 		t.Fatal("delete export", st)
