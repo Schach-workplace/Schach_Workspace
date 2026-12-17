@@ -19,7 +19,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// T056: the Connect 2.0 release cohort (migration 97).
+// T056: the Connect 2.0 release cohort (migration 102).
 //
 // The release cohort answers WHO gets Connect 2.0. It is a platform-wide
 // operator control, not a tenant setting: only a platform administrator

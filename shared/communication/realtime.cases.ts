@@ -373,6 +373,19 @@ export function registerRealtimeCases(it: any, expect: any, implementation: type
     expect(socket().sent.at(-1)).toEqual({ type: "unsubscribe", rooms: [{ id: "c" }] });
   });
 
+  it("passes on live caption hints and ignores malformed ones (T045)", () => {
+    const { connection, hello, socket } = setup();
+    hello();
+    const seen: unknown[] = [];
+    const stop = connection.onCaption((caption) => seen.push(caption));
+    socket().receive({ type: "captions", conversationId: "a", callId: "call", sequence: 7 });
+    socket().receive({ type: "captions", conversationId: "a", callId: "call" });
+    socket().receive({ type: "captions", conversationId: "a", sequence: 8 });
+    stop();
+    socket().receive({ type: "captions", conversationId: "a", callId: "call", sequence: 9 });
+    expect(seen).toEqual([{ conversationId: "a", callId: "call", sequence: 7 }]);
+  });
+
   it("stops for good when closed by the client", () => {
     const { sockets, timers, connection, hello, socket } = setup();
     hello();
@@ -383,5 +396,21 @@ export function registerRealtimeCases(it: any, expect: any, implementation: type
     timers.advance(120000);
     expect(sockets.length).toBe(1);
     expect(timers.pending).toBe(0);
+  });
+
+  it("T033: call_moved frames reach their listeners only when well formed", () => {
+    const { connection, hello, socket } = setup();
+    const seen: unknown[] = [];
+    const stop = connection.onCallMoved((moved) => seen.push(moved));
+    hello();
+    socket().receive({ type: "call_moved", callId: "c1", deviceId: "web", deviceEpoch: 3 });
+    socket().receive({ type: "call_moved", callId: "c1", deviceId: "", deviceEpoch: 3 });
+    socket().receive({ type: "call_moved", callId: "c1", deviceId: "web", deviceEpoch: "x" });
+    socket().receive({ type: "call_moved", callId: "c1", deviceId: "web", deviceEpoch: 0 });
+    socket().receive({ type: "call_moved", deviceId: "web", deviceEpoch: 4 });
+    expect(seen).toEqual([{ callId: "c1", deviceId: "web", deviceEpoch: 3 }]);
+    stop();
+    socket().receive({ type: "call_moved", callId: "c1", deviceId: "web", deviceEpoch: 5 });
+    expect(seen.length).toBe(1);
   });
 }

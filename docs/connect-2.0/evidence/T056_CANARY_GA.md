@@ -1,6 +1,8 @@
 # T056 evidence: canary, support and general availability
 
-Scope: T056.01 (runbooks, support matrix), T056.02 (release cohort gate), T056.03 (thresholds and auto-halt), T056.04 (training and UAT material). Branch `c2/t056`, migration 97.
+> **Renumbering (integration, 2026-12-17).** The release cohort migration was written as 97 on `c2/t056`. 97 is T042 breakouts on the merged line and T052 takes 101, so it is now **102** (`102_connect_release_cohorts`, both copies byte-identical). The link from `connect_release_tenants` to `companies` is now added NOT VALID and validated online (`backend/migrations/online.go`). "Migration 97" below means this migration as it was tested on the branch; results under the new number are in `docs/connect-2.0/handoff/reports/integration-t056-report.md`.
+
+Scope: T056.01 (runbooks, support matrix), T056.02 (release cohort gate), T056.03 (thresholds and auto-halt), T056.04 (training and UAT material). Branch `c2/t056`, migration 97 (now 102).
 
 **No canary, training session or UAT has taken place, and nobody has signed off.** The results below come from automated tests on one developer machine with synthetic metrics.
 
@@ -35,7 +37,7 @@ Scope: T056.01 (runbooks, support matrix), T056.02 (release cohort gate), T056.0
 | 15 min, 50 to 300 events | Guard | Critical: kill switch. Warning: freeze. Too few: no action |
 | 24 h, minimum scaled to the cohort's headcount | Expansion | Must be healthy. Too few samples blocks |
 
-**One person cannot act.** 4xx answers, cancelled requests and "not configured" answers are not counted, and an anonymous caller is now asked to sign in before call setup says anything. A breach seen by fewer than 3 people is a notice without effect. "Critical" also needs two companies, or the only one with traffic. Undelivered events count per room, so one poison event is one room.
+**One person cannot act.** 4xx answers, cancelled requests and "not configured" answers are not counted, and an anonymous caller is now asked to sign in before call setup says anything. A breach seen by fewer than 3 people is a notice without effect. "Critical" also needs findings from two companies, even when only one has traffic (product owner, 2026-12-17; one company only freezes). Undelivered events count per room, so one poison event is one room.
 
 **Identifiers.** Company IDs and a hash of the user ID exist only in the two evidence tables, for at most 25 hours. They are not in logs, audit details or API answers, which carry counts.
 
@@ -51,9 +53,9 @@ Scope: T056.01 (runbooks, support matrix), T056.02 (release cohort gate), T056.0
 
 Changes are written to `connect_release_audits` in the same transaction (actions start with `connect:release_`). The table is platform-wide, because a cohort change belongs to no single company; a company's activity feed does not show it.
 
-## Migration 97
+## Migration 102 (was 97)
 
-New tables only: `connect_release_cohorts`, `connect_release_tenants`, `connect_release_audits`, `connect_release_samples`, `connect_release_failures`. No `NOT VALID` constraint, so nothing to register in `OnlineConstraints`. The down drops the cohort configuration, its audit history and the evidence; after that nobody is in the cohort.
+New tables only: `connect_release_cohorts`, `connect_release_tenants`, `connect_release_audits`, `connect_release_samples`, `connect_release_failures`. One `NOT VALID` constraint since the integration: `connect_release_tenants_company_fkey` (to the existing `companies` table), registered in `OnlineConstraints` as version 102 and validated by `ApplyOnline`. Its indexes are on the new, empty tables, so none needs a concurrent build. The down drops the cohort configuration, its audit history and the evidence; after that nobody is in the cohort.
 
 ## Revocation matrix
 

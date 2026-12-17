@@ -40,6 +40,29 @@ export function isConnectivityError(error: unknown) {
   );
 }
 
+const LOCAL_MEDIA_ERROR_NAMES = new Set([
+  "NotAllowedError",
+  "NotFoundError",
+  "NotReadableError",
+  "OverconstrainedError",
+  "AbortError",
+  "SecurityError",
+  "TrackStartError",
+  "DevicesNotFoundError",
+  "PermissionDeniedError",
+]);
+
+/**
+ * Whether an error comes from opening this device's own microphone or
+ * camera. The room reports those through the same handler as a failed join,
+ * also on a connection whose transport is fine (T033).
+ */
+export function isLocalMediaError(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  const { name } = error as { name?: unknown };
+  return typeof name === "string" && LOCAL_MEDIA_ERROR_NAMES.has(name);
+}
+
 /**
  * The actionable failure for a device whose media transport never
  * connected, or "" while it may still connect. The probe says whether any

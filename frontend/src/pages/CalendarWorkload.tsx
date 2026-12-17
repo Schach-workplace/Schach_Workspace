@@ -23,6 +23,7 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { useWorkspace } from '../store';
+import { CompanyCallRecordings } from '../communication/CallRecordings';
 import type { Task } from '../types';
 import {
   addDays,
@@ -357,7 +358,12 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
               names={(id) => personName(data, id)}
               onChanged={() => void meetings.reload()}
               onOpenRoom={openRoom}
+              userId={session?.user.id ?? ''}
             />
+          )}
+          {/* T044: company admins may play every recording of the company. */}
+          {!!companyId && ['founder', 'ceo', 'admin'].includes(workspace?.me?.role ?? '') && (
+            <CompanyCallRecordings company={companyId} people={data.people} />
           )}
         </Card>
       )}

@@ -87,7 +87,13 @@ func revokeSessionCapabilitiesLocked(tx *gorm.DB, uid string, hashes []string, s
 		calls[key] = c
 	}
 	if len(hashes) > 0 {
-		if e := tx.Model(&CommunicationDevice{}).Where("user_id=? AND session_hash IN ?", uid, hashes).Updates(map[string]any{"active": false, "push_token": ""}).Error; e != nil {
+		// T030: an ended session also unregisters the native call capability
+		// (sign-out, device or session revocation); push tokens as before.
+		if e := tx.Model(&CommunicationDevice{}).Where("user_id=? AND session_hash IN ?", uid, hashes).Updates(map[string]any{"active": false, "push_token": "", "call_delivery": ""}).Error; e != nil {
+			return e
+		}
+		// T031: a revoked session's PushKit VoIP registrations go with it.
+		if e := revokeVoIPTokens(tx, uid, hashes); e != nil {
 			return e
 		}
 	}
@@ -100,6 +106,17 @@ func revokeSessionCapabilitiesLocked(tx *gorm.DB, uid string, hashes []string, s
 			continue
 		}
 		if e := enqueueCallJob(tx, calls[g.CompanyID+":"+g.CallID], "RemoveParticipant", g.Identity); e != nil {
+			return e
+		}
+		// T034: in a huddle or voice room the device's participation ends
+		// with its session (releaseParticipantForGrant), so a signed-out
+		// person leaves the roster at once and an empty session ends at the
+		// next participant-expiry sweep. Ringing calls keep the T028
+		// behaviour: the stale reservation is taken over by the next answer.
+		if calls[g.CompanyID+":"+g.CallID].Mode == "" {
+			continue
+		}
+		if e := releaseParticipantForGrant(tx, g, "access_revoked", time.Now().UTC()); e != nil {
 			return e
 		}
 	}

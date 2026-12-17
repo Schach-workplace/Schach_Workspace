@@ -344,6 +344,9 @@ func bucketPolicyIsPublic(policy string) bool {
 
 func (s *S3MediaStore) Backend() string { return "s3" }
 
+// MaxObjectBytes is the S3 limit of one PUT, which Put uses.
+func (s *S3MediaStore) MaxObjectBytes() int64 { return 5 << 30 }
+
 // names returns the object name for key and, when it differs, the name the
 // key had before company segments (read, move and delete fall back to it).
 func (s *S3MediaStore) names(ctx context.Context, key string) (string, string, error) {

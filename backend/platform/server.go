@@ -27,6 +27,7 @@ type Options struct {
 	ReportQuestionsEnabled           bool
 	ReportQuestionRouter             ReportQuestionRouter
 	Intelligence                     *IntelligenceConfig
+	Transcripts                      TranscriptSource // T045's store, read by recaps (T046); nil: recaps unavailable
 	CredentialRetryActiveKeyID       string
 	CredentialRetryKeys              map[string][]byte
 	CredentialRetryActorCompanyLimit int
@@ -59,11 +60,18 @@ type Options struct {
 	// WebPush delivers browser Web Push (T026.02); nil when VAPID keys are
 	// not configured.
 	WebPush *WebPushProvider
+	// VoIPSender delivers iOS PushKit VoIP call pushes (T031); nil when
+	// APNS_VOIP_ENABLED is off. Then nothing is sent and iOS devices keep
+	// their ordinary call alerts.
+	VoIPSender VoIPSender
 
 	LiveKitURL       string
 	LiveKitAPIKey    string
 	LiveKitAPISecret string
 	CallEmptyGrace   time.Duration
+	// CallCapacity is the most people one call admits (T041.03); zero means
+	// callCapacityDefault (50).
+	CallCapacity int
 	// CallRTC holds the optional external TURN/STUN routes delivered with
 	// call join grants (T029.01).
 	CallRTC      CallRTCOptions
@@ -75,6 +83,33 @@ type Options struct {
 	// MediaStreamRecheck is how often an in-flight media download is
 	// re-authorized (T018.03); zero means one second.
 	MediaStreamRecheck time.Duration
+	// T044: the recorder provider (nil: recording unavailable, fail
+	// closed), the recording retention in days (0: 90), the consent window
+	// of a request (0: two minutes) and the largest stored recording (0:
+	// 8 GiB).
+	RecordingEgress RecordingEgress
+	// RecordingCompanies are the companies approved for recording ("*": all).
+	RecordingCompanies     []string
+	RecordingRetentionDays int
+	RecordingConsentWindow time.Duration
+	RecordingMaxBytes      int64
+	// RecordingKeepPart keeps the part of a recording before a withdrawal
+	// when its end is proven. Off (the default) discards all of it: how a
+	// real recorder stamps its files has not been verified in the lab yet.
+	RecordingKeepPart bool
+	// RecordingTrimmer cuts the part after a withdrawal in the private
+	// RecordingWorkDir; nil: such a recording is discarded in full.
+	RecordingTrimmer RecordingTrimmer
+	RecordingWorkDir string
+	// T045: live captions. CaptionEngine is the self-hosted speech engine and
+	// CaptionAudio the audio source (either nil: captions unavailable, fail
+	// closed); CaptionCompanies the approved companies ("*": all). Zero bounds
+	// select the defaults of call_captions_runtime.go.
+	CaptionEngine      CaptionEngine
+	CaptionAudio       CaptionAudioSource
+	CaptionCompanies   []string
+	CaptionConcurrency int
+	CaptionMaxSessions int
 	AllowedOrigins     []string
 	TrustedProxies     []netip.Prefix
 	SecureCookies      bool
@@ -94,6 +129,9 @@ type Options struct {
 	// Production marks a production deployment (ENVIRONMENT=production); it
 	// requires a configured replay key (T016).
 	Production bool
+	// CalendarProvider is the optional calendar connector (T050.04); nil
+	// (the default, and without CONNECT_CALENDAR_* configuration) disables it.
+	CalendarProvider CalendarProvider
 	// Release configures the Connect 2.0 release cohort gate and its SLO
 	// guard (T056); see configureRelease.
 	Release ReleaseOptions
@@ -125,6 +163,10 @@ type Server struct {
 	// searchBackfillAfterRead, when set (tests), runs between a batch's read
 	// and its write, inside the batch transaction.
 	searchBackfillAfterRead func()
+	// callSeatExempt, when set, frees a seat from the call participant cap
+	// (T041) and leaves it uncounted: the hook T043 uses for stage listeners,
+	// who follow the stage audience cap instead. Nil: every seat is capped.
+	callSeatExempt func(CommunicationCall, callSeat) bool
 	// T022 thread backfill: threadsDone is set once every thread from
 	// before migration 78 has its rows (the marker row is written);
 	// threadBackfillMu guards the pass state below.
@@ -138,9 +180,17 @@ type Server struct {
 	// receiptPeers coalesces "receipts changed" hints to other participants
 	// (T017): at most one per reader and room per interval, never dropped.
 	receiptPeers receiptPeerCoalescer
+	// callParticipants overrides the call provider participant seam (T039,
+	// tests); nil uses LiveKit when calling is configured.
+	callParticipants CallParticipantProvider
+	// callJoins bounds the room-locking call requests (T043).
+	callJoins *callJoinGate
 
 	reportQuestionActors     sync.Map
 	reportQuestionAdmissions chan struct{}
+
+	// callPushCancelScan is the T030 ring-stop decision cursor.
+	callPushCancelScan callPushCancelCursor
 
 	loginPairs       *attemptLimiter
 	loginAddresses   *attemptLimiter
@@ -160,9 +210,32 @@ type Server struct {
 	// realtime is the v2 company/device gateway (T015).
 	realtime *realtimeGateway
 
+	// captions captures and transcribes live captions (T045).
+	captions *captionRuntime
+
 	// meetingClock is the meeting scheduler's clock (T036); nil is time.Now.
 	// Tests set it to move a series into the past.
 	meetingClock func() time.Time
+	// automation holds the T050 rate limits and outgoing-request policy.
+	automation automationRuntime
+	// routeTable lists every registered pattern and whether it is a meeting
+	// guest surface (T037); the guest isolation sweep walks it.
+	routeTable []routeEntry
+	// guestRedeems limits meeting link redemptions per client address (T037).
+	guestRedeems *attemptLimiter
+	// meetingReactions rate-limits and briefly buffers meeting reactions
+	// (T040; per replica, never stored).
+	meetingReactions *meetingReactionHub
+
+	// T051: content types added to the retention registry at run time and
+	// smaller run bounds; both are set by tests only.
+	extraRetention  []retentionSource
+	retentionBounds *retentionBounds
+}
+
+type routeEntry struct {
+	pattern string
+	guest   bool
 }
 type apiError struct {
 	Status  int
@@ -245,7 +318,92 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectMeeting{}, &ConnectMeetingOccurrence{}, &ConnectMeetingInvitee{}, &ConnectMeetingResponse{}, &ConnectMeetingReminder{}); err != nil {
 		return err
 	}
-	// T056: release cohort, tenant allow/deny list and audit (migration 97).
+	// T030: native call delivery ring stops (migration 84).
+	if err := db.AutoMigrate(&CommunicationCallPushCancel{}); err != nil {
+		return err
+	}
+	// T034: voice room definitions, one per channel (migration 85).
+	if err := db.AutoMigrate(&CommunicationVoiceRoom{}); err != nil {
+		return err
+	}
+	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS communication_voice_rooms_channel ON communication_voice_rooms(company_id,conversation_id) WHERE state <> 'deleted'").Error; err != nil {
+		return err
+	}
+	// T031: PushKit VoIP registrations and VoIP call pushes (migration 86).
+	if err := db.AutoMigrate(&CommunicationVoIPToken{}, &CommunicationCallVoIPPush{}); err != nil {
+		return err
+	}
+	// T049: room tabs for existing projects/tasks and the meeting action
+	// item -> task idempotency ledger (migration 87).
+	if err := db.AutoMigrate(&ConnectRoomTab{}, &CommunicationActionItemTask{}); err != nil {
+		return err
+	}
+	// T033: renewal and handoff measurements (migration 88).
+	if err := db.AutoMigrate(&CommunicationCallTransition{}); err != nil {
+		return err
+	}
+	// T048: boards and notes, their revision ledger and exports (migration 89).
+	if err := db.AutoMigrate(&ConnectBoard{}, &ConnectBoardElement{}, &ConnectBoardRevision{}, &ConnectBoardExport{}); err != nil {
+		return err
+	}
+	// T050: tenant flags, service accounts, webhooks, workflows, runs and the
+	// calendar connector (migration 90).
+	if err := db.AutoMigrate(automationModels()...); err != nil {
+		return err
+	}
+	// T037: meeting guest links, guests and their call grants (migration 91).
+	if err := migrateMeetingGuests(db); err != nil {
+		return err
+	}
+	// T040: meeting chat, hands and polls (migration 92).
+	if err := migrateMeetingLive(db); err != nil {
+		return err
+	}
+	// T038: meeting lobby settings, member lobby entries and host notices (migration 93).
+	if err := migrateMeetingLobby(db); err != nil {
+		return err
+	}
+	// T039: meeting controls, participants, moderation notices and provider
+	// operations (migration 94).
+	if err := migrateMeetingModeration(db); err != nil {
+		return err
+	}
+	// T043: stage roles, webinars, registrations and questions (migration 95).
+	if err := migrateStageWebinar(db); err != nil {
+		return err
+	}
+	// T044: call recordings, consent decisions, transition audit and jobs (migration 96).
+	if err := db.AutoMigrate(&ConnectCallRecording{}, &ConnectCallRecordingConsent{}, &ConnectCallRecordingTransition{}, &ConnectCallRecordingJob{}, &ConnectCallStrayEgress{}); err != nil {
+		return err
+	}
+	for _, index := range []string{
+		"CREATE UNIQUE INDEX IF NOT EXISTS connect_call_recordings_active ON connect_call_recordings(call_id) WHERE state IN ('requested','consent_pending','recording','stopping')",
+		"CREATE INDEX IF NOT EXISTS connect_call_recordings_egress ON connect_call_recordings(egress_id) WHERE egress_id <> ''",
+	} {
+		if err := db.Exec(index).Error; err != nil {
+			return err
+		}
+	}
+	// T042: breakout rooms (migration 102).
+	if err := migrateMeetingBreakouts(db); err != nil {
+		return err
+	}
+	// T045: caption sessions, consent, segments, revisions and the company switch (migration 98).
+	if err := db.AutoMigrate(&ConnectCaptionSession{}, &ConnectCaptionConsent{}, &ConnectCaptionSegment{}, &ConnectCaptionRevision{}, &ConnectCaptionSettings{}); err != nil {
+		return err
+	}
+	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS connect_caption_sessions_active ON connect_caption_sessions(call_id) WHERE state = 'active'").Error; err != nil {
+		return err
+	}
+	// T051: admin policy, retention holds and audit exports (migration 99).
+	if err := db.AutoMigrate(connectPolicyModels()...); err != nil {
+		return err
+	}
+	// T046: meeting recaps (migration 100).
+	if err := db.AutoMigrate(&ConnectMeetingRecap{}, &ConnectMeetingRecapSource{}, &ConnectMeetingRecapItem{}, &ConnectMeetingRecapRecipient{}); err != nil {
+		return err
+	}
+	// T056: release cohort, tenant allow/deny list and audit (migration 102).
 	if err := db.AutoMigrate(&ConnectReleaseCohort{}, &ConnectReleaseTenant{}, &ConnectReleaseAudit{}, &ConnectReleaseSample{}, &ConnectReleaseFailure{}); err != nil {
 		return err
 	}
@@ -269,6 +427,11 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	}
 	if opts.LocalProviderBudget == nil {
 		opts.LocalProviderBudget = processLocalProviderBudget
+	}
+	// T046: recaps read T045's transcript store (nil would answer
+	// transcript_unavailable everywhere).
+	if opts.Transcripts == nil {
+		opts.Transcripts = transcriptStore{}
 	}
 	if opts.FinanceIntakeTTL == 0 {
 		opts.FinanceIntakeTTL = 7 * 24 * time.Hour
@@ -328,6 +491,10 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit), resetAddresses: newAttemptLimiter(passwordResetAddressLimit), resetEmails: newAttemptLimiter(passwordResetEmailLimit), inviteActors: newAttemptLimiter(invitationActorLimit), inviteAddresses: newAttemptLimiter(invitationAddressLimit)}
 	s.peopleImports = newAttemptLimiter(3)
 	s.release, s.routePatterns = newReleaseMonitor(releaseThresholdConfig()), map[string]bool{}
+	s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
+	s.meetingReactions = newMeetingReactionHub()
+	s.automation = newAutomationRuntime()
+	s.callJoins = newCallJoinGate()
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)
@@ -341,14 +508,31 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 		return nil, err
 	}
 	s.realtime = newRealtimeGateway(s, opts.Realtime)
+	s.captions = newCaptionRuntime(s)
 	s.routes()
 	return s, nil
 }
 
 type endpoint func(http.ResponseWriter, *http.Request) error
 
-func (s *Server) route(pattern string, fn endpoint) {
+// route registers a member (or public) endpoint. Such an endpoint never
+// serves a request that presents a meeting guest credential (T037: guests are
+// deny-by-default; only guestRoute endpoints accept them).
+func (s *Server) route(pattern string, fn endpoint) { s.register(pattern, fn, false) }
+
+// guestRoute registers a meeting guest surface (T037), always under
+// /api/meeting-guest/. Its handler authenticates the guest credential itself
+// and never a member session.
+func (s *Server) guestRoute(pattern string, fn endpoint) {
+	if !strings.HasPrefix(pattern[strings.IndexByte(pattern, ' ')+1:], guestRoutePrefix) {
+		panic("guest route outside " + guestRoutePrefix + ": " + pattern)
+	}
+	s.register(pattern, fn, true)
+}
+
+func (s *Server) register(pattern string, fn endpoint, guest bool) {
 	s.routePatterns[pattern] = true
+	s.routeTable = append(s.routeTable, routeEntry{pattern: pattern, guest: guest})
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		begin := time.Now()
 		queries := &queryMeasurement{}
@@ -367,7 +551,7 @@ func (s *Server) route(pattern string, fn endpoint) {
 				metric.Status = statusClientClosedRequest
 			}
 			if !canceled && !expected {
-				s.release.observe(releaseObservation{Endpoint: pattern, Status: metric.Status, Duration: metric.Duration, Company: r.PathValue("cid"), User: caller.user()})
+				s.release.observe(releaseObservation{Endpoint: pattern, Status: metric.Status, Duration: metric.Duration, Company: caller.companyOr(r.PathValue("cid")), User: caller.user()})
 			}
 			if s.opts.MetricSink != nil {
 				s.opts.MetricSink(metric)
@@ -376,6 +560,10 @@ func (s *Server) route(pattern string, fn endpoint) {
 			}
 		}()
 		w = measured
+		if !guest && presentsGuestCredential(r) {
+			s.writeError(w, guestNotAllowed())
+			return
+		}
 		if err := fn(w, r); err != nil {
 			var answer *apiError
 			expected = errors.As(err, &answer) && releaseExpected[answer.Code]
@@ -398,6 +586,9 @@ func (s *Server) routes() {
 	s.savedReportRoutes()
 	s.historicalReportRoutes()
 	s.communicationRoutes()
+	s.workIntegrationRoutes()
+	s.automationRoutes()
+	s.meetingRecapRoutes()
 	s.peopleRoutes()
 	s.developmentRoutes()
 	s.knowledgeRoutes()
@@ -406,6 +597,11 @@ func (s *Server) routes() {
 	s.scheduleRoutes()
 	s.attentionRoutes()
 	s.releaseRoutes()
+	s.meetingGuestRoutes()
+	s.meetingLiveRoutes()
+	s.meetingLobbyRoutes()
+	s.meetingModerationRoutes()
+	s.meetingBreakoutRoutes()
 	// Public liveness covers the process and database only. Calling, scanning
 	// and alert readiness is reported by the authenticated readiness endpoint.
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {
@@ -563,6 +759,11 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 	data := map[string]any{"code": a.Code, "message": a.Message}
 	if len(a.Rows) > 0 {
 		data["rows"] = a.Rows
+	}
+	var refusal *retentionRefusal
+	if errors.As(err, &refusal) {
+		// T051: what the change would delete now, with a new confirmation.
+		data["effect"] = refusal.effect
 	}
 	var rejection *replayRejection
 	if errors.As(err, &rejection) {

@@ -1,6 +1,6 @@
 # Support matrix (Connect 2.0 T056)
 
-**Status:** draft for review. **Nothing here is a device test result.** Versions are read from the repository at the T056 commit. Every "verified" cell stays _Pending lab_ until a real run is recorded in the [device matrix](../baseline/DEVICE_MATRIX.md).
+**Status:** draft for review. **Nothing here is a device test result.** Versions are read from the repository at the T056 commit; feature rows updated at the T056 integration (2026-12-17: T033–T052 merged; T035 physical tests and T053's real-size load run still open; T054 and T057 need people). Every "verified" cell stays _Pending lab_ until a real run is recorded in the [device matrix](../baseline/DEVICE_MATRIX.md).
 
 **Related:** [provider and SDK versions](../baseline/COMPATIBILITY_MATRIX.md), [platform parity targets](../08_PLATFORM_PARITY.md), [canary runbook](CANARY_ROLLOUT.md).
 
@@ -43,9 +43,11 @@ The web build targets ES2022, so browsers without it do not load the app. A buil
 | Feature | On v1 |
 |---|---|
 | Presence, typing | Not shown |
-| "Seen by" (web and mobile) | Not refreshed while the room stays open; correct after reopening it |
-| Reading on another device | Unread counts up to 15 s later. An open thread is not refreshed |
-| A huddle starting in an empty room (mobile, arrives with T034) | Does not appear in an open room until it is reopened |
+| "Seen by" (web and mobile) | Refreshes late: not while the room stays open; correct after reopening it |
+| Reading on another device | Read state and unread counts wait for the 15-second poll. An open thread is not refreshed |
+| A huddle starting in an open, empty room (mobile; T034 is merged) | Does not appear until the room is reopened |
+
+None of these shows an error or a notice: the person only sees stale state. Support should ask whether the workspace is in the cohort (platform operator) before treating them as defects.
 
 ## 4. Known limitations
 
@@ -62,7 +64,7 @@ The web build targets ES2022, so browsers without it do not load the app. A buil
 | Ringing on a locked phone | Not promised. A force-stopped app, battery saving or denied notifications prevent it |
 | Calls on strict networks | Need a TURN relay the operator configures |
 | Encryption | Encrypted in transit. **Not** end-to-end encrypted |
-| Guests, recording, captions, breakouts | Not in the build this page was written for. Update this row when their tasks merge |
+| Huddles, meetings, guests, lobby, breakouts, stage, recording, captions, recaps | Merged (T034, T036–T046). They are not behind the release cohort; device and lab results are _Pending lab_ (T035 physical tests). Real-size load results are pending (T053) |
 
 Details per task: [evidence](../evidence/).
 
@@ -90,7 +92,7 @@ Verify the requester's identity and authority first. Log each request with its d
 | Deletion | Delete own message. Retention defaults: messages 365 days, chat files 90 days | No on-demand erasure of a person. Backups keep data until they expire |
 | Leaving a company | Departure workflow: closes memberships, delivery and calls | Business records are kept by design |
 | Closing an account | Platform operator: global offboarding with a reason; suspends the account and revokes sessions and devices | Suspends, does not erase |
-| Legal hold, eDiscovery | None on this branch | T051 covers retention governance |
+| Legal hold, eDiscovery | Retention holds and audit exports (T051, merged): company admins place holds; exports need approval | No full eDiscovery search; procedures with the privacy lead are _Pending_ |
 | Audit history | Company activity log; release changes in the cohort audit | Give only the requester's own entries |
 
 Never run ad hoc SQL to answer a request without a reviewed script and a second person.

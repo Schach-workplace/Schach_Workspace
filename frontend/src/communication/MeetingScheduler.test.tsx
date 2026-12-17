@@ -34,6 +34,14 @@ vi.mock('../data/api', () => {
       if (/\/meetings\/meet-1(\?|$)/.test(path) && !options.method) return meetingDetail();
       if (path === '/companies/company-1/conversations/room-1')
         return { members: [{ userId: 'owner', active: true }, { userId: 'alice', displayName: 'Alice', active: true }, { userId: 'peer', displayName: 'Peer', active: true }, { userId: 'gone', displayName: 'Gone', active: false }] };
+      // T038: the lobby view and the join request (an invitee enters directly).
+      if (path.includes('/lobby'))
+        return {
+          lobby: { occurrenceId: 'occ-1', locked: false, lobbyMode: 'guests', capacity: 100, seatsTaken: 0, version: 0, canManage: false },
+          you: { state: path.endsWith('/lobby/join') ? 'admitted' : 'none', canRequest: true },
+          entries: [],
+          pollAfterMs: 3000,
+        };
       return {};
     }),
   };
@@ -163,9 +171,10 @@ it('reports a stale answer instead of overwriting a newer schedule', async () =>
   expect((await screen.findByRole('alert')).textContent).toMatch(/changed/i);
 });
 
-it('joins inside the window through start and never offers join for a cancelled occurrence', async () => {
+it('joins inside the window through the prejoin, the lobby and start, and never offers join for a cancelled occurrence', async () => {
   const onOpenRoom = vi.fn();
   const now = () => Date.parse('2027-03-17T13:50:00Z');
+  const devices = { check: vi.fn(async () => ({ ok: true, blocking: '', audioOnly: false, warning: '' })), release: vi.fn() };
   const { rerender } = render(
     <MeetingAgenda
       company="company-1"
@@ -175,11 +184,18 @@ it('joins inside the window through start and never offers join for a cancelled 
       onChanged={vi.fn()}
       onOpenRoom={onOpenRoom}
       now={now}
+      prejoinDevices={devices}
     />,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Join' }));
+  const join = await screen.findByRole('button', { name: 'Join meeting' });
+  await waitFor(() => expect((join as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(join);
   await waitFor(() => expect(onOpenRoom).toHaveBeenCalledWith('room-1'));
-  expect(api.calls[0]).toMatchObject({ path: '/companies/company-1/meetings/meet-1/start', body: { occurrenceId: 'occ-1' } });
+  const paths = api.calls.map((c) => c.path);
+  expect(paths.indexOf('/companies/company-1/meetings/meet-1/lobby/join')).toBeLessThan(paths.indexOf('/companies/company-1/meetings/meet-1/start'));
+  expect(api.calls.find((c) => c.path.endsWith('/start'))).toMatchObject({ body: { occurrenceId: 'occ-1', callKind: 'video' } });
+  expect(devices.release).toHaveBeenCalled();
   rerender(
     <MeetingAgenda
       company="company-1"

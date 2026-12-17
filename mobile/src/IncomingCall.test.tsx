@@ -80,7 +80,12 @@ vi.mock("./ConnectPresentation", () => ({
   CallIconButton: ({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) =>
     createElement("button", { "aria-label": label, onClick: onPress, disabled }),
 }));
-vi.mock("./ConnectUI", () => ({ PersonAvatar: () => null }));
+vi.mock("./ConnectUI", () => ({
+  PersonAvatar: () => null,
+  // T044: the recording consent sheet's choices.
+  Action: ({ title, onPress, disabled }: { title: string; onPress: () => void; disabled?: boolean }) =>
+    createElement("button", { "aria-label": title, onClick: onPress, disabled }, title),
+}));
 vi.mock("./mobileTheme", () => ({ colors: {}, space: {}, typeScale: {} }));
 vi.mock("../assets/tabs/phone.png", () => ({ default: 1 }));
 vi.mock("../assets/tabs/video.png", () => ({ default: 2 }));
@@ -215,7 +220,8 @@ it("checks the microphone before taking the answer reservation (T029.02)", async
   expect(prejoin).toBeGreaterThanOrEqual(0);
   expect(prejoin).toBeLessThan(state.requests.indexOf("/companies/company/calls/call-1/answer"));
   // The join reuses the check rather than prompting again.
-  expect(joins).toEqual([["company", "device", "call-1", "audio", check]]);
+  // T044: with the screen's recording consent prompt.
+  expect(joins).toEqual([["company", "device", "call-1", "audio", check, undefined, expect.any(Function)]]);
 });
 
 it("keeps ringing on the other devices when the microphone is blocked (T029.02)", async () => {
@@ -235,6 +241,22 @@ it("keeps ringing on the other devices when the microphone is blocked (T029.02)"
   expect(container.textContent).toContain("Microphone access is off for Workspace");
   // Still ringing here: the person can fix the setting and answer.
   expect(container.querySelector('[aria-label="Answer voice call"]')).not.toBeNull();
+});
+
+it("stops ringing and says so when a meeting's call keeps the person in the lobby", async () => {
+  state.respond = (path) => {
+    if (path.endsWith("/answer"))
+      throw Object.assign(new Error("You are in the lobby."), { status: 409, code: "meeting_lobby_waiting" });
+    return ringing(path);
+  };
+  const errors: unknown[] = [];
+  state.setError = (value) => errors.push(value);
+  await act(async () => root.render(createElement(IncomingCall)));
+  await tick(0);
+  await press("Answer voice call");
+  expect(state.requests).not.toContain("native-join");
+  expect(errors).toEqual(["You are in the lobby. The host will let you in."]);
+  expect(container.querySelector('[aria-label="Answer voice call"]')).toBeNull();
 });
 
 it("stops ringing when the call was answered on another device (QA-028-01)", async () => {
@@ -270,4 +292,67 @@ it("dismisses an invitation that expired before the answer (QA-028-02)", async (
   await press("Answer voice call");
   expect(errors).toEqual(["The call from Alice is no longer available."]);
   expect(container.querySelector('[aria-label="Answer voice call"]')).toBeNull();
+});
+
+it("leaves incoming calls to CallKit on an iPhone that rings through it (T031)", async () => {
+  const { setIosCallKitMode } = await import("./callsNative/iosCallKitState");
+  setIosCallKitMode(true);
+  try {
+    await act(async () => root.render(createElement(IncomingCall)));
+    await tick(0);
+    expect(polls()).toBe(0);
+  } finally {
+    act(() => setIosCallKitMode(false));
+  }
+  await tick(0);
+  expect(polls()).toBe(1);
+});
+
+it("asks for recording consent on the incoming call screen before joining (T044)", async () => {
+  state.respond = ringing;
+  const calls: unknown[] = [];
+  state.setCall = (value) => calls.push(value);
+  const answers: unknown[] = [];
+  // The runtime asks through the screen's prompt when the token waits for consent.
+  state.answer = async (...args) => {
+    const ask = args[6] as (status: unknown) => Promise<string>;
+    answers.push(await ask({ recording: { id: "rec-1", state: "recording", myConsent: "pending" }, canRecord: false, available: true }));
+    return { token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 } };
+  };
+  await act(async () => root.render(createElement(IncomingCall)));
+  await tick(0);
+  await press("Answer voice call");
+  expect(container.textContent).toContain("This call is being recorded");
+  expect(container.textContent).toContain("deleted after 90 days");
+  expect(calls).toHaveLength(0);
+  await press("Consent to recording");
+  expect(answers).toEqual(["granted"]);
+  expect(calls).toHaveLength(1);
+  expect(container.textContent).not.toContain("Consent to recording");
+});
+
+// Fix round 1 (I4): a poll that started before the answer returns after it,
+// without the answered call; the consent question must stay.
+it("keeps the recording consent sheet when a late poll no longer lists the call (T044)", async () => {
+  let release: (() => void) | undefined;
+  let polls = 0;
+  state.respond = (path) => {
+    if (path.endsWith("/calls/incoming") && ++polls > 1)
+      return new Promise((resolve) => { release = () => resolve({ calls: [] }); });
+    return ringing(path);
+  };
+  const answers: unknown[] = [];
+  state.answer = async (...args) => {
+    const ask = args[6] as (status: unknown) => Promise<string>;
+    answers.push(await ask({ recording: { id: "rec-1", state: "recording", myConsent: "pending" }, canRecord: false, available: true }));
+    return { token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 } };
+  };
+  await act(async () => root.render(createElement(IncomingCall)));
+  await tick(0);
+  await tick(3000);
+  expect(release).toBeTypeOf("function");
+  await press("Answer voice call");
+  await act(async () => { release!(); });
+  await press("Consent to recording");
+  expect(answers).toEqual(["granted"]);
 });

@@ -25,6 +25,7 @@ export function registerNotificationCases(it: any, expect: any) {
         { eventId: "e1", conversationId: "c1", kind: "message_created", reason: "mention", messageId: "m1", createdAt: "2026-12-16T10:00:00Z", read: false, body: "secret" },
         { eventId: "e2", conversationId: "c1", kind: "message_created", reason: "unknown_reason", createdAt: "2026-12-16T10:00:00Z" },
         { eventId: "", conversationId: "c1", reason: "mention", createdAt: "x" },
+        { eventId: "e3", conversationId: "c1", kind: "message_created", reason: "message", automated: true, createdAt: "2026-12-16T10:00:00Z", read: true },
         "garbage",
       ],
       summary: { badge: 4.7, mentions: -1, total: 9, capped: true },
@@ -32,6 +33,7 @@ export function registerNotificationCases(it: any, expect: any) {
     });
     expect(center.items).toEqual([
       { eventId: "e1", conversationId: "c1", kind: "message_created", reason: "mention", messageId: "m1", createdAt: "2026-12-16T10:00:00Z", read: false },
+      { eventId: "e3", conversationId: "c1", kind: "message_created", reason: "message", automated: true, createdAt: "2026-12-16T10:00:00Z", read: true },
     ]);
     expect(center.summary).toEqual({ badge: 4, mentions: 0, total: 9, capped: true });
     expect(center.dnd).toEqual({ enabled: true, active: true, until: "2026-12-16T11:00:00Z" });

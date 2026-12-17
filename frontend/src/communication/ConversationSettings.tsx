@@ -14,6 +14,7 @@ import ChannelDetails from './ChannelDetails';
 import type { NavSnapshot } from '../../../shared/communication/spaces';
 import { historyRuleText } from '../../../shared/communication/membership';
 import RoomMembership from './RoomMembership';
+import RoomRetentionPanel from './RetentionEditor';
 export default function ConversationSettings({
   conversation,
   members,
@@ -80,6 +81,7 @@ export default function ConversationSettings({
           companyId={companyId}
         />
       )}
+      {companyId && <RoomRetentionPanel companyId={companyId} conversationId={conversation.id} />}
       <div className="connect-settings-block">
         <h3>
           Participants <span>{members.length}</span>

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"schach.local/workspace/backend/migrations"
 )
 
 // T056: release cohort gate, operator surface, SLO thresholds and auto-halt.
@@ -964,14 +966,14 @@ func TestConfigureReleaseFromEnvironment(t *testing.T) {
 	}
 }
 
-// Migration 97 is mirrored byte for byte for Encore and declares every
+// Migration 102 is mirrored byte for byte for Encore and declares every
 // column the GORM models write.
-func TestMigration97MirrorsAndCoversModels(t *testing.T) {
-	up, e := os.ReadFile("../migrations/97_connect_release_cohorts.up.sql")
+func TestMigration102MirrorsAndCoversModels(t *testing.T) {
+	up, e := os.ReadFile("../migrations/102_connect_release_cohorts.up.sql")
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, name := range []string{"97_connect_release_cohorts.up.sql", "97_connect_release_cohorts.down.sql"} {
+	for _, name := range []string{"102_connect_release_cohorts.up.sql", "102_connect_release_cohorts.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
 		if e1 != nil || e2 != nil || !bytes.Equal(a, b) {
@@ -989,8 +991,104 @@ func TestMigration97MirrorsAndCoversModels(t *testing.T) {
 		}
 		for _, field := range statement.Schema.Fields {
 			if field.DBName != "" && !bytes.Contains(up, []byte("\n "+field.DBName+" ")) {
-				t.Errorf("%s.%s is not created by migration 97", statement.Schema.Table, field.DBName)
+				t.Errorf("%s.%s is not created by migration 102", statement.Schema.Table, field.DBName)
 			}
 		}
+	}
+}
+
+// On PostgreSQL migration 102 goes down, up, down and up again, the link to
+// companies is added NOT VALID and validates, and the release gate works on
+// that schema (integration: renumbered from 97).
+func TestMigration102DownUpOnPostgres(t *testing.T) {
+	if os.Getenv("TEST_DATABASE_URL") == "" {
+		t.Skip("needs TEST_DATABASE_URL")
+	}
+	up, e1 := os.ReadFile("../migrations/102_connect_release_cohorts.up.sql")
+	down, e2 := os.ReadFile("../migrations/102_connect_release_cohorts.down.sql")
+	if e1 != nil || e2 != nil {
+		t.Fatal(e1, e2)
+	}
+	f := newReleaseFix(t)
+	if st, b := f.allow(t, f.cid, "allow"); st != 200 {
+		t.Fatal(st, b)
+	}
+	for _, sql := range [][]byte{down, up, down, up} {
+		if e := f.s.db.Exec(string(sql)).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	found := 0
+	for _, c := range migrations.OnlineConstraints {
+		if c.Version != 102 {
+			continue
+		}
+		found++
+		var validated bool
+		if e := f.s.db.Raw("SELECT convalidated FROM pg_constraint WHERE conname=? AND connamespace=current_schema()::regnamespace", c.Name).Scan(&validated).Error; e != nil || validated {
+			t.Errorf("%s was not added NOT VALID: %v", c.Name, e)
+		}
+	}
+	if found == 0 {
+		t.Fatal("no online constraint registered for migration 102")
+	}
+	if got := f.capability(t, f.cid, f.memberC); got["enabled"] != false {
+		t.Fatalf("an empty cohort after down/up admits a tenant: %v", got)
+	}
+	if st, b := f.allow(t, f.cid, "allow"); st != 200 {
+		t.Fatal(st, b)
+	}
+	if got := f.capability(t, f.cid, f.memberC); got["enabled"] != true {
+		t.Fatalf("the allow list after down/up does not admit the tenant: %v", got)
+	}
+	if e := f.s.db.Exec("INSERT INTO connect_release_tenants (cohort,company_id,mode,review_ref,updated_by,updated_at) VALUES ('connect_2_0','no-such-company','allow','x','x',now())").Error; e == nil {
+		t.Fatal("a tenant outside companies accepted")
+	}
+	for _, c := range migrations.OnlineConstraints {
+		if c.Version == 102 {
+			if e := f.s.db.Exec("ALTER TABLE " + c.Table + " VALIDATE CONSTRAINT " + c.Name).Error; e != nil {
+				t.Errorf("validate %s: %v", c.Name, e)
+			}
+		}
+	}
+}
+
+// Integration (T056 merge note): huddle, meeting lobby, breakout and meeting
+// guest joins are call setups, and a guest's request counts for the guest's
+// company although its path names none.
+func TestReleaseCallSetupCoversHuddlesAndMeetings(t *testing.T) {
+	m := newReleaseMonitor(releaseThresholdConfig())
+	for _, endpoint := range []string{
+		"POST /api/companies/{cid}/calls/{call}/token",
+		"POST /api/companies/{cid}/conversations/{id}/huddle",
+		"POST /api/companies/{cid}/meetings/{mid}/start",
+		"POST /api/companies/{cid}/meetings/{mid}/lobby/join",
+		"POST /api/companies/{cid}/meetings/{mid}/occurrences/{oid}/breakouts/token",
+		"POST /api/meeting-guest/call/token",
+		"POST /api/meeting-guest/breakouts/token",
+	} {
+		if !strings.Contains(strings.Join(m.classes[endpoint], ","), "call_setup") {
+			t.Errorf("%s is not a call setup: %v", endpoint, m.classes[endpoint])
+		}
+	}
+	caller := &requestCaller{}
+	ctx := context.WithValue(context.Background(), requestCallerKey{}, caller)
+	if caller.companyOr("") != "" || caller.companyOr("c1") != "c1" {
+		t.Fatal("company before a guest is noted")
+	}
+	noteRequestGuest(ctx, "c2", "g1")
+	if caller.companyOr("") != "c2" || caller.companyOr("c1") != "c1" || caller.user() != "guest:g1" {
+		t.Fatalf("guest caller: %q %q", caller.companyOr(""), caller.user())
+	}
+	at := time.Now()
+	m.observeAt(at, releaseObservation{Endpoint: "POST /api/meeting-guest/call/token", Status: 500, Company: caller.companyOr(""), User: caller.user()})
+	found := false
+	for cell, c := range m.cells {
+		if cell.class == "call_setup" && cell.company == "c2" && c.ServerErr == 1 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("a failed guest join is not counted: %+v", m.cells)
 	}
 }

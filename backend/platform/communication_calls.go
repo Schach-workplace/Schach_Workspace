@@ -3,13 +3,14 @@ package platform
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	"errors"
 	"gorm.io/gorm"
 	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"sync/atomic"
 	"time"
 )
 
@@ -42,6 +43,17 @@ type CommunicationCall struct {
 	LifecycleVersion int64      `json:"lifecycleVersion" gorm:"not null;default:0"`
 	AnsweredAt       *time.Time `json:"answeredAt,omitempty"`
 	ConnectedAt      *time.Time `json:"connectedAt,omitempty"`
+	// T034 (migration 85): a session rings nobody. Mode "" is a ringing call,
+	// "huddle" an ad-hoc session, "voice_room" one generation of a persistent
+	// voice room (see call_sessions.go). All omitted for ringing calls, so
+	// older clients see the same JSON as before.
+	Mode              string `json:"mode,omitempty" gorm:"size:20;not null;default:''"`
+	VoiceRoomID       string `json:"voiceRoomId,omitempty" gorm:"size:80;not null;default:''"`
+	SessionGeneration int64  `json:"sessionGeneration,omitempty" gorm:"not null;default:0"`
+	ThreadRootID      string `json:"threadRootId,omitempty" gorm:"size:80;not null;default:''"`
+	// T043 (migration 95): a stage session (see call_stage.go), fixed when
+	// the session starts. Omitted for every other call.
+	Stage bool `json:"stage,omitempty" gorm:"not null;default:false"`
 }
 type CommunicationCallGrant struct {
 	JoinedAt       *time.Time `json:"-"`
@@ -57,6 +69,12 @@ type CommunicationCallGrant struct {
 	MemberEpoch    int64      `json:"-"`
 	Active         bool       `json:"active"`
 	ExpiresAt      time.Time  `json:"expiresAt"`
+
+	// T033: the reservation's device epoch the grant was issued under.
+	DeviceEpoch int64 `json:"-" gorm:"not null;default:0"`
+	// Breakouts: the client that asked can follow its person into a breakout
+	// room (T042); older clients never say so.
+	Breakouts bool `json:"-" gorm:"not null;default:false"`
 }
 
 func (s *Server) callsConfigured() bool {
@@ -157,6 +175,12 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		DeviceID         string `json:"deviceId"`
 		LifecycleReports bool   `json:"lifecycleReports"`
+		// T043: the client knows stages (it joins muted as a listener).
+		Stage bool `json:"stage"`
+		// T043: an automatic rejoin names the grant it replaces.
+		RejoinOf string `json:"rejoinOf"`
+		// Breakouts: see CommunicationCallGrant (T042, optional).
+		Breakouts bool `json:"breakouts"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -166,12 +190,16 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	hash := hashToken(raw)
-	var grant CommunicationCallGrant
+	release, e := s.enterCallRoom(w, r, call.CompanyID, call.ConversationID, call.Stage)
+	if e != nil {
+		return e
+	}
+	defer release()
+	var issued callGrantIssue
 	var participant *CommunicationCallParticipant
-	token := ""
 	canEnd := false
-	var rtc callRTCGrant
-	var sources []string
+	var admission error
+	var moving error // T042
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -179,65 +207,85 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		if e := lockCommunicationRow(tx, "UPDATE").First(&call, "company_id=? AND id=? AND state=?", a.CompanyID, call.ID, "active").Error; e != nil {
 			return missing()
 		}
-		canEnd = call.CreatedBy == a.UserID || a.canManage()
+		canEnd = callMayEnd(a, call)
+		// T044: no media before consent to a pending or running recording.
+		if e := recordingJoinRefusal(tx, a.CompanyID, call.ID, a.UserID); e != nil {
+			return e
+		}
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", input.DeviceID, a.UserID, hash, true).Error; e != nil {
 			return missing()
 		}
+		// T042: nobody is in the main room and a breakout room. Before the
+		// lobby admission and the seat check: someone coming back from a
+		// breakout room keeps their admission and their seat.
+		if moving, e = breakoutMainJoin(tx, a.CompanyID, call.ID, breakoutPrincipal{principalMember, a.UserID, a.Epoch}, input.Breakouts, time.Now().UTC()); e != nil || moving != nil {
+			return e
+		}
+		// T038: a meeting's call grants media only after lobby admission (the
+		// request is made here for older clients; see meetingCallAdmission).
+		if pending, e := meetingCallAdmission(tx, a, call, s.callCapacity(), s.meetingNow()); e != nil {
+			return e
+		} else if pending != nil {
+			admission = pending
+			return nil
+		}
+		// T043: the stage role, registration and audience cap, before a seat
+		// is taken (requireCallSeat reads the role: a listener is not counted
+		// against the call cap, T041). An automatic rejoin of a tab whose
+		// device another tab took over is refused.
+		if input.RejoinOf != "" {
+			var other int64
+			if e := tx.Model(&CommunicationCallGrant{}).Where("call_id=? AND user_id=? AND device_id=? AND active=? AND id<>?", call.ID, a.UserID, device.ID, true, input.RejoinOf).Count(&other).Error; e != nil {
+				return e
+			}
+			if other > 0 {
+				return joinedInAnotherTab()
+			}
+		}
+		stage, e := admitToStage(tx, a, call, device.ID, input.Stage, time.Now().UTC())
+		if e != nil {
+			return e
+		}
 		// T028: a join token requires the person's answer reservation on this
 		// device. Older clients that never call /answer take it here.
+		if e := s.requireCallSeat(tx, call, callSeat{UserID: a.UserID}, time.Now().UTC()); e != nil {
+			return e
+		}
 		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, time.Now().UTC())
 		if e != nil {
 			return e
 		}
 		participant = p
-		if kind != "" {
-			if e := appendCommunicationEventFor(tx, a, kind, call.ID, a.UserID); e != nil {
+		if kind = stageRosterEvent(call, stage, a.Epoch, kind); kind != "" {
+			if e := appendCallEvent(tx, a, kind, call.ID); e != nil {
 				return e
 			}
 		}
-		grant = CommunicationCallGrant{CheckedAt: time.Now().UTC(), ID: newID("grant"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, UserID: a.UserID, DeviceID: device.ID, SessionHash: hash, Identity: "", MemberEpoch: a.Epoch, Active: true, ExpiresAt: time.Now().UTC().Add(2 * time.Minute)}
-		// Provider cleanup addresses an immutable grant identity, so old leased
-		// jobs cannot remove a later authorized rejoin on the same device.
-		grant.Identity = a.UserID + "." + device.ID + "." + grant.ID
-		var older []CommunicationCallGrant
-		if e := tx.Where("call_id=? AND user_id=? AND device_id=? AND active=?", call.ID, a.UserID, device.ID, true).Find(&older).Error; e != nil {
+		// T039: a meeting call's moderation refusals (ended for all, removed)
+		// and the person's moderation row in the bound occurrence (a new
+		// joiner is muted while the audio lock is on), before the grant reads
+		// it through callGrantSources.
+		if _, e := meetingMemberCallSources(tx, a, call, callPublishSources(call.Kind, a), time.Now().UTC()); e != nil {
 			return e
 		}
-		for _, old := range older {
-			if e := tx.Model(&old).Update("active", false).Error; e != nil {
-				return e
-			}
-			if e := enqueueCallJob(tx, call, "RemoveParticipant", old.Identity); e != nil {
-				return e
-			}
-		}
-		if e := tx.Create(&grant).Error; e != nil {
-			return e
-		}
-		metadata, _ := json.Marshal(map[string]string{"schachGrant": grant.ID})
-		// T032: the grant's publishable sources follow the room policy.
-		sources = callPublishSources(call.Kind, a)
-		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, JWTID: grant.ID, NotBefore: time.Now().Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: string(metadata), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
-		if e != nil {
-			return e
-		}
-		// T029.01: ICE routes, with relay credentials minted only here,
-		// after the access check and the reservation, in the same commit.
-		rtc, e = issueCallRTC(tx, s.opts.CallRTC, a, call, grant)
+		// T033: grant issuance (older grants of the device end, immutable
+		// identity, device epoch, T032 publish sources narrowed by T039
+		// moderation, T029 relay credentials) is shared with /renew and
+		// /handoff.
+		issued, e = s.issueCallGrant(tx, a, call, device, hash, *p, input.Breakouts)
 		return e
 	})
 	if e != nil {
 		return e
 	}
-	scheme := "ws"
-	if r.TLS != nil || s.opts.SecureCookies {
-		scheme = "wss"
+	if moving != nil {
+		return moving
 	}
-	gateway := scheme + "://" + r.Host + "/api/companies/" + call.CompanyID + "/calls/" + call.ID + "/transport"
-	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": call, "canEnd": canEnd, "participant": participantView(*participant, true), "rtc": rtc,
-		// T032: the sources this grant may publish (older clients ignore it).
-		"publish": map[string]any{"sources": sources}})
+	if admission != nil {
+		return admission
+	}
+	return respond(w, 200, callJoinAnswer(r, s.opts.SecureCookies, call, issued, canEnd, *participant))
 }
 func (s *Server) authorizeCallGrant(ctx context.Context, claims liveKitClaims, cid, callID string, joining bool) error {
 	return s.withAuthorizedCallGrant(ctx, claims, cid, callID, joining, nil)
@@ -246,10 +294,7 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 	if joining && (claims.Issuer != s.opts.LiveKitAPIKey || claims.Expires <= time.Now().Unix() || claims.NotBefore > time.Now().Unix()) {
 		return denied()
 	}
-	var metadata struct {
-		GrantID string `json:"schachGrant"`
-	}
-	if json.Unmarshal([]byte(claims.Metadata), &metadata) != nil || metadata.GrantID == "" {
+	if _, _, ok := memberCallGrantRef(claims); !ok {
 		return denied()
 	}
 	// The per-second presence check (fn == nil) only reads: it uses one
@@ -264,8 +309,8 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		}
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var grant CommunicationCallGrant
-		if e := tx.First(&grant, "id=? AND company_id=? AND call_id=? AND active=?", metadata.GrantID, cid, callID, true).Error; e != nil {
+		grant, e := memberCallGrant(tx, claims, cid, callID)
+		if e != nil {
 			return missing()
 		}
 		if grant.Identity != claims.Subject {
@@ -302,6 +347,32 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		if scope.Epoch != grant.MemberEpoch || !scope.can(roomCall) {
 			return denied()
 		}
+		// T038: a meeting call's media needs lobby admission (or the host).
+		// T039: and a member not removed from the bound occurrence, which was
+		// not ended for everyone.
+		if allowed, e := meetingCallMediaAllowed(tx, scope, call); e != nil {
+			return e
+		} else if !allowed {
+			return denied()
+		}
+		// T042: nor does one whose place is a breakout room.
+		if held, e := breakoutHoldsPrincipal(tx, grant.CompanyID, grant.CallID, grant.UserID); e != nil || held {
+			if e != nil {
+				return e
+			}
+			return denied()
+		}
+		// T039 (T043's check): a token that may publish more than its holder
+		// may now (restricted since it was made) never opens a transport.
+		if joining {
+			allowed, e := callGrantSources(tx, scope, call, grant.UserID)
+			if e != nil {
+				return e
+			}
+			if !sourcesWithin(tokenPublishSources(claims), allowed) {
+				return callTokenOutdated()
+			}
+		}
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", grant.DeviceID, grant.UserID, grant.SessionHash, true).Error; e != nil {
 			return denied()
@@ -312,11 +383,34 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		// before T028 have no participant row and keep their behaviour.
 		var participant CommunicationCallParticipant
 		if e := tx.First(&participant, "call_id=? AND user_id=?", callID, grant.UserID).Error; e == nil {
-			if participant.DeviceID != grant.DeviceID || !in(participant.State, liveParticipantStates...) {
+			// T033: and the reservation's device epoch (handoff, new reservation).
+			if !callGrantCurrent(participant, grant) || !in(participant.State, liveParticipantStates...) {
 				return denied()
 			}
 		} else if e != gorm.ErrRecordNotFound {
 			return e
+		}
+		// T043: a token is valid for two minutes, so it may outlive the seat
+		// it was made for and carry publish rights its holder has lost
+		// since. It never opens a transport then.
+		if joining && call.Stage && !participantPresent(participant, time.Now().UTC()) {
+			return stageSeatLapsed()
+		}
+		// T043: a demotion the provider does not confirm in time ends the
+		// transport.
+		if e := stageGrantAllowed(tx, scope, call, grant, time.Now().UTC()); e != nil {
+			return e
+		}
+		// T044: a transport upgrade (a join or a full reconnect) needs consent
+		// to the call's pending or running recording, like the token.
+		if joining {
+			if e := recordingJoinRefusal(tx, cid, callID, grant.UserID); e != nil {
+				var api *apiError
+				if errors.As(e, &api) {
+					return denied()
+				}
+				return e
+			}
 		}
 		if fn != nil {
 			return fn(tx, grant)
@@ -345,10 +439,15 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	if e = s.authorizeCallGrant(r.Context(), claims, r.PathValue("cid"), r.PathValue("call"), true); e != nil {
 		return e
 	}
+	claimed, e := s.callScope(r)
+	if e != nil {
+		return e
+	}
 	target, e := url.Parse(s.opts.LiveKitURL)
 	if e != nil {
 		return e
 	}
+	var userID atomic.Value // The connected member, once the socket is open.
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	original := proxy.Director
 	proxy.Director = func(out *http.Request) {
@@ -360,11 +459,32 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	}
 	proxy.ModifyResponse = func(response *http.Response) error {
 		if response.StatusCode == http.StatusSwitchingProtocols {
+			// The transaction below locks the room: wait for a turn first.
+			release, ok := s.callJoins.enter(r.Context(), claimed.CompanyID+"/"+claimed.ConversationID, callJoinWait)
+			if !ok {
+				return errCallRoomBusy
+			}
+			defer release()
 			return s.withAuthorizedCallGrant(r.Context(), claims, r.PathValue("cid"), r.PathValue("call"), true, func(tx *gorm.DB, grant CommunicationCallGrant) error {
 				now := time.Now().UTC()
 				if e := tx.Model(&grant).Update("joined_at", now).Error; e != nil {
 					return e
 				}
+				// T044 review fix: media admitted while a recording may
+				// capture makes the person a captured subject.
+				if e := markRecordingJoined(tx, grant.CompanyID, grant.CallID, grant.UserID, false); e != nil {
+					return e
+				}
+				// T039/T043: a restriction or stage role change decided before this
+				// connection reaches the provider now, and the person counts as in
+				// the call.
+				if e := requeueCallPermission(tx, claims, grant, now); e != nil {
+					return e
+				}
+				if e := meetingPresent(tx, grant.CompanyID, grant.CallID, grant.UserID, now); e != nil {
+					return e
+				}
+				userID.Store(grant.UserID)
 				// T028.03: provider signaling is recorded apart from media.
 				return markParticipantSignaling(tx, grant, "gateway", now)
 			})
@@ -383,7 +503,7 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
-		for {
+		for seen := time.Now(); ; {
 			select {
 			case <-ctx.Done():
 				return
@@ -391,6 +511,11 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 				if e := s.authorizeCallGrant(ctx, claims, r.PathValue("cid"), r.PathValue("call"), false); e != nil {
 					cancel()
 					return
+				}
+				if id, connected := userID.Load().(string); connected {
+					// T039: presence, only once the socket is open; without it
+					// every host counts as away after two minutes.
+					seen = s.meetingSeen(ctx, seen, r.PathValue("cid"), r.PathValue("call"), id)
 				}
 			}
 		}
@@ -428,6 +553,11 @@ func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 		if e := lockCommunicationRow(tx, "UPDATE").First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
 			return missing()
 		}
+		// T034: a huddle or voice room session belongs to the room; only its
+		// owners and moderators end it for everyone (others leave it).
+		if callSession(call) && !a.canManage() {
+			return denied()
+		}
 		if call.Version != input.ExpectedVersion || call.State != "active" {
 			return conflict()
 		}
@@ -435,8 +565,16 @@ func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 		// End ends it for everyone.
 		phase, reason, action := callPhaseEnded, "ended_for_everyone", "connect_call_ended"
 		before := callPhase(call)
-		if before == callPhaseRinging && call.CreatedBy == a.UserID {
+		_, meeting, e := meetingCallBinding(tx, a.CompanyID, call.ID)
+		if e != nil {
+			return e
+		}
+		if before == callPhaseRinging && call.CreatedBy == a.UserID && !meeting {
 			phase, reason, action = callPhaseCancelled, "caller_cancelled", "connect_call_cancelled"
+		}
+		// T042: its breakout rooms close first, closed by this person.
+		if e := closeBreakoutsForCall(tx, a.CompanyID, call.ID, breakoutReasonCallEnded, a.UserID, time.Now().UTC()); e != nil {
+			return e
 		}
 		if _, e := finishCall(tx, a, &call, phase, reason, "server", time.Now().UTC()); e != nil {
 			return e
@@ -461,6 +599,8 @@ func (s *Server) callRoutes() {
 	s.route("GET /api/companies/{cid}/calls/{call}", s.getCall)
 	s.route("POST /api/companies/{cid}/calls/{call}/answer", s.answerCall)
 	s.route("POST /api/companies/{cid}/calls/{call}/participant", s.reportCallParticipant)
+	s.route("POST /api/companies/{cid}/calls/{call}/renew", s.renewCallGrant)
+	s.route("POST /api/companies/{cid}/calls/{call}/handoff", s.handoffCall)
 	s.route("GET /api/companies/{cid}/calls/{call}/transport/{path...}", s.callGateway)
 	s.route("POST /api/internal/connect/livekit/webhook", s.liveKitWebhook)
 }

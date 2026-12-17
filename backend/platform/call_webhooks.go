@@ -65,7 +65,7 @@ type liveKitWebhookEvent struct {
 		CreationTimeMs  providerInt `json:"creationTimeMs"`
 	} `json:"room"`
 	// Participant names the provider participant of participant_* events;
-	// its identity is the Schach grant identity (user.device.grant).
+	// its identity is the Schach grant identity (opaque, see call_identity.go).
 	// SID is the provider participant session (a full reconnect with the same
 	// identity is a new session); JoinedAt/JoinedAtMs its join time.
 	Participant *struct {
@@ -148,7 +148,13 @@ func (s *Server) liveKitWebhook(w http.ResponseWriter, r *http.Request) error {
 			duplicate = true
 			return nil
 		}
-		outcome, callID, e := applyLiveKitEvent(tx, event, now)
+		outcome, callID, e := "", "", error(nil)
+		if strings.HasPrefix(event.Event, "egress_") {
+			// T044: recorder egress status for its recording.
+			outcome, callID, e = s.applyEgressWebhook(tx, body, event.Event, now)
+		} else {
+			outcome, callID, e = applyLiveKitEvent(tx, event, now)
+		}
 		if e != nil {
 			return e
 		}
@@ -275,7 +281,10 @@ func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *Communication
 	} else if e != nil {
 		return e
 	}
-	if p.DeviceID != grant.DeviceID || !in(p.State, liveParticipantStates...) {
+	// T033: an event of a renewed or handed-off grant (closed, or from an
+	// older device epoch) never moves the device that holds the call now, and
+	// never touches its provider session bookkeeping.
+	if !grant.Active || !callGrantCurrent(p, grant) || !in(p.State, liveParticipantStates...) {
 		return nil
 	}
 	at := max(int64(event.CreatedAt), 0)
@@ -322,6 +331,10 @@ func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *Communication
 			// media and has not reported trouble since: restore it.
 			moved, e := moveParticipant(tx, &p, participantMediaActive, "", "provider_rejoined", "provider", now)
 			if e != nil || !moved {
+				return e
+			}
+			// T033.04: media is back on this reservation.
+			if e := noteCallResumed(tx, *call, p, now); e != nil {
 				return e
 			}
 			return settleProviderChange(tx, conv, call, now)

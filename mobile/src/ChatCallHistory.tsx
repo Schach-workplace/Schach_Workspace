@@ -2,6 +2,7 @@ import { Image, Pressable, Text, Box } from "./GluestackUI";
 import type { CallKind } from "./Calls";
 import type { Message } from "./Workspace";
 import { callHistoryStatus, callKindLabel } from "../../shared/communication/callHistory";
+import { isSessionCall } from "../../shared/communication/huddles";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
 import phone from "../assets/tabs/phone.png";
 import video from "../assets/tabs/video.png";
@@ -17,6 +18,8 @@ export interface ChatCall {
   createdAt: string;
   answered?: boolean;
   declined?: boolean;
+  /** T034: "huddle" or "voice_room" for a session that rang nobody. */
+  mode?: string;
 }
 
 export type ChatEntry = Message | ChatCall;
@@ -39,15 +42,21 @@ export function chatEntries(messages: Message[], calls: ChatCall[], hasMore: boo
 // Shared with the web call history so both clients use the same labels (T008.03).
 export { callHistoryStatus };
 
-export default function ChatCallHistory({ call, user, onCall }: {
+export default function ChatCallHistory({ call, user, onCall, onRecap }: {
   call: ChatCall;
   user?: string;
   onCall?: () => void;
+  /** T046: opens the recap of a completed call. */
+  onRecap?: () => void;
 }) {
   const outgoing = call.createdBy === user;
-  const kind = callKindLabel(call.kind);
-  const status = callHistoryStatus(call, user);
+  // T034: a session rang nobody, so it is never missed or unanswered, and its
+  // row never re-dials a ringing call (it is joined from the Calls screen).
+  const session = isSessionCall(call);
+  const kind = session ? (call.mode === "voice_room" ? "Voice room" : "Huddle") : callKindLabel(call.kind);
+  const status = session ? (call.state === "active" ? "In progress" : "Ended") : callHistoryStatus(call, user);
   const highlight = status === "Missed" || status === "Declined";
+  if (session) onCall = undefined;
   const time = new Date(call.createdAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   const direction = outgoing ? "Outgoing" : "Incoming";
   const content = (
@@ -59,7 +68,7 @@ export default function ChatCallHistory({ call, user, onCall }: {
       </Box>
     </>
   );
-  return onCall ? (
+  const row = onCall ? (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${kind}, ${status}, ${direction}, ${time}`}
@@ -70,12 +79,29 @@ export default function ChatCallHistory({ call, user, onCall }: {
       {content}
     </Pressable>
   ) : <Box style={[style.row, outgoing && style.outgoing]}>{content}</Box>;
+  if (!onRecap || status !== "Completed") return row;
+  return (
+    <Box>
+      {row}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Recap of this ${kind.toLowerCase()}`}
+        style={({ pressed }) => [style.recap, outgoing && style.recapOutgoing, pressed && style.pressed]}
+        onPress={onRecap}
+      >
+        <Text style={style.recapText}>Recap</Text>
+      </Pressable>
+    </Box>
+  );
 }
 
 const style = {
   row: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", minHeight: metrics.touch, gap: space.md, padding: space.md, borderWidth: 1, borderColor: colors.border, borderRadius: metrics.radius, backgroundColor: colors.surface, maxWidth: "94%" },
   outgoing: { alignSelf: "flex-end", backgroundColor: colors.accentSoft },
   pressed: { opacity: 0.75 },
+  recap: { alignSelf: "flex-start", minHeight: metrics.touch, justifyContent: "center", paddingHorizontal: space.md },
+  recapOutgoing: { alignSelf: "flex-end" },
+  recapText: { color: colors.accent, fontSize: typeScale.support, fontWeight: "600" },
   copy: { minWidth: 0, flexShrink: 1, gap: space.xs },
   title: { color: colors.text, fontSize: typeScale.support, fontWeight: "600" },
   subtitle: { color: colors.secondary, fontSize: typeScale.meta },

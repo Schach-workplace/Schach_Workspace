@@ -135,10 +135,16 @@ func (s *Server) declineCall(w http.ResponseWriter, r *http.Request) error {
 		} else if _, e := moveParticipant(tx, &p, participantDeclined, "", "declined", "server", now); e != nil {
 			return e
 		}
-		if e := connectAudit(tx, a.CompanyID, a.UserID, "call:"+call.ID, "connect_call_declined", map[string]any{"phase": callPhase(call)}, map[string]any{"declined": true, "endsCall": a.Conversation.Kind == "dm"}); e != nil {
+		// A decline ends a direct call, but never a meeting held in that room.
+		_, meeting, e := meetingCallBinding(tx, call.CompanyID, call.ID)
+		if e != nil {
 			return e
 		}
-		if a.Conversation.Kind != "dm" {
+		ends := a.Conversation.Kind == "dm" && !meeting
+		if e := connectAudit(tx, a.CompanyID, a.UserID, "call:"+call.ID, "connect_call_declined", map[string]any{"phase": callPhase(call)}, map[string]any{"declined": true, "endsCall": ends}); e != nil {
+			return e
+		}
+		if !ends {
 			// Group declines are local; only the decliner's other devices hear
 			// it (and stop ringing).
 			return appendCommunicationEventFor(tx, a, eventCallInvitationChanged, call.ID, a.UserID)

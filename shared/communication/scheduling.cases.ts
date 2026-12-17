@@ -132,6 +132,9 @@ export function registerSchedulingCases(it: any, expect: any, s: Scheduling) {
     expect(s.forwardSourceText({ accessible: false })).toBe("Forwarded from a private conversation");
     expect(s.forwardSourceText({ accessible: true, conversationId: "r" }, "#design")).toBe("Forwarded from #design");
     expect(s.forwardSourceText({ accessible: true, conversationId: "r" })).toBe("Forwarded from another conversation");
+    // T050: the automated mark reaches everyone, the workflow's name only readers of the source.
+    expect(s.forwardSourceText({ accessible: false, automated: true })).toBe("Forwarded from a private conversation · Automated");
+    expect(s.forwardSourceText({ accessible: true, automated: true, automation: { workflowId: "w", workflowName: "Intake" } }, "#design")).toBe("Forwarded from #design · Automated · Intake");
     expect(s.omittedAttachmentsText(2)).toBe("2 attachments were not forwarded.");
     expect(s.forwardRefusalText("forwarding_not_allowed")).toMatch(/does not allow forwarding/);
     expect(s.forwardRefusalText("cannot_post")).toMatch(/cannot post/);

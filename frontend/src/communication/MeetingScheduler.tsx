@@ -1,15 +1,23 @@
 // T036 on web: meetings in the existing Calendar view. The server expands
 // every series and resolves every occurrence to UTC; this view shows them in
 // the viewer's own zone, answers for the signed-in person only, and joins
-// through POST /meetings/{id}/start (the server's T028 seam), then opens the
-// meeting's conversation where the call is. The organizer edits a meeting
-// ("this and following" for a running series), moves or cancels one
+// through the T038 prejoin and lobby (MeetingPrejoin: device check, then the
+// server's admission) and POST /meetings/{id}/start (the server's T028 seam),
+// then opens the meeting's conversation where the call is. The organizer edits
+// a meeting ("this and following" for a running series), moves or cancels one
 // occurrence and invites people; a refusal because the meeting changed
 // meanwhile (409) offers a refresh.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ApiError, request } from '../data/api';
 import { Modal } from '../components/UI';
+import { MeetingGuestsPanel } from './MeetingGuestsPanel';
+import { MemberMeetingLivePanel } from './MemberMeetingLivePanel';
+import { MeetingLobbyPanel } from './MeetingLobbyPanel';
+import { MeetingPrejoin } from './MeetingPrejoin';
+import type { PrejoinDevices } from '../../../shared/communication/meetingLobby';
+import { MeetingBreakouts } from './BreakoutManager';
+import { MeetingModerationPanel } from './MeetingModerationPanel';
 import {
   MEETING_REMINDER_CHOICES,
   MEETING_WEEKDAYS,
@@ -131,7 +139,9 @@ export function MeetingAgenda({
   names,
   onChanged,
   onOpenRoom,
+  userId = '',
   now = () => Date.now(),
+  prejoinDevices,
 }: {
   company: string;
   zone: string;
@@ -139,11 +149,26 @@ export function MeetingAgenda({
   names: (id: string) => string;
   onChanged: () => void;
   onOpenRoom: (conversationId: string) => void;
+  /** T040/T039: the signed-in member (realtime reactions in the meeting
+   * chat; their own moderation frames and actions). */
+  userId?: string;
   now?: () => number;
+  /** T038: the prejoin device seam (web getUserMedia by default; tests inject one). */
+  prejoinDevices?: PrejoinDevices;
 }) {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<Problem | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
+  // T037: the occurrence whose guests (lobby and links) are open.
+  const [guestsFor, setGuestsFor] = useState<MeetingOccurrence | null>(null);
+  // T040: the occurrence whose meeting chat, hands and polls are open.
+  const [liveFor, setLiveFor] = useState<MeetingOccurrence | null>(null);
+  // T038: the occurrence being joined (prejoin and lobby), and the one whose
+  // lobby is open.
+  const [joining, setJoining] = useState<MeetingOccurrence | null>(null);
+  const [lobbyFor, setLobbyFor] = useState<MeetingOccurrence | null>(null);
+  // T039: the occurrence whose host controls are open.
+  const [controlsFor, setControlsFor] = useState<MeetingOccurrence | null>(null);
   async function act(key: string, run: () => Promise<unknown>, after?: (result: unknown) => void) {
     setBusy(key);
     setNotice(null);
@@ -212,24 +237,44 @@ export function MeetingAgenda({
                     </Button>
                   ))}
                   {canJoinNow(o, now()) && (
-                    <Button
-                      className="button button-primary"
-                      disabled={!!busy}
-                      onClick={() =>
-                        void act(
-                          o.id + 'join',
-                          () =>
-                            request(meetingPaths.start(company, o.meetingId), {
-                              method: 'POST',
-                              body: { occurrenceId: o.id, callKind: 'video' },
-                            }),
-                          () => onOpenRoom(o.conversationId),
-                        )
-                      }
-                    >
+                    <Button className="button button-primary" disabled={!!busy} onClick={() => setJoining(o)}>
                       Join
                     </Button>
                   )}
+                  {canJoinNow(o, now()) && (
+                    <Button
+                      variant="secondary"
+                      size="workspace"
+                      className="button button-secondary"
+                      onClick={() => setLobbyFor(o)}
+                    >
+                      Lobby
+                    </Button>
+                  )}
+                  <Button
+                    variant="secondary"
+                    size="workspace"
+                    className="button button-secondary"
+                    onClick={() => setGuestsFor(o)}
+                  >
+                    Guests
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="workspace"
+                    className="button button-secondary"
+                    onClick={() => setLiveFor(o)}
+                  >
+                    Meeting chat
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="workspace"
+                    className="button button-secondary"
+                    onClick={() => setControlsFor(o)}
+                  >
+                    People &amp; controls
+                  </Button>
                   {(o.canManage || o.canManageOccurrence) && (
                     <>
                       {o.canManage && (
@@ -307,6 +352,50 @@ export function MeetingAgenda({
           onClose={() => setEditing(null)}
           onSaved={done}
         />
+      )}
+      {liveFor && (
+        <Modal open title={`Meeting chat · ${liveFor.title ?? 'Meeting'}`} onClose={() => setLiveFor(null)}>
+          <MemberMeetingLivePanel company={company} meetingId={liveFor.meetingId} occurrenceId={liveFor.id} userId={userId} />
+        </Modal>
+      )}
+      {joining && (
+        <Modal open title={`Join · ${joining.title ?? 'Meeting'}`} onClose={() => setJoining(null)}>
+          <MeetingPrejoin
+            company={company}
+            meetingId={joining.meetingId}
+            occurrenceId={joining.id}
+            conversationId={joining.conversationId}
+            title={joining.title ?? 'Meeting'}
+            devices={prejoinDevices}
+            onClose={() => setJoining(null)}
+            onJoined={(room) => {
+              setJoining(null);
+              onChanged();
+              onOpenRoom(room);
+            }}
+          />
+        </Modal>
+      )}
+      {lobbyFor && (
+        <Modal open title={`Lobby · ${lobbyFor.title ?? 'Meeting'}`} onClose={() => setLobbyFor(null)}>
+          <MeetingLobbyPanel company={company} meetingId={lobbyFor.meetingId} occurrenceId={lobbyFor.id} names={names} />
+        </Modal>
+      )}
+      {guestsFor && (
+        <Modal open title={`Guests · ${guestsFor.title ?? 'Meeting'}`} onClose={() => setGuestsFor(null)}>
+          <MeetingGuestsPanel
+            company={company}
+            meetingId={guestsFor.meetingId}
+            occurrenceId={guestsFor.id}
+            canManage={!!guestsFor.canManage}
+          />
+        </Modal>
+      )}
+      {controlsFor && (
+        <Modal open title={`People & controls · ${controlsFor.title ?? 'Meeting'}`} onClose={() => setControlsFor(null)}>
+          <MeetingModerationPanel company={company} meetingId={controlsFor.meetingId} occurrenceId={controlsFor.id} userId={userId} />
+          <MeetingBreakouts company={company} meetingId={controlsFor.meetingId} occurrenceId={controlsFor.id} />
+        </Modal>
       )}
     </div>
   );

@@ -19,6 +19,10 @@ import { mediaUploads } from "./resumableUpload";
 import { bytesSource, fakeMediaServer, sha256 } from "./resumableUpload.cases";
 import * as meetings from "./meetings";
 import { callDevicePreferences, devicePreferenceScope } from "./callDevices";
+import * as nativeCalls from "./nativeCallMirror";
+import { channelFilesStore } from "./channelFiles";
+import { boardReplicas } from "./boards";
+import { captionDisplay } from "./callCaptions";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -71,6 +75,17 @@ export function registerScopeResetCases(
     companyId: "company-a",
     userId: "user-a",
     formId: "task:new",
+  };
+  const nativeSurface = {
+    armed: false,
+    ringing: false,
+    reset() {
+      nativeSurface.armed = false;
+      nativeSurface.ringing = false;
+    },
+    dismissRinging() {
+      nativeSurface.ringing = false;
+    },
   };
   const typing = new TypingIndicators();
   const roster = new PresenceRoster();
@@ -243,6 +258,70 @@ export function registerScopeResetCases(
       },
       present: () => callDevicePreferences.size() > 0,
     },
+    {
+      // T030: a call the OS call surface rings (ids of company A's call).
+      // Logout resets the surface (end, stop ringing, disarm); a denial stops
+      // the ring but keeps the surface armed (see nativeCallMirror.test.ts).
+      name: "native_calls",
+      seed: () => {
+        nativeSurface.armed = true;
+        nativeSurface.ringing = true;
+        nativeCalls.setNativeCallSurface(nativeSurface);
+        nativeCalls.nativeCallMirror.set({ callId: "call-a", companyId: "company-a", state: "ringing" });
+      },
+      present: () => nativeCalls.nativeCallMirror.size() > 0 || nativeSurface.ringing,
+      keepOn: ["company_switch"],
+    },
+    {
+      // T048: the files tab of a private room (file names).
+      name: "channel_files",
+      seed: () =>
+        channelFilesStore.set(channelFilesStore.key(draftScope.serverOrigin, "company-a", "user-a", "room-a"), {
+          files: [
+            {
+              id: "med-a",
+              conversationId: "room-a",
+              messageId: "msg-a",
+              userId: "user-b",
+              fileName: "zirconledger budget.pdf",
+              size: 10,
+              mimeType: "application/pdf",
+              sha256: "0".repeat(64),
+              kind: "document",
+              state: "clean",
+              sequence: 3,
+              createdAt: "2026-12-16T00:00:00Z",
+            },
+          ],
+        }),
+      present: () => channelFilesStore.size() > 0,
+    },
+    {
+      // T048: an open board with an unsent local edit.
+      name: "boards",
+      seed: () => {
+        const replica = boardReplicas.get(
+          boardReplicas.key(draftScope.serverOrigin, "company-a", "user-a", "room-a", "brd-a"),
+          "room-a",
+          "brd-a",
+        );
+        replica.load({
+          board: { id: "brd-a", conversationId: "room-a", kind: "board", title: "Plan", revision: 0, elementCount: 0, createdBy: "user-a", updatedBy: "user-a", createdAt: "", updatedAt: "" },
+          revision: 0,
+          elements: [],
+          permissions: { edit: true, export: true },
+        });
+        replica.set("s1", { text: "Unsent zirconledger" }, "sticky");
+      },
+      present: () => boardReplicas.size() > 0,
+    },
+    {
+      // T045.04: caption size, contrast and announcements on this device.
+      name: "caption_display",
+      keepOn: ["company_switch", "denied"],
+      seed: () => captionDisplay.set({ size: "extra_large" }),
+      present: () => captionDisplay.get().size === "extra_large",
+    },
     ...clientStores,
   ];
   const seedAll = () => {
@@ -263,6 +342,19 @@ export function registerScopeResetCases(
     for (const probe of probes) expect(cleared).toContain(probe.name);
   });
 
+  // T030: the native_calls probe reports ringing; arming is checked here.
+  it("disarms the OS call surface on logout only (a denial or a switch keeps it armed)", () => {
+    for (const reason of ["company_switch", "denied"] as const) {
+      seedAll();
+      resetConnectScope(reason);
+      expect([reason, nativeSurface.armed]).toEqual([reason, true]);
+    }
+    seedAll();
+    resetConnectScope("logout");
+    expect(nativeSurface.armed).toBe(false);
+    expect(nativeSurface.ringing).toBe(false);
+  });
+
   for (const reason of ["company_switch", "denied"] as const) {
     it(`clears all company data on ${reason}, keeping only declared survivors`, () => {
       seedAll();
@@ -271,7 +363,7 @@ export function registerScopeResetCases(
         probes.filter((probe) => probe.keepOn?.includes(reason)).map((probe) => probe.name),
       );
       // Shared stores never survive: they hold drafts, intents and export keys.
-      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches", "offline_queue", "room_invitations", "scheduled_messages", "media_uploads", "meeting_drafts"])
+      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches", "offline_queue", "room_invitations", "scheduled_messages", "media_uploads", "meeting_drafts", "channel_files", "boards"])
         expect(remaining()).not.toContain(name);
       resetConnectScope("logout");
       expect(remaining()).toEqual([]);

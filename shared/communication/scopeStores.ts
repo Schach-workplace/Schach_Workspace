@@ -15,6 +15,10 @@ import { clearScheduledMessages } from "./scheduling";
 import { offlineStore } from "./offline";
 import { mediaUploads } from "./resumableUpload";
 import { clearCallDevicePreferences } from "./callDevices";
+import { resetNativeCalls } from "./nativeCallMirror";
+import { clearChannelFiles } from "./channelFiles";
+import { clearBoardReplicas } from "./boards";
+import { captionDisplay } from "./callCaptions";
 
 /** Store names registered by this module, in order. */
 export const sharedScopeStores = [
@@ -31,6 +35,10 @@ export const sharedScopeStores = [
   "media_uploads",
   "meeting_drafts",
   "call_devices",
+  "native_calls",
+  "channel_files",
+  "boards",
+  "caption_display",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -66,6 +74,18 @@ registerScopeReset("meeting_drafts", () => clearMeetingDrafts());
 // headset).
 registerScopeReset("call_devices", (reason) => {
   if (reason === "logout") clearCallDevicePreferences();
+});
+// T030: calls shown by the OS call surface (Android Telecom). Logout and a
+// hard denial end them and disarm the surface; a company switch keeps them.
+registerScopeReset("native_calls", (reason) => resetNativeCalls(reason));
+// T048: the files tab cache (file names of private rooms) and open board
+// replicas (room content and unsent edits); every reason clears both.
+registerScopeReset("channel_files", () => clearChannelFiles());
+registerScopeReset("boards", () => clearBoardReplicas());
+// T045.04: caption size, contrast and announcements. A device preference like
+// call_devices; sign-out forgets it (it can tell about a person's needs).
+registerScopeReset("caption_display", (reason) => {
+  if (reason === "logout") captionDisplay.reset();
 });
 
 export {

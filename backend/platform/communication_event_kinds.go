@@ -3,7 +3,9 @@ package platform
 // Canonical Connect event kinds (Connect 2.0 T010.01). The client registry is
 // shared/communication/events.ts; TestCommunicationEventKindsMatchSharedRegistry
 // keeps both lists and every emitted literal in step.
-const communicationEventSchemaVersion = 2
+// 5: call_recording_changed (T044).
+// 6: call_captions_changed (T045).
+const communicationEventSchemaVersion = 6
 
 const (
 	eventMessageCreated          = "message_created"
@@ -33,6 +35,15 @@ const (
 	// occurrence reminder addressed to its invitees.
 	eventMeetingUpdated  = "meeting_updated"
 	eventMeetingReminder = "meeting_reminder"
+	// T038: someone waits in a meeting's lobby; addressed to the host only.
+	eventMeetingLobby = "meeting_lobby"
+	// T034: a huddle or voice room roster, session or definition changed
+	// (room audience). Control only, like the T028 kinds: sessions ring nobody.
+	eventCallSessionChanged = "call_session_changed"
+	// T043: a stage request, invitation or question changed. Person-scoped:
+	// only the moderators and the person concerned are woken.
+	eventCallStageChanged = "call_stage_changed"
+	// T044: eventCallRecordingChanged (call_recording.go), a control kind.
 )
 
 var communicationEventKinds = []string{
@@ -43,13 +54,15 @@ var communicationEventKinds = []string{
 	eventCallStarted, eventCallEnded, eventCallMissed,
 	eventWorkLinked, eventWorkActionsDeclared, eventExpenseLinked, eventSelectedContentExported,
 	eventCallStateChanged, eventCallInvitationChanged,
-	eventMeetingUpdated, eventMeetingReminder,
+	eventMeetingUpdated, eventMeetingReminder, eventMeetingLobby,
+	eventCallSessionChanged, eventCallStageChanged, eventCallRecordingChanged,
+	eventCallCaptionsChanged,
 }
 
 // communicationEventControlOnly lists kinds that only drive client state
 // (realtime hints and replay) and never become inbox rows or pushes.
 func communicationEventControlOnly(kind string) bool {
-	return in(kind, eventCallStateChanged, eventCallInvitationChanged)
+	return in(kind, eventCallStateChanged, eventCallInvitationChanged, eventCallSessionChanged, eventCallStageChanged, eventCallRecordingChanged, eventCallCaptionsChanged)
 }
 
 // communicationEventInvalidatesIntelligence lists kinds whose source content

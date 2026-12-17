@@ -32,6 +32,7 @@
 // before its snapshot) is sent again with a bounded backoff. On v1 there is
 // neither, and nothing is sent.
 import { REALTIME_PROTOCOL_VERSION } from "./events";
+import { parseMeetingLiveFrame, type MeetingLiveFrame } from "./meetingLive";
 import {
   PRESENCE_ROSTER_RETRIES,
   PRESENCE_ROSTER_RETRY_MS,
@@ -68,6 +69,33 @@ export interface RealtimeHint {
 export interface RealtimeSync {
   readRevision: number;
   receiptRevision: number;
+}
+
+/**
+ * T033: one of this user's calls moved to another of their devices
+ * (deviceId now holds it under deviceEpoch). Sent only to the user's own
+ * sockets; a device that held the call under a lower epoch ends it quietly.
+ */
+export interface RealtimeCallMoved {
+  callId: string;
+  deviceId: string;
+  deviceEpoch: number;
+}
+
+/** T039: a meeting moderation action that affects this user. */
+export interface RealtimeModeration {
+  revision: number;
+  action: string;
+  meetingId: string;
+  occurrenceId: string;
+  callId: string;
+}
+
+/** T045: a live caption of a call was stored; read it over HTTP. */
+export interface RealtimeCaption {
+  conversationId: string;
+  callId: string;
+  sequence: number;
 }
 
 export type RealtimeStatus = "connecting" | "open" | "closed" | "unavailable";
@@ -148,7 +176,11 @@ export class RealtimeConnection {
   private readonly rooms = new Map<string, Room>();
   private readonly hintListeners = new Set<(hint: RealtimeHint) => void>();
   private readonly syncListeners = new Set<(sync: RealtimeSync) => void>();
+  private readonly meetingLiveListeners = new Set<(frame: MeetingLiveFrame) => void>();
+  private readonly callMovedListeners = new Set<(moved: RealtimeCallMoved) => void>();
+  private readonly moderationListeners = new Set<(moderation: RealtimeModeration) => void>();
   private lastSync?: RealtimeSync;
+  private readonly captionListeners = new Set<(caption: RealtimeCaption) => void>();
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
   private readonly timers: Timers;
   /** T025: who is typing where, as received on this socket. */
@@ -270,15 +302,42 @@ export class RealtimeConnection {
     return () => this.hintListeners.delete(listener);
   }
 
+  /**
+   * T040: meeting live changes (chat, hands, polls: re-read the live view)
+   * and reactions (carried in the frame, never stored).
+   */
+  onMeetingLive(listener: (frame: MeetingLiveFrame) => void): () => void {
+    this.meetingLiveListeners.add(listener);
+    return () => this.meetingLiveListeners.delete(listener);
+  }
+
   /** Read-state and receipt changes of this user (T017.04). */
   onSync(listener: (sync: RealtimeSync) => void): () => void {
     this.syncListeners.add(listener);
     return () => this.syncListeners.delete(listener);
   }
 
+  /** T033: this user's call moved to another of their devices. */
+  onCallMoved(listener: (moved: RealtimeCallMoved) => void): () => void {
+    this.callMovedListeners.add(listener);
+    return () => this.callMovedListeners.delete(listener);
+  }
+
+  /** Meeting moderation actions that affect this user (T039). */
+  onModeration(listener: (moderation: RealtimeModeration) => void): () => void {
+    this.moderationListeners.add(listener);
+    return () => this.moderationListeners.delete(listener);
+  }
+
   /** The latest sync revisions seen on this connection, if any. */
   get sync(): RealtimeSync | undefined {
     return this.lastSync;
+  }
+
+  /** Live caption hints of the calls this person is connected to (T045). */
+  onCaption(listener: (caption: RealtimeCaption) => void): () => void {
+    this.captionListeners.add(listener);
+    return () => this.captionListeners.delete(listener);
   }
 
   onStatus(listener: (status: RealtimeStatus) => void): () => void {
@@ -431,6 +490,23 @@ export class RealtimeConnection {
         for (const listener of [...this.syncListeners]) listener(sync);
         return;
       }
+      case "call_moved": {
+        const callId = typeof frame.callId === "string" ? frame.callId : "";
+        const deviceId = typeof frame.deviceId === "string" ? frame.deviceId : "";
+        const deviceEpoch = Number(frame.deviceEpoch);
+        if (!callId || !deviceId || !Number.isSafeInteger(deviceEpoch) || deviceEpoch <= 0) return;
+        const moved = { callId, deviceId, deviceEpoch };
+        for (const listener of [...this.callMovedListeners]) listener(moved);
+        return;
+      }
+      case "moderation": {
+        const revision = Number(frame.revision);
+        const str = (v: unknown) => (typeof v === "string" ? v : "");
+        if (!Number.isSafeInteger(revision) || !str(frame.action) || !str(frame.meetingId) || !str(frame.occurrenceId)) return;
+        const moderation = { revision, action: str(frame.action), meetingId: str(frame.meetingId), occurrenceId: str(frame.occurrenceId), callId: str(frame.callId) };
+        for (const listener of [...this.moderationListeners]) listener(moderation);
+        return;
+      }
       case "presence":
         if (frame.snapshot === true) {
           // The roster was applied.
@@ -446,6 +522,18 @@ export class RealtimeConnection {
         const userId = typeof frame.userId === "string" ? frame.userId : "";
         if (!room || !userId || (frame.state !== "start" && frame.state !== "stop")) return;
         this.typing.apply({ conversationId: room, userId, state: frame.state, ttlMs: Number(frame.ttlMs) || undefined });
+        return;
+      }
+      case "meeting_live": {
+        const parsed = parseMeetingLiveFrame(frame);
+        if (parsed) for (const listener of [...this.meetingLiveListeners]) listener(parsed);
+        return;
+      }
+      case "captions": {
+        const callId = typeof frame.callId === "string" ? frame.callId : "";
+        const sequence = Number(frame.sequence);
+        if (!room || !callId || !Number.isSafeInteger(sequence)) return;
+        for (const listener of [...this.captionListeners]) listener({ conversationId: room, callId, sequence });
         return;
       }
       case "refetch_required":

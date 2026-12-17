@@ -46,6 +46,9 @@ type Message struct {
 	ForwardCreatedAt      string          `json:"-" gorm:"not null;default:''"`
 	ForwardOmittedMedia   int             `json:"-" gorm:"not null;default:0"`
 	ForwardedFrom         *MessageForward `json:"forwardedFrom,omitempty" gorm:"-"`
+	// Automation (T050) names the workflow that posted the message; the
+	// sender is the workflow's publisher. Absent on a person's message.
+	Automation *MessageAutomation `json:"automation,omitempty" gorm:"-"`
 	// SearchText is the indexed words of the plain text (T023), written by
 	// BeforeSave and never read back or serialized. NULL on rows written
 	// before migration 76 until the search backfill fills them; queries fall
@@ -157,10 +160,12 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 		}
 	}
 	forwards := projectForwardSources(tx, a, rows)
+	automations := projectAutomations(tx, a.CompanyID, rows)
 	now := time.Now()
 	for i := range rows {
 		m := &rows[i]
 		m.ForwardedFrom = forwards[m.ID]
+		m.Automation = automations[m.ID]
 		if m.ReplyToID != "" && !visibleParents[m.ReplyToID] {
 			m.ReplyToID = ""
 		}
@@ -299,8 +304,16 @@ func (s *Server) postMessage(tx *gorm.DB, a *conversationScope, out outgoingMess
 	if e := tx.Create(&result).Error; e != nil {
 		return Message{}, false, e
 	}
+	expiresAt := ""
+	if len(media) > 0 {
+		// T051: the room's file retention (the deployment default until set).
+		var e error
+		if expiresAt, e = s.fileExpiry(tx, a.CompanyID, a.Conversation.ID, time.Now()); e != nil {
+			return Message{}, false, e
+		}
+	}
 	for _, m := range media {
-		if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND id=?", a.CompanyID, m.ID).Updates(map[string]any{"message_id": result.ID, "history_sequence": result.Sequence, "expires_at": time.Now().UTC().AddDate(0, 0, s.opts.MediaRetentionDays).Format(time.RFC3339Nano)}).Error; e != nil {
+		if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND id=?", a.CompanyID, m.ID).Updates(map[string]any{"message_id": result.ID, "history_sequence": result.Sequence, "expires_at": expiresAt}).Error; e != nil {
 			return Message{}, false, e
 		}
 		result.addInlineMedia(m)
@@ -388,6 +401,17 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 		// removed, never rewritten under the source reference.
 		if !input.Removed && m.ForwardConversationID != "" {
 			return invalid("A forwarded message cannot be edited. Remove it and forward again.")
+		}
+		// T050: an automated message keeps the workflow's words, so nobody
+		// can put their own under its name.
+		if !input.Removed {
+			automated, e := automationAuthored(tx, a.CompanyID, m.ID)
+			if e != nil {
+				return e
+			}
+			if automated {
+				return invalid("An automated message cannot be edited. Remove it instead.")
+			}
 		}
 		kind := "message_edited"
 		mentionsBefore := append([]string{}, m.MentionIDs...)

@@ -1,0 +1,12 @@
+DROP INDEX connect_board_exports_media;
+DROP INDEX connect_board_exports_board;
+DROP TABLE connect_board_exports;
+DROP INDEX connect_board_revisions_client;
+DROP INDEX connect_board_revisions_company;
+DROP TABLE connect_board_revisions;
+DROP INDEX connect_board_elements_changes;
+DROP INDEX connect_board_elements_company;
+DROP TABLE connect_board_elements;
+DROP INDEX connect_boards_client;
+DROP INDEX connect_boards_room;
+DROP TABLE connect_boards;

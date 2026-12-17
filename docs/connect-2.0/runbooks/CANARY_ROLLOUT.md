@@ -12,7 +12,7 @@ The cohort `connect_2_0` decides **which tenants** get gated Connect 2.0 surface
 |---|---|---|
 | `gateway_v2` | **Yes**, per tenant, on the server | `GET .../connect/v2/stream` answers 404. Web and mobile fall back to the v1 conversation stream. Presence and typing are not shown on v1 |
 | `rooms_v2`, `composer_v2`, `offline_queue`, `call_v2`, `meetings_v2` | **No.** Already merged and additive; T056 does not retrofit gates | Available to every tenant on the release. To withdraw one, roll the app back (section 7) |
-| `native_ring`, `voice_rooms`, `guests`, `recording`, `captions` | **No.** They arrive with their own tasks | Available to every tenant once merged, unless their task adds a flag. Check this table again at each merge |
+| `native_ring`, `voice_rooms` (huddles, T034), `guests`, lobby, live meeting tools, moderation, breakouts, stage and webinars (T037–T043), `recording`, `captions`, recaps, boards, work links, admin policy and retention (T044–T051) | **No.** Merged with their own tasks (state at the T056 integration, 2026-12-17: T033–T052 merged; T035 physical tests and T053's real-size load run are lab work still open; T054 and T057 need people) | Available to every tenant on the release, unless their task adds its own flag. Check this table again at each merge |
 | `automation` | **No, by decision** | T050's tenant flag, set by the company's leadership, decides. A halt must not cancel customers' workflow runs. A separate, audited platform pause for automation is a follow-up |
 
 **The kill switch therefore withdraws the v2 gateway, not every Connect 2.0 feature.** Read that line again before relying on it in an incident.
@@ -113,15 +113,26 @@ The rules are code: `backend/platform/connect_release_thresholds.json`. A change
 | Warning | 3 or more people | Freezes expansion until a person clears it |
 | Critical | 3 or more people in 2 or more companies | Engages the kill switch |
 
-While only one company in the cohort has traffic, that one company is enough for "critical". A critical breach in one of several companies is a warning: deny that tenant if needed. **A pilot with fewer than three active people is never halted automatically; watch it yourself.**
+A critical finding needs findings from at least 2 companies, also while only one company in the cohort has traffic (product owner, 2026-12-17). A critical breach in a single company is a warning: expansion freezes, the kill switch is not engaged; deny that tenant if needed. **A pilot with fewer than three active people is never halted automatically; watch it yourself.**
 
 **Windows.** The guard acts on the last 15 minutes and needs at least 50 to 300 events, depending on the rule. Expansion needs 24 healthy hours. Its minimum is meant for 500 people (for example 200 call setups) and shrinks with the cohort's headcount, down to a floor (10 call setups).
 
 **Not counted:** client errors (4xx), requests the client cancelled, "not configured" answers, and anything without a signed-in person.
 
-What the rules do **not** measure: two-way audio, ring delivery, message visibility on the recipient's screen, duplicates, or lost acknowledged messages. "Call setup" counts the server's answers when starting or joining, not whether media connected. A person who gives up on a slow request is not counted at all. If the database is down, the guard can neither record nor act. Check those by hand in the daily gate.
+What the rules do **not** measure: two-way audio, ring delivery, message visibility on the recipient's screen, duplicates, or lost acknowledged messages. "Call setup" counts the server's answers when starting or joining, not whether media connected: call start and token, huddle start or join, meeting start, meeting lobby join, breakout token, and a meeting guest's call and breakout token (counted for the guest's company). A person who gives up on a slow request is not counted at all. If the database is down, the guard can neither record nor act. Check those by hand in the daily gate.
 
 The evidence is in PostgreSQL, shared by all replicas, and survives a restart; a crash loses at most the last minute of one replica. External monitoring and a pager are **Pending lab**; until then, alert on the log line `connect release SLO breach`.
+
+### What the older realtime (v1) loses silently
+
+A tenant outside the cohort, or every tenant while the kill switch is on, uses the v1 stream. Messages and calls keep working, and **nothing tells the person** that these are late or missing:
+
+- **Mobile:** a huddle that starts in an open, empty room does not appear until the room is reopened.
+- **Web:** "seen by" refreshes late (correct after the room is reopened).
+- **Both:** read state from another device (unread counts) waits for the 15-second poll; an open thread is not refreshed.
+- Presence and typing are not shown.
+
+Tell support before a halt or a percentage change (see the [support matrix](SUPPORT_MATRIX.md), section 3), and do not read these reports as new defects while a tenant is on v1.
 
 ## 7. Halt, rollback and resume
 

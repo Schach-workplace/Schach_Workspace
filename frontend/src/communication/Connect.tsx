@@ -1,3 +1,5 @@
+import AutomatedBadge from './AutomatedBadge';
+import { automatedLabel } from '../../../shared/communication/attribution';
 import { FieldGroup } from '@/components/ui/field';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Button } from '@/components/ui/button';
@@ -80,6 +82,7 @@ import {
   ChevronRight,
   FileDown,
   FileX,
+  FolderOpen,
   AtSign,
   BellRing,
   ClipboardCheck,
@@ -159,15 +162,31 @@ import {
 } from '../../../shared/communication/richText';
 import { messageLink, type MessageLinkTarget } from '../../../shared/communication/messageLink';
 import { ConversationActivity } from './presence';
+import KnowledgeTabs, { KnowledgeLinkCards } from './KnowledgeTabs';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
+import { callMovedSource } from './callMoved';
 const Calls = lazy(() => import('./Calls'));
-type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | 'notifications' | 'threads' | 'scheduled' | null;
+const HuddleCard = lazy(() => import('./Huddle'));
+type Panel =
+  | 'search'
+  | 'saved'
+  | 'details'
+  | 'work'
+  | 'records'
+  | 'notifications'
+  | 'threads'
+  | 'scheduled'
+  | 'knowledge'
+  | null;
 function messageText(message: Message) {
   if (message.removed) return 'Message removed';
   return chatMediaBody(message.body, message);
 }
-export default function Connect({ onTask }: { onTask?: (id: string) => void } = {}) {
+export default function Connect({
+  onTask,
+  onProject,
+}: { onTask?: (id: string) => void; onProject?: (id: string) => void } = {}) {
   const workspace = useWorkspace();
   const chat = useCommunication(
     workspace.companyId,
@@ -176,6 +195,7 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
   );
   const readiness = useCommunicationReadiness(workspace.mode === 'api' ? workspace.companyId : '');
   const [target, setTarget] = useState<{ conversationId: string; messageId: string } | null>(null);
+  const [boardLink, setBoardLink] = useState<{ conversationId: string; boardId: string } | null>(null);
   const navigationApplied = useRef(false);
   useEffect(() => {
     if (navigationApplied.current || workspace.mode !== 'api') return;
@@ -186,6 +206,13 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
       chat.select(conversation);
       const message = params.get('message');
       if (message) setTarget({ conversationId: conversation, messageId: message });
+      // T048: a board or export link opens the room's board panel (the
+      // server decides again whether this reader may see it).
+      const board = params.get('board');
+      const company = params.get('company');
+      if (board && (!company || company === workspace.companyId)) {
+        setBoardLink({ conversationId: conversation, boardId: board });
+      }
     }
   }, [workspace.companyId, workspace.mode, chat]);
   const userId = workspace.session?.user.id ?? '';
@@ -265,10 +292,13 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
       target={target}
       onTarget={setTarget}
       onTask={onTask}
+      onProject={onProject}
       readiness={readiness}
       notifications={notifications}
       notificationNotice={notificationNotice}
       onOpenNotification={(item) => openNotification(workspace.companyId, item.eventId)}
+      boardLink={boardLink}
+      onBoardLinkOpened={() => setBoardLink(null)}
     />
     {meetingTarget && (
       <MeetingReminderDialog
@@ -293,11 +323,16 @@ function ConnectView({
   target,
   onTarget,
   onTask,
+  onProject,
   readiness,
   notifications,
   notificationNotice,
   onOpenNotification,
+  boardLink = null,
+  onBoardLinkOpened,
 }: {
+  boardLink?: { conversationId: string; boardId: string } | null;
+  onBoardLinkOpened?: () => void;
   readiness: ReturnType<typeof useCommunicationReadiness>;
   notifications: ReturnType<typeof useNotificationCenter>;
   notificationNotice: string;
@@ -305,6 +340,7 @@ function ConnectView({
   target: { conversationId: string; messageId: string } | null;
   onTarget: (target: { conversationId: string; messageId: string } | null) => void;
   onTask?: (id: string) => void;
+  onProject?: (id: string) => void;
   workspace: ReturnType<typeof useWorkspace>;
   chat: ReturnType<typeof useCommunication>;
 }) {
@@ -339,6 +375,17 @@ function ConnectView({
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [panel, setPanel] = useState<Panel>(null);
+  // T048: the board a link asked to open in the files and boards panel.
+  const [knowledgeTarget, setKnowledgeTarget] = useState<{ conversationId: string; boardId: string } | null>(
+    null,
+  );
+  // A board link in the address opens once its room is open here.
+  useEffect(() => {
+    if (!boardLink || !conversation || conversation.id !== boardLink.conversationId) return;
+    setKnowledgeTarget(boardLink);
+    setPanel('knowledge');
+    onBoardLinkOpened?.();
+  }, [boardLink, conversation, onBoardLinkOpened]);
   const [error, setError] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
   const [conversion, setConversion] = useState<Message | null>(null);
@@ -897,6 +944,15 @@ function ConnectView({
     const text = messagePlainText(messageText(m), { format: m.format, mentions: messageMentionTargets(m, names) });
     void copy(text, 'Message text copied.');
   }
+  // T048: a linked board opens in its own room, only when the reader can open
+  // that room (it is in their list); the board panel asks the server again.
+  const canOpenConversation = (id: string) => id === chat.selected || chat.conversations.some((c) => c.id === id);
+  function openKnowledgeBoard(link: { conversationId: string; boardId: string }) {
+    if (!canOpenConversation(link.conversationId)) return;
+    if (link.conversationId !== chat.selected) chat.select(link.conversationId);
+    setKnowledgeTarget(link);
+    setPanel('knowledge');
+  }
   function copyMessageLink(m: Message) {
     const link = messageLink(window.location.origin, {
       companyId: workspace.companyId,
@@ -1311,6 +1367,17 @@ function ConnectView({
                 </Button>
                 <Button
                   className="connect-icon"
+                  aria-label="Files and boards"
+                  title="Files and boards"
+                  onClick={() => {
+                    setKnowledgeTarget(null);
+                    setPanel('knowledge');
+                  }}
+                >
+                  <FolderOpen size={19} />
+                </Button>
+                <Button
+                  className="connect-icon"
                   aria-label="Published work"
                   title="Published work"
                   onClick={() => setPanel('work')}
@@ -1365,6 +1432,8 @@ function ConnectView({
                         name={label(conversation)}
                         revision={chat.callRevision}
                         command={chat.command}
+                        companyId={workspace.companyId}
+                        nameOf={(id) => data.people.find((person) => person.id === id)?.name ?? ''}
                         report={(id, body, options) =>
                           communicationRequest(
                             workspace.companyId,
@@ -1374,10 +1443,28 @@ function ConnectView({
                         }
                         readiness={readiness.readiness}
                         onRecheck={readiness.recheck}
+                        moved={workspace.mode === 'api' ? callMovedSource(workspace.companyId, data.me.id) : undefined}
+                        company={data.company.id}
+                        people={data.people}
                       />
                     </Suspense>
                   </CollapsibleContent>
                 </Collapsible>
+              ) : conversation && !conversation.archived ? (
+                // T034: readers who may not call here (an announcement
+                // channel) still see the voice room and who is in it.
+                <Suspense fallback={<span />}>
+                  <HuddleCard
+                    key={chat.selected}
+                    conversation={chat.selected}
+                    companyId={workspace.companyId}
+                    revision={chat.callRevision}
+                    command={chat.command}
+                    nameOf={(id) => data.people.find((person) => person.id === id)?.name ?? ''}
+                    userId={data.me.id}
+                    canAct={false}
+                  />
+                </Suspense>
               ) : (
                 <span />
               )}
@@ -1501,6 +1588,7 @@ function ConnectView({
                           <div className="connect-message-content">
                             <div className="connect-message-meta">
                               <strong>{own ? 'You' : author}</strong>
+                              {!m.removed && <AutomatedBadge automation={m.automation} />}
                               <time dateTime={m.createdAt}>
                                 {new Date(m.createdAt).toLocaleTimeString(undefined, {
                                   hour: '2-digit',
@@ -1557,6 +1645,14 @@ function ConnectView({
                                 />
                               ))}
                             {attachments(m)}
+                            {!m.removed && m.body && (
+                              <KnowledgeLinkCards
+                                body={m.body}
+                                companyId={workspace.companyId}
+                                canOpenConversation={canOpenConversation}
+                                onOpenBoard={openKnowledgeBoard}
+                              />
+                            )}
                             {own && !m.removed && m.sequence === lastOwnSequence && ownReceipt && (
                               <p className="connect-receipt" aria-live="polite">
                                 {ownReceipt}
@@ -1822,6 +1918,30 @@ function ConnectView({
             />
           ) : null;
         })()}
+      {panel === 'knowledge' && conversation && (
+        <Modal
+          open
+          wide
+          title="Files and boards"
+          description="Files, boards and notes shared in this conversation. Links open only for people who can read it."
+          onClose={() => {
+            setPanel(null);
+            setKnowledgeTarget(null);
+          }}
+        >
+          <div className="connect-dialog-body">
+            <KnowledgeTabs
+              key={chat.selected}
+              companyId={workspace.companyId}
+              userId={data.me.id}
+              conversationId={chat.selected}
+              initialBoardId={
+                knowledgeTarget?.conversationId === chat.selected ? knowledgeTarget.boardId : undefined
+              }
+            />
+          </div>
+        </Modal>
+      )}
       {panel === 'scheduled' && (
         <Modal
           open
@@ -1987,6 +2107,7 @@ function ConnectView({
             <WorkflowTools
               conversation={conversation}
               onTask={onTask}
+              onProject={onProject}
               onSource={(messageId) => {
                 setPanel(null);
                 setWorkSource(null);
@@ -2107,6 +2228,7 @@ function ConnectView({
                 )
               }
             />
+            {!thread.root.removed && <AutomatedBadge automation={thread.root.automation} />}
             {messageText(thread.root) && (
               <blockquote>
                 <RichText
@@ -2132,6 +2254,7 @@ function ConnectView({
                     className={own ? 'connect-thread-own' : undefined}
                   >
                     <strong>{own ? 'You' : (names[m.senderId] ?? 'Company member')}</strong>
+                    {!m.removed && <AutomatedBadge automation={m.automation} />}
                     {messageText(m) &&
                       (m.removed ? (
                         <p>{messageText(m)}</p>
@@ -2202,7 +2325,7 @@ function ConnectView({
         <Modal
           open
           title="Message actions"
-          description={preview(actionSource) || 'Attachment'}
+          description={[automatedLabel(actionSource.automation), preview(actionSource) || 'Attachment'].filter(Boolean).join(': ')}
           onClose={() => setActionSource(null)}
         >
           <div className="connect-action-menu">
@@ -2275,7 +2398,10 @@ function ConnectView({
                       [
                         'Your message',
                         [
-                          ['Edit', disabled, () => setEdit(actionSource), Pencil],
+                          // T050: a workflow's words cannot be rewritten, only removed.
+                          ...(actionSource.automation
+                            ? []
+                            : [['Edit', disabled, () => setEdit(actionSource), Pencil]]),
                           ['Remove', !canRemoveOwn, () => setRemove(actionSource), Trash2],
                         ],
                       ],

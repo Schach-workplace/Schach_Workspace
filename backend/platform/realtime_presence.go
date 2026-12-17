@@ -864,6 +864,10 @@ func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
 		g.receiveHeartbeat(fields["o"], fields["v"], now)
 		return
 	}
+	if fields["k"] == "c" {
+		g.receiveRemoteCaption(fields, now)
+		return
+	}
 	if fields["c"] == "" || fields["u"] == "" {
 		return
 	}
@@ -898,6 +902,13 @@ func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
 		g.receiveRemoteTyping(company, fields["e"], user, fields["s"], time.Duration(ttl)*time.Millisecond, now)
 	case "s":
 		g.presencePreferenceChanged(company, user, fields["s"] == "1", now)
+	case "m":
+		// T040: a meeting live change or reaction (realtime_meeting.go).
+		g.receiveRemoteMeetingLive(fields)
+	case "d":
+		// T033: a call of this person moved to another of their devices.
+		epoch, _ := strconv.ParseInt(fields["e"], 10, 64)
+		g.deliverCallMoved(company, user, fields["i"], fields["d"], epoch)
 	}
 }
 

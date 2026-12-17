@@ -173,7 +173,8 @@ it('follows the open room on the v2 company socket and refreshes call state from
   act(() => result.current.select('a'));
   await waitFor(() => expect(sockets.length).toBe(1));
   const socket = sockets[0];
-  expect(socket.url).toMatch(/\/api\/companies\/c\/connect\/v2\/stream$/);
+  // T056: the socket names the client (version and capability) in its query.
+  expect(socket.url).toMatch(/\/api\/companies\/c\/connect\/v2\/stream\?client=web%2F[^&]+cap%3D\d+$/);
   const frame = (body: Record<string, unknown>) =>
     act(() => socket.onmessage!({ data: JSON.stringify({ v: 2, ...body }) }));
   frame({ type: 'hello', protocol: 2, heartbeatMs: 25000 });

@@ -1,4 +1,7 @@
+import type { MessageAutomation } from "../../shared/communication/attribution";
 import type { MessageForward } from "../../shared/communication/scheduling";
+import type { BreakoutPlace } from "../../shared/communication/breakouts";
+import type { CallRecordingView } from "../../shared/communication/callRecording";
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
 import type { RoomPermissions } from "../../shared/communication/spaces";
@@ -47,6 +50,8 @@ import { setCaptureContext, recoverCamera } from "./capture";
 import { resetConnectScope, type ScopeResetReason } from "./scope";
 import { client, NativeApiError, type Session } from "./client";
 import { useOfflineQueue } from "./offlineQueue";
+import { ANDROID_TELECOM_DELIVERY, nativeCallDelivery, nativeCalls } from "./callsNative/bridge";
+import { rememberPushEnabled, shouldResumePush } from "./callsNative/pushResume";
 export interface Conversation {
   peerId?: string;
   peerName?: string;
@@ -89,6 +94,8 @@ export interface Message {
   format?: string;
   /** T027: the source of a forwarded copy, as this reader may see it. */
   forwardedFrom?: MessageForward;
+  /** T050: set when a workflow posted the message (its publisher is the sender). */
+  automation?: MessageAutomation;
   sequence: number;
   revision: number;
   removed: boolean;
@@ -260,6 +267,8 @@ export interface CallConnection {
   token: string;
   url: string;
   canEnd?: boolean;
+  /** T042: the meeting room this connection is for (null: not a meeting). */
+  place?: BreakoutPlace | null;
   call: {
     id: string;
     kind: string;
@@ -269,17 +278,32 @@ export interface CallConnection {
     /** T028 canonical phase and end reason (absent from older servers). */
     phase?: string;
     endReason?: string;
+    /** T034: "huddle" or "voice_room" for a session that rings nobody. */
+    mode?: string;
+    voiceRoomId?: string;
+    sessionGeneration?: number;
+    /** T043: a stage session; its people join muted, most as listeners. */
+    stage?: boolean;
   };
   /** T028: this device's answer reservation (absent from older servers). */
-  participant?: { reservationId?: string; state?: string };
+  participant?: { reservationId?: string; state?: string; deviceEpoch?: number };
   /** The registered device the token was issued to (set by the client). */
   deviceId?: string;
+  /** T031: the call's company when it was answered through CallKit, which
+   * can differ from the selected company (or precede any, in the background). */
+  companyId?: string;
   /** T029.01: ICE routes of the join grant (absent from older servers). */
   rtc?: unknown;
   /** T029.02: the prejoin decision (set by the client). */
   prejoin?: { audioOnly: boolean; warning: string };
   /** T032: the sources the grant may publish (absent from older servers). */
   publish?: unknown;
+  /** T039: the call's meeting and what the token may publish (parseCallMeeting). */
+  meeting?: unknown;
+  /** T043: names this grant in an automatic rejoin (absent from older servers). */
+  grantId?: string;
+  /** T044: the call's pending or running recording (absent from older servers). */
+  recording?: CallRecordingView | null;
 }
 function useController() {
   const expoGo = isRunningInExpoGo();
@@ -632,6 +656,9 @@ function useController() {
       if (!current()) return;
       const id = registration.id || await SecureStore.getItemAsync("schach.device." + userId);
       if (!current()) return;
+      // T030: the native call capability of this build (omitted where none exists).
+      const callDelivery = await nativeCallDelivery();
+      if (!current()) return;
       const result = await client.request<{ id: string }>("/devices", "POST", {
         ...(id ? { deviceId: id } : {}),
         platform,
@@ -642,10 +669,15 @@ function useController() {
               pushToken: pushData,
             }
           : {}),
+        ...(callDelivery !== undefined ? { callDelivery } : {}),
       });
       if (!current()) return;
+      if (callDelivery === ANDROID_TELECOM_DELIVERY) await nativeCalls()?.arm().catch(() => {});
       registration.id = result.id;
-      if (push && token) registration.pushEnabled = true;
+      if (push && token) {
+        registration.pushEnabled = true;
+        await rememberPushEnabled(userId);
+      }
       setDevice(result.id);
       await SecureStore.setItemAsync("schach.device." + userId, result.id);
     });
@@ -867,8 +899,9 @@ function useController() {
   useEffect(() => {
     if (deviceRegistration.current?.userId !== sessionId) deviceRegistration.current = null;
     if (sessionId)
-      void Promise.resolve()
-        .then(() => registerEvent())
+      // T030: sign-out cleared the push token; resume pushes the person enabled.
+      void shouldResumePush(sessionId, expoGo)
+        .then((push) => registerEvent(push))
         .catch((e) => setError(e.message));
   }, [sessionId]);
   useEffect(() => {

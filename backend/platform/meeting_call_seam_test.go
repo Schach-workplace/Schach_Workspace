@@ -105,6 +105,7 @@ func TestMeetingCallStartsThroughCallLifecycle(t *testing.T) {
 	// once linked to that running occurrence, another occurrence gets 409.
 	roomCall := financeOK(t, f.s, "POST", f.root+"/conversations/"+f.room+"/calls", map[string]any{"kind": "audio", "retryKey": "m4-room"}, f.ownerC)["id"].(string)
 	linked := f.create(f.ownerC, map[string]any{"localStart": wallIn(6*time.Minute, "UTC")})
+	financeOK(t, f.s, "POST", f.root+"/calls/"+roomCall+"/token", map[string]any{"deviceId": aliceDevice}, f.aliceC) // Alice is in it
 	st, reused := start(linked, "video", f.aliceC)
 	if st != 200 || reused["callId"] != roomCall || load(roomCall).Kind != "audio" {
 		t.Fatalf("room call not reused %d %v", st, reused)

@@ -1,21 +1,32 @@
 import { Button } from '@/components/ui/button';
 import * as Dialog from '@/components/ui/dialog';
 import { Phone, PhoneOff, Video } from 'lucide-react';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../data/api';
 import { isCallEventKind } from '../../../shared/communication/events';
 import { browserCapabilities, browserPreflightMessage } from '../../../shared/communication/readiness';
 import { communicationRequest } from './api';
 import { acquireRealtime } from './realtime';
+import { callMovedSource } from './callMoved';
 import type { CallConnection, CallReport, CallSummary } from './CallRoom';
+import { joinCall, type CompanyRequest, type PlacedConnection } from './joinCall';
 import { useWebCallActive } from './callPresence';
 import { startRingtone } from './ringtone';
 import { registerWebDevice } from './webDevice';
 import { webPrejoin } from './callPrejoin';
+import { LOBBY_ANSWER_CODES } from '../../../shared/communication/meetingLobby';
+import type { CallRecordingView } from '../../../shared/communication/callRecording';
+import {
+  joinWithRecordingConsent,
+  recordingApi,
+  RecordingDeclinedError,
+  type ConsentAnswer,
+} from './callRecordingClient';
+import { consentTitle, RecordingConsentContent } from './CallRecordingControls';
 import '../styles/connect-dialogs.css';
 
 // The host is part of the shell; the media stack loads only once answered.
-const CallRoom = lazy(() => import('./CallRoom'));
+const CallRoom = lazy(() => import('./MeetingCallRoom'));
 
 interface Invitation extends CallSummary {
   conversationId: string;
@@ -56,14 +67,30 @@ export default function IncomingCallHost({ company, userId }: { company: string;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ callId: string; message: string }>();
   const [announcement, setAnnouncement] = useState('');
-  const [connection, setConnection] = useState<{ value: CallConnection; name: string }>();
+  const [connection, setConnection] = useState<{
+    value: PlacedConnection;
+    name: string;
+    conversationId?: string;
+  }>();
+  // T044: recording routes, the consent sheet of an answer, and a refetch
+  // counter for the open call's recording status.
+  const recordings = useMemo(() => recordingApi(company), [company]);
+  const [consentAsk, setConsentAsk] = useState<{
+    callId: string;
+    invitation: Invitation;
+    view: CallRecordingView;
+    resolve: (answer: ConsentAnswer) => void;
+  } | null>(null);
+  const [recordingRevision, setRecordingRevision] = useState(0);
   const inCall = useWebCallActive();
   const handled = useRef(new Set<string>());
   const acting = useRef(false);
   const alive = useRef(true);
   const answerButton = useRef<HTMLButtonElement>(null);
   const declineButton = useRef<HTMLButtonElement>(null);
-  const ring = foreground && !inCall && !connection ? invitations[0] : undefined;
+  // The call whose consent sheet is open stays on screen, also while the tab
+  // is hidden: its answer is under way and waits for this decision.
+  const ring = consentAsk ? consentAsk.invitation : foreground && !inCall && !connection ? invitations[0] : undefined;
   const shown = useRef<Invitation | undefined>(undefined);
   const restoreFocus = useRef<HTMLElement | null>(null);
   const roomOpen = useRef(false);
@@ -78,10 +105,16 @@ export default function IncomingCallHost({ company, userId }: { company: string;
   useEffect(() => {
     roomOpen.current = !!connection;
   }, [connection]);
+  const openAsk = useRef(consentAsk);
+  useEffect(() => {
+    openAsk.current = consentAsk;
+  }, [consentAsk]);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
+      // Leaving the workspace answers nothing and leaves nothing waiting.
+      openAsk.current?.resolve('dismissed');
     };
   }, []);
   useEffect(() => {
@@ -179,11 +212,43 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     return stop;
   }, [company, userId, foreground, inCall, connection]);
 
-  const ringingId = ring?.id;
+  // T044: while a call is open, call events of its room refetch the
+  // recording status (the invitation poll above is paused in a call).
+  const inRoom = !!connection;
+  const roomConversation = connection?.conversationId;
+  useEffect(() => {
+    if (!inRoom) return;
+    const bump = () => setRecordingRevision((revision) => revision + 1);
+    const realtime = acquireRealtime(company, userId);
+    const offHint = realtime?.connection.onHint((h) => {
+      if (h.kind === 'refetch_required') bump();
+      else if (
+        h.kind === 'changed' &&
+        isCallEventKind(h.eventKind) &&
+        (!roomConversation || h.conversationId === roomConversation)
+      )
+        bump();
+    });
+    const work = (event: Event) => {
+      const detail = (event as CustomEvent<{ company?: string; user?: string; kind?: string }>).detail;
+      if (detail?.company === company && detail.user === userId && isCallEventKind(detail.kind)) bump();
+    };
+    window.addEventListener('schach-work-event', work);
+    return () => {
+      window.removeEventListener('schach-work-event', work);
+      offHint?.();
+      realtime?.release();
+    };
+  }, [company, userId, inRoom, roomConversation]);
+
+  // An answered call waiting for consent no longer rings.
+  const ringingId = consentAsk ? undefined : ring?.id;
   useEffect(() => {
     if (!ringingId) return;
     return startRingtone();
   }, [ringingId]);
+
+  const request: CompanyRequest = (path, body, method = body === undefined ? 'GET' : 'POST') => communicationRequest(company, path, { method, body });
 
   function settle(invitation: Invitation, message: string) {
     handled.current.add(invitation.id);
@@ -209,10 +274,15 @@ export default function IncomingCallHost({ company, userId }: { company: string;
           method: 'POST',
           body: { deviceId, lifecycleReports: true },
         });
-        const value = await communicationRequest<CallConnection>(
-          company,
-          `/calls/${encodeURIComponent(invitation.id)}/token`,
-          { method: 'POST', body: { deviceId, lifecycleReports: true } },
+        // T042: in a meeting, where the server has the person (the main room
+        // or a breakout room). T044: a recording waiting for this person's
+        // consent is answered on the sheet first; declining keeps them out.
+        const value = await joinWithRecordingConsent(
+          () => joinCall(request, userId, invitation.id, () => alive.current, { lifecycleReports: true }),
+          recordings,
+          invitation.id,
+          (view) =>
+            new Promise<ConsentAnswer>((resolve) => setConsentAsk({ callId: invitation.id, invitation, view, resolve })),
         );
         if (!alive.current) return;
         handled.current.add(invitation.id);
@@ -220,6 +290,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         setConnection({
           value: { ...value, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } },
           name: invitation.conversationName || invitation.callerName,
+          conversationId: invitation.conversationId,
         });
       } else {
         await communicationRequest(company, `/calls/${encodeURIComponent(invitation.id)}/decline`, {
@@ -230,9 +301,15 @@ export default function IncomingCallHost({ company, userId }: { company: string;
       }
     } catch (e) {
       if (!alive.current) return;
-      if (e instanceof ApiError && e.code === 'answered_elsewhere') {
+      if (e instanceof RecordingDeclinedError) {
+        settle(invitation, e.message);
+      } else if (e instanceof ApiError && e.code === 'answered_elsewhere') {
         settle(invitation, `The call from ${invitation.callerName} was answered on another device.`);
-      } else if (e instanceof ApiError && GONE.includes(e.status)) {
+      } else if (e instanceof ApiError && LOBBY_ANSWER_CODES.includes(e.code ?? '')) {
+        // T038: a meeting's call; the server says why the person is not in yet.
+        settle(invitation, e.message);
+      } else if (e instanceof ApiError && GONE.includes(e.status) && e.code !== 'call_full') {
+        // A full call (T041.03) is still on: it keeps ringing and says why.
         settle(invitation, `The call from ${invitation.callerName} is no longer available.`);
       } else {
         setFailure({
@@ -241,6 +318,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         });
       }
     } finally {
+      setConsentAsk(null);
       acting.current = false;
       if (alive.current) setBusy(false);
     }
@@ -262,10 +340,36 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         <Suspense fallback={<p className="sr-only">Connecting to the call…</p>}>
           <CallRoom
             connection={connection.value}
+            request={request}
+            company={company}
             name={connection.name}
             userId={userId}
             onClose={() => setConnection(undefined)}
             report={reportCall}
+            moved={callMovedSource(company, userId)}
+            // T039: a fresh token for this device when the server refuses the
+            // one in use (a host restricted the person after it was issued).
+            // In a meeting, MeetingCallRoom asks for wherever the person is.
+            rejoin={() =>
+              communicationRequest<CallConnection>(company, `/calls/${encodeURIComponent(connection.value.call.id)}/token`, {
+                method: 'POST',
+                body: { deviceId: connection.value.deviceId, lifecycleReports: true },
+              }).catch((e: unknown) => {
+                // The call screen closes; the reason is announced here.
+                if (alive.current) setAnnouncement(e instanceof Error ? e.message : 'The call could not be joined again.');
+                throw e;
+              })
+            }
+            renew={(id, body) =>
+              communicationRequest<CallConnection>(company, `/calls/${encodeURIComponent(id)}/renew`, {
+                method: 'POST',
+                body,
+              })
+            }
+            onRefused={(e) => setAnnouncement(e instanceof Error ? e.message : 'The call could not be joined again.')}
+            joinBody={{ lifecycleReports: true }}
+            recording={{ api: recordings, revision: recordingRevision }}
+            captions={{ company, revision: recordingRevision }}
             endCall={(call) =>
               communicationRequest(company, `/calls/${encodeURIComponent(call.id)}/end`, {
                 method: 'POST',
@@ -322,6 +426,12 @@ export default function IncomingCallHost({ company, userId }: { company: string;
                   {failure.message}
                 </p>
               )}
+              {consentAsk?.callId === ring.id ? (
+                <section aria-labelledby="connect-incoming-recording" className="connect-recording-consent">
+                  <h3 id="connect-incoming-recording">{consentTitle(consentAsk.view)}</h3>
+                  <RecordingConsentContent joining onDecide={(decision) => consentAsk.resolve(decision)} />
+                </section>
+              ) : (
               <div className="connect-incoming-actions">
                 <Button
                   ref={declineButton}
@@ -346,6 +456,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
                   {`Answer ${kindWord(ring)} call`}
                 </Button>
               </div>
+              )}
             </Dialog.DialogSurface>
           </Dialog.DialogPortal>
         </Dialog.Dialog>

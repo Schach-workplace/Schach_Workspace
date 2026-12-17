@@ -1,7 +1,9 @@
+import { attributedAuthor, automatedLabel } from "../../shared/communication/attribution";
 import { ChatCallControls, ConversationTools, connectStyle, conversationType } from "./ConnectPresentation";
 import type { CallKind } from "./Calls";
 import { randomUUID } from "expo-crypto";
 import { startChatCall, supportsNativeCalls } from "./CallRuntime";
+import { useRecordingConsentPrompt } from "./RecordingConsent";
 import ChatCallHistory, { chatEntries, isChatCall, type ChatCall, type ChatEntry } from "./ChatCallHistory";
 import { conversationParticipantNames } from "../../shared/communication/identity";
 import {
@@ -97,6 +99,8 @@ import { captureOwner, chatCaptureScope } from "./capture";
 import ChatPicture from "./ChatPicture";
 import Publication from "./PublicationSheet";
 import LinkedWork from "./LinkedWork";
+import RoomAutomations from "./RoomAutomations";
+import MeetingRecap from "./MeetingRecap";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";
 import RichText from "./RichText";
@@ -113,12 +117,15 @@ import {
 import { messageMentionTargets, messagePreview } from "../../shared/communication/richText";
 import type { MessageLinkTarget } from "../../shared/communication/messageLink";
 import ChannelDetails from "./ChannelDetails";
+import CallRecordings from "./CallRecordings";
+import CallTranscripts from "./CallTranscripts";
 import {
   CHANNEL_TYPE_LABELS,
   channelType,
   type NavRoom,
 } from "../../shared/communication/spaces";
 import ConversationExport from "./ConversationExport";
+import KnowledgeTabs, { KnowledgeLinkCards } from "./KnowledgeTabs";
 import { ConversationActivity } from "./presence";
 import { copy as copyStyle } from "./copy";
 import { offlineStore } from "../../shared/communication/offline";
@@ -143,6 +150,9 @@ function ConversationContent() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [callHistory, setCallHistory] = useState<{ root: string; calls: ChatCall[] }>();
   const [startingCall, setStartingCall] = useState(false);
+  // T044: a recorded call asks for consent in this chat before joining.
+  const recordingConsent = useRecordingConsentPrompt();
+  const [recapCall, setRecapCall] = useState("");
   const callAttempt = useRef<{ root: string; kind: CallKind; retryKey: string } | undefined>(undefined);
   const starting = useRef(false);
   const [members, setMembers] = useState<Member[]>([]);
@@ -155,6 +165,8 @@ function ConversationContent() {
   const [assistance, setAssistance] = useState(false);
   const [search, setSearch] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // T048: the "Files and boards" sheet (a board link opens its board, also of another readable room).
+  const [knowledge, setKnowledge] = useState<{ conversationId: string; boardId: string } | null>(null);
   const [publication, setPublication] = useState<Message | null>(null);
   const [conversion, setConversion] = useState<Message | null>(null);
   const [recordSource, setRecordSource] = useState<Message | null>(null);
@@ -1088,7 +1100,7 @@ function ConversationContent() {
     callAttempt.current = attempt;
     try {
       const current = () => alive.current && owner.current.root === root;
-      const connection = await startChatCall(w.company, w.selected, w.device, kind, attempt.retryKey, current);
+      const connection = await startChatCall(w.company, w.selected, w.device, kind, attempt.retryKey, current, recordingConsent.ask);
       if (current()) w.setCall(connection);
       callAttempt.current = undefined;
     } catch (error) {
@@ -1141,6 +1153,7 @@ function ConversationContent() {
                   pathname: "/ai-chat", params: { company: w.company },
                 }) },
                 { title: "Local assistance", open: () => setAssistance(true) },
+                { title: "Files and boards", open: () => setKnowledge({ conversationId: w.selected, boardId: "" }) },
                 ...(canExport ? [{
                   title: "Export messages",
                   open: () => setExporting(true),
@@ -1194,7 +1207,8 @@ function ConversationContent() {
             ])}
           />
         )}
-        {startingCall && <Text accessibilityLiveRegion="polite" style={ui.metadata}>Starting call…</Text>}
+        {startingCall && !recordingConsent.sheet && <Text accessibilityLiveRegion="polite" style={ui.metadata}>Starting call…</Text>}
+        {recordingConsent.sheet}
         {(!!jumpNotice || !!jump) && (
           <Box style={connectStyle.messageRow}>
             <Text accessibilityLiveRegion="polite" style={ui.subtitle}>
@@ -1319,6 +1333,7 @@ function ConversationContent() {
                     call={m}
                     user={w.session?.user.id}
                     onCall={!disabled && !w.call && !startingCall && m.state !== "active" ? () => void callChat(m.kind) : undefined}
+                    onRecap={() => setRecapCall(m.id)}
                   />
                 </Box>
               );
@@ -1339,6 +1354,9 @@ function ConversationContent() {
                     <Box style={connectStyle.messageContent}>
                       <Box style={[connectStyle.messageRow, own && connectStyle.ownRow]}>
                         <Text style={ui.name}>{own ? "You" : name}</Text>
+                        {!!m.automation && !m.removed && (
+                          <Text style={ui.metadata}>{automatedLabel(m.automation)}</Text>
+                        )}
                         <Text style={ui.metadata}>
                           {new Date(m.createdAt).toLocaleTimeString(undefined, {
                             hour: "2-digit",
@@ -1357,7 +1375,7 @@ function ConversationContent() {
                         accessibilityLabel={
                           m.removed
                             ? "Message removed"
-                            : `${own ? "You" : name}: ${
+                            : `${attributedAuthor(own ? "You" : name, m.automation)}: ${
                                 (body === m.body
                                   ? messagePreview(body, { format: m.format, mentions: messageMentionTargets(m, names) }, 1000)
                                   : body) || "Media"
@@ -1412,6 +1430,14 @@ function ConversationContent() {
                           )}
                         </Box>
                       </Pressable>}
+                      {!m.removed && body === m.body && (
+                        <KnowledgeLinkCards
+                          body={m.body}
+                          companyId={w.company}
+                          canOpenConversation={(id) => w.conversations.some((c) => c.id === id)}
+                          onOpenBoard={(target) => setKnowledge(target)}
+                        />
+                      )}
                       {attachments(m)}
                       {own && !m.removed && m.sequence === lastOwnSequence && !!ownReceipt && (
                         <Text
@@ -1582,6 +1608,9 @@ function ConversationContent() {
           )}
         </Sheet>
       )}
+      {!!recapCall && conversation && (
+        <MeetingRecap key={recapCall} call={recapCall} onClose={() => setRecapCall("")} />
+      )}
       {settings && conversation && (
         <Sheet title="Conversation details" onClose={() => setSettings(false)}>
           <LinkedWork
@@ -1592,6 +1621,7 @@ function ConversationContent() {
               openOther(w.selected, id);
             }}
           />
+          {conversation.kind !== "dm" && <RoomAutomations conversation={w.selected} />}
           <ChannelDetails
             conversation={conversation}
             onChanged={async () => {
@@ -1599,6 +1629,10 @@ function ConversationContent() {
               await history();
             }}
           />
+          {/* T044: this room's call recordings (hidden on older servers and when none). */}
+          <CallRecordings company={w.company} conversationId={conversation.id} />
+          {/* T045: this room's caption transcripts. */}
+          <CallTranscripts company={w.company} conversationId={conversation.id} />
           <ChatControls
             conversation={conversation}
             members={members}
@@ -1618,6 +1652,20 @@ function ConversationContent() {
           )}
           {conversation.kind === "dm" && <LastSeenSettings company={w.company} />}
           <RoomNotificationSettings company={w.company} conversationId={conversation.id} />
+        </Sheet>
+      )}
+      {knowledge && (
+        <Sheet
+          title={knowledge.conversationId === w.selected ? "Files and boards" : `Files and boards · ${roomTitle(knowledge.conversationId) ?? "another conversation"}`}
+          onClose={() => setKnowledge(null)}
+        >
+          <KnowledgeTabs
+            key={`${knowledge.conversationId}:${knowledge.boardId}`}
+            companyId={w.company}
+            userId={w.session?.user.id ?? ""}
+            conversationId={knowledge.conversationId}
+            initialBoardId={knowledge.boardId}
+          />
         </Sheet>
       )}
       {search && (
@@ -1801,6 +1849,9 @@ function ConversationContent() {
               setThreadSummary((s) => (!s || s.rootId === next.rootId ? next : s))
             }
           />
+          {!!thread.root.automation && !thread.root.removed && (
+            <Text style={ui.metadata}>{automatedLabel(thread.root.automation)}</Text>
+          )}
           {!!displayBody(thread.root) && <Text style={ui.quote}>{displayBody(thread.root)}</Text>}
           {attachments(thread.root, "thread")}
           <FlatList
@@ -1840,6 +1891,9 @@ function ConversationContent() {
                       <Text style={ui.name}>
                         {own ? "You" : names[m.senderId] ?? "Company member"}
                       </Text>
+                      {!!m.automation && !m.removed && (
+                        <Text style={ui.metadata}>{automatedLabel(m.automation)}</Text>
+                      )}
                       {/* T021/T022: replies share the timeline's message actions. */}
                       {!m.removed && (
                         <Pressable

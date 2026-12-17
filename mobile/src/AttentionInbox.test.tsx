@@ -109,6 +109,8 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
 vi.mock("react-native", () => ({
+  // T056 clientInfo reads Platform.OS through the API client.
+  Platform: { OS: "web" },
   StyleSheet: { create: (x: unknown) => x },
   ScrollView: ({ children }: any) => createElement("div", {}, children),
   Pressable: ({

@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "cohort": "connect_2_0",
   "haltWindowSeconds": 900,
   "expansionWindowSeconds": 86400,
@@ -11,7 +11,12 @@
     "call_setup": [
       "POST /api/companies/{cid}/conversations/{id}/calls",
       "POST /api/companies/{cid}/calls/{call}/token",
-      "POST /api/companies/{cid}/meetings/{mid}/start"
+      "POST /api/companies/{cid}/meetings/{mid}/start",
+      "POST /api/companies/{cid}/conversations/{id}/huddle",
+      "POST /api/companies/{cid}/meetings/{mid}/lobby/join",
+      "POST /api/companies/{cid}/meetings/{mid}/occurrences/{oid}/breakouts/token",
+      "POST /api/meeting-guest/call/token",
+      "POST /api/meeting-guest/breakouts/token"
     ],
     "search": ["GET /api/companies/{cid}/connect/v2/search/messages"],
     "v2_connect": ["GET /api/companies/{cid}/connect/v2/stream"]

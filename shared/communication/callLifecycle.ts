@@ -49,6 +49,9 @@ export const CALL_GONE_CODES: readonly string[] = [
   "call_ended",
   "call_expired",
   "stale_reservation",
+  // T033: the reservation moved to another device, or its reconnect grace ran out.
+  "handed_off",
+  "reconnect_expired",
 ];
 
 export interface CallLifecycleFields {
@@ -260,7 +263,10 @@ export function bindCallLifecycleRoom(
     clear();
     timer = setTimeout(() => {
       timer = undefined;
-      if (reporter.state === undefined || reporter.state === "signaling") {
+      // "reconnecting": a renewed connection (T033) of a device that sends and
+      // receives nothing (muted, listen-only) is back too; without a report
+      // the server would end its participation.
+      if (reporter.state === undefined || reporter.state === "signaling" || reporter.state === "reconnecting") {
         listenOnly = true;
         void reporter.report("media_active", "listen_only");
       }

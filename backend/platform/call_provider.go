@@ -22,6 +22,9 @@ type liveKitClaims struct {
 	JWTID     string         `json:"jti"`
 	Metadata  string         `json:"metadata"`
 	Video     map[string]any `json:"video"`
+	// Name is the participant's display name (T037: a guest's, labelled
+	// "(guest)"); member grants leave it empty.
+	Name string `json:"name,omitempty"`
 }
 
 func signCallToken(claims liveKitClaims, secret string) (string, error) {
@@ -77,7 +80,11 @@ func parseCallToken(token, secret, issuer string) (liveKitClaims, error) {
 	return claims, nil
 }
 func (s *Server) liveKitAdmin(ctx context.Context, operation string, body map[string]string) error {
-	_, e := s.liveKitRoomService(ctx, operation, body)
+	fields := make(map[string]any, len(body))
+	for k, v := range body {
+		fields[k] = v
+	}
+	_, e := s.liveKitRoomService(ctx, operation, fields)
 	return e
 }
 
@@ -85,20 +92,26 @@ func (s *Server) liveKitAdmin(ctx context.Context, operation string, body map[st
 // holds in a room. A room the provider does not know is empty. Any other
 // failure is returned so callers never infer emptiness from an outage.
 func (s *Server) liveKitRoomOccupancy(ctx context.Context, room string) (int, error) {
-	data, e := s.liveKitRoomService(ctx, "ListParticipants", map[string]string{"room": room})
+	listed, e := s.liveKitRoomParticipants(ctx, room)
+	return liveKitHumanCount(listed), e
+}
+
+// liveKitRoomParticipants lists a room's participants, with the same rules.
+func (s *Server) liveKitRoomParticipants(ctx context.Context, room string) ([]liveKitParticipant, error) {
+	data, e := s.liveKitRoomService(ctx, "ListParticipants", map[string]any{"room": room})
 	if e != nil {
-		return 0, e
+		return nil, e
 	}
 	if len(data) == 0 {
-		return 0, nil
+		return nil, nil
 	}
 	var listed struct {
 		Participants []liveKitParticipant `json:"participants"`
 	}
 	if e := json.Unmarshal(data, &listed); e != nil {
-		return 0, errors.New("call provider occupancy unreadable")
+		return nil, errors.New("call provider occupancy unreadable")
 	}
-	return liveKitHumanCount(listed.Participants), nil
+	return listed.Participants, nil
 }
 
 // liveKitParticipant is the part of a provider ParticipantInfo occupancy
@@ -132,7 +145,7 @@ func liveKitHumanCount(participants []liveKitParticipant) int {
 
 // liveKitRoomService calls a server-only Twirp RoomService operation and
 // returns its response body; a provider not_found answer yields an empty body.
-func (s *Server) liveKitRoomService(ctx context.Context, operation string, body map[string]string) ([]byte, error) {
+func (s *Server) liveKitRoomService(ctx context.Context, operation string, body map[string]any) ([]byte, error) {
 	target, e := url.Parse(s.opts.LiveKitURL)
 	if e != nil {
 		return nil, e
@@ -140,7 +153,7 @@ func (s *Server) liveKitRoomService(ctx context.Context, operation string, body 
 	target.Path = "/twirp/livekit.RoomService/" + operation
 	grants := map[string]any{"room": body["room"]}
 	switch operation {
-	case "RemoveParticipant", "ListParticipants":
+	case "RemoveParticipant", "ListParticipants", "UpdateParticipant": // UpdateParticipant: T039 moderation.
 		grants["roomAdmin"] = true
 	case "DeleteRoom":
 		grants["roomCreate"] = true // Required by LiveKit; server-only, never a participant token.

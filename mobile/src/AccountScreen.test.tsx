@@ -51,6 +51,8 @@ it("shows enabled authenticator status and requires credentials before allowing 
   }
 });
 vi.mock("react-native", () => ({
+  // T056 clientInfo reads Platform.OS through the API client.
+  Platform: { OS: "web" },
   StyleSheet: { create: (value: unknown) => value },
   View: ({ children }: any) => createElement("div", {}, children),
   Pressable: ({ accessibilityLabel, onPress, children }: any) =>

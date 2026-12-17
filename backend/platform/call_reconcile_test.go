@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,19 +20,54 @@ const testLiveKitKey = "test"
 const testLiveKitSecret = "01234567890123456789012345678901"
 const liveKitWebhookPath = "/api/internal/connect/livekit/webhook"
 
-// fakeLiveKit is a RoomService double that reports a configurable occupancy.
+// fakeLiveKit is a RoomService double that reports a configurable occupancy
+// and records participant removals (T033).
 type fakeLiveKit struct {
 	server       *httptest.Server
 	participants atomic.Int64
 	fail         atomic.Bool
 	lists        atomic.Int64
+	removedMu    sync.Mutex
+	removed      []string
+	// identities, when set, are the people the provider lists.
+	identities atomic.Pointer[[]string]
+}
+
+// removals returns the identities removed so far, in order.
+func (f *fakeLiveKit) removals() []string {
+	f.removedMu.Lock()
+	defer f.removedMu.Unlock()
+	return append([]string(nil), f.removed...)
 }
 
 func newFakeLiveKit(t *testing.T) *fakeLiveKit {
 	t.Helper()
 	f := &fakeLiveKit{}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/twirp/livekit.RoomService/ListParticipants" || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			http.Error(w, "unexpected provider call", 400)
+			return
+		}
+		if r.URL.Path == "/twirp/livekit.RoomService/RemoveParticipant" {
+			if f.fail.Load() {
+				http.Error(w, "provider down", 503)
+				return
+			}
+			var body struct {
+				Room     string `json:"room"`
+				Identity string `json:"identity"`
+			}
+			if e := json.NewDecoder(r.Body).Decode(&body); e != nil || body.Room == "" || body.Identity == "" {
+				http.Error(w, "bad removal", 400)
+				return
+			}
+			f.removedMu.Lock()
+			f.removed = append(f.removed, body.Identity)
+			f.removedMu.Unlock()
+			_, _ = w.Write([]byte("{}"))
+			return
+		}
+		if r.URL.Path != "/twirp/livekit.RoomService/ListParticipants" {
 			http.Error(w, "unexpected provider call", 400)
 			return
 		}
@@ -43,6 +79,12 @@ func newFakeLiveKit(t *testing.T) *fakeLiveKit {
 		participants := []map[string]string{}
 		for i := int64(0); i < f.participants.Load(); i++ {
 			participants = append(participants, map[string]string{"identity": fmt.Sprint("participant-", i)})
+		}
+		if named := f.identities.Load(); named != nil {
+			participants = participants[:0]
+			for _, identity := range *named {
+				participants = append(participants, map[string]string{"identity": identity})
+			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"participants": participants})
 	}))

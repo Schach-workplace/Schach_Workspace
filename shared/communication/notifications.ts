@@ -25,6 +25,8 @@ export const NOTIFICATION_REASONS = [
   "call",
   // T036: a reminder of a meeting occurrence the person is invited to.
   "meeting_reminder",
+  // T038: someone waits in the lobby of a meeting the person hosts.
+  "meeting_lobby",
 ] as const;
 export type NotificationReason = (typeof NOTIFICATION_REASONS)[number];
 
@@ -35,9 +37,11 @@ export interface NotificationItem {
   reason: NotificationReason;
   messageId?: string;
   threadRootId?: string;
-  /** T036: a meeting reminder names its meeting and occurrence. */
+  /** T036/T038: a meeting reminder or lobby notice names its meeting and occurrence. */
   meetingId?: string;
   occurrenceId?: string;
+  /** T050: a workflow posted the message. */
+  automated?: boolean;
   createdAt: string;
   read: boolean;
 }
@@ -104,7 +108,12 @@ export const reasonLabels: Record<NotificationReason, string> = {
   message: "New message",
   call: "Called",
   meeting_reminder: "Meeting reminder",
+  meeting_lobby: "Waiting in your meeting lobby",
 };
+
+/** The reason to show for one item; an automated message always says so. */
+export const itemReason = (item: Pick<NotificationItem, "reason" | "automated">): string =>
+  item.automated ? `${reasonLabels[item.reason]} · Automated` : reasonLabels[item.reason];
 
 const text = (v: unknown, max = 200): v is string =>
   typeof v === "string" && v.length > 0 && v.length <= max;
@@ -126,6 +135,7 @@ function parseItem(raw: unknown): NotificationItem | null {
   if (text(v.threadRootId)) item.threadRootId = v.threadRootId;
   if (text(v.meetingId, 80)) item.meetingId = v.meetingId;
   if (text(v.occurrenceId, 80)) item.occurrenceId = v.occurrenceId;
+  if (v.automated === true) item.automated = true;
   return item;
 }
 

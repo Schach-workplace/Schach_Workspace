@@ -100,7 +100,7 @@ func nativePushData(hint PushHint) (map[string]string, string) {
 	if hint.CallID != "" {
 		return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID, "callId": hint.CallID}, hint.CallID
 	}
-	if hint.alertKind == "meeting_reminder" {
+	if hint.alertKind == "meeting_reminder" || hint.alertKind == "meeting_lobby" {
 		// T036: a reminder collapses only with itself, never with the room.
 		return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID}, hint.EventID
 	}
@@ -113,10 +113,14 @@ func nativePushTitle(hint PushHint) string {
 	switch hint.alertKind {
 	case "message_created":
 		return "New chat message"
+	case "message_automated":
+		return "New automated chat message"
 	case "message_mention":
 		return "Mentioned in chat"
 	case "meeting_reminder":
 		return "Meeting reminder"
+	case "meeting_lobby":
+		return "Someone is waiting in your meeting lobby"
 	case "thread_reply":
 		return "New reply in a thread you follow"
 	case "call_missed":
@@ -159,6 +163,11 @@ func nativePushTitle(hint PushHint) string {
 }
 
 func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevice, hint PushHint) error {
+	// T030: a ring-stop hint exists only as a native data message; it never
+	// becomes a visible alert on any other device.
+	if hint.callCancel != "" && !nativeCallDevice(device) {
+		return ErrPushExpired
+	}
 	data, collapse := nativePushData(hint)
 	alert := map[string]string{"title": nativePushTitle(hint), "body": "Open Workspace for details."}
 	var target, bearer string
@@ -195,6 +204,10 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 			android["ttl"] = fmt.Sprintf("%ds", max(0, int(time.Until(expiration).Seconds())))
 		}
 		payload = map[string]any{"message": map[string]any{"token": device.PushToken, "notification": alert, "data": data, "android": android}}
+		// T030: a build with the native call bridge gets a data message only.
+		if message := nativeCallFCMMessage(device, hint, expiration); message != nil {
+			payload = map[string]any{"message": message}
+		}
 	case "apns":
 		if p.APNSKey == nil {
 			return errors.New("APNs delivery is not configured")

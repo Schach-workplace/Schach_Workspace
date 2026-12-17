@@ -75,6 +75,8 @@ export interface CallMediaState {
   failure: string;
   /** Non-blocking notice (weak link, camera could not start). */
   notice: string;
+  /** T041.02: the remote video cap in force, for the stage's degraded mode. */
+  videoCap?: RemoteVideoCap;
 }
 
 export interface CallMediaOptions {
@@ -151,7 +153,7 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
   let sampling = false;
 
   const emit = () => {
-    if (!stopped) options.onState({ ...state, notice: state.failure ? "" : remoteVideoNotice(cap) || cameraNotice });
+    if (!stopped) options.onState({ ...state, videoCap: cap, notice: state.failure ? "" : remoteVideoNotice(cap) || cameraNotice });
   };
   const remotePublications = () => each(room.remoteParticipants).flatMap((p) => each(p.trackPublications));
   const applyCap = (publication: MediaPublicationLike) => {

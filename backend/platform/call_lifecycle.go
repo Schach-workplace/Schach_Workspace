@@ -168,6 +168,10 @@ type CommunicationCallParticipant struct {
 	ProviderLeftAt   *time.Time
 	CreatedAt        time.Time `gorm:"not null"`
 	UpdatedAt        time.Time `gorm:"not null"`
+
+	// T033: the active-device fence. It moves on every new reservation,
+	// takeover and handoff; grants carry the epoch they were issued under.
+	DeviceEpoch int64 `gorm:"not null;default:0"`
 }
 
 // CommunicationCallParticipantEvent is the append-only participant history
@@ -198,8 +202,8 @@ func staleReservation() error {
 }
 
 // participantHistory appends one history row. Past callParticipantHistoryCap
-// rows for the person in the call, only reservations and terminal changes are
-// still recorded, and past callParticipantHistoryMax those replace the oldest
+// rows for the person in the call, only reservations (handoffs too) and
+// terminal changes are still recorded, and past callParticipantHistoryMax those replace the oldest
 // rows after the first callParticipantHistoryHead. A flapping network or
 // repeated answer/leave cycles cannot grow the table without bound.
 func participantHistory(tx *gorm.DB, p CommunicationCallParticipant, event, from, reason, source string, now time.Time) error {
@@ -207,7 +211,7 @@ func participantHistory(tx *gorm.DB, p CommunicationCallParticipant, event, from
 	if e := tx.Model(&CommunicationCallParticipantEvent{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).Count(&n).Error; e != nil {
 		return e
 	}
-	if !in(event, "accepted", participantLeft, participantDeclined, participantMissed, participantKicked) {
+	if !in(event, "accepted", "handoff", participantLeft, participantDeclined, participantMissed, participantKicked) {
 		if n >= callParticipantHistoryCap {
 			return nil
 		}
@@ -398,6 +402,14 @@ func finishCall(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, 
 	if e := enqueueCallJob(tx, *call, "DeleteRoom", ""); e != nil {
 		return false, e
 	}
+	// T044: the call's recording stops (or its request fails) in this commit.
+	if e := stopCallRecordingsLocked(tx, scope, *call, source, now); e != nil {
+		return false, e
+	}
+	// T045: so do its captions; the transcript becomes readable.
+	if e := endCallCaptionsLocked(tx, scope, *call, source, now); e != nil {
+		return false, e
+	}
 	var rows []CommunicationCallParticipant
 	if e := tx.Where("call_id=?", call.ID).Order("user_id").Find(&rows).Error; e != nil {
 		return false, e
@@ -410,6 +422,12 @@ func finishCall(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, 
 		if _, e := moveParticipant(tx, &rows[i], to, "", reason, source, now); e != nil {
 			return false, e
 		}
+	}
+	// T042: a call's breakout rooms close with it (every end of a call comes
+	// through here). A path with a person or a more precise reason closes them
+	// first; closing is idempotent.
+	if e := closeBreakoutsForCall(tx, call.CompanyID, call.ID, breakoutReasonCallEnded, breakoutSystemActor, now); e != nil {
+		return false, e
 	}
 	kind := "call_ended"
 	if phase == callPhaseMissed {
@@ -424,7 +442,10 @@ func finishCall(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, 
 // a call nobody is present in any more ends deterministically: cancelled when
 // nobody else ever answered, ended (last_leave) otherwise. Provider events
 // pass allowEnd=false: only explicit leaves, the participant expiry sweeper or
-// the occupancy reconciliation end a call. It returns the event kind to append
+// the occupancy reconciliation end a call. A meeting's call (meetingCallBinding)
+// nobody else answered is ended, not cancelled, and while guests are in it the
+// last member's leave does not end it: T037's alone rule (a member may come
+// back within guestAloneWindow) and the occupancy reconciliation do. It returns the event kind to append
 // to the room ("" for none): only the first time the call becomes active.
 // Reconnect flips change the phase silently; clients read it with the call.
 func settleCallPhase(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, allowEnd bool, source string, now time.Time) (string, error) {
@@ -452,11 +473,31 @@ func settleCallPhase(tx *gorm.DB, scope *conversationScope, call *CommunicationC
 		}
 	}
 	if allowEnd && present == 0 && reserved {
+		_, meeting, e := meetingCallBinding(tx, call.CompanyID, call.ID)
+		if e != nil {
+			return "", e
+		}
+		guests := int64(0)
+		if meeting {
+			if guests, e = meetingGuestsInCall(tx, call.ID); e != nil {
+				return "", e
+			}
+			// T042: everyone may be in the call's breakout rooms, which
+			// leaves the main room empty. The call goes on; the occupancy
+			// reconciliation (RunCallOccupancy, breakoutOccupancy) ends it
+			// once the provider has nobody in any of its rooms.
+			if guests == 0 {
+				if guests, e = breakoutPeopleInRooms(tx, call.CompanyID, call.ID); e != nil {
+					return "", e
+				}
+			}
+		}
 		phase, reason := callPhaseEnded, "last_leave"
-		if call.AnsweredAt == nil {
+		// T034: a session is never "cancelled": nobody was rung.
+		if call.AnsweredAt == nil && !callSession(*call) && !meeting {
 			phase, reason = callPhaseCancelled, "caller_left"
 		}
-		if callPhaseTransitionAllowed(current, phase) {
+		if guests == 0 && callPhaseTransitionAllowed(current, phase) {
 			_, e := finishCall(tx, scope, call, phase, reason, source, now)
 			return "", e
 		}
@@ -540,7 +581,12 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 		takeover = true
 	}
 	if !creator && phase == callPhaseRinging && callRingRemaining(*call, now) <= 0 {
-		return nil, "", callExpired()
+		// A meeting's call does not expire: people join it late.
+		if _, bound, e := meetingCallBinding(tx, call.CompanyID, call.ID); e != nil {
+			return nil, "", e
+		} else if !bound {
+			return nil, "", callExpired()
+		}
 	}
 	previous := ""
 	if found {
@@ -552,31 +598,19 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 	if live && p.DeviceID != "" && p.DeviceID != device.ID {
 		// The released device's transport ends in this commit (one device per
 		// person); its provider participant is removed by the durable job.
-		var old []CommunicationCallGrant
-		if e := tx.Where("company_id=? AND call_id=? AND user_id=? AND device_id=? AND active=?", a.CompanyID, call.ID, a.UserID, p.DeviceID, true).Order("id").Find(&old).Error; e != nil {
+		if _, e := closeDeviceGrants(tx, *call, a.UserID, p.DeviceID); e != nil {
 			return nil, "", e
-		}
-		for _, g := range old {
-			if e := tx.Model(&CommunicationCallGrant{}).Where("id=?", g.ID).Update("active", false).Error; e != nil {
-				return nil, "", e
-			}
-			if e := enqueueCallJob(tx, *call, "RemoveParticipant", g.Identity); e != nil {
-				return nil, "", e
-			}
 		}
 	}
 	if !found {
 		p = CommunicationCallParticipant{CallID: call.ID, UserID: a.UserID, CompanyID: a.CompanyID, ConversationID: call.ConversationID, CreatedAt: now}
 	}
-	p.State, p.Reason = participantAccepted, ""
+	reason := ""
 	if takeover {
-		p.Reason = "takeover"
+		reason = "takeover"
 	}
-	p.DeviceID, p.ReservationID, p.ReservationEpoch, p.ReportSeq = device.ID, newID("rsv"), a.Epoch, 0
-	p.ReservedAt, p.SignalingAt, p.MediaActiveAt, p.FirstAudioAt, p.FirstVideoAt, p.LeftAt = &now, nil, nil, nil, nil, nil
-	p.LifecycleReports, p.ClientReportAt, p.ProviderEventAt, p.ProviderSID, p.ProviderJoinedMs = reports, nil, 0, "", 0
-	p.ProviderLeftFrom, p.ProviderLeftAt = "", nil
-	p.UpdatedAt = now
+	// T033: the one way a reservation is created (also by a handoff).
+	assignCallReservation(&p, device, a.Epoch, reason, reports, now)
 	if found {
 		p.Version++
 		if e := tx.Save(&p).Error; e != nil {
@@ -595,8 +629,16 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 	if creator {
 		action = "connect_call_joined"
 	}
+	if callSession(*call) {
+		action = "connect_huddle_joined"
+	}
 	if e := connectAudit(tx, a.CompanyID, a.UserID, "call:"+call.ID, action, map[string]any{"state": previous, "takeover": takeover}, map[string]any{"state": participantAccepted, "deviceId": device.ID}); e != nil {
 		return nil, "", e
+	}
+	if callSession(*call) {
+		// T034: joining a huddle or voice room rings and answers nobody; the
+		// room hears the roster change (call_session_changed, room audience).
+		return &p, eventCallSessionChanged, nil
 	}
 	if creator {
 		return &p, "", nil
@@ -630,7 +672,9 @@ func markParticipantSignaling(tx *gorm.DB, grant CommunicationCallGrant, source 
 	} else if e != nil {
 		return e
 	}
-	if p.DeviceID != grant.DeviceID {
+	// T033: a closed grant or one from an older device epoch (renewed,
+	// handed off) never moves the current reservation.
+	if !grant.Active || !callGrantCurrent(p, grant) {
 		return nil
 	}
 	_, e := recordSignaling(tx, &p, "", source, now)
@@ -663,7 +707,12 @@ func releaseParticipantForGrant(tx *gorm.DB, grant CommunicationCallGrant, reaso
 	} else if e != nil {
 		return e
 	}
-	if p.DeviceID != grant.DeviceID {
+	// One fence (T033 and T034): the grant releases only the reservation it was
+	// issued for. A grant of an older device epoch (the device left and answered
+	// again, or the call was handed off) or of an older room epoch (the person
+	// was re-added and joined again) is denied by its epoch alone and must not
+	// end the fresh reservation.
+	if !callGrantCurrent(p, grant) || p.ReservationEpoch != grant.MemberEpoch {
 		return nil
 	}
 	_, e := moveParticipant(tx, &p, participantLeft, "", reason, "server", now)
@@ -677,6 +726,7 @@ func participantView(p CommunicationCallParticipant, self bool) map[string]any {
 		"signalingAt": p.SignalingAt, "mediaActiveAt": p.MediaActiveAt, "firstAudioAt": p.FirstAudioAt, "firstVideoAt": p.FirstVideoAt, "leftAt": p.LeftAt}
 	if self {
 		out["deviceId"], out["reservationId"] = p.DeviceID, p.ReservationID
+		out["deviceEpoch"] = p.DeviceEpoch // T033
 	}
 	return out
 }
@@ -703,11 +753,19 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		DeviceID         string `json:"deviceId"`
 		LifecycleReports bool   `json:"lifecycleReports"`
+		// T043: the client knows stages (see callToken).
+		Stage bool `json:"stage"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
+	release, e := s.enterCallRoom(w, r, call.CompanyID, call.ConversationID, call.Stage)
+	if e != nil {
+		return e
+	}
+	defer release()
 	var participant *CommunicationCallParticipant
+	var admission error
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -719,19 +777,41 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
+		// T038: nobody answers a meeting's call from its lobby: the same gate
+		// as the token path, before the reservation is taken.
+		if pending, e := meetingCallAdmission(tx, a, call, s.callCapacity(), s.meetingNow()); e != nil {
+			return e
+		} else if pending != nil {
+			admission = pending
+			return nil
+		}
+		var stage ConnectStageParticipant
 		now := time.Now().UTC()
+		// T043: the stage role, registration and audience cap come first, so
+		// the T041 seat check below knows whether this person speaks.
+		if call.State == "active" {
+			if stage, e = admitToStage(tx, a, call, device.ID, input.Stage, now); e != nil {
+				return e
+			}
+		}
+		if e := s.requireCallSeat(tx, call, callSeat{UserID: a.UserID}, now); e != nil {
+			return e
+		}
 		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, now)
 		if e != nil {
 			return e
 		}
 		participant = p
-		if kind != "" {
-			return appendCommunicationEventFor(tx, a, kind, call.ID, a.UserID)
+		if kind = stageRosterEvent(call, stage, a.Epoch, kind); kind != "" {
+			return appendCallEvent(tx, a, kind, call.ID)
 		}
 		return nil
 	})
 	if e != nil {
 		return e
+	}
+	if admission != nil {
+		return admission
 	}
 	return respond(w, 200, map[string]any{"call": call, "participant": participantView(*participant, true)})
 }
@@ -779,6 +859,11 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 			return respond(w, 200, map[string]any{"call": call, "participant": participantView(p, true), "duplicate": false, "ignored": false, "throttled": true})
 		}
 	}
+	release, e := s.enterCallRoom(w, r, call.CompanyID, call.ConversationID, false)
+	if e != nil {
+		return e
+	}
+	defer release()
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if e := participantReportFence(tx, a, &call, &participant, input.DeviceID, input.ReservationID, true); e != nil {
 			return e
@@ -810,14 +895,35 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		if !applied {
 			return nil
 		}
+		// T033.04: media is back on this reservation after a renewal or handoff.
+		if e := noteCallResumed(tx, call, participant, now); e != nil {
+			return e
+		}
 		if failed, e := failCallForConnectivity(tx, a, &call, participant, input.Event, input.Reason, now); e != nil || failed {
 			return e
 		}
 		kind, e := settleCallPhase(tx, a, &call, true, "client", now)
-		if e != nil || kind == "" {
+		if e != nil {
 			return e
 		}
-		return appendCommunicationEventWithCall(tx, a, kind, "", 0, call.ID)
+		if kind != "" {
+			if e := appendCommunicationEventWithCall(tx, a, kind, "", 0, call.ID); e != nil {
+				return e
+			}
+		}
+		// T034: a leave changes a session's roster. The last leave ended it
+		// (call_ended already appended).
+		if callSession(call) && input.Event == "left" && call.State == "active" {
+			if call.Stage {
+				// T043: only a speaker's leave is announced to the room.
+				stage, e := readStageParticipant(tx, call.ID, a.UserID, "")
+				if e != nil || stageRosterEvent(call, stage, a.Epoch, eventCallSessionChanged) == "" {
+					return e
+				}
+			}
+			return appendCallEvent(tx, a, eventCallSessionChanged, call.ID)
+		}
+		return nil
 	})
 	if e != nil {
 		return e
@@ -853,6 +959,11 @@ func participantReportFence(tx *gorm.DB, a *conversationScope, call *Communicati
 		return staleReservation()
 	}
 	if p.DeviceID != deviceID || p.ReservationID != reservationID || p.ReservationEpoch != a.Epoch {
+		// T033: a reservation transferred to another device is a terminal
+		// handed_off answer, not a failure.
+		if p.ReservationID != reservationID {
+			return staleOrHandedOff(tx, call.ID, a.UserID, reservationID)
+		}
 		return staleReservation()
 	}
 	return nil
@@ -919,6 +1030,7 @@ func (s *Server) getCall(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	participants := []map[string]any{}
+	var recording *callRecordingView
 	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -926,9 +1038,22 @@ func (s *Server) getCall(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
 			return missing()
 		}
+		// T044: the pending or running recording (additive field).
+		var e error
+		if recording, e = callRecordingSummary(tx, a, call); e != nil {
+			return e
+		}
 		var rows []CommunicationCallParticipant
 		if e := tx.Where("call_id=?", call.ID).Order("created_at,user_id").Find(&rows).Error; e != nil {
 			return e
+		}
+		if call.Stage {
+			// T043: who listens is not shown; the stage view has the count.
+			stage, e := loadStageView(tx, a, call, time.Now().UTC())
+			if e != nil {
+				return e
+			}
+			rows = stageRoster(rows, stage, a.UserID)
 		}
 		for _, p := range rows {
 			participants = append(participants, participantView(p, p.UserID == a.UserID))
@@ -941,5 +1066,5 @@ func (s *Server) getCall(w http.ResponseWriter, r *http.Request) error {
 	if call.Phase == "" {
 		call.Phase = callPhase(call)
 	}
-	return respond(w, 200, map[string]any{"call": call, "participants": participants})
+	return respond(w, 200, map[string]any{"call": call, "participants": participants, "recording": recording})
 }

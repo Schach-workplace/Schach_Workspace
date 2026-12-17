@@ -249,7 +249,7 @@ export function registerMeetingCases(it: any, expect: any) {
   });
 
   it("explains a room call that belongs to another meeting", () => {
-    expect(meetingErrorText("room_call_busy", "x")).toBe("A call is already in progress in this room.");
+    expect(meetingErrorText("room_call_busy", "x")).toBe("A call is already in progress in this room. Start the meeting from that call, or wait until it ends.");
     expect(meetingNeedsRefresh("room_call_busy")).toBe(false);
   });
 

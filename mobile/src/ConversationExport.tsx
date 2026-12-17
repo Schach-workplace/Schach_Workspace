@@ -1,3 +1,4 @@
+import { automatedLabel } from "../../shared/communication/attribution";
 import { randomUUID } from "expo-crypto";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FlatList } from "react-native";
@@ -189,7 +190,7 @@ export default function ConversationExport({
         }
         renderItem={({ item }) => {
           const body = chatMediaBody(item.body, item) || "Message with attachment";
-          const label = `${formatWorkDate(item.createdAt, timezone)} · ${body.slice(0, 140)}`;
+          const label = [formatWorkDate(item.createdAt, timezone), automatedLabel(item.automation), body.slice(0, 140)].filter(Boolean).join(" · ");
           const checked = Object.hasOwn(selection, item.id);
           return (
             <Checkbox

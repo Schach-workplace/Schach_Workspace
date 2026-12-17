@@ -25,6 +25,11 @@ type PushHint struct {
 	Badge       *int `json:"badge,omitempty"`
 	callExpires time.Time
 	alertKind   string // Selects fixed display copy and is never serialized.
+	// T030: callKind is audio/video for an incoming call; callCancel is the
+	// fixed reason class of a ring-stop hint (RunCallPushCancels). Both only
+	// shape the native data message of a device with a native call bridge.
+	callKind   string
+	callCancel string
 }
 type PushSender interface {
 	Send(context.Context, CommunicationDevice, PushHint) error
@@ -416,9 +421,19 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 			if !eligible {
 				return finishPush(tx, job, token, pushOutcomeDenied)
 			}
+			// T031: an iOS device rung through CallKit (VoIP) gets no second,
+			// ordinary call alert.
+			if voip, e := s.voipRingsDevice(tx, device); e != nil {
+				return e
+			} else if voip {
+				return finishPush(tx, job, token, pushOutcomeSuperseded)
+			}
 			reason = reasonCall
 			alertKind = "incoming_" + call.Kind + "_call"
 			hint.CallID = call.ID
+			// T030: a native bridge rings a video call as video (Telecom call
+			// type, camera prejoin before the answer).
+			hint.callKind = call.Kind
 			hint.callExpires = now.Add(callRingRemaining(call, now))
 		} else if event.Kind == eventMeetingUpdated {
 			// T036: a meeting change syncs clients; it never interrupts.
@@ -432,6 +447,15 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 				return finishPush(tx, job, token, pushOutcomeSuperseded)
 			}
 			reason, alertKind = reasonMeetingReminder, "meeting_reminder"
+		} else if event.Kind == eventMeetingLobby {
+			_, current, e := meetingLobbyNoticeCurrent(tx, job.CompanyID, event.ID, job.UserID)
+			if e != nil {
+				return e
+			}
+			if !current || !scope.can(roomCall) {
+				return finishPush(tx, job, token, pushOutcomeSuperseded)
+			}
+			reason, alertKind = reasonMeetingLobby, "meeting_lobby"
 		} else if event.Kind == "message_created" {
 			if event.MessageID == "" {
 				return finishPush(tx, job, token, pushOutcomeDenied)
@@ -455,6 +479,11 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 				alertKind = "message_mention"
 			case reasonThread:
 				alertKind = "thread_reply"
+			default:
+				// T050: never announce a workflow's message as a person's.
+				if messageAutomations(tx, job.CompanyID, []string{m.ID})[m.ID] != nil {
+					alertKind = "message_automated"
+				}
 			}
 		}
 		if !decideNotification(level, reason).Push {
@@ -464,7 +493,7 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 		// device. A mention or a followed thread reply remains relevant even if
 		// a later ordinary event was retired, and an event the policy kept
 		// silent never makes an older one stale.
-		if alertKind != "message_mention" && alertKind != "thread_reply" && alertKind != "meeting_reminder" && hint.CallID == "" {
+		if alertKind != "message_mention" && alertKind != "thread_reply" && alertKind != "meeting_reminder" && alertKind != "meeting_lobby" && hint.CallID == "" {
 			var newer int64
 			if e := tx.Table("communication_pushes p").Joins("JOIN communication_events ev ON ev.id=p.event_id").Where("p.device_id=? AND p.done=? AND p.outcome NOT IN ? AND p.event_id<>? AND ev.company_id=? AND ev.conversation_id=? AND ev.sequence>?", job.DeviceID, true, []string{pushOutcomePolicy, pushOutcomeDND}, job.EventID, job.CompanyID, event.ConversationID, event.Sequence).Count(&newer).Error; e != nil {
 				return e
@@ -595,7 +624,7 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 			keep = append(keep, job) // The send step reports the missing event.
 			continue
 		}
-		if ev.Kind == "call_started" && ev.CallID != "" || ev.Kind == eventMeetingReminder {
+		if ev.Kind == "call_started" && ev.CallID != "" || ev.Kind == eventMeetingReminder || ev.Kind == eventMeetingLobby {
 			keep = append(keep, job) // T036: a reminder is never collapsed away.
 			continue
 		}

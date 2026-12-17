@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/url"
 	"os"
 	"strconv"
@@ -78,7 +79,16 @@ func ConfigureCommunication(options *Options) error {
 		}
 		options.CallEmptyGrace = time.Duration(n) * time.Second
 	}
+	if e := configureCallCapacity(options); e != nil {
+		return e
+	}
 	if e := configureCallRTC(options); e != nil {
+		return e
+	}
+	if e := configureRecording(options); e != nil {
+		return e
+	}
+	if e := configureCaptions(options); e != nil {
 		return e
 	}
 	if e := configureRealtime(options); e != nil {
@@ -100,6 +110,18 @@ func ConfigureCommunication(options *Options) error {
 		return e
 	}
 	options.WebPush = web
+	voip, e := voipFromEnvironment()
+	if e != nil {
+		return e
+	}
+	options.VoIPSender = voip
+	// T050.04: the optional calendar connector is configured only from the
+	// environment; absent or partial configuration leaves it disabled.
+	calendar, warning := calendarProviderFromEnv(os.Getenv)
+	if warning != "" {
+		slog.Warn(warning)
+	}
+	options.CalendarProvider = calendar
 	return nil
 }
 
@@ -119,6 +141,13 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 	indexes := make(chan struct{})
 	go func() { defer close(indexes); s.buildSearchIndexes(ctx) }()
 	defer func() { <-indexes }()
+	// T050: runs in progress outlive their batch; wait for them as well.
+	defer s.waitWorkflowRuns()
+	// T045: caption capture owns long-lived streams, so it runs as its own
+	// loop until ctx ends instead of as a budgeted job.
+	captions := make(chan struct{})
+	go func() { defer close(captions); s.runCaptionWorker(ctx) }()
+	defer func() { <-captions }()
 	runWorkerJobs(ctx, []workerJob{
 		{"search backfill", second / 2, budget, func(c context.Context) error { return ignore(s.RunSearchBackfillFor(c, searchBackfillTick)) }},
 		{"thread backfill", second / 2, budget, func(c context.Context) error { return ignore(s.RunThreadBackfillFor(c, threadBackfillTick)) }},
@@ -135,16 +164,42 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"scheduled messages", second, budget, func(c context.Context) error { return ignore(s.RunScheduledMessages(c, now(), 100)) }},
 		{"scheduled message purge", minute, budget, func(c context.Context) error { return ignore(s.RunScheduledMessagePurge(c, now())) }},
 		{"meeting reminders", second, budget, func(c context.Context) error { return ignore(s.RunMeetingReminders(c, now())) }},
+		{"meeting guest revocation", second, budget, func(c context.Context) error { return ignore(s.RunMeetingGuestRevocations(c)) }},
+		{"meeting guest presence", second, budget, func(c context.Context) error { return ignore(s.RunMeetingGuestPresence(c, now())) }},
+		{"meeting provider permissions", second, budget, func(c context.Context) error { return ignore(s.RunMeetingProviderOps(c)) }},
+		{"meeting breakouts", second, budget, func(c context.Context) error { return ignore(s.RunMeetingBreakouts(c, now())) }},
 		{"communication push", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationPush(c, now())) }},
+		// T030: ring stops for native Android devices (call_cancel data messages).
+		{"call push cancels", 2 * second, budget, func(c context.Context) error { return ignore(s.RunCallPushCancels(c, now())) }},
+		// T031: VoIP rings and cancels for iPhones (CallKit).
+		{"call voip push", second, budget, func(c context.Context) error { return ignore(s.RunCallVoIPPush(c, now())) }},
 		{"attention push", second, budget, func(c context.Context) error { return ignore(s.RunAttentionPush(c, now())) }},
 		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},
-		{"communication retention", minute, budget, func(c context.Context) error { return ignore(s.RunMessageRetention(c)) }},
+		// T051: one retention job for every kind of Connect content (messages,
+		// files, meeting chat, polls, hands and guest names, webinars,
+		// recordings, board exports, workflow runs), with holds. T039's
+		// moderation notices and T043's webinar housekeeping run with it.
+		{"communication retention", minute, budget, func(c context.Context) error {
+			return errors.Join(ignore(s.RunRetention(c, now())), ignore(s.pruneMeetingModeration(c, now())), ignore(s.RunWebinarHousekeeping(c, now())), ignore(s.pruneMeetingBreakouts(c, now())))
+		}},
 		{"call stats retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallStatsRetention(c, now())) }},
+		{"meeting hand sweep", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingHandSweep(c)) }},
+		{"call transition retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallTransitionRetention(c, now())) }},
+		// T044 recordings and T045 transcripts expire through the T051 retention
+		// job (90 days at most, audited holds keep them).
 		{"communication media cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunMediaCleanup(c)) }},
+		// T044: recorder start and stop, storage of finished outputs (large
+		// files, so a job of its own), and the recording reconciler.
+		{"call recording control", second, 2 * minute, func(c context.Context) error { return ignore(s.RunRecordingControl(c)) }},
+		{"call recording storage", 2 * second, recordingIngestJobDeadline + minute, func(c context.Context) error { return ignore(s.RunRecordingStorage(c)) }},
+		{"call recording reconcile", 5 * second, budget, func(c context.Context) error { return ignore(s.RunRecordingReconcile(c, now())) }},
 		{"communication media reconcile", minute, budget, func(c context.Context) error {
 			_, e := s.RunMediaReconcile(c, time.Now())
 			return e
 		}},
 		{"communication backlog", minute, 10 * time.Second, s.logCommunicationBacklog},
+		// T050.03: workflow triggers (room event cursors) and runs.
+		{"workflow triggers", second, budget, func(c context.Context) error { return ignore(s.RunWorkflowTriggers(c, now(), 100)) }},
+		{"workflow runs", second, budget, func(c context.Context) error { return ignore(s.RunWorkflowRuns(c, now(), 50)) }},
 	})
 }

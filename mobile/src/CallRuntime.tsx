@@ -6,6 +6,7 @@ import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
 import { useWorkspace } from "./Workspace";
 import type { CallKind } from "./Calls";
 import type { PrejoinResult } from "../../shared/communication/callMedia";
+import type { RecordingConsentAsk } from "./callRecordingClient";
 
 // Expo Go does not contain LiveKit's native WebRTC modules. Never evaluate
 // either module there, including when the root active-call host is mounted.
@@ -66,17 +67,31 @@ export async function prejoinNativeCall(kind: CallKind): Promise<PrejoinResult> 
   }
 }
 
-/** Joins an answered call; `checked` is the prejoin result already obtained, so the person is not prompted twice. */
-export async function answerNativeCall(company: string, device: string, id: string, kind: CallKind, checked?: PrejoinResult) {
+/**
+ * Joins an answered call; `checked` is the prejoin result already obtained
+ * before /answer, so the person is not prompted twice (T029) and it never
+ * re-runs after the answer (T030). `isCurrent` is the native answer's own
+ * scope (T030): given, it replaces the read-generation check.
+ */
+export async function answerNativeCall(
+  company: string,
+  device: string,
+  id: string,
+  kind: CallKind,
+  checked?: PrejoinResult,
+  isCurrent?: () => boolean,
+  /** T044: asks for recording consent when the token waits for it. */
+  consent?: RecordingConsentAsk,
+) {
   const { connectNativeCall } = await loadNativeCalls();
   if (!connectNativeCall) throw new Error("This build could not start the call runtime.");
-  return connectNativeCall(company, device, id, kind, checked ?? false);
+  return connectNativeCall(company, device, id, kind, checked ?? false, isCurrent, "token", false, consent);
 }
 
-export async function startChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean) {
+export async function startChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean, consent?: RecordingConsentAsk) {
   const { startNativeChatCall } = await loadNativeCalls();
   if (!startNativeChatCall) throw new Error("This build could not start the call runtime.");
-  return startNativeChatCall(company, conversation, device, kind, retryKey, isCurrent);
+  return startNativeChatCall(company, conversation, device, kind, retryKey, isCurrent, consent);
 }
 const NativeCalls = lazy(loadNativeCalls);
 const NativeActiveCall = lazy(async () => ({

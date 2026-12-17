@@ -30,8 +30,11 @@ vi.mock("./client", () => ({ client: { request: h.request } }));
 vi.mock("./DeadlinePicker", () => ({ default: () => null }));
 // T036 meetings have their own test (MeetingsSection.test.tsx).
 vi.mock("./MeetingsSection", () => ({ default: () => null }));
+vi.mock("./MeetingRecap", () => ({ default: () => null }));
 vi.mock("./shareDocument", () => ({ shareDocument: h.share }));
 vi.mock("react-native", () => ({
+  // T056 clientInfo reads Platform.OS through the API client.
+  Platform: { OS: "web" },
   StyleSheet: { create: (value: unknown) => value },
   Text: ({ children, accessibilityRole }: any) =>
     createElement("span", { role: accessibilityRole }, children),
