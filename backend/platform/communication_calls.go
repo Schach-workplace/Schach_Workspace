@@ -459,7 +459,11 @@ func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 		// End ends it for everyone.
 		phase, reason, action := callPhaseEnded, "ended_for_everyone", "connect_call_ended"
 		before := callPhase(call)
-		if before == callPhaseRinging && call.CreatedBy == a.UserID {
+		_, meeting, e := meetingCallBinding(tx, a.CompanyID, call.ID)
+		if e != nil {
+			return e
+		}
+		if before == callPhaseRinging && call.CreatedBy == a.UserID && !meeting {
 			phase, reason, action = callPhaseCancelled, "caller_cancelled", "connect_call_cancelled"
 		}
 		if _, e := finishCall(tx, a, &call, phase, reason, "server", time.Now().UTC()); e != nil {

@@ -265,7 +265,10 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 	args := append([]any{"active", now.Add(-callRingWindow).Format(time.RFC3339Nano), participantAccepted, now.Add(-callConnectWindow)}, failedArgs...)
 	// T034: a huddle or voice room session rings nobody, so it is never
 	// missed: it ends through RunCallParticipantExpiry when nobody is present.
-	if e := s.db.WithContext(ctx).Where("mode='' AND state=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL) AND "+fresh+" AND "+failed, args...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
+	// A meeting's call (T038 binding) is not missed either: its host may wait
+	// alone or talk with guests, who are no members. It ends when its people
+	// leave, or through RunCallOccupancy once nobody is in it.
+	if e := s.db.WithContext(ctx).Where("mode='' AND NOT "+meetingBoundSQL+" AND state=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL) AND "+fresh+" AND "+failed, args...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
 		return 0, e
 	}
 	count := 0
@@ -289,6 +292,9 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 			}
 			if call.State != "active" {
 				return nil
+			}
+			if _, bound, e := meetingCallBinding(tx, call.CompanyID, call.ID); e != nil || bound {
+				return e // became a meeting's call since the scan
 			}
 			var answered int64
 			if e := tx.Model(&CommunicationCallGrant{}).Where("call_id=? AND user_id<>? AND joined_at IS NOT NULL", call.ID, call.CreatedBy).Count(&answered).Error; e != nil {
@@ -477,7 +483,14 @@ func (s *Server) RunCallParticipantExpiry(ctx context.Context, now time.Time) (i
 const (
 	callOccupancyInterval = 10 * time.Second
 	defaultCallEmptyGrace = 30 * time.Second
+	// meetingCallEmptyGrace: a meeting's call stays open this long with
+	// nobody in it (a host on the way through the prejoin, or reconnecting).
+	meetingCallEmptyGrace = 2 * time.Minute
 )
+
+// meetingBoundSQL is meetingCallBinding as a condition on communication_calls:
+// the call runs for a meeting occurrence.
+const meetingBoundSQL = "EXISTS (SELECT 1 FROM connect_meeting_lobbies ml WHERE ml.company_id=communication_calls.company_id AND ml.call_id=communication_calls.id AND ml.call_id<>'')"
 
 func (s *Server) callEmptyGrace() time.Duration {
 	if s.opts.CallEmptyGrace > 0 {
@@ -491,7 +504,10 @@ func (s *Server) callEmptyGrace() time.Duration {
 // empty room starts a reconnect grace window, and only a room still empty when
 // queried after the grace ends the call. Unknown occupancy (provider
 // unreachable) never ends a call; the row is retried after the interval.
-// Unanswered calls stay with RunMissedCalls.
+// Unanswered calls stay with RunMissedCalls, except a meeting's call: that one
+// is checked from its start, whoever joined it, and closes after
+// meetingCallEmptyGrace without anybody in the room (guests count; a guest
+// left alone is taken out by RunMeetingGuestPresence first).
 func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, error) {
 	if !s.callsConfigured() {
 		return 0, nil
@@ -501,7 +517,7 @@ func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, erro
 	failed, failedArgs := jobFailureFilter(jobCallOccupancy, "communication_calls", now)
 	rows := []CommunicationCall{}
 	// T034: a session counts once anybody joined (its starter is not a caller).
-	if e := s.db.WithContext(ctx).Where("state=? AND (occupancy_checked_at IS NULL OR occupancy_checked_at<=?) AND EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND (g.user_id<>communication_calls.created_by OR communication_calls.mode<>'') AND g.joined_at IS NOT NULL) AND "+failed, append([]any{"active", now.Add(-callOccupancyInterval)}, failedArgs...)...).Order("created_at,id").Limit(50).Find(&rows).Error; e != nil {
+	if e := s.db.WithContext(ctx).Where("state=? AND (occupancy_checked_at IS NULL OR occupancy_checked_at<=?) AND (EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND (g.user_id<>communication_calls.created_by OR communication_calls.mode<>'') AND g.joined_at IS NOT NULL) OR "+meetingBoundSQL+") AND "+failed, append([]any{"active", now.Add(-callOccupancyInterval)}, failedArgs...)...).Order("created_at,id").Limit(50).Find(&rows).Error; e != nil {
 		return 0, e
 	}
 	count := 0
@@ -551,6 +567,11 @@ func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, erro
 				if e := tx.Model(&CommunicationCallGrant{}).Where("call_id=? AND joined_at>?", call.ID, *since).Count(&rejoined).Error; e != nil {
 					return e
 				}
+				if rejoined == 0 {
+					if e := tx.Model(&ConnectMeetingGuestGrant{}).Where("call_id=? AND joined_at>?", call.ID, *since).Count(&rejoined).Error; e != nil {
+						return e
+					}
+				}
 				if rejoined > 0 {
 					since = nil
 				}
@@ -559,7 +580,13 @@ func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, erro
 				updates["empty_since"] = now
 				return tx.Model(&call).Updates(updates).Error
 			}
-			if now.Sub(*since) < grace {
+			wait := grace
+			if _, bound, e := meetingCallBinding(tx, call.CompanyID, call.ID); e != nil {
+				return e
+			} else if bound {
+				wait = max(grace, meetingCallEmptyGrace)
+			}
+			if now.Sub(*since) < wait {
 				return tx.Model(&call).Updates(updates).Error
 			}
 			call.OccupancyCheckedAt = &now
