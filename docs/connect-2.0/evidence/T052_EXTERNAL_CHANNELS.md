@@ -74,7 +74,51 @@ T002 said nothing about them, so the addendum now does. Posted files stay in the
 
 ## Test results
 
-RESULTS_PLACEHOLDER
+| Run | Result |
+|---|---|
+| `go vet ./...` | Clean |
+| `go test -short ./...` (SQLite) | All packages pass except the known `TestIntelligenceVoiceBoundsAndCleanup` (no ffmpeg in the image) |
+| `TestRevocationMatrix` and `TestRevocationMatrixExternal`, not short, SQLite | Pass, 0 unexpected cells |
+| The same two, not short, PostgreSQL 18 | Pass, 0 unexpected cells |
+| All T052 tests, PostgreSQL 18, with migration 103 down, up, down, up | Pass |
+| Upgrade runner on this branch, PostgreSQL 18 | Refuses: `noncontiguous migration version 103` (expected: 84–102 live on other branches) |
+| Upgrade runner on a throwaway copy with 103 renumbered to 84 | Passes twice; online constraints validated; `TestNativeVersionedUpgradeRunner` passes |
+| Web: `tsc --noEmit` and the full vitest suite | Clean; 1163 tests in 163 files pass |
+| Mobile: `tsc --noEmit` and the full vitest suite | Clean; 1249 tests in 141 files pass |
+
+`TestExternalCredentialIsRejectedByEveryOtherRoute` refused an external credential on all 352 other routes, in three forms (cookie, authorization header, cookie next to a valid member session), and allowed exactly the 13 named ones.
+
+**The tests can fail.** Seven rules were removed one at a time in a throwaway copy, and each removal failed at least one test: the credential refusal, the history window, the sponsor check, the upload purge, the admin check, the consent and the labels.
+
+### Revocation matrix: the external guest (PostgreSQL 18)
+
+`TestRevocationMatrixExternal`. Every deny is a real 401 (403 for posting into an announcement channel, 404 for the used link) and carries no content. The latencies use this test's 50 ms recheck; production rechecks every second. `member_routes` covers both tenants.
+
+| external guest / transition | ext_session | ext_read | ext_write | ext_upload | ext_media | ext_socket | ext_download | ext_unposted | ext_invite | member_routes | other_guest | deny latency |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| external / none | allow | allow | allow | allow | allow | allow | allow | allow | deny | deny | allow |  |
+| external / guest_revoked | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | allow | ext_socket 36 ms, ext_download 41 ms |
+| external / guest_left | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | allow | ext_socket 43 ms, ext_download 62 ms |
+| external / other_guest_revoked | allow | allow | allow | allow | allow | allow | allow | allow | deny | deny | deny |  |
+| external / grant_expired | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | allow | ext_socket 60 ms, ext_download 63 ms |
+| external / sponsor_removed_from_room | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | allow | ext_socket 58 ms, ext_download 42 ms |
+| external / sponsor_company_departure | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | allow | ext_socket 107 ms, ext_download 125 ms |
+| external / sponsor_no_longer_admin | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | allow | ext_socket 51 ms, ext_download 41 ms |
+| external / sponsor_suspended | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | allow | ext_socket 49 ms, ext_download 62 ms |
+| external / sponsor_logout | allow | allow | allow | allow | allow | allow | allow | allow | deny | deny | allow |  |
+| external / channel_archived | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | ext_socket 36 ms, ext_download 62 ms |
+| external / channel_reopened | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | ext_socket 84 ms, ext_download 61 ms |
+| external / announcement | allow | allow | deny | deny | allow | allow | allow | allow | deny | deny | allow |  |
+| external / feature_off | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | ext_socket 77 ms, ext_download 97 ms |
+
+### Revocation matrix: members
+
+`TestRevocationMatrix` has two new columns, checked in every member and admin row:
+
+- **`external_access`** (the guest list) follows current access to the room, like `meeting_read`.
+- **`external_revoke`** is allowed only while the actor is a company admin and a member of the room. It denies in every `member` row, and for an admin after a demotion, a departure, a suspension, a removal, a ban, and after leaving or being unbanned from a public channel. A refused revoke is checked to have left the guest untouched.
+
+Denies in both must be 401, 403 or 404. `cross_tenant` also probes the guest list, inviting, revoking and the flag, from another company and under both company paths.
 
 ## QA and E2E mapping
 
