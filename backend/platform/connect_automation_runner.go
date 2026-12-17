@@ -489,8 +489,8 @@ func (s *Server) RunWorkflowRuns(ctx context.Context, now time.Time, limit int) 
 func (s *Server) waitWorkflowRuns() { s.automation.pool.running.Wait() }
 
 // startWorkflowRuns claims as many due runs as there are free slots and
-// starts each in its own goroutine. done never blocks a run: its buffer holds
-// every run the pool can have in progress.
+// starts each in its own goroutine. Each reports its result on done, or drops
+// it when ctx has ended and nobody reads done any more.
 func (s *Server) startWorkflowRuns(ctx context.Context, now time.Time, limit int, done chan<- error) (int, error) {
 	pool := s.automation.pool
 	free := 0
@@ -506,7 +506,9 @@ func (s *Server) startWorkflowRuns(ctx context.Context, now time.Time, limit int
 		return 0, nil
 	}
 	token := newID("lease")
+	spent := s.failSpentRuns(ctx, now)
 	ids, e := s.claimWorkflowRuns(ctx, token, now, free)
+	e = errors.Join(spent, e)
 	for range free - len(ids) {
 		<-pool.slots
 	}
@@ -516,14 +518,18 @@ func (s *Server) startWorkflowRuns(ctx context.Context, now time.Time, limit int
 			var failure error
 			defer func() {
 				// A panic must not end the process; the lease expires and the
-				// counted attempt moves the run toward failure. The value is
+				// counted attempt moves the run toward failure (failSpentRuns).
+				// The value is
 				// not logged: it can carry data.
 				if recover() != nil {
 					failure = errors.New("workflow run panicked")
 				}
 				<-pool.slots
 				pool.running.Done()
-				done <- failure
+				select {
+				case done <- failure:
+				case <-ctx.Done():
+				}
 			}()
 			item, cancel := context.WithTimeout(context.WithoutCancel(ctx), automationRunTimeout)
 			defer cancel()
@@ -533,18 +539,49 @@ func (s *Server) startWorkflowRuns(ctx context.Context, now time.Time, limit int
 	return len(ids), e
 }
 
+// failSpentRuns ends the runs that used every attempt without reporting an
+// outcome: each time the run panicked or its worker died, and the lease just
+// expired. Without this they would be claimed again forever.
+func (s *Server) failSpentRuns(ctx context.Context, now time.Time) error {
+	const spent = "status=? AND attempts>=? AND (lease_until IS NULL OR lease_until<?)"
+	var rows []ConnectWorkflowRun
+	if e := s.db.WithContext(ctx).Where(spent, runQueued, automationRunMaxAttempts, now).Order("next_attempt_at, id").Limit(100).Find(&rows).Error; e != nil {
+		return e
+	}
+	for _, run := range rows {
+		if e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if e := lockAutomationCompany(tx, run.CompanyID); e != nil {
+				return e
+			}
+			run.Status, run.ErrorClass, run.FinishedAt = runFailed, "attempts_exhausted", &now
+			res := tx.Model(&ConnectWorkflowRun{}).Where("id=?", run.ID).Where(spent, runQueued, automationRunMaxAttempts, now).Updates(map[string]any{"status": run.Status, "error_class": run.ErrorClass, "finished_at": now, "lease_token": "", "lease_until": nil})
+			if res.Error != nil || res.RowsAffected == 0 {
+				return res.Error // another worker ended it
+			}
+			var v ConnectWorkflowVersion
+			if e := tx.Where("company_id=? AND workflow_id=? AND version=?", run.CompanyID, run.WorkflowID, run.WorkflowVersion).First(&v).Error; e != nil {
+				return e
+			}
+			return auditRun(tx, run, v, v.ServiceAccountID)
+		}); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 // claimWorkflowRuns leases up to limit due runs, at most automationTenantRuns
 // in progress per company (leases held by other processes count too).
 func (s *Server) claimWorkflowRuns(ctx context.Context, token string, now time.Time, limit int) ([]string, error) {
 	ids := []string{}
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		const due = "status=? AND next_attempt_at<=? AND (lease_until IS NULL OR lease_until<?)"
+		const due = "status=? AND attempts<? AND next_attempt_at<=? AND (lease_until IS NULL OR lease_until<?)"
 		fair := tx.Raw(`SELECT id FROM (
 			SELECT r.id, ROW_NUMBER() OVER (PARTITION BY r.company_id ORDER BY r.next_attempt_at, r.id)
 				+ (SELECT COUNT(*) FROM connect_workflow_runs b WHERE b.company_id = r.company_id AND b.status = ? AND b.lease_until >= ?) AS turn
-			FROM connect_workflow_runs r WHERE r.status = ? AND r.next_attempt_at <= ? AND (r.lease_until IS NULL OR r.lease_until < ?)
-		) q WHERE turn <= ?`, runQueued, now, runQueued, now, now, automationTenantRuns)
-		q := tx.Model(&ConnectWorkflowRun{}).Select("id").Where(due, runQueued, now, now).Where("id IN (?)", fair).Order("next_attempt_at, id").Limit(limit)
+			FROM connect_workflow_runs r WHERE r.status = ? AND r.attempts < ? AND r.next_attempt_at <= ? AND (r.lease_until IS NULL OR r.lease_until < ?)
+		) q WHERE turn <= ?`, runQueued, now, runQueued, automationRunMaxAttempts, now, now, automationTenantRuns)
+		q := tx.Model(&ConnectWorkflowRun{}).Select("id").Where(due, runQueued, automationRunMaxAttempts, now, now).Where("id IN (?)", fair).Order("next_attempt_at, id").Limit(limit)
 		if tx.Dialector.Name() == "postgres" {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
 		}
@@ -555,7 +592,7 @@ func (s *Server) claimWorkflowRuns(ctx context.Context, token string, now time.T
 		for _, run := range rows {
 			ids = append(ids, run.ID)
 		}
-		return tx.Model(&ConnectWorkflowRun{}).Where("id IN ?", ids).Where(due, runQueued, now, now).Updates(map[string]any{"lease_token": token, "lease_until": now.Add(automationRunLease), "attempts": gorm.Expr("attempts+1")}).Error
+		return tx.Model(&ConnectWorkflowRun{}).Where("id IN ?", ids).Where(due, runQueued, automationRunMaxAttempts, now, now).Updates(map[string]any{"lease_token": token, "lease_until": now.Add(automationRunLease), "attempts": gorm.Expr("attempts+1")}).Error
 	})
 	if e != nil {
 		return nil, e
@@ -1011,6 +1048,15 @@ func (s *Server) automationCallWebhook(ctx context.Context, run *ConnectWorkflow
 	request.Header.Set("X-Schach-Webhook-Signature", signWebhook(string(secret), timestamp, body))
 	request.Header.Set("Idempotency-Key", delivery)
 	request.Header.Set("X-Schach-Automation-Depth", strconv.Itoa(run.Depth+1))
+	// Last look before anything leaves: a cancel (flag off, pause) or a lost
+	// lease since the authority check stops the request.
+	var held int64
+	if e := s.db.WithContext(ctx).Model(&ConnectWorkflowRun{}).Where("id=? AND status=? AND lease_token=?", run.ID, runQueued, token).Count(&held).Error; e != nil {
+		return e
+	}
+	if held == 0 {
+		return errAutomationLease
+	}
 	response, e := s.webhookClient().Do(request)
 	if e != nil {
 		switch {

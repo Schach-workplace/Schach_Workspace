@@ -2250,7 +2250,10 @@ function ConnectView({
                       [
                         'Your message',
                         [
-                          ['Edit', disabled, () => setEdit(actionSource), Pencil],
+                          // T050: a workflow's words cannot be rewritten, only removed.
+                          ...(actionSource.automation
+                            ? []
+                            : [['Edit', disabled, () => setEdit(actionSource), Pencil]]),
                           ['Remove', !canRemoveOwn, () => setRemove(actionSource), Trash2],
                         ],
                       ],

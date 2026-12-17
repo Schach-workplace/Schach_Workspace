@@ -394,6 +394,17 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 		if !input.Removed && m.ForwardConversationID != "" {
 			return invalid("A forwarded message cannot be edited. Remove it and forward again.")
 		}
+		// T050: an automated message keeps the workflow's words, so nobody
+		// can put their own under its name.
+		if !input.Removed {
+			automated, e := automationAuthored(tx, a.CompanyID, m.ID)
+			if e != nil {
+				return e
+			}
+			if automated {
+				return invalid("An automated message cannot be edited. Remove it instead.")
+			}
+		}
 		kind := "message_edited"
 		mentionsBefore := append([]string{}, m.MentionIDs...)
 		if input.Removed {

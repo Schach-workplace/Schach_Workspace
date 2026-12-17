@@ -44,7 +44,10 @@ type MessageForward struct {
 	SenderID           string `json:"senderId,omitempty"`
 	CreatedAt          string `json:"createdAt,omitempty"`
 	OmittedAttachments int    `json:"omittedAttachments,omitempty"`
-	// Automation (T050): a workflow posted the source (only while accessible).
+	// Automated (T050): a workflow wrote the words, possibly several forwards
+	// ago. Every reader sees this. Automation also names the workflow, only
+	// while the source is accessible.
+	Automated  bool               `json:"automated,omitempty"`
 	Automation *MessageAutomation `json:"automation,omitempty"`
 }
 
@@ -90,17 +93,58 @@ func projectForwardSources(tx *gorm.DB, a *conversationScope, rows []Message) ma
 		}
 	}
 	automations := messageAutomations(tx, a.CompanyID, sources)
+	automated := automatedOrigins(tx, a.CompanyID, sources)
 	for _, m := range rows {
 		if m.ForwardConversationID == "" {
 			continue
 		}
-		ref := &MessageForward{OmittedAttachments: m.ForwardOmittedMedia}
+		ref := &MessageForward{OmittedAttachments: m.ForwardOmittedMedia, Automated: automated[m.ForwardMessageID]}
 		if w, ok := windows[m.ForwardConversationID]; ok && w.Allowed && m.ForwardSequence >= w.From {
 			ref.Accessible = true
 			ref.ConversationID, ref.MessageID, ref.SenderID, ref.CreatedAt = m.ForwardConversationID, m.ForwardMessageID, m.ForwardSenderID, m.ForwardCreatedAt
 			ref.Automation = automations[m.ForwardMessageID]
 		}
 		out[m.ID] = ref
+	}
+	return out
+}
+
+// forwardChainLimit bounds how many forwards back automatedOrigins looks.
+const forwardChainLimit = 20
+
+// automatedOrigins reports which source messages carry a workflow's words:
+// the message itself, or the first message of the chain of forwards it
+// continues. One query per forward step, for the whole batch.
+func automatedOrigins(tx *gorm.DB, cid string, sources []string) map[string]bool {
+	out := map[string]bool{}
+	starts := map[string][]string{} // message in the chain -> sources it stands for
+	for _, id := range sources {
+		if !in(id, starts[id]...) {
+			starts[id] = append(starts[id], id)
+		}
+	}
+	for range forwardChainLimit {
+		ids := make([]string, 0, len(starts))
+		for id := range starts {
+			ids = append(ids, id)
+		}
+		if len(ids) == 0 {
+			return out
+		}
+		for id := range messageAutomations(tx, cid, ids) {
+			for _, source := range starts[id] {
+				out[source] = true
+			}
+		}
+		var parents []struct{ ID, ForwardMessageID string }
+		if tx.Model(&Message{}).Select("id", "forward_message_id").Where("company_id=? AND id IN ? AND forward_message_id<>''", cid, ids).Scan(&parents).Error != nil {
+			return out
+		}
+		next := map[string][]string{}
+		for _, p := range parents {
+			next[p.ForwardMessageID] = append(next[p.ForwardMessageID], starts[p.ID]...)
+		}
+		starts = next
 	}
 	return out
 }

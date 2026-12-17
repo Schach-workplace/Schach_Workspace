@@ -271,6 +271,7 @@ const ERROR_LABELS: Record<string, string> = {
   redirect: "The webhook answered with a redirect, which is never followed.",
   http_4xx: "The webhook refused the request.",
   http_5xx: "The webhook failed; retried with backoff.",
+  attempts_exhausted: "Stopped after too many attempts without a result.",
   http_408: "The webhook timed out; retried with backoff.",
   http_429: "The webhook was rate limited; retried with backoff.",
   timeout: "The webhook timed out; retried with backoff.",

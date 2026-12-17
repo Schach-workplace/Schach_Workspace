@@ -45,7 +45,9 @@ export interface MessageForward {
   senderId?: string;
   createdAt?: string;
   omittedAttachments?: number;
-  /** T050: the source was posted by a workflow (only while accessible). */
+  /** T050: a workflow wrote the words; sent to every reader of the copy. */
+  automated?: boolean;
+  /** T050: which workflow (only while the source is accessible). */
   automation?: MessageAutomation;
 }
 
@@ -282,9 +284,13 @@ export function scheduleConflictText(code: string | undefined, row?: ScheduledMe
 
 /** The label of a forwarded copy's source, for one reader. */
 export function forwardSourceText(ref: MessageForward, sourceTitle?: string): string {
-  if (!ref.accessible) return "Forwarded from a private conversation";
-  const automated = automatedLabel(ref.automation);
-  return (sourceTitle ? `Forwarded from ${sourceTitle}` : "Forwarded from another conversation") + (automated ? ` · ${automated}` : "");
+  const automated = automatedLabel((ref.accessible && ref.automation) || ref.automated);
+  const source = !ref.accessible
+    ? "Forwarded from a private conversation"
+    : sourceTitle
+      ? `Forwarded from ${sourceTitle}`
+      : "Forwarded from another conversation";
+  return automated ? `${source} · ${automated}` : source;
 }
 
 export function omittedAttachmentsText(n: number | undefined): string {

@@ -565,6 +565,7 @@ func (p *interruptedCalendarProvider) Exchange(ctx context.Context, code, verifi
 func TestCalendarGrantsAreRevokedAndStatesBoundToTheSession(t *testing.T) {
 	f := newAutomationFixture(t)
 	provider := &interruptedCalendarProvider{fakeCalendarProvider: newFakeCalendarProvider()}
+	provider.singleGrant = true
 	f.s.opts.CalendarProvider = provider
 	f.setFlag("calendar_connector", true)
 	base := f.base + "/connect/v2/calendar"

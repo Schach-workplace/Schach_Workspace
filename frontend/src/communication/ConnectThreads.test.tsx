@@ -157,6 +157,12 @@ describe('Connect threads, forum and follow (T022)', () => {
     const row = (id: string) => container.querySelector(`[data-message-id="${id}"]`)!;
     expect(row('m1').querySelector('.connect-automated')?.textContent).toBe('Automated · Intake bot');
     expect(row('m5').querySelector('.connect-automated')).toBeNull();
+    // Its publisher may remove it, never rewrite it.
+    fireEvent.click(within(row('m1') as HTMLElement).getByRole('button', { name: /^More actions/ }));
+    const menu = await screen.findByRole('dialog', { name: 'Message actions' });
+    expect(within(menu).getByRole('button', { name: 'Remove' })).toBeTruthy();
+    expect(within(menu).queryByRole('button', { name: 'Edit' })).toBeNull();
+    fireEvent.click(within(menu).getByRole('button', { name: /close/i }));
     fireEvent.click(within(row('m1') as HTMLElement).getByRole('button', { name: 'Open thread' }));
     const thread = await screen.findByRole('dialog', { name: 'Thread' });
     // The root and one of the two replies.
