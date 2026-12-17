@@ -1396,3 +1396,28 @@ func TestMigration98DownUpOnPostgres(t *testing.T) {
 		t.Fatal("retention after down/up", n, e)
 	}
 }
+
+// Product owner (2026-12-17): company admins read transcripts of meetings
+// and group calls, never of direct-message calls; the people captured still
+// do.
+func TestTranscriptsOfDirectMessageCallsAreNotForAdmins(t *testing.T) {
+	f := newCaptionFixture(t)
+	addPerson(t, f.s, f.ownerC, f.cid, "caption-dm-admin@example.com", "admin")
+	adminC := login(t, f.s, "caption-dm-admin@example.com")
+	id, _ := f.captioned()
+	if st, _ := f.transcript(id, adminC); st != 200 {
+		t.Fatalf("an admin cannot read a group call's transcript: %d", st)
+	}
+	if e := f.s.db.Model(&Conversation{}).Where("id=?", f.room).Updates(map[string]any{"kind": "dm", "pair_key": "caption-dm-pair", "public": false}).Error; e != nil {
+		t.Fatal(e)
+	}
+	if st, b := f.transcript(id, adminC); st != 404 {
+		t.Fatalf("an admin reads a direct-message call's transcript: %d %v", st, b)
+	}
+	if list := asList(financeOK(t, f.s, "GET", f.root+"/transcripts", nil, adminC)["transcripts"]); len(list) != 0 {
+		t.Fatalf("the company list names a direct-message transcript: %v", list)
+	}
+	if st, b := f.transcript(id, f.memberC); st != 200 || b["transcript"].(map[string]any)["access"] != "participant" {
+		t.Fatalf("a person captured lost the transcript: %d %v", st, b)
+	}
+}

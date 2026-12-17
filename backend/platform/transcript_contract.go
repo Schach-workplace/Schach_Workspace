@@ -225,6 +225,9 @@ func transcriptAccess(tx *gorm.DB, a *conversationScope, session ConnectCaptionS
 		}
 	}
 	if captionAdminReader(a) {
+		if ok, e := captionAdminRoom(tx, session); e != nil || !ok {
+			return "", e
+		}
 		return transcriptAccessAdmin, nil
 	}
 	return "", nil
