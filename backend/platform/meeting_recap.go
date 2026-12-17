@@ -3,6 +3,7 @@ package platform
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -27,7 +28,7 @@ const (
 	recapStateDiscarded = "discarded"
 
 	recapTaskOperation = "recap_task"
-	recapNotice        = "Only the selected transcript segments are processed, by the configured local model. The draft can be wrong. Nothing is shared and no task is created until you review and approve it."
+	recapNotice        = "Only the selected transcript segments are processed, by the configured local model. The draft can be wrong. Nothing is shared and no task is created until you review and approve it. Company admins can read transcripts and approved recaps; each of their reads is recorded."
 )
 
 type recapLine struct {
@@ -112,21 +113,36 @@ func (s *Server) meetingRecapRoutes() {
 // --- access ---------------------------------------------------------------
 
 type recapScope struct {
-	call    CommunicationCall
-	room    *conversationScope
-	readers map[string]bool
+	call CommunicationCall
+	room *conversationScope
+	// outside: the caller is a company admin without access to the room. room
+	// is then a read-only view of it.
+	outside bool
+	people  map[string]map[string]bool
 }
 
 // withRecapCall runs fn under the company, session, membership, room and call
-// locks (READ COMMITTED). A caller outside the room gets the uniform 404.
+// locks (READ COMMITTED), for a caller who has access to the room. Anyone
+// else gets the uniform 404.
 func (s *Server) withRecapCall(w http.ResponseWriter, r *http.Request, fn func(*gorm.DB, *access, *recapScope) error) error {
+	return s.withRecapScope(w, r, false, fn)
+}
+
+// withRecapRead also admits a company admin who is not in the room: admins
+// may read any transcript and recap of their company (product owner,
+// 2026-12-17). fn must audit what it shows them.
+func (s *Server) withRecapRead(w http.ResponseWriter, r *http.Request, fn func(*gorm.DB, *access, *recapScope) error) error {
+	return s.withRecapScope(w, r, true, fn)
+}
+
+func (s *Server) withRecapScope(w http.ResponseWriter, r *http.Request, admins bool, fn func(*gorm.DB, *access, *recapScope) error) error {
 	w.Header().Set("Cache-Control", "no-store")
 	a, e := s.workReadAccess(r)
 	if e != nil {
 		return e
 	}
 	return s.withIntelligenceAccessTransaction(r, a, func(tx *gorm.DB) error {
-		rc := &recapScope{readers: map[string]bool{}}
+		rc := &recapScope{}
 		if e := tx.First(&rc.call, "company_id=? AND id=?", a.Company.ID, r.PathValue("call")).Error; errors.Is(e, gorm.ErrRecordNotFound) {
 			return missing()
 		} else if e != nil {
@@ -136,89 +152,181 @@ func (s *Server) withRecapCall(w http.ResponseWriter, r *http.Request, fn func(*
 			return e
 		}
 		rc.room, e = conversationAccess(tx, a.User.ID, a.Company.ID, rc.call.ConversationID)
-		if isAPIError(e) || e == nil && rc.room.previewOnly() {
-			return missing()
-		}
-		if e != nil {
+		if e != nil && !isAPIError(e) {
 			return e
+		}
+		if e != nil || rc.room.previewOnly() {
+			if !admins || !leadership(a.Member.Role) {
+				return missing()
+			}
+			var room Conversation
+			if e := tx.First(&room, "company_id=? AND id=?", a.Company.ID, rc.call.ConversationID).Error; e != nil {
+				return e
+			}
+			rc.outside, rc.room = true, recapAdminScope(a, room)
 		}
 		return fn(tx, a, rc)
 	})
 }
 
-// transcriptReader: may this person read the transcript now? history is the
-// room sequence the recap belongs to (0 when there is no recap yet).
-func (s *Server) transcriptReader(tx *gorm.DB, rc *recapScope, userID, transcriptID string, history int64) (bool, error) {
+// recapAdminScope is how a company admin reads: the call's room, all of its
+// history, and no right to take part in it.
+func recapAdminScope(a *access, room Conversation) *conversationScope {
+	return &conversationScope{CompanyID: a.Company.ID, UserID: a.User.ID, Role: "viewer", CompanyRole: a.Member.Role, AccessEpoch: a.Member.AccessEpoch, Version: room.Version, Conversation: room}
+}
+
+// recapPeople returns everyone who may use the transcript for their own part
+// in the call and has access to the room and to that part of its history now.
+// They are the only possible authors, recipients, owners and reviewers; a
+// company admin's right to read does not add anyone. history is the room
+// sequence of the recap (0 when there is none yet). It takes a fixed number
+// of queries, however large the room is.
+func (s *Server) recapPeople(tx *gorm.DB, a *access, rc *recapScope, transcriptID string, history int64) (map[string]bool, error) {
 	if s.opts.Transcripts == nil {
-		return false, transcriptUnavailable()
+		return nil, transcriptUnavailable()
 	}
-	if known, ok := rc.readers[userID]; ok {
+	key := transcriptID + "|" + strconv.FormatInt(history, 10)
+	if known, ok := rc.people[key]; ok {
 		return known, nil
 	}
-	scope, e := conversationAccess(tx, userID, rc.call.CompanyID, rc.call.ConversationID)
-	if e != nil && !isAPIError(e) {
-		return false, e
+	ids, sequence, e := s.opts.Transcripts.Participants(tx, rc.call.CompanyID, transcriptID)
+	if e != nil {
+		return nil, e
 	}
-	allowed := e == nil && !scope.previewOnly() && (history == 0 || history >= scope.HistoryFromSequence)
-	if allowed {
-		if allowed, e = s.opts.Transcripts.CanRead(tx, scope, transcriptID); e != nil {
-			return false, e
+	if history > 0 {
+		sequence = min(sequence, history)
+	}
+	room := rc.room.Conversation
+	seats, banned := map[string]*ConversationMember{}, map[string]bool{}
+	for _, chunk := range chunkStrings(ids, 500) {
+		var rows []ConversationMember
+		if e := tx.Where("company_id=? AND conversation_id=? AND user_id IN ?", room.CompanyID, room.ID, chunk).Find(&rows).Error; e != nil {
+			return nil, e
+		}
+		for i := range rows {
+			seats[rows[i].UserID] = &rows[i]
+		}
+		if !room.Public {
+			continue
+		}
+		var bans []ConnectRoomBan
+		if e := tx.Where("company_id=? AND conversation_id=? AND user_id IN ?", room.CompanyID, room.ID, chunk).Find(&bans).Error; e != nil {
+			return nil, e
+		}
+		for _, ban := range bans {
+			banned[ban.UserID] = true
 		}
 	}
-	rc.readers[userID] = allowed
-	return allowed, nil
+	people := map[string]bool{}
+	for _, id := range ids {
+		window := resolveRoomWindow(room, seats[id], banned[id])
+		if a.activeUser(id) && window.Allowed && !window.previewOnly() && window.From <= sequence {
+			people[id] = true
+		}
+	}
+	if rc.people == nil {
+		rc.people = map[string]map[string]bool{}
+	}
+	rc.people[key] = people
+	return people, nil
 }
 
-// loadRecap finds a recap the caller may see: their own, or one that was
-// approved and addressed to them (it may have gone stale since).
-func (s *Server) loadRecap(tx *gorm.DB, a *access, rc *recapScope, id string) (ConnectMeetingRecap, error) {
-	var recap ConnectMeetingRecap
-	e := lockCommunicationRow(tx, "UPDATE").First(&recap, "company_id=? AND call_id=? AND id=?", a.Company.ID, rc.call.ID, id).Error
+// How the caller may read a transcript.
+const (
+	recapReadsAsParticipant = "participant"
+	recapReadsAsAdmin       = "company_admin"
+)
+
+// recapReader reports how the caller may read the transcript now, or "".
+func (s *Server) recapReader(tx *gorm.DB, a *access, rc *recapScope, transcriptID string, history int64) (string, error) {
+	people, e := s.recapPeople(tx, a, rc, transcriptID, history)
+	if e != nil {
+		return "", e
+	}
+	if people[a.User.ID] {
+		return recapReadsAsParticipant, nil
+	}
+	if !leadership(a.Member.Role) {
+		return "", nil
+	}
+	ok, e := s.opts.Transcripts.CanRead(tx, recapAdminScope(a, rc.room.Conversation), transcriptID)
+	if e != nil || !ok {
+		return "", e
+	}
+	return recapReadsAsAdmin, nil
+}
+
+// loadRecap finds a recap the caller may see: their own, one that was
+// approved and addressed to them (it may have gone stale since), or, for a
+// company admin, any recap that was approved. Drafts are their author's only.
+// as is recapReadsAsAdmin when only the admin rule lets them read it.
+func (s *Server) loadRecap(tx *gorm.DB, a *access, rc *recapScope, id string) (recap ConnectMeetingRecap, as string, e error) {
+	e = lockCommunicationRow(tx, "UPDATE").First(&recap, "company_id=? AND call_id=? AND id=?", a.Company.ID, rc.call.ID, id).Error
 	if errors.Is(e, gorm.ErrRecordNotFound) {
-		return recap, missing()
+		return recap, "", missing()
 	}
 	if e != nil {
-		return recap, e
+		return recap, "", e
 	}
-	if recap.CreatedBy != a.User.ID {
-		var addressed int64
-		if e := tx.Model(&ConnectMeetingRecapRecipient{}).Where("company_id=? AND recap_id=? AND user_id=?", a.Company.ID, recap.ID, a.User.ID).Count(&addressed).Error; e != nil {
-			return recap, e
+	addressed := recap.CreatedBy == a.User.ID
+	if !addressed {
+		var n int64
+		if e := tx.Model(&ConnectMeetingRecapRecipient{}).Where("company_id=? AND recap_id=? AND user_id=?", a.Company.ID, recap.ID, a.User.ID).Count(&n).Error; e != nil {
+			return recap, "", e
 		}
-		if addressed == 0 || recap.State == recapStateDiscarded {
-			return recap, missing()
-		}
+		addressed = n > 0 && recap.State != recapStateDiscarded
 	}
-	return recap, s.requireRecapReader(tx, a, rc, recap)
+	as, e = s.recapAccess(tx, a, rc, recap, addressed)
+	if e == nil && as == "" {
+		e = missing()
+	}
+	return recap, as, e
 }
 
-// requireRecapReader: a reader needs the transcript. Once it is gone nobody
-// can read it, so the recap's own people then still learn that it is stale
-// (a stale recap holds no text); everyone else keeps the 404.
-func (s *Server) requireRecapReader(tx *gorm.DB, a *access, rc *recapScope, recap ConnectMeetingRecap) error {
-	ok, e := s.transcriptReader(tx, rc, a.User.ID, recap.TranscriptID, recap.HistorySequence)
-	if e != nil || ok {
-		return e
+// recapAccess applies the reading rule to one recap. Once its transcript is
+// gone nobody can read that, so the recap's own people, and an admin, then
+// still learn that it is stale (a stale recap holds no text).
+func (s *Server) recapAccess(tx *gorm.DB, a *access, rc *recapScope, recap ConnectMeetingRecap, addressed bool) (string, error) {
+	admin := leadership(a.Member.Role) && recap.ApprovedAt != nil && recap.State != recapStateDiscarded
+	if !addressed && !admin {
+		return "", nil
 	}
-	if recap.HistorySequence < rc.room.HistoryFromSequence {
-		return missing()
+	as, e := s.recapReader(tx, a, rc, recap.TranscriptID, recap.HistorySequence)
+	if e != nil {
+		return "", e
 	}
-	if _, reason, e := s.currentTranscript(tx, recap.CompanyID, recap.CallID, recap.TranscriptID); e != nil {
-		return e
-	} else if reason == "" {
-		return missing()
+	if as == "" {
+		_, reason, e := s.currentTranscript(tx, recap.CompanyID, recap.CallID, recap.TranscriptID)
+		switch {
+		case e != nil || reason == "":
+			return "", e
+		case addressed && !rc.outside && recap.HistorySequence >= rc.room.HistoryFromSequence:
+			as = recapReadsAsParticipant
+		case admin:
+			as = recapReadsAsAdmin
+		}
 	}
-	return nil
+	if !addressed && as != "" {
+		as = recapReadsAsAdmin
+	}
+	return as, nil
+}
+
+// auditAdminRead records what a company admin is about to see through the
+// admin rule. It commits with the read: without the row nothing is sent.
+func auditAdminRead(tx *gorm.DB, a *access, subject, action string, detail map[string]any) error {
+	detail["as"] = recapReadsAsAdmin
+	return connectAudit(tx, a.Company.ID, a.User.ID, subject, action, nil, detail)
 }
 
 // ownRecap is loadRecap for a change: only its author may make one, and only
 // while they may contribute to the room.
 func (s *Server) ownRecap(tx *gorm.DB, a *access, rc *recapScope, id string) (ConnectMeetingRecap, error) {
-	recap, e := s.loadRecap(tx, a, rc, id)
+	recap, as, e := s.loadRecap(tx, a, rc, id)
 	if e != nil {
 		return recap, e
 	}
-	if recap.CreatedBy != a.User.ID || a.Member.Role == "viewer" || !rc.room.canPost() {
+	if recap.CreatedBy != a.User.ID || as != recapReadsAsParticipant || a.Member.Role == "viewer" || !rc.room.canPost() {
 		return recap, denied()
 	}
 	return recap, nil
@@ -288,6 +396,22 @@ func segmentView(seg recapSegment) map[string]any {
 
 const recapSourcePage = 500
 
+const (
+	maxRecapRequestBytes = 64 << 10
+	// A review at every advertised maximum, four bytes a character.
+	maxRecapReviewBytes = 1 << 20
+)
+
+// decodeRecap reads a recap request strictly (no duplicate or unknown
+// fields). Its limit fits the advertised maximum of the request.
+func decodeRecap(w http.ResponseWriter, r *http.Request, out any, limit int) error {
+	raw, e := io.ReadAll(http.MaxBytesReader(w, r.Body, int64(limit)))
+	if e != nil || strictJSONWithin(raw, out, limit) != nil {
+		return invalid("Send a valid recap request.")
+	}
+	return nil
+}
+
 func (s *Server) recapUnavailable() string {
 	switch {
 	case s.opts.Transcripts == nil:
@@ -309,17 +433,22 @@ func (s *Server) recapSources(w http.ResponseWriter, r *http.Request) error {
 		}
 		offset = n
 	}
-	out := map[string]any{"available": true, "policyVersion": intelligencePolicy, "notice": recapNotice, "limits": map[string]int{"segments": maxRecapSegments, "textScalars": 20000}}
+	out := map[string]any{"available": true, "policyVersion": intelligencePolicy, "notice": recapNotice, "limits": map[string]int{"segments": maxRecapSegments, "characters": maxRecapCharacters, "bytes": maxRecapBytes}}
 	if reason := s.recapUnavailable(); reason != "" {
 		out["available"], out["reasonCode"] = false, reason
 	}
 	segments, transcripts := []map[string]any{}, []map[string]any{}
-	e := s.withRecapCall(w, r, func(tx *gorm.DB, a *access, rc *recapScope) error {
-		out["canCreate"] = a.Member.Role != "viewer" && rc.room.canPost()
+	e := s.withRecapRead(w, r, func(tx *gorm.DB, a *access, rc *recapScope) error {
+		canPost := a.Member.Role != "viewer" && rc.room.canPost()
+		out["canCreate"] = canPost
 		if s.opts.Transcripts == nil {
 			return nil
 		}
-		listed, e := s.opts.Transcripts.ForCall(tx, rc.room, rc.call.ID)
+		scope := rc.room
+		if leadership(a.Member.Role) {
+			scope = recapAdminScope(a, rc.room.Conversation)
+		}
+		listed, e := s.opts.Transcripts.ForCall(tx, scope, rc.call.ID)
 		if e != nil {
 			return e
 		}
@@ -333,11 +462,22 @@ func (s *Server) recapSources(w http.ResponseWriter, r *http.Request) error {
 			readable = readable || t.ID == chosen
 		}
 		if chosen == "" {
+			if rc.outside && len(listed) == 0 {
+				return missing()
+			}
 			return nil
 		}
 		if !readable {
 			return missing()
 		}
+		as, e := s.recapReader(tx, a, rc, chosen, 0)
+		if e != nil {
+			return e
+		}
+		if as == "" {
+			return missing()
+		}
+		out["canCreate"] = canPost && as == recapReadsAsParticipant
 		snapshot, reason, e := s.currentTranscript(tx, a.Company.ID, rc.call.ID, chosen)
 		if e != nil {
 			return e
@@ -359,12 +499,17 @@ func (s *Server) recapSources(w http.ResponseWriter, r *http.Request) error {
 			view := segmentView(seg)
 			view["selectable"] = true
 			if transcriptSegmentProblem(seg.TranscriptSegment) != "" {
-				view = map[string]any{"segmentId": seg.SegmentID, "startMs": seg.StartMS, "endMs": seg.EndMS, "selectable": false}
+				view = map[string]any{"segmentId": seg.SegmentID, "startMs": seg.StartMS, "endMs": seg.EndMS, "selectable": false, "reason": "withheld"}
+			} else if len(seg.Text) > maxRecapSegmentBytes {
+				view["selectable"], view["reason"] = false, "too_long"
 			}
 			segments = append(segments, view)
 		}
 		if end < len(all) {
 			out["nextOffset"] = end
+		}
+		if as == recapReadsAsAdmin {
+			return auditAdminRead(tx, a, "call:"+rc.call.ID, "connect_call_transcript_read", map[string]any{"sessionId": snapshot.ID, "from": offset, "to": end})
 		}
 		return nil
 	})
@@ -385,7 +530,7 @@ func (s *Server) createRecap(w http.ResponseWriter, r *http.Request) error {
 		Segments     []TranscriptRef   `json:"segments"`
 		OptIn        IntelligenceOptIn `json:"optIn"`
 	}
-	if e := decodeIntelligence(w, r, &input); e != nil {
+	if e := decodeRecap(w, r, &input, maxRecapRequestBytes); e != nil {
 		return e
 	}
 	var out map[string]any
@@ -399,10 +544,15 @@ func (s *Server) createRecap(w http.ResponseWriter, r *http.Request) error {
 		case "provider_unavailable":
 			return recapError(503, "provider_unavailable", "Recaps need the local model, which is not configured on this server.")
 		}
-		if ok, e := s.transcriptReader(tx, rc, a.User.ID, input.TranscriptID, 0); e != nil {
+		as, e := s.recapReader(tx, a, rc, input.TranscriptID, 0)
+		if e != nil {
 			return e
-		} else if !ok {
+		}
+		switch as {
+		case "":
 			return missing()
+		case recapReadsAsAdmin:
+			return denied()
 		}
 		if !clean(input.RetryKey, 100) || !input.OptIn.Accepted || input.OptIn.PolicyVersion != intelligencePolicy {
 			return invalid("Explicit local-processing consent and a stable retry key are required.")
@@ -426,7 +576,7 @@ func (s *Server) createRecap(w http.ResponseWriter, r *http.Request) error {
 		}
 		requestHash := payloadHash([]any{rc.call.ID, input.TranscriptID, input.Language, ordered})
 		var prior ConnectMeetingRecap
-		e := tx.First(&prior, "company_id=? AND created_by=? AND retry_key=?", a.Company.ID, a.User.ID, input.RetryKey).Error
+		e = tx.First(&prior, "company_id=? AND created_by=? AND retry_key=?", a.Company.ID, a.User.ID, input.RetryKey).Error
 		if e == nil {
 			if prior.RequestHash != requestHash || prior.CallID != rc.call.ID {
 				return conflict()
@@ -461,6 +611,14 @@ func (s *Server) createRecap(w http.ResponseWriter, r *http.Request) error {
 		}
 		if len(picked) != len(ids) {
 			return changed
+		}
+		characters, bytes := recapSelectionSize(picked)
+		tooLong := false
+		for _, seg := range picked {
+			tooLong = tooLong || len(seg.Text) > maxRecapSegmentBytes
+		}
+		if characters > maxRecapCharacters || bytes > maxRecapBytes || tooLong {
+			return recapError(422, "selection_too_large", "This selection is too long for one recap. Choose fewer or shorter segments.")
 		}
 		segments, e := withSpeakerNames(tx, picked)
 		if e != nil {
@@ -588,14 +746,22 @@ func (s *Server) recapView(tx *gorm.DB, a *access, rc *recapScope, recap *Connec
 		if e != nil {
 			return nil, e
 		}
-		out["canCreateTasks"] = dead == "" && a.Member.Role != "viewer" && rc.room.canPost()
+		people, e := s.recapPeople(tx, a, rc, recap.TranscriptID, recap.HistorySequence)
+		if e != nil {
+			return nil, e
+		}
+		out["canCreateTasks"] = dead == "" && a.Member.Role != "viewer" && rc.room.canPost() && people[a.User.ID]
 		return out, nil
 	}
 	switch job.State {
 	case "ready":
-		if out["eligibleUserIds"], e = s.recapEligible(tx, rc, *recap); e != nil {
+		// The only people offered as recipients, owners or reviewers.
+		// Preview, approval and task creation check the chosen ones again.
+		people, e := s.recapPeople(tx, a, rc, recap.TranscriptID, recap.HistorySequence)
+		if e != nil {
 			return nil, e
 		}
+		out["eligibleUserIds"] = sortedPeople(people)
 		var result IntelligenceResult
 		if e := json.Unmarshal([]byte(job.ResultJSON), &result); e != nil {
 			return nil, e
@@ -642,46 +808,50 @@ func recapItemTask(tx *gorm.DB, a *access, item ConnectMeetingRecapItem) (map[st
 	return view, nil
 }
 
-// recapEligible lists the room members who may read the sources now: the only
-// people offered as recipients, owners or reviewers. It is a convenience;
-// preview, approval and task creation each check the chosen people again.
-func (s *Server) recapEligible(tx *gorm.DB, rc *recapScope, recap ConnectMeetingRecap) ([]string, error) {
-	members := []string{}
-	if e := tx.Model(&ConversationMember{}).Where("company_id=? AND conversation_id=? AND active=?", rc.call.CompanyID, rc.call.ConversationID, true).Order("user_id").Limit(maxRecapReceivers).Pluck("user_id", &members).Error; e != nil {
-		return nil, e
-	}
+func sortedPeople(people map[string]bool) []string {
 	out := []string{}
-	for _, id := range members {
-		ok, e := s.transcriptReader(tx, rc, id, recap.TranscriptID, recap.HistorySequence)
-		if e != nil {
-			return nil, e
-		}
-		if ok {
-			out = append(out, id)
-		}
+	for id := range people {
+		out = append(out, id)
 	}
-	return out, nil
+	sort.Strings(out)
+	return out
 }
 
 func (s *Server) listRecaps(w http.ResponseWriter, r *http.Request) error {
 	out := []map[string]any{}
-	e := s.withRecapCall(w, r, func(tx *gorm.DB, a *access, rc *recapScope) error {
+	e := s.withRecapRead(w, r, func(tx *gorm.DB, a *access, rc *recapScope) error {
 		if s.opts.Transcripts == nil {
 			return nil
 		}
+		var addressed []string
+		if e := tx.Model(&ConnectMeetingRecapRecipient{}).Where("company_id=? AND user_id=? AND recap_id IN (?)", a.Company.ID, a.User.ID, tx.Model(&ConnectMeetingRecap{}).Select("id").Where("company_id=? AND call_id=?", a.Company.ID, rc.call.ID)).Pluck("recap_id", &addressed).Error; e != nil {
+			return e
+		}
+		q := tx.Where("company_id=? AND call_id=? AND state<>?", a.Company.ID, rc.call.ID, recapStateDiscarded)
+		if leadership(a.Member.Role) {
+			q = q.Where("(created_by=? OR approved_at IS NOT NULL)", a.User.ID)
+		} else {
+			q = q.Where("(created_by=? OR id IN ?)", a.User.ID, append(addressed, ""))
+		}
 		var rows []ConnectMeetingRecap
-		addressed := tx.Model(&ConnectMeetingRecapRecipient{}).Select("recap_id").Where("company_id=? AND user_id=?", a.Company.ID, a.User.ID)
-		if e := tx.Where("company_id=? AND call_id=? AND state<>? AND history_sequence>=? AND (created_by=? OR id IN (?))", a.Company.ID, rc.call.ID, recapStateDiscarded, rc.room.HistoryFromSequence, a.User.ID, addressed).Order("created_at DESC, id DESC").Limit(50).Find(&rows).Error; e != nil {
+		if e := q.Order("created_at DESC, id DESC").Limit(50).Find(&rows).Error; e != nil {
 			return e
 		}
 		for _, recap := range rows {
-			rc.readers = map[string]bool{} // one entry per person and transcript
-			if e := s.requireRecapReader(tx, a, rc, recap); isAPIError(e) {
-				continue
-			} else if e != nil {
+			as, e := s.recapAccess(tx, a, rc, recap, recap.CreatedBy == a.User.ID || in(recap.ID, addressed...))
+			if e != nil {
 				return e
 			}
-			out = append(out, recapSummaryView(recap, a))
+			if as != "" { // no recap text: opening one is what is audited
+				out = append(out, recapSummaryView(recap, a))
+			}
+		}
+		if rc.outside && len(out) == 0 {
+			listed, e := s.opts.Transcripts.ForCall(tx, rc.room, rc.call.ID)
+			if e == nil && len(listed) == 0 {
+				e = missing()
+			}
+			return e
 		}
 		return nil
 	})
@@ -697,13 +867,15 @@ func (s *Server) listRecaps(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) readRecap(w http.ResponseWriter, r *http.Request) error {
 	var out map[string]any
-	e := s.withRecapCall(w, r, func(tx *gorm.DB, a *access, rc *recapScope) error {
-		recap, e := s.loadRecap(tx, a, rc, r.PathValue("recap"))
+	e := s.withRecapRead(w, r, func(tx *gorm.DB, a *access, rc *recapScope) error {
+		recap, as, e := s.loadRecap(tx, a, rc, r.PathValue("recap"))
 		if e != nil {
 			return e
 		}
-		out, e = s.recapView(tx, a, rc, &recap)
-		return e
+		if out, e = s.recapView(tx, a, rc, &recap); e != nil || as != recapReadsAsAdmin {
+			return e
+		}
+		return auditAdminRead(tx, a, "meeting_recap:"+recap.ID, "meeting_recap_read_by_admin", map[string]any{"callId": recap.CallID, "transcriptId": recap.TranscriptID, "state": recap.State})
 	})
 	if e != nil {
 		return e
@@ -745,8 +917,10 @@ func recapItemSourceHash(recap ConnectMeetingRecap, segments []recapSegment, tit
 	return intelligenceHash([]any{"meeting-action-item-v1", set, title, description})
 }
 
-// recapItemFields are the task fields of an approved item. The description
-// ends with the source times; no transcript text enters the task.
+// recapItemFields are the task fields of an approved item: the title and
+// description the person reviewed, ending with the source times. The server
+// adds no transcript text. The reviewed text may quote the meeting; nothing
+// checks for that, and the reviewer sees the sources next to it.
 func recapItemFields(item ConnectMeetingRecapItem, segments []recapSegment) (map[string]json.RawMessage, error) {
 	times := []string{}
 	for _, seg := range segments {
@@ -792,7 +966,7 @@ func (s *Server) recapCheck(tx *gorm.DB, a *access, rc *recapScope, recap Connec
 	}
 	v.IntelligenceBasis.operation = meetingRecapOperation
 	if len(v.Summary) == 0 || len(v.Summary) > maxRecapSummary || len(v.Items) > maxRecapItems || len(v.RecipientIDs) > maxRecapReceivers {
-		return nil, nil, invalid("A recap needs 1 to 20 summary points, and has at most 20 action items and 200 recipients.")
+		return nil, nil, invalid("A recap needs 1 to 40 summary points, and has at most 40 action items and 200 recipients.")
 	}
 	for i := range v.Summary {
 		v.Summary[i].Text = strings.TrimSpace(v.Summary[i].Text)
@@ -854,19 +1028,20 @@ func (s *Server) recapCheck(tx *gorm.DB, a *access, rc *recapScope, recap Connec
 		}
 		items = append(items, item)
 	}
-	blocked, e := s.recapBlocked(tx, rc, recap, people)
+	blocked, e := s.recapBlocked(tx, a, rc, recap, sortedPeople(people))
 	return items, blocked, e
 }
 
-// recapBlocked returns, sorted, the people who may not read the sources.
-func (s *Server) recapBlocked(tx *gorm.DB, rc *recapScope, recap ConnectMeetingRecap, people map[string]bool) ([]string, error) {
+// recapBlocked returns, sorted, the chosen people who may not use the
+// transcript for their own part in the call.
+func (s *Server) recapBlocked(tx *gorm.DB, a *access, rc *recapScope, recap ConnectMeetingRecap, chosen []string) ([]string, error) {
+	people, e := s.recapPeople(tx, a, rc, recap.TranscriptID, recap.HistorySequence)
+	if e != nil {
+		return nil, e
+	}
 	blocked := []string{}
-	for id := range people {
-		ok, e := s.transcriptReader(tx, rc, id, recap.TranscriptID, recap.HistorySequence)
-		if e != nil {
-			return nil, e
-		}
-		if !ok {
+	for _, id := range chosen {
+		if !people[id] {
 			blocked = append(blocked, id)
 		}
 	}
@@ -895,7 +1070,7 @@ func recapTask(tx *gorm.DB, a *access, item ConnectMeetingRecapItem, segments []
 // These two refusals are about the form, not about the caller's access: the
 // clients treat every 401, 403 and 404 as lost access and reset their state.
 func recapDestinationDenied() error {
-	return recapError(409, "recap_destination_denied", "Some of the chosen people cannot read this transcript. Remove them, or choose people from the meeting.")
+	return recapError(409, "recap_destination_denied", "Some of the chosen people did not take part in this transcript, or can no longer open it. Remove them, or choose people from the meeting.")
 }
 
 // reviewRecap is the shared first half of preview and approval. A recap that
@@ -903,7 +1078,7 @@ func recapDestinationDenied() error {
 // returned separately, after the commit.
 func (s *Server) reviewRecap(w http.ResponseWriter, r *http.Request, fn func(*gorm.DB, *access, *recapScope, *ConnectMeetingRecap, []recapSegment, *recapReview) error) error {
 	var v recapReview
-	if e := decodeIntelligence(w, r, &v); e != nil {
+	if e := decodeRecap(w, r, &v, maxRecapReviewBytes); e != nil {
 		return e
 	}
 	var refused error
@@ -1021,7 +1196,7 @@ func (s *Server) approveRecap(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) discardRecap(w http.ResponseWriter, r *http.Request) error {
 	state := ""
 	e := s.withRecapCall(w, r, func(tx *gorm.DB, a *access, rc *recapScope) error {
-		recap, e := s.loadRecap(tx, a, rc, r.PathValue("recap"))
+		recap, _, e := s.loadRecap(tx, a, rc, r.PathValue("recap"))
 		if e != nil {
 			return e
 		}
@@ -1046,9 +1221,13 @@ type recapTaskPlan struct {
 	basis    *IntelligenceBasis
 	payload  map[string]any
 	audience []string
-	// roleReaders can open the task by role but cannot read the transcript.
+	// roleReaders can open the task by role but did not take part in the
+	// transcript.
 	roleReaders []string
-	existingID  string
+	// existing is the task this action already became, and differences are
+	// the reviewed fields it does not have. Linking changes nothing in it.
+	existing    *Task
+	differences []map[string]any
 }
 
 // planRecapTask prepares the task and its audience. The owner and reviewer
@@ -1068,11 +1247,11 @@ func (s *Server) planRecapTask(tx *gorm.DB, a *access, rc *recapScope, recap Con
 	if hash != item.SourceHash {
 		return plan, conflict()
 	}
-	people := map[string]bool{item.OwnerID: true}
+	chosen := []string{item.OwnerID}
 	if item.ReviewerID != "" {
-		people[item.ReviewerID] = true
+		chosen = append(chosen, item.ReviewerID)
 	}
-	blocked, e := s.recapBlocked(tx, rc, recap, people)
+	blocked, e := s.recapBlocked(tx, a, rc, recap, chosen)
 	if e != nil {
 		return plan, e
 	}
@@ -1086,24 +1265,22 @@ func (s *Server) planRecapTask(tx *gorm.DB, a *access, rc *recapScope, recap Con
 	// The same approved action may already be a task, through another recap.
 	var prior CommunicationActionItemTask
 	if e := tx.First(&prior, "company_id=? AND source_hash=?", a.Company.ID, item.SourceHash).Error; e == nil {
-		if task, e = scopedTask(tx, a, prior.TaskID); e != nil {
+		existing, e := scopedTask(tx, a, prior.TaskID)
+		if isAPIError(e) {
+			return plan, recapError(409, "recap_task_unavailable", "This action is already a task that you cannot open. Ask a company admin about it.")
+		}
+		if e != nil {
 			return plan, e
 		}
-		plan.existingID = task.ID
+		plan.existing, plan.differences = &existing, recapTaskDifferences(task, existing)
+		task = existing
 	} else if !errors.Is(e, gorm.ErrRecordNotFound) {
 		return plan, e
 	}
 	plan.audience = taskAudience(a, task)
 	sort.Strings(plan.audience)
-	plan.roleReaders = []string{}
-	for _, id := range plan.audience {
-		ok, e := s.transcriptReader(tx, rc, id, recap.TranscriptID, recap.HistorySequence)
-		if e != nil {
-			return plan, e
-		}
-		if !ok {
-			plan.roleReaders = append(plan.roleReaders, id)
-		}
+	if plan.roleReaders, e = s.recapBlocked(tx, a, rc, recap, plan.audience); e != nil {
+		return plan, e
 	}
 	var job IntelligenceJob
 	if e := tx.Omit("result_json").First(&job, "id=? AND company_id=?", *recap.JobID, recap.CompanyID).Error; e != nil {
@@ -1117,7 +1294,28 @@ func (s *Server) planRecapTask(tx *gorm.DB, a *access, rc *recapScope, recap Con
 	}
 	plan.basis = &IntelligenceBasis{JobID: job.ID, ResultHash: job.ResultHash, SourceSetHash: job.SourceSetHash, operation: meetingRecapOperation}
 	plan.payload = map[string]any{"recapId": recap.ID, "itemId": item.ID, "sourceHash": item.SourceHash, "task": plan.fields, "roleReaderIds": plan.roleReaders, "intelligenceBasis": plan.basis}
+	if plan.existing != nil { // the confirmation covers the task as it is now
+		plan.payload["existingTaskId"], plan.payload["differences"] = plan.existing.ID, plan.differences
+	}
 	return plan, nil
+}
+
+// recapTaskDifferences lists the reviewed fields that the existing task does
+// not have. Descriptions are only reported as different: they can be long.
+func recapTaskDifferences(reviewed, existing Task) []map[string]any {
+	out := []map[string]any{}
+	for _, field := range []struct{ name, approved, existing string }{
+		{"title", reviewed.Title, existing.Title}, {"ownerId", reviewed.OwnerID, existing.OwnerID}, {"dueDate", reviewed.DueDate, existing.DueDate},
+		{"reviewerId", reviewed.ReviewerID, existing.ReviewerID}, {"departmentId", reviewed.DepartmentID, existing.DepartmentID}, {"priority", reviewed.Priority, existing.Priority},
+	} {
+		if field.approved != field.existing {
+			out = append(out, map[string]any{"field": field.name, "approved": field.approved, "existing": field.existing})
+		}
+	}
+	if reviewed.Description != existing.Description {
+		out = append(out, map[string]any{"field": "description"})
+	}
+	return out
 }
 
 // withRecapItem loads an approved item for its author. fn runs with the recap
@@ -1174,9 +1372,11 @@ func (s *Server) previewRecapTask(w http.ResponseWriter, r *http.Request) error 
 			return e
 		}
 		out = map[string]any{"outcome": "created", "fields": plan.fields, "audienceUserIds": plan.audience, "roleReaderIds": plan.roleReaders, "reviewHash": intelligenceReviewedHash(a, plan.basis, plan.payload, plan.audience),
-			"notice": "The task is visible to the listed people. Some may open it by role although they cannot read the transcript. Roles can change this later."}
-		if plan.existingID != "" {
-			out["outcome"], out["existingTaskId"] = "existing", plan.existingID
+			"notice": "The task is visible to the listed people. Some may open it by role although they did not take part in the transcript. Roles can change this later."}
+		if plan.existing != nil {
+			view := taskLinkPreview(*plan.existing)
+			view["ownerId"] = plan.existing.OwnerID
+			out["outcome"], out["existingTask"], out["differences"] = "existing", view, plan.differences
 		}
 		return nil
 	})
@@ -1217,8 +1417,11 @@ func (s *Server) createRecapTask(w http.ResponseWriter, r *http.Request) error {
 		if e := s.intelligencePublicationFirstWrite(tx, a, plan.basis, recap.ConversationID, messages, plan.payload, plan.audience); e != nil {
 			return e
 		}
-		result, e = s.createTaskFromApprovedActionItem(tx, a, ApprovedActionItem{CallID: recap.CallID, SourceHash: item.SourceHash, Approved: true, ApprovedBy: recap.CreatedBy, Task: plan.fields})
-		if e != nil {
+		if plan.existing != nil {
+			// Already work, through another recap: link it as it is. The seam
+			// would refuse an item whose owner or date differ from the first.
+			result = ActionItemTaskResult{TaskID: plan.existing.ID, Outcome: "existing"}
+		} else if result, e = s.createTaskFromApprovedActionItem(tx, a, ApprovedActionItem{CallID: recap.CallID, SourceHash: item.SourceHash, Approved: true, ApprovedBy: recap.CreatedBy, Task: plan.fields}); e != nil {
 			return e
 		}
 		if e := s.recordIntelligencePublication(tx, a, plan.basis, "task", result.TaskID, recapTaskOperation, item.ID, plan.payload, result.Outcome); e != nil {

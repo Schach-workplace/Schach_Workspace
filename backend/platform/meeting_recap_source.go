@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -36,18 +37,27 @@ const (
 //   - ForCall lists the call's transcripts that the scope's user may read,
 //     newest first, without segments.
 //   - CanRead applies T045's viewer rule (transcriptViewer) to the scope's
-//     user. Any refusal, also for an unknown ID, is false.
+//     user, company admins included. Any refusal, also for an unknown ID, is
+//     false.
+//   - Participants is the audit signal: the people who may read the transcript
+//     for their own part in the call (who started it, or consented and was
+//     there), and the room sequence it belongs to. Anyone else who can read
+//     it reads as a company admin, and T046 records every such read. It does
+//     not check room access; T046 does, for all of them at once.
+//   - For a company admin, also one who is not in the room, T046 passes a
+//     scope of the call's room with the whole history and the company role.
 //   - Current is the stored transcript whoever asks, so a lost reader is never
 //     mistaken for a lost source. reason is source_deleted or source_expired
 //     when the transcript is gone, and "" otherwise. Withdrawn segments stay
 //     listed with consent "withdrawn" and no text.
-//   - A writer that corrects, deletes, expires or withdraws segments calls
-//     markMeetingRecapsStale in the same transaction. Every use re-checks the
-//     source anyway, so a missed call delays the scrub but never lets a stale
-//     recap through.
+//   - A writer that corrects, deletes, expires or withdraws segments calls the
+//     hook of recapTranscriptHook in the same transaction, after its change.
+//     Every use re-checks the source anyway, so a missed call delays the scrub
+//     but never lets a stale recap through.
 type TranscriptSource interface {
 	ForCall(tx *gorm.DB, a *conversationScope, callID string) ([]TranscriptSnapshot, error)
 	CanRead(tx *gorm.DB, a *conversationScope, transcriptID string) (bool, error)
+	Participants(tx *gorm.DB, companyID, transcriptID string) (userIDs []string, historySequence int64, e error)
 	Current(tx *gorm.DB, companyID, transcriptID string) (snapshot TranscriptSnapshot, reason string, e error)
 }
 
@@ -87,10 +97,13 @@ func transcriptSegmentProblem(seg TranscriptSegment) string {
 // currentTranscript loads a transcript whoever asks. reason is "" only while
 // it exists, belongs to this call and is within its retention.
 func (s *Server) currentTranscript(tx *gorm.DB, companyID, callID, transcriptID string) (TranscriptSnapshot, string, error) {
-	if s.opts.Transcripts == nil {
+	return currentTranscript(tx, s.opts.Transcripts, companyID, callID, transcriptID)
+}
+func currentTranscript(tx *gorm.DB, source TranscriptSource, companyID, callID, transcriptID string) (TranscriptSnapshot, string, error) {
+	if source == nil {
 		return TranscriptSnapshot{}, "", transcriptUnavailable()
 	}
-	snapshot, reason, e := s.opts.Transcripts.Current(tx, companyID, transcriptID)
+	snapshot, reason, e := source.Current(tx, companyID, transcriptID)
 	if e != nil || reason != "" {
 		return snapshot, reason, e
 	}
@@ -128,8 +141,11 @@ func withSpeakerNames(tx *gorm.DB, segments []TranscriptSegment) ([]recapSegment
 // recapSegments loads a recap's stored selection and compares every segment
 // with the transcript now. reason is "" only when each one is unchanged,
 // unexpired and consented; the segments then come back in stored order.
-func (s *Server) recapSegments(tx *gorm.DB, recap ConnectMeetingRecap) (segments []recapSegment, snapshot TranscriptSnapshot, reason string, e error) {
-	snapshot, reason, e = s.currentTranscript(tx, recap.CompanyID, recap.CallID, recap.TranscriptID)
+func (s *Server) recapSegments(tx *gorm.DB, recap ConnectMeetingRecap) ([]recapSegment, TranscriptSnapshot, string, error) {
+	return recapSegments(tx, s.opts.Transcripts, recap)
+}
+func recapSegments(tx *gorm.DB, source TranscriptSource, recap ConnectMeetingRecap) (segments []recapSegment, snapshot TranscriptSnapshot, reason string, e error) {
+	snapshot, reason, e = currentTranscript(tx, source, recap.CompanyID, recap.CallID, recap.TranscriptID)
 	if e != nil || reason != "" {
 		return nil, snapshot, reason, e
 	}
@@ -190,12 +206,12 @@ func (s *Server) captureRecapSelection(tx *gorm.DB, a *access, r IntelligenceSou
 	if e != nil {
 		return b, e
 	}
-	if recap.HistorySequence < scope.HistoryFromSequence {
-		return b, missing()
-	}
-	if ok, e := s.opts.Transcripts.CanRead(tx, scope, recap.TranscriptID); e != nil {
+	// A company admin's right to read is not a right to make a recap.
+	people, e := s.recapPeople(tx, a, &recapScope{call: call, room: scope}, recap.TranscriptID, recap.HistorySequence)
+	if e != nil {
 		return b, e
-	} else if !ok {
+	}
+	if !people[a.User.ID] {
 		return b, missing()
 	}
 	segments, snapshot, reason, e := s.recapSegments(tx, recap)
@@ -270,12 +286,22 @@ func markRecapStale(tx *gorm.DB, recap *ConnectMeetingRecap, state, reason, acto
 	return connectAudit(tx, recap.CompanyID, actor, "meeting_recap:"+recap.ID, action, before, map[string]any{"state": state, "reason": reason, "callId": recap.CallID})
 }
 
-// markMeetingRecapsStale is the hook for the transcript store (T045). Call it
-// in the transaction that corrects, deletes, expires or withdraws segments,
-// holding the room row lock. Nil segmentIDs means every recap made from the
-// transcript. reason is one of source_corrected,
+// recapTranscriptHook is what the transcript store (T045) calls in the
+// transaction that corrects, deletes, expires or withdraws segments, after
+// the change and holding the room row lock. Nil segmentIDs means every recap
+// made from the transcript. reason is one of source_corrected,
 // source_deleted, source_expired and consent_withdrawn.
-func markMeetingRecapsStale(tx *gorm.DB, companyID, transcriptID string, segmentIDs []string, reason string) error {
+func recapTranscriptHook(source TranscriptSource) func(tx *gorm.DB, companyID, transcriptID string, segmentIDs []string, reason string) error {
+	return func(tx *gorm.DB, companyID, transcriptID string, segmentIDs []string, reason string) error {
+		return markMeetingRecapsStale(tx, source, companyID, transcriptID, segmentIDs, reason)
+	}
+}
+
+// markMeetingRecapsStale ends the recaps made from the named segments. What a
+// person said before withdrawing consent stays usable (product owner,
+// 2026-12-17), and the store names all their segments, so on a withdrawal only
+// a recap whose own selection really changed ends.
+func markMeetingRecapsStale(tx *gorm.DB, source TranscriptSource, companyID, transcriptID string, segmentIDs []string, reason string) error {
 	if !in(reason, recapSourceCorrected, recapSourceDeleted, recapSourceExpired, recapConsentWithdrawn) {
 		return errors.New("unknown meeting recap stale reason")
 	}
@@ -288,7 +314,17 @@ func markMeetingRecapsStale(tx *gorm.DB, companyID, transcriptID string, segment
 		return e
 	}
 	for i := range recaps {
-		if e := markRecapStale(tx, &recaps[i], recapStateStale, reason, ""); e != nil {
+		found := reason
+		if reason == recapConsentWithdrawn {
+			var e error
+			if _, _, found, e = recapSegments(tx, source, recaps[i]); e != nil {
+				return e
+			}
+			if found == "" {
+				continue
+			}
+		}
+		if e := markRecapStale(tx, &recaps[i], recapStateStale, found, ""); e != nil {
 			return e
 		}
 	}
@@ -297,6 +333,9 @@ func markMeetingRecapsStale(tx *gorm.DB, companyID, transcriptID string, segment
 
 // RunMeetingRecapMaintenance re-checks the recaps that were checked longest
 // ago, so derived text does not outlive its transcript when nobody opens it.
+// Each recap has its own transaction and deadline. One that cannot be checked
+// is reported and goes to the back of the queue, so it never holds up the
+// others; it keeps its state until a check succeeds.
 func (s *Server) RunMeetingRecapMaintenance(ctx context.Context, limit int) (int, error) {
 	if s.opts.Transcripts == nil {
 		return 0, nil
@@ -309,8 +348,14 @@ func (s *Server) RunMeetingRecapMaintenance(ctx context.Context, limit int) (int
 		return 0, e
 	}
 	stale := 0
+	var failures []error
 	for _, row := range rows {
-		e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if ctx.Err() != nil {
+			break
+		}
+		item, cancel := context.WithTimeout(ctx, communicationJobItemDeadline)
+		ended := false
+		e := s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
 			if e := lockRecapCall(tx, row.CompanyID, row.ConversationID, row.CallID); e != nil {
 				return e
 			}
@@ -331,21 +376,27 @@ func (s *Server) RunMeetingRecapMaintenance(ctx context.Context, limit int) (int
 				}
 			}
 			if reason != "" {
-				stale++
+				ended = true
 				return markRecapStale(tx, &recap, recapStateStale, reason, "")
 			}
 			return tx.Model(&ConnectMeetingRecap{}).Where("id=?", recap.ID).Update("checked_at", time.Now().UTC()).Error
 		})
+		cancel()
 		if e != nil {
-			return stale, e
+			failures = append(failures, fmt.Errorf("recap %s: %w", row.ID, e))
+			if e := s.db.WithContext(ctx).Model(&ConnectMeetingRecap{}).Where("id=?", row.ID).Update("checked_at", time.Now().UTC()).Error; e != nil {
+				failures = append(failures, e)
+			}
+		} else if ended {
+			stale++
 		}
 	}
-	return stale, nil
+	return stale, errors.Join(failures...)
 }
 
 func (s *Server) sweepMeetingRecaps(ctx context.Context) {
 	if _, e := s.RunMeetingRecapMaintenance(ctx, 100); e != nil && ctx.Err() == nil {
-		slog.Error("meeting recap maintenance unavailable")
+		slog.Error("some meeting recaps could not be checked", "error", e)
 	}
 }
 

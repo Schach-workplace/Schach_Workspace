@@ -117,6 +117,9 @@ func (s *Server) runIntelligenceLeaseAdmitted(parent context.Context, lease Inte
 			timeout = c.SummaryTimeout
 		}
 	}
+	if lease.Job.Operation == meetingRecapOperation {
+		timeout = recapJobTimeout // several model calls, each with the usual limit
+	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	watchDone := make(chan struct{})
@@ -172,6 +175,17 @@ func (s *Server) runIntelligenceLeaseAdmitted(parent context.Context, lease Inte
 		s.failIntelligenceLease(lease, e)
 		return e
 	}
+	if lease.Job.Operation == meetingRecapOperation {
+		result, e := s.generateMeetingRecap(ctx, lease.Job, manifest)
+		if e == nil {
+			result.ProviderIdentity = lease.Job.Provider
+			e = s.commitIntelligenceResult(ctx, lease, result)
+		}
+		if e != nil {
+			s.failIntelligenceLease(lease, e)
+		}
+		return e
+	}
 	var raw []byte
 	if lease.Job.Operation == "transcript" {
 		raw, e = s.transcribeIntelligence(ctx, lease, manifest, facts)
@@ -183,9 +197,6 @@ func (s *Server) runIntelligenceLeaseAdmitted(parent context.Context, lease Inte
 				text = b.Label
 			} // The complete deterministic facts are supplied separately.
 			sources = append(sources, GroundedSource{Key: b.SourceKey, Text: text})
-		}
-		if lease.Job.Operation == meetingRecapOperation {
-			sources = recapGroundedSources(recapManifestSegments(manifest))
 		}
 		var output ProviderOutput
 		output, e = s.opts.Intelligence.Summary.Generate(ctx, GroundedInput{Operation: lease.Job.Operation, Sources: sources, Language: lease.Job.Selection.Language, Facts: facts})

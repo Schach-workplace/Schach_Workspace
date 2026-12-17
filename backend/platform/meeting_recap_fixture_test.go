@@ -3,6 +3,8 @@ package platform
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"math"
 	"net/http"
 	"sync"
 	"testing"
@@ -12,19 +14,21 @@ import (
 )
 
 // fakeTranscripts implements TranscriptSource in memory with one transcript,
-// following T045's rules: a viewer rule on the room scope, withdrawn segments
-// listed without text, and a reason once the transcript is gone.
+// following T045's rules: people of the meeting (here everyone in the room
+// but those denied) and company admins may read it, withdrawn segments are
+// listed without text, and Current gives a reason once it is gone.
 type fakeTranscripts struct {
 	mu      sync.Mutex
 	current TranscriptSnapshot
 	company string
 	gone    string          // reason, once deleted or expired
-	denied  map[string]bool // people the viewer rule refuses
+	denied  map[string]bool // people who did not take part
 	minSeq  int64           // the transcript's room history sequence (0: none)
 }
 
 func (f *fakeTranscripts) readable(a *conversationScope) bool {
-	return a.CompanyID == f.company && a.Conversation.ID == f.current.ConversationID && f.gone == "" && !f.denied[a.UserID] && (f.minSeq == 0 || f.minSeq >= a.HistoryFromSequence)
+	return a.CompanyID == f.company && a.Conversation.ID == f.current.ConversationID && f.gone == "" && (f.minSeq == 0 || f.minSeq >= a.HistoryFromSequence) &&
+		(!f.denied[a.UserID] || leadership(a.CompanyRole))
 }
 
 func (f *fakeTranscripts) ForCall(_ *gorm.DB, a *conversationScope, callID string) ([]TranscriptSnapshot, error) {
@@ -44,9 +48,36 @@ func (f *fakeTranscripts) CanRead(_ *gorm.DB, a *conversationScope, transcriptID
 	return transcriptID == f.current.ID && f.readable(a), nil
 }
 
+// Participants: everyone in the company but those denied; T046 itself checks
+// who has access to the room.
+func (f *fakeTranscripts) Participants(tx *gorm.DB, companyID, transcriptID string) ([]string, int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if companyID != f.company || transcriptID != f.current.ID || f.gone != "" {
+		return nil, 0, nil
+	}
+	var ids []string
+	if e := tx.Model(&Membership{}).Where("company_id=?", companyID).Pluck("user_id", &ids).Error; e != nil {
+		return nil, 0, e
+	}
+	people := []string{}
+	for _, id := range ids {
+		if !f.denied[id] {
+			people = append(people, id)
+		}
+	}
+	if f.minSeq == 0 {
+		return people, math.MaxInt64, nil
+	}
+	return people, f.minSeq, nil
+}
+
 func (f *fakeTranscripts) Current(_ *gorm.DB, companyID, transcriptID string) (TranscriptSnapshot, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if transcriptID == "cap_broken" {
+		return TranscriptSnapshot{}, "", errors.New("broken store")
+	}
 	if companyID != f.company || transcriptID != f.current.ID {
 		return TranscriptSnapshot{}, recapSourceDeleted, nil
 	}
@@ -102,18 +133,33 @@ func testSegment(id string, start int64, speaker, text string) TranscriptSegment
 }
 
 // fakeRecapModel answers with a fixed raw body, or a useful default, and
-// keeps what it was asked.
+// keeps what it was asked. With a limit it refuses longer input, like a
+// model whose context is full.
 type fakeRecapModel struct {
-	mu  sync.Mutex
-	raw string
-	in  []GroundedInput
+	mu       sync.Mutex
+	raw      string
+	answer   func(GroundedInput) string
+	limit    int
+	in       []GroundedInput
+	accepted []GroundedInput
 }
 
 func (m *fakeRecapModel) Generate(_ context.Context, in GroundedInput) (ProviderOutput, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.in = append(m.in, in)
+	size := 0
+	for _, source := range in.Sources {
+		size += len(source.Text)
+	}
+	if m.limit > 0 && size > m.limit {
+		return ProviderOutput{}, intelligenceError(422, "source_too_large")
+	}
+	m.accepted = append(m.accepted, in)
 	raw := m.raw
+	if m.answer != nil {
+		raw = m.answer(in)
+	}
 	if raw == "" {
 		raw = `{"summary":[{"text":"The team agreed the launch plan.","sourceKeys":["t1"],"confidence":"supported"}],"actionItems":[` +
 			`{"title":"Send the launch plan","description":"Share it with the client.","sourceKeys":["t1","t2"],"unresolved":["owner"]},` +
@@ -168,6 +214,11 @@ func recapSelectionBody(src *fakeTranscripts, key string, ids ...string) map[str
 
 func (f *recapFixture) selection(key string, ids ...string) map[string]any {
 	return recapSelectionBody(f.src, key, ids...)
+}
+
+// changed is what a transcript writer calls in its own transaction.
+func (f *recapFixture) changed(tx *gorm.DB, ids []string, reason string) error {
+	return recapTranscriptHook(f.src)(tx, f.cid, "cap_1", ids, reason)
 }
 
 func (f *recapFixture) run() {

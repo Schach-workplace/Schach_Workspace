@@ -1445,8 +1445,12 @@ func TestRevocationMatrix(t *testing.T) {
 				// room policy or membership, or a new session, ends it:
 				// exactly where neither the call grant nor the replay
 				// cursor survives.
-				allowed["recap_sources"] = allowed["rest_read"]
-				allowed["recap_read"] = allowed["rest_read"]
+				// A company admin reads transcripts and approved recaps
+				// without the room (audited), while the session and the
+				// admin role last; that opens only these two columns.
+				adminReads := role == "admin" && !in(transition.name, "role_change", "role_change_relogin", "logout", "dm_logout", "company_departure", "account_suspension")
+				allowed["recap_sources"] = allowed["rest_read"] || adminReads
+				allowed["recap_read"] = allowed["rest_read"] || adminReads
 				allowed["recap_create"] = allowed["rest_write"] && allowed["rest_read"]
 				allowed["recap_approve"] = allowed["rest_write"] && (allowed["call_grant"] || allowed["replay_cursor"])
 				allowed["recap_task"] = allowed["recap_approve"]

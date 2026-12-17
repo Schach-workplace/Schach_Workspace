@@ -240,7 +240,11 @@ func (p *LocalOllama) Generate(ctx context.Context, in GroundedInput) (ProviderO
 	if json.Unmarshal(raw, &metadata) != nil || intelligenceRemoteMetadata(metadata) || json.Unmarshal(raw, &response) != nil || response.Model != intelligenceOllamaModel || !response.Done || response.Reason != "stop" {
 		return out, intelligenceError(422, "invalid_output")
 	}
-	if response.Input > 6144 || response.Output > 1024 {
+	limit := 6144
+	if in.Operation == meetingRecapOperation {
+		limit = recapInputTokens
+	}
+	if response.Input > limit || response.Output > 1024 {
 		return out, intelligenceError(422, "source_too_large")
 	}
 	out.Raw = json.RawMessage(response.Response)

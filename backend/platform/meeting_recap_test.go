@@ -271,7 +271,7 @@ func TestMeetingRecapStaleSourceNeverPublishes(t *testing.T) {
 						if e := lockRecapCall(tx, f.cid, f.room, f.call); e != nil {
 							return e
 						}
-						return markMeetingRecapsStale(tx, f.cid, "cap_1", []string{"seg_1", "seg_2", "seg_3"}, change.reason)
+						return f.changed(tx, []string{"seg_1", "seg_2", "seg_3"}, change.reason)
 					}); e != nil {
 						t.Fatal(e)
 					}
@@ -389,7 +389,7 @@ func TestMeetingRecapTaskIsIdempotent(t *testing.T) {
 	}
 	second := f.approve(f.draft("again"))
 	p = financeOK(t, f.s, "POST", f.itemPath(second, 0)+"/task-preview", nil, f.ownerC)
-	if p["outcome"] != "existing" || !ids[p["existingTaskId"]] {
+	if existing, _ := p["existingTask"].(map[string]any); p["outcome"] != "existing" || !ids[existing["id"]] || len(asList(p["differences"])) != 0 {
 		t.Fatal("same action in another recap", p)
 	}
 	if st, b := f.task(second, 0); st != 200 || b["outcome"] != "existing" || !ids[b["id"]] {
@@ -610,7 +610,7 @@ func TestMeetingRecapMaintenanceScrubs(t *testing.T) {
 	if row.State != recapStateStale || row.StaleReason != recapSourceDeleted || len(row.Summary) != 0 {
 		t.Fatalf("not scrubbed %+v", row)
 	}
-	if e := markMeetingRecapsStale(f.s.db, f.cid, "cap_1", nil, "whatever"); e == nil {
+	if e := f.changed(f.s.db, nil, "whatever"); e == nil {
 		t.Fatal("unknown reason accepted")
 	}
 }

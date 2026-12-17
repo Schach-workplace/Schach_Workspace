@@ -68,7 +68,7 @@ CREATE TABLE connect_meeting_recap_items (
  id varchar(80) PRIMARY KEY,
  company_id varchar(80) NOT NULL,
  recap_id varchar(80) NOT NULL,
- position bigint NOT NULL CHECK (position BETWEEN 1 AND 20),
+ position bigint NOT NULL CHECK (position BETWEEN 1 AND 40),
  title text NOT NULL,
  description text NOT NULL,
  segment_ids jsonb NOT NULL,
