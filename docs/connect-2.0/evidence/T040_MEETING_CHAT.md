@@ -252,3 +252,11 @@ A rolled-back transaction can leave an entry behind. That frame only makes clien
 **7. (Optional) Removed lines — not done.** `removed` still lists the most recent removed seqs at or below the reader's cursor, up to one page (200). A client holding an older line that was removed after more than 200 newer removals keeps showing it until it reloads the view. Documented; a cursor-scoped list was not worth the extra API surface for this edge.
 
 Migration 93 is unchanged.
+
+## Batch 3 integration
+
+- The migration is number 90.
+- `meetingMemberAdmitted`, `meetingAdmittedMembers` and `meetingPollAudience` now include the T038 lobby (`meetingLobbyEntrants`): the host, people who are admitted (or were, and left), and invited members whom the lobby lets in directly. A room member who is not invited has to be admitted from the lobby first. Post-meeting reading is unchanged.
+- `meetingIsHost` is T038's `isMeetingHost`.
+- Guest endings persisted by T037 fix 2 (a denied request, the revocation job) also lower the guest's hand and send the hands frame after the commit.
+- Every path that ends a guest lowers the hand in that commit and sends the hands frame after it: link revocation, redemption that replaces a session, T037's read and write boundaries, the revocation job (grant path and sweep), the T038 lobby decisions, and T036's edit and cancel. A member the host takes out of the meeting or its lobby, or who leaves, has the hand lowered the same way (`TestMeetingHandFramesFollowEveryEnding`).

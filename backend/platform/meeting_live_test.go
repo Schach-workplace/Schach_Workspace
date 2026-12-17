@@ -25,7 +25,8 @@ type liveFixture struct {
 
 // newLiveFixture: the T037 guest fixture (a meeting starting in 5 minutes,
 // so live now, organized by the owner in a group of owner, Alice, Bob and
-// Peer) plus one admitted guest.
+// Peer) plus one admitted guest. Peer is not invited, so the host admits
+// them from the lobby (T038): all four members take part.
 func newLiveFixture(t *testing.T) *liveFixture {
 	t.Helper()
 	f := &liveFixture{guestFixture: newGuestFixture(t)}
@@ -35,6 +36,12 @@ func newLiveFixture(t *testing.T) *liveFixture {
 	f.guestC, g = f.redeem(token, "Sam Supplier")
 	f.guest = f.guestID(g)
 	f.admit(f.guest)
+	if st, b := f.join(f.peerC); st != 200 || you(b)["state"] != "waiting" {
+		t.Fatalf("peer asks to enter: %d %v", st, b)
+	}
+	if st, b := f.decide(f.entryOf(f.peer).ID, "admit", f.ownerC); st != 200 {
+		t.Fatalf("admit peer: %d %v", st, b)
+	}
 	return f
 }
 

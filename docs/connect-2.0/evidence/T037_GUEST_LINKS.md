@@ -250,3 +250,10 @@ Tests (`backend/platform/meeting_guests_fix2_test.go`): `TestMeetingGuestRevived
 - Browsers: Safari, Firefox and Chrome, desktop and mobile, for cookie behaviour (`SameSite=Strict`, path-scoped), fragment handling and the lobby; a split API origin deployment.
 - Penetration test of the guest surfaces (token guessing at scale, rate limits behind the real proxy, session fixation, CSRF, route coverage).
 - Multi-replica behaviour (redemption limits per replica, revocation job across replicas). Includes the rolling deploy: replicas still on older code refuse the new metadata-less member call tokens (opaque `m_` identities) until every replica runs T037, so members can fail to join calls during the rollout window; verify the rollout order (or a drain) in the lab.
+
+## Batch 3 integration
+
+- The migration is number 89.
+- The T036 hooks run in the final code: `scheduleOccurrences` removals, both cancels, and the series split, which reads the ids it removes and ends their guests (`TestMeetingSeriesSplitEndsRemovedOccurrenceGuests`).
+- `guestCallUsable` (T028's `meetingCallLive`) replaces `guestCallStates`. A call that now runs for another occurrence is not the guest's call any more.
+- Redemption locks the room, the occurrence, then the link. A locked meeting refuses it before a use is consumed.

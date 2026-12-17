@@ -708,6 +708,7 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	var participant *CommunicationCallParticipant
+	var admission error
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -718,6 +719,14 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 		device, e := callDevice(tx, a, input.DeviceID)
 		if e != nil {
 			return e
+		}
+		// T038: nobody answers a meeting's call from its lobby: the same gate
+		// as the token path, before the reservation is taken.
+		if pending, e := meetingCallAdmission(tx, a, call, s.meetingNow()); e != nil {
+			return e
+		} else if pending != nil {
+			admission = pending
+			return nil
 		}
 		now := time.Now().UTC()
 		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, now)
@@ -732,6 +741,9 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 	})
 	if e != nil {
 		return e
+	}
+	if admission != nil {
+		return admission
 	}
 	return respond(w, 200, map[string]any{"call": call, "participant": participantView(*participant, true)})
 }

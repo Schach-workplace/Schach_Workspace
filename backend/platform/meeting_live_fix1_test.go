@@ -186,14 +186,16 @@ func TestMeetingAdmissionBatchMatchesScope(t *testing.T) {
 		f.s.db.First(&c, "id=?", f.room)
 		f.s.db.First(&m, "id=?", f.meeting)
 		f.s.db.First(&o, "id=?", f.occurrence)
-		gates, e := meetingAdmittedMembers(f.s.db, c, users)
+		gates, e := meetingAdmittedMembers(f.s.db, c, m, o, users)
 		if e != nil {
 			t.Fatal(e)
 		}
 		for _, u := range users {
 			want := false
 			if a, e := conversationAccess(f.s.db, u, f.cid, f.room); e == nil {
-				want = meetingMemberAdmitted(a, m, o)
+				if want, e = meetingMemberAdmitted(f.s.db, a, m, o); e != nil {
+					t.Fatal(e)
+				}
 			}
 			if got := gates[u].Admitted; got != want {
 				t.Errorf("%s: %s batch=%v scope=%v", step, u, got, want)

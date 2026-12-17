@@ -458,6 +458,19 @@ it('stops ringing without joining when another device of the person answered fir
   );
 });
 
+it("says so when a meeting's call keeps the person in the lobby", async () => {
+  incoming = [invitation];
+  answer = async () => {
+    throw new ApiError('You are in the lobby. The host will let you in.', 409, 'meeting_lobby_waiting');
+  };
+  renderOnTasks();
+  await ringing();
+  fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(calls('/token')).toHaveLength(0);
+  expect(screen.getByRole('status').textContent).toBe('You are in the lobby. The host will let you in.');
+});
+
 it('clears a late invitation the caller already cancelled without opening a call', async () => {
   incoming = [invitation];
   token = async () => {

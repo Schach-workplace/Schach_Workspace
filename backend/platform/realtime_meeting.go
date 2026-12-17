@@ -22,7 +22,7 @@ import (
 // subscription's room epoch and whose company access epoch is current, AND
 // who are admitted to the live meeting by the same rule as the HTTP live view
 // (meetingAdmittedMembers: no viewers, no announcement readers, no archived
-// room or blocked DM), re-checked against the database at delivery, like
+// room or blocked DM, nobody the lobby holds back), re-checked against the database at delivery, like
 // typing. Guests have no socket; they poll /api/meeting-guest/live.
 //
 // Across replicas a change is published as an ephemeral broker entry
@@ -99,8 +99,16 @@ func (g *realtimeGateway) deliverMeetingLive(ctx context.Context, job meetingLiv
 		if e := tx.First(&c, "company_id = ? AND id = ?", job.company, job.room).Error; e != nil {
 			return e
 		}
+		var o ConnectMeetingOccurrence
+		if e := tx.First(&o, "company_id = ? AND conversation_id = ? AND id = ?", job.company, job.room, job.occurrence).Error; e != nil {
+			return e
+		}
+		var m ConnectMeeting
+		if e := tx.First(&m, "company_id = ? AND id = ?", job.company, o.MeetingID).Error; e != nil {
+			return e
+		}
 		var e error
-		gates, e = meetingAdmittedMembers(tx, c, setKeys(users))
+		gates, e = meetingAdmittedMembers(tx, c, m, o, setKeys(users))
 		return e
 	})
 	if e != nil {

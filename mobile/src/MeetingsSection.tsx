@@ -1,12 +1,13 @@
 // T036 on mobile: meetings in the existing calendar screen. The server
 // expands every series and resolves every occurrence to UTC; this section
 // shows them in the device's own zone (a meeting over midnight on every day
-// it spans), answers for the signed-in person only, joins through
-// POST /meetings/{id}/start (the server's T028 seam) and then opens the
-// meeting's conversation, and shares the server's .ics file. Organizers edit
-// a series (a running series changes for this and following meetings), move
-// or cancel one occurrence and invite room members through /invite; a
-// refusal because the meeting changed meanwhile offers Refresh.
+// it spans), answers for the signed-in person only, joins through the T038
+// prejoin and lobby (MeetingPrejoinSheet) and POST /meetings/{id}/start (the
+// server's T028 seam) and then opens the meeting's conversation, and shares
+// the server's .ics file. Organizers edit a series (a running series changes
+// for this and following meetings), move or cancel one occurrence and invite
+// room members through /invite; a refusal because the meeting changed
+// meanwhile offers Refresh.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
@@ -18,6 +19,9 @@ import { client, NativeApiError } from "./client";
 import { shareDocument } from "./shareDocument";
 import MeetingGuestsSheet from "./MeetingGuestsSheet";
 import MeetingLiveSheet from "./MeetingLiveSheet";
+import MeetingLobbySheet from "./MeetingLobbySheet";
+import MeetingPrejoinSheet from "./MeetingPrejoinSheet";
+import type { PrejoinDevices } from "../../shared/communication/meetingLobby";
 import { copy as copyStyle } from "./copy";
 import {
   MEETING_REMINDER_CHOICES,
@@ -92,11 +96,14 @@ export default function MeetingsSection({
   to,
   fallbackZone,
   now = () => Date.now(),
+  prejoinDevices,
 }: {
   from: string;
   to: string;
   fallbackZone: string;
   now?: () => number;
+  /** T038: the prejoin device seam (permission check by default; tests inject one). */
+  prejoinDevices?: PrejoinDevices;
 }) {
   const w = useWorkspace();
   const company = w.company;
@@ -111,6 +118,10 @@ export default function MeetingsSection({
   const [guestsFor, setGuestsFor] = useState<MeetingOccurrence | null>(null);
   // T040: the occurrence whose meeting chat, hands and polls are open.
   const [liveFor, setLiveFor] = useState<MeetingOccurrence | null>(null);
+  // T038: the occurrence being joined (prejoin and lobby), and the one whose
+  // lobby is open.
+  const [joining, setJoining] = useState<MeetingOccurrence | null>(null);
+  const [lobbyFor, setLobbyFor] = useState<MeetingOccurrence | null>(null);
   const generation = useRef(0);
   const load = useCallback(async () => {
     if (!company) return;
@@ -220,24 +231,8 @@ export default function MeetingsSection({
                         }
                       />
                     ))}
-                    {canJoinNow(o, now()) && (
-                      <Action
-                        primary
-                        title="Join"
-                        disabled={!!busy}
-                        onPress={() =>
-                          void act(
-                            o.id + "join",
-                            () =>
-                              client.request(meetingPaths.start(company, o.meetingId), "POST", {
-                                occurrenceId: o.id,
-                                callKind: "video",
-                              }),
-                            () => openRoom(o.conversationId),
-                          )
-                        }
-                      />
-                    )}
+                    {canJoinNow(o, now()) && <Action primary title="Join" disabled={!!busy} onPress={() => setJoining(o)} />}
+                    {canJoinNow(o, now()) && <Action title="Lobby" disabled={!!busy} onPress={() => setLobbyFor(o)} />}
                     <Action title="Guests" disabled={!!busy} onPress={() => setGuestsFor(o)} />
                     <Action title="Meeting chat" disabled={!!busy} onPress={() => setLiveFor(o)} />
                     {o.canManage && (
@@ -309,6 +304,32 @@ export default function MeetingsSection({
           occurrenceId={liveFor.id}
           title={liveFor.title ?? "Meeting"}
           onClose={() => setLiveFor(null)}
+        />
+      )}
+      {joining && (
+        <MeetingPrejoinSheet
+          company={company}
+          meetingId={joining.meetingId}
+          occurrenceId={joining.id}
+          conversationId={joining.conversationId}
+          title={joining.title ?? "Meeting"}
+          devices={prejoinDevices}
+          onClose={() => setJoining(null)}
+          onJoined={(room) => {
+            setJoining(null);
+            void load();
+            openRoom(room);
+          }}
+        />
+      )}
+      {lobbyFor && (
+        <MeetingLobbySheet
+          company={company}
+          meetingId={lobbyFor.meetingId}
+          occurrenceId={lobbyFor.id}
+          title={lobbyFor.title ?? "Meeting"}
+          names={(id) => w.work?.people.find((p) => p.id === id)?.name || "Member"}
+          onClose={() => setLobbyFor(null)}
         />
       )}
       {guestsFor && (

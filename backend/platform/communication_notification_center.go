@@ -77,7 +77,7 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 		var rows []centerRow
 		if e := notificationInboxScope(tx, a.CompanyID, a.UserID).
 			Select("i.event_id, i.conversation_id, i.read, e.kind, e.created_at, e.message_id, e.message_sequence, c.kind AS conversation_kind, COALESCE(cm.active,false) AS member, COALESCE(cm.read_sequence,0) AS read_sequence").
-			Where("e.actor_id<>? AND e.kind IN ?", a.UserID, []string{"message_created", "call_started", eventMeetingReminder}).
+			Where("e.actor_id<>? AND e.kind IN ?", a.UserID, []string{"message_created", "call_started", eventMeetingReminder, eventMeetingLobby}).
 			Order("e.created_at DESC, e.id").Limit(notificationCenterScan).Scan(&rows).Error; e != nil {
 			return e
 		}
@@ -134,6 +134,15 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 					continue // cancelled, moved, over, declined or uninvited
 				}
 				item.Reason, item.MeetingID, item.OccurrenceID = reasonMeetingReminder, target.MeetingID, target.OccurrenceID
+			case eventMeetingLobby:
+				target, current, e := meetingLobbyNoticeCurrent(tx, a.CompanyID, row.EventID, a.UserID)
+				if e != nil {
+					return e
+				}
+				if !current {
+					continue // decided, withdrawn, or no longer the host's
+				}
+				item.Reason, item.MeetingID, item.OccurrenceID = reasonMeetingLobby, target.MeetingID, target.OccurrenceID
 			default:
 				m, found := messages[row.MessageID]
 				if !found || m.SenderID == a.UserID {
@@ -261,6 +270,16 @@ func (s *Server) notificationTarget(w http.ResponseWriter, r *http.Request) erro
 		}
 		if event.Kind == eventMeetingReminder {
 			target, current, e := meetingReminderCurrent(tx, event, a.UserID, time.Now().UTC())
+			if e != nil {
+				return e
+			}
+			if !current {
+				return missing()
+			}
+			out["meetingId"], out["occurrenceId"] = target.MeetingID, target.OccurrenceID
+		}
+		if event.Kind == eventMeetingLobby {
+			target, current, e := meetingLobbyNoticeCurrent(tx, event.CompanyID, event.ID, a.UserID)
 			if e != nil {
 				return e
 			}

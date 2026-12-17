@@ -20,7 +20,7 @@ import (
 // Who takes part. A participant is a member (a user) or a T037 guest. Every
 // request re-checks it:
 //   - a member through the meeting's room (conversationAccess, T020 rules):
-//     "admitted to the occurrence" is meetingMemberAdmitted (the T038 seam);
+//     "admitted to the occurrence" is meetingMemberAdmitted (the T038 lobby);
 //   - a guest through its own credential (withMeetingGuestRead/Write: link,
 //     lobby state, occurrence, organizer authority, end + 15 minute grace),
 //     and only once admitted.
@@ -193,19 +193,22 @@ func (p meetingParticipant) key() string {
 	return "m:" + p.ID
 }
 
-// meetingMemberAdmitted: T038 SEAM. Whether a member is admitted to the
-// occurrence. Until the lobby and admission of T038 merge: a room member with
-// full (not preview) access who may join the room's calls, exactly who may
-// start or join the occurrence's call. Rewire this one function at merge.
-func meetingMemberAdmitted(a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence) bool {
-	return !a.previewOnly() && a.can(roomCall) && m.ConversationID == a.Conversation.ID && o.MeetingID == m.ID
+// meetingMemberAdmitted: whether a member takes part in the live occurrence:
+// a room member with full (not preview) access who may join the room's calls
+// and whom the lobby (T038) lets in without a new decision of the host
+// (meetingLobbyEntrants). Someone waiting in the lobby, turned away, or kept
+// out by "everyone waits" or the lock reads and writes nothing live.
+func meetingMemberAdmitted(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence) (bool, error) {
+	if a.previewOnly() || !a.can(roomCall) || m.ConversationID != a.Conversation.ID || o.MeetingID != m.ID {
+		return false, nil
+	}
+	entrants, e := meetingLobbyEntrants(tx, m, o, []string{a.UserID})
+	return entrants[a.UserID], e
 }
 
-// meetingIsHost: T039 SEAM. The host or a co-host of the meeting. Until host
-// roles (T039) merge: the organizer, with the T037 organizer authority.
-func meetingIsHost(a *conversationScope, m ConnectMeeting) bool {
-	return requireMeetingOrganizer(a, m) == nil
-}
+// meetingIsHost: the host of the meeting, as admission defines it
+// (isMeetingHost; T039 adds co-hosts there).
+func meetingIsHost(a *conversationScope, m ConnectMeeting) bool { return isMeetingHost(a, m) }
 
 // meetingLiveState is "upcoming", "live", "ended" or "cancelled". Live is the
 // join window plus the guests' 15 minute grace after the scheduled end.
@@ -236,12 +239,17 @@ type meetingMemberGate struct {
 // a room that is not archived, not a blocked DM, and in an announcement
 // channel only an owner or moderator (announcementAllows(roomCall)). For a
 // joined member this is exactly !previewOnly() && can(roomCall)
-// (TestMeetingAdmissionBatchMatchesScope); users absent from the result are
-// not members at all. T038 SEAM together with meetingMemberAdmitted.
-func meetingAdmittedMembers(tx *gorm.DB, c Conversation, users []string) (map[string]meetingMemberGate, error) {
+// (TestMeetingAdmissionBatchMatchesScope), and the lobby of occurrence o must
+// let the person in (meetingLobbyEntrants). Users absent from the result are
+// not members at all.
+func meetingAdmittedMembers(tx *gorm.DB, c Conversation, m ConnectMeeting, o ConnectMeetingOccurrence, users []string) (map[string]meetingMemberGate, error) {
 	out := map[string]meetingMemberGate{}
 	if len(users) == 0 {
 		return out, nil
+	}
+	entrants, e := meetingLobbyEntrants(tx, m, o, users)
+	if e != nil {
+		return nil, e
 	}
 	blocked := false
 	if c.Kind == "dm" {
@@ -285,7 +293,7 @@ func meetingAdmittedMembers(tx *gorm.DB, c Conversation, users []string) (map[st
 			if m.Role == "viewer" {
 				role = "viewer"
 			}
-			admitted := role != "viewer" && !c.Archived && !blocked && !off[row.UserID] &&
+			admitted := entrants[row.UserID] && role != "viewer" && !c.Archived && !blocked && !off[row.UserID] &&
 				(c.PostingPolicy != postingAnnouncement || announcementAllows(roomCall, in(role, "owner", "moderator")))
 			out[row.UserID] = meetingMemberGate{Epoch: row.Epoch, AccessEpoch: m.AccessEpoch, Admitted: admitted}
 		}
@@ -644,7 +652,7 @@ func staleMeetingHands(tx *gorm.DB, c Conversation, m ConnectMeeting, o ConnectM
 			guests = append(guests, h.ParticipantID)
 		}
 	}
-	gates, e := meetingAdmittedMembers(tx, c, members)
+	gates, e := meetingAdmittedMembers(tx, c, m, o, members)
 	if e != nil {
 		return nil, e
 	}
@@ -1040,6 +1048,20 @@ func lowerEndedGuestHandsLocked(tx *gorm.DB, guests []ConnectMeetingGuest, state
 	return nil
 }
 
+// lowerMemberHandLocked lowers the raised hand of a member whom the host took
+// out of the meeting or its lobby, or who left (T038), in the same commit.
+func lowerMemberHandLocked(tx *gorm.DB, o ConnectMeetingOccurrence, userID, reason string, now time.Time) error {
+	var hands []ConnectMeetingHand
+	if e := tx.Where("company_id=? AND occurrence_id=? AND participant_key=? AND raised=?", o.CompanyID, o.ID, "m:"+userID, true).Find(&hands).Error; e != nil || len(hands) == 0 {
+		return e
+	}
+	if _, e := systemLowerHandsLocked(tx, o, hands, reason, now); e != nil {
+		return e
+	}
+	noteMeetingHandFrame(tx, o)
+	return nil
+}
+
 // meetingHandFrames collects, for one request or one job run, the
 // occurrences whose hand queue changed inside a transaction that cannot send
 // the frame itself (endGuestsLocked has no server and runs before the
@@ -1198,11 +1220,10 @@ type meetingPollInput struct {
 // meetingPollAudience is the fixed audience of a poll created now: everyone
 // who may take part in the occurrence right now, the meetingMemberAdmitted
 // rule as a set (meetingAdmittedMembers over the room's active members: no
-// viewers, no announcement readers) plus the admitted guests. It is NOT the
-// set of people actually in the call: T038 SEAM, when attendance is recorded,
-// use it here. A public channel reader who never joined is not a member, so
+// viewers, no announcement readers, nobody the lobby holds back) plus the
+// admitted guests. It is NOT the set of people actually in the call. A public channel reader who never joined is not a member, so
 // is never in an audience (a vote is 404).
-func meetingPollAudience(tx *gorm.DB, c Conversation, o ConnectMeetingOccurrence) ([]ConnectMeetingPollVoter, error) {
+func meetingPollAudience(tx *gorm.DB, c Conversation, m ConnectMeeting, o ConnectMeetingOccurrence) ([]ConnectMeetingPollVoter, error) {
 	var rows []ConversationMember
 	if e := tx.Select("user_id").Where("company_id=? AND conversation_id=? AND active=?", o.CompanyID, o.ConversationID, true).Order("user_id").Find(&rows).Error; e != nil {
 		return nil, e
@@ -1211,7 +1232,7 @@ func meetingPollAudience(tx *gorm.DB, c Conversation, o ConnectMeetingOccurrence
 	for _, row := range rows {
 		ids = append(ids, row.UserID)
 	}
-	gates, e := meetingAdmittedMembers(tx, c, ids)
+	gates, e := meetingAdmittedMembers(tx, c, m, o, ids)
 	if e != nil {
 		return nil, e
 	}
@@ -1249,7 +1270,7 @@ func createMeetingPollLocked(tx *gorm.DB, c Conversation, m ConnectMeeting, o Co
 	if n >= maxMeetingPolls {
 		return old, false, &apiError{409, "too_many_polls", "This meeting already has 20 polls.", nil}
 	}
-	audience, e := meetingPollAudience(tx, c, o)
+	audience, e := meetingPollAudience(tx, c, m, o)
 	if e != nil {
 		return old, false, e
 	}
@@ -1343,7 +1364,9 @@ func memberLiveParticipant(tx *gorm.DB, a *conversationScope, m ConnectMeeting, 
 	if state := meetingLiveState(m, o, now); state != "live" {
 		return meetingParticipant{}, meetingNotLiveError(state)
 	}
-	if !meetingMemberAdmitted(a, m, o) {
+	if ok, e := meetingMemberAdmitted(tx, a, m, o); e != nil {
+		return meetingParticipant{}, e
+	} else if !ok {
 		return meetingParticipant{}, meetingNotAdmittedError()
 	}
 	p := meetingParticipant{Kind: meetingPartMember, ID: a.UserID, Host: meetingIsHost(a, m)}
@@ -1420,7 +1443,12 @@ func (s *Server) getMeetingLive(w http.ResponseWriter, r *http.Request) error {
 		now := time.Now().UTC()
 		p := meetingParticipant{Kind: meetingPartMember, ID: a.UserID}
 		state := meetingLiveState(m, o, now)
-		admitted := state == "live" && meetingMemberAdmitted(a, m, o)
+		admitted := false
+		if state == "live" {
+			if admitted, e = meetingMemberAdmitted(tx, a, m, o); e != nil {
+				return e
+			}
+		}
 		v := liveViewer{p: p}
 		switch {
 		case admitted:

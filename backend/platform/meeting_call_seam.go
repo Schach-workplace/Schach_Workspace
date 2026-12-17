@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
@@ -112,6 +113,8 @@ func startMeetingCall(tx *gorm.DB, a *conversationScope, occurrence *ConnectMeet
 //     while guestCallUsable holds for it (T028's meetingCallLive: legacy
 //     state active and a non-terminal lifecycle phase), otherwise
 //     meeting_not_started;
+//   - a call that now runs for another occurrence (bindMeetingLobbyCall
+//     moved it) is not this occurrence's call any more;
 //   - it never changes the meeting, the occurrence or the call.
 func meetingCallForGuest(tx *gorm.DB, occurrence ConnectMeetingOccurrence) (CommunicationCall, error) {
 	var call CommunicationCall
@@ -122,10 +125,141 @@ func meetingCallForGuest(tx *gorm.DB, occurrence ConnectMeetingOccurrence) (Comm
 	if e == gorm.ErrRecordNotFound || (e == nil && !guestCallUsable(call)) {
 		return CommunicationCall{}, meetingNotStartedError()
 	}
-	return call, e
+	if e != nil {
+		return call, e
+	}
+	if bound, ok, e := meetingCallBinding(tx, occurrence.CompanyID, call.ID); e != nil {
+		return call, e
+	} else if ok && bound.OccurrenceID != occurrence.ID {
+		return CommunicationCall{}, meetingNotStartedError()
+	}
+	return call, nil
 }
 
 // guestCallUsable decides whether a meeting guest may be given or keep media
 // in a call. It is the one definition (read only by meetingCallForGuest) and
 // is T028's lifecycle rule, the same one a meeting start joins by.
 var guestCallUsable = meetingCallLive
+
+// meetingCallBinding returns the one occurrence lobby a call is bound to
+// (connect_meeting_lobbies.call_id; a unique index allows at most one).
+func meetingCallBinding(tx *gorm.DB, companyID, callID string) (ConnectMeetingLobby, bool, error) {
+	var bound ConnectMeetingLobby
+	if callID == "" {
+		return bound, false, nil
+	}
+	e := tx.Where("company_id=? AND call_id=?", companyID, callID).Limit(1).Find(&bound).Error
+	return bound, bound.OccurrenceID != "", e
+}
+
+// bindMeetingLobbyCall binds the call startMeetingCall returned to the
+// occurrence, so the call token path finds the occurrence of a call through
+// an index. Only a live call (meetingCallLive) is bound, and one call is
+// bound to one occurrence: a room call reused after another occurrence ended
+// moves to the new occurrence, whose lobby alone gates it from then on (the
+// people of the old occurrence, guests included, need admission again). The
+// caller holds the room, meeting and occurrence locks.
+func bindMeetingLobbyCall(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence, callID string, now time.Time) error {
+	var call CommunicationCall
+	if e := tx.First(&call, "company_id=? AND conversation_id=? AND id=?", o.CompanyID, o.ConversationID, callID).Error; e != nil {
+		return e
+	}
+	if !meetingCallLive(call) {
+		return callEnded()
+	}
+	if bound, ok, e := meetingCallBinding(tx, o.CompanyID, callID); e != nil {
+		return e
+	} else if ok && bound.OccurrenceID == o.ID {
+		return nil
+	} else if ok {
+		bound.CallID = ""
+		if e := saveMeetingLobby(tx, &bound, now); e != nil {
+			return e
+		}
+	}
+	l, e := loadMeetingLobby(tx, m, o)
+	if e != nil {
+		return e
+	}
+	l.CallID = callID
+	return saveMeetingLobby(tx, &l, now)
+}
+
+// meetingCallAdmission is the ONLY place where the member call path asks the
+// meeting lobby (T038) whether a member may get media: no reservation and no
+// LiveKit grant before admission. T028's POST /answer and /token call it
+// inside their room transaction before they write anything.
+//
+// Contract:
+//   - a call that no occurrence's lobby is bound to (meetingCallBinding,
+//     bound by POST /start) is not gated;
+//   - a bound call is gated for as long as it is bound, also after the
+//     occurrence is over: never a fall back to "any room member". The
+//     member's request to enter is made (requestMeetingEntry, the same as
+//     POST /lobby/join): a host or an admitted member passes; a new request
+//     after the occurrence end is refused (meeting_not_open); a refusal
+//     (locked, full, rate limited, not open, cancelled) is returned as err
+//     and nothing is written;
+//   - a bound call that is no longer live (meetingCallLive) grants nothing;
+//   - a bound occurrence that cannot be found (deleted, moved) refuses: it is
+//     never a reason to grant ungated;
+//   - a member who now waits gets pending (409 meeting_lobby_waiting): the
+//     caller must commit (the request and the host notice persist) and then
+//     answer pending, without a reservation or grant.
+func meetingCallAdmission(tx *gorm.DB, a *conversationScope, call CommunicationCall, now time.Time) (pending error, err error) {
+	bound, ok, e := meetingCallBinding(tx, a.CompanyID, call.ID)
+	if e != nil || !ok {
+		return nil, e
+	}
+	if !meetingCallLive(call) {
+		return nil, callEnded()
+	}
+	m, o, l, e := lockAdmission(tx, a, bound.MeetingID, bound.OccurrenceID)
+	var api *apiError
+	if errors.As(e, &api) && api.Status == 404 {
+		// Bound but gone: refuse, never grant ungated.
+		return nil, meetingNotOpenError()
+	}
+	if e != nil {
+		return nil, e
+	}
+	res, e := requestMeetingEntry(tx, a, m, o, l, now)
+	if e != nil {
+		return nil, e
+	}
+	if !res.admitted() {
+		return meetingLobbyWaitingError(), nil
+	}
+	if res.Changed {
+		return nil, appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0)
+	}
+	return nil, nil
+}
+
+// meetingCallMediaAllowed is the read-only sibling of meetingCallAdmission for
+// a member's existing grant (the transport's per-second check and the call
+// revocation job, through withAuthorizedCallGrant). scope is the grant
+// holder's current access to the call's room. While an occurrence's lobby is
+// bound to the call (also after the occurrence is over), the call must be
+// live and the member its host (isMeetingHost: the same rule as the token
+// path) or admitted; a bound occurrence that cannot be found admits nobody. A
+// removed or departed member therefore loses media within about a second.
+func meetingCallMediaAllowed(tx *gorm.DB, scope *conversationScope, call CommunicationCall) (bool, error) {
+	bound, ok, e := meetingCallBinding(tx, scope.CompanyID, call.ID)
+	if e != nil || !ok {
+		return e == nil, e
+	}
+	if !meetingCallLive(call) {
+		return false, nil
+	}
+	var m ConnectMeeting
+	if e := tx.Where("company_id=? AND id=? AND conversation_id=?", scope.CompanyID, bound.MeetingID, scope.Conversation.ID).Limit(1).Find(&m).Error; e != nil || m.ID == "" {
+		return false, e
+	}
+	if isMeetingHost(scope, m) {
+		return true, nil
+	}
+	var admitted int64
+	e = tx.Model(&ConnectMeetingLobbyEntry{}).Where("company_id=? AND occurrence_id=? AND user_id=? AND state=?", scope.CompanyID, bound.OccurrenceID, scope.UserID, lobbyAdmitted).Count(&admitted).Error
+	return admitted > 0, e
+}

@@ -149,12 +149,23 @@ func TestMeetingGuestHandStaleWhenHostUnavailable(t *testing.T) {
 		t.Fatalf("revocation job %d %v", n, e)
 	}
 	waitHandFrames(t, alice, before+1, "revocation job")
-	if n, e := f.s.RunMeetingHandSweep(t.Context()); e != nil || n != 2 {
+	// The job ended Gail for good (T037 fix 2), which lowered her hand in the
+	// same commit; the other guest, not due for the job's sweep yet, is left
+	// for the hand sweep.
+	raised := func(guest string) bool {
+		var h ConnectMeetingHand
+		if e := f.s.db.First(&h, "occurrence_id=? AND participant_key=?", f.occurrence, "g:"+guest).Error; e != nil {
+			t.Fatal(e)
+		}
+		return h.Raised
+	}
+	if raised(gid) || !raised(f.guest) {
+		t.Fatalf("hands after the job: Gail %v, other %v", raised(gid), raised(f.guest))
+	}
+	if n, e := f.s.RunMeetingHandSweep(t.Context()); e != nil || n != 1 {
 		t.Fatalf("sweep %d %v", n, e)
 	}
-	var h ConnectMeetingHand
-	f.s.db.First(&h, "occurrence_id=? AND participant_key=?", f.occurrence, "g:"+gid)
-	if h.Raised {
+	if raised(f.guest) {
 		t.Fatalf("denied guest's hand still raised")
 	}
 	var mine ConnectMeetingHand

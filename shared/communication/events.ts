@@ -32,6 +32,8 @@ export const COMMUNICATION_EVENT_KINDS = [
   // T036: meeting series/occurrence changes and occurrence reminders.
   "meeting_updated",
   "meeting_reminder",
+  // T038: someone waits in a meeting's lobby (addressed to the host only).
+  "meeting_lobby",
 ] as const;
 
 export type CommunicationEventKind = (typeof COMMUNICATION_EVENT_KINDS)[number];

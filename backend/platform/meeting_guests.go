@@ -47,9 +47,11 @@ import (
 //     signalling, re-authorized every second;
 //   - POST /api/meeting-guest/leave.
 //
-// Lobby policy (T037.03; T038 builds the lobby UI and richer admission): a
-// redeemed guest is "waiting" and gets no call grant. Only the organizer
-// admits ("admitted") or removes ("removed"). The guest's access ends, for
+// Lobby policy (T037.03; T038 generalizes it, see meeting_lobby.go): a
+// redeemed guest is "waiting" and gets no call grant. Only the host admits
+// ("admitted", taking a seat) or removes ("removed"), through the one
+// admission state machine shared with members; a locked meeting takes no new
+// guest. The guest's access ends, for
 // API and media alike, when it leaves, is removed, its link is revoked, the
 // meeting or occurrence is cancelled, the occurrence is over (end +
 // meetingGuestOverrun), or the organizer can no longer host calls in the
@@ -714,6 +716,12 @@ func endGuestsLocked(tx *gorm.DB, guests []ConnectMeetingGuest, state, reason, b
 	if e := lowerEndedGuestHandsLocked(tx, ended, state, now); e != nil {
 		return e
 	}
+	// T038: the host notices of ended guests are obsolete.
+	if len(ids) > 0 {
+		if e := tx.Where("subject_id IN ?", ids).Delete(&ConnectMeetingLobbyNotice{}).Error; e != nil {
+			return e
+		}
+	}
 	return endGuestGrantsLocked(tx, ids)
 }
 
@@ -793,57 +801,9 @@ func (s *Server) listMeetingGuests(w http.ResponseWriter, r *http.Request) error
 		if a.previewOnly() || tx.First(&current, "company_id=? AND id=? AND conversation_id=?", a.CompanyID, m.ID, a.Conversation.ID).Error != nil {
 			return missing()
 		}
-		q := tx.Where("company_id=? AND meeting_id=?", a.CompanyID, current.ID)
-		if o := r.URL.Query().Get("occurrenceId"); o != "" {
-			q = q.Where("occurrence_id=?", o)
-		}
-		var guests []ConnectMeetingGuest
-		if e := q.Order("created_at, id").Limit(200).Find(&guests).Error; e != nil {
-			return e
-		}
-		if len(guests) == 0 {
-			return nil
-		}
-		// One host check and two batched reads for the whole page (no N+1):
-		// every guest here shares the meeting and so its organizer.
-		hostOK, e := meetingHostAuthorized(tx, current)
-		if e != nil {
-			return e
-		}
-		occurrenceIDs, linkIDs := []string{}, []string{}
-		for _, g := range guests {
-			occurrenceIDs, linkIDs = append(occurrenceIDs, g.OccurrenceID), append(linkIDs, g.LinkID)
-		}
-		var occurrences []ConnectMeetingOccurrence
-		if e := tx.Where("company_id=? AND meeting_id=? AND id IN ?", a.CompanyID, current.ID, occurrenceIDs).Find(&occurrences).Error; e != nil {
-			return e
-		}
-		var links []ConnectMeetingGuestLink
-		if e := tx.Where("company_id=? AND meeting_id=? AND id IN ?", a.CompanyID, current.ID, linkIDs).Find(&links).Error; e != nil {
-			return e
-		}
-		occurrenceByID := map[string]ConnectMeetingOccurrence{}
-		for _, o := range occurrences {
-			occurrenceByID[o.ID] = o
-		}
-		linkByID := map[string]ConnectMeetingGuestLink{}
-		for _, l := range links {
-			linkByID[l.ID] = l
-		}
-		now := time.Now().UTC()
-		for _, g := range guests {
-			gc := &guestContext{Guest: g, Link: linkByID[g.LinkID], Meeting: current, Occurrence: occurrenceByID[g.OccurrenceID]}
-			// A missing link or occurrence reads as revoked or cancelled.
-			denial := guestRecordDenial(gc)
-			if denial == "" {
-				denial = occurrenceScheduleDenial(current, gc.Occurrence, now)
-			}
-			if denial == "" && !hostOK {
-				denial = "host_unavailable"
-			}
-			out = append(out, viewMeetingGuest(g, denial))
-		}
-		return nil
+		var e error
+		out, e = meetingGuestViews(tx, a, current, r.URL.Query().Get("occurrenceId"), time.Now().UTC())
+		return e
 	})
 	if e != nil {
 		return e
@@ -851,73 +811,68 @@ func (s *Server) listMeetingGuests(w http.ResponseWriter, r *http.Request) error
 	return respond(w, 200, map[string]any{"guests": out})
 }
 
-// lockMeetingGuest reads one guest of the meeting under the room transaction.
-func lockMeetingGuest(tx *gorm.DB, a *conversationScope, meetingID, id string) (ConnectMeetingGuest, error) {
-	var g ConnectMeetingGuest
-	e := lockCommunicationRow(tx, "UPDATE").First(&g, "company_id=? AND meeting_id=? AND id=?", a.CompanyID, meetingID, id).Error
-	if e == gorm.ErrRecordNotFound {
-		return g, missing()
+// meetingGuestViews lists the meeting's guests (of one occurrence when
+// occurrenceID is set) as members see them; shared with the T038 lobby view.
+func meetingGuestViews(tx *gorm.DB, a *conversationScope, current ConnectMeeting, occurrenceID string, now time.Time) ([]meetingGuestView, error) {
+	out := []meetingGuestView{}
+	q := tx.Where("company_id=? AND meeting_id=?", a.CompanyID, current.ID)
+	if occurrenceID != "" {
+		q = q.Where("occurrence_id=?", occurrenceID)
 	}
-	return g, e
+	var guests []ConnectMeetingGuest
+	if e := q.Order("created_at, id").Limit(200).Find(&guests).Error; e != nil {
+		return out, e
+	}
+	if len(guests) == 0 {
+		return out, nil
+	}
+	// One host check and two batched reads for the whole page (no N+1):
+	// every guest here shares the meeting and so its organizer.
+	hostOK, e := meetingHostAuthorized(tx, current)
+	if e != nil {
+		return out, e
+	}
+	occurrenceIDs, linkIDs := []string{}, []string{}
+	for _, g := range guests {
+		occurrenceIDs, linkIDs = append(occurrenceIDs, g.OccurrenceID), append(linkIDs, g.LinkID)
+	}
+	var occurrences []ConnectMeetingOccurrence
+	if e := tx.Where("company_id=? AND meeting_id=? AND id IN ?", a.CompanyID, current.ID, occurrenceIDs).Find(&occurrences).Error; e != nil {
+		return out, e
+	}
+	var links []ConnectMeetingGuestLink
+	if e := tx.Where("company_id=? AND meeting_id=? AND id IN ?", a.CompanyID, current.ID, linkIDs).Find(&links).Error; e != nil {
+		return out, e
+	}
+	occurrenceByID := map[string]ConnectMeetingOccurrence{}
+	for _, o := range occurrences {
+		occurrenceByID[o.ID] = o
+	}
+	linkByID := map[string]ConnectMeetingGuestLink{}
+	for _, l := range links {
+		linkByID[l.ID] = l
+	}
+	for _, g := range guests {
+		gc := &guestContext{Guest: g, Link: linkByID[g.LinkID], Meeting: current, Occurrence: occurrenceByID[g.OccurrenceID]}
+		// A missing link or occurrence reads as revoked or cancelled.
+		denial := guestRecordDenial(gc)
+		if denial == "" {
+			denial = occurrenceScheduleDenial(current, gc.Occurrence, now)
+		}
+		if denial == "" && !hostOK {
+			denial = "host_unavailable"
+		}
+		out = append(out, viewMeetingGuest(g, denial))
+	}
+	return out, nil
 }
 
 // admitMeetingGuest: POST /meetings/{mid}/guests/{gid}/admit {expectedVersion}.
-// The minimal T037 admission (T038 extends it): organizer only, a waiting
-// guest whose access is otherwise still valid.
+// The T037 route, kept for older clients: organizer only, a waiting guest
+// whose access is otherwise still valid. T038: it goes through the one
+// admission state machine (decideLobbySubject) and reserves a seat.
 func (s *Server) admitMeetingGuest(w http.ResponseWriter, r *http.Request) error {
-	m, e := s.meetingScope(r)
-	if e != nil {
-		return e
-	}
-	var input struct {
-		ExpectedVersion int64 `json:"expectedVersion"`
-	}
-	if e := decode(w, r, &input); e != nil {
-		return e
-	}
-	now := time.Now().UTC()
-	var out meetingGuestView
-	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		current, e := lockMeeting(tx, a, m.ID)
-		if e != nil {
-			return e
-		}
-		if e := requireMeetingOrganizer(a, current); e != nil {
-			return e
-		}
-		g, e := lockMeetingGuest(tx, a, current.ID, r.PathValue("gid"))
-		if e != nil {
-			return e
-		}
-		if input.ExpectedVersion != g.Version {
-			return conflict()
-		}
-		if g.State != guestWaiting {
-			return &apiError{409, "guest_not_waiting", "This guest is not waiting in the lobby.", nil}
-		}
-		gc, e := loadGuestContext(tx, g)
-		if e != nil {
-			return e
-		}
-		if denial, e := guestDenial(tx, gc, now); e != nil {
-			return e
-		} else if denial != "" {
-			return &apiError{409, "guest_session_ended", "This guest's access has ended.", nil}
-		}
-		if e := tx.Model(&ConnectMeetingGuest{}).Where("id=? AND version=?", g.ID, g.Version).Updates(map[string]any{"state": guestAdmitted, "admitted_by": a.UserID, "admitted_at": now, "version": g.Version + 1}).Error; e != nil {
-			return e
-		}
-		g.State, g.AdmittedBy, g.AdmittedAt, g.Version = guestAdmitted, a.UserID, &now, g.Version+1
-		if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_guest_admitted", map[string]any{"guestId": g.ID, "state": guestWaiting}, map[string]any{"guestId": g.ID, "state": guestAdmitted, "occurrenceId": g.OccurrenceID}); e != nil {
-			return e
-		}
-		out = viewMeetingGuest(g, "")
-		return appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0)
-	})
-	if e != nil {
-		return e
-	}
-	return respond(w, 200, map[string]any{"guest": out})
+	return s.decideMeetingGuest(w, r, admissionAdmit)
 }
 
 // removeMeetingGuest: POST /meetings/{mid}/guests/{gid}/remove. Organizer only
@@ -925,6 +880,10 @@ func (s *Server) admitMeetingGuest(w http.ResponseWriter, r *http.Request) error
 // admitted one removed; its grant ends and the provider removal is queued in
 // the same commit. A removed guest cannot come back with the same session.
 func (s *Server) removeMeetingGuest(w http.ResponseWriter, r *http.Request) error {
+	return s.decideMeetingGuest(w, r, admissionRemove)
+}
+
+func (s *Server) decideMeetingGuest(w http.ResponseWriter, r *http.Request, action string) error {
 	m, e := s.meetingScope(r)
 	if e != nil {
 		return e
@@ -937,51 +896,22 @@ func (s *Server) removeMeetingGuest(w http.ResponseWriter, r *http.Request) erro
 	}
 	now := time.Now().UTC()
 	var out meetingGuestView
-	handUp := false
-	var ended ConnectMeetingGuest
+	// A removed guest's raised hand is lowered in this commit; its hands
+	// frame goes out after it (T040).
+	ctx, frames := withMeetingHandFrames(r.Context())
+	r = r.WithContext(ctx)
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		current, e := lockMeeting(tx, a, m.ID)
+		subject, e := decideLobbySubject(tx, a, m.ID, lobbyGuest, r.PathValue("gid"), action, input.ExpectedVersion, now)
 		if e != nil {
 			return e
 		}
-		if e := requireMeetingOrganizer(a, current); e != nil {
-			return e
-		}
-		g, e := lockMeetingGuest(tx, a, current.ID, r.PathValue("gid"))
-		if e != nil {
-			return e
-		}
-		if input.ExpectedVersion != 0 && input.ExpectedVersion != g.Version {
-			return conflict()
-		}
-		if g.State != guestWaiting && g.State != guestAdmitted {
-			return &apiError{409, "guest_not_active", "This guest already left or was removed.", nil}
-		}
-		reason := "removed"
-		if g.State == guestWaiting {
-			reason = "denied"
-		}
-		before := g.State
-		if handUp, e = guestHasRaisedHand(tx, g); e != nil {
-			return e
-		}
-		ended = g
-		if e := endGuestsLocked(tx, []ConnectMeetingGuest{g}, guestRemoved, reason, a.UserID, now); e != nil {
-			return e
-		}
-		g.State, g.EndReason, g.EndedBy, g.EndedAt, g.Version = guestRemoved, reason, a.UserID, &now, g.Version+1
-		if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_guest_removed", map[string]any{"guestId": g.ID, "state": before}, map[string]any{"guestId": g.ID, "state": guestRemoved, "reason": reason}); e != nil {
-			return e
-		}
-		out = viewMeetingGuest(g, "")
-		return appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0)
+		out = viewMeetingGuest(subject.Guest, "")
+		return nil
 	})
 	if e != nil {
 		return e
 	}
-	if handUp {
-		s.meetingLiveChanged(ConnectMeetingOccurrence{ID: ended.OccurrenceID, CompanyID: ended.CompanyID, ConversationID: ended.ConversationID}, "hands", nil)
-	}
+	s.sendMeetingHandFrames(frames)
 	return respond(w, 200, map[string]any{"guest": out})
 }
 
@@ -1045,9 +975,11 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 	// frame goes out after it (T040).
 	ctx, frames := withMeetingHandFrames(r.Context())
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Lock order, the same as the meeting writes that end an occurrence's
-		// guests (endOccurrenceGuests): the occurrence (which serializes every
-		// redemption of the occurrence, whatever the link, so the per
+		// Lock order, the same as every meeting write (T038, and the hooks
+		// that end an occurrence's guests, endOccurrenceGuests): the
+		// meeting's room (it orders a redemption with every lobby decision
+		// and lets it notify the host), the occurrence (which serializes
+		// every redemption of the occurrence, whatever the link, so the per
 		// occurrence guest limit holds), then the link (read again under its
 		// lock), then a replaced guest session.
 		var link ConnectMeetingGuestLink
@@ -1055,6 +987,10 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 			if e == gorm.ErrRecordNotFound {
 				return guestLinkUnavailable()
 			}
+			return e
+		}
+		var room Conversation
+		if e := lockCommunicationRow(tx, "UPDATE").First(&room, "company_id=? AND id=?", link.CompanyID, link.ConversationID).Error; e != nil {
 			return e
 		}
 		var m ConnectMeeting
@@ -1085,6 +1021,14 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if now.Before(o.StartAt.Add(-meetingJoinLead)) {
 			return &apiError{409, "meeting_not_open", "This meeting opens 15 minutes before it starts. Use your link again then.", nil}
 		}
+		// T038: a locked meeting takes no new guest (no use is consumed).
+		lobby, e := loadMeetingLobby(tx, m, o)
+		if e != nil {
+			return e
+		}
+		if lobby.Locked {
+			return meetingLockedError()
+		}
 		if previousHash != "" {
 			if e := endReplacedGuestSession(tx, previousHash, now); e != nil {
 				return e
@@ -1105,7 +1049,6 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 			return &guestRefusal{link: link, reason: "used_up"}
 		}
 		var sessionHash string
-		var e error
 		if token, sessionHash, e = newMeetingGuestToken(guestSessionPrefix); e != nil {
 			return e
 		}
@@ -1115,7 +1058,11 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		}
 		link.UseCount++
 		gc = &guestContext{Guest: g, Link: link, Meeting: m, Occurrence: o}
-		return connectAudit(tx, link.CompanyID, g.ID, "meeting:"+m.ID, "connect_meeting_guest_redeemed", map[string]any{"linkId": link.ID, "useCount": link.UseCount - 1}, map[string]any{"linkId": link.ID, "useCount": link.UseCount, "guestId": g.ID, "occurrenceId": o.ID, "displayName": name})
+		if e := connectAudit(tx, link.CompanyID, g.ID, "meeting:"+m.ID, "connect_meeting_guest_redeemed", map[string]any{"linkId": link.ID, "useCount": link.UseCount - 1}, map[string]any{"linkId": link.ID, "useCount": link.UseCount, "guestId": g.ID, "occurrenceId": o.ID, "displayName": name}); e != nil {
+			return e
+		}
+		// T038: the host is told someone waits (a system event: no actor).
+		return appendLobbyNotice(tx, &conversationScope{CompanyID: link.CompanyID, Conversation: room}, m, o, lobbyGuest, g.ID, g.Version, now)
 	})
 	var refused *guestRefusal
 	if errors.As(e, &refused) {
