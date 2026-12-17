@@ -679,6 +679,15 @@ func (x *stageChange) setRole(role string) error {
 		if !scope.can(roomCall) {
 			return stageTargetAbsent()
 		}
+		// T044: a listener's media is not captured; a speaker's is. Nobody
+		// starts speaking in a call whose recording is pending or running
+		// without having consented to it (recording_consent_required).
+		if e := recordingSpeakerRefusal(x.tx, x.a.CompanyID, x.call.ID, x.p.UserID); e != nil {
+			return e
+		}
+		if e := markRecordingJoined(x.tx, x.a.CompanyID, x.call.ID, x.p.UserID, true); e != nil {
+			return e
+		}
 		speakers, e := stageCount(x.tx, x.call.ID, stageSpeaker, x.p.UserID, x.now)
 		if e != nil {
 			return e

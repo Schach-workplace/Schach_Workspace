@@ -206,12 +206,16 @@ type matrixFixture struct {
 	eveDevice                   string
 	cursor                      string
 	meeting, meetingOccurrence  string
-	ownMeeting                  string
-	absentMeeting               string // T039: its organizer can no longer host
-	meetingGuest                string
-	breakouts                   matrixBreakouts // T042
-	v2, v1                      *v2Client
-	afterSeq                    int64
+	// T044: a stored recording of the call (host: the poster) that the
+	// actor consented to, its bytes, and a call the actor hosts.
+	recordingID, actorCall string
+	recordingMedia         []byte
+	ownMeeting             string
+	absentMeeting          string // T039: its organizer can no longer host
+	meetingGuest           string
+	breakouts              matrixBreakouts // T042
+	v2, v1                 *v2Client
+	afterSeq               int64
 	// T027: a room outside every transition where the actor posts, the
 	// actor's own message there, and the actor's schedule in the target.
 	dest, destMsg, scheduledID string
@@ -258,8 +262,8 @@ func matrixToken(t *testing.T, claims liveKitClaims, subject string) string {
 // matrixBreakouts is the T042 meeting with open rooms the actor is in.
 type matrixBreakouts struct {
 	base, occurrence, room, call string
-	generation             int64
-	claims                 liveKitClaims
+	generation                   int64
+	claims                       liveKitClaims
 }
 
 // openMatrixBreakouts gives the poster a third meeting with a running call,
@@ -492,6 +496,44 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		t.Fatal(e)
 	}
 	f.openStage()
+	// T044: the poster records the call, the actor consents, the recording
+	// is stopped and stored (fake egress, real media pipeline).
+	egress := newFakeRecordingEgress()
+	s.opts.RecordingEgress, s.opts.RecordingCompanies = egress, []string{f.cid}
+	// The actor really was in the call (what the gateway records on join)
+	// and their media was up while the recording ran (review fix: only a
+	// subject of the recording plays it). The participant row is put back
+	// once the recording is stored, so the other surfaces see the fixture
+	// they always saw.
+	if e := s.db.Model(&CommunicationCallGrant{}).Where("id=?", f.grantID).Update("joined_at", time.Now().UTC()).Error; e != nil {
+		t.Fatal(e)
+	}
+	var before CommunicationCallParticipant
+	if e := s.db.First(&before, "call_id=? AND user_id=?", f.call, f.actor).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := s.db.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", f.call, f.actor).Updates(map[string]any{"state": participantMediaActive, "media_active_at": time.Now().UTC()}).Error; e != nil {
+		t.Fatal(e)
+	}
+	f.recordingID = financeOK(t, s, "POST", root+"/calls/"+f.call+"/recording", map[string]any{"retryKey": "matrix-recording"}, f.posterC)["recording"].(map[string]any)["id"].(string)
+	financeOK(t, s, "POST", root+"/calls/"+f.call+"/recording/consent", map[string]any{"recordingId": f.recordingID, "decision": "granted"}, f.actorC)
+	if _, e := s.RunRecordingJobs(t.Context()); e != nil {
+		t.Fatal(e)
+	}
+	f.recordingMedia = fakeMP4("matrix call recording")
+	egress.outputs[f.recordingID+".mp4"] = f.recordingMedia
+	financeOK(t, s, "POST", root+"/calls/"+f.call+"/recording/stop", map[string]any{"recordingId": f.recordingID}, f.posterC)
+	_, _ = s.RunRecordingJobs(t.Context())
+	_, _ = s.RunRecordingReconcile(t.Context(), time.Now())
+	_, _ = s.RunRecordingJobs(t.Context())
+	var stored ConnectCallRecording
+	if e := s.db.First(&stored, "id=?", f.recordingID).Error; e != nil || stored.State != recordingReady {
+		t.Fatalf("matrix recording not stored: %+v %v", stored, e)
+	}
+	if e := s.db.Save(&before).Error; e != nil {
+		t.Fatal(e)
+	}
+	f.actorCall = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/calls", map[string]any{"kind": "audio", "retryKey": "matrix-actor-call"}, f.actorC)["id"].(string)
 	f.openMatrixBreakouts()
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
@@ -1840,6 +1882,184 @@ var matrixSurfaces = []matrixSurface{
 	}},
 }
 
+// T044 recording surfaces. Each deny must be a non-200 answer: a 200 with
+// the wrong content is reported as an error, not scored as a deny.
+var recordingSurfaces = []matrixSurface{
+	// The host (the actor, on the call it started) asks to record.
+	{"recording_start", func(f *matrixFixture) string {
+		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.actorCall+"/recording", map[string]any{"retryKey": "matrix-start"}, f.actorC)
+		rec, _ := b["recording"].(map[string]any)
+		if st == 200 && (rec == nil || rec["requestedBy"] != f.actor) {
+			f.t.Errorf("recording_start: 200 without the actor's recording: %s", w.Body.String())
+		}
+		return verdict(st == 200 && rec != nil)
+	}},
+	// The recording state of the call the actor may take part in.
+	{"recording_state", func(f *matrixFixture) string {
+		st, b, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/calls/"+f.call+"/recording", nil, f.actorC)
+		if st == 200 && b["available"] != true {
+			f.t.Errorf("recording_state: 200 without a status: %s", w.Body.String())
+		}
+		return verdict(st == 200 && b["available"] == true)
+	}},
+	// A company admin who is in the call may start too, also when they do not
+	// host it (the poster does); a member may not.
+	{"recording_admin_start", func(f *matrixFixture) string {
+		// Integration (T028/T033 line): a company admin is "in the call"
+		// (recordingMayControl) only while a device is connected to media.
+		// Earlier probes leave the actor's reservation accepted (a token, or
+		// T033's handoff probe), so the probe connects the live reservation as
+		// the gateway and the media report would. A reservation that a
+		// transition ended stays ended. This column checks access, not
+		// presence (presence: TestMeetingAdminOutsideTheCallCannotRecord).
+		f.s.db.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=? AND state IN ?", f.call, f.actor, liveParticipantStates).Updates(map[string]any{"state": participantMediaActive, "media_active_at": time.Now().UTC()})
+		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/recording", map[string]any{"retryKey": "matrix-admin-start"}, f.actorC)
+		rec, _ := b["recording"].(map[string]any)
+		if st == 200 && (rec == nil || rec["requestedBy"] != f.actor) {
+			f.t.Errorf("recording_admin_start: 200 without the actor's recording: %s", w.Body.String())
+		}
+		return verdict(st == 200 && rec != nil)
+	}},
+	// Playing the stored recording, and finding it in the room's list or, as
+	// a company admin, in the company's.
+	{"recording_play", func(f *matrixFixture) string {
+		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/recordings/"+f.recordingID+"/play", nil, f.actorC)
+		played := st == 200 && bytes.Equal(w.Body.Bytes(), f.recordingMedia)
+		if st == 200 && !played {
+			f.t.Errorf("recording_play: 200 with other bytes")
+		}
+		listed := false
+		for _, path := range []string{"/conversations/" + f.target + "/recordings", "/recordings"} {
+			lst, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+path, nil, f.actorC)
+			if lst != 200 {
+				continue
+			}
+			for _, item := range b["recordings"].([]any) {
+				if row := item.(map[string]any); row["id"] == f.recordingID && row["canPlay"] == true {
+					listed = true
+				}
+			}
+		}
+		if played != listed {
+			f.t.Errorf("recording_play: play %d and list (listed %v) disagree", st, listed)
+		}
+		return verdict(played)
+	}},
+	// Review fix: agreeing to a pending recording of the call (one the
+	// actor's admin probe left, or one the poster asks for).
+	{"recording_consent", func(f *matrixFixture) string {
+		id := matrixActiveRecording(f, f.call, "")
+		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/recording/consent", map[string]any{"recordingId": id, "decision": "granted"}, f.actorC)
+		rec, _ := b["recording"].(map[string]any)
+		if st == 200 && (rec == nil || rec["id"] != id) {
+			f.t.Errorf("recording_consent: 200 without the recording: %s", w.Body.String())
+		}
+		return verdict(st == 200 && rec != nil)
+	}},
+	// Stopping the pending recording of the call the actor hosts (the one
+	// the start probe made, or one written for the probe).
+	{"recording_stop", func(f *matrixFixture) string {
+		id := matrixActiveRecording(f, f.actorCall, f.actor)
+		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.actorCall+"/recording/stop", map[string]any{"recordingId": id}, f.actorC)
+		rec, _ := b["recording"].(map[string]any)
+		if st == 200 && (rec == nil || rec["id"] != id) {
+			f.t.Errorf("recording_stop: 200 without the recording: %s", w.Body.String())
+		}
+		return verdict(st == 200 && rec != nil)
+	}},
+	// Deleting a failed recording the actor asked for, anchored where the
+	// stored one is (same history position).
+	{"recording_delete", func(f *matrixFixture) string {
+		var stored ConnectCallRecording
+		if e := f.s.db.First(&stored, "id=?", f.recordingID).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		now := time.Now().UTC()
+		rec := ConnectCallRecording{ID: newID("rec"), CompanyID: f.cid, ConversationID: stored.ConversationID, CallID: f.actorCall, RequestedBy: f.actor, RetryKey: newID("matrix-delete"),
+			State: recordingFailed, Reason: "consent_timeout", Version: 1, HistorySequence: stored.HistorySequence, ConsentDeadlineAt: now, RequestedAt: now, EndedAt: &now, UpdatedAt: now}
+		if e := f.s.db.Create(&rec).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		st, b, w := req(f.t, f.s, "DELETE", "/api/companies/"+f.cid+"/recordings/"+rec.ID, nil, f.actorC)
+		view, _ := b["recording"].(map[string]any)
+		if st == 200 && (view == nil || view["id"] != rec.ID) {
+			f.t.Errorf("recording_delete: 200 without the recording: %s", w.Body.String())
+		}
+		return verdict(st == 200 && view != nil)
+	}},
+	// The stored recording in the room's list, and in the company's list.
+	{"recording_room_list", func(f *matrixFixture) string {
+		return verdict(matrixRecordingListed(f, "/conversations/"+f.target+"/recordings"))
+	}},
+	{"recording_company_list", func(f *matrixFixture) string {
+		return verdict(matrixRecordingListed(f, "/recordings"))
+	}},
+}
+
+// matrixActiveRecording returns the pending or running recording of a call,
+// writing a pending one (requested by requester, or by the stored
+// recording's host) when there is none.
+func matrixActiveRecording(f *matrixFixture, callID, requester string) string {
+	f.t.Helper()
+	current, e := activeRecording(f.s.db, f.cid, callID, false)
+	if e != nil {
+		f.t.Fatal(e)
+	}
+	if current != nil {
+		return current.ID
+	}
+	var stored ConnectCallRecording
+	if e := f.s.db.First(&stored, "id=?", f.recordingID).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	if requester == "" {
+		requester = stored.RequestedBy
+	}
+	now := time.Now().UTC()
+	rec := ConnectCallRecording{ID: newID("rec"), CompanyID: f.cid, ConversationID: stored.ConversationID, CallID: callID, RequestedBy: requester, RetryKey: newID("matrix-probe"),
+		State: recordingConsentPending, Reason: "requested", Version: 1, HistorySequence: stored.HistorySequence, ConsentDeadlineAt: now.Add(time.Hour), RequestedAt: now, UpdatedAt: now}
+	if e := f.s.db.Create(&rec).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	if e := f.s.db.Create(&ConnectCallRecordingConsent{RecordingID: rec.ID, UserID: requester, CompanyID: f.cid, Decision: "granted", Source: "requester", Version: 1, DecidedAt: now, GrantedAt: &now}).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	return rec.ID
+}
+
+// matrixRecordingListed: the stored recording is in the list at path.
+func matrixRecordingListed(f *matrixFixture, path string) bool {
+	f.t.Helper()
+	st, b, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+path, nil, f.actorC)
+	if st != 200 {
+		return false
+	}
+	list, ok := b["recordings"].([]any)
+	if !ok {
+		f.t.Errorf("%s: 200 without a list: %s", path, w.Body.String())
+		return false
+	}
+	for _, item := range list {
+		if row, _ := item.(map[string]any); row != nil && row["id"] == f.recordingID {
+			return true
+		}
+	}
+	return false
+}
+
+// The recording surfaces run before call_push, which ends the fixture call
+// (integration: on the T030 line call_push is no longer the last surface
+// the init functions append after).
+func init() {
+	for i, surface := range matrixSurfaces {
+		if surface.name == "call_push" {
+			matrixSurfaces = append(matrixSurfaces[:i], append(append([]matrixSurface{}, recordingSurfaces...), matrixSurfaces[i:]...)...)
+			return
+		}
+	}
+	matrixSurfaces = append(matrixSurfaces, recordingSurfaces...)
+}
+
 // t027Mirrors: each T027 surface added after the first review must agree
 // with the surfaces whose authority it shares, in every transition (a
 // mismatch shows as UNEXPECTED); it is allowed when any of them is.
@@ -1964,12 +2184,24 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"POST", root + "/connect/v2/automation/webhooks"},
 		{"DELETE", root + "/connect/v2/automation/webhooks/whe_any"},
 		{"DELETE", root + "/connect/v2/calendar"},
+		// T044: the recording surfaces, under both company paths.
+		{"GET", root + "/calls/" + f.call + "/recording"},
+		{"POST", root + "/calls/" + f.call + "/recording"},
+		{"POST", root + "/calls/" + f.call + "/recording/consent"},
+		{"POST", root + "/calls/" + f.call + "/recording/stop"},
+		{"GET", root + "/conversations/" + f.target + "/recordings"},
+		{"GET", root + "/recordings"},
+		{"GET", root + "/recordings/" + f.recordingID + "/play"},
+		{"DELETE", root + "/recordings/" + f.recordingID},
+		{"GET", other + "/recordings/" + f.recordingID + "/play"},
+		{"POST", other + "/calls/" + f.call + "/recording"},
 	}
 	token := map[string]any{"deviceId": f.eveDevice, "roomId": f.breakouts.room, "generation": f.breakouts.generation}
 	bodies := map[string]any{"/breakouts": map[string]any{"expectedVersion": 2, "rooms": []map[string]any{{"name": "Eve"}}}, "/breakouts/open": map[string]any{"expectedVersion": 2}, "/breakouts/close": map[string]any{"generation": 1}, "/breakouts/token": token,
 		"/breakouts/move": map[string]any{"kind": "member", "id": f.actor, "roomId": "", "generation": f.breakouts.generation}, "/breakouts/announce": map[string]any{"generation": 1, "retryKey": "eve", "text": "Hello"},
 		"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}, "/ops": map[string]any{"clientOpId": "eve", "ops": []any{map[string]any{"op": "set", "id": "eve", "kind": "rect", "baseVersion": 0}}}, "/exports": map[string]any{"format": "json"}, "/tabs": map[string]any{"kind": "task", "targetId": f.workTask}, f.flowID: map[string]any{"status": "paused"}, f.flowAccount: map[string]any{"status": "disabled"},
-		"/moderation": map[string]any{"action": "lock", "locked": true}, "/organizer": map[string]any{"userId": f.eve, "expectedVersion": 1}}
+		"/moderation": map[string]any{"action": "lock", "locked": true}, "/organizer": map[string]any{"userId": f.eve, "expectedVersion": 1},
+		"/recording": map[string]any{"retryKey": "eve"}, "/consent": map[string]any{"recordingId": f.recordingID, "decision": "granted"}, "/stop": map[string]any{"recordingId": f.recordingID}}
 	for _, p := range probes {
 		var body any = map[string]any{}
 		for suffix, b := range bodies {
@@ -2456,6 +2688,33 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["breakout_manage"] = allowed["meeting_moderate"]
 				allowed["breakout_grant"] = allowed["call_grant"]
 				allowed["breakout_token"] = allowed["call_join"] && !matrixNewMembership[transition.name] && transition.name != "unarchive"
+				// T044: starting a recording (as the host) and reading the
+				// call's recording state need the right to join the call;
+				// playing a stored recording is a read of the room's content
+				// within the reader's history window, like a media download
+				// (the actor consented, so the participant rule holds).
+				allowed["recording_start"] = allowed["call_join"]
+				allowed["recording_state"] = allowed["call_join"]
+				// A company admin plays every recording of the company while
+				// the session, account and role hold, whatever happens to the
+				// room (product owner, 2026-12-17). Starting on a call they
+				// do not host also needs to be in it.
+				stillAdmin := role == "admin" && !in(transition.name, "role_change", "role_change_relogin", "logout", "dm_logout", "company_departure", "account_suspension")
+				allowed["recording_play"] = allowed["media"] || stillAdmin
+				allowed["recording_admin_start"] = allowed["call_join"] && stillAdmin
+				// Review fix: agreeing to a recording and stopping one the
+				// actor hosts need the right to take part in the call, like
+				// starting. The room's list shows what the reader may play
+				// there: the participant rule within the history window
+				// (media), or, for an admin, everything of a room they can
+				// still open (room_search). Deleting one's own recording goes
+				// through the same room scope and reader rule. The company's
+				// list is for admins only.
+				allowed["recording_consent"] = allowed["call_join"]
+				allowed["recording_stop"] = allowed["call_join"]
+				allowed["recording_room_list"] = allowed["media"] || (stillAdmin && allowed["room_search"])
+				allowed["recording_delete"] = allowed["recording_room_list"]
+				allowed["recording_company_list"] = stillAdmin
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
@@ -2681,9 +2940,18 @@ func (f *guestMatrixFixture) probe(name string) string {
 		for _, path := range []string{root + "/workspace", root + "/bootstrap", root + "/tasks", root + "/expenses", root + "/finance/events", root + "/reports/tasks/summary",
 			root + "/goals", root + "/conversations", root + "/conversations/" + f.room + "/messages", root + "/communication/search?q=planning", root + "/meetings/" + f.meeting,
 			root + "/meetings/" + f.meeting + "/guests?occurrenceId=" + f.occurrence, root + "/meetings/" + f.meeting + "/occurrences/" + f.occurrence + "/live",
-			root + "/calls/" + f.call, root + "/calls/" + f.call + "/work-links", root + "/conversations/" + f.room + "/huddle", root + "/conversations/" + f.room + "/tabs", root + "/connect/v2/stream", "/api/auth/session", "/api/companies"} {
+			root + "/calls/" + f.call, root + "/calls/" + f.call + "/work-links", root + "/conversations/" + f.room + "/huddle", root + "/conversations/" + f.room + "/tabs", root + "/connect/v2/stream", "/api/auth/session", "/api/companies",
+			// T044: guests never see a recording's state, list or bytes.
+			root + "/calls/" + f.call + "/recording", root + "/recordings", root + "/conversations/" + f.room + "/recordings"} {
 			if st, _, _ := guestReq(f.t, f.s, "GET", path, nil, f.guestC); st < 400 {
 				f.t.Errorf("guest reached %s: %d", path, st)
+				return probeAllow
+			}
+		}
+		// T044: nor start, consent to or stop one.
+		for _, path := range []string{"/recording", "/recording/consent", "/recording/stop"} {
+			if st, _, _ := guestReq(f.t, f.s, "POST", root+"/calls/"+f.call+path, map[string]any{"retryKey": "guest", "recordingId": "rec_any", "decision": "granted"}, f.guestC); st < 400 {
+				f.t.Errorf("guest reached POST %s: %d", path, st)
 				return probeAllow
 			}
 		}
@@ -2772,6 +3040,18 @@ func TestRevocationMatrixGuest(t *testing.T) {
 		}, []string{"guest_redeem"}},
 		{"call_ended", func(f *guestMatrixFixture) {
 			f.s.db.Model(&CommunicationCall{}).Where("id=?", f.call).Update("state", "ended")
+		}, []string{"guest_session", "guest_redeem", "guest_live"}},
+		// T044: until guest consent exists, a recording of the call (pending
+		// here; starting one is refused while the guest is in the call) ends
+		// the guest's media and refuses new guest tokens; the session, the
+		// lobby and the meeting chat stay.
+		{"recording_pending", func(f *guestMatrixFixture) {
+			var room string
+			f.s.db.Model(&CommunicationCall{}).Where("id=?", f.call).Pluck("conversation_id", &room)
+			now := time.Now().UTC()
+			if e := f.s.db.Create(&ConnectCallRecording{ID: newID("rec"), CompanyID: f.cid, ConversationID: room, CallID: f.call, RequestedBy: f.owner, RetryKey: "matrix-guest", State: recordingConsentPending, ConsentDeadlineAt: now.Add(time.Minute), RequestedAt: now, UpdatedAt: now}).Error; e != nil {
+				f.t.Fatal(e)
+			}
 		}, []string{"guest_session", "guest_redeem", "guest_live"}},
 		// Every member left the call: after guestAloneWindow the presence job
 		// ends the joined guest's media; the guest waits in the lobby and

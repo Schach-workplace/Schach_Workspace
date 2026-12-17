@@ -78,6 +78,10 @@ import {
 import { copy as copyStyle } from "./copy";
 import { iosCallKitOwnsAudio } from "./callsNative/iosCallKitState";
 import { IosCallKitRoomBridge } from "./callsNative/IosCallKitRoomBridge";
+import { useCallRecordingPanel } from "./CallRecording";
+import { useRecordingConsentPrompt } from "./RecordingConsent";
+import { withRecordingConsent, type RecordingConsentAsk } from "./callRecordingClient";
+import { recordingActive, recordingStateLabel } from "../../shared/communication/callRecording";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { CallIconButton } from "./ConnectPresentation";
 import { beginNativeCallAudio, endNativeCallAudio, nativeCallOwnsAudio } from "./callsNative/activeCall";
@@ -213,6 +217,9 @@ export async function connectNativeCall(
   via: "token" | "handoff" = "token",
   // T043: the session is a stage; this build joins it muted.
   stage = false,
+  // T044: shows the consent sheet when the token waits for this person's
+  // recording consent; without it such a join is refused with an explanation.
+  consent?: RecordingConsentAsk,
 ) {
   const { token, endpoint } = client;
   // The system permission prompt can background the app and invalidate the
@@ -235,6 +242,9 @@ export async function connectNativeCall(
     // change of company access, so no global scope reset runs.
     // T042: a meeting's call is joined where the server has the person (the
     // main room or a breakout room); a stage is never a meeting's call.
+    // T044: a recording waiting for this person's consent is answered (the
+    // consent sheet) before the token or the handoff is retried once (only
+    // the main room is recorded; a breakout room never asks).
     const current = () => {
       try {
         check();
@@ -243,15 +253,16 @@ export async function connectNativeCall(
         return false;
       }
     };
-    const connection = via === "token" && !stage
-      ? await joinNativePlace(company, deviceId, id, current, { lifecycleReports: true })
-      : await client.requestCall<CallConnection>(
-          `/companies/${company}/calls/${id}/${via}`, "POST",
-          via === "token"
-            ? { deviceId, lifecycleReports: true, stage: true }
-            // T043: this build joins a stage muted (an older one is refused).
-            : { deviceId, stage: true },
-        );
+    const connection = await withRecordingConsent(company, id, () =>
+      via === "token" && !stage
+        ? joinNativePlace(company, deviceId, id, current, { lifecycleReports: true })
+        : client.requestCall<CallConnection>(
+            `/companies/${company}/calls/${id}/${via}`, "POST",
+            via === "token"
+              ? { deviceId, lifecycleReports: true, stage: true }
+              // T043: this build joins a stage muted (an older one is refused).
+              : { deviceId, stage: true },
+          ), consent);
     moved = connection;
     // T030: a check passed in ran before /answer and never runs again after
     // it; a call that turns out to be video then joins audio only.
@@ -290,7 +301,7 @@ export async function connectNativeCall(
   }
 }
 
-export async function startNativeChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean) {
+export async function startNativeChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean, consent?: RecordingConsentAsk) {
   const { token, endpoint } = client;
   if (Platform.OS === "android" && !NativeModules.SchachCallService)
     throw new Error("Install the current native development build to use calling.");
@@ -300,7 +311,7 @@ export async function startNativeChatCall(company: string, conversation: string,
   const attempt = createPendingCall("", company, conversation, kind, retryKey);
   const { id } = await client.request<{ id: string }>(attempt.path, "POST", attempt.body);
   if (!isCurrent()) throw new Error("The conversation changed during call setup.");
-  return connectNativeCall(company, device, id, kind, check);
+  return connectNativeCall(company, device, id, kind, check, isCurrent, "token", false, consent);
 }
 
 function message(e: unknown) {
@@ -679,6 +690,8 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
   const callCompany = w.call?.companyId || w.company;
   const reporter = useMemo(() => callReporterFor(callCompany, w.call), [callCompany, w.call]);
   const lifetime = useRef(createCallReporterLifetime()).current;
+  // T044: recording banner, consent and host controls for this call.
+  const recording = useCallRecordingPanel(w.company, w.call?.call.id ?? "", w.call?.call.conversationId, w.call?.recording);
   useEffect(() => {
     lifetime.mount(reporter);
     // A call cleared elsewhere (sign-out, company switch) reports app_closed;
@@ -1078,6 +1091,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
             </Text>
             <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
           </Box>
+          {recording.banner}
           {video && w.foreground ? (
             // T032.03/T041: speaker and gallery views, pin, pages.
             <NativeCallStage facing={facing} window={callWindow} media={mediaState} />
@@ -1109,12 +1123,13 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
               </Text>
             )}
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
-              {reconnectEnd ? callReconnectMessage(reconnectEnd) : status} · Recording off
+              {reconnectEnd ? callReconnectMessage(reconnectEnd) : status} · {recordingActive(recording.view) ? recordingStateLabel(recording.view.state) : "Recording off"}
             </Text>
             {/* T039: the person's own moderation state and "Unmute me". */}
             {meeting && company && (
               <CallModerationBar company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} textStyle={callStyles.callMeta} />
             )}
+            {recording.controls}
             <CallControls listening={listening} video={video} callId={connection.call.id} kind={connection.call.kind} publish={onStage ? { sources: stageSources } : renewed ? renewed.publish : connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected && !renewing && !reconnectEnd} canEnd={canEnd && !reconnectEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </NativeCallSurface>
@@ -1321,8 +1336,10 @@ export default function Calls({
       : "another conversation";
   };
 
+  // T044: a recorded call asks for consent here before joining.
+  const recordingConsent = useRecordingConsentPrompt();
   async function join(id: string, kind: string) {
-    w.setCall(await connectNativeCall(w.company, w.device, id, kind));
+    w.setCall(await connectNativeCall(w.company, w.device, id, kind, false, undefined, "token", false, recordingConsent.ask));
   }
 
   async function run(attempt: PendingCall) {
@@ -1370,7 +1387,7 @@ export default function Calls({
         { kind: "audio", ...(huddle.state?.voiceRoom?.stage || huddle.state?.session?.call.stage ? { stage: true as const } : {}) },
         (id, kind, stage) => {
           session = { id, kind };
-          return connectNativeCall(w.company, w.device, id, kind, false, undefined, "token", stage);
+          return connectNativeCall(w.company, w.device, id, kind, false, undefined, "token", stage, recordingConsent.ask);
         },
       );
       w.setCall(connection);
@@ -1411,7 +1428,7 @@ export default function Calls({
     requesting.current = true;
     setBusy(true);
     try {
-      w.setCall(await connectNativeCall(w.company, w.device, id, kind, false, undefined, "handoff"));
+      w.setCall(await connectNativeCall(w.company, w.device, id, kind, false, undefined, "handoff", false, recordingConsent.ask));
       setHandoff(null);
     } catch (error) {
       w.setError(message(error));
@@ -1531,6 +1548,7 @@ export default function Calls({
       )}
       {!!callsUnavailable && selected && !callingBlocked && <StatusNotice tone="error">{callsUnavailable}</StatusNotice>}
       {busy && <StatusNotice>Connecting to your call…</StatusNotice>}
+      {recordingConsent.sheet}
       {pending && !busy && (
         <Box style={callStyles.recovery}>
           <Text
@@ -1685,7 +1703,9 @@ export default function Calls({
           {!!loadError && <StatusNotice tone="error">{loadError}</StatusNotice>}
         </Surface>
       )}
-      <Text style={mobileUI.secondary}>Workspace does not record calls.</Text>
+      <Text style={mobileUI.secondary}>
+        Calls are recorded only when the host starts a recording and everyone in the call consents.
+      </Text>
       {focused && w.foreground && pickerScope === scope && (
         <CallConversationPicker
           selected={selected?.id}

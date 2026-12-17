@@ -12,6 +12,8 @@ const h = vi.hoisted(() => {
     answerGate: undefined as undefined | Promise<void>,
     onAction: undefined as undefined | ((action: unknown) => void),
     isCurrent: undefined as undefined | (() => boolean),
+    consent: undefined as unknown,
+    ask: async () => "dismissed" as const,
   };
   return s;
 });
@@ -19,12 +21,15 @@ const h = vi.hoisted(() => {
 vi.mock("../Workspace", () => ({ useWorkspace: () => h.workspace }));
 vi.mock("../CallRuntime", () => ({
   supportsNativeCalls: () => true,
-  answerNativeCall: vi.fn(async (company: string, _device: string, id: string, kind: string, check: unknown, isCurrent?: () => boolean) => {
+  answerNativeCall: vi.fn(async (company: string, _device: string, id: string, kind: string, check: unknown, isCurrent?: () => boolean, consent?: unknown) => {
     h.isCurrent = isCurrent;
+    h.consent = consent;
     h.log.push(`connect:${company}:${id}:${kind}:${check ? "checked" : "unchecked"}`);
     return { call: { id } };
   }),
 }));
+// T044: the host's consent prompt (the sheet itself is RecordingConsent's).
+vi.mock("../RecordingConsent", () => ({ useRecordingConsentPrompt: () => ({ ask: h.ask, sheet: null }), RecordingConsentModal: () => null }));
 vi.mock("../callPrejoin", () => ({
   nativePrejoin: vi.fn(async (kind: string) => {
     h.log.push(`prejoin:${kind}`);
@@ -178,4 +183,15 @@ it("joins with a scope that follows the company and the person", async () => {
   h.workspace = { ...h.workspace, company: "co_2" };
   act(() => rerender());
   expect(h.isCurrent?.()).toBe(false);
+});
+
+// T044 integration: an answer taken on the native surface asks for recording
+// consent with the host's own prompt (shown over the app) when the token
+// waits for it.
+it("answers with the host's recording consent prompt", async () => {
+  workspace("co_1");
+  h.pending = [answer("call_1", "co_1")];
+  act(() => rerender());
+  await flush();
+  expect(h.consent).toBe(h.ask);
 });

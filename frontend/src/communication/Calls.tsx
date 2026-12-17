@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Phone, PhoneCall, Video, CircleDot } from 'lucide-react';
 import { businessKey } from '../data/businessAttempts';
 import { callHistoryStatus, callKindLabel } from '../../../shared/communication/callHistory';
@@ -21,12 +21,19 @@ import {
   type CommunicationReadiness,
 } from '../../../shared/communication/readiness';
 import { canOfferHandoff, type CallMovedSource } from '../../../shared/communication/callReconnect';
+import { Modal } from '../components/UI';
+import { readRecording, type CallRecordingView } from '../../../shared/communication/callRecording';
+import { joinWithRecordingConsent, recordingApi, type ConsentAnswer } from './callRecordingClient';
+import { consentTitle, RecordingConsentContent } from './CallRecordingControls';
+import CallRecordings from './CallRecordings';
 import '../styles/connect-dialogs.css';
 
 interface Call extends CallSummary {
   createdAt?: string;
   answered?: boolean;
   declined?: boolean;
+  /** T044: the call's pending or running recording (absent from older servers). */
+  recording?: unknown;
 }
 
 // Newest first, as the server orders them; enough to call someone back.
@@ -126,6 +133,17 @@ export default function Calls({
   /** T033: this user's realtime call_moved frames (absent: none). */
   moved?: CallMovedSource;
 }) {
+  const recordings = useMemo(() => (companyId ? recordingApi(companyId) : undefined), [companyId]);
+  const [consentAsk, setConsentAsk] = useState<{
+    view: CallRecordingView;
+    resolve: (answer: ConsentAnswer) => void;
+  } | null>(null);
+  const askConsent = (view: CallRecordingView) =>
+    new Promise<ConsentAnswer>((resolve) => setConsentAsk({ view, resolve }));
+  const answerConsent = (answer: ConsentAnswer) => {
+    consentAsk?.resolve(answer);
+    setConsentAsk(null);
+  };
   const userId = useSignedInUserId();
   const noticeId = useId();
   // Checked before any capture or token request so an insecure origin or a
@@ -191,8 +209,17 @@ export default function Calls({
     // The token takes this device's answer reservation (T028); this client
     // sends lifecycle reports, so the server bounds its connecting state.
     // T042: joinCall joins where the server has the person in a meeting (the
-    // main room or a breakout room).
-    const result = await joinCall(command, userId, id, () => alive.current, { lifecycleReports: true });
+    // main room or a breakout room). T044: a recording waiting for this
+    // person's consent is answered first (prejoin when the row shows it, or
+    // after a 409 on the main-room token; a breakout room is never recorded).
+    const known = readRecording(available.find((call) => call.id === id)?.recording);
+    const result = await joinWithRecordingConsent(
+      () => joinCall(command, userId, id, () => alive.current, { lifecycleReports: true }),
+      recordings,
+      id,
+      askConsent,
+      known,
+    );
     if (alive.current)
       setConnection({ ...result, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
   }
@@ -222,7 +249,10 @@ export default function Calls({
             session = started.call;
             return started;
           },
-          token: (id, body) => command<CallConnection>(`/calls/${id}/token`, body),
+          // T044: a huddle or voice room join answers a recording waiting
+          // for this person's consent like any other join.
+          token: (id, body) =>
+            joinWithRecordingConsent(() => command<CallConnection>(`/calls/${id}/token`, body), recordings, id, askConsent),
         },
         deviceId,
         options,
@@ -264,11 +294,18 @@ export default function Calls({
       if (!check.ok) throw new Error(check.blocking);
       const deviceId = await registerWebDevice(userId);
       if (!alive.current) return;
-      const result = await command<CallConnection>(`/calls/${id}/handoff`, {
-        deviceId,
-        // T043: this build joins a stage muted (an older one would be refused).
-        stage: true,
-      });
+      // T044: moving the call here needs consent to its recording too.
+      const result = await joinWithRecordingConsent(
+        () =>
+          command<CallConnection>(`/calls/${id}/handoff`, {
+            deviceId,
+            // T043: this build joins a stage muted (an older one would be refused).
+            stage: true,
+          }),
+        recordings,
+        id,
+        askConsent,
+      );
       if (alive.current) {
         setHandoff(null);
         setConnection({ ...result, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
@@ -320,6 +357,7 @@ export default function Calls({
             void load().catch(() => undefined);
           }}
           joinBody={{ lifecycleReports: true }}
+          consent={(id, join) => joinWithRecordingConsent(join, recordings, id, askConsent)}
           endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
           report={report ?? ((id, body) => command(`/calls/${id}/participant`, body))}
           renew={(id, body) => command<CallConnection>(`/calls/${id}/renew`, body)}
@@ -357,6 +395,7 @@ export default function Calls({
               ? { conversation, command, revision, nameOf: nameOf ?? (() => '') }
               : undefined
           }
+          recording={recordings && { api: recordings, revision }}
         />
       ) : (
         <>
@@ -446,7 +485,13 @@ export default function Calls({
             disabled={busy || !!browserBlocked}
             onRedial={attempt.current ? undefined : (kind) => void start(kind)}
           />
+          {recordings && <CallRecordings conversation={conversation} api={recordings} revision={revision} />}
         </>
+      )}
+      {consentAsk && (
+        <Modal open title={consentTitle(consentAsk.view)} onClose={() => answerConsent('dismissed')}>
+          <RecordingConsentContent joining onDecide={answerConsent} />
+        </Modal>
       )}
       {error && !connection && (
         <p role="alert" className="connect-error">

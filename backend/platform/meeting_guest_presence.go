@@ -53,18 +53,31 @@ func (s *Server) meetingCallHasMember(ctx context.Context, room string) (bool, e
 	}
 	var listed struct {
 		Participants []struct {
-			Identity string `json:"identity"`
+			Identity string          `json:"identity"`
+			Kind     json.RawMessage `json:"kind"`
 		} `json:"participants"`
 	}
 	if json.Unmarshal(data, &listed) != nil {
 		return false, errors.New("call provider participants unreadable")
 	}
 	for _, p := range listed.Participants {
-		if p.Identity != "" && !strings.HasPrefix(p.Identity, guestIdentityPrefix) {
+		if p.Identity != "" && !strings.HasPrefix(p.Identity, guestIdentityPrefix) && providerStandardParticipant(p.Kind) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// providerStandardParticipant: the provider lists the participant as a
+// person's client (ParticipantInfo.Kind STANDARD, which protobuf JSON omits
+// as the zero value). A recorder (EGRESS, T044), ingress, SIP or agent
+// participant is never a member, and an unknown kind is not either.
+func providerStandardParticipant(kind json.RawMessage) bool {
+	switch strings.TrimSpace(string(kind)) {
+	case "", "null", "0", `"STANDARD"`:
+		return true
+	}
+	return false
 }
 
 // RunMeetingGuestPresence checks, at most every guestPresenceInterval per

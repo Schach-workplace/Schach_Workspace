@@ -40,6 +40,7 @@ export default function MeetingCallRoom({
   company,
   onRefused,
   joinBody,
+  consent,
   ...room
 }: RoomProps & {
   connection: PlacedConnection;
@@ -49,6 +50,12 @@ export default function MeetingCallRoom({
   joinBody?: Record<string, unknown>;
   /** The server refused to let the person join again: the screen closed. */
   onRefused?: (error: unknown) => void;
+  /**
+   * T044: answers a recording waiting for this person's consent around a
+   * join (back into the main room; a breakout room is never recorded).
+   * Absent: a refusal for consent ends the join like any other refusal.
+   */
+  consent?: <T>(callId: string, join: () => Promise<T>) => Promise<T>;
 }) {
   const { userId, onClose, onDisconnected, rejoin: mainRejoin, onReplaced: mainReplaced } = room;
   const callId = first.call.id;
@@ -69,6 +76,12 @@ export default function MeetingCallRoom({
   ask.current = request;
   const extra = useRef(joinBody);
   extra.current = joinBody;
+  const agree = useRef(consent);
+  agree.current = consent;
+  const joinHere = () => {
+    const join = () => joinCall((...args) => ask.current(...args), userId, callId, () => alive.current, extra.current);
+    return agree.current ? agree.current(callId, join) : join();
+  };
   const keep = (next: PlacedConnection): PlacedConnection => ({ ...next, prejoin: first.prejoin });
   useEffect(() => {
     alive.current = true;
@@ -84,7 +97,7 @@ export default function MeetingCallRoom({
     setMoving(true);
     setError('');
     try {
-      const next = await joinCall((...args) => ask.current(...args), userId, callId, () => alive.current, extra.current);
+      const next = await joinHere();
       if (!alive.current) return;
       place.current = next.place ?? undefined;
       setAt({ connection: keep(next), media: media.current });
@@ -142,7 +155,7 @@ export default function MeetingCallRoom({
   // fresh one, for wherever they are now (CallRoom's rejoin). The same place
   // renews the grant in place; another one replaces the connection.
   async function rejoinHere(): Promise<CallConnection> {
-    const next = await joinCall((...args) => ask.current(...args), userId, callId, () => alive.current, extra.current);
+    const next = await joinHere();
     place.current = next.place ?? undefined;
     return keep(next);
   }

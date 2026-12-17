@@ -82,10 +82,28 @@ type Options struct {
 	// MediaStreamRecheck is how often an in-flight media download is
 	// re-authorized (T018.03); zero means one second.
 	MediaStreamRecheck time.Duration
-	AllowedOrigins     []string
-	TrustedProxies     []netip.Prefix
-	SecureCookies      bool
-	SessionHours       int
+	// T044: the recorder provider (nil: recording unavailable, fail
+	// closed), the recording retention in days (0: 90), the consent window
+	// of a request (0: two minutes) and the largest stored recording (0:
+	// 8 GiB).
+	RecordingEgress RecordingEgress
+	// RecordingCompanies are the companies approved for recording ("*": all).
+	RecordingCompanies     []string
+	RecordingRetentionDays int
+	RecordingConsentWindow time.Duration
+	RecordingMaxBytes      int64
+	// RecordingKeepPart keeps the part of a recording before a withdrawal
+	// when its end is proven. Off (the default) discards all of it: how a
+	// real recorder stamps its files has not been verified in the lab yet.
+	RecordingKeepPart bool
+	// RecordingTrimmer cuts the part after a withdrawal in the private
+	// RecordingWorkDir; nil: such a recording is discarded in full.
+	RecordingTrimmer RecordingTrimmer
+	RecordingWorkDir string
+	AllowedOrigins   []string
+	TrustedProxies   []netip.Prefix
+	SecureCookies    bool
+	SessionHours     int
 	// Mailer sends queued email; nil disables password reset by email.
 	Mailer Mailer
 	// PublicBaseURL is the browser address used in emailed links.
@@ -327,6 +345,18 @@ func Migrate(db *gorm.DB) error {
 	// T043: stage roles, webinars, registrations and questions (migration 95).
 	if err := migrateStageWebinar(db); err != nil {
 		return err
+	}
+	// T044: call recordings, consent decisions, transition audit and jobs (migration 96).
+	if err := db.AutoMigrate(&ConnectCallRecording{}, &ConnectCallRecordingConsent{}, &ConnectCallRecordingTransition{}, &ConnectCallRecordingJob{}, &ConnectCallStrayEgress{}); err != nil {
+		return err
+	}
+	for _, index := range []string{
+		"CREATE UNIQUE INDEX IF NOT EXISTS connect_call_recordings_active ON connect_call_recordings(call_id) WHERE state IN ('requested','consent_pending','recording','stopping')",
+		"CREATE INDEX IF NOT EXISTS connect_call_recordings_egress ON connect_call_recordings(egress_id) WHERE egress_id <> ''",
+	} {
+		if err := db.Exec(index).Error; err != nil {
+			return err
+		}
 	}
 	// T042: breakout rooms (migration 97).
 	if err := migrateMeetingBreakouts(db); err != nil {

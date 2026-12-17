@@ -85,6 +85,9 @@ func ConfigureCommunication(options *Options) error {
 	if e := configureCallRTC(options); e != nil {
 		return e
 	}
+	if e := configureRecording(options); e != nil {
+		return e
+	}
 	if e := configureRealtime(options); e != nil {
 		return e
 	}
@@ -171,7 +174,19 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"meeting chat retention", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingChatRetention(c)) }},
 		{"meeting hand sweep", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingHandSweep(c)) }},
 		{"call transition retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallTransitionRetention(c, now())) }},
-		{"communication media cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunMediaCleanup(c)) }},
+		// T044: recording retention (90 days) runs with the media cleanup.
+		// T051 MARKER: this retention job moves into T051's retention registry
+		// (RunRecordingRetention as one registered policy); not built here.
+		{"communication media cleanup", minute, budget, func(c context.Context) error {
+			_, media := s.RunMediaCleanup(c)
+			_, recordings := s.RunRecordingRetention(c, now())
+			return errors.Join(media, recordings)
+		}},
+		// T044: recorder start and stop, storage of finished outputs (large
+		// files, so a job of its own), and the recording reconciler.
+		{"call recording control", second, 2 * minute, func(c context.Context) error { return ignore(s.RunRecordingControl(c)) }},
+		{"call recording storage", 2 * second, recordingIngestJobDeadline + minute, func(c context.Context) error { return ignore(s.RunRecordingStorage(c)) }},
+		{"call recording reconcile", 5 * second, budget, func(c context.Context) error { return ignore(s.RunRecordingReconcile(c, now())) }},
 		{"communication media reconcile", minute, budget, func(c context.Context) error {
 			_, e := s.RunMediaReconcile(c, time.Now())
 			return e

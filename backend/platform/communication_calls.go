@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"gorm.io/gorm"
 	"log"
 	"log/slog"
@@ -196,6 +197,10 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 			return missing()
 		}
 		canEnd = callMayEnd(a, call)
+		// T044: no media before consent to a pending or running recording.
+		if e := recordingJoinRefusal(tx, a.CompanyID, call.ID, a.UserID); e != nil {
+			return e
+		}
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", input.DeviceID, a.UserID, hash, true).Error; e != nil {
 			return missing()
@@ -385,6 +390,17 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		if e := stageGrantAllowed(tx, scope, call, grant, time.Now().UTC()); e != nil {
 			return e
 		}
+		// T044: a transport upgrade (a join or a full reconnect) needs consent
+		// to the call's pending or running recording, like the token.
+		if joining {
+			if e := recordingJoinRefusal(tx, cid, callID, grant.UserID); e != nil {
+				var api *apiError
+				if errors.As(e, &api) {
+					return denied()
+				}
+				return e
+			}
+		}
 		if fn != nil {
 			return fn(tx, grant)
 		}
@@ -441,6 +457,11 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 			return s.withAuthorizedCallGrant(r.Context(), claims, r.PathValue("cid"), r.PathValue("call"), true, func(tx *gorm.DB, grant CommunicationCallGrant) error {
 				now := time.Now().UTC()
 				if e := tx.Model(&grant).Update("joined_at", now).Error; e != nil {
+					return e
+				}
+				// T044 review fix: media admitted while a recording may
+				// capture makes the person a captured subject.
+				if e := markRecordingJoined(tx, grant.CompanyID, grant.CallID, grant.UserID, false); e != nil {
 					return e
 				}
 				// T039/T043: a restriction or stage role change decided before this

@@ -4,7 +4,8 @@
 // TestCommunicationEventKindsMatchSharedRegistry fails when the two drift or
 // when the backend emits a kind that is not registered here. Bump the schema
 // version whenever a kind is added, renamed or removed.
-export const COMMUNICATION_EVENT_SCHEMA_VERSION = 4;
+// 5: call_recording_changed (T044).
+export const COMMUNICATION_EVENT_SCHEMA_VERSION = 5;
 
 export const COMMUNICATION_EVENT_KINDS = [
   "message_created",
@@ -40,6 +41,8 @@ export const COMMUNICATION_EVENT_KINDS = [
   // T043: a stage request, invitation or webinar question changed (only the
   // moderators and the person concerned; hints and replay only).
   "call_stage_changed",
+  // T044: a call recording changed state or consent (hints and replay only).
+  "call_recording_changed",
 ] as const;
 
 export type CommunicationEventKind = (typeof COMMUNICATION_EVENT_KINDS)[number];
@@ -102,6 +105,7 @@ export const CALL_EVENT_KINDS: readonly CommunicationEventKind[] = [
   "call_invitation_changed",
   "call_session_changed",
   "call_stage_changed",
+  "call_recording_changed",
 ];
 
 export function isCallEventKind(kind: string | undefined): boolean {

@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -428,6 +429,10 @@ func (s *Server) guestBreakoutToken(w http.ResponseWriter, r *http.Request) erro
 		if room.MediaRoom != checked {
 			return breakoutStaleError()
 		}
+		// T044 (integration): as for the main room's guest token.
+		if e := recordingGuestRefusal(tx, call.CompanyID, call.ID); e != nil {
+			return e
+		}
 		if _, e := meetingGuestCallSources(tx, gc, call, guestCallSources(call.Kind), now); e != nil {
 			return e
 		}
@@ -584,6 +589,16 @@ func breakoutAccessHolds(tx *gorm.DB, b ConnectBreakoutSet, grant ConnectBreakou
 		return denied()
 	}
 	if grant.PrincipalKind == principalGuest {
+		// T044 (integration): no guest takes part in a meeting whose call
+		// may be recorded, in the main room or a breakout room (a guest has
+		// no consent to give). The revocation sweep ends the grant.
+		if e := recordingGuestRefusal(tx, b.CompanyID, b.CallID); e != nil {
+			var refused *apiError
+			if errors.As(e, &refused) {
+				return denied()
+			}
+			return e
+		}
 		return nil
 	}
 	// T038/T039: the main call's media rule, as for a main-room grant.
