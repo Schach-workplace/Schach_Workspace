@@ -62,11 +62,11 @@ const (
 
 // CommunicationVoIPToken is one PushKit VoIP registration (migration 86).
 type CommunicationVoIPToken struct {
-	DeviceID    string    `gorm:"primaryKey;size:80"`
-	UserID      string    `gorm:"size:80;not null;index:communication_voip_tokens_user,priority:1"`
-	SessionHash string    `gorm:"size:64;not null;index:communication_voip_tokens_user,priority:2"`
-	Token       string    `gorm:"size:64;not null;uniqueIndex:communication_voip_tokens_token"`
-	Environment string    `gorm:"size:12;not null"`
+	DeviceID    string `gorm:"primaryKey;size:80"`
+	UserID      string `gorm:"size:80;not null;index:communication_voip_tokens_user,priority:1"`
+	SessionHash string `gorm:"size:64;not null;index:communication_voip_tokens_user,priority:2"`
+	Token       string `gorm:"size:64;not null;uniqueIndex:communication_voip_tokens_token"`
+	Environment string `gorm:"size:12;not null"`
 	// Status is voipTokenActive, voipTokenSuspect or voipTokenRetired.
 	Status        string    `gorm:"size:12;not null;default:active"`
 	BadTokenCount int       `gorm:"not null;default:0"`

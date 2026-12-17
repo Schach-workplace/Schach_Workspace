@@ -1229,7 +1229,6 @@ var matrixSurfaces = []matrixSurface{
 	}},
 }
 
-
 // t027Mirrors: each T027 surface added after the first review must agree
 // with the surfaces whose authority it shares, in every transition (a
 // mismatch shows as UNEXPECTED); it is allowed when any of them is.
