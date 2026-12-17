@@ -5,9 +5,13 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Circle, Square } from 'lucide-react';
 import {
   RECORDING_RETENTION_DAYS,
+  RECORDING_AUDIENCE_TEXT,
+  RECORDING_WITHDRAW_TEXT,
   recordingActive,
   recordingBanner,
+  recordingCanWithdraw,
   recordingNeedsConsent,
+  recordingPollMs,
   type CallRecordingView,
 } from '../../../shared/communication/callRecording';
 import { recordingErrorText, type RecordingApi, type RecordingDecision } from './callRecordingClient';
@@ -52,6 +56,13 @@ export function useCallRecording(callId: string, support: CallRecordingSupport |
   useEffect(() => {
     void load();
   }, [load, support?.revision]);
+  // Hints only make this faster: the status is re-read on a timer whatever
+  // the socket says, so a missed hint never leaves a stale banner.
+  const pollMs = recordingPollMs(recording);
+  useEffect(() => {
+    const timer = setInterval(() => void load(), pollMs);
+    return () => clearInterval(timer);
+  }, [load, pollMs]);
   const act = async (action: () => Promise<CallRecordingView | null>) => {
     if (!api || busy) return;
     setBusy(true);
@@ -86,7 +97,7 @@ export type CallRecordingState = ReturnType<typeof useCallRecording>;
 
 /** Title of the consent sheet for this recording. */
 export const consentTitle = (view: CallRecordingView) =>
-  view.state === 'consent_pending' ? 'The host wants to record this call' : 'This call is being recorded';
+  view.state === 'consent_pending' ? 'Someone wants to record this call' : 'This call is being recorded';
 
 /** The explanation and the two explicit answers of the consent sheet. */
 export function RecordingConsentContent({
@@ -105,10 +116,9 @@ export function RecordingConsentContent({
       <ul id={descriptionId} className="connect-recording-terms">
         <li>Nothing is recorded until everyone in the call consents.</li>
         <li>Declining while the recording waits for consent cancels the recording for everyone.</li>
-        <li>If you consent and later withdraw, withdrawing stops it.</li>
+        <li>You can withdraw later. {RECORDING_WITHDRAW_TEXT}</li>
         <li>
-          Recordings are private to the host and the people who consented, and are deleted after{' '}
-          {RECORDING_RETENTION_DAYS} days.
+          {RECORDING_AUDIENCE_TEXT} They are deleted after {RECORDING_RETENTION_DAYS} days.
         </li>
         {joining && <li>If you decline, you cannot join this call while it is recorded.</li>}
       </ul>
@@ -138,12 +148,7 @@ export function CallRecordingBanner({ state }: { state: CallRecordingState }) {
   const { recording } = state;
   const banner = recordingBanner(recording);
   const needsConsent = recordingNeedsConsent(recording);
-  const canWithdraw =
-    state.supported &&
-    recordingActive(recording) &&
-    recording.state !== 'stopping' &&
-    recording.myConsent === 'granted' &&
-    !recording.canStop;
+  const canWithdraw = state.supported && recordingCanWithdraw(recording);
   if (!banner && !needsConsent) return null;
   return (
     <div className="connect-call-recording">
@@ -186,7 +191,7 @@ export function CallRecordingBanner({ state }: { state: CallRecordingState }) {
   );
 }
 
-/** Host controls and the "Recording off" note in the call footer. */
+/** Host and admin controls and the "Recording off" note in the call footer. */
 export function CallRecordingActions({ state }: { state: CallRecordingState }) {
   const { recording } = state;
   const active = recordingActive(recording);

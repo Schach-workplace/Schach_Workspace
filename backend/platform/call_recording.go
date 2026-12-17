@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -18,13 +17,16 @@ import (
 // T044: call recording with per-participant consent and private artifacts.
 //
 // Policy (T002.03 and the product owner's binding decisions):
-//   - recording is off by default and only the host may start or stop it
-//     (meetingCanRecord, the T039 seam below);
+//   - recording is off by default. The host (meetingCanRecord, the T039
+//     seam below) or a company admin who is in the call may start or stop it
+//     (recordingMayControl);
 //   - nothing is captured until every person in the call has consented. The
 //     consent subjects are the host and every participant whose device is
 //     connected to media (connecting, media_active, reconnecting). Declining
 //     while the request waits fails it for everyone; declining later (a
-//     withdrawal) stops the recording at once (fail closed). A decline by a
+//     withdrawal) stops the recording at once (fail closed) and only the
+//     part that provably ends before it is kept (recordingPublication); if
+//     somebody was captured who never agreed, nothing is. A decline by a
 //     person who is not connected only keeps that person out: while a
 //     recording is pending or running, a join token (and the transport
 //     upgrade) is refused to anyone who has not consented
@@ -33,17 +35,18 @@ import (
 //   - every person is told: a realtime hint (call_recording_changed), the
 //     recording view on GET /calls/{id} and on the join token, and a plain
 //     notice message in the room for clients that predate T044;
-//   - artifacts are private: only the host and the people who consented may
-//     list or play them, re-checked on every read and while bytes stream, and
-//     never before the reader's room history window. They are retained for
-//     90 days, then deleted by the media cleanup job.
+//   - artifacts are private: the host, the people who consented and were in
+//     the call (within their room history window) and company admins may list
+//     or play them, re-checked on every read and while bytes stream
+//     (recordingReader). They are retained for 90 days, then deleted by the
+//     media cleanup job.
 //
 // The state machine (connect_call_recordings.state):
 //
 //	consent_pending -> requested (everyone consented; egress start queued)
-//	requested -> recording (provider egress running) | stopping | processing | failed
-//	recording -> stopping | processing | failed
-//	stopping -> processing | failed (nothing was captured)
+//	requested -> recording (provider egress running) | stopping | failed (never sent)
+//	recording -> stopping
+//	stopping -> processing | failed, only once every egress is known to have ended
 //	processing -> ready | failed (verify, scan and store the output)
 //	ready -> expired (retention) | deleted (host)
 //	failed -> deleted
@@ -68,8 +71,8 @@ var (
 	recordingCaptureStates = []string{recordingRequested, recordingRecording, recordingStopping}
 	recordingTransitions   = map[string][]string{
 		recordingConsentPending: {recordingRequested, recordingFailed},
-		recordingRequested:      {recordingRecording, recordingStopping, recordingProcessing, recordingFailed},
-		recordingRecording:      {recordingStopping, recordingProcessing, recordingFailed},
+		recordingRequested:      {recordingRecording, recordingStopping, recordingFailed},
+		recordingRecording:      {recordingStopping},
 		recordingStopping:       {recordingProcessing, recordingFailed},
 		recordingProcessing:     {recordingReady, recordingFailed},
 		recordingReady:          {recordingExpired, recordingDeleted},
@@ -85,8 +88,11 @@ const (
 	// A deployment may keep recordings for less, never for longer.
 	maxRecordingRetentionDays     = 90
 	defaultRecordingConsentWindow = 2 * time.Minute
-	defaultRecordingMaxBytes      = int64(8 << 30)
-	recordingEgressPoll           = 15 * time.Second
+	// defaultRecordingMaxBytes is what one upload to the object store may
+	// carry (5 GiB, the S3 single-PUT limit); recordingMaxBytes also applies
+	// the configured store's own limit.
+	defaultRecordingMaxBytes = int64(5 << 30)
+	recordingEgressPoll      = 15 * time.Second
 	// recordingFailureShown: how long the call's status still reports a
 	// request that just failed, so every client can say so.
 	recordingFailureShown = time.Minute
@@ -95,34 +101,46 @@ const (
 const eventCallRecordingChanged = "call_recording_changed"
 
 type ConnectCallRecording struct {
-	ID                string     `gorm:"primaryKey;size:80"`
-	CompanyID         string     `gorm:"size:80;not null;uniqueIndex:connect_call_recordings_retry,priority:1;index:connect_call_recordings_room,priority:1"`
-	ConversationID    string     `gorm:"size:80;not null;index:connect_call_recordings_room,priority:2"`
-	CallID            string     `gorm:"size:80;not null"`
-	RequestedBy       string     `gorm:"size:80;not null;uniqueIndex:connect_call_recordings_retry,priority:2"`
-	RetryKey          string     `gorm:"size:100;not null;uniqueIndex:connect_call_recordings_retry,priority:3"`
-	State             string     `gorm:"size:20;not null"`
-	Reason            string     `gorm:"size:40;not null;default:''"`
-	Version           int64      `gorm:"not null;default:1"`
-	AudioOnly         bool       `gorm:"not null;default:false"`
-	HistorySequence   int64      `gorm:"not null;default:0"`
-	NoticeMessageID   string     `gorm:"size:80;not null;default:''"`
-	EgressID          string     `gorm:"size:120;not null;default:''"`
-	EgressOutput      string     `gorm:"size:200;not null;default:''"`
-	EgressSize        int64      `gorm:"not null;default:0"`
-	EgressCheckedAt   *time.Time `gorm:""`
-	ArtifactKey       string     `gorm:"size:80;not null;default:''"`
-	ArtifactSize      int64      `gorm:"not null;default:0"`
-	ArtifactSHA256    string     `gorm:"column:artifact_sha256;size:64;not null;default:''"`
-	ArtifactMime      string     `gorm:"size:40;not null;default:''"`
-	ConsentDeadlineAt time.Time  `gorm:"not null"`
-	RequestedAt       time.Time  `gorm:"not null;index:connect_call_recordings_room,priority:3"`
-	StartedAt         *time.Time
-	StoppedAt         *time.Time
-	ReadyAt           *time.Time
-	ExpiresAt         *time.Time
-	EndedAt           *time.Time
-	UpdatedAt         time.Time `gorm:"not null"`
+	ID              string     `gorm:"primaryKey;size:80"`
+	CompanyID       string     `gorm:"size:80;not null;uniqueIndex:connect_call_recordings_retry,priority:1;index:connect_call_recordings_room,priority:1"`
+	ConversationID  string     `gorm:"size:80;not null;index:connect_call_recordings_room,priority:2"`
+	CallID          string     `gorm:"size:80;not null"`
+	RequestedBy     string     `gorm:"size:80;not null;uniqueIndex:connect_call_recordings_retry,priority:2"`
+	RetryKey        string     `gorm:"size:100;not null;uniqueIndex:connect_call_recordings_retry,priority:3"`
+	State           string     `gorm:"size:20;not null"`
+	Reason          string     `gorm:"size:40;not null;default:''"`
+	Version         int64      `gorm:"not null;default:1"`
+	AudioOnly       bool       `gorm:"not null;default:false"`
+	HistorySequence int64      `gorm:"not null;default:0"`
+	NoticeMessageID string     `gorm:"size:80;not null;default:''"`
+	EgressID        string     `gorm:"size:120;not null;default:''"`
+	EgressOutput    string     `gorm:"size:200;not null;default:''"`
+	EgressSize      int64      `gorm:"not null;default:0"`
+	EgressCheckedAt *time.Time `gorm:""`
+	// The cut proof (recordingCut): when the start was sent and when capture
+	// was first seen running (this server's clock), and the recorder's own
+	// start and end of the file.
+	EgressRequestedAt *time.Time `gorm:""`
+	EgressActiveAt    *time.Time `gorm:""`
+	EgressStartedAt   *time.Time `gorm:""`
+	EgressEndedAt     *time.Time `gorm:""`
+	// WithdrawnAt is the first withdrawal (server time the request arrived);
+	// KeptUntil is where the published part ends when one was cut.
+	WithdrawnAt        *time.Time `gorm:""`
+	KeptUntil          *time.Time `gorm:""`
+	ArtifactDurationMs int64      `gorm:"not null;default:0"`
+	ArtifactKey        string     `gorm:"size:80;not null;default:''"`
+	ArtifactSize       int64      `gorm:"not null;default:0"`
+	ArtifactSHA256     string     `gorm:"column:artifact_sha256;size:64;not null;default:''"`
+	ArtifactMime       string     `gorm:"size:40;not null;default:''"`
+	ConsentDeadlineAt  time.Time  `gorm:"not null"`
+	RequestedAt        time.Time  `gorm:"not null;index:connect_call_recordings_room,priority:3"`
+	StartedAt          *time.Time
+	StoppedAt          *time.Time
+	ReadyAt            *time.Time
+	ExpiresAt          *time.Time
+	EndedAt            *time.Time
+	UpdatedAt          time.Time `gorm:"not null"`
 }
 
 func (ConnectCallRecording) TableName() string { return "connect_call_recordings" }
@@ -135,6 +153,8 @@ type ConnectCallRecordingConsent struct {
 	Source      string    `gorm:"size:16;not null"`
 	Version     int64     `gorm:"not null;default:1"`
 	DecidedAt   time.Time `gorm:"not null"`
+	// GrantedAt is when the person first agreed; it stays after a withdrawal.
+	GrantedAt *time.Time `gorm:""`
 }
 
 func (ConnectCallRecordingConsent) TableName() string { return "connect_call_recording_consents" }
@@ -168,10 +188,11 @@ func recordingConsentRequired() error {
 	return &apiError{409, "recording_consent_required", "This call is being recorded or is about to be. Consent to the recording before you join.", nil}
 }
 
-// recordingAvailable: the recorder is configured and the company is approved
-// for recording (off by default, T002.03 and E023).
+// recordingAvailable: the recorder, the protected store and the scanner are
+// configured (a recording that could not be kept is never started) and the
+// company is approved for recording (off by default, T002.03 and E023).
 func (s *Server) recordingAvailable(companyID string) bool {
-	return s.callsConfigured() && s.opts.RecordingEgress != nil &&
+	return s.callsConfigured() && s.opts.RecordingEgress != nil && s.opts.MediaStore != nil && s.opts.MediaScanner != nil &&
 		(in("*", s.opts.RecordingCompanies...) || in(companyID, s.opts.RecordingCompanies...))
 }
 
@@ -190,11 +211,18 @@ func (s *Server) recordingConsentWindow() time.Duration {
 	return defaultRecordingConsentWindow
 }
 
+// mediaObjectLimiter is a store that bounds one stored object.
+type mediaObjectLimiter interface{ MaxObjectBytes() int64 }
+
 func (s *Server) recordingMaxBytes() int64 {
-	if s.opts.RecordingMaxBytes > 0 {
-		return s.opts.RecordingMaxBytes
+	limit := s.opts.RecordingMaxBytes
+	if limit <= 0 {
+		limit = defaultRecordingMaxBytes
 	}
-	return defaultRecordingMaxBytes
+	if store, ok := s.opts.MediaStore.(mediaObjectLimiter); ok && store.MaxObjectBytes() < limit {
+		limit = store.MaxObjectBytes()
+	}
+	return limit
 }
 
 // meetingCanRecord is the T039 seam (merge contract): true only for the
@@ -202,29 +230,14 @@ func (s *Server) recordingMaxBytes() int64 {
 // Until T039 (host roles and moderation) lands, the host of a call linked to
 // a meeting occurrence is the meeting's organizer, and the host of any other
 // room call is the person who started it (the stricter of "call starter" and
-// "room manager"). T039 replaces this body with its host check; every start
-// and stop path, and the reconciler's permission re-check, call only this.
-// There is no co-host and no admin override.
+// "room manager"). T039 replaces the body of callRecordingHost with its host
+// check. There is no co-host. Company admins are recordingMayControl's part.
 func meetingCanRecord(tx *gorm.DB, a *conversationScope, call CommunicationCall) (bool, error) {
 	if a == nil || a.UserID == "" || !a.can(roomCall) {
 		return false, nil
 	}
-	var occurrence ConnectMeetingOccurrence
-	e := tx.Where("company_id=? AND call_id=?", a.CompanyID, call.ID).Order("start_at DESC, id").First(&occurrence).Error
-	if e == nil {
-		var meeting ConnectMeeting
-		if e := tx.First(&meeting, "company_id=? AND id=?", a.CompanyID, occurrence.MeetingID).Error; e != nil {
-			if e == gorm.ErrRecordNotFound {
-				return false, nil
-			}
-			return false, e
-		}
-		return meeting.OrganizerID == a.UserID, nil
-	}
-	if e != gorm.ErrRecordNotFound {
-		return false, e
-	}
-	return call.CreatedBy == a.UserID, nil
+	host, e := callRecordingHost(tx, a.CompanyID, call)
+	return host != "" && host == a.UserID, e
 }
 
 func recordingTransitionAllowed(from, to string) bool { return in(to, recordingTransitions[from]...) }
@@ -240,6 +253,15 @@ func (s *Server) moveRecording(tx *gorm.DB, rec *ConnectCallRecording, to, reaso
 // move to ready reads it).
 func moveRecordingState(tx *gorm.DB, rec *ConnectCallRecording, to, reason, actor string, now time.Time, retention time.Duration) (bool, error) {
 	from := rec.State
+	// The publication rule holds on every path, whoever calls.
+	if recordingPublication(*rec) == recordingKeepNone && in(to, recordingProcessing, recordingReady, recordingFailed) {
+		to = recordingFailed
+		if rec.Reason != "consent_missing" {
+			reason = "consent_withdrawn"
+		} else {
+			reason = rec.Reason
+		}
+	}
 	if from == to || !recordingTransitionAllowed(from, to) {
 		return false, nil
 	}
@@ -387,13 +409,14 @@ func recordingConsentGaps(tx *gorm.DB, rec ConnectCallRecording) ([]string, []st
 }
 
 // advanceRecordingConsent moves a consent_pending recording to requested
-// (and queues the egress start) once every subject has consented.
+// (and queues the egress start) once every subject has consented and no
+// guest is in the call.
 func advanceRecordingConsent(tx *gorm.DB, rec *ConnectCallRecording, actor string, now time.Time) (bool, error) {
 	if rec.State != recordingConsentPending {
 		return false, nil
 	}
-	_, pending, e := recordingConsentGaps(tx, *rec)
-	if e != nil || len(pending) > 0 {
+	broken, e := recordingConsentBroken(tx, *rec)
+	if e != nil || broken {
 		return false, e
 	}
 	moved, e := moveRecordingState(tx, rec, recordingRequested, "consented", actor, now, 0)
@@ -405,17 +428,37 @@ func advanceRecordingConsent(tx *gorm.DB, rec *ConnectCallRecording, actor strin
 
 // stopRecordingLocked ends a pending or running recording fail-closed: a
 // request still waiting for consent fails (nothing was captured), a running
-// one moves to stopping and queues the provider stop.
+// one moves to stopping and queues the provider stop. If somebody is being
+// captured who never agreed, that is the reason, whoever stops it. A
+// recording that is already stopping may still capture, so a consent reason
+// replaces its reason.
 func stopRecordingLocked(tx *gorm.DB, rec *ConnectCallRecording, pendingReason, runningReason, actor string, now time.Time) (bool, error) {
 	switch rec.State {
 	case recordingConsentPending:
 		return moveRecordingState(tx, rec, recordingFailed, pendingReason, actor, now, 0)
 	case recordingRequested, recordingRecording:
+		broken, e := recordingConsentBroken(tx, *rec)
+		if e != nil {
+			return false, e
+		}
+		if broken {
+			runningReason = "consent_missing"
+		}
 		moved, e := moveRecordingState(tx, rec, recordingStopping, runningReason, actor, now, 0)
 		if e != nil || !moved {
 			return moved, e
 		}
 		return true, enqueueRecordingJob(tx, *rec, "stop")
+	case recordingStopping:
+		if !in(runningReason, "consent_withdrawn", "consent_missing") || rec.Reason == runningReason || rec.Reason == "consent_missing" {
+			return false, nil
+		}
+		rec.Reason, rec.UpdatedAt = runningReason, now
+		rec.Version++
+		if e := tx.Save(rec).Error; e != nil {
+			return false, e
+		}
+		return true, recordingTransitionAudit(tx, *rec, recordingStopping, actor, now)
 	}
 	return false, nil
 }
@@ -435,14 +478,15 @@ func stopCallRecordingsLocked(tx *gorm.DB, scope *conversationScope, call Commun
 }
 
 // recordingJoinRefusal refuses media to a person who has not consented to
-// the call's pending or running recording.
+// the call's pending or running recording (until the recorder is known to
+// have ended), and to everyone while a stray egress is being stopped.
 func recordingJoinRefusal(tx *gorm.DB, companyID, callID, userID string) error {
+	if e := strayEgressRefusal(tx, companyID, callID); e != nil {
+		return e
+	}
 	rec, e := activeRecording(tx, companyID, callID, false)
 	if e != nil || rec == nil {
 		return e
-	}
-	if rec.RequestedBy == userID {
-		return nil
 	}
 	var consent ConnectCallRecordingConsent
 	if e := tx.First(&consent, "recording_id=? AND user_id=?", rec.ID, userID).Error; e == gorm.ErrRecordNotFound {
@@ -454,32 +498,6 @@ func recordingJoinRefusal(tx *gorm.DB, companyID, callID, userID string) error {
 		return recordingConsentRequired()
 	}
 	return nil
-}
-
-// recordingViewer reports whether a reader may see (list or play) a
-// recording: the host, or a person who consented and really was in the call
-// (the transport gateway upgraded one of their grants; consenting alone
-// never buys access), and never a recording older than the reader's room
-// history window.
-func recordingViewer(tx *gorm.DB, a *conversationScope, rec ConnectCallRecording) (bool, error) {
-	if rec.CompanyID != a.CompanyID || rec.ConversationID != a.Conversation.ID || rec.HistorySequence < a.HistoryFromSequence || rec.State == recordingDeleted {
-		return false, nil
-	}
-	if rec.RequestedBy == a.UserID {
-		return true, nil
-	}
-	var consent ConnectCallRecordingConsent
-	if e := tx.First(&consent, "recording_id=? AND user_id=?", rec.ID, a.UserID).Error; e == gorm.ErrRecordNotFound {
-		return false, nil
-	} else if e != nil {
-		return false, e
-	}
-	if consent.Decision != "granted" {
-		return false, nil
-	}
-	var joined int64
-	e := tx.Model(&CommunicationCallGrant{}).Where("company_id=? AND call_id=? AND user_id=? AND joined_at IS NOT NULL", a.CompanyID, rec.CallID, a.UserID).Count(&joined).Error
-	return joined > 0, e
 }
 
 func recordingPlayable(rec ConnectCallRecording, now time.Time) bool {
@@ -509,16 +527,28 @@ type callRecordingView struct {
 	CanStop         bool       `json:"canStop"`
 	CanPlay         bool       `json:"canPlay"`
 	CanDelete       bool       `json:"canDelete"`
+	// CanWithdraw: the viewer agreed and may take that back now.
+	CanWithdraw bool `json:"canWithdraw"`
+	// DurationMs is the length of a stored recording. KeptUntil is set when
+	// someone withdrew: the recording ends there, the rest was deleted.
+	DurationMs int64      `json:"durationMs"`
+	KeptUntil  *time.Time `json:"keptUntil"`
+	// Access is why the viewer may see it: host, participant or admin.
+	Access string `json:"access,omitempty"`
+	// RoomTitle and MeetingTitle name the call in the company list.
+	RoomTitle    string `json:"roomTitle,omitempty"`
+	MeetingTitle string `json:"meetingTitle,omitempty"`
 }
 
-// recordingView renders a recording for one viewer; host is the viewer's
-// current meetingCanRecord answer for the call.
-func recordingView(tx *gorm.DB, rec ConnectCallRecording, viewer string, host, viewerAllowed bool, now time.Time) (*callRecordingView, error) {
+// recordingView renders a recording for one viewer; control is the viewer's
+// current recordingMayControl answer for the call, access why they may see
+// the stored recording ("" when that does not apply).
+func recordingView(tx *gorm.DB, rec ConnectCallRecording, viewer string, control bool, access string, now time.Time) (*callRecordingView, error) {
 	view := &callRecordingView{ID: rec.ID, CallID: rec.CallID, ConversationID: rec.ConversationID, State: rec.State, Reason: rec.Reason, RequestedBy: rec.RequestedBy, RequestedAt: rec.RequestedAt,
 		StartedAt: rec.StartedAt, StoppedAt: rec.StoppedAt, ReadyAt: rec.ReadyAt, ExpiresAt: rec.ExpiresAt, Version: rec.Version, PendingUserIDs: []string{},
 		Capturing: in(rec.State, recordingCaptureStates...)}
 	if rec.State == recordingReady {
-		view.Size, view.MimeType = rec.ArtifactSize, rec.ArtifactMime
+		view.Size, view.MimeType, view.DurationMs, view.KeptUntil = rec.ArtifactSize, rec.ArtifactMime, rec.ArtifactDurationMs, rec.KeptUntil
 	}
 	decisions, e := recordingDecisions(tx, rec.ID)
 	if e != nil {
@@ -541,9 +571,11 @@ func recordingView(tx *gorm.DB, rec ConnectCallRecording, viewer string, host, v
 		view.PendingUserIDs = pending
 		view.ConsentRequired, view.ConsentGranted = len(subjects), len(subjects)-len(pending)
 	}
-	view.CanStop = host && in(rec.State, recordingConsentPending, recordingRequested, recordingRecording)
-	view.CanPlay = viewerAllowed && recordingPlayable(rec, now)
-	view.CanDelete = viewerAllowed && rec.RequestedBy == viewer && in(rec.State, recordingReady, recordingFailed)
+	view.CanStop = control && in(rec.State, recordingConsentPending, recordingRequested, recordingRecording)
+	view.CanWithdraw = active && rec.RequestedBy != viewer && decisions[viewer] == "granted"
+	view.CanPlay = access != "" && recordingPlayable(rec, now)
+	view.CanDelete = access != "" && rec.RequestedBy == viewer && in(rec.State, recordingReady, recordingFailed)
+	view.Access = access
 	return view, nil
 }
 
@@ -554,15 +586,15 @@ func callRecordingSummary(tx *gorm.DB, a *conversationScope, call CommunicationC
 	if e != nil || rec == nil {
 		return nil, e
 	}
-	host, e := meetingCanRecord(tx, a, call)
+	control, e := recordingMayControl(tx, a, call)
 	if e != nil {
 		return nil, e
 	}
-	return recordingView(tx, *rec, a.UserID, host, false, time.Now().UTC())
+	return recordingView(tx, *rec, a.UserID, control, "", time.Now().UTC())
 }
 
 // recordingNoticeBody is the plain notice older clients read in the room.
-const recordingNoticeBody = "Recording requested for this call. Nothing is recorded until everyone in the call consents in the app; anyone who has not consented cannot join while it runs. Recordings are private to the host and the people who consented, and are deleted after 90 days."
+const recordingNoticeBody = "Recording requested for this call. Nothing is recorded until everyone in the call consents in the app; anyone who has not consented cannot join while it runs. If someone withdraws consent, the recording stops and only the part before that is kept, or nothing. Recordings can be played by the host, the people who were in the call and company admins, and are deleted after 90 days."
 
 func (s *Server) startRecording(w http.ResponseWriter, r *http.Request) error {
 	call, e := s.callScope(r)
@@ -593,19 +625,19 @@ func (s *Server) startRecording(w http.ResponseWriter, r *http.Request) error {
 				return conflict()
 			}
 			var e error
-			view, e = recordingView(tx, existing, a.UserID, true, true, now)
+			view, e = recordingView(tx, existing, a.UserID, true, "", now)
 			return e
 		} else if e != gorm.ErrRecordNotFound {
 			return e
 		}
-		host, e := meetingCanRecord(tx, a, call)
+		control, e := recordingMayControl(tx, a, call)
 		if e != nil {
 			return e
 		}
-		if !host {
+		if !control {
 			return denied()
 		}
-		// Outsiders get the room's 404 first; only the host learns this.
+		// Outsiders get the room's 404 first; only they learn this.
 		if !s.recordingAvailable(a.CompanyID) {
 			return recordingUnavailable()
 		}
@@ -620,6 +652,14 @@ func (s *Server) startRecording(w http.ResponseWriter, r *http.Request) error {
 			return e
 		} else if current != nil {
 			return recordingActiveError()
+		}
+		if e := strayEgressRefusal(tx, a.CompanyID, call.ID); e != nil {
+			return e
+		}
+		if guest, e := recordingGuestInCall(tx, a.CompanyID, call.ID); e != nil {
+			return e
+		} else if guest {
+			return recordingGuestsPresent()
 		}
 		rec := ConnectCallRecording{ID: newID("rec"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, RequestedBy: a.UserID, RetryKey: input.RetryKey,
 			State: recordingConsentPending, Reason: "requested", Version: 1, AudioOnly: call.Kind == "audio", ConsentDeadlineAt: now.Add(s.recordingConsentWindow()), RequestedAt: now, UpdatedAt: now}
@@ -637,7 +677,7 @@ func (s *Server) startRecording(w http.ResponseWriter, r *http.Request) error {
 		if e := recordingTransitionAudit(tx, rec, "", a.UserID, now); e != nil {
 			return e
 		}
-		if e := tx.Create(&ConnectCallRecordingConsent{RecordingID: rec.ID, UserID: a.UserID, CompanyID: a.CompanyID, Decision: "granted", Source: "requester", Version: 1, DecidedAt: now}).Error; e != nil {
+		if e := tx.Create(&ConnectCallRecordingConsent{RecordingID: rec.ID, UserID: a.UserID, CompanyID: a.CompanyID, Decision: "granted", Source: "requester", Version: 1, DecidedAt: now, GrantedAt: &now}).Error; e != nil {
 			return e
 		}
 		if e := connectAudit(tx, a.CompanyID, a.UserID, "call:"+call.ID, "connect_call_recording_consent", map[string]any{"recordingId": rec.ID, "decision": ""}, map[string]any{"recordingId": rec.ID, "decision": "granted", "source": "requester"}); e != nil {
@@ -649,7 +689,7 @@ func (s *Server) startRecording(w http.ResponseWriter, r *http.Request) error {
 		if e := appendCommunicationEventWithCall(tx, a, eventCallRecordingChanged, "", 0, call.ID); e != nil {
 			return e
 		}
-		view, e = recordingView(tx, rec, a.UserID, true, true, now)
+		view, e = recordingView(tx, rec, a.UserID, true, "", now)
 		return e
 	})
 	if e != nil {
@@ -673,6 +713,9 @@ func (s *Server) recordingInCall(tx *gorm.DB, a *conversationScope, call *Commun
 }
 
 func (s *Server) consentRecording(w http.ResponseWriter, r *http.Request) error {
+	// A withdrawal counts from the moment it reached the server, not from
+	// when the room's lock was free.
+	received := time.Now().UTC()
 	call, e := s.callScope(r)
 	if e != nil {
 		return e
@@ -710,6 +753,9 @@ func (s *Server) consentRecording(w http.ResponseWriter, r *http.Request) error 
 		changed := !found || consent.Decision != input.Decision
 		if changed {
 			before := ""
+			if input.Decision == "granted" && consent.GrantedAt == nil {
+				consent.GrantedAt = &now
+			}
 			if found {
 				before = consent.Decision
 				consent.Decision, consent.Source, consent.DecidedAt = input.Decision, "participant", now
@@ -718,7 +764,7 @@ func (s *Server) consentRecording(w http.ResponseWriter, r *http.Request) error 
 					return e
 				}
 			} else {
-				consent = ConnectCallRecordingConsent{RecordingID: rec.ID, UserID: a.UserID, CompanyID: a.CompanyID, Decision: input.Decision, Source: "participant", Version: 1, DecidedAt: now}
+				consent = ConnectCallRecordingConsent{RecordingID: rec.ID, UserID: a.UserID, CompanyID: a.CompanyID, Decision: input.Decision, Source: "participant", Version: 1, DecidedAt: now, GrantedAt: consent.GrantedAt}
 				if e := tx.Create(&consent).Error; e != nil {
 					return e
 				}
@@ -735,9 +781,25 @@ func (s *Server) consentRecording(w http.ResponseWriter, r *http.Request) error 
 				if e != nil {
 					return e
 				}
-				// A captured (connected) person's decline ends the request or
-				// the recording; anyone else's decline only keeps them out.
-				if in(a.UserID, subjects...) {
+				captured := in(a.UserID, subjects...)
+				if !captured && before == "granted" && rec.State != recordingConsentPending {
+					// They consented, were in the call and left: the recording
+					// holds them, so this is a withdrawal too.
+					var joined int64
+					if e := tx.Model(&CommunicationCallGrant{}).Where("company_id=? AND call_id=? AND user_id=? AND joined_at IS NOT NULL", a.CompanyID, call.ID, a.UserID).Count(&joined).Error; e != nil {
+						return e
+					}
+					captured = joined > 0
+				}
+				// A captured person's decline ends the request or the
+				// recording; anyone else's decline only keeps them out.
+				if captured {
+					if rec.State != recordingConsentPending && rec.WithdrawnAt == nil {
+						rec.WithdrawnAt = &received
+						if e := tx.Model(&ConnectCallRecording{}).Where("id=?", rec.ID).UpdateColumn("withdrawn_at", received).Error; e != nil {
+							return e
+						}
+					}
 					if _, e := stopRecordingLocked(tx, rec, "consent_declined", "consent_withdrawn", a.UserID, now); e != nil {
 						return e
 					}
@@ -747,11 +809,11 @@ func (s *Server) consentRecording(w http.ResponseWriter, r *http.Request) error 
 				return e
 			}
 		}
-		host, e := meetingCanRecord(tx, a, call)
+		control, e := recordingMayControl(tx, a, call)
 		if e != nil {
 			return e
 		}
-		view, e = recordingView(tx, *rec, a.UserID, host, false, now)
+		view, e = recordingView(tx, *rec, a.UserID, control, "", now)
 		return e
 	})
 	if e != nil {
@@ -780,11 +842,11 @@ func (s *Server) stopRecording(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		host, e := meetingCanRecord(tx, a, call)
+		control, e := recordingMayControl(tx, a, call)
 		if e != nil {
 			return e
 		}
-		if !host {
+		if !control {
 			return denied()
 		}
 		now := time.Now().UTC()
@@ -799,7 +861,7 @@ func (s *Server) stopRecording(w http.ResponseWriter, r *http.Request) error {
 		} else if e := appendCommunicationEventWithCall(tx, a, eventCallRecordingChanged, "", 0, call.ID); e != nil {
 			return e
 		}
-		view, e = recordingView(tx, *rec, a.UserID, true, true, now)
+		view, e = recordingView(tx, *rec, a.UserID, true, "", now)
 		return e
 	})
 	if e != nil {
@@ -824,7 +886,7 @@ func (s *Server) recordingStatus(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
 			return missing()
 		}
-		host, e := meetingCanRecord(tx, a, call)
+		control, e := recordingMayControl(tx, a, call)
 		if e != nil {
 			return e
 		}
@@ -833,7 +895,7 @@ func (s *Server) recordingStatus(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		if rec != nil {
-			if view, e = recordingView(tx, *rec, a.UserID, host, false, time.Now().UTC()); e != nil {
+			if view, e = recordingView(tx, *rec, a.UserID, control, "", time.Now().UTC()); e != nil {
 				return e
 			}
 		} else {
@@ -842,14 +904,14 @@ func (s *Server) recordingStatus(w http.ResponseWriter, r *http.Request) error {
 			var failed ConnectCallRecording
 			e := tx.Where("company_id=? AND call_id=? AND state=? AND ended_at>?", a.CompanyID, call.ID, recordingFailed, time.Now().UTC().Add(-recordingFailureShown)).Order("ended_at DESC, id").First(&failed).Error
 			if e == nil {
-				view, e = recordingView(tx, failed, a.UserID, host, false, time.Now().UTC())
+				view, e = recordingView(tx, failed, a.UserID, control, "", time.Now().UTC())
 			}
 			if e != nil && e != gorm.ErrRecordNotFound {
 				return e
 			}
 		}
 		available = s.recordingAvailable(a.CompanyID)
-		canRecord = host && rec == nil && meetingCallLive(call) && available
+		canRecord = control && rec == nil && meetingCallLive(call) && available
 		return nil
 	})
 	if e != nil {
@@ -858,38 +920,87 @@ func (s *Server) recordingStatus(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, map[string]any{"recording": view, "canRecord": canRecord, "available": available})
 }
 
+// recordingListLimit bounds both lists; the access filter applies before it.
+const recordingListLimit = 50
+
 // listRecordings is GET /conversations/{id}/recordings: the recordings of
-// the room the reader may see (host or consenting participant, within the
-// reader's history window), newest first.
+// the room the reader may see, newest first. A company admin sees all of
+// them; everyone is told that admins have access (adminsCanPlay).
 func (s *Server) listRecordings(w http.ResponseWriter, r *http.Request) error {
 	out := []*callRecordingView{}
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		var rows []ConnectCallRecording
-		if e := tx.Where("company_id=? AND conversation_id=? AND state<>? AND history_sequence>=?", a.CompanyID, a.Conversation.ID, recordingDeleted, a.HistoryFromSequence).
-			Order("requested_at DESC, id").Limit(50).Find(&rows).Error; e != nil {
+		q := tx.Where("company_id=? AND conversation_id=? AND state<>?", a.CompanyID, a.Conversation.ID, recordingDeleted)
+		if !recordingAdminReader(a) {
+			filter, args := recordingReaderSQL(a)
+			q = q.Where("history_sequence>=?", a.HistoryFromSequence).Where(filter, args...)
+		}
+		var e error
+		out, e = recordingListViews(tx, a, q)
+		return e
+	})
+	if e != nil {
+		return e
+	}
+	return respond(w, 200, map[string]any{"recordings": out, "adminsCanPlay": companyAdminsMayPlayRecordings})
+}
+
+// listCompanyRecordings is GET /companies/{cid}/recordings: every recording
+// of the company for its admins, also of rooms and calls they were not in.
+func (s *Server) listCompanyRecordings(w http.ResponseWriter, r *http.Request) error {
+	out := []*callRecordingView{}
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		if !recordingAdminReader(a) {
+			return denied()
+		}
+		var e error
+		if out, e = recordingListViews(tx, a, tx.Where("company_id=? AND state<>?", a.CompanyID, recordingDeleted)); e != nil {
 			return e
 		}
-		now := time.Now().UTC()
-		for _, rec := range rows {
-			allowed, e := recordingViewer(tx, a, rec)
-			if e != nil {
+		for _, view := range out {
+			var room Conversation
+			if e := tx.Select("title").First(&room, "company_id=? AND id=?", a.CompanyID, view.ConversationID).Error; e != nil {
 				return e
 			}
-			if !allowed {
-				continue
-			}
-			view, e := recordingView(tx, rec, a.UserID, rec.RequestedBy == a.UserID, true, now)
-			if e != nil {
+			view.RoomTitle = room.Title
+			var titles []string
+			if e := tx.Model(&ConnectMeeting{}).Joins("JOIN connect_meeting_occurrences o ON o.company_id=connect_meetings.company_id AND o.meeting_id=connect_meetings.id").
+				Where("o.company_id=? AND o.call_id=?", a.CompanyID, view.CallID).Order("o.start_at DESC, o.id").Limit(1).Pluck("connect_meetings.title", &titles).Error; e != nil {
 				return e
 			}
-			out = append(out, view)
+			if len(titles) > 0 {
+				view.MeetingTitle = titles[0]
+			}
 		}
 		return nil
 	})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"recordings": out})
+	return respond(w, 200, map[string]any{"recordings": out, "adminsCanPlay": companyAdminsMayPlayRecordings})
+}
+
+func recordingListViews(tx *gorm.DB, a *conversationScope, q *gorm.DB) ([]*callRecordingView, error) {
+	var rows []ConnectCallRecording
+	if e := q.Order("requested_at DESC, id").Limit(recordingListLimit).Find(&rows).Error; e != nil {
+		return nil, e
+	}
+	out := []*callRecordingView{}
+	now := time.Now().UTC()
+	for _, rec := range rows {
+		access, e := recordingReader(tx, a, rec)
+		if e != nil {
+			return nil, e
+		}
+		if access == "" {
+			continue
+		}
+		view, e := recordingView(tx, rec, a.UserID, false, access, now)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, view)
+	}
+	return out, nil
 }
 
 // recordingRoomScope resolves the room of /recordings/{rid} routes so the
@@ -907,21 +1018,54 @@ func (s *Server) recordingRoomScope(r *http.Request) (ConnectCallRecording, erro
 	return rec, nil
 }
 
-// readableRecording re-reads a recording and applies the viewer rule; any
+// readableRecording re-reads a recording and applies the reader rule; any
 // failure is the uniform not found.
-func readableRecording(tx *gorm.DB, a *conversationScope, id string) (ConnectCallRecording, error) {
+func readableRecording(tx *gorm.DB, a *conversationScope, id string) (ConnectCallRecording, string, error) {
 	var rec ConnectCallRecording
-	if e := tx.First(&rec, "company_id=? AND conversation_id=? AND id=?", a.CompanyID, a.Conversation.ID, id).Error; e != nil {
-		return rec, missing()
+	if e := tx.First(&rec, "company_id=? AND id=?", a.CompanyID, id).Error; e != nil {
+		return rec, "", missing()
 	}
-	allowed, e := recordingViewer(tx, a, rec)
+	access, e := recordingReader(tx, a, rec)
 	if e != nil {
-		return rec, e
+		return rec, "", e
 	}
-	if !allowed {
-		return rec, missing()
+	if access == "" {
+		return rec, "", missing()
 	}
-	return rec, nil
+	return rec, access, nil
+}
+
+// playableRecording is the whole access check of playback: session, account,
+// company membership, then the room as a host or participant, or else the
+// company admin rule, which needs no access to the room. It runs before the
+// first byte, for every range and every second while bytes stream, so a lost
+// admin role, membership or room ends a running response.
+func (s *Server) playableRecording(r *http.Request, id string) (ConnectCallRecording, string, string, error) {
+	var rec ConnectCallRecording
+	access, viewer := "", ""
+	check := func(tx *gorm.DB, a *conversationScope) error {
+		current, via, e := readableRecording(tx, a, id)
+		if e != nil {
+			return e
+		}
+		if !recordingPlayable(current, time.Now().UTC()) {
+			return missing()
+		}
+		rec, access, viewer = current, via, a.UserID
+		return nil
+	}
+	e := s.withCommunicationRead(r, check)
+	var refused *apiError
+	if errors.As(e, &refused) && companyAdminsMayPlayRecordings {
+		company := r.Clone(r.Context())
+		company.SetPathValue("id", "")
+		if outside := s.withCommunicationRead(company, check); outside == nil {
+			return rec, access, viewer, nil
+		} else if !errors.As(outside, &refused) {
+			return rec, "", "", outside
+		}
+	}
+	return rec, access, viewer, e
 }
 
 // playRecording streams a ready artifact from protected storage to a viewer.
@@ -936,30 +1080,12 @@ func (s *Server) playRecording(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	check := func(tx *gorm.DB, a *conversationScope) error {
-		current, e := readableRecording(tx, a, rec.ID)
-		if e != nil {
-			return e
-		}
-		if !recordingPlayable(current, time.Now().UTC()) {
-			return missing()
-		}
-		rec = current
-		return nil
-	}
-	viewer := ""
-	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		viewer = a.UserID
-		return check(tx, a)
-	})
+	rec, access, viewer, e := s.playableRecording(r, rec.ID)
 	if e != nil {
 		return e
 	}
-	fence := s.fenceStreamWith(w, r, rec.ID, func(tx *gorm.DB, a *conversationScope) error {
-		current, e := readableRecording(tx, a, rec.ID)
-		if e == nil && !recordingPlayable(current, time.Now().UTC()) {
-			e = missing()
-		}
+	fence := s.fenceStreamChecked(w, r, rec.ID, func(check *http.Request) error {
+		_, _, _, e := s.playableRecording(check, rec.ID)
 		return e
 	})
 	defer fence.stop()
@@ -976,12 +1102,14 @@ func (s *Server) playRecording(w http.ResponseWriter, r *http.Request) error {
 			return mediaUnavailable()
 		}
 	}
-	if rng := r.Header.Get("Range"); rng == "" || strings.HasPrefix(rng, "bytes=0-") {
-		// One access audit per playback start (not per seek).
-		// Without its audit row nothing is served.
-		if e := connectAudit(s.db.WithContext(r.Context()), rec.CompanyID, viewer, "call:"+rec.CallID, "connect_call_recording_played", nil, map[string]any{"recordingId": rec.ID}); e != nil {
-			return e
-		}
+	// Every request is audited, ranges included: who, when, which recording,
+	// and whether admin access was used. Without the row nothing is served.
+	action := "connect_call_recording_played"
+	if access == recordingAccessAdmin {
+		action = "connect_call_recording_played_by_admin"
+	}
+	if e := connectAudit(s.db.WithContext(r.Context()), rec.CompanyID, viewer, "call:"+rec.CallID, action, nil, map[string]any{"recordingId": rec.ID, "access": access, "range": recordingAuditRange(r.Header.Get("Range"))}); e != nil {
+		return e
 	}
 	header := fence.Header()
 	header.Set("Content-Type", rec.ArtifactMime)
@@ -1001,6 +1129,14 @@ func (s *Server) playRecording(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	return e
+}
+
+// recordingAuditRange keeps a requested range for the audit, bounded.
+func recordingAuditRange(value string) string {
+	if len(value) > 64 {
+		value = value[:64]
+	}
+	return value
 }
 
 // limitedSeeker exposes exactly size bytes of a seekable object.
@@ -1026,7 +1162,7 @@ func (s *Server) deleteRecording(w http.ResponseWriter, r *http.Request) error {
 	}
 	var view *callRecordingView
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		current, e := readableRecording(tx, a, rec.ID)
+		current, _, e := readableRecording(tx, a, rec.ID)
 		if e != nil {
 			return e
 		}
@@ -1048,7 +1184,7 @@ func (s *Server) deleteRecording(w http.ResponseWriter, r *http.Request) error {
 		if e := appendCommunicationEventWithCall(tx, a, eventCallRecordingChanged, "", 0, current.CallID); e != nil {
 			return e
 		}
-		view, e = recordingView(tx, current, a.UserID, false, false, now)
+		view, e = recordingView(tx, current, a.UserID, false, "", now)
 		return e
 	})
 	if e != nil {
@@ -1064,6 +1200,7 @@ func (s *Server) callRecordingRoutes() {
 	s.route("POST /api/companies/{cid}/calls/{call}/recording/consent", s.consentRecording)
 	s.route("POST /api/companies/{cid}/calls/{call}/recording/stop", s.stopRecording)
 	s.route("GET /api/companies/{cid}/conversations/{id}/recordings", s.listRecordings)
+	s.route("GET /api/companies/{cid}/recordings", s.listCompanyRecordings)
 	s.route("GET /api/companies/{cid}/recordings/{rid}/play", s.playRecording)
 	s.route("DELETE /api/companies/{cid}/recordings/{rid}", s.deleteRecording)
 }

@@ -3,15 +3,17 @@
 // The server is the authority for every recording decision. Clients only
 // render its view (CallRecordingView) and send the host's start/stop and each
 // person's consent decision:
-//   - only the host may start or stop (meetingCanRecord on the server);
+//   - the host, or a company admin who is in the call, may start or stop;
 //   - nothing is captured until every person in the call has consented
 //     (consent_pending). A decline by a person in the call fails the request,
-//     and a later decline (withdrawal) stops the recording at once;
+//     and a later decline (withdrawal) stops the recording at once: only the
+//     part that provably ends before it is kept, otherwise nothing;
 //   - a person joining while a recording is pending or running must consent
 //     before the server issues a join token (409 recording_consent_required);
-//   - finished recordings are private: only the host and the people who
-//     consented may play them, the bytes are served only through the
-//     authorized play route, and they are deleted after 90 days.
+//   - finished recordings are private: the host, the people who consented
+//     and were in the call, and company admins may play them, the bytes are
+//     served only through the authorized play route, and they are deleted
+//     after 90 days.
 //
 // Older clients do not know this module. The server still tells them through
 // a plain notice message in the room, and refuses them a join token while a
@@ -57,12 +59,23 @@ export interface CallRecordingView {
   canStop: boolean;
   canPlay: boolean;
   canDelete?: boolean;
+  /** The viewer agreed and may take that back now. */
+  canWithdraw?: boolean;
+  /** Length of a stored recording. */
+  durationMs?: number;
+  /** Someone withdrew: the recording ends here, the rest was deleted. */
+  keptUntil?: string | null;
+  /** Why the viewer may see it. */
+  access?: "host" | "participant" | "admin";
+  /** Company list only. */
+  roomTitle?: string;
+  meetingTitle?: string;
 }
 
 export interface CallRecordingStatus {
   /** The call's pending or running recording, or null. */
   recording: CallRecordingView | null;
-  /** The viewer is the host and may start a recording now. */
+  /** The viewer (host, or company admin in the call) may start one now. */
   canRecord: boolean;
   /** Recording is configured on this server (false: start is refused). */
   available: boolean;
@@ -81,6 +94,26 @@ export const TERMINAL_RECORDING_STATES: readonly CallRecordingState[] = ["failed
 export function recordingActive(view: CallRecordingView | null | undefined): view is CallRecordingView {
   return !!view && ACTIVE_RECORDING_STATES.includes(view.state);
 }
+
+/**
+ * How often an open call re-reads its recording status whatever the socket
+ * says: a missed hint may delay the banner by this much, never longer.
+ */
+export function recordingPollMs(view: CallRecordingView | null | undefined): number {
+  return view && view.state === "consent_pending" ? 5_000 : 15_000;
+}
+
+/** The viewer may take back their consent now (older servers: derived). */
+export function recordingCanWithdraw(view: CallRecordingView | null | undefined): view is CallRecordingView {
+  if (!recordingActive(view)) return false;
+  return view.canWithdraw ?? (view.state !== "stopping" && view.myConsent === "granted" && !view.canStop);
+}
+
+/** Who may play recordings; shown before consenting and in every list. */
+export const RECORDING_AUDIENCE_TEXT = "The host, the people who were in the call and company admins can play recordings.";
+/** What a withdrawal does to a running recording. */
+export const RECORDING_WITHDRAW_TEXT =
+  "If someone withdraws consent, the recording stops. Only the part before that is kept, or nothing if that part cannot be separated safely.";
 
 /** The viewer must answer before taking part (or before joining). */
 export function recordingNeedsConsent(view: CallRecordingView | null | undefined): view is CallRecordingView {
@@ -113,8 +146,8 @@ export interface RecordingBanner {
 const failureText: Record<string, string> = {
   consent_declined: "Someone in the call declined, so nothing was recorded.",
   consent_timeout: "Not everyone consented in time, so nothing was recorded.",
-  consent_withdrawn: "Someone withdrew their consent before recording started.",
-  consent_missing: "Someone in the call had not consented, so nothing was recorded.",
+  consent_withdrawn: "Someone withdrew consent. The recording was not kept.",
+  consent_missing: "Someone in the call had not consented. The recording was not kept.",
   host_cancelled: "The host cancelled the request. Nothing was recorded.",
   host_stopped: "The host stopped it before recording started.",
   processing_failed: "The recording could not be stored and was discarded.",
@@ -140,20 +173,31 @@ export function recordingBanner(view: CallRecordingView | null | undefined): Rec
   switch (view.state) {
     case "consent_pending": {
       const waiting = Math.max(view.consentRequired - view.consentGranted, 0);
+      // No claim about this moment: the recording starts as soon as the last
+      // person consents, and the next update may still be on its way.
       return {
         tone: "pending",
         title: "Recording requested",
         detail:
           view.myConsent === "pending"
-            ? "The host wants to record this call. Nothing is recorded until everyone consents."
-            : `Waiting for ${waiting} ${waiting === 1 ? "person" : "people"} to consent. Nothing is recorded yet.`,
+            ? "Someone wants to record this call. It starts only after everyone in the call has consented."
+            : `Waiting for ${waiting} ${waiting === 1 ? "person" : "people"} to consent. Recording starts when everyone has.`,
       };
     }
     case "requested":
     case "recording":
       return { tone: "live", title: "Recording", detail: "This call is being recorded. Everyone in it consented." };
     case "stopping":
-      return { tone: "live", title: "Recording is stopping", detail: "The recorder is finishing." };
+      return {
+        tone: "live",
+        title: "Recording is stopping",
+        detail:
+          view.reason === "consent_withdrawn"
+            ? "Someone withdrew consent. Anything recorded from then on will not be kept."
+            : view.reason === "consent_missing"
+              ? "Someone in the call had not consented. The recording will not be kept."
+              : "The recorder is finishing.",
+      };
     case "failed":
       return { tone: "error", title: "Recording failed", detail: recordingFailureText(view.reason) };
   }
@@ -190,6 +234,18 @@ export function recordingDaysLeft(view: Pick<CallRecordingView, "expiresAt">, no
   return Math.max(0, Math.ceil((at - now) / 86_400_000));
 }
 
+/** A short length such as "3 min" or "45 s"; empty when unknown. */
+export function recordingLengthText(view: Pick<CallRecordingView, "durationMs">): string {
+  const seconds = Math.round((view.durationMs ?? 0) / 1000);
+  if (!(seconds > 0)) return "";
+  return seconds < 60 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
+}
+
+/** What a list row says about a recording someone withdrew from. */
+export function recordingKeptText(view: Pick<CallRecordingView, "keptUntil">): string {
+  return view.keptUntil ? "Ends where someone withdrew consent; the rest was deleted" : "";
+}
+
 const segment = (value: string) => encodeURIComponent(value);
 
 export const recordingPaths = {
@@ -198,6 +254,7 @@ export const recordingPaths = {
   consent: (cid: string, callId: string) => `/api/companies/${segment(cid)}/calls/${segment(callId)}/recording/consent`,
   stop: (cid: string, callId: string) => `/api/companies/${segment(cid)}/calls/${segment(callId)}/recording/stop`,
   list: (cid: string, conversationId: string) => `/api/companies/${segment(cid)}/conversations/${segment(conversationId)}/recordings`,
+  companyList: (cid: string) => `/api/companies/${segment(cid)}/recordings`,
   play: (cid: string, recordingId: string) => `/api/companies/${segment(cid)}/recordings/${segment(recordingId)}/play`,
   remove: (cid: string, recordingId: string) => `/api/companies/${segment(cid)}/recordings/${segment(recordingId)}`,
 };

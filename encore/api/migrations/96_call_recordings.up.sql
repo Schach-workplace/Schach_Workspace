@@ -14,7 +14,11 @@
 -- request: a reader whose history window starts after it never sees the
 -- recording. artifact_key names the protected media object (written before
 -- the bytes, so reconciliation always knows it); size and sha256 are the
--- verified stored bytes. expires_at is ready_at plus the retention (90 days).
+-- verified stored bytes. withdrawn_at is the first time somebody took their
+-- consent back; only the part that provably ends before it may be stored, and
+-- kept_until says where that is (egress_requested_at, egress_active_at,
+-- egress_started_at and egress_ended_at are the observations behind it). A
+-- withdrawn recording without kept_until can never be ready. expires_at is ready_at plus the retention (90 days).
 CREATE TABLE connect_call_recordings (
  id varchar(80) PRIMARY KEY,
  company_id varchar(80) NOT NULL,
@@ -32,6 +36,13 @@ CREATE TABLE connect_call_recordings (
  egress_output varchar(200) NOT NULL DEFAULT '',
  egress_size bigint NOT NULL DEFAULT 0 CHECK (egress_size >= 0),
  egress_checked_at timestamptz,
+ egress_requested_at timestamptz,
+ egress_active_at timestamptz,
+ egress_started_at timestamptz,
+ egress_ended_at timestamptz,
+ withdrawn_at timestamptz,
+ kept_until timestamptz,
+ artifact_duration_ms bigint NOT NULL DEFAULT 0 CHECK (artifact_duration_ms >= 0),
  artifact_key varchar(80) NOT NULL DEFAULT '',
  artifact_size bigint NOT NULL DEFAULT 0 CHECK (artifact_size >= 0),
  artifact_sha256 varchar(64) NOT NULL DEFAULT '',
@@ -48,7 +59,9 @@ CREATE TABLE connect_call_recordings (
  UNIQUE (company_id,requested_by,retry_key),
  FOREIGN KEY (company_id,conversation_id) REFERENCES conversations(company_id,id),
  FOREIGN KEY (company_id,requested_by) REFERENCES memberships(company_id,user_id),
- FOREIGN KEY (call_id) REFERENCES communication_calls(id)
+ FOREIGN KEY (company_id,call_id) REFERENCES communication_calls(company_id,id),
+ CHECK (kept_until IS NULL OR withdrawn_at IS NOT NULL AND kept_until < withdrawn_at),
+ CHECK (state <> 'ready' OR withdrawn_at IS NULL OR kept_until IS NOT NULL)
 );
 CREATE UNIQUE INDEX connect_call_recordings_active ON connect_call_recordings(call_id) WHERE state IN ('requested','consent_pending','recording','stopping');
 CREATE INDEX connect_call_recordings_room ON connect_call_recordings(company_id,conversation_id,requested_at);
@@ -57,7 +70,7 @@ CREATE INDEX connect_call_recordings_expiry ON connect_call_recordings(expires_a
 -- Provider webhooks find a recording by its egress id.
 CREATE INDEX connect_call_recordings_egress ON connect_call_recordings(egress_id) WHERE egress_id <> '';
 -- One decision per person and recording; a change (a withdrawal) replaces it
--- and is audited. source: requester (the host's own request) or participant.
+-- and is audited; granted_at keeps when the person first agreed. source: requester (the host's own request) or participant.
 CREATE TABLE connect_call_recording_consents (
  recording_id varchar(80) NOT NULL,
  user_id varchar(80) NOT NULL,
@@ -66,7 +79,9 @@ CREATE TABLE connect_call_recording_consents (
  source varchar(16) NOT NULL CHECK (source IN ('requester','participant')),
  version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
  decided_at timestamptz NOT NULL,
+ granted_at timestamptz,
  PRIMARY KEY (recording_id,user_id),
+ CHECK (decision <> 'granted' OR granted_at IS NOT NULL),
  FOREIGN KEY (company_id,recording_id) REFERENCES connect_call_recordings(company_id,id),
  FOREIGN KEY (company_id,user_id) REFERENCES memberships(company_id,user_id)
 );
@@ -103,3 +118,19 @@ CREATE TABLE connect_call_recording_jobs (
  FOREIGN KEY (company_id,recording_id) REFERENCES connect_call_recordings(company_id,id)
 );
 CREATE INDEX connect_call_recording_jobs_due ON connect_call_recording_jobs(lease_until) WHERE NOT done AND dead_lettered_at IS NULL;
+-- Egresses in our rooms that no recording supervises: each is stopped until
+-- the provider confirms its end, and nobody joins the call meanwhile.
+CREATE TABLE connect_call_stray_egresses (
+ egress_id varchar(120) PRIMARY KEY CHECK (egress_id <> ''),
+ company_id varchar(80) NOT NULL,
+ call_id varchar(80) NOT NULL,
+ not_before timestamptz NOT NULL,
+ attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+ lease_until timestamptz,
+ lease_token varchar(80) NOT NULL DEFAULT '',
+ done boolean NOT NULL DEFAULT false,
+ last_error varchar(40) NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL,
+ FOREIGN KEY (company_id,call_id) REFERENCES communication_calls(company_id,id)
+);
+CREATE INDEX connect_call_stray_egresses_call ON connect_call_stray_egresses(call_id);

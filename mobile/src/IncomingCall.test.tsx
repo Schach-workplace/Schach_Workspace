@@ -300,3 +300,29 @@ it("asks for recording consent on the incoming call screen before joining (T044)
   expect(calls).toHaveLength(1);
   expect(container.textContent).not.toContain("Consent to recording");
 });
+
+// Fix round 1 (I4): a poll that started before the answer returns after it,
+// without the answered call; the consent question must stay.
+it("keeps the recording consent sheet when a late poll no longer lists the call (T044)", async () => {
+  let release: (() => void) | undefined;
+  let polls = 0;
+  state.respond = (path) => {
+    if (path.endsWith("/calls/incoming") && ++polls > 1)
+      return new Promise((resolve) => { release = () => resolve({ calls: [] }); });
+    return ringing(path);
+  };
+  const answers: unknown[] = [];
+  state.answer = async (...args) => {
+    const ask = args[5] as (status: unknown) => Promise<string>;
+    answers.push(await ask({ recording: { id: "rec-1", state: "recording", myConsent: "pending" }, canRecord: false, available: true }));
+    return { token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 } };
+  };
+  await act(async () => root.render(createElement(IncomingCall)));
+  await tick(0);
+  await tick(3000);
+  expect(release).toBeTypeOf("function");
+  await press("Answer voice call");
+  await act(async () => { release!(); });
+  await press("Consent to recording");
+  expect(answers).toEqual(["granted"]);
+});

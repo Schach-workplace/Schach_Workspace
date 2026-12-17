@@ -26,7 +26,7 @@ vi.mock('@livekit/components-react', () => ({
 import { ApiError } from '../data/api';
 import CallRoom from './CallRoom';
 import Calls from './Calls';
-import CallRecordings from './CallRecordings';
+import CallRecordings, { CompanyCallRecordings } from './CallRecordings';
 import { recordingApi } from './callRecordingClient';
 import type { CallRecordingView } from '../../../shared/communication/callRecording';
 
@@ -143,10 +143,10 @@ it('asks a participant for consent in the call, then lets them withdraw from the
     return { recording: current };
   };
   render(room());
-  const dialog = await screen.findByRole('alertdialog', { name: 'The host wants to record this call' });
+  const dialog = await screen.findByRole('alertdialog', { name: 'Someone wants to record this call' });
   expect(dialog.textContent).toMatch(/Nothing is recorded until everyone/);
   expect(dialog.textContent).toMatch(/cancels the recording for everyone/);
-  expect(dialog.textContent).toMatch(/stops it/);
+  expect(dialog.textContent).toMatch(/the recording stops/);
   expect(dialog.textContent).toMatch(/deleted after 90 days/);
   expect(screen.getByRole('status', { name: /Recording requested/ })).toBeTruthy();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Consent to recording' }));
@@ -269,4 +269,53 @@ it('shows nothing when the server has no recordings route', async () => {
   const { container } = render(<CallRecordings conversation="room" api={recordingApi('c1')} />);
   await waitFor(() => expect(request).toHaveBeenCalled());
   expect(container.textContent).toBe('');
+});
+
+// Fix round 1 (I2): a missed hint must not leave a stale banner on screen.
+it('re-reads the recording without any hint, so capture always shows', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let state: CallRecordingView = view({ myConsent: 'granted' });
+    routes[STATUS] = () => ({ recording: state, canRecord: false, available: true });
+    render(room(0, state));
+    await screen.findByRole('status', { name: /Recording requested/ });
+    state = view({ state: 'recording', myConsent: 'granted', capturing: true });
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(await screen.findByRole('status', { name: /^Recording\. / })).toBeTruthy();
+    state = view({ state: 'failed', reason: 'consent_withdrawn', myConsent: 'granted' });
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(await screen.findByRole('status', { name: /^Recording failed/ })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('lists every recording of the company for an admin, with what was kept', async () => {
+  routes['/companies/c1/recordings'] = () => ({
+    recordings: [
+      view({ id: 'rec_9', state: 'ready', canPlay: true, access: 'admin', meetingTitle: 'Budget review', mimeType: 'audio/mp4', durationMs: 120_000, keptUntil: '2026-12-17T10:05:00Z' }),
+    ],
+    adminsCanPlay: true,
+  });
+  render(<CompanyCallRecordings company="c1" />);
+  const list = await screen.findByRole('list', { name: 'All call recordings' });
+  expect(list.textContent).toMatch(/Budget review/);
+  expect(list.textContent).toMatch(/2 min/);
+  expect(list.textContent).toMatch(/withdrew consent; the rest was deleted/);
+  expect(list.textContent).toMatch(/as a company admin/);
+  expect(within(list).getByLabelText(/^Play Recording of Budget review/)).toBeTruthy();
+  expect(document.body.textContent).toMatch(/company admins can play recordings/);
+});
+
+it('lets an admin who could stop a recording also withdraw their own consent', async () => {
+  const decisions: unknown[] = [];
+  const running = view({ state: 'recording', myConsent: 'granted', capturing: true, canStop: true, canWithdraw: true });
+  routes[STATUS] = () => ({ recording: running, canRecord: false, available: true });
+  routes[STATUS + '/consent'] = ({ body }) => {
+    decisions.push(body.decision);
+    return { recording: view({ state: 'stopping', reason: 'consent_withdrawn', myConsent: 'declined' }) };
+  };
+  render(room(0, running));
+  fireEvent.click(await screen.findByRole('button', { name: 'Withdraw consent' }));
+  await waitFor(() => expect(decisions).toEqual(['declined']));
 });

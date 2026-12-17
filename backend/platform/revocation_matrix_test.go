@@ -1004,16 +1004,30 @@ var recordingSurfaces = []matrixSurface{
 		}
 		return verdict(st == 200 && b["available"] == true)
 	}},
-	// Playing the stored recording, and finding it in the room's list.
+	// A company admin who is in the call may start too, also when they do not
+	// host it (the poster does); a member may not.
+	{"recording_admin_start", func(f *matrixFixture) string {
+		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/recording", map[string]any{"retryKey": "matrix-admin-start"}, f.actorC)
+		rec, _ := b["recording"].(map[string]any)
+		if st == 200 && (rec == nil || rec["requestedBy"] != f.actor) {
+			f.t.Errorf("recording_admin_start: 200 without the actor's recording: %s", w.Body.String())
+		}
+		return verdict(st == 200 && rec != nil)
+	}},
+	// Playing the stored recording, and finding it in the room's list or, as
+	// a company admin, in the company's.
 	{"recording_play", func(f *matrixFixture) string {
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/recordings/"+f.recordingID+"/play", nil, f.actorC)
 		played := st == 200 && bytes.Equal(w.Body.Bytes(), f.recordingMedia)
 		if st == 200 && !played {
 			f.t.Errorf("recording_play: 200 with other bytes")
 		}
-		lst, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/recordings", nil, f.actorC)
 		listed := false
-		if lst == 200 {
+		for _, path := range []string{"/conversations/" + f.target + "/recordings", "/recordings"} {
+			lst, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+path, nil, f.actorC)
+			if lst != 200 {
+				continue
+			}
 			for _, item := range b["recordings"].([]any) {
 				if row := item.(map[string]any); row["id"] == f.recordingID && row["canPlay"] == true {
 					listed = true
@@ -1075,6 +1089,7 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"POST", root + "/calls/" + f.call + "/recording/consent"},
 		{"POST", root + "/calls/" + f.call + "/recording/stop"},
 		{"GET", root + "/conversations/" + f.target + "/recordings"},
+		{"GET", root + "/recordings"},
 		{"GET", root + "/recordings/" + f.recordingID + "/play"},
 		{"DELETE", root + "/recordings/" + f.recordingID},
 		{"GET", other + "/recordings/" + f.recordingID + "/play"},
@@ -1404,7 +1419,13 @@ func TestRevocationMatrix(t *testing.T) {
 				// (the actor consented, so the participant rule holds).
 				allowed["recording_start"] = allowed["call_join"]
 				allowed["recording_state"] = allowed["call_join"]
-				allowed["recording_play"] = allowed["media"]
+				// A company admin plays every recording of the company while
+				// the session, account and role hold, whatever happens to the
+				// room (product owner, 2026-12-17). Starting on a call they
+				// do not host also needs to be in it.
+				stillAdmin := role == "admin" && !in(transition.name, "role_change", "role_change_relogin", "logout", "dm_logout", "company_departure", "account_suspension")
+				allowed["recording_play"] = allowed["media"] || stillAdmin
+				allowed["recording_admin_start"] = allowed["call_join"] && stillAdmin
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

@@ -53,7 +53,10 @@ function IncomingCallHost() {
   const recordingConsent = useRecordingConsentPrompt();
   const dismissed = useRef(new Set<string>());
   const alive = useRef(true);
-  const ring = w.foreground && !w.call ? calls[0] : undefined;
+  // The call whose consent sheet is open stays on screen whatever a late
+  // poll says: its answer is under way and waits for this decision.
+  const [asking, setAsking] = useState<Invitation>();
+  const ring = w.foreground && !w.call ? asking ?? calls[0] : undefined;
   const active = !!w.call;
   useEffect(() => {
     alive.current = true;
@@ -69,7 +72,7 @@ function IncomingCallHost() {
       const generation = client.generation;
       try {
         const { calls } = await client.request<{ calls: Invitation[] }>(`/companies/${w.company}/calls/incoming`);
-        if (current && generation === client.generation) {
+        if (current && !acting.current && generation === client.generation) {
           setCalls(calls.filter((call) => !dismissed.current.has(call.id)));
         }
       } catch {
@@ -131,7 +134,10 @@ function IncomingCallHost() {
         // T028: take the answer reservation first, so the person's other
         // devices stop ringing at once; then join on this device.
         await client.request(`/companies/${w.company}/calls/${invitation.id}/answer`, "POST", { deviceId: w.device, lifecycleReports: true });
-        const connection = await answerNativeCall(w.company, w.device, invitation.id, invitation.kind, check, recordingConsent.ask);
+        const connection = await answerNativeCall(w.company, w.device, invitation.id, invitation.kind, check, (status) => {
+          setAsking(invitation);
+          return recordingConsent.ask(status);
+        });
         if (alive.current) w.setCall(connection);
       } else {
         await client.request(`/companies/${w.company}/calls/${invitation.id}/decline`, "POST");
@@ -150,6 +156,7 @@ function IncomingCallHost() {
       setFailure({ callId: invitation.id, message: error instanceof Error ? error.message : "Could not respond to the call." });
     } finally {
       acting.current = false;
+      setAsking(undefined);
       setBusy(false);
     }
   }

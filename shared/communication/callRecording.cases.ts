@@ -1,7 +1,7 @@
 // Shared by the web and native suites (T044): both clients read the server's
 // recording view the same way.
 export function registerCallRecordingCases(it: any, expect: any, implementation: typeof import("./callRecording")) {
-  const { recordingBanner, recordingNeedsConsent, recordingBlocksJoin, recordingActive, isRecordingConsentRequired, recordingDaysLeft, readRecording, recordingPaths, recordingStateLabel } =
+  const { recordingBanner, recordingNeedsConsent, recordingBlocksJoin, recordingActive, isRecordingConsentRequired, recordingDaysLeft, recordingPollMs, recordingCanWithdraw, recordingKeptText, recordingLengthText, readRecording, recordingPaths, recordingStateLabel } =
     implementation;
   const base: import("./callRecording").CallRecordingView = {
     id: "rec_1",
@@ -53,6 +53,37 @@ export function registerCallRecordingCases(it: any, expect: any, implementation:
     expect(recordingStateLabel("consent_pending")).toBe("Waiting for consent");
   });
 
+  it("never claims that nothing is being recorded while a missed update could make it untrue", () => {
+    for (const myConsent of ["pending", "granted"] as const)
+      expect(recordingBanner({ ...base, myConsent })?.detail).not.toMatch(/nothing is recorded|not recorded|recorded yet/i);
+  });
+
+  it("says a recording that lost consent is not kept, and never claims it captured nothing", () => {
+    for (const reason of ["consent_withdrawn", "consent_missing"]) {
+      expect(recordingBanner({ ...base, state: "stopping", reason })?.detail).toMatch(/will not be kept/);
+      expect(recordingBanner({ ...base, state: "failed", reason })?.detail).toMatch(/not kept/);
+      expect(recordingBanner({ ...base, state: "failed", reason })?.detail).not.toMatch(/before recording started|nothing was recorded/i);
+    }
+  });
+
+  it("polls faster while consent is pending, and offers withdrawal to everyone who agreed", () => {
+    expect(recordingPollMs({ ...base })).toBeLessThan(recordingPollMs({ ...base, state: "recording" }));
+    expect(recordingPollMs(null)).toBeLessThanOrEqual(15_000);
+    // An admin who could also stop it may still withdraw.
+    expect(recordingCanWithdraw({ ...base, state: "recording", myConsent: "granted", canStop: true, canWithdraw: true })).toBe(true);
+    expect(recordingCanWithdraw({ ...base, state: "recording", myConsent: "granted", canWithdraw: false })).toBe(false);
+    expect(recordingCanWithdraw({ ...base, state: "recording", myConsent: "granted" })).toBe(true);
+    expect(recordingCanWithdraw({ ...base, state: "ready", myConsent: "granted" })).toBe(false);
+  });
+
+  it("says when only part of a recording was kept", () => {
+    expect(recordingKeptText({ keptUntil: "2026-12-17T10:05:00Z" })).toMatch(/withdrew consent; the rest was deleted/);
+    expect(recordingKeptText({})).toBe("");
+    expect(recordingLengthText({ durationMs: 45_000 })).toBe("45 s");
+    expect(recordingLengthText({ durationMs: 180_000 })).toBe("3 min");
+    expect(recordingLengthText({})).toBe("");
+  });
+
   it("recognizes the join refusal in either error shape", () => {
     expect(isRecordingConsentRequired({ code: "recording_consent_required" })).toBe(true);
     expect(isRecordingConsentRequired({ body: { code: "recording_consent_required" } })).toBe(true);
@@ -73,6 +104,7 @@ export function registerCallRecordingCases(it: any, expect: any, implementation:
   it("builds encoded routes", () => {
     expect(recordingPaths.consent("c 1", "call/1")).toBe("/api/companies/c%201/calls/call%2F1/recording/consent");
     expect(recordingPaths.play("c1", "rec_1")).toBe("/api/companies/c1/recordings/rec_1/play");
+    expect(recordingPaths.companyList("c1")).toBe("/api/companies/c1/recordings");
     expect(recordingPaths.list("c1", "room_1")).toBe("/api/companies/c1/conversations/room_1/recordings");
   });
 }

@@ -82,10 +82,10 @@ export async function answerNativeCall(
   return connectNativeCall(company, device, id, kind, checked ?? false, consent);
 }
 
-export async function startChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean) {
+export async function startChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean, consent?: RecordingConsentAsk) {
   const { startNativeChatCall } = await loadNativeCalls();
   if (!startNativeChatCall) throw new Error("This build could not start the call runtime.");
-  return startNativeChatCall(company, conversation, device, kind, retryKey, isCurrent);
+  return startNativeChatCall(company, conversation, device, kind, retryKey, isCurrent, consent);
 }
 const NativeCalls = lazy(loadNativeCalls);
 const NativeActiveCall = lazy(async () => ({

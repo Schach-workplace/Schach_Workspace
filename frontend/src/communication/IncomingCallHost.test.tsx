@@ -700,3 +700,30 @@ it('stays out of a recorded call the person declines (T044)', async () => {
   expect(screen.queryByRole('dialog', { name: 'Audio call' })).toBeNull();
   expect(document.body.textContent).toMatch(/cannot join this call while it is recorded/);
 });
+
+// Fix round 1 (I4): hiding the tab with the consent sheet open neither loses
+// the answer nor stops later calls from ringing.
+it('keeps the consent sheet while the tab is hidden and rings again afterwards (T044)', async () => {
+  const decisions: string[] = [];
+  recordingRoutes((decision) => decisions.push(decision));
+  incoming = [invitation];
+  renderOnTasks();
+  await ringing();
+  fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
+  await screen.findByRole('button', { name: 'Consent to recording' });
+  const visible = (state: string) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  };
+  try {
+    visible('hidden');
+    visible('visible');
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    await waitFor(() => expect(decisions).toEqual(['declined']));
+    incoming = [{ ...invitation, id: 'call-2', callerName: 'Priya' }];
+    act(() => realtime.hint('call_started'));
+    await screen.findByText(/Priya is calling/);
+  } finally {
+    visible('visible');
+  }
+});

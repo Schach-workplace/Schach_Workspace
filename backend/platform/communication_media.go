@@ -643,6 +643,12 @@ func (s *Server) fenceMediaStream(w http.ResponseWriter, r *http.Request, media 
 // object (media, or a call recording in T044); check returns an access
 // error once the reader may no longer see it.
 func (s *Server) fenceStreamWith(w http.ResponseWriter, r *http.Request, media string, recheck func(*gorm.DB, *conversationScope) error) *mediaStreamFence {
+	return s.fenceStreamChecked(w, r, media, func(check *http.Request) error { return s.withCommunicationRead(check, recheck) })
+}
+
+// fenceStreamChecked is the stream fence with a complete access check of its
+// own (a recording's company admins are not checked through the room).
+func (s *Server) fenceStreamChecked(w http.ResponseWriter, r *http.Request, media string, recheck func(*http.Request) error) *mediaStreamFence {
 	every := s.opts.MediaStreamRecheck
 	if every <= 0 {
 		every = time.Second
@@ -660,7 +666,7 @@ func (s *Server) fenceStreamWith(w http.ResponseWriter, r *http.Request, media s
 				return
 			case <-ticker.C:
 			}
-			e := s.withCommunicationRead(check, recheck)
+			e := recheck(check)
 			if ctx.Err() != nil {
 				return
 			}

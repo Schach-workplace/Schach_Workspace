@@ -47,8 +47,9 @@ export async function stopRecording(company: string, callId: string, recordingId
   return recordingOf(await client.request<unknown>(apiPath(recordingPaths.stop(company, callId)), "POST", { recordingId }));
 }
 
-export async function listRecordings(company: string, conversationId: string): Promise<CallRecordingView[]> {
-  const value = await client.request<{ recordings?: unknown } | null>(apiPath(recordingPaths.list(company, conversationId)));
+/** conversationId null: every recording of the company (company admins). */
+export async function listRecordings(company: string, conversationId: string | null): Promise<CallRecordingView[]> {
+  const value = await client.request<{ recordings?: unknown } | null>(apiPath(conversationId === null ? recordingPaths.companyList(company) : recordingPaths.list(company, conversationId)));
   const rows = Array.isArray(value?.recordings) ? value.recordings : [];
   return rows.map(readRecording).filter((row): row is CallRecordingView => !!row);
 }

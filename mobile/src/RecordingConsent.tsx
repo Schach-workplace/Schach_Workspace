@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Text } from "./GluestackUI";
 import { Action } from "./ConnectUI";
 import {
+  RECORDING_AUDIENCE_TEXT,
   RECORDING_RETENTION_DAYS,
+  RECORDING_WITHDRAW_TEXT,
   type CallRecordingStatus,
   type CallRecordingView,
 } from "../../shared/communication/callRecording";
@@ -22,7 +24,7 @@ export function RecordingConsentSheet({ view, joining, busy, onAnswer }: {
   return (
     <Box accessibilityViewIsModal style={style.sheet}>
       <Text accessibilityRole="header" style={style.title}>
-        {running ? "This call is being recorded" : "The host wants to record this call"}
+        {running ? "This call is being recorded" : "Someone wants to record this call"}
       </Text>
       <Text style={style.text}>Nothing is recorded until everyone in the call consents.</Text>
       <Text style={style.text}>
@@ -30,8 +32,9 @@ export function RecordingConsentSheet({ view, joining, busy, onAnswer }: {
           ? "If you decline, you will not join while the call is recorded."
           : "If you decline while it is waiting, the recording is cancelled for everyone. Declining later stops it."}
       </Text>
+      <Text style={style.text}>{RECORDING_WITHDRAW_TEXT}</Text>
       <Text style={style.text}>
-        Recordings are private to the host and the people who consented, and are deleted after {RECORDING_RETENTION_DAYS} days.
+        {RECORDING_AUDIENCE_TEXT} They are deleted after {RECORDING_RETENTION_DAYS} days.
       </Text>
       <Box style={style.actions}>
         <Action title="Consent to recording" primary disabled={busy} onPress={() => onAnswer("granted")} />

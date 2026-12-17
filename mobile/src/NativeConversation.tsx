@@ -2,6 +2,7 @@ import { ChatCallControls, ConversationTools, connectStyle, conversationType } f
 import type { CallKind } from "./Calls";
 import { randomUUID } from "expo-crypto";
 import { startChatCall, supportsNativeCalls } from "./CallRuntime";
+import { useRecordingConsentPrompt } from "./RecordingConsent";
 import ChatCallHistory, { chatEntries, isChatCall, type ChatCall, type ChatEntry } from "./ChatCallHistory";
 import { conversationParticipantNames } from "../../shared/communication/identity";
 import {
@@ -144,6 +145,8 @@ function ConversationContent() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [callHistory, setCallHistory] = useState<{ root: string; calls: ChatCall[] }>();
   const [startingCall, setStartingCall] = useState(false);
+  // T044: a recorded call asks for consent in this chat before joining.
+  const recordingConsent = useRecordingConsentPrompt();
   const callAttempt = useRef<{ root: string; kind: CallKind; retryKey: string } | undefined>(undefined);
   const starting = useRef(false);
   const [members, setMembers] = useState<Member[]>([]);
@@ -1089,7 +1092,7 @@ function ConversationContent() {
     callAttempt.current = attempt;
     try {
       const current = () => alive.current && owner.current.root === root;
-      const connection = await startChatCall(w.company, w.selected, w.device, kind, attempt.retryKey, current);
+      const connection = await startChatCall(w.company, w.selected, w.device, kind, attempt.retryKey, current, recordingConsent.ask);
       if (current()) w.setCall(connection);
       callAttempt.current = undefined;
     } catch (error) {
@@ -1195,7 +1198,8 @@ function ConversationContent() {
             ])}
           />
         )}
-        {startingCall && <Text accessibilityLiveRegion="polite" style={ui.metadata}>Starting call…</Text>}
+        {startingCall && !recordingConsent.sheet && <Text accessibilityLiveRegion="polite" style={ui.metadata}>Starting call…</Text>}
+        {recordingConsent.sheet}
         {(!!jumpNotice || !!jump) && (
           <Box style={connectStyle.messageRow}>
             <Text accessibilityLiveRegion="polite" style={ui.subtitle}>

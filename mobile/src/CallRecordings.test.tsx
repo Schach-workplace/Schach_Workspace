@@ -173,3 +173,18 @@ it("shows nothing on an older server and explains other failures", async () => {
   await press("Retry");
   expect(container.textContent).toContain("Video recording");
 });
+
+// Fix round 1: company admins see every recording of the company.
+it("lists the company's recordings for an admin and says what was kept (T044)", async () => {
+  env.respond = (path) =>
+    path === "/companies/c1/recordings"
+      ? { recordings: [row({ access: "admin", meetingTitle: "Budget review", durationMs: 120000, keptUntil: "2026-12-17T10:05:00Z" })] }
+      : { recordings: [] };
+  const host = document.createElement("div");
+  const admin = createRoot(host);
+  await act(async () => admin.render(createElement(CallRecordings, { company: "c1", conversationId: null })));
+  expect(env.requests.some((r) => r.path === "/companies/c1/recordings")).toBe(true);
+  for (const text of [/All call recordings/, /Budget review/, /2 min/, /withdrew consent; the rest was deleted/, /as a company admin/, /company admins can play recordings/])
+    expect(host.textContent).toMatch(text);
+  await act(async () => admin.unmount());
+});

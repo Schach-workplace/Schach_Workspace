@@ -1,13 +1,17 @@
-// T044: the room's call recordings the viewer may see (the host and people
-// who consented). Media plays only through the authorized play route.
+// T044: the call recordings the viewer may see, of one room or (for company
+// admins) of the whole company. Media plays only through the authorized play
+// route.
 import { Button } from '@/components/ui/button';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  RECORDING_AUDIENCE_TEXT,
   recordingDaysLeft,
+  recordingKeptText,
+  recordingLengthText,
   recordingStateLabel,
   type CallRecordingView,
 } from '../../../shared/communication/callRecording';
-import { recordingErrorText, type RecordingApi } from './callRecordingClient';
+import { recordingApi, recordingErrorText, type RecordingApi } from './callRecordingClient';
 
 function when(view: CallRecordingView) {
   const at = view.readyAt || view.startedAt || view.requestedAt;
@@ -29,7 +33,8 @@ export default function CallRecordings({
   api,
   revision = 0,
 }: {
-  conversation: string;
+  /** The room, or null for every recording of the company (admins). */
+  conversation: string | null;
   api: RecordingApi;
   /** Bumped on call events: refetch. */
   revision?: number;
@@ -49,7 +54,7 @@ export default function CallRecordings({
   async function load() {
     const current = ++sequence.current;
     try {
-      const next = await api.list(conversation);
+      const next = await (conversation === null ? api.listCompany() : api.list(conversation));
       if (alive.current && current === sequence.current) setRows(next);
     } catch {
       // A server without recordings (404) or a transient failure: show
@@ -76,18 +81,31 @@ export default function CallRecordings({
   if (!rows.length && !error) return null;
   return (
     <div className="connect-call-recordings">
+      {!!rows.length && <p className="connect-hint">{RECORDING_AUDIENCE_TEXT}</p>}
       {!!rows.length && (
-        <ul aria-label="Call recordings" className="connect-call-history">
+        <ul aria-label={conversation === null ? 'All call recordings' : 'Call recordings'} className="connect-call-history">
           {rows.map((view) => {
             const time = when(view);
             const label = recordingStateLabel(view.state) ?? view.state;
-            const name = `Recording${time ? ` from ${time}` : ''}`;
+            const place = view.meetingTitle || view.roomTitle || (conversation === null ? 'Direct call' : '');
+            const name = `Recording${place ? ` of ${place}` : ''}${time ? ` from ${time}` : ''}`;
+            const notes = [
+              recordingLengthText(view),
+              recordingKeptText(view),
+              view.access === 'admin' ? 'You can play this as a company admin' : '',
+            ].filter(Boolean);
             const left = expiry(view);
             const video = (view.mimeType ?? '').startsWith('video/');
             return (
               <li key={view.id}>
                 <span>
                   {name} · {label}
+                  {notes.map((note) => (
+                    <span key={note} className="connect-hint">
+                      {' '}
+                      · {note}
+                    </span>
+                  ))}
                   {left && <span className="connect-hint"> · {left}</span>}
                 </span>
                 {view.canPlay &&
@@ -137,4 +155,10 @@ export default function CallRecordings({
       )}
     </div>
   );
+}
+
+/** Every recording of the company, for its admins (the server decides). */
+export function CompanyCallRecordings({ company }: { company: string }) {
+  const api = useMemo(() => recordingApi(company), [company]);
+  return <CallRecordings conversation={null} api={api} />;
 }

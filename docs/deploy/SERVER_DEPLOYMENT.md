@@ -310,18 +310,25 @@ That message means `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` are empty. Call signal
 
 ### Call recording (optional, off by default)
 
-Recording needs a LiveKit Egress service and these settings on the backend container. Leave `RECORDING_EGRESS` empty to keep recording unavailable. The server refuses to start on a partial setup.
+Recording needs the recorder service (LiveKit Egress), which is in the `recording` profile of `deploy/compose.livekit.yaml` and does not start on its own.
+
+1. In `deploy/livekit.yaml`, uncomment the `redis:` section.
+2. In `.env`, set `RECORDING_EGRESS=livekit` and `RECORDING_COMPANY_IDS` (the companies approved for recording, comma separated, or `*` for all).
+3. Start with the profile: add `--profile recording` to the `docker compose ... up -d` command above.
 
 | Setting | Meaning |
 |---|---|
-| `RECORDING_EGRESS=livekit` | Use LiveKit Egress with the existing `LIVEKIT_*` settings |
-| `RECORDING_COMPANY_IDS` | Companies approved for recording, comma separated, or `*` for all |
-| `RECORDING_STAGING_ROOT` | Private volume shared with the egress service, as mounted in the backend |
-| `RECORDING_EGRESS_OUTPUT_DIR` | The same volume as mounted in the egress service (default `/out`) |
-| `RECORDING_RETENTION_DAYS` | 1 to 90 (default 90) |
-| `RECORDING_MAX_BYTES` | Largest recording kept (default 8 GiB) |
+| `RECORDING_EGRESS` | `livekit` turns recording on. Empty keeps it unavailable. |
+| `RECORDING_COMPANY_IDS` | Companies approved for recording. Required. |
+| `RECORDING_STAGING_ROOT` | Private volume shared with the recorder, as the app sees it. Set by the compose file. |
+| `RECORDING_EGRESS_OUTPUT_DIR` | The same volume as the recorder sees it. Set by the compose file. |
+| `RECORDING_RETENTION_DAYS` | 1 to 90 (default 90). |
+| `RECORDING_MAX_BYTES` | Largest recording kept (default and S3 maximum: 5 GiB). |
+| `RECORDING_KEEP_PART_BEFORE_WITHDRAWAL` | `true` keeps the part of a recording before someone withdrew consent. Leave it empty (the whole recording is deleted) until the lab check in `docs/connect-2.0/evidence/T044_RECORDING.md` has passed. |
 
-Also required: `MEDIA_ROOT` (or the S3 store), a ClamAV scanner whose `StreamMaxLength` is at least `RECORDING_MAX_BYTES`, and the LiveKit webhook to `/api/internal/connect/livekit/webhook`. A recording larger than the scanner accepts is never made playable.
+The server refuses to start on a partial setup, including a missing media store or scanner. Set ClamAV's `StreamMaxLength` to at least `RECORDING_MAX_BYTES`; a recording larger than the scanner accepts is never made playable.
+
+Keeping the part before a withdrawal uses `ffmpeg`, which is in the app image. Without it, such a recording is deleted in full. Keep the clocks of the app and recorder hosts in sync (NTP): when they disagree by more than a second, the recording is also deleted in full.
 
 ## 11. Updating to a new version
 

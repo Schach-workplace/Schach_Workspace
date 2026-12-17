@@ -25,10 +25,10 @@ import (
 type RecordingEgress interface {
 	// Start begins capturing the room and returns the provider egress id.
 	Start(ctx context.Context, request RecordingEgressRequest) (string, error)
-	// Find returns the egress already started for the request, or "". A
-	// start whose answer was lost is adopted, never started twice: a second
-	// egress would keep capturing with nobody stopping it.
-	Find(ctx context.Context, request RecordingEgressRequest) (string, error)
+	// Find returns every egress of the room that writes this recording's
+	// output, ended or not. A start whose answer was lost is adopted, never
+	// started twice, and a stop ends all of them.
+	Find(ctx context.Context, request RecordingEgressRequest) ([]RecordingEgressMatch, error)
 	// Stop ends the egress; stopping an egress that already ended is not an
 	// error.
 	Stop(ctx context.Context, egressID string) error
@@ -59,11 +59,18 @@ const (
 	egressMissing = "missing"
 )
 
+// RecordingEgressStatus: StartedAt and EndedAt are the recorder's own times
+// of the output file (zero when it reports none).
 type RecordingEgressStatus struct {
-	State  string
-	Output string
-	Size   int64
+	State     string
+	Output    string
+	Size      int64
+	StartedAt time.Time
+	EndedAt   time.Time
 }
+
+// RecordingEgressMatch is one egress Find returned.
+type RecordingEgressMatch struct{ ID, State string }
 
 // liveKitEgressState maps a provider EgressStatus (protojson name or number).
 func liveKitEgressState(raw any) string {
@@ -107,18 +114,32 @@ func liveKitEgressState(raw any) string {
 // (from API responses and egress_* webhooks). Both protojson spellings are
 // accepted.
 type liveKitEgressInfo struct {
-	EgressID      string `json:"egressId"`
-	EgressIDSnake string `json:"egress_id"`
-	RoomName      string `json:"roomName"`
-	Status        any    `json:"status"`
-	FileResults   []struct {
-		Filename string      `json:"filename"`
-		Size     providerInt `json:"size"`
-	} `json:"fileResults"`
-	FileResultsSnake []struct {
-		Filename string      `json:"filename"`
-		Size     providerInt `json:"size"`
-	} `json:"file_results"`
+	EgressID         string              `json:"egressId"`
+	EgressIDSnake    string              `json:"egress_id"`
+	RoomName         string              `json:"roomName"`
+	RoomNameSnake    string              `json:"room_name"`
+	Status           any                 `json:"status"`
+	FileResults      []liveKitEgressFile `json:"fileResults"`
+	FileResultsSnake []liveKitEgressFile `json:"file_results"`
+}
+
+// liveKitEgressFile is a FileInfo; its times are unix nanoseconds.
+type liveKitEgressFile struct {
+	Filename       string      `json:"filename"`
+	Size           providerInt `json:"size"`
+	StartedAt      providerInt `json:"startedAt"`
+	StartedAtSnake providerInt `json:"started_at"`
+	EndedAt        providerInt `json:"endedAt"`
+	EndedAtSnake   providerInt `json:"ended_at"`
+}
+
+func providerNanos(values ...providerInt) time.Time {
+	for _, v := range values {
+		if v > 0 {
+			return time.Unix(0, int64(v)).UTC()
+		}
+	}
+	return time.Time{}
 }
 
 func (i liveKitEgressInfo) id() string {
@@ -135,7 +156,9 @@ func (i liveKitEgressInfo) status() RecordingEgressStatus {
 		results = i.FileResultsSnake
 	}
 	if len(results) > 0 {
-		out.Output, out.Size = filepath.Base(results[0].Filename), int64(results[0].Size)
+		f := results[0]
+		out.Output, out.Size = filepath.Base(f.Filename), int64(f.Size)
+		out.StartedAt, out.EndedAt = providerNanos(f.StartedAt, f.StartedAtSnake), providerNanos(f.EndedAt, f.EndedAtSnake)
 	}
 	return out
 }
@@ -210,29 +233,30 @@ func (l *LiveKitRecordingEgress) Start(ctx context.Context, request RecordingEgr
 	return info.id(), nil
 }
 
-// Find looks for an egress of the room that writes this recording's file
+// Find looks for the egresses of the room that write this recording's file
 // (the name is the recording's random id).
-func (l *LiveKitRecordingEgress) Find(ctx context.Context, request RecordingEgressRequest) (string, error) {
+func (l *LiveKitRecordingEgress) Find(ctx context.Context, request RecordingEgressRequest) ([]RecordingEgressMatch, error) {
 	data, e := l.call(ctx, "ListEgress", map[string]any{"roomRecord": true}, map[string]any{"room_name": request.Room})
 	if errors.Is(e, errEgressNotFound) {
-		return "", nil
+		return nil, nil
 	}
 	if e != nil {
-		return "", e
+		return nil, e
 	}
 	var listed struct {
 		Items []json.RawMessage `json:"items"`
 	}
 	if json.Unmarshal(data, &listed) != nil {
-		return "", errors.New("recording provider answer unreadable")
+		return nil, errors.New("recording provider answer unreadable")
 	}
+	var out []RecordingEgressMatch
 	for _, raw := range listed.Items {
 		var info liveKitEgressInfo
 		if strings.Contains(string(raw), request.RecordingID) && json.Unmarshal(raw, &info) == nil && info.id() != "" && len(info.id()) <= 120 {
-			return info.id(), nil
+			out = append(out, RecordingEgressMatch{ID: info.id(), State: info.status().State})
 		}
 	}
-	return "", nil
+	return out, nil
 }
 
 func (l *LiveKitRecordingEgress) Stop(ctx context.Context, egressID string) error {
@@ -244,7 +268,7 @@ func (l *LiveKitRecordingEgress) Stop(ctx context.Context, egressID string) erro
 		// LiveKit answers a stop of an egress that already ended with a
 		// failed precondition; the status poll settles the state.
 		status, statusErr := l.Status(ctx, egressID)
-		if statusErr == nil && in(status.State, egressComplete, egressFailed, egressMissing) {
+		if statusErr == nil && (egressEnded(status.State) || status.State == egressEnding) {
 			return nil
 		}
 	}
@@ -310,8 +334,9 @@ func (l *LiveKitRecordingEgress) DiscardOutput(ctx context.Context, name string)
 // RECORDING_EGRESS_OUTPUT_DIR (the output directory inside the egress
 // service, default /out), RECORDING_STAGING_ROOT (the same volume on this
 // server), RECORDING_COMPANY_IDS (the approved companies, comma separated,
-// or * for all), RECORDING_RETENTION_DAYS (1 to 90, default 90) and
-// RECORDING_MAX_BYTES.
+// or * for all), RECORDING_RETENTION_DAYS (1 to 90, default 90),
+// RECORDING_MAX_BYTES and RECORDING_KEEP_PART_BEFORE_WITHDRAWAL (false by
+// default: a withdrawal discards the whole recording).
 // LiveKit Egress needs the calling configuration (LIVEKIT_*). Anything
 // inconsistent refuses to start; an empty RECORDING_EGRESS leaves recording
 // unavailable (fail closed).
@@ -337,6 +362,9 @@ func configureRecording(options *Options) error {
 		if options.LiveKitURL == "" || options.LiveKitAPIKey == "" || len(options.LiveKitAPISecret) < 32 {
 			return invalid("RECORDING_EGRESS=livekit needs LIVEKIT_INTERNAL_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET.")
 		}
+		if options.MediaStore == nil || options.MediaScanner == nil {
+			return invalid("RECORDING_EGRESS=livekit needs the media store (MEDIA_ROOT or S3) and the scanner (CLAMAV_ADDRESS).")
+		}
 		root := strings.TrimSpace(os.Getenv("RECORDING_STAGING_ROOT"))
 		if root == "" || !filepath.IsAbs(root) {
 			return invalid("RECORDING_EGRESS=livekit needs RECORDING_STAGING_ROOT, an absolute path to the egress output volume.")
@@ -357,6 +385,17 @@ func configureRecording(options *Options) error {
 			return invalid("RECORDING_EGRESS=livekit needs RECORDING_COMPANY_IDS, the companies approved for recording (or *).")
 		}
 		options.RecordingEgress = &LiveKitRecordingEgress{URL: options.LiveKitURL, APIKey: options.LiveKitAPIKey, APISecret: options.LiveKitAPISecret, OutputDir: output, StagingRoot: root}
+		switch strings.TrimSpace(os.Getenv("RECORDING_KEEP_PART_BEFORE_WITHDRAWAL")) {
+		case "", "false":
+		case "true":
+			options.RecordingKeepPart = true
+		default:
+			return invalid("RECORDING_KEEP_PART_BEFORE_WITHDRAWAL must be true or false.")
+		}
+		// Without ffmpeg and ffprobe a recording somebody withdrew from is
+		// always discarded in full.
+		options.RecordingTrimmer = newFFmpegTrimmer()
+		options.RecordingWorkDir = filepath.Join(root, ".work")
 		return nil
 	default:
 		return invalid(fmt.Sprintf("RECORDING_EGRESS must be empty or livekit, not %q.", provider))

@@ -9,7 +9,10 @@ import { client } from "./client";
 import { acquireRealtime, type RealtimeLease } from "./realtime";
 import { isCallEventKind } from "../../shared/communication/events";
 import {
+  RECORDING_AUDIENCE_TEXT,
   recordingDaysLeft,
+  recordingKeptText,
+  recordingLengthText,
   recordingFailureText,
   recordingStateLabel,
   type CallRecordingView,
@@ -40,7 +43,11 @@ function when(view: CallRecordingView) {
     : "";
 }
 
-export default function CallRecordings({ company, conversationId }: { company: string; conversationId: string }) {
+export default function CallRecordings({ company, conversationId }: {
+  company: string;
+  /** The room, or null for every recording of the company (company admins). */
+  conversationId: string | null;
+}) {
   const [rows, setRows] = useState<CallRecordingView[]>([]);
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState("");
@@ -48,7 +55,7 @@ export default function CallRecordings({ company, conversationId }: { company: s
   const [busy, setBusy] = useState("");
   const sequence = useRef(0);
   const load = useCallback(async () => {
-    if (!company || !conversationId) return;
+    if (!company || conversationId === "") return;
     const mine = ++sequence.current;
     const generation = client.generation;
     try {
@@ -74,7 +81,7 @@ export default function CallRecordings({ company, conversationId }: { company: s
       lease = null;
     }
     const stop = lease?.connection.onHint((hint) => {
-      if (hint.kind === "refetch_required" || (hint.conversationId === conversationId && isCallEventKind(hint.eventKind)))
+      if (hint.kind === "refetch_required" || ((conversationId === null || hint.conversationId === conversationId) && isCallEventKind(hint.eventKind)))
         void load();
     });
     return () => {
@@ -105,8 +112,8 @@ export default function CallRecordings({ company, conversationId }: { company: s
   if (!rows.length && !error) return null;
   return (
     <Box style={style.section}>
-      <Text accessibilityRole="header" style={style.heading}>Call recordings</Text>
-      <Text style={style.meta}>Private to the host and the people who consented. Deleted automatically after 90 days.</Text>
+      <Text accessibilityRole="header" style={style.heading}>{conversationId === null ? "All call recordings" : "Call recordings"}</Text>
+      <Text style={style.meta}>{RECORDING_AUDIENCE_TEXT} Deleted automatically after 90 days.</Text>
       {!!error && (
         <Box style={style.row}>
           <Text accessibilityRole="alert" style={style.error}>{error}</Text>
@@ -118,12 +125,15 @@ export default function CallRecordings({ company, conversationId }: { company: s
         const lower = label.toLocaleLowerCase();
         const left = expiry(view);
         const date = when(view);
+        const place = view.meetingTitle || view.roomTitle || (conversationId === null ? "Direct call" : "");
+        const notes = [recordingLengthText(view), recordingKeptText(view), view.access === "admin" ? "You can play this as a company admin" : ""].filter(Boolean);
         return (
           <Box key={view.id} style={style.row}>
-            <Text style={style.title}>{label}</Text>
+            <Text style={style.title}>{place ? `${label} · ${place}` : label}</Text>
             <Text style={style.meta}>
               {[recordingStateLabel(view.state), date, left].filter(Boolean).join(" · ")}
             </Text>
+            {notes.map((note) => <Text key={note} style={style.meta}>{note}</Text>)}
             {view.state === "failed" && <Text style={style.meta}>{recordingFailureText(view.reason)}</Text>}
             <Box style={style.actions}>
               {view.canPlay && (

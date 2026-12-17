@@ -196,7 +196,7 @@ export async function connectNativeCall(
   }
 }
 
-export async function startNativeChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean) {
+export async function startNativeChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean, consent?: RecordingConsentAsk) {
   const { token, endpoint } = client;
   if (Platform.OS === "android" && !NativeModules.SchachCallService)
     throw new Error("Install the current native development build to use calling.");
@@ -206,7 +206,7 @@ export async function startNativeChatCall(company: string, conversation: string,
   const attempt = createPendingCall("", company, conversation, kind, retryKey);
   const { id } = await client.request<{ id: string }>(attempt.path, "POST", attempt.body);
   if (!isCurrent()) throw new Error("The conversation changed during call setup.");
-  return connectNativeCall(company, device, id, kind, check);
+  return connectNativeCall(company, device, id, kind, check, consent);
 }
 
 function message(e: unknown) {

@@ -12,7 +12,9 @@ import {
   readRecording,
   recordingActive,
   recordingBanner,
+  recordingCanWithdraw,
   recordingNeedsConsent,
+  recordingPollMs,
   type CallRecordingStatus,
   type CallRecordingView,
 } from "../../shared/communication/callRecording";
@@ -26,7 +28,6 @@ import { RecordingConsentSheet } from "./RecordingConsent";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
 
 /** Re-read while the company socket is not open (it hints changes otherwise). */
-export const RECORDING_POLL_MS = 15000;
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -114,16 +115,20 @@ export function useCallRecording(company: string, callId: string, conversationId
       const ours = !conversationId || !hint.conversationId || hint.conversationId === conversationId;
       if (hint.kind === "refetch_required" || (ours && isCallEventKind(hint.eventKind))) void refresh();
     });
-    const timer = setInterval(() => {
-      if (lease?.connection.status !== "open") void refresh();
-    }, RECORDING_POLL_MS);
     return () => {
       sequence.current++;
-      clearInterval(timer);
       stop?.();
       lease?.release();
     };
   }, [company, callId, conversationId, refresh]);
+  // Hints only make this faster: the status is re-read on a timer whatever
+  // the socket says, so a missed hint never leaves a stale banner.
+  const pollMs = recordingPollMs(status.recording);
+  useEffect(() => {
+    if (!company || !callId) return;
+    const timer = setInterval(() => void refresh(), pollMs);
+    return () => clearInterval(timer);
+  }, [company, callId, refresh, pollMs]);
   return { status, show, refresh };
 }
 
@@ -154,7 +159,7 @@ export function useCallRecordingPanel(company: string, callId: string, conversat
   const stop = (id: string) => void run(() => stopRecording(company, callId, id));
   const decide = (id: string, decision: "granted" | "declined") => void run(() => answerRecordingConsent(company, callId, id, decision));
   const needsConsent = recordingNeedsConsent(view);
-  const canWithdraw = recordingActive(view) && view.state !== "stopping" && view.myConsent === "granted";
+  const canWithdraw = recordingCanWithdraw(view);
   const banner = (
     <RecordingBannerView view={view} busy={busy} onWithdraw={canWithdraw ? () => decide(view.id, "declined") : undefined} />
   );

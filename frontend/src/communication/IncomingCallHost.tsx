@@ -74,6 +74,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
   const recordings = useMemo(() => recordingApi(company), [company]);
   const [consentAsk, setConsentAsk] = useState<{
     callId: string;
+    invitation: Invitation;
     view: CallRecordingView;
     resolve: (answer: ConsentAnswer) => void;
   } | null>(null);
@@ -84,7 +85,9 @@ export default function IncomingCallHost({ company, userId }: { company: string;
   const alive = useRef(true);
   const answerButton = useRef<HTMLButtonElement>(null);
   const declineButton = useRef<HTMLButtonElement>(null);
-  const ring = foreground && !inCall && !connection ? invitations[0] : undefined;
+  // The call whose consent sheet is open stays on screen, also while the tab
+  // is hidden: its answer is under way and waits for this decision.
+  const ring = consentAsk ? consentAsk.invitation : foreground && !inCall && !connection ? invitations[0] : undefined;
   const shown = useRef<Invitation | undefined>(undefined);
   const restoreFocus = useRef<HTMLElement | null>(null);
   const roomOpen = useRef(false);
@@ -99,10 +102,16 @@ export default function IncomingCallHost({ company, userId }: { company: string;
   useEffect(() => {
     roomOpen.current = !!connection;
   }, [connection]);
+  const openAsk = useRef(consentAsk);
+  useEffect(() => {
+    openAsk.current = consentAsk;
+  }, [consentAsk]);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
+      // Leaving the workspace answers nothing and leaves nothing waiting.
+      openAsk.current?.resolve('dismissed');
     };
   }, []);
   useEffect(() => {
@@ -229,7 +238,8 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     };
   }, [company, userId, inRoom, roomConversation]);
 
-  const ringingId = ring?.id;
+  // An answered call waiting for consent no longer rings.
+  const ringingId = consentAsk ? undefined : ring?.id;
   useEffect(() => {
     if (!ringingId) return;
     return startRingtone();
@@ -271,7 +281,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
           recordings,
           invitation.id,
           (view) =>
-            new Promise<ConsentAnswer>((resolve) => setConsentAsk({ callId: invitation.id, view, resolve })),
+            new Promise<ConsentAnswer>((resolve) => setConsentAsk({ callId: invitation.id, invitation, view, resolve })),
         );
         if (!alive.current) return;
         handled.current.add(invitation.id);

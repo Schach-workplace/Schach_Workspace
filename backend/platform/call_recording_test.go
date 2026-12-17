@@ -33,6 +33,23 @@ type fakeRecordingEgress struct {
 	startErr  error
 	// loseAnswer starts the egress but reports an error, once.
 	loseAnswer bool
+	// onStart runs inside Start, before the provider answers; findErr and
+	// down are provider outages.
+	onStart func()
+	findErr error
+	down    bool
+	// startedAt and endedAt are the recorder's times of the output file;
+	// extra are further egresses Find reports for every recording.
+	startedAt, endedAt time.Time
+	extra              []string
+}
+
+var errFakeEgressDown = errors.New("recorder unreachable")
+
+func (f *fakeRecordingEgress) setDown(down bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.down = down
 }
 
 func newFakeRecordingEgress() *fakeRecordingEgress {
@@ -41,7 +58,16 @@ func newFakeRecordingEgress() *fakeRecordingEgress {
 
 func (f *fakeRecordingEgress) Start(_ context.Context, request RecordingEgressRequest) (string, error) {
 	f.mu.Lock()
+	if hook := f.onStart; hook != nil {
+		f.onStart = nil
+		f.mu.Unlock()
+		hook()
+		f.mu.Lock()
+	}
 	defer f.mu.Unlock()
+	if f.down {
+		return "", errFakeEgressDown
+	}
 	if f.startErr != nil {
 		return "", f.startErr
 	}
@@ -55,22 +81,34 @@ func (f *fakeRecordingEgress) Start(_ context.Context, request RecordingEgressRe
 	return id, nil
 }
 
-func (f *fakeRecordingEgress) Find(_ context.Context, request RecordingEgressRequest) (string, error) {
+func (f *fakeRecordingEgress) Find(_ context.Context, request RecordingEgressRequest) ([]RecordingEgressMatch, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if _, ok := f.status["EG_"+request.RecordingID]; ok {
-		return "EG_" + request.RecordingID, nil
+	if f.down {
+		return nil, errFakeEgressDown
 	}
-	return "", nil
+	if f.findErr != nil {
+		return nil, f.findErr
+	}
+	var out []RecordingEgressMatch
+	for _, id := range append([]string{"EG_" + request.RecordingID}, f.extra...) {
+		if st, ok := f.status[id]; ok {
+			out = append(out, RecordingEgressMatch{ID: id, State: st.State})
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeRecordingEgress) Stop(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.down {
+		return errFakeEgressDown
+	}
 	f.stopped = append(f.stopped, id)
 	name := id[len("EG_"):] + ".mp4"
 	if st := f.status[id]; st.State == egressActive {
-		f.status[id] = RecordingEgressStatus{State: egressComplete, Output: name, Size: int64(len(f.outputs[name]))}
+		f.status[id] = RecordingEgressStatus{State: egressComplete, Output: name, Size: int64(len(f.outputs[name])), StartedAt: f.startedAt, EndedAt: f.endedAt}
 	}
 	return nil
 }
@@ -78,6 +116,9 @@ func (f *fakeRecordingEgress) Stop(_ context.Context, id string) error {
 func (f *fakeRecordingEgress) Status(_ context.Context, id string) (RecordingEgressStatus, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.down {
+		return RecordingEgressStatus{}, errFakeEgressDown
+	}
 	st, ok := f.status[id]
 	if !ok {
 		return RecordingEgressStatus{State: egressMissing}, nil
@@ -451,19 +492,6 @@ func TestRecordingWithdrawalStopsCapture(t *testing.T) {
 	if rec := f.rec(id); rec.Reason != "consent_withdrawn" {
 		t.Fatalf("%+v", rec)
 	}
-	// The withdrawing person loses playback of what was captured.
-	f.egress.mu.Lock()
-	f.egress.outputs[id+".mp4"] = fakeMP4("before withdrawal")
-	f.egress.status["EG_"+id] = RecordingEgressStatus{State: egressComplete, Output: id + ".mp4", Size: int64(len(fakeMP4("before withdrawal")))}
-	f.egress.mu.Unlock()
-	f.reconcile()
-	f.jobs()
-	if rec := f.rec(id); rec.State != recordingReady {
-		t.Fatalf("%+v", rec)
-	}
-	if st, _, _ := req(t, f.s, "GET", f.root+"/recordings/"+id+"/play", nil, f.memberC); st != 404 {
-		t.Fatalf("withdrawn participant played: %d", st)
-	}
 }
 
 // Host-only start and stop; outsiders get the uniform 404.
@@ -539,7 +567,7 @@ func TestRecordingEgressCrashFailsExplicitly(t *testing.T) {
 	f.egress.mu.Lock()
 	delete(f.egress.status, "EG_"+id)
 	f.egress.mu.Unlock()
-	f.reconcile()
+	f.settle()
 	rec := f.rec(id)
 	if rec.State != recordingFailed || rec.Reason != "egress_failed" {
 		t.Fatalf("%+v", rec)
@@ -670,6 +698,12 @@ func TestRecordingEgressWebhook(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"event": "egress_ended", "id": "EV_egress_" + id, "createdAt": "1", "egressInfo": map[string]any{
 		"egressId": "EG_" + id, "status": "EGRESS_COMPLETE", "fileResults": []map[string]any{{"filename": "/out/" + id + ".mp4", "size": strconv.Itoa(len(content))}}}})
 	deliverLiveKit(t, f.s, body)
+	// The output waits until the stop job confirmed that nothing runs.
+	if rec := f.rec(id); rec.State != recordingStopping || rec.Reason != "egress_complete" {
+		t.Fatalf("%+v", rec)
+	}
+	f.jobs()
+	f.reconcile()
 	if rec := f.rec(id); rec.State != recordingProcessing || rec.EgressOutput != id+".mp4" {
 		t.Fatalf("%+v", rec)
 	}
@@ -690,6 +724,13 @@ func TestRecordingStartJobDeadLetters(t *testing.T) {
 		f.s.db.Model(&ConnectCallRecordingJob{}).Where("recording_id=?", id).Update("lease_until", nil)
 		f.jobs()
 	}
+	if rec := f.rec(id); rec.State != recordingStopping {
+		t.Fatalf("a start that gave up must be stopped first: %+v", rec)
+	}
+	f.egress.mu.Lock()
+	f.egress.startErr = nil
+	f.egress.mu.Unlock()
+	f.settle()
 	rec := f.rec(id)
 	if rec.State != recordingFailed || rec.Reason != "egress_failed" {
 		t.Fatalf("%+v", rec)
@@ -742,7 +783,7 @@ func TestMigration96MirrorsAndCoversModels(t *testing.T) {
 		}
 	}
 	s, _ := testServer(t)
-	for _, model := range []any{&ConnectCallRecording{}, &ConnectCallRecordingConsent{}, &ConnectCallRecordingTransition{}, &ConnectCallRecordingJob{}} {
+	for _, model := range []any{&ConnectCallRecording{}, &ConnectCallRecordingConsent{}, &ConnectCallRecordingTransition{}, &ConnectCallRecordingJob{}, &ConnectCallStrayEgress{}} {
 		statement := &gorm.Statement{DB: s.db}
 		if e := statement.Parse(model); e != nil {
 			t.Fatal(e)
@@ -911,7 +952,7 @@ func TestLiveKitRecordingEgressContract(t *testing.T) {
 		case "/twirp/livekit.Egress/StartRoomCompositeEgress":
 			_, _ = w.Write([]byte(`{"egress_id":"EG_1","status":"EGRESS_STARTING"}`))
 		case "/twirp/livekit.Egress/ListEgress":
-			_, _ = w.Write([]byte(`{"items":[{"egress_id":"EG_1","status":"EGRESS_COMPLETE","file_results":[{"filename":"/out/` + recording + `.mp4","size":"42"}]}]}`))
+			_, _ = w.Write([]byte(`{"items":[{"egress_id":"EG_1","status":"EGRESS_COMPLETE","file_results":[{"filename":"/out/` + recording + `.mp4","size":"42","started_at":"1766000000000000001","endedAt":"1766000042000000001"}]}]}`))
 		default:
 			_, _ = w.Write([]byte(`{}`))
 		}
@@ -927,10 +968,10 @@ func TestLiveKitRecordingEgressContract(t *testing.T) {
 	if start["room_name"] != "room_1" || start["audio_only"] != true || output["filepath"] != "/out/"+recording+".mp4" {
 		t.Fatalf("%v", start)
 	}
-	if id, e := l.Find(t.Context(), request); e != nil || id != "EG_1" {
-		t.Fatal(id, e)
+	if found, e := l.Find(t.Context(), request); e != nil || len(found) != 1 || found[0] != (RecordingEgressMatch{ID: "EG_1", State: egressComplete}) {
+		t.Fatal(found, e)
 	}
-	if st, e := l.Status(t.Context(), "EG_1"); e != nil || st != (RecordingEgressStatus{State: egressComplete, Output: recording + ".mp4", Size: 42}) {
+	if st, e := l.Status(t.Context(), "EG_1"); e != nil || st != (RecordingEgressStatus{State: egressComplete, Output: recording + ".mp4", Size: 42, StartedAt: time.Unix(0, 1766000000000000001).UTC(), EndedAt: time.Unix(0, 1766000042000000001).UTC()}) {
 		t.Fatal(st, e)
 	}
 	if st, e := l.Status(t.Context(), "EG_other"); e != nil || st.State != egressMissing {
@@ -946,9 +987,9 @@ func TestLiveKitRecordingEgressContract(t *testing.T) {
 
 // Recording configuration is off by default and refuses partial setups.
 func TestRecordingConfiguration(t *testing.T) {
-	base := Options{LiveKitURL: "http://livekit:7880", LiveKitAPIKey: testLiveKitKey, LiveKitAPISecret: testLiveKitSecret}
+	base := Options{LiveKitURL: "http://livekit:7880", LiveKitAPIKey: testLiveKitKey, LiveKitAPISecret: testLiveKitSecret, MediaStore: smallObjects{}, MediaScanner: cleanTestScanner{}}
 	set := func(t *testing.T, env map[string]string) (Options, error) {
-		for _, name := range []string{"RECORDING_EGRESS", "RECORDING_STAGING_ROOT", "RECORDING_EGRESS_OUTPUT_DIR", "RECORDING_COMPANY_IDS", "RECORDING_RETENTION_DAYS", "RECORDING_MAX_BYTES"} {
+		for _, name := range []string{"RECORDING_EGRESS", "RECORDING_STAGING_ROOT", "RECORDING_EGRESS_OUTPUT_DIR", "RECORDING_COMPANY_IDS", "RECORDING_RETENTION_DAYS", "RECORDING_MAX_BYTES", "RECORDING_KEEP_PART_BEFORE_WITHDRAWAL"} {
 			t.Setenv(name, env[name])
 		}
 		o := base
@@ -972,12 +1013,22 @@ func TestRecordingConfiguration(t *testing.T) {
 			}
 		})
 	}
+	t.Run("no scanner", func(t *testing.T) {
+		t.Setenv("RECORDING_EGRESS", "livekit")
+		t.Setenv("RECORDING_STAGING_ROOT", root)
+		t.Setenv("RECORDING_COMPANY_IDS", "*")
+		o := base
+		o.MediaScanner = nil
+		if e := configureRecording(&o); e == nil {
+			t.Fatal("accepted without a scanner")
+		}
+	})
 	t.Run("livekit", func(t *testing.T) {
 		t.Setenv("RECORDING_EGRESS", "livekit")
 		t.Setenv("RECORDING_STAGING_ROOT", root)
 		t.Setenv("RECORDING_COMPANY_IDS", "cmp_1, cmp_2")
 		o := base
-		if e := configureRecording(&o); e != nil || o.RecordingEgress == nil || len(o.RecordingCompanies) != 2 {
+		if e := configureRecording(&o); e != nil || o.RecordingEgress == nil || len(o.RecordingCompanies) != 2 || o.RecordingKeepPart {
 			t.Fatal(o.RecordingCompanies, e)
 		}
 	})

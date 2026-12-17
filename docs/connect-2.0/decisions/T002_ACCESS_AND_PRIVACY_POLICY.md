@@ -27,11 +27,12 @@ Everything not explicitly allowed below is denied.
 
 ## T002.03 — Recording and caption consent and retention
 
-- Recording and captions are **off by default**. Only the meeting host or a company admin can start them.
+- Recording and captions are **off by default**. Only the meeting host or a company admin can start them. For recordings, the admin must be in the call, and the same people can stop them (confirmed by the product owner, 2026-12-17).
 - Every participant sees a persistent banner and must acknowledge before their media is captured; late joiners acknowledge on entry. Declining leaves the participant connected without being recorded only where the provider supports it; otherwise they may leave.
+- **Withdrawal of consent stops the recording.** The part recorded before that moment is kept only if the system can prove where it ends; otherwise everything is deleted (confirmed by the product owner, 2026-12-17). The kept part ends at least 2 seconds before the withdrawal reached the server. Everything after it is deleted, not hidden. Until a lab run with the real recorder confirms the timing, keeping a part is switched off and everything is deleted. If someone was recorded who never agreed, everything is deleted.
 - Recordings and caption transcripts are **retained for 90 days**, then deleted automatically, unless a company admin places an audited retention hold.
-- Access: meeting participants from the company and admins; never guests.
-- **Explicit denies:** no recording without consent events; no silent start; consent change stops recording fail-closed; no access after deletion or after the viewer loses company access.
+- Access (confirmed by the product owner, 2026-12-17): the host, the company's people who were in the call, and company admins for any meeting in their own company, also ones they did not attend. Every playback by an admin is audited, and the recordings list says that admins have access. Losing the admin role ends access at the next check, also while a recording plays. Never guests, never other companies.
+- **Explicit denies:** no recording without consent events; no silent start; nobody starts a recording from outside the call; consent change stops recording fail-closed; no access after deletion or after the viewer loses company access.
 
 ## T002.04 — Do-not-disturb, device takeover and read receipts
 

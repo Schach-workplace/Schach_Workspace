@@ -85,10 +85,18 @@ type Options struct {
 	RecordingRetentionDays int
 	RecordingConsentWindow time.Duration
 	RecordingMaxBytes      int64
-	AllowedOrigins         []string
-	TrustedProxies         []netip.Prefix
-	SecureCookies          bool
-	SessionHours           int
+	// RecordingKeepPart keeps the part of a recording before a withdrawal
+	// when its end is proven. Off (the default) discards all of it: how a
+	// real recorder stamps its files has not been verified in the lab yet.
+	RecordingKeepPart bool
+	// RecordingTrimmer cuts the part after a withdrawal in the private
+	// RecordingWorkDir; nil: such a recording is discarded in full.
+	RecordingTrimmer RecordingTrimmer
+	RecordingWorkDir string
+	AllowedOrigins   []string
+	TrustedProxies   []netip.Prefix
+	SecureCookies    bool
+	SessionHours     int
 	// Mailer sends queued email; nil disables password reset by email.
 	Mailer Mailer
 	// PublicBaseURL is the browser address used in emailed links.
@@ -248,7 +256,7 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 	// T044: call recordings, consent decisions, transition audit and jobs (migration 96).
-	if err := db.AutoMigrate(&ConnectCallRecording{}, &ConnectCallRecordingConsent{}, &ConnectCallRecordingTransition{}, &ConnectCallRecordingJob{}); err != nil {
+	if err := db.AutoMigrate(&ConnectCallRecording{}, &ConnectCallRecordingConsent{}, &ConnectCallRecordingTransition{}, &ConnectCallRecordingJob{}, &ConnectCallStrayEgress{}); err != nil {
 		return err
 	}
 	for _, index := range []string{

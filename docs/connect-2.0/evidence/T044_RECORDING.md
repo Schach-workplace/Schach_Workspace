@@ -4,6 +4,8 @@ Branch `c2/t044`, based on `c835eb4`. Migration 96 (to be renumbered at merge).
 Code: `backend/platform/call_recording.go` (state, consent, access, routes),
 `call_recording_jobs.go` (jobs, reconciler, retention, webhook),
 `call_recording_egress.go` (recorder interface, LiveKit adapter, settings),
+`call_recording_policy.go` (who may record and play, what is kept, guests),
+`call_recording_trim.go` (cutting at a withdrawal), `call_recording_strays.go` (unsupervised recorders),
 `shared/communication/callRecording.ts`, and the web and mobile recording UI.
 
 Everything below was tested with a **fake recorder**. No real LiveKit Egress,
@@ -14,9 +16,9 @@ device, S3 bucket or ClamAV run has been done for this task (see Pending lab).
 | State | Meaning | Next |
 |---|---|---|
 | `consent_pending` | The host asked. Nothing is captured. | `requested`, `failed` |
-| `requested` | Everyone consented; the recorder start is queued. | `recording`, `stopping`, `processing`, `failed` |
-| `recording` | The recorder runs. | `stopping`, `processing`, `failed` |
-| `stopping` | The recorder stop is queued or the file is being finished. | `processing`, `failed` |
+| `requested` | Everyone consented; the recorder start is queued. | `recording`, `stopping`, `failed` |
+| `recording` | The recorder runs. | `stopping` |
+| `stopping` | The recorder is being stopped. This state ends only when the recorder confirmed that nothing of this recording runs. | `processing`, `failed` |
 | `processing` | The file is being verified, scanned and stored. | `ready`, `failed` |
 | `ready` | Stored and playable. | `expired`, `deleted` |
 | `failed`, `expired`, `deleted` | Terminal. Nothing is playable and the bytes are removed. | `failed` may be `deleted` |
@@ -27,37 +29,61 @@ device, S3 bucket or ClamAV run has been done for this task (see Pending lab).
   - `start` and `ingest` give up after 10 attempts, and the recording becomes `failed`.
   - `stop` and `discard` never give up.
   - Start/stop and storage run in separate workers, so storing a large file cannot delay a stop.
-- If the answer to a start is lost, the next attempt asks the recorder for the existing egress and adopts it. A stop does the same, so no capture is left running unnoticed.
+- If the answer to a start is lost, the next attempt adopts the recorder it finds. A stop ends every recorder it finds for the recording and is done only when each is confirmed ended.
+- The join gate holds until then. A recorder that goes missing, fails or never answered its start goes through `stopping` like any other.
+- A recorder in one of our rooms that no recording supervises (seen through a signed webhook) is stopped too, and nobody joins that call until it has ended.
 - The reconciler runs every 5 seconds. It handles consent timeouts (2 minutes), ended calls, hosts who lost the right to record, missing consent, missing jobs and the recorder's reported status. Signed `egress_*` webhooks settle the state sooner.
-- Recording is off unless `RECORDING_EGRESS=livekit` is set with complete settings, and it works only for companies in `RECORDING_COMPANY_IDS`. Otherwise a start answers 503 `recording_unavailable`.
+- Recording is off unless `RECORDING_EGRESS=livekit` is set with complete settings, with a media store and a scanner, and it works only for companies in `RECORDING_COMPANY_IDS`. Otherwise a start answers 503 `recording_unavailable`.
 
 ## Consent model
 
 The stricter option was chosen: recording is blocked, not edited around, when someone does not consent.
 
-- The host's own request counts as the host's consent.
+- The request counts as the consent of the person who made it.
 - Everyone whose device is connected to media must consent before capture starts.
 - A person who dropped out without leaving on purpose still counts for 30 seconds, because the provider may hold their connection that long.
-- A decline by a connected person while the request waits fails it. A decline later (withdrawal) stops the recording.
+- A decline by a connected person while the request waits fails it. A decline later (withdrawal) stops the recording, also when the person has left the call by then.
 - While a recording is pending or running, a person who has not consented gets no join token (409 `recording_consent_required`), and the transport refuses the connection. This covers late joiners and reconnects.
 - A late joiner who declines stays out; the recording continues. They are asked again if they try to join again.
 - Each decision is stored with a version and audited with its before and after values.
 
 Everyone is told in four ways: the `call_recording_changed` realtime event, a `recording` field on the call and the join token, a status route, and an ordinary room message for older clients. An older client cannot consent, so it can never be recorded: if it is in the call the request times out, and it cannot join while a recording is active.
 
+## What is kept after a withdrawal
+
+Product owner decision, 2026-12-17: the part before the withdrawal is kept only if the system can prove where it ends; otherwise nothing is kept. `recordingPublication` holds the rule, and every change of state goes through it. The database refuses a `ready` recording with a withdrawal and no cut time.
+
+**Off by default.** `RECORDING_KEEP_PART_BEFORE_WITHDRAWAL` must be `true` for anything to be kept; until then a withdrawal deletes the whole recording. The cut is implemented and tested on generated media, but how a real recorder stamps its files has not been checked. Turn it on only after that lab check.
+
+When it is on, the cut is a verified trim of the finished file:
+
+1. The withdrawal time is when the request reached the server, before any waiting.
+2. The time of the file's first moment is taken as the **latest** of three observations: when this server first saw the recorder running, the recorder's own start time of the file, and its end time minus the length measured in the file. An error in one of them can only shorten the kept part.
+3. The kept part ends at the withdrawal minus 2 seconds (`recordingCutMargin`), and minus any time missing from the file.
+4. `ffmpeg` copies the packets before that point into a new file. `ffprobe` then measures the last packet of the new file; if it ends after the cut, nothing is kept.
+5. Size, length, hash and scan are computed on the new file. The full file and all working copies are deleted.
+
+Everything is discarded when a time is missing, the clocks disagree by more than 1 second, the file's length does not match its time span, the person withdrew while the recorder was starting, the recorder ran on for more than a minute after the withdrawal, the trim fails, or `ffmpeg` is not installed. Someone recorded who never agreed (`consent_missing`) always discards everything.
+
+The room gets a plain message about what was kept, the call screen says why, and the audit holds the withdrawal time, the cut time and the outcome. The person who withdrew cannot play the kept part.
+
 ## Access model
 
-- Only the host may start or stop, through `meetingCanRecord`. Until T039 that is the meeting organizer, or the person who started the call when there is no meeting.
-- Playing or listing a recording requires all of these, checked on every request (range requests too) and every second while bytes stream:
-  - a valid session and current access to the room;
-  - the recording is inside the reader's room history window;
-  - the reader is the host, or consented **and** was really connected to the call;
-  - the recording is `ready` and not past its expiry.
-- Any failed check is a 404. Each playback start is audited; without the audit row nothing is served.
-- There is no public or presigned URL.
-- Only the host may delete a recording early.
+Who may record (`recordingMayControl`) and play (`recordingReader`), confirmed by the product owner on 2026-12-17:
 
-**Stricter than T002.03 in two places.** T002 also lets company admins start recordings and play them. This task's dispatch says host-only, and playback here is for participants only. The admin retention hold in T002.03 is not built (T051).
+- **Start and stop:** the host, or a company admin (founder, CEO or admin role) who is connected to the call. The host is the meeting organizer, or the person who started the call when there is no meeting (T039 replaces this).
+- **Play and list:**
+  - the host, and people who consented and were really connected, with current access to the room and only within their room history window;
+  - company admins, for every recording of their own company. They do not need access to the room.
+- Every check runs again for each request, ranges included, and every second while bytes stream. Losing the admin role ends a running playback.
+- Any failed check is a 404. Every playback request is audited, with a separate action when admin access was used; without the audit row nothing is served.
+- There is no public or presigned URL. Only the person who asked for a recording may delete it early.
+- Each admin right is one switch: `companyAdminsMayRecord` and `companyAdminsMayPlayRecordings`.
+- The consent sheet and both lists say that company admins can play recordings.
+
+Guests and recordings exclude each other until guest consent is built: nothing is recorded while a guest is, or was in the last 30 seconds, in the call.
+
+The admin retention hold in T002.03 is not built (T051).
 
 ## Storage and retention
 
@@ -71,38 +97,14 @@ Recordings expire 90 days after they are ready. The setting can shorten this but
 |---|---|---|
 | `recording_start` | `call_join` | The actor hosts its own call; needs the room's call right. |
 | `recording_state` | `call_join` | Same rule as reading the call. |
-| `recording_play` | `media` | A read inside the reader's history window. Play and list must agree. |
+| `recording_admin_start` | `call_join`, admins only | A company admin who is in a call they do not host. |
+| `recording_play` | `media`, plus company admins | Admins keep access while their session, account and role hold, whatever happens to the room. Play and list must agree. |
 
-A 200 answer with the wrong content is an error, not a deny. The cross-tenant column also probes nine recording requests under both company paths; each must be 404.
+A 200 answer with the wrong content is an error, not a deny. The cross-tenant column also probes ten recording requests under both company paths; each must be 404.
 
 ## Tests and results
 
-Run on commit `2d417d8` (only documentation changed afterwards).
-
-| Run | Result |
-|---|---|
-| `go vet ./...` | Clean |
-| `go test -short ./...` (SQLite) | One failure, `TestIntelligenceVoiceBoundsAndCleanup`, the known ffmpeg case |
-| `TestRevocationMatrix` without `-short`, SQLite | Pass, 52 rows |
-| `TestRevocationMatrix` without `-short`, PostgreSQL 18 | Pass, 52 rows |
-| Recording, call lifecycle and migration tests, PostgreSQL 18 | Pass, including migration 96 down, up, down, up |
-| Web: `tsc`, vitest | Clean, 1156 passed |
-| Mobile: `tsc`, vitest | Clean, 1260 passed |
-
-In the matrix, `recording_start` and `recording_state` allow 19 rows and deny 33, `recording_play` allows 26 and denies 26, and `cross_tenant` denies all 52.
-
-| Requirement | Test |
-|---|---|
-| QA-044-01, E023 steps 1 and 3: consent, stop, play the exact bytes | `TestRecordingConsentedArtifactIsPlayableFromProtectedStorage` |
-| QA-044-02: consent refused | `TestRecordingDeclineBlocksCapture` |
-| QA-044-02: withdrawal | `TestRecordingWithdrawalStopsCapture`, `TestRecordingWithdrawalBeforeStartNeverCaptures` |
-| QA-044-02: late arrival | `TestRecordingLateJoinerMustConsentBeforeMedia`, `TestRecordingGatesTheTransportJoin` |
-| QA-044-02, E023 step 4: unauthorized playback | `TestRecordingConsentWithoutJoiningGivesNoPlayback`, `TestRecordingPlaybackStopsWhenAccessEnds`, the matrix |
-| QA-044-02, E023 step 5: recorder killed | `TestRecordingEgressCrashFailsExplicitly` (fake recorder) |
-| E023 step 4: expired artifact | `TestRecordingRetentionDeletesArtifact` |
-| No orphaned capture | `TestRecordingLostStartAnswerLeavesNoOrphanCapture` |
-
-The QA and E2E cases themselves stay "Not run" until the lab run.
+RESULTS_PLACEHOLDER
 
 ## Pending lab
 
@@ -110,4 +112,6 @@ The QA and E2E cases themselves stay "Not run" until the lab run.
 - Correct audio and video in the recorded file, checked by a person.
 - Consent, banner and playback on real browsers, iOS and Android.
 - Storage in a real S3 bucket, and a real ClamAV scan of a recording-sized file. ClamAV refuses streams above its `StreamMaxLength`; such recordings end as `failed`.
+- The recorder's real file times, and the 2 second margin, against a visible clock in the recorded picture.
+- The `recording` compose profile on a real host, including write access of the recorder to the shared volume. Only the compose files were validated.
 - The guest page: guests do not exist on this branch.

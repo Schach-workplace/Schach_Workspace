@@ -2,7 +2,7 @@
 import { act, createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import Calls, {
+import Calls, { startNativeChatCall,
   ActiveCall,
   callScope,
   connectNativeCall,
@@ -1136,4 +1136,40 @@ it("stays out of a recorded call after a decline and says why (T044)", async () 
   expect(env.requests.filter((r) => r.path.endsWith("/token"))).toHaveLength(1);
   expect(env.w.setCall).not.toHaveBeenCalled();
   expect(env.w.setError).toHaveBeenCalledWith(expect.stringMatching(/cannot join this call while it is being recorded/));
+});
+
+// Fix round 1 (I2): the socket is open, but the hint never arrives.
+it("re-reads the recording without any hint, so capture always shows (T044)", async () => {
+  vi.useFakeTimers();
+  try {
+    let status: any = { recording: recordingView({ requestedBy: "v" }), canRecord: false, available: true };
+    env.respond = (path) => (path.endsWith("/recording") ? status : {});
+    workspace({ call: recordingCall(status.recording) });
+    await render(createElement(ActiveCall));
+    expect(container.textContent).toContain("Recording requested");
+    status = { ...status, recording: recordingView({ state: "recording", capturing: true, requestedBy: "v" }) };
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    expect(container.textContent).toContain("This call is being recorded");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Fix round 1 (I4): a call started from a chat asks like every other join.
+it("passes the consent prompt on when a call is started from a chat (T044)", async () => {
+  let consented = false;
+  env.respond = (path, method) => {
+    if (path.endsWith("/conversations/a/calls")) return { id: "call-1" };
+    if (path.endsWith("/token")) {
+      if (!consented) throw Object.assign(new Error("Consent first."), { status: 409, code: "recording_consent_required" });
+      return { token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 } };
+    }
+    if (path.endsWith("/recording")) return { recording: recordingView({ state: "recording", myConsent: "pending" }) };
+    if (path.endsWith("/consent") && method === "POST") consented = true;
+    return {};
+  };
+  const ask = vi.fn(async () => "granted" as const);
+  const connection = await startNativeChatCall("c", "a", "d", "audio", "key", () => true, ask);
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(connection.token).toBe("t");
 });

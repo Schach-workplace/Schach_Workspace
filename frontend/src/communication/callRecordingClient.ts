@@ -61,6 +61,12 @@ export function recordingApi(company: string) {
       const rows = Array.isArray(value?.recordings) ? value.recordings : [];
       return rows.map(readRecording).filter((row): row is CallRecordingView => !!row);
     },
+    /** Company admins: every recording of the company. */
+    listCompany: async () => {
+      const value = await request<{ recordings?: unknown }>(route(recordingPaths.companyList(company)));
+      const rows = Array.isArray(value?.recordings) ? value.recordings : [];
+      return rows.map(readRecording).filter((row): row is CallRecordingView => !!row);
+    },
     remove: async (recordingId: string) =>
       readResult(await request(route(recordingPaths.remove(company, recordingId)), { method: 'DELETE' })),
     /** Same-origin, cookie-authorized media source; never a public URL. */
@@ -120,9 +126,11 @@ export async function joinWithRecordingConsent<T>(
 
 const actionText: Record<string, string> = {
   recording_unavailable: 'Recording is not available on this server.',
-  forbidden: 'Only the host can record this call.',
+  forbidden: 'Only the host, or a company admin who is in the call, can record it.',
+  recording_guests_present: 'A guest is in this call. It cannot be recorded while a guest takes part.',
+  recording_stopping: 'A recording of this call is being stopped. Try again in a moment.',
   recording_active: 'A recording is already running.',
-  recording_host_absent: 'The host must be in the call to record it.',
+  recording_host_absent: 'Join the call before you record it.',
   recording_not_active: 'No recording is running.',
   call_ended: 'The call has ended.',
   not_found: 'This recording is no longer available.',

@@ -1,3 +1,5 @@
+DROP INDEX connect_call_stray_egresses_call;
+DROP TABLE connect_call_stray_egresses;
 DROP INDEX connect_call_recording_jobs_due;
 DROP TABLE connect_call_recording_jobs;
 DROP INDEX connect_call_recording_transitions_recording;
