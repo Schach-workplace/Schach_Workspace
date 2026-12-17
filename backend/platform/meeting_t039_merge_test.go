@@ -220,6 +220,7 @@ func TestMeetingRemovedAdminGainsNothingAsOrganizer(t *testing.T) {
 		t.Fatalf("peer waits %d %v", st, b)
 	}
 	f.must(f.ownerC, "remove", member(f.alice))
+	_, linkID := f.issue(nil)
 	financeOK(t, f.s, "POST", f.root+"/conversations/"+f.room+"/leave", map[string]any{"transferTo": f.peer}, f.ownerC)
 	var m ConnectMeeting
 	f.s.db.First(&m, "id=?", f.meeting)
@@ -235,6 +236,14 @@ func TestMeetingRemovedAdminGainsNothingAsOrganizer(t *testing.T) {
 	}
 	if st, b, _ := req(t, f.s, "POST", f.linksPath(), map[string]any{"occurrenceId": f.occurrence, "maxUses": 1}, f.aliceC); st == 200 || st == 201 {
 		t.Errorf("removed organizer issues a guest link for the occurrence: %d %v", st, b)
+	}
+	// Product owner (2026-12-17): the removed organizer still sees and
+	// revokes the occurrence's links, which only takes access away.
+	if st, b, _ := req(t, f.s, "GET", f.linksPath()+"?occurrenceId="+f.occurrence, nil, f.aliceC); st != 200 {
+		t.Errorf("removed organizer cannot list the links: %d %v", st, b)
+	}
+	if st, b, _ := req(t, f.s, "POST", f.linksPath()+"/"+linkID+"/revoke", map[string]any{}, f.aliceC); st != 200 {
+		t.Errorf("removed organizer cannot revoke a link: %d %v", st, b)
 	}
 	// The co-host still decides.
 	if st, b := f.decide(f.entryOf(f.peer).ID, "admit", f.bobC); st != 200 {
@@ -355,4 +364,27 @@ func TestMeetingEndForAllEndsGuestsAndLinks(t *testing.T) {
 	if st := f.redeemStatus(token, "Late Larry"); st == 200 {
 		t.Fatal("a link redeemed after end for everyone")
 	}
+}
+
+// Product owner (2026-12-17): only the host acts on a co-host. A co-host
+// cannot mute or stop the camera or screen share of another co-host; the
+// host can, and a co-host still can for ordinary participants.
+func TestMeetingCohostCannotModerateAnotherCohost(t *testing.T) {
+	f := newModerationFixture(t)
+	f.join(f.aliceC)
+	f.join(f.bobC)
+	f.guestFixture.join(f.peerC)
+	if st, b := f.decide(f.entryOf(f.peer).ID, "admit", f.ownerC); st != 200 {
+		t.Fatalf("admit peer %d %v", st, b)
+	}
+	f.join(f.peerC)
+	f.must(f.ownerC, "promote_cohost", member(f.alice))
+	f.must(f.ownerC, "promote_cohost", member(f.bob))
+	for _, action := range []string{"mute", "stop_video", "stop_share"} {
+		if st, b := f.moderate(f.aliceC, action, member(f.bob)); st != 403 || errorCode(b) != "host_only" {
+			t.Errorf("a co-host may %s another co-host: %d %v", action, st, b)
+		}
+	}
+	f.must(f.ownerC, "mute", member(f.bob))
+	f.must(f.aliceC, "mute", member(f.peer))
 }

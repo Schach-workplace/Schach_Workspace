@@ -1202,8 +1202,11 @@ func (s *Server) postMeetingModeration(w http.ResponseWriter, r *http.Request) e
 		if t.id == a.UserID && in(input.Action, "remove", "transfer_host", "promote_cohost", "readmit") {
 			return invalid("Choose someone else.")
 		}
-		if t.role == meetingRoleCohost && x.role != meetingRoleHost && input.Action == "remove" {
-			return moderationDenied("host_only", "Only the host can remove a co-host.")
+		// Only the host acts on a co-host (product owner, 2026-12-17): a
+		// co-host cannot remove, mute or stop the camera or screen share of
+		// another co-host.
+		if t.role == meetingRoleCohost && x.role != meetingRoleHost && t.id != a.UserID && in(input.Action, "remove", "mute", "request_unmute", "stop_video", "stop_share", "allow_share") {
+			return moderationDenied("host_only", "Only the host can do this to a co-host.")
 		}
 		if e := s.runModeration(x, input, t); e != nil {
 			return e

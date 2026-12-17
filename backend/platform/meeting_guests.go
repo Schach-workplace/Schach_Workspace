@@ -533,6 +533,18 @@ func requireMeetingOrganizer(a *conversationScope, m ConnectMeeting) error {
 // of the link's occurrence (T039; controller decision: not co-hosts). o is
 // nil when no single occurrence is named (then only the organizer).
 func requireGuestLinkHost(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o *ConnectMeetingOccurrence) error {
+	return requireGuestLinkAuthority(tx, a, m, o, true)
+}
+
+// requireGuestLinkReader is requireGuestLinkHost for listing and revoking:
+// an organizer removed from the occurrence may still see and revoke its
+// links (product owner, 2026-12-17), which only takes access away, but
+// never issues one.
+func requireGuestLinkReader(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o *ConnectMeetingOccurrence) error {
+	return requireGuestLinkAuthority(tx, a, m, o, false)
+}
+
+func requireGuestLinkAuthority(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o *ConnectMeetingOccurrence, issuing bool) error {
 	organizer := requireMeetingOrganizer(a, m) == nil
 	if o == nil || o.ID == "" {
 		if organizer {
@@ -546,11 +558,11 @@ func requireGuestLinkHost(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o
 	if e != nil {
 		return e
 	}
+	if organizer && (!p.Removed || !issuing) {
+		return nil
+	}
 	if p.Removed {
 		return denied()
-	}
-	if organizer {
-		return nil
 	}
 	role, e := meetingRoleInOccurrence(tx, a, m, *o)
 	if e != nil {
@@ -708,7 +720,7 @@ func (s *Server) listGuestLinks(w http.ResponseWriter, r *http.Request) error {
 		if a.previewOnly() {
 			return denied()
 		}
-		if e := requireGuestLinkHost(tx, a, current, named); e != nil {
+		if e := requireGuestLinkReader(tx, a, current, named); e != nil {
 			return e
 		}
 		q := tx.Where("company_id=? AND meeting_id=?", a.CompanyID, current.ID)
@@ -828,7 +840,7 @@ func (s *Server) revokeGuestLink(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		// T039: the organizer or the link occurrence's current host.
-		if e := requireGuestLinkHost(tx, a, current, &occurrence); e != nil {
+		if e := requireGuestLinkReader(tx, a, current, &occurrence); e != nil {
 			return e
 		}
 		if link.RevokedAt != nil {
