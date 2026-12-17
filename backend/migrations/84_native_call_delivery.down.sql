@@ -1,0 +1,3 @@
+DROP TABLE communication_call_push_cancels;
+ALTER TABLE communication_devices DROP CONSTRAINT communication_devices_call_delivery_check;
+ALTER TABLE communication_devices DROP COLUMN call_delivery;

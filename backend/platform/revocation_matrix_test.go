@@ -141,6 +141,8 @@ type matrixFixture struct {
 	server                      *httptest.Server
 	lk                          *matrixLiveKit
 	push                        *matrixPush
+	voip                        *fakeVoIP
+	voipDevice                  string
 	role                        string
 	cid, otherCID               string
 	owner, actor, peer, eve     string
@@ -171,6 +173,15 @@ type matrixFixture struct {
 	blocked      bool
 	transitioned time.Time
 	latency      map[string]time.Duration
+	// T034: a huddle the poster started in the target, joined by the actor.
+	huddle, huddleGrant string
+	huddleIdentity      string
+	huddleClaims        liveKitClaims
+	// T049: a task owned by the actor, linked to the secret (its primary
+	// action and exact source), pinned as a tab in the target, and created
+	// from an approved action item of the call.
+	workTask, tabID string
+	ownTabID        string
 }
 
 const matrixWord = "zirconledger"
@@ -220,9 +231,16 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		f.target, f.posterC = f.dm, f.peerC
 	}
 	root := "/api/companies/" + f.cid
-	f.device = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "android", "name": "Matrix actor", "pushProvider": "fcm", "pushToken": "matrix-actor-push"}, f.actorC)["id"].(string)
+	f.device = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "android", "name": "Matrix actor", "pushProvider": "fcm", "pushToken": "matrix-actor-push", "callDelivery": callDeliveryAndroidTelecom}, f.actorC)["id"].(string)
 	f.pushDevice = f.device
 	f.eveDevice = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "android", "name": "Matrix eve", "pushProvider": "fcm", "pushToken": "matrix-eve-push"}, f.eveC)["id"].(string)
+	// T031: the actor's iPhone under the original session, with a PushKit
+	// VoIP registration (no ordinary push token, so the push column is
+	// unaffected).
+	f.voip = &fakeVoIP{}
+	s.opts.VoIPSender = f.voip
+	f.voipDevice = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "ios", "name": "Matrix actor iPhone"}, f.actorC)["id"].(string)
+	financeOK(t, s, "PUT", "/api/devices/"+f.voipDevice+"/voip", map[string]any{"token": voipToken("ab"), "environment": "production"}, f.actorC)
 	f.word = matrixWord
 	f.media = []byte("matrix private attachment bytes")
 	f.mediaID = uploadCleanTestMedia(t, s, f.posterC, f.cid, f.target, "plan.txt", f.media)
@@ -286,6 +304,39 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	// which the actor manages (POST /invite, same check as PATCH).
 	f.ownMeeting = financeOK(t, s, "POST", root+"/meetings", map[string]any{"conversationId": f.target, "retryKey": "matrix-own-meeting", "title": "Matrix own", "kind": "one_time",
 		"timeZone": "UTC", "localStart": time.Now().UTC().Add(3 * time.Hour).Format(wallTimeLayout), "durationMinutes": 30, "reminderMinutes": -1}, f.actorC)["id"].(string)
+	// T034: the poster starts a huddle (it rings nobody) and the actor joins
+	// it on the same device; its grant must follow the call_grant rule.
+	f.huddle = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/huddle", map[string]any{}, f.posterC)["call"].(map[string]any)["id"].(string)
+	huddleToken := financeOK(t, s, "POST", root+"/calls/"+f.huddle+"/token", map[string]any{"deviceId": f.device, "lifecycleReports": true}, f.actorC)["token"].(string)
+	if f.huddleClaims, e = parseCallToken(huddleToken, testLiveKitSecret, testLiveKitKey); e != nil {
+		t.Fatal(e)
+	}
+	f.huddleIdentity = f.huddleClaims.Subject
+	var huddleGrant CommunicationCallGrant
+	if e := s.db.First(&huddleGrant, "call_id=? AND user_id=? AND active=?", f.huddle, f.actor, true).Error; e != nil {
+		t.Fatal(e)
+	}
+	f.huddleGrant = huddleGrant.ID
+	// T049: the actor's task and its links, written as rows (no events, so
+	// the socket and push probes see exactly what they saw before).
+	f.workTask = createTask(t, s, f.ownerC, f.cid, taskBody(f.actor))
+	f.tabID = newID("rtb")
+	// A second tab the actor pinned (on a second task of theirs), for the
+	// removal probe: its creator may remove it while they may post.
+	ownTask := createTask(t, s, f.ownerC, f.cid, taskBody(f.actor))
+	f.ownTabID = newID("rtb")
+	now := nowString()
+	for _, row := range []any{
+		&ConnectRoomTab{ID: f.tabID, CompanyID: f.cid, ConversationID: f.target, Kind: "task", TaskID: &f.workTask, CreatedBy: f.owner, CreatedAt: now},
+		&ConnectRoomTab{ID: f.ownTabID, CompanyID: f.cid, ConversationID: f.target, Kind: "task", TaskID: &ownTask, Position: 1, CreatedBy: f.actor, CreatedAt: now},
+		&CommunicationAction{CompanyID: f.cid, AnchorMessageID: f.secretID, ActionID: "primary", ConversationID: f.target, TaskID: f.workTask, CreatedBy: f.owner, CreatedAt: now},
+		&CommunicationWorkSource{CompanyID: f.cid, ConversationID: f.target, TaskID: f.workTask, MessageID: f.secretID, Revision: 1},
+		&CommunicationActionItemTask{CompanyID: f.cid, SourceHash: strings.Repeat("a", 64), CallID: f.call, ConversationID: f.target, TaskID: f.workTask, RequestHash: strings.Repeat("b", 64), ApprovedBy: f.owner, CreatedAt: now},
+	} {
+		if e := s.db.Create(row).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -587,6 +638,28 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return verdict(delivered)
 	}},
+	// T031: a call started after the transition rings the actor's iPhone
+	// through a VoIP push only while the actor may still join calls in the
+	// room and still receives its notifications, under the original session.
+	{"voip_ring", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/calls", map[string]any{"kind": "audio", "retryKey": "matrix-voip"}, f.posterC)
+		if st != 200 {
+			return probeDeny
+		}
+		call, _ := b["id"].(string)
+		if _, e := f.s.RunCallVoIPPush(f.t.Context(), time.Now()); e != nil {
+			f.t.Fatal(e)
+		}
+		rung := false
+		for _, push := range f.voip.pushes(f.voipDevice) {
+			if push.Type == "ring" && push.CallID == call {
+				rung = true
+			} else if push.Type == "ring" {
+				f.t.Errorf("VoIP ring for a call the actor had already answered: %+v", push)
+			}
+		}
+		return verdict(rung)
+	}},
 	// T026: opening a notification for the secret message. The deep link
 	// re-authorizes the room, the history window and the inbox row's company
 	// access and room epochs, so it is allowed only while the notification
@@ -646,6 +719,36 @@ var matrixSurfaces = []matrixSurface{
 			f.t.Errorf("RemoveParticipant not issued for the denied grant")
 		} else {
 			f.latency["rtc_eviction_pipeline"] = at.Sub(started)
+		}
+		return probeDeny
+	}},
+	// T034: the actor's huddle grant is a call grant like any other: it
+	// authorizes exactly when call_grant does, and a denied one is evicted
+	// (deactivated, participant left, RemoveParticipant issued).
+	{"huddle_grant", func(f *matrixFixture) string {
+		if e := f.s.authorizeCallGrant(f.t.Context(), f.huddleClaims, f.cid, f.huddle, false); e == nil {
+			return probeAllow
+		}
+		if _, e := f.s.RunCallRevocations(f.t.Context()); e != nil {
+			f.t.Errorf("call revocation sweep: %v", e)
+		}
+		var grant CommunicationCallGrant
+		if e := f.s.db.First(&grant, "id=?", f.huddleGrant).Error; e != nil || grant.Active {
+			f.t.Errorf("denied huddle grant still active: %v %v", grant.Active, e)
+		}
+		var p CommunicationCallParticipant
+		if e := f.s.db.First(&p, "call_id=? AND user_id=?", f.huddle, f.actor).Error; e == nil && in(p.State, liveParticipantStates...) {
+			var call CommunicationCall
+			f.s.db.First(&call, "id=?", f.huddle)
+			if call.State == "active" {
+				f.t.Errorf("denied huddle participant still %s", p.State)
+			}
+		}
+		if _, e := f.s.RunCallCleanup(f.t.Context()); e != nil {
+			f.t.Errorf("call cleanup: %v", e)
+		}
+		if _, ok := f.lk.removedAt(f.huddleIdentity); !ok {
+			f.t.Errorf("RemoveParticipant not issued for the denied huddle grant")
 		}
 		return probeDeny
 	}},
@@ -858,8 +961,60 @@ var matrixSurfaces = []matrixSurface{
 		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.ownMeeting+"/invite", map[string]any{"expectedVersion": m.Version, "inviteeIds": []string{f.peer}}, f.actorC)
 		return verdict(st == 200)
 	}},
+	// T034: the room's huddle roster and occupied badge (GET .../huddle) are
+	// shown exactly to readers of the room's current content: a member, or a
+	// reader of a fully public channel. A deny is an access answer that names
+	// no session.
+	{"huddle_roster", func(f *matrixFixture) string {
+		st, b, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/huddle", nil, f.actorC)
+		if _, shown := b["canJoin"]; st == 200 && shown {
+			return probeAllow
+		}
+		if !in(fmt.Sprint(st), "401", "403", "404") || b["session"] != nil || strings.Contains(w.Body.String(), f.huddle) {
+			f.t.Errorf("huddle roster denied by %d with a body that names the session: %s", st, w.Body.String())
+		}
+		return probeDeny
+	}},
+	// T034: joining the room's huddle (POST .../huddle, then the T028 token)
+	// follows exactly the call_join rule. A deny is an access answer.
+	{"huddle_join", func(f *matrixFixture) string {
+		root := "/api/companies/" + f.cid
+		st, b, w := req(f.t, f.s, "POST", root+"/conversations/"+f.target+"/huddle", map[string]any{}, f.actorC)
+		if st == 200 {
+			id := b["call"].(map[string]any)["id"].(string)
+			st, b, w = req(f.t, f.s, "POST", root+"/calls/"+id+"/token", map[string]any{"deviceId": f.device, "lifecycleReports": true}, f.actorC)
+			if st == 200 && b["token"] != nil && b["token"] != "" {
+				return probeAllow
+			}
+		}
+		if !in(fmt.Sprint(st), "401", "403", "404") {
+			f.t.Errorf("huddle_join denied by %d, not by access: %s", st, w.Body.String())
+		}
+		return probeDeny
+	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
+	// T031: registering, removing and registering again the PushKit VoIP
+	// token of the actor's iPhone. Device registrations are not company
+	// scoped: this needs the session the device is bound to.
+	{"voip_token", func(f *matrixFixture) string {
+		path := "/api/devices/" + f.voipDevice + "/voip"
+		body := map[string]any{"token": voipToken("cd"), "environment": "production"}
+		for _, step := range []struct {
+			method string
+			body   any
+		}{{"PUT", body}, {"DELETE", nil}, {"PUT", body}} {
+			st, _, w := req(f.t, f.s, step.method, path, step.body, f.actorC)
+			if st == 200 {
+				continue
+			}
+			if !in(fmt.Sprint(st), "401", "403", "404") {
+				f.t.Errorf("voip_token %s answered %d %s", step.method, st, w.Body.String())
+			}
+			return probeDeny
+		}
+		return probeAllow
+	}},
 	{"receipts", func(f *matrixFixture) string {
 		head := f.conversationHead()
 		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/connect/v2/receipts", map[string]any{"deviceId": f.device, "conversationId": f.target, "applied": head}, f.actorC)
@@ -954,6 +1109,124 @@ var matrixSurfaces = []matrixSurface{
 		f.t.Errorf("own schedule missing from the list: %v", b)
 		return probeDeny
 	}},
+	// T049: the room's tabs. Listing needs the room scope; the actor can
+	// always read its own task, so a listed tab must be available.
+	{"room_tabs", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/tabs", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		for _, raw := range asList(b["tabs"]) {
+			if tab := raw.(map[string]any); tab["id"] == f.tabID {
+				if tab["state"] != linkAvailable {
+					f.t.Errorf("own task tab unavailable: %v", tab)
+				}
+				return probeAllow
+			}
+		}
+		f.t.Errorf("tab missing from an allowed list: %v", b)
+		return probeDeny
+	}},
+	// T049: pinning (the already pinned task answers the existing tab) is a
+	// contribution to the room.
+	{"room_tab_write", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/tabs", map[string]any{"kind": "task", "targetId": f.workTask}, f.actorC)
+		return verdict(st == 200 && b["tab"].(map[string]any)["id"] == f.tabID)
+	}},
+	// T049: the secret's link previews: a read of the secret message plus
+	// the actor's own task.
+	{"message_links", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages/"+f.secretID+"/links", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		for _, raw := range asList(b["links"]) {
+			if l := raw.(map[string]any); l["kind"] == "task" && l["id"] == f.workTask && l["state"] == linkAvailable {
+				return probeAllow
+			}
+		}
+		f.t.Errorf("allowed message links omit the actor's task: %v", b)
+		return probeDeny
+	}},
+	// T049: the task side of the same link. The task stays readable; its
+	// source is available only while the actor can read the secret.
+	{"task_sources", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/tasks/"+f.workTask+"/conversation-sources", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		for _, raw := range asList(b["sources"]) {
+			if src := raw.(map[string]any); src["state"] == linkAvailable && src["messageId"] == f.secretID {
+				return probeAllow
+			}
+		}
+		return probeDeny
+	}},
+	// T049: the meeting's (call's) approved-action-item tasks:
+	// the T028 call read rule (GET /calls/{call}).
+	{"call_work_links", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/calls/"+f.call+"/work-links", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		for _, raw := range asList(b["tasks"]) {
+			if l := raw.(map[string]any); l["id"] == f.workTask && l["state"] == linkAvailable {
+				return probeAllow
+			}
+		}
+		f.t.Errorf("allowed meeting links omit the actor's task: %v", b)
+		return probeDeny
+	}},
+	// T049: removing the tab the actor pinned follows the posting rule
+	// (creator, still able to post). After the other tab probes: it changes the tab list.
+	{"room_tab_remove", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "DELETE", "/api/companies/"+f.cid+"/conversations/"+f.target+"/tabs/"+f.ownTabID, nil, f.actorC)
+		return verdict(st == 200)
+	}},
+	// T030: native call delivery. Runs last: the poster ends the fixture call
+	// and starts a new one in the target after the transition; the push
+	// worker runs. "allow" means a call_invite for that call reached the
+	// actor's native Android device (registered under the original session).
+	// Invariant in every row: a ring stop follows exactly an invitation that
+	// was delivered, and never reaches a device that got none.
+	{"call_push", func(f *matrixFixture) string {
+		root := "/api/companies/" + f.cid
+		var current CommunicationCall
+		if e := f.s.db.First(&current, "id=?", f.call).Error; e == nil {
+			req(f.t, f.s, "POST", root+"/calls/"+f.call+"/end", map[string]any{"expectedVersion": current.Version}, f.posterC)
+		}
+		st, b, _ := req(f.t, f.s, "POST", root+"/conversations/"+f.target+"/calls", map[string]any{"kind": "audio", "retryKey": "matrix-native"}, f.posterC)
+		id, _ := b["id"].(string)
+		if st != 200 || id == "" {
+			return probeDeny
+		}
+		if _, e := f.s.RunCommunicationOutbox(f.t.Context(), 100); e != nil {
+			f.t.Fatal(e)
+		}
+		if _, e := f.s.RunCommunicationPush(f.t.Context(), time.Now()); e != nil {
+			f.t.Fatal(e)
+		}
+		invited := false
+		for _, hint := range f.push.hints(f.pushDevice) {
+			if hint.CallID == id && hint.callCancel == "" {
+				invited = true
+			}
+		}
+		req(f.t, f.s, "POST", root+"/calls/"+id+"/end", map[string]any{"expectedVersion": 1}, f.posterC)
+		if _, e := f.s.RunCallPushCancels(f.t.Context(), time.Now()); e != nil {
+			f.t.Fatal(e)
+		}
+		stopped := 0
+		for _, hint := range f.push.hints(f.pushDevice) {
+			if hint.CallID == id && hint.callCancel != "" {
+				stopped++
+			}
+		}
+		if invited && stopped != 1 || !invited && stopped != 0 {
+			f.t.Errorf("call_push: invited=%v but %d ring stops", invited, stopped)
+		}
+		return verdict(invited)
+	}},
 }
 
 // t027Mirrors: each T027 surface added after the first review must agree
@@ -996,8 +1269,21 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"POST", root + "/conversations/" + f.target + "/media/" + f.resumeID + "/abort"},
 		{"GET", other + "/conversations/" + f.target + "/media/" + f.resumeID + "/parts"},
 		{"GET", root + "/conversations/" + f.target + "/media/" + f.seekID + "/preview"},
+		// T049: tabs, link previews and meeting links, under both paths.
+		{"GET", root + "/conversations/" + f.target + "/tabs"},
+		{"POST", root + "/conversations/" + f.target + "/tabs"},
+		{"DELETE", root + "/conversations/" + f.target + "/tabs/" + f.tabID},
+		{"GET", root + "/conversations/" + f.target + "/messages/" + f.secretID + "/links"},
+		{"GET", root + "/tasks/" + f.workTask + "/conversation-sources"},
+		{"GET", root + "/calls/" + f.call + "/work-links"},
+		{"GET", other + "/conversations/" + f.target + "/tabs"},
+		{"POST", other + "/conversations/" + f.target + "/tabs"},
+		{"DELETE", other + "/conversations/" + f.target + "/tabs/" + f.tabID},
+		{"GET", other + "/conversations/" + f.target + "/messages/" + f.secretID + "/links"},
+		{"GET", other + "/tasks/" + f.workTask + "/conversation-sources"},
+		{"GET", other + "/calls/" + f.call + "/work-links"},
 	}
-	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}}
+	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}, "/tabs": map[string]any{"kind": "task", "targetId": f.workTask}}
 	for _, p := range probes {
 		var body any = map[string]any{}
 		for suffix, b := range bodies {
@@ -1005,10 +1291,34 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 				body = b
 			}
 		}
-		if p.method == "GET" {
+		if p.method == "GET" || p.method == "DELETE" {
 			body = nil
 		}
 		if st, _, _ := req(f.t, f.s, p.method, p.path, body, f.eveC); st != 404 {
+			return probeAllow
+		}
+	}
+	// T034: the huddle and voice room endpoints and the huddle's join, under
+	// both company paths. A deny is any non-200 answer that names no session.
+	sessionProbes := []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", root + "/conversations/" + f.target + "/huddle", nil},
+		{"POST", root + "/conversations/" + f.target + "/huddle", map[string]any{}},
+		{"POST", root + "/conversations/" + f.target + "/voice-room", map[string]any{"name": "Eve room"}},
+		{"PATCH", root + "/conversations/" + f.target + "/voice-room", map[string]any{"expectedVersion": 1, "name": "Eve room"}},
+		{"DELETE", root + "/conversations/" + f.target + "/voice-room", map[string]any{"expectedVersion": 1}},
+		{"POST", root + "/calls/" + f.huddle + "/answer", map[string]any{"deviceId": f.eveDevice, "lifecycleReports": true}},
+		{"POST", root + "/calls/" + f.huddle + "/token", map[string]any{"deviceId": f.eveDevice, "lifecycleReports": true}},
+		{"GET", other + "/conversations/" + f.target + "/huddle", nil},
+		{"POST", other + "/conversations/" + f.target + "/huddle", map[string]any{}},
+		{"POST", other + "/conversations/" + f.target + "/voice-room", map[string]any{"name": "Eve room"}},
+		{"POST", other + "/calls/" + f.huddle + "/token", map[string]any{"deviceId": f.eveDevice, "lifecycleReports": true}},
+	}
+	for _, p := range sessionProbes {
+		if st, _, w := req(f.t, f.s, p.method, p.path, p.body, f.eveC); st == 200 || strings.Contains(w.Body.String(), f.huddle) {
+			f.t.Errorf("cross-tenant %s %s answered %d: %s", p.method, p.path, st, w.Body.String())
 			return probeAllow
 		}
 	}
@@ -1313,6 +1623,34 @@ func TestRevocationMatrix(t *testing.T) {
 				// the room's calls (an organizer who lost it manages nothing).
 				allowed["meeting_manage"] = allowed["call_join"]
 				allowed["meeting_reminder"] = allowed["push"] && allowed["call_join"]
+				// T030: a native incoming-call push reaches the actor's device
+				// exactly when that device may be pushed (its original session
+				// is valid and the room notifies it) and the actor may take
+				// part in calls in the room.
+				allowed["call_push"] = allowed["push"] && allowed["call_join"]
+				// T034: a huddle grant is a call grant; joining a huddle is
+				// joining a call; the roster follows the room's current
+				// readers (the receipts rule: a current member, or a reader of
+				// a fully public channel).
+				allowed["huddle_grant"] = allowed["call_grant"]
+				allowed["huddle_join"] = allowed["call_join"]
+				allowed["huddle_roster"] = allowed["receipts"]
+				// T031: a VoIP ring needs both delivery (push) and the right
+				// to join calls in the room; the VoIP registration lives as
+				// long as the session it is bound to.
+				allowed["voip_ring"] = allowed["push"] && allowed["call_join"]
+				allowed["voip_token"] = !in(transition.name, "role_change", "role_change_relogin", "logout", "dm_logout", "company_departure", "account_suspension")
+				// T049: room tabs need the discoverable room scope
+				// (room_search); a meeting's work links follow the T028 call
+				// read (call_state); pinning a tab is a contribution
+				// (rest_write); a message's link previews and a task's
+				// conversation sources read the secret message (rest_read).
+				allowed["room_tabs"] = allowed["room_search"]
+				allowed["call_work_links"] = allowed["call_state"]
+				allowed["room_tab_write"] = allowed["rest_write"]
+				allowed["room_tab_remove"] = allowed["rest_write"]
+				allowed["message_links"] = allowed["rest_read"]
+				allowed["task_sources"] = allowed["rest_read"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

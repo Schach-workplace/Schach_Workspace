@@ -162,12 +162,16 @@ import { ConversationActivity } from './presence';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
 const Calls = lazy(() => import('./Calls'));
+const HuddleCard = lazy(() => import('./Huddle'));
 type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | 'notifications' | 'threads' | 'scheduled' | null;
 function messageText(message: Message) {
   if (message.removed) return 'Message removed';
   return chatMediaBody(message.body, message);
 }
-export default function Connect({ onTask }: { onTask?: (id: string) => void } = {}) {
+export default function Connect({
+  onTask,
+  onProject,
+}: { onTask?: (id: string) => void; onProject?: (id: string) => void } = {}) {
   const workspace = useWorkspace();
   const chat = useCommunication(
     workspace.companyId,
@@ -265,6 +269,7 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
       target={target}
       onTarget={setTarget}
       onTask={onTask}
+      onProject={onProject}
       readiness={readiness}
       notifications={notifications}
       notificationNotice={notificationNotice}
@@ -293,6 +298,7 @@ function ConnectView({
   target,
   onTarget,
   onTask,
+  onProject,
   readiness,
   notifications,
   notificationNotice,
@@ -305,6 +311,7 @@ function ConnectView({
   target: { conversationId: string; messageId: string } | null;
   onTarget: (target: { conversationId: string; messageId: string } | null) => void;
   onTask?: (id: string) => void;
+  onProject?: (id: string) => void;
   workspace: ReturnType<typeof useWorkspace>;
   chat: ReturnType<typeof useCommunication>;
 }) {
@@ -1365,6 +1372,8 @@ function ConnectView({
                         name={label(conversation)}
                         revision={chat.callRevision}
                         command={chat.command}
+                        companyId={workspace.companyId}
+                        nameOf={(id) => data.people.find((person) => person.id === id)?.name ?? ''}
                         report={(id, body, options) =>
                           communicationRequest(
                             workspace.companyId,
@@ -1378,6 +1387,21 @@ function ConnectView({
                     </Suspense>
                   </CollapsibleContent>
                 </Collapsible>
+              ) : conversation && !conversation.archived ? (
+                // T034: readers who may not call here (an announcement
+                // channel) still see the voice room and who is in it.
+                <Suspense fallback={<span />}>
+                  <HuddleCard
+                    key={chat.selected}
+                    conversation={chat.selected}
+                    companyId={workspace.companyId}
+                    revision={chat.callRevision}
+                    command={chat.command}
+                    nameOf={(id) => data.people.find((person) => person.id === id)?.name ?? ''}
+                    userId={data.me.id}
+                    canAct={false}
+                  />
+                </Suspense>
               ) : (
                 <span />
               )}
@@ -1987,6 +2011,7 @@ function ConnectView({
             <WorkflowTools
               conversation={conversation}
               onTask={onTask}
+              onProject={onProject}
               onSource={(messageId) => {
                 setPanel(null);
                 setWorkSource(null);

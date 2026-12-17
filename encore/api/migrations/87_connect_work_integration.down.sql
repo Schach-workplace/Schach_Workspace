@@ -1,0 +1,6 @@
+DROP INDEX communication_action_item_tasks_call;
+DROP TABLE communication_action_item_tasks;
+DROP INDEX connect_room_tabs_active_task;
+DROP INDEX connect_room_tabs_active_project;
+DROP INDEX connect_room_tabs_room;
+DROP TABLE connect_room_tabs;

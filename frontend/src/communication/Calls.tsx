@@ -6,6 +6,10 @@ import { callHistoryStatus, callKindLabel } from '../../../shared/communication/
 import { webPrejoin } from './callPrejoin';
 import type { PrejoinResult } from '../../../shared/communication/callMedia';
 import CallRoom, { type CallConnection, type CallReport, type CallSummary } from './CallRoom';
+import HuddleCard from './Huddle';
+import { ApiError } from '../data/api';
+import { CALL_GONE_CODES } from '../../../shared/communication/callLifecycle';
+import { isSessionCall, joinHuddle, type HuddleStart } from '../../../shared/communication/huddles';
 import { registerWebDevice, useSignedInUserId } from './webDevice';
 import {
   browserCapabilities,
@@ -40,8 +44,11 @@ function CallHistory({
   return (
     <ul className="connect-call-history" aria-label="Recent calls">
       {calls.slice(0, HISTORY_ROWS).map((call) => {
-        const kind = callKindLabel(call.kind);
-        const status = callHistoryStatus(call, userId);
+        // T034: a huddle or voice room session rang nobody: it is never
+        // missed or unanswered, and it is rejoined from the card, not redialled.
+        const session = isSessionCall(call);
+        const kind = session ? (call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : callKindLabel(call.kind);
+        const status = session ? (call.state === 'active' ? 'In progress' : 'Ended') : callHistoryStatus(call, userId);
         const direction = userId && call.createdBy === userId ? 'Outgoing' : 'Incoming';
         const created = call.createdAt ? new Date(call.createdAt) : undefined;
         const time =
@@ -62,7 +69,7 @@ function CallHistory({
                 {time ? ` · ${time}` : ''}
               </span>
             </span>
-            {status !== 'In progress' && onRedial && (
+            {status !== 'In progress' && !session && onRedial && (
               <Button
                 className="button button-secondary button-small"
                 disabled={disabled}
@@ -90,8 +97,14 @@ export default function Calls({
   capabilities,
   report,
   prejoin,
+  companyId,
+  nameOf,
 }: {
   conversation: string;
+  /** For the voice room's notes-thread link (T034). */
+  companyId?: string;
+  /** Display names for the huddle roster (T034). */
+  nameOf?: (userId: string) => string;
   name?: string;
   revision?: number;
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
@@ -180,6 +193,36 @@ export default function Calls({
     if (alive.current)
       setConnection({ ...result, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
   }
+  // T034: join the room's huddle or voice room (created for the first
+  // joiner), then the T028 token for this device. Nobody is rung.
+  async function joinSession(options: { kind: 'audio' | 'video'; startThread: boolean }) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (!(await admitted())) return;
+      // T029.02 before taking the reservation, as for every other join.
+      const check = await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(options.kind);
+      if (!check.ok) throw new Error(check.blocking);
+      const deviceId = await registerWebDevice(userId);
+      if (!alive.current) return;
+      const { connection: result } = await joinHuddle<CallConnection>(
+        {
+          start: (body) => command<HuddleStart>(`/conversations/${conversation}/huddle`, body),
+          token: (id, body) => command<CallConnection>(`/calls/${id}/token`, body),
+        },
+        deviceId,
+        options,
+        (e) => e instanceof ApiError && CALL_GONE_CODES.includes(e.code),
+      );
+      // A voice room that turns out to be video after an audio check joins
+      // audio only (the check is not re-run after the reservation).
+      const audioOnly = check.audioOnly || (result.call.kind === 'video' && options.kind !== 'video');
+      if (alive.current) setConnection({ ...result, deviceId, prejoin: { audioOnly, warning: check.warning } });
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }
   async function joinAdmitted(id: string, kind: string) {
     if (await admitted()) await join(id, kind);
   }
@@ -223,6 +266,17 @@ export default function Calls({
         />
       ) : (
         <>
+          <HuddleCard
+            conversation={conversation}
+            companyId={companyId}
+            revision={revision}
+            command={command}
+            nameOf={nameOf ?? (() => '')}
+            userId={userId}
+            canAct={!browserBlocked}
+            busy={busy}
+            onJoin={joinSession}
+          />
           <div className="connect-call-actions">
             {!!unavailable && (
               <p id={noticeId} role="status" aria-label="Calls unavailable" className="connect-hint">
@@ -264,7 +318,7 @@ export default function Calls({
               </>
             )}
             {available
-              .filter((c) => c.state === 'active')
+              .filter((c) => c.state === 'active' && !isSessionCall(c))
               .map((c) => (
                 <Button
                   className="button button-primary button-small"

@@ -87,12 +87,11 @@ it('redials a finished call as a new call through the existing route', async () 
 });
 
 it('refreshes a ringing row to missed when the call_missed revision arrives', async () => {
-  const command = vi
-    .fn()
-    .mockResolvedValueOnce({ calls: [row('call', { state: 'active' })] })
-    .mockResolvedValueOnce({ calls: [row('call', { state: 'missed' })] });
-  const { rerender } = render(<Calls conversation="dm" revision={0} command={command} />);
+  // T034: the huddle card reads its own state; only the call list is sequenced.
+  const lists = [{ calls: [row('call', { state: 'active' })] }, { calls: [row('call', { state: 'missed' })] }];
+  const command = vi.fn(async (path: string) => (path.endsWith('/huddle') ? null : lists.shift()));
+  const { rerender } = render(<Calls conversation="dm" revision={0} command={command as never} />);
   await screen.findByText(/In progress/);
-  rerender(<Calls conversation="dm" revision={1} command={command} />);
+  rerender(<Calls conversation="dm" revision={1} command={command as never} />);
   await waitFor(() => expect(screen.getByRole('list', { name: 'Recent calls' }).textContent).toContain('Missed'));
 });

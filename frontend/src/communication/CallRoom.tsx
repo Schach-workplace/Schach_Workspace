@@ -26,6 +26,9 @@ import { CallMediaMonitor, useCallRoomSetup } from './CallMedia';
 import { CallDeviceControls } from '../calls/devices/CallDeviceControls';
 import { CallShareControl } from '../calls/devices/CallShareControl';
 import { CallStage } from '../calls/devices/CallStage';
+import { isSessionCall, type PushToTalkInput } from '../../../shared/communication/huddles';
+import { usePushToTalk, usePushToTalkKeyboard, usePushToTalkState, webPushToTalkInputs } from './pushToTalk';
+import { deviceMicrophoneSwitch, type MicrophoneRoomLike } from '../calls/devices/microphoneSwitch';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -41,6 +44,11 @@ export interface CallSummary {
   /** T028 canonical phase and end reason (absent from older servers). */
   phase?: string;
   endReason?: string;
+  /** T034: "huddle" or "voice_room" for a session that rang nobody. */
+  mode?: string;
+  voiceRoomId?: string;
+  sessionGeneration?: number;
+  threadRootId?: string;
 }
 
 export interface CallConnection {
@@ -73,6 +81,72 @@ function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
   const room = useMaybeRoomContext();
   useEffect(() => (room ? bindCallLifecycleRoom(room, reporter) : undefined), [room, reporter]);
   return null;
+}
+
+/**
+ * The call's microphone, camera and device controls, with push-to-talk for a
+ * huddle or voice room (T034.04) where the platform supports it (`inputs`
+ * non-empty). One microphone control at a time (batch 2 integration of T032
+ * and T034): with push-to-talk on, the hold button and Space are the
+ * microphone control and LiveKit's microphone toggle is hidden; with it off,
+ * the toggle is back and the microphone reopens. Both go through T032's
+ * device microphone switch (the selected input).
+ */
+function CallControlsBar({ video, userId, inputs }: { video: boolean; userId: string; inputs: PushToTalkInput[] }) {
+  const room = useMaybeRoomContext() as unknown as MicrophoneRoomLike | undefined;
+  const microphone = useMemo(() => (room && inputs.length > 0 ? deviceMicrophoneSwitch(room) : undefined), [room, inputs.length]);
+  const controller = usePushToTalk(microphone);
+  const { enabled, talking } = usePushToTalkState(controller);
+  usePushToTalkKeyboard(controller, inputs.includes('keyboard'));
+  return (
+    <>
+      {controller && (
+        <div className="connect-ptt" role="group" aria-label="Push to talk">
+          <label className="connect-hint">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => void controller.setEnabled(e.target.checked, true)}
+            />{' '}
+            Push to talk{inputs.includes('keyboard') ? ' (hold Space)' : ''}
+          </label>
+          {enabled && inputs.includes('hold_button') && (
+            <Button
+              type="button"
+              className={`button button-small ${talking ? 'button-primary' : 'button-secondary'}`}
+              aria-pressed={talking}
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                void controller.press();
+              }}
+              onPointerUp={() => void controller.release()}
+              onPointerCancel={() => void controller.release()}
+              onLostPointerCapture={() => void controller.release()}
+            >
+              {talking ? 'Talking…' : 'Hold to talk'}
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="connect-call-controls">
+        <ControlBar
+          variation="minimal"
+          // Device choices are remembered per user by CallDeviceControls
+          // (cleared at sign-out), not in LiveKit's unscoped localStorage.
+          saveUserChoices={false}
+          controls={{
+            microphone: !enabled,
+            camera: video,
+            screenShare: false,
+            chat: false,
+            leave: false,
+          }}
+        />
+        {/* T032.01: microphone, camera and speaker choice. */}
+        <CallDeviceControls userId={userId} video={video} />
+      </div>
+    </>
+  );
 }
 
 function RemoteCount({ onChange }: { onChange: (count: number) => void }) {
@@ -161,8 +235,12 @@ export default function CallRoom({
   }, []);
   useEffect(() => holdWebCall(), []);
   const video = connection.call.kind === 'video';
-  const canEnd = connection.canEnd ?? (!!userId && connection.call.createdBy === userId);
-  const ringing = connected && !!userId && connection.call.createdBy === userId && !joined;
+  // T034: a huddle or voice room session rings nobody and belongs to the
+  // room: it never shows Ringing, and only the server's canEnd offers End.
+  const session = isSessionCall(connection.call);
+  const canEnd = connection.canEnd ?? (!session && !!userId && connection.call.createdBy === userId);
+  const ringing = !session && connected && !!userId && connection.call.createdBy === userId && !joined;
+  const pushToTalk = useMemo(() => (session ? webPushToTalkInputs() : []), [session]);
   async function end() {
     if (ending) return;
     setEnding(true);
@@ -192,7 +270,7 @@ export default function CallRoom({
   return (
     <Modal
       open
-      title={video ? 'Video call' : 'Audio call'}
+      title={session ? (connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : video ? 'Video call' : 'Audio call'}
       description={name}
       onClose={() => leave('user_left')}
       className="connect-call-screen"
@@ -247,23 +325,7 @@ export default function CallRoom({
         )}
         {/* T032.02: the share (grant-aware) with its always-visible stop. */}
         <CallShareControl kind={connection.call.kind} publish={connection.publish} connected={connected} />
-        <div className="connect-call-controls">
-          <ControlBar
-            variation="minimal"
-            // Device choices are remembered per user by CallDeviceControls
-            // (cleared at sign-out), not in LiveKit's unscoped localStorage.
-            saveUserChoices={false}
-            controls={{
-              microphone: true,
-              camera: video,
-              screenShare: false,
-              chat: false,
-              leave: false,
-            }}
-          />
-          {/* T032.01: microphone, camera and speaker choice. */}
-          <CallDeviceControls userId={userId} video={video} />
-        </div>
+        <CallControlsBar video={video} userId={userId} inputs={pushToTalk} />
       </LiveKitRoom>
       <footer className="connect-call-footer">
         <div className="connect-call-status">
@@ -294,7 +356,7 @@ export default function CallRoom({
             className="button button-secondary"
             onClick={() => leave('user_left')}
           >
-            Leave call
+            {session ? 'Leave' : 'Leave call'}
           </Button>
           {canEnd && (
             <Button
