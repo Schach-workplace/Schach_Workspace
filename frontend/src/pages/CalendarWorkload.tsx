@@ -363,7 +363,7 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
           )}
           {/* T044: company admins may play every recording of the company. */}
           {!!companyId && ['founder', 'ceo', 'admin'].includes(workspace?.me?.role ?? '') && (
-            <CompanyCallRecordings company={companyId} />
+            <CompanyCallRecordings company={companyId} people={data.people} />
           )}
         </Card>
       )}

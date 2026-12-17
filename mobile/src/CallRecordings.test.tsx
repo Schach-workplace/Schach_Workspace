@@ -188,3 +188,15 @@ it("lists the company's recordings for an admin and says what was kept (T044)", 
     expect(host.textContent).toMatch(text);
   await act(async () => admin.unmount());
 });
+
+it("opens a call's meeting recaps from the company list only when asked to (T046)", async () => {
+  env.respond = () => ({ recordings: [row({ id: "rec-9", callId: "call-9", access: "admin", meetingTitle: "Budget review" })] });
+  const opened: string[] = [];
+  await act(async () => root.render(createElement(CallRecordings, { company: "c1", conversationId: null, onRecap: (id: string) => opened.push(id) })));
+  await flush();
+  await press("Meeting recaps of this video recording");
+  expect(opened).toEqual(["call-9"]);
+  await act(async () => root.render(createElement(CallRecordings, { company: "c1", conversationId: "room" })));
+  await flush();
+  expect(container.textContent).not.toContain("Recaps");
+});
