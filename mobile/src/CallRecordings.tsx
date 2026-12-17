@@ -43,10 +43,13 @@ function when(view: CallRecordingView) {
     : "";
 }
 
-export default function CallRecordings({ company, conversationId }: {
+export default function CallRecordings({ company, conversationId, onRecap }: {
   company: string;
   /** The room, or null for every recording of the company (company admins). */
   conversationId: string | null;
+  /** T046: open the meeting recaps of a recording's call (the server decides
+   * whether there are any the viewer may read). */
+  onRecap?: (callId: string) => void;
 }) {
   const [rows, setRows] = useState<CallRecordingView[]>([]);
   const [error, setError] = useState("");
@@ -142,6 +145,9 @@ export default function CallRecordings({ company, conversationId }: {
                   accessibilityLabel={playing === view.id ? `Close ${lower} player` : `Play ${lower}`}
                   onPress={() => setPlaying((current) => (current === view.id ? "" : view.id))}
                 />
+              )}
+              {onRecap && !!view.callId && (
+                <Action title="Recaps" accessibilityLabel={`Meeting recaps of this ${lower}`} onPress={() => onRecap(view.callId)} />
               )}
               {view.canDelete && confirming !== view.id && (
                 <Action title="Delete" accessibilityLabel={`Delete ${lower}`} disabled={!!busy} onPress={() => setConfirming(view.id)} />

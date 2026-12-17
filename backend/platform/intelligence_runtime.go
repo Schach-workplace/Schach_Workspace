@@ -117,6 +117,9 @@ func (s *Server) runIntelligenceLeaseAdmitted(parent context.Context, lease Inte
 			timeout = c.SummaryTimeout
 		}
 	}
+	if lease.Job.Operation == meetingRecapOperation {
+		timeout = recapJobTimeout // several model calls, each with the usual limit
+	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	watchDone := make(chan struct{})
@@ -170,6 +173,17 @@ func (s *Server) runIntelligenceLeaseAdmitted(parent context.Context, lease Inte
 	})
 	if e != nil {
 		s.failIntelligenceLease(lease, e)
+		return e
+	}
+	if lease.Job.Operation == meetingRecapOperation {
+		result, e := s.generateMeetingRecap(ctx, lease.Job, manifest)
+		if e == nil {
+			result.ProviderIdentity = lease.Job.Provider
+			e = s.commitIntelligenceResult(ctx, lease, result)
+		}
+		if e != nil {
+			s.failIntelligenceLease(lease, e)
+		}
 		return e
 	}
 	var raw []byte
@@ -276,6 +290,7 @@ func (s *Server) RunIntelligenceWorker(ctx context.Context) {
 		if _, e := s.RunIntelligenceMaintenance(maintenanceCtx, time.Now().UTC(), 100); e != nil && maintenanceCtx.Err() == nil {
 			slog.Error("intelligence maintenance unavailable")
 		}
+		s.sweepMeetingRecaps(maintenanceCtx)
 		ticker := time.NewTicker(60 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -286,6 +301,7 @@ func (s *Server) RunIntelligenceWorker(ctx context.Context) {
 				if _, e := s.RunIntelligenceMaintenance(maintenanceCtx, time.Now().UTC(), 100); e != nil && maintenanceCtx.Err() == nil {
 					slog.Error("intelligence maintenance unavailable")
 				}
+				s.sweepMeetingRecaps(maintenanceCtx)
 			}
 		}
 	}()

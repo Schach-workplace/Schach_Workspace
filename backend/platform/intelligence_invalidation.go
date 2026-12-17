@@ -16,7 +16,7 @@ func invalidateIntelligenceOwner(tx *gorm.DB, companyID, userID string) error {
 }
 func invalidateIntelligenceConversation(tx *gorm.DB, cid, conversationID, messageID string, authority bool) error {
 	var sources []IntelligenceSource
-	if e := tx.Where("company_id=? AND job_id IN (?) AND kind IN ?", cid, tx.Model(&IntelligenceJob{}).Select("id").Where("company_id=? AND state IN ?", cid, []string{"queued", "running", "retry_wait", "ready"}), []string{"message", "record", "voice_media", "transcript", "goal_measurement"}).Find(&sources).Error; e != nil {
+	if e := tx.Where("company_id=? AND job_id IN (?) AND kind IN ?", cid, tx.Model(&IntelligenceJob{}).Select("id").Where("company_id=? AND state IN ?", cid, []string{"queued", "running", "retry_wait", "ready"}), []string{"message", "record", "voice_media", "transcript", "goal_measurement", recapSelectionKind}).Find(&sources).Error; e != nil {
 		return e
 	}
 	jobs := map[string]bool{}

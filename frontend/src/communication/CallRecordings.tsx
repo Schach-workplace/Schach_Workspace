@@ -2,7 +2,7 @@
 // admins) of the whole company. Media plays only through the authorized play
 // route.
 import { Button } from '@/components/ui/button';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   RECORDING_AUDIENCE_TEXT,
   recordingDaysLeft,
@@ -12,6 +12,9 @@ import {
   type CallRecordingView,
 } from '../../../shared/communication/callRecording';
 import { recordingApi, recordingErrorText, type RecordingApi } from './callRecordingClient';
+import type { RecapPerson } from './MeetingRecap';
+
+const MeetingRecap = lazy(() => import('./MeetingRecap'));
 
 function when(view: CallRecordingView) {
   const at = view.readyAt || view.startedAt || view.requestedAt;
@@ -32,12 +35,16 @@ export default function CallRecordings({
   conversation,
   api,
   revision = 0,
+  onRecap,
 }: {
   /** The room, or null for every recording of the company (admins). */
   conversation: string | null;
   api: RecordingApi;
   /** Bumped on call events: refetch. */
   revision?: number;
+  /** T046: open the meeting recaps of a recording's call (the server decides
+   * whether there are any the viewer may read). */
+  onRecap?: (callId: string) => void;
 }) {
   const [rows, setRows] = useState<CallRecordingView[]>([]);
   const [confirm, setConfirm] = useState('');
@@ -114,6 +121,15 @@ export default function CallRecordings({
                   ) : (
                     <audio controls preload="none" src={api.playURL(view.id)} aria-label={`Play ${name}`} />
                   ))}
+                {onRecap && view.callId && (
+                  <Button
+                    className="button button-secondary button-small"
+                    aria-label={`Meeting recaps: ${name}`}
+                    onClick={() => onRecap(view.callId)}
+                  >
+                    Recaps
+                  </Button>
+                )}
                 {view.canDelete &&
                   (confirm === view.id ? (
                     <span className="connect-call-recording-delete">
@@ -157,8 +173,20 @@ export default function CallRecordings({
   );
 }
 
-/** Every recording of the company, for its admins (the server decides). */
-export function CompanyCallRecordings({ company }: { company: string }) {
+/** Every recording of the company, for its admins (the server decides).
+ * T046: an admin outside a room opens the call's approved recaps from here
+ * (read only; every read is audited by the server). */
+export function CompanyCallRecordings({ company, people = [] }: { company: string; people?: readonly RecapPerson[] }) {
   const api = useMemo(() => recordingApi(company), [company]);
-  return <CallRecordings conversation={null} api={api} />;
+  const [recapCall, setRecapCall] = useState('');
+  return (
+    <>
+      <CallRecordings conversation={null} api={api} onRecap={setRecapCall} />
+      {recapCall && (
+        <Suspense fallback={null}>
+          <MeetingRecap key={recapCall} company={company} call={recapCall} people={people} onClose={() => setRecapCall('')} />
+        </Suspense>
+      )}
+    </>
+  );
 }

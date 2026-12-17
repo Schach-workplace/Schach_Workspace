@@ -141,6 +141,10 @@ type IntelligenceResult struct {
 	Claims           []IntelligenceClaim       `json:"claims,omitempty"`
 	Candidates       []IntelligenceCandidate   `json:"candidates,omitempty"`
 	Items            []IntelligenceExplanation `json:"items,omitempty"`
+	// T046: a meeting recap's suggested actions, and how many entries were
+	// dropped for citing something outside the selection.
+	RecapItems []IntelligenceRecapItem `json:"recapItems,omitempty"`
+	Dropped    int                     `json:"dropped,omitempty"`
 }
 type IntelligenceSegment struct {
 	StartMS   int64  `json:"startMs"`

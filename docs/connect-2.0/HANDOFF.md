@@ -6,8 +6,8 @@ Connect 2.0 adds chat, calls, meetings and collaboration to Schach Workspace (Go
 
 | | Tasks |
 |---|---|
-| Merged into this branch | **51 of 57** |
-| Ongoing (code exists, not merged) | **3** |
+| Merged into this branch | **52 of 57** |
+| Ongoing (code exists, not merged) | **2** |
 | Not started, or needs people | **3** (T035, T054, T057) |
 
 What you see checked out is the merged, tested code. The ongoing work is packed in `docs/connect-2.0/handoff/unfinished-branches.bundle`, because mixing half-finished code in would break the build.
@@ -48,7 +48,7 @@ Then read, in this order:
 | M3 Chat | T019, T020, T021, T022, T023, T024, T025, T026, T027 |
 | M4 Calls | T028, T029, T030, T031, T032, T033, T034 |
 | M5 Meetings | T036, T037, T038, T039, T040, T041 |
-| M6 Collaboration | T042, T043, T044, T045, T047, T048 |
+| M6 Collaboration | T042, T043, T044, T045, T046, T047, T048 |
 | M7 Work | T049, T050, T051 |
 | M8 Release | T053*, T055 |
 
@@ -68,7 +68,6 @@ Each row is a branch in the bundle.
 
 | Task | Branch | Migration now | State | Next step |
 |---|---|---|---|---|
-| T046 Meeting recap | `c2/t046` | 101 | Review fixes done, pass on SQLite, not re-reviewed. Says "transcript unavailable" until T045 is connected | Full tests (a shared check in `tasks.go` changed), the PostgreSQL race test, re-review, connect T045 |
 | T052 External channels | `c2/t052` | 103 | Review fixes done, not re-reviewed. Off by default. The changed migration hasn't run on PostgreSQL, and five tests only run there | PostgreSQL first (including the deadlock test), full tests, re-review |
 | T056 Staged rollout | `c2/t056` | 97 | Review fixes committed; full tests not run on them | Full tests, re-review |
 
@@ -103,7 +102,7 @@ Each row is a branch in the bundle.
       +-- 5d. T044 recording .. MERGED 2026-12-17 (96)
                  |
                  +-- 6. T045 captions ... MERGED 2026-12-17 (98)
-                 |        +-- 7. T046 recap ... re-review, merge      needs 6
+                 |        +-- 7. T046 recap ... MERGED 2026-12-17 (100)
                  +-- 8. T051 policies ... MERGED 2026-12-17 (99)
                           +-- 9. T052 external channels               needs 8, 3 and T050
 10. T056 rollout .............. re-review, merge                      independent; best last, its gate covers the rest
@@ -135,7 +134,7 @@ Several tasks were started before their dependency was merged, using a small sta
 
 ### Migration numbers
 
-This branch ends at **99**. Numbers must stay unbroken, so renumber when you merge, in both `backend/migrations` and `encore/api/migrations` (byte-identical), plus the tests, comments and evidence that name the number. Register every `NOT VALID` constraint in `backend/migrations/online.go`.
+This branch ends at **100**. Numbers must stay unbroken, so renumber when you merge, in both `backend/migrations` and `encore/api/migrations` (byte-identical), plus the tests, comments and evidence that name the number. Register every `NOT VALID` constraint in `backend/migrations/online.go`.
 
 ### Traps when merging
 The full list per task is in [REVIEW-MERGE-NOTES.md](handoff/reports/REVIEW-MERGE-NOTES.md). The most important:

@@ -379,6 +379,16 @@ export class NativeClient {
       this.callKitRequests.delete(abort);
     }
   }
+  /**
+   * T046 meeting recaps: an older server has no recap routes and answers 404,
+   * as does a call whose transcript this person cannot read. Both are shown in
+   * place and are not treated as a change of company access.
+   */
+  async requestRecap<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+    if (!/^\/companies\/[^/?]+\/calls\/[^/?]+\/(recaps|recap-sources)(\/|\?|$)/.test(path))
+      throw Error("Choose a meeting recap path.");
+    return this.send<T>(path, method, body, true);
+  }
   async requestStatementCsv(company: string, importId: string) {
     const path = `/companies/${encodeURIComponent(company)}/finance/statement-imports/${encodeURIComponent(importId)}/export`;
     return this.send<Uint8Array>(path, "GET", undefined, false, undefined, async (response) => {
