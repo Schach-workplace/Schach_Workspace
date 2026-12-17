@@ -119,6 +119,9 @@ var OnlineConstraints = []OnlineConstraint{
 	{99, "connect_room_policies", "connect_room_policies_room"},
 	{99, "connect_retention_holds", "connect_retention_holds_company"},
 	{99, "connect_audit_exports", "connect_audit_exports_company"},
+	// T052 external channels (migration 101): the tenant flag names, widened
+	// with external_channels on T050's existing table.
+	{101, "connect_tenant_features", "connect_tenant_features_feature_check"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the

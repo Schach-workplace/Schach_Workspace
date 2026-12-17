@@ -28,6 +28,7 @@ import {
   type SearchRoom,
   type TextSegment,
 } from '../../../shared/communication/search';
+import { externalAuthorName } from '../../../shared/communication/externalChannels';
 import '../styles/connect-dialogs.css';
 
 type Scope = 'messages' | 'rooms' | 'people';
@@ -449,7 +450,7 @@ export default function DailyTools({
                     </p>
                     <div className="connect-result-meta">
                       <span>
-                        {room ? room.title : 'Conversation'} · {attributedAuthor(personName(m.senderId), m.automation)} ·{' '}
+                        {room ? room.title : 'Conversation'} · {m.external ? externalAuthorName(m.external) : attributedAuthor(personName(m.senderId), m.automation)} ·{' '}
                         {new Date(m.createdAt).toLocaleString()}
                         {m.revision > 1 ? ' · edited' : ''}
                       </span>
@@ -515,7 +516,7 @@ export default function DailyTools({
                   <p>{m.body}</p>
                   <div className="connect-result-meta">
                     <span>
-                      {attributedAuthor(personName(m.senderId), m.automation)} · Revision {m.revision}
+                      {m.external ? externalAuthorName(m.external) : attributedAuthor(personName(m.senderId), m.automation)} · Revision {m.revision}
                     </span>
                     {reminders[m.id] && (
                       <Badge

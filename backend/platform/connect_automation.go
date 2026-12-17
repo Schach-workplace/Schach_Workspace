@@ -80,6 +80,7 @@ func (s *Server) readTenantFeatures(w http.ResponseWriter, r *http.Request) erro
 		"features": map[string]bool{
 			"workflowAutomation": flags[featureWorkflowAutomation],
 			"calendarConnector":  flags[featureCalendarConnector] && s.opts.CalendarProvider != nil,
+			"externalChannels":   flags[featureExternalChannels],
 		},
 		"canManage": leadership(a.Member.Role),
 	}
@@ -110,6 +111,7 @@ func (s *Server) writeTenantFeature(w http.ResponseWriter, r *http.Request) erro
 		return e
 	}
 	var row ConnectTenantFeature
+	afterCommit := func() {}
 	e = s.withAccessTransaction(r, a, func(tx *gorm.DB) error {
 		if !leadership(a.Member.Role) {
 			return denied()
@@ -121,6 +123,13 @@ func (s *Server) writeTenantFeature(w http.ResponseWriter, r *http.Request) erro
 		exists := e == nil
 		if exists && row.Enabled == input.Enabled {
 			return nil
+		}
+		if input.Enabled {
+			// T052: the operator approves a pilot (external channels) for the
+			// whole server before any company admin can switch it on.
+			if e := s.tenantFeatureApproved(feature); e != nil {
+				return e
+			}
 		}
 		before := map[string]any{"enabled": exists && row.Enabled}
 		row = ConnectTenantFeature{CompanyID: a.Company.ID, Feature: feature, Enabled: input.Enabled, Version: row.Version + 1, UpdatedBy: a.User.ID, UpdatedAt: time.Now().UTC()}
@@ -137,11 +146,19 @@ func (s *Server) writeTenantFeature(w http.ResponseWriter, r *http.Request) erro
 				return e
 			}
 		}
+		if feature == featureExternalChannels && !input.Enabled {
+			// T052: switching the pilot off ends every grant in this commit.
+			var e error
+			if afterCommit, e = s.endCompanyExternalGrants(tx, a.Company.ID, a.User.ID, row.UpdatedAt); e != nil {
+				return e
+			}
+		}
 		return connectAudit(tx, a.Company.ID, a.User.ID, "feature:"+feature, "tenant_feature_changed", before, map[string]any{"enabled": input.Enabled, "version": row.Version})
 	})
 	if e != nil {
 		return e
 	}
+	afterCommit()
 	return respond(w, 200, map[string]any{"feature": feature, "enabled": input.Enabled, "version": row.Version})
 }
 

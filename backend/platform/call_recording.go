@@ -868,6 +868,9 @@ func (s *Server) startRecording(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		rec.HistorySequence, rec.NoticeMessageID = message.Sequence, message.ID
+		if e := markNotice(tx, a.CompanyID, message.ID, noticeRecording); e != nil {
+			return e
+		}
 		if e := tx.Create(&rec).Error; e != nil {
 			return e
 		}

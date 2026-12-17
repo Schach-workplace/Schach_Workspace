@@ -12,6 +12,9 @@ type Conversation struct {
 	PeerName       string `json:"peerName,omitempty" gorm:"-"`
 	PostingBlocked bool   `json:"postingBlocked,omitempty" gorm:"-"`
 	BlockedByYou   bool   `json:"blockedByYou,omitempty" gorm:"-"`
+	// ExternalShared: someone outside the company can read this channel now,
+	// or holds an open invitation to it (T052).
+	ExternalShared bool   `json:"externalShared,omitempty" gorm:"-"`
 	Forwarding     string `json:"forwarding"`
 	Version        int64  `json:"version"`
 	NextSequence   int64  `json:"-"`

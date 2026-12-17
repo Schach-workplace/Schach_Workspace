@@ -351,6 +351,9 @@ func (s *Server) startHuddle(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 			call.ThreadRootID = m.ID
+			if e := markNotice(tx, a.CompanyID, m.ID, noticeHuddle); e != nil {
+				return e
+			}
 		}
 		if e := tx.Create(&call).Error; e != nil {
 			return e
@@ -422,6 +425,9 @@ func (s *Server) createVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 			room.ThreadRootID = m.ID
+			if e := markNotice(tx, a.CompanyID, m.ID, noticeVoiceRoom); e != nil {
+				return e
+			}
 		}
 		if e := tx.Create(&room).Error; e != nil {
 			return e

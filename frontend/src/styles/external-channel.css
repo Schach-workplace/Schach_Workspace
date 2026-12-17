@@ -1,0 +1,103 @@
+/* T052: the external guest's page and the external labels in Connect. */
+.external-channel {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px 16px;
+  display: grid;
+  gap: 16px;
+}
+.external-channel h1 {
+  font-size: 22px;
+  overflow-wrap: anywhere;
+}
+.external-channel section > ul {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding-left: 20px;
+  list-style: disc;
+}
+.external-channel-messages {
+  max-height: 60vh;
+  overflow-y: auto;
+  border: 1px solid #e9ebef;
+  border-radius: 12px;
+  padding: 12px;
+}
+.external-channel-messages ol {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.external-channel-messages li {
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: #f6f7f9;
+  overflow-wrap: anywhere;
+}
+.external-channel-messages li p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.external-channel-messages li a {
+  display: block;
+  text-decoration: underline;
+}
+.external-channel-messages li.external-channel-own {
+  background: #e8f0ff;
+}
+.external-channel-meta time,
+.external-channel-removed {
+  color: #5a6472;
+  font-size: 12px;
+}
+.external-channel-badge,
+.connect-external-badge {
+  background: #fff1d6;
+  color: #6b3f00;
+  border: 1px solid #e3b25c;
+  font-weight: 600;
+}
+.external-channel form {
+  display: grid;
+  gap: 8px;
+}
+.external-channel-agree,
+.external-channel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.connect-external-notice {
+  margin: 0;
+  padding: 8px 16px;
+  background: #fff1d6;
+  color: #6b3f00;
+  border-top: 1px solid #e3b25c;
+}
+.connect-external-guests {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.connect-external-guests li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.connect-external-guests small {
+  display: block;
+}
+.connect-external-invite,
+.connect-external-issued,
+.connect-external-confirm {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}

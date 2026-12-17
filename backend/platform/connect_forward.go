@@ -49,6 +49,9 @@ type MessageForward struct {
 	// while the source is accessible.
 	Automated  bool               `json:"automated,omitempty"`
 	Automation *MessageAutomation `json:"automation,omitempty"`
+	// External labels a source author from outside the company (T052), only
+	// when the source itself is accessible.
+	External *ExternalAuthor `json:"external,omitempty"`
 }
 
 // projectForwardSources resolves the source reference of every forwarded
@@ -85,6 +88,11 @@ func projectForwardSources(tx *gorm.DB, a *conversationScope, rows []Message) ma
 			windows[c.ID] = resolveRoomWindow(c, rows[c.ID], banned[c.ID])
 		}
 	}
+	authors := []string{}
+	for _, m := range rows {
+		authors = append(authors, m.ForwardSenderID)
+	}
+	external := externalAuthors(tx, a.CompanyID, authors)
 	out := map[string]*MessageForward{}
 	sources := []string{}
 	for _, m := range rows {
@@ -103,6 +111,7 @@ func projectForwardSources(tx *gorm.DB, a *conversationScope, rows []Message) ma
 			ref.Accessible = true
 			ref.ConversationID, ref.MessageID, ref.SenderID, ref.CreatedAt = m.ForwardConversationID, m.ForwardMessageID, m.ForwardSenderID, m.ForwardCreatedAt
 			ref.Automation = automations[m.ForwardMessageID]
+			ref.External = external[m.ForwardSenderID]
 		}
 		out[m.ID] = ref
 	}
@@ -191,6 +200,15 @@ type forwardInput struct {
 	ClientMessageID      string `json:"clientMessageId"`
 	SourceConversationID string `json:"sourceConversationId"`
 	SourceMessageID      string `json:"sourceMessageId"`
+	// ConfirmExternal: the sender was told that people outside the company
+	// read the destination, and forwards anyway (T052).
+	ConfirmExternal bool `json:"confirmExternal,omitempty"`
+}
+
+// externalConfirmationRequired is a 409, not a refusal of access: the same
+// request with confirmExternal succeeds.
+func externalConfirmationRequired() error {
+	return &apiError{409, "external_confirmation_required", "People outside your company can read this channel. Confirm that you want to share this message with them.", nil}
 }
 
 // forwardMessage (POST /api/companies/{cid}/conversations/{id}/forwards)
@@ -218,6 +236,19 @@ func (s *Server) forwardMessage(w http.ResponseWriter, r *http.Request) error {
 		if e := validateMessageContent(source.Format, source.Body); e != nil {
 			return e
 		}
+		// Decided under the room lock, so a channel shared a moment ago
+		// counts, whatever the sender's app showed.
+		shared, e := externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
+		if e != nil {
+			return e
+		}
+		external := shared[a.Conversation.ID]
+		if external && !input.ConfirmExternal {
+			return externalConfirmationRequired()
+		}
+		// The confirmation is not part of the forward's identity: a retry
+		// after a lost answer is the same forward with or without it.
+		input.ConfirmExternal = false
 		ref := Message{ForwardConversationID: source.ConversationID, ForwardMessageID: source.ID, ForwardSequence: source.Sequence, ForwardSenderID: source.SenderID, ForwardCreatedAt: source.CreatedAt, ForwardOmittedMedia: len(source.MediaIDs)}
 		// The retry identity names the source and its revision: a retry
 		// after the source was edited is a conflicting reuse, not a resend.
@@ -232,7 +263,7 @@ func (s *Server) forwardMessage(w http.ResponseWriter, r *http.Request) error {
 		}
 		return connectAudit(tx, a.CompanyID, a.UserID, "message:"+message.ID, "message_forwarded",
 			map[string]any{"conversationId": source.ConversationID, "messageId": source.ID, "revision": source.Revision},
-			map[string]any{"conversationId": a.Conversation.ID, "messageId": message.ID, "omittedAttachments": len(source.MediaIDs)})
+			map[string]any{"conversationId": a.Conversation.ID, "messageId": message.ID, "omittedAttachments": len(source.MediaIDs), "externalDestination": external})
 	})
 	if e != nil {
 		return e
@@ -268,6 +299,13 @@ func (s *Server) previewForward(w http.ResponseWriter, r *http.Request) error {
 			out["allowed"], out["reason"] = false, "cannot_post"
 		default:
 			out["allowed"] = true
+		}
+		shared, e := externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
+		if e != nil {
+			return e
+		}
+		if shared[a.Conversation.ID] {
+			out["destinationExternal"] = true
 		}
 		out["omittedAttachments"] = len(source.MediaIDs)
 		out["sourceVisibility"] = visibility

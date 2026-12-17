@@ -58,6 +58,7 @@ const state = vi.hoisted(() => ({
   receiptView: { available: true, members: [] } as unknown,
   share_receipts: true,
   announcement: false,
+  externalShared: false,
   anchors: {} as Record<string, unknown>,
 }));
 vi.mock("./shareDocument", () => ({ shareDocument: state.share }));
@@ -129,6 +130,7 @@ vi.mock("./client", () => ({
           archived: false,
           version: 1,
           forwarding: state.exportAllowed ? "selected" : "deny",
+          ...(state.externalShared ? { externalShared: true } : {}),
           ...(state.announcement ? { postingPolicy: "announcement", topic: "Company news" } : {}),
         },
         members: [{ userId: "person", role: state.exportAllowed ? "owner" : "member", epoch: 1 }],
@@ -353,6 +355,7 @@ beforeEach(() => {
   state.snapshotCursor = undefined;
   state.kind = "group";
   state.announcement = false;
+  state.externalShared = false;
   state.metadataReads = 0;
   state.receiptCalls = [];
   state.receiptView = { available: true, members: [] };
@@ -1408,6 +1411,22 @@ it("shows an announcement channel read-only when the server denies posting (T019
     "This is an announcement channel. Only its owner and moderators post here.",
   );
   expect(container.querySelector('[aria-label="Audio call"]')).toBeNull();
+});
+
+it("labels a channel shared outside the company and its external authors (T052.02)", async () => {
+  state.kind = "channel";
+  state.externalShared = true;
+  state.rows = [{ ...ownRow("quote", 1), senderId: "xguest_1", external: { name: "Vera Vendor", organization: "Vendor Ltd" } }];
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(container.textContent).toContain("Shared externally");
+  expect(container.textContent).toContain("People outside your company can read this channel");
+  expect(container.textContent).toContain("Vera Vendor");
+  expect(container.textContent).toContain("External · Vendor Ltd");
+  expect(container.textContent).not.toContain("Company member");
+  expect(container.querySelector('[aria-label^="Vera Vendor (External · Vendor Ltd): "]')).not.toBeNull();
 });
 
 it("shows nothing when the server says receipts are unavailable (opt-out or blocked)", async () => {

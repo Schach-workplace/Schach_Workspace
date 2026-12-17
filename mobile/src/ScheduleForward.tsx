@@ -9,12 +9,17 @@ import { Action, Sheet, ui } from "./ConnectUI";
 import { client, NativeApiError } from "./client";
 import * as Crypto from "expo-crypto";
 import { messagePreview } from "../../shared/communication/richText";
+import { EXTERNAL_CHANNEL_NOTICE } from "../../shared/communication/externalChannels";
 import {
+  EXTERNAL_FORWARD_CODE,
+  EXTERNAL_FORWARD_CONFIRM,
+  forwardDestinationLabel,
   forwardDestinations,
   forwardPath,
   forwardPreviewNotes,
   forwardPreviewPath,
   forwardRefusalText,
+  forwardsOutside,
   type ForwardPreview,
 } from "../../shared/communication/scheduling";
 import type { Conversation, Message } from "./Workspace";
@@ -51,6 +56,11 @@ export function ForwardSheet({
   const [preview, setPreview] = useState<ForwardPreview | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // T052: the channel was shared outside after the list was read, and the
+  // sender's yes to that; both belong to one chosen destination.
+  const [refusedExternal, setRefusedExternal] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const external = forwardsOutside(destination, preview, refusedExternal);
   // One client ID per sheet: a retry after a lost answer is the same forward.
   const clientMessageId = useRef(Crypto.randomUUID()).current;
   const options = forwardDestinations(rooms, sourceConversationId).filter((room) =>
@@ -59,6 +69,8 @@ export function ForwardSheet({
   function choose(room: Conversation) {
     setPreview(null);
     setError("");
+    setRefusedExternal(false);
+    setConfirmed(false);
     setDestination(room);
   }
   useEffect(() => {
@@ -86,7 +98,7 @@ export function ForwardSheet({
           key={room.id}
           quiet
           selected={destination?.id === room.id}
-          title={label(room)}
+          title={forwardDestinationLabel(label(room), room)}
           onPress={() => choose(room)}
         />
       ))}
@@ -102,6 +114,19 @@ export function ForwardSheet({
             • {note}
           </Text>
         ))}
+      {external && preview?.allowed && (
+        <>
+          <Text accessibilityRole="alert" style={ui.error}>
+            {EXTERNAL_CHANNEL_NOTICE}
+          </Text>
+          <Action
+            selected={confirmed}
+            title={confirmed ? `✓ ${EXTERNAL_FORWARD_CONFIRM}` : EXTERNAL_FORWARD_CONFIRM}
+            accessibilityLabel={EXTERNAL_FORWARD_CONFIRM}
+            onPress={() => setConfirmed((v) => !v)}
+          />
+        </>
+      )}
       {!!error && (
         <Text accessibilityRole="alert" style={ui.error}>
           {error}
@@ -111,9 +136,9 @@ export function ForwardSheet({
         primary
         busy={busy}
         title={destination ? `Forward to ${label(destination)}` : "Forward"}
-        disabled={busy || !destination || !preview?.allowed}
+        disabled={busy || !destination || !preview?.allowed || (external && !confirmed)}
         onPress={() => {
-          if (!destination || !preview?.allowed) return;
+          if (!destination || !preview?.allowed || (external && !confirmed)) return;
           setBusy(true);
           setError("");
           client
@@ -121,9 +146,13 @@ export function ForwardSheet({
               clientMessageId,
               sourceConversationId,
               sourceMessageId: message.id,
+              ...(external ? { confirmExternal: true } : {}),
             })
             .then(() => onForwarded(destination))
-            .catch((e: Error) => setError(e instanceof NativeApiError && e.code === "forwarding_not_allowed" ? forwardRefusalText(e.code) : e.message))
+            .catch((e: Error) => {
+              if (e instanceof NativeApiError && e.code === EXTERNAL_FORWARD_CODE) setRefusedExternal(true);
+              setError(e instanceof NativeApiError && e.code === "forwarding_not_allowed" ? forwardRefusalText(e.code) : e.message);
+            })
             .finally(() => setBusy(false));
         }}
       />

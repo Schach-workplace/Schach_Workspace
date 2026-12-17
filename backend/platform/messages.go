@@ -49,6 +49,8 @@ type Message struct {
 	// Automation (T050) names the workflow that posted the message; the
 	// sender is the workflow's publisher. Absent on a person's message.
 	Automation *MessageAutomation `json:"automation,omitempty" gorm:"-"`
+	// External labels an author from outside the company (T052).
+	External *ExternalAuthor `json:"external,omitempty" gorm:"-"`
 	// SearchText is the indexed words of the plain text (T023), written by
 	// BeforeSave and never read back or serialized. NULL on rows written
 	// before migration 76 until the search backfill fills them; queries fall
@@ -161,6 +163,7 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 	}
 	forwards := projectForwardSources(tx, a, rows)
 	automations := projectAutomations(tx, a.CompanyID, rows)
+	labelExternalAuthors(tx, a.CompanyID, rows)
 	now := time.Now()
 	for i := range rows {
 		m := &rows[i]

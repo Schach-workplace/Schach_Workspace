@@ -65,6 +65,8 @@ const (
 	scheduleReasonConflict       = "conflict"
 	scheduleReasonDeliveryFailed = "delivery_failed"
 	scheduleReasonRejected       = "rejected"
+	// T052: the channel was shared outside the company after this was written.
+	scheduleReasonExternal = "external_shared"
 )
 
 // ConnectScheduledMessage is one scheduled send (migration 79).
@@ -92,15 +94,19 @@ type ConnectScheduledMessage struct {
 	// AccessEpochGranted is a snapshot of the sender's company access epoch
 	// when scheduled or last edited (a read of memberships.access_epoch,
 	// never a write to it): dispatch fails if it moved.
-	AccessEpochGranted int64      `json:"-" gorm:"column:access_epoch;not null;default:0"`
-	LeaseToken         string     `json:"-" gorm:"size:80;not null;default:''"`
-	LeaseUntil         *time.Time `json:"-"`
-	Attempts           int        `json:"-" gorm:"not null;default:0"`
-	DeadLetteredAt     *time.Time `json:"-"`
-	LastError          string     `json:"-" gorm:"size:40;not null;default:''"`
-	CreatedAt          time.Time  `json:"createdAt" gorm:"not null"`
-	UpdatedAt          time.Time  `json:"updatedAt" gorm:"not null"`
-	FinishedAt         *time.Time `json:"finishedAt,omitempty" gorm:"index:connect_scheduled_messages_finished"`
+	AccessEpochGranted int64 `json:"-" gorm:"column:access_epoch;not null;default:0"`
+	// ExternalSeen: the room was shared outside the company when this was
+	// written or last edited, so its author saw the notice (T052, migration
+	// 101). UpdatedAt cannot tell: every worker claim moves it.
+	ExternalSeen   bool       `json:"-" gorm:"not null;default:false"`
+	LeaseToken     string     `json:"-" gorm:"size:80;not null;default:''"`
+	LeaseUntil     *time.Time `json:"-"`
+	Attempts       int        `json:"-" gorm:"not null;default:0"`
+	DeadLetteredAt *time.Time `json:"-"`
+	LastError      string     `json:"-" gorm:"size:40;not null;default:''"`
+	CreatedAt      time.Time  `json:"createdAt" gorm:"not null"`
+	UpdatedAt      time.Time  `json:"updatedAt" gorm:"not null"`
+	FinishedAt     *time.Time `json:"finishedAt,omitempty" gorm:"index:connect_scheduled_messages_finished"`
 	// RoomAccessible is set only in the sender's list: whether the sender can
 	// still open the room. When false, clients name it "a conversation you no
 	// longer have access to" (the row carries only the sender's own text).
@@ -197,7 +203,8 @@ type scheduleInput struct {
 }
 
 // checkScheduledContent validates the message part of a schedule the way a
-// send does, except the group-mention rate (checked at dispatch).
+// send does, except the group-mention rate (checked at dispatch), and records
+// whether its author sees the room as shared outside the company.
 func checkScheduledContent(tx *gorm.DB, a *conversationScope, row *ConnectScheduledMessage) error {
 	if e := verifyMentions(tx, a, SendMessageInput{MentionIDs: row.MentionIDs}); e != nil {
 		return e
@@ -214,7 +221,9 @@ func checkScheduledContent(tx *gorm.DB, a *conversationScope, row *ConnectSchedu
 			return missing()
 		}
 	}
-	return nil
+	shared, e := externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
+	row.ExternalSeen = shared[a.Conversation.ID]
+	return e
 }
 
 // createScheduledMessage (POST .../conversations/{id}/scheduled-messages).
@@ -452,7 +461,7 @@ func (s *Server) editScheduledMessage(w http.ResponseWriter, r *http.Request) er
 		// An edited schedule starts afresh: no retry backoff delays the new
 		// time and a claim taken before the edit no longer matches its token.
 		next.LeaseToken, next.LeaseUntil, next.Attempts, next.LastError = "", nil, 0, ""
-		res := tx.Model(&ConnectScheduledMessage{}).Where("id = ? AND status = ? AND version = ?", row.ID, scheduleScheduled, row.Version).Select("body", "format", "mention_ids", "mention_all", "send_at", "time_zone", "local_time", "version", "updated_at", "membership_epoch", "lease_token", "lease_until", "attempts", "last_error", "access_epoch").Updates(&next)
+		res := tx.Model(&ConnectScheduledMessage{}).Where("id = ? AND status = ? AND version = ?", row.ID, scheduleScheduled, row.Version).Select("body", "format", "mention_ids", "mention_all", "send_at", "time_zone", "local_time", "version", "updated_at", "membership_epoch", "lease_token", "lease_until", "attempts", "last_error", "access_epoch", "external_seen").Updates(&next)
 		if res.Error != nil {
 			return res.Error
 		}
