@@ -124,13 +124,21 @@ func requeueCallPermission(tx *gorm.DB, claims liveKitClaims, grant Communicatio
 	if e != nil {
 		return e
 	}
-	var earlier int64
-	if e := tx.Model(&ConnectMeetingProviderOp{}).Where("call_id=? AND identity=?", call.ID, grant.Identity).Count(&earlier).Error; e != nil {
+	var earlier []ConnectMeetingProviderOp
+	if e := tx.Where("call_id=? AND identity=?", call.ID, grant.Identity).Limit(1).Find(&earlier).Error; e != nil {
 		return e
 	}
 	held := tokenPublishSources(claims)
-	if earlier == 0 && sourcesWithin(held, sources) && sourcesWithin(sources, held) {
+	if len(earlier) == 0 && sourcesWithin(held, sources) && sourcesWithin(sources, held) {
 		return nil
+	}
+	// A confirmed permission is asked again, so its time starts again. One the
+	// provider never confirmed keeps its deadline: reconnecting must not
+	// postpone the end of a demoted speaker's connection.
+	if call.Stage && (len(earlier) == 0 || earlier[0].Done) {
+		if e := tx.Model(&ConnectStageParticipant{}).Where("call_id=? AND user_id=?", call.ID, grant.UserID).UpdateColumn("unconfirmed_since", now).Error; e != nil {
+			return e
+		}
 	}
 	return enqueueProviderOp(tx, grant.CompanyID, call.ID, grant.Identity, providerOpUpdate, sources, now)
 }

@@ -79,7 +79,7 @@ One person holds one seat, so the scenario's audience is the number of accounts 
 1. **Control plane:** `stage_audience` with `LOADTEST_ENV_CLASS=lab` and one demo account per listener, up to the cap you want to allow (the product's ceiling is 1,000).
 2. **Media, subscribers only:** LiveKit's own load tester against the same media server, for example `lk load-test --url <wss url> --api-key <key> --api-secret <secret> --room <room> --audio-publishers 1 --subscribers <n> --duration 10m`. Record the server's CPU, egress bandwidth, packet loss and the subscribers' track count. Its tokens are made by the tool, so this says nothing about publish rights; part 1 and the E022 lab run do.
 
-Raise the default audience cap (100) only to a size both parts have passed.
+Raise the audience ceiling (`maxStageAudienceCap` in `call_stage.go` and `STAGE_MAX_AUDIENCE` in `stage.ts`, now 39) only to a size both parts have passed.
 
 Chaos commands are yours to define so the harness stays environment neutral. Examples: `docker restart <your app container>`; for a database failover simulation `docker pause <your pg container> && sleep 5 && docker unpause <your pg container>` (a 5 s outage, which is what the recovery target assumes). Only target containers you started.
 

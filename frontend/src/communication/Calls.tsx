@@ -9,7 +9,7 @@ import CallRoom, { type CallConnection, type CallReport, type CallSummary } from
 import HuddleCard from './Huddle';
 import { ApiError } from '../data/api';
 import { CALL_GONE_CODES } from '../../../shared/communication/callLifecycle';
-import { isSessionCall, joinHuddle, type HuddleJoinOptions, type HuddleStart } from '../../../shared/communication/huddles';
+import { isSessionCall, joinHuddle, retryWhileBusy, type HuddleJoinOptions, type HuddleStart } from '../../../shared/communication/huddles';
 import { registerWebDevice, useSignedInUserId } from './webDevice';
 import {
   browserCapabilities,
@@ -274,12 +274,15 @@ export default function Calls({
                   command,
                   revision,
                   nameOf: nameOf ?? (() => ''),
-                  rejoin: () =>
-                    command<CallConnection>(`/calls/${connection.call.id}/token`, {
-                      deviceId: connection.deviceId,
-                      lifecycleReports: true,
-                      stage: true,
-                    }),
+                  rejoin: (grantId) =>
+                    retryWhileBusy(() =>
+                      command<CallConnection>(`/calls/${connection.call.id}/token`, {
+                        deviceId: connection.deviceId,
+                        lifecycleReports: true,
+                        stage: true,
+                        ...(grantId ? { rejoinOf: grantId } : {}),
+                      }),
+                    ),
                   onReplaced: (fresh) =>
                     setConnection((old) => (old?.call.id === fresh.call.id ? { ...old, ...fresh } : old)),
                 }

@@ -2,7 +2,9 @@ package platform
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -49,13 +51,17 @@ const (
 	stageRequested = "requested"
 	stageInvited   = "invited"
 
-	defaultStageAudienceCap = 100
-	// maxStageAudienceCap is the configurable ceiling (also a CHECK in
-	// migration 99). Audiences of that size are Pending lab (T043.04).
-	maxStageAudienceCap = 1000
+	defaultStageAudienceCap = maxStageAudienceCap
+	// maxStageAudienceCap is the largest audience a moderator can choose: the
+	// number of seats of the largest stage_audience run so far, LOCAL only
+	// (T043.04). Raise it only to a size that run has passed; migration 99
+	// allows up to 1,000. shared/communication/stage.ts repeats it.
+	maxStageAudienceCap = 39
 	maxStageSpeakers    = 20
-	// maxStageListed bounds the listener list a moderator picks from.
-	maxStageListed = 200
+	// maxStageListed bounds the listeners inside the stage view; the rest are
+	// reached by page or by name (stageListeners).
+	maxStageListed   = 50
+	stageListenerPage = 50
 
 	stageDemotionGrace = 10 * time.Second
 	// stageRequestGap is the shortest time between two requests of a person.
@@ -74,7 +80,11 @@ type ConnectStageParticipant struct {
 	Revision       int64      `gorm:"not null;default:1"`
 	RequestedAt    *time.Time `gorm:""`
 	ChangedBy      string     `gorm:"size:80;not null;default:''"`
-	RoleChangedAt  time.Time  `gorm:"not null"`
+	// UnconfirmedSince: the provider has stageDemotionGrace from here to
+	// confirm that a listener may not publish. A role change sets it, and so
+	// does a connection that queues the permission again after the provider had
+	// confirmed it; never a reconnect while it is still unconfirmed.
+	UnconfirmedSince time.Time `gorm:"not null"`
 	UpdatedAt      time.Time  `gorm:"not null"`
 }
 
@@ -108,6 +118,18 @@ func stageAudienceFull() error {
 func stageSpeakersFull() error {
 	return &apiError{409, "stage_speakers_full", "The stage already has the maximum number of speakers.", nil}
 }
+
+// stageSeatLapsed refuses a connection whose seat is no longer counted: the
+// token outlives the reservation. The client asks again and is admitted anew.
+func stageSeatLapsed() error {
+	return &apiError{403, "call_seat_lapsed", "Your place on the stage expired. Join again.", nil}
+}
+
+// joinedInAnotherTab refuses an automatic rejoin of a tab whose place another
+// tab of the same browser (one device) has taken.
+func joinedInAnotherTab() error {
+	return &apiError{409, "joined_in_another_tab", "You joined this stage in another tab.", nil}
+}
 func stageNotJoined() error {
 	return &apiError{409, "stage_not_joined", "Join the stage first.", nil}
 }
@@ -119,7 +141,7 @@ func stageNoRequest() error {
 }
 
 func audienceCapInvalid() error {
-	return invalid("Choose an audience limit between 1 and 1000 for a stage.")
+	return invalid(fmt.Sprintf("Choose an audience limit between 1 and %d for a stage.", maxStageAudienceCap))
 }
 
 func validAudienceCap(n int) bool { return n >= 1 && n <= maxStageAudienceCap }
@@ -232,8 +254,9 @@ func stageCount(tx *gorm.DB, callID, role, except string, now time.Time) (int64,
 //     on their first join, and drops a role from an older membership epoch;
 //   - refuses a new listener when the webinar needs a registration they do
 //     not have, or when the audience is full. A person who is already present
-//     (a token refresh or a reconnect) keeps their seat.
-func admitToStage(tx *gorm.DB, a *conversationScope, call CommunicationCall, supported bool, now time.Time) (ConnectStageParticipant, error) {
+//     (a token refresh or a reconnect) keeps their seat;
+//   - gives a returning speaker a listener seat when the stage is full.
+func admitToStage(tx *gorm.DB, a *conversationScope, call CommunicationCall, deviceID string, supported bool, now time.Time) (ConnectStageParticipant, error) {
 	var p ConnectStageParticipant
 	if !call.Stage {
 		return p, nil
@@ -249,25 +272,33 @@ func admitToStage(tx *gorm.DB, a *conversationScope, call CommunicationCall, sup
 	if e != nil {
 		return p, e
 	}
+	if !present {
+		if e := endLapsedSeat(tx, call.ID, a.UserID, deviceID, now); e != nil {
+			return p, e
+		}
+	}
 	if p, e = readStageParticipant(tx, call.ID, a.UserID, "UPDATE"); e != nil {
 		return p, e
 	}
 	created, before := p.CallID == "", p
 	if created {
-		p = ConnectStageParticipant{CallID: call.ID, UserID: a.UserID, CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, Role: stageListener, RoleEpoch: a.Epoch, Revision: 1, RoleChangedAt: now}
+		p = ConnectStageParticipant{CallID: call.ID, UserID: a.UserID, CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, Role: stageListener, RoleEpoch: a.Epoch, Revision: 1, UnconfirmedSince: now}
 		if moderator {
-			speakers, e := stageCount(tx, call.ID, stageSpeaker, a.UserID, now)
-			if e != nil {
-				return p, e
-			}
-			if speakers < maxStageSpeakers {
-				p.Role = stageSpeaker
-			}
+			p.Role = stageSpeaker
 		}
 	} else if p.RoleEpoch != a.Epoch {
-		p.Role, p.Request, p.RoleEpoch, p.RoleChangedAt = stageListener, "", a.Epoch, now
+		p.Role, p.Request, p.RoleEpoch, p.UnconfirmedSince = stageListener, "", a.Epoch, now
 	} else if !present {
 		p.Request = "" // a request or invitation ends when the person leaves
+	}
+	if p.Role == stageSpeaker && !present {
+		speakers, e := stageCount(tx, call.ID, stageSpeaker, a.UserID, now)
+		if e != nil {
+			return p, e
+		}
+		if speakers >= maxStageSpeakers {
+			p.Role, p.UnconfirmedSince = stageListener, now
+		}
 	}
 	if p.Role == stageListener && !moderator && !present {
 		if e := webinarAdmission(tx, a, call); e != nil {
@@ -294,6 +325,22 @@ func admitToStage(tx *gorm.DB, a *conversationScope, call CommunicationCall, sup
 	}
 	p.Revision++
 	return p, tx.Save(&p).Error
+}
+
+// endLapsedSeat marks this device's lapsed reservation as left (the sweeper
+// would do so within a second), so that asking again makes a new reservation
+// with its own full connect window. Another device's lapsed reservation is
+// taken over by reserveCallParticipant.
+func endLapsedSeat(tx *gorm.DB, callID, userID, deviceID string, now time.Time) error {
+	var rows []CommunicationCallParticipant
+	if e := lockCommunicationRow(tx, "UPDATE").Where("call_id=? AND user_id=?", callID, userID).Limit(1).Find(&rows).Error; e != nil {
+		return e
+	}
+	if len(rows) == 0 || rows[0].DeviceID != deviceID || !in(rows[0].State, liveParticipantStates...) || participantPresent(rows[0], now) {
+		return nil
+	}
+	_, e := moveParticipant(tx, &rows[0], participantLeft, "", "connect_timeout", "server", now)
+	return e
 }
 
 // stageCallSources limits a join grant's sources to the stage role: all of
@@ -333,13 +380,8 @@ func stageGrantAllowed(tx *gorm.DB, scope *conversationScope, call Communication
 		return nil
 	}
 	// The person may not publish. If the provider has not confirmed that in
-	// time, the connection itself ends. The time runs from the role change or
-	// from this connection, which queues the permission again.
-	since := p.RoleChangedAt
-	if grant.JoinedAt != nil && grant.JoinedAt.After(since) {
-		since = *grant.JoinedAt
-	}
-	if now.Sub(since) < stageDemotionGrace {
+	// time, the connection ends, and no new one starts with this grant.
+	if now.Sub(p.UnconfirmedSince) < stageDemotionGrace {
 		return nil
 	}
 	var pending int64
@@ -382,7 +424,13 @@ type stageView struct {
 	AudienceCap int               `json:"audienceCap"`
 	Requests    []stagePersonView `json:"requests,omitempty"`
 	Invited     []stagePersonView `json:"invited,omitempty"`
-	Listeners   []string          `json:"listeners,omitempty"`
+	// Moderators only: the first listeners, whether there are more
+	// (stageListeners), and how many are over the limit. Moderation and a
+	// lower limit may take the audience over it; nobody is removed, and new
+	// listeners wait until it has room again.
+	Listeners     []string `json:"listeners,omitempty"`
+	MoreListeners bool     `json:"moreListeners,omitempty"`
+	OverLimit     int64    `json:"overLimit,omitempty"`
 }
 
 func loadStageView(tx *gorm.DB, a *conversationScope, call CommunicationCall, now time.Time) (stageView, error) {
@@ -421,7 +469,7 @@ func loadStageView(tx *gorm.DB, a *conversationScope, call CommunicationCall, no
 	var rows []ConnectStageParticipant
 	if e := tx.Where("call_id=? AND (role=? OR request<>'')", call.ID, stageSpeaker).
 		Where("EXISTS (SELECT 1 FROM communication_call_participants q WHERE q.call_id=connect_stage_participants.call_id AND q.user_id=connect_stage_participants.user_id AND "+present+")", args...).
-		Order("requested_at,user_id").Limit(maxStageAudienceCap).Find(&rows).Error; e != nil {
+		Order("requested_at,user_id").Limit(1000).Find(&rows).Error; e != nil {
 		return v, e
 	}
 	for _, p := range rows {
@@ -438,10 +486,14 @@ func loadStageView(tx *gorm.DB, a *conversationScope, call CommunicationCall, no
 		}
 	}
 	if v.Me.Moderator {
+		v.OverLimit = max(0, v.Audience-int64(room.AudienceCap))
 		if e := tx.Table("communication_call_participants AS q").Where("q.call_id=?", call.ID).Where(present, args...).
 			Where("NOT EXISTS (SELECT 1 FROM connect_stage_participants sp WHERE sp.call_id=q.call_id AND sp.user_id=q.user_id AND sp.role='speaker')").
-			Order("q.created_at,q.user_id").Limit(maxStageListed).Pluck("q.user_id", &v.Listeners).Error; e != nil {
+			Order("q.user_id").Limit(maxStageListed+1).Pluck("q.user_id", &v.Listeners).Error; e != nil {
 			return v, e
+		}
+		if len(v.Listeners) > maxStageListed {
+			v.Listeners, v.MoreListeners = v.Listeners[:maxStageListed], true
 		}
 	}
 	return v, nil
@@ -466,6 +518,7 @@ func stageRoster(rows []CommunicationCallParticipant, view stageView, reader str
 func (s *Server) stageRoutes() {
 	s.route("GET /api/companies/{cid}/calls/{call}/stage", s.getStage)
 	s.route("POST /api/companies/{cid}/calls/{call}/stage", s.postStageAction)
+	s.route("GET /api/companies/{cid}/calls/{call}/stage/listeners", s.stageListeners)
 	s.webinarRoutes()
 }
 
@@ -495,6 +548,57 @@ func (s *Server) getStage(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	return respond(w, 200, map[string]any{"stage": view})
+}
+
+// stageListeners pages through the people listening now, for moderators:
+// after is the last user id of the previous page, q a part of the name.
+func (s *Server) stageListeners(w http.ResponseWriter, r *http.Request) error {
+	call, e := s.callScope(r)
+	if e != nil {
+		return e
+	}
+	after, q := r.URL.Query().Get("after"), strings.TrimSpace(r.URL.Query().Get("q"))
+	if len(after) > 80 || !validLine(q, 80, true) {
+		return invalid("Search with up to 80 characters of a name.")
+	}
+	type listener struct {
+		UserID string `json:"userId"`
+		Name   string `json:"name"`
+	}
+	rows := []listener{}
+	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		if !a.can(roomCall) {
+			return denied()
+		}
+		if e := tx.First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil || !call.Stage {
+			return missing()
+		}
+		moderator, e := callModerator(tx, a, call)
+		if e != nil {
+			return e
+		}
+		if !moderator {
+			return denied()
+		}
+		present, args := participantPresentSQL(time.Now().UTC())
+		query := tx.Table("communication_call_participants AS q").Select("q.user_id AS user_id, u.name AS name").Joins("JOIN users u ON u.id=q.user_id").
+			Where("q.call_id=? AND q.user_id>?", call.ID, after).Where(present, args...).
+			Where("NOT EXISTS (SELECT 1 FROM connect_stage_participants sp WHERE sp.call_id=q.call_id AND sp.user_id=q.user_id AND sp.role='speaker')")
+		if q != "" {
+			literal := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(q))
+			query = query.Where(`LOWER(u.name) LIKE ? ESCAPE '\'`, "%"+literal+"%")
+		}
+		return query.Order("q.user_id").Limit(stageListenerPage + 1).Scan(&rows).Error
+	})
+	if e != nil {
+		return e
+	}
+	next := ""
+	if len(rows) > stageListenerPage {
+		rows = rows[:stageListenerPage]
+		next = rows[len(rows)-1].UserID
+	}
+	return respond(w, 200, map[string]any{"listeners": rows, "next": next})
 }
 
 // --- Actions -------------------------------------------------------------------
@@ -569,7 +673,7 @@ func (x *stageChange) setRole(role string) error {
 		}
 		sources, x.p.RoleEpoch = callPublishSources(x.call.Kind, scope), scope.Epoch
 	}
-	x.p.Role, x.p.Request, x.p.RoleChangedAt = role, "", x.now
+	x.p.Role, x.p.Request, x.p.UnconfirmedSince = role, "", x.now
 	if e := x.save(before, map[string]any{"role": role}); e != nil {
 		return e
 	}
@@ -682,6 +786,11 @@ func (s *Server) postStageAction(w http.ResponseWriter, r *http.Request) error {
 	if !known || spec.target != (input.UserID != "") || len(input.UserID) > 80 || input.ExpectedRevision < 0 {
 		return invalid("Choose a known stage action, and name a person only for an action on someone else.")
 	}
+	release, e := s.enterCallRoom(w, r, call.CompanyID, call.ConversationID, false)
+	if e != nil {
+		return e
+	}
+	defer release()
 	var view stageView
 	changed := false
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {

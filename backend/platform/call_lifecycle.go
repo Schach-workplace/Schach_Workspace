@@ -722,6 +722,11 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
+	release, e := s.enterCallRoom(w, r, call.CompanyID, call.ConversationID, call.Stage)
+	if e != nil {
+		return e
+	}
+	defer release()
 	var participant *CommunicationCallParticipant
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
@@ -737,7 +742,7 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 		var stage ConnectStageParticipant
 		now := time.Now().UTC()
 		if call.State == "active" {
-			if stage, e = admitToStage(tx, a, call, input.Stage, now); e != nil {
+			if stage, e = admitToStage(tx, a, call, device.ID, input.Stage, now); e != nil {
 				return e
 			}
 		}
@@ -800,6 +805,11 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 			return respond(w, 200, map[string]any{"call": call, "participant": participantView(p, true), "duplicate": false, "ignored": false, "throttled": true})
 		}
 	}
+	release, e := s.enterCallRoom(w, r, call.CompanyID, call.ConversationID, false)
+	if e != nil {
+		return e
+	}
+	defer release()
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if e := participantReportFence(tx, a, &call, &participant, input.DeviceID, input.ReservationID, true); e != nil {
 			return e

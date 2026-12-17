@@ -245,6 +245,9 @@ func activateRoomMember(tx *gorm.DB, c Conversation, uid, role string) (bool, er
 	if e := tx.Save(&row).Error; e != nil {
 		return false, e
 	}
+	if e := carryWebinarRegistration(tx, c, uid, row.Epoch); e != nil {
+		return false, e
+	}
 	return true, tx.Create(&ConversationInterval{ID: newID("join"), CompanyID: c.CompanyID, ConversationID: c.ID, UserID: uid, FromSequence: floor, JoinedAt: nowString()}).Error
 }
 
@@ -258,6 +261,10 @@ func deactivateRoomMember(tx *gorm.DB, c Conversation, uid string) (bool, error)
 		return false, e
 	}
 	if e := endPendingInvitations(tx, c, uid); e != nil {
+		return false, e
+	}
+	// T043: a webinar registration ends with the access it was made with.
+	if e := tx.Where("company_id = ? AND conversation_id = ? AND user_id = ?", c.CompanyID, c.ID, uid).Delete(&ConnectWebinarRegistration{}).Error; e != nil {
 		return false, e
 	}
 	now := nowString()

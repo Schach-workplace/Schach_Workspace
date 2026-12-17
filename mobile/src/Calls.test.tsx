@@ -1250,6 +1250,40 @@ it("rejoins a stage by itself when a role change ended the connection (T043)", a
   expect(env.w.setCall).toHaveBeenCalledWith(null);
 });
 
+it("gives way to another device tab, and names the grant it replaces (T043)", async () => {
+  permit(false);
+  const joined = { ...stageConnection, grantId: "grant1", participant: { reservationId: "rsv_tab", state: "accepted" } };
+  env.respond = (path) => {
+    if (path.endsWith("/token")) throw Object.assign(new Error("You joined this stage in another tab."), { code: "joined_in_another_tab" });
+    return path.endsWith("/stage") ? stageView() : { webinar: null };
+  };
+  workspace({ call: joined });
+  await render(createElement(ActiveCall));
+  await act(async () => env.roomProps.onDisconnected());
+  expect(env.requests.find((r) => r.path.endsWith("/token"))?.body).toEqual({ deviceId: "device", lifecycleReports: true, stage: true, rejoinOf: "grant1" });
+  expect(env.w.setCall).toHaveBeenCalledWith(null);
+  expect(env.requests.filter((r) => r.path.endsWith("/participant") && r.body.reservationId === "rsv_tab")).toEqual([]);
+});
+
+it("lets a moderator find a listener by page or name, and shows an audience over its limit (T043)", async () => {
+  permit(true);
+  env.respond = (path) => {
+    if (path.includes("/stage/listeners"))
+      return path.includes("after=") ? { listeners: [{ userId: "p3", name: "Pia" }], next: "" } : { listeners: [{ userId: "p2", name: "Omar" }], next: "p2" };
+    if (path.endsWith("/stage")) return stageView({ role: "speaker", sources: ["microphone"], moderator: true }, { overLimit: 1 });
+    return { webinar: null };
+  };
+  workspace({ call: stageConnection });
+  await render(createElement(ActiveCall));
+  expect(container.textContent).toContain("1 over its limit");
+  await press("Invite a listener to speak");
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+  expect(button("Invite to speak: Omar")).toBeTruthy();
+  await press("Show more listeners");
+  await press("Invite to speak: Pia");
+  expect(env.requests.filter((r) => r.method === "POST").map((r) => r.body)).toContainEqual({ action: "invite", userId: "p3" });
+});
+
 it("gives a moderator the queue and the webinar's questions in the call (T043)", async () => {
   permit(true);
   const webinar = { id: "w", title: "Town hall", description: "", startsAt: "2026-12-20T10:00:00Z", registrationRequired: true, questionsOpen: true, state: "open", version: 1 };

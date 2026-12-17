@@ -30,7 +30,7 @@ import { isSessionCall, type PushToTalkInput } from '../../../shared/communicati
 import { usePushToTalk, usePushToTalkKeyboard, usePushToTalkState, webPushToTalkInputs } from './pushToTalk';
 import { deviceMicrophoneSwitch, type MicrophoneRoomLike } from '../calls/devices/microphoneSwitch';
 import StagePanel, { type StageContext } from './StagePanel';
-import { createStageRejoins } from '../../../shared/communication/stage';
+import { createStageRejoins, joinedInAnotherTab } from '../../../shared/communication/stage';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -70,6 +70,8 @@ export interface CallConnection {
   prejoin?: { audioOnly: boolean; warning: string };
   /** T032: the sources the grant may publish (absent from older servers). */
   publish?: unknown;
+  /** T043: names this grant in an automatic rejoin (absent from older servers). */
+  grantId?: string;
 }
 
 /**
@@ -184,7 +186,7 @@ export default function CallRoom({
   /** T043: what the stage panel needs; only for a stage session. */
   stage?: StageContext & {
     /** A fresh token for this device, with the person's current rights. */
-    rejoin: () => Promise<CallConnection>;
+    rejoin: (grantId?: string) => Promise<CallConnection>;
     /** The server gave a new reservation: continue with that connection. */
     onReplaced: (connection: CallConnection) => void;
   };
@@ -261,7 +263,7 @@ export default function CallRoom({
   // T043: a role change can end the stage connection (see
   // createStageRejoins): take a fresh token and connect again in place.
   const rejoins = useRef(createStageRejoins()).current;
-  const [access, setAccess] = useState({ of: connection.token, token: connection.token, url: connection.url });
+  const [access, setAccess] = useState({ of: connection.token, token: connection.token, url: connection.url, grantId: connection.grantId });
   const [rejoining, setRejoining] = useState(false);
   const rejoiningRef = useRef(false);
   const present = useRef(true);
@@ -276,10 +278,10 @@ export default function CallRoom({
     setRejoining(true);
     setError('');
     try {
-      const fresh = await stage!.rejoin();
+      const fresh = await stage!.rejoin(current.grantId);
       if (!present.current) return;
       if (fresh.participant?.reservationId === connection.participant?.reservationId)
-        setAccess({ of: connection.token, token: fresh.token, url: fresh.url });
+        setAccess({ of: connection.token, token: fresh.token, url: fresh.url, grantId: fresh.grantId });
       else {
         // Reports name the reservation; the old one is already over.
         reporter?.stop();
@@ -287,9 +289,12 @@ export default function CallRoom({
       }
       rejoiningRef.current = false;
       setRejoining(false);
-    } catch {
+    } catch (e) {
       // Ended, removed or answered elsewhere.
       if (!present.current) return;
+      // Another tab of this browser has the place. The two share one
+      // reservation, so a leave reported here would end that tab's place.
+      if (joinedInAnotherTab(e)) reporter?.stop();
       leave('disconnected');
       onDisconnected?.();
     }

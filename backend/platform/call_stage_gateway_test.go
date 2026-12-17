@@ -127,7 +127,7 @@ func TestStageDemotionBeforeTheFirstConnect(t *testing.T) {
 	f.drain(t) // settled against a participant that is not there
 	settled := len(f.updatesFor(before.Subject))
 	// Long after the demotion, so the new connection needs its own time.
-	f.s.db.Model(&ConnectStageParticipant{}).Where("call_id=? AND user_id=?", f.call, f.bob).Update("role_changed_at", time.Now().UTC().Add(-time.Hour))
+	f.s.db.Model(&ConnectStageParticipant{}).Where("call_id=? AND user_id=?", f.call, f.bob).Update("unconfirmed_since", time.Now().UTC().Add(-time.Hour))
 	if st, code := f.dial(t, listener); st != 101 {
 		t.Fatalf("a listener's token must connect: %d %s", st, code)
 	}

@@ -288,6 +288,8 @@ export interface CallConnection {
   prejoin?: { audioOnly: boolean; warning: string };
   /** T032: the sources the grant may publish (absent from older servers). */
   publish?: unknown;
+  /** T043: names this grant in an automatic rejoin (absent from older servers). */
+  grantId?: string;
 }
 function useController() {
   const expoGo = isRunningInExpoGo();

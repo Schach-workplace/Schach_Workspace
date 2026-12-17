@@ -144,9 +144,18 @@ func latestWebinar(tx *gorm.DB, a *conversationScope) (*ConnectWebinar, error) {
 }
 
 // currentRegistrationSQL is the condition on connect_webinar_registrations for
-// a registration whose person still has the room access it was made with.
+// a registration whose person still has the room access it was made with: the
+// membership epoch, or for a reader who never joined a public channel (epoch
+// 0) a channel that still shows its history to every reader. Joining carries
+// the row to the new membership; leaving, removal and a ban delete it.
 const currentRegistrationSQL = "EXISTS (SELECT 1 FROM memberships m WHERE m.company_id=connect_webinar_registrations.company_id AND m.user_id=connect_webinar_registrations.user_id AND m.active=?) AND " +
-	"(connect_webinar_registrations.member_epoch=0 OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.company_id=connect_webinar_registrations.company_id AND cm.conversation_id=connect_webinar_registrations.conversation_id AND cm.user_id=connect_webinar_registrations.user_id AND cm.active=? AND cm.epoch=connect_webinar_registrations.member_epoch))"
+	"((connect_webinar_registrations.member_epoch=0 AND EXISTS (SELECT 1 FROM conversations rc WHERE rc.company_id=connect_webinar_registrations.company_id AND rc.id=connect_webinar_registrations.conversation_id AND rc.public=? AND rc.history_visibility<>'from_join')) OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.company_id=connect_webinar_registrations.company_id AND cm.conversation_id=connect_webinar_registrations.conversation_id AND cm.user_id=connect_webinar_registrations.user_id AND cm.active=? AND cm.epoch=connect_webinar_registrations.member_epoch))"
+
+// carryWebinarRegistration moves a public reader's registration to the
+// membership they just took, in the transaction of the join.
+func carryWebinarRegistration(tx *gorm.DB, c Conversation, userID string, epoch int64) error {
+	return tx.Model(&ConnectWebinarRegistration{}).Where("company_id=? AND conversation_id=? AND user_id=? AND member_epoch=0", c.CompanyID, c.ID, userID).UpdateColumn("member_epoch", epoch).Error
+}
 
 // registered: the person holds a registration made under their current
 // membership epoch.
@@ -246,7 +255,7 @@ func (s *Server) getWebinar(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		var count int64
-		if e := tx.Model(&ConnectWebinarRegistration{}).Where("webinar_id=?", webinar.ID).Where(currentRegistrationSQL, true, true).Count(&count).Error; e != nil {
+		if e := tx.Model(&ConnectWebinarRegistration{}).Where("webinar_id=?", webinar.ID).Where(currentRegistrationSQL, true, true, true).Count(&count).Error; e != nil {
 			return e
 		}
 		out["full"] = count >= int64(room.AudienceCap)
@@ -407,8 +416,13 @@ func (s *Server) registerWebinar(w http.ResponseWriter, r *http.Request) error {
 	if !validText(input.Note, 500) {
 		return invalid("Keep the note to 500 characters.")
 	}
+	release, e := s.enterCallRoom(w, r, r.PathValue("cid"), r.PathValue("id"), false)
+	if e != nil {
+		return e
+	}
+	defer release()
 	var row ConnectWebinarRegistration
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
 		}
@@ -419,7 +433,7 @@ func (s *Server) registerWebinar(w http.ResponseWriter, r *http.Request) error {
 		now := time.Now().UTC()
 		// A registration from before the person lost and regained access, and
 		// those of people who lost it, hold no place.
-		if e := tx.Where("webinar_id=? AND NOT ("+currentRegistrationSQL+")", webinar.ID, true, true).Delete(&ConnectWebinarRegistration{}).Error; e != nil {
+		if e := tx.Where("webinar_id=? AND NOT ("+currentRegistrationSQL+")", webinar.ID, true, true, true).Delete(&ConnectWebinarRegistration{}).Error; e != nil {
 			return e
 		}
 		mine, e := registered(tx, a, webinar.ID)
@@ -437,15 +451,14 @@ func (s *Server) registerWebinar(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		var count int64
-		if e := tx.Model(&ConnectWebinarRegistration{}).Where("webinar_id=?", webinar.ID).Count(&count).Error; e != nil {
+		// Their own row, whatever epoch it names, is replaced below.
+		if e := tx.Model(&ConnectWebinarRegistration{}).Where("webinar_id=? AND user_id<>?", webinar.ID, a.UserID).Count(&count).Error; e != nil {
 			return e
 		}
 		if count >= int64(room.AudienceCap) {
 			return webinarFull()
 		}
 		row = ConnectWebinarRegistration{WebinarID: webinar.ID, UserID: a.UserID, CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, Note: note, MemberEpoch: a.Epoch, CreatedAt: now, UpdatedAt: now}
-		// A row left at an older epoch of an implicit public reader (epoch 0)
-		// who has joined since is replaced.
 		return tx.Save(&row).Error
 	})
 	if e != nil {
@@ -494,7 +507,7 @@ func (s *Server) listWebinarRegistrations(w http.ResponseWriter, r *http.Request
 		if webinar == nil {
 			return missing()
 		}
-		return tx.Where("webinar_id=? AND user_id>?", webinar.ID, after).Where(currentRegistrationSQL, true, true).Order("user_id").Limit(maxWebinarListed).Find(&rows).Error
+		return tx.Where("webinar_id=? AND user_id>?", webinar.ID, after).Where(currentRegistrationSQL, true, true, true).Order("user_id").Limit(maxWebinarListed).Find(&rows).Error
 	})
 	if e != nil {
 		return e
@@ -549,8 +562,13 @@ func (s *Server) askWebinarQuestion(w http.ResponseWriter, r *http.Request) erro
 	if body == "" || !validText(input.Body, 1000) || !clean(input.ClientKey, 100) {
 		return invalid("Write a question of up to 1000 characters.")
 	}
+	release, e := s.enterCallRoom(w, r, r.PathValue("cid"), r.PathValue("id"), false)
+	if e != nil {
+		return e
+	}
+	defer release()
 	var row ConnectWebinarQuestion
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
 		}
@@ -650,7 +668,7 @@ func (s *Server) RunWebinarRetention(ctx context.Context, now time.Time) (int, e
 	if e := db.Where("done=? AND updated_at<?", true, now.AddDate(0, 0, -1)).Delete(&ConnectMeetingProviderOp{}).Error; e != nil {
 		return 0, e
 	}
-	if e := db.Where("NOT ("+currentRegistrationSQL+")", true, true).Delete(&ConnectWebinarRegistration{}).Error; e != nil {
+	if e := db.Where("NOT ("+currentRegistrationSQL+")", true, true, true).Delete(&ConnectWebinarRegistration{}).Error; e != nil {
 		return 0, e
 	}
 	cutoff := now.AddDate(0, 0, -s.opts.MessageRetentionDays)

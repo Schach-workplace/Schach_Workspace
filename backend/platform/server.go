@@ -133,6 +133,8 @@ type Server struct {
 	// callParticipants overrides the call provider participant seam (T039,
 	// tests); nil uses LiveKit when calling is configured.
 	callParticipants CallParticipantProvider
+	// callJoins bounds the room-locking call requests (T043).
+	callJoins *callJoinGate
 
 	reportQuestionActors     sync.Map
 	reportQuestionAdmissions chan struct{}
@@ -336,6 +338,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	}
 	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit), resetAddresses: newAttemptLimiter(passwordResetAddressLimit), resetEmails: newAttemptLimiter(passwordResetEmailLimit), inviteActors: newAttemptLimiter(invitationActorLimit), inviteAddresses: newAttemptLimiter(invitationAddressLimit)}
 	s.peopleImports = newAttemptLimiter(3)
+	s.callJoins = newCallJoinGate()
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)

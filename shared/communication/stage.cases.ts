@@ -3,6 +3,8 @@
 export function registerStageCases(it: any, expect: any, implementation: typeof import("./stage")) {
   const {
     createStageRejoins,
+    joinedInAnotherTab,
+    stageOverLimitNotice,
     normalizeStage,
     normalizeWebinar,
     questionActions,
@@ -80,6 +82,18 @@ export function registerStageCases(it: any, expect: any, implementation: typeof 
     expect([rejoins.allow(), rejoins.allow(), rejoins.allow(), rejoins.allow()]).toEqual([true, true, true, false]);
     now = 60_000;
     expect(rejoins.allow()).toBe(true);
+  });
+
+  it("tells only moderators that the audience is over its limit", () => {
+    const over = (me: Record<string, unknown>) => normalizeStage(raw(me, { overLimit: 3 }))!;
+    expect(stageOverLimitNotice(over({ moderator: true }))).toMatch(/3 over its limit/);
+    expect(stageOverLimitNotice(over({}))).toBe("");
+    expect(stageOverLimitNotice(normalizeStage(raw({ moderator: true }))!)).toBe("");
+  });
+
+  it("recognises a place taken by another tab", () => {
+    expect(joinedInAnotherTab({ code: "joined_in_another_tab" })).toBe(true);
+    expect(joinedInAnotherTab(new Error("x"))).toBe(false);
   });
 
   it("explains registration and keeps host figures from everyone else", () => {

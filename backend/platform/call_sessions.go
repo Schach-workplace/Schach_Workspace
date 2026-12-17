@@ -294,10 +294,15 @@ func (s *Server) startHuddle(w http.ResponseWriter, r *http.Request) error {
 	if !in(input.Kind, "audio", "video") {
 		return invalid("Choose an audio or video huddle.")
 	}
+	release, e := s.enterCallRoom(w, r, r.PathValue("cid"), r.PathValue("id"), input.Stage)
+	if e != nil {
+		return e
+	}
+	defer release()
 	var call CommunicationCall
 	var room *CommunicationVoiceRoom
 	created := false
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !sessionsVisible(a) {
 			return missing()
 		}

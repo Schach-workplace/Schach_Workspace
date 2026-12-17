@@ -23,11 +23,13 @@ import {
   silenceStageDevice,
   stageAudienceLabel,
   stageMaySpeak,
+  stageOverLimitNotice,
   stageOwnActions,
   stageStatus,
   webinarPath,
   webinarRegistration,
   type StageAction,
+  type StageListeners,
   type StagePerson,
   type StageRoomLike,
   type StageView,
@@ -131,7 +133,7 @@ export function NativeStagePanel({
   if (!view) return null;
   const name = (id: string) => (id === userId ? "You" : nameOf(id) || "Someone");
   const asked = new Set([...view.requests, ...view.invited].map((person) => person.userId));
-  const invitable = view.listeners.filter((id) => id !== userId && !asked.has(id));
+  const overLimit = stageOverLimitNotice(view);
   const row = (person: StagePerson, actions: { action: StageAction; label: string; primary?: boolean }[]) => (
     <Box key={person.userId} style={styles.row}>
       <Text style={[mobileUI.recordTitle, styles.name]}>{name(person.userId)}</Text>
@@ -163,6 +165,7 @@ export function NativeStagePanel({
         )}
         {!view.speakers.length && <Text style={mobileUI.secondary}>Nobody is on stage.</Text>}
         <Text style={mobileUI.secondary}>{stageAudienceLabel(view)}</Text>
+        {!!overLimit && <StatusNotice>{overLimit}</StatusNotice>}
         {view.me.moderator && !!view.requests.length && (
           <>
             <Text style={mobileUI.filterLabel} accessibilityRole="header">Asking to speak</Text>
@@ -180,15 +183,83 @@ export function NativeStagePanel({
             {view.invited.map((person) => row(person, [{ action: "withdraw_invite", label: "Withdraw invitation" }]))}
           </>
         )}
-        {view.me.moderator && !!invitable.length && (
+        {view.me.moderator && view.audience > 0 && (
           <Action title="Invite a listener to speak" expanded={inviting} onPress={() => setInviting(!inviting)} />
         )}
-        {view.me.moderator &&
-          inviting &&
-          invitable.map((id) => row({ userId: id, revision: 0 }, [{ action: "invite", label: "Invite to speak" }]))}
+        {view.me.moderator && inviting && view.audience > 0 && (
+          <NativeListenerPicker
+            path={`${path}/listeners`}
+            skip={(id) => id === userId || asked.has(id)}
+            disabled={working}
+            onInvite={(id) => void act("invite", { userId: id, revision: 0 })}
+          />
+        )}
       </Surface>
       <NativeWebinar company={company} conversation={conversation} userId={userId} foreground={foreground} nameOf={nameOf} inCall />
     </ScrollView>
+  );
+}
+
+/** The listeners to invite, by page or by name: the stage view holds only the first. */
+function NativeListenerPicker({
+  path,
+  skip,
+  disabled,
+  onInvite,
+}: {
+  path: string;
+  skip: (userId: string) => boolean;
+  disabled: boolean;
+  onInvite: (userId: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState<StageListeners>({ listeners: [], next: "" });
+  const [error, setError] = useState("");
+  const sequence = useRef(0);
+  async function load(after: string) {
+    const mine = ++sequence.current;
+    const generation = client.generation;
+    const current = () => mine === sequence.current && generation === client.generation;
+    const search = [query.trim() && `q=${encodeURIComponent(query.trim())}`, after && `after=${encodeURIComponent(after)}`].filter(Boolean).join("&");
+    try {
+      const next = await client.request<StageListeners>(search ? `${path}?${search}` : path);
+      if (!current()) return;
+      setError("");
+      setPage((old) => ({ listeners: after ? [...old.listeners, ...next.listeners] : next.listeners, next: next.next }));
+    } catch (e) {
+      if (current()) setError(message(e));
+    }
+  }
+  const loadEvent = useEffectEvent(load);
+  useEffect(() => {
+    const timer = setTimeout(() => void loadEvent(""), query ? 250 : 0);
+    return () => {
+      sequence.current++;
+      clearTimeout(timer);
+    };
+  }, [path, query]);
+  const people = page.listeners.filter((person) => !skip(person.userId));
+  return (
+    <>
+      <TextInput
+        accessibilityLabel="Find a listener"
+        placeholder="Find a listener"
+        placeholderTextColor={colors.secondary}
+        value={query}
+        onChangeText={setQuery}
+        maxLength={80}
+        style={ui.input}
+      />
+      {people.map((person) => (
+        <Box key={person.userId} style={styles.row}>
+          <Text style={[mobileUI.recordTitle, styles.name]}>{person.name}</Text>
+          <Action title="Invite to speak" accessibilityLabel={`Invite to speak: ${person.name}`} disabled={disabled} onPress={() => onInvite(person.userId)} />
+        </Box>
+      ))}
+      {!people.length && !error && <Text style={mobileUI.secondary}>No listener found.</Text>}
+      {!!page.next && <Action title="Show more listeners" onPress={() => void load(page.next)} />}
+      {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+    </>
   );
 }
 

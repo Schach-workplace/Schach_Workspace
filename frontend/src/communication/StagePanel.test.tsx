@@ -53,6 +53,12 @@ function setup(first: ReturnType<typeof stage>) {
   const server = { stage: first, fail: '' };
   const command = vi.fn(async (path: string, body?: unknown, method?: string) => {
     if (path.endsWith('/webinar')) return { webinar: null };
+    if (path.includes('/stage/listeners')) {
+      const asked = new URLSearchParams(path.split('?')[1] ?? '');
+      if (asked.get('q')) return { listeners: [{ userId: 'z', name: 'Zoe' }], next: '' };
+      if (asked.get('after')) return { listeners: [{ userId: 'e', name: 'Eve' }], next: '' };
+      return { listeners: [{ userId: 'b', name: 'Bob' }, { userId: 'c', name: 'Carol' }, { userId: 'd', name: 'Dan' }], next: 'd' };
+    }
     if (method === 'GET') return { stage: server.stage };
     if (server.fail) throw new Error(server.fail);
     return { changed: true, stage: server.stage };
@@ -62,7 +68,7 @@ function setup(first: ReturnType<typeof stage>) {
   const onClose = vi.fn();
   const report = vi.fn(async () => undefined);
   // One connection object, as the parent keeps it.
-  const connection = { token: 't', url: 'ws://x', deviceId: 'device', participant: { reservationId: 'rsv' }, call: { id: 'call', kind: 'audio', version: 1, state: 'active', mode: 'voice_room', stage: true }, publish: { sources: [] } };
+  const connection = { token: 't', grantId: 'grant1', url: 'ws://x', deviceId: 'device', participant: { reservationId: 'rsv' }, call: { id: 'call', kind: 'audio', version: 1, state: 'active', mode: 'voice_room', stage: true }, publish: { sources: [] } };
   const view = (revision: number) => (
     <CallRoom
       connection={connection}
@@ -146,6 +152,26 @@ describe('rejoining after a role change', () => {
     expect(report).not.toHaveBeenCalled();
   });
 
+  it('gives way to another tab of this browser without ending its place', async () => {
+    const { rejoin, onClose, report } = setup(stage());
+    await screen.findByText(/You are listening/);
+    rejoin.mockRejectedValue(Object.assign(new Error('You joined this stage in another tab.'), { code: 'joined_in_another_tab' }));
+    await drop();
+    expect(rejoin).toHaveBeenCalledWith('grant1');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // Both tabs hold the same reservation: a leave would end the other one.
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('names its newest grant when it rejoins again', async () => {
+    const { rejoin, connection } = setup(stage());
+    await screen.findByText(/You are listening/);
+    rejoin.mockResolvedValue({ ...connection, token: 'fresh', grantId: 'grant2' });
+    await drop();
+    await drop();
+    expect(rejoin.mock.calls.map(([grant]) => grant)).toEqual(['grant1', 'grant2']);
+  });
+
   it('leaves when the person may not be there any more, and after repeated refusals', async () => {
     const gone = setup(stage());
     await screen.findByText(/You are listening/);
@@ -196,6 +222,15 @@ describe('StagePanel in a call', () => {
     expect(live.microphone.mock.calls.every(([on]) => on === false)).toBe(true);
   });
 
+  it('tells a moderator that the audience is over its limit', async () => {
+    setup(stage({ moderator: true }, { overLimit: 2 }));
+    expect(await screen.findByText(/2 over its limit/)).toBeTruthy();
+    cleanup();
+    setup(stage({}, { overLimit: 2 }));
+    await screen.findByText(/You are listening/);
+    expect(screen.queryByText(/over its limit/)).toBeNull();
+  });
+
   it('does not trust the server view alone: without the provider right there is no microphone', async () => {
     setup(stage({ role: 'speaker', sources: ['microphone'] }));
     await screen.findByText(/You are on stage/);
@@ -210,7 +245,17 @@ describe('StagePanel in a call', () => {
     fireEvent.click(within(queue).getByRole('button', { name: 'Bring on stage: Bob' }));
     await waitFor(() => expect(command).toHaveBeenCalledWith('/calls/call/stage', { action: 'approve', userId: 'b', expectedRevision: 4 }));
     fireEvent.click(screen.getByRole('button', { name: 'Invite a listener to speak' }));
+    // Bob asked and Carol is invited already: only Dan can be invited.
+    await screen.findByRole('button', { name: 'Invite to speak: Dan' });
     const listeners = screen.getByRole('list', { name: 'Listeners' });
+    expect(within(listeners).getAllByRole('button')).toHaveLength(1);
+    // The rest is reached by page and by name.
+    fireEvent.click(screen.getByRole('button', { name: 'Show more listeners' }));
+    await screen.findByRole('button', { name: 'Invite to speak: Eve' });
+    expect(within(listeners).getAllByRole('button')).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText('Find a listener'), { target: { value: 'zo' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Invite to speak: Zoe' }));
+    await waitFor(() => expect(command).toHaveBeenCalledWith('/calls/call/stage', { action: 'invite', userId: 'z' }));
     expect(within(listeners).getAllByRole('button')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /mute/i })).toBeNull();
     server.fail = 'This record changed since you opened it.';

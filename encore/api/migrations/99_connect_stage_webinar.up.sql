@@ -29,7 +29,7 @@ CREATE TABLE connect_stage_participants (
  revision bigint NOT NULL DEFAULT 1 CONSTRAINT connect_stage_participants_revision_check CHECK (revision > 0),
  requested_at timestamptz,
  changed_by varchar(80) NOT NULL DEFAULT '',
- role_changed_at timestamptz NOT NULL,
+ unconfirmed_since timestamptz NOT NULL,
  updated_at timestamptz NOT NULL,
  PRIMARY KEY (call_id, user_id),
  FOREIGN KEY (company_id, conversation_id) REFERENCES conversations(company_id, id)

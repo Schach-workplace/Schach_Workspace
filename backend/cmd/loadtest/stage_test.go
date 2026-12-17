@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 func stageToken(video map[string]any) string {
@@ -35,8 +37,16 @@ func TestTokenRights(t *testing.T) {
 func stageServer(t *testing.T, listenerMayPublish bool, extra int) *Env {
 	t.Helper()
 	var mu sync.Mutex
-	cap, seats := 0, map[string]bool{}
+	cap, seats, busied := 0, map[string]bool{}, map[string]bool{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/transport/rtc") {
+			ws, e := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+			if e == nil {
+				_, _, _ = ws.Read(r.Context())
+				_ = ws.CloseNow()
+			}
+			return
+		}
 		cookie, _ := r.Cookie("schach_session")
 		who := cookie.Value
 		var body map[string]any
@@ -51,6 +61,12 @@ func stageServer(t *testing.T, listenerMayPublish bool, extra int) *Env {
 		case strings.HasSuffix(r.URL.Path, "/huddle"):
 			reply(map[string]any{"call": map[string]any{"id": "call"}})
 		case strings.HasSuffix(r.URL.Path, "/token"):
+			if who != "host" && !busied[who] { // one retry hint each
+				busied[who] = true
+				w.WriteHeader(503)
+				reply(map[string]any{"error": map[string]any{"code": "stage_busy"}})
+				return
+			}
 			if who != "host" && !seats[who] && len(seats) >= cap+extra {
 				w.WriteHeader(409)
 				reply(map[string]any{"error": map[string]any{"code": "stage_full"}})
@@ -76,7 +92,7 @@ func stageServer(t *testing.T, listenerMayPublish bool, extra int) *Env {
 
 func TestStageAudienceScenario(t *testing.T) {
 	r := runStageAudience(t.Context(), stageServer(t, false, 0))
-	if r.Status != "pass" || r.Counters["listeners_seated"] != 3 || r.Counters["joins_refused_full"] != 1 {
+	if r.Status != "pass" || r.Counters["listeners_seated"] != 3 || r.Counters["joins_refused_full"] != 1 || r.Counters["busy_answers"] != 4 {
 		t.Fatalf("healthy stage: %+v", r)
 	}
 	if notes := strings.Join(r.Notes, " "); !strings.Contains(notes, "No media was sent or received") || !strings.Contains(notes, "Pending lab") {

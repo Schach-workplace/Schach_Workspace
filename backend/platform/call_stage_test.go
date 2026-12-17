@@ -353,7 +353,7 @@ func TestStageListenerCannotPublishWithAnyToken(t *testing.T) {
 	if !f.connects(t, call, listener, false) {
 		t.Fatal("the demotion gets a short time to apply")
 	}
-	f.s.db.Model(&ConnectStageParticipant{}).Where("call_id=? AND user_id=?", call, f.bob).Update("role_changed_at", time.Now().UTC().Add(-stageDemotionGrace-time.Second))
+	f.s.db.Model(&ConnectStageParticipant{}).Where("call_id=? AND user_id=?", call, f.bob).Update("unconfirmed_since", time.Now().UTC().Add(-stageDemotionGrace-time.Second))
 	if f.connects(t, call, listener, false) {
 		t.Fatal("an unconfirmed demotion left the transport open")
 	}
@@ -474,7 +474,7 @@ func TestStageStartSwitchAndAccessLoss(t *testing.T) {
 	if st, b, _ := req(t, f.s, "PATCH", f.roomPath(), map[string]any{"expectedVersion": version(), "stage": false}, f.aliceC); st != 409 || errorCode(b) != "stage_session_active" {
 		t.Fatalf("switch during a session %d %v", st, b)
 	}
-	for _, n := range []int{0, 1001} {
+	for _, n := range []int{0, maxStageAudienceCap + 1} {
 		if st, _, _ := req(t, f.s, "PATCH", f.roomPath(), map[string]any{"expectedVersion": version(), "audienceCap": n}, f.aliceC); st != 422 {
 			t.Fatalf("cap %d accepted: %d", n, st)
 		}
@@ -554,7 +554,10 @@ func TestStageAudienceCapIsAtomic(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			codes[i], bodies[i], _ = req(t, f.s, "POST", f.root+"/calls/"+call+"/token", map[string]any{"deviceId": devices[i], "lifecycleReports": true, "stage": true}, cookies[i])
+			// A busy room answers 503; a client asks again.
+			for codes[i] = 503; codes[i] == 503; {
+				codes[i], bodies[i], _ = req(t, f.s, "POST", f.root+"/calls/"+call+"/token", map[string]any{"deviceId": devices[i], "lifecycleReports": true, "stage": true}, cookies[i])
+			}
 		}()
 	}
 	wg.Wait()

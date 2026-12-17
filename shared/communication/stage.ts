@@ -39,7 +39,21 @@ export interface StageView {
   requests: StagePerson[];
   invited: StagePerson[];
   listeners: string[];
+  /** Moderators only: listeners past the limit (they stay; new ones wait). */
+  overLimit: number;
 }
+
+/** GET /api/companies/{cid}/calls/{call}/stage/listeners?q=&after= */
+export interface StageListeners {
+  listeners: { userId: string; name: string }[];
+  next: string;
+}
+
+/**
+ * The largest audience a moderator can choose. The server enforces it
+ * (maxStageAudienceCap); it is the largest audience the load scenario has passed.
+ */
+export const STAGE_MAX_AUDIENCE = 39;
 
 export type StageAction =
   | "request"
@@ -98,6 +112,7 @@ export function normalizeStage(raw: unknown): StageView | null {
     requests: people(view.requests),
     invited: people(view.invited),
     listeners: strings(view.listeners),
+    overLimit: me.moderator === true ? count(view.overLimit) : 0,
   };
 }
 
@@ -157,6 +172,17 @@ export async function silenceStageDevice(room: StageRoomLike | undefined): Promi
         .catch(() => undefined),
     ),
   );
+}
+
+/** The moderators' notice while the audience is over its limit, or "". */
+export function stageOverLimitNotice(view: Pick<StageView, "overLimit">): string {
+  if (view.overLimit <= 0) return "";
+  return `The audience is ${view.overLimit} over its limit. Nobody is removed, but new listeners cannot join until there is room.`;
+}
+
+/** The rejoin was refused because another tab of this browser is on the stage. */
+export function joinedInAnotherTab(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === "joined_in_another_tab";
 }
 
 /** At most this many automatic rejoins in this time, then the call is left. */

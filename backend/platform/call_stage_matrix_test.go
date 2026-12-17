@@ -98,6 +98,7 @@ func probeStageHost(f *matrixFixture) string {
 		{"POST", "/calls/" + f.stage + "/stage", map[string]any{"action": "take_stage"}},
 		{"POST", "/calls/" + f.stage + "/stage", map[string]any{"action": "approve", "userId": f.actor}},
 		{"POST", "/calls/" + f.stage + "/stage", map[string]any{"action": "demote", "userId": f.peer}},
+		{"GET", "/calls/" + f.stage + "/stage/listeners", nil},
 		{"GET", webinar + "/registrations", nil},
 		{"POST", webinar, map[string]any{"title": "Actor's own", "startsAt": time.Now().UTC().Add(time.Hour)}},
 		{"PATCH", webinar, map[string]any{"expectedVersion": 1, "state": webinarClosed}},

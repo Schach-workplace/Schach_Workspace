@@ -21,6 +21,7 @@ func stageProbes(conversation, call, user string) []stageProbe {
 	starts := time.Now().UTC().Add(time.Hour)
 	return []stageProbe{
 		{"GET", "/calls/" + call + "/stage", nil},
+		{"GET", "/calls/" + call + "/stage/listeners", nil},
 		{"POST", "/calls/" + call + "/stage", map[string]any{"action": "request"}},
 		{"POST", "/calls/" + call + "/stage", map[string]any{"action": "demote", "userId": user}},
 		{"POST", "/calls/" + call + "/token", map[string]any{"deviceId": "device", "stage": true}},

@@ -37,13 +37,14 @@ import {
   huddleBadge,
   huddleTitle,
   isSessionCall,
+  retryWhileBusy,
   rosterSummary,
   supportsPushToTalk,
   type HuddleState,
 } from "../../shared/communication/huddles";
 import { joinNativeHuddle, useHuddle } from "./huddle";
 import { NativeStagePanel, NativeWebinar } from "./StagePanel";
-import { createStageRejoins } from "../../shared/communication/stage";
+import { createStageRejoins, joinedInAnotherTab } from "../../shared/communication/stage";
 import { usePushToTalk } from "./pushToTalk";
 import { nativeMicrophoneSwitch } from "./calls/devices/microphoneSwitch";
 import {
@@ -567,7 +568,7 @@ export function ActiveCall() {
   // T043: a role change can end the stage connection (see
   // createStageRejoins): take a fresh token and connect again in place.
   const [rejoins] = useState(() => createStageRejoins());
-  const [access, setAccess] = useState({ of: "", token: "", url: "" });
+  const [access, setAccess] = useState<{ of: string; token: string; url: string; grantId?: string }>({ of: "", token: "", url: "" });
   const [rejoining, setRejoining] = useState("");
   const rejoiningRef = useRef("");
   const activeCall = useRef(w.call);
@@ -599,18 +600,23 @@ export function ActiveCall() {
     setRejoining(id);
     setError("");
     try {
-      const fresh = await client.requestCall<CallConnection>(
-        `/companies/${w.company}/calls/${id}/token`, "POST", { deviceId: connection.deviceId, lifecycleReports: true, stage: true },
+      const fresh = await retryWhileBusy(() =>
+        client.requestCall<CallConnection>(`/companies/${w.company}/calls/${id}/token`, "POST", {
+          deviceId: connection.deviceId, lifecycleReports: true, stage: true, ...(current.grantId ? { rejoinOf: current.grantId } : {}),
+        }),
       );
       if (!still()) return;
       if (fresh.participant?.reservationId === connection.participant?.reservationId)
-        setAccess({ of: connection.token, token: fresh.token, url: fresh.url });
+        setAccess({ of: connection.token, token: fresh.token, url: fresh.url, grantId: fresh.grantId });
       else {
         // Reports name the reservation; the old one is already over.
         reporter?.stop();
         w.setCall({ ...connection, ...fresh });
       }
-    } catch {
+    } catch (e) {
+      // Another client with this registration has the place. Both hold one
+      // reservation, so a leave reported here would end the other one.
+      if (joinedInAnotherTab(e)) reporter?.stop();
       // Ended, removed or answered elsewhere.
       if (still()) leave("disconnected");
     } finally {

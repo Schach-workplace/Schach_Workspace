@@ -98,10 +98,10 @@ describe('HuddleCard with a stage', () => {
 
   it('lets a moderator set the audience limit and switch the mode while nobody is in it', async () => {
     const { command } = card({ voiceRoom: room, session: null, canJoin: true, canManage: true });
-    fireEvent.change(await screen.findByLabelText('Audience limit'), { target: { value: '80' } });
+    fireEvent.change(await screen.findByLabelText('Audience limit'), { target: { value: '30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save limit' }));
     await waitFor(() =>
-      expect(command).toHaveBeenCalledWith('/conversations/c1/voice-room', { expectedVersion: 5, audienceCap: 80 }, 'PATCH'),
+      expect(command).toHaveBeenCalledWith('/conversations/c1/voice-room', { expectedVersion: 5, audienceCap: 30 }, 'PATCH'),
     );
     const mode = screen.getByRole('button', { name: 'Make it a normal voice room' });
     await waitFor(() => expect(mode.hasAttribute('disabled')).toBe(false));

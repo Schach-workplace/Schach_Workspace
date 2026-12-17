@@ -50,7 +50,7 @@ Older builds do not declare stage support. They get `409 stage_client_unsupporte
 
 ## Webinar data
 
-- **Cap.** One number (1 to 1,000, default 100) bounds both registrations and listener seats. Each is counted and taken under the room row lock.
+- **Cap.** One number (1 to 39, default 39: the largest audience the load scenario has passed) bounds both registrations and listener seats. Each is counted and taken under the room row lock.
   - Speakers and moderators do not count against a person's right to join.
   - A person who is already in keeps the seat on a reconnect.
   - Lowering the cap removes nobody.

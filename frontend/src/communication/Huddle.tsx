@@ -8,6 +8,7 @@ import {
   type HuddleJoinOptions,
   type HuddleState,
 } from '../../../shared/communication/huddles';
+import { STAGE_MAX_AUDIENCE } from '../../../shared/communication/stage';
 import WebinarCard from './WebinarCard';
 import { messageLink } from '../../../shared/communication/messageLink';
 
@@ -229,12 +230,12 @@ export default function HuddleCard({
                   onSubmit={(e) => {
                     e.preventDefault();
                     const limit = Number(new FormData(e.currentTarget).get('cap'));
-                    if (Number.isInteger(limit) && limit >= 1 && limit <= 1000) void changeRoom({ audienceCap: limit });
+                    if (Number.isInteger(limit) && limit >= 1 && limit <= STAGE_MAX_AUDIENCE) void changeRoom({ audienceCap: limit });
                   }}
                 >
                   <label>
                     Audience limit
-                    <input key={voiceRoom.version} name="cap" type="number" min={1} max={1000} required defaultValue={voiceRoom.audienceCap} />
+                    <input key={voiceRoom.version} name="cap" type="number" min={1} max={STAGE_MAX_AUDIENCE} required defaultValue={voiceRoom.audienceCap} />
                   </label>
                   <Button type="submit" className="button button-secondary button-small" disabled={working}>
                     Save limit

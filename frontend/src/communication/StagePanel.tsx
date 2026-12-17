@@ -8,9 +8,11 @@ import {
   silenceStageDevice,
   stageAudienceLabel,
   stageMaySpeak,
+  stageOverLimitNotice,
   stageOwnActions,
   stageStatus,
   type StageAction,
+  type StageListeners,
   type StagePerson,
   type StageRoomLike,
   type StageView,
@@ -106,7 +108,7 @@ export default function StagePanel({
   if (!view) return null;
   const name = (id: string) => (id === userId ? 'You' : nameOf(id) || 'Someone');
   const busy = new Set([...view.requests, ...view.invited].map((person) => person.userId));
-  const invitable = view.listeners.filter((id) => id !== userId && !busy.has(id));
+  const overLimit = stageOverLimitNotice(view);
   const row = (person: StagePerson, actions: { action: StageAction; label: string; primary?: boolean }[]) => (
     <li key={person.userId}>
       <span>{name(person.userId)}</span>
@@ -155,6 +157,11 @@ export default function StagePanel({
       <p className="connect-hint">
         <Users size={12} aria-hidden="true" /> {stageAudienceLabel(view)}
       </p>
+      {overLimit && (
+        <p role="status" className="connect-hint">
+          {overLimit}
+        </p>
+      )}
       {view.me.moderator && (
         <>
           {!!view.requests.length && (
@@ -180,7 +187,7 @@ export default function StagePanel({
               </ul>
             </>
           )}
-          {!!invitable.length && (
+          {view.audience > 0 && (
             <Button
               type="button"
               className="button button-secondary button-small"
@@ -190,10 +197,14 @@ export default function StagePanel({
               Invite a listener to speak
             </Button>
           )}
-          {inviting && !!invitable.length && (
-            <ul aria-label="Listeners">
-              {invitable.map((id) => row({ userId: id, revision: 0 }, [{ action: 'invite', label: 'Invite to speak' }]))}
-            </ul>
+          {inviting && view.audience > 0 && (
+            <StageListenerPicker
+              path={`${path}/listeners`}
+              command={command}
+              skip={(id) => id === userId || busy.has(id)}
+              disabled={working}
+              onInvite={(id) => void act('invite', { userId: id, revision: 0 })}
+            />
           )}
         </>
       )}
@@ -204,5 +215,80 @@ export default function StagePanel({
       )}
       <WebinarQuestions conversation={conversation} command={command} revision={revision} nameOf={nameOf} userId={userId} />
     </section>
+  );
+}
+
+/** The listeners to invite, by page or by name: the stage view holds only the first. */
+function StageListenerPicker({
+  path,
+  command,
+  skip,
+  disabled,
+  onInvite,
+}: {
+  path: string;
+  command: Command;
+  skip: (userId: string) => boolean;
+  disabled: boolean;
+  onInvite: (userId: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState<StageListeners>({ listeners: [], next: '' });
+  const [error, setError] = useState('');
+  const sequence = useRef(0);
+  async function load(after: string) {
+    const current = ++sequence.current;
+    const search = new URLSearchParams({ ...(query.trim() ? { q: query.trim() } : {}), ...(after ? { after } : {}) }).toString();
+    try {
+      const next = await command<StageListeners>(search ? `${path}?${search}` : path, undefined, 'GET');
+      if (current !== sequence.current) return;
+      setError('');
+      setPage((old) => ({ listeners: after ? [...old.listeners, ...next.listeners] : next.listeners, next: next.next }));
+    } catch (e) {
+      if (current === sequence.current) setError((e as Error).message);
+    }
+  }
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(''), query ? 250 : 0);
+    return () => {
+      sequence.current++;
+      window.clearTimeout(timer);
+    };
+  }, [path, query]);
+  const people = page.listeners.filter((person) => !skip(person.userId));
+  return (
+    <div className="connect-stage-listeners">
+      <label>
+        Find a listener
+        <input value={query} maxLength={80} onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      <ul aria-label="Listeners">
+        {people.map((person) => (
+          <li key={person.userId}>
+            <span>{person.name}</span>
+            <Button
+              type="button"
+              className="button button-secondary button-small"
+              disabled={disabled}
+              aria-label={`Invite to speak: ${person.name}`}
+              onClick={() => onInvite(person.userId)}
+            >
+              Invite to speak
+            </Button>
+          </li>
+        ))}
+        {!people.length && !error && <li className="connect-hint">No listener found.</li>}
+      </ul>
+      {page.next && (
+        <Button type="button" className="button button-secondary button-small" onClick={() => void load(page.next)}>
+          Show more listeners
+        </Button>
+      )}
+      {error && (
+        <p role="alert" className="connect-error">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

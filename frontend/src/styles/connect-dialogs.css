@@ -967,6 +967,7 @@
 
 /* T043: stage panel and webinar. */
 .connect-stage,
+.connect-stage-listeners,
 .connect-webinar,
 .connect-webinar-questions {
   display: grid;
