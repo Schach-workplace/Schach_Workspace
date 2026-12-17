@@ -170,3 +170,8 @@ On a stage, only speakers are recorded subjects and need consent.
 - **Mutation checks.**
   - With the listener exemption removed from `recordingJoinRefusal`, the join is refused (409).
   - With the `call.Stage` guard removed from the withdrawal fallback, the recording fails with `consent_withdrawn`.
+
+## Final checks (2026-12-17)
+
+- Second review of the fix commits: nothing Critical or Important. Minor, recorded: a granted listener promoted while offline, and a subject still `connecting`, get `captured_at` slightly early, so they may play a recording that holds none of their media; nobody is captured without consent.
+- Full Go -short (only the known ffmpeg failure); PostgreSQL 18: recording, consent, meeting, guest, handoff, renew and stage tests, migration 96 and TestRevocationMatrix: pass. Web 1415/1415, mobile 1636/1636.
