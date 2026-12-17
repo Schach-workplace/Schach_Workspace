@@ -275,6 +275,17 @@ Follow-up after approval (personal cap, position drafts, export read time), on t
 
 The full suites and the PostgreSQL matrix were not rerun for the follow-up.
 
+Batch 4 integration (merge commit `7b176e93`, migration renumbered to 93, on top of T028, T029, T032, T036, T047, T053 and T055):
+
+| Command | Result |
+| --- | --- |
+| `go vet ./... && go test -short ./...` on SQLite | vet clean; the only failure is the known `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg) |
+| `TestRevocationMatrix`, not short | ok on SQLite (189 s) and on PostgreSQL 18 (640 s) |
+| The T048 and numbered-migration tests on PostgreSQL 18 | ok (198 s) |
+| Migrations 1–83, then 93 up, down, up with `psql` on PostgreSQL 18 | 4 tables and 12 indexes, none after down, 4 and 12 again |
+| `TestNativeVersionedUpgradeRunner` on PostgreSQL 18 | ok only in a throwaway copy with 93 renumbered to 84; the runner refuses the gap until 84–92 are merged |
+| Web and mobile `tsc` and full vitest | tsc clean; web 1,173 and mobile 1,267 tests passed |
+
 Before fix round 1, the same commands passed with web at 1,024 tests and mobile at 1,111, and the matrix had 6 T048 columns.
 
 New tests:
