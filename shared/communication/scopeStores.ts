@@ -18,6 +18,7 @@ import { clearCallDevicePreferences } from "./callDevices";
 import { resetNativeCalls } from "./nativeCallMirror";
 import { clearChannelFiles } from "./channelFiles";
 import { clearBoardReplicas } from "./boards";
+import { captionDisplay } from "./callCaptions";
 
 /** Store names registered by this module, in order. */
 export const sharedScopeStores = [
@@ -37,6 +38,7 @@ export const sharedScopeStores = [
   "native_calls",
   "channel_files",
   "boards",
+  "caption_display",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -80,6 +82,11 @@ registerScopeReset("native_calls", (reason) => resetNativeCalls(reason));
 // replicas (room content and unsent edits); every reason clears both.
 registerScopeReset("channel_files", () => clearChannelFiles());
 registerScopeReset("boards", () => clearBoardReplicas());
+// T045.04: caption size, contrast and announcements. A device preference like
+// call_devices; sign-out forgets it (it can tell about a person's needs).
+registerScopeReset("caption_display", (reason) => {
+  if (reason === "logout") captionDisplay.reset();
+});
 
 export {
   registerScopeReset,

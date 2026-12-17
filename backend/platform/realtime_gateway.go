@@ -57,7 +57,7 @@ const (
 
 // realtimeV2FrameTypes mirrors REALTIME_V2_FRAME_TYPES in
 // shared/communication/events.ts (TestRealtimeFrameTypesMatchSharedRegistry).
-var realtimeV2FrameTypes = []string{"hello", "subscribe", "unsubscribe", "subscribed", "ready", "hint", "refetch_required", "revoked", "ping", "pong", "error", "sync", "presence", "presence_subscribe", "typing", "meeting_live", "call_moved", "moderation"}
+var realtimeV2FrameTypes = []string{"hello", "subscribe", "unsubscribe", "subscribed", "ready", "hint", "refetch_required", "revoked", "ping", "pong", "error", "sync", "presence", "presence_subscribe", "typing", "meeting_live", "call_moved", "moderation", "captions"}
 
 var (
 	frameRefetchAll = []byte(`{"v":2,"type":"refetch_required"}`)
@@ -364,19 +364,21 @@ type realtimeGateway struct {
 	// replicaID marks this replica's broker entries (T025).
 	replicaID  string
 	typingJobs chan typingJob
-	nextID     uint64
-	nextGen    uint64
-	running    bool
-	stopRun    context.CancelFunc
-	draining   bool
-	handlers   sync.WaitGroup
-	runners    sync.WaitGroup
-	wake       chan struct{}
+	// captionHints are live caption hints to deliver (T045).
+	captionHints chan captionHint
+	nextID       uint64
+	nextGen      uint64
+	running      bool
+	stopRun      context.CancelFunc
+	draining     bool
+	handlers     sync.WaitGroup
+	runners      sync.WaitGroup
+	wake         chan struct{}
 }
 
 func newRealtimeGateway(s *Server, options RealtimeOptions) *realtimeGateway {
 	g := &realtimeGateway{s: s, cfg: options.withDefaults(), conns: map[uint64]*gatewayConn{}, rooms: map[roomKey]map[uint64]*gatewayConn{}, dirty: map[roomKey]bool{}, users: map[userKey]map[uint64]*gatewayConn{}, dirtyUsers: map[userKey]bool{}, wake: make(chan struct{}, 1),
-		presence: map[userKey]*presenceState{}, watchers: map[userKey]map[uint64]*gatewayConn{}, typing: map[roomKey]map[string]*typingEntry{}, typingRooms: map[roomKey]*tokenBucket{}, replicaID: newID("rt"), typingJobs: make(chan typingJob, typingJobQueue)}
+		presence: map[userKey]*presenceState{}, watchers: map[userKey]map[uint64]*gatewayConn{}, typing: map[roomKey]map[string]*typingEntry{}, typingRooms: map[roomKey]*tokenBucket{}, replicaID: newID("rt"), typingJobs: make(chan typingJob, typingJobQueue), captionHints: make(chan captionHint, captionHintQueue)}
 	g.broker = newRealtimeBroker(g)
 	// With a broker, other replicas' devices are unknown until it is consumed.
 	g.presenceRemoteKnown = !g.broker.configured()
@@ -750,10 +752,14 @@ func (g *realtimeGateway) run(ctx context.Context) {
 	revalidate := time.NewTicker(g.cfg.RevalidateInterval)
 	authority := time.NewTicker(g.cfg.AuthorityInterval)
 	sweep := time.NewTicker(g.cfg.PresenceSweep)
-	g.runners.Add(1)
+	g.runners.Add(2)
 	go func() {
 		defer g.runners.Done()
 		g.typingWorker(ctx)
+	}()
+	go func() {
+		defer g.runners.Done()
+		g.captionWorker(ctx)
 	}()
 	var stopConsumer context.CancelFunc
 	defer func() {

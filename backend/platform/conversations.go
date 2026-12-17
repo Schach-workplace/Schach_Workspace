@@ -621,6 +621,7 @@ func (s *Server) communicationRoutes() {
 	s.callRoutes()
 	s.callSessionRoutes()
 	s.callRecordingRoutes()
+	s.callCaptionRoutes()
 	s.structuredRoutes()
 	s.intakeRoutes()
 	s.communicationFinanceRoutes()

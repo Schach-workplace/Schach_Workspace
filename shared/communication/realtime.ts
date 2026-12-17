@@ -89,6 +89,13 @@ export interface RealtimeModeration {
   callId: string;
 }
 
+/** T045: a live caption of a call was stored; read it over HTTP. */
+export interface RealtimeCaption {
+  conversationId: string;
+  callId: string;
+  sequence: number;
+}
+
 export type RealtimeStatus = "connecting" | "open" | "closed" | "unavailable";
 
 /** A probe's answer after a socket failed before hello. */
@@ -168,6 +175,7 @@ export class RealtimeConnection {
   private readonly callMovedListeners = new Set<(moved: RealtimeCallMoved) => void>();
   private readonly moderationListeners = new Set<(moderation: RealtimeModeration) => void>();
   private lastSync?: RealtimeSync;
+  private readonly captionListeners = new Set<(caption: RealtimeCaption) => void>();
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
   private readonly timers: Timers;
   /** T025: who is typing where, as received on this socket. */
@@ -319,6 +327,12 @@ export class RealtimeConnection {
   /** The latest sync revisions seen on this connection, if any. */
   get sync(): RealtimeSync | undefined {
     return this.lastSync;
+  }
+
+  /** Live caption hints of the calls this person is connected to (T045). */
+  onCaption(listener: (caption: RealtimeCaption) => void): () => void {
+    this.captionListeners.add(listener);
+    return () => this.captionListeners.delete(listener);
   }
 
   onStatus(listener: (status: RealtimeStatus) => void): () => void {
@@ -506,6 +520,13 @@ export class RealtimeConnection {
       case "meeting_live": {
         const parsed = parseMeetingLiveFrame(frame);
         if (parsed) for (const listener of [...this.meetingLiveListeners]) listener(parsed);
+        return;
+      }
+      case "captions": {
+        const callId = typeof frame.callId === "string" ? frame.callId : "";
+        const sequence = Number(frame.sequence);
+        if (!room || !callId || !Number.isSafeInteger(sequence)) return;
+        for (const listener of [...this.captionListeners]) listener({ conversationId: room, callId, sequence });
         return;
       }
       case "refetch_required":

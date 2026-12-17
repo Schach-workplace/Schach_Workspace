@@ -4,7 +4,8 @@ package platform
 // shared/communication/events.ts; TestCommunicationEventKindsMatchSharedRegistry
 // keeps both lists and every emitted literal in step.
 // 5: call_recording_changed (T044).
-const communicationEventSchemaVersion = 5
+// 6: call_captions_changed (T045).
+const communicationEventSchemaVersion = 6
 
 const (
 	eventMessageCreated          = "message_created"
@@ -55,12 +56,13 @@ var communicationEventKinds = []string{
 	eventCallStateChanged, eventCallInvitationChanged,
 	eventMeetingUpdated, eventMeetingReminder, eventMeetingLobby,
 	eventCallSessionChanged, eventCallStageChanged, eventCallRecordingChanged,
+	eventCallCaptionsChanged,
 }
 
 // communicationEventControlOnly lists kinds that only drive client state
 // (realtime hints and replay) and never become inbox rows or pushes.
 func communicationEventControlOnly(kind string) bool {
-	return in(kind, eventCallStateChanged, eventCallInvitationChanged, eventCallSessionChanged, eventCallStageChanged, eventCallRecordingChanged)
+	return in(kind, eventCallStateChanged, eventCallInvitationChanged, eventCallSessionChanged, eventCallStageChanged, eventCallRecordingChanged, eventCallCaptionsChanged)
 }
 
 // communicationEventInvalidatesIntelligence lists kinds whose source content

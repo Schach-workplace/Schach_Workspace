@@ -1,0 +1,10 @@
+DROP TABLE connect_caption_settings;
+DROP TABLE connect_caption_revisions;
+DROP TABLE connect_caption_segments;
+DROP TABLE connect_caption_consents;
+DROP INDEX connect_caption_sessions_expiry;
+DROP INDEX connect_caption_sessions_occurrence;
+DROP INDEX connect_caption_sessions_room;
+DROP INDEX connect_caption_sessions_call;
+DROP INDEX connect_caption_sessions_active;
+DROP TABLE connect_caption_sessions;

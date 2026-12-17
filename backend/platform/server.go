@@ -100,10 +100,19 @@ type Options struct {
 	// RecordingWorkDir; nil: such a recording is discarded in full.
 	RecordingTrimmer RecordingTrimmer
 	RecordingWorkDir string
-	AllowedOrigins   []string
-	TrustedProxies   []netip.Prefix
-	SecureCookies    bool
-	SessionHours     int
+	// T045: live captions. CaptionEngine is the self-hosted speech engine and
+	// CaptionAudio the audio source (either nil: captions unavailable, fail
+	// closed); CaptionCompanies the approved companies ("*": all). Zero bounds
+	// select the defaults of call_captions_runtime.go.
+	CaptionEngine      CaptionEngine
+	CaptionAudio       CaptionAudioSource
+	CaptionCompanies   []string
+	CaptionConcurrency int
+	CaptionMaxSessions int
+	AllowedOrigins     []string
+	TrustedProxies     []netip.Prefix
+	SecureCookies      bool
+	SessionHours       int
 	// Mailer sends queued email; nil disables password reset by email.
 	Mailer Mailer
 	// PublicBaseURL is the browser address used in emailed links.
@@ -191,6 +200,9 @@ type Server struct {
 
 	// realtime is the v2 company/device gateway (T015).
 	realtime *realtimeGateway
+
+	// captions captures and transcribes live captions (T045).
+	captions *captionRuntime
 
 	// meetingClock is the meeting scheduler's clock (T036); nil is time.Now.
 	// Tests set it to move a series into the past.
@@ -358,6 +370,13 @@ func Migrate(db *gorm.DB) error {
 			return err
 		}
 	}
+	// T045: caption sessions, consent, segments, revisions and the company switch (migration 98).
+	if err := db.AutoMigrate(&ConnectCaptionSession{}, &ConnectCaptionConsent{}, &ConnectCaptionSegment{}, &ConnectCaptionRevision{}, &ConnectCaptionSettings{}); err != nil {
+		return err
+	}
+	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS connect_caption_sessions_active ON connect_caption_sessions(call_id) WHERE state = 'active'").Error; err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -453,6 +472,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 		return nil, err
 	}
 	s.realtime = newRealtimeGateway(s, opts.Realtime)
+	s.captions = newCaptionRuntime(s)
 	s.routes()
 	return s, nil
 }

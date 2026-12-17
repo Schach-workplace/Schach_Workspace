@@ -366,6 +366,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
               })
             }
             recording={{ api: recordings, revision: recordingRevision }}
+            captions={{ company, revision: recordingRevision }}
             endCall={(call) =>
               communicationRequest(company, `/calls/${encodeURIComponent(call.id)}/end`, {
                 method: 'POST',
