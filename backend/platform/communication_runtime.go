@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/url"
 	"os"
 	"strconv"
@@ -102,6 +103,13 @@ func ConfigureCommunication(options *Options) error {
 		return e
 	}
 	options.VoIPSender = voip
+	// T050.04: the optional calendar connector is configured only from the
+	// environment; absent or partial configuration leaves it disabled.
+	calendar, warning := calendarProviderFromEnv(os.Getenv)
+	if warning != "" {
+		slog.Warn(warning)
+	}
+	options.CalendarProvider = calendar
 	return nil
 }
 
@@ -121,6 +129,8 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 	indexes := make(chan struct{})
 	go func() { defer close(indexes); s.buildSearchIndexes(ctx) }()
 	defer func() { <-indexes }()
+	// T050: runs in progress outlive their batch; wait for them as well.
+	defer s.waitWorkflowRuns()
 	runWorkerJobs(ctx, []workerJob{
 		{"search backfill", second / 2, budget, func(c context.Context) error { return ignore(s.RunSearchBackfillFor(c, searchBackfillTick)) }},
 		{"thread backfill", second / 2, budget, func(c context.Context) error { return ignore(s.RunThreadBackfillFor(c, threadBackfillTick)) }},
@@ -152,5 +162,8 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 			return e
 		}},
 		{"communication backlog", minute, 10 * time.Second, s.logCommunicationBacklog},
+		// T050.03: workflow triggers (room event cursors) and runs.
+		{"workflow triggers", second, budget, func(c context.Context) error { return ignore(s.RunWorkflowTriggers(c, now(), 100)) }},
+		{"workflow runs", second, budget, func(c context.Context) error { return ignore(s.RunWorkflowRuns(c, now(), 50)) }},
 	})
 }

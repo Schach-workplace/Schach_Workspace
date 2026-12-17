@@ -44,6 +44,8 @@ type MessageForward struct {
 	SenderID           string `json:"senderId,omitempty"`
 	CreatedAt          string `json:"createdAt,omitempty"`
 	OmittedAttachments int    `json:"omittedAttachments,omitempty"`
+	// Automation (T050): a workflow posted the source (only while accessible).
+	Automation *MessageAutomation `json:"automation,omitempty"`
 }
 
 // projectForwardSources resolves the source reference of every forwarded
@@ -81,6 +83,13 @@ func projectForwardSources(tx *gorm.DB, a *conversationScope, rows []Message) ma
 		}
 	}
 	out := map[string]*MessageForward{}
+	sources := []string{}
+	for _, m := range rows {
+		if m.ForwardConversationID != "" {
+			sources = append(sources, m.ForwardMessageID)
+		}
+	}
+	automations := messageAutomations(tx, a.CompanyID, sources)
 	for _, m := range rows {
 		if m.ForwardConversationID == "" {
 			continue
@@ -89,6 +98,7 @@ func projectForwardSources(tx *gorm.DB, a *conversationScope, rows []Message) ma
 		if w, ok := windows[m.ForwardConversationID]; ok && w.Allowed && m.ForwardSequence >= w.From {
 			ref.Accessible = true
 			ref.ConversationID, ref.MessageID, ref.SenderID, ref.CreatedAt = m.ForwardConversationID, m.ForwardMessageID, m.ForwardSenderID, m.ForwardCreatedAt
+			ref.Automation = automations[m.ForwardMessageID]
 		}
 		out[m.ID] = ref
 	}

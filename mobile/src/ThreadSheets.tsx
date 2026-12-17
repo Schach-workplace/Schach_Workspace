@@ -3,6 +3,7 @@
 // room's thread (forum topic) list with following, tag and status filters.
 // Every action is checked again by the server; the controls only reflect the
 // reader's summary (canFollow, canEdit) and the server's scoped list.
+import { attributedAuthor } from "../../shared/communication/attribution";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
@@ -268,7 +269,7 @@ export function NativeThreadList({
       {rows.map((item) => {
         const unread = threadUnreadLabel(item.unread);
         const state = followStateLabel(item);
-        const author = names[item.root.senderId] ?? "Company member";
+        const author = attributedAuthor(names[item.root.senderId] ?? "Company member", item.root.automation);
         const text = preview(item.root);
         return (
           <Pressable

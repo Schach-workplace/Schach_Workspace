@@ -470,6 +470,11 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 				alertKind = "message_mention"
 			case reasonThread:
 				alertKind = "thread_reply"
+			default:
+				// T050: never announce a workflow's message as a person's.
+				if messageAutomations(tx, job.CompanyID, []string{m.ID})[m.ID] != nil {
+					alertKind = "message_automated"
+				}
 			}
 		}
 		if !decideNotification(level, reason).Push {

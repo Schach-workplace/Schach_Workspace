@@ -16,6 +16,7 @@
 //   GET /companies/{cid}/connect/v2/search/people?q=&limit=&cursor=
 // Cursors are opaque and signed; a 409 refetch_required means "start the
 // search again". Responses carry no totals.
+import type { MessageAutomation } from "./attribution";
 import { messagePlainText } from "./richText";
 
 export const SEARCH_LIMITS = Object.freeze({
@@ -222,6 +223,8 @@ export interface MessageSearchHit {
   id: string;
   conversationId: string;
   senderId: string;
+  /** T050: set when a workflow posted the message (its publisher is the sender). */
+  automation?: MessageAutomation;
   sequence: number;
   revision: number;
   body: string;

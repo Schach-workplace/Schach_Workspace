@@ -4,6 +4,8 @@
 // forward's source reference per reader. These helpers only prepare requests
 // and explain answers.
 
+import { automatedLabel, type MessageAutomation } from "./attribution";
+
 export type ScheduledStatus = "scheduled" | "sent" | "cancelled" | "failed";
 
 export interface ScheduledMessage {
@@ -43,6 +45,8 @@ export interface MessageForward {
   senderId?: string;
   createdAt?: string;
   omittedAttachments?: number;
+  /** T050: the source was posted by a workflow (only while accessible). */
+  automation?: MessageAutomation;
 }
 
 export interface ForwardPreview {
@@ -279,7 +283,8 @@ export function scheduleConflictText(code: string | undefined, row?: ScheduledMe
 /** The label of a forwarded copy's source, for one reader. */
 export function forwardSourceText(ref: MessageForward, sourceTitle?: string): string {
   if (!ref.accessible) return "Forwarded from a private conversation";
-  return sourceTitle ? `Forwarded from ${sourceTitle}` : "Forwarded from another conversation";
+  const automated = automatedLabel(ref.automation);
+  return (sourceTitle ? `Forwarded from ${sourceTitle}` : "Forwarded from another conversation") + (automated ? ` · ${automated}` : "");
 }
 
 export function omittedAttachmentsText(n: number | undefined): string {

@@ -1,3 +1,4 @@
+import { attributedAuthor } from '../../../shared/communication/attribution';
 import { FieldGroup } from '@/components/ui/field';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -448,7 +449,7 @@ export default function DailyTools({
                     </p>
                     <div className="connect-result-meta">
                       <span>
-                        {room ? room.title : 'Conversation'} · {personName(m.senderId)} ·{' '}
+                        {room ? room.title : 'Conversation'} · {attributedAuthor(personName(m.senderId), m.automation)} ·{' '}
                         {new Date(m.createdAt).toLocaleString()}
                         {m.revision > 1 ? ' · edited' : ''}
                       </span>
@@ -514,7 +515,7 @@ export default function DailyTools({
                   <p>{m.body}</p>
                   <div className="connect-result-meta">
                     <span>
-                      {personName(m.senderId)} · Revision {m.revision}
+                      {attributedAuthor(personName(m.senderId), m.automation)} · Revision {m.revision}
                     </span>
                     {reminders[m.id] && (
                       <Badge

@@ -23,6 +23,7 @@ import {
   type RoomTab,
 } from '../../../shared/communication/workLinks';
 import { ApiError } from '../data/api';
+import RoomAutomations from './RoomAutomations';
 import '../styles/connect-dialogs.css';
 interface Intake {
   id: string;
@@ -776,6 +777,8 @@ export default function WorkflowTools({
           </Button>
         </div>
       )}
+      {/* T050: room automations (only when the tenant flag is on). */}
+      {conversation && <RoomAutomations conversationId={conversation.id} people={data.people ?? []} command={command} />}
       {error && (
         <p role="alert" className="connect-error">
           {error}

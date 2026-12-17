@@ -3,7 +3,7 @@ import { Box, Text } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import {
   dndUntil,
-  reasonLabels,
+  itemReason,
   type NotificationItem,
 } from "../../shared/communication/notifications";
 import { markNotificationsRead, setDnd, useNotificationCenter } from "./notifications";
@@ -98,7 +98,7 @@ export default function NotificationCenterPanel({
           return (
             <Action
               key={item.eventId}
-              title={`${reasonLabels[item.reason]} in ${room}${item.read ? "" : " (unread)"} · ${when(item.createdAt)}`}
+              title={`${itemReason(item)} in ${room}${item.read ? "" : " (unread)"} · ${when(item.createdAt)}`}
               onPress={() => onOpen(item)}
             />
           );

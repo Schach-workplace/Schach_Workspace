@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -187,6 +188,11 @@ type matrixFixture struct {
 	// from an approved action item of the call.
 	workTask, tabID string
 	ownTabID        string
+	// T050: a form workflow in the group room (also for DM rows: workflows
+	// never live in DMs), published by the actor, and a scoped token of its
+	// service account.
+	flowID, flowToken        string
+	flowAccount, flowTokenID string
 }
 
 const matrixWord = "zirconledger"
@@ -350,6 +356,7 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 			t.Fatal(e)
 		}
 	}
+	f.addMatrixAutomation()
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -378,6 +385,50 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	f.v1 = v1
 	f.v1.waitFor(func(m map[string]any) bool { return m["kind"] == "ready" }, 3*time.Second)
 	return f
+}
+
+// addMatrixAutomation (T050) switches both tenant flags on for company A,
+// configures a fake calendar provider and writes, as rows (no events), a
+// form.submitted workflow in the group room whose version the actor
+// published under its current company and room epochs, plus a service
+// token. A run re-checks the actor's authority at run time.
+func (f *matrixFixture) addMatrixAutomation() {
+	f.t.Helper()
+	s, now := f.s, time.Now().UTC()
+	s.opts.CalendarProvider = newFakeCalendarProvider()
+	var membership Membership
+	if e := s.db.First(&membership, "company_id=? AND user_id=?", f.cid, f.actor).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	var member ConversationMember
+	if e := s.db.First(&member, "company_id=? AND conversation_id=? AND user_id=?", f.cid, f.room, f.actor).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	sa, version := newID("wsa"), int64(1)
+	f.flowID, f.flowToken = newID("wfl"), randomSecret("swt_")
+	f.flowAccount, f.flowTokenID = sa, newID("swk")
+	actions := []string{"message.post"}
+	for _, row := range []any{
+		&ConnectTenantFeature{CompanyID: f.cid, Feature: featureWorkflowAutomation, Enabled: true, Version: 1, UpdatedBy: f.owner, UpdatedAt: now},
+		&ConnectTenantFeature{CompanyID: f.cid, Feature: featureCalendarConnector, Enabled: true, Version: 1, UpdatedBy: f.owner, UpdatedAt: now},
+		&ConnectServiceAccount{ID: sa, CompanyID: f.cid, Name: "Matrix bot", RoomIDs: []string{f.room}, Actions: actions, Status: "active", CreatedBy: f.owner, CreatedAt: now},
+		&ConnectServiceToken{ID: f.flowTokenID, CompanyID: f.cid, ServiceAccountID: sa, Name: "Matrix token", TokenHash: hashToken(f.flowToken), RoomIDs: []string{f.room}, Actions: actions, ExpiresAt: now.Add(24 * time.Hour), CreatedBy: f.owner, CreatedAt: now},
+		&ConnectWorkflow{ID: f.flowID, CompanyID: f.cid, ConversationID: f.room, Name: "Matrix flow", TriggerType: "form.submitted", Status: workflowActive, CurrentVersion: version, CreatedBy: f.actor, CreatedAt: now, UpdatedAt: now},
+		&ConnectWorkflowVersion{CompanyID: f.cid, WorkflowID: f.flowID, Version: version, CatalogVersion: automationCatalogVersion, Name: "Matrix flow", ServiceAccountID: sa, TriggerType: "form.submitted", Actions: []automationAction{{Type: "message.post", Body: "Matrix automation"}}, DefinitionHash: strings.Repeat("c", 64), PublishedBy: f.actor, PublishedAt: now, PublisherAccessEpoch: membership.AccessEpoch, PublisherRoomEpoch: member.Epoch},
+	} {
+		if e := s.db.Create(row).Error; e != nil {
+			f.t.Fatal(e)
+		}
+	}
+}
+
+// answered scores a T050 HTTP probe: 200 allows, a real refusal denies, and
+// anything else (a 500, a 422) is a broken surface, never a deny.
+func (f *matrixFixture) answered(surface string, st int) string {
+	if st != 200 && !slices.Contains([]int{401, 403, 404}, st) {
+		f.t.Errorf("%s answered %d, neither an allow nor a refusal", surface, st)
+	}
+	return verdict(st == 200)
 }
 
 // putResumePart sends part n (16-byte parts) of the actor's pending upload.
@@ -1287,6 +1338,63 @@ var matrixSurfaces = []matrixSurface{
 		st, _, _ := req(f.t, f.s, "DELETE", "/api/companies/"+f.cid+"/conversations/"+f.target+"/tabs/"+f.ownTabID, nil, f.actorC)
 		return verdict(st == 200)
 	}},
+	// T050: the room's automations (room scope; the group room in DM rows).
+	{"workflow_read", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.room+"/automation", nil, f.actorC)
+		if st != 200 {
+			return f.answered("workflow_read", st)
+		}
+		for _, raw := range asList(b["workflows"]) {
+			if raw.(map[string]any)["id"] == f.flowID {
+				return probeAllow
+			}
+		}
+		f.t.Errorf("workflow missing from an allowed room list: %v", b)
+		return probeDeny
+	}},
+	// T050: managing (pause/resume; resuming an active workflow is a no-op
+	// write) needs posting rights plus room ownership or company leadership.
+	{"workflow_manage", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "PATCH", "/api/companies/"+f.cid+"/conversations/"+f.room+"/automation/workflows/"+f.flowID, map[string]any{"status": "active"}, f.actorC)
+		return f.answered("workflow_manage", st)
+	}},
+	// T050: run history: the room scope plus a manager role.
+	{"workflow_runs", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.room+"/automation/workflows/"+f.flowID+"/runs", nil, f.actorC)
+		return f.answered("workflow_runs", st)
+	}},
+	// T050: a service token submits the form after the transition; the run
+	// re-checks the publisher's (the actor's) authority without a session.
+	// Allow: the run posted; deny: it failed closed with nothing posted.
+	{"service_token_use", func(f *matrixFixture) string {
+		st, b := hook(f.t, f.s, f.cid, f.flowID, f.flowToken, "matrix-form", map[string]any{"fields": map[string]any{"topic": "matrix"}})
+		if st != 202 {
+			f.t.Errorf("form hook answered %d %v", st, b)
+			return probeDeny
+		}
+		if _, e := f.s.RunWorkflowRuns(f.t.Context(), time.Now().UTC().Add(time.Second), 10); e != nil {
+			f.t.Fatal(e)
+		}
+		var run ConnectWorkflowRun
+		if e := f.s.db.First(&run, "id=?", b["runId"]).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		var posted int64
+		f.s.db.Model(&Message{}).Where("company_id=? AND body=?", f.cid, "Matrix automation").Count(&posted)
+		switch {
+		case run.Status == runSucceeded && posted == 1:
+			return probeAllow
+		case run.Status == runFailed && run.ErrorClass == "authority_lost" && posted == 0:
+			return probeDeny
+		}
+		f.t.Errorf("token run ended %s (%q) with %d messages", run.Status, run.ErrorClass, posted)
+		return probeAllow
+	}},
+	// T050: the actor's calendar connector status (session + company).
+	{"connector", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/connect/v2/calendar", nil, f.actorC)
+		return f.answered("connector", st)
+	}},
 	// T030: native call delivery. Runs last: the poster ends the fixture call
 	// and starts a new one in the target after the transition; the push
 	// worker runs. "allow" means a call_invite for that call reached the
@@ -1402,8 +1510,35 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"GET", other + "/conversations/" + f.target + "/messages/" + f.secretID + "/links"},
 		{"GET", other + "/tasks/" + f.workTask + "/conversation-sources"},
 		{"GET", other + "/calls/" + f.call + "/work-links"},
+		// T050: automations, run history, features and the connector,
+		// under both company paths.
+		{"GET", root + "/conversations/" + f.room + "/automation"},
+		{"POST", root + "/conversations/" + f.room + "/automation/workflows"},
+		{"PATCH", root + "/conversations/" + f.room + "/automation/workflows/" + f.flowID},
+		{"GET", root + "/conversations/" + f.room + "/automation/workflows/" + f.flowID + "/runs"},
+		{"GET", other + "/conversations/" + f.room + "/automation"},
+		{"GET", other + "/conversations/" + f.room + "/automation/workflows/" + f.flowID + "/runs"},
+		{"GET", root + "/connect/v2/features"},
+		{"GET", root + "/connect/v2/calendar"},
+		{"POST", root + "/connect/v2/calendar/authorize"},
+		{"GET", root + "/connect/v2/automation/service-accounts"},
+		// T050 fix round 1: versions, publish, tokens and webhooks.
+		{"GET", root + "/conversations/" + f.room + "/automation/workflows/" + f.flowID + "/versions"},
+		{"POST", root + "/conversations/" + f.room + "/automation/workflows/" + f.flowID + "/versions"},
+		{"GET", other + "/conversations/" + f.room + "/automation/workflows/" + f.flowID + "/versions"},
+		{"POST", other + "/conversations/" + f.room + "/automation/workflows/" + f.flowID + "/versions"},
+		{"POST", root + "/connect/v2/automation/service-accounts"},
+		{"PATCH", root + "/connect/v2/automation/service-accounts/" + f.flowAccount},
+		{"POST", root + "/connect/v2/automation/service-accounts/" + f.flowAccount + "/tokens"},
+		{"DELETE", root + "/connect/v2/automation/service-accounts/" + f.flowAccount + "/tokens/" + f.flowTokenID},
+		{"POST", other + "/connect/v2/automation/service-accounts/" + f.flowAccount + "/tokens"},
+		{"DELETE", other + "/connect/v2/automation/service-accounts/" + f.flowAccount + "/tokens/" + f.flowTokenID},
+		{"GET", root + "/connect/v2/automation/webhooks"},
+		{"POST", root + "/connect/v2/automation/webhooks"},
+		{"DELETE", root + "/connect/v2/automation/webhooks/whe_any"},
+		{"DELETE", root + "/connect/v2/calendar"},
 	}
-	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}, "/ops": map[string]any{"clientOpId": "eve", "ops": []any{map[string]any{"op": "set", "id": "eve", "kind": "rect", "baseVersion": 0}}}, "/exports": map[string]any{"format": "json"}, "/tabs": map[string]any{"kind": "task", "targetId": f.workTask}}
+	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}, "/ops": map[string]any{"clientOpId": "eve", "ops": []any{map[string]any{"op": "set", "id": "eve", "kind": "rect", "baseVersion": 0}}}, "/exports": map[string]any{"format": "json"}, "/tabs": map[string]any{"kind": "task", "targetId": f.workTask}, f.flowID: map[string]any{"status": "paused"}, f.flowAccount: map[string]any{"status": "disabled"}}
 	for _, p := range probes {
 		var body any = map[string]any{}
 		for suffix, b := range bodies {
@@ -1443,6 +1578,15 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		}
 	}
 	st, _, _ := req(f.t, f.s, "POST", other+"/connect/v2/room-invitations/accept", map[string]any{"token": "cri_" + strings.Repeat("a", 64)}, f.eveC)
+	if st != 404 {
+		return probeAllow
+	}
+	// T050: tenant A's service token on tenant B's hook path, and on
+	// tenant A's path for a workflow id that is not tenant A's.
+	if st, _ := hook(f.t, f.s, f.otherCID, f.flowID, f.flowToken, "matrix-cross", map[string]any{"fields": map[string]any{}}); st != 404 {
+		return probeAllow
+	}
+	st, _ = hook(f.t, f.s, f.cid, "wfl_missing", f.flowToken, "matrix-cross", map[string]any{"fields": map[string]any{}})
 	return verdict(st != 404)
 }}
 
@@ -1798,6 +1942,33 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["export_delete"] = allowed["media"]
 				allowed["board_write"] = allowed["rest_write"]
 				allowed["board_delete"] = allowed["rest_write"]
+				// T050: the workflow lives in the group room. In group rows
+				// that is the target: reading automations needs the room
+				// scope (like room_tabs); managing needs posting rights and
+				// company leadership (the actor is a plain room member, and
+				// role_change_relogin demotes the admin); run history needs
+				// the room scope and leadership; a token run re-checks the
+				// publisher's authority without a session, like a scheduled
+				// message, and only an admin could have published. In DM
+				// rows the group room is untouched, so only a dead session
+				// denies the session surfaces. The calendar connector needs
+				// only a session and the company membership.
+				leader := role == "admin" && transition.name != "role_change_relogin"
+				if transition.dm {
+					session := transition.name != "dm_logout"
+					allowed["workflow_read"] = session
+					allowed["workflow_manage"] = session && leader
+					allowed["workflow_runs"] = session && leader
+					allowed["service_token_use"] = leader
+				} else {
+					allowed["workflow_read"] = allowed["room_search"]
+					allowed["workflow_manage"] = allowed["rest_write"] && leader
+					// receipts, not room_search: a preview visitor of a
+					// from_join channel finds the room but reads nothing.
+					allowed["workflow_runs"] = allowed["receipts"] && leader
+					allowed["service_token_use"] = allowed["scheduled_dispatch"] && leader
+				}
+				allowed["connector"] = !in(transition.name, "role_change", "logout", "dm_logout", "company_departure", "account_suspension")
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
