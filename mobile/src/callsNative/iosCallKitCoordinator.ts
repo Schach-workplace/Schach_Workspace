@@ -414,7 +414,8 @@ export class IosCallKitCoordinator {
       this.untrack(previous);
       this.native.requestEnd(previous);
     }
-    if (!call || this.calls.has(call.id)) return;
+    // The same call again, already over in CallKit (moved away): never restarted.
+    if (!call || call.id === previous || this.calls.has(call.id)) return;
     this.track(call.id, {
       invitation: { callId: call.id, companyId: "", conversationId: "", deviceId: "", kind: call.kind === "video" ? "video" : "audio", callerName: call.name, expiresAt: 0 },
       phase: "outgoing",
@@ -422,6 +423,17 @@ export class IosCallKitCoordinator {
       connected: false,
     });
     this.native.startOutgoingCall(call.id, call.kind === "video" ? "video" : "audio", call.name);
+  }
+
+  /**
+   * T033: the call moved to another of the person's devices. CallKit ends
+   * this call only, as answered elsewhere; nothing is sent to the server (the
+   * reservation is not this device's any more).
+   */
+  movedAway(callId: string) {
+    if (!this.calls.has(callId)) return;
+    this.untrack(callId);
+    this.native.reportEnded(callId, CX_ENDED.answeredElsewhere);
   }
 
   /** A ring the app found by polling before (or without) a VoIP push. */

@@ -736,6 +736,11 @@ func TestCallLifecycleMigration81DownUp(t *testing.T) {
 	}
 	down, _ := os.ReadFile("../migrations/81_call_lifecycle.down.sql")
 	up, _ := os.ReadFile("../migrations/81_call_lifecycle.up.sql")
+	// Later migrations that extend 81's tables go down first and up last, as a
+	// real rollback and re-apply would run them (T033: migration 88).
+	if e := f.s.db.Exec(migration88(t, "down")).Error; e != nil {
+		t.Fatal(e)
+	}
 	if e := f.s.db.Exec(string(down)).Error; e != nil {
 		t.Fatal(e)
 	}
@@ -750,6 +755,9 @@ func TestCallLifecycleMigration81DownUp(t *testing.T) {
 		t.Fatal("down migration lost the old jobs", e)
 	}
 	if e := f.s.db.Exec(string(up)).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := f.s.db.Exec(migration88(t, "up")).Error; e != nil {
 		t.Fatal(e)
 	}
 	call := f.load(t)
@@ -769,11 +777,10 @@ func TestCallLifecycleMigration81DownUp(t *testing.T) {
 	if st, _, _ := f.answer(t, f.webC, f.web); st != 200 {
 		t.Fatal("answer after down/up", st)
 	}
-	if e := f.s.db.Exec(string(down)).Error; e != nil {
-		t.Fatal(e)
-	}
-	if e := f.s.db.Exec(string(up)).Error; e != nil {
-		t.Fatal(e)
+	for _, sql := range []string{migration88(t, "down"), string(down), string(up), migration88(t, "up")} {
+		if e := f.s.db.Exec(sql).Error; e != nil {
+			t.Fatal(e)
+		}
 	}
 	// The online runner validates the three NOT VALID checks (registered in
 	// migrations.OnlineConstraints) without rewriting a row.

@@ -538,9 +538,10 @@ describe("T030 native call requests", () => {
   it("accepts only the call routes with their method and no dot segments", () => {
     expect(callRoute("GET", "/companies/co/calls/incoming")).toBe(true);
     expect(callRoute("GET", "/companies/co/calls/call-1")).toBe(true);
-    for (const action of ["answer", "decline", "participant", "token"])
+    for (const action of ["answer", "decline", "participant", "token", "renew", "handoff"])
       expect(callRoute("POST", `/companies/co/calls/call-1/${action}`)).toBe(true);
     expect(callRoute("POST", "/companies/co/calls/incoming")).toBe(false);
+    expect(callRoute("GET", "/companies/co/calls/call-1/renew")).toBe(false);
     expect(callRoute("DELETE", "/companies/co/calls/call-1")).toBe(false);
     expect(callRoute("GET", "/companies/co/calls/call-1/answer")).toBe(false);
     expect(callRoute("POST", "/companies/co/calls/call-1/end")).toBe(false);

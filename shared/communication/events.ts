@@ -70,6 +70,8 @@ export const REALTIME_V2_FRAME_TYPES = [
   "presence",
   "presence_subscribe",
   "typing",
+  // T033: the user's call moved to another of their devices (own sockets only).
+  "call_moved",
 ] as const;
 
 /** Inbox projections derived from a registered event (message_created + mention). */
