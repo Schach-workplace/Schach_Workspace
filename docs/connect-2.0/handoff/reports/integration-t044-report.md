@@ -93,6 +93,8 @@ All Go runs used Docker (`golang:1.26`). PostgreSQL ran on `t033-pg`.
 | mobile `npx tsc --noEmit` | pass |
 | mobile `npx vitest run --maxWorkers=4` | 179 files, 1636 tests, pass |
 
+After the T044 merge, `connect-2.0-handoff` moved to 9d68b8b8 (co-host moderation and guest-link reader decisions). It was merged into this branch with no conflicts and does not touch recording. Rerun on the merged tip: `go vet ./platform` passed, and SQLite `go test -short ./platform -run "Record|Consent|Meeting|Guest|Stage"` passed.
+
 Not run here (the coordinator runs them): the full Go suite, and the PostgreSQL matrix. Known noise in the full suite: `TestIntelligenceVoiceBoundsAndCleanup` (no ffmpeg).
 
 ## Concerns
