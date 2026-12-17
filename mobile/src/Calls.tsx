@@ -526,7 +526,17 @@ function HuddleCard({
   );
 }
 
+/**
+ * The active call's screen, one per reservation: a call answered from the OS
+ * (Telecom, CallKit) while another call is on screen, or after one moved to
+ * another device, starts fresh instead of inheriting that call's end state.
+ */
 export function ActiveCall() {
+  const { call } = useWorkspace();
+  return call ? <ActiveCallRoom key={`${call.call.id}:${call.participant?.reservationId ?? ""}`} /> : null;
+}
+
+function ActiveCallRoom() {
   const w = useWorkspace();
   const [connected, setConnected] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -624,6 +634,7 @@ export function ActiveCall() {
   // read by the room handlers through the ref.
   const reconnectorRef = useRef<CallReconnector | undefined>(undefined);
   useEffect(() => {
+    awaitGrant(false);
     const reservationId = current?.participant?.reservationId;
     const deviceId = current?.deviceId;
     if (!current || !company || !deviceId || !reservationId) return undefined;

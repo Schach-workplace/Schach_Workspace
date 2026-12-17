@@ -262,6 +262,7 @@ T033 was merged onto the final T028 with T029, T030 (Android), T031 (iOS), T032,
 - **No reconnect with the replaced grant.** `LiveKitRoom` connects on every render, so the room stays disconnected until the renewal answers.
 - **Native answers.** Renewals use `requestCall` in the call's own company, so a locked phone does not cancel them and a 403/404 does not reset the selected company.
 - **`call_moved` ends the named system call only:** Telecom through `endNativeCallAudio`, CallKit through `IosCallKitCoordinator.movedAway` (ended as answered elsewhere, never restarted, no release sent). A CallKit release (`seq: 1`) of a moved reservation gets `410 handed_off`.
+- **One call screen per reservation (native).** A call answered from the OS replaces the one on screen, so the screen is keyed by call and reservation and inherits no end state.
 - **Huddles and voice rooms** offer Move call here as well, and ring nobody.
 
 ### Tests added

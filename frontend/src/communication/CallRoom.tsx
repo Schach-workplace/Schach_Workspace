@@ -278,6 +278,7 @@ export default function CallRoom({
   // disposed one) and read by the room handlers through the ref.
   const reconnectorRef = useRef<CallReconnector | undefined>(undefined);
   useEffect(() => {
+    awaitGrant(false);
     const reservationId = connection.participant?.reservationId;
     const deviceId = connection.deviceId;
     if (!canRenew || !deviceId || !reservationId) return undefined;

@@ -1387,3 +1387,19 @@ it("offers to move a huddle that is live on another device to this phone (T033/T
   expect(env.w.setCall).toHaveBeenCalledWith(expect.objectContaining({ token: "moved" }));
   expect(posts()).toHaveLength(0);
 });
+
+it("connects a call answered from the OS after another one moved away, with no state left over (T030/T031)", async () => {
+  env.respond = () => ({});
+  workspace({ call: liveCall("call-n4"), company: "c" });
+  await render(createElement(ActiveCall));
+  await act(async () => moved.emit({ callId: "call-n4", deviceId: "web", deviceEpoch: 2 }));
+  expect(env.roomProps.connect).toBe(false);
+  // The person answers another call in Telecom or CallKit: it replaces the
+  // first one without the app clearing it.
+  workspace({ call: liveCall("call-n5", { token: "t5" }), company: "c" });
+  await render(createElement(ActiveCall));
+  expect(container.textContent).not.toContain("This call moved to your other device.");
+  expect([env.roomProps.token, env.roomProps.connect, env.roomProps.audio]).toEqual(["t5", true, true]);
+  await act(async () => moved.emit({ callId: "call-n4", deviceId: "web", deviceEpoch: 3 }));
+  expect(env.roomProps.connect).toBe(true);
+});
