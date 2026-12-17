@@ -74,6 +74,8 @@ it('redials a finished call as a new call through the existing route', async () 
         call: { id: 'new-call', kind: 'video', version: 1, state: 'active', createdBy: 'bob' },
         canEnd: true,
       };
+    // T042: not a meeting's call.
+    if (path.endsWith('/breakouts')) throw Object.assign(new Error('Not found.'), { status: 404 });
     throw new Error('unexpected ' + path + JSON.stringify(body));
   });
   render(<Calls conversation="dm" name="Alice" command={command as never} />);

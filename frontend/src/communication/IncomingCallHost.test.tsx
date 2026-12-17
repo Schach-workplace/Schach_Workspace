@@ -108,6 +108,8 @@ beforeEach(() => {
     if (path.endsWith('/answer')) return answer();
     if (path.endsWith('/participant')) return { duplicate: false };
     if (path.endsWith('/decline')) return decline();
+    // T042: not a meeting's call.
+    if (path.endsWith('/breakouts')) throw new ApiError('Not found.', 404, 'not_found');
     throw new Error('unexpected ' + path);
   });
   Object.defineProperty(navigator, 'mediaDevices', {

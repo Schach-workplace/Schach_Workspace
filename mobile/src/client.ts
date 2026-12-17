@@ -37,6 +37,8 @@ const CALL_SEGMENT = "[^/?#]+";
 const CALL_ROUTES: readonly [string, RegExp][] = [
   ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/incoming$`)],
   ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}$`)],
+  // T042: where the person is in a meeting's call (404: no meeting's call).
+  ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}/breakouts$`)],
   ["POST", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}/(answer|decline|participant|token|renew|handoff)$`)],
 ];
 
