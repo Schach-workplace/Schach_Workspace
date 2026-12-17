@@ -42,6 +42,8 @@ class FakeSocket {
 
 beforeEach(() => {
   calls = [];
+  // Never a socket of the previous test: its page is gone and ignores frames.
+  FakeSocket.last = null;
   answers = {
     'POST /external/invitation': () => [200, { invitation: channel, noticeVersion: 1 }],
     'GET /external/session': () => [200, { channel, canPost: true }],
@@ -129,6 +131,7 @@ describe('external channel page', () => {
   it('clears the channel as soon as access ends', async () => {
     open('#/external');
     expect(await screen.findByText('Welcome')).toBeTruthy();
+    await waitFor(() => expect(FakeSocket.last).not.toBeNull());
     const socket = FakeSocket.last!;
     expect(String(socket.url)).toBe('wss://h/api/external/stream');
     answers['GET /external/session'] = refused(401, 'external_session_ended', 'Your access to this channel has ended.');

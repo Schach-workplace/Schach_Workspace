@@ -229,19 +229,6 @@ func labelExternalRooms(tx *gorm.DB, cid string, rows []Conversation) error {
 	return nil
 }
 
-// becameExternalSince: outsiders can read the room now, but nobody from
-// outside was invited when the text was written, so its author was never told.
-// The caller holds the room lock.
-func becameExternalSince(tx *gorm.DB, a *conversationScope, written time.Time) (bool, error) {
-	shared, e := externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
-	if e != nil || !shared[a.Conversation.ID] {
-		return false, e
-	}
-	var known int64
-	e = tx.Model(&ConnectExternalGuest{}).Where("company_id=? AND conversation_id=? AND created_at<=? AND (ended_at IS NULL OR ended_at>?)", a.CompanyID, a.Conversation.ID, written, written).Count(&known).Error
-	return known == 0, e
-}
-
 // externalFeature is the version of the company's flag while it is on, or 0
 // while it is off.
 func externalFeature(tx *gorm.DB, cid string) (int64, error) {

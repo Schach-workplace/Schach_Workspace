@@ -503,6 +503,9 @@ func TestScheduledMessageStopsWhenTheChannelBecameExternal(t *testing.T) {
 		s.db.First(&r, "id=?", id)
 		return r
 	}
+	if r := row(reviewed); !r.ExternalSeen {
+		t.Error("an edit in a shared channel does not count as seen")
+	}
 	if r := row(before); r.Status != scheduleFailed || r.FailureReason != "external_shared" || r.Body == "" {
 		t.Errorf("scheduled before sharing: %s %q", r.Status, r.FailureReason)
 	}

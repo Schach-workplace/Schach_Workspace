@@ -2,7 +2,7 @@
 
 [T052](../milestones/M7.md#t052) · [QA-052-01](../qa/M7.md#qa-052-01) · [QA-052-02](../qa/M7.md#qa-052-02) · [E027](../e2e/M7.md#e027) · policy: [T002 addendum](../decisions/T002_ACCESS_AND_PRIVACY_POLICY.md#addendum-2026-12-17-t052-external-shared-channels-the-one-exception)
 
-A pilot, **off by default behind the tenant flag `external_channels`**. Guests still join scheduled meetings only (T002.02); this is the one explicit exception the product owner approved on 2026-12-16.
+A pilot, **off by default behind two switches**: the server operator's `CONNECT_EXTERNAL_CHANNELS_APPROVED` and the company's flag `external_channels`. How to approve, switch on, switch off and check it: [runbook](../runbooks/EXTERNAL_CHANNELS.md). Guests still join scheduled meetings only (T002.02); this is the one explicit exception the product owner approved on 2026-12-16.
 
 All results below come from automated tests on one developer machine: Docker `golang:1.26` with SQLite, a disposable PostgreSQL 18 container, and web and mobile tests under vitest. No external person has used this, and no invitation or e-mail was sent to anyone.
 
@@ -13,7 +13,8 @@ The guest model is T037's, applied to a channel instead of a meeting.
 - **One row, one person, one channel.** `connect_external_guests` (migration 103) holds the invitation, the consent, the session and the ending. A guest has no `users` row, no company or room membership, no member session and no device.
 - **Its own credential.** The cookie `schach_external` (`HttpOnly`, `SameSite=Strict`, path `/api/external`). Only domain-separated SHA-256 hashes of the invitation (`xgi_`) and session (`xgs_`) tokens are stored. The link carries the token in the URL fragment, and the page removes it from the address bar.
 - **No scope in any path.** Guest routes carry no company, channel or guest id. The grant decides the channel, so there is nothing to switch to.
-- **One authority check.** `externalDenial` runs on every request, every socket tick and every recheck of a running download: grant state and expiry, guest policy (T051 seam), channel (open, kind `channel`), flag, sponsor. The first denial of a live grant is stored, so an ending is final.
+- **One authority check.** `externalDenial` runs on every request, every socket tick and every recheck of a running download: grant state and expiry, guest policy (T051 seam), channel (open, kind `channel`), flag and its version, sponsor. The first denial of a live grant is stored, so an ending is final.
+- **The flag.** Leadership cannot switch it on before the operator's approval (403 `external_channels_not_approved`, naming the security review and the app version). Switching it off ends every grant of the company in that commit. A grant also records the flag's version, so an invitation that slipped in next to the switch never works later.
 - **The sponsor.** Access derives from the admin who invited the guest, as a meeting guest's does from the host. It ends when that person is suspended, leaves the company or the channel, or is no longer an admin.
 - **Shared pipelines.** Messages go through the one send path (`postMessage`), and files through the member media pipeline (verified bytes, scan, quota, revocation fence). `communicationTransactionLocked` authorizes the grant instead of a session when the request came in through an `externalRoute`. Member authentication refuses in such a request, so a browser that also holds a member session never acts with it.
 
@@ -22,6 +23,7 @@ The guest model is T037's, applied to a channel instead of a meeting.
 | `backend/platform/connect_external.go` | model, credentials, authority, ending, sweep, request boundary, allow-list |
 | `backend/platform/connect_external_admin.go` | host side: list, invite, revoke; route registration |
 | `backend/platform/connect_external_guest.go` | guest side: preview, consent, session, messages, socket |
+| `backend/platform/connect_external_limits.go` | budgets of each guest, the batched recheck of open sockets |
 | `backend/platform/connect_external_feature_seam.go` | T050 flag seam (deleted at merge) |
 | `backend/migrations/103_connect_external_channels.*.sql` | schema, mirrored in `encore/api/migrations` |
 | `shared/communication/externalChannels.ts` | types, labels, consent text, guest requests |
@@ -44,7 +46,24 @@ The guest model is T037's, applied to a channel instead of a meeting.
 | `GET /api/external/media/{mid}/download`, `/preview` | A file of a message the guest can read |
 | `GET /api/external/stream` | `ready`, `changed`, `ended`, with no other field |
 
+A guest has no route to edit, remove or react. A write route without a budget panics at startup, so one added later cannot arrive unlimited.
+
 Messages are built field by field: id, sequence, revision, author display name and kind, body, format, reply, time and files. There is no member, company or room id, mention, forward source, reaction, thread state or linked work. The socket stays silent about calls, meetings, records, tasks, expenses, pins, reactions and membership.
+
+An expired or missing file is counted (`unavailableFiles`), never named: when a message is only files, its body is their names or ids, so the body is withheld too.
+
+### Limits
+
+Per guest and per server process: 600 requests, 30 messages a minute, 20 uploads in 10 minutes, 3 live connections, 3 downloads at a time. Past them the answer is 429, and another guest is not affected.
+
+Open sockets are checked together. One goroutine per process reads the facts of every watched grant in one query per recheck, and asks the complete rule (`externalDenial`) again only for a new socket, a changed fact, or every 10 seconds. Before, each socket ran its own transaction every second; 9 idle sockets cost 71 queries per recheck, and now they cost 1. The pool has 20 connections, and the recheck uses one at a time.
+
+### Content that comes from elsewhere
+
+- **Forwarding** into a channel that outsiders read is marked in the destination list on web and mobile, and needs the sender's explicit confirmation. The server enforces it under the room lock (409 `external_confirmation_required`), so a channel shared a moment ago counts too, and an app that does not know the question cannot skip it.
+- **A scheduled message** records whether its author saw the channel as shared. One written for members only is not sent: it fails with `external_shared`, keeps its text, and says why. Editing or rescheduling it in the shared channel counts as seeing it.
+- **Attachments**: the attach dialog covers the composer, so it shows the notice itself, on web and mobile.
+- **Mobile sharing** sends text or a link out of the app through the system sheet. It has no conversation as a destination, so there was no gap.
 
 ### Host side (T052.01, T052.04)
 
@@ -60,19 +79,37 @@ Messages are built field by field: id, sequence, revision, author display name a
 - **Channel:** `externalShared` on the room, from the first open invitation to the last ending. Shown in the list, the header, and above the composer of everyone who posts, threads included.
 - **Author:** `external {name, organization}` on every message, in the timeline, threads, search (both endpoints), saved and pinned messages, export selection and forward sources. The id prefix alone makes an author external, so the label survives the end of access and a failed lookup. Clients add external names to the room's name map already labelled, so a screen reader hears it too.
 
-### Uploads on revocation (policy)
+### Uploads on revocation (confirmed by the product owner, 2026-12-17)
 
-T002 said nothing about them, so the addendum now does. Posted files stay in the channel as company records, labelled, under its retention; the guest can no longer open them. Files that were uploaded but not posted are purged in the revoking commit, and their bytes deleted right after it.
+The rule is in the T002 addendum. Posted files stay in the channel as company records, labelled, under its retention; the guest can no longer open them. Files that were uploaded but not posted are purged in the revoking commit, and their bytes deleted right after it.
 
 ## Migration 103
 
+- Takes every lock on an existing table first, in the application's order, and gives up after 5 seconds without one. It reads and rewrites no row under them.
 - Creates `connect_external_guests`, with checks that an active grant has a session, a consent and a history floor, and that an ended one has no session.
-- Replaces the foreign keys `messages.sender_id` and `communication_media.user_id` → `memberships` with a trigger. The author must be a member (share-locked, as a foreign key does) or an external guest **of that same channel**. A second trigger keeps a membership that wrote something from being deleted. No row is rewritten.
+- Replaces the foreign keys `messages.sender_id` and `communication_media.user_id` → `memberships` with triggers. The author must be a member (share-locked, as a foreign key does) or an external guest **of that same channel**. Like a foreign key, they run for a new row or a changed key only, so an update that leaves the author alone locks and checks nothing.
+- Keeps a membership or guest row that wrote something from being deleted or renamed. A delete waits for a concurrent writer and then looks again. Only `READ COMMITTED` sees what was committed meanwhile; a real foreign key uses a special snapshot that a trigger cannot, so `REPEATABLE READ` and `SERIALIZABLE` deletes are refused. The application deletes neither row.
+- Adds `connect_scheduled_messages.external_seen`.
 - Widens the feature check of `connect_tenant_features` as NOT VALID, registered in `online.go`. The table is created only if T050's migration 95 did not.
-- **Down** keeps guests' messages and files. The foreign keys return NOT VALID, which checks every new row, and are validated when no guest ever posted.
+- **Down** keeps guests' messages and files. The foreign keys return NOT VALID, which checks every new row. The operator validates them afterwards, online, when no guest ever posted.
+- **Orphans.** Triggers are not re-checked when data is loaded, so the runbook has one query for each. `TestExternalOrphanQueriesOfTheRunbook` runs them as written there.
 - The runner applies contiguous versions, so on this branch it reports the gap 84–102. The controller closes it at merge.
 
 ## Test results
+
+There were two rounds. **Fix round 1 changed migration 103 and the server**, so this first table is what counts now. The PostgreSQL run and the full suites of the fixed code are still to do.
+
+| Run on the fixed code | Result |
+|---|---|
+| `go vet ./...` | Clean |
+| All T052, forward and schedule tests, SQLite, including `TestRevocationMatrixExternal` | Pass, 0 unexpected cells. Five tests of triggers and locks need PostgreSQL and were skipped |
+| `TestRevocationMatrix`, SQLite, 9 of its transitions for member and admin (18 rows) | Pass, 0 unexpected cells |
+| Web: `tsc --noEmit` and the six touched test files | Clean; 45 tests pass |
+| Mobile: `tsc --noEmit` and five touched test files | Clean; 79 tests pass |
+| **Migration 103 as it is now, on PostgreSQL** | **Not run** |
+| **Full Go, matrix, web and mobile suites** | **Not run** |
+
+First round, at commit `39466ad8`, before the fixes:
 
 | Run | Result |
 |---|---|
@@ -87,6 +124,8 @@ T002 said nothing about them, so the addendum now does. Posted files stay in the
 | Mobile: `tsc --noEmit` and the full vitest suite | Clean; 1249 tests in 141 files pass |
 
 `TestExternalCredentialIsRejectedByEveryOtherRoute` refused an external credential on all 352 other routes, in three forms (cookie, authorization header, cookie next to a valid member session), and allowed exactly the 13 named ones.
+
+**Fix round 1.** Each code finding got a test that failed on PostgreSQL against the reviewed code before it was fixed. That includes the deadlock, with a real message removal and a real People write at the same time: the People write answered 500.
 
 **The tests can fail.** Seven rules were removed one at a time in a throwaway copy, and each removal failed at least one test: the credential refusal, the history window, the sponsor check, the upload purge, the admin check, the consent and the labels.
 
@@ -138,8 +177,10 @@ Denies in both must be 401, 403 or 404. `cross_tenant` also probes the guest lis
 
 ## Known limits
 
-- **Older app builds** ignore the new fields and show an external author as "Company member". The flag must stay off until everyone's app shows the labels.
+- **Older app builds** ignore the new fields and show an external author as "Company member". The server cannot see app versions, so the operator's approval stands for that check and for the security review.
+- **Removing the operator's approval** stops new companies from switching the pilot on. It does not end access already given; switching the company's flag off does.
+- **A message written offline** for a channel that is shared before it is sent goes out without a new question. The same holds for the seconds between an invitation and the label appearing in an open app. A guest reads such a message only if it has accepted by then, or was given the full history.
 - **The link identifies the person.** The server does not verify who opens it. The admin hands it over, and it works once.
 - **One browser, one channel.** A lost cookie needs a new invitation, and the new grant is a new author.
 - **Ending a socket or download** takes up to the recheck interval (1 second by default). Bytes already received cannot be recalled.
-- **Invitation attempts** are limited per address and per server process, like the other credential limits.
+- **Limits are counted per server process,** like the existing credential limits. With several replicas a guest can reach up to that many times more.

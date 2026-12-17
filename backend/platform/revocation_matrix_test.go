@@ -240,6 +240,22 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	// post-transition push in the collapse step.)
 	financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages/"+f.secretID+"/thread/follow", map[string]any{"following": true}, f.actorC)
 	financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-thread", "body": "Thread reply", "replyToId": f.secretID}, f.posterC)
+	// T052: the pilot is on in both companies, and the owner's external guest
+	// is in the target. The target is a group or a DM in most rows, so the
+	// grant is written directly; the probes read and revoke it. It is there before
+	// the actor schedules anything, so the schedules are written in a room
+	// marked as shared; a schedule written before sharing is
+	// TestScheduledMessageStopsWhenTheChannelBecameExternal.
+	s.opts.ExternalChannelsApproved = true
+	for _, cid := range []string{f.cid, f.otherCID} {
+		financeOK(t, s, "PUT", "/api/companies/"+cid+"/connect/v2/features/external_channels", map[string]any{"enabled": true}, f.ownerC)
+	}
+	shared, session := time.Now().UTC(), externalHash(externalSessionPrefix, newID("raw"))
+	f.externalGuest = newID("xguest")
+	if e := s.db.Create(&ConnectExternalGuest{ID: f.externalGuest, CompanyID: f.cid, ConversationID: f.target, DisplayName: "Matrix Vendor", FeatureVersion: 1, Organization: "Vendor Ltd", State: externalActive, History: externalHistoryFull, HistoryFromSequence: 1,
+		TokenHash: externalHash(externalInvitePrefix, newID("raw")), SessionHash: &session, InvitedBy: f.owner, InviteExpiresAt: shared.Add(time.Hour), ExpiresAt: shared.Add(time.Hour), AcceptedAt: &shared, NoticeVersion: 1, Version: 1, CreatedAt: shared, CheckedAt: shared}).Error; e != nil {
+		t.Fatal(e)
+	}
 	// T027: the target lets selected content leave it (set in the row, so
 	// no policy version moves); the actor schedules a message in it.
 	f.dest = newConversation(t, s, f.ownerC, f.cid, []string{f.owner, f.actor}, "group")
@@ -289,19 +305,6 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	// which the actor manages (POST /invite, same check as PATCH).
 	f.ownMeeting = financeOK(t, s, "POST", root+"/meetings", map[string]any{"conversationId": f.target, "retryKey": "matrix-own-meeting", "title": "Matrix own", "kind": "one_time",
 		"timeZone": "UTC", "localStart": time.Now().UTC().Add(3 * time.Hour).Format(wallTimeLayout), "durationMinutes": 30, "reminderMinutes": -1}, f.actorC)["id"].(string)
-	// T052: the pilot is on in both companies, and the owner's external guest
-	// is in the target. The target is a group or a DM in most rows, so the
-	// grant is written directly; the probes read and revoke it.
-	s.opts.ExternalChannelsApproved = true
-	for _, cid := range []string{f.cid, f.otherCID} {
-		financeOK(t, s, "PUT", "/api/companies/"+cid+"/connect/v2/features/external_channels", map[string]any{"enabled": true}, f.ownerC)
-	}
-	now, session := time.Now().UTC(), externalHash(externalSessionPrefix, newID("raw"))
-	f.externalGuest = newID("xguest")
-	if e := s.db.Create(&ConnectExternalGuest{ID: f.externalGuest, CompanyID: f.cid, ConversationID: f.target, DisplayName: "Matrix Vendor", FeatureVersion: 1, Organization: "Vendor Ltd", State: externalActive, History: externalHistoryFull, HistoryFromSequence: 1,
-		TokenHash: externalHash(externalInvitePrefix, newID("raw")), SessionHash: &session, InvitedBy: f.owner, InviteExpiresAt: now.Add(time.Hour), ExpiresAt: now.Add(time.Hour), AcceptedAt: &now, NoticeVersion: 1, Version: 1, CreatedAt: now, CheckedAt: now}).Error; e != nil {
-		t.Fatal(e)
-	}
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -966,7 +969,7 @@ var matrixSurfaces = []matrixSurface{
 	}},
 	// T027.03: forward the actor's own note into the target: a write to it.
 	{"forward_in", func(f *matrixFixture) string {
-		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/forwards", map[string]any{"clientMessageId": "matrix-forward-in", "sourceConversationId": f.dest, "sourceMessageId": f.destMsg}, f.actorC)
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/forwards", map[string]any{"clientMessageId": "matrix-forward-in", "sourceConversationId": f.dest, "sourceMessageId": f.destMsg, "confirmExternal": true}, f.actorC)
 		return verdict(st == 200)
 	}},
 	// T027.03: the forward preview is a read of the source message: allowed

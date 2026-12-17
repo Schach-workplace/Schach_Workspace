@@ -18,8 +18,8 @@
 -- check is added NOT VALID and validated online (backend/migrations/online.go).
 --
 -- Locks: every lock on an existing table is taken first, in the order the
--- application takes them (company, memberships, conversation, messages and
--- files), so the upgrade cannot deadlock with a running request. Dropping a
+-- application takes them (company, memberships, conversation, schedules,
+-- messages and files), so the upgrade cannot deadlock with a running request. Dropping a
 -- foreign key needs ACCESS EXCLUSIVE on both its tables, but no row is read or
 -- rewritten under it. After 5 seconds without a lock the upgrade fails and
 -- changes nothing: run it again at a quieter moment.
@@ -28,7 +28,10 @@ SET LOCAL lock_timeout = '5s';
 LOCK TABLE companies IN SHARE ROW EXCLUSIVE MODE;
 LOCK TABLE memberships IN ACCESS EXCLUSIVE MODE;
 LOCK TABLE conversations IN SHARE ROW EXCLUSIVE MODE;
-LOCK TABLE messages, communication_media IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE connect_scheduled_messages, messages, communication_media IN ACCESS EXCLUSIVE MODE;
+-- Whether the author of a scheduled message saw the channel as shared outside
+-- the company. One that did not is not posted to outsiders.
+ALTER TABLE connect_scheduled_messages ADD COLUMN external_seen boolean NOT NULL DEFAULT false;
 
 CREATE TABLE connect_external_guests (
  id varchar(80) PRIMARY KEY,

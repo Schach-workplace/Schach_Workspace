@@ -222,10 +222,15 @@ func (s *Server) dispatchScheduledMessage(ctx context.Context, id, token string,
 		if !scope.canPost() {
 			return scheduleVerdict{scheduleReasonNotAllowed}
 		}
-		if unaware, e := becameExternalSince(tx, scope, row.UpdatedAt); e != nil {
-			return e
-		} else if unaware {
-			return scheduleVerdict{scheduleReasonExternal}
+		if !row.ExternalSeen {
+			// T052: written for members only, so not posted to outsiders.
+			shared, e := externalSharedRooms(tx, row.CompanyID, []string{row.ConversationID})
+			if e != nil {
+				return e
+			}
+			if shared[row.ConversationID] {
+				return scheduleVerdict{scheduleReasonExternal}
+			}
 		}
 		for _, uid := range row.MentionIDs {
 			if !active[uid].Active || current[uid].ID == "" || current[uid].Suspended {

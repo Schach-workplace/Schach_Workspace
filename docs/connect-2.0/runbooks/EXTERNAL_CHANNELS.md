@@ -55,7 +55,7 @@ Past a limit the guest gets 429. The limits are counted per server process, so w
 
 It replaces the foreign keys from `messages.sender_id` and `communication_media.user_id` to `memberships` with triggers, because a guest is not a member.
 
-**Upgrading.** It needs a short exclusive lock on `memberships`, `messages` and `communication_media`. It reads and rewrites no rows under it. If it cannot get a lock within 5 seconds, it fails with `lock timeout` and changes nothing: run the upgrade again at a quieter moment. The runner applies all pending migrations in one transaction, so the locks last until the last of them is done.
+**Upgrading.** It needs a short exclusive lock on `memberships`, `messages`, `communication_media` and `connect_scheduled_messages`. It reads and rewrites no rows under it. If it cannot get a lock within 5 seconds, it fails with `lock timeout` and changes nothing: run the upgrade again at a quieter moment. The runner applies all pending migrations in one transaction, so the locks last until the last of them is done.
 
 **Check for orphans** after a restore, a rollback rehearsal or any manual change to these tables. Triggers, unlike foreign keys, are not re-checked when data is loaded. Both queries must return 0:
 
