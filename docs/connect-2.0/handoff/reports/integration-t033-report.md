@@ -1,6 +1,6 @@
 # Batch 2b integration report: T033 on c2/batch2b-integrate
 
-Status: @@STATUS@@. HEAD: `af771b13`. Base: `c42e70de` (connect-2.0 with migrations up to 87). Nothing was pushed or rebased, and `connect-2.0` was not touched.
+Status: DONE, merged into `connect-2.0-handoff` on 2026-12-17. Integration HEAD before the final checks: `af771b13`. Base: `c42e70de` (connect-2.0 with migrations up to 87). Nothing was pushed or rebased, and `connect-2.0` was not touched.
 
 | Commit | Content |
 |---|---|
@@ -48,7 +48,22 @@ Items 2 to 4 were read from the LiveKit source and tested with fakes; no real Li
 
 ## Tests
 
-@@TESTS@@
+Run on the new machine on 2026-12-17, on the integration branch with `connect-2.0-handoff` merged in and the fixes below:
+
+| Suite | Result |
+|---|---|
+| Go vet and `-short` | pass, except the known `TestIntelligenceVoiceBoundsAndCleanup` (no ffmpeg in the image) |
+| `TestRevocationMatrix`, SQLite | pass, 0 unexpected cells |
+| `TestRevocationMatrix`, PostgreSQL 18 | pass, 0 unexpected cells |
+| Migrations, upgrade runner, `TestMigration88MirrorsAndCoversModels`, `TestCallLifecycleMigration81DownUp`, focused call tests, PostgreSQL 18 | pass |
+| Web `tsc` and vitest | 1196/1196 |
+| Mobile `tsc` and vitest | 1440/1440 |
+
+Fixes from the final checks and an independent review of the integration:
+
+- `ffe2ce89`: a microphone or camera error on a renewed connection is no longer read as a failed join. LiveKit reports local publish errors through `onError` before `Connected`; both clients renewed again until the 30 s bound and dropped a person whose transport was fine. New helper `isLocalMediaError`; tests on both clients.
+- `08b3d802`: `TestParticipantExpiryEndsStalledParticipations` built a grant by hand without `Active` or a device epoch, which the T033 fence now refuses; it uses the stored grant.
+- A phone that cannot finish "Move call here" after `/handoff` releases the moved reservation (`left`, `error`) instead of holding the call for nobody.
 
 PostgreSQL ran in my own container and network with a generated password that was never printed or committed.
 
@@ -76,7 +91,7 @@ Two earlier runs do not count:
 - Optional: report reconnecting to Telecom and CallKit in `mobile/src/callBridge.ts` (`reportReconnecting`, `reportReconnected`).
 - T055's migration rehearsal stops at migration 80. Migrations 81 to 88 still need a rehearsal run.
 
-**Tests:** see the table above; @@REMAIN@@
+**Tests:** see the table above; nothing automated remains; the lab cases are open.
 
 **Depends on / blocks:** depends on batch 2, which is in `connect-2.0`. Other open branches that add a migration must use 89 or later. Branches that touch `call_lifecycle.go`, `communication_calls.go`, `CallRoom.tsx` or `mobile/src/Calls.tsx` should merge after this one.
 
@@ -86,3 +101,10 @@ Two earlier runs do not count:
 - New code that issues a join grant must use `issueCallGrant`; new code that creates a reservation must use `assignCallReservation`.
 - A new revocation matrix surface that uses the fixture call goes before `call_push`, which ends that call.
 - Keep `audio`, `video` and `connect` of `LiveKitRoom` tied to the renewal state in both clients.
+
+## Open after the merge (from the independent review)
+
+- Two tabs of one browser share the device id. A join in the second tab takes the reservation, and the first tab renews on `PARTICIPANT_REMOVED` and takes it back, up to the renewal limit (60 per hour). Fix: answer such a renewal with a terminal code when the newest grant of the reservation is not this tab's.
+- When `dropped()` returns `end`, both clients run the leave path twice (harmless today).
+- Mobile renewals send no `lossPermille`, so T033.04 has no phone measurements.
+- `call_moved` has no revocation matrix column (it reaches only the person's own sockets).
