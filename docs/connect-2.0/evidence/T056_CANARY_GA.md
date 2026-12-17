@@ -56,7 +56,20 @@ New tables only: `connect_release_cohorts`, `connect_release_tenants`, `connect_
 
 ## Test results
 
-RESULTS_PLACEHOLDER
+All on commit 32493de (only documents changed afterwards), one developer machine, 2026-12-17.
+
+| Check | Result |
+|---|---|
+| `go vet ./...` | Clean |
+| `go test -short ./...` (SQLite) | Passes except the known `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg missing in the test image) |
+| Release and migration 97 tests | Pass on SQLite and on PostgreSQL 18 |
+| Migration 97 up, down, up on PostgreSQL 18 | Pass; the schema dump after the down equals the one before, and the second up equals the first |
+| Mirror (`cmp`) | Identical |
+| `TestRevocationMatrix` (not short) | SQLite: pass. PostgreSQL 18: pass. 52 rows each, 0 unexpected; `release_admin` and `cross_tenant` deny in every row |
+| Web: `tsc`, vitest | Clean; 1,140 tests in 159 files pass |
+| Mobile: `tsc`, vitest | Clean; 1,234 tests in 139 files pass |
+
+Covered by tests: fail-closed evaluation (no row, read error, kill switch), stable and monotonic buckets, operator-only access, stale versions, the expansion ladder, soak, freeze and kill rules, the race between a first allow entry and the kill switch, closing open v2 sockets, synthetic threshold breaches for every rule except search latency, and one audit row per automatic action.
 
 ## Known limits
 
