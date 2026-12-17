@@ -116,3 +116,86 @@ it.each(["task", "source"])(
     }
   },
 );
+
+it("lists room tabs with one uniform unavailable label, pins linked work and removes own tabs", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  let tabs: any[] = [
+    { id: "own", position: 0, state: "available", kind: "task", targetId: "pinned", canRemove: true, task: { id: "pinned", title: "Pinned plan", status: "todo" } },
+    { id: "hidden", position: 1, state: "unavailable", canRemove: false, kind: "task", targetId: "secret-task", task: { id: "secret-task", title: "Secret title" } },
+  ];
+  env.request.mockImplementation(async (path: string, method?: string, body?: any) => {
+    if (path === "/companies/c/conversations/a/tabs" && method === "POST") {
+      tabs = [...tabs, { id: "new", position: 2, state: "available", kind: "task", targetId: body.targetId, canRemove: true, task: { id: body.targetId, title: "Linked", status: "todo" } }];
+      return { tab: tabs[2] };
+    }
+    if (path.endsWith("/tabs/own") && method === "DELETE") {
+      tabs = tabs.filter((t) => t.id !== "own");
+      return { ok: true };
+    }
+    if (path.endsWith("/tabs")) return { tabs };
+    if (path.endsWith("/sources")) return { sources: [{ messageId: "s", revision: 1, currentRevision: 1, outOfDate: false }] };
+    return { tasks: [{ id: "t", title: "Linked", status: "todo", dueDate: "" }] };
+  });
+  const c = document.createElement("div");
+  const root = createRoot(c);
+  const click = async (title: string) =>
+    act(async () => [...c.querySelectorAll("button")].find((b) => b.textContent === title)!.click());
+  try {
+    await act(async () => root.render(<LinkedWork conversation="a" onSource={env.source} />));
+    expect(c.textContent).toContain("Task: Pinned plan · todo · No deadline");
+    expect(c.textContent).toContain("Unavailable: you cannot open this item now.");
+    expect(c.textContent).not.toContain("Secret title");
+    expect([...c.querySelectorAll("button")].filter((b) => b.textContent === "Remove tab")).toHaveLength(1);
+    await click("Open tab task");
+    expect(env.push).toHaveBeenCalledWith({ pathname: "/task/[id]", params: { id: "pinned", company: "c", conversationId: "a" } });
+    await click("Pin as room tab");
+    expect(env.request).toHaveBeenCalledWith("/companies/c/conversations/a/tabs", "POST", { kind: "task", targetId: "t" });
+    expect([...c.querySelectorAll("button")].some((b) => b.textContent === "Pin as room tab")).toBe(false);
+    await click("Remove tab");
+    expect(env.request).toHaveBeenCalledWith("/companies/c/conversations/a/tabs/own", "DELETE", undefined);
+    expect(c.textContent).not.toContain("Pinned plan");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("keeps tabs across polls without flicker, shows real failures, treats 404 as none and opens project tabs", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers();
+  let mode: "ok" | "slow" | "500" | "404" = "ok";
+  let release: (v: any) => void = () => {};
+  const tabs = { tabs: [{ id: "p", position: 0, state: "available", kind: "project", targetId: "prj", canRemove: false, project: { id: "prj", name: "Apollo", status: "active" } }] };
+  env.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/tabs")) {
+      if (mode === "slow") return new Promise((r) => (release = r));
+      if (mode === "500") throw Object.assign(new Error("Server error"), { status: 500 });
+      if (mode === "404") throw Object.assign(new Error("Not found"), { status: 404 });
+      return tabs;
+    }
+    return { tasks: [] };
+  });
+  const c = document.createElement("div");
+  const root = createRoot(c);
+  try {
+    await act(async () => root.render(<LinkedWork conversation="a" onSource={env.source} />));
+    expect(c.textContent).toContain("Project: Apollo · active");
+    await act(async () => [...c.querySelectorAll("button")].find((b) => b.textContent === "Open tab project")!.click());
+    expect(env.push).toHaveBeenCalledWith({ pathname: "/project/[id]", params: { id: "prj", company: "c" } });
+    mode = "slow";
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(c.textContent).toContain("Project: Apollo · active"); // no blank while polling
+    await act(async () => release(tabs));
+    mode = "500";
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(c.textContent).toContain("Room tabs could not be loaded: Server error");
+    expect(c.textContent).not.toContain("No project or task is pinned");
+    expect(c.textContent).not.toContain("Apollo");
+    mode = "404";
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(c.textContent).not.toContain("could not be loaded");
+    expect(c.textContent).toContain("No project or task is pinned to this room.");
+    await act(async () => root.render(<LinkedWork conversation="b" onSource={env.source} />));
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

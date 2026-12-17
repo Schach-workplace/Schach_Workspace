@@ -259,6 +259,11 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&CommunicationVoIPToken{}, &CommunicationCallVoIPPush{}); err != nil {
 		return err
 	}
+	// T049: room tabs for existing projects/tasks and the meeting action
+	// item -> task idempotency ledger (migration 87).
+	if err := db.AutoMigrate(&ConnectRoomTab{}, &CommunicationActionItemTask{}); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -394,6 +399,7 @@ func (s *Server) routes() {
 	s.savedReportRoutes()
 	s.historicalReportRoutes()
 	s.communicationRoutes()
+	s.workIntegrationRoutes()
 	s.peopleRoutes()
 	s.developmentRoutes()
 	s.knowledgeRoutes()
