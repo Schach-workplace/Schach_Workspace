@@ -1895,7 +1895,32 @@ func (s *Server) transferMeetingOrganizer(w http.ResponseWriter, r *http.Request
 			return e
 		}
 		// Occurrences still hosted by the previous organizer by default
-		// follow the new organizer; an explicit host stays.
+		// follow the new organizer; an explicit host stays. A previous
+		// organizer hosting a running call by default stays in it as an
+		// admitted participant, as after a host transfer.
+		var running []ConnectMeetingLobby
+		if e := tx.Where("company_id=? AND meeting_id=? AND call_id<>''", a.CompanyID, current.ID).Find(&running).Error; e != nil {
+			return e
+		}
+		for _, bound := range running {
+			var control ConnectMeetingControl
+			if e := tx.Where("company_id=? AND occurrence_id=?", a.CompanyID, bound.OccurrenceID).Limit(1).Find(&control).Error; e != nil {
+				return e
+			}
+			if control.HostID != "" {
+				continue
+			}
+			var o ConnectMeetingOccurrence
+			if e := tx.Where("id=? AND meeting_id=?", bound.OccurrenceID, current.ID).Limit(1).Find(&o).Error; e != nil {
+				return e
+			}
+			if o.ID == "" {
+				continue
+			}
+			if e := keepMemberAdmitted(tx, a, current, o, previous, now); e != nil {
+				return e
+			}
+		}
 		if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_organizer_transferred", map[string]any{"organizerId": previous}, map[string]any{"organizerId": input.UserID, "reason": reason}); e != nil {
 			return e
 		}

@@ -342,6 +342,15 @@ func occurrenceDenial(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence,
 	if denial := occurrenceScheduleDenial(m, o, now); denial != "" {
 		return denial, nil
 	}
+	// T039: "end for everyone" ends the occurrence for guests too: no new
+	// redemption or lobby request, and live guest sessions end.
+	if e := meetingOccurrenceEndedForAll(tx, m.CompanyID, o.ID); e != nil {
+		var ended *apiError
+		if errors.As(e, &ended) {
+			return "meeting_ended", nil
+		}
+		return "", e
+	}
 	// T039: the occurrence's current host (after a transfer or takeover),
 	// or else the organizer.
 	ok, e := meetingOccurrenceHostAvailable(tx, m, o.ID)

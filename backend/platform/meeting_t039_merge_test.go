@@ -296,3 +296,35 @@ func TestMeetingOutdatedGuestTokenIsRefused(t *testing.T) {
 		t.Fatal("a removed guest's token reached the provider")
 	}
 }
+
+// Review of the T039 merge: an organizer who hosts a running call by default
+// and hands the meeting over stays in the call as an admitted participant.
+func TestMeetingOrganizerTransferKeepsTheFormerOrganizerInTheCall(t *testing.T) {
+	f := newModerationFixture(t)
+	f.join(f.aliceC)
+	host := f.join(f.ownerC)
+	var m ConnectMeeting
+	f.s.db.First(&m, "id=?", f.meeting)
+	financeOK(t, f.s, "POST", f.root+"/meetings/"+f.meeting+"/organizer", map[string]any{"userId": f.alice, "expectedVersion": m.Version}, f.ownerC)
+	if e := f.s.authorizeCallGrant(t.Context(), host, f.cid, f.call, false); e != nil {
+		t.Fatalf("the former organizer's grant stopped: %v", e)
+	}
+	if e := f.entryOf(f.owner); e.State != lobbyAdmitted {
+		t.Fatalf("former organizer entry %+v", e)
+	}
+}
+
+// Review of the T039 merge: "end for everyone" also ends the meeting for
+// guests: live sessions end and a link no longer redeems.
+func TestMeetingEndForAllEndsGuestsAndLinks(t *testing.T) {
+	f := newModerationFixture(t)
+	gC, _, _, _ := f.admittedWithGrant("Supplier Sam")
+	token, _ := f.issue(nil)
+	f.must(f.ownerC, "end_for_all", nil)
+	if st, _, _ := guestReq(t, f.s, "GET", "/api/meeting-guest/session", nil, gC); st == 200 {
+		t.Fatal("guest session survived end for everyone")
+	}
+	if st := f.redeemStatus(token, "Late Larry"); st == 200 {
+		t.Fatal("a link redeemed after end for everyone")
+	}
+}
