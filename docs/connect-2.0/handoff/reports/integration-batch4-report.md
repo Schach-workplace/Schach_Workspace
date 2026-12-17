@@ -1,5 +1,7 @@
 # Batch 4 integration report: T048 on c2/batch4-integrate
 
+> **Renumbered (81afcfdb):** T048's migration 93 below is now **89**, and T050's 94 is now **90**. The numbers in the sections below are the historical ones from the first integration run.
+
 Branch `c2/batch4-integrate`, from connect-2.0 at `b00cb13c`. Nothing was pushed or rebased, and no other branch was touched.
 
 | Commit | Content |
