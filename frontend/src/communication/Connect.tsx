@@ -1444,6 +1444,8 @@ function ConnectView({
                         readiness={readiness.readiness}
                         onRecheck={readiness.recheck}
                         moved={workspace.mode === 'api' ? callMovedSource(workspace.companyId, data.me.id) : undefined}
+                        company={data.company.id}
+                        people={data.people}
                       />
                     </Suspense>
                   </CollapsibleContent>

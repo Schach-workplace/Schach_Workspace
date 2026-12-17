@@ -119,6 +119,8 @@ var OnlineConstraints = []OnlineConstraint{
 	{99, "connect_room_policies", "connect_room_policies_room"},
 	{99, "connect_retention_holds", "connect_retention_holds_company"},
 	{99, "connect_audit_exports", "connect_audit_exports_company"},
+	// T046 (migration 100): the intelligence operation list with meeting_recap.
+	{100, "intelligence_jobs", "intelligence_jobs_operation_check"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the

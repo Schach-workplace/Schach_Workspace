@@ -1,5 +1,6 @@
 import CalendarExport from "./CalendarExport";
 import CallRecordings from "./CallRecordings";
+import MeetingRecap from "./MeetingRecap";
 import MeetingsSection from "./MeetingsSection";
 import DeadlinePicker from "./DeadlinePicker";
 import {
@@ -33,6 +34,7 @@ export default function DeadlineAgenda() {
   const w = useWorkspace();
   const zone = w.work?.company.timezone || "Asia/Kolkata";
   const [exporting, setExporting] = useState(false);
+  const [recapCall, setRecapCall] = useState("");
   const [start, setStart] = useState(() => companyDate(new Date(), zone));
   const [mode, setMode] = useState<"agenda" | "month">("agenda");
   const [dayFilter, setDayFilter] = useState("");
@@ -132,7 +134,8 @@ export default function DeadlineAgenda() {
             </Surface>
             <MeetingsSection from={from} to={to} fallbackZone={zone} />
             {/* T044: company admins may play every recording of the company. */}
-            {["founder", "ceo", "admin"].includes(w.work?.me?.role ?? "") && <CallRecordings company={w.company} conversationId={null} />}
+            {/* T046: an admin outside a room reads the call's approved recaps from here (audited by the server). */}
+            {["founder", "ceo", "admin"].includes(w.work?.me?.role ?? "") && <CallRecordings company={w.company} conversationId={null} onRecap={setRecapCall} />}
             {agenda.loading && (
               <Text style={ui.subtitle} accessibilityRole="progressbar">
                 Loading current deadlines…
@@ -200,6 +203,9 @@ export default function DeadlineAgenda() {
           to={to}
           onClose={() => setExporting(false)}
         />
+      )}
+      {!!recapCall && (
+        <MeetingRecap key={w.company + ":" + recapCall} call={recapCall} onClose={() => setRecapCall("")} />
       )}
     </Page>
   );

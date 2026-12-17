@@ -342,6 +342,27 @@ it('lists every recording of the company for an admin, with what was kept', asyn
   expect(document.body.textContent).toMatch(/company admins can play recordings/);
 });
 
+it('opens the call recaps from the company recordings list (T046, admins outside the room)', async () => {
+  routes['/companies/c1/recordings'] = () => ({
+    recordings: [view({ id: 'rec_9', callId: 'call_9', state: 'ready', canPlay: true, access: 'admin', meetingTitle: 'Budget review', mimeType: 'audio/mp4' })],
+    adminsCanPlay: true,
+  });
+  routes['/companies/c1/calls/call_9/recaps'] = () => ({ recaps: [], available: true });
+  routes['/companies/c1/calls/call_9/recap-sources'] = () => ({ available: true, canCreate: false, transcripts: [], segments: [] });
+  render(<CompanyCallRecordings company="c1" people={[{ id: 'host', name: 'Hosting Person' }]} />);
+  const list = await screen.findByRole('list', { name: 'All call recordings' });
+  fireEvent.click(within(list).getByRole('button', { name: /^Meeting recaps: Recording of Budget review/ }));
+  expect(await screen.findByRole('dialog', { name: 'Meeting recap' })).toBeTruthy();
+  await waitFor(() => expect(sent('/companies/c1/calls/call_9/recaps', 'GET').length).toBeGreaterThan(0));
+});
+
+it('offers no recap link in a room recordings list', async () => {
+  routes['/companies/c1/conversations/room/recordings'] = () => ({ recordings: [view({ state: 'ready', canPlay: true })] });
+  render(<CallRecordings conversation="room" api={recordingApi('c1')} />);
+  await screen.findByRole('list', { name: 'Call recordings' });
+  expect(screen.queryByRole('button', { name: /^Meeting recaps/ })).toBeNull();
+});
+
 it('lets an admin who could stop a recording also withdraw their own consent', async () => {
   const decisions: unknown[] = [];
   const running = view({ state: 'recording', myConsent: 'granted', capturing: true, canStop: true, canWithdraw: true });

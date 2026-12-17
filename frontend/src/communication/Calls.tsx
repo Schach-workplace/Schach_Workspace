@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Phone, PhoneCall, Video, CircleDot } from 'lucide-react';
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Phone, PhoneCall, Video, CircleDot, FileText } from 'lucide-react';
 import { businessKey } from '../data/businessAttempts';
 import { callHistoryStatus, callKindLabel } from '../../../shared/communication/callHistory';
 import { webPrejoin } from './callPrejoin';
@@ -29,6 +29,10 @@ import CallRecordings from './CallRecordings';
 import CallTranscripts from './CallTranscripts';
 import { webCaptionApi } from './callCaptionsClient';
 import '../styles/connect-dialogs.css';
+import type { RecapPerson } from './MeetingRecap';
+
+// T046: loaded only when someone opens a recap.
+const MeetingRecap = lazy(() => import('./MeetingRecap'));
 
 interface Call extends CallSummary {
   createdAt?: string;
@@ -46,11 +50,13 @@ function CallHistory({
   userId,
   disabled,
   onRedial,
+  onRecap,
 }: {
   calls: Call[];
   userId: string;
   disabled: boolean;
   onRedial?: (kind: string) => void;
+  onRecap?: (call: string) => void;
 }) {
   if (!calls.length) return null;
   return (
@@ -81,6 +87,16 @@ function CallHistory({
                 {time ? ` · ${time}` : ''}
               </span>
             </span>
+            {status === 'Completed' && onRecap && (
+              <Button
+                className="button button-secondary button-small"
+                aria-label={`Recap: ${details}`}
+                onClick={() => onRecap(call.id)}
+              >
+                <FileText size={14} aria-hidden="true" />
+                Recap
+              </Button>
+            )}
             {status !== 'In progress' && !session && onRedial && (
               <Button
                 className="button button-secondary button-small"
@@ -112,6 +128,8 @@ export default function Calls({
   companyId,
   nameOf,
   moved,
+  company,
+  people,
 }: {
   conversation: string;
   /** For the voice room's notes-thread link (T034). */
@@ -134,6 +152,9 @@ export default function Calls({
   prejoin?: (kind: string) => Promise<PrejoinResult>;
   /** T033: this user's realtime call_moved frames (absent: none). */
   moved?: CallMovedSource;
+  /** T046: with both, a completed call offers its recap. */
+  company?: string;
+  people?: readonly RecapPerson[];
 }) {
   const recordings = useMemo(() => (companyId ? recordingApi(companyId) : undefined), [companyId]);
   // T045: the room's caption transcripts.
@@ -171,6 +192,7 @@ export default function Calls({
   const [available, setAvailable] = useState<Call[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [recapCall, setRecapCall] = useState('');
   const attempt = useRef<{ kind: string; retryKey: string; id?: string } | null>(null);
   const alive = useRef(true);
   const loadSequence = useRef(0);
@@ -489,6 +511,7 @@ export default function Calls({
             userId={userId}
             disabled={busy || !!browserBlocked}
             onRedial={attempt.current ? undefined : (kind) => void start(kind)}
+            onRecap={company ? setRecapCall : undefined}
           />
           {recordings && <CallRecordings conversation={conversation} api={recordings} revision={revision} />}
           {transcripts && <CallTranscripts conversation={conversation} api={transcripts} revision={revision} />}
@@ -498,6 +521,17 @@ export default function Calls({
         <Modal open title={consentTitle(consentAsk.view)} onClose={() => answerConsent('dismissed')}>
           <RecordingConsentContent joining onDecide={answerConsent} />
         </Modal>
+      )}
+      {company && recapCall && (
+        <Suspense fallback={null}>
+          <MeetingRecap
+            key={recapCall}
+            company={company}
+            call={recapCall}
+            people={people ?? []}
+            onClose={() => setRecapCall('')}
+          />
+        </Suspense>
       )}
       {error && !connection && (
         <p role="alert" className="connect-error">
