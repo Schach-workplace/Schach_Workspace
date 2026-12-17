@@ -87,7 +87,20 @@ iOS has one audio session per app. Playing or recording a voice note changes its
 
 ## Tests
 
-@@RESULTS@@
+Code commit `4446f1f3` (fix round 1 and the limit of 50); later commits change documents only.
+
+| Run | Result |
+|---|---|
+| `go vet ./...` | clean |
+| SQLite, `-short`: `TestCallCapacity*` (including 50 people and the race for the 50th seat), `TestCallSeat*`, `TestAnswer*`, `TestCallLifecycle*`, `TestMeeting*`, occupancy, expiry, provider and worker tests | pass, 154.3 s |
+| SQLite: `TestRevocationMatrix` without `-short` | pass, 198.4 s |
+| Web: `tsc --noEmit` | clean |
+| Web: full vitest | 1169 of 1170 pass (161 files). `Reports.intelligence.test.tsx` "N2 web: actual source retires late report inspection (error=false)" timed out after 15.7 s on the loaded machine; the file passes alone (33 of 33). T041 does not touch it |
+| Mobile: `tsc --noEmit` | clean |
+| Mobile: full vitest | 1269 of 1269 pass (142 files) |
+| PostgreSQL 18 and the full `go test -short ./...` | **not run on this commit.** They last ran on `68ce8ab`, before fix round 1 and with the limit of 25: the cap, seat and answer tests and `TestRevocationMatrix` passed on PostgreSQL; `-short` passed except the known `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg) |
+
+The full suites on the merged tree are in [integration-t041-report.md](../handoff/reports/integration-t041-report.md).
 
 ### Visual check
 
