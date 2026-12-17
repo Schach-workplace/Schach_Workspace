@@ -104,7 +104,27 @@ A 200 answer with the wrong content is an error, not a deny. The cross-tenant co
 
 ## Tests and results
 
-RESULTS_PLACEHOLDER
+Fix round 1, commit `e709c12e`.
+
+| Run (2026-12-17) | Result |
+|---|---|
+| `go vet ./...` | Clean |
+| T044's own tests and the migration 96 mirror test, SQLite: `-run "Recording\|MeetingCanRecord\|Migration96\|EventKinds\|Trimmer\|LastPacketEnd"` | Pass. Skipped here: two PostgreSQL tests, and the ffmpeg test (next row) |
+| `TestFFmpegTrimmerOnRealMedia`, with ffmpeg 7.1 installed in the test container | Pass, in an earlier run the same day; only the on/off switch was added to the trimming code afterwards |
+| Part of `TestRevocationMatrix`, SQLite: `none`, `removal`, `role_change_relogin`, `announcement`, `public_ban`, `logout`, `dm_none`, for member and admin | Pass, 14 of 52 rows |
+| Web: `tsc`, and the 4 touched test files | Clean, 63 passed |
+| Mobile: `tsc`, and 6 test files around the change | Clean, 121 passed |
+
+**Not run on this code:** full Go `-short`, the full matrix on SQLite and PostgreSQL, every PostgreSQL test (including `TestMigration96ConstraintsAndDownUp` and `TestRecordingReadyNeedsAProvenCut`), and the full web and mobile vitest suites. The last full runs were on `2d417d8`, before this round. Expect one known failure in the Go suite: `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg).
+
+| Requirement | Test |
+|---|---|
+| QA-044-01, E023 steps 1 and 3 | `TestRecordingConsentedArtifactIsPlayableFromProtectedStorage` |
+| QA-044-02: refused, withdrawn, late arrival | `TestRecordingDeclineBlocksCapture`, `TestRecordingWithoutConsentIsNeverPublished`, `TestRecordingLateJoinerMustConsentBeforeMedia`, `TestRecordingGatesTheTransportJoin` |
+| QA-044-02, E023 step 4: unauthorized and expired playback | `TestRecordingConsentWithoutJoiningGivesNoPlayback`, `TestRecordingPlaybackStopsWhenAccessEnds`, `TestRecordingPlaybackByACompanyAdmin`, `TestRecordingRetentionDeletesArtifact` |
+| QA-044-02, E023 step 5: recorder killed | `TestRecordingEgressCrashFailsExplicitly`, `TestRecordingKeepsTheGateUntilTheRecorderEnded` (fake recorder) |
+
+The QA and E2E cases themselves stay "Not run" until the lab run.
 
 ## Pending lab
 
