@@ -907,6 +907,22 @@ it("keeps the device on the connection the token returns (T028)", async () => {
   expect(callRequests).toContain("/companies/c/calls/call-1/token");
 });
 
+// T033 review: a move that fails after /handoff took the call releases the
+// new reservation, so the person is not held on neither device.
+it("releases the moved reservation when the phone cannot finish a move (T033)", async () => {
+  const check = { ok: true, blocking: "", audioOnly: false, warning: "" };
+  env.respond = (path) =>
+    path.endsWith("/handoff")
+      ? { token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 }, participant: { reservationId: "rsv_m" } }
+      : {};
+  await expect(connectNativeCall("c", "device-7", "call-1", "audio", check, () => false, "handoff")).rejects.toThrow(/changed during call setup/);
+  expect(env.requests.find((r) => r.path.endsWith("/participant"))).toEqual({
+    path: "/companies/c/calls/call-1/participant",
+    method: "POST",
+    body: { deviceId: "device-7", reservationId: "rsv_m", seq: 1, event: "left", reason: "error" },
+  });
+});
+
 // T030 fix round 2: the native answer's join is not aborted by the app going
 // to the background (the read generation), only by its own scope.
 it("lets the native answer join survive a read-generation change but not its own scope change", async () => {

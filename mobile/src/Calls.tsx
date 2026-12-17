@@ -212,6 +212,7 @@ export async function connectNativeCall(
     if (!current || token !== client.token || endpoint !== client.endpoint)
       throw new Error("Company or session changed during call setup.");
   };
+  let moved: CallConnection | undefined;
   try {
     // T030: a call request (contextual 403/404, not cancelled by the read
     // generation, bounded by its own timeout). A 403/404 here throws to the
@@ -220,6 +221,7 @@ export async function connectNativeCall(
     const connection = await client.requestCall<CallConnection>(
       `/companies/${company}/calls/${id}/${via}`, "POST", via === "token" ? { deviceId, lifecycleReports: true } : { deviceId },
     );
+    moved = connection;
     // T030: a check passed in ran before /answer and never runs again after
     // it; a call that turns out to be video then joins audio only.
     if (connection.call.kind !== kind)
@@ -243,6 +245,13 @@ export async function connectNativeCall(
     return { ...connection, deviceId, prejoin: { audioOnly: prejoin.audioOnly, warning: prejoin.warning } };
   } catch (e) {
     stopNativeCall();
+    // T033: /handoff already moved the call here and ended the other device.
+    // Release this reservation instead of holding the call for nobody.
+    const reservationId = moved?.participant?.reservationId;
+    if (via === "handoff" && reservationId)
+      void client
+        .request(`/companies/${company}/calls/${id}/participant`, "POST", { deviceId, reservationId, seq: 1, event: "left", reason: "error" })
+        .catch(() => {});
     throw e;
   }
 }
