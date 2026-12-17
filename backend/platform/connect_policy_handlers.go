@@ -14,9 +14,10 @@ import (
 //     leadership; every other member gets 403, everyone else 404.
 //   - Who may CHANGE a policy is its editor role. Nobody can set an editor
 //     role above their own, or lower one that is above their own.
-//   - A room's retention is readable by whoever can read the room. Only a
-//     retention editor who can open the room may change it; an administrator
-//     outside a private room gets the same 404 as any outsider.
+//   - A room's retention is metadata, readable by whoever can open or
+//     discover the room (a public channel before joining it, like its topic).
+//     Only a retention editor may change it, for rooms they can open; an
+//     administrator outside a private room gets the same 404 as any outsider.
 //   - A change that deletes content is refused until the caller has seen its
 //     effect (preview) and sends back that preview's confirmation.
 
@@ -412,11 +413,18 @@ func (s *Server) roomRetentionView(tx *gorm.DB, a *conversationScope, company Co
 		"companyDefault": s.resolveRetention(company, ConnectRoomPolicy{}),
 		"overrides":      map[string]any{"messageRetentionDays": room.MessageRetentionDays, "fileRetentionDays": room.FileRetentionDays, "recordingRetentionDays": room.RecordingRetentionDays},
 		"version":        room.Version,
-		// Members learn that automatic deletion is paused, not why or by whom.
-		"onHold":  held > 0,
+		// Readers learn that automatic deletion is paused, not why or by whom.
+		// Someone who can only discover the channel (from_join, not joined)
+		// reads its retention like its topic, but not that it is on hold.
+		"onHold":  held > 0 && (a.Joined || publicReadable(a.Conversation)),
 		"canEdit": canSetRoomRetention(a, company),
 		"limits":  map[string]int{"messages": maxRetentionDays, "files": maxRetentionDays, "recordings": s.recordingRetentionDefault()},
 	}, nil
+}
+
+// publicReadable: the history is readable without joining.
+func publicReadable(c Conversation) bool {
+	return c.Public && c.HistoryVisibility != historyFromJoin
 }
 
 // canSetRoomRetention: a retention editor who can open the room. Direct

@@ -188,6 +188,27 @@ func TestRoomRetentionAccess(t *testing.T) {
 	}
 }
 
+// Retention of a public channel is readable before joining, like its topic.
+// That it is on hold is not, until the person can read its messages.
+func TestRetentionOfDiscoverableChannelHidesHold(t *testing.T) {
+	f := newRetentionFixture(t)
+	for _, c := range []struct {
+		visibility string
+		onHold     bool
+	}{{historyFull, true}, {historyFromJoin, false}} {
+		room := createRoom(t, f.s, f.c, f.cid, map[string]any{"title": "public " + c.visibility, "kind": "channel", "public": true, "historyVisibility": c.visibility})
+		financeOK(t, f.s, "POST", f.base()+policyPath+"/holds", map[string]any{"conversationId": room, "reason": "x"}, f.c)
+		path := f.base() + "/conversations/" + room
+		if view := financeOK(t, f.s, "GET", path+"/retention", nil, f.mc); view["onHold"] != c.onHold || view["canEdit"] != false {
+			t.Errorf("%s before joining: %v", c.visibility, view)
+		}
+		financeOK(t, f.s, "POST", path+"/join", map[string]any{}, f.mc)
+		if view := financeOK(t, f.s, "GET", path+"/retention", nil, f.mc); view["onHold"] != true {
+			t.Errorf("%s after joining: %v", c.visibility, view)
+		}
+	}
+}
+
 func exportBody(key string) map[string]any {
 	day := time.Now().UTC().Format("2006-01-02")
 	return map[string]any{"scope": "connect_audit", "from": day, "to": day, "purpose": "Quarterly access review", "retryKey": key}

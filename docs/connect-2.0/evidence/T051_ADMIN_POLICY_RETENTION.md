@@ -27,12 +27,13 @@ Files: before anyone chooses a file retention, a file expires only by the stamp 
 | Read the company policy | founder, CEO, admin | member 403, outsider 404 |
 | Change a policy area, place or release a hold | leadership at or above that area's editor role | 403; outsider 404 |
 | Change an area's editor role | someone who already holds it, and only up to their own role | 403 (no self-escalation, no handing a policy above oneself) |
-| Read a conversation's effective retention | anyone who can read the conversation | 404 |
+| Read a conversation's effective retention | anyone who can open or discover the conversation (a public channel before joining, like its topic) | 404 |
 | Change a conversation's retention | a retention editor who can open the conversation | member 403; an administrator outside a private conversation 404 |
 | Request, decide, download audit exports | export editors; never one's own request; only the requester downloads | 403; outsider 404 |
 
 - A private conversation the administrator is not in appears only as a count. A hold on one is listed without its name or reason, so it can still be released.
 - The last active founder cannot be demoted or deactivated, nor can the last administrator of a company without a founder. A suspended account does not count as the remaining one.
+- Whether a channel is on hold is shown only to people who can read its messages.
 - Every change writes a `connect:` audit row with the values before and after.
 
 ## Retention job
@@ -86,7 +87,7 @@ Polls, decisions and other records that live **inside** a conversation are part 
 
 ## Revocation matrix
 
-New columns: `retention_read` (follows receipts), `retention_write` (administrator with access to the room), and `policy_read`, `policy_write`, `retention_hold`, `audit_export_request`, `audit_export_approve`, `audit_export_download` (company leadership under a valid session). A deny must be 401, 403 or 404; any other status fails the test. The cross-tenant column probes the new routes under both company paths.
+New columns: `retention_read` (room metadata: follows `room_search`), `retention_write` (administrator who can open the room), and `policy_read`, `policy_write`, `retention_hold`, `audit_export_request`, `audit_export_approve`, `audit_export_download` (company leadership under a valid session). A deny must be 401, 403 or 404; any other status fails the test. The cross-tenant column probes the new routes under both company paths.
 
 ## QA mapping
 

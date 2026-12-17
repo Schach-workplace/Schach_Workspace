@@ -957,7 +957,7 @@ var matrixSurfaces = []matrixSurface{
 		f.t.Errorf("own schedule missing from the list: %v", b)
 		return probeDeny
 	}},
-	// T051: what retention applies to the target, for its current readers.
+	// T051: what retention applies to the target (room metadata).
 	{"retention_read", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/retention", nil, f.actorC)
 		return f.accessVerdict("retention_read", st, b["conversationId"] == f.target)
@@ -1412,16 +1412,18 @@ func TestRevocationMatrix(t *testing.T) {
 				// the room's calls (an organizer who lost it manages nothing).
 				allowed["meeting_manage"] = allowed["call_join"]
 				allowed["meeting_reminder"] = allowed["push"] && allowed["call_join"]
-				// T051: the room's retention is readable with current access
-				// to the room (like its receipts). The company surfaces follow
-				// the actor's company role now and a valid session; changing
-				// the target's retention needs both.
+				// T051: the room's retention is metadata like its title and
+				// topic, so it follows exactly the scope that keeps the room
+				// discoverable (room_search: also a public from_join channel
+				// the actor left, whose messages stay closed). The company
+				// surfaces follow the actor's company role now and a valid
+				// session; changing the target's retention needs both.
 				admin := role == "admin" && !in(transition.name, "role_change", "role_change_relogin", "logout", "dm_logout", "company_departure", "account_suspension")
-				allowed["retention_read"] = allowed["receipts"]
+				allowed["retention_read"] = allowed["room_search"]
 				for _, name := range t051AdminSurfaces {
 					allowed[name] = admin
 				}
-				allowed["retention_write"] = admin && (allowed["receipts"] || transition.dm)
+				allowed["retention_write"] = admin && (allowed["room_search"] || transition.dm)
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
