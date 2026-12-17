@@ -183,3 +183,36 @@ func TestMeetingLobbyNoticeUsesItsOwnEvent(t *testing.T) {
 		t.Fatalf("notice audience %v", audience)
 	}
 }
+
+// Batch 3 x T033: a renewal or a move of a meeting call mints no grant or
+// relay credentials for someone the lobby does not admit, also when their
+// reservation had no active grant for the removal to end.
+func TestMeetingCallRenewAndHandoffAskTheLobby(t *testing.T) {
+	f := newGuestFixture(t)
+	call := f.startCall()
+	bobDevice := f.device(f.bobC, "Bob web")
+	if st, b := f.join(f.bobC); st != 200 || you(b)["state"] != "admitted" {
+		t.Fatalf("bob %d %v", st, b)
+	}
+	st, b := f.callToken(call, bobDevice, f.bobC)
+	if st != 200 {
+		t.Fatalf("token %d %v", st, b)
+	}
+	reservation := b["participant"].(map[string]any)["reservationId"].(string)
+	// The reservation stays, its grant is gone (as after /answer alone).
+	f.s.db.Model(&CommunicationCallGrant{}).Where("call_id=? AND user_id=?", call, f.bob).Update("active", false)
+	if st, _ := f.decide(f.entryOf(f.bob).ID, "remove", f.ownerC); st != 200 {
+		t.Fatal("remove", st)
+	}
+	for path, body := range map[string]map[string]any{
+		"/renew":   {"deviceId": bobDevice, "reservationId": reservation, "cause": "signal_lost"},
+		"/handoff": {"deviceId": f.device(f.bobC, "Bob phone")},
+	} {
+		if st, b, _ := req(t, f.s, "POST", f.root+"/calls/"+call+path, body, f.bobC); st == 200 {
+			t.Fatalf("%s for a removed member: %d %v", path, st, b)
+		}
+		if n := f.activeGrants(call, f.bob); n != 0 {
+			t.Fatalf("%s minted a grant for a removed member", path)
+		}
+	}
+}

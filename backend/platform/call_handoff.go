@@ -361,6 +361,13 @@ func (s *Server) renewReservationLocked(r *http.Request, tx *gorm.DB, a *convers
 	if e := participantHistory(tx, *p, "grant_renewed", from, cause, "server", now); e != nil {
 		return nil, e
 	}
+	// T038: a meeting's call grants media (and relay credentials) only to
+	// people the lobby admitted; the transaction rolls back otherwise.
+	if ok, e := meetingCallMediaAllowed(tx, a, *call); e != nil {
+		return nil, e
+	} else if !ok {
+		return nil, denied()
+	}
 	issued, e := s.issueCallGrant(tx, a, *call, device, a.sessionHash, *p)
 	if e != nil {
 		return nil, e
@@ -480,6 +487,13 @@ func (s *Server) handoffCall(w http.ResponseWriter, r *http.Request) error {
 			if e := appendCommunicationEventWithCall(tx, a, kind, "", 0, call.ID); e != nil {
 				return e
 			}
+		}
+		// T038: a meeting's call grants media (and relay credentials) only to
+		// people the lobby admitted; the transaction rolls back otherwise.
+		if ok, e := meetingCallMediaAllowed(tx, a, call); e != nil {
+			return e
+		} else if !ok {
+			return denied()
 		}
 		issued, e := s.issueCallGrant(tx, a, call, device, a.sessionHash, p)
 		if e != nil {
