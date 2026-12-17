@@ -733,10 +733,3 @@ func TestMigration96MirrorsAndCoversModels(t *testing.T) {
 		}
 	}
 }
-
-// errorCode reads the code of an API error body ({"error":{"code":...}}).
-func errorCode(b map[string]any) string {
-	failure, _ := b["error"].(map[string]any)
-	code, _ := failure["code"].(string)
-	return code
-}

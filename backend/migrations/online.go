@@ -76,6 +76,16 @@ var OnlineConstraints = []OnlineConstraint{
 	{81, "communication_calls", "communication_calls_phase_check"},
 	{81, "communication_calls", "communication_calls_lifecycle_version_check"},
 	{81, "communication_job_failures", "communication_job_failures_job_check"},
+	// T045 captions (migration 100): new, empty tables; the checks and the
+	// links to existing tables are added NOT VALID, so the migration holds
+	// only brief locks on them.
+	{100, "connect_caption_sessions", "connect_caption_sessions_state_check"},
+	{100, "connect_caption_sessions", "connect_caption_sessions_room_fkey"},
+	{100, "connect_caption_sessions", "connect_caption_sessions_call_fkey"},
+	{100, "connect_caption_sessions", "connect_caption_sessions_host_fkey"},
+	{100, "connect_caption_consents", "connect_caption_consents_member_fkey"},
+	{100, "connect_caption_segments", "connect_caption_segments_speaker_fkey"},
+	{100, "connect_caption_settings", "connect_caption_settings_company_fkey"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the

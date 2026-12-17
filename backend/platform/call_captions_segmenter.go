@@ -1,0 +1,104 @@
+package platform
+
+import "time"
+
+// The segmenter cuts one speaker's continuous audio into utterances by
+// energy: an utterance ends after captionSilence without speech, at
+// captionMaxUtterance, or when the stream skips. Stretches without speech
+// never reach the engine (it would invent words for them). It holds at most
+// one utterance of audio.
+const (
+	captionRate         = 16000
+	captionFrame        = captionRate * 30 / 1000 // 30 ms
+	captionSilence      = 600 * time.Millisecond
+	captionLeadIn       = 240 * time.Millisecond
+	captionMinSpeech    = 240 * time.Millisecond
+	captionMaxUtterance = 10 * time.Second
+	captionSkip         = 400 * time.Millisecond
+	// captionSpeechPower is the mean square of a frame that counts as speech
+	// (an RMS of 330, about -40 dBFS).
+	captionSpeechPower = 330 * 330
+)
+
+// captionSpeech is one utterance; At is when its first sample was captured.
+type captionSpeech struct {
+	At  time.Time
+	PCM []int16
+}
+
+type captionSegmenter struct {
+	at      time.Time // capture time of buffer[0]
+	buffer  []int16
+	scanned int // samples already classified
+	speech  int // frames of speech in the buffer
+	quiet   int // silent frames since the last speech
+}
+
+func samplesOf(d time.Duration) int { return int(d * captionRate / time.Second) }
+func lengthOf(samples int) time.Duration {
+	return time.Duration(samples) * time.Second / captionRate
+}
+
+func (g *captionSegmenter) discard() {
+	clear(g.buffer[:cap(g.buffer)])
+	*g = captionSegmenter{}
+}
+
+// finish closes the utterance being spoken, if any.
+func (g *captionSegmenter) finish() *captionSpeech {
+	var out *captionSpeech
+	if g.speech*captionFrame >= samplesOf(captionMinSpeech) {
+		out = &captionSpeech{At: g.at, PCM: append([]int16(nil), g.buffer...)}
+	}
+	g.discard()
+	return out
+}
+
+func (g *captionSegmenter) push(chunk CaptionChunk) []captionSpeech {
+	out := []captionSpeech{}
+	if len(chunk.PCM) == 0 {
+		return out
+	}
+	if len(g.buffer) > 0 && chunk.At.Sub(g.at.Add(lengthOf(len(g.buffer)))) > captionSkip {
+		if u := g.finish(); u != nil {
+			out = append(out, *u)
+		}
+	}
+	for offset := 0; offset < len(chunk.PCM); {
+		if len(g.buffer) == 0 {
+			g.at = chunk.At.Add(lengthOf(offset))
+		}
+		// One frame at a time, so the buffer never exceeds its bound however
+		// large the chunk is.
+		n := min(captionFrame-(len(g.buffer)-g.scanned), len(chunk.PCM)-offset)
+		g.buffer = append(g.buffer, chunk.PCM[offset:offset+n]...)
+		offset += n
+		if len(g.buffer)-g.scanned < captionFrame {
+			continue
+		}
+		power := int64(0)
+		for _, v := range g.buffer[g.scanned:] {
+			power += int64(v) * int64(v)
+		}
+		g.scanned = len(g.buffer)
+		if power/captionFrame >= captionSpeechPower {
+			g.speech++
+			g.quiet = 0
+		} else {
+			g.quiet++
+		}
+		switch {
+		case g.speech == 0 && len(g.buffer) > samplesOf(captionLeadIn):
+			// Keep only a short lead-in before speech.
+			drop := len(g.buffer) - samplesOf(captionLeadIn)
+			g.buffer = append(g.buffer[:0], g.buffer[drop:]...)
+			g.scanned = len(g.buffer)
+			g.at = g.at.Add(lengthOf(drop))
+		case g.speech > 0 && (g.quiet*captionFrame >= samplesOf(captionSilence) || len(g.buffer) >= samplesOf(captionMaxUtterance)):
+			if u := g.finish(); u != nil {
+				out = append(out, *u)
+			}
+		}
+	}
+	return out
+}

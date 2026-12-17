@@ -46,12 +46,13 @@ var communicationEventKinds = []string{
 	eventCallStateChanged, eventCallInvitationChanged,
 	eventMeetingUpdated, eventMeetingReminder,
 	eventCallRecordingChanged,
+	eventCallCaptionsChanged,
 }
 
 // communicationEventControlOnly lists kinds that only drive client state
 // (realtime hints and replay) and never become inbox rows or pushes.
 func communicationEventControlOnly(kind string) bool {
-	return in(kind, eventCallStateChanged, eventCallInvitationChanged, eventCallRecordingChanged)
+	return in(kind, eventCallStateChanged, eventCallInvitationChanged, eventCallRecordingChanged, eventCallCaptionsChanged)
 }
 
 // communicationEventInvalidatesIntelligence lists kinds whose source content

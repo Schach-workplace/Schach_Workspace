@@ -84,6 +84,9 @@ func ConfigureCommunication(options *Options) error {
 	if e := configureRecording(options); e != nil {
 		return e
 	}
+	if e := configureCaptions(options); e != nil {
+		return e
+	}
 	if e := configureRealtime(options); e != nil {
 		return e
 	}
@@ -119,6 +122,11 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 	indexes := make(chan struct{})
 	go func() { defer close(indexes); s.buildSearchIndexes(ctx) }()
 	defer func() { <-indexes }()
+	// T045: caption capture owns long-lived streams, so it runs as its own
+	// loop until ctx ends instead of as a budgeted job.
+	captions := make(chan struct{})
+	go func() { defer close(captions); s.runCaptionWorker(ctx) }()
+	defer func() { <-captions }()
 	runWorkerJobs(ctx, []workerJob{
 		{"search backfill", second / 2, budget, func(c context.Context) error { return ignore(s.RunSearchBackfillFor(c, searchBackfillTick)) }},
 		{"thread backfill", second / 2, budget, func(c context.Context) error { return ignore(s.RunThreadBackfillFor(c, threadBackfillTick)) }},
@@ -143,7 +151,8 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"communication media cleanup", minute, budget, func(c context.Context) error {
 			_, media := s.RunMediaCleanup(c)
 			_, recordings := s.RunRecordingRetention(c, now())
-			return errors.Join(media, recordings)
+			_, transcripts := s.RunCaptionRetention(c, now())
+			return errors.Join(media, recordings, transcripts)
 		}},
 		// T044: recording jobs (start, stop, ingest; ingest moves large files)
 		// and the recording reconciler.

@@ -162,6 +162,7 @@ type matrixFixture struct {
 	// actor consented to, its bytes, and a call the actor hosts.
 	recordingID, actorCall string
 	recordingMedia         []byte
+	captions               matrixCaptions // T045, see call_captions_matrix_test.go
 	ownMeeting                  string
 	v2, v1                      *v2Client
 	afterSeq                    int64
@@ -310,6 +311,7 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		t.Fatalf("matrix recording not stored: %+v %v", stored, e)
 	}
 	f.actorCall = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/calls", map[string]any{"kind": "audio", "retryKey": "matrix-actor-call"}, f.actorC)["id"].(string)
+	f.prepareCaptions()
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -1401,6 +1403,7 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["recording_start"] = allowed["call_join"]
 				allowed["recording_state"] = allowed["call_join"]
 				allowed["recording_play"] = allowed["media"]
+				captionAllowances(allowed, role, transition.name)
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
