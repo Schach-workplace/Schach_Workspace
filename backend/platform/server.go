@@ -273,12 +273,12 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&CommunicationCallTransition{}); err != nil {
 		return err
 	}
-	// T048: boards and notes, their revision ledger and exports (migration 93).
+	// T048: boards and notes, their revision ledger and exports (migration 89).
 	if err := db.AutoMigrate(&ConnectBoard{}, &ConnectBoardElement{}, &ConnectBoardRevision{}, &ConnectBoardExport{}); err != nil {
 		return err
 	}
 	// T050: tenant flags, service accounts, webhooks, workflows, runs and the
-	// calendar connector (migration 94).
+	// calendar connector (migration 90).
 	if err := db.AutoMigrate(automationModels()...); err != nil {
 		return err
 	}

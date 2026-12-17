@@ -688,18 +688,18 @@ func TestServiceTokensScopedHashedReplaySafe(t *testing.T) {
 	}
 }
 
-// Migration 94 is mirrored byte for byte for Encore and declares every
+// Migration 90 is mirrored byte for byte for Encore and declares every
 // column the GORM models write.
-func TestMigration94MirrorsAndCoversModels(t *testing.T) {
-	up, e := os.ReadFile("../migrations/94_connect_workflow_automation.up.sql")
+func TestMigration90MirrorsAndCoversModels(t *testing.T) {
+	up, e := os.ReadFile("../migrations/90_connect_workflow_automation.up.sql")
 	if e != nil {
 		t.Fatal(e)
 	}
-	down, e := os.ReadFile("../migrations/94_connect_workflow_automation.down.sql")
+	down, e := os.ReadFile("../migrations/90_connect_workflow_automation.down.sql")
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, name := range []string{"94_connect_workflow_automation.up.sql", "94_connect_workflow_automation.down.sql"} {
+	for _, name := range []string{"90_connect_workflow_automation.up.sql", "90_connect_workflow_automation.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
 		if e1 != nil || e2 != nil || !bytes.Equal(a, b) {
@@ -720,7 +720,7 @@ func TestMigration94MirrorsAndCoversModels(t *testing.T) {
 		}
 		for _, field := range statement.Schema.Fields {
 			if field.DBName != "" && !bytes.Contains(up, []byte("\n "+field.DBName+" ")) {
-				t.Errorf("%s.%s is not created by migration 94", statement.Schema.Table, field.DBName)
+				t.Errorf("%s.%s is not created by migration 90", statement.Schema.Table, field.DBName)
 			}
 		}
 	}

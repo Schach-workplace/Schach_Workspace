@@ -1,6 +1,6 @@
 # T050 — Workflow automation and scoped integrations
 
-**Branch:** `c2/t050` (from `c2/t049` 70793bf) · **Migration:** 94 (95 on `c2/t050`, renumbered at the batch 4 integration; additive, new tables only) · **QA:** QA-050-01, QA-050-02 · **E2E:** E027 (workflow form + webhook replay steps)
+**Branch:** `c2/t050` (from `c2/t049` 70793bf) · **Migration:** 90 (95 on `c2/t050`, renumbered at the batch 4 integration; additive, new tables only) · **QA:** QA-050-01, QA-050-02 · **E2E:** E027 (workflow form + webhook replay steps)
 
 ## Product decision: built, off by default
 
@@ -175,7 +175,7 @@ Observed on PostgreSQL 18 (no unexpected cell in any column of the full matrix; 
 | `TestAutomationAddressPolicy` | The blocked address table (IPv4, IPv6, mapped forms). |
 | `TestCalendarConnectorPKCEStateAndEncryptedTokens` | Flag off or no provider is 404. PKCE S256; state is single use, bound to the user and company, and expires. Refresh token encrypted at rest; disconnect revokes; audits. |
 | `TestCalendarProviderConfiguredOnlyFromEnvironment` | Absent, partial or non-HTTPS configuration leaves the connector disabled with a warning. |
-| `TestMigration94MirrorsAndCoversModels` | Migration 94 is byte-identical in both trees, covers every model column, and the down migration drops every table. |
+| `TestMigration90MirrorsAndCoversModels` | Migration 90 is byte-identical in both trees, covers every model column, and the down migration drops every table. |
 | `TestAutomationNothingBeforeActivationFires` (I1) | Five cases: messages posted while the flag was off, runs queued before a quick off/on, runs queued before a quick pause/resume, room history when a form workflow becomes `message.posted`, and a decision approved while off followed by another response on its message. |
 | `TestAutomationConcurrentWritesDoNotDeadlock` (I2, PostgreSQL) | Submissions, message and task steps, scans, sends, pauses and publishes for 12 s; no request error, no deadlock in `pg_stat_database`, no run with a database error. |
 | `TestAutomationSlowTenantDoesNotDelayOthers`, `TestTriggerScanTakesTurnsBetweenCompanies` (I3) | Tenant B's run finishes while tenant A's endpoint hangs; a company with many busy rooms leaves turns for others. |
@@ -195,8 +195,8 @@ All on the fix round 1 code: d80e28ca (backend) and 5655d0d3 (clients).
 | `go vet ./...` and `go test -short ./...`, SQLite | vet clean; one failure, the known `TestIntelligenceVoiceBoundsAndCleanup` |
 | `TestRevocationMatrix` (not -short), SQLite | pass (247 s) |
 | `TestRevocationMatrix` (not -short), PostgreSQL 18 | pass (570 s), no unexpected cell |
-| Migration 94 (then numbered 95) up/down/up, PostgreSQL 18 | `TestNativeVersionedUpgradeRunner`, `TestMilestone5NumberedUpgradeFrom27`, `TestMilestone6NumberedUpgradeFrom32` and `TestPeoplePopulatedUpgradeFrom49` pass on an in-container copy renumbered 94 to 81 and 95 to 82 |
-| Mirror | `cmp` of both migration 94 (then 95) files: identical |
+| Migration 90 (then numbered 95) up/down/up, PostgreSQL 18 | `TestNativeVersionedUpgradeRunner`, `TestMilestone5NumberedUpgradeFrom27`, `TestMilestone6NumberedUpgradeFrom32` and `TestPeoplePopulatedUpgradeFrom49` pass on an in-container copy renumbered 94 to 81 and 95 to 82 |
+| Mirror | `cmp` of both migration 90 (then 95) files: identical |
 | Web `tsc --noEmit` and `vitest run --maxWorkers=2` | clean; 156 files / 1033 tests pass |
 | Mobile `tsc --noEmit` and `vitest run --maxWorkers=2` | clean; 135 files / 1107 tests pass |
 
@@ -217,4 +217,4 @@ All on the fix round 1 code: d80e28ca (backend) and 5655d0d3 (clients).
 - **Single-grant revocation.** The OAuth review must check how the chosen provider revokes before `CONNECT_CALENDAR_REVOKE_SINGLE_GRANT` is set. With the default, a replaced token stays valid at the provider, unused and no longer stored, until the person's last connection is removed or it expires.
 - **Calendar data.** The connector stores the connection only; no sync is implemented.
 - **Rate-limit numbers** (30 per workflow, 300 per tenant, per minute) and the depth limit (2) are constants in `newAutomationRuntime` / `automationMaxDepth`; they are not yet tenant policy.
-- **Migration number.** Renumbered to 94 at the batch 4 integration; the numbers below are those of `c2/t050`. The native upgrade runners refuse the 80→95 gap until the controller renumbers (as with T049's 94). The up/down/up verification above used an in-container copy renumbered 94→81 and 95→82.
+- **Migration number.** Renumbered to 90 at the batch 4 integration; the numbers below are those of `c2/t050`. The native upgrade runners refuse the 80→95 gap until the controller renumbers (as with T049's 94). The up/down/up verification above used an in-container copy renumbered 94→81 and 95→82.

@@ -14,7 +14,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// T050: workflow automation and scoped integrations (migration 94).
+// T050: workflow automation and scoped integrations (migration 90).
 //
 // Product decision (T002, 2026-12-16): built and tested, but OFF BY DEFAULT
 // behind tenant flags. Only company leadership turns a flag on, audited. With

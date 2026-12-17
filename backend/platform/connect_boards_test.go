@@ -91,12 +91,12 @@ func boardElements(b map[string]any) map[string]map[string]any {
 	return out
 }
 
-func TestMigration93MirrorsAndCoversModels(t *testing.T) {
-	up, e := os.ReadFile("../migrations/93_connect_shared_boards.up.sql")
+func TestMigration89MirrorsAndCoversModels(t *testing.T) {
+	up, e := os.ReadFile("../migrations/89_connect_shared_boards.up.sql")
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, name := range []string{"93_connect_shared_boards.up.sql", "93_connect_shared_boards.down.sql"} {
+	for _, name := range []string{"89_connect_shared_boards.up.sql", "89_connect_shared_boards.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
 		if e1 != nil || e2 != nil || !bytes.Equal(a, b) {
@@ -116,10 +116,10 @@ func TestMigration93MirrorsAndCoversModels(t *testing.T) {
 		}
 		for _, field := range statement.Schema.Fields {
 			if field.DBName != "" && !strings.Contains(text, "\n "+field.DBName+" ") {
-				t.Errorf("%s.%s is not created by migration 93", statement.Schema.Table, field.DBName)
+				t.Errorf("%s.%s is not created by migration 89", statement.Schema.Table, field.DBName)
 			}
 		}
-		// Every model index has the name migration 93 gives it, so AutoMigrate
+		// Every model index has the name migration 89 gives it, so AutoMigrate
 		// never adds a second, differently named copy on PostgreSQL.
 		indexes := statement.Schema.ParseIndexes()
 		for _, index := range indexes {
@@ -133,7 +133,7 @@ func TestMigration93MirrorsAndCoversModels(t *testing.T) {
 			}
 			want := "CREATE " + unique + "INDEX " + index.Name + " ON " + statement.Schema.Table + "(" + strings.Join(columns, ",") + ");"
 			if !strings.Contains(text, want) {
-				t.Errorf("migration 93 lacks %q", want)
+				t.Errorf("migration 89 lacks %q", want)
 			}
 		}
 		if statement.Schema.Table != "connect_boards" && len(indexes) == 0 {
@@ -145,7 +145,7 @@ func TestMigration93MirrorsAndCoversModels(t *testing.T) {
 			t.Errorf("index %s missing", name)
 		}
 	}
-	down, _ := os.ReadFile("../migrations/93_connect_shared_boards.down.sql")
+	down, _ := os.ReadFile("../migrations/89_connect_shared_boards.down.sql")
 	for _, table := range []string{"connect_boards", "connect_board_elements", "connect_board_revisions", "connect_board_exports"} {
 		if !bytes.Contains(down, []byte("DROP TABLE "+table+";")) {
 			t.Errorf("down migration keeps %s", table)

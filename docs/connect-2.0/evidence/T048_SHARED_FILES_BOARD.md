@@ -12,7 +12,7 @@ All results below come from automated tests on one developer machine: Docker `go
 | Boards and notes (models, ops, convergence, bounds) | `backend/platform/connect_boards.go` |
 | Board exports (protected artifacts) | `backend/platform/connect_board_exports.go` |
 | Export exclusion from media endpoints, shared fenced stream | `backend/platform/communication_media.go` (`eligibleCommunicationMedia`, `streamCommunicationMedia`, `fenceMediaStreamWith`) |
-| Migration 93 (88 on `c2/t048`, renumbered at the batch 4 integration) | `backend/migrations/93_connect_shared_boards.{up,down}.sql`, byte-identical in `encore/api/migrations` |
+| Migration 89 (88 on `c2/t048`, renumbered at the batch 4 integration) | `backend/migrations/89_connect_shared_boards.{up,down}.sql`, byte-identical in `encore/api/migrations` |
 | Client replica, order keys, limits, paths | `shared/communication/boards.ts` |
 | Links, files tab helpers, link resolution | `shared/communication/channelFiles.ts` |
 | Shared cases (fake server that follows the Go rules) | `shared/communication/boards.cases.ts` |
@@ -258,8 +258,8 @@ Fix round 1 (every row was run again):
 | --- | --- |
 | `go vet ./... && go test -short -count=1 -timeout 50m ./...` (Docker `golang:1.26`, SQLite) | vet clean; the only failure is the known unrelated `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg not in the image), so `backend/platform` reports FAIL for that test alone (1,509 s) |
 | `go test -count=1 -run '^TestRevocationMatrix$' ./platform/` on SQLite | ok (383 s and 287 s, two runs), 0 unexpected cells |
-| `TestRevocationMatrix`, `TestMigration93…` (then named `TestMigration88…`), `TestMigration80…`, `TestBoard…`, `TestNotes…`, `TestChannelFiles…`, `TestFileLinks…` with `TEST_DATABASE_URL` on PostgreSQL 18 (own container, removed afterwards) | ok (1,734 s); the matrix passed in 1,248 s with 0 unexpected cells; all 13 T048 tests passed |
-| Migration 93 (then numbered 88) with `psql` on PostgreSQL 18 (migrations 1–80 then 88, each in one transaction) | up ok (4 tables, 12 indexes, names as in the models), down ok (0 tables), up again ok (4 tables) |
+| `TestRevocationMatrix`, `TestMigration89…` (then named `TestMigration88…`), `TestMigration80…`, `TestBoard…`, `TestNotes…`, `TestChannelFiles…`, `TestFileLinks…` with `TEST_DATABASE_URL` on PostgreSQL 18 (own container, removed afterwards) | ok (1,734 s); the matrix passed in 1,248 s with 0 unexpected cells; all 13 T048 tests passed |
+| Migration 89 (then numbered 88) with `psql` on PostgreSQL 18 (migrations 1–80 then 88, each in one transaction) | up ok (4 tables, 12 indexes, names as in the models), down ok (0 tables), up again ok (4 tables) |
 | `cd frontend && npx tsc --noEmit -p . && npx vitest run --maxWorkers=2` | tsc clean; 154 files, 1,034 tests passed |
 | `cd mobile && npx tsc --noEmit && npx vitest run --maxWorkers=2` | tsc clean; 133 files, 1,121 tests passed |
 
@@ -275,7 +275,7 @@ Follow-up after approval (personal cap, position drafts, export read time), on t
 
 The full suites and the PostgreSQL matrix were not rerun for the follow-up.
 
-Batch 4 integration (merge commit `7b176e93`, migration renumbered to 93, on top of T028, T029, T032, T036, T047, T053 and T055):
+Batch 4 integration (merge commit `7b176e93`, migration numbered 93 at that point, now 89, on top of T028, T029, T032, T036, T047, T053 and T055):
 
 | Command | Result |
 | --- | --- |
@@ -291,7 +291,7 @@ Before fix round 1, the same commands passed with web at 1,024 tests and mobile 
 New tests:
 
 - **Go:**
-  - `TestMigration93MirrorsAndCoversModels`: since fix round 1 it also asserts every model index name against the migration.
+  - `TestMigration89MirrorsAndCoversModels`: since fix round 1 it also asserts every model index name against the migration.
   - Board and notes: `TestBoardConvergesWithServerOrderedRevisions`, `TestNotesBlocksAndKindRules`, `TestBoardBoundsRejectOversizedInput`, `TestBoardAccessFailsClosed`, `TestBoardConcurrentBatchesConverge`.
   - Files and links: `TestChannelFilesListing`, `TestFileLinksAreIndependentlyScoped`.
   - Exports: `TestBoardExportIsProtectedArtifact`, `TestBoardExportIsScanGatedAndBounded`.
@@ -323,7 +323,7 @@ New tests:
 | No stale draft overwrite (fix round 1) | shared draft cases; web and mobile "never writes an untouched draft over another edit…" and "commits a pending draft when … unmounts" |
 | Bounds | `TestBoardBoundsRejectOversizedInput` |
 | Fail-closed access | `TestBoardAccessFailsClosed`, `TestChannelFilesListing` |
-| Migration | `TestMigration93MirrorsAndCoversModels`; 93 (then 88) up, down, up with `psql` on PostgreSQL 18 |
+| Migration | `TestMigration89MirrorsAndCoversModels`; 89 (then 88) up, down, up with `psql` on PostgreSQL 18 |
 
 ## Pending lab
 
