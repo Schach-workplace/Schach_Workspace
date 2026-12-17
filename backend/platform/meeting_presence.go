@@ -35,8 +35,8 @@ const (
 
 	// meetingClaimFromAwayHost lets a co-host, or an admin when no co-host is
 	// in the call, claim the host role from a host who has not been in the
-	// running call for meetingHostAwayAfter. Product decision pending (T039
-	// fix round 2); false leaves only hosts who lost access claimable.
+	// running call for meetingHostAwayAfter (confirmed by the product owner,
+	// 2026-12-17); false leaves only hosts who lost access claimable.
 	meetingClaimFromAwayHost = true
 	meetingHostAwayAfter     = 2 * time.Minute
 )
