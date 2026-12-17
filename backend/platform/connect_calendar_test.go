@@ -20,6 +20,8 @@ type fakeCalendarProvider struct {
 	mu         sync.Mutex
 	challenges map[string]string // code -> challenge
 	revoked    []string
+	// singleGrant: revoking a token ends only the grant it belongs to.
+	singleGrant bool
 }
 
 func newFakeCalendarProvider() *fakeCalendarProvider {
@@ -27,6 +29,8 @@ func newFakeCalendarProvider() *fakeCalendarProvider {
 }
 
 func (p *fakeCalendarProvider) Name() string { return "fake" }
+
+func (p *fakeCalendarProvider) RevokesSingleGrant() bool { return p.singleGrant }
 
 func (p *fakeCalendarProvider) AuthCodeURL(state, challenge string) string {
 	p.mu.Lock()
@@ -174,6 +178,18 @@ func TestCalendarProviderConfiguredOnlyFromEnvironment(t *testing.T) {
 	if e != nil || u.Query().Get("code_challenge_method") != "S256" || u.Query().Get("code_challenge") != "challenge-1" || u.Query().Get("state") != "state-1" || !strings.HasPrefix(u.String(), "https://accounts.invalid/authorize") {
 		t.Fatal("auth URL", u)
 	}
+	if p.RevokesSingleGrant() {
+		t.Fatal("grant-wide revocation must be the default")
+	}
+	full["CONNECT_CALENDAR_REVOKE_SINGLE_GRANT"] = "true"
+	if p, warn := calendarProviderFromEnv(func(k string) string { return full[k] }); p == nil || warn != "" || !p.RevokesSingleGrant() {
+		t.Fatal("single-grant setting", warn)
+	}
+	full["CONNECT_CALENDAR_REVOKE_SINGLE_GRANT"] = "maybe"
+	if p, warn := calendarProviderFromEnv(func(k string) string { return full[k] }); p != nil || warn == "" {
+		t.Fatal("unclear single-grant setting accepted")
+	}
+	delete(full, "CONNECT_CALENDAR_REVOKE_SINGLE_GRANT")
 	insecure := map[string]string{}
 	for k, v := range full {
 		insecure[k] = v

@@ -60,7 +60,7 @@ const channel = (permissions: Record<string, boolean> | undefined) =>
   }) as any;
 
 let root: ReturnType<typeof createRoot> | null = null;
-async function render(permissions: Record<string, boolean> | undefined, role = "member") {
+async function render(permissions: Record<string, boolean> | undefined, role = "member", extra = {}) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   seen.canReact = [];
   seen.canPin = [];
@@ -71,7 +71,7 @@ async function render(permissions: Record<string, boolean> | undefined, role = "
       <ChatControls
         conversation={channel(permissions)}
         members={[{ userId: "me", role, epoch: 1 }]}
-        message={message}
+        message={{ ...message, ...extra }}
         onRefresh={async () => {}}
         onClose={() => {}}
       />,
@@ -101,6 +101,12 @@ it("lets a moderator of an announcement channel edit, remove, react and pin", as
   expect(view.canReact).toBe(true);
   expect(view.canPin).toBe(true);
   expect(view.texts).toEqual(expect.arrayContaining(["Save edited revision", "Remove selected message"]));
+});
+
+it("lets the publisher remove a workflow's message but never edit it (T050)", async () => {
+  const view = await render(undefined, "member", { automation: { workflowId: "w", workflowName: "Intake" } });
+  expect(view.texts).toContain("Remove selected message");
+  expect(view.texts).not.toContain("Save edited revision");
 });
 
 it("falls back to the send right when an older server omits react and removeOwn", async () => {

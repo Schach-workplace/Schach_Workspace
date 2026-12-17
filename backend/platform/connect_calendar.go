@@ -38,6 +38,10 @@ type CalendarProvider interface {
 	Exchange(ctx context.Context, code, codeVerifier string) (CalendarTokens, error)
 	// Revoke revokes a refresh token at the provider (best effort).
 	Revoke(ctx context.Context, refreshToken string) error
+	// RevokesSingleGrant reports that revoking a token ends only the grant it
+	// belongs to. When false (the default), it may end every grant the person
+	// gave this app, so nothing is revoked while a connection is in use.
+	RevokesSingleGrant() bool
 }
 
 const (
@@ -51,12 +55,15 @@ var calendarProviderName = regexp.MustCompile(`^[a-z0-9_-]{1,40}$`)
 // oauthCalendarProvider is a generic OAuth 2.0 provider configured only from
 // the environment (no client IDs or secrets in the code or the repository).
 type oauthCalendarProvider struct {
-	name      string
-	config    oauth2.Config
-	revokeURL string
+	name        string
+	config      oauth2.Config
+	revokeURL   string
+	singleGrant bool
 }
 
 func (p *oauthCalendarProvider) Name() string { return p.name }
+
+func (p *oauthCalendarProvider) RevokesSingleGrant() bool { return p.singleGrant }
 
 func (p *oauthCalendarProvider) AuthCodeURL(state, challenge string) string {
 	return p.config.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("code_challenge", challenge), oauth2.SetAuthURLParam("code_challenge_method", "S256"))
@@ -118,10 +125,11 @@ func calendarProviderFromEnv(getenv func(string) string) (CalendarProvider, stri
 		}
 	}
 	revoke := strings.TrimSpace(getenv("CONNECT_CALENDAR_REVOKE_URL"))
-	if set == 0 && revoke == "" {
+	single := strings.TrimSpace(getenv("CONNECT_CALENDAR_REVOKE_SINGLE_GRANT"))
+	if set == 0 && revoke == "" && single == "" {
 		return nil, ""
 	}
-	const disabled = "calendar connector disabled: set CONNECT_CALENDAR_PROVIDER, _CLIENT_ID, _CLIENT_SECRET, _AUTH_URL, _TOKEN_URL, _REDIRECT_URL and _SCOPES (https URLs; optional _REVOKE_URL)"
+	const disabled = "calendar connector disabled: set CONNECT_CALENDAR_PROVIDER, _CLIENT_ID, _CLIENT_SECRET, _AUTH_URL, _TOKEN_URL, _REDIRECT_URL and _SCOPES (https URLs; optional _REVOKE_URL, and _REVOKE_SINGLE_GRANT true or false)"
 	if set != len(names) || !calendarProviderName.MatchString(values["CONNECT_CALENDAR_PROVIDER"]) {
 		return nil, disabled
 	}
@@ -130,10 +138,10 @@ func calendarProviderFromEnv(getenv func(string) string) (CalendarProvider, stri
 			return nil, disabled
 		}
 	}
-	if revoke != "" && !httpsURL(revoke) {
+	if revoke != "" && !httpsURL(revoke) || !in(single, "", "true", "false") {
 		return nil, disabled
 	}
-	return &oauthCalendarProvider{name: values["CONNECT_CALENDAR_PROVIDER"], revokeURL: revoke, config: oauth2.Config{
+	return &oauthCalendarProvider{name: values["CONNECT_CALENDAR_PROVIDER"], revokeURL: revoke, singleGrant: single == "true", config: oauth2.Config{
 		ClientID:     values["CONNECT_CALENDAR_CLIENT_ID"],
 		ClientSecret: values["CONNECT_CALENDAR_CLIENT_SECRET"],
 		Endpoint:     oauth2.Endpoint{AuthURL: values["CONNECT_CALENDAR_AUTH_URL"], TokenURL: values["CONNECT_CALENDAR_TOKEN_URL"]},
@@ -186,14 +194,23 @@ func calendarSession(r *http.Request) (string, error) {
 	return hashToken("calendar_state|" + hashToken(raw)), nil
 }
 
-// revokeCalendarGrant revokes a refresh token at the provider (best effort),
-// also when the request that led to it has been canceled.
-func revokeCalendarGrant(r *http.Request, p CalendarProvider, refresh string) {
+// revokeCalendarGrant revokes a refresh token of the person at the provider
+// (best effort), also when the request that led to it has been canceled.
+// Unless the provider revokes single grants, the token is only dropped while
+// the person still has a stored connection, in any company: revoking could
+// end that one too.
+func (s *Server) revokeCalendarGrant(r *http.Request, p CalendarProvider, user, refresh string) {
 	if p == nil || refresh == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
 	defer cancel()
+	if !p.RevokesSingleGrant() {
+		var inUse int64
+		if e := s.db.WithContext(ctx).Model(&ConnectCalendarConnection{}).Where("user_id=? AND provider=?", user, p.Name()).Count(&inUse).Error; e != nil || inUse > 0 {
+			return
+		}
+	}
 	_ = p.Revoke(ctx, refresh)
 }
 
@@ -271,7 +288,8 @@ func (s *Server) calendarAuthorize(w http.ResponseWriter, r *http.Request) error
 // from. The state is consumed (deleted) before the exchange, so it can never
 // be replayed; another user's or session's, an expired or an unknown state is
 // the same 404. A grant that cannot be stored, and one that a new grant
-// replaces, is revoked at the provider.
+// replaces, is revoked at the provider when that is safe
+// (revokeCalendarGrant).
 func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		State string `json:"state"`
@@ -315,7 +333,7 @@ func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) error 
 	}
 	connection := ConnectCalendarConnection{ID: newID("cal"), CompanyID: a.Company.ID, UserID: a.User.ID, Provider: p.Name(), Status: calendarConnected, AccountHint: truncateRunes(tokens.AccountHint, 200), ConnectedAt: now, UpdatedAt: now}
 	if connection.RefreshTokenCipher, e = s.sealIntegrationSecret([]byte(tokens.RefreshToken), calendarSecretAAD(connection)); e != nil {
-		revokeCalendarGrant(r, p, tokens.RefreshToken)
+		s.revokeCalendarGrant(r, p, a.User.ID, tokens.RefreshToken)
 		return e
 	}
 	replaced := ""
@@ -337,11 +355,11 @@ func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) error 
 		return connectAudit(tx, a.Company.ID, a.User.ID, "calendar:"+connection.ID, "calendar_connected", nil, map[string]any{"provider": connection.Provider})
 	})
 	if e != nil {
-		revokeCalendarGrant(r, p, tokens.RefreshToken)
+		s.revokeCalendarGrant(r, p, a.User.ID, tokens.RefreshToken)
 		return e
 	}
 	if replaced != tokens.RefreshToken {
-		revokeCalendarGrant(r, p, replaced)
+		s.revokeCalendarGrant(r, p, a.User.ID, replaced)
 	}
 	return respond(w, 200, map[string]any{"connection": calendarConnectionView(connection)})
 }
@@ -375,7 +393,7 @@ func (s *Server) calendarDisconnect(w http.ResponseWriter, r *http.Request) erro
 		return e
 	}
 	// Best effort, after the local erase has committed.
-	revokeCalendarGrant(r, p, string(refresh))
+	s.revokeCalendarGrant(r, p, a.User.ID, string(refresh))
 	return ok(w, "")
 }
 
