@@ -1301,7 +1301,9 @@ var matrixSurfaces = []matrixSurface{
 		if st != 200 {
 			return probeDeny
 		}
-		if y, _ := b["you"].(map[string]any); y["state"] != "admitted" {
+		// T039: the setup makes the actor a co-host of this occurrence, and a
+		// moderator enters as a host of the lobby ("host"), never waiting.
+		if y, _ := b["you"].(map[string]any); y["state"] != "admitted" && y["state"] != "host" {
 			f.t.Errorf("lobby join answered 200 without admission: %s", w.Body.String())
 		}
 		return probeAllow

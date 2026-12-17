@@ -524,11 +524,24 @@ func requireMeetingOrganizer(a *conversationScope, m ConnectMeeting) error {
 // of the link's occurrence (T039; controller decision: not co-hosts). o is
 // nil when no single occurrence is named (then only the organizer).
 func requireGuestLinkHost(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o *ConnectMeetingOccurrence) error {
-	if requireMeetingOrganizer(a, m) == nil {
-		return nil
-	}
+	organizer := requireMeetingOrganizer(a, m) == nil
 	if o == nil || o.ID == "" {
+		if organizer {
+			return nil
+		}
 		return denied()
+	}
+	// T039: someone removed from the occurrence gains nothing for it as the
+	// organizer (no guest links into a meeting they may not enter).
+	p, e := readParticipant(tx, a.CompanyID, o.ID, a.UserID, false)
+	if e != nil {
+		return e
+	}
+	if p.Removed {
+		return denied()
+	}
+	if organizer {
+		return nil
 	}
 	role, e := meetingRoleInOccurrence(tx, a, m, *o)
 	if e != nil {
