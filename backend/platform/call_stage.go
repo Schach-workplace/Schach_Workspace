@@ -60,7 +60,7 @@ const (
 	maxStageSpeakers    = 20
 	// maxStageListed bounds the listeners inside the stage view; the rest are
 	// reached by page or by name (stageListeners).
-	maxStageListed   = 50
+	maxStageListed    = 50
 	stageListenerPage = 50
 
 	stageDemotionGrace = 10 * time.Second
@@ -85,7 +85,7 @@ type ConnectStageParticipant struct {
 	// does a connection that queues the permission again after the provider had
 	// confirmed it; never a reconnect while it is still unconfirmed.
 	UnconfirmedSince time.Time `gorm:"not null"`
-	UpdatedAt      time.Time  `gorm:"not null"`
+	UpdatedAt        time.Time `gorm:"not null"`
 }
 
 func (ConnectStageParticipant) TableName() string { return "connect_stage_participants" }

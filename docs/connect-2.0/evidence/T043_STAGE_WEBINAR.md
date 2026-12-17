@@ -25,8 +25,9 @@ The server decides. The client only shows the matching controls.
 | Join token | A listener's token has `canPublish: false` and no sources. A speaker's has the room policy's sources (T032). |
 | Media server | Every role change queues the permission of each live grant in the same commit. The worker sends LiveKit `UpdateParticipant`. The newest revision wins, also when an older one is in flight. |
 | Transport gateway | A token stays valid for two minutes. On every connect its sources are compared with what the person may publish now; a token with more is refused with `403 call_token_outdated`. A missing or empty source list counts as every source, as it does at LiveKit. This applies to every call, not only to stages. |
+| Lapsed seat | A seat counts for 30 s without a connection, a token is valid for 120 s. A connect after the seat lapsed is refused with `403 call_seat_lapsed`, so the cap holds. |
 | After connecting | The media server answers `not_found` for a person who is not connected yet, and that counts as done. So when a grant connects and its role changed since the token was made, the current permission is queued again. |
-| Fail closed | If the media server has not confirmed a demotion after 10 s (counted from the role change or the last connect), the per-second grant check ends the connection, and the revocation sweep removes the participant. |
+| Fail closed | If the media server has not confirmed a demotion after 10 s (counted from the role change; a connect restarts it only if the demotion had been confirmed before), the per-second grant check ends the connection, and the revocation sweep removes the participant. |
 | Access loss | The role is bound to the room membership epoch. A person who is removed and re-added is a listener. |
 
 One function, `callGrantSources` in `call_publish.go`, answers "which sources may this grant publish now". The token, the gateway check and the re-queued permission all use it.
@@ -53,8 +54,9 @@ Older builds do not declare stage support. They get `409 stage_client_unsupporte
 - **Cap.** One number (1 to 39, default 39: the largest audience the load scenario has passed) bounds both registrations and listener seats. Each is counted and taken under the room row lock.
   - Speakers and moderators do not count against a person's right to join.
   - A person who is already in keeps the seat on a reconnect.
-  - Lowering the cap removes nobody.
-- **Privacy.** Registrations are returned to hosts only and are not written to the audit log. Withdrawing deletes the row. The registration of a person who loses access is deleted.
+  - Lowering the cap, or moving a speaker to the audience, removes nobody. Moderators see how many are over the limit, and new listeners wait.
+  - At most 4 joins per room and 10 in total run at once, so one busy stage cannot take every database connection. The rest get `503 stage_busy` and retry at random intervals.
+- **Privacy.** Registrations are returned to hosts only and are not written to the audit log. Withdrawing deletes the row. The registration of a person who loses access is deleted. A reader of a public channel who joins it keeps theirs.
 - **Questions.** The author and the hosts see a question until a host shows it to everyone. A person may have five unmoderated questions.
 - **Retention.** Registrations, questions, title and description are deleted once the webinar ended (or should have started) longer ago than the message retention. The worker job is `webinar retention`.
 
@@ -85,6 +87,8 @@ Eight columns. A deny must be a 401, 403 or 404 that carries no room content.
 `cross_tenant` now also sends 14 stage and webinar requests under both company paths. Each must answer 404.
 
 ## Tests
+
+**These results are for commit b4c92790.** Fix round 1 changed the code after them. Its own test results, and the suites that still have to run, are in the task report under "SAFE POINT 2026-12-17".
 
 | Run | Result |
 | --- | --- |
@@ -123,7 +127,8 @@ I broke the code on purpose in 17 places (gateway check, cap, consent, privacy, 
 
 - 39 seated, 1 refused as full, no listener token that could publish, no seat lost.
 - Joins: p50 1.4 s, p95 1.8 s. Reads: p95 114 ms.
-- Joins are handled one after the other, because the cap is counted under the room lock. That is about 45 ms each here, so 1,000 people joining at the same moment would wait for most of a minute. Measure this in the lab before raising the cap.
+- Joins are handled one after the other, because the cap is counted under the room lock. That is about 45 ms each here, so 1,000 people joining at the same moment would wait for most of a minute. For that reason the ceiling is 39 until a larger run has passed.
+- This run used the token step only. The scenario now also starts, connects and reports as a client does; that version has not been run against a server yet.
 
 The first run failed and found a defect in the existing call code: 204 of 1,670 reads said a listener was no longer in the stage. The sweep that removes people without access released the seat of a person whose token had just been refreshed. It now checks the grant again under the room lock. The rerun lost no seat.
 
