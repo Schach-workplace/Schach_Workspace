@@ -1,0 +1,9 @@
+ALTER TABLE connect_meeting_lobbies DROP COLUMN bound_at;
+DROP INDEX connect_meeting_provider_ops_pending;
+DROP TABLE connect_meeting_provider_ops;
+DROP TABLE connect_meeting_notice_counters;
+DROP INDEX connect_meeting_moderation_notices_recent;
+DROP TABLE connect_meeting_moderation_notices;
+DROP TABLE connect_meeting_participants;
+DROP INDEX connect_meeting_controls_meeting;
+DROP TABLE connect_meeting_controls;

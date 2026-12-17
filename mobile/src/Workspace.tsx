@@ -292,6 +292,8 @@ export interface CallConnection {
   prejoin?: { audioOnly: boolean; warning: string };
   /** T032: the sources the grant may publish (absent from older servers). */
   publish?: unknown;
+  /** T039: the call's meeting and what the token may publish (parseCallMeeting). */
+  meeting?: unknown;
 }
 function useController() {
   const expoGo = isRunningInExpoGo();

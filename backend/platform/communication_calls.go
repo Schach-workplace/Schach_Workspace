@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"sync/atomic"
 	"time"
 )
 
@@ -201,9 +202,17 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 		}
+		// T039: a meeting call's moderation refusals (ended for all, removed)
+		// and the person's moderation row in the bound occurrence (a new
+		// joiner is muted while the audio lock is on), before the grant reads
+		// it through callGrantSources.
+		if _, e := meetingMemberCallSources(tx, a, call, callPublishSources(call.Kind, a), time.Now().UTC()); e != nil {
+			return e
+		}
 		// T033: grant issuance (older grants of the device end, immutable
-		// identity, device epoch, T032 publish sources, T029 relay
-		// credentials) is shared with /renew and /handoff.
+		// identity, device epoch, T032 publish sources narrowed by T039
+		// moderation, T029 relay credentials) is shared with /renew and
+		// /handoff.
 		issued, e = s.issueCallGrant(tx, a, call, device, hash, *p)
 		return e
 	})
@@ -276,10 +285,23 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 			return denied()
 		}
 		// T038: a meeting call's media needs lobby admission (or the host).
+		// T039: and a member not removed from the bound occurrence, which was
+		// not ended for everyone.
 		if allowed, e := meetingCallMediaAllowed(tx, scope, call); e != nil {
 			return e
 		} else if !allowed {
 			return denied()
+		}
+		// T039 (T043's check): a token that may publish more than its holder
+		// may now (restricted since it was made) never opens a transport.
+		if joining {
+			allowed, e := callGrantSources(tx, scope, call, grant.UserID)
+			if e != nil {
+				return e
+			}
+			if !sourcesWithin(tokenPublishSources(claims), allowed) {
+				return callTokenOutdated()
+			}
 		}
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", grant.DeviceID, grant.UserID, grant.SessionHash, true).Error; e != nil {
@@ -329,6 +351,7 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
+	var userID atomic.Value // The connected member, once the socket is open.
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	original := proxy.Director
 	proxy.Director = func(out *http.Request) {
@@ -345,6 +368,15 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 				if e := tx.Model(&grant).Update("joined_at", now).Error; e != nil {
 					return e
 				}
+				// T039: a restriction decided before this connection reaches the
+				// provider now, and the person counts as in the call.
+				if e := requeueCallPermission(tx, claims, grant, now); e != nil {
+					return e
+				}
+				if e := meetingPresent(tx, grant.CompanyID, grant.CallID, grant.UserID, now); e != nil {
+					return e
+				}
+				userID.Store(grant.UserID)
 				// T028.03: provider signaling is recorded apart from media.
 				return markParticipantSignaling(tx, grant, "gateway", now)
 			})
@@ -363,7 +395,7 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
-		for {
+		for seen := time.Now(); ; {
 			select {
 			case <-ctx.Done():
 				return
@@ -371,6 +403,11 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 				if e := s.authorizeCallGrant(ctx, claims, r.PathValue("cid"), r.PathValue("call"), false); e != nil {
 					cancel()
 					return
+				}
+				if id, connected := userID.Load().(string); connected {
+					// T039: presence, only once the socket is open; without it
+					// every host counts as away after two minutes.
+					seen = s.meetingSeen(ctx, seen, r.PathValue("cid"), r.PathValue("call"), id)
 				}
 			}
 		}

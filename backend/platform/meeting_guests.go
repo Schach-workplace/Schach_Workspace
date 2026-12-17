@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -340,7 +342,18 @@ func occurrenceDenial(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence,
 	if denial := occurrenceScheduleDenial(m, o, now); denial != "" {
 		return denial, nil
 	}
-	ok, e := meetingHostAuthorized(tx, m)
+	// T039: "end for everyone" ends the occurrence for guests too: no new
+	// redemption or lobby request, and live guest sessions end.
+	if e := meetingOccurrenceEndedForAll(tx, m.CompanyID, o.ID); e != nil {
+		var ended *apiError
+		if errors.As(e, &ended) {
+			return "meeting_ended", nil
+		}
+		return "", e
+	}
+	// T039: the occurrence's current host (after a transfer or takeover),
+	// or else the organizer.
+	ok, e := meetingOccurrenceHostAvailable(tx, m, o.ID)
 	if e != nil {
 		return "", e
 	}
@@ -469,6 +482,8 @@ type guestSessionView struct {
 		CallKind      string    `json:"callKind,omitempty"`
 	} `json:"meeting"`
 	PollAfterMs int `json:"pollAfterMs"`
+	// Moderation is the guest's own moderation state (T039, additive).
+	Moderation guestModerationView `json:"moderation"`
 }
 
 func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, error) {
@@ -494,7 +509,9 @@ func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, erro
 		}
 	}
 	v.PollAfterMs = guestLobbyPollMs
-	return v, nil
+	var e error
+	v.Moderation, e = loadGuestModerationView(tx, gc)
+	return v, e
 }
 
 // --- Host side (members) -----------------------------------------------------------
@@ -506,6 +523,40 @@ func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, erro
 // decided per action (revoke and remove also work after a cancellation).
 func requireMeetingOrganizer(a *conversationScope, m ConnectMeeting) error {
 	if m.OrganizerID != a.UserID || !a.can(roomCall) || a.previewOnly() {
+		return denied()
+	}
+	return nil
+}
+
+// requireGuestLinkHost is the authority for the guest-link routes (issue,
+// list, revoke): the organizer (requireMeetingOrganizer) or the current host
+// of the link's occurrence (T039; controller decision: not co-hosts). o is
+// nil when no single occurrence is named (then only the organizer).
+func requireGuestLinkHost(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o *ConnectMeetingOccurrence) error {
+	organizer := requireMeetingOrganizer(a, m) == nil
+	if o == nil || o.ID == "" {
+		if organizer {
+			return nil
+		}
+		return denied()
+	}
+	// T039: someone removed from the occurrence gains nothing for it as the
+	// organizer (no guest links into a meeting they may not enter).
+	p, e := readParticipant(tx, a.CompanyID, o.ID, a.UserID, false)
+	if e != nil {
+		return e
+	}
+	if p.Removed {
+		return denied()
+	}
+	if organizer {
+		return nil
+	}
+	role, e := meetingRoleInOccurrence(tx, a, m, *o)
+	if e != nil {
+		return e
+	}
+	if role != meetingRoleHost {
 		return denied()
 	}
 	return nil
@@ -576,18 +627,25 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		if e := requireMeetingOrganizer(a, current); e != nil {
+		if a.previewOnly() || !a.can(roomCall) {
+			return denied()
+		}
+		o, e := lockOccurrence(tx, a, current.ID, input.OccurrenceID)
+		if e != nil {
+			return e
+		}
+		// T039: the organizer or the occurrence's current host.
+		if e := requireGuestLinkHost(tx, a, current, &o); e != nil {
 			return e
 		}
 		// The meeting's own lifecycle, as the scheduler defines it for every
 		// organizer write: cancelled (and, with T036's series split, a
 		// superseded series) takes no new links.
-		if e := requireOrganizer(a, current); e != nil {
-			return e
+		if current.State != meetingScheduled {
+			return meetingCancelledError()
 		}
-		o, e := lockOccurrence(tx, a, current.ID, input.OccurrenceID)
-		if e != nil {
-			return e
+		if current.NextSeriesID != "" {
+			return meetingSupersededError()
 		}
 		if o.State != meetingScheduled {
 			return meetingCancelledError()
@@ -638,7 +696,19 @@ func (s *Server) listGuestLinks(w http.ResponseWriter, r *http.Request) error {
 		if tx.First(&current, "company_id=? AND id=? AND conversation_id=?", a.CompanyID, m.ID, a.Conversation.ID).Error != nil {
 			return missing()
 		}
-		if e := requireMeetingOrganizer(a, current); e != nil {
+		// T039: the organizer, or the current host of the named occurrence.
+		var named *ConnectMeetingOccurrence
+		if id := r.URL.Query().Get("occurrenceId"); id != "" {
+			var o ConnectMeetingOccurrence
+			if e := tx.Where("company_id=? AND meeting_id=? AND id=?", a.CompanyID, current.ID, id).Limit(1).Find(&o).Error; e != nil {
+				return e
+			}
+			named = &o
+		}
+		if a.previewOnly() {
+			return denied()
+		}
+		if e := requireGuestLinkHost(tx, a, current, named); e != nil {
 			return e
 		}
 		q := tx.Where("company_id=? AND meeting_id=?", a.CompanyID, current.ID)
@@ -745,8 +815,8 @@ func (s *Server) revokeGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		if e := requireMeetingOrganizer(a, current); e != nil {
-			return e
+		if a.previewOnly() || !a.can(roomCall) {
+			return denied()
 		}
 		if e := lockCommunicationRow(tx, "UPDATE").First(&link, "company_id=? AND meeting_id=? AND id=?", a.CompanyID, current.ID, r.PathValue("lid")).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
@@ -754,11 +824,15 @@ func (s *Server) revokeGuestLink(w http.ResponseWriter, r *http.Request) error {
 			}
 			return e
 		}
-		if link.RevokedAt != nil {
-			return &apiError{409, "guest_link_revoked", "This link was already revoked.", nil}
-		}
 		if e := tx.First(&occurrence, "company_id=? AND meeting_id=? AND id=?", a.CompanyID, current.ID, link.OccurrenceID).Error; e != nil {
 			return e
+		}
+		// T039: the organizer or the link occurrence's current host.
+		if e := requireGuestLinkHost(tx, a, current, &occurrence); e != nil {
+			return e
+		}
+		if link.RevokedAt != nil {
+			return &apiError{409, "guest_link_revoked", "This link was already revoked.", nil}
 		}
 		before := linkState(link, occurrence, now)
 		if e := tx.Model(&ConnectMeetingGuestLink{}).Where("id=?", link.ID).Updates(map[string]any{"revoked_at": now, "revoked_by": a.UserID}).Error; e != nil {
@@ -826,11 +900,18 @@ func meetingGuestViews(tx *gorm.DB, a *conversationScope, current ConnectMeeting
 	if len(guests) == 0 {
 		return out, nil
 	}
-	// One host check and two batched reads for the whole page (no N+1):
-	// every guest here shares the meeting and so its organizer.
-	hostOK, e := meetingHostAuthorized(tx, current)
-	if e != nil {
-		return out, e
+	// One host check per occurrence (T039: its host may differ from the
+	// organizer) and two batched reads for the whole page (no N+1).
+	hostOK := map[string]bool{}
+	for _, g := range guests {
+		if _, done := hostOK[g.OccurrenceID]; done {
+			continue
+		}
+		ok, e := meetingOccurrenceHostAvailable(tx, current, g.OccurrenceID)
+		if e != nil {
+			return out, e
+		}
+		hostOK[g.OccurrenceID] = ok
 	}
 	occurrenceIDs, linkIDs := []string{}, []string{}
 	for _, g := range guests {
@@ -859,7 +940,7 @@ func meetingGuestViews(tx *gorm.DB, a *conversationScope, current ConnectMeeting
 		if denial == "" {
 			denial = occurrenceScheduleDenial(current, gc.Occurrence, now)
 		}
-		if denial == "" && !hostOK {
+		if denial == "" && !hostOK[g.OccurrenceID] {
 			denial = "host_unavailable"
 		}
 		out = append(out, viewMeetingGuest(g, denial))
@@ -1157,9 +1238,23 @@ func (s *Server) withMeetingGuestWrite(r *http.Request, fn func(*gorm.DB, *guest
 		if e := tx.First(&m, "company_id=? AND id=?", g.CompanyID, g.MeetingID).Error; e != nil {
 			return e
 		}
-		var host []Membership
-		if e := lockCommunicationRow(tx, "SHARE").Where("company_id=? AND user_id=?", m.CompanyID, m.OrganizerID).Find(&host).Error; e != nil {
+		// The memberships a guest's access derives from: the organizer's and,
+		// after a transfer (T039), the occurrence's current host's, in sorted
+		// order so concurrent writers never deadlock.
+		var control ConnectMeetingControl
+		if e := tx.Where("company_id=? AND occurrence_id=?", g.CompanyID, g.OccurrenceID).Limit(1).Find(&control).Error; e != nil {
 			return e
+		}
+		hosts := []string{m.OrganizerID}
+		if control.HostID != "" && control.HostID != m.OrganizerID {
+			hosts = append(hosts, control.HostID)
+		}
+		sort.Strings(hosts)
+		for _, id := range hosts {
+			var host []Membership
+			if e := lockCommunicationRow(tx, "SHARE").Where("company_id=? AND user_id=?", m.CompanyID, id).Find(&host).Error; e != nil {
+				return e
+			}
 		}
 		var c Conversation
 		if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", g.CompanyID, g.ConversationID).Error; e != nil {
@@ -1252,6 +1347,7 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 	var grant ConnectMeetingGuestGrant
 	var call CommunicationCall
 	token := ""
+	publish := []string{}
 	e = s.withMeetingGuestWrite(r, func(tx *gorm.DB, gc *guestContext) error {
 		if gc.Guest.State != guestAdmitted {
 			return guestNotAdmitted()
@@ -1271,12 +1367,18 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Create(&grant).Error; e != nil {
 			return e
 		}
-		sources := []string{"microphone"}
-		if call.Kind == "video" {
-			sources = append(sources, "camera")
+		// T039: ended for all and the guest's moderation row (refusals and the
+		// row write), then the one read-only rule for what it may publish.
+		if _, e := meetingGuestCallSources(tx, gc, call, guestCallSources(call.Kind), now); e != nil {
+			return e
 		}
+		sources, e := guestGrantSources(tx, call, gc.Guest.ID)
+		if e != nil {
+			return e
+		}
+		publish = sources
 		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, Name: gc.Guest.DisplayName + " (guest)", JWTID: grant.ID, NotBefore: now.Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: guestCallMetadata,
-			Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
+			Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": len(sources) > 0, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 		if e != nil {
 			return e
 		}
@@ -1290,7 +1392,7 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 		scheme = "wss"
 	}
 	gateway := scheme + "://" + r.Host + "/api/meeting-guest/calls/" + call.ID + "/transport"
-	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": map[string]any{"id": call.ID, "kind": call.Kind, "state": call.State, "version": call.Version}})
+	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "publishSources": publish, "call": map[string]any{"id": call.ID, "kind": call.Kind, "state": call.State, "version": call.Version}})
 }
 
 // guestLeave: POST /api/meeting-guest/leave. The guest ends its own session.
@@ -1397,6 +1499,17 @@ func (s *Server) withAuthorizedMeetingGuestGrant(ctx context.Context, claims liv
 		if call.ID != callID || call.ID != grant.CallID || call.ConversationID != grant.ConversationID || claims.Video["room"] != call.Room {
 			return denied()
 		}
+		// T039 (T043's check, guest version): a token that may publish more
+		// than the guest may now never opens a transport.
+		if joining {
+			allowed, e := guestGrantSources(tx, call, grant.GuestID)
+			if e != nil {
+				return e
+			}
+			if !sourcesWithin(tokenPublishSources(claims), allowed) {
+				return callTokenOutdated()
+			}
+		}
 		if fn != nil {
 			return fn(tx, grant)
 		}
@@ -1430,6 +1543,7 @@ func (s *Server) guestCallGateway(w http.ResponseWriter, r *http.Request) error 
 	if e != nil {
 		return e
 	}
+	var connected atomic.Value // The connected guest grant, once the socket is open.
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	original := proxy.Director
 	proxy.Director = func(out *http.Request) {
@@ -1442,7 +1556,20 @@ func (s *Server) guestCallGateway(w http.ResponseWriter, r *http.Request) error 
 	proxy.ModifyResponse = func(response *http.Response) error {
 		if response.StatusCode == http.StatusSwitchingProtocols {
 			return s.withAuthorizedMeetingGuestGrant(r.Context(), claims, callID, true, func(tx *gorm.DB, grant ConnectMeetingGuestGrant) error {
-				return tx.Model(&ConnectMeetingGuestGrant{}).Where("id=?", grant.ID).Update("joined_at", time.Now().UTC()).Error
+				now := time.Now().UTC()
+				if e := tx.Model(&ConnectMeetingGuestGrant{}).Where("id=?", grant.ID).Update("joined_at", now).Error; e != nil {
+					return e
+				}
+				// T039: a restriction decided before this connection reaches
+				// the provider now, and the guest counts as in the call.
+				if e := requeueGuestCallPermission(tx, claims, grant, now); e != nil {
+					return e
+				}
+				if e := meetingPresent(tx, grant.CompanyID, grant.CallID, grant.GuestID, now); e != nil {
+					return e
+				}
+				connected.Store(grant)
+				return nil
 			})
 		}
 		return nil
@@ -1457,7 +1584,7 @@ func (s *Server) guestCallGateway(w http.ResponseWriter, r *http.Request) error 
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
-		for {
+		for seen := time.Now(); ; {
 			select {
 			case <-ctx.Done():
 				return
@@ -1469,6 +1596,10 @@ func (s *Server) guestCallGateway(w http.ResponseWriter, r *http.Request) error 
 						_, _ = s.revokeMeetingGuestGrant(context.Background(), grant)
 					}
 					return
+				}
+				// T039: presence, only once the socket is open.
+				if grant, ok := connected.Load().(ConnectMeetingGuestGrant); ok {
+					seen = s.meetingSeen(ctx, seen, grant.CompanyID, callID, grant.GuestID)
 				}
 			}
 		}

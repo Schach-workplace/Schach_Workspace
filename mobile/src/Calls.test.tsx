@@ -144,6 +144,7 @@ vi.mock("@livekit/react-native", () => ({
   useTracks: () => env.tracks,
   useRemoteParticipants: () => env.remoteParticipants,
   useLocalParticipant: () => env.participant,
+  useLocalParticipantPermissions: () => undefined,
   useRoomContext: () => env.room,
 }));
 vi.mock("react-native", () => ({
@@ -541,6 +542,51 @@ it("shows camera controls only in video calls and reflects the actual local trac
   await render(createElement(ActiveCall));
   expect(button("Stop camera").textContent).toBe("");
   expect(button("Unmute microphone").textContent).toBe("");
+});
+
+it("joins a meeting call again with a fresh token when its token is refused (T039)", async () => {
+  const meeting = (publishSources: string[]) => ({ meetingId: "m", occurrenceId: "o", publishSources });
+  const old = { token: "old", url: "wss://rtc", canEnd: false, call: { id: "call", kind: "video", version: 1 }, meeting: meeting(["microphone", "camera"]) };
+  const fresh = { ...old, token: "fresh", meeting: meeting(["camera"]) };
+  const tokens = () => env.requests.filter((r) => r.path.endsWith("/token"));
+  const remount = async () => {
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(createElement(ActiveCall));
+  };
+  workspace({ call: old });
+  env.w.setCall = vi.fn();
+  env.respond = (path) => (path.endsWith("/token") ? fresh : {});
+  await render(createElement(ActiveCall));
+  // Audio first (T029.03): the camera follows once the microphone is up.
+  expect(env.roomProps).toMatchObject({ token: "old", audio: true, video: false });
+  env.requests.length = 0;
+  await act(async () => env.roomProps.onDisconnected(12));
+  // The fresh token is for this device (the same reservation) and replaces
+  // the grant in place, like a T033 renewal: the call itself stays.
+  expect(tokens()).toEqual([{ path: `/companies/${env.w.company}/calls/call/token`, method: "POST", body: { deviceId: env.w.device, lifecycleReports: true } }]);
+  expect(env.w.setCall).not.toHaveBeenCalled();
+  expect(env.roomProps).toMatchObject({ token: "fresh", audio: false, video: false });
+  // Refused again by the server: the call closes with the reason.
+  env.respond = (path) => {
+    if (path.endsWith("/token")) throw Error("A host removed you from this meeting.");
+    return {};
+  };
+  await act(async () => env.roomProps.onDisconnected(undefined));
+  expect(env.w.setCall).toHaveBeenCalledExactlyOnceWith(null);
+  expect(env.w.setError).toHaveBeenCalledWith("A host removed you from this meeting.");
+  // Removed by the provider, or a call outside a meeting: no new join.
+  env.requests.length = 0;
+  env.w.setCall = vi.fn();
+  await remount();
+  await act(async () => env.roomProps.onDisconnected(4));
+  expect(env.w.setCall).toHaveBeenCalledWith(null);
+  workspace({ call: { ...old, meeting: undefined } });
+  env.w.setCall = vi.fn();
+  await remount();
+  await act(async () => env.roomProps.onDisconnected(undefined));
+  expect(env.w.setCall).toHaveBeenCalledWith(null);
+  expect(tokens()).toEqual([]);
 });
 
 it("fills the video stage with the remote feed and layers the local preview above it", async () => {

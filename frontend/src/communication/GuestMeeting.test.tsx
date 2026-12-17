@@ -4,12 +4,23 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+type GuestRoomProps = { children: unknown; token: string; audio: boolean; video: boolean; onDisconnected: (reason?: number) => void; onError: (e: Error) => void };
+const room = vi.hoisted(() => ({
+  props: undefined as unknown as GuestRoomProps,
+  permissions: { canPublish: true, canPublishSources: [1, 2] },
+  microphone: vi.fn(async () => {}),
+}));
 vi.mock('@livekit/components-react', () => ({
-  LiveKitRoom: ({ children, token }: { children: unknown; token: string }) => (
-    <div data-testid="livekit" data-token={token}>
-      {children as never}
-    </div>
-  ),
+  LiveKitRoom: (props: GuestRoomProps) => {
+    room.props = props;
+    return (
+      <div data-testid="livekit" data-token={props.token}>
+        {props.children as never}
+      </div>
+    );
+  },
+  useLocalParticipantPermissions: () => room.permissions,
+  useLocalParticipant: () => ({ localParticipant: { setMicrophoneEnabled: room.microphone, setCameraEnabled: async () => {} } }),
   GridLayout: () => null,
   VideoTrack: () => null,
   useTracks: () => [],
@@ -139,4 +150,73 @@ it('continues an existing guest session after a reload without an invite', async
   render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
   expect(await screen.findByText('You are in. Waiting for the organizer to start the meeting…')).toBeTruthy();
   expect(calls[0].url).toBe('/api/meeting-guest/session');
+});
+
+it('T039: a muted guest unmutes only by its own click, through the guest media route', async () => {
+  window.history.replaceState(null, '', '/#/meet');
+  let muted = true;
+  answer = (url) => {
+    if (url.endsWith('/session'))
+      return json({
+        ...sessionBody('admitted', true),
+        moderation: { audioMuted: muted, canUnmute: true, unmuteRequested: true, videoStopped: false, locked: false, ended: false },
+      });
+    if (url.endsWith('/media')) {
+      muted = false;
+      return json({ changed: true });
+    }
+    if (url.endsWith('/call/token'))
+      return json({ token: 'guest-jwt', url: 'wss://x/api/meeting-guest/calls/c/transport', expiresAt: '', call: { id: 'c', kind: 'video', state: 'active', version: 1 } });
+    return json({}, 404);
+  };
+  render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Join call' }));
+  await screen.findByTestId('livekit');
+  expect(await screen.findByText(/The host asks you to unmute\./)).toBeTruthy();
+  // Nothing was sent on the guest's behalf before it chose to unmute.
+  expect(calls.some((c) => c.url.endsWith('/media'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Unmute me' }));
+  await waitFor(() => expect(screen.queryByText(/The host asks you to unmute\./)).toBeNull());
+  expect(calls.find((c) => c.url.endsWith('/media'))).toEqual({
+    url: '/api/meeting-guest/media',
+    method: 'POST',
+    body: { action: 'unmute' },
+  });
+  expect(room.microphone).toHaveBeenCalledWith(true);
+});
+
+it('T039: joins again by itself when a host muted the guest after the token was issued', async () => {
+  window.history.replaceState(null, '', '/#/meet');
+  const issued = [
+    ['old', ['microphone', 'camera']],
+    ['fresh', ['camera']],
+  ];
+  let refuse = false;
+  answer = (url) => {
+    if (url.endsWith('/session')) return json(sessionBody('admitted', true));
+    if (url.endsWith('/call/token')) {
+      const next = issued.shift();
+      if (!next || refuse) return json({ error: { code: 'meeting_ended', message: 'The host ended this meeting for everyone.' } }, 409);
+      return json({ token: next[0], publishSources: next[1], url: 'wss://x/t', expiresAt: '', call: { id: 'c', kind: 'video', state: 'active', version: 1 } });
+    }
+    return json({}, 404);
+  };
+  render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Join call' }));
+  await screen.findByTestId('livekit');
+  expect(room.props).toMatchObject({ token: 'old', audio: true, video: true });
+  act(() => {
+    room.props.onDisconnected(12);
+    room.props.onError(new Error('{"error":{"code":"call_token_outdated"}}'));
+  });
+  await waitFor(() => expect(room.props.token).toBe('fresh'));
+  expect(room.props).toMatchObject({ audio: false, video: true });
+  // No failed-join message for the refused token (the T040 live panel's own
+  // request is not answered by this fake server).
+  expect(screen.queryByText(/call_token_outdated/)).toBeNull();
+  // Refused for good: back to the lobby with the reason.
+  refuse = true;
+  act(() => room.props.onDisconnected(undefined));
+  expect(await screen.findByText(/The host ended this meeting/)).toBeTruthy();
+  expect(screen.queryByTestId('livekit')).toBeNull();
 });

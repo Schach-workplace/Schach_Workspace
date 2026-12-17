@@ -48,14 +48,19 @@ func TestMeetingLobbyTurnedAwayIsSticky(t *testing.T) {
 		t.Fatalf("removed member re-entered without the host: %d %v", st, b)
 	}
 	f.leave(f.bobC)
-	if st, b := f.callToken(call, bobDevice, f.bobC); st != 409 || errorCode(b) != "meeting_lobby_waiting" {
+	// T039: removal is one state with the moderation row; the call path
+	// refuses a removed member outright (the lobby route asks again).
+	if st, b := f.callToken(call, bobDevice, f.bobC); st != 403 || errorCode(b) != "meeting_removed" {
 		t.Fatalf("removed member's token after withdraw: %d %v", st, b)
 	}
 	if f.activeGrants(call, f.bob) != 0 {
 		t.Fatal("removed member got a grant")
 	}
 	// Only the host's admit clears the marker; then a leave and rejoin need
-	// no wait again.
+	// no wait again. (T039: Bob asks through the lobby, not the call path.)
+	if st, b := f.join(f.bobC); st != 200 || you(b)["state"] != "waiting" {
+		t.Fatalf("removed member asks again %d %v", st, b)
+	}
 	if st, _ := f.decide(f.entryOf(f.bob).ID, "admit", f.ownerC); st != 200 {
 		t.Fatal("admit", st)
 	}
@@ -146,7 +151,7 @@ func TestMeetingCallGateOutlivesTheOccurrence(t *testing.T) {
 		t.Fatal("removed member's grant authorizes after the end")
 	}
 	f.ageDecision(f.alice)
-	if st, b := f.callToken(call, aliceDevice, f.aliceC); st != 409 || errorCode(b) != "meeting_not_open" {
+	if st, b := f.callToken(call, aliceDevice, f.aliceC); st != 403 || errorCode(b) != "meeting_removed" {
 		t.Fatalf("removed after the end %d %v", st, b)
 	}
 

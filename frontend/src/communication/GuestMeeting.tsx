@@ -31,6 +31,9 @@ import {
 } from '../../../shared/communication/meetingGuests';
 import { MeetingLivePanel } from './MeetingLivePanel';
 import type { MeetingLiveTransport } from '../../../shared/communication/meetingLive';
+import { moderationPaths } from '../../../shared/communication/meetingModeration';
+import { createRejoinBudget, disconnectMayRejoin, tokenMayPublish, type RestoreAction } from '../../../shared/communication/callPermissions';
+import { OwnMediaNotices } from './CallModerationBar';
 import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
 
@@ -192,6 +195,42 @@ export default function GuestMeetingPage({
     }
   }
 
+  // T039: the server no longer accepts the token in use (a host changed what
+  // the guest may publish): get a fresh one and join again.
+  const budget = useRef(createRejoinBudget()).current;
+  const rejoining = useRef(false);
+  async function rejoin() {
+    rejoining.current = true;
+    try {
+      setConnection(await call<GuestCallConnection>(guestPaths.callToken, {}));
+    } catch (e) {
+      setConnection(null);
+      const left = await refresh().catch(() => undefined);
+      if (left === null) return; // The guest's access ended; the page says so.
+      setPhase('lobby');
+      setError(errorText(e, 'The call could not be joined again. Retry.'));
+    } finally {
+      rejoining.current = false;
+    }
+  }
+
+  // T039: the guest lifts a host's restriction on itself (consent); the
+  // server answers whether the audio lock allows it.
+  async function restore(action: RestoreAction) {
+    setBusy(true);
+    setError('');
+    try {
+      await call(moderationPaths.guestMedia, { action: action === 'unmute_self' ? 'unmute' : 'start_video' });
+      await refresh();
+      return true;
+    } catch (e) {
+      setError(errorText(e, 'That did not work. Retry.'));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function leave() {
     setBusy(true);
     try {
@@ -280,22 +319,30 @@ export default function GuestMeetingPage({
       {phase === 'call' && connection && (
         <section className="guest-meeting-call" aria-label="Meeting call">
           <LiveKitRoom
+            key={connection.token}
             token={connection.token}
             serverUrl={connection.url}
             connect
-            audio
-            video={connection.call.kind === 'video'}
+            audio={tokenMayPublish(connection.publishSources, 'microphone')}
+            video={connection.call.kind === 'video' && tokenMayPublish(connection.publishSources, 'camera')}
             data-lk-theme="default"
             className="connect-call-room"
-            onDisconnected={() => {
+            onDisconnected={(reason) => {
+              if (disconnectMayRejoin(reason) && budget.take()) {
+                void rejoin();
+                return;
+              }
               setConnection(null);
               void refresh()
                 .then((s) => s && setPhase('lobby'))
                 .catch(() => setPhase('lobby'));
             }}
-            onError={(e) => setError(e.message)}
+            onError={(e) => {
+              if (!rejoining.current) setError(e.message);
+            }}
           >
             <RoomAudioRenderer />
+            <OwnMediaNotices me={session?.moderation} busy={busy} restore={restore} />
             <GuestStage video={connection.call.kind === 'video'} />
             <ControlBar
               variation="minimal"

@@ -152,7 +152,8 @@ func (s *Server) sweepMeetingGuests(ctx context.Context, now time.Time) (int, er
 	if e := s.db.WithContext(ctx).Model(&ConnectMeetingGuest{}).Where("id IN ?", ids).Update("checked_at", now).Error; e != nil {
 		return 0, e
 	}
-	// One host check per meeting in this pass.
+	// One host check per occurrence in this pass (T039: the host is per
+	// occurrence; after a transfer it is not the organizer).
 	hostOK := map[string]bool{}
 	n := 0
 	for _, g := range guests {
@@ -168,12 +169,12 @@ func (s *Server) sweepMeetingGuests(ctx context.Context, now time.Time) (int, er
 			denial = occurrenceScheduleDenial(gc.Meeting, gc.Occurrence, now)
 		}
 		if denial == "" {
-			ok, seen := hostOK[gc.Meeting.ID]
+			ok, seen := hostOK[gc.Occurrence.ID]
 			if !seen {
-				if ok, e = meetingHostAuthorized(s.db.WithContext(ctx), gc.Meeting); e != nil {
+				if ok, e = meetingOccurrenceHostAvailable(s.db.WithContext(ctx), gc.Meeting, gc.Occurrence.ID); e != nil {
 					return n, e
 				}
-				hostOK[gc.Meeting.ID] = ok
+				hostOK[gc.Occurrence.ID] = ok
 			}
 			if !ok {
 				denial = "host_unavailable"

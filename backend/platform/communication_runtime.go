@@ -149,6 +149,7 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"meeting reminders", second, budget, func(c context.Context) error { return ignore(s.RunMeetingReminders(c, now())) }},
 		{"meeting guest revocation", second, budget, func(c context.Context) error { return ignore(s.RunMeetingGuestRevocations(c)) }},
 		{"meeting guest presence", second, budget, func(c context.Context) error { return ignore(s.RunMeetingGuestPresence(c, now())) }},
+		{"meeting provider permissions", second, budget, func(c context.Context) error { return ignore(s.RunMeetingProviderOps(c)) }},
 		{"communication push", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationPush(c, now())) }},
 		// T030: ring stops for native Android devices (call_cancel data messages).
 		{"call push cancels", 2 * second, budget, func(c context.Context) error { return ignore(s.RunCallPushCancels(c, now())) }},
@@ -156,7 +157,10 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"call voip push", second, budget, func(c context.Context) error { return ignore(s.RunCallVoIPPush(c, now())) }},
 		{"attention push", second, budget, func(c context.Context) error { return ignore(s.RunAttentionPush(c, now())) }},
 		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},
-		{"communication retention", minute, budget, func(c context.Context) error { return ignore(s.RunMessageRetention(c)) }},
+		{"communication retention", minute, budget, func(c context.Context) error {
+			// T039: moderation notices and settled provider operations too.
+			return errors.Join(ignore(s.RunMessageRetention(c)), ignore(s.pruneMeetingModeration(c, now())))
+		}},
 		{"call stats retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallStatsRetention(c, now())) }},
 		{"meeting chat retention", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingChatRetention(c)) }},
 		{"meeting hand sweep", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingHandSweep(c)) }},

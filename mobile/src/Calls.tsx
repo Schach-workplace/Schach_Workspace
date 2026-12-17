@@ -15,6 +15,8 @@ import { Track } from "livekit-client";
 import { client } from "./client";
 import { nativePrejoin } from "./callPrejoin";
 import { NativeCallMediaMonitor, useNativeCallRoomSetup } from "./CallMedia";
+import { createRejoinBudget, disconnectMayRejoin, parseCallMeeting, tokenMayPublish } from "../../shared/communication/callPermissions";
+import { CallModerationBar } from "./CallModerationBar";
 import { NativeCallStage } from "./calls/devices/NativeCallStage";
 import { NativeShareControl } from "./calls/devices/NativeShareControl";
 import { NativeAudioRoutes } from "./calls/devices/NativeAudioRoutes";
@@ -583,6 +585,11 @@ function ActiveCallRoom() {
   });
   const failedRef = useRef(false);
   failedRef.current = !!mediaState.failure;
+  // T039: joining again with a fresh token when the server no longer accepts
+  // the one in use (a host restricted the person after it was issued); a few
+  // times a minute at most.
+  const rejoinBudget = useRef(createRejoinBudget()).current;
+  const rejoiningRef = useRef(false);
   const activeID = w.call?.call.id;
   useEffect(() => {
     if (activeID) return () => stopNativeCall(activeID);
@@ -614,6 +621,7 @@ function ActiveCallRoom() {
     url: string;
     rtc?: unknown;
     publish?: unknown;
+    meeting?: unknown;
     microphone: boolean;
     camera: boolean;
   } | null>(null);
@@ -663,6 +671,7 @@ function ActiveCallRoom() {
           url: next.url,
           rtc: next.rtc,
           publish: next.publish ?? current.publish,
+          meeting: next.meeting ?? current.meeting,
           microphone: mediaIntent.microphone && !pushToTalkRef.current,
           camera: mediaIntent.camera,
         });
@@ -705,7 +714,7 @@ function ActiveCallRoom() {
       }
     });
   }, [company, current]);
-  const renewed = grant && grant.reservation === current?.participant?.reservationId ? grant : null;
+  const renewed = grant && grant.reservation === (current?.participant?.reservationId ?? "") ? grant : null;
   const renewedMedia = useNativeCallRoomSetup(current?.call.kind ?? "audio", renewed?.rtc ?? current?.rtc);
   if (!w.call) return null;
   const connection = w.call;
@@ -722,6 +731,43 @@ function ActiveCallRoom() {
     reconnectorRef.current?.dispose();
     void reporter?.report("left", reason);
     w.setCall(null);
+  };
+  // T039: one moderated list (the server narrows both the same way): what the
+  // grant may publish now, and the meeting the call belongs to.
+  const sources = grantPublishSources(renewed ?? connection);
+  const meeting = parseCallMeeting(renewed?.meeting ?? connection.meeting);
+  // T039: a token the server no longer accepts: a fresh one for this device
+  // (the same reservation), in place like a T033 renewal.
+  const tryRejoin = (reason?: number) => {
+    const deviceId = connection.deviceId || w.device;
+    if (!meeting || !company || !deviceId || closing.current || !disconnectMayRejoin(reason) || !rejoinBudget.take()) return false;
+    rejoiningRef.current = true;
+    awaitGrant(true);
+    setConnected(false);
+    void client
+      .requestCall<CallConnection>(`/companies/${company}/calls/${connection.call.id}/token`, "POST", { deviceId, lifecycleReports: true })
+      .then((next) => {
+        if (closing.current || w.call !== connection) return;
+        setGrant({
+          reservation: next.participant?.reservationId ?? connection.participant?.reservationId ?? "",
+          token: next.token,
+          url: next.url,
+          rtc: next.rtc ?? connection.rtc,
+          publish: next.publish ?? connection.publish,
+          meeting: next.meeting ?? connection.meeting,
+          microphone: mediaIntent.microphone && !pushToTalkRef.current,
+          camera: mediaIntent.camera,
+        });
+        awaitGrant(false);
+      })
+      .catch((e: unknown) => {
+        rejoiningRef.current = false;
+        awaitGrant(false);
+        if (closing.current) return;
+        leave("disconnected");
+        w.setError(e instanceof Error ? e.message : "The call could not be joined again.");
+      });
+    return true;
   };
   leaveRef.current = () => leave();
   onEndRef.current = (end) => {
@@ -760,15 +806,18 @@ function ActiveCallRoom() {
         // A failed join disconnects the room (T029, QA-029-02), as on the web;
         // so does a handoff to another device (T033).
         connect={!mediaState.failure && !reconnectEnd && !awaitingGrant}
-        audio={renewed ? renewed.microphone : true}
+        // T039: never a source the token may not publish (a muted person
+        // joins muted).
+        audio={(renewed ? renewed.microphone : true) && tokenMayPublish(sources, "microphone")}
         // Audio first (T029.03): the camera follows the microphone. A renewal
         // restores a camera that was on, with the same facing.
-        video={renewed?.camera ? { facingMode: facing } : false}
+        video={renewed?.camera && tokenMayPublish(sources, "camera") ? { facingMode: facing } : false}
         options={media.options}
         // T033: a renewed grant brings fresh relay credentials.
         connectOptions={renewedMedia.connectOptions}
         onConnected={() => {
           setConnected(true);
+          rejoiningRef.current = false;
           everConnected.current = true;
           setRenewing(false);
           reconnectorRef.current?.connected();
@@ -785,10 +834,15 @@ function ActiveCallRoom() {
             awaitGrant(true);
             return;
           }
+          // T039: a token the server no longer accepts: join again first.
+          if (tryRejoin(reason)) return;
           leave("disconnected");
         }}
         onError={(e) => {
           if (awaitingRef.current) return;
+          // T039: no failed-join screen while joining again, nor for a token
+          // refused as outdated (the disconnect joins again).
+          if (rejoiningRef.current || (meeting && /call_token_outdated/.test(e.message))) return;
           const reconnector = reconnectorRef.current;
           // A microphone or camera that cannot be opened is not a failed join.
           if (reconnector?.state === "rejoining" && !isLocalMediaError(e)) {
@@ -801,7 +855,8 @@ function ActiveCallRoom() {
       >
         <NativeCallMediaMonitor
           kind={connection.call.kind}
-          audioOnly={!!connection.prejoin?.audioOnly}
+          // T039: a camera the grant may not publish is never switched on.
+          audioOnly={!!connection.prejoin?.audioOnly || !tokenMayPublish(sources, "camera")}
           rtc={media.rtc}
           reporter={reporter}
           onState={setMediaState}
@@ -855,12 +910,27 @@ function ActiveCallRoom() {
                     remoteMedia: mediaState.remoteMedia,
                   })} · Recording off
             </Text>
+            {/* T039: the person's own moderation state and "Unmute me". */}
+            {meeting && company && (
+              <CallModerationBar company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} textStyle={callStyles.callMeta} />
+            )}
             <CallControls video={video} callId={connection.call.id} kind={connection.call.kind} publish={renewed ? renewed.publish : connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected && !renewing && !reconnectEnd} canEnd={canEnd && !reconnectEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </SafeAreaView>
       </LiveKitRoom>
     </Modal>
   );
+}
+
+/**
+ * T039: what a grant may publish: the T032 list, or the meeting's list from
+ * a server that sends only that (both are the same moderated list). Absent
+ * from older servers: everything the call kind allows.
+ */
+function grantPublishSources(grant: { publish?: unknown; meeting?: unknown }): string[] | undefined {
+  const listed = (grant.publish as { sources?: unknown } | undefined)?.sources;
+  if (Array.isArray(listed)) return listed.filter((source): source is string => typeof source === "string");
+  return parseCallMeeting(grant.meeting)?.publishSources;
 }
 
 function conversationType(conversation: Conversation) {

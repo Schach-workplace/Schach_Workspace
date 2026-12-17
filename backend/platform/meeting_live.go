@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -44,8 +45,8 @@ import (
 // client that lands on another replica restarts its cursor (since).
 //
 // Host actions (lower anyone's hand or all hands, create and close polls,
-// remove a chat line) belong to meetingIsHost (the T039 seam: the organizer
-// for now). Hand, poll and moderation changes are audited (connect: prefix).
+// remove a chat line) belong to meetingIsHost (T039: the occurrence's host
+// or a co-host). Hand, poll and moderation changes are audited (connect: prefix).
 // A raised hand of someone who is no longer admitted is lowered by the
 // system (sweepMeetingHandsLocked, audited). Chat lines cannot be edited or
 // deleted by their author.
@@ -206,23 +207,33 @@ func meetingMemberAdmitted(tx *gorm.DB, a *conversationScope, m ConnectMeeting, 
 	return entrants[a.UserID], e
 }
 
-// meetingIsHost: the host of the meeting, as admission defines it
-// (isMeetingHost; T039 adds co-hosts there).
-func meetingIsHost(a *conversationScope, m ConnectMeeting) bool { return isMeetingHost(a, m) }
+// meetingIsHost: a moderator of the occurrence, as admission defines it
+// (isMeetingHost: T039's host or a co-host of this occurrence).
+func meetingIsHost(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence) (bool, error) {
+	return isMeetingHost(tx, a, m, o)
+}
 
 // meetingLiveState is "upcoming", "live", "ended" or "cancelled". Live is the
-// join window plus the guests' 15 minute grace after the scheduled end.
-func meetingLiveState(m ConnectMeeting, o ConnectMeetingOccurrence, now time.Time) string {
+// join window plus the guests' 15 minute grace after the scheduled end; an
+// occurrence a host ended for everyone (T039) is "ended" at once.
+func meetingLiveState(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence, now time.Time) (string, error) {
 	switch occurrenceScheduleDenial(m, o, now) {
 	case "meeting_cancelled":
-		return "cancelled"
+		return "cancelled", nil
 	case "meeting_ended":
-		return "ended"
+		return "ended", nil
+	}
+	if e := meetingOccurrenceEndedForAll(tx, m.CompanyID, o.ID); e != nil {
+		var ended *apiError
+		if errors.As(e, &ended) {
+			return "ended", nil
+		}
+		return "", e
 	}
 	if now.Before(o.StartAt.Add(-meetingJoinLead)) {
-		return "upcoming"
+		return "upcoming", nil
 	}
-	return "live"
+	return "live", nil
 }
 
 // meetingMemberGate is one member's standing for the live meeting, computed
@@ -817,7 +828,11 @@ func parseLiveQuery(r *http.Request) liveQuery {
 
 // loadMeetingLiveView builds the occurrence's live (or after-meeting) view.
 func (s *Server) loadMeetingLiveView(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence, c Conversation, v liveViewer, admitted bool, q liveQuery, now time.Time) (meetingLiveView, error) {
-	out := meetingLiveView{OccurrenceID: o.ID, State: meetingLiveState(m, o, now), Admitted: admitted, Chat: []meetingChatView{}, Hands: []meetingHandView{}, Polls: []meetingPollView{}, Reactions: []meetingReactionView{},
+	state, e := meetingLiveState(tx, m, o, now)
+	if e != nil {
+		return meetingLiveView{}, e
+	}
+	out := meetingLiveView{OccurrenceID: o.ID, State: state, Admitted: admitted, Chat: []meetingChatView{}, Hands: []meetingHandView{}, Polls: []meetingPollView{}, Reactions: []meetingReactionView{},
 		ReactionEmoji: meetingReactionEmoji, RetentionDays: int(s.meetingChatRetention(c) / (24 * time.Hour)), ChatCursor: q.chatAfter, Removed: []int64{}}
 	out.Live = out.State == "live"
 	switch {
@@ -1013,7 +1028,9 @@ func sweepMeetingHandsLocked(tx *gorm.DB, c Conversation, m ConnectMeeting, o Co
 	if e != nil || len(hands) == 0 {
 		return 0, e
 	}
-	if meetingLiveState(m, o, now) != "live" {
+	if state, e := meetingLiveState(tx, m, o, now); e != nil {
+		return 0, e
+	} else if state != "live" {
 		return systemLowerHandsLocked(tx, o, hands, "meeting_over", now)
 	}
 	stale, e := staleMeetingHands(tx, c, m, o, hands, now)
@@ -1361,7 +1378,9 @@ func memberLiveParticipant(tx *gorm.DB, a *conversationScope, m ConnectMeeting, 
 	if a.previewOnly() {
 		return meetingParticipant{}, missing()
 	}
-	if state := meetingLiveState(m, o, now); state != "live" {
+	if state, e := meetingLiveState(tx, m, o, now); e != nil {
+		return meetingParticipant{}, e
+	} else if state != "live" {
 		return meetingParticipant{}, meetingNotLiveError(state)
 	}
 	if ok, e := meetingMemberAdmitted(tx, a, m, o); e != nil {
@@ -1369,7 +1388,11 @@ func memberLiveParticipant(tx *gorm.DB, a *conversationScope, m ConnectMeeting, 
 	} else if !ok {
 		return meetingParticipant{}, meetingNotAdmittedError()
 	}
-	p := meetingParticipant{Kind: meetingPartMember, ID: a.UserID, Host: meetingIsHost(a, m)}
+	host, e := meetingIsHost(tx, a, m, o)
+	if e != nil {
+		return meetingParticipant{}, e
+	}
+	p := meetingParticipant{Kind: meetingPartMember, ID: a.UserID, Host: host}
 	names, e := memberNames(tx, map[string]bool{a.UserID: true})
 	if e != nil {
 		return p, e
@@ -1442,7 +1465,10 @@ func (s *Server) getMeetingLive(w http.ResponseWriter, r *http.Request) error {
 		}
 		now := time.Now().UTC()
 		p := meetingParticipant{Kind: meetingPartMember, ID: a.UserID}
-		state := meetingLiveState(m, o, now)
+		state, e := meetingLiveState(tx, m, o, now)
+		if e != nil {
+			return e
+		}
 		admitted := false
 		if state == "live" {
 			if admitted, e = meetingMemberAdmitted(tx, a, m, o); e != nil {
@@ -1465,7 +1491,11 @@ func (s *Server) getMeetingLive(w http.ResponseWriter, r *http.Request) error {
 		if out, e = s.loadMeetingLiveView(tx, m, o, a.Conversation, v, admitted, q, now); e != nil {
 			return e
 		}
-		out.CanHost = out.Live && meetingIsHost(a, m)
+		host, e := meetingIsHost(tx, a, m, o)
+		if e != nil {
+			return e
+		}
+		out.CanHost = out.Live && host
 		return nil
 	})
 	if e != nil {
@@ -1734,11 +1764,13 @@ func (s *Server) meetingLiveChanged(o ConnectMeetingOccurrence, event string, re
 
 // --- Guest handlers ----------------------------------------------------------------------
 
-func guestLiveParticipant(gc *guestContext, now time.Time) (meetingParticipant, error) {
+func guestLiveParticipant(tx *gorm.DB, gc *guestContext, now time.Time) (meetingParticipant, error) {
 	if gc.Guest.State != guestAdmitted {
 		return meetingParticipant{}, guestNotAdmitted()
 	}
-	if state := meetingLiveState(gc.Meeting, gc.Occurrence, now); state != "live" {
+	if state, e := meetingLiveState(tx, gc.Meeting, gc.Occurrence, now); e != nil {
+		return meetingParticipant{}, e
+	} else if state != "live" {
 		return meetingParticipant{}, meetingNotLiveError(state)
 	}
 	return meetingParticipant{Kind: meetingPartGuest, ID: gc.Guest.ID, Name: gc.Guest.DisplayName}, nil
@@ -1752,7 +1784,7 @@ func (s *Server) guestLiveWrite(r *http.Request, event string, fn func(*gorm.DB,
 	changed, swept := false, false
 	e := s.withMeetingGuestWrite(r, func(tx *gorm.DB, gc *guestContext) error {
 		now := time.Now().UTC()
-		p, e := guestLiveParticipant(gc, now)
+		p, e := guestLiveParticipant(tx, gc, now)
 		if e != nil {
 			return e
 		}
@@ -1899,7 +1931,7 @@ func (s *Server) guestSendMeetingReaction(w http.ResponseWriter, r *http.Request
 	var o ConnectMeetingOccurrence
 	e := s.withMeetingGuestRead(r, func(tx *gorm.DB, gc *guestContext) error {
 		var e error
-		p, e = guestLiveParticipant(gc, time.Now().UTC())
+		p, e = guestLiveParticipant(tx, gc, time.Now().UTC())
 		o = gc.Occurrence
 		return e
 	})

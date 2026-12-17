@@ -827,6 +827,10 @@ func (s *Server) startMeeting(w http.ResponseWriter, r *http.Request) error {
 		if now.Before(o.StartAt.Add(-meetingJoinLead)) || !now.Before(o.EndAt) {
 			return meetingNotOpenError()
 		}
+		// T039: an occurrence a host ended for everyone is not started again.
+		if e := meetingOccurrenceEndedForAll(tx, a.CompanyID, o.ID); e != nil {
+			return e
+		}
 		// T038: lobby admission before any call is started or joined; a
 		// caller who now waits gets 409 meeting_lobby_waiting after commit.
 		if admission, e = meetingStartAdmission(tx, a, current, o, now); e != nil || admission != nil {

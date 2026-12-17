@@ -36,6 +36,7 @@ func (g *realtimeGateway) dispatchDirtyUsers(ctx context.Context) {
 	g.mu.Unlock()
 	for company, users := range byCompany {
 		g.syncUsers(ctx, company, users)
+		g.deliverModerationNotices(ctx, company, users)
 	}
 }
 
@@ -50,6 +51,7 @@ func (g *realtimeGateway) detectUserChanges(ctx context.Context) {
 	g.mu.Unlock()
 	for company, users := range byCompany {
 		g.syncUsers(ctx, company, users)
+		g.deliverModerationNotices(ctx, company, users)
 	}
 }
 

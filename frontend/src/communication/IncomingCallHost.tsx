@@ -272,6 +272,19 @@ export default function IncomingCallHost({ company, userId }: { company: string;
             onClose={() => setConnection(undefined)}
             report={reportCall}
             moved={callMovedSource(company, userId)}
+            company={company}
+            // T039: a fresh token for this device when the server refuses the
+            // one in use (a host restricted the person after it was issued).
+            rejoin={() =>
+              communicationRequest<CallConnection>(company, `/calls/${encodeURIComponent(connection.value.call.id)}/token`, {
+                method: 'POST',
+                body: { deviceId: connection.value.deviceId, lifecycleReports: true },
+              }).catch((e: unknown) => {
+                // The call screen closes; the reason is announced here.
+                if (alive.current) setAnnouncement(e instanceof Error ? e.message : 'The call could not be joined again.');
+                throw e;
+              })
+            }
             renew={(id, body) =>
               communicationRequest<CallConnection>(company, `/calls/${encodeURIComponent(id)}/renew`, {
                 method: 'POST',

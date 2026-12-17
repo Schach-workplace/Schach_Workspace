@@ -20,8 +20,8 @@ import (
 //	                   admitted --remove--> removed  --request--> waiting
 //
 // Policy (connect_meeting_lobbies, defaults when no row exists):
-//   - The host (today the organizer; T039 adds co-hosts in isMeetingHost)
-//     never waits, is never refused for capacity and is not blocked by the
+//   - The host and the co-hosts of the occurrence (T039, isMeetingHost)
+//     never wait, is never refused for capacity and is not blocked by the
 //     lock.
 //   - lobby_mode "guests" (default): an invited member who was never turned
 //     away enters at once (still taking a seat); everyone else (room members
@@ -73,6 +73,9 @@ const (
 	admissionReject  = "reject"
 	admissionRemove  = "remove"
 	admissionLeave   = "leave"
+	// admissionReadmit (T039): a moderator lets someone they turned away
+	// (rejected or removed) back in at once; it clears the removal.
+	admissionReadmit = "readmit"
 
 	meetingCapacityDefault = 100
 	meetingCapacityMin     = 2
@@ -95,8 +98,11 @@ type ConnectMeetingLobby struct {
 	LockedAt       *time.Time `gorm:""`
 	LobbyMode      string     `gorm:"size:16;not null;default:'guests';check:connect_meeting_lobbies_lobby_mode_check,lobby_mode IN ('guests','everyone')"`
 	Capacity       int        `gorm:"not null;default:100;check:connect_meeting_lobbies_capacity_check,capacity BETWEEN 2 AND 150"`
-	Version        int64      `gorm:"not null"`
-	UpdatedAt      time.Time  `gorm:"not null"`
+	// BoundAt (T039, migration 94) is when CallID was bound: an adopted call
+	// may be older than its meeting, and its host is not "away" before it.
+	BoundAt   *time.Time `gorm:""`
+	Version   int64      `gorm:"not null"`
+	UpdatedAt time.Time  `gorm:"not null"`
 }
 
 func (ConnectMeetingLobby) TableName() string { return "connect_meeting_lobbies" }
@@ -241,21 +247,77 @@ func admissionStep(kind, from, action string) (string, string, error) {
 			return lobbyLeft, "withdrawn", nil
 		}
 		return "", "", notActive
+	case admissionReadmit:
+		if from == lobbyRemoved || from == lobbyRejected {
+			return lobbyAdmitted, "", nil
+		}
+		return "", "", &apiError{409, "lobby_not_removed", "This person was not turned away.", nil}
 	}
 	return "", "", invalid("Unknown lobby action.")
 }
 
 // --- Host, settings and seats -------------------------------------------------
 
-// isMeetingHost is the one definition of a meeting host for admission: the
-// organizer, with full access to the room and the right to host calls in it
-// (requireMeetingOrganizer). T039 adds co-hosts here.
-func isMeetingHost(a *conversationScope, m ConnectMeeting) bool {
-	return requireMeetingOrganizer(a, m) == nil
+// meetingRoleInOccurrence is a's current T039 role in occurrence o (host,
+// cohost, participant or none): the occurrence's host (the organizer unless
+// the role moved), a co-host under the current room epoch, never someone
+// removed from the occurrence, and only with full access and the right to
+// join calls in the room.
+func meetingRoleInOccurrence(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence) (string, error) {
+	c, e := readMeetingControl(tx, m, o)
+	if e != nil {
+		return meetingRoleNone, e
+	}
+	p, e := readParticipant(tx, m.CompanyID, o.ID, a.UserID, false)
+	if e != nil {
+		return meetingRoleNone, e
+	}
+	return meetingRoleOf(a, m, c, lapseCohost(p, a.Epoch)), nil
 }
 
-// meetingHostIDs are the people a lobby notice goes to.
-func meetingHostIDs(m ConnectMeeting) []string { return []string{m.OrganizerID} }
+// isMeetingHost is the one definition of a meeting host for admission and
+// the live meeting: a moderator of the occurrence (T039: its host or a
+// co-host; host and co-host are per occurrence).
+func isMeetingHost(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence) (bool, error) {
+	role, e := meetingRoleInOccurrence(tx, a, m, o)
+	return moderatorRole(role), e
+}
+
+// meetingHostIDs are the occurrence's moderators: the people a lobby notice
+// goes to and who enter without a lobby entry. A host removed from the
+// occurrence is none; a co-host counts under the room epoch of the role.
+func meetingHostIDs(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence) ([]string, error) {
+	c, e := readMeetingControl(tx, m, o)
+	if e != nil {
+		return nil, e
+	}
+	var rows []ConnectMeetingParticipant
+	if e := tx.Where("company_id=? AND occurrence_id=? AND principal_kind=? AND (role=? OR principal_id=?)", m.CompanyID, o.ID, principalMember, meetingRoleCohost, meetingHostOf(m, c)).Order("principal_id").Find(&rows).Error; e != nil {
+		return nil, e
+	}
+	host, out := meetingHostOf(m, c), []string{}
+	hostRemoved := false
+	for _, p := range rows {
+		if p.PrincipalID == host {
+			hostRemoved = p.Removed
+			continue
+		}
+		if p.Removed {
+			continue
+		}
+		role, _, e := memberRoleIn(tx, m, c, p.PrincipalID)
+		if e != nil {
+			return nil, e
+		}
+		if role == meetingRoleCohost {
+			out = append(out, p.PrincipalID)
+		}
+	}
+	if !hostRemoved {
+		out = append([]string{host}, out...)
+	}
+	return out, nil
+}
 
 func defaultMeetingLobby(m ConnectMeeting, o ConnectMeetingOccurrence) ConnectMeetingLobby {
 	return ConnectMeetingLobby{OccurrenceID: o.ID, CompanyID: o.CompanyID, MeetingID: m.ID, ConversationID: o.ConversationID, LobbyMode: lobbyModeGuests, Capacity: meetingCapacityDefault}
@@ -281,7 +343,7 @@ func saveMeetingLobby(tx *gorm.DB, l *ConnectMeetingLobby, now time.Time) error 
 		return tx.Create(l).Error
 	}
 	res := tx.Model(&ConnectMeetingLobby{}).Where("occurrence_id=? AND version=?", l.OccurrenceID, l.Version).Updates(map[string]any{
-		"call_id": l.CallID, "locked": l.Locked, "locked_by": l.LockedBy, "locked_at": l.LockedAt, "lobby_mode": l.LobbyMode, "capacity": l.Capacity, "version": l.Version + 1, "updated_at": now})
+		"call_id": l.CallID, "locked": l.Locked, "locked_by": l.LockedBy, "locked_at": l.LockedAt, "lobby_mode": l.LobbyMode, "capacity": l.Capacity, "bound_at": l.BoundAt, "version": l.Version + 1, "updated_at": now})
 	if res.Error != nil {
 		return res.Error
 	}
@@ -382,7 +444,11 @@ func meetingLobbyEntrants(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurre
 			}
 		}
 	}
-	for _, host := range meetingHostIDs(m) {
+	hosts, e := meetingHostIDs(tx, m, o)
+	if e != nil {
+		return nil, e
+	}
+	for _, host := range hosts {
 		out[host] = true
 	}
 	return out, nil
@@ -428,7 +494,14 @@ func requestMeetingEntry(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o 
 	if !a.can(roomCall) || a.previewOnly() {
 		return out, denied()
 	}
-	if isMeetingHost(a, m) {
+	// T039: an occurrence a host ended for everyone takes no request, not
+	// even its host's.
+	if e := meetingOccurrenceEndedForAll(tx, m.CompanyID, o.ID); e != nil {
+		return out, e
+	}
+	if host, e := isMeetingHost(tx, a, m, o); e != nil {
+		return out, e
+	} else if host {
 		out.Host = true
 		return out, nil
 	}
@@ -574,7 +647,11 @@ func endMemberMeetingGrants(tx *gorm.DB, l ConnectMeetingLobby, userID string) e
 // it like every other event) whose audience is only the host: a personal event
 // kind, so no one else's room reads or replay contain it either. The notice row ties it to the request at the version that waits.
 func appendLobbyNotice(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, kind, subjectID string, version int64, now time.Time) error {
-	event, e := appendCommunicationEventTo(tx, a, eventMeetingLobby, "", 0, "", meetingHostIDs(m)...)
+	hosts, e := meetingHostIDs(tx, m, o)
+	if e != nil {
+		return e
+	}
+	event, e := appendCommunicationEventTo(tx, a, eventMeetingLobby, "", 0, "", hosts...)
 	if e != nil {
 		return e
 	}
@@ -600,17 +677,18 @@ func meetingLobbyNoticeCurrent(tx *gorm.DB, companyID, eventID, userID string) (
 	if e := tx.Where("company_id=? AND id=?", companyID, n.MeetingID).Limit(1).Find(&m).Error; e != nil {
 		return target, false, e
 	}
-	host := false
-	for _, id := range meetingHostIDs(m) {
-		host = host || id == userID
-	}
-	if m.ID == "" || m.State != meetingScheduled || !host {
+	if m.ID == "" || m.State != meetingScheduled {
 		return target, false, nil
 	}
 	// A cancelled or removed occurrence (T036 cancel, series edit or split)
 	// has no lobby to open.
 	var o ConnectMeetingOccurrence
 	if e := tx.Where("company_id=? AND id=?", companyID, n.OccurrenceID).Limit(1).Find(&o).Error; e != nil || o.State != meetingScheduled {
+		return target, false, e
+	}
+	// T039: the occurrence's moderators now (after a transfer, the new host).
+	hosts, e := meetingHostIDs(tx, m, o)
+	if e != nil || !in(userID, hosts...) {
 		return target, false, e
 	}
 	switch n.SubjectKind {
@@ -692,7 +770,10 @@ func loadMeetingLobbyView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o
 	if e != nil {
 		return v, e
 	}
-	host := isMeetingHost(a, m)
+	host, e := isMeetingHost(tx, a, m, o)
+	if e != nil {
+		return v, e
+	}
 	v.Lobby = lobbySettingsView{OccurrenceID: o.ID, Locked: l.Locked, LockedAt: l.LockedAt, LobbyMode: l.LobbyMode, Capacity: l.Capacity, SeatsTaken: taken, Version: l.Version, CanManage: host}
 	v.You.CanRequest = a.can(roomCall) && !a.previewOnly()
 	var entries []ConnectMeetingLobbyEntry
@@ -895,21 +976,14 @@ func (s *Server) lockMeetingLobby(w http.ResponseWriter, r *http.Request) error 
 		if e != nil {
 			return e
 		}
-		if !isMeetingHost(a, current) {
+		if host, e := isMeetingHost(tx, a, current, o); e != nil {
+			return e
+		} else if !host {
 			return denied()
 		}
-		if l.Locked != *input.Locked {
-			l.Locked, l.LockedBy, l.LockedAt = *input.Locked, "", nil
-			action := "connect_meeting_unlocked"
-			if l.Locked {
-				l.LockedBy, l.LockedAt, action = a.UserID, &now, "connect_meeting_locked"
-			}
-			if e := saveMeetingLobby(tx, &l, now); e != nil {
-				return e
-			}
-			if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, action, map[string]any{"occurrenceId": o.ID, "locked": !l.Locked}, map[string]any{"occurrenceId": o.ID, "locked": l.Locked}); e != nil {
-				return e
-			}
+		if changed, e := setMeetingLock(tx, a, current, o, &l, *input.Locked, now); e != nil {
+			return e
+		} else if changed {
 			if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
 				return e
 			}
@@ -921,6 +995,24 @@ func (s *Server) lockMeetingLobby(w http.ResponseWriter, r *http.Request) error 
 		return e
 	}
 	return respond(w, 200, out)
+}
+
+// setMeetingLock is the one lock write (T038 POST /lobby/lock and the T039
+// moderation action "lock"): connect_meeting_lobbies.locked, under
+// lockAdmission, audited. It answers whether anything changed.
+func setMeetingLock(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, l *ConnectMeetingLobby, locked bool, now time.Time) (bool, error) {
+	if l.Locked == locked {
+		return false, nil
+	}
+	l.Locked, l.LockedBy, l.LockedAt = locked, "", nil
+	action := "connect_meeting_unlocked"
+	if l.Locked {
+		l.LockedBy, l.LockedAt, action = a.UserID, &now, "connect_meeting_locked"
+	}
+	if e := saveMeetingLobby(tx, l, now); e != nil {
+		return false, e
+	}
+	return true, connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+m.ID, action, map[string]any{"occurrenceId": o.ID, "locked": !l.Locked}, map[string]any{"occurrenceId": o.ID, "locked": l.Locked})
 }
 
 // meetingLobbySettings: POST /meetings/{mid}/lobby/settings {occurrenceId,
@@ -950,7 +1042,9 @@ func (s *Server) meetingLobbySettings(w http.ResponseWriter, r *http.Request) er
 		if e != nil {
 			return e
 		}
-		if !isMeetingHost(a, current) {
+		if host, e := isMeetingHost(tx, a, current, o); e != nil {
+			return e
+		} else if !host {
 			return denied()
 		}
 		if input.ExpectedVersion != nil && *input.ExpectedVersion != l.Version {
@@ -1009,19 +1103,23 @@ func findLobbySubject(tx *gorm.DB, a *conversationScope, meetingID, id string) (
 	return lobbySubject{}, "", missing()
 }
 
-// decideLobbySubject applies a host action (admit, reject, remove) to one
-// person in the lobby, in the caller's room transaction: the meeting, the
+// decideLobbySubject applies a moderator action (admit, reject, remove) to
+// one person in the lobby, in the caller's room transaction: the meeting, the
 // occurrence and then the person are locked (lockAdmission order), the one
 // state machine decides the transition, and an admission reserves its seat in
 // the same transaction. Guests keep their T037 audit and error codes. A
 // version is required except for remove (T037: remove may omit it).
+//
+// T039: the actor is a moderator of the subject's occurrence (its host or a
+// co-host), and the moderation target rules hold here too: nobody acts on
+// the host, only the host removes a co-host, and nobody removes themselves.
 func decideLobbySubject(tx *gorm.DB, a *conversationScope, meetingID, kind, id, action string, expected int64, now time.Time) (lobbySubject, error) {
 	current, e := lockMeeting(tx, a, meetingID)
 	if e != nil {
 		return lobbySubject{}, e
 	}
-	if e := requireMeetingOrganizer(a, current); e != nil {
-		return lobbySubject{}, e
+	if a.previewOnly() || !a.can(roomCall) {
+		return lobbySubject{}, denied()
 	}
 	subject, occurrenceID, e := findLobbySubject(tx, a, current.ID, id)
 	if e != nil {
@@ -1034,6 +1132,13 @@ func decideLobbySubject(tx *gorm.DB, a *conversationScope, meetingID, kind, id, 
 	if e := lockCommunicationRow(tx, "UPDATE").First(&o, "company_id=? AND meeting_id=? AND id=?", a.CompanyID, current.ID, occurrenceID).Error; e != nil {
 		return subject, e
 	}
+	role, e := meetingRoleInOccurrence(tx, a, current, o)
+	if e != nil {
+		return subject, e
+	}
+	if !moderatorRole(role) {
+		return subject, denied()
+	}
 	l, e := loadMeetingLobby(tx, current, o)
 	if e != nil {
 		return subject, e
@@ -1045,12 +1150,52 @@ func decideLobbySubject(tx *gorm.DB, a *conversationScope, meetingID, kind, id, 
 	if e := lockCommunicationRow(tx, "UPDATE").First(&entry, "id=?", entry.ID).Error; e != nil {
 		return subject, e
 	}
+	if e := lobbyTargetAllowed(tx, a, current, o, role, entry.UserID, action); e != nil {
+		return subject, e
+	}
 	if (expected != 0 || action != admissionRemove) && expected != entry.Version {
 		return subject, conflict()
 	}
+	subject.Member, e = decideMemberEntryLocked(tx, a, current, o, l, entry, action, now)
+	return subject, e
+}
+
+// lobbyTargetAllowed applies T039's target rules to a moderator's lobby
+// decision about a member.
+func lobbyTargetAllowed(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, role, userID, action string) error {
+	if action != admissionRemove && action != admissionReject {
+		return nil
+	}
+	if userID == a.UserID {
+		return invalid("Choose someone else.")
+	}
+	c, e := readMeetingControl(tx, m, o)
+	if e != nil {
+		return e
+	}
+	target, _, e := memberRoleIn(tx, m, c, userID)
+	if e != nil {
+		return e
+	}
+	if target == meetingRoleHost {
+		return moderationDenied("target_is_host", "Nobody can do this to the host.")
+	}
+	if target == meetingRoleCohost && role != meetingRoleHost {
+		return moderationDenied("host_only", "Only the host can remove a co-host.")
+	}
+	return nil
+}
+
+// decideMemberEntryLocked moves a member's locked lobby entry through the
+// state machine for a moderator (the caller checked the authority, the
+// target rules and the version, and holds lockAdmission): seats, grants,
+// hands, host notices, the audit and the room event. Removal is one state
+// with T039: a removed member is marked removed in the occurrence's
+// moderation row too (no role, no call grant), and any admission clears it.
+func decideMemberEntryLocked(tx *gorm.DB, a *conversationScope, current ConnectMeeting, o ConnectMeetingOccurrence, l ConnectMeetingLobby, entry ConnectMeetingLobbyEntry, action string, now time.Time) (ConnectMeetingLobbyEntry, error) {
 	to, reason, e := admissionStep(lobbyMember, entry.State, action)
 	if e != nil {
-		return subject, e
+		return entry, e
 	}
 	before := entry.State
 	changes := map[string]any{"state": to, "end_reason": reason, "decided_by": a.UserID, "decided_at": now}
@@ -1062,44 +1207,56 @@ func decideLobbySubject(tx *gorm.DB, a *conversationScope, meetingID, kind, id, 
 	}
 	if to == lobbyAdmitted {
 		if current.State != meetingScheduled || o.State != meetingScheduled {
-			return subject, meetingCancelledError()
+			return entry, meetingCancelledError()
 		}
 		if !now.Before(o.EndAt.Add(meetingGuestOverrun)) {
-			return subject, meetingEndedError()
+			return entry, meetingEndedError()
+		}
+		if e := meetingOccurrenceEndedForAll(tx, a.CompanyID, o.ID); e != nil {
+			return entry, e
 		}
 		scope, e := conversationAccess(tx, entry.UserID, a.CompanyID, o.ConversationID)
 		var refused *apiError
 		if e != nil && !errors.As(e, &refused) {
-			return subject, e
+			return entry, e
 		}
 		if e != nil || !scope.can(roomCall) || scope.previewOnly() {
-			return subject, &apiError{409, "lobby_entry_ended", "This person can no longer join calls in this room.", nil}
+			return entry, &apiError{409, "lobby_entry_ended", "This person can no longer join calls in this room.", nil}
 		}
 		if e := reserveMeetingSeat(tx, l); e != nil {
-			return subject, e
+			return entry, e
 		}
 		changes["admitted_at"] = now
 	}
 	if e := updateLobbyEntry(tx, &entry, changes); e != nil {
-		return subject, e
+		return entry, e
 	}
 	if to != lobbyAdmitted {
 		if e := endMemberMeetingGrants(tx, l, entry.UserID); e != nil {
-			return subject, e
+			return entry, e
 		}
 		if e := lowerMemberHandLocked(tx, o, entry.UserID, "member_"+to, now); e != nil {
-			return subject, e
+			return entry, e
 		}
 	}
-	subject.Member = entry
+	switch to {
+	case lobbyRemoved:
+		if e := markMeetingRemoved(tx, a, current, o, entry.UserID, now); e != nil {
+			return entry, e
+		}
+	case lobbyAdmitted:
+		if e := clearMeetingRemoved(tx, a.CompanyID, o.ID, entry.UserID, now); e != nil {
+			return entry, e
+		}
+	}
 	if e := deleteLobbyNotices(tx, a.CompanyID, entry.ID); e != nil {
-		return subject, e
+		return entry, e
 	}
 	audit := map[string]string{lobbyAdmitted: "connect_meeting_lobby_admitted", lobbyRejected: "connect_meeting_lobby_rejected", lobbyRemoved: "connect_meeting_lobby_removed"}[to]
-	if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, audit, map[string]any{"entryId": entry.ID, "userId": entry.UserID, "state": before}, map[string]any{"entryId": entry.ID, "userId": entry.UserID, "occurrenceId": o.ID, "state": to, "reason": reason}); e != nil {
-		return subject, e
+	if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, audit, map[string]any{"entryId": entry.ID, "userId": entry.UserID, "state": before}, map[string]any{"entryId": entry.ID, "userId": entry.UserID, "occurrenceId": o.ID, "state": to, "reason": reason, "action": action}); e != nil {
+		return entry, e
 	}
-	return subject, appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0)
+	return entry, appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0)
 }
 
 // decideGuest is decideLobbySubject for a T037 guest (the admit and remove
@@ -1118,6 +1275,9 @@ func decideGuest(tx *gorm.DB, a *conversationScope, current ConnectMeeting, o Co
 	}
 	before := g.State
 	if to == guestAdmitted {
+		if e := meetingOccurrenceEndedForAll(tx, a.CompanyID, o.ID); e != nil {
+			return subject, e
+		}
 		gc, e := loadGuestContext(tx, g)
 		if e != nil {
 			return subject, e
@@ -1158,7 +1318,8 @@ func decideGuest(tx *gorm.DB, a *conversationScope, current ConnectMeeting, o Co
 }
 
 // decideMeetingLobby: POST /meetings/{mid}/lobby/{eid}/admit|reject|remove
-// {expectedVersion}. Host only; eid is a member entry or a guest.
+// {expectedVersion}. A moderator of the occurrence (T039: host or co-host,
+// within the target rules); eid is a member entry or a guest.
 func (s *Server) decideMeetingLobby(action string) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		m, e := s.meetingScope(r)

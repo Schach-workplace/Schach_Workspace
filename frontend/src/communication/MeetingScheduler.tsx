@@ -16,6 +16,7 @@ import { MemberMeetingLivePanel } from './MemberMeetingLivePanel';
 import { MeetingLobbyPanel } from './MeetingLobbyPanel';
 import { MeetingPrejoin } from './MeetingPrejoin';
 import type { PrejoinDevices } from '../../../shared/communication/meetingLobby';
+import { MeetingModerationPanel } from './MeetingModerationPanel';
 import {
   MEETING_REMINDER_CHOICES,
   MEETING_WEEKDAYS,
@@ -147,7 +148,8 @@ export function MeetingAgenda({
   names: (id: string) => string;
   onChanged: () => void;
   onOpenRoom: (conversationId: string) => void;
-  /** T040: the signed-in member (realtime reactions in the meeting chat). */
+  /** T040/T039: the signed-in member (realtime reactions in the meeting
+   * chat; their own moderation frames and actions). */
   userId?: string;
   now?: () => number;
   /** T038: the prejoin device seam (web getUserMedia by default; tests inject one). */
@@ -164,6 +166,8 @@ export function MeetingAgenda({
   // lobby is open.
   const [joining, setJoining] = useState<MeetingOccurrence | null>(null);
   const [lobbyFor, setLobbyFor] = useState<MeetingOccurrence | null>(null);
+  // T039: the occurrence whose host controls are open.
+  const [controlsFor, setControlsFor] = useState<MeetingOccurrence | null>(null);
   async function act(key: string, run: () => Promise<unknown>, after?: (result: unknown) => void) {
     setBusy(key);
     setNotice(null);
@@ -261,6 +265,14 @@ export function MeetingAgenda({
                     onClick={() => setLiveFor(o)}
                   >
                     Meeting chat
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="workspace"
+                    className="button button-secondary"
+                    onClick={() => setControlsFor(o)}
+                  >
+                    People &amp; controls
                   </Button>
                   {(o.canManage || o.canManageOccurrence) && (
                     <>
@@ -376,6 +388,11 @@ export function MeetingAgenda({
             occurrenceId={guestsFor.id}
             canManage={!!guestsFor.canManage}
           />
+        </Modal>
+      )}
+      {controlsFor && (
+        <Modal open title={`People & controls · ${controlsFor.title ?? 'Meeting'}`} onClose={() => setControlsFor(null)}>
+          <MeetingModerationPanel company={company} meetingId={controlsFor.meetingId} occurrenceId={controlsFor.id} userId={userId} />
         </Modal>
       )}
     </div>

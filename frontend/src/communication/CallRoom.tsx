@@ -45,6 +45,8 @@ import {
   type NativeCallBridge,
 } from '../../../shared/communication/callReconnect';
 import { webCallBridge } from './callBridge';
+import { createRejoinBudget, disconnectMayRejoin, parseCallMeeting, tokenMayPublish } from '../../../shared/communication/callPermissions';
+import { CallModerationBar } from './CallModerationBar';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -82,6 +84,8 @@ export interface CallConnection {
   prejoin?: { audioOnly: boolean; warning: string };
   /** T032: the sources the grant may publish (absent from older servers). */
   publish?: unknown;
+  /** T039: the call's meeting and what the token may publish (parseCallMeeting). */
+  meeting?: unknown;
 }
 
 /**
@@ -209,6 +213,8 @@ export default function CallRoom({
   renew,
   bridge,
   moved,
+  company,
+  rejoin,
 }: {
   connection: CallConnection;
   name: string;
@@ -223,6 +229,14 @@ export default function CallRoom({
   bridge?: NativeCallBridge;
   /** T033: this user's realtime call_moved frames (a handoff to another device). */
   moved?: CallMovedSource;
+  /** T039: the company, for the in-call moderation bar of a meeting call. */
+  company?: string;
+  /**
+   * T039: a fresh token for this call when the server no longer accepts the
+   * one in use (a host restricted the person after it was issued). Meeting
+   * calls only; it replaces the grant like a T033 renewal does.
+   */
+  rejoin?: () => Promise<CallConnection>;
 }) {
   // T028: one reporter per reservation; leaving (any way) is reported once.
   // The report callback may be a new function on every parent render; the
@@ -248,8 +262,12 @@ export default function CallRoom({
   );
   // T033: the grant the room connects with; a renewal replaces it while the
   // reservation, reporter and sequence stay the same.
-  const [renewed, setRenewed] = useState<{ of: CallConnection; token: string; url: string; rtc?: unknown; publish?: unknown; microphone: boolean; camera: boolean } | null>(null);
+  const [renewed, setRenewed] = useState<{ of: CallConnection; token: string; url: string; rtc?: unknown; publish?: unknown; meeting?: unknown; microphone: boolean; camera: boolean } | null>(null);
   const grant = renewed?.of === connection ? renewed : { ...connection, microphone: true, camera: false };
+  // T039: one moderated list (the server narrows both the same way): what the
+  // grant may publish now, and the meeting the call belongs to.
+  const sources = grantPublishSources(grant);
+  const meeting = parseCallMeeting(grant.meeting ?? connection.meeting);
   const mediaIntent = useRef(initialCallMediaIntent()).current;
   const pushToTalkOn = useRef(false);
   const onPushToTalk = useCallback((enabled: boolean) => {
@@ -300,6 +318,7 @@ export default function CallRoom({
           url: next.url,
           rtc: next.rtc ?? connection.rtc,
           publish: next.publish ?? connection.publish,
+          meeting: next.meeting ?? connection.meeting,
           microphone: mediaIntent.microphone && !pushToTalkOn.current,
           camera: mediaIntent.camera,
         });
@@ -356,6 +375,45 @@ export default function CallRoom({
     window.addEventListener('pagehide', gone);
     return () => window.removeEventListener('pagehide', gone);
   }, [reporter]);
+  // T039: joining again with a fresh token when the server no longer accepts
+  // the one in use. One mechanism with the T033 renewal: the fresh grant
+  // replaces the current one (same reservation, reporter and sequence); a few
+  // times a minute at most; errors are not shown while it is under way.
+  const rejoinRef = useRef(rejoin);
+  rejoinRef.current = rejoin;
+  const rejoinBudget = useRef(createRejoinBudget()).current;
+  const rejoiningRef = useRef(false);
+  const mayRejoin = () => !!rejoinRef.current && !!meeting && !closing.current;
+  const tryRejoin = (reason?: number) => {
+    if (!mayRejoin() || !disconnectMayRejoin(reason) || !rejoinBudget.take()) return false;
+    rejoiningRef.current = true;
+    awaitGrant(true);
+    setConnected(false);
+    rejoinRef.current!()
+      .then((next) => {
+        if (closing.current) return;
+        setRenewed({
+          of: connection,
+          token: next.token,
+          url: next.url,
+          rtc: next.rtc ?? connection.rtc,
+          publish: next.publish ?? connection.publish,
+          meeting: next.meeting ?? connection.meeting,
+          microphone: mediaIntent.microphone && !pushToTalkOn.current,
+          camera: mediaIntent.camera,
+        });
+        awaitGrant(false);
+      })
+      .catch((e: unknown) => {
+        rejoiningRef.current = false;
+        awaitGrant(false);
+        if (closing.current) return;
+        setError(e instanceof Error ? e.message : 'The call could not be joined again.');
+        leave('disconnected');
+        onDisconnected?.();
+      });
+    return true;
+  };
   const leave = (reason: 'user_left' | 'disconnected') => {
     closing.current = true;
     reconnectorRef.current?.dispose();
@@ -448,16 +506,19 @@ export default function CallRoom({
         // A failed join disconnects the room (T029, QA-029-02); the
         // explanation stays on screen until Leave. So does a handoff (T033).
         connect={!failed && !reconnectEnd && !awaitingGrant}
-        audio={grant.microphone}
+        // T039: never a source the token may not publish (a muted person
+        // joins muted, and LiveKit would refuse the track anyway).
+        audio={grant.microphone && tokenMayPublish(sources, 'microphone')}
         // Audio first (T029.03): the camera is published by CallMediaMonitor
         // once the microphone is up. A renewal restores a camera that was on.
-        video={grant.camera}
+        video={grant.camera && tokenMayPublish(sources, 'camera')}
         options={media.options}
         connectOptions={media.connectOptions}
         data-lk-theme="default"
         className="connect-call-room"
         onConnected={() => {
           setConnected(true);
+          rejoiningRef.current = false;
           everConnected.current = true;
           setRenewing(false);
           reconnectorRef.current?.connected();
@@ -472,12 +533,18 @@ export default function CallRoom({
             awaitGrant(true);
             return;
           }
+          // T039: a token the server no longer accepts: join again, before
+          // leaving.
+          if (tryRejoin(reason)) return;
           leave('disconnected');
           onDisconnected?.();
         }}
         onError={(e) => {
           // T033: a renewed grant that cannot connect is the same drop.
           if (awaitingRef.current) return;
+          // T039: no failed-join screen while joining again, nor for a token
+          // the server refused as outdated (the disconnect rejoins).
+          if (rejoiningRef.current || (mayRejoin() && /call_token_outdated/.test(e.message))) return;
           const reconnector = reconnectorRef.current;
           // A microphone or camera that cannot be opened is not a failed join.
           if (reconnector?.state === 'rejoining' && !isLocalMediaError(e)) {
@@ -490,7 +557,8 @@ export default function CallRoom({
       >
         <CallMediaMonitor
           kind={connection.call.kind}
-          audioOnly={!!connection.prejoin?.audioOnly}
+          // T039: a camera the grant may not publish is never switched on.
+          audioOnly={!!connection.prejoin?.audioOnly || !tokenMayPublish(sources, 'camera')}
           rtc={firstMedia.rtc}
           reporter={reporter}
           onState={setMediaState}
@@ -500,6 +568,10 @@ export default function CallRoom({
         {reporter && <LifecycleEvents reporter={reporter} />}
         <MediaIntent intent={mediaIntent} />
         <RemoteCount onChange={onRemote} />
+        {/* T039: the person's own moderation state and "Unmute me". */}
+        {company && meeting && (
+          <CallModerationBar company={company} userId={userId} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} />
+        )}
         {video ? (
           // T032.03: speaker/gallery layouts with pin and share recovery.
           <CallStage />
@@ -560,4 +632,15 @@ export default function CallRoom({
       </footer>
     </Modal>
   );
+}
+
+/**
+ * T039: what a grant may publish: the T032 list, or the meeting's list from
+ * a server that sends only that (both are the same moderated list). Absent
+ * from older servers: everything the call kind allows.
+ */
+function grantPublishSources(grant: { publish?: unknown; meeting?: unknown }): string[] | undefined {
+  const listed = (grant.publish as { sources?: unknown } | undefined)?.sources;
+  if (Array.isArray(listed)) return listed.filter((source): source is string => typeof source === 'string');
+  return parseCallMeeting(grant.meeting)?.publishSources;
 }

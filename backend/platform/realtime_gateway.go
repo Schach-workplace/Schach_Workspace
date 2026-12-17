@@ -57,7 +57,7 @@ const (
 
 // realtimeV2FrameTypes mirrors REALTIME_V2_FRAME_TYPES in
 // shared/communication/events.ts (TestRealtimeFrameTypesMatchSharedRegistry).
-var realtimeV2FrameTypes = []string{"hello", "subscribe", "unsubscribe", "subscribed", "ready", "hint", "refetch_required", "revoked", "ping", "pong", "error", "sync", "presence", "presence_subscribe", "typing", "meeting_live", "call_moved"}
+var realtimeV2FrameTypes = []string{"hello", "subscribe", "unsubscribe", "subscribed", "ready", "hint", "refetch_required", "revoked", "ping", "pong", "error", "sync", "presence", "presence_subscribe", "typing", "meeting_live", "call_moved", "moderation"}
 
 var (
 	frameRefetchAll = []byte(`{"v":2,"type":"refetch_required"}`)
@@ -280,6 +280,9 @@ type gatewayConn struct {
 	readRevision, receiptRevision int64
 	syncSentAt                    time.Time
 	syncScheduled                 bool
+	// moderationRevision is the newest T039 moderation notice this socket
+	// was given (meeting_moderation_realtime.go). Guarded by realtimeGateway.mu.
+	moderationRevision int64
 	// T025 presence: this device's reported state, the people it watches
 	// (validated) and coalescing of presence frames. Guarded by
 	// realtimeGateway.mu. revoked: closed by a revocation (no grace).
