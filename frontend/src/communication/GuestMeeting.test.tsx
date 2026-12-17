@@ -4,7 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-type GuestRoomProps = { children: unknown; token: string; audio: boolean; video: boolean; onDisconnected: (reason?: number) => void; onError: (e: Error) => void };
+type GuestRoomProps = { children: unknown; token: string; audio: boolean; video: boolean; onConnected: () => void; onDisconnected: (reason?: number) => void; onError: (e: Error) => void };
 const room = vi.hoisted(() => ({
   props: undefined as unknown as GuestRoomProps,
   permissions: { canPublish: true, canPublishSources: [1, 2] },
@@ -14,13 +14,13 @@ vi.mock('@livekit/components-react', () => ({
   LiveKitRoom: (props: GuestRoomProps) => {
     room.props = props;
     return (
-      <div data-testid="livekit" data-token={props.token}>
+      <div data-testid="livekit" data-token={props.token} data-audio={String(props.audio)}>
         {props.children as never}
       </div>
     );
   },
   useLocalParticipantPermissions: () => room.permissions,
-  useLocalParticipant: () => ({ localParticipant: { setMicrophoneEnabled: room.microphone, setCameraEnabled: async () => {} } }),
+  useLocalParticipant: () => ({ isMicrophoneEnabled: false, isCameraEnabled: true, localParticipant: { setMicrophoneEnabled: room.microphone, setCameraEnabled: async () => {} } }),
   GridLayout: () => null,
   VideoTrack: () => null,
   useTracks: () => [],
@@ -219,4 +219,52 @@ it('T039: joins again by itself when a host muted the guest after the token was 
   act(() => room.props.onDisconnected(undefined));
   expect(await screen.findByText(/The host ended this meeting/)).toBeTruthy();
   expect(screen.queryByTestId('livekit')).toBeNull();
+});
+
+// T042: the guest goes where the host puts it, with its microphone as it was,
+// and never asks for a room it was not given.
+it('follows the host into a breakout room and back', async () => {
+  const MAIN = { open: false, place: 'main', roomId: '', roomName: '', generation: 0, closesAt: null, serverTime: '2027-01-01T10:00:00Z', announcements: [] };
+  let breakout: Record<string, unknown> = MAIN;
+  let moving = 1;
+  answer = (url) => {
+    if (url.endsWith('/redeem') || url.endsWith('/session')) return json({ ...sessionBody('admitted', true), breakout });
+    const call = { id: 'c', kind: 'audio', state: 'active', version: 1 };
+    if (url.endsWith('/breakouts/token')) {
+      if (moving-- > 0) return json({ error: { code: 'breakout_moving', message: 'One moment.' } }, 409);
+      return json({ token: 'room-jwt', url: 'wss://x/room', expiresAt: '', call });
+    }
+    if (url.endsWith('/call/token')) return json({ token: 'main-jwt', url: 'wss://x/main', expiresAt: '', call });
+    return json({}, 404);
+  };
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to the lobby' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Join call' }));
+  expect((await screen.findByTestId('livekit')).getAttribute('data-token')).toBe('main-jwt');
+  expect(calls.find((c) => c.url.endsWith('/call/token'))?.body).toEqual({ breakouts: true });
+  expect(screen.getByTestId('livekit').getAttribute('data-audio')).toBe('true');
+  act(() => room.props.onConnected()); // Reports the muted microphone.
+  breakout = { ...MAIN, open: true, place: 'room', roomId: 'r1', roomName: 'Suppliers', generation: 3, announcements: [{ id: 'n', text: 'Two minutes left', authorName: 'Hana' }] };
+  for (let i = 0; i < 4; i++)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1050);
+    });
+  await waitFor(() => expect(screen.getByTestId('livekit').getAttribute('data-token')).toBe('room-jwt'));
+  expect(calls.filter((c) => c.url.endsWith('/breakouts/token')).map((c) => c.body)).toEqual([
+    { roomId: 'r1', generation: 3 },
+    { roomId: 'r1', generation: 3 },
+  ]);
+  expect(screen.getByTestId('livekit').getAttribute('data-audio')).toBe('false');
+  expect(screen.getByText('Breakout room: Suppliers')).toBeTruthy();
+  expect(screen.getByText(/Two minutes left/)).toBeTruthy();
+  // The rooms close: the old transport ends and the guest is back in main.
+  breakout = MAIN;
+  act(() => room.props.onDisconnected(4)); // Removed from the room.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1100);
+  });
+  await waitFor(() => expect(screen.getByTestId('livekit').getAttribute('data-token')).toBe('main-jwt'));
+  expect(screen.queryByText(/Breakout room:/)).toBeNull();
 });

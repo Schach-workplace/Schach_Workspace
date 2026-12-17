@@ -605,14 +605,22 @@ func recordingStageListener(tx *gorm.DB, companyID, callID, userID string) (bool
 // job expires it by the same rule unless a hold keeps it; a hold keeps the
 // bytes but grants no playback.
 func recordingExpiry(tx *gorm.DB, rec ConnectCallRecording) (*time.Time, error) {
-	if rec.ReadyAt == nil || rec.ExpiresAt == nil {
-		return rec.ExpiresAt, nil
+	return recordingClassExpiry(tx, rec.CompanyID, rec.ConversationID, rec.ReadyAt, rec.ExpiresAt)
+}
+
+// recordingClassExpiry is when content of the recordings class (recordings,
+// T045 transcripts) that started its retention at start stops being
+// readable: start plus the room's CURRENT recording retention (T051 policy),
+// never later than stamp (the deployment ceiling written at start).
+func recordingClassExpiry(tx *gorm.DB, companyID, conversationID string, start, stamp *time.Time) (*time.Time, error) {
+	if start == nil || stamp == nil {
+		return stamp, nil
 	}
-	company, e := companyPolicy(tx, rec.CompanyID)
+	company, e := companyPolicy(tx, companyID)
 	if e != nil {
 		return nil, e
 	}
-	room, e := roomPolicy(tx, rec.CompanyID, rec.ConversationID)
+	room, e := roomPolicy(tx, companyID, conversationID)
 	if e != nil {
 		return nil, e
 	}
@@ -621,12 +629,12 @@ func recordingExpiry(tx *gorm.DB, rec ConnectCallRecording) (*time.Time, error) 
 		days = company.RecordingRetentionDays
 	}
 	if days == nil {
-		return rec.ExpiresAt, nil
+		return stamp, nil
 	}
-	if at := rec.ReadyAt.UTC().AddDate(0, 0, *days); at.Before(*rec.ExpiresAt) {
+	if at := start.UTC().AddDate(0, 0, *days); at.Before(*stamp) {
 		return &at, nil
 	}
-	return rec.ExpiresAt, nil
+	return stamp, nil
 }
 
 // withRecordingExpiry replaces the stamped expiry of rec by recordingExpiry.

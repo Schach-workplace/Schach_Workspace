@@ -101,6 +101,16 @@ var OnlineConstraints = []OnlineConstraint{
 	// voice rooms and calls tables.
 	{95, "communication_voice_rooms", "communication_voice_rooms_stage_check"},
 	{95, "communication_calls", "communication_calls_stage_check"},
+	// T045 captions (migration 98): new, empty tables; the checks and the
+	// links to existing tables are added NOT VALID, so the migration holds
+	// only brief locks on them.
+	{98, "connect_caption_sessions", "connect_caption_sessions_state_check"},
+	{98, "connect_caption_sessions", "connect_caption_sessions_room_fkey"},
+	{98, "connect_caption_sessions", "connect_caption_sessions_call_fkey"},
+	{98, "connect_caption_sessions", "connect_caption_sessions_host_fkey"},
+	{98, "connect_caption_consents", "connect_caption_consents_member_fkey"},
+	{98, "connect_caption_segments", "connect_caption_segments_speaker_fkey"},
+	{98, "connect_caption_settings", "connect_caption_settings_company_fkey"},
 	// T051 admin policy (migration 99). It also replaces the job check of
 	// communication_job_failures again (same name as the 81 entry) by a format
 	// check, NOT VALID; ApplyOnline validates whichever is in place.

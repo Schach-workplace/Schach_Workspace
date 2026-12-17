@@ -1088,8 +1088,8 @@ it("reports app_closed when the call is cleared elsewhere and nothing after endi
   await render(createElement(ActiveCall));
   await press("End call for everyone");
   await act(async () => { await vi.advanceTimersByTimeAsync(10); });
-  // T044: the call screen also reads the recording status when it opens.
-  expect(env.requests.map((r) => r.path).filter((path) => !path.endsWith("/recording"))).toEqual(["/companies/c/calls/call-8/end"]);
+  // T044: the call screen also reads the recording and captions (T045) status when it opens.
+  expect(env.requests.map((r) => r.path).filter((path) => !/\/(recording|captions)$/.test(path))).toEqual(["/companies/c/calls/call-8/end"]);
 });
 
 it("sends no reports for a connection without a reservation (older server)", async () => {
@@ -1160,10 +1160,11 @@ it("ends the join cleanly on a 403 or 404 from /token without the generation-bou
     };
     const join = connectNativeCall("c", "device-7", "call-1", "audio", check, () => true);
     await expect(join).rejects.toMatchObject({ status });
-    // Only the contextual call request ran (the mock records both kinds in
-    // env.requests; callRequests only the contextual ones).
-    expect(env.requests.length - before).toBe(1);
-    expect(callRequests.slice(calls)).toEqual(["/companies/c/calls/call-1/token"]);
+    // Only contextual call requests ran (the mock records both kinds in
+    // env.requests; callRequests only the contextual ones): the place read
+    // (T042) and /token.
+    expect(env.requests.length - before).toBe(2);
+    expect(callRequests.slice(calls)).toEqual(["/companies/c/calls/call-1/breakouts", "/companies/c/calls/call-1/token"]);
     expect(start).not.toHaveBeenCalled();
     expect(stop).toHaveBeenCalledTimes(1);
     stop.mockRestore();

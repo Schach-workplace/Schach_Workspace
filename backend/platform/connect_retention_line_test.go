@@ -63,7 +63,7 @@ func TestRetentionRegistryCoversTheLine(t *testing.T) {
 			t.Fatalf("source %s is incomplete", src.Kind)
 		}
 	}
-	for _, kind := range []string{"messages", "files", "meeting_chat", "meeting_polls", "meeting_hands", "guest_names", "webinars", "recordings", "board_exports", "workflow_runs"} {
+	for _, kind := range []string{"messages", "files", "meeting_chat", "meeting_polls", "meeting_hands", "guest_names", "webinars", "recordings", "transcripts", "board_exports", "workflow_runs"} {
 		if seen[kind] != 1 {
 			t.Errorf("%s registered %d times", kind, seen[kind])
 		}
@@ -75,7 +75,7 @@ func TestRetentionRegistryCoversTheLine(t *testing.T) {
 	for _, src := range s.retentionKinds() {
 		kinds[src.Kind] = true
 	}
-	for _, kind := range []string{"meeting_chat", "guest_names", "webinars", "recordings", "board_exports", "workflow_runs"} {
+	for _, kind := range []string{"meeting_chat", "guest_names", "webinars", "recordings", "transcripts", "board_exports", "workflow_runs"} {
 		if !kinds[kind] {
 			t.Errorf("no hold can name %s", kind)
 		}
@@ -335,5 +335,85 @@ func TestGuestLinksFollowCompanyPolicy(t *testing.T) {
 		if state := raw.(map[string]any)["state"]; state != "expired" && state != "revoked" {
 			t.Fatalf("a link stays active with guests off: %v", raw)
 		}
+	}
+}
+
+// T045: transcripts follow the recording retention through the registry. A
+// hold on transcripts (or recordings) keeps the session, its segments and
+// their revisions; released, expiry deletes them, fires the T046 change hook
+// and audits. The policy applies at read time.
+func TestTranscriptRetentionHoldAndHook(t *testing.T) {
+	f := newCaptionFixture(t)
+	id, rows := f.captioned()
+	financeOK(t, f.s, "POST", f.root+"/transcripts/"+id+"/segments/"+rows[1].ID+"/corrections", map[string]any{"revision": 1, "text": "Corrected line"}, f.memberC)
+	revisions := func() int64 {
+		return countRows(t, f.s.db, &ConnectCaptionRevision{}, "segment_id IN (?)", f.s.db.Model(&ConnectCaptionSegment{}).Select("id").Where("session_id=?", id))
+	}
+	before, segments := revisions(), len(f.segments(id))
+	row := f.session(id)
+	if before == 0 || segments == 0 || row.EndedAt == nil {
+		t.Fatalf("fixture: %d revisions, %d segments", before, segments)
+	}
+	if e := f.s.db.Create(&ConnectRoomPolicy{CompanyID: f.cid, ConversationID: row.ConversationID, RecordingRetentionDays: policyInt(7), Version: 1, UpdatedBy: f.owner, UpdatedAt: time.Now().UTC()}).Error; e != nil {
+		t.Fatal(e)
+	}
+	if got, e := withTranscriptExpiry(f.s.db, row); e != nil || !got.ExpiresAt.Equal(row.EndedAt.AddDate(0, 0, 7)) {
+		t.Fatalf("transcript expiry must follow the current policy: %v %v", got.ExpiresAt, e)
+	}
+	changes := recordTranscriptChanges(t)
+	due := row.EndedAt.AddDate(0, 0, 8)
+	for _, kind := range []string{"transcripts", "recordings"} {
+		hold := holdOn(t, f.s, f.cid, row.ConversationID, kind, "")
+		if n, e := runRetentionKinds(t, f.s, due, "transcripts"); e != nil || n != 0 {
+			t.Fatalf("a transcript held by %s expired: %d %v", kind, n, e)
+		}
+		if f.session(id).State != captionEnded || len(f.segments(id)) != segments || revisions() != before || len(*changes) != 0 {
+			t.Fatalf("held by %s: text lost", kind)
+		}
+		releaseHold(t, f.s, hold)
+	}
+	if n, e := runRetentionKinds(t, f.s, due, "transcripts"); e != nil || n != 1 {
+		t.Fatal(n, e)
+	}
+	if f.session(id).State != captionExpired || len(f.segments(id)) != 0 || revisions() != 0 {
+		t.Fatal("expired transcript text kept")
+	}
+	if len(*changes) != 1 || (*changes)[0] != transcriptExpired+":" {
+		t.Fatalf("change hook %v", *changes)
+	}
+	if len(connectAudits(t, f.s, f.cid, "connect_call_transcript_deleted")) != 1 {
+		t.Fatal("expiry not audited")
+	}
+}
+
+// T042: breakout announcements (host text) are pruned after 7 days unless a
+// hold on the room's meeting chat keeps them.
+func TestBreakoutAnnouncementPruneHonoursHolds(t *testing.T) {
+	f := newGuestFixture(t)
+	s, cid := f.s, f.cid
+	room := Conversation{ID: f.room}
+	now := time.Now().UTC()
+	set := ConnectBreakoutSet{ID: newID("bks"), OccurrenceID: f.occurrence, CompanyID: cid, MeetingID: f.meeting, ConversationID: f.room, State: "planned", Version: 1, CreatedBy: f.owner, CreatedAt: now, UpdatedAt: now}
+	if e := s.db.Create(&set).Error; e != nil {
+		t.Fatal(e)
+	}
+	old := time.Now().UTC().AddDate(0, 0, -8)
+	note := ConnectBreakoutAnnouncement{ID: newID("bka"), CompanyID: cid, SetID: set.ID, AuthorID: f.owner, RetryKey: "r", Text: "Back in five", CreatedAt: old}
+	if e := s.db.Create(&note).Error; e != nil {
+		t.Fatal(e)
+	}
+	hold := holdOn(t, s, cid, room.ID, "meeting_chat", "")
+	if _, e := s.pruneMeetingBreakouts(t.Context(), time.Now()); e != nil {
+		t.Fatal(e)
+	}
+	if countRows(t, s.db, &ConnectBreakoutAnnouncement{}, "id=?", note.ID) != 1 {
+		t.Fatal("a held announcement was pruned")
+	}
+	releaseHold(t, s, hold)
+	if _, e := s.pruneMeetingBreakouts(t.Context(), time.Now()); e != nil {
+		t.Fatal(e)
+	}
+	if countRows(t, s.db, &ConnectBreakoutAnnouncement{}, "id=?", note.ID) != 0 {
+		t.Fatal("an old announcement was kept after release")
 	}
 }

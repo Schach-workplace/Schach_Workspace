@@ -244,11 +244,18 @@ func recordingGuestInCall(tx *gorm.DB, companyID, callID string) (bool, error) {
 	removing := tx.Model(&CommunicationCallJob{}).Select("identity").Where("call_id=? AND operation=? AND done=?", callID, "RemoveParticipant", false)
 	var n int64
 	e := tx.Model(&ConnectMeetingGuestGrant{}).Where("company_id=? AND call_id=? AND (active=? OR checked_at>? OR created_at>? OR identity IN (?))", companyID, callID, true, since, since, removing).Count(&n).Error
+	if e != nil || n > 0 {
+		return n > 0, e
+	}
+	// T042 (integration): a guest in one of the call's breakout rooms takes
+	// part in the meeting too; the recording waits until they are gone.
+	e = tx.Model(&ConnectBreakoutGrant{}).Where("company_id=? AND call_id=? AND principal_kind=? AND (active=? OR checked_at>?)", companyID, callID, principalGuest, true, since).Count(&n).Error
 	return n > 0, e
 }
 
 // recordingGuestRefusal refuses a guest's token or transport upgrade while
-// the call's recording is pending or running, or an egress is being stopped.
+// the call's recording is pending or running, its captions run (T045), or an
+// egress is being stopped.
 func recordingGuestRefusal(tx *gorm.DB, companyID, callID string) error {
 	rec, e := activeRecording(tx, companyID, callID, false)
 	if e != nil {
@@ -256,6 +263,10 @@ func recordingGuestRefusal(tx *gorm.DB, companyID, callID string) error {
 	}
 	if rec != nil {
 		return &apiError{409, "recording_no_guests", "This call is being recorded. Guests cannot join a recorded call.", nil}
+	}
+	// T045: the same exclusion for live captions (guests cannot consent).
+	if e := captionsGuestRefusal(tx, companyID, callID); e != nil {
+		return e
 	}
 	return strayEgressRefusal(tx, companyID, callID)
 }

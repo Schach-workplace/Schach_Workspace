@@ -109,3 +109,68 @@ The web and mobile runs and the mutation checks ran before the restart, on the s
 - Independent review: nothing Critical or Important.
 - Fixed: a user (creator or room manager) could delete a board export under a legal hold; `deleteBoardExport` now refuses with 409 `on_hold` under the policy lock. Test: `TestDeletedBoardExportMediaIsHidden` (fails without the fix).
 - Minor, recorded: the webinar registration delete takes no room/policy lock (only registrations of people who lost access, which grant nothing); the lowest retention is 1 day with a signed preview and audit; holds have no per-person scope (company, room, kind, item); a hold on messages without `includeFiles` lets a purged message's files go (by design).
+
+## Second round: T042 and T045 on the line (2026-12-17)
+
+`connect-2.0-handoff` (with T042 breakouts, migration 97, and T045 captions and transcripts, migration 98) is merged into `c2/t051-integrate`. The coordinator's commit `82e0b503` (deleteBoardExport refuses `409 on_hold`) is kept. Migration 99 is now contiguous.
+
+Conflicts resolved:
+- `online.go`: the T045 98 entries are placed before T051's 99 entries.
+- `server.go`: AutoMigrate order is T042, T045, T051.
+- `revocation_matrix_test.go`: union of T051's policy allowances and `captionAllowances`.
+- `communication_runtime.go`: the retention worker keeps `RunRetention` and adds T042's `pruneMeetingBreakouts`. The media cleanup worker no longer calls `RunRecordingRetention` or `RunCaptionRetention`.
+
+### T045 transcripts in the registry
+
+- `RunCaptionRetention` and its worker call are removed (its `T051 MARKER` is replaced by a pointer to the registry).
+- Source `transcripts` in `connect_retention_line.go`:
+  - class recordings, at most 90 days; table `connect_caption_sessions`, age `ended_at`, live `state = 'ended'`.
+  - `HeldWith: "recordings"`: a hold on recordings also keeps transcripts (keep when unsure).
+- Purge order: the room is already locked; lock the call, then the session (the order of `withCaptionsLocked`), then call `closeTranscript(..., captionExpired, "retention", ...)`. That deletes the revisions and segments, fires `transcriptSourceChanged` with `source_expired`, and writes the `connect_call_transcript_deleted` audit row. A `captions_changed` event follows. A hold therefore keeps the session, segments and revisions, because nothing else deletes them.
+- Stamped read checks are replaced. `withTranscriptExpiry` gives `ended_at` plus the room's current recording retention, never later than the stamp; it uses the same helper as recordings, `recordingClassExpiry`. It is used:
+  - before `transcriptAccess` in `accessibleTranscript`, the list (`transcriptViews`), `transcriptStore.ForCall` and `transcriptStore.Current`;
+  - in `captionView`.
+- The list query keeps `expires_at>?` only as an upper bound.
+
+### T042 breakouts
+
+- Sets, rooms and assignments hold who was in which breakout room and the room names. They are meeting metadata, kept like the meeting's occurrences, with no text anyone wrote, so they need no registry entry.
+- Grants are access records, pruned after 30 days as T042 does.
+- Announcements are host text, pruned after 7 days by `pruneMeetingBreakouts`. The prune now spares announcements covered by a hold on the room's meeting chat (or everything).
+
+### Tests (second round)
+
+- `TestTranscriptRetentionHoldAndHook`:
+  - a 7-day room policy applies at read time;
+  - a hold on transcripts, and then one on recordings, keeps the session, segments and revisions and fires no hook;
+  - after release, expiry deletes them, fires `source_expired` once and writes one audit row.
+- `TestBreakoutAnnouncementPruneHonoursHolds`.
+- The T045 tests (`TestTranscriptRetentionAndDeletion`, the concurrency round and the down/up retention check) now run on the registry.
+- `TestRetentionRegistryCoversTheLine` includes `transcripts`.
+
+Mutation checks (SQLite, each reverted):
+
+| Mutation | Killed by |
+|---|---|
+| T1 registry ignores holds | `TestTranscriptRetentionHoldAndHook` ("held by transcripts expired") |
+| T2 transcripts not held with recordings | same ("held by recordings expired") |
+| T3 expiry deletes rows directly, without `closeTranscript` and its hook | same ("expired transcript text kept") |
+| T4 breakout prune ignores holds | `TestBreakoutAnnouncementPruneHonoursHolds` |
+| T5 transcript read by stamp only | `TestTranscriptRetentionHoldAndHook` (policy at read time) |
+
+Results (Docker `golang:1.26`; PostgreSQL `t033-pg`):
+
+| Run | Result |
+|---|---|
+| `go vet ./...` | clean |
+| SQLite `-short -run "Retention\|Hold\|Policy\|Caption\|Transcript\|Record\|Meeting\|Guest\|Export\|Automation\|Stage\|Webinar\|Media\|Board\|Breakout"` | ok (339 s) |
+| SQLite `TestRevocationMatrix` (not -short) | ok (189 s) |
+| PostgreSQL `./migrations ./cmd/migrate ./cmd/migration-rehearsal` (in the worktree, 99 contiguous) | all ok |
+| PostgreSQL platform `-short -run "TestNativeVersionedUpgradeRunner\|TestMigration99\|TestOnlineIndexes\|<same pattern>"` | ok (1147 s). The first attempt hit go test's default 10-minute timeout; it was rerun with `-timeout 90m` and no test failed |
+| Web `tsc --noEmit -p . && vitest run --maxWorkers=4` | 199 files, 1471 tests pass |
+| Mobile `tsc --noEmit && vitest run --maxWorkers=4` | 185 files, 1678 tests pass |
+
+Concerns added this round:
+- On PostgreSQL this pattern takes about 19 minutes, so the full suite needs a `-timeout` above 10 minutes.
+- A hold on recordings now also keeps transcripts (deliberate).
+- Breakout room names and assignments stay as long as the meeting. They are not under retention.

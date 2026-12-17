@@ -1,5 +1,6 @@
 import type { MessageAutomation } from "../../shared/communication/attribution";
 import type { MessageForward } from "../../shared/communication/scheduling";
+import type { BreakoutPlace } from "../../shared/communication/breakouts";
 import type { CallRecordingView } from "../../shared/communication/callRecording";
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
@@ -266,6 +267,8 @@ export interface CallConnection {
   token: string;
   url: string;
   canEnd?: boolean;
+  /** T042: the meeting room this connection is for (null: not a meeting). */
+  place?: BreakoutPlace | null;
   call: {
     id: string;
     kind: string;

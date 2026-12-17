@@ -5,7 +5,9 @@ import { businessKey } from '../data/businessAttempts';
 import { callHistoryStatus, callKindLabel } from '../../../shared/communication/callHistory';
 import { webPrejoin } from './callPrejoin';
 import type { PrejoinResult } from '../../../shared/communication/callMedia';
-import CallRoom, { type CallConnection, type CallReport, type CallSummary } from './CallRoom';
+import { type CallConnection, type CallReport, type CallSummary } from './CallRoom';
+import MeetingCallRoom from './MeetingCallRoom';
+import { joinCall, type PlacedConnection } from './joinCall';
 import HuddleCard from './Huddle';
 import { ApiError } from '../data/api';
 import { CALL_GONE_CODES } from '../../../shared/communication/callLifecycle';
@@ -24,6 +26,8 @@ import { readRecording, type CallRecordingView } from '../../../shared/communica
 import { joinWithRecordingConsent, recordingApi, type ConsentAnswer } from './callRecordingClient';
 import { consentTitle, RecordingConsentContent } from './CallRecordingControls';
 import CallRecordings from './CallRecordings';
+import CallTranscripts from './CallTranscripts';
+import { webCaptionApi } from './callCaptionsClient';
 import '../styles/connect-dialogs.css';
 
 interface Call extends CallSummary {
@@ -132,6 +136,8 @@ export default function Calls({
   moved?: CallMovedSource;
 }) {
   const recordings = useMemo(() => (companyId ? recordingApi(companyId) : undefined), [companyId]);
+  // T045: the room's caption transcripts.
+  const transcripts = useMemo(() => (companyId ? webCaptionApi(companyId) : undefined), [companyId]);
   const [consentAsk, setConsentAsk] = useState<{
     view: CallRecordingView;
     resolve: (answer: ConsentAnswer) => void;
@@ -161,7 +167,7 @@ export default function Calls({
     // Unknown readiness never blocks; the server endpoints stay fail-closed.
     return !featureUnavailableMessage(await onRecheck(), 'calls');
   }
-  const [connection, setConnection] = useState<CallConnection | null>(null);
+  const [connection, setConnection] = useState<PlacedConnection | null>(null);
   const [available, setAvailable] = useState<Call[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -204,26 +210,22 @@ export default function Calls({
     const check = await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(kind);
     if (!check.ok) throw new Error(check.blocking);
     // Reuses this browser's registration so joins do not pile up duplicate devices.
-    const deviceId = await registerWebDevice(userId);
-    if (!alive.current) return;
     // The token takes this device's answer reservation (T028); this client
     // sends lifecycle reports, so the server bounds its connecting state.
-    // T044: a recording waiting for this person's consent is answered first
-    // (prejoin when the row shows it, or after a 409 on the token).
+    // T042: joinCall joins where the server has the person in a meeting (the
+    // main room or a breakout room). T044: a recording waiting for this
+    // person's consent is answered first (prejoin when the row shows it, or
+    // after a 409 on the main-room token; a breakout room is never recorded).
     const known = readRecording(available.find((call) => call.id === id)?.recording);
     const result = await joinWithRecordingConsent(
-      () =>
-        command<CallConnection>(`/calls/${id}/token`, {
-          deviceId,
-          lifecycleReports: true,
-        }),
+      () => joinCall(command, userId, id, () => alive.current, { lifecycleReports: true }),
       recordings,
       id,
       askConsent,
       known,
     );
     if (alive.current)
-      setConnection({ ...result, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
+      setConnection({ ...result, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
   }
   // T034: join the room's huddle or voice room (created for the first
   // joiner), then the T028 token for this device. Nobody is rung.
@@ -346,13 +348,20 @@ export default function Calls({
   return (
     <section aria-label="Conversation calls" className="connect-calls">
       {connection ? (
-        <CallRoom
+        <MeetingCallRoom
           key={connection.call.id}
           connection={connection}
+          request={command}
           name={name}
           userId={userId}
           onClose={() => leave(connection.call.id)}
           onDisconnected={() => void load().catch((e) => setError(e.message))}
+          onRefused={(e) => {
+            setError((e as Error).message);
+            void load().catch(() => undefined);
+          }}
+          joinBody={{ lifecycleReports: true }}
+          consent={(id, join) => joinWithRecordingConsent(join, recordings, id, askConsent)}
           endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
           report={report ?? ((id, body) => command(`/calls/${id}/participant`, body))}
           renew={(id, body) => command<CallConnection>(`/calls/${id}/renew`, body)}
@@ -391,6 +400,7 @@ export default function Calls({
               : undefined
           }
           recording={recordings && { api: recordings, revision }}
+          captions={companyId ? { company: companyId, revision } : undefined}
         />
       ) : (
         <>
@@ -481,6 +491,7 @@ export default function Calls({
             onRedial={attempt.current ? undefined : (kind) => void start(kind)}
           />
           {recordings && <CallRecordings conversation={conversation} api={recordings} revision={revision} />}
+          {transcripts && <CallTranscripts conversation={conversation} api={transcripts} revision={revision} />}
         </>
       )}
       {consentAsk && (

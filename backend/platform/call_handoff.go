@@ -210,10 +210,24 @@ type callGrantIssue struct {
 // the reservation's device epoch, the publishable sources follow the room
 // policy (T032) narrowed by meeting moderation (T039, callGrantSources), and
 // T029 relay credentials ride along.
-func (s *Server) issueCallGrant(tx *gorm.DB, a *conversationScope, call CommunicationCall, device CommunicationDevice, sessionHash string, p CommunicationCallParticipant) (callGrantIssue, error) {
+//
+// T042: it is also the one gate that keeps a person out of the main room
+// and a breakout room at once (breakoutMainJoin): breakouts says the client
+// asking can follow its person into a breakout room. A person whose place is
+// a room gets breakout_assigned, and one the provider has not taken out of a
+// room yet breakout_moving, both without a grant (callToken asks earlier and
+// commits those answers; /renew and /handoff roll back).
+func (s *Server) issueCallGrant(tx *gorm.DB, a *conversationScope, call CommunicationCall, device CommunicationDevice, sessionHash string, p CommunicationCallParticipant, breakouts bool) (callGrantIssue, error) {
+	now := time.Now().UTC()
+	if pending, e := breakoutMainJoin(tx, a.CompanyID, call.ID, breakoutPrincipal{principalMember, a.UserID, a.Epoch}, breakouts, now); e != nil {
+		return callGrantIssue{}, e
+	} else if pending != nil {
+		return callGrantIssue{}, pending
+	}
 	// T044: no media grant (/token, /renew, /handoff) before consent to the
 	// call's pending or running recording; the caller's transaction rolls
-	// back, so a refused renewal or handoff moves nothing.
+	// back, so a refused renewal or handoff moves nothing. After the T042
+	// gate: someone whose place is a breakout room is told so first.
 	if e := recordingJoinRefusal(tx, a.CompanyID, call.ID, a.UserID); e != nil {
 		return callGrantIssue{}, e
 	}
@@ -221,8 +235,7 @@ func (s *Server) issueCallGrant(tx *gorm.DB, a *conversationScope, call Communic
 	if e != nil {
 		return callGrantIssue{}, e
 	}
-	now := time.Now().UTC()
-	grant := CommunicationCallGrant{CheckedAt: now, ID: newID("grant"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, UserID: a.UserID, DeviceID: device.ID, SessionHash: sessionHash, MemberEpoch: a.Epoch, DeviceEpoch: p.DeviceEpoch, Active: true, ExpiresAt: now.Add(2 * time.Minute)}
+	grant := CommunicationCallGrant{Breakouts: breakouts, CheckedAt: now, ID: newID("grant"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, UserID: a.UserID, DeviceID: device.ID, SessionHash: sessionHash, MemberEpoch: a.Epoch, DeviceEpoch: p.DeviceEpoch, Active: true, ExpiresAt: now.Add(2 * time.Minute)}
 	// Provider cleanup addresses an immutable grant identity, so old leased
 	// jobs cannot remove a later authorized rejoin on the same device. It is
 	// opaque (T037: meeting guests see it), see call_identity.go.
@@ -418,7 +431,12 @@ func (s *Server) renewReservationLocked(r *http.Request, tx *gorm.DB, a *convers
 	} else if !ok {
 		return nil, denied()
 	}
-	issued, e := s.issueCallGrant(tx, a, *call, device, a.sessionHash, *p)
+	// T042: the renewing client is the one that asked for the grant.
+	follows, e := callGrantFollows(tx, call.ID, a.UserID, device.ID)
+	if e != nil {
+		return nil, e
+	}
+	issued, e := s.issueCallGrant(tx, a, *call, device, a.sessionHash, *p, follows)
 	if e != nil {
 		return nil, e
 	}
@@ -457,6 +475,9 @@ func (s *Server) handoffCall(w http.ResponseWriter, r *http.Request) error {
 		DeviceID string `json:"deviceId"`
 		// T043: the receiving client knows stages (see callToken).
 		Stage bool `json:"stage"`
+		// T042: the receiving client can follow its person into a breakout
+		// room (see CommunicationCallGrant; optional).
+		Breakouts bool `json:"breakouts"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -568,7 +589,7 @@ func (s *Server) handoffCall(w http.ResponseWriter, r *http.Request) error {
 		} else if !ok {
 			return denied()
 		}
-		issued, e := s.issueCallGrant(tx, a, call, device, a.sessionHash, p)
+		issued, e := s.issueCallGrant(tx, a, call, device, a.sessionHash, p, input.Breakouts)
 		if e != nil {
 			return e
 		}

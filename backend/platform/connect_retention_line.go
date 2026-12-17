@@ -13,14 +13,15 @@ import (
 // ignored holds and per-room retention: T040 meeting chat, polls and hands
 // (RunMeetingChatRetention), T037 guest display names, T043 webinars
 // (RunWebinarRetention), T044 recordings (RunRecordingRetention), T048 board
-// exports and T050 workflow runs. A later content type (T045 transcripts)
-// adds its source to lineRetentionSources.
+// exports, T050 workflow runs and T045 transcripts (RunCaptionRetention). A
+// later content type adds its source to lineRetentionSources.
 
 // lineRetentionSources lists the sources of this file, in registry order.
 func (s *Server) lineRetentionSources() []retentionSource {
 	return append(meetingRetentionSources(),
 		webinarRetentionSource(),
 		s.recordingRetentionSource(),
+		transcriptRetentionSource(),
 		s.boardExportRetentionSource(),
 		workflowRunRetentionSource(),
 	)
@@ -173,6 +174,41 @@ func (s *Server) recordingRetentionSource() retentionSource {
 				return nil
 			}
 			return s.opts.MediaStore.Delete(withMediaCompany(ctx, rec.CompanyID), rec.ArtifactKey)
+		}}
+}
+
+// transcriptRetentionSource deletes the text of ended transcripts (T045.04)
+// at ended_at plus the room's recording retention (90 days at most), unless
+// an audited hold on transcripts, or on recordings, keeps them. closeTranscript
+// deletes the segments and their revisions, fires the T046 change hook
+// (transcriptSourceChanged, reason source_expired) and audits; the session
+// row and the consent ledger stay (they hold no speech).
+func transcriptRetentionSource() retentionSource {
+	return retentionSource{Kind: "transcripts", Label: "Meeting transcripts", HeldWith: "recordings", Class: retainRecordings, Table: "connect_caption_sessions", Age: "connect_caption_sessions.ended_at",
+		Live: func(db *gorm.DB) *gorm.DB {
+			return db.Model(&ConnectCaptionSession{}).Where("connect_caption_sessions.state=? AND connect_caption_sessions.ended_at IS NOT NULL", captionEnded)
+		},
+		Purge: func(tx *gorm.DB, item retentionItem, c Conversation) error {
+			var found ConnectCaptionSession
+			if e := tx.First(&found, "company_id=? AND id=?", item.CompanyID, item.ID).Error; e != nil {
+				return e
+			}
+			// Lock order (withCaptionsLocked): room (held), call, session.
+			var call CommunicationCall
+			if e := lockCommunicationRow(tx, "UPDATE").First(&call, "company_id=? AND id=?", found.CompanyID, found.CallID).Error; e != nil {
+				return e
+			}
+			var session ConnectCaptionSession
+			if e := lockCommunicationRow(tx, "UPDATE").First(&session, "id=?", found.ID).Error; e != nil {
+				return e
+			}
+			if session.State != captionEnded {
+				return nil
+			}
+			if e := closeTranscript(tx, &session, captionExpired, "retention", "", time.Now().UTC()); e != nil {
+				return e
+			}
+			return appendCommunicationEventWithCall(tx, &conversationScope{CompanyID: c.CompanyID, Conversation: c}, eventCallCaptionsChanged, "", 0, session.CallID)
 		}}
 }
 

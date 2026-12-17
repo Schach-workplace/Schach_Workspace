@@ -106,7 +106,7 @@ func requeueCallPermission(tx *gorm.DB, claims liveKitClaims, grant Communicatio
 	if e := restartStageDeadline(tx, claims, call, grant.UserID, grant.Identity, sources, now); e != nil {
 		return e
 	}
-	return requeueProviderPermission(tx, claims, call, grant.CompanyID, grant.Identity, sources, now)
+	return requeueProviderPermission(tx, claims, call.ID, grant.CompanyID, grant.Identity, sources, now)
 }
 
 // requeueGuestCallPermission is requeueCallPermission for a guest grant.
@@ -119,19 +119,22 @@ func requeueGuestCallPermission(tx *gorm.DB, claims liveKitClaims, grant Connect
 	if e != nil {
 		return e
 	}
-	return requeueProviderPermission(tx, claims, call, grant.CompanyID, grant.Identity, sources, now)
+	return requeueProviderPermission(tx, claims, call.ID, grant.CompanyID, grant.Identity, sources, now)
 }
 
-func requeueProviderPermission(tx *gorm.DB, claims liveKitClaims, call CommunicationCall, companyID, identity string, sources []string, now time.Time) error {
+// requeueProviderPermission queues sources for identity in room: the call's
+// id for the main room, or a breakout room's id (T042), which the provider
+// operation runner maps to its provider room.
+func requeueProviderPermission(tx *gorm.DB, claims liveKitClaims, room, companyID, identity string, sources []string, now time.Time) error {
 	var earlier []ConnectMeetingProviderOp
-	if e := tx.Where("call_id=? AND identity=?", call.ID, identity).Limit(1).Find(&earlier).Error; e != nil {
+	if e := tx.Where("call_id=? AND identity=?", room, identity).Limit(1).Find(&earlier).Error; e != nil {
 		return e
 	}
 	held := tokenPublishSources(claims)
 	if len(earlier) == 0 && sourcesWithin(held, sources) && sourcesWithin(sources, held) {
 		return nil
 	}
-	return enqueueProviderOp(tx, companyID, call.ID, identity, providerOpUpdate, sources, now)
+	return enqueueProviderOp(tx, companyID, room, identity, providerOpUpdate, sources, now)
 }
 
 // restartStageDeadline (T043) runs before requeueProviderPermission for a
