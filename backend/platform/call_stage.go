@@ -53,12 +53,13 @@ const (
 
 	defaultStageAudienceCap = maxStageAudienceCap
 	// maxStageAudienceCap is the largest audience a moderator can choose and
-	// the default: 100 listeners, the product owner's stage audience limit
-	// (HANDOFF.md section 6). Listeners are not counted against the 50-person
-	// call cap (T041, callSeatCapped); speakers are. The LOCAL stage_audience
-	// run so far passed 39 seats: 100 still needs a lab run. Migration 95
-	// allows up to 1,000. shared/communication/stage.ts repeats it.
-	maxStageAudienceCap = 100
+	// the default. The product owner's stage audience limit is 100
+	// (HANDOFF.md section 6), but the code stays at 39, the largest LOCAL
+	// stage_audience run that passed, until a lab run passes 100. Listeners
+	// are not counted against the 50-person call cap (T041, callSeatCapped);
+	// speakers are. Migration 95 allows up to 1,000.
+	// shared/communication/stage.ts repeats it.
+	maxStageAudienceCap = 39
 	maxStageSpeakers    = 20
 	// maxStageListed bounds the listeners inside the stage view; the rest are
 	// reached by page or by name (stageListeners).

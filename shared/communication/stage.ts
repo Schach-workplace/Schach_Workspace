@@ -50,10 +50,11 @@ export interface StageListeners {
 }
 
 /**
- * The largest audience a moderator can choose, and the default: the product
- * owner's stage audience limit. The server enforces it (maxStageAudienceCap).
+ * The largest audience a moderator can choose, and the default. The server
+ * enforces it (maxStageAudienceCap); it is the largest audience the load
+ * scenario has passed (39). The product owner's limit of 100 waits for a lab run.
  */
-export const STAGE_MAX_AUDIENCE = 100;
+export const STAGE_MAX_AUDIENCE = 39;
 
 export type StageAction =
   | "request"

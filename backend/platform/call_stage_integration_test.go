@@ -78,10 +78,10 @@ func TestStageAudienceCapIsItsOwnLimit(t *testing.T) {
 	}
 }
 
-// The product limit: a new stage gets an audience of 100, which is also the
-// most a moderator can choose.
-func TestStageAudienceDefaultsToTheProductLimit(t *testing.T) {
-	if maxStageAudienceCap != 100 || defaultStageAudienceCap != 100 {
+// The tested limit: a new stage gets an audience of 39, which is also the
+// most a moderator can choose, until a lab run passes the product owner's 100.
+func TestStageAudienceDefaultsToTheTestedLimit(t *testing.T) {
+	if maxStageAudienceCap != 39 || defaultStageAudienceCap != 39 {
 		t.Fatalf("audience limit %d, default %d", maxStageAudienceCap, defaultStageAudienceCap)
 	}
 	f := newHuddleFixture(t, "channel")
@@ -89,14 +89,14 @@ func TestStageAudienceDefaultsToTheProductLimit(t *testing.T) {
 	if v := room["voiceRoom"]; v != nil {
 		room = v.(map[string]any)
 	}
-	if room["audienceCap"] != float64(100) {
+	if room["audienceCap"] != float64(39) {
 		t.Fatalf("default audience cap %v", room["audienceCap"])
 	}
-	if !validAudienceCap(100) || validAudienceCap(101) {
-		t.Fatal("the audience limit is 100")
+	if !validAudienceCap(39) || validAudienceCap(40) {
+		t.Fatal("the audience limit is 39")
 	}
-	if st, _, _ := req(t, f.s, "PATCH", f.roomPath(), map[string]any{"expectedVersion": 1, "audienceCap": 101}, f.aliceC); st == 200 {
-		t.Fatal("an audience of 101 was accepted")
+	if st, _, _ := req(t, f.s, "PATCH", f.roomPath(), map[string]any{"expectedVersion": 1, "audienceCap": 40}, f.aliceC); st == 200 {
+		t.Fatal("an audience of 40 was accepted")
 	}
 }
 
