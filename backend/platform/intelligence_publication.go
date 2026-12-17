@@ -13,6 +13,10 @@ type IntelligenceBasis struct {
 	ResultHash    string `json:"resultHash"`
 	SourceSetHash string `json:"sourceSetHash"`
 	ReviewHash    string `json:"reviewHash,omitempty"`
+	// operation is the kind of draft this basis may publish; empty means
+	// action_draft. Only server code sets it, so a client cannot publish a
+	// meeting recap through a message, expense or intake path (T046).
+	operation IntelligenceOperation
 }
 
 func flattenIntelligenceManifest(tx *gorm.DB, m SourceManifest) (SourceManifest, error) {
@@ -57,7 +61,11 @@ func (s *Server) intelligencePublicationManifest(tx *gorm.DB, a *access, basis *
 	if e := tx.Omit("result_json").First(&j, "id=? AND company_id=? AND actor_id=?", basis.JobID, a.Company.ID, a.User.ID).Error; e != nil {
 		return empty, missing()
 	}
-	if j.Operation != "action_draft" || j.ResultHash != basis.ResultHash || j.SourceSetHash != basis.SourceSetHash {
+	operation := basis.operation
+	if operation == "" {
+		operation = "action_draft"
+	}
+	if j.Operation != operation || j.ResultHash != basis.ResultHash || j.SourceSetHash != basis.SourceSetHash {
 		return empty, conflict()
 	}
 	m, e := loadIntelligenceManifest(tx, j)

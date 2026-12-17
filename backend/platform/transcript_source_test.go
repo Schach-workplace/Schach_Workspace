@@ -1,0 +1,235 @@
+package platform
+
+import (
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// T046 on the T045 store.
+
+// newStoredRecapFixture moves the fixture's transcript into T045's tables.
+// The founder is the host, the member consented and was in the call; another
+// member of the room was not in it.
+func newStoredRecapFixture(t *testing.T) (f *recapFixture, absent string) {
+	t.Helper()
+	f = newRecapFixture(t)
+	absent = addPerson(t, f.s, f.ownerC, f.cid, "recap-absent@example.com", "member")
+	financeOK(t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.room+"/members", map[string]any{"expectedVersion": 1, "userId": absent, "role": "member", "active": true}, f.ownerC)
+	device := financeOK(t, f.s, "POST", "/api/devices", map[string]any{"platform": "web", "name": "Member"}, f.memberC)["id"].(string)
+	now := time.Now().UTC()
+	started, expires := now.Add(-time.Hour), now.Add(90*24*time.Hour)
+	rows := []any{
+		&ConnectCaptionSession{ID: "cap_1", CompanyID: f.cid, ConversationID: f.room, CallID: f.call, OccurrenceID: "occ_1", RequestedBy: f.owner, RetryKey: "k", State: captionEnded, Version: 1, Revision: 4, HistorySequence: 1, RetentionDays: 90, StartedAt: started, EndedAt: &now, ExpiresAt: &expires, UpdatedAt: now},
+		&ConnectCaptionConsent{SessionID: "cap_1", UserID: f.member, CompanyID: f.cid, Decision: transcriptConsentGranted, Source: "participant", Version: 1, DecidedAt: started, CapturedAt: &started},
+		&ConnectCaptionConsent{SessionID: "cap_1", UserID: absent, CompanyID: f.cid, Decision: transcriptConsentGranted, Source: "participant", Version: 1, DecidedAt: started, CapturedAt: &started},
+		&CommunicationCallGrant{ID: newID("grant"), CompanyID: f.cid, ConversationID: f.room, CallID: f.call, UserID: f.member, DeviceID: device, JoinedAt: &started, CheckedAt: now, Identity: "recap-identity"},
+	}
+	for i, seg := range f.src.current.Segments {
+		rows = append(rows, &ConnectCaptionSegment{ID: seg.SegmentID, CompanyID: f.cid, SessionID: "cap_1", Sequence: int64(i + 1), SpeakerID: seg.SpeakerID, ConsentVersion: 1, ConsentState: transcriptConsentGranted, StartMS: seg.StartMS, EndMS: seg.EndMS, Revision: 1, Text: seg.Text, TextHash: seg.TextHash, CreatedAt: now, UpdatedAt: now},
+			&ConnectCaptionRevision{SegmentID: seg.SegmentID, Revision: 1, CompanyID: f.cid, Source: "engine", Text: seg.Text, TextHash: seg.TextHash, CreatedAt: now})
+	}
+	for _, row := range rows {
+		if e := f.s.db.Create(row).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	f.s.opts.Transcripts = transcriptStore{}
+	return f, absent
+}
+
+// The batch rule admits exactly the people T045's own rule does.
+func TestTranscriptParticipantsMatchTheReaderRule(t *testing.T) {
+	f, absent := newStoredRecapFixture(t)
+	var people []string
+	e := f.s.db.Transaction(func(tx *gorm.DB) error {
+		var e error
+		people, _, e = transcriptStore{}.Participants(tx, f.cid, "cap_1")
+		if e != nil {
+			return e
+		}
+		for _, id := range []string{f.owner, f.member, absent} {
+			scope, e := conversationAccess(tx, id, f.cid, f.room)
+			if e != nil {
+				return e
+			}
+			_, access, e := accessibleTranscript(tx, scope, "cap_1")
+			if e != nil && !isAPIError(e) {
+				return e
+			}
+			if (access == transcriptAccessParticipant) != in(id, people...) {
+				t.Errorf("%s: access %q, listed %v", id, access, people)
+			}
+		}
+		return nil
+	})
+	if e != nil || len(people) != 2 {
+		t.Fatal(people, e)
+	}
+}
+
+// Each change goes through T045's own writer, so its hook is exercised too.
+func TestMeetingRecapOnStoredTranscripts(t *testing.T) {
+	for name, change := range map[string]struct {
+		reason string
+		apply  func(f *recapFixture)
+	}{
+		"corrected": {recapSourceCorrected, func(f *recapFixture) {
+			financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/transcripts/cap_1/segments/seg_1/corrections", map[string]any{"revision": 1, "text": "We did not agree."}, f.ownerC)
+		}},
+		"deleted": {recapSourceDeleted, func(f *recapFixture) {
+			financeOK(f.t, f.s, "DELETE", "/api/companies/"+f.cid+"/transcripts/cap_1", nil, f.ownerC)
+		}},
+		"expired": {recapSourceExpired, func(f *recapFixture) {
+			if n, e := f.s.RunCaptionRetention(f.t.Context(), time.Now().Add(91*24*time.Hour)); n != 1 || e != nil {
+				f.t.Fatal(n, e)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, absent := newStoredRecapFixture(t)
+			if b := financeOK(t, f.s, "GET", f.root+"/recap-sources", nil, f.memberC); b["transcriptId"] != "cap_1" || len(asList(b["segments"])) != 4 {
+				t.Fatal("participant", b)
+			}
+			if b := financeOK(t, f.s, "GET", f.root+"/recap-sources", nil, login(t, f.s, "recap-absent@example.com")); len(asList(b["transcripts"])) != 0 {
+				t.Fatal("a member who was not in the call sees the transcript", b)
+			}
+			v := f.draft("stored")
+			if list := asList(v["eligibleUserIds"]); len(list) != 2 || containsAny(list, absent) {
+				t.Fatal("eligible", list)
+			}
+			recap := f.approve(v, f.member)
+			if st, b := f.task(recap, 0); st != 200 || b["outcome"] != "created" {
+				t.Fatal("task", st, b)
+			}
+			change.apply(f)
+			var row ConnectMeetingRecap
+			f.s.db.First(&row, "id=?", recap["id"]) // the hook, before anyone reads
+			if row.State != recapStateStale || row.StaleReason != change.reason || len(row.Summary) != 0 {
+				t.Fatal("hook", row.State, row.StaleReason)
+			}
+			if st, b := f.task(recap, 1); st != 409 || recapErrorCode(b) != "recap_stale" {
+				t.Fatal("published from a changed transcript", st, b)
+			}
+			if f.count(&Task{}, "company_id=?", f.cid) != 1 {
+				t.Fatal("tasks")
+			}
+		})
+	}
+}
+
+// Withdrawing later keeps what was said before, and the recap made from it.
+// The person who withdrew loses the transcript, and so the recap.
+func TestMeetingRecapStoredWithdrawal(t *testing.T) {
+	f, _ := newStoredRecapFixture(t)
+	recap := f.approve(f.draft("withdrawal"), f.member)
+	e := f.s.db.Transaction(func(tx *gorm.DB) error {
+		var session ConnectCaptionSession
+		var consent ConnectCaptionConsent
+		if e := tx.First(&session, "id=?", "cap_1").Error; e != nil {
+			return e
+		}
+		if e := tx.First(&consent, "session_id=? AND user_id=?", "cap_1", f.member).Error; e != nil {
+			return e
+		}
+		return decideCaptions(tx, &session, &consent, f.member, "declined", time.Now().UTC())
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if v := f.get(recap["id"].(string), f.ownerC); v["state"] != "approved" {
+		t.Fatal("a later withdrawal ended the recap", v["state"], v["staleReason"])
+	}
+	if st, _, _ := req(t, f.s, "GET", f.root+"/recaps/"+recap["id"].(string), nil, f.memberC); st != 404 {
+		t.Fatal("the person who withdrew still reads it", st)
+	}
+}
+
+// A company admin outside the room, on the real rule.
+func TestMeetingRecapStoredAdminRead(t *testing.T) {
+	f, _ := newStoredRecapFixture(t)
+	recap := f.approve(f.draft("admin"), f.member)
+	admin := addPerson(t, f.s, f.ownerC, f.cid, "recap-admin@example.com", "admin")
+	c := login(t, f.s, "recap-admin@example.com")
+	if b := financeOK(t, f.s, "GET", f.root+"/recap-sources", nil, c); len(asList(b["segments"])) != 4 || b["canCreate"] != false {
+		t.Fatal(b)
+	}
+	if v := f.get(recap["id"].(string), c); v["state"] != "approved" {
+		t.Fatal(v)
+	}
+	// T045's audit for the sources and for the recap's text; T046's own for
+	// the recap.
+	byAdmin := func(action string) (n int) {
+		for _, row := range connectAudits(t, f.s, f.cid, action) {
+			if row["actor"] == admin {
+				n++
+			}
+		}
+		return n
+	}
+	if a, b := byAdmin("connect_call_transcript_read"), byAdmin("meeting_recap_read_by_admin"); a != 2 || b != 1 {
+		t.Fatal("audit", a, b)
+	}
+}
+
+// everyoneParticipates lists every given person as a participant: a
+// Participants that drifted from T045's rule. T045's own check (AuditRead)
+// must still refuse.
+type everyoneParticipates struct {
+	transcriptStore
+	people []string
+}
+
+func (s everyoneParticipates) Participants(tx *gorm.DB, companyID, transcriptID string) ([]string, int64, error) {
+	_, sequence, e := s.transcriptStore.Participants(tx, companyID, transcriptID)
+	return s.people, sequence, e
+}
+
+// Integration (T046 on T045): reading a recap needs T045's reader rule. A
+// person who consented but was never captured (captured_at), or was not in
+// the call, reads neither the transcript nor a recap made from it, even one
+// addressed to them; T045's check holds even if Participants drifts.
+func TestMeetingRecapStoredReaderGate(t *testing.T) {
+	f, absent := newStoredRecapFixture(t)
+	draft := f.draft("gate")
+	if eligible := asList(draft["eligibleUserIds"]); in(absent, stringsOf(eligible)...) || !in(f.member, stringsOf(eligible)...) {
+		t.Fatal("eligible people", eligible)
+	}
+	recap := f.approve(draft, f.member)
+	id := recap["id"].(string)
+	if v := f.get(id, f.memberC); v["state"] != "approved" || len(asList(v["summary"])) == 0 {
+		t.Fatal("a captured participant cannot read", v)
+	}
+	absentC := login(t, f.s, "recap-absent@example.com")
+	if b := financeOK(t, f.s, "GET", f.root+"/recap-sources", nil, absentC); len(asList(b["segments"])) != 0 || len(asList(b["transcripts"])) != 0 {
+		t.Fatal("not in the call, still offered the transcript", b)
+	}
+	if st, _, _ := req(t, f.s, "GET", f.root+"/recaps/"+id, nil, absentC); st != 404 {
+		t.Fatal("not in the call, still reads a recap", st)
+	}
+	// The member's consent was never used: nobody captured them.
+	if e := f.s.db.Model(&ConnectCaptionConsent{}).Where("session_id=? AND user_id=?", "cap_1", f.member).Update("captured_at", nil).Error; e != nil {
+		t.Fatal(e)
+	}
+	check := func(where string) {
+		t.Helper()
+		if st, _, _ := req(t, f.s, "GET", f.root+"/recaps/"+id, nil, f.memberC); st != 404 {
+			t.Fatal(where, "not captured, still reads the recap addressed to them", st)
+		}
+		if st, b, _ := req(t, f.s, "GET", f.root+"/recap-sources?transcript=cap_1", nil, f.memberC); st != 404 {
+			t.Fatal(where, "not captured, still reads the transcript", st, b)
+		}
+	}
+	check("T046's rule")
+	f.s.opts.Transcripts = everyoneParticipates{people: []string{f.owner, f.member, absent}}
+	check("T045's check alone")
+}
+
+func stringsOf(list []any) []string {
+	out := make([]string, len(list))
+	for i, v := range list {
+		out[i], _ = v.(string)
+	}
+	return out
+}

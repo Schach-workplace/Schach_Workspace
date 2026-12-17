@@ -27,6 +27,7 @@ type Options struct {
 	ReportQuestionsEnabled           bool
 	ReportQuestionRouter             ReportQuestionRouter
 	Intelligence                     *IntelligenceConfig
+	Transcripts                      TranscriptSource // T045's store, read by recaps (T046); nil: recaps unavailable
 	CredentialRetryActiveKeyID       string
 	CredentialRetryKeys              map[string][]byte
 	CredentialRetryActorCompanyLimit int
@@ -381,6 +382,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS connect_caption_sessions_active ON connect_caption_sessions(call_id) WHERE state = 'active'").Error; err != nil {
 		return err
 	}
+	// T046: meeting recaps (migration 100).
+	if err := db.AutoMigrate(&ConnectMeetingRecap{}, &ConnectMeetingRecapSource{}, &ConnectMeetingRecapItem{}, &ConnectMeetingRecapRecipient{}); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -401,6 +406,11 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	}
 	if opts.LocalProviderBudget == nil {
 		opts.LocalProviderBudget = processLocalProviderBudget
+	}
+	// T046: recaps read T045's transcript store (nil would answer
+	// transcript_unavailable everywhere).
+	if opts.Transcripts == nil {
+		opts.Transcripts = transcriptStore{}
 	}
 	if opts.FinanceIntakeTTL == 0 {
 		opts.FinanceIntakeTTL = 7 * 24 * time.Hour
@@ -543,6 +553,7 @@ func (s *Server) routes() {
 	s.communicationRoutes()
 	s.workIntegrationRoutes()
 	s.automationRoutes()
+	s.meetingRecapRoutes()
 	s.peopleRoutes()
 	s.developmentRoutes()
 	s.knowledgeRoutes()

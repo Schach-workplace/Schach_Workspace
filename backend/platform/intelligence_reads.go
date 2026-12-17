@@ -111,7 +111,7 @@ func (s *Server) intelligenceList(w http.ResponseWriter, r *http.Request) error 
 	}
 	var rows []IntelligenceJob
 	e = s.withIntelligenceAccessTransaction(r, a, func(tx *gorm.DB) error {
-		q := tx.Select("id,operation,state,reason_code,expires_at").Where("company_id=? AND actor_id=?", a.Company.ID, a.User.ID)
+		q := tx.Select("id,operation,state,reason_code,expires_at").Where("company_id=? AND actor_id=? AND operation<>?", a.Company.ID, a.User.ID, meetingRecapOperation) // recaps are listed with their meeting
 		if cursor != "" {
 			q = q.Where("id < ?", cursor)
 		}

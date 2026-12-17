@@ -62,7 +62,7 @@ func normalizedIntelligenceSelection(in IntelligenceSelection) (IntelligenceSele
 		if r.ID == "" || len(r.ID) > 100 || len(r.ParentID) > 100 || len(r.ConversationID) > 100 || r.ExpectedRevision < 0 || r.ExpectedVersion < 0 || r.ExpectedContentHash != "" && !goalHashPattern.MatchString(r.ExpectedContentHash) {
 			return in, invalid("Choose valid exact source bindings.")
 		}
-		fields := map[string][]string{"message": {"body"}, "voice_media": {"audio"}, "record": {"content", "content_responses"}, "task_fields": {"narrative"}, "task_comment": {"body"}, "expense_fields": {"economics"}, "goal_fields": {"measurement"}, "goal_measurement": {"measurement", "measurement_evidence"}, "planning_projection": {"capacity"}, "report_current": {"metrics"}, "report_snapshot": {"metrics"}, "transcript": {"segments"}}
+		fields := map[string][]string{"message": {"body"}, "voice_media": {"audio"}, "record": {"content", "content_responses"}, "task_fields": {"narrative"}, "task_comment": {"body"}, "expense_fields": {"economics"}, "goal_fields": {"measurement"}, "goal_measurement": {"measurement", "measurement_evidence"}, "planning_projection": {"capacity"}, "report_current": {"metrics"}, "report_snapshot": {"metrics"}, "transcript": {"segments"}, recapSelectionKind: {"segments"}}
 		if !containsString(fields[r.Kind], r.SelectedFieldSet) {
 			return in, invalid("Choose a supported source field set.")
 		}
@@ -79,6 +79,10 @@ func normalizedIntelligenceSelection(in IntelligenceSelection) (IntelligenceSele
 			if !inString(r.Kind, "expense_fields", "goal_fields", "goal_measurement", "planning_projection", "report_current", "report_snapshot") {
 				return in, invalid("Choose deterministic facts.")
 			}
+		case meetingRecapOperation:
+			if r.Kind != recapSelectionKind || len(in.Sources) != 1 {
+				return in, invalid("Choose one meeting recap selection.")
+			}
 		}
 		key := intelligenceSourceKey(r)
 		if seen[key] {
@@ -92,7 +96,7 @@ func normalizedIntelligenceSelection(in IntelligenceSelection) (IntelligenceSele
 	return in, nil
 }
 func inOperation(o IntelligenceOperation) bool {
-	return inString(string(o), "transcript", "summary", "action_draft", "report_explanation")
+	return inString(string(o), "transcript", "summary", "action_draft", "report_explanation", string(meetingRecapOperation))
 }
 func inString(s string, values ...string) bool { return containsString(values, s) }
 func containsString(v []string, s string) bool {
@@ -199,6 +203,9 @@ func (s *Server) captureIntelligenceSource(tx *gorm.DB, a *access, r Intelligenc
 	b.Request.ExpectedRevision = 0
 	b.Request.ExpectedVersion = 0
 	b.Request.ExpectedContentHash = ""
+	if r.Kind == recapSelectionKind {
+		return s.captureRecapSelection(tx, a, r, b)
+	}
 	var value any
 	private := inString(r.Kind, "message", "voice_media", "record")
 	if !private && r.ConversationID != "" {
@@ -593,6 +600,9 @@ func (s *Server) intelligenceSelectionPreview(w http.ResponseWriter, r *http.Req
 	var input IntelligenceSelection
 	if e = decodeIntelligence(w, r, &input); e != nil {
 		return e
+	}
+	if input.Operation == meetingRecapOperation {
+		return invalid("Start a recap from its meeting.")
 	}
 	var manifest SourceManifest
 	e = s.withIntelligenceAccessTransaction(r, a, func(tx *gorm.DB) error {

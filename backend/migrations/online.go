@@ -105,6 +105,8 @@ var OnlineConstraints = []OnlineConstraint{
 	{98, "connect_caption_consents", "connect_caption_consents_member_fkey"},
 	{98, "connect_caption_segments", "connect_caption_segments_speaker_fkey"},
 	{98, "connect_caption_settings", "connect_caption_settings_company_fkey"},
+	// T046 (migration 100): the intelligence operation list with meeting_recap.
+	{100, "intelligence_jobs", "intelligence_jobs_operation_check"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the

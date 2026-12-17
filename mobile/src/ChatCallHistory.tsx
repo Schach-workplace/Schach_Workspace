@@ -42,10 +42,12 @@ export function chatEntries(messages: Message[], calls: ChatCall[], hasMore: boo
 // Shared with the web call history so both clients use the same labels (T008.03).
 export { callHistoryStatus };
 
-export default function ChatCallHistory({ call, user, onCall }: {
+export default function ChatCallHistory({ call, user, onCall, onRecap }: {
   call: ChatCall;
   user?: string;
   onCall?: () => void;
+  /** T046: opens the recap of a completed call. */
+  onRecap?: () => void;
 }) {
   const outgoing = call.createdBy === user;
   // T034: a session rang nobody, so it is never missed or unanswered, and its
@@ -66,7 +68,7 @@ export default function ChatCallHistory({ call, user, onCall }: {
       </Box>
     </>
   );
-  return onCall ? (
+  const row = onCall ? (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${kind}, ${status}, ${direction}, ${time}`}
@@ -77,12 +79,29 @@ export default function ChatCallHistory({ call, user, onCall }: {
       {content}
     </Pressable>
   ) : <Box style={[style.row, outgoing && style.outgoing]}>{content}</Box>;
+  if (!onRecap || status !== "Completed") return row;
+  return (
+    <Box>
+      {row}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Recap of this ${kind.toLowerCase()}`}
+        style={({ pressed }) => [style.recap, outgoing && style.recapOutgoing, pressed && style.pressed]}
+        onPress={onRecap}
+      >
+        <Text style={style.recapText}>Recap</Text>
+      </Pressable>
+    </Box>
+  );
 }
 
 const style = {
   row: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", minHeight: metrics.touch, gap: space.md, padding: space.md, borderWidth: 1, borderColor: colors.border, borderRadius: metrics.radius, backgroundColor: colors.surface, maxWidth: "94%" },
   outgoing: { alignSelf: "flex-end", backgroundColor: colors.accentSoft },
   pressed: { opacity: 0.75 },
+  recap: { alignSelf: "flex-start", minHeight: metrics.touch, justifyContent: "center", paddingHorizontal: space.md },
+  recapOutgoing: { alignSelf: "flex-end" },
+  recapText: { color: colors.accent, fontSize: typeScale.support, fontWeight: "600" },
   copy: { minWidth: 0, flexShrink: 1, gap: space.xs },
   title: { color: colors.text, fontSize: typeScale.support, fontWeight: "600" },
   subtitle: { color: colors.secondary, fontSize: typeScale.meta },

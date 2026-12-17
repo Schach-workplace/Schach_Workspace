@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 )
@@ -37,7 +38,8 @@ func validateTaskWithGraph(tx *gorm.DB, a *access, t *Task, override map[string]
 		return e
 	}
 	t.Title = strings.TrimSpace(t.Title)
-	if !clean(t.Title, 240) {
+	// Characters, as the message says: a Hindi title needs three bytes each.
+	if t.Title == "" || utf8.RuneCountInString(t.Title) > 240 {
 		return invalid("Task title is required (up to 240 characters).")
 	}
 	if len(t.Description) > 20000 {
