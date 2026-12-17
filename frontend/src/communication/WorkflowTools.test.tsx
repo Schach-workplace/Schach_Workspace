@@ -120,6 +120,30 @@ it('shows room tabs and message links, renders lost access uniformly, and pins o
   });
   expect(calls.some((c) => c.path === '/conversations/c/tabs/tab-task' && c.method === 'DELETE')).toBe(true);
 });
+it('marks an automated source message in its link previews, and only an automated one', async () => {
+  const command = async (path: string): Promise<any> => {
+    if (path.endsWith('/tabs')) return { tabs: [] };
+    if (path.endsWith('/links')) return { links: [] };
+    if (path.endsWith('/work-links')) return { tasks: [] };
+    return { requests: [], expenses: [], workflows: [] };
+  };
+  const panel = (automation?: unknown) => (
+    <WorkflowTools
+      conversation={{ id: 'c', forwarding: 'none' } as any}
+      source={{ id: 'm', revision: 1, body: 'Deploy finished', automation } as any}
+      data={{ me: { id: 'u', role: 'member' }, people: [], projects: [], departments: [], company: {} } as any}
+      command={command}
+      onClose={() => {}}
+    />
+  );
+  const view = render(panel({ workflowId: 'wfl', workflowName: 'Deploy notices' }));
+  await act(async () => {});
+  const group = screen.getByRole('group', { name: 'Work published from this message' });
+  expect(group.textContent).toContain('Automated · Deploy notices');
+  view.rerender(panel());
+  await act(async () => {});
+  expect(screen.getByRole('group', { name: 'Work published from this message' }).textContent).not.toContain('Automated');
+});
 it('keeps the panel working against a server without tabs or link previews', async () => {
   const command = async (path: string): Promise<any> => {
     if (path.endsWith('/tabs') || path.endsWith('/links'))

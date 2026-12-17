@@ -595,6 +595,9 @@ func (s *Server) deleteBoardExport(w http.ResponseWriter, r *http.Request) error
 }
 
 // purgeBoardExportRows purges the media of exports and deletes their rows.
+// Without its export row a media row no longer reads as an export
+// (boardExportMedia), so it also expires here: every generic media route then
+// answers 404, also to the exporter.
 func purgeBoardExportRows(tx *gorm.DB, exports []ConnectBoardExport, media []CommunicationMedia) error {
 	for _, m := range media {
 		if m.ID == "" || m.State == "purged" {
@@ -609,6 +612,9 @@ func purgeBoardExportRows(tx *gorm.DB, exports []ConnectBoardExport, media []Com
 		}
 	}
 	for _, x := range exports {
+		if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND id=? AND state=?", x.CompanyID, x.MediaID, "purged").Update("expires_at", nowString()).Error; e != nil {
+			return e
+		}
 		if e := tx.Where("company_id=? AND id=?", x.CompanyID, x.ID).Delete(&ConnectBoardExport{}).Error; e != nil {
 			return e
 		}

@@ -401,3 +401,60 @@ func TestBoardExportKeepsReadTimeHistory(t *testing.T) {
 		})
 	}
 }
+
+// Once an export is deleted (itself or with its board), its purged media row
+// answers like a missing file on every generic media route, also to its
+// creator: no state, no successful cancel, no conflict that confirms it.
+func TestDeletedBoardExportMediaIsHidden(t *testing.T) {
+	f := newBoardFixture(t)
+	f.useMediaStore(t)
+	board := f.create(t, f.memberC, "board", "Canvas", "canvas")["id"].(string)
+	f.ops(t, f.memberC, board, "o1", setOp("s1", "sticky", 0, map[string]any{"text": "x"}))
+	export := func() (string, string) {
+		st, x := f.export(t, f.memberC, board)
+		if st != 200 {
+			t.Fatal("export", st)
+		}
+		id := x["id"].(string)
+		return id, f.mediaOf(t, id).ID
+	}
+	one, oneMedia := export()
+	_, twoMedia := export()
+	// An export whose scan was refused is purged already when its board goes.
+	f.s.opts.MediaScanner = rejectingTestScanner{}
+	if st, _ := f.export(t, f.memberC, board); st != 422 {
+		t.Fatal("refused export", st)
+	}
+	f.s.opts.MediaScanner = cleanTestScanner{}
+	var refused CommunicationMedia
+	if e := f.s.db.First(&refused, "company_id=? AND conversation_id=? AND state=?", f.cid, f.room, "purged").Error; e != nil {
+		t.Fatal(e)
+	}
+	hidden := func(when, id string) {
+		t.Helper()
+		for _, p := range []struct{ method, path string }{
+			{"GET", "/parts"}, {"GET", "/download"}, {"GET", "/preview"},
+			{"POST", "/upload"}, {"POST", "/finalize"}, {"POST", "/complete"}, {"POST", "/abort"},
+		} {
+			var body any
+			if p.method == "POST" {
+				body = map[string]any{}
+			}
+			if st, b, _ := req(t, f.s, p.method, f.root+"/media/"+id+p.path, body, f.memberC); st != 404 {
+				t.Errorf("%s: %s %s answered its creator %d %v", when, p.method, p.path, st, b)
+			}
+		}
+		if st, _, _ := req(t, f.s, "GET", f.root+"/files/"+id, nil, f.memberC); st != 404 {
+			t.Errorf("%s: file link answered %d", when, st)
+		}
+	}
+	if st, _, _ := req(t, f.s, "DELETE", f.root+"/boards/"+board+"/exports/"+one, nil, f.memberC); st != 200 {
+		t.Fatal("delete export", st)
+	}
+	hidden("export deleted", oneMedia)
+	if st, _, _ := req(t, f.s, "DELETE", f.root+"/boards/"+board, nil, f.memberC); st != 200 {
+		t.Fatal("delete board", st)
+	}
+	hidden("board deleted", twoMedia)
+	hidden("refused export, board deleted", refused.ID)
+}

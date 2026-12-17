@@ -297,6 +297,7 @@ New tests:
   - Exports: `TestBoardExportIsProtectedArtifact`, `TestBoardExportIsScanGatedAndBounded`.
   - Fix round 1: `TestBoardExportFollowsHistoryFloor`, `TestBoardExportCapsDeleteAndArchive`, `TestBoardDeleteAndRevisionPrune`.
   - Follow-up: `TestBoardExportCapCountsVisibleExports`, `TestBoardExportKeepsReadTimeHistory`.
+  - Batch 4 integration: `TestDeletedBoardExportMediaIsHidden` (after an export or its board is deleted, every generic media route answers its creator 404; before the fix upload, finalize and complete answered 409 and cancel 200).
   - Eleven matrix columns.
 - **Shared cases (`boards.cases.ts`, 20 cases, run on web and mobile).** Fix round 1 added:
   - equal-neighbour insert;
