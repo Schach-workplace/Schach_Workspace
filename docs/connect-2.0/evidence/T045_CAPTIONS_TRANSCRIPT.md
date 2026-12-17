@@ -120,7 +120,32 @@ With several replicas, each needs its own `CAPTIONS_AUDIO_URL`: an audio address
 
 ## Test results
 
-_To be filled from the final runs._
+**Current rules, commit `6f27f76a`** (later commits change documents only). Docker `golang:1.26`, SQLite.
+
+| Run | Result |
+|---|---|
+| `go vet ./...` | Clean |
+| `go test ./platform -run 'Caption\|Transcript\|Migration100\|RealtimeFrameTypes\|EventKind\|OnlineConstraint\|OnlineIndex'` | Pass. Two tests skip because they need PostgreSQL, one of them `TestMigration100DownUpOnPostgres` |
+| The two deletion tests and the three withdrawal tests, `-count=20` | 20 of 20 each |
+| `TestRevocationMatrix`, 10 of its rows: none, role_change_relogin, removal, room_epoch and public_unban, as member and as admin | Pass |
+| Web `tsc` and the 6 touched test files (on `bece2b0d`, same client code) | Clean; 85 passed |
+| Mobile `tsc` and the 6 touched test files (on `bece2b0d`, same client code) | Clean; 82 passed |
+
+One rerun was needed: on `bece2b0d`, `TestCaptionWithdrawalCutsByCaptureTime` failed because a burst of audio got an end time in the future and was dropped. `6f27f76a` fixes the end time.
+
+**Older runs, commit `dace2afa`, before the rules of 2026-12-17:**
+
+| Run | Result |
+|---|---|
+| `go test -short ./...` | One failure, the known ffmpeg one (`TestIntelligenceVoiceBoundsAndCleanup`) |
+| `TestRevocationMatrix`, all rows, SQLite | Pass |
+| New tests and migration 100 down, up, down, up on PostgreSQL 18 | Pass |
+| `TestNativeVersionedUpgradeRunner`, PostgreSQL | Fails with "noncontiguous migration version 96", the expected number gap; it stops before 100 |
+| Full vitest | Web 1173 passed, mobile 1275 passed |
+
+**Still to run on the final commit:** Go `-short`; the full matrix on SQLite and PostgreSQL (it has never passed on PostgreSQL here); the new tests, migration 100 and the 20 repeats on PostgreSQL; the new tests with `-race`; full web and mobile vitest.
+
+**Matrix columns:** `caption_start`, `caption_state`, `caption_consent`, `caption_hint`, `transcript_read`, `transcript_correct`, `transcript_company`, `caption_settings`, `caption_cross_tenant`. A REST deny must be a real 401, 403 or 404. `caption_hint` also fails if a hint is sent without an active join grant under the actor's current membership.
 
 ## Pending lab
 
