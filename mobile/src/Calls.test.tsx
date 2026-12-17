@@ -1221,6 +1221,35 @@ it("never opens the microphone on a promotion and closes it on a demotion (T043)
   env.participant.isMicrophoneEnabled = true;
 });
 
+it("rejoins a stage by itself when a role change ended the connection (T043)", async () => {
+  permit(false);
+  // Its own reservation: an earlier test's deferred leave names another one.
+  const joined = { ...stageConnection, participant: { reservationId: "rsv_rejoin", state: "accepted" } };
+  let token: () => unknown = () => ({ ...joined, token: "fresh" });
+  env.respond = (path) => (path.endsWith("/token") ? token() : path.endsWith("/stage") ? stageView() : { webinar: null });
+  workspace({ call: joined });
+  await render(createElement(ActiveCall));
+  const drop = () => act(async () => env.roomProps.onDisconnected());
+  const reports = () => env.requests.filter((r) => r.path.endsWith("/participant") && r.body.event === "left" && r.body.reservationId === "rsv_rejoin");
+  await drop();
+  // In place: the same reservation goes on with the new token.
+  expect(env.requests.filter((r) => r.path.endsWith("/token")).map((r) => r.body)).toEqual([{ deviceId: "device", lifecycleReports: true, stage: true }]);
+  expect(env.roomProps).toMatchObject({ token: "fresh", connect: true });
+  expect(env.w.setCall).not.toHaveBeenCalled();
+  // A new reservation replaces the connection, without a leave report.
+  token = () => ({ ...joined, token: "other", participant: { reservationId: "rsv_new" } });
+  await drop();
+  expect(env.w.setCall).toHaveBeenCalledWith(expect.objectContaining({ token: "other", participant: { reservationId: "rsv_new" } }));
+  expect(reports().map((r) => r.body)).toEqual([]);
+  // Refused: the person may not be there any more.
+  env.w.setCall.mockClear();
+  token = () => {
+    throw Object.assign(new Error("This call has ended."), { code: "call_ended" });
+  };
+  await drop();
+  expect(env.w.setCall).toHaveBeenCalledWith(null);
+});
+
 it("gives a moderator the queue and the webinar's questions in the call (T043)", async () => {
   permit(true);
   const webinar = { id: "w", title: "Town hall", description: "", startsAt: "2026-12-20T10:00:00Z", registrationRequired: true, questionsOpen: true, state: "open", version: 1 };

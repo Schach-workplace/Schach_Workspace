@@ -43,6 +43,7 @@ import {
 } from "../../shared/communication/huddles";
 import { joinNativeHuddle, useHuddle } from "./huddle";
 import { NativeStagePanel, NativeWebinar } from "./StagePanel";
+import { createStageRejoins } from "../../shared/communication/stage";
 import { usePushToTalk } from "./pushToTalk";
 import { nativeMicrophoneSwitch } from "./calls/devices/microphoneSwitch";
 import {
@@ -563,6 +564,14 @@ export function ActiveCall() {
   const leaveRef = useRef<() => void>(() => {});
   const hangUp = useCallback(() => leaveRef.current(), []);
   const onStageSources = useCallback((sources: string[]) => setStageRights({ call: activeID ?? "", sources }), [activeID]);
+  // T043: a role change can end the stage connection (see
+  // createStageRejoins): take a fresh token and connect again in place.
+  const [rejoins] = useState(() => createStageRejoins());
+  const [access, setAccess] = useState({ of: "", token: "", url: "" });
+  const [rejoining, setRejoining] = useState("");
+  const rejoiningRef = useRef("");
+  const activeCall = useRef(w.call);
+  activeCall.current = w.call;
   if (!w.call) return null;
   const connection = w.call;
   const video = connection.call.kind === "video";
@@ -581,6 +590,34 @@ export function ActiveCall() {
     w.setCall(null);
   };
   leaveRef.current = () => leave();
+  const current = access.of === connection.token ? access : connection;
+  async function rejoin() {
+    const id = connection.call.id;
+    // The person left, or another call took over, while the token was fetched.
+    const still = () => activeCall.current === connection;
+    rejoiningRef.current = id;
+    setRejoining(id);
+    setError("");
+    try {
+      const fresh = await client.requestCall<CallConnection>(
+        `/companies/${w.company}/calls/${id}/token`, "POST", { deviceId: connection.deviceId, lifecycleReports: true, stage: true },
+      );
+      if (!still()) return;
+      if (fresh.participant?.reservationId === connection.participant?.reservationId)
+        setAccess({ of: connection.token, token: fresh.token, url: fresh.url });
+      else {
+        // Reports name the reservation; the old one is already over.
+        reporter?.stop();
+        w.setCall({ ...connection, ...fresh });
+      }
+    } catch {
+      // Ended, removed or answered elsewhere.
+      if (still()) leave("disconnected");
+    } finally {
+      rejoiningRef.current = "";
+      setRejoining("");
+    }
+  }
   async function end() {
     if (ending) return;
     setEnding(true);
@@ -599,10 +636,10 @@ export function ActiveCall() {
   return (
     <Modal visible animationType="none" presentationStyle="fullScreen" onRequestClose={() => leave()}>
       <LiveKitRoom
-        token={connection.token}
-        serverUrl={connection.url}
+        token={current.token}
+        serverUrl={current.url}
         // A failed join disconnects the room (T029, QA-029-02), as on the web.
-        connect={!mediaState.failure}
+        connect={!mediaState.failure && rejoining !== connection.call.id}
         // T043: on a stage nothing is published until the person turns it on.
         audio={!onStage}
         // Audio first (T029.03): the camera follows the microphone.
@@ -612,9 +649,13 @@ export function ActiveCall() {
         onConnected={() => setConnected(true)}
         onDisconnected={() => {
           // A failed join stays on screen with its explanation until Leave.
-          if (!failedRef.current) leave("disconnected");
+          if (failedRef.current || rejoiningRef.current === connection.call.id) return;
+          if (onStage && rejoins.allow()) void rejoin();
+          else leave("disconnected");
         }}
         onError={(e) => {
+          // The refused connect that the rejoin is already replacing.
+          if (rejoiningRef.current === connection.call.id) return;
           mediaControl.current?.connectError(e);
           setError(e.message);
         }}
@@ -679,7 +720,7 @@ export function ActiveCall() {
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
               {callStatusLabel({
                 failed: !!mediaState.failure,
-                reconnecting: mediaState.reconnecting,
+                reconnecting: mediaState.reconnecting || !!rejoining,
                 ringing: false,
                 remoteMedia: mediaState.remoteMedia,
               })} · Recording off

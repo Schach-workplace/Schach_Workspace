@@ -159,6 +159,31 @@ export async function silenceStageDevice(room: StageRoomLike | undefined): Promi
   );
 }
 
+/** At most this many automatic rejoins in this time, then the call is left. */
+export const STAGE_REJOIN_LIMIT = 3;
+export const STAGE_REJOIN_WINDOW_MS = 60_000;
+
+/**
+ * A stage connection can end because the person's role changed: the server
+ * refuses a token with more publish rights than they have now, and it ends a
+ * connection whose demotion the media server did not confirm. The client then
+ * takes a fresh token, which carries the current rights, and connects again.
+ * The token request itself says whether the person may still be there (ended,
+ * removed and answered elsewhere are refused), and this bounds the retries.
+ */
+export function createStageRejoins(now: () => number = () => Date.now()) {
+  let attempts: number[] = [];
+  return {
+    allow(): boolean {
+      const at = now();
+      attempts = attempts.filter((time) => at - time < STAGE_REJOIN_WINDOW_MS);
+      if (attempts.length >= STAGE_REJOIN_LIMIT) return false;
+      attempts.push(at);
+      return true;
+    },
+  };
+}
+
 /** "12 of 100 listening" */
 export function stageAudienceLabel(view: Pick<StageView, "audience" | "audienceCap">): string {
   return view.audienceCap > 0 ? `${view.audience} of ${view.audienceCap} listening` : `${view.audience} listening`;

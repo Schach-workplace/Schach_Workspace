@@ -230,7 +230,9 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		metadata, _ := json.Marshal(map[string]string{"schachGrant": grant.ID})
 		// T032: the grant's publishable sources follow the room policy.
 		// T043: a stage listener's grant has none and cannot publish.
-		sources = stageCallSources(a, call, stage, callPublishSources(call.Kind, a))
+		if sources, e = callGrantSources(tx, a, call, a.UserID); e != nil {
+			return e
+		}
 		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, JWTID: grant.ID, NotBefore: time.Now().Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: string(metadata), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": len(sources) > 0, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 		if e != nil {
 			return e
@@ -331,9 +333,20 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		} else if e != gorm.ErrRecordNotFound {
 			return e
 		}
-		// T043: a stage listener never connects with a publishing token, and a
-		// demotion the provider does not confirm in time ends the transport.
-		if e := stageGrantAllowed(tx, scope, call, grant, claims, joining, time.Now().UTC()); e != nil {
+		// T043: a token is valid for two minutes, so it may carry publish
+		// rights its holder has lost since. It never opens a transport.
+		if joining {
+			allowed, e := callGrantSources(tx, scope, call, grant.UserID)
+			if e != nil {
+				return e
+			}
+			if !sourcesWithin(tokenPublishSources(claims), allowed) {
+				return callTokenOutdated()
+			}
+		}
+		// T043: a demotion the provider does not confirm in time ends the
+		// transport.
+		if e := stageGrantAllowed(tx, scope, call, grant, time.Now().UTC()); e != nil {
 			return e
 		}
 		if fn != nil {
@@ -381,6 +394,11 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 			return s.withAuthorizedCallGrant(r.Context(), claims, r.PathValue("cid"), r.PathValue("call"), true, func(tx *gorm.DB, grant CommunicationCallGrant) error {
 				now := time.Now().UTC()
 				if e := tx.Model(&grant).Update("joined_at", now).Error; e != nil {
+					return e
+				}
+				// T043: a role change decided before this connection reaches
+				// the provider now.
+				if e := requeueCallPermission(tx, claims, grant, now); e != nil {
 					return e
 				}
 				// T028.03: provider signaling is recorded apart from media.

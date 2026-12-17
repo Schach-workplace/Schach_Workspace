@@ -496,6 +496,32 @@ func TestStageStartSwitchAndAccessLoss(t *testing.T) {
 	}
 }
 
+// Found by the stage_audience load run: the revocation sweep lists active
+// grants, and a token refresh on the same device may supersede one before the
+// sweep reaches it. The superseded grant is denied, but its person did not
+// lose access: the fresh reservation and grant must survive.
+func TestRevocationSweepKeepsASeatWhoseGrantWasRefreshed(t *testing.T) {
+	f := newStageFixture(t, 10)
+	call := f.open(t)
+	f.mustEnter(t, call, f.aliceC, f.aliceD)
+	f.mustEnter(t, call, f.bobC, f.bobD)
+	var listed CommunicationCallGrant
+	if e := f.s.db.First(&listed, "call_id=? AND user_id=? AND active=?", call, f.bob, true).Error; e != nil {
+		t.Fatal(e)
+	}
+	fresh := f.mustEnter(t, call, f.bobC, f.bobD) // the refresh
+	revoked, e := f.s.revokeCallGrantIfDenied(t.Context(), listed)
+	if e != nil || revoked {
+		t.Fatalf("a superseded grant counted as revoked: %v %v", revoked, e)
+	}
+	if me := f.stage(t, call, f.bobC)["me"].(map[string]any); me["joined"] != true {
+		t.Fatalf("the sweep took the seat of a person who still has access: %v", me)
+	}
+	if !f.connects(t, call, fresh, false) {
+		t.Fatal("the refreshed grant no longer connects")
+	}
+}
+
 // crowd adds n people to the channel, each with a device.
 func (f *stageFixture) crowd(t *testing.T, n int) ([]*http.Cookie, []string) {
 	t.Helper()

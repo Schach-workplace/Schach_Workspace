@@ -30,6 +30,7 @@ import { isSessionCall, type PushToTalkInput } from '../../../shared/communicati
 import { usePushToTalk, usePushToTalkKeyboard, usePushToTalkState, webPushToTalkInputs } from './pushToTalk';
 import { deviceMicrophoneSwitch, type MicrophoneRoomLike } from '../calls/devices/microphoneSwitch';
 import StagePanel, { type StageContext } from './StagePanel';
+import { createStageRejoins } from '../../../shared/communication/stage';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -181,7 +182,12 @@ export default function CallRoom({
   endCall: (call: CallSummary) => Promise<unknown>;
   report?: CallReport;
   /** T043: what the stage panel needs; only for a stage session. */
-  stage?: StageContext;
+  stage?: StageContext & {
+    /** A fresh token for this device, with the person's current rights. */
+    rejoin: () => Promise<CallConnection>;
+    /** The server gave a new reservation: continue with that connection. */
+    onReplaced: (connection: CallConnection) => void;
+  };
 }) {
   // T028: one reporter per reservation; leaving (any way) is reported once.
   // The report callback may be a new function on every parent render; the
@@ -252,6 +258,43 @@ export default function CallRoom({
   const [stageSources, setStageSources] = useState<string[]>([]);
   const listening = onStage && !stageSources.includes('microphone');
   const pushToTalk = useMemo(() => (session && !onStage ? webPushToTalkInputs() : []), [session, onStage]);
+  // T043: a role change can end the stage connection (see
+  // createStageRejoins): take a fresh token and connect again in place.
+  const rejoins = useRef(createStageRejoins()).current;
+  const [access, setAccess] = useState({ of: connection.token, token: connection.token, url: connection.url });
+  const [rejoining, setRejoining] = useState(false);
+  const rejoiningRef = useRef(false);
+  const present = useRef(true);
+  useEffect(() => {
+    present.current = true;
+    return () => {
+      present.current = false;
+    };
+  }, []);
+  async function rejoin() {
+    rejoiningRef.current = true;
+    setRejoining(true);
+    setError('');
+    try {
+      const fresh = await stage!.rejoin();
+      if (!present.current) return;
+      if (fresh.participant?.reservationId === connection.participant?.reservationId)
+        setAccess({ of: connection.token, token: fresh.token, url: fresh.url });
+      else {
+        // Reports name the reservation; the old one is already over.
+        reporter?.stop();
+        stage!.onReplaced(fresh);
+      }
+      rejoiningRef.current = false;
+      setRejoining(false);
+    } catch {
+      // Ended, removed or answered elsewhere.
+      if (!present.current) return;
+      leave('disconnected');
+      onDisconnected?.();
+    }
+  }
+  const current = access.of === connection.token ? access : connection;
   async function end() {
     if (ending) return;
     setEnding(true);
@@ -288,11 +331,11 @@ export default function CallRoom({
       showClose={false}
     >
       <LiveKitRoom
-        token={connection.token}
-        serverUrl={connection.url}
+        token={current.token}
+        serverUrl={current.url}
         // A failed join disconnects the room (T029, QA-029-02); the
         // explanation stays on screen until Leave.
-        connect={!failed}
+        connect={!failed && !rejoining}
         audio={!onStage}
         // Audio first (T029.03): the camera is published by CallMediaMonitor
         // once the microphone is up.
@@ -304,11 +347,17 @@ export default function CallRoom({
         onConnected={() => setConnected(true)}
         onDisconnected={() => {
           // A failed join stays on screen with its explanation until Leave.
-          if (failedRef.current) return;
+          if (failedRef.current || rejoiningRef.current) return;
+          if (onStage && stage && rejoins.allow()) {
+            void rejoin();
+            return;
+          }
           leave('disconnected');
           onDisconnected?.();
         }}
         onError={(e) => {
+          // The refused connect that the rejoin is already replacing.
+          if (rejoiningRef.current) return;
           mediaControl.current?.connectError(e);
           setError(e.message);
         }}
@@ -337,7 +386,15 @@ export default function CallRoom({
         )}
         {/* T032.02: the share (grant-aware) with its always-visible stop. */}
         {onStage && stage && (
-          <StagePanel {...stage} callId={connection.call.id} userId={userId} onSources={setStageSources} />
+          <StagePanel
+            conversation={stage.conversation}
+            command={stage.command}
+            revision={stage.revision}
+            nameOf={stage.nameOf}
+            callId={connection.call.id}
+            userId={userId}
+            onSources={setStageSources}
+          />
         )}
         {!listening && (
           <>
@@ -355,7 +412,7 @@ export default function CallRoom({
           <span role="status">
             {callStatusLabel({
               failed,
-              reconnecting: mediaState.reconnecting,
+              reconnecting: mediaState.reconnecting || rejoining,
               ringing,
               remoteMedia: mediaState.remoteMedia,
             })}

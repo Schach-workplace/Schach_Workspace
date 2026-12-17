@@ -6,11 +6,13 @@ const live = vi.hoisted(() => ({
   canPublish: false as boolean | undefined,
   microphone: vi.fn(async (_on: boolean) => undefined),
   audio: [] as unknown[],
+  room: {} as { token?: string; connect?: boolean; onDisconnected?: () => void; onError?: (e: Error) => void },
   controls: [] as unknown[],
 }));
 vi.mock('@livekit/components-react', () => ({
-  LiveKitRoom: ({ children, audio }: { children: unknown; audio: unknown }) => {
-    live.audio.push(audio);
+  LiveKitRoom: ({ children, ...props }: { children: unknown; audio: unknown }) => {
+    live.audio.push(props.audio);
+    live.room = props as never;
     return children;
   },
   RoomAudioRenderer: () => null,
@@ -55,14 +57,21 @@ function setup(first: ReturnType<typeof stage>) {
     if (server.fail) throw new Error(server.fail);
     return { changed: true, stage: server.stage };
   });
+  const rejoin = vi.fn();
+  const onReplaced = vi.fn();
+  const onClose = vi.fn();
+  const report = vi.fn(async () => undefined);
+  // One connection object, as the parent keeps it.
+  const connection = { token: 't', url: 'ws://x', deviceId: 'device', participant: { reservationId: 'rsv' }, call: { id: 'call', kind: 'audio', version: 1, state: 'active', mode: 'voice_room', stage: true }, publish: { sources: [] } };
   const view = (revision: number) => (
     <CallRoom
-      connection={{ token: 't', url: 'ws://x', call: { id: 'call', kind: 'audio', version: 1, state: 'active', mode: 'voice_room', stage: true }, publish: { sources: [] } }}
+      connection={connection}
       name="General"
       userId="me"
-      onClose={() => undefined}
+      onClose={onClose}
       endCall={async () => undefined}
-      stage={{ conversation: 'c1', command: command as never, revision, nameOf: (id) => names[id] ?? '' }}
+      report={report}
+      stage={{ conversation: 'c1', command: command as never, revision, nameOf: (id) => names[id] ?? '', rejoin, onReplaced }}
     />
   );
   const rendered = render(view(0));
@@ -70,7 +79,7 @@ function setup(first: ReturnType<typeof stage>) {
   const hint = async () => {
     await act(async () => rendered.rerender(view(++revision)));
   };
-  return { command, server, hint };
+  return { command, server, hint, connection, rejoin, onReplaced, onClose, report };
 }
 
 beforeEach(() => {
@@ -102,6 +111,54 @@ describe('joining a stage from the channel', () => {
     expect(prejoin).not.toHaveBeenCalled();
     expect(command).toHaveBeenCalledWith('/conversations/c1/huddle', { kind: 'audio', startThread: false, stage: true });
     expect(command).toHaveBeenCalledWith('/calls/call/token', { deviceId: 'device', lifecycleReports: true, stage: true });
+  });
+});
+
+describe('rejoining after a role change', () => {
+  const drop = () => act(async () => live.room.onDisconnected?.());
+
+  it('connects again in place with a fresh token when the server refuses the old one', async () => {
+    const { rejoin, onClose, onReplaced, report, connection } = setup(stage());
+    await screen.findByText(/You are listening/);
+    let answer: (value: unknown) => void = () => undefined;
+    rejoin.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await drop();
+    // While the token is fetched the refused one is not tried again.
+    expect(live.room.connect).toBe(false);
+    act(() => live.room.onError?.(new Error('could not establish signal connection')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => answer({ ...connection, token: 'fresh' }));
+    expect(live.room).toMatchObject({ token: 'fresh', connect: true });
+    expect(rejoin).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onReplaced).not.toHaveBeenCalled();
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('hands over a new reservation without reporting a leave', async () => {
+    const { rejoin, onReplaced, onClose, report, connection } = setup(stage());
+    await screen.findByText(/You are listening/);
+    const fresh = { ...connection, token: 'fresh', participant: { reservationId: 'rsv2' } };
+    rejoin.mockResolvedValue(fresh);
+    await drop();
+    expect(onReplaced).toHaveBeenCalledWith(fresh);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('leaves when the person may not be there any more, and after repeated refusals', async () => {
+    const gone = setup(stage());
+    await screen.findByText(/You are listening/);
+    gone.rejoin.mockRejectedValue(new Error('This call has ended.'));
+    await drop();
+    expect(gone.onClose).toHaveBeenCalledTimes(1);
+    cleanup();
+    const flapping = setup(stage());
+    await screen.findByText(/You are listening/);
+    flapping.rejoin.mockResolvedValue({ ...flapping.connection, token: 'again' });
+    for (let i = 0; i < 4; i++) await drop();
+    expect(flapping.rejoin).toHaveBeenCalledTimes(3);
+    expect(flapping.onClose).toHaveBeenCalledTimes(1);
   });
 });
 

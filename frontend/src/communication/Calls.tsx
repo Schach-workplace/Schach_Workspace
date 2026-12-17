@@ -267,7 +267,24 @@ export default function Calls({
           onDisconnected={() => void load().catch((e) => setError(e.message))}
           endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
           report={report ?? ((id, body) => command(`/calls/${id}/participant`, body))}
-          stage={connection.call.stage ? { conversation, command, revision, nameOf: nameOf ?? (() => '') } : undefined}
+          stage={
+            connection.call.stage
+              ? {
+                  conversation,
+                  command,
+                  revision,
+                  nameOf: nameOf ?? (() => ''),
+                  rejoin: () =>
+                    command<CallConnection>(`/calls/${connection.call.id}/token`, {
+                      deviceId: connection.deviceId,
+                      lifecycleReports: true,
+                      stage: true,
+                    }),
+                  onReplaced: (fresh) =>
+                    setConnection((old) => (old?.call.id === fresh.call.id ? { ...old, ...fresh } : old)),
+                }
+              : undefined
+          }
         />
       ) : (
         <>

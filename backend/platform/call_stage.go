@@ -31,8 +31,10 @@ import (
 //     the provider permission of every live grant of the person (seam:
 //     enqueueProviderOp, latest revision wins). The media server then drops
 //     the tracks of a demoted speaker, whatever their client does.
-//   - The transport gateway refuses a token that can publish unless the
-//     person is a speaker now, so an older token never restores the right.
+//   - The transport gateway refuses a token whose sources exceed what the
+//     person may publish now (callGrantSources), so an older token never
+//     restores the right, and it queues the permission again when a grant
+//     connects after a role change.
 //   - A demotion the provider has not confirmed within stageDemotionGrace
 //     fails closed: the per-second grant check ends the transport and the
 //     revocation sweep removes the participant.
@@ -314,8 +316,9 @@ func stageRosterEvent(call CommunicationCall, p ConnectStageParticipant, epoch i
 }
 
 // stageGrantAllowed is the stage part of the transport check (on joining and
-// every second while connected).
-func stageGrantAllowed(tx *gorm.DB, scope *conversationScope, call CommunicationCall, grant CommunicationCallGrant, claims liveKitClaims, joining bool, now time.Time) error {
+// every second while connected). What a token may publish is compared with
+// callGrantSources by the caller.
+func stageGrantAllowed(tx *gorm.DB, scope *conversationScope, call CommunicationCall, grant CommunicationCallGrant, now time.Time) error {
 	if !call.Stage {
 		return nil
 	}
@@ -329,18 +332,21 @@ func stageGrantAllowed(tx *gorm.DB, scope *conversationScope, call Communication
 	if p.speaks(scope.Epoch) {
 		return nil
 	}
-	// A token without an explicit canPublish=false may publish (LiveKit's
-	// default), so anything else counts as a publishing token.
-	if joining && claims.Video["canPublish"] != false {
-		return denied()
-	}
 	// The person may not publish. If the provider has not confirmed that in
-	// time, the connection itself ends.
+	// time, the connection itself ends. The time runs from the role change or
+	// from this connection, which queues the permission again.
+	since := p.RoleChangedAt
+	if grant.JoinedAt != nil && grant.JoinedAt.After(since) {
+		since = *grant.JoinedAt
+	}
+	if now.Sub(since) < stageDemotionGrace {
+		return nil
+	}
 	var pending int64
 	if e := tx.Model(&ConnectMeetingProviderOp{}).Where("call_id=? AND identity=? AND done=?", call.ID, grant.Identity, false).Count(&pending).Error; e != nil {
 		return e
 	}
-	if pending > 0 && now.Sub(p.RoleChangedAt) >= stageDemotionGrace {
+	if pending > 0 {
 		return denied()
 	}
 	return nil

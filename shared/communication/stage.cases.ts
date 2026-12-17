@@ -2,6 +2,7 @@
 // same way, fail closed, and never open a microphone by themselves.
 export function registerStageCases(it: any, expect: any, implementation: typeof import("./stage")) {
   const {
+    createStageRejoins,
     normalizeStage,
     normalizeWebinar,
     questionActions,
@@ -71,6 +72,14 @@ export function registerStageCases(it: any, expect: any, implementation: typeof 
     });
     expect(calls.sort()).toEqual(["camera:false", "microphone:false", "screen:false"]);
     await silenceStageDevice(undefined);
+  });
+
+  it("bounds automatic rejoins and allows them again later", () => {
+    let now = 0;
+    const rejoins = createStageRejoins(() => now);
+    expect([rejoins.allow(), rejoins.allow(), rejoins.allow(), rejoins.allow()]).toEqual([true, true, true, false]);
+    now = 60_000;
+    expect(rejoins.allow()).toBe(true);
   });
 
   it("explains registration and keeps host figures from everyone else", () => {

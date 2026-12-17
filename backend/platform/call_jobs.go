@@ -226,11 +226,24 @@ func (s *Server) revokeCallGrantIfDenied(ctx context.Context, grant Communicatio
 			return false, e
 		}
 	}
+	revoked := false
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var c Conversation
 		if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", grant.CompanyID, grant.ConversationID).Error; e != nil {
 			return e
 		}
+		// Re-read under the room lock (T043): a token refresh on the same
+		// device may have superseded the grant since the sweep listed it.
+		// Whoever ended it dealt with its participant, and the person's
+		// fresh reservation on that device is not this grant's to release.
+		var current CommunicationCallGrant
+		if e := tx.First(&current, "id=?", grant.ID).Error; e != nil {
+			return e
+		}
+		if !current.Active {
+			return nil
+		}
+		revoked = true
 		if e := tx.Model(&CommunicationCallGrant{}).Where("id=?", grant.ID).Update("active", false).Error; e != nil {
 			return e
 		}
@@ -249,7 +262,7 @@ func (s *Server) revokeCallGrantIfDenied(ctx context.Context, grant Communicatio
 	if e != nil {
 		return false, e
 	}
-	return true, nil
+	return revoked, nil
 }
 
 // A call is unanswered until a different company user has actually upgraded
