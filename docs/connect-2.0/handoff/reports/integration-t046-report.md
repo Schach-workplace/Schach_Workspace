@@ -75,3 +75,32 @@ Go runs used `golang:1.26` with the module and build caches. PostgreSQL was `t03
   - `TestRevocationMatrix` on SQLite (not -short): pass (197 s).
   - PostgreSQL `-run "Recap|Transcript|Migration100|ApprovedActionItem"`: pass (37 top-level tests, including `TestMeetingRecapStaleScrubsUneditedTasks`, `TestMigration100UpDownUpOnPostgres` and the race test).
   - Web and mobile: no code changed, not rerun.
+
+## Final step: merged with connect-2.0-handoff (T051 at aa6768c0; DM rule 557c6e08)
+
+- **Merge.** Three conflicts, each keeping both sides: `online.go` (99 before 100), `server.go` (T051's migration, then T046's) and the matrix test (T051's helpers after the recap surfaces). Migration 100 is now contiguous after 99.
+- **DM rule.** Company admins never read direct-message call transcripts, so neither the recaps made from them.
+  - `recapAdminReads` (leadership, room not a DM) now gates the outside-admin scope in `withRecapScope`, `recapReader`, `recapAccess`, the sources scope and the list.
+  - The T045 layer (`transcriptAccess` with `captionAdminRoomSQL`, reached through `CanRead`, `ForCall` and `AuditRead`) refuses on its own as well.
+  - In the matrix, the recap admin allowance is off in DM rows.
+  - Test: `TestMeetingRecapAdminOutsideADirectMessageCall`. The detail, sources and list routes all answer 404 for an admin outside a DM call.
+  - Mutation: disabling only T046's check is still caught by T045's layer (the test passes). Disabling both fails this test and T045's own.
+- **Retention (T051 registry).** The `T051 MARKER` is replaced by a description. Recaps have no source of their own; they follow the registry's `transcripts` source: purge, then `closeTranscript`, then the hook (`source_expired`), after which the recap keeps no text and unedited tasks are scrubbed.
+  - **Holds:** whatever holds the transcript also keeps its recaps (`recapTranscriptHeld`): a hold on transcripts, on recordings (the transcripts' `HeldWith`), or on everything. Meeting-chat holds do not keep recaps, because a recap holds no chat.
+  - **While held past retention:** the recap stays unchanged and unreadable (uniform 404), like the held transcript. Neither read-time expiry nor the maintenance loop ends it (`errRecapHeld`). After release, the registry purges the transcript and the hook ends the recap.
+  - Test: `TestMeetingRecapFollowsTranscriptHolds`. Making `recapTranscriptHeld` always false fails it.
+  - The T046 tests now use `RunRetention` instead of the removed `RunCaptionRetention`.
+- **Matrix ordering (defect found by the full run).** On SQLite and PostgreSQL, the admin rows none, access_epoch and channel denied `recap_approve` and `recap_task`. The cause was T051's `retention_write` probe: the admin actor changes the target room's policy, and by T046's design that ends open drafts (409 `recap_stale` / `recap_basis_expired`). The recap surfaces now run before T051's retention and policy surfaces. Allowances are unchanged.
+- **PostgreSQL fixture defect:** a DM needs `pair_key` and `public = false`; the DM test now sets them.
+
+| Run | Result |
+|---|---|
+| `go vet ./...` | clean |
+| SQLite `-short -run "Recap\|Caption\|Transcript\|Retention\|Hold\|Task\|Intelligence\|Meeting"` | pass, except the known `TestIntelligenceVoiceBoundsAndCleanup` (no ffmpeg) |
+| `TestRevocationMatrix` on SQLite, not -short | pass after the reordering (172 s) |
+| `TestRevocationMatrix` on PostgreSQL | pass after the reordering (240 s) |
+| PostgreSQL `./migrations/...`, `./cmd/migrate/...`, `./cmd/migration-rehearsal/...` (in the worktree, no renumbering) | pass |
+| PostgreSQL upgrade runners (`TestNativeVersionedUpgradeRunner`, `TestMilestone5NumberedUpgradeFrom27`, `…SubmissionHistoryUpgradeFrom31`, `TestMilestone6NumberedUpgradeFrom32`, `TestPeoplePopulatedUpgradeFrom49`) and `TestMigration100*` | pass |
+| PostgreSQL `-run "Recap\|Transcript\|ApprovedActionItem\|Migration100"` | pass (after the DM fixture fix) |
+| Web `tsc` + vitest | clean; 201 files, 1492 tests pass |
+| Mobile `tsc` + vitest | clean; 187 files, 1696 tests pass |

@@ -341,7 +341,7 @@ func TestMeetingRecapAdminOutsideADirectMessageCall(t *testing.T) {
 	if v := f.get(id, c); v["state"] != "approved" {
 		t.Fatal("control: an admin reads a group call's recap", v)
 	}
-	if e := f.s.db.Model(&Conversation{}).Where("id=?", f.room).Update("kind", "dm").Error; e != nil {
+	if e := f.s.db.Model(&Conversation{}).Where("id=?", f.room).Updates(map[string]any{"kind": "dm", "pair_key": "recap-dm-pair", "public": false}).Error; e != nil {
 		t.Fatal(e)
 	}
 	for _, p := range []string{"/recaps/" + id, "/recaps", "/recap-sources", "/recap-sources?transcript=cap_1"} {

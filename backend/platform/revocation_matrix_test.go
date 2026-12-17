@@ -2214,6 +2214,17 @@ func init() {
 		}},
 	}
 	// Their expected verdicts are derived per row in TestRevocationMatrix.
+	// Integration (T051): they run before T051's surfaces. An admin actor's
+	// own retention or policy write there changes the room policy every open
+	// draft was made under, which ends it by design (T046: a policy change
+	// ends open drafts), and would turn the approve and task probes into a
+	// 409.
+	for i, surface := range matrixSurfaces {
+		if surface.name == "retention_read" {
+			matrixSurfaces = append(matrixSurfaces[:i], append(append([]matrixSurface{}, recap...), matrixSurfaces[i:]...)...)
+			return
+		}
+	}
 	matrixSurfaces = append(matrixSurfaces, recap...)
 }
 
