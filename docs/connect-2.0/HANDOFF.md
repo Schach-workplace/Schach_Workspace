@@ -1,6 +1,6 @@
 # Connect 2.0: handoff
 
-**Branch:** `connect-2.0-handoff` · **Date:** 2026-12-17 · **State:** first push; some full test runs were still going, an update follows
+**Branch:** `connect-2.0-handoff` · **Date:** 2026-12-17 · **State:** T033, T048, T050, T037, T040, T038, T039 and T041 merged and tested on 2026-12-17; the rest below
 
 Connect 2.0 adds chat, calls, meetings and collaboration to Schach Workspace (Go backend, React web, Expo mobile, LiveKit for media). The plan has 57 tasks in milestones M0 to M8, in `docs/connect-2.0/`.
 
@@ -64,17 +64,17 @@ T030 (Kotlin) and T031 (Swift) have never been compiled. No Android or iOS build
 
 ## 3. Ongoing
 
-Each row is a branch in the bundle. Branches named `c2-wip/<task>` are snapshots of uncommitted work on top of `c2/<task>`.
+Each row is a branch in the bundle.
 
 | Task | Branch | Migration now | State | Next step |
 |---|---|---|---|---|
-| T042 Breakout rooms | `c2/t042` | 98 | Built on T039. **Never reviewed** | Take the last T039 commit, full tests, first review |
-| T043 Stage, webinar | `c2/t043` | 99 | Review fixes written | Tests, re-review, merge |
-| T044 Recording | `c2/t044` | 96 | Review fixes and owner decisions being finished. Privacy-critical. Off by default | Finish, full tests, careful re-review |
-| T045 Captions, transcript | `c2/t045` | 100 | Built on an early T044. **Never reviewed.** `TestTranscriptRetentionAndDeletion` was flaky | First review, adapt to final T044 |
-| T046 Meeting recap | `c2/t046` | 101 | Review fixes committed | Tests, re-review; connect T045's transcript (files in the reports folder) |
-| T051 Admin policy, retention | `c2/t051` | 102 | Review fixes written, being compiled and tested. Deletes data | PostgreSQL hold tests first, re-review, connect the other tasks' data |
-| T052 External channels | `c2/t052` | 103 | Review fixes being tested. Off by default | Tests, re-review |
+| T042 Breakout rooms | `c2/t042` | 98 | Built on T039, its own tests pass on SQLite. **Never reviewed** | Merge the last T039 commits into it, full tests, first review. Main risk: the call ending while everyone is in breakout rooms |
+| T043 Stage, webinar | `c2/t043` | 99 | Review fixes done, pass on SQLite, not re-reviewed. Audience limit is 39 for now | PostgreSQL run of `TestStageJoinStormLeavesConnectionsForOthers`, full tests, re-review |
+| T044 Recording | `c2/t044` | 96 | Review fixes and owner decisions done, not re-reviewed. Privacy-critical. Off by default. Only part of the tests ran (SQLite) | PostgreSQL and full tests, careful re-review, merge after T039 (both define `meetingCanRecord`) |
+| T045 Captions, transcript | `c2/t045` | 100 | Built, off by default; its own tests pass on SQLite. The flaky retention test was a test fault, now fixed. **Never reviewed**, and the PostgreSQL matrix has never passed | PostgreSQL and full tests, first review (its report names the 5 places to check), merge after T044 |
+| T046 Meeting recap | `c2/t046` | 101 | Review fixes done, pass on SQLite, not re-reviewed. Says "transcript unavailable" until T045 is connected | Full tests (a shared check in `tasks.go` changed), the PostgreSQL race test, re-review, connect T045 |
+| T051 Admin policy, retention | `c2/t051` | 102 | Review fixes done, not re-reviewed. Deletes customer data. The PostgreSQL hold test passes; the rest ran on SQLite | Full tests and matrix, careful re-review, connect the data of T037, T040, T044, T045, T048 and T050 |
+| T052 External channels | `c2/t052` | 103 | Review fixes done, not re-reviewed. Off by default. The changed migration hasn't run on PostgreSQL, and five tests only run there | PostgreSQL first (including the deadlock test), full tests, re-review |
 | T056 Staged rollout | `c2/t056` | 97 | Review fixes committed; full tests not run on them | Full tests, re-review |
 
 **Code from interrupted work has not been reviewed.** Read the diff before you build on it.
@@ -121,7 +121,6 @@ Steps 5a to 5d can run side by side. Only the merging must be one at a time.
 
 | Task | Depends on | Missing today |
 |---|---|---|
-| T033 | T028, T029, T030, T031 | nothing |
 | T037 | T036, T018 | nothing |
 | T038 | T036, T037, T032 | T037 |
 | T040 | T038, T022 | T038 |
@@ -132,8 +131,6 @@ Steps 5a to 5d can run side by side. Only the merging must be one at a time.
 | T044 | T039, T012, T002, T047 | T039 |
 | T045 | T044, T018 | T044 |
 | T046 | T045, T010 | T045 |
-| T048 | T047, T019 | nothing |
-| T050 | T049, T002 | nothing |
 | T051 | T037, T044, T047, T049 | T037, T044 |
 | T052 | T020, T037, T051 | T037, T051 |
 | T054 | T051, T052, T053 | all (T053 needs its real run) |
@@ -146,10 +143,11 @@ Several tasks were started before their dependency was merged, using a small sta
 This branch ends at **94**. Numbers must stay unbroken, so renumber when you merge, in both `backend/migrations` and `encore/api/migrations` (byte-identical), plus the tests, comments and evidence that name the number. Register every `NOT VALID` constraint in `backend/migrations/online.go`.
 
 ### Traps when merging
+The full list per task is in [REVIEW-MERGE-NOTES.md](handoff/reports/REVIEW-MERGE-NOTES.md). The most important:
 - **T039:** follow `T039-MERGE-NOTES.md`. Keep T043's `callGrantSources` as the only token check, and keep calling `meetingSeen` in the gateways, or every host counts as away after 2 minutes.
 - **T044 and T045:** guests must not be recorded or captioned until guest consent exists.
 - **T043:** the 50-person limit must skip stages, which have their own audience limit. T033's handoff must use `callGrantSources`.
-- **T050 and T052:** a guest's message must never start a workflow (`matchTrigger`).
+- **T050 and T052:** a guest's message must never start a workflow (`matchTrigger`). T050's `writeTenantFeature` must call T052's `tenantFeatureApproved`, or an admin can enable external channels without the operator.
 - **T052:** huddle, recording and caption notices are posted as messages and must be hidden from guests.
 - **T051:** remove the separate retention jobs of T040, T044 and T045; they ignore holds.
 - **T056:** in production every company stays on the older realtime until an operator adds it to the list.
@@ -164,9 +162,9 @@ This branch ends at **94**. Numbers must stay unbroken, so renumber when you mer
 | Guests | Meetings only, through the lobby. T052 is the one exception, off by default |
 | Meeting links | Expiry and use limits block only new joins; guests get 15 minutes after the end |
 | Recording and captions | Consent from everyone, kept 90 days. The host **and company admins** may start and play them; admin access is logged |
-| Consent withdrawn | Keep the part before it only if the system can prove where it ends; otherwise delete everything |
+| Consent withdrawn | Keep the part before it only if the system can prove where it ends; otherwise delete everything. The code deletes everything for now: set `RECORDING_KEEP_PART_BEFORE_WITHDRAWAL=true` only after checking the cut on a real recorder |
 | Absent host | After 2 minutes a co-host takes over, or an admin in the call if no co-host is there |
-| Call size | 50 people (the plan and tests were for 25; 50 needs a real load test). Stage audiences: 100 |
+| Call size | 50 people (the plan and tests were for 25; 50 needs a real load test). Stage audiences: 100 planned, limited to 39 in the code until a larger load run passes |
 | Captions and recap | Self-hosted Whisper and local Ollama only; a person approves every recap |
 | Meeting chat | Follows its channel's retention |
 | Whiteboards | Every current member sees all boards; exports and files follow the history rule |
@@ -174,6 +172,13 @@ This branch ends at **94**. Numbers must stay unbroken, so renumber when you mer
 | T050, T052 | Built, switched off by default for every company |
 
 Defaults chosen during development that the owner may still change: whiteboards never expire; workflow history is kept 90 days; people are pseudonymised in audit exports of private rooms; guest links are managed by the organizer or current host; the kill switch of T056 doesn't stop workflow automation.
+
+**Open questions for the product owner**
+- T044, T045: may company admins also play recordings and read transcripts of one-to-one calls? They can in the current code; the decision said "any meeting".
+- T052: may a message written offline be sent without asking, if the channel was shared with outsiders in the meantime?
+- T042: breakout rooms close after 5 minutes without a host or co-host. This was the developer's choice.
+- T037, T040: someone the host turned away can read the meeting chat after the meeting, if the channel's history rule allows it.
+- T057: the phase 2 roadmap memo.
 
 ---
 

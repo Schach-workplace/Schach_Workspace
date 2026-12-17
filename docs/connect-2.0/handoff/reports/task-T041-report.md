@@ -128,10 +128,65 @@ Merge note 3 and concern 2 above (limit of 25) are superseded.
 
 ## Fix round results
 
-@@RESULTS@@
+Code commit `4446f1f3` (fix round 1 and the limit of 50); later commits change documents only.
+
+| Run | Result |
+|---|---|
+| `go vet ./...` | clean |
+| SQLite, `-short`: `TestCallCapacity*` (including 50 people and the race for the 50th seat), `TestCallSeat*`, `TestAnswer*`, `TestCallLifecycle*`, `TestMeeting*`, occupancy, expiry, provider and worker tests | pass, 154.3 s |
+| SQLite: `TestRevocationMatrix` without `-short` | pass, 198.4 s |
+| Web: `tsc --noEmit` | clean |
+| Web: full vitest | 1169 of 1170 pass (161 files). `Reports.intelligence.test.tsx` "N2 web: actual source retires late report inspection (error=false)" timed out after 15.7 s on the loaded machine; the file passes alone (33 of 33). T041 does not touch it |
+| Mobile: `tsc --noEmit` | clean |
+| Mobile: full vitest | 1269 of 1269 pass (142 files) |
+| PostgreSQL 18 and the full `go test -short ./...` | **not run on this commit.** They last ran on `68ce8ab`, before fix round 1 and with the limit of 25: the cap, seat and answer tests and `TestRevocationMatrix` passed on PostgreSQL; `-short` passed except the known `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg) |
 
 ## Concerns
 
 1. 50 people are not load-tested on a real media server.
 2. All of the iOS behaviour (audio session, presentation over sheets, camera) is derived from the installed library sources and tested with mocks. It needs an iPhone.
 3. The conversation menu in a chat is a small transparent modal and still blocks touches on the card while it is open, as does the full-screen ringing view of a second call.
+
+## SAFE POINT 2026-12-17
+
+Branch `c2/t041`, base `2ee229e`. Code complete for T041.01, T041.02 and T041.03 and for fix round 1. Not reviewed again since the fixes, not merged.
+
+### Done
+
+| Finding or decision | Test |
+|---|---|
+| Voice notes cannot change the call's audio session; a running note or recording stops before the call starts | `mobile/src/callAudio.test.tsx` (5 tests) |
+| Minimizing pauses the camera, the card shows its state and a button, returning restores it only if it was on | "pauses the camera while minimized, obeys the person in the card and restores only what was on" (`callDevices.cases.ts`, both clients); "shows only the stage in the mini-player, mutes, returns, leaves and moves" (`NativeStage.test.tsx`); "minimizes to the mini-player without touching the connection or the share, and comes back" (`Calls.test.tsx`) |
+| "Audio only" freezes the video subscriptions | "freezes the subscriptions while the link is audio only" (`meetingStage.cases.ts`) |
+| A crashed client whose "left" webhook is lost frees its seat | `TestCallSeatOfAVanishedClientIsFreed` |
+| Current speakers are read at the start; minimizing keeps the stage and tile order | "starts from the people already talking when the stage opens or the call is minimized"; "keeps the same person on the stage and the tiles in place when the call is minimized and opened again" |
+| "Reconnecting…" comes before an older error in the card | "shows reconnecting in the card over an older error, which does not come back" |
+| A call that goes away by itself says why | "says why a minimized call went away, but not after Leave" |
+| Sheets and the `ai-chat` screen do not cover the card | "draws the card in the sheet or modal screen on top, and the call screen stays where it opened" |
+| Limit of 50 for every call (product owner) | `TestCallCapacityFiftyPeopleAndNotOneMore`; "keeps a 50-person meeting to one page of tiles and video"; the shared and native cases that run at 25 and 50 |
+
+### Not done
+
+1. **Full Go suites on the final code.** Run `go test -short ./...`, and on PostgreSQL the cap, seat and answer tests and `TestRevocationMatrix` without `-short`. The new query in `markListedParticipants` (`backend/platform/call_capacity.go`) has only run on SQLite.
+2. **Second review** of `bfabf3aa..4446f1f3`.
+3. **Merge into `connect-2.0`.** Textual conflicts are in `frontend/src/communication/CallRoom.tsx` and `mobile/src/Calls.tsx`, and with batch 3 also in `IncomingCallHost.tsx` and its test. How to solve each is in "Merge notes added in this round" above.
+4. **Guests are not counted in the limit.** In `guestCallToken` (T037/T038, `meeting_guests.go`) lock the call row `FOR UPDATE`, count the live guest grants with the members, and refuse with `call_full`. Add a test with 49 members and 1 guest inside. Details: merge note 2 of the first report.
+5. **Meeting capacity.** In T038's `reserveMeetingSeat` compare with `min(l.Capacity, callCapacity())`. Otherwise people are admitted from the lobby and then refused at the call.
+6. **Host controls, hands and chat are not connected to the stage.** Pass `stageSlots` from `Calls.tsx` and `IncomingCallHost.tsx` to `CallRoom`, and `slots` from mobile `ActiveCall` to `NativeCallStage`, built from T039's and T040's state (merge notes 5 and 6 of the first report). Decide whether attendees may see the order of raised hands: T040 shows `participantKey` only to hosts and the hand's owner.
+7. **Guest page.** `GuestMeeting.tsx` still uses LiveKit's `GridLayout` and subscribes to every video. Replace its stage with `CallStage`.
+8. **Load test with 50 people on a real media server** (`docs/connect-2.0/lab/MEETING_CAPACITY.md`, "Load"). Required before a customer relies on the limit. The plan's targets were written for 25.
+9. **T041.04, Pending lab.** The same document: real media, host controls, poor network, accessibility, and everything on an iPhone (audio session, the call over sheets, camera pause). None of it has run on a device.
+
+### Tests
+
+See "Fix round results" above for each command, result and commit. The commands are in `D:/Schach_C2/AGENT_RULES.md` in short form: Go in the `golang:1.26` container, web and mobile with `npx tsc --noEmit` and `npx vitest run --maxWorkers=2`. Still to run: item 1.
+
+### Depends on / blocks
+
+- Depends on T038, T039 and T040 (items 4 to 7) and T035, the physical-device gate (item 9). T028, T029, T032 and T036 are in the base.
+- Touches the same call files as T030, T031, T033 and T034.
+- T042 (breakout rooms) and T043 (stage) build on the stage and the limit. A T043 stage's listeners follow the stage's own audience cap (default 100), not this limit; its speakers follow this one.
+
+### Merge notes
+
+"Merge notes added in this round" (12 points) is valid. Of the first report's merge notes, 1, 2 and 4 to 8 are valid; 3 is replaced by point 7 of the newer list.
