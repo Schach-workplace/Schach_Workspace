@@ -37,7 +37,7 @@ import {
 } from "../../shared/communication/callReconnect";
 import { nativeCallBridge } from "./callBridge";
 import { callMovedSource } from "./callMoved";
-import { callStatusLabel, type PrejoinResult } from "../../shared/communication/callMedia";
+import { callStatusLabel, isLocalMediaError, type PrejoinResult } from "../../shared/communication/callMedia";
 import type { CallMediaSession, CallMediaState } from "../../shared/communication/callMediaSession";
 import { useCommunicationReadiness } from "./communicationReadiness";
 import { featureUnavailableMessage } from "../../shared/communication/readiness";
@@ -781,7 +781,8 @@ function ActiveCallRoom() {
         onError={(e) => {
           if (awaitingRef.current) return;
           const reconnector = reconnectorRef.current;
-          if (reconnector?.state === "rejoining") {
+          // A microphone or camera that cannot be opened is not a failed join.
+          if (reconnector?.state === "rejoining" && !isLocalMediaError(e)) {
             if (reconnector.dropped(CALL_DISCONNECT_REASON.JOIN_FAILURE) === "renew") awaitGrant(true);
             return;
           }
