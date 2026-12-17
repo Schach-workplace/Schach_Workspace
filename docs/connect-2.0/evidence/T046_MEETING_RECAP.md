@@ -10,7 +10,7 @@ A person selects segments of a finished meeting transcript. The local model draf
 - Generation uses only the existing local Ollama integration. Without it, the recap answers "unavailable".
 - If the transcript changes, the recap becomes stale, loses its text and can no longer be approved or published.
 
-**Not yet connected:** this branch was built before T045 was finished, so no production transcript store is wired in. Until the merge adds the adapter described in [Merge notes](#merge-notes), every server answers `transcript_unavailable`. All results below use a fake transcript store and a fake model.
+**Not yet connected:** this branch does not contain T045, so no production transcript store is wired in. Until the merge connects it ([Merge notes](#merge-notes)), every server answers `transcript_unavailable`.
 
 ## Flow and API
 
@@ -66,7 +66,7 @@ All routes are under `/api/companies/{cid}/calls/{call}`.
 A stale recap keeps no summary, item text or model output. Tasks already created stay, as work records. Staleness is found in three ways:
 
 1. Every read, preview, approval and publication compares the sources first. This is the authoritative check.
-2. `markMeetingRecapsStale` is the hook for the transcript writers.
+2. `markMeetingRecapsStale` is the hook for the transcript writers (connected at the merge).
 3. The intelligence maintenance loop re-checks the recaps that were checked longest ago.
 
 Task creation runs in one READ COMMITTED transaction under the company, room and call locks: `intelligencePublicationFirstWrite`, then `createTaskFromApprovedActionItem`, then `recordIntelligencePublication`, then the link on the item. The item's source hash covers its segments, title and description, and it is the key of the T049 ledger. A repeat returns the same task. The same action approved in a second recap links to the existing task.
@@ -99,7 +99,21 @@ Web: a completed call in the room's call history has a **Recap** button that ope
 
 ## Test results
 
-_Filled in from the final runs._
+All with a fake model. Except for the last row, the recap tests use a fake transcript store. The full suites ran on f28a630e. The only later code change, d1364365, moves one type declaration to another file; vet, the recap tests and the SQLite matrix were run again on it.
+
+| Suite | Result |
+|---|---|
+| Recap and migration 101 tests, SQLite | pass |
+| Recap, migration 101, T049 seam and four related intelligence tests, PostgreSQL 18 | pass; six concurrent requests for one item gave one task |
+| `TestMigration101UpDownUpOnPostgres` | pass: down and up again on a database with recaps. The created task stays, and the NOT VALID check is validated by `ApplyOnline` |
+| Upgrade runners, PostgreSQL 18 | Not run with the 80→94→101 gap, which they are expected to refuse until the controller renumbers. On an in-container copy renumbered to 81 and 82, `TestNativeVersionedUpgradeRunner`, `TestMilestone5NumberedUpgradeFrom27`, `TestMilestone6NumberedUpgradeFrom32` and `TestPeoplePopulatedUpgradeFrom49` pass |
+| `go vet ./... && go test -short ./...`, SQLite | vet clean; one failure, the known unrelated `TestIntelligenceVoiceBoundsAndCleanup` (no ffmpeg in the image) |
+| `TestRevocationMatrix`, not `-short`, SQLite | pass (258 s; again on d1364365, 193 s), with the five new columns and the cross-tenant probes |
+| `TestRevocationMatrix`, not `-short`, PostgreSQL 18 | pass (567 s) |
+| Mirror | byte-identical (`TestMigration101MirrorsAndCoversModels`) |
+| Web `tsc --noEmit` and `vitest run --maxWorkers=2` | tsc clean; 154 files, 1023 tests pass |
+| Mobile `tsc --noEmit` and `vitest run --maxWorkers=2` | tsc clean; 134 files, 1107 tests pass |
+| Scratch merge with `c2/t045` at c5b87abd, SQLite, using T045's real store and change hook | vet clean; all recap, caption and transcript tests pass, including `TestMeetingRecapOnStoredTranscripts`. T045's own `TestTranscriptRetentionAndDeletion` is flaky: in alternating runs it failed 6 of 12 times without T046 and 4 of 12 with it |
 
 ## Decision to confirm
 
@@ -109,11 +123,11 @@ The rule "every recipient may read the sources" is applied strictly to recap rec
 
 - Quality of the real model's recaps, on real hardware. No claim is made about it.
 - QA-046-01, QA-046-02 and E024 with a real consented meeting, on a web browser and on iOS and Android devices.
-- The flow on the real transcript store, after the T045 merge.
+- The flow on transcripts captured from real speech, after the T045 merge.
 
 ## Merge notes
 
-1. **T045.** Take T045's `transcript_contract.go` whole; this branch holds only its type declarations. Add the adapter `transcript_source.go` (`storedTranscripts`, in the task report) and set `s.opts.Transcripts = storedTranscripts{}` in `New` when it is nil.
-2. **T045 writers.** Call `markMeetingRecapsStale(tx, companyID, transcriptID, segmentIDs, reason)` in the same transaction: in `correctTranscript` (`source_corrected`), `closeTranscript` (`source_deleted` or `source_expired`, nil IDs) and the consent withdrawal (`consent_withdrawn`).
+1. **T045.** Take T045's `transcript_contract.go` whole; this branch holds only a few of its declarations. T045 already provides `transcriptStore`, which implements `TranscriptSource`. In `New`, set `s.opts.Transcripts = transcriptStore{}` when it is nil.
+2. **T045 changes.** Set `transcriptSourceChanged = markMeetingRecapsStale` in an `init` function. T045 already calls that hook for every correction, withdrawal, deletion and expiry.
 3. **T036.** A past occurrence can open the same dialog or sheet with its `callId`.
 4. **Migration.** 101 leaves a gap until the controller renumbers. `online.go` and the two mirror tests name the number.
