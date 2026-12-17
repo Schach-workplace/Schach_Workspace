@@ -1,5 +1,5 @@
 // A synthetic meeting at capacity (Connect 2.0 T041.03), for tests only: 25
-// mixed people (web, Android, iOS and guests; some with the camera off) in a
+// (the plan's gate) or 50 (the product limit) mixed people (web, Android, iOS and guests; some with the camera off) in a
 // fake LiveKit room that keeps count of the video subscriptions. It proves
 // layout, paging and subscription rules, not media: real clients at this size
 // are the lab procedure in docs/connect-2.0/lab/MEETING_CAPACITY.md.

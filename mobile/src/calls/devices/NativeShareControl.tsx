@@ -49,7 +49,7 @@ export interface ShareProps {
   connected: boolean;
 }
 
-const ShareSession = createContext<NativeShare | null>(null);
+export const ShareSession = createContext<NativeShare | null>(null);
 
 /**
  * T041.01: keeps the share for the whole call, so it survives the call screen

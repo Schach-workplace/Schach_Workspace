@@ -460,7 +460,7 @@ it('stops ringing without joining when another device of the person answered fir
 
 it('says the call is full and lets the person try again when a seat frees (T041.03)', async () => {
   incoming = [invitation];
-  const full = 'This call is full (25 people). You can join when someone leaves.';
+  const full = 'This call is full (50 people). You can join when someone leaves.';
   answer = async () => {
     throw new ApiError(full, 409, 'call_full');
   };

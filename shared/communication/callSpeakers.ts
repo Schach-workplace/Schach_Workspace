@@ -43,6 +43,8 @@ export interface SpeakerRoomLike {
   off?(event: string, listener: (...args: any[]) => void): unknown;
   localParticipant?: { identity?: string };
   remoteParticipants?: Map<string, unknown>;
+  /** The people talking now, loudest first. */
+  activeSpeakers?: { identity?: string; isLocal?: boolean }[];
 }
 
 /** livekit-client RoomEvent values (checked against the SDK in the web suite). */
@@ -95,6 +97,8 @@ export function watchActiveSpeaker(
     speaking = speaking.filter((identity) => identity !== participant?.identity);
     step();
   };
+  // LiveKit reports changes only: whoever talks already is read here.
+  changed(room.activeSpeakers);
   room.on?.(SPEAKER_ROOM_EVENTS.ActiveSpeakersChanged, changed);
   room.on?.(SPEAKER_ROOM_EVENTS.ParticipantDisconnected, gone);
   return () => {

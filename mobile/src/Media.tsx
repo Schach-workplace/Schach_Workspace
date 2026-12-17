@@ -1,4 +1,5 @@
 import { captureImage, captureOwner, chatCaptureScope, chooseCapture, chooseChatGallery } from "./capture";
+import { CALL_AUDIO_PLAY, CALL_AUDIO_RECORD, callHoldsAudio, stopForCall } from "./callAudio";
 import { confirmAction } from "./confirmAction";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StyleSheet } from "react-native";
@@ -129,6 +130,19 @@ function Media({
   const [uploadKey, setUploadKey] = useState("");
   const progress = uploads.find((u) => u.key === uploadKey);
 
+  // T041: a call takes the audio. A recording in progress ends and is kept.
+  const stopAudio = useRef<() => Promise<boolean>>(async () => false);
+  stopAudio.current = async () => {
+    if (recorder.isRecording) {
+      await keepRecording();
+      if (alive.current) setError("The call stopped your recording. The voice note is kept.");
+      return true;
+    }
+    if (!player.playing) return false;
+    player.pause();
+    return true;
+  };
+  useEffect(() => stopForCall(() => stopAudio.current()), []);
   useEffect(() => {
     listenForUploadResume();
     alive.current = true;
@@ -160,25 +174,36 @@ function Media({
       if (alive.current) setPicking(false);
     }
   }
+  async function keepRecording() {
+    await recorder.stop();
+    current();
+    setRecording(false);
+    if (recorder.uri) {
+      const voiceFile = new File(recorder.uri);
+      setFile(voiceFile, "Voice note.m4a", "audio/mp4");
+    }
+  }
+  function requireAudio(message: string) {
+    if (callHoldsAudio()) throw new Error(message);
+  }
   async function voice() {
     if (recording) {
-      await recorder.stop();
-      current();
-      setRecording(false);
-      if (recorder.uri) {
-        const voiceFile = new File(recorder.uri);
-        setFile(voiceFile, "Voice note.m4a", "audio/mp4");
-      }
+      await keepRecording();
       return;
     }
+    setError("");
+    requireAudio(CALL_AUDIO_RECORD);
     if (!(await admit("mediaScanning"))) return;
     const permission = await AudioModule.requestRecordingPermissionsAsync();
     current();
     if (!permission.granted) throw new Error("Microphone access is disabled.");
+    // A call may have started during the permission question.
+    requireAudio(CALL_AUDIO_RECORD);
     await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
     current();
     await recorder.prepareToRecordAsync();
     current();
+    requireAudio(CALL_AUDIO_RECORD);
     recorder.record();
     setRecording(true);
   }
@@ -303,7 +328,13 @@ function Media({
           )}
           {kind === "audio" && (
             <>
-              <Button title="Play preview" onPress={() => player.play()} />
+              <Button
+                title="Play preview"
+                onPress={() => {
+                  setError(callHoldsAudio() ? CALL_AUDIO_PLAY : "");
+                  if (!callHoldsAudio()) player.play();
+                }}
+              />
               <Button title="Pause preview" onPress={() => player.pause()} />
             </>
           )}

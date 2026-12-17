@@ -20,6 +20,9 @@ import { NativeAudioRoutes } from "./calls/devices/NativeAudioRoutes";
 import { NativeCallInterruptions } from "./calls/devices/NativeCallInterruptions";
 import { MinimizeCallButton, NativeCallSurface, NativeMiniPlayer } from "./calls/stage/NativeMiniPlayer";
 import { useCallWindow } from "./calls/stage/useNativeStage";
+import { CallOutlet } from "./calls/stage/callOutlet";
+import { holdCallAudio, releaseCallAudio } from "./callAudio";
+import { useFeedback } from "./feedback";
 import { loadNativeDevicePreferences } from "./calls/devices/nativeCallMedia";
 import { callDevicePreferences, devicePreferenceScope } from "../../shared/communication/callDevices";
 import type { InterruptionController, InterruptionState } from "../../shared/communication/callInterruptions";
@@ -131,7 +134,7 @@ export function planCallStart(
 
 
 function stopNativeCall() {
-  void AudioSession.stopAudioSession();
+  releaseCallAudio(Promise.resolve(AudioSession.stopAudioSession()));
   if (Platform.OS === "android") NativeModules.SchachCallService?.stop();
 }
 
@@ -178,6 +181,8 @@ export async function connectNativeCall(
         throw new Error("Install the current native development build to use calling.");
       await NativeModules.SchachCallService.start();
     }
+    // Voice notes stop first: they share the phone's one audio session.
+    await holdCallAudio();
     await AudioSession.configureAudio({ ios: { defaultOutput: "earpiece" } });
     await AudioSession.startAudioSession();
     check();
@@ -369,6 +374,14 @@ function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
   return null;
 }
 
+/** Why the call went away by itself (LiveKit DisconnectReason). */
+export function disconnectText(name: string, reason: unknown) {
+  // ROOM_DELETED, ROOM_CLOSED: the call is over for everyone.
+  if (reason === 5 || reason === 10) return `The call in ${name} has ended.`;
+  if (reason === 4) return `You were removed from the call in ${name}.`;
+  return `You were disconnected from the call in ${name}. You can join again from Calls.`;
+}
+
 export function ActiveCall() {
   const w = useWorkspace();
   const [connected, setConnected] = useState(false);
@@ -380,7 +393,7 @@ export function ActiveCall() {
   // T032: remembered devices (camera facing, audio route) per user here.
   const deviceScope = w.session?.user.id ? devicePreferenceScope(client.endpoint ?? "", w.session.user.id) : "";
   const [deviceNotice, setDeviceNotice] = useState("");
-  const [interruption, setInterruption] = useState<InterruptionState>({ interrupted: false, background: false, notice: "" });
+  const [interruption, setInterruption] = useState<InterruptionState>({ interrupted: false, background: false, cameraPaused: false, notice: "" });
   useEffect(() => {
     if (!deviceScope) return;
     let live = true;
@@ -407,8 +420,16 @@ export function ActiveCall() {
   failedRef.current = !!mediaState.failure;
   const activeID = w.call?.call.id;
   useEffect(() => {
-    if (activeID) return stopNativeCall;
+    if (!activeID) return;
+    void holdCallAudio();
+    return stopNativeCall;
   }, [activeID]);
+  // An error from before a reconnect says nothing about the call now.
+  useEffect(() => {
+    if (!mediaState.reconnecting) setError("");
+  }, [mediaState.reconnecting]);
+  const feedback = useFeedback();
+  const left = useRef("");
   // T028: one reporter per reservation; leaving (any way) is reported once.
   const reporter = useMemo(() => callReporterFor(w.company, w.call), [w.company, w.call]);
   const lifetime = useRef(createCallReporterLifetime()).current;
@@ -427,6 +448,7 @@ export function ActiveCall() {
   const name = chat ? conversationName(chat, w.work?.people ?? []) : "Workspace";
   const canEnd = connection.canEnd ?? (!!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
   const leave = (reason: "user_left" | "disconnected" = "user_left") => {
+    left.current = connection.call.id;
     void reporter?.report("left", reason);
     w.setCall(null);
   };
@@ -445,6 +467,7 @@ export function ActiveCall() {
       setEnding(false);
     }
   }
+  const minimized = callWindow.minimized && !mediaState.failure;
   const status = callStatusLabel({
     failed: !!mediaState.failure,
     reconnecting: mediaState.reconnecting,
@@ -465,9 +488,15 @@ export function ActiveCall() {
         options={media.options}
         connectOptions={media.connectOptions}
         onConnected={() => setConnected(true)}
-        onDisconnected={() => {
+        // @livekit/react-native types the handler without arguments; the
+        // shared useLiveKitRoom passes the provider's DisconnectReason.
+        onDisconnected={(...args: unknown[]) => {
           // A failed join stays on screen with its explanation until Leave.
-          if (!failedRef.current) leave("disconnected");
+          if (failedRef.current || left.current === connection.call.id) return;
+          leave("disconnected");
+          // The call screen or card goes away: say why (T041).
+          const text = disconnectText(name, args[0]);
+          if (!feedback(text, "warning")) w.setError(text);
         }}
         onError={(e) => {
           mediaControl.current?.connectError(e);
@@ -486,31 +515,36 @@ export function ActiveCall() {
         <NativeCallInterruptions
           kind={connection.call.kind}
           foreground={w.foreground}
+          minimized={minimized}
           reporter={reporter}
           controller={interruptions}
           onState={setInterruption}
         />
         {reporter && <LifecycleEvents reporter={reporter} />}
+        {minimized && (
+          <NativeAudioRoutes callId={connection.call.id} kind={connection.call.kind} scope={deviceScope} onNotice={setDeviceNotice} visible={false} />
+        )}
         <NativeCallSurface
           // A failed join needs its explanation and Leave.
-          minimized={callWindow.minimized && !mediaState.failure}
+          minimized={minimized}
           onMinimize={() => callWindow.setMinimized(true)}
           share={{ kind: connection.call.kind, publish: connection.publish, connected }}
           style={callStyles.active}
           mini={
-            <>
-              <NativeAudioRoutes callId={connection.call.id} kind={connection.call.kind} scope={deviceScope} onNotice={setDeviceNotice} visible={false} />
-              <NativeMiniPlayer
-                name={name}
-                status={error || interruption.notice || deviceNotice || mediaState.notice || status}
-                video={video && w.foreground}
-                facing={facing}
-                stage={{ view: callWindow.view, dispatch: callWindow.dispatch, media: mediaState }}
-                onToggleMicrophone={() => interruptions.current?.userChanged("microphone")}
-                onReturn={() => callWindow.setMinimized(false)}
-                onLeave={() => leave()}
-              />
-            </>
+            <NativeMiniPlayer
+              name={name}
+              status={mediaState.reconnecting ? status : interruption.notice || error || deviceNotice || mediaState.notice || status}
+              video={video && w.foreground}
+              facing={facing}
+              stage={{ view: callWindow.view, dispatch: callWindow.dispatch, memory: callWindow.memory, media: mediaState }}
+              hasCamera={video}
+              cameraPaused={interruption.cameraPaused}
+              corner={callWindow.corner}
+              onCorner={callWindow.setCorner}
+              onUserChanged={(device) => interruptions.current?.userChanged(device)}
+              onReturn={() => callWindow.setMinimized(false)}
+              onLeave={() => leave()}
+            />
           }
         >
           <StatusBar style="light" />
@@ -545,6 +579,7 @@ export function ActiveCall() {
           </Box>
         </NativeCallSurface>
       </LiveKitRoom>
+      <CallOutlet />
     </>
   );
 }

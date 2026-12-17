@@ -10,6 +10,8 @@ import Calls, {
   planCallStart,
   requestCallPermissions,
 } from "./Calls";
+import { CallOutlet } from "./calls/stage/callOutlet";
+import { FeedbackContext } from "./feedback";
 const env = vi.hoisted(() => ({
   w: {} as any,
   // T029: the props LiveKitRoom was last rendered with.
@@ -35,6 +37,7 @@ const env = vi.hoisted(() => ({
   },
   uuid: 0,
   roomMounts: 0,
+  banner: true,
   back: undefined as undefined | (() => void),
   pushed: [] as unknown[],
   tracks: [] as any[],
@@ -95,7 +98,8 @@ vi.mock("livekit-client", () => ({
     Reconnected: "reconnected",
   },
 }));
-vi.mock("@livekit/react-native", () => ({
+vi.mock("@livekit/react-native", async () => ({
+  RoomContext: (await import("react")).createContext(undefined),
   AudioSession: {
     configureAudio: async () => {},
     startAudioSession: async () => {},
@@ -255,7 +259,7 @@ function workspace(overrides: Record<string, unknown> = {}) {
 }
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
-async function render(element = createElement(Calls)) {
+async function render(element: React.ReactNode = createElement(Calls)) {
   await act(async () => root.render(element));
 }
 function button(title: string) {
@@ -584,6 +588,8 @@ it("minimizes to the mini-player without touching the connection or the share, a
   const track = (id: string) => ({ source: "camera", participant: { identity: id, name: id, isLocal: false }, publication: { trackSid: id, track: {} } });
   env.tracks = [track("ann"), track("bob")];
   const call = (id: string) => ({ token: "t", url: "u", call: { id, kind: "video", version: 1, conversationId: "a" } });
+  env.participant.isCameraEnabled = true;
+  env.participant.localParticipant.setCameraEnabled.mockClear();
   workspace({ call: call("mini") });
   env.roomMounts = 0;
   await render(createElement(ActiveCall));
@@ -595,6 +601,11 @@ it("minimizes to the mini-player without touching the connection or the share, a
   expect(container.querySelector('[role="dialog"]')).toBeNull();
   expect(env.roomMounts).toBe(1);
   expect(env.w.setCall).not.toHaveBeenCalled();
+  // The camera pauses with the screen that showed it, and the card says so.
+  expect(env.participant.localParticipant.setCameraEnabled).toHaveBeenLastCalledWith(false);
+  env.participant.isCameraEnabled = false;
+  await render(createElement(ActiveCall));
+  expect(container.textContent).toContain("Camera paused while minimized");
   // The pinned person, the status and the sharer's stop are in the card.
   expect([...container.querySelectorAll("[data-track]")].map((e) => e.getAttribute("data-track"))).toEqual(["bob"]);
   expect(container.textContent).toContain("Connecting…");
@@ -604,6 +615,7 @@ it("minimizes to the mini-player without touching the connection or the share, a
   await press("Return to the call with Alpha");
   expect(container.querySelector('[role="dialog"]')).not.toBeNull();
   expect(button("Unpin bob")).toBeTruthy();
+  expect(env.participant.localParticipant.setCameraEnabled).toHaveBeenLastCalledWith(true);
   // The system back gesture minimizes too; it never leaves the call.
   await act(async () => env.back!());
   expect(container.querySelector('[role="dialog"]')).toBeNull();
@@ -615,6 +627,76 @@ it("minimizes to the mini-player without touching the connection or the share, a
   await render(createElement(ActiveCall));
   expect(container.querySelector('[role="dialog"]')).not.toBeNull();
   expect(button("Pin bob")).toBeTruthy();
+});
+
+it("draws the card in the sheet or modal screen on top, and the call screen stays where it opened", async () => {
+  const call = { token: "t", url: "u", call: { id: "sheet", kind: "video", version: 1, conversationId: "a" } };
+  workspace({ call });
+  env.roomMounts = 0;
+  const app = (...sheets: string[]) =>
+    createElement(
+      "main", {}, createElement(ActiveCall),
+      ...sheets.map((id) => createElement("aside", { key: id, id }, createElement(CallOutlet, { sheet: true }))),
+    );
+  const where = () => container.querySelector('[aria-label="Minimized call"]')?.closest("aside, main");
+  await render(app());
+  await press("Minimize call");
+  expect(where()?.tagName).toBe("MAIN");
+  await render(app("one"));
+  expect(where()?.id).toBe("one");
+  await render(app("one", "two"));
+  expect(where()?.id).toBe("two");
+  expect(container.querySelectorAll('[aria-label="Minimized call"]').length).toBe(1);
+  // iOS presents the call screen from the sheet, not from under it.
+  await press("Return to the call with Alpha");
+  expect(container.querySelector('[role="dialog"]')?.closest("aside")?.id).toBe("two");
+  await render(app("one", "two", "three"));
+  expect(container.querySelector('[role="dialog"]')?.closest("aside")?.id).toBe("two");
+  await render(app("one"));
+  expect(container.querySelector('[role="dialog"]')?.closest("aside")?.id).toBe("one");
+  expect(env.roomMounts).toBe(1);
+});
+
+it("says why a minimized call went away, but not after Leave", async () => {
+  const shown: unknown[][] = [];
+  const feedback = (...args: unknown[]) => { shown.push(args); return env.banner; };
+  const screen = () => createElement(FeedbackContext.Provider, { value: feedback as any }, createElement(ActiveCall));
+  const call = { token: "t", url: "u", call: { id: "gone", kind: "audio", version: 1, conversationId: "a" } };
+  env.banner = true;
+  workspace({ call });
+  await render(screen());
+  await press("Minimize call");
+  await act(async () => env.roomProps.onDisconnected(5));
+  expect(env.w.setCall).toHaveBeenCalledWith(null);
+  expect(shown).toEqual([["The call in Alpha has ended.", "warning"]]);
+  expect(env.w.setError).not.toHaveBeenCalled();
+  // In the background there is no banner: the message waits on the page.
+  env.banner = false;
+  workspace({ call: { ...call, call: { ...call.call, id: "gone-2" } } });
+  await render(screen());
+  await act(async () => env.roomProps.onDisconnected(3));
+  expect(env.w.setError).toHaveBeenCalledWith("You were disconnected from the call in Alpha. You can join again from Calls.");
+  workspace({ call: { ...call, call: { ...call.call, id: "gone-3" } } });
+  await render(screen());
+  await press("Leave call");
+  env.w.setCall.mockClear();
+  const before = shown.length;
+  await act(async () => env.roomProps.onDisconnected(1));
+  expect(shown.length).toBe(before);
+  expect(env.w.setCall).not.toHaveBeenCalled();
+});
+
+it("shows reconnecting in the card over an older error, which does not come back", async () => {
+  workspace({ call: { token: "t", url: "u", call: { id: "again", kind: "audio", version: 1, conversationId: "a" } } });
+  await render(createElement(ActiveCall));
+  await press("Minimize call");
+  await act(async () => env.roomProps.onError(new Error("Old trouble")));
+  expect(container.textContent).toContain("Old trouble");
+  await act(async () => env.room.emit("reconnecting"));
+  expect(container.textContent).toContain("Reconnecting…");
+  expect(container.textContent).not.toContain("Old trouble");
+  await act(async () => env.room.emit("reconnected"));
+  expect(container.textContent).not.toContain("Old trouble");
 });
 
 // T032 fix round 1: the native module with Expo's per-event observing (a

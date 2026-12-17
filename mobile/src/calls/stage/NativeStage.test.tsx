@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, StrictMode } from "react";
+import { act, createElement, StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { syntheticMeeting, type SyntheticMeeting } from "../../../../shared/communication/callCapacity.fixture";
@@ -10,8 +10,11 @@ const env = vi.hoisted(() => ({
   window: { width: 390, height: 844 },
   pan: undefined as any,
   setMicrophone: vi.fn(async (_on: boolean) => {}),
+  setCamera: vi.fn(async (_on: boolean, _options?: unknown) => {}),
+  camera: false,
 }));
-vi.mock("@livekit/react-native", () => ({
+vi.mock("@livekit/react-native", async () => ({
+  RoomContext: (await import("react")).createContext(undefined),
   VideoTrack: ({ trackRef, objectFit }: any) =>
     createElement("i", { "data-video": `${trackRef.participant.identity}:${trackRef.source}`, "data-fit": objectFit }),
   isTrackReference: (ref: any) => !!ref.publication,
@@ -20,7 +23,11 @@ vi.mock("@livekit/react-native", () => ({
     return env.meeting.refs();
   },
   useRoomContext: () => env.meeting.room,
-  useLocalParticipant: () => ({ isMicrophoneEnabled: true, localParticipant: { setMicrophoneEnabled: env.setMicrophone } }),
+  useLocalParticipant: () => ({
+    isMicrophoneEnabled: true,
+    isCameraEnabled: env.camera,
+    localParticipant: { setMicrophoneEnabled: env.setMicrophone, setCameraEnabled: env.setCamera },
+  }),
 }));
 vi.mock("livekit-client", () => ({ Track: { Source: { Camera: "camera", ScreenShare: "screen_share" } } }));
 vi.mock("react-native", () => {
@@ -72,7 +79,7 @@ vi.mock("../../ConnectPresentation", () => ({
 
 import { NativeCallStage } from "../devices/NativeCallStage";
 import { NativeMiniPlayer } from "./NativeMiniPlayer";
-import { nextCorner, snapCorner } from "./miniPlayerCorner";
+import { nextCorner, snapCorner, type Corner } from "./miniPlayerCorner";
 import { initialStageView } from "../../../../shared/communication/callLayout";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -104,20 +111,25 @@ afterEach(async () => {
   expect(meeting.room.listenerCount()).toBe(0);
 });
 
-it("pages a 25-person meeting on a phone and receives only the videos on screen", async () => {
+// 25 is the plan's gate size, 50 the product limit.
+it.each([
+  [25, 7],
+  [50, 13],
+])("pages a %i-person meeting on a phone and receives only the videos on screen", async (size, pages) => {
+  meeting = env.meeting = syntheticMeeting(size);
   await render(createElement(StrictMode, {}, createElement(NativeCallStage, { facing: "user" })));
   expect(env.trackOptions).toEqual({ onlySubscribed: false });
-  expect(container.textContent).toContain("25 people");
+  expect(container.textContent).toContain(`${size} people`);
   await press("Gallery view");
   expect(pins()).toBe(4);
-  expect(container.textContent).toContain("Page 1 of 7");
+  expect(container.textContent).toContain(`Page 1 of ${pages}`);
   await wait(2_000);
   expect(meeting.receiving()).toEqual(videos().filter((v) => v !== "p00:camera").sort());
   await press("Next page");
-  expect(container.textContent).toContain("Page 2 of 7");
+  expect(container.textContent).toContain(`Page 2 of ${pages}`);
   await wait(2_000);
   expect(meeting.receiving().length).toBeLessThanOrEqual(4);
-  expect(meeting.hearing()).toBe(24);
+  expect(meeting.hearing()).toBe(size - 1);
   // On its side: six tiles.
   env.window = { width: 844, height: 390 };
   await render(createElement(StrictMode, {}, createElement(NativeCallStage, { facing: "user" })));
@@ -188,13 +200,18 @@ it("gives meetings a place for hands, roles and host controls", async () => {
 it("shows only the stage in the mini-player, mutes, returns, leaves and moves", async () => {
   const onReturn = vi.fn();
   const onLeave = vi.fn();
-  const onToggleMicrophone = vi.fn();
+  const onUserChanged = vi.fn();
   const dispatch = vi.fn();
-  const mini = (view = initialStageView, video = true) =>
-    createElement(NativeMiniPlayer, {
-      name: "Planning", status: "Connected", video, facing: "user", onToggleMicrophone, onReturn, onLeave,
+  function Mini({ view, video, paused }: { view: typeof initialStageView; video: boolean; paused: boolean }) {
+    const [corner, setCorner] = useState<Corner>("top-right");
+    return createElement(NativeMiniPlayer, {
+      name: "Planning", status: "Connected", video, facing: "user", onUserChanged, onReturn, onLeave,
+      hasCamera: video, cameraPaused: paused, corner, onCorner: setCorner,
       stage: { view, dispatch, media: { videoCap: "high" } },
     });
+  }
+  const mini = (view = initialStageView, video = true, paused = false) => createElement(Mini, { view, video, paused });
+  env.camera = false;
   await render(mini());
   await act(async () => meeting.speak("p07"));
   await wait(2_000);
@@ -207,8 +224,21 @@ it("shows only the stage in the mini-player, mutes, returns, leaves and moves", 
   expect(videos()).toEqual(["p09:camera"]);
   expect([...container.querySelectorAll("[aria-live]")].map((e) => e.textContent)).toContain("Connected");
   await press("Mute microphone");
-  expect(onToggleMicrophone).toHaveBeenCalledTimes(1);
+  expect(onUserChanged).toHaveBeenLastCalledWith("microphone");
   expect(env.setMicrophone).toHaveBeenCalledWith(false);
+  // The card always says what the camera does, and can change it.
+  expect(container.textContent).toContain("Your camera is off");
+  await render(mini(initialStageView, true, true));
+  expect(container.textContent).toContain("Camera paused while minimized");
+  await press("Start camera");
+  expect(onUserChanged).toHaveBeenLastCalledWith("camera");
+  expect(env.setCamera).toHaveBeenLastCalledWith(true, { facingMode: "user" });
+  env.camera = true;
+  await render(mini(initialStageView, true, false));
+  expect(container.textContent).toContain("Your camera is on");
+  await press("Stop camera");
+  expect(env.setCamera).toHaveBeenLastCalledWith(false, { facingMode: "user" });
+  env.camera = false;
   await press("Return to the call with Planning");
   expect(onReturn).toHaveBeenCalledTimes(1);
   await press("Leave call");
@@ -226,6 +256,26 @@ it("shows only the stage in the mini-player, mutes, returns, leaves and moves", 
   // Audio calls and the background show no video.
   await render(mini(initialStageView, false));
   expect(videos()).toEqual([]);
+  expect(container.textContent).not.toContain("camera");
+});
+
+it("keeps the same person on the stage and the tiles in place when the call is minimized and opened again", async () => {
+  const memory = { current: undefined } as any;
+  const window = { view: initialStageView, dispatch: () => {}, memory };
+  await render(createElement(NativeCallStage, { key: "full", facing: "user", window }));
+  await act(async () => meeting.speak("p07"));
+  const order = memory.current.order;
+  // Nobody talks while the screen changes.
+  await render(
+    createElement(NativeMiniPlayer, {
+      key: "mini", name: "Planning", status: "Connected", video: true, facing: "user", stage: window,
+      hasCamera: true, cameraPaused: false, corner: "top-right", onCorner: () => {}, onReturn: () => {}, onLeave: () => {},
+    }),
+  );
+  expect(videos()).toEqual(["p07:camera"]);
+  await render(createElement(NativeCallStage, { key: "again", facing: "user", window }));
+  expect(videos()[0]).toBe("p07:camera");
+  expect(memory.current.order).toEqual(order);
 });
 
 it("snaps the card to the nearest corner and goes round all four", () => {

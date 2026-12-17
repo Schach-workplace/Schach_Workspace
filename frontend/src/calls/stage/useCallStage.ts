@@ -57,9 +57,10 @@ export function useCallStage({ media, priority }: Pick<StageInput<never>, 'media
   useEffect(() => {
     previous.current = layout;
   });
-  const wanted = [...video.subscribe].sort().join('\n');
+  const wanted = video.subscribe && [...video.subscribe].sort().join('\n');
   useEffect(() => {
-    session.current?.want(new Set(wanted ? wanted.split('\n') : []));
+    if (wanted === undefined) session.current?.hold();
+    else session.current?.want(new Set(wanted ? wanted.split('\n') : []));
   }, [wanted, room]);
   useEffect(() => {
     if (layout.pinLost) dispatch({ type: 'pin_lost' });

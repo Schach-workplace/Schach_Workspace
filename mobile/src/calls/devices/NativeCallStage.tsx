@@ -45,15 +45,17 @@ export function NativeCallStage({
 }: {
   facing: "user" | "environment";
   /** The view kept by the call (it survives minimizing); own state without it. */
-  window?: Pick<NativeStageState, "view" | "dispatch">;
+  window?: Pick<NativeStageState, "view" | "dispatch" | "memory">;
   media?: NativeStageState["media"];
   slots?: NativeStageSlots;
 }) {
   const [ownView, ownDispatch] = useReducer(stageViewReducer, initialStageView);
   const { view, dispatch } = callWindow ?? { view: ownView, dispatch: ownDispatch };
+  const memory = callWindow?.memory;
   const { layout, people, refs, video, degraded, count, signals, width, height, ownQuality } = useNativeStage({
     view,
     dispatch,
+    memory,
     media,
     priority: slots.priority,
   });

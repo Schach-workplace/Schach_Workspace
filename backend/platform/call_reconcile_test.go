@@ -25,6 +25,8 @@ type fakeLiveKit struct {
 	participants atomic.Int64
 	fail         atomic.Bool
 	lists        atomic.Int64
+	// identities, when set, are the people the provider lists.
+	identities atomic.Pointer[[]string]
 }
 
 func newFakeLiveKit(t *testing.T) *fakeLiveKit {
@@ -43,6 +45,12 @@ func newFakeLiveKit(t *testing.T) *fakeLiveKit {
 		participants := []map[string]string{}
 		for i := int64(0); i < f.participants.Load(); i++ {
 			participants = append(participants, map[string]string{"identity": fmt.Sprint("participant-", i)})
+		}
+		if named := f.identities.Load(); named != nil {
+			participants = participants[:0]
+			for _, identity := range *named {
+				participants = append(participants, map[string]string{"identity": identity})
+			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"participants": participants})
 	}))

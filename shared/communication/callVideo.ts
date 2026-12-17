@@ -25,15 +25,16 @@ export interface VisibleVideo {
   show: ReadonlySet<string>;
   /** Tiles on screen whose video is paused for the weak link. */
   paused: ReadonlySet<string>;
-  /** Remote tiles to keep subscribed. */
-  subscribe: ReadonlySet<string>;
+  /** Remote tiles to keep subscribed; undefined: leave the subscriptions as they are. */
+  subscribe: ReadonlySet<string> | undefined;
 }
 
 /**
  * Splits the tiles on screen by the video budget. Shared screens come first,
  * then the stage, then the page in order. At budget 0 (T029 already stopped
- * the streams) the subscriptions stay, so video returns without a
- * renegotiation when the link recovers.
+ * the streams) the subscriptions are frozen: a failing link gets no new
+ * video, and what is subscribed returns without a renegotiation when the link
+ * recovers.
  */
 export function visibleVideo(
   layout: Pick<CallLayout, "visible">,
@@ -51,7 +52,7 @@ export function visibleVideo(
   return {
     show: new Set([...onScreen.filter((tile) => tile.local).map((tile) => tile.key), ...shown]),
     paused: new Set(ranked.slice(shown.length)),
-    subscribe: new Set(budget === 0 ? ranked : shown),
+    subscribe: budget === 0 ? undefined : new Set(shown),
   };
 }
 
@@ -75,6 +76,8 @@ export const VIDEO_ROOM_EVENTS = { TrackPublished: "trackPublished", Reconnected
 export interface VideoSubscriptions {
   /** The remote tiles whose video is wanted now. */
   want(keys: ReadonlySet<string>): void;
+  /** Freezes the subscriptions until the next want(): none added, none dropped. */
+  hold(): void;
   stop(): void;
 }
 
@@ -130,6 +133,15 @@ export function startVideoSubscriptions(
     want(keys) {
       wanted = keys;
       apply();
+    },
+    hold() {
+      cancel?.();
+      cancel = undefined;
+      const current = new Set<string>();
+      each((publication, key) => {
+        if (publication.isDesired ?? true) current.add(key);
+      });
+      wanted = current;
     },
     stop() {
       cancel?.();

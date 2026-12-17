@@ -334,6 +334,51 @@ export function registerCallDeviceCases(
   });
 
   // T032.04: interruptions, background and rotation
+  it("pauses the camera while minimized, obeys the person in the card and restores only what was on", async () => {
+    const { t, target } = fakeTarget();
+    const states: any[] = [];
+    const control = interruptions.createInterruptionController(target, { onState: (s) => states.push(s) });
+    await control.minimized(true);
+    expect(t.camera).toBe(false);
+    expect(states.at(-1)).toMatchObject({ cameraPaused: true, background: false });
+    await control.minimized(false);
+    expect(t.camera).toBe(true);
+    expect(control.state().cameraPaused).toBe(false);
+    // Off before: stays off.
+    t.camera = false;
+    await control.minimized(true);
+    expect(control.state().cameraPaused).toBe(false);
+    await control.minimized(false);
+    expect(t.camera).toBe(false);
+    // Turned on in the card: it stays on there, pauses in the background and comes back.
+    await control.minimized(true);
+    control.userChanged("camera");
+    t.camera = true;
+    await control.cameraChanged();
+    expect(t.camera).toBe(true);
+    await control.foreground(false);
+    expect(t.camera).toBe(false);
+    await control.foreground(true);
+    expect(t.camera).toBe(true);
+    await control.minimized(false);
+    expect(t.camera).toBe(true);
+    // Minimized, then in the background: back only in full screen.
+    await control.minimized(true);
+    await control.foreground(false);
+    await control.foreground(true);
+    expect(t.camera).toBe(false);
+    await control.minimized(false);
+    expect(t.camera).toBe(true);
+    // A camera that starts late, when the call is already minimized, waits too.
+    t.camera = false;
+    await control.minimized(true);
+    t.camera = true;
+    await control.cameraChanged();
+    expect(t.camera).toBe(false);
+    await control.minimized(false);
+    expect(t.camera).toBe(true);
+  });
+
   function fakeTarget() {
     const t = {
       mic: true,

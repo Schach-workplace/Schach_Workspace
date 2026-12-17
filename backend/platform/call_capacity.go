@@ -20,10 +20,11 @@ import (
 // participants (recording, captions) have no participant row and take none.
 
 const (
-	// callCapacityDefault is the size the media gate is run at (E020: 25
-	// mixed participants). Raise CALL_MAX_PARTICIPANTS only with load
-	// evidence for the larger size.
-	callCapacityDefault = 25
+	// callCapacityDefault is the product limit for every call, meeting,
+	// huddle and voice room (product owner, 2026-12-17). The plan's media gate
+	// (E020) was written for 25: 50 people on a real media server are not load
+	// tested yet (docs/connect-2.0/lab/MEETING_CAPACITY.md).
+	callCapacityDefault = 50
 	callCapacityMin     = 2
 	callCapacityMax     = 150
 	// callSeatHold: an accepted person who has not reached signaling holds
@@ -59,8 +60,9 @@ func callFull(capacity int) error {
 
 // participantHoldsSeat: the person is in the call or can still enter with a
 // token already issued. Unlike participantPresent this has no short connect
-// window: states after accepted are bounded by the expiry sweeper and the
-// provider reconciliation, which move the person to left.
+// window: states after accepted are bounded by RunCallParticipantExpiry, which
+// moves the person to left after a reported or provider leave, or once the
+// provider stops listing them (markListedParticipants).
 func participantHoldsSeat(p CommunicationCallParticipant, now time.Time) bool {
 	if p.DeviceID == "" || !in(p.State, liveParticipantStates...) {
 		return false
@@ -95,6 +97,51 @@ func (s *Server) requireCallSeat(tx *gorm.DB, call CommunicationCall, userID str
 	}
 	if capacity := s.callCapacity(); taken >= capacity {
 		return callFull(capacity)
+	}
+	return nil
+}
+
+// markListedParticipants compares the people in a call with the provider's own
+// participant list (RunCallOccupancy, every callOccupancyInterval). A
+// connected person whose current grant the provider does not list gets
+// provider_left_at, the mark a held-back provider leave sets: the expiry
+// sweeper ends the participation after callReconnectGrace, so a client that
+// crashed and whose "left" webhook was lost does not keep its seat. A client
+// report, a provider join or a later list with the person clears the mark, so
+// a live device is never removed by one stale answer. Nothing happens while
+// the provider is unreachable (the caller has no list then).
+func markListedParticipants(tx *gorm.DB, call CommunicationCall, listed []liveKitParticipant, now time.Time) error {
+	present := map[string]bool{}
+	for _, p := range listed {
+		present[p.Identity] = true
+	}
+	var rows []CommunicationCallParticipant
+	if e := lockCommunicationRow(tx, "UPDATE").Where("call_id=? AND device_id<>'' AND state IN ?", call.ID, []string{participantMediaActive, participantConnecting}).Order("user_id").Find(&rows).Error; e != nil {
+		return e
+	}
+	var grants []CommunicationCallGrant
+	if e := tx.Where("call_id=? AND active=?", call.ID, true).Find(&grants).Error; e != nil {
+		return e
+	}
+	connected := map[string]bool{}
+	for _, g := range grants {
+		if present[g.Identity] {
+			connected[g.UserID+"|"+g.DeviceID] = true
+		}
+	}
+	for _, p := range rows {
+		here := connected[p.UserID+"|"+p.DeviceID]
+		var mark any
+		switch {
+		case here && p.ProviderLeftAt != nil:
+		case !here && p.ProviderLeftAt == nil:
+			mark = now
+		default:
+			continue
+		}
+		if e := updateParticipantColumns(tx, p, map[string]any{"provider_left_at": mark}); e != nil {
+			return e
+		}
 	}
 	return nil
 }

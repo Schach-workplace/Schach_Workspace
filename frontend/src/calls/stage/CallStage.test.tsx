@@ -35,6 +35,29 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('keeps a 50-person meeting to one page of tiles and video', () => {
+  meeting = env.meeting = syntheticMeeting(50);
+  render(<CallStage />);
+  expect(screen.getByText('50 people')).toBeTruthy();
+  click('Gallery view');
+  const seen = new Set<string | null>();
+  for (let page = 1; page <= 5; page++) {
+    expect(screen.getByText(`Page ${page} of 5`)).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(2_000));
+    expect(tiles().length).toBeLessThanOrEqual(12);
+    expect(meeting.receiving()).toEqual(videos().filter((key) => key !== 'p00:camera').sort());
+    tiles().forEach((name) => seen.add(name));
+    if (page < 5) click('Next');
+  }
+  expect(seen.size).toBe(50);
+  expect(meeting.hearing()).toBe(49);
+  click('Speaker view');
+  act(() => meeting.speak('p49'));
+  expect(document.querySelector('.connect-call-tile-stage')?.getAttribute('aria-label')).toBe('Person 49');
+  act(() => void vi.advanceTimersByTime(2_000));
+  expect(meeting.receiving().length).toBeLessThanOrEqual(7);
+});
+
 it('shows a 25-person meeting in pages and receives only the videos on screen', () => {
   render(
     <StrictMode>

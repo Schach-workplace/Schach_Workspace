@@ -39,6 +39,7 @@ export function startStageSession(
   const subscriptions = startVideoSubscriptions(room as VideoRoomLike, options.after);
   return {
     want: subscriptions.want,
+    hold: subscriptions.hold,
     stop() {
       stopQuality();
       stopSpeaker();

@@ -37,27 +37,71 @@ export function registerMeetingStageCases(
   }
 
   // T041.01: pages and order
-  it("pages a 25-person gallery without losing or repeating anyone", () => {
-    const meeting = syntheticMeeting(25);
-    meeting.share("p03");
-    const { tiles } = layout.stageTiles(meeting.refs());
-    expect(tiles.length).toBe(26);
-    const seen: string[] = [];
-    let order: string[] | undefined;
-    for (let page = 0; page < 3; page++) {
-      const view = layout.callLayout({ tiles, mode: "gallery", maxGallery: 12, page, previousOrder: order });
-      order = view.order;
-      expect(view).toMatchObject({ page, pages: 3, overflow: 26 - view.gallery.length });
-      expect(view.visible).toEqual(view.gallery);
-      seen.push(...view.gallery);
-    }
-    expect(seen[0]).toBe("p03:screen_share");
-    expect(new Set(seen).size).toBe(26);
-    expect(seen.length).toBe(26);
-    // A page that no longer exists falls back to the last one.
-    expect(layout.callLayout({ tiles: tiles.slice(0, 13), mode: "gallery", maxGallery: 12, page: 2 })).toMatchObject({ page: 1, pages: 2 });
-    expect(layout.pageLabel({ page: 1, pages: 3 })).toBe("Page 2 of 3");
-  });
+  // The plan's gate is 25 people; the product limit is 50.
+  for (const size of [25, 50]) {
+    const all = size + 1;
+    const pages = Math.ceil(all / 12);
+    it(`pages a ${size}-person gallery without losing or repeating anyone`, () => {
+      const meeting = syntheticMeeting(size);
+      meeting.share("p03");
+      const { tiles } = layout.stageTiles(meeting.refs());
+      expect(tiles.length).toBe(all);
+      const seen: string[] = [];
+      let order: string[] | undefined;
+      for (let page = 0; page < pages; page++) {
+        const view = layout.callLayout({ tiles, mode: "gallery", maxGallery: 12, page, previousOrder: order });
+        order = view.order;
+        expect(view).toMatchObject({ page, pages, overflow: all - view.gallery.length });
+        expect(view.visible).toEqual(view.gallery);
+        seen.push(...view.gallery);
+      }
+      expect(seen[0]).toBe("p03:screen_share");
+      expect(new Set(seen).size).toBe(all);
+      expect(seen.length).toBe(all);
+      // A page that no longer exists falls back to the last one.
+      expect(layout.callLayout({ tiles: tiles.slice(0, 13), mode: "gallery", maxGallery: 12, page: 2 })).toMatchObject({ page: 1, pages: 2 });
+      expect(layout.pageLabel({ page: 1, pages: 3 })).toBe("Page 2 of 3");
+    });
+
+    it(`receives one page of video and all the audio at ${size} people, through every page, speaker and share`, () => {
+      const meeting = syntheticMeeting(size);
+      const clock = timers();
+      let signals = stage.noStageSignals;
+      const session = stage.startStageSession(meeting.room, (next) => (signals = next), clock);
+      expect(signals.quality.size).toBe(size);
+      let previous: any;
+      const draw = (mode: "gallery" | "speaker", page = 0) => {
+        const model = stage.stageModel({
+          refs: meeting.refs(), view: { ...layout.initialStageView, mode, page }, sizes: { gallery: 12, strip: 6 }, signals, previous,
+        });
+        previous = model.layout;
+        expect(model.count).toBe(size);
+        expect(new Set(model.layout.order).size).toBe(model.layout.order.length);
+        session.want(model.video.subscribe!);
+        clock.advance(video.UNSUBSCRIBE_DELAY_MS);
+        expect(meeting.receiving()).toEqual([...model.video.subscribe!].sort());
+        expect(meeting.receiving().length).toBeLessThanOrEqual(mode === "gallery" ? 12 : 7);
+        expect(meeting.hearing()).toBe(size - 1);
+        return model.layout;
+      };
+      const first = draw("gallery");
+      for (let page = 1; page < first.pages; page++) draw("gallery", page);
+      expect(draw("gallery").order).toEqual(first.order);
+      // The last person to join talks: on page 1 and then on the stage.
+      const lastKey = key(size - 1);
+      meeting.speak(lastKey.slice(0, 3));
+      expect(signals.active).toBe(lastKey.slice(0, 3));
+      expect(draw("gallery").gallery).toContain(lastKey);
+      expect(draw("speaker").stage).toBe(lastKey);
+      meeting.share(`p${size - 2}`);
+      expect(draw("speaker").stage).toBe(key(size - 2, "screen_share"));
+      meeting.unshare(`p${size - 2}`);
+      expect(draw("speaker").stage).toBe(lastKey);
+      session.stop();
+      expect(clock.pending()).toBe(0);
+      expect(meeting.room.listenerCount()).toBe(0);
+    });
+  }
 
   it("keeps the gallery in place and swaps in only a speaker from another page", () => {
     const { tiles } = layout.stageTiles(syntheticMeeting(25).refs());
@@ -196,6 +240,15 @@ export function registerMeetingStageCases(
     expect(meeting.room.listenerCount()).toBe(0);
   });
 
+  it("starts from the people already talking when the stage opens or the call is minimized", () => {
+    const meeting = syntheticMeeting(5);
+    Object.assign(meeting.room, { activeSpeakers: [meeting.people[0], meeting.people[3]] });
+    const seen: (string | undefined)[] = [];
+    const stop = speakers.watchActiveSpeaker(meeting.room, (identity) => seen.push(identity), timers());
+    expect(seen).toEqual(["p03"]);
+    stop();
+  });
+
   // T041.03: subscriptions at capacity
   it("receives one page of video and everyone's audio at 25 people", () => {
     const meeting = syntheticMeeting(25);
@@ -204,7 +257,7 @@ export function registerMeetingStageCases(
     const show = (page: number, order?: string[]) => {
       const { tiles } = layout.stageTiles(meeting.refs());
       const view = layout.callLayout({ tiles, mode: "gallery", maxGallery: 12, page, previousOrder: order });
-      subscriptions.want(video.visibleVideo(view, tiles).subscribe);
+      subscriptions.want(video.visibleVideo(view, tiles).subscribe!);
       return view;
     };
     expect(meeting.receiving().length).toBe(20);
@@ -230,6 +283,29 @@ export function registerMeetingStageCases(
     subscriptions.stop();
     expect(clock.pending()).toBe(0);
     expect(meeting.room.listenerCount()).toBe(0);
+  });
+
+  it("freezes the subscriptions while the link is audio only", () => {
+    const meeting = syntheticMeeting(25);
+    const clock = timers();
+    const subscriptions = video.startVideoSubscriptions(meeting.room, clock.after);
+    subscriptions.want(new Set([1, 2, 3, 4].map((n) => key(n))));
+    clock.advance(video.UNSUBSCRIBE_DELAY_MS);
+    // One more is on its way out when the link fails.
+    subscriptions.want(new Set([1, 2, 3].map((n) => key(n))));
+    const before = meeting.receiving();
+    expect(before.length).toBe(4);
+    subscriptions.hold();
+    subscriptions.hold();
+    clock.advance(60_000);
+    expect(meeting.receiving()).toEqual(before);
+    meeting.share("p09");
+    expect(meeting.receiving()).toEqual(before);
+    // Recovery: the page on screen is received again.
+    subscriptions.want(new Set([key(1), key(9, "screen_share")]));
+    clock.advance(video.UNSUBSCRIBE_DELAY_MS);
+    expect(meeting.receiving()).toEqual([key(1), key(9, "screen_share")]);
+    subscriptions.stop();
   });
 
   it("keeps a video that comes back on screen before the delay", () => {
@@ -261,13 +337,13 @@ export function registerMeetingStageCases(
     expect(split().paused.size).toBe(0);
     expect(split("medium").paused.size).toBe(0);
     const low = split("low");
-    expect([...low.subscribe].slice(0, 2)).toEqual(["p24:screen_share", key(1)]);
-    expect(low.subscribe.size).toBe(video.WEAK_LINK_VIDEOS);
+    expect([...low.subscribe!].slice(0, 2)).toEqual(["p24:screen_share", key(1)]);
+    expect(low.subscribe!.size).toBe(video.WEAK_LINK_VIDEOS);
     expect(low.show.has(key(0))).toBe(view.visible.includes(key(0)));
     const off = split("off");
     expect([...off.show].filter((k) => k !== key(0))).toEqual([]);
-    // T029 already stopped the streams; the subscriptions wait for recovery.
-    expect(off.subscribe.size).toBe(split().subscribe.size);
+    // T029 already stopped the streams: nothing is added or dropped now.
+    expect(off.subscribe).toBeUndefined();
     expect(video.degradedMode({ videoCap: "off" })).toBe("audio_only");
     expect(video.degradedMode({ videoCap: "low" })).toBe("reduced");
     expect(video.degradedMode({ videoCap: "low", reconnecting: true })).toBe("reconnecting");
@@ -290,15 +366,15 @@ export function registerMeetingStageCases(
     const after = model(undefined, {}, before.layout);
     expect(after.layout.stage).toBe(key(21));
     expect(after.count).toBe(25);
-    session.want(after.video.subscribe);
+    session.want(after.video.subscribe!);
     clock.advance(video.UNSUBSCRIBE_DELAY_MS);
-    expect(meeting.receiving()).toEqual([...after.video.subscribe].sort());
+    expect(meeting.receiving()).toEqual([...after.video.subscribe!].sort());
     expect(meeting.receiving().length).toBeLessThanOrEqual(7);
-    expect(model(undefined, { videoCap: "low" }, after.layout).video.subscribe.size).toBe(video.WEAK_LINK_VIDEOS);
+    expect(model(undefined, { videoCap: "low" }, after.layout).video.subscribe!.size).toBe(video.WEAK_LINK_VIDEOS);
     const mini = stage.stageModel({
       refs: meeting.refs(), view: layout.initialStageView, sizes: { gallery: 1, strip: 1 }, signals, stageOnly: true,
     });
-    expect([...mini.video.subscribe]).toEqual([key(21)]);
+    expect([...mini.video.subscribe!]).toEqual([key(21)]);
     expect(model(undefined, { reconnecting: true }).degraded).toBe("reconnecting");
     session.stop();
     expect(clock.pending()).toBe(0);
