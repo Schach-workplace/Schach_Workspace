@@ -13,7 +13,7 @@
 | LiveKit clients | `livekit-client` ^2.22.4, `@livekit/react-native` 3.0.0 | both `package.json` files |
 | Database | PostgreSQL 18 | `compose.yaml` |
 
-**Set the release version numbers before shipping.** The mobile version is still 1.0.0, so an old and a new build cannot be told apart by version alone; use the build number.
+**Set the release version numbers before shipping.** The mobile version is still 1.0.0. The server tells clients apart by the capability number they send (currently 1; builds that send nothing count as 0), not by version.
 
 ## 2. Browsers and operating systems
 
@@ -38,11 +38,20 @@ The web build targets ES2022, so browsers without it do not load the app. A buil
 | New client, tenant outside the cohort, or kill switch on | New | v2 answers 404; the client uses the v1 stream. No presence or typing |
 | New client | Previous | Missing capabilities count as "not offered"; v1 stream |
 
+**What a person on v1 notices.** Messages and calls work. These are missing or late:
+
+| Feature | On v1 |
+|---|---|
+| Presence, typing | Not shown |
+| "Seen by" (web and mobile) | Not refreshed while the room stays open; correct after reopening it |
+| Reading on another device | Unread counts up to 15 s later. An open thread is not refreshed |
+| A huddle starting in an empty room (mobile, arrives with T034) | Does not appear in an open room until it is reopened |
+
 ## 4. Known limitations
 
 | Area | What to tell the user |
 |---|---|
-| Live updates | After a switch back to the older connection, reload the page or restart the app to return to the new one |
+| Live updates | The app moves to the older connection by itself. Reload the page or restart the app to return to the new one |
 | Presence | Can be up to 60 s out of date after a server fault. Without Redis, several replicas each show only their own people |
 | Scheduled messages | Text only, no attachments. A change of role or room access fails the schedule and it must be created again |
 | Offline queue | Depends on the workspace's device storage policy; a browser in private mode may keep nothing |
@@ -53,7 +62,7 @@ The web build targets ES2022, so browsers without it do not load the app. A buil
 | Ringing on a locked phone | Not promised. A force-stopped app, battery saving or denied notifications prevent it |
 | Calls on strict networks | Need a TURN relay the operator configures |
 | Encryption | Encrypted in transit. **Not** end-to-end encrypted |
-| Guests, recording, captions, breakouts | Not part of this branch |
+| Guests, recording, captions, breakouts | Not in the build this page was written for. Update this row when their tasks merge |
 
 Details per task: [evidence](../evidence/).
 

@@ -21,12 +21,15 @@
 
 ## 2. What the switch does
 
-- New v2 connections get 404 at once on every replica, because each connection reads the database.
+- New v2 connections get 404 at once on every replica, because each connection reads the database. This includes a connection that was being opened at that moment.
 - The replica that served the request closes its open v2 sockets at once. Other replicas close theirs on their next guard run (at most `CONNECT_RELEASE_GUARD_INTERVAL`, default 1 minute).
-- Clients reconnect, see 404 and use the v1 stream. Messages, drafts, the offline queue, the outbox and calls in progress are not changed.
-- It does not revoke sessions, stop workers, end calls or change stored data.
+- An open client reconnects at a random moment within about 5 seconds, is refused, asks the server once whether v2 exists, gets 404 and uses the v1 stream. Until then it polls. It does not need a reload. Only clients with capability 1 or higher do this; require them with the minimum client ([canary runbook](CANARY_ROLLOUT.md#4-operator-api)).
+- Messages, drafts, the offline queue, the outbox and calls in progress are not changed. Presence, typing and some live refreshes stop ([support matrix](SUPPORT_MATRIX.md#3-old-and-new-clients-together)).
+- It does not revoke sessions, stop workers, stop workflow automation, end calls or change stored data.
 
 **No database, no switch.** If the API cannot reach PostgreSQL, set `CONNECT_GATEWAY_V2=false` and restart the replicas instead.
+
+**A second incident.** Engage again, even if the switch is already on. Each engage is audited and its reason is added to `killReasons`.
 
 ### Automatic actions
 
@@ -34,10 +37,10 @@ The guard writes to the audit trail as `system:slo-guard`:
 
 | Audit action | Meaning | Do |
 |---|---|---|
-| `connect:release_auto_halt` | A critical threshold was crossed; the kill switch is engaged | Treat as Sev 2 until triaged |
-| `connect:release_auto_freeze` | A warning threshold was crossed; expansion is blocked | Investigate the same working day |
+| `connect:release_auto_halt` | A critical threshold was crossed for several people; the kill switch is engaged | Treat as Sev 2 until triaged |
+| `connect:release_auto_freeze` | A warning threshold was crossed for several people; expansion is blocked | Investigate the same working day |
 
-The guard never releases the switch or lifts a freeze; a person does.
+The guard never releases the switch or lifts a freeze; a person does. One person's failures never trigger either.
 
 ## 3. Severity (proposed, sign-off pending)
 
@@ -85,13 +88,20 @@ Final message: what happened, who was affected, what was lost or delayed (state 
 - [ ] After a restore: media reconciled (`backend/cmd/media-reconcile`) and the T055 checks passed.
 - [ ] Halt window no longer critical (`POST .../evaluate`).
 
-Then release the switch. The server refuses without `reconciled: true`, or while a critical breach persists:
+Then read the state. `killReasons` lists **every** open incident; releasing lifts them all, so each one must be reconciled. Use the `version` from that same read:
 
 ```sh
+curl -sS -b "$COOKIES" https://<host>/api/platform/connect-release
 curl -sS -b "$COOKIES" -H 'Content-Type: application/json' -X POST \
   https://<host>/api/platform/connect-release/kill-switch \
-  -d '{"engaged":false,"reason":"INC-…: resolved, see review","reconciled":true}'
+  -d '{"engaged":false,"expectedVersion":<version>,"reason":"INC-…: resolved, see review","reconciled":true}'
 ```
+
+| Answer | Meaning |
+|---|---|
+| 409 `version_conflict` | Something changed since you read it, perhaps a new incident. Read `killReasons` again |
+| 409 `reconcile_first` | `reconciled: true` is missing |
+| 409 `slo_breached` | The shared evidence still shows a critical breach. It leaves the window 15 minutes after the last failures |
 
 Releasing restores the previous allow list and percentage **at once**. To resume more carefully, first reduce the percentage while the switch is engaged; that is always allowed. `reconciled: true` is your statement, not a check the server makes.
 

@@ -12,11 +12,12 @@ The cohort `connect_2_0` decides **which tenants** get gated Connect 2.0 surface
 |---|---|---|
 | `gateway_v2` | **Yes**, per tenant, on the server | `GET .../connect/v2/stream` answers 404. Web and mobile fall back to the v1 conversation stream. Presence and typing are not shown on v1 |
 | `rooms_v2`, `composer_v2`, `offline_queue`, `call_v2`, `meetings_v2` | **No.** Already merged and additive; T056 does not retrofit gates | Available to every tenant on the release. To withdraw one, roll the app back (section 7) |
-| `native_ring`, `voice_rooms`, `guests`, `recording`, `captions`, `automation` | Not on this branch | Each task adds its own flag. T050's tenant flags are separate: they say *what* a company turned on |
+| `native_ring`, `voice_rooms`, `guests`, `recording`, `captions` | **No.** They arrive with their own tasks | Available to every tenant once merged, unless their task adds a flag. Check this table again at each merge |
+| `automation` | **No, by decision** | T050's tenant flag, set by the company's leadership, decides. A halt must not cancel customers' workflow runs. A separate, audited platform pause for automation is a follow-up |
 
 **The kill switch therefore withdraws the v2 gateway, not every Connect 2.0 feature.** Read that line again before relying on it in an incident.
 
-Evaluation order, failing closed: kill switch → deny list → allow list → stable hash bucket below the percentage. No configuration, an unknown cohort or a read error all mean "not in the cohort". The bucket is SHA-256 of the cohort and tenant ID, so a tenant keeps its place and a larger percentage only adds tenants.
+Evaluation order, failing closed: kill switch → deny list → allow list → stable hash bucket below the percentage → minimum client. No configuration, an unknown cohort or a read error all mean "not in the cohort". The bucket is SHA-256 of the cohort and tenant ID, so a tenant keeps its place and a larger percentage only adds tenants.
 
 ## 2. Settings
 
@@ -38,7 +39,7 @@ All must hold. Record the evidence link for each.
 - [ ] Signed Android and iOS builds exist, and the previous builds were tested against the new server (E028).
 - [ ] The [support matrix](SUPPORT_MATRIX.md) has real device results for the pilot's devices.
 - [ ] On-call and escalation names are filled in ([INCIDENT_KILL_SWITCH.md](INCIDENT_KILL_SWITCH.md)).
-- [ ] `GET /api/platform/connect-release` returns `"enforced": true` on **every** replica.
+- [ ] `GET /api/platform/connect-release` returns `"enforced": true` on **every** replica, and `minClientCapability` is at least 1.
 
 ## 4. Operator API
 
@@ -46,15 +47,20 @@ Sign in as a platform administrator. Keep the session cookie in a private file o
 
 ```sh
 R=https://<host>/api/platform/connect-release
-curl -sS -b "$COOKIES" "$R"                         # state, thresholds, last 50 audit rows
-curl -sS -b "$COOKIES" -H 'Content-Type: application/json' -X PUT "$R/tenants/<companyId>" \
+J='Content-Type: application/json'
+curl -sS -b "$COOKIES" "$R"                         # state, evidence, last 50 audit rows
+curl -sS -b "$COOKIES" -H "$J" -X PUT "$R/tenants/<companyId>" \
   -d '{"expectedVersion":0,"mode":"allow","reviewRef":"REL-…"}'      # allow | deny | none
-curl -sS -b "$COOKIES" -H 'Content-Type: application/json' -X PUT "$R" \
+curl -sS -b "$COOKIES" -H "$J" -X PUT "$R" \
   -d '{"expectedVersion":1,"percentage":5,"reviewRef":"REL-…"}'      # 0 | 5 | 25 | 100
-curl -sS -b "$COOKIES" -H 'Content-Type: application/json' -X POST "$R/evaluate" -d '{}'
+curl -sS -b "$COOKIES" -H "$J" -X PUT "$R/min-client" \
+  -d '{"expectedVersion":2,"capability":1,"reviewRef":"REL-…"}'      # least client
+curl -sS -b "$COOKIES" -H "$J" -X POST "$R/evaluate" -d '{}'
 ```
 
-`expectedVersion` is the `version` from the last read. 409 `version_conflict` means somebody changed it: read again and decide again.
+`expectedVersion` is the `version` from the last read. 409 `version_conflict` means somebody changed it: read again and decide again. Only engaging the kill switch or the freeze needs no version.
+
+**Minimum client.** Web and mobile send `X-Schach-Client: <platform>/<version> cap=<number>`: no person, device or OS build. A browser sends the same text as the `client` query value of the v2 stream. A client that sends nothing counts as 0. Set the minimum to 1 before stage 1: capability 1 is the first client that returns to v1 when v2 is withdrawn while it is open. Clients below the minimum use v1. The header is a compatibility statement, not a security control: anyone can send it.
 
 ## 5. Stages
 
@@ -76,7 +82,7 @@ The server enforces: one step at a time; a test tenant first; the soak time; no 
 
 Run once each working day of the canary. Any "no" means: do not expand.
 
-- [ ] `halt.status` is not `warning` or `critical`, and `expansion.status` is `healthy`, on every replica.
+- [ ] `halt.status` is not `warning` or `critical`, and `expansion.status` is `healthy`. Any replica gives the same answer.
 - [ ] No duplicate or missing message reports; the T053 loss audit is clean if it was run.
 - [ ] No rise in authentication errors, and no cross-tenant report.
 - [ ] Provider joins and ring delivery are normal (LiveKit and push consoles).
@@ -87,20 +93,35 @@ Record: date, build SHA, migration version, cohort version, statuses, decision, 
 
 ### Thresholds
 
-The rules are code: `backend/platform/connect_release_thresholds.json`. A change is a reviewed commit.
+The rules are code: `backend/platform/connect_release_thresholds.json`. A change is a reviewed commit. They judge the traffic of cohort companies only; the same counts for everybody else are shown beside them as `v1`.
 
-| Rule | Warning (freeze expansion) | Critical (kill switch) | Source |
+| Rule | Warning | Critical | Source |
 |---|---|---|---|
 | API 5xx share | > 1% | > 5% | Proposed, **SRE sign-off pending** |
-| Send commit p95 / p99 | > 300 ms / > 1,000 ms | none | Plan, T053 |
+| Sends slower than 300 ms / 1,000 ms | > 5% / > 1% | none | Plan, T053 (p95 and p99) |
 | Sends without a server error | < 99.9% | < 99% | Proposed, **SRE sign-off pending** |
-| Call setup without a server error | < 99% | < 95% | Plan (99%, at least 200 attempts); 95% proposed |
-| Search p95 | > 750 ms | none | Plan, T053 |
-| Oldest undelivered outbox event | > 30 s | > 300 s | Plan (30 s); 300 s proposed |
+| Call setup without a server error | < 99% | < 95% | Plan (99%); 95% proposed |
+| v2 sockets that work | < 98% | < 90% | Proposed, **SRE sign-off pending** |
+| Searches slower than 750 ms | > 5% | none | Plan, T053 |
+| Rooms with an event undelivered for 30 s / 300 s | 3 rooms | 5 rooms | Plan (30 s); room counts and 300 s proposed |
 
-What these do **not** measure: two-way audio, ring delivery, message visibility on the recipient's screen, duplicates, or lost acknowledged messages. "Call setup" counts the server's answers when starting a call or issuing a join token, not whether media connected. Check those by hand in the daily gate.
+**What each result does**
 
-Each replica judges only its own traffic, and its window starts empty after a restart. Expansion therefore needs a replica that has been up with real traffic. A shared metrics store and a pager are **Pending lab**; until then, alert on the log line `connect release SLO breach`.
+| Result | Who saw it | Effect |
+|---|---|---|
+| Notice | Fewer than 3 people | Blocks expansion while it is in the window. Changes nothing |
+| Warning | 3 or more people | Freezes expansion until a person clears it |
+| Critical | 3 or more people in 2 or more companies | Engages the kill switch |
+
+While only one company in the cohort has traffic, that one company is enough for "critical". A critical breach in one of several companies is a warning: deny that tenant if needed. **A pilot with fewer than three active people is never halted automatically; watch it yourself.**
+
+**Windows.** The guard acts on the last 15 minutes and needs at least 50 to 300 events, depending on the rule. Expansion needs 24 healthy hours. Its minimum is meant for 500 people (for example 200 call setups) and shrinks with the cohort's headcount, down to a floor (10 call setups).
+
+**Not counted:** client errors (4xx), requests the client cancelled, "not configured" answers, and anything without a signed-in person.
+
+What the rules do **not** measure: two-way audio, ring delivery, message visibility on the recipient's screen, duplicates, or lost acknowledged messages. "Call setup" counts the server's answers when starting or joining, not whether media connected. A person who gives up on a slow request is not counted at all. If the database is down, the guard can neither record nor act. Check those by hand in the daily gate.
+
+The evidence is in PostgreSQL, shared by all replicas, and survives a restart; a crash loses at most the last minute of one replica. External monitoring and a pager are **Pending lab**; until then, alert on the log line `connect release SLO breach`.
 
 ## 7. Halt, rollback and resume
 
@@ -109,7 +130,7 @@ Each replica judges only its own traffic, and its window starts empty after a re
 - **Withdraw the v2 gateway everywhere:** the kill switch, in [INCIDENT_KILL_SWITCH.md](INCIDENT_KILL_SWITCH.md).
 - **Any other Connect 2.0 problem:** roll the app back. The schema is additive and stays. Follow the decision tree in [MIGRATION_RESTORE_ROLLBACK.md](MIGRATION_RESTORE_ROLLBACK.md), section 7. Never run a down migration in production without a reviewed restore decision.
 
-A client that fell back to v1 stays on v1 until the page is reloaded or the app restarts, also after you re-enable the cohort.
+An open client notices the withdrawal when its socket closes, and moves to v1 on its next reconnect, at a random moment within about 5 seconds. It then stays on v1 until the page is reloaded or the app restarts, also after you re-enable the cohort.
 
 ## 8. General availability
 
