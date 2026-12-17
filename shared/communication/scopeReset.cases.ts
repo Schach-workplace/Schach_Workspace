@@ -22,6 +22,7 @@ import { callDevicePreferences, devicePreferenceScope } from "./callDevices";
 import * as nativeCalls from "./nativeCallMirror";
 import { channelFilesStore } from "./channelFiles";
 import { boardReplicas } from "./boards";
+import { captionDisplay } from "./callCaptions";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -313,6 +314,13 @@ export function registerScopeResetCases(
         replica.set("s1", { text: "Unsent zirconledger" }, "sticky");
       },
       present: () => boardReplicas.size() > 0,
+    },
+    {
+      // T045.04: caption size, contrast and announcements on this device.
+      name: "caption_display",
+      keepOn: ["company_switch", "denied"],
+      seed: () => captionDisplay.set({ size: "extra_large" }),
+      present: () => captionDisplay.get().size === "extra_large",
     },
     ...clientStores,
   ];

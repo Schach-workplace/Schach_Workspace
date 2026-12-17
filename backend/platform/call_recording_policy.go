@@ -254,7 +254,8 @@ func recordingGuestInCall(tx *gorm.DB, companyID, callID string) (bool, error) {
 }
 
 // recordingGuestRefusal refuses a guest's token or transport upgrade while
-// the call's recording is pending or running, or an egress is being stopped.
+// the call's recording is pending or running, its captions run (T045), or an
+// egress is being stopped.
 func recordingGuestRefusal(tx *gorm.DB, companyID, callID string) error {
 	rec, e := activeRecording(tx, companyID, callID, false)
 	if e != nil {
@@ -262,6 +263,10 @@ func recordingGuestRefusal(tx *gorm.DB, companyID, callID string) error {
 	}
 	if rec != nil {
 		return &apiError{409, "recording_no_guests", "This call is being recorded. Guests cannot join a recorded call.", nil}
+	}
+	// T045: the same exclusion for live captions (guests cannot consent).
+	if e := captionsGuestRefusal(tx, companyID, callID); e != nil {
+		return e
 	}
 	return strayEgressRefusal(tx, companyID, callID)
 }

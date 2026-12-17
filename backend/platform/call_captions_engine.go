@@ -1,0 +1,276 @@
+package platform
+
+import (
+	"context"
+	"encoding/binary"
+	"log/slog"
+	"net"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// T045.01: the speech engine. The only production engine is the self-hosted
+// Whisper integration already used for voice notes (LocalWhisper): a pinned,
+// offline, multilingual faster-whisper model run as a local process. There is
+// no cloud engine, no setting to name one, and no network call in this path.
+
+// CaptionAudio is one utterance: 16 kHz mono PCM. Language "" lets the engine
+// detect it.
+type CaptionAudio struct {
+	PCM      []int16
+	Language string
+}
+
+// CaptionText is what the engine heard; times count from the utterance start.
+type CaptionText struct {
+	Text, Language string
+	StartMS, EndMS int64
+}
+
+type CaptionEngine interface {
+	Transcribe(ctx context.Context, audio CaptionAudio) (CaptionText, error)
+	// Languages are the language codes the loaded model really supports.
+	Languages() []string
+	// Identity names the engine and model in the session and the audit.
+	Identity() string
+}
+
+// localCaptionEngine feeds utterances to LocalWhisper through short-lived
+// private files in the scratch root.
+type localCaptionEngine struct {
+	whisper   *LocalWhisper
+	root      string
+	languages []string
+}
+
+const captionScratchPrefix = "schach-captions-"
+
+var captionLanguagePattern = regexp.MustCompile(`^[a-z]{2,3}$`)
+
+// Languages asks the installed engine which languages its model supports.
+func (p *LocalWhisper) Languages(ctx context.Context) ([]string, error) {
+	raw, e := intelligenceCommand(ctx, p.Python, p.Script, "--model", p.Model, "--languages")
+	if e != nil {
+		return nil, e
+	}
+	var body struct {
+		Languages []string `json:"languages"`
+	}
+	if strictIntelligenceJSON(raw, &body) != nil || len(body.Languages) == 0 || len(body.Languages) > 200 {
+		return nil, intelligenceError(422, "invalid_output")
+	}
+	for _, code := range body.Languages {
+		if !captionLanguagePattern.MatchString(code) {
+			return nil, intelligenceError(422, "invalid_output")
+		}
+	}
+	slices.Sort(body.Languages)
+	return slices.Compact(body.Languages), nil
+}
+
+func (l *localCaptionEngine) Languages() []string { return slices.Clone(l.languages) }
+func (l *localCaptionEngine) Identity() string {
+	return l.whisper.Identity.Name + "@" + l.whisper.Identity.Digest
+}
+
+func (l *localCaptionEngine) Transcribe(ctx context.Context, audio CaptionAudio) (CaptionText, error) {
+	dir, e := os.MkdirTemp(l.root, captionScratchPrefix)
+	if e != nil {
+		return CaptionText{}, e
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "audio.wav")
+	if e := os.WriteFile(path, captionWAV(audio.PCM), 0600); e != nil {
+		return CaptionText{}, e
+	}
+	duration := lengthOf(len(audio.PCM)).Milliseconds()
+	heard, e := l.whisper.Transcribe(ctx, TranscriptionInput{Path: path, SourceKey: "caption", Language: audio.Language, DurationMS: duration})
+	if e != nil {
+		return CaptionText{}, e
+	}
+	out := CaptionText{Language: heard.Language}
+	if !captionLanguagePattern.MatchString(out.Language) {
+		out.Language = ""
+	}
+	parts := make([]string, 0, len(heard.Segments))
+	for i, segment := range heard.Segments {
+		if i == 0 {
+			out.StartMS = min(max(segment.StartMS, 0), duration)
+		}
+		out.EndMS = min(max(segment.EndMS, out.StartMS), duration)
+		parts = append(parts, segment.Text)
+	}
+	out.Text = strings.Join(parts, " ")
+	return out, nil
+}
+
+// captionWAV is a canonical 16 kHz mono 16-bit WAV file.
+func captionWAV(pcm []int16) []byte {
+	size := len(pcm) * 2
+	out := make([]byte, 0, 44+size)
+	out = append(out, "RIFF"...)
+	out = binary.LittleEndian.AppendUint32(out, uint32(36+size))
+	out = append(out, "WAVEfmt "...)
+	out = binary.LittleEndian.AppendUint32(out, 16)
+	out = binary.LittleEndian.AppendUint16(out, 1)
+	out = binary.LittleEndian.AppendUint16(out, 1)
+	out = binary.LittleEndian.AppendUint32(out, captionRate)
+	out = binary.LittleEndian.AppendUint32(out, captionRate*2)
+	out = binary.LittleEndian.AppendUint16(out, 2)
+	out = binary.LittleEndian.AppendUint16(out, 16)
+	out = append(out, "data"...)
+	out = binary.LittleEndian.AppendUint32(out, uint32(size))
+	for _, v := range pcm {
+		out = binary.LittleEndian.AppendUint16(out, uint16(v))
+	}
+	return out
+}
+
+// sweepCaptionScratch removes audio files a killed process left behind (a
+// running transcription is far younger than the cutoff).
+func sweepCaptionScratch(root string, cutoff time.Time) {
+	rows, e := os.ReadDir(root)
+	if e != nil {
+		return
+	}
+	for _, entry := range rows {
+		if info, e := entry.Info(); e == nil && entry.IsDir() && strings.HasPrefix(entry.Name(), captionScratchPrefix) && info.ModTime().Before(cutoff) {
+			_ = os.RemoveAll(filepath.Join(root, entry.Name()))
+		}
+	}
+}
+
+// privateHost: the address stays inside the company's own infrastructure: a
+// loopback or private address, a bare service name, or an internal domain.
+func privateHost(host string) bool {
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate()
+	}
+	if host == "" {
+		return false
+	}
+	if !strings.Contains(host, ".") {
+		return true
+	}
+	for _, suffix := range []string{".internal", ".local", ".localhost", ".svc"} {
+		if strings.HasSuffix(strings.ToLower(host), suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func captionSetting(name string, fallback, low, high int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback, nil
+	}
+	n, e := strconv.Atoi(raw)
+	if e != nil || n < low || n > high {
+		return 0, invalid(name + " must be between " + strconv.Itoa(low) + " and " + strconv.Itoa(high) + ".")
+	}
+	return n, nil
+}
+
+// configureCaptions reads CAPTIONS_ENABLED ("true"), CAPTIONS_COMPANY_IDS
+// (the approved companies, comma separated, or * for all), CAPTIONS_AUDIO_URL
+// (the private ws:// or wss:// address under which the LiveKit egress service
+// reaches this server process), CAPTIONS_AUDIO_RATE and
+// CAPTIONS_AUDIO_CHANNELS (the PCM format of track egress), and the bounds
+// CAPTIONS_CONCURRENCY and CAPTIONS_MAX_SESSIONS. The engine is the voice
+// note Whisper (INTELLIGENCE_PYTHON, INTELLIGENCE_WHISPER_SCRIPT,
+// INTELLIGENCE_WHISPER_MODEL, INTELLIGENCE_SCRATCH_ROOT).
+//
+// Inconsistent settings refuse to start. An engine that is missing or does
+// not verify leaves captions unavailable (fail closed) without keeping the
+// application from starting, like the other local providers.
+func configureCaptions(options *Options) error {
+	if os.Getenv("CAPTIONS_ENABLED") != "true" {
+		return nil
+	}
+	if options.LiveKitURL == "" || options.LiveKitAPIKey == "" || len(options.LiveKitAPISecret) < 32 {
+		return invalid("CAPTIONS_ENABLED needs LIVEKIT_INTERNAL_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET.")
+	}
+	companies := []string{}
+	for _, id := range strings.Split(os.Getenv("CAPTIONS_COMPANY_IDS"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			companies = append(companies, id)
+		}
+	}
+	if len(companies) == 0 {
+		return invalid("CAPTIONS_ENABLED needs CAPTIONS_COMPANY_IDS, the companies approved for captions (or *).")
+	}
+	base, e := url.Parse(strings.TrimSpace(os.Getenv("CAPTIONS_AUDIO_URL")))
+	if e != nil || !in(base.Scheme, "ws", "wss") || base.User != nil || base.RawQuery != "" || base.Fragment != "" || strings.Trim(base.Path, "/") != "" || !privateHost(base.Hostname()) {
+		return invalid("CAPTIONS_AUDIO_URL must be the private ws:// or wss:// address of this server, without a path.")
+	}
+	rate, e := captionSetting("CAPTIONS_AUDIO_RATE", 48000, captionRate, 48000)
+	if e != nil {
+		return e
+	}
+	if rate%captionRate != 0 {
+		return invalid("CAPTIONS_AUDIO_RATE must be 16000, 32000 or 48000.")
+	}
+	channels, e := captionSetting("CAPTIONS_AUDIO_CHANNELS", 2, 1, 2)
+	if e != nil {
+		return e
+	}
+	concurrency, e := captionSetting("CAPTIONS_CONCURRENCY", defaultCaptionConcurrency, 1, 16)
+	if e != nil {
+		return e
+	}
+	sessions, e := captionSetting("CAPTIONS_MAX_SESSIONS", defaultCaptionMaxSessions, 1, 32)
+	if e != nil {
+		return e
+	}
+	engine := newLocalCaptionEngine()
+	if engine == nil {
+		slog.Warn("live captions unavailable: the local speech engine is not configured or did not verify")
+		return nil
+	}
+	options.CaptionEngine = engine
+	options.CaptionAudio = newLiveKitCaptionAudio(*options, strings.TrimSuffix(base.String(), "/"), rate, channels)
+	options.CaptionCompanies, options.CaptionConcurrency, options.CaptionMaxSessions = companies, concurrency, sessions
+	return nil
+}
+
+// newLocalCaptionEngine builds the engine from the voice note Whisper
+// settings, or returns nil when any part is missing or fails verification.
+func newLocalCaptionEngine() CaptionEngine {
+	root := os.Getenv("INTELLIGENCE_SCRATCH_ROOT")
+	real, e := filepath.EvalSymlinks(root)
+	info, statErr := os.Lstat(root)
+	if !filepath.IsAbs(root) || e != nil || real != filepath.Clean(root) || statErr != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
+		return nil
+	}
+	whisper := &LocalWhisper{Python: os.Getenv("INTELLIGENCE_PYTHON"), Script: os.Getenv("INTELLIGENCE_WHISPER_SCRIPT"), Model: os.Getenv("INTELLIGENCE_WHISPER_MODEL"),
+		Identity: ProviderIdentity{Name: "local-whisper-tiny", Digest: localWhisperModelDigest}}
+	for _, path := range []string{whisper.Python, whisper.Script, whisper.Model} {
+		if !filepath.IsAbs(path) {
+			return nil
+		}
+		if _, e := os.Stat(path); e != nil {
+			return nil
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	// --languages verifies the pinned versions and model files first, like
+	// --verify, then reads the loaded model's own language list.
+	languages, e := whisper.Languages(ctx)
+	if e != nil {
+		return nil
+	}
+	sweepCaptionScratch(root, time.Now().Add(-10*time.Minute))
+	return &localCaptionEngine{whisper: whisper, root: root, languages: languages}
+}
+
+// localWhisperModelDigest is the SHA-256 of the pinned model.bin
+// (backend/tools/whisper_transcribe.py checks the file).
+const localWhisperModelDigest = "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1"

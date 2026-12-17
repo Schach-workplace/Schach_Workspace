@@ -26,6 +26,8 @@ import { readRecording, type CallRecordingView } from '../../../shared/communica
 import { joinWithRecordingConsent, recordingApi, type ConsentAnswer } from './callRecordingClient';
 import { consentTitle, RecordingConsentContent } from './CallRecordingControls';
 import CallRecordings from './CallRecordings';
+import CallTranscripts from './CallTranscripts';
+import { webCaptionApi } from './callCaptionsClient';
 import '../styles/connect-dialogs.css';
 
 interface Call extends CallSummary {
@@ -134,6 +136,8 @@ export default function Calls({
   moved?: CallMovedSource;
 }) {
   const recordings = useMemo(() => (companyId ? recordingApi(companyId) : undefined), [companyId]);
+  // T045: the room's caption transcripts.
+  const transcripts = useMemo(() => (companyId ? webCaptionApi(companyId) : undefined), [companyId]);
   const [consentAsk, setConsentAsk] = useState<{
     view: CallRecordingView;
     resolve: (answer: ConsentAnswer) => void;
@@ -396,6 +400,7 @@ export default function Calls({
               : undefined
           }
           recording={recordings && { api: recordings, revision }}
+          captions={companyId ? { company: companyId, revision } : undefined}
         />
       ) : (
         <>
@@ -486,6 +491,7 @@ export default function Calls({
             onRedial={attempt.current ? undefined : (kind) => void start(kind)}
           />
           {recordings && <CallRecordings conversation={conversation} api={recordings} revision={revision} />}
+          {transcripts && <CallTranscripts conversation={conversation} api={transcripts} revision={revision} />}
         </>
       )}
       {consentAsk && (

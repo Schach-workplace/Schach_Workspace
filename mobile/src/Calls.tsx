@@ -79,6 +79,7 @@ import { copy as copyStyle } from "./copy";
 import { iosCallKitOwnsAudio } from "./callsNative/iosCallKitState";
 import { IosCallKitRoomBridge } from "./callsNative/IosCallKitRoomBridge";
 import { useCallRecordingPanel } from "./CallRecording";
+import { useCallCaptionsPanel } from "./CallCaptions";
 import { useRecordingConsentPrompt } from "./RecordingConsent";
 import { withRecordingConsent, type RecordingConsentAsk } from "./callRecordingClient";
 import { recordingActive, recordingStateLabel } from "../../shared/communication/callRecording";
@@ -692,6 +693,8 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
   const lifetime = useRef(createCallReporterLifetime()).current;
   // T044: recording banner, consent and host controls for this call.
   const recording = useCallRecordingPanel(w.company, w.call?.call.id ?? "", w.call?.call.conversationId, w.call?.recording);
+  // T045: live captions, their consent and the host's controls.
+  const captions = useCallCaptionsPanel(w.company, w.call?.call.id ?? "", w.call?.call.conversationId);
   useEffect(() => {
     lifetime.mount(reporter);
     // A call cleared elsewhere (sign-out, company switch) reports app_closed;
@@ -1092,6 +1095,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
             <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
           </Box>
           {recording.banner}
+          {captions.panel}
           {video && w.foreground ? (
             // T032.03/T041: speaker and gallery views, pin, pages.
             <NativeCallStage facing={facing} window={callWindow} media={mediaState} />
@@ -1130,6 +1134,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
               <CallModerationBar company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} textStyle={callStyles.callMeta} />
             )}
             {recording.controls}
+            {captions.controls}
             <CallControls listening={listening} video={video} callId={connection.call.id} kind={connection.call.kind} publish={onStage ? { sources: stageSources } : renewed ? renewed.publish : connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected && !renewing && !reconnectEnd} canEnd={canEnd && !reconnectEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </NativeCallSurface>

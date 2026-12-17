@@ -369,6 +369,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
             onRefused={(e) => setAnnouncement(e instanceof Error ? e.message : 'The call could not be joined again.')}
             joinBody={{ lifecycleReports: true }}
             recording={{ api: recordings, revision: recordingRevision }}
+            captions={{ company, revision: recordingRevision }}
             endCall={(call) =>
               communicationRequest(company, `/calls/${encodeURIComponent(call.id)}/end`, {
                 method: 'POST',

@@ -864,6 +864,10 @@ func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
 		g.receiveHeartbeat(fields["o"], fields["v"], now)
 		return
 	}
+	if fields["k"] == "c" {
+		g.receiveRemoteCaption(fields, now)
+		return
+	}
 	if fields["c"] == "" || fields["u"] == "" {
 		return
 	}

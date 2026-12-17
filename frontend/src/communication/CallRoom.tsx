@@ -57,6 +57,7 @@ import {
   useCallRecording,
   type CallRecordingSupport,
 } from './CallRecordingControls';
+import { CallCaptionsActions, CallCaptionsPanel, useCallCaptions, type CallCaptionsSupport } from './CallCaptions';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -255,6 +256,7 @@ export default function CallRoom({
   following,
   onRoomEnd,
   recording: recordingSupport,
+  captions: captionsSupport,
 }: {
   connection: CallConnection;
   name: string;
@@ -304,7 +306,10 @@ export default function CallRoom({
   onRoomEnd?: (reason?: number) => boolean;
   /** T044: recording status, controls and consent (absent: as before). */
   recording?: CallRecordingSupport;
+  /** T045: live captions, their consent and controls (absent: as before). */
+  captions?: CallCaptionsSupport;
 }) {
+  const captions = useCallCaptions(connection.call.id, userId, captionsSupport);
   const recording = useCallRecording(connection.call.id, recordingSupport, readRecording(connection.recording));
   // T028: one reporter per reservation; leaving (any way) is reported once.
   // The report callback may be a new function on every parent render; the
@@ -608,6 +613,8 @@ export default function CallRoom({
     >
       {/* T044: always visible while a recording is pending or running. */}
       <CallRecordingBanner state={recording} />
+      {/* T045: the captions notice, consent and the captions themselves. */}
+      <CallCaptionsPanel state={captions} />
       <LiveKitRoom
         token={grant.token}
         serverUrl={grant.url}
@@ -747,6 +754,7 @@ export default function CallRoom({
                 })}
           </span>
           <CallRecordingActions state={recording} />
+          <CallCaptionsActions state={captions} />
           {!!(connection.prejoin?.warning || mediaState.notice) && !failed && (
             <p aria-live="polite" className="connect-hint">
               {mediaState.notice || connection.prejoin?.warning}

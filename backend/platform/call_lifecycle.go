@@ -406,6 +406,10 @@ func finishCall(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, 
 	if e := stopCallRecordingsLocked(tx, scope, *call, source, now); e != nil {
 		return false, e
 	}
+	// T045: so do its captions; the transcript becomes readable.
+	if e := endCallCaptionsLocked(tx, scope, *call, source, now); e != nil {
+		return false, e
+	}
 	var rows []CommunicationCallParticipant
 	if e := tx.Where("call_id=?", call.ID).Order("user_id").Find(&rows).Error; e != nil {
 		return false, e
