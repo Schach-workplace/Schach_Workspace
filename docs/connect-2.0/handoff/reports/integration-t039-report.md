@@ -67,3 +67,11 @@ Not run here: the full Go suite and the PostgreSQL matrix. The caller runs them.
 - "One rejoin mechanism for meetings and stages": stages (T043) are not in this line. The web and mobile rejoin is shaped like the T033 renewal, so stages can use it.
 - A removed organizer is also refused when listing or revoking the occurrence's links (fail closed). Revoking could reasonably be allowed; this is a product decision.
 - No real LiveKit room or device was used. As in the T039 evidence, provider behaviour is covered by fakes.
+
+## Final checks and review fixes (2026-12-17)
+
+- Full Go -short (only the known ffmpeg failure), TestRevocationMatrix on PostgreSQL 18; after the fixes, the meeting, guest, lobby, moderation and call tests and the matrix again on SQLite and PostgreSQL: all pass.
+- Independent review, two Important findings, fixed in `02da2518` with tests that fail without the fix:
+  - An organizer hosting a running call by default lost media when handing the meeting over. They now stay admitted. Test: `TestMeetingOrganizerTransferKeepsTheFormerOrganizerInTheCall`.
+  - End for everyone did not reach guests (links still redeemed, sessions lived on). `occurrenceDenial` answers `meeting_ended`. Test: `TestMeetingEndForAllEndsGuestsAndLinks`.
+- Open, for the product owner: a co-host may mute or stop the camera or screen share of another co-host (remove and demote stay host-only); a removed organizer cannot list or revoke that occurrence's guest links; a removed member's `/token` now answers 403 `meeting_removed` instead of T038's 409 (unreleased, so no client is affected).
