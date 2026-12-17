@@ -127,7 +127,7 @@ The first matrix run failed one transition, `from_join_leave`: after leaving a `
 
 | Run | Result |
 | --- | --- |
-| Failing tests first, on `f3d9a8f0` plus the new tests, SQLite and PostgreSQL 18 | all 8 tests fail as the review described; the hold race needs PostgreSQL and fails there |
+| Failing tests first, on `f3d9a8f0` plus the new tests, SQLite and PostgreSQL 18 | 8 tests fail on both as the review described; the ninth, the hold race, needs PostgreSQL and fails there |
 | Go vet, `./platform ./migrations` | clean |
 | T051 tests, migration tests and neighbours, `-short`, SQLite | 91 of 91 pass |
 | `TestHoldWinsAgainstConcurrentPurge`, two sessions, PostgreSQL 18 (at `2bc5f8ab`, same locking code) | 4 of 4 orders pass in 51 s. Sampled every 2 s, sessions only wait for the one ahead of them; no deadlock |
