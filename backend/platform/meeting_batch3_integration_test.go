@@ -331,10 +331,15 @@ func TestMeetingCallMovesToOneOccurrence(t *testing.T) {
 	if len(bound) != 1 || bound[0].OccurrenceID != nextID {
 		t.Fatalf("bound occurrences %+v", bound)
 	}
-	if e := f.s.authorizeCallGrant(t.Context(), claims, f.cid, call, false); e == nil {
-		t.Error("an admission to the first occurrence still gives media")
+	// Members admitted to the first occurrence and in the call come along
+	// (product owner, 2026-12-17): the move cuts nobody.
+	if e := f.s.authorizeCallGrant(t.Context(), claims, f.cid, call, false); e != nil {
+		t.Errorf("an admitted member lost media when the call moved: %v", e)
 	}
-	if st, b := f.callToken(call, device, f.peerC); st != 409 || errorCode(b) != "meeting_lobby_waiting" {
+	if e := f.entryOfOccurrence(nextID, f.peer); e.State != lobbyAdmitted {
+		t.Errorf("peer not admitted to the next occurrence %+v", e)
+	}
+	if st, b := f.callToken(call, device, f.peerC); st != 200 {
 		t.Errorf("peer in the next occurrence %d %v", st, b)
 	}
 	if e := f.s.authorizeMeetingGuestGrant(t.Context(), guestClaims, call, false); e == nil {
