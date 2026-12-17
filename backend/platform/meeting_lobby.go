@@ -141,8 +141,8 @@ type ConnectMeetingLobbyNotice struct {
 func (ConnectMeetingLobbyNotice) TableName() string { return "connect_meeting_lobby_notices" }
 
 // migrateMeetingLobby creates the T038 tables from the models, which carry
-// the same CHECKs, unique and index names as migration 91 (foreign keys are
-// in migration 91 only, as for T037).
+// the same CHECKs, unique and index names as migration 93 (foreign keys are
+// in migration 93 only, as for T037).
 func migrateMeetingLobby(db *gorm.DB) error {
 	return db.AutoMigrate(&ConnectMeetingLobby{}, &ConnectMeetingLobbyEntry{}, &ConnectMeetingLobbyNotice{})
 }

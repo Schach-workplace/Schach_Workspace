@@ -277,15 +277,15 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectRoomTab{}, &CommunicationActionItemTask{}); err != nil {
 		return err
 	}
-	// T037: meeting guest links, guests and their call grants (migration 89).
+	// T037: meeting guest links, guests and their call grants (migration 91).
 	if err := migrateMeetingGuests(db); err != nil {
 		return err
 	}
-	// T040: meeting chat, hands and polls (migration 90).
+	// T040: meeting chat, hands and polls (migration 92).
 	if err := migrateMeetingLive(db); err != nil {
 		return err
 	}
-	// T038: meeting lobby settings, member lobby entries and host notices (migration 91).
+	// T038: meeting lobby settings, member lobby entries and host notices (migration 93).
 	if err := migrateMeetingLobby(db); err != nil {
 		return err
 	}

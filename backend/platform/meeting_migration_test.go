@@ -43,7 +43,7 @@ func TestMeetingMigration83MirrorsCoversModelsAndDownUp(t *testing.T) {
 		return
 	}
 	f.create(f.ownerC, nil)
-	// Guests, lobby and live content (89 and later) reference these tables, so
+	// Guests, lobby and live content (91 and later) reference these tables, so
 	// they go down first and come back after.
 	redoMigrations(t, f.s.db, 83)
 	var left int64

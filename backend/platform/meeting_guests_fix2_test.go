@@ -300,14 +300,14 @@ func TestMeetingGuestOnlyGuestsInRoomIsAlone(t *testing.T) {
 	}
 }
 
-// Migration 89 is mirrored byte for byte for Encore and declares every
+// Migration 91 is mirrored byte for byte for Encore and declares every
 // column the GORM models write.
-func TestMigration89MirrorsAndCoversModels(t *testing.T) {
-	up, e := os.ReadFile("../migrations/89_connect_meeting_guests.up.sql")
+func TestMigration91MirrorsAndCoversModels(t *testing.T) {
+	up, e := os.ReadFile("../migrations/91_connect_meeting_guests.up.sql")
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, name := range []string{"89_connect_meeting_guests.up.sql", "89_connect_meeting_guests.down.sql"} {
+	for _, name := range []string{"91_connect_meeting_guests.up.sql", "91_connect_meeting_guests.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
 		if e1 != nil || e2 != nil || !bytes.Equal(a, b) {
@@ -325,7 +325,7 @@ func TestMigration89MirrorsAndCoversModels(t *testing.T) {
 		}
 		for _, field := range statement.Schema.Fields {
 			if field.DBName != "" && !strings.Contains(strings.ReplaceAll(string(up), "\r\n", "\n"), "\n "+field.DBName+" ") {
-				t.Errorf("%s.%s is not created by migration 89", statement.Schema.Table, field.DBName)
+				t.Errorf("%s.%s is not created by migration 91", statement.Schema.Table, field.DBName)
 			}
 		}
 	}

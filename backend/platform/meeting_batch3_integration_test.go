@@ -121,23 +121,23 @@ func redoMigrations(t *testing.T, db *gorm.DB, version int) {
 	}
 }
 
-// TestMigration89DownUp: migration 89 goes down and up with rows in its tables,
+// TestMigration91DownUp: migration 91 goes down and up with rows in its tables,
 // and guests work on the re-created schema.
-func TestMigration89DownUp(t *testing.T) {
+func TestMigration91DownUp(t *testing.T) {
 	f := newGuestFixture(t)
 	if f.s.db.Dialector.Name() != "postgres" {
 		t.Skip("PostgreSQL only (TEST_DATABASE_URL)")
 	}
 	token, _ := f.issue(nil)
 	f.redeem(token, "Before")
-	redoMigrations(t, f.s.db, 89)
+	redoMigrations(t, f.s.db, 91)
 	var left int64
 	if e := f.s.db.Model(&ConnectMeetingGuestLink{}).Count(&left).Error; e != nil || left != 0 {
 		t.Fatalf("down/up kept links: %d %v", left, e)
 	}
 	token, _ = f.issue(nil)
 	f.redeem(token, "After")
-	redoMigrations(t, f.s.db, 89)
+	redoMigrations(t, f.s.db, 91)
 }
 
 // --- T038 on T028, T036 and T040 ----------------------------------------------
@@ -434,15 +434,15 @@ func TestMeetingLiveFollowsTheLobby(t *testing.T) {
 	}
 }
 
-// TestMigration90And91DownUp: 90 and 91 go down and up with rows, and the
+// TestMigration92And93DownUp: 92 and 93 go down and up with rows, and the
 // lobby and live meeting work on the re-created schema.
-func TestMigration90And91DownUp(t *testing.T) {
+func TestMigration92And93DownUp(t *testing.T) {
 	f := newLiveFixture(t)
 	if f.s.db.Dialector.Name() != "postgres" {
 		t.Skip("PostgreSQL only (TEST_DATABASE_URL)")
 	}
 	f.say(f.aliceC, "a1", "Before")
-	for _, version := range []int{91, 90} {
+	for _, version := range []int{93, 92} {
 		redoMigrations(t, f.s.db, version)
 		var left int64
 		if e := f.s.db.Model(&ConnectMeetingLobbyEntry{}).Count(&left).Error; e != nil || left != 0 {

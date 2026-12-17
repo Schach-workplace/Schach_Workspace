@@ -558,18 +558,18 @@ func TestMeetingPollFixedAudience(t *testing.T) {
 	}
 }
 
-// Migration 90 is mirrored byte for byte for Encore and declares every
+// Migration 92 is mirrored byte for byte for Encore and declares every
 // column the GORM models write; on PostgreSQL it runs down, up, down, up.
-func TestMigration90MirrorsAndCoversModels(t *testing.T) {
-	up, e := os.ReadFile("../migrations/90_connect_meeting_live.up.sql")
+func TestMigration92MirrorsAndCoversModels(t *testing.T) {
+	up, e := os.ReadFile("../migrations/92_connect_meeting_live.up.sql")
 	if e != nil {
 		t.Fatal(e)
 	}
-	down, e := os.ReadFile("../migrations/90_connect_meeting_live.down.sql")
+	down, e := os.ReadFile("../migrations/92_connect_meeting_live.down.sql")
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, name := range []string{"90_connect_meeting_live.up.sql", "90_connect_meeting_live.down.sql"} {
+	for _, name := range []string{"92_connect_meeting_live.up.sql", "92_connect_meeting_live.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
 		if e1 != nil || e2 != nil || !bytes.Equal(a, b) {
@@ -587,7 +587,7 @@ func TestMigration90MirrorsAndCoversModels(t *testing.T) {
 		}
 		for _, field := range statement.Schema.Fields {
 			if field.DBName != "" && !bytes.Contains(up, []byte("\n "+field.DBName+" ")) {
-				t.Errorf("%s.%s is not created by migration 90", statement.Schema.Table, field.DBName)
+				t.Errorf("%s.%s is not created by migration 92", statement.Schema.Table, field.DBName)
 			}
 		}
 	}
@@ -596,7 +596,7 @@ func TestMigration90MirrorsAndCoversModels(t *testing.T) {
 	}
 	for i, script := range []string{string(down), string(up), string(down), string(up)} {
 		if e := s.db.Exec(script).Error; e != nil {
-			t.Fatalf("migration 90 step %d: %v", i, e)
+			t.Fatalf("migration 92 step %d: %v", i, e)
 		}
 	}
 }

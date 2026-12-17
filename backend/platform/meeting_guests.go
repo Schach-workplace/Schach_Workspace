@@ -164,9 +164,9 @@ type ConnectMeetingGuestGrant struct {
 func (ConnectMeetingGuestGrant) TableName() string { return "connect_meeting_guest_grants" }
 
 // migrateMeetingGuests creates the T037 tables from the models, which carry
-// the same CHECK constraints, unique and index names as migration 89 (so the
+// the same CHECK constraints, unique and index names as migration 91 (so the
 // SQLite tests exercise the use cap and state CHECKs). The foreign keys are
-// declared in migration 89 only: the project's SQLite schema does not model
+// declared in migration 91 only: the project's SQLite schema does not model
 // them (see the T037 evidence).
 func migrateMeetingGuests(db *gorm.DB) error {
 	return db.AutoMigrate(&ConnectMeetingGuestLink{}, &ConnectMeetingGuest{}, &ConnectMeetingGuestGrant{})

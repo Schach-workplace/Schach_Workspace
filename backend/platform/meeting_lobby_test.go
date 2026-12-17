@@ -87,14 +87,14 @@ func (f *guestFixture) activeGrants(call, user string) int64 {
 	return n
 }
 
-// Migration 91 is mirrored byte for byte for Encore and declares every
+// Migration 93 is mirrored byte for byte for Encore and declares every
 // column the GORM models write.
-func TestMigration91MirrorsAndCoversModels(t *testing.T) {
-	up, e := os.ReadFile("../migrations/91_connect_meeting_lobby.up.sql")
+func TestMigration93MirrorsAndCoversModels(t *testing.T) {
+	up, e := os.ReadFile("../migrations/93_connect_meeting_lobby.up.sql")
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, name := range []string{"91_connect_meeting_lobby.up.sql", "91_connect_meeting_lobby.down.sql"} {
+	for _, name := range []string{"93_connect_meeting_lobby.up.sql", "93_connect_meeting_lobby.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
 		if e1 != nil || e2 != nil || !bytes.Equal(a, b) {
@@ -112,12 +112,12 @@ func TestMigration91MirrorsAndCoversModels(t *testing.T) {
 		}
 		for _, field := range statement.Schema.Fields {
 			if field.DBName != "" && !bytes.Contains(up, []byte("\n "+field.DBName+" ")) {
-				t.Errorf("%s.%s is not created by migration 91", statement.Schema.Table, field.DBName)
+				t.Errorf("%s.%s is not created by migration 93", statement.Schema.Table, field.DBName)
 			}
 		}
 		for _, index := range statement.Schema.ParseIndexes() {
 			if !bytes.Contains(up, []byte(" "+index.Name+" ")) {
-				t.Errorf("index %s is not created by migration 91", index.Name)
+				t.Errorf("index %s is not created by migration 93", index.Name)
 			}
 		}
 	}

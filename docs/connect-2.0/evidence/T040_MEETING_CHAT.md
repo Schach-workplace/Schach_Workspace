@@ -1,5 +1,8 @@
 # T040 evidence: meeting chat, hand raise, reactions and polls
 
+> **Migration numbers (2026-12-17, at the merge into connect-2.0):** T037 is now migration **91**, T040 **92**, T038 **93** (they were 89, 90, 91 on `c2/batch3-integrate`). Results recorded below keep the number they ran with.
+
+
 Scope: T040.01 (occurrence-scoped chat with retention policy), T040.02 (hand queue and lowering), T040.03 (emoji reactions with a rate limit), T040.04 (polls with a fixed audience and post-meeting access). Also QA-040-01, QA-040-02, the automated part of E020 step 4, and F218-F220. Base: `5e5895a` (the T037 head, branch `c2/t037`, which already contains T036). Branch: `c2/t040`. Migration **90** (93 on the task branch). Acceptance criterion: "host sees correct state and allowed retention".
 
 All results come from automated tests on one developer machine:

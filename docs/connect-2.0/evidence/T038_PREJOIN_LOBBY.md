@@ -1,5 +1,8 @@
 # T038 evidence: prejoin and lobby
 
+> **Migration numbers (2026-12-17, at the merge into connect-2.0):** T037 is now migration **91**, T040 **92**, T038 **93** (they were 89, 90, 91 on `c2/batch3-integrate`). Results recorded below keep the number they ran with.
+
+
 Scope: T038.01 (device preview and mic/camera test), T038.02 (server admission wait state and host notification), T038.03 (admit/reject/lock/rejoin policy), T038.04 (atomic seat reservation and UI). QA-038-01, QA-038-02, E018/E019 (automated parts). Base `5e5895a` (T037 head, branch `c2/t037`, which includes T036; both in review), branch `c2/t038`, migration 91. Acceptance criterion: "admitted peer media works, new entrant blocked".
 
 All results below come from automated tests on one developer machine: Docker `golang:1.26` with SQLite in memory and a disposable PostgreSQL 18 container, web tests under happy-dom and mobile tests under vitest. No real browser or device captured a real camera or microphone, and no media flowed through a real LiveKit room. Those items are listed at the end as **Pending lab**; none is marked as passed.

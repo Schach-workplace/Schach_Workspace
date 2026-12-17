@@ -150,7 +150,7 @@ type ConnectMeetingPollVoter struct {
 
 func (ConnectMeetingPollVoter) TableName() string { return "connect_meeting_poll_voters" }
 
-// migrateMeetingLive creates the T040 tables from the models (migration 90
+// migrateMeetingLive creates the T040 tables from the models (migration 92
 // declares the same CHECKs, uniques and indexes, plus the foreign keys).
 func migrateMeetingLive(db *gorm.DB) error {
 	return db.AutoMigrate(&ConnectMeetingChatMessage{}, &ConnectMeetingHand{}, &ConnectMeetingPoll{}, &ConnectMeetingPollVoter{})

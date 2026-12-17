@@ -321,7 +321,7 @@ func TestMeetingGuestGrantExpiry(t *testing.T) {
 	}
 }
 
-// The models carry migration 89's CHECKs, so SQLite enforces them too.
+// The models carry migration 91's CHECKs, so SQLite enforces them too.
 func TestMeetingGuestModelChecks(t *testing.T) {
 	f := newGuestFixture(t)
 	_, linkID := f.issue(map[string]any{"maxUses": 2})
@@ -379,9 +379,9 @@ func TestMeetingGuestAloneInCallIsEvicted(t *testing.T) {
 	}
 }
 
-// On PostgreSQL (the production schema comes from migration 89), the GORM
+// On PostgreSQL (the production schema comes from migration 91), the GORM
 // models add nothing: same index, unique and CHECK names, no extra columns.
-func TestMeetingGuestModelsMatchMigration89(t *testing.T) {
+func TestMeetingGuestModelsMatchMigration91(t *testing.T) {
 	db := testDatabase(t)
 	if db.Dialector.Name() != "postgres" {
 		t.Skip("PostgreSQL only (TEST_DATABASE_URL)")
@@ -402,7 +402,7 @@ func TestMeetingGuestModelsMatchMigration89(t *testing.T) {
 	}
 	after := shape()
 	if !strings.Contains(before, "connect_meeting_guest_links_use_count_check") || !strings.Contains(before, "connect_meeting_guests_session_hash_key") {
-		t.Fatalf("migration 89 shape:\n%s", before)
+		t.Fatalf("migration 91 shape:\n%s", before)
 	}
 	if after != before {
 		had := map[string]bool{}
@@ -419,6 +419,6 @@ func TestMeetingGuestModelsMatchMigration89(t *testing.T) {
 		for line := range had {
 			changed = append(changed, "- "+line)
 		}
-		t.Fatalf("models differ from migration 89:\n%s", strings.Join(changed, "\n"))
+		t.Fatalf("models differ from migration 91:\n%s", strings.Join(changed, "\n"))
 	}
 }

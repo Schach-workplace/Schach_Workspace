@@ -1,5 +1,8 @@
 # T037 evidence: meeting links and guest isolation
 
+> **Migration numbers (2026-12-17, at the merge into connect-2.0):** T037 is now migration **91**, T040 **92**, T038 **93** (they were 89, 90, 91 on `c2/batch3-integrate`). Results recorded below keep the number they ran with.
+
+
 Scope: T037.01 (hashed, expiring, opaque invite), T037.02 (redeem into a limited guest session), T037.03 (guest identity and lobby policy), T037.04 (revoke, use cap, audit). QA-037-01, QA-037-02 and E019 (automated parts). Base `13b7450` (T036 head, branch `c2/t036`, in review), branch `c2/t037`. Acceptance criterion: "no project/HR/finance or other history access".
 
 All results below come from automated tests on one developer machine: Docker `golang:1.26` with SQLite in memory and a disposable PostgreSQL 18 container, web tests under happy-dom and mobile tests under vitest. No real browser joined a real LiveKit room across networks, no physical device was used and no penetration test was run. Those lab items are listed at the end as **pending**; none is marked as passed.
