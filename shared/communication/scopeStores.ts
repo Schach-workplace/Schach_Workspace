@@ -15,6 +15,8 @@ import { clearScheduledMessages } from "./scheduling";
 import { offlineStore } from "./offline";
 import { mediaUploads } from "./resumableUpload";
 import { clearCallDevicePreferences } from "./callDevices";
+import { clearChannelFiles } from "./channelFiles";
+import { clearBoardReplicas } from "./boards";
 
 /** Store names registered by this module, in order. */
 export const sharedScopeStores = [
@@ -31,6 +33,8 @@ export const sharedScopeStores = [
   "media_uploads",
   "meeting_drafts",
   "call_devices",
+  "channel_files",
+  "boards",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -67,6 +71,10 @@ registerScopeReset("meeting_drafts", () => clearMeetingDrafts());
 registerScopeReset("call_devices", (reason) => {
   if (reason === "logout") clearCallDevicePreferences();
 });
+// T048: the files tab cache (file names of private rooms) and open board
+// replicas (room content and unsent edits); every reason clears both.
+registerScopeReset("channel_files", () => clearChannelFiles());
+registerScopeReset("boards", () => clearBoardReplicas());
 
 export {
   registerScopeReset,

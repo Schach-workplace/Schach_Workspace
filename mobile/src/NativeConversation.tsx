@@ -119,6 +119,7 @@ import {
   type NavRoom,
 } from "../../shared/communication/spaces";
 import ConversationExport from "./ConversationExport";
+import KnowledgeTabs, { KnowledgeLinkCards } from "./KnowledgeTabs";
 import { ConversationActivity } from "./presence";
 import { copy as copyStyle } from "./copy";
 import { offlineStore } from "../../shared/communication/offline";
@@ -155,6 +156,8 @@ function ConversationContent() {
   const [assistance, setAssistance] = useState(false);
   const [search, setSearch] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // T048: the "Files and boards" sheet (a board link opens its board, also of another readable room).
+  const [knowledge, setKnowledge] = useState<{ conversationId: string; boardId: string } | null>(null);
   const [publication, setPublication] = useState<Message | null>(null);
   const [conversion, setConversion] = useState<Message | null>(null);
   const [recordSource, setRecordSource] = useState<Message | null>(null);
@@ -1141,6 +1144,7 @@ function ConversationContent() {
                   pathname: "/ai-chat", params: { company: w.company },
                 }) },
                 { title: "Local assistance", open: () => setAssistance(true) },
+                { title: "Files and boards", open: () => setKnowledge({ conversationId: w.selected, boardId: "" }) },
                 ...(canExport ? [{
                   title: "Export messages",
                   open: () => setExporting(true),
@@ -1412,6 +1416,14 @@ function ConversationContent() {
                           )}
                         </Box>
                       </Pressable>}
+                      {!m.removed && body === m.body && (
+                        <KnowledgeLinkCards
+                          body={m.body}
+                          companyId={w.company}
+                          canOpenConversation={(id) => w.conversations.some((c) => c.id === id)}
+                          onOpenBoard={(target) => setKnowledge(target)}
+                        />
+                      )}
                       {attachments(m)}
                       {own && !m.removed && m.sequence === lastOwnSequence && !!ownReceipt && (
                         <Text
@@ -1618,6 +1630,20 @@ function ConversationContent() {
           )}
           {conversation.kind === "dm" && <LastSeenSettings company={w.company} />}
           <RoomNotificationSettings company={w.company} conversationId={conversation.id} />
+        </Sheet>
+      )}
+      {knowledge && (
+        <Sheet
+          title={knowledge.conversationId === w.selected ? "Files and boards" : `Files and boards · ${roomTitle(knowledge.conversationId) ?? "another conversation"}`}
+          onClose={() => setKnowledge(null)}
+        >
+          <KnowledgeTabs
+            key={`${knowledge.conversationId}:${knowledge.boardId}`}
+            companyId={w.company}
+            userId={w.session?.user.id ?? ""}
+            conversationId={knowledge.conversationId}
+            initialBoardId={knowledge.boardId}
+          />
         </Sheet>
       )}
       {search && (

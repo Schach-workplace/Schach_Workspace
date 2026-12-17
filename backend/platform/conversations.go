@@ -612,6 +612,10 @@ func (s *Server) communicationRoutes() {
 	s.communicationControlRoutes()
 	s.threadRoutes()
 	s.mediaRoutes()
+	// T048: files tab, file links, boards and notes, board exports.
+	s.channelFileRoutes()
+	s.boardRoutes()
+	s.boardExportRoutes()
 	s.deviceRoutes()
 	s.mfaRoutes()
 	s.callRoutes()
