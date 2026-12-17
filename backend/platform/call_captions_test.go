@@ -1273,6 +1273,15 @@ func TestCaptionSegmenter(t *testing.T) {
 	if out := g.finish(); out == nil || len(out.PCM) != samplesOf(5*time.Second) || out.End != at.Add(6200*time.Millisecond) {
 		t.Fatalf("with gaps %+v", out)
 	}
+	// A burst of chunks that arrived late does not push the end past the
+	// arrival of the last one.
+	g = &captionSegmenter{}
+	for i := range 3 {
+		g.push(chunk(time.Duration(i)*10*time.Millisecond, tone(1000, time.Second)))
+	}
+	if out := g.finish(); out == nil || out.End != at.Add(1020*time.Millisecond) {
+		t.Fatalf("burst %+v", out)
+	}
 }
 
 // Migration 100 is mirrored byte for byte for Encore, declares every column

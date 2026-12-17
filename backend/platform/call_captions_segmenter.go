@@ -20,9 +20,11 @@ const (
 	captionSpeechPower = 330 * 330
 )
 
-// captionSpeech is one utterance, captured from At until End. End is never
-// earlier than the last sample really was: a stream with small gaps holds
-// fewer samples than the time it spans.
+// captionSpeech is one utterance, captured from At until End. End follows the
+// chunks' own times (when they arrived), never the sample count: a stream
+// with small gaps holds fewer samples than the time it spans, and a burst of
+// late chunks holds more than the time since the last one. Nothing is
+// captured after it arrived, so End is never earlier than the truth.
 type captionSpeech struct {
 	At, End time.Time
 	PCM     []int16
@@ -77,7 +79,6 @@ func (g *captionSegmenter) push(chunk CaptionChunk) []captionSpeech {
 		n := min(captionFrame-(len(g.buffer)-g.scanned), len(chunk.PCM)-offset)
 		g.buffer = append(g.buffer, chunk.PCM[offset:offset+n]...)
 		offset += n
-		g.end = g.end.Add(lengthOf(n))
 		if real := chunk.At.Add(lengthOf(offset)); real.After(g.end) {
 			g.end = real
 		}

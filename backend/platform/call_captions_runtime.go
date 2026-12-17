@@ -769,12 +769,9 @@ func (c *captionRuntime) store(u *captionUtterance, text CaptionText, now time.T
 		if e != nil || !admitted {
 			return e
 		}
-		// The end counts from the utterance's real end, so gaps in the stream
-		// never make speech look older than it is.
-		spoken := u.at.Add(time.Duration(text.EndMS) * time.Millisecond)
-		if rest := lengthOf(len(u.pcm)) - time.Duration(text.EndMS)*time.Millisecond; len(u.pcm) > 0 && u.end.Add(-rest).After(spoken) {
-			spoken = u.end.Add(-rest)
-		}
+		// The end counts back from the utterance's real end, so gaps and
+		// bursts in the stream make speech look neither older nor newer.
+		spoken := u.end.Add(min(time.Duration(text.EndMS)*time.Millisecond-lengthOf(len(u.pcm)), 0))
 		start := max(u.at.Sub(session.StartedAt).Milliseconds()+max(text.StartMS, 0), 0)
 		row := ConnectCaptionSegment{ID: newID("seg"), CompanyID: session.CompanyID, SessionID: session.ID, Sequence: session.LastSequence + 1, SpeakerID: u.speaker.user, ConsentVersion: u.speaker.version, ConsentState: transcriptConsentGranted,
 			StartMS: start, EndMS: max(spoken.Sub(session.StartedAt).Milliseconds(), start), Language: text.Language, Revision: 1, Text: text.Text, TextHash: transcriptTextHash(text.Text), CreatedAt: now, UpdatedAt: now}
