@@ -15,6 +15,7 @@ import { clearScheduledMessages } from "./scheduling";
 import { offlineStore } from "./offline";
 import { mediaUploads } from "./resumableUpload";
 import { clearCallDevicePreferences } from "./callDevices";
+import { resetNativeCalls } from "./nativeCallMirror";
 import { clearChannelFiles } from "./channelFiles";
 import { clearBoardReplicas } from "./boards";
 
@@ -33,6 +34,7 @@ export const sharedScopeStores = [
   "media_uploads",
   "meeting_drafts",
   "call_devices",
+  "native_calls",
   "channel_files",
   "boards",
 ];
@@ -71,6 +73,9 @@ registerScopeReset("meeting_drafts", () => clearMeetingDrafts());
 registerScopeReset("call_devices", (reason) => {
   if (reason === "logout") clearCallDevicePreferences();
 });
+// T030: calls shown by the OS call surface (Android Telecom). Logout and a
+// hard denial end them and disarm the surface; a company switch keeps them.
+registerScopeReset("native_calls", (reason) => resetNativeCalls(reason));
 // T048: the files tab cache (file names of private rooms) and open board
 // replicas (room content and unsent edits); every reason clears both.
 registerScopeReset("channel_files", () => clearChannelFiles());

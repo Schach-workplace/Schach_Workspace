@@ -159,6 +159,11 @@ func nativePushTitle(hint PushHint) string {
 }
 
 func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevice, hint PushHint) error {
+	// T030: a ring-stop hint exists only as a native data message; it never
+	// becomes a visible alert on any other device.
+	if hint.callCancel != "" && !nativeCallDevice(device) {
+		return ErrPushExpired
+	}
 	data, collapse := nativePushData(hint)
 	alert := map[string]string{"title": nativePushTitle(hint), "body": "Open Workspace for details."}
 	var target, bearer string
@@ -195,6 +200,10 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 			android["ttl"] = fmt.Sprintf("%ds", max(0, int(time.Until(expiration).Seconds())))
 		}
 		payload = map[string]any{"message": map[string]any{"token": device.PushToken, "notification": alert, "data": data, "android": android}}
+		// T030: a build with the native call bridge gets a data message only.
+		if message := nativeCallFCMMessage(device, hint, expiration); message != nil {
+			payload = map[string]any{"message": message}
+		}
 	case "apns":
 		if p.APNSKey == nil {
 			return errors.New("APNs delivery is not configured")

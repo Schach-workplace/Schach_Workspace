@@ -127,6 +127,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "./plugins/withCallService",
     // T032.02: screen sharing (Android projection checks, iOS broadcast extension).
     "./plugins/withScreenShare",
+    // T030: Android native call delivery (Telecom, FCM data messages).
+    "./plugins/withNativeCalls",
+    // T031: iOS VoIP background mode and push entitlement for CallKit/PushKit.
+    "./plugins/withCallKit",
     "@react-native-community/datetimepicker",
     [
       "expo-image-picker",

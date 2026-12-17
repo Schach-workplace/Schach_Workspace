@@ -619,6 +619,7 @@ func (s *Server) communicationRoutes() {
 	s.deviceRoutes()
 	s.mfaRoutes()
 	s.callRoutes()
+	s.callSessionRoutes()
 	s.structuredRoutes()
 	s.intakeRoutes()
 	s.communicationFinanceRoutes()

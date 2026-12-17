@@ -13,6 +13,8 @@ import { CallIconButton } from "./ConnectPresentation";
 import { PersonAvatar } from "./ConnectUI";
 import { colors, space, typeScale } from "./mobileTheme";
 import { useWorkspace } from "./Workspace";
+import { nativelyRinging } from "./callsNative/inApp";
+import { useIosCallKitPresentsCalls } from "./callsNative/iosCallKitState";
 import phoneIcon from "../assets/tabs/phone.png";
 import videoIcon from "../assets/tabs/video.png";
 import endIcon from "../assets/tabs/phone-off.png";
@@ -38,7 +40,10 @@ interface Invitation {
 
 export default function IncomingCall() {
   const { session, company, policyEpoch } = useWorkspace();
-  if (!session || !company || !supportsNativeCalls()) return null;
+  // T031: on an iPhone that rings through CallKit, CallKit is the only
+  // incoming call screen (IosCallKitHost reports polled calls to it).
+  const callKit = useIosCallKitPresentsCalls();
+  if (!session || !company || !supportsNativeCalls() || callKit) return null;
   return <IncomingCallHost key={`${session.user.id}:${company}:${policyEpoch}`} />;
 }
 
@@ -50,7 +55,8 @@ function IncomingCallHost() {
   const acting = useRef(false);
   const dismissed = useRef(new Set<string>());
   const alive = useRef(true);
-  const ring = w.foreground && !w.call ? calls[0] : undefined;
+  // T030: a call the OS call surface is ringing is answered there, not twice.
+  const ring = w.foreground && !w.call ? calls.find((call) => !nativelyRinging(call.id)) : undefined;
   const active = !!w.call;
   useEffect(() => {
     alive.current = true;
