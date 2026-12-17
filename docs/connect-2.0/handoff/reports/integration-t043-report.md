@@ -83,3 +83,10 @@ Not run here: the full Go suite and the PostgreSQL matrix (the coordinator runs 
 - T044's `pendingUserIds` (moderators only on a stage) does not exist on this base. It must be handled at the T044 merge.
 - `webinar retention` is a separate job. T051 must take it into its registry (holds).
 - The web and mobile screens were checked with component tests only.
+
+## Final checks (2026-12-17)
+
+- The audience limit is back at 39 (`7ab85c16`): the handoff update keeps the code at the largest audience the load scenario has passed until a lab run passes 100.
+- Full Go -short (only the known ffmpeg failure); PostgreSQL 18: stage, webinar, capacity, meeting, handoff and renew tests and TestRevocationMatrix: pass. Web 1389/1389, mobile 1598/1598 after the change.
+- Independent review: nothing Critical or Important. Minor, recorded: a moderator who joins as a listener while the speakers are full skips the audience check (bounded by the number of moderators, shown as `overLimit`); the 50-person cap cannot bind on a stage today (at most 20 speakers, no guests). A provider permission update is marked done only after the provider applied it; failures retry with backoff.
+- Open: the `webinar retention` job must move into T051's registry; a renewal still evicts another tab of the same device.
