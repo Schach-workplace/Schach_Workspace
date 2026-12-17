@@ -5,6 +5,8 @@
 // never look like a member's session ending, and nothing of the workspace is
 // loaded for a guest.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { breakoutPaths, joinCallPlace, placeChanged } from '../../../shared/communication/breakouts';
+import { BreakoutCountdown } from './BreakoutManager';
 import {
   LiveKitRoom,
   GridLayout,
@@ -12,6 +14,7 @@ import {
   ControlBar,
   VideoTrack,
   isTrackReference,
+  useLocalParticipant,
   useTrackRefContext,
   useTracks,
 } from '@livekit/components-react';
@@ -72,6 +75,15 @@ function GuestTile() {
       <span className="connect-guest-tile-name">{label}</span>
     </div>
   );
+}
+
+/** Remembers whether the guest's microphone and camera are on (T042). */
+function GuestMedia({ onChange }: { onChange: (media: { audio: boolean; video: boolean }) => void }) {
+  const { isMicrophoneEnabled: audio, isCameraEnabled: video } = useLocalParticipant();
+  useEffect(() => {
+    onChange({ audio, video });
+  }, [audio, video, onChange]);
+  return null;
 }
 
 function GuestStage({ video }: { video: boolean }) {
@@ -181,37 +193,77 @@ export default function GuestMeetingPage({
     }
   }
 
-  async function join() {
+  // T042: the guest goes where the host has it: the main room, or one
+  // breakout room. Its microphone and camera stay as they were.
+  const media = useRef({ audio: true, video: true });
+  const [connected, setConnected] = useState(false);
+  const remember = useCallback((next: { audio: boolean; video: boolean }) => {
+    media.current = next;
+  }, []);
+  const joining = useRef(false);
+  const token = useRef('');
+  /** again: the connection in use is dead, so a failure goes back to the lobby. */
+  async function join(again = false) {
+    if (joining.current) return;
+    joining.current = true;
     setBusy(true);
     setError('');
     try {
-      setConnection(await call<GuestCallConnection>(guestPaths.callToken, {}));
+      const joined = await joinCallPlace<GuestCallConnection>({
+        place: async () => {
+          const now = await refresh();
+          if (!now) throw new GuestRequestError('Your access to this meeting has ended.', 401, 'guest_session_ended');
+          return now.breakout ?? null;
+        },
+        main: (follows) => call<GuestCallConnection>(guestPaths.callToken, follows ? { breakouts: true } : {}),
+        room: (to) => call<GuestCallConnection>(breakoutPaths.guestToken, { roomId: to.roomId, generation: to.generation }),
+      });
+      setConnected(false);
+      token.current = joined.connection.token;
+      setConnection({ ...joined.connection, place: joined.place });
       setPhase('call');
     } catch (e) {
       if (e instanceof GuestRequestError && e.status === 401) ended(e.message);
-      else setError(errorText(e, 'The call could not be joined. Retry.'));
+      else {
+        if (again) {
+          setConnection(null);
+          setPhase('lobby');
+        }
+        setError(errorText(e, again ? 'The call could not be joined again. Retry.' : 'The call could not be joined. Retry.'));
+      }
     } finally {
+      joining.current = false;
       setBusy(false);
     }
   }
+  // Every poll says where the guest is. A failed move is tried again with
+  // the next one.
+  const follow = useRef(() => join());
+  follow.current = () => join();
+  const here = connection?.place;
+  useEffect(() => {
+    if (phase === 'call' && here && session?.breakout && placeChanged(here, session.breakout)) void follow.current();
+  }, [phase, here, session]);
 
-  // T039: the server no longer accepts the token in use (a host changed what
-  // the guest may publish): get a fresh one and join again.
+  // T039: a refused token (a host changed what the guest may publish) gets a
+  // fresh one, for wherever the guest is now.
   const budget = useRef(createRejoinBudget()).current;
-  const rejoining = useRef(false);
-  async function rejoin() {
-    rejoining.current = true;
-    try {
-      setConnection(await call<GuestCallConnection>(guestPaths.callToken, {}));
-    } catch (e) {
-      setConnection(null);
-      const left = await refresh().catch(() => undefined);
-      if (left === null) return; // The guest's access ended; the page says so.
-      setPhase('lobby');
-      setError(errorText(e, 'The call could not be joined again. Retry.'));
-    } finally {
-      rejoining.current = false;
+  function disconnected(from: GuestCallConnection, reason?: number) {
+    if (token.current !== from.token || joining.current) return; // Moved: the old room's news.
+    if (disconnectMayRejoin(reason) && budget.take()) {
+      void join(true);
+      return;
     }
+    void refresh()
+      .then((s) => {
+        if (!s || (from.place && s.breakout && placeChanged(from.place, s.breakout))) return;
+        setConnection(null);
+        setPhase('lobby');
+      })
+      .catch(() => {
+        setConnection(null);
+        setPhase('lobby');
+      });
   }
 
   // T039: the guest lifts a host's restriction on itself (consent); the
@@ -323,25 +375,31 @@ export default function GuestMeetingPage({
             token={connection.token}
             serverUrl={connection.url}
             connect
-            audio={tokenMayPublish(connection.publishSources, 'microphone')}
-            video={connection.call.kind === 'video' && tokenMayPublish(connection.publishSources, 'camera')}
+            audio={tokenMayPublish(connection.publishSources, 'microphone') && media.current.audio}
+            video={connection.call.kind === 'video' && tokenMayPublish(connection.publishSources, 'camera') && media.current.video}
             data-lk-theme="default"
             className="connect-call-room"
-            onDisconnected={(reason) => {
-              if (disconnectMayRejoin(reason) && budget.take()) {
-                void rejoin();
-                return;
-              }
-              setConnection(null);
-              void refresh()
-                .then((s) => s && setPhase('lobby'))
-                .catch(() => setPhase('lobby'));
-            }}
+            onConnected={() => setConnected(true)}
+            onDisconnected={(reason) => disconnected(connection, reason)}
             onError={(e) => {
-              if (!rejoining.current) setError(e.message);
+              if (!joining.current) setError(e.message);
             }}
           >
             <RoomAudioRenderer />
+            {connected && connection.place && <GuestMedia onChange={remember} />}
+            {session?.breakout?.open && (
+              <div className="breakout-panel">
+                <p>
+                  <strong>{session.breakout.place === 'room' ? `Breakout room: ${session.breakout.roomName}` : 'Main room'}</strong>
+                </p>
+                <BreakoutCountdown view={session.breakout} />
+                {session.breakout.announcements[0] && (
+                  <p role="status" className="breakout-note">
+                    <strong>{session.breakout.announcements[0].authorName}:</strong> {session.breakout.announcements[0].text}
+                  </p>
+                )}
+              </div>
+            )}
             <OwnMediaNotices me={session?.moderation} busy={busy} restore={restore} />
             <GuestStage video={connection.call.kind === 'video'} />
             <ControlBar

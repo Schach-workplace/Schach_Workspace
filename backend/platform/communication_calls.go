@@ -72,6 +72,9 @@ type CommunicationCallGrant struct {
 
 	// T033: the reservation's device epoch the grant was issued under.
 	DeviceEpoch int64 `json:"-" gorm:"not null;default:0"`
+	// Breakouts: the client that asked can follow its person into a breakout
+	// room (T042); older clients never say so.
+	Breakouts bool `json:"-" gorm:"not null;default:false"`
 }
 
 func (s *Server) callsConfigured() bool {
@@ -165,6 +168,8 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		Stage bool `json:"stage"`
 		// T043: an automatic rejoin names the grant it replaces.
 		RejoinOf string `json:"rejoinOf"`
+		// Breakouts: see CommunicationCallGrant (T042, optional).
+		Breakouts bool `json:"breakouts"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -183,6 +188,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	var participant *CommunicationCallParticipant
 	canEnd := false
 	var admission error
+	var moving error // T042
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -198,6 +204,12 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", input.DeviceID, a.UserID, hash, true).Error; e != nil {
 			return missing()
+		}
+		// T042: nobody is in the main room and a breakout room. Before the
+		// lobby admission and the seat check: someone coming back from a
+		// breakout room keeps their admission and their seat.
+		if moving, e = breakoutMainJoin(tx, a.CompanyID, call.ID, breakoutPrincipal{principalMember, a.UserID, a.Epoch}, input.Breakouts, time.Now().UTC()); e != nil || moving != nil {
+			return e
 		}
 		// T038: a meeting's call grants media only after lobby admission (the
 		// request is made here for older clients; see meetingCallAdmission).
@@ -250,11 +262,14 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		// identity, device epoch, T032 publish sources narrowed by T039
 		// moderation, T029 relay credentials) is shared with /renew and
 		// /handoff.
-		issued, e = s.issueCallGrant(tx, a, call, device, hash, *p)
+		issued, e = s.issueCallGrant(tx, a, call, device, hash, *p, input.Breakouts)
 		return e
 	})
 	if e != nil {
 		return e
+	}
+	if moving != nil {
+		return moving
 	}
 	if admission != nil {
 		return admission
@@ -327,6 +342,13 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		if allowed, e := meetingCallMediaAllowed(tx, scope, call); e != nil {
 			return e
 		} else if !allowed {
+			return denied()
+		}
+		// T042: nor does one whose place is a breakout room.
+		if held, e := breakoutHoldsPrincipal(tx, grant.CompanyID, grant.CallID, grant.UserID); e != nil || held {
+			if e != nil {
+				return e
+			}
 			return denied()
 		}
 		// T039 (T043's check): a token that may publish more than its holder
@@ -538,6 +560,10 @@ func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 		}
 		if before == callPhaseRinging && call.CreatedBy == a.UserID && !meeting {
 			phase, reason, action = callPhaseCancelled, "caller_cancelled", "connect_call_cancelled"
+		}
+		// T042: its breakout rooms close first, closed by this person.
+		if e := closeBreakoutsForCall(tx, a.CompanyID, call.ID, breakoutReasonCallEnded, a.UserID, time.Now().UTC()); e != nil {
+			return e
 		}
 		if _, e := finishCall(tx, a, &call, phase, reason, "server", time.Now().UTC()); e != nil {
 			return e

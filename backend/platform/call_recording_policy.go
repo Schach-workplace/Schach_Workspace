@@ -244,6 +244,12 @@ func recordingGuestInCall(tx *gorm.DB, companyID, callID string) (bool, error) {
 	removing := tx.Model(&CommunicationCallJob{}).Select("identity").Where("call_id=? AND operation=? AND done=?", callID, "RemoveParticipant", false)
 	var n int64
 	e := tx.Model(&ConnectMeetingGuestGrant{}).Where("company_id=? AND call_id=? AND (active=? OR checked_at>? OR created_at>? OR identity IN (?))", companyID, callID, true, since, since, removing).Count(&n).Error
+	if e != nil || n > 0 {
+		return n > 0, e
+	}
+	// T042 (integration): a guest in one of the call's breakout rooms takes
+	// part in the meeting too; the recording waits until they are gone.
+	e = tx.Model(&ConnectBreakoutGrant{}).Where("company_id=? AND call_id=? AND principal_kind=? AND (active=? OR checked_at>?)", companyID, callID, principalGuest, true, since).Count(&n).Error
 	return n > 0, e
 }
 

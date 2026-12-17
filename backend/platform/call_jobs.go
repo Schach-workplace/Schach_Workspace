@@ -66,7 +66,8 @@ func (s *Server) RunCallCleanup(ctx context.Context) (int, error) {
 			break
 		}
 		body := map[string]string{"room": job.Room}
-		if job.Identity != "" {
+		// A breakout room's deletion names itself in identity (T042).
+		if job.Identity != "" && job.Operation == "RemoveParticipant" {
 			body["identity"] = job.Identity
 		}
 		item, cancel := context.WithTimeout(ctx, communicationCallJobDeadline)
@@ -157,7 +158,10 @@ func revokeRoomCallGrantsLocked(tx *gorm.DB, cid, conversation, user string) err
 	if user != "" {
 		q = q.Where("user_id=?", user)
 	}
-	return revokeCallGrantsLocked(tx, cid, q)
+	if e := revokeCallGrantsLocked(tx, cid, q); e != nil {
+		return e
+	}
+	return endBreakoutMemberPlaces(tx, cid, conversation, user, "") // T042
 }
 
 // revokeReaderCallGrantsLocked ends the active grants of everyone who is not
@@ -167,7 +171,11 @@ func revokeRoomCallGrantsLocked(tx *gorm.DB, cid, conversation, user string) err
 func revokeReaderCallGrantsLocked(tx *gorm.DB, cid, conversation string) error {
 	q := tx.Where("company_id=? AND conversation_id=? AND active=? AND user_id NOT IN (SELECT cm.user_id FROM conversation_members cm WHERE cm.company_id=? AND cm.conversation_id=? AND cm.active=? AND cm.role IN ?)",
 		cid, conversation, true, cid, conversation, true, []string{"owner", "moderator"})
-	return revokeCallGrantsLocked(tx, cid, q)
+	if e := revokeCallGrantsLocked(tx, cid, q); e != nil {
+		return e
+	}
+	return endBreakoutMemberPlaces(tx, cid, conversation, "", "principal_id NOT IN (SELECT cm.user_id FROM conversation_members cm WHERE cm.company_id=? AND cm.conversation_id=? AND cm.active=? AND cm.role IN ?)",
+		cid, conversation, true, []string{"owner", "moderator"}) // T042
 }
 
 func revokeCallGrantsLocked(tx *gorm.DB, cid string, q *gorm.DB) error {
@@ -546,6 +554,10 @@ func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, erro
 		item, cancel := context.WithTimeout(ctx, communicationJobItemDeadline)
 		listed, e := s.liveKitRoomParticipants(item, row.Room)
 		occupants := liveKitHumanCount(listed)
+		if e == nil && occupants == 0 {
+			// T042: people in the call's breakout rooms are in the call.
+			occupants, e = s.breakoutOccupancy(item, row.CompanyID, row.ID)
+		}
 		cancel()
 		if e != nil {
 			// An unreachable provider is a shared outage, not a poisoned call:

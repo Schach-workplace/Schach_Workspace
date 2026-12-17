@@ -25,7 +25,8 @@ import (
 // transaction) and every callPresenceInterval while the signalling socket is
 // open (meetingSeen, after each authorization check). A grant stays active
 // after a disconnect, so it never says who is in the call. Without
-// meetingSeen every host counts as away after meetingHostAwayAfter.
+// meetingSeen every host counts as away after meetingHostAwayAfter. The breakout
+// transport (T042, proxyBreakout) does the same for a breakout room.
 
 const (
 	callPresenceInterval = 10 * time.Second
