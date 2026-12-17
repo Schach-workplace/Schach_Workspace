@@ -9,7 +9,7 @@ import CallRoom, { type CallConnection, type CallReport, type CallSummary } from
 import HuddleCard from './Huddle';
 import { ApiError } from '../data/api';
 import { CALL_GONE_CODES } from '../../../shared/communication/callLifecycle';
-import { isSessionCall, joinHuddle, type HuddleStart } from '../../../shared/communication/huddles';
+import { isSessionCall, joinHuddle, retryWhileBusy, type HuddleJoinOptions, type HuddleStart } from '../../../shared/communication/huddles';
 import { registerWebDevice, useSignedInUserId } from './webDevice';
 import {
   browserCapabilities,
@@ -199,7 +199,7 @@ export default function Calls({
   }
   // T034: join the room's huddle or voice room (created for the first
   // joiner), then the T028 token for this device. Nobody is rung.
-  async function joinSession(options: { kind: 'audio' | 'video'; startThread: boolean }) {
+  async function joinSession(options: HuddleJoinOptions & { kind: 'audio' | 'video' }) {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -208,7 +208,11 @@ export default function Calls({
     try {
       if (!(await admitted())) return;
       // T029.02 before taking the reservation, as for every other join.
-      const check = await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(options.kind);
+      // T043: a stage is joined without capture, so a listener needs no
+      // microphone; the browser asks when a speaker turns theirs on.
+      const check = options.stage
+        ? { ok: true, blocking: '', audioOnly: true, warning: '' }
+        : await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(options.kind);
       if (!check.ok) throw new Error(check.blocking);
       const deviceId = await registerWebDevice(userId);
       if (!alive.current) return;
@@ -261,7 +265,11 @@ export default function Calls({
       if (!check.ok) throw new Error(check.blocking);
       const deviceId = await registerWebDevice(userId);
       if (!alive.current) return;
-      const result = await command<CallConnection>(`/calls/${id}/handoff`, { deviceId });
+      const result = await command<CallConnection>(`/calls/${id}/handoff`, {
+        deviceId,
+        // T043: this build joins a stage muted (an older one would be refused).
+        stage: true,
+      });
       if (alive.current) {
         setHandoff(null);
         setConnection({ ...result, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
@@ -312,17 +320,37 @@ export default function Calls({
           renew={(id, body) => command<CallConnection>(`/calls/${id}/renew`, body)}
           moved={moved}
           company={companyId}
-          // T039: a fresh token for this device when the server refuses the
-          // one in use (a host restricted the person after it was issued).
-          rejoin={() =>
-            command<CallConnection>(`/calls/${connection.call.id}/token`, {
-              deviceId: connection.deviceId,
-              lifecycleReports: true,
-            }).catch((e: unknown) => {
+          // T039/T043: a fresh token for this device when the server refuses
+          // the one in use (a host restricted the person, or a stage role
+          // changed, after it was issued). One mechanism for meetings and
+          // stages; a stage join waits out a busy stage (stage_busy).
+          rejoin={(grantId) =>
+            (connection.call.stage
+              ? retryWhileBusy(() =>
+                  command<CallConnection>(`/calls/${connection.call.id}/token`, {
+                    deviceId: connection.deviceId,
+                    lifecycleReports: true,
+                    stage: true,
+                    ...(grantId ? { rejoinOf: grantId } : {}),
+                  }),
+                )
+              : command<CallConnection>(`/calls/${connection.call.id}/token`, {
+                  deviceId: connection.deviceId,
+                  lifecycleReports: true,
+                })
+            ).catch((e: unknown) => {
               // The call screen closes; the reason stays shown here.
               if (alive.current) setError((e as Error).message);
               throw e;
             })
+          }
+          onReplaced={(fresh) =>
+            setConnection((old) => (old?.call.id === fresh.call.id ? { ...old, ...fresh } : old))
+          }
+          stage={
+            connection.call.stage
+              ? { conversation, command, revision, nameOf: nameOf ?? (() => '') }
+              : undefined
           }
         />
       ) : (

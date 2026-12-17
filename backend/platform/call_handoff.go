@@ -256,7 +256,9 @@ func callJoinAnswer(r *http.Request, secure bool, call CommunicationCall, issued
 	gateway := scheme + "://" + r.Host + "/api/companies/" + call.CompanyID + "/calls/" + call.ID + "/transport"
 	out := map[string]any{"token": issued.token, "url": gateway, "expiresAt": issued.grant.ExpiresAt, "call": call, "canEnd": canEnd, "participant": participantView(p, true), "rtc": issued.rtc,
 		// T032: the sources this grant may publish (older clients ignore it).
-		"publish": map[string]any{"sources": issued.sources}}
+		"publish": map[string]any{"sources": issued.sources},
+		// T043: names this grant in a later automatic rejoin (rejoinOf).
+		"grantId": issued.grant.ID}
 	if issued.meeting != nil {
 		// T039: the meeting the call belongs to (clients load its moderation).
 		out["meeting"] = issued.meeting
@@ -294,6 +296,12 @@ func (s *Server) renewCallGrant(w http.ResponseWriter, r *http.Request) error {
 	if !clean(input.ReservationID, 80) || !in(input.Cause, callRenewalCauses...) || (input.LossPermille != nil && (*input.LossPermille < 0 || *input.LossPermille > 1000)) {
 		return invalid("Name the reservation, a known cause and a loss between 0 and 1000 per mille.")
 	}
+	// T043 join gate: the transaction below takes the room lock.
+	release, e := s.enterCallRoom(w, r, call.CompanyID, call.ConversationID, false)
+	if e != nil {
+		return e
+	}
+	defer release()
 	var answer map[string]any
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		var p CommunicationCallParticipant
@@ -330,6 +338,13 @@ func (s *Server) renewReservationLocked(r *http.Request, tx *gorm.DB, a *convers
 	}
 	if p.State == participantAccepted && (p.ReservedAt == nil || now.Sub(*p.ReservedAt) >= callConnectWindow) {
 		return nil, reconnectExpired()
+	}
+	// T043: a stage seat that no longer counts against the audience cap is
+	// not renewed into a counted one behind the cap's back: the client joins
+	// again and is admitted anew (the same rule as the gateway's
+	// call_seat_lapsed).
+	if call.Stage && !participantPresent(*p, now) {
+		return nil, stageSeatLapsed()
 	}
 	// The server's bound on one drop, matching the client's: the oldest renewal
 	// or handoff of this reservation that has not resumed yet started less than
@@ -425,10 +440,18 @@ func (s *Server) handoffCall(w http.ResponseWriter, r *http.Request) error {
 	}
 	var input struct {
 		DeviceID string `json:"deviceId"`
+		// T043: the receiving client knows stages (see callToken).
+		Stage bool `json:"stage"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
+	// T043 join gate: the transaction below takes the room lock.
+	release, e := s.enterCallRoom(w, r, call.CompanyID, call.ConversationID, false)
+	if e != nil {
+		return e
+	}
+	defer release()
 	var answer map[string]any
 	var removed []string
 	var moved CommunicationCallParticipant
@@ -445,6 +468,11 @@ func (s *Server) handoffCall(w http.ResponseWriter, r *http.Request) error {
 		device, e := callDevice(tx, a, input.DeviceID)
 		if e != nil {
 			return e
+		}
+		// T043: an older build on the receiving device would open its
+		// microphone on a stage. Nothing moves.
+		if call.Stage && !input.Stage {
+			return stageClientUnsupported()
 		}
 		var p CommunicationCallParticipant
 		if e := lockCommunicationRow(tx, "UPDATE").First(&p, "call_id=? AND user_id=?", call.ID, a.UserID).Error; e == gorm.ErrRecordNotFound {
@@ -475,6 +503,14 @@ func (s *Server) handoffCall(w http.ResponseWriter, r *http.Request) error {
 		}
 		if recent >= callHandoffLimit {
 			return handoffLimit()
+		}
+		// T043: the stage role and audience cap, before the seat moves. A
+		// person still present keeps role and seat; one whose seat lapsed is
+		// admitted anew against the audience cap like any join.
+		if call.Stage {
+			if _, e := admitToStage(tx, a, call, device.ID, input.Stage, now); e != nil {
+				return e
+			}
 		}
 		from := p.State
 		fromDevice, fromReservation, fromEpoch := p.DeviceID, p.ReservationID, p.DeviceEpoch

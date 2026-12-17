@@ -153,7 +153,8 @@ it('offers to move a call that is live on another device and joins with the hand
   await screen.findByRole('button', { name: 'Leave call' });
   const handoff = command.mock.calls.find(([path]) => path.endsWith('/handoff'));
   expect(handoff?.[0]).toBe('/calls/call/handoff');
-  expect(handoff?.[1]).toEqual({ deviceId: 'device' });
+  // T043: this build declares stage support (an older one is refused on a stage).
+  expect(handoff?.[1]).toEqual({ deviceId: 'device', stage: true });
   // No new call is created and nobody is re-invited.
   expect(command.mock.calls.filter(([path, , method]: unknown[]) => String(path).endsWith('/calls') && method !== 'GET')).toHaveLength(0);
 });

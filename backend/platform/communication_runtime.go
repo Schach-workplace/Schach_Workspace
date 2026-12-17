@@ -164,6 +164,8 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 			// T039: moderation notices and settled provider operations too.
 			return errors.Join(ignore(s.RunMessageRetention(c)), ignore(s.pruneMeetingModeration(c, now())))
 		}},
+		// T043: webinar registrations, questions and texts.
+		{"webinar retention", minute, budget, func(c context.Context) error { return ignore(s.RunWebinarRetention(c, now())) }},
 		{"call stats retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallStatsRetention(c, now())) }},
 		{"meeting chat retention", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingChatRetention(c)) }},
 		{"meeting hand sweep", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingHandSweep(c)) }},

@@ -46,6 +46,8 @@ import {
 } from '../../../shared/communication/callReconnect';
 import { webCallBridge } from './callBridge';
 import { createRejoinBudget, disconnectMayRejoin, parseCallMeeting, tokenMayPublish } from '../../../shared/communication/callPermissions';
+import StagePanel, { type StageContext } from './StagePanel';
+import { joinedInAnotherTab } from '../../../shared/communication/stage';
 import { CallModerationBar } from './CallModerationBar';
 
 // End refusals meaning the call is already over (missing, version moved on).
@@ -67,6 +69,8 @@ export interface CallSummary {
   voiceRoomId?: string;
   sessionGeneration?: number;
   threadRootId?: string;
+  /** T043: a stage session; its people join muted, most as listeners. */
+  stage?: boolean;
 }
 
 export interface CallConnection {
@@ -86,6 +90,8 @@ export interface CallConnection {
   publish?: unknown;
   /** T039: the call's meeting and what the token may publish (parseCallMeeting). */
   meeting?: unknown;
+  /** T043: names this grant in an automatic rejoin (absent from older servers). */
+  grantId?: string;
 }
 
 /**
@@ -215,7 +221,9 @@ export default function CallRoom({
   moved,
   company,
   rejoin,
+  onReplaced,
   stageSlots,
+  stage,
 }: {
   connection: CallConnection;
   name: string;
@@ -233,11 +241,20 @@ export default function CallRoom({
   /** T039: the company, for the in-call moderation bar of a meeting call. */
   company?: string;
   /**
-   * T039: a fresh token for this call when the server no longer accepts the
-   * one in use (a host restricted the person after it was issued). Meeting
-   * calls only; it replaces the grant like a T033 renewal does.
+   * T039/T043: a fresh token for this call when the server no longer accepts
+   * the one in use (a host restricted the person, or a stage role changed,
+   * after it was issued). Meeting and stage calls only; it replaces the grant
+   * like a T033 renewal does. grantId names the grant it replaces (a stage
+   * tab whose place another tab took is refused).
    */
-  rejoin?: () => Promise<CallConnection>;
+  rejoin?: (grantId?: string) => Promise<CallConnection>;
+  /**
+   * T043: the rejoin answered with a new reservation (the old one lapsed):
+   * continue with that connection. Without it such an answer leaves.
+   */
+  onReplaced?: (connection: CallConnection) => void;
+  /** T043: what the stage panel needs; only for a stage session. */
+  stage?: StageContext;
   /** T041: host controls, hands and chat on the stage of a meeting's call. */
   stageSlots?: CallStageSlots;
 }) {
@@ -265,11 +282,13 @@ export default function CallRoom({
   );
   // T033: the grant the room connects with; a renewal replaces it while the
   // reservation, reporter and sequence stay the same.
-  const [renewed, setRenewed] = useState<{ of: CallConnection; token: string; url: string; rtc?: unknown; publish?: unknown; meeting?: unknown; microphone: boolean; camera: boolean } | null>(null);
+  const [renewed, setRenewed] = useState<{ of: CallConnection; token: string; url: string; rtc?: unknown; publish?: unknown; meeting?: unknown; grantId?: string; microphone: boolean; camera: boolean } | null>(null);
   const grant = renewed?.of === connection ? renewed : { ...connection, microphone: true, camera: false };
   // T039: one moderated list (the server narrows both the same way): what the
   // grant may publish now, and the meeting the call belongs to.
   const sources = grantPublishSources(grant);
+  // T043: a stage session (its people join muted, most as listeners).
+  const onStage = !!connection.call.stage;
   const meeting = parseCallMeeting(grant.meeting ?? connection.meeting);
   const mediaIntent = useRef(initialCallMediaIntent()).current;
   const pushToTalkOn = useRef(false);
@@ -322,6 +341,7 @@ export default function CallRoom({
           rtc: next.rtc ?? connection.rtc,
           publish: next.publish ?? connection.publish,
           meeting: next.meeting ?? connection.meeting,
+          grantId: next.grantId,
           microphone: mediaIntent.microphone && !pushToTalkOn.current,
           camera: mediaIntent.camera,
         });
@@ -382,19 +402,36 @@ export default function CallRoom({
   // the one in use. One mechanism with the T033 renewal: the fresh grant
   // replaces the current one (same reservation, reporter and sequence); a few
   // times a minute at most; errors are not shown while it is under way.
+  // T043: the same mechanism for a stage, whose role change ends a
+  // connection the same way.
   const rejoinRef = useRef(rejoin);
   rejoinRef.current = rejoin;
   const rejoinBudget = useRef(createRejoinBudget()).current;
   const rejoiningRef = useRef(false);
-  const mayRejoin = () => !!rejoinRef.current && !!meeting && !closing.current;
+  const onReplacedRef = useRef(onReplaced);
+  onReplacedRef.current = onReplaced;
+  const mayRejoin = () => !!rejoinRef.current && (!!meeting || onStage) && !closing.current;
   const tryRejoin = (reason?: number) => {
     if (!mayRejoin() || !disconnectMayRejoin(reason) || !rejoinBudget.take()) return false;
     rejoiningRef.current = true;
     awaitGrant(true);
     setConnected(false);
-    rejoinRef.current!()
+    rejoinRef.current!(grant.grantId)
       .then((next) => {
         if (closing.current) return;
+        if (next.participant?.reservationId !== connection.participant?.reservationId) {
+          // T043: a new reservation (the old one lapsed). Reports name the
+          // reservation, and the old one is already over.
+          rejoiningRef.current = false;
+          awaitGrant(false);
+          reporter?.stop();
+          if (onReplacedRef.current) onReplacedRef.current(next);
+          else {
+            closing.current = true;
+            onClose();
+          }
+          return;
+        }
         setRenewed({
           of: connection,
           token: next.token,
@@ -402,6 +439,7 @@ export default function CallRoom({
           rtc: next.rtc ?? connection.rtc,
           publish: next.publish ?? connection.publish,
           meeting: next.meeting ?? connection.meeting,
+          grantId: next.grantId,
           microphone: mediaIntent.microphone && !pushToTalkOn.current,
           camera: mediaIntent.camera,
         });
@@ -411,6 +449,9 @@ export default function CallRoom({
         rejoiningRef.current = false;
         awaitGrant(false);
         if (closing.current) return;
+        // T043: another tab of this browser has the place. The two share
+        // one reservation, so a leave reported here would end that tab's.
+        if (joinedInAnotherTab(e)) reporter?.stop();
         setError(e instanceof Error ? e.message : 'The call could not be joined again.');
         leave('disconnected');
         onDisconnected?.();
@@ -467,7 +508,11 @@ export default function CallRoom({
   const session = isSessionCall(connection.call);
   const canEnd = connection.canEnd ?? (!session && !!userId && connection.call.createdBy === userId);
   const ringing = !session && connected && !!userId && connection.call.createdBy === userId && !joined;
-  const pushToTalk = useMemo(() => (session ? webPushToTalkInputs() : []), [session]);
+  // T043: on a stage nothing is published on join. The sources are what the
+  // person may publish now (none for a listener); the server enforces it.
+  const [stageSources, setStageSources] = useState<string[]>([]);
+  const listening = onStage && !stageSources.includes('microphone');
+  const pushToTalk = useMemo(() => (session && !onStage ? webPushToTalkInputs() : []), [session, onStage]);
   async function end() {
     if (ending) return;
     setEnding(true);
@@ -497,7 +542,7 @@ export default function CallRoom({
   return (
     <Modal
       open
-      title={session ? (connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : video ? 'Video call' : 'Audio call'}
+      title={session ? (onStage ? 'Stage' : connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : video ? 'Video call' : 'Audio call'}
       description={name}
       onClose={() => leave('user_left')}
       className="connect-call-screen"
@@ -511,10 +556,12 @@ export default function CallRoom({
         connect={!failed && !reconnectEnd && !awaitingGrant}
         // T039: never a source the token may not publish (a muted person
         // joins muted, and LiveKit would refuse the track anyway).
-        audio={grant.microphone && tokenMayPublish(sources, 'microphone')}
+        // T043: on a stage nothing is published on join, not even by a
+        // speaker: the person switches the microphone on.
+        audio={!onStage && grant.microphone && tokenMayPublish(sources, 'microphone')}
         // Audio first (T029.03): the camera is published by CallMediaMonitor
         // once the microphone is up. A renewal restores a camera that was on.
-        video={grant.camera && tokenMayPublish(sources, 'camera')}
+        video={!onStage && grant.camera && tokenMayPublish(sources, 'camera')}
         options={media.options}
         connectOptions={media.connectOptions}
         data-lk-theme="default"
@@ -529,6 +576,10 @@ export default function CallRoom({
         onDisconnected={(reason) => {
           // A failed join stays on screen with its explanation until Leave.
           if (failedRef.current || reconnectEndRef.current || closing.current || awaitingRef.current) return;
+          // T043: on a stage the token path comes first: it re-admits a
+          // lapsed seat (a new reservation) and never evicts another tab of
+          // this browser (rejoinOf), which a renewal of the device would.
+          if (onStage && tryRejoin(reason)) return;
           // T033: after a connection, a provider drop renews the grant on
           // the same reservation instead of leaving the call.
           const reconnector = reconnectorRef.current;
@@ -547,7 +598,7 @@ export default function CallRoom({
           if (awaitingRef.current) return;
           // T039: no failed-join screen while joining again, nor for a token
           // the server refused as outdated (the disconnect rejoins).
-          if (rejoiningRef.current || (mayRejoin() && /call_token_outdated/.test(e.message))) return;
+          if (rejoiningRef.current || (mayRejoin() && /call_token_outdated|call_seat_lapsed/.test(e.message))) return;
           const reconnector = reconnectorRef.current;
           // A microphone or camera that cannot be opened is not a failed join.
           if (reconnector?.state === 'rejoining' && !isLocalMediaError(e)) {
@@ -561,7 +612,8 @@ export default function CallRoom({
         <CallMediaMonitor
           kind={connection.call.kind}
           // T039: a camera the grant may not publish is never switched on.
-          audioOnly={!!connection.prejoin?.audioOnly || !tokenMayPublish(sources, 'camera')}
+          // T043: on a stage the camera, too, waits for the person's own click.
+          audioOnly={onStage || !!connection.prejoin?.audioOnly || !tokenMayPublish(sources, 'camera')}
           rtc={firstMedia.rtc}
           reporter={reporter}
           onState={setMediaState}
@@ -586,8 +638,28 @@ export default function CallRoom({
           </div>
         )}
         {/* T032.02: the share (grant-aware) with its always-visible stop. */}
-        <CallShareControl kind={connection.call.kind} publish={grant.publish} connected={connected && !renewing && !reconnectEnd} />
-        <CallControlsBar video={video} userId={userId} inputs={pushToTalk} onPushToTalk={onPushToTalk} />
+        {onStage && stage && (
+          <StagePanel
+            conversation={stage.conversation}
+            command={stage.command}
+            revision={stage.revision}
+            nameOf={stage.nameOf}
+            callId={connection.call.id}
+            userId={userId}
+            onSources={setStageSources}
+          />
+        )}
+        {/* T043: a listener has nothing to publish: no share, no controls. */}
+        {!listening && (
+          <>
+            <CallShareControl
+              kind={connection.call.kind}
+              publish={onStage ? { sources: stageSources } : grant.publish}
+              connected={connected && !renewing && !reconnectEnd}
+            />
+            <CallControlsBar video={video} userId={userId} inputs={pushToTalk} onPushToTalk={onPushToTalk} />
+          </>
+        )}
       </LiveKitRoom>
       <footer className="connect-call-footer">
         <div className="connect-call-status">

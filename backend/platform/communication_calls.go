@@ -50,6 +50,9 @@ type CommunicationCall struct {
 	VoiceRoomID       string `json:"voiceRoomId,omitempty" gorm:"size:80;not null;default:''"`
 	SessionGeneration int64  `json:"sessionGeneration,omitempty" gorm:"not null;default:0"`
 	ThreadRootID      string `json:"threadRootId,omitempty" gorm:"size:80;not null;default:''"`
+	// T043 (migration 95): a stage session (see call_stage.go), fixed when
+	// the session starts. Omitted for every other call.
+	Stage bool `json:"stage,omitempty" gorm:"not null;default:false"`
 }
 type CommunicationCallGrant struct {
 	JoinedAt       *time.Time `json:"-"`
@@ -157,6 +160,10 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		DeviceID         string `json:"deviceId"`
 		LifecycleReports bool   `json:"lifecycleReports"`
+		// T043: the client knows stages (it joins muted as a listener).
+		Stage bool `json:"stage"`
+		// T043: an automatic rejoin names the grant it replaces.
+		RejoinOf string `json:"rejoinOf"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -166,6 +173,11 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	hash := hashToken(raw)
+	release, e := s.enterCallRoom(w, r, call.CompanyID, call.ConversationID, call.Stage)
+	if e != nil {
+		return e
+	}
+	defer release()
 	var issued callGrantIssue
 	var participant *CommunicationCallParticipant
 	canEnd := false
@@ -190,6 +202,23 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 			admission = pending
 			return nil
 		}
+		// T043: the stage role, registration and audience cap, before a seat
+		// is taken (requireCallSeat reads the role: a listener is not counted
+		// against the call cap, T041). An automatic rejoin of a tab whose
+		// device another tab took over is refused.
+		if input.RejoinOf != "" {
+			var other int64
+			if e := tx.Model(&CommunicationCallGrant{}).Where("call_id=? AND user_id=? AND device_id=? AND active=? AND id<>?", call.ID, a.UserID, device.ID, true, input.RejoinOf).Count(&other).Error; e != nil {
+				return e
+			}
+			if other > 0 {
+				return joinedInAnotherTab()
+			}
+		}
+		stage, e := admitToStage(tx, a, call, device.ID, input.Stage, time.Now().UTC())
+		if e != nil {
+			return e
+		}
 		// T028: a join token requires the person's answer reservation on this
 		// device. Older clients that never call /answer take it here.
 		if e := s.requireCallSeat(tx, call, callSeat{UserID: a.UserID}, time.Now().UTC()); e != nil {
@@ -200,7 +229,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		participant = p
-		if kind != "" {
+		if kind = stageRosterEvent(call, stage, a.Epoch, kind); kind != "" {
 			if e := appendCallEvent(tx, a, kind, call.ID); e != nil {
 				return e
 			}
@@ -323,6 +352,17 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		} else if e != gorm.ErrRecordNotFound {
 			return e
 		}
+		// T043: a token is valid for two minutes, so it may outlive the seat
+		// it was made for and carry publish rights its holder has lost
+		// since. It never opens a transport then.
+		if joining && call.Stage && !participantPresent(participant, time.Now().UTC()) {
+			return stageSeatLapsed()
+		}
+		// T043: a demotion the provider does not confirm in time ends the
+		// transport.
+		if e := stageGrantAllowed(tx, scope, call, grant, time.Now().UTC()); e != nil {
+			return e
+		}
 		if fn != nil {
 			return fn(tx, grant)
 		}
@@ -350,6 +390,10 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	if e = s.authorizeCallGrant(r.Context(), claims, r.PathValue("cid"), r.PathValue("call"), true); e != nil {
 		return e
 	}
+	claimed, e := s.callScope(r)
+	if e != nil {
+		return e
+	}
 	target, e := url.Parse(s.opts.LiveKitURL)
 	if e != nil {
 		return e
@@ -366,13 +410,20 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	}
 	proxy.ModifyResponse = func(response *http.Response) error {
 		if response.StatusCode == http.StatusSwitchingProtocols {
+			// The transaction below locks the room: wait for a turn first.
+			release, ok := s.callJoins.enter(r.Context(), claimed.CompanyID+"/"+claimed.ConversationID, callJoinWait)
+			if !ok {
+				return errCallRoomBusy
+			}
+			defer release()
 			return s.withAuthorizedCallGrant(r.Context(), claims, r.PathValue("cid"), r.PathValue("call"), true, func(tx *gorm.DB, grant CommunicationCallGrant) error {
 				now := time.Now().UTC()
 				if e := tx.Model(&grant).Update("joined_at", now).Error; e != nil {
 					return e
 				}
-				// T039: a restriction decided before this connection reaches the
-				// provider now, and the person counts as in the call.
+				// T039/T043: a restriction or stage role change decided before this
+				// connection reaches the provider now, and the person counts as in
+				// the call.
 				if e := requeueCallPermission(tx, claims, grant, now); e != nil {
 					return e
 				}

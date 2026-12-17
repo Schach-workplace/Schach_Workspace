@@ -91,6 +91,10 @@ var OnlineConstraints = []OnlineConstraint{
 	// T034 huddles and voice rooms (migration 85): the session mode check on
 	// the existing calls table ('', huddle, voice_room).
 	{85, "communication_calls", "communication_calls_mode_check"},
+	// T043 stage and webinar (migration 95): the stage checks on the existing
+	// voice rooms and calls tables.
+	{95, "communication_voice_rooms", "communication_voice_rooms_stage_check"},
+	{95, "communication_calls", "communication_calls_stage_check"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the

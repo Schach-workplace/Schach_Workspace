@@ -147,6 +147,8 @@ type Server struct {
 	// callParticipants overrides the call provider participant seam (T039,
 	// tests); nil uses LiveKit when calling is configured.
 	callParticipants CallParticipantProvider
+	// callJoins bounds the room-locking call requests (T043).
+	callJoins *callJoinGate
 
 	reportQuestionActors     sync.Map
 	reportQuestionAdmissions chan struct{}
@@ -322,6 +324,10 @@ func Migrate(db *gorm.DB) error {
 	if err := migrateMeetingModeration(db); err != nil {
 		return err
 	}
+	// T043: stage roles, webinars, registrations and questions (migration 95).
+	if err := migrateStageWebinar(db); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -403,6 +409,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
 	s.meetingReactions = newMeetingReactionHub()
 	s.automation = newAutomationRuntime()
+	s.callJoins = newCallJoinGate()
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)

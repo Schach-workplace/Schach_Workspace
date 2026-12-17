@@ -22,6 +22,8 @@ export interface HuddleCall {
   voiceRoomId?: string;
   sessionGeneration?: number;
   threadRootId?: string;
+  /** T043: a stage session (people join as muted listeners). */
+  stage?: boolean;
 }
 
 export interface VoiceRoom {
@@ -36,6 +38,9 @@ export interface VoiceRoom {
   createdBy: string;
   createdAt?: string;
   updatedAt?: string;
+  /** T043: the room is a stage with an audience of at most audienceCap. */
+  stage?: boolean;
+  audienceCap?: number;
 }
 
 export interface HuddleRosterEntry {
@@ -105,26 +110,79 @@ export function rosterSummary(
 }
 
 export interface HuddleJoinApi<T> {
-  start(body: { kind?: "audio" | "video"; startThread?: boolean }): Promise<HuddleStart>;
+  start(body: HuddleJoinOptions): Promise<HuddleStart>;
   /** The T028 join token for this device (lifecycle reports declared). */
-  token(callId: string, body: { deviceId: string; lifecycleReports: true }): Promise<T>;
+  token(callId: string, body: { deviceId: string; lifecycleReports: true; stage?: true }): Promise<T>;
+}
+
+/**
+ * `stage` declares that this client knows stages (T043: it joins muted and
+ * publishes only as a speaker). It is sent only for a stage, because older
+ * servers refuse unknown fields.
+ */
+export interface HuddleJoinOptions {
+  kind?: "audio" | "video";
+  startThread?: boolean;
+  stage?: true;
+}
+
+const errorCodeOf = (error: unknown) => (error as { code?: unknown } | null)?.code;
+
+/** Answers meaning the room is busy right now: try again in a moment. */
+const BUSY_CODES: readonly unknown[] = ["stage_busy", "call_busy"];
+const BUSY_TRIES = 8;
+
+/**
+ * Repeats a join request while the server says the room is busy (T043). The
+ * wait grows and is spread at random, so the people who were turned away
+ * together do not come back together.
+ */
+export async function retryWhileBusy<T>(
+  request: () => Promise<T>,
+  wait: (ms: number) => Promise<unknown> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  random: () => number = Math.random,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await request();
+    } catch (error) {
+      if (attempt >= BUSY_TRIES || !BUSY_CODES.includes(errorCodeOf(error))) throw error;
+      await wait(250 + random() * Math.min(8_000, 500 * 2 ** attempt));
+    }
+  }
 }
 
 /**
  * Joins the room's session, creating it for the first joiner: POST .../huddle
  * then the T028 /token. When the session ended between the two (the last
- * person left meanwhile), a new one is started once.
+ * person left meanwhile), a new one is started once. When the room became a
+ * stage since the caller last read it, the join is repeated as a stage join.
  */
 export async function joinHuddle<T>(
   api: HuddleJoinApi<T>,
   deviceId: string,
-  options: { kind?: "audio" | "video"; startThread?: boolean },
+  options: HuddleJoinOptions,
   isGone: (error: unknown) => boolean,
 ): Promise<{ start: HuddleStart; connection: T }> {
-  for (let attempt = 0; ; attempt++) {
-    const start = await api.start(options);
+  const begin = async () => {
     try {
-      const connection = await api.token(start.call.id, { deviceId, lifecycleReports: true });
+      return await retryWhileBusy(() => api.start(options));
+    } catch (error) {
+      if (options.stage || errorCodeOf(error) !== "stage_client_unsupported") throw error;
+      options = { ...options, stage: true };
+      return retryWhileBusy(() => api.start(options));
+    }
+  };
+  for (let attempt = 0; ; attempt++) {
+    const start = await begin();
+    try {
+      const connection = await retryWhileBusy(() =>
+        api.token(start.call.id, {
+          deviceId,
+          lifecycleReports: true,
+          ...(start.call.stage ? { stage: true as const } : {}),
+        }),
+      );
       return { start, connection };
     } catch (error) {
       if (attempt > 0 || !isGone(error)) throw error;

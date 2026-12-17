@@ -82,13 +82,36 @@ type callSeat struct {
 }
 
 // callSeatCapped is the one decision whether the participant cap applies to
-// a seat. Every call, meeting, huddle and voice room is capped today.
-// T043 (stages) sets callSeatExempt for a stage call's listeners: they follow
-// the stage's own audience cap (default 100) and its own check, and an exempt
-// seat is neither refused here nor counted against the people who are capped
-// (the stage's speakers).
-func (s *Server) callSeatCapped(call CommunicationCall, seat callSeat) bool {
+// a seat. Every call, meeting, huddle and voice room is capped. A stage
+// (T043) caps only its speakers: its listeners follow the stage's own
+// audience cap (default and ceiling 100, admitToStage) and its own check, so
+// a listener seat is neither refused here nor counted against the people who
+// are capped. speakers names the stage's speakers (stageSpeakerSet); a guest
+// never joins a stage and stays capped. callSeatExempt (tests) frees more.
+func (s *Server) callSeatCapped(call CommunicationCall, seat callSeat, speakers map[string]bool) bool {
+	if call.Stage && seat.UserID != "" && !speakers[seat.UserID] {
+		return false
+	}
 	return s.callSeatExempt == nil || !s.callSeatExempt(call, seat)
+}
+
+// stageSpeakerSet lists the people with the speaker role in a stage session
+// (nil for any other call). A role from an older membership epoch still
+// counts here: that only ever counts someone more, never less; admitToStage
+// resets the joining person's own stale role before the seat check.
+func stageSpeakerSet(tx *gorm.DB, call CommunicationCall) (map[string]bool, error) {
+	if !call.Stage {
+		return nil, nil
+	}
+	var ids []string
+	if e := tx.Model(&ConnectStageParticipant{}).Where("call_id=? AND role=?", call.ID, stageSpeaker).Pluck("user_id", &ids).Error; e != nil {
+		return nil, e
+	}
+	out := map[string]bool{}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
 }
 
 // guestHoldsSeat: a guest grant that is connected, or still usable for a
@@ -108,42 +131,87 @@ func guestHoldsSeat(g ConnectMeetingGuestGrant, now time.Time) bool {
 // this at all; they move or renew a seat the person holds). Members and
 // guests both count.
 func (s *Server) requireCallSeat(tx *gorm.DB, call CommunicationCall, seat callSeat, now time.Time) error {
-	if call.State != "active" || !s.callSeatCapped(call, seat) {
+	if call.State != "active" {
 		return nil
 	}
-	var rows []CommunicationCallParticipant
-	if e := tx.Where("call_id=? AND device_id<>'' AND state IN ?", call.ID, liveParticipantStates).Find(&rows).Error; e != nil {
+	speakers, e := stageSpeakerSet(tx, call)
+	if e != nil {
 		return e
 	}
-	taken := 0
-	for _, p := range rows {
-		if !participantHoldsSeat(p, now) || !s.callSeatCapped(call, callSeat{UserID: p.UserID}) {
-			continue
-		}
-		if seat.UserID != "" && p.UserID == seat.UserID {
-			return nil
-		}
-		taken++
+	if !s.callSeatCapped(call, seat, speakers) {
+		return nil
 	}
-	var grants []ConnectMeetingGuestGrant
-	if e := tx.Where("call_id=? AND active=?", call.ID, true).Find(&grants).Error; e != nil {
+	taken, held, e := s.callSeatsTaken(tx, call, seat, speakers, now)
+	if e != nil || held {
 		return e
-	}
-	guests := map[string]bool{}
-	for _, g := range grants {
-		if !guestHoldsSeat(g, now) || guests[g.GuestID] || !s.callSeatCapped(call, callSeat{GuestID: g.GuestID}) {
-			continue
-		}
-		if seat.GuestID != "" && g.GuestID == seat.GuestID {
-			return nil
-		}
-		guests[g.GuestID] = true
-		taken++
 	}
 	if capacity := s.callCapacity(); taken >= capacity {
 		return callFull(capacity)
 	}
 	return nil
+}
+
+// requireStageSpeakerSeat (T043) is the cap check of a promotion: a listener
+// who becomes a speaker starts to count, so the other capped seats must leave
+// room for them. It runs under the call row lock, like requireCallSeat.
+func (s *Server) requireStageSpeakerSeat(tx *gorm.DB, call CommunicationCall, userID string, now time.Time) error {
+	speakers, e := stageSpeakerSet(tx, call)
+	if e != nil {
+		return e
+	}
+	if speakers == nil {
+		speakers = map[string]bool{}
+	}
+	speakers[userID] = true
+	if !s.callSeatCapped(call, callSeat{UserID: userID}, speakers) {
+		return nil
+	}
+	taken, _, e := s.callSeatsTaken(tx, call, callSeat{UserID: userID}, speakers, now)
+	if e != nil {
+		return e
+	}
+	if capacity := s.callCapacity(); taken >= capacity {
+		return callFull(capacity)
+	}
+	return nil
+}
+
+// callSeatsTaken counts the capped seats of a call other than seat's, and
+// reports whether seat already holds one.
+func (s *Server) callSeatsTaken(tx *gorm.DB, call CommunicationCall, seat callSeat, speakers map[string]bool, now time.Time) (int, bool, error) {
+	held := false
+	var rows []CommunicationCallParticipant
+	if e := tx.Where("call_id=? AND device_id<>'' AND state IN ?", call.ID, liveParticipantStates).Find(&rows).Error; e != nil {
+		return 0, false, e
+	}
+	taken := 0
+	for _, p := range rows {
+		if !participantHoldsSeat(p, now) || !s.callSeatCapped(call, callSeat{UserID: p.UserID}, speakers) {
+			continue
+		}
+		if seat.UserID != "" && p.UserID == seat.UserID {
+			held = true
+			continue
+		}
+		taken++
+	}
+	var grants []ConnectMeetingGuestGrant
+	if e := tx.Where("call_id=? AND active=?", call.ID, true).Find(&grants).Error; e != nil {
+		return 0, false, e
+	}
+	guests := map[string]bool{}
+	for _, g := range grants {
+		if !guestHoldsSeat(g, now) || guests[g.GuestID] || !s.callSeatCapped(call, callSeat{GuestID: g.GuestID}, speakers) {
+			continue
+		}
+		guests[g.GuestID] = true
+		if seat.GuestID != "" && g.GuestID == seat.GuestID {
+			held = true
+			continue
+		}
+		taken++
+	}
+	return taken, held, nil
 }
 
 // markListedParticipants compares the people in a call with the provider's own
