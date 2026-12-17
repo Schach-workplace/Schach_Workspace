@@ -314,6 +314,11 @@ func TestMigration91MirrorsAndCoversModels(t *testing.T) {
 			t.Fatalf("%s is not mirrored: %v %v", name, e1, e2)
 		}
 	}
+	// Columns added later by their own migrations (T042: migration 97).
+	later, e := os.ReadFile("../migrations/97_connect_breakouts.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
 	s, _ := testServer(t)
 	for _, model := range []any{&ConnectMeetingGuestLink{}, &ConnectMeetingGuest{}, &ConnectMeetingGuestGrant{}} {
 		statement := &gorm.Statement{DB: s.db}
@@ -324,7 +329,8 @@ func TestMigration91MirrorsAndCoversModels(t *testing.T) {
 			t.Fatalf("table %s missing", statement.Schema.Table)
 		}
 		for _, field := range statement.Schema.Fields {
-			if field.DBName != "" && !strings.Contains(strings.ReplaceAll(string(up), "\r\n", "\n"), "\n "+field.DBName+" ") {
+			if field.DBName != "" && !strings.Contains(strings.ReplaceAll(string(up), "\r\n", "\n"), "\n "+field.DBName+" ") &&
+				!bytes.Contains(later, []byte("ALTER TABLE "+statement.Schema.Table+" ADD COLUMN "+field.DBName+" ")) {
 				t.Errorf("%s.%s is not created by migration 91", statement.Schema.Table, field.DBName)
 			}
 		}
