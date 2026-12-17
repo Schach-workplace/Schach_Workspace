@@ -21,7 +21,7 @@ func (f *matrixFixture) prepareCaptions() {
 	root := "/api/companies/" + f.cid + "/calls/" + f.call + "/captions"
 	f.s.opts.CaptionEngine, f.s.opts.CaptionAudio, f.s.opts.CaptionCompanies = &fakeCaptionEngine{}, &fakeCaptionAudio{streams: map[string]*fakeCaptionStream{}}, []string{f.cid}
 	joined := time.Now().UTC()
-	if e := f.s.db.Create(&CommunicationCallGrant{ID: newID("grant"), CompanyID: f.cid, ConversationID: f.target, CallID: f.call, UserID: f.actor, Identity: "matrix-earlier-join", JoinedAt: &joined, CheckedAt: joined, ExpiresAt: joined}).Error; e != nil {
+	if e := f.s.db.Create(&CommunicationCallGrant{ID: newID("grant"), CompanyID: f.cid, ConversationID: f.target, CallID: f.call, UserID: f.actor, DeviceID: f.device, Identity: "matrix-earlier-join", JoinedAt: &joined, CheckedAt: joined, ExpiresAt: joined}).Error; e != nil {
 		f.t.Fatal(e)
 	}
 	start := func(key string) string {
