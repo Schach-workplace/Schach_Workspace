@@ -188,5 +188,21 @@ func markListedParticipants(tx *gorm.DB, call CommunicationCall, listed []liveKi
 			return e
 		}
 	}
+	// Guests have no participant row: a joined guest grant the provider has
+	// not listed for callReconnectGrace loses its joined mark, so a guest
+	// whose tab closed frees the seat once the grant's own token lifetime
+	// has passed (guestHoldsSeat). A guest who connects again sets it anew.
+	var guests []ConnectMeetingGuestGrant
+	if e := tx.Where("call_id=? AND active=? AND joined_at IS NOT NULL AND joined_at<?", call.ID, true, now.Add(-callReconnectGrace)).Find(&guests).Error; e != nil {
+		return e
+	}
+	for _, g := range guests {
+		if present[g.Identity] {
+			continue
+		}
+		if e := tx.Model(&ConnectMeetingGuestGrant{}).Where("id=? AND joined_at=?", g.ID, *g.JoinedAt).Update("joined_at", nil).Error; e != nil {
+			return e
+		}
+	}
 	return nil
 }

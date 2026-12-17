@@ -3,6 +3,7 @@ package platform
 import (
 	"net/http"
 	"testing"
+	"time"
 )
 
 // Integration of T041's participant cap with T033 (renewal, handoff), T037
@@ -175,5 +176,42 @@ func TestMeetingLobbyFollowsTheCallCap(t *testing.T) {
 	f.s.opts.CallCapacity = 0
 	if st, b := join(f.bobC); st != 200 {
 		t.Fatal("bob under the default cap", st, b)
+	}
+}
+
+// Review of the T041 merge: a guest whose tab closed without leaving frees
+// its seat once the provider no longer lists it and its token has lapsed;
+// a guest the provider still lists keeps it.
+func TestCallSeatOfAVanishedGuestIsFreed(t *testing.T) {
+	f := newGuestFixture(t)
+	call := f.startCall()
+	first, second := f.admittedGuest("First"), f.admittedGuest("Second")
+	owner := f.memberDevice(f.ownerC)
+	f.s.opts.CallCapacity = 2
+	if st, b := f.memberToken(f.ownerC, owner, call); st != 200 {
+		t.Fatal("host", st, b)
+	}
+	if st, b := f.guestToken(first); st != 200 {
+		t.Fatal("first guest", st, b)
+	}
+	var grant ConnectMeetingGuestGrant
+	f.s.db.First(&grant, "call_id=? AND active=?", call, true)
+	old := time.Now().UTC().Add(-time.Hour)
+	f.s.db.Model(&grant).Updates(map[string]any{"joined_at": old, "expires_at": old})
+	var c CommunicationCall
+	f.s.db.First(&c, "id=?", call)
+	// Still listed by the provider: the seat stays taken.
+	if e := markListedParticipants(f.s.db, c, []liveKitParticipant{{Identity: grant.Identity}}, time.Now().UTC()); e != nil {
+		t.Fatal(e)
+	}
+	if st, b := f.guestToken(second); st != 409 || errorCode(b) != "call_full" {
+		t.Fatal("a listed guest lost its seat", st, b)
+	}
+	// Gone from the provider's list: the seat is free.
+	if e := markListedParticipants(f.s.db, c, nil, time.Now().UTC()); e != nil {
+		t.Fatal(e)
+	}
+	if st, b := f.guestToken(second); st != 200 {
+		t.Fatal("a vanished guest still holds its seat", st, b)
 	}
 }
