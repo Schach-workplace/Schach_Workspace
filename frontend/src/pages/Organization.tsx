@@ -34,6 +34,7 @@ import type { Department, Person, TaskFilters, View } from '../types';
 import EntityForm, { type EntityKind } from '../components/EntityForm';
 import { InvitePeoplePanel } from '../components/Invitations';
 import PeopleBulkImport from '../components/PeopleBulkImport';
+import ConnectPolicyPanel from '../communication/ConnectPolicyPanel';
 import {
   Avatar,
   canAdmin,
@@ -137,6 +138,16 @@ export default function Organization({
             <GitBranch size={15} />
             Reporting lines
           </Button>
+          {admin && mode === 'api' && (
+            <Button
+              aria-pressed={tab === 'policy'}
+              className={tab === 'policy' ? 'active' : ''}
+              onClick={() => setTab('policy')}
+            >
+              <ShieldCheck size={15} />
+              Connect policy
+            </Button>
+          )}
         </div>
         {admin && (
           <div className="people-toolbar-actions">
@@ -366,6 +377,7 @@ export default function Organization({
           )}
         </div>
       )}
+      {tab === 'policy' && admin && mode === 'api' && <ConnectPolicyPanel data={data} />}
       {tab === 'hierarchy' && (
         <div className="hierarchy">
           <div className="hierarchy-company">

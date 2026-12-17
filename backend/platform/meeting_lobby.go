@@ -765,7 +765,7 @@ func viewMemberEntry(e ConnectMeetingLobbyEntry) lobbyEntryView {
 
 func viewGuestEntry(g meetingGuestView) lobbyEntryView {
 	created := g.CreatedAt
-	return lobbyEntryView{ID: g.ID, Kind: lobbyGuest, DisplayName: g.DisplayName, Guest: true, State: g.State, EndReason: g.EndReason, Version: g.Version, RequestedAt: &created, AdmittedAt: g.AdmittedAt}
+	return lobbyEntryView{ID: g.ID, Kind: lobbyGuest, DisplayName: guestDisplayName(g.DisplayName), Guest: true, State: g.State, EndReason: g.EndReason, Version: g.Version, RequestedAt: &created, AdmittedAt: g.AdmittedAt}
 }
 
 // loadMeetingLobbyView: the occurrence's lobby as a, a reader of the meeting,

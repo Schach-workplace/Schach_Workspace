@@ -80,16 +80,23 @@ func prepareMemberPatch(tx *gorm.DB, a *access, old Membership, patch MemberPatc
 			return m, invalid("A suspended account cannot be activated by company administration.")
 		}
 	}
-	if old.Role == "founder" && old.Active && (m.Role != "founder" || !m.Active) {
-		founders := 0
+	// T051: the last founder, and the last administrator of a company without
+	// one, cannot be demoted or deactivated. A suspended account administers
+	// nothing, so it does not count.
+	remaining := func(holds func(string) bool) bool {
 		for _, row := range graph {
-			if row.Active && row.Role == "founder" {
-				founders++
+			if u, known := a.Users[row.UserID]; row.Active && holds(row.Role) && !(known && u.Suspended) {
+				return true
 			}
 		}
-		if founders == 0 {
-			return m, invalid("A company must retain at least one active founder.")
-		}
+		return false
+	}
+	founder := func(role string) bool { return role == "founder" }
+	if old.Role == "founder" && old.Active && (m.Role != "founder" || !m.Active) && !remaining(founder) {
+		return m, invalid("A company must retain at least one active founder.")
+	}
+	if leadership(old.Role) && old.Active && !(leadership(m.Role) && m.Active) && !remaining(leadership) {
+		return m, invalid("A company must retain at least one active administrator.")
 	}
 	return m, nil
 }

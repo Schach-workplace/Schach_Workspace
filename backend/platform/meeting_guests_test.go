@@ -115,7 +115,7 @@ func TestMeetingGuestLinkIssueStoresOnlyHash(t *testing.T) {
 	}
 	var o ConnectMeetingOccurrence
 	f.s.db.First(&o, "id=?", f.occurrence)
-	if at, _ := time.Parse(time.RFC3339Nano, link["expiresAt"].(string)); at.After(o.EndAt) || linkExpiry(row, o).After(o.EndAt) {
+	if at, _ := time.Parse(time.RFC3339Nano, link["expiresAt"].(string)); at.After(o.EndAt) || linkExpiry(defaultCompanyPolicy(row.CompanyID), row, o).After(o.EndAt) {
 		t.Fatalf("link outlives occurrence: %v > %v", at, o.EndAt)
 	}
 	// The list never shows a token again.

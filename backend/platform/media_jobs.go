@@ -20,8 +20,16 @@ func (s *Server) RunMediaCleanup(ctx context.Context) (int, error) {
 	now := time.Now().UTC()
 	// Rows that are backing off or dead-lettered are excluded before the limit.
 	failed, failedArgs := jobFailureFilter(jobMediaCleanup, "communication_media", now)
+	// T051: so are files under a retention hold, which keeps the bytes of a
+	// shared file past its expiry (it does not reopen access to them).
+	// A board export (T048) has no message: it is held as a board export or
+	// as a file, by its export row. Other rows without a message (unused
+	// uploads) are not content anyone shared and expire as before.
+	held, heldArgs := activeHoldSQL("communication_media.company_id", "communication_media.conversation_id", "communication_media.id", "", "files")
+	exportHeld, exportArgs := activeHoldSQL("bx.company_id", "bx.conversation_id", "bx.id", "", "board_exports", "files")
 	rows := []CommunicationMedia{}
-	if e := s.db.WithContext(ctx).Where("state <> ? AND expires_at < ? AND "+failed, append([]any{"purged", now.Format(time.RFC3339Nano)}, failedArgs...)...).Order("company_id,conversation_id,id").Limit(100).Find(&rows).Error; e != nil {
+	if e := s.db.WithContext(ctx).Where("state <> ? AND expires_at < ? AND "+failed, append([]any{"purged", now.Format(time.RFC3339Nano)}, failedArgs...)...).
+		Where("((message_id<>'' AND NOT "+held+") OR (message_id='' AND NOT EXISTS (SELECT 1 FROM connect_board_exports bx WHERE bx.company_id=communication_media.company_id AND bx.media_id=communication_media.id AND "+exportHeld+")))", append(heldArgs, exportArgs...)...).Order("company_id,conversation_id,id").Limit(100).Find(&rows).Error; e != nil {
 		return 0, e
 	}
 	count := 0
@@ -46,6 +54,10 @@ func (s *Server) RunMediaCleanup(ctx context.Context) (int, error) {
 			if current.State == "purged" || current.ExpiresAt >= nowString() {
 				return nil
 			}
+			// T051: a hold, or a longer file retention chosen since.
+			if keep, e := s.keepManagedFile(tx, current, now); e != nil || keep {
+				return e
+			}
 			// Commit the purge first so access is denied before bytes go; the
 			// store delete runs after commit (T013.04). A failed delete leaves
 			// purged bytes that the reconcile pass removes.
@@ -69,11 +81,7 @@ func (s *Server) RunMediaCleanup(ctx context.Context) (int, error) {
 		count++
 		// A failed byte delete leaves purged bytes that RunMediaReconcile removes.
 		item, cancel = context.WithTimeout(ctx, communicationJobItemDeadline)
-		if e := s.opts.MediaStore.Delete(withMediaCompany(item, row.CompanyID), row.ID); e != nil {
-			failures = append(failures, e)
-		}
-		// T047: an expired resumable upload also loses its session and parts.
-		if e := s.abortPurgedUpload(item, row); e != nil {
+		if e := s.deletePurgedMedia(item, row); e != nil {
 			failures = append(failures, e)
 		}
 		cancel()

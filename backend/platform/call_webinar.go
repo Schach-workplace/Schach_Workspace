@@ -1,7 +1,6 @@
 package platform
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -29,7 +28,7 @@ import (
 //     it. The audience sees approved and answered questions.
 //   - Retention: registrations, questions and the webinar's text are deleted
 //     once the event is older than the message retention
-//     (RunWebinarRetention); a registration whose person lost access is
+//     (T051 retention job, webinarRetentionSource); a registration whose person lost access is
 //     deleted when seats are counted and by the same job.
 const (
 	webinarOpen      = "open"
@@ -433,7 +432,9 @@ func (s *Server) registerWebinar(w http.ResponseWriter, r *http.Request) error {
 		now := time.Now().UTC()
 		// A registration from before the person lost and regained access, and
 		// those of people who lost it, hold no place.
-		if e := tx.Where("webinar_id=? AND NOT ("+currentRegistrationSQL+")", webinar.ID, true, true, true).Delete(&ConnectWebinarRegistration{}).Error; e != nil {
+		// T051: a hold on webinars keeps the row (it grants nothing).
+		free, freeArgs := webinarRegistrationNotHeld()
+		if e := tx.Where("webinar_id=? AND NOT ("+currentRegistrationSQL+")", webinar.ID, true, true, true).Where(free, freeArgs...).Delete(&ConnectWebinarRegistration{}).Error; e != nil {
 			return e
 		}
 		mine, e := registered(tx, a, webinar.ID)
@@ -657,60 +658,5 @@ func (s *Server) moderateWebinarQuestion(w http.ResponseWriter, r *http.Request)
 
 // --- Retention -------------------------------------------------------------------
 
-// RunWebinarRetention deletes the registrations, questions and text of
-// webinars that ended (or should have started, when nobody closed them) longer
-// ago than the message retention, and the registrations of people who lost
-// access. Settled provider permission rows older than a day go too (after the
-// T039 merge its own prune does that).
-func (s *Server) RunWebinarRetention(ctx context.Context, now time.Time) (int, error) {
-	now = now.UTC()
-	db := s.db.WithContext(ctx)
-	if e := db.Where("done=? AND updated_at<?", true, now.AddDate(0, 0, -1)).Delete(&ConnectMeetingProviderOp{}).Error; e != nil {
-		return 0, e
-	}
-	if e := db.Where("NOT ("+currentRegistrationSQL+")", true, true, true).Delete(&ConnectWebinarRegistration{}).Error; e != nil {
-		return 0, e
-	}
-	cutoff := now.AddDate(0, 0, -s.opts.MessageRetentionDays)
-	due := []ConnectWebinar{}
-	if e := db.Where("content_purged=? AND COALESCE(closed_at,starts_at)<?", false, cutoff).Order("id").Limit(100).Find(&due).Error; e != nil {
-		return 0, e
-	}
-	count := 0
-	for _, row := range due {
-		e := db.Transaction(func(tx *gorm.DB) error {
-			// The room lock orders this with registrations and questions.
-			var c Conversation
-			if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
-				return e
-			}
-			var w ConnectWebinar
-			if e := lockCommunicationRow(tx, "UPDATE").First(&w, "id=?", row.ID).Error; e != nil {
-				return e
-			}
-			end := w.StartsAt
-			if w.ClosedAt != nil {
-				end = *w.ClosedAt
-			}
-			if w.ContentPurged || !end.Before(cutoff) {
-				return nil // rescheduled meanwhile
-			}
-			for _, model := range []any{&ConnectWebinarRegistration{}, &ConnectWebinarQuestion{}} {
-				if e := tx.Where("webinar_id=?", w.ID).Delete(model).Error; e != nil {
-					return e
-				}
-			}
-			if w.State == webinarOpen {
-				w.State, w.ClosedAt = webinarClosed, &now
-			}
-			w.Title, w.Description, w.ContentPurged, w.UpdatedAt = webinarPurgedTitle, "", true, now
-			w.Version++
-			count++
-			return tx.Save(&w).Error
-		})
-		if e != nil {
-			return count, e
-		}
-	}
-	return count, nil
-}
+// Webinar retention runs in the T051 retention job (webinarRetentionSource)
+// and RunWebinarHousekeeping (connect_retention_line.go).

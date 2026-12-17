@@ -395,6 +395,15 @@ func guestDenial(tx *gorm.DB, gc *guestContext, now time.Time) (string, error) {
 	if denial := guestRecordDenial(gc); denial != "" {
 		return denial, nil
 	}
+	// T051: switching guests off ends guests already admitted too. A shorter
+	// link lifetime only stops new redemptions (decision of 2026-12-16).
+	p, e := companyPolicy(tx, gc.Link.CompanyID)
+	if e != nil {
+		return "", e
+	}
+	if !p.GuestsAllowed {
+		return "guests_off", nil
+	}
 	return occurrenceDenial(tx, gc.Meeting, gc.Occurrence, now)
 }
 
@@ -414,20 +423,27 @@ type guestLinkView struct {
 
 // linkExpiry: when the link stops admitting new redemptions. The
 // organizer's explicit expiry, never later than the occurrence's CURRENT end
-// (read at check time, so a reschedule moves it both ways).
-func linkExpiry(l ConnectMeetingGuestLink, o ConnectMeetingOccurrence) time.Time {
-	if l.ExpiresAt != nil && l.ExpiresAt.Before(o.EndAt) {
-		return *l.ExpiresAt
+// (read at check time, so a reschedule moves it both ways), nor than the
+// company's guest policy allows (T051, also read at check time: a stricter
+// policy ends links issued before it; guests off is the zero time).
+func linkExpiry(p ConnectCompanyPolicy, l ConnectMeetingGuestLink, o ConnectMeetingOccurrence) time.Time {
+	at := o.EndAt
+	if l.ExpiresAt != nil && l.ExpiresAt.Before(at) {
+		at = *l.ExpiresAt
 	}
-	return o.EndAt
+	if limit := p.guestLinkDeadline(l.CreatedAt, o.EndAt); limit.Before(at) {
+		return limit
+	}
+	return at
 }
 
-// linkState: the link's state for o, its occurrence (as it is now).
-func linkState(l ConnectMeetingGuestLink, o ConnectMeetingOccurrence, now time.Time) string {
+// linkState: the link's state for o, its occurrence (as it is now), under
+// the company's policy p.
+func linkState(p ConnectCompanyPolicy, l ConnectMeetingGuestLink, o ConnectMeetingOccurrence, now time.Time) string {
 	switch {
 	case l.RevokedAt != nil:
 		return "revoked"
-	case !now.Before(linkExpiry(l, o)):
+	case !now.Before(linkExpiry(p, l, o)):
 		return "expired"
 	case l.UseCount >= l.MaxUses:
 		return "used_up"
@@ -435,8 +451,8 @@ func linkState(l ConnectMeetingGuestLink, o ConnectMeetingOccurrence, now time.T
 	return "active"
 }
 
-func viewGuestLink(l ConnectMeetingGuestLink, o ConnectMeetingOccurrence, now time.Time) guestLinkView {
-	return guestLinkView{ID: l.ID, OccurrenceID: l.OccurrenceID, Label: l.Label, State: linkState(l, o, now), MaxUses: l.MaxUses, UseCount: l.UseCount, ExpiresAt: linkExpiry(l, o), RevokedAt: l.RevokedAt, CreatedAt: l.CreatedAt}
+func viewGuestLink(p ConnectCompanyPolicy, l ConnectMeetingGuestLink, o ConnectMeetingOccurrence, now time.Time) guestLinkView {
+	return guestLinkView{ID: l.ID, OccurrenceID: l.OccurrenceID, Label: l.Label, State: linkState(p, l, o, now), MaxUses: l.MaxUses, UseCount: l.UseCount, ExpiresAt: linkExpiry(p, l, o), RevokedAt: l.RevokedAt, CreatedAt: l.CreatedAt}
 }
 
 // meetingGuestView is what members see of a guest: a display name, always
@@ -455,7 +471,7 @@ type meetingGuestView struct {
 }
 
 func viewMeetingGuest(g ConnectMeetingGuest, denial string) meetingGuestView {
-	v := meetingGuestView{ID: g.ID, OccurrenceID: g.OccurrenceID, DisplayName: g.DisplayName, Guest: true, State: g.State, EndReason: g.EndReason, Version: g.Version, CreatedAt: g.CreatedAt, AdmittedAt: g.AdmittedAt, EndedAt: g.EndedAt}
+	v := meetingGuestView{ID: g.ID, OccurrenceID: g.OccurrenceID, DisplayName: guestDisplayName(g.DisplayName), Guest: true, State: g.State, EndReason: g.EndReason, Version: g.Version, CreatedAt: g.CreatedAt, AdmittedAt: g.AdmittedAt, EndedAt: g.EndedAt}
 	if denial != "" && (g.State == guestWaiting || g.State == guestAdmitted) {
 		v.State, v.EndReason = "ended", denial
 	}
@@ -488,7 +504,7 @@ type guestSessionView struct {
 
 func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, error) {
 	var v guestSessionView
-	v.Guest.ID, v.Guest.DisplayName, v.Guest.State, v.Guest.Version = gc.Guest.ID, gc.Guest.DisplayName, gc.Guest.State, gc.Guest.Version
+	v.Guest.ID, v.Guest.DisplayName, v.Guest.State, v.Guest.Version = gc.Guest.ID, guestDisplayName(gc.Guest.DisplayName), gc.Guest.State, gc.Guest.Version
 	var organizer User
 	if e := tx.Where("id=?", gc.Meeting.OrganizerID).Limit(1).Find(&organizer).Error; e != nil {
 		return v, e
@@ -633,6 +649,7 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 	now := time.Now().UTC()
 	var link ConnectMeetingGuestLink
 	var occurrence ConnectMeetingOccurrence
+	var policy ConnectCompanyPolicy
 	token := ""
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, e := lockMeeting(tx, a, m.ID)
@@ -641,6 +658,16 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 		}
 		if a.previewOnly() || !a.can(roomCall) {
 			return denied()
+		}
+		// T051: the company's guest policy (read here, never cached).
+		if policy, e = companyPolicy(tx, a.CompanyID); e != nil {
+			return e
+		}
+		if !policy.GuestsAllowed {
+			return &apiError{403, "guests_off", "Guests are switched off for this company.", nil}
+		}
+		if policy.GuestLinkMaxUses != nil && uses > *policy.GuestLinkMaxUses {
+			uses = *policy.GuestLinkMaxUses
 		}
 		o, e := lockOccurrence(tx, a, current.ID, input.OccurrenceID)
 		if e != nil {
@@ -688,12 +715,14 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Create(&link).Error; e != nil {
 			return e
 		}
-		return connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_guest_link_issued", nil, map[string]any{"linkId": link.ID, "occurrenceId": o.ID, "maxUses": uses, "expiresAt": linkExpiry(link, o), "label": label})
+		// The label can be a person's name: the audit row only says whether
+		// there is one (T051, decision of 2026-12-17).
+		return connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_guest_link_issued", nil, map[string]any{"linkId": link.ID, "occurrenceId": o.ID, "maxUses": uses, "expiresAt": linkExpiry(policy, link, o), "labelled": label != ""})
 	})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"link": viewGuestLink(link, occurrence, now), "token": token, "url": guestJoinURL(base, token)})
+	return respond(w, 200, map[string]any{"link": viewGuestLink(policy, link, occurrence, now), "token": token, "url": guestJoinURL(base, token)})
 }
 
 // listGuestLinks: GET /meetings/{mid}/guest-links[?occurrenceId=]. Organizer only.
@@ -746,9 +775,13 @@ func (s *Server) listGuestLinks(w http.ResponseWriter, r *http.Request) error {
 		for _, o := range occurrences {
 			occurrenceByID[o.ID] = o
 		}
+		policy, e := companyPolicy(tx, a.CompanyID)
+		if e != nil {
+			return e
+		}
 		now := time.Now().UTC()
 		for _, l := range rows {
-			out = append(out, viewGuestLink(l, occurrenceByID[l.OccurrenceID], now))
+			out = append(out, viewGuestLink(policy, l, occurrenceByID[l.OccurrenceID], now))
 		}
 		return nil
 	})
@@ -818,6 +851,7 @@ func (s *Server) revokeGuestLink(w http.ResponseWriter, r *http.Request) error {
 	now := time.Now().UTC()
 	var link ConnectMeetingGuestLink
 	var occurrence ConnectMeetingOccurrence
+	var policy ConnectCompanyPolicy
 	// The removed guests' raised hands are lowered in this commit; their
 	// hands frame goes out after it (T040).
 	ctx, frames := withMeetingHandFrames(r.Context())
@@ -846,7 +880,10 @@ func (s *Server) revokeGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if link.RevokedAt != nil {
 			return &apiError{409, "guest_link_revoked", "This link was already revoked.", nil}
 		}
-		before := linkState(link, occurrence, now)
+		if policy, e = companyPolicy(tx, a.CompanyID); e != nil {
+			return e
+		}
+		before := linkState(policy, link, occurrence, now)
 		if e := tx.Model(&ConnectMeetingGuestLink{}).Where("id=?", link.ID).Updates(map[string]any{"revoked_at": now, "revoked_by": a.UserID}).Error; e != nil {
 			return e
 		}
@@ -871,7 +908,7 @@ func (s *Server) revokeGuestLink(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	s.sendMeetingHandFrames(frames)
-	return respond(w, 200, map[string]any{"link": viewGuestLink(link, occurrence, now)})
+	return respond(w, 200, map[string]any{"link": viewGuestLink(policy, link, occurrence, now)})
 }
 
 // listMeetingGuests: GET /meetings/{mid}/guests[?occurrenceId=]. Anyone who
@@ -1097,8 +1134,12 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if e := lockCommunicationRow(tx, "UPDATE").First(&link, "id=? AND token_hash=?", link.ID, hash).Error; e != nil {
 			return e
 		}
+		policy, e := companyPolicy(tx, link.CompanyID)
+		if e != nil {
+			return e
+		}
 		reason := ""
-		if state := linkState(link, o, now); state != "active" {
+		if state := linkState(policy, link, o, now); state != "active" {
 			reason = state
 		} else if !now.Before(o.EndAt) {
 			reason = "meeting_ended"

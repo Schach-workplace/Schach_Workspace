@@ -993,55 +993,12 @@ func (s *Server) reconcileRecording(tx *gorm.DB, call CommunicationCall, rec *Co
 	return false, nil
 }
 
-// RunRecordingRetention deletes recordings whose retention ended (T044.03).
-// T051 MARKER: this job moves into T051's retention registry as one
-// registered policy (90 days, audited holds); it runs from the "communication
-// media cleanup" worker until then. Not built here.
-// Retention holds are NOT built: the policy says "90 days unless an audited
-// hold", but no hold exists yet, so every recording expires at 90 days
-// whatever legal or audit need there may be. Holds are deferred to T051
-// (its hold model applies here when this job moves into the registry).
-// The expired state commits first, so access ends before the bytes go; a
-// failed byte delete is finished by the durable discard job queued with the
-// move to expired (moveRecordingState), which retries. Every deletion is
-// audited (transition row and connect: audit entry).
-func (s *Server) RunRecordingRetention(ctx context.Context, now time.Time) (int, error) {
-	now = now.UTC()
-	var rows []ConnectCallRecording
-	if e := s.db.WithContext(ctx).Where("state=? AND expires_at<?", recordingReady, now).Order("expires_at,id").Limit(100).Find(&rows).Error; e != nil {
-		return 0, e
-	}
-	count := 0
-	var failures []error
-	for _, row := range rows {
-		if ctx.Err() != nil {
-			break
-		}
-		var expired ConnectCallRecording
-		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
-		e := s.withRecordingLocked(item, row.ID, func(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, rec *ConnectCallRecording) error {
-			if rec.State != recordingReady || rec.ExpiresAt == nil || !rec.ExpiresAt.Before(now) {
-				return nil
-			}
-			moved, e := s.moveRecording(tx, rec, recordingExpired, "retention", "worker", now)
-			if e != nil || !moved {
-				return e
-			}
-			expired = *rec
-			return recordingChanged(tx, scope, *rec)
-		})
-		cancel()
-		if e != nil {
-			failures = append(failures, e)
-			continue
-		}
-		if expired.ID != "" {
-			count++
-			s.deleteRecordingBytes(ctx, expired)
-		}
-	}
-	return count, errors.Join(failures...)
-}
+// Recording retention (T044.03) is a source of the T051 retention job
+// (recordingRetentionSource, connect_retention_line.go): ready_at plus the
+// room's recording retention (90 days at most), unless an audited hold keeps
+// the recording. The expired state commits first, so access ends before the
+// bytes go; a failed byte delete is finished by the durable discard job
+// queued with the move to expired (moveRecordingState), which retries.
 
 // liveKitEgressWebhook is the egress part of a provider webhook body.
 type liveKitEgressWebhook struct {

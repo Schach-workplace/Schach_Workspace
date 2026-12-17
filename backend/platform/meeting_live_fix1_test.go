@@ -313,13 +313,12 @@ func TestMeetingChatHostRemovesLine(t *testing.T) {
 // content only, so more rooms with recent content than one page never starve
 // it; it clears guest names and request hashes and deletes old hand rows.
 func TestMeetingChatRetentionReachesEveryRoom(t *testing.T) {
-	saved := meetingRetentionPage
-	meetingRetentionPage = 2
-	t.Cleanup(func() { meetingRetentionPage = saved })
 	f := newLiveFixture(t)
+	// T051: the retention job pages through rooms two at a time.
+	f.s.retentionBounds = &retentionBounds{rooms: 2, batch: 100, items: 500, pages: 50}
 	var c Conversation
 	f.s.db.First(&c, "id=?", f.room)
-	past := time.Now().UTC().Add(-f.s.meetingChatRetention(c) - time.Hour)
+	past := time.Now().UTC().Add(-meetingRetentionOf(t, f.s, c) - time.Hour)
 	// Three rooms with recent meeting chat only (more than one page).
 	for i := 0; i < 3; i++ {
 		room := newConversation(t, f.s, f.ownerC, f.cid, []string{f.owner, f.alice}, "group")
@@ -337,7 +336,7 @@ func TestMeetingChatRetentionReachesEveryRoom(t *testing.T) {
 		financeOK(t, f.s, "POST", f.meetingIn(room, []string{f.alice})+"/chat", map[string]any{"clientMessageId": "expired", "body": "Expired line"}, f.aliceC)
 	}
 	f.s.db.Model(&ConnectMeetingChatMessage{}).Where("client_message_id=?", "expired").Update("created_at", past)
-	n, e := f.s.RunMeetingChatRetention(t.Context())
+	n, e := f.s.RunRetention(t.Context(), time.Now())
 	if e != nil || n != 4 {
 		t.Fatalf("retention %d %v (want 3 lines and 1 hand row)", n, e)
 	}
@@ -361,7 +360,7 @@ func TestMeetingChatRetentionReachesEveryRoom(t *testing.T) {
 	if hands != 0 {
 		t.Fatal("old hand row kept")
 	}
-	if n, _ := f.s.RunMeetingChatRetention(t.Context()); n != 0 {
+	if n, _ := f.s.RunRetention(t.Context(), time.Now()); n != 0 {
 		t.Fatalf("second run %d", n)
 	}
 }

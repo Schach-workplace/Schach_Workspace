@@ -371,7 +371,12 @@ func (s *Server) saveBoardExport(r *http.Request, snap boardExportSnapshot) (boa
 		}
 		media.State = verdict
 		if verdict == "clean" {
-			media.ExpiresAt = time.Now().UTC().AddDate(0, 0, s.opts.MediaRetentionDays).Format(time.RFC3339Nano)
+			// T051: the room's file retention (room, company, deployment).
+			expires, e := s.fileExpiry(tx, a.CompanyID, a.Conversation.ID, time.Now())
+			if e != nil {
+				return e
+			}
+			media.ExpiresAt = expires
 		}
 		update := tx.Model(&CommunicationMedia{}).Where("company_id=? AND id=? AND state=?", media.CompanyID, media.ID, "reserved").Updates(map[string]any{"state": media.State, "expires_at": media.ExpiresAt})
 		if update.Error != nil {

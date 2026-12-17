@@ -213,6 +213,8 @@ export function guestErrorText(code: string | undefined, fallback: string): stri
       return "This meeting already has 20 open guest links. Revoke one first.";
     case "guest_link_revoked":
       return "This link was already revoked.";
+    case "guests_off":
+      return "Guests are switched off for this company.";
     case "guest_not_waiting":
       return "This guest is no longer waiting.";
     case "guest_not_active":

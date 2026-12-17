@@ -256,10 +256,10 @@ func TestMeetingChatRetention(t *testing.T) {
 	poll := financeOK(t, f.s, "POST", f.base+"/polls", map[string]any{"retryKey": "p1", "question": "Lunch?", "options": []string{"Yes", "No"}}, f.ownerC)["poll"].(map[string]any)
 	var c Conversation
 	f.s.db.First(&c, "id=?", f.room)
-	past := time.Now().UTC().Add(-f.s.meetingChatRetention(c) - time.Hour)
+	past := time.Now().UTC().Add(-meetingRetentionOf(t, f.s, c) - time.Hour)
 	f.s.db.Model(&ConnectMeetingChatMessage{}).Where("client_message_id=?", "old").Update("created_at", past)
 	f.s.db.Model(&ConnectMeetingPoll{}).Where("id=?", poll["id"]).Update("created_at", past)
-	n, e := f.s.RunMeetingChatRetention(t.Context())
+	n, e := f.s.RunRetention(t.Context(), time.Now())
 	if e != nil || n != 2 {
 		t.Fatalf("retention %d %v", n, e)
 	}
@@ -274,10 +274,10 @@ func TestMeetingChatRetention(t *testing.T) {
 	if polls := asList(f.live(f.bobC)["polls"]); len(polls) != 0 {
 		t.Fatalf("purged poll shown %v", polls)
 	}
-	if n, _ := f.s.RunMeetingChatRetention(t.Context()); n != 0 {
+	if n, _ := f.s.RunRetention(t.Context(), time.Now()); n != 0 {
 		t.Fatalf("second run purged %d", n)
 	}
-	if f.s.meetingChatRetention(c) != 365*24*time.Hour {
+	if meetingRetentionOf(t, f.s, c) != 365*24*time.Hour {
 		t.Fatal("meeting retention must follow the room retention")
 	}
 }
@@ -620,4 +620,14 @@ func TestMeetingReactionsMatchSharedRegistry(t *testing.T) {
 	if strings.Join(shared, ",") != strings.Join(meetingReactionEmoji, ",") {
 		t.Fatalf("meeting reaction drift\nshared: %v\ngo:     %v", shared, meetingReactionEmoji)
 	}
+}
+
+// meetingRetentionOf is the meeting chat retention of room c (T051 policy).
+func meetingRetentionOf(t *testing.T, s *Server, c Conversation) time.Duration {
+	t.Helper()
+	d, e := s.meetingChatRetention(s.db, c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return d
 }

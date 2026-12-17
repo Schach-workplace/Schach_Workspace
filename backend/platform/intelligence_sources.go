@@ -247,7 +247,11 @@ func (s *Server) captureIntelligenceSource(tx *gorm.DB, a *access, r Intelligenc
 		if e != nil {
 			return b, missing()
 		}
-		b.ExpiresAt = created.AddDate(0, 0, s.opts.MessageRetentionDays)
+		days, e := s.messageRetentionDays(tx, m.CompanyID, m.ConversationID)
+		if e != nil {
+			return b, e
+		}
+		b.ExpiresAt = created.AddDate(0, 0, days)
 		b.Sequence = m.Sequence
 		b.Revision = m.Revision
 		b.Label = "Selected message"
@@ -370,7 +374,11 @@ func (s *Server) captureIntelligenceSource(tx *gorm.DB, a *access, r Intelligenc
 					if e != nil {
 						return b, missing()
 					}
-					b.ExpiresAt = earlierIntelligenceExpiry(b.ExpiresAt, created.AddDate(0, 0, s.opts.MessageRetentionDays))
+					days, e := s.messageRetentionDays(tx, m.CompanyID, m.ConversationID)
+					if e != nil {
+						return b, e
+					}
+					b.ExpiresAt = earlierIntelligenceExpiry(b.ExpiresAt, created.AddDate(0, 0, days))
 				}
 			}
 		case "report_snapshot":

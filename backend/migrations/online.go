@@ -51,6 +51,12 @@ var OnlineIndexes = []OnlineIndex{
 	// T034 huddles and voice rooms (migration 85): the active session of a
 	// room, looked up under the room row lock by every join (call_sessions.go).
 	{85, "communication_calls_active_session", "ON communication_calls (company_id, conversation_id) WHERE state = 'active' AND mode <> ''", "communication_calls", "mode"},
+	// T051 retention (migration 99): the oldest content of each room, for the
+	// retention job's per-room cutoffs (platform/connect_retention.go).
+	{99, "connect_message_retention_rooms", "ON messages (conversation_id, substr(created_at,1,19), id) WHERE NOT content_purged", "connect_company_policies", "company_id"},
+	// T051 integration (migration 99): finished workflow runs (T050) of a
+	// room by age, for the retention job (platform/connect_retention_line.go).
+	{99, "connect_workflow_runs_retention", "ON connect_workflow_runs (conversation_id, finished_at) WHERE finished_at IS NOT NULL", "connect_company_policies", "company_id"},
 }
 
 // OnlineConstraint is a constraint a versioned migration adds NOT VALID, so
@@ -95,6 +101,14 @@ var OnlineConstraints = []OnlineConstraint{
 	// voice rooms and calls tables.
 	{95, "communication_voice_rooms", "communication_voice_rooms_stage_check"},
 	{95, "communication_calls", "communication_calls_stage_check"},
+	// T051 admin policy (migration 99). It also replaces the job check of
+	// communication_job_failures again (same name as the 81 entry) by a format
+	// check, NOT VALID; ApplyOnline validates whichever is in place.
+	{99, "communication_job_failures", "communication_job_failures_job_check"},
+	{99, "connect_company_policies", "connect_company_policies_company"},
+	{99, "connect_room_policies", "connect_room_policies_room"},
+	{99, "connect_retention_holds", "connect_retention_holds_company"},
+	{99, "connect_audit_exports", "connect_audit_exports_company"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the
