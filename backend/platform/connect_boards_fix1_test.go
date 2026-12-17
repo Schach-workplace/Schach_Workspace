@@ -3,7 +3,9 @@ package platform
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -311,5 +313,91 @@ func TestBoardDeleteAndRevisionPrune(t *testing.T) {
 	}
 	if st, _, _ := req(t, f.s, "DELETE", f.root+"/boards/"+third, nil, f.memberC); st != 403 {
 		t.Fatal("archived delete", st)
+	}
+}
+
+// The personal cap counts the exports a person can see: after a removal and
+// re-add their earlier exports are hidden (and cannot be deleted by them),
+// so those must not block new ones. They still fill the board's ceiling.
+func TestBoardExportCapCountsVisibleExports(t *testing.T) {
+	f := newBoardFixture(t)
+	f.useMediaStore(t)
+	board := f.create(t, f.ownerC, "board", "Canvas", "canvas")["id"].(string)
+	fill := func() {
+		t.Helper()
+		for i := 0; i < boardExportMaxPerUser; i++ {
+			if st, _ := f.export(t, f.memberC, board); st != 200 {
+				t.Fatal("export", i, st)
+			}
+		}
+		if st, _ := f.export(t, f.memberC, board); st != 422 {
+			t.Fatal("personal cap", st)
+		}
+	}
+	fill()
+	f.setMember(t, f.room, f.member, false)
+	f.setMember(t, f.room, f.member, true)
+	if st, ids := f.exportIDs(t, f.memberC, board); st != 200 || len(ids) != 0 {
+		t.Fatal("re-added member sees earlier exports", st, ids)
+	}
+	// A whole new allowance, capped again, and every export now visible.
+	fill()
+	if _, ids := f.exportIDs(t, f.memberC, board); len(ids) != boardExportMaxPerUser {
+		t.Fatal("visible exports at the cap", ids)
+	}
+	// The ceiling counts the hidden ones too.
+	saved := boardExportMaxPerBoard
+	boardExportMaxPerBoard = 2 * boardExportMaxPerUser
+	t.Cleanup(func() { boardExportMaxPerBoard = saved })
+	if st, _ := f.export(t, f.ownerC, board); st != 422 {
+		t.Fatal("board ceiling ignores hidden exports", st)
+	}
+}
+
+// An export belongs to the moment its content was read. A member re-added
+// between that read and the reservation does not read the older content,
+// whether or not a message was posted in between.
+func TestBoardExportKeepsReadTimeHistory(t *testing.T) {
+	for _, message := range []bool{false, true} {
+		t.Run("message="+strconv.FormatBool(message), func(t *testing.T) {
+			f := newBoardFixture(t)
+			f.useMediaStore(t)
+			board := f.create(t, f.ownerC, "board", "Canvas", "canvas")["id"].(string)
+			f.setMember(t, f.room, f.member, false)
+			if st, b := f.ops(t, f.ownerC, board, "o1", setOp("secret", "sticky", 0, map[string]any{"text": "zirconledger"})); st != 200 {
+				t.Fatal(st, b)
+			}
+			r := httptest.NewRequest("POST", f.root+"/boards/"+board+"/exports", nil)
+			r.SetPathValue("cid", f.cid)
+			r.SetPathValue("id", f.room)
+			r.SetPathValue("bid", board)
+			r.AddCookie(f.ownerC)
+			snap, e := f.s.readBoardExport(r, "markdown")
+			if e != nil || !strings.Contains(string(snap.content), "zirconledger") {
+				t.Fatal("read", e, string(snap.content))
+			}
+			// Before the reservation the secret goes and the member returns.
+			if st, _ := f.ops(t, f.ownerC, board, "o2", map[string]any{"op": "delete", "id": "secret", "baseVersion": 1}); st != 200 {
+				t.Fatal("delete", st)
+			}
+			if message {
+				financeOK(t, f.s, "POST", f.root+"/messages", map[string]any{"clientMessageId": "between", "body": "between"}, f.ownerC)
+			}
+			f.setMember(t, f.room, f.member, true)
+			view, e := f.s.saveBoardExport(r, snap)
+			if e != nil {
+				t.Fatal("save", e)
+			}
+			if _, ids := f.exportIDs(t, f.memberC, board); len(ids) != 0 {
+				t.Fatal("re-added member lists the older snapshot", ids)
+			}
+			path := f.root + "/boards/" + board + "/exports/" + view.ID + "/download"
+			if st, _, _ := req(t, f.s, "GET", path, nil, f.memberC); st != 404 {
+				t.Fatal("re-added member downloads the older snapshot", st)
+			}
+			if st, _, w := req(t, f.s, "GET", path, nil, f.ownerC); st != 200 || !strings.Contains(w.Body.String(), "zirconledger") {
+				t.Fatal("owner download", st)
+			}
+		})
 	}
 }

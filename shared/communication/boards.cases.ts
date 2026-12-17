@@ -490,6 +490,41 @@ export function registerBoardCases(it: any, expect: any, b: Boards, f: Files) {
     expect(server.state()[0].data).toEqual({ text: "first, more, most", x: 50 });
   });
 
+  it("compares and commits coordinate drafts in their stored form", () => {
+    const show = (d: { x?: number }) => String(d.x ?? 0);
+    expect(["1.0", "1.05", "-0.3", " 7 ", "999999", "-999999", "", "-", "1e999"].map(b.normaliseCoord)).toEqual(["1", "1", "0", "7", "100000", "-100000", null, null, null]);
+    const r = new b.BoardReplica("room-a", "brd_1");
+    r.load({
+      board: { id: "brd_1" } as any,
+      revision: 1,
+      permissions: { edit: true, export: true },
+      elements: [{ id: "s1", kind: "sticky", version: 1, deleted: false, data: { x: 40 }, updatedBy: "", updatedRevision: 1, updatedAt: "" }],
+    });
+    const field = new b.DraftField("40", 1, b.normaliseCoord);
+    field.begin();
+    const pause = (raw: string) => {
+      field.edit(raw);
+      const c = field.pause();
+      if (c) r.commitDraft("s1", { x: Number(c.value) }, b.draftGuard(c, show));
+      return c && [c.focus.value, c.value];
+    };
+    expect(pause("1.0")).toEqual(["40", "1"]);
+    expect(pause("1.05")).toBe(null);
+    // A half-typed number is no commit and no new expectation.
+    expect(pause("-")).toBe(null);
+    expect(pause("999999")).toEqual(["1", "100000"]);
+    expect(pause("9999999")).toBe(null);
+    expect(pause("-5")).toEqual(["100000", "-5"]);
+    expect(r.element("s1")!.data.x).toBe(-5);
+    field.edit("8.2");
+    expect(field.end()!.value).toBe("8");
+    expect(field.draft).toBe("8");
+    // An untouched fractional value is never rounded by focus and blur.
+    const other = new b.DraftField("10.5", 1, b.normaliseCoord);
+    other.begin();
+    expect(other.end()).toBe(null);
+  });
+
   it("splits a refused batch, saves the rest and names the refused op", async () => {
     const server = fakeBoardServer();
     const alice = new b.BoardReplica("room-a", "brd_1");

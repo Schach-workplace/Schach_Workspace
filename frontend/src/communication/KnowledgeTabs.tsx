@@ -29,6 +29,7 @@ import {
   canDeleteBoard,
   canDeleteExport,
   draftGuard,
+  normaliseCoord,
   boardRefusalText,
   boardReplicas,
   boardTitleProblem,
@@ -37,6 +38,7 @@ import {
   newBoardKey,
   newElementId,
   type BlockStyle,
+  type DraftNormalise,
   type Board,
   type BoardElement,
   type BoardElementData,
@@ -139,9 +141,10 @@ function useDraft(
   version: number,
   commit: (next: string, focus: { value: string; version: number }) => void,
   delay = 800,
+  normalise?: DraftNormalise,
 ) {
   const field = useRef<DraftField | null>(null);
-  if (!field.current) field.current = new DraftField(value, version);
+  if (!field.current) field.current = new DraftField(value, version, normalise);
   const [draft, setDraft] = useState(value);
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef(commit);
@@ -934,11 +937,9 @@ function ElementInspector({
     change(() => replica.commitDraft(element.id, { text: next }, draftGuard({ value: next, focus }, showText))),
   );
   const coord = (key: 'x' | 'y', show: (d: BoardElementData) => string) => (v: string, focus: { value: string; version: number }) =>
-    v.trim() !== '' &&
-    Number.isFinite(Number(v)) &&
-    change(() => replica.commitDraft(element.id, { [key]: clampCoord(Number(v)) }, draftGuard({ value: v, focus }, show)));
-  const x = useDraft(showX(element.data), element.version, coord('x', showX), 600);
-  const y = useDraft(showY(element.data), element.version, coord('y', showY), 600);
+    change(() => replica.commitDraft(element.id, { [key]: Number(v) }, draftGuard({ value: v, focus }, show)));
+  const x = useDraft(showX(element.data), element.version, coord('x', showX), 600, normaliseCoord);
+  const y = useDraft(showY(element.data), element.version, coord('y', showY), 600, normaliseCoord);
   const color = element.data.color ?? '';
   const colors: string[] = [...BOARD_COLORS];
   if (color && !colors.includes(color)) colors.push(color);

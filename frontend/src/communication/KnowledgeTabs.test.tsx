@@ -372,3 +372,39 @@ it('deletes a board and an export the reader may delete', async () => {
   expect(await screen.findByText('No boards or notes yet.')).toBeTruthy();
   expect(deleted[1]).toBe('/conversations/room-a/boards/brd_1');
 });
+
+it('saves position drafts typed with pauses without a false conflict', async () => {
+  const server = fakeBoardServer('board');
+  server.apply('bob', 'b0', [{ op: 'set', id: 's1', kind: 'sticky', baseVersion: 0, data: { text: 'first', x: 40, y: 40 } }]);
+  mockApi((method, path) => (path.includes('/exports') ? { status: 200, body: { exports: [] } } : undefined), server);
+  renderTabs({ initialBoardId: 'brd_1' });
+  fireEvent.keyDown(await screen.findByRole('button', { name: 'Sticky note: first' }), { key: 'Enter' });
+  const conflictText = () => screen.queryByText(/Someone else changed this/);
+  const pause = () => act(async () => void (await new Promise((r) => setTimeout(r, 700))));
+  const x = screen.getByLabelText('X') as HTMLInputElement;
+  // Nobody else is on the board: "1.0", a pause, "1.05" (stored as 1), then 7.
+  fireEvent.focus(x);
+  fireEvent.change(x, { target: { value: '1.0' } });
+  await pause();
+  expect(server.state()[0].data.x).toBe(1);
+  expect(x.value).toBe('1.0');
+  fireEvent.change(x, { target: { value: '1.05' } });
+  await pause();
+  expect(conflictText()).toBeNull();
+  fireEvent.change(x, { target: { value: '7' } });
+  fireEvent.blur(x);
+  await waitFor(() => expect(server.state()[0].data.x).toBe(7));
+  expect(conflictText()).toBeNull();
+  // A clamped value, a pause, then an edit of it.
+  const y = screen.getByLabelText('Y') as HTMLInputElement;
+  fireEvent.focus(y);
+  fireEvent.change(y, { target: { value: '999999' } });
+  await pause();
+  expect(server.state()[0].data.y).toBe(100000);
+  fireEvent.change(y, { target: { value: '99999' } });
+  fireEvent.blur(y);
+  await waitFor(() => expect(server.state()[0].data.y).toBe(99999));
+  expect(conflictText()).toBeNull();
+  // The field shows the stored value once editing ends.
+  await waitFor(() => expect(y.value).toBe('99999'));
+}, 15_000);

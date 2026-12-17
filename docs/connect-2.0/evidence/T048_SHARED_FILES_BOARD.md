@@ -46,8 +46,8 @@ No new realtime frame type was added, so `REALTIME_V2_FRAME_TYPES` and `realtime
 
 - **Files tab** follows the message read rule. It lists only attachments of messages the reader can read now: inside the history window, not removed, not expired, clean or unavailable. A pending upload never appears, not even to its own uploader.
 - **Links are independently scoped.** A link carries IDs only: `#connect?company=…&conversation=<source room>&file=<media>` (or `&board=…`, or `&board=…&export=…`). Opening it calls the **source** room's endpoint with the reader's own access there, never with the access of the room where the link was posted. A person who can read the room where the link was shared but not the source room gets 404 (QA-048-02: "denied despite channel access"). Losing access to the source ends the link at the next request. Holding a link grants nothing. Clients ignore links of another company or another server and show `LINK_DENIED_TEXT` / `BOARD_LINK_DENIED_TEXT` when the source refuses.
-- **Boards are current room state, not history**, like pins and tabs. Status: controller default — pending product owner confirmation. It is recorded as a T002 addendum in `docs/connect-2.0/decisions/T002_ACCESS_AND_PRIVACY_POLICY.md`. Everyone who can currently read the room under a valid session sees every board of it, whatever their history floor: a member who was removed and re-added, or who rejoined under a new epoch, reads the current board. A preview-only non-member of a `from_join` channel reads nothing (404). Editing and creating need the posting right (`canPost`): not a viewer, not archived, not a blocked DM, and in an announcement channel only owners and moderators. Clients get `permissions.edit` and show an explicit read-only state; the server refuses writes with 403 regardless.
-- **Exports follow the history floor** (fix round 1). An export is a frozen copy and part of the room's history from the moment it was made. Its media row carries the sequence the next message had then; list, download and the stream fence hide it below the reader's floor. A floor set at a join (a rejoin, or the first join of a `from_join` channel) equals the next sequence at that moment. An export made while the reader was out shares it when no message came in between, so that tie is decided by the parsed time of the reader's current join. A new member of a private room reads the full history, exports included. An export is never an attachment, and it cannot be reached through any media endpoint, not even by its creator: `eligibleCommunicationMedia` refuses unbound media that has a `connect_board_exports` row, and a failed lookup counts as refused. That closes download, preview, parts, abort, file links, message attachment and conversion evidence.
+- **Boards are current room state, not history**, like pins and tabs. Status: confirmed by the product owner, 2026-12-17. It is recorded as a T002 addendum in `docs/connect-2.0/decisions/T002_ACCESS_AND_PRIVACY_POLICY.md`. Everyone who can currently read the room under a valid session sees every board of it, whatever their history floor: a member who was removed and re-added, or who rejoined under a new epoch, reads the current board. A preview-only non-member of a `from_join` channel reads nothing (404). Editing and creating need the posting right (`canPost`): not a viewer, not archived, not a blocked DM, and in an announcement channel only owners and moderators. Clients get `permissions.edit` and show an explicit read-only state; the server refuses writes with 403 regardless.
+- **Exports follow the history floor** (fix round 1). An export is a frozen copy and part of the room's history from the moment it was made. Its media row carries the sequence the next message had when the content was read, not when the export was saved; list, download and the stream fence hide it below the reader's floor. A floor set at a join (a rejoin, or the first join of a `from_join` channel) equals the next sequence at that moment. An export made while the reader was out shares it when no message came in between, so that tie is decided by the parsed time of the reader's current join. A new member of a private room reads the full history, exports included. An export is never an attachment, and it cannot be reached through any media endpoint, not even by its creator: `eligibleCommunicationMedia` refuses unbound media that has a `connect_board_exports` row, and a failed lookup counts as refused. That closes download, preview, parts, abort, file links, message attachment and conversion evidence.
 - **Audit** (Activity rows with task id `connect:board:<id>`): `connect_board_created` and `connect_board_deleted` (room, kind and counts only; the title is room content), `connect_board_exported` and `connect_board_export_rejected` (export, media, format, revision, state, sha256, size), `connect_board_export_deleted` (export, media, state, creator). Op batches are not written to Activity, because one row per edit would flood the feed. The `connect_board_revisions` ledger records who changed which element IDs and when, never content.
 - **Tenant isolation:** every row carries `company_id` with tenant foreign keys, and every query matches it. Board, element and export lookups also match the room.
 
@@ -76,6 +76,7 @@ The controller chose server-ordered revisions with optimistic version checks and
     - When someone else changed the field meanwhile, `commitDraft` bases the op on the focus-time version, so the server answers 409. The replica keeps the other edit and reports a conflict with "Use my version" (an explicit overwrite) and "Keep theirs".
     - When only other fields changed, the draft is re-based and applied.
     - A pending draft is committed on unmount instead of being dropped.
+    - Web x/y drafts are compared and committed in their stored form (a whole number inside the board), so `1.0`, a pause and `1.05` is no change by someone else. An empty or half-typed number is not committed.
   - A 403 switches the replica to read-only.
 - **Ordering of notes blocks and board z-order:** fractional base-36 keys (`[0-9a-z]{1,64}`). They sort the same way as strings in JavaScript and Go, and equal keys from concurrent inserts tie-break by element ID.
   - `orderBetween` never cuts a key short (a cut key makes ties). It throws for equal neighbours and for a key over 64 characters.
@@ -97,7 +98,7 @@ The controller chose server-ordered revisions with optimistic version checks and
 | Boards and notes per room | 50 | 422 `board_limit` |
 | Text per element / title | 4,000 / 120 characters | 422 `validation` |
 | Line coordinates | 400 numbers within ±100,000 | 422 `validation` |
-| Live exports per person per board | 5 (until deleted or expired) | 422 `board_limit` |
+| Live exports per person per board | 5, counting those the person can see and those still being made (until deleted or expired) | 422 `board_limit` |
 | Live exports per board | 50 | 422 `board_limit` |
 | New exports in an archived room | none | 403 |
 | Op ledger rows per board | last 1,000 revisions | pruned, no refusal |
@@ -188,7 +189,7 @@ Fix round 1 made T048 probes strict. An allow is a 200 that carries the content;
 - the export download;
 - the board and export deletes.
 
-Why `receipts` for live boards: it is the existing surface whose rule is "may currently read this room under a valid session, whatever the history floor". It is allowed in `room_epoch`, `invite_rejoin` and `from_join_rejoin`, where the secret *message* is hidden behind the new floor but the room is readable again. It is denied for `from_join_leave` (preview-only) and in every transition that ends the session, the company access or the membership. This is the live-boards-are-room-state default recorded in the T002 addendum.
+Why `receipts` for live boards: it is the existing surface whose rule is "may currently read this room under a valid session, whatever the history floor". It is allowed in `room_epoch`, `invite_rejoin` and `from_join_rejoin`, where the secret *message* is hidden behind the new floor but the room is readable again. It is denied for `from_join_leave` (preview-only) and in every transition that ends the session, the company access or the membership. This is the live-boards-are-room-state rule recorded in the T002 addendum.
 
 Exports mirror `media` since fix round 1. The poster's export was made before the rejoin, so it is hidden in exactly the three rejoin rows, like the secret attachment.
 
@@ -251,7 +252,7 @@ Result after fix round 1: `TestRevocationMatrix` passed on SQLite with 0 unexpec
 
 ## Test results
 
-Fix round 1 (latest; every row was run again):
+Fix round 1 (every row was run again):
 
 | Command | Result |
 | --- | --- |
@@ -261,6 +262,18 @@ Fix round 1 (latest; every row was run again):
 | Migration 88 with `psql` on PostgreSQL 18 (migrations 1–80 then 88, each in one transaction) | up ok (4 tables, 12 indexes, names as in the models), down ok (0 tables), up again ok (4 tables) |
 | `cd frontend && npx tsc --noEmit -p . && npx vitest run --maxWorkers=2` | tsc clean; 154 files, 1,034 tests passed |
 | `cd mobile && npx tsc --noEmit && npx vitest run --maxWorkers=2` | tsc clean; 133 files, 1,121 tests passed |
+
+Follow-up after approval (personal cap, position drafts, export read time), on the final code:
+
+| Command | Result |
+| --- | --- |
+| `go vet ./platform/` and the 15 T048 Go tests on SQLite | vet clean; ok (27 s) |
+| The same 15 tests on PostgreSQL 18 (own container, removed afterwards) | ok (128 s) |
+| `TestRevocationMatrix` on SQLite | ok (194 s), 0 unexpected cells |
+| Web `tsc`; `KnowledgeTabs`, `ConnectKnowledge` and `boards` tests | tsc clean; 34 tests passed |
+| Mobile `tsc`; `KnowledgeTabs` and `boards` tests | tsc clean; 32 tests passed |
+
+The full suites and the PostgreSQL matrix were not rerun for the follow-up.
 
 Before fix round 1, the same commands passed with web at 1,024 tests and mobile at 1,111, and the matrix had 6 T048 columns.
 
@@ -272,16 +285,18 @@ New tests:
   - Files and links: `TestChannelFilesListing`, `TestFileLinksAreIndependentlyScoped`.
   - Exports: `TestBoardExportIsProtectedArtifact`, `TestBoardExportIsScanGatedAndBounded`.
   - Fix round 1: `TestBoardExportFollowsHistoryFloor`, `TestBoardExportCapsDeleteAndArchive`, `TestBoardDeleteAndRevisionPrune`.
+  - Follow-up: `TestBoardExportCapCountsVisibleExports`, `TestBoardExportKeepsReadTimeHistory`.
   - Eleven matrix columns.
-- **Shared cases (`boards.cases.ts`, 19 cases, run on web and mobile).** Fix round 1 added:
+- **Shared cases (`boards.cases.ts`, 20 cases, run on web and mobile).** Fix round 1 added:
   - equal-neighbour insert;
   - 300 inserts at one spot, in three positions;
   - 300 inserts through the replica;
   - an untouched draft never committed;
   - a typed draft refused on its focus-time version, then "Use mine";
   - a draft applied when only other fields changed;
-  - a split refused batch.
-- **Web:** `KnowledgeTabs.test.tsx` (11, three new: draft conflict, unmount commit, deletes) and `ConnectKnowledge.test.tsx` (2).
+  - a split refused batch;
+  - follow-up: coordinate drafts in their stored form.
+- **Web:** `KnowledgeTabs.test.tsx` (12, four new: draft conflict, unmount commit, deletes, position drafts) and `ConnectKnowledge.test.tsx` (2).
 - **Mobile:** `KnowledgeTabs.test.tsx` (12, the same three new), plus one case each in `client.test.ts` and `NativeConversation.test.tsx`.
 
 ## QA and E027 mapping

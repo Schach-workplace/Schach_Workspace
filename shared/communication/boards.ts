@@ -874,6 +874,19 @@ export interface DraftCommit {
 }
 
 /**
+ * The text a draft is stored and shown as, or null while it is not a value
+ * (an empty or half-typed number): such a draft is not committed.
+ */
+export type DraftNormalise = (raw: string) => string | null;
+
+/** A coordinate draft as stored: a whole number inside the board. */
+export const normaliseCoord: DraftNormalise = (raw) => {
+  const n = Number(raw);
+  if (raw.trim() === "" || !Number.isFinite(n)) return null;
+  return String(Math.round(Math.max(-BOARD_LIMITS.coord, Math.min(BOARD_LIMITS.coord, n))));
+};
+
+/**
  * A text field edited locally and committed on blur or after a pause. It
  * remembers the field and the element version when editing began (focus or
  * first keystroke); a commit happens only when the draft differs from what
@@ -889,7 +902,11 @@ export class DraftField {
   private focused = false;
   private focus: { value: string; version: number } | null = null;
 
-  constructor(value: string, version: number) {
+  constructor(
+    value: string,
+    version: number,
+    private normalise: DraftNormalise = (raw) => raw,
+  ) {
     this.draft = value;
     this.value = value;
     this.version = version;
@@ -913,12 +930,18 @@ export class DraftField {
     this.draft = next;
   }
 
-  /** The commit due now (a pause in typing), or null. Editing goes on. */
+  /**
+   * The commit due now (a pause in typing), or null. Editing goes on. The
+   * commit and the next expectation are the normalised text, which is what
+   * the field shows once stored: "1.0" saved as 1 is no change by others.
+   */
   take(): DraftCommit | null {
     const f = this.focus;
     if (!f || this.draft === f.value) return null;
-    const out: DraftCommit = { value: this.draft, focus: { ...f } };
-    f.value = this.draft;
+    const next = this.normalise(this.draft);
+    if (next === null || next === f.value) return null;
+    const out: DraftCommit = { value: next, focus: { ...f } };
+    f.value = next;
     return out;
   }
 
@@ -927,7 +950,7 @@ export class DraftField {
     const out = this.take();
     this.focused = false;
     this.focus = null;
-    if (!out) this.draft = this.value;
+    this.draft = out ? out.value : this.value;
     return out;
   }
 

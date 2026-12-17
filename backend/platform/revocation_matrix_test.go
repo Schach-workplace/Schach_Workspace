@@ -1316,8 +1316,8 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["upload_abort"] = allowed["room_search"]
 				// T048: the files tab and a file link follow the message
 				// read and download rules exactly (the attachment lives in
-				// the history window). A board and its exports are current
-				// room state, not history: they are readable by whoever can
+				// the history window). A live board is current room state,
+				// not history: it is readable by whoever can
 				// currently read the room under a valid session, whatever
 				// the history floor (a member re-added or rejoined under a
 				// new epoch reads the board, a preview-only non-member of a

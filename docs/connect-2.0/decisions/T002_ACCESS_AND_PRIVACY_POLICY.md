@@ -21,7 +21,7 @@ Everything not explicitly allowed below is denied.
 
 ### Addendum (2026-12-17, T048): live boards are room state
 
-**Status: controller default — pending product owner confirmation.**
+**Status: confirmed by the product owner, 2026-12-17.**
 
 - A live board or notes page is room state, like pins and tabs. Every current member who can read the room sees its current content, whatever their history floor. That includes a member re-added after removal and a member who rejoined a `from_join` channel.
 - A preview-only non-member of a `from_join` channel sees no boards.
@@ -29,7 +29,6 @@ Everything not explicitly allowed below is denied.
   - An export is a frozen copy and part of the history from the moment it was made.
   - A re-added or `from_join` member does not list or download exports made before their current join, even when no message was posted in between.
   - A new member of a private room, who reads the full history, does see them.
-- If the product owner wants floor-scoped boards instead, boards must also record the sequence at which each element changed and filter by it. The revocation matrix column `board_read` would then mirror `rest_read` instead of `receipts`.
 
 ## T002.02 — Guests and external sharing
 

@@ -37,7 +37,8 @@ import (
 // made does not read it. Nobody else reads it, holding a link or not.
 //
 // Bounds: a person keeps up to boardExportMaxPerUser live exports per
-// board and a board up to boardExportMaxPerBoard; the exporter or a room
+// board (counting those they can see) and a board up to
+// boardExportMaxPerBoard; the exporter or a room
 // manager deletes one (the media is purged and its bytes removed); an
 // archived room takes no new exports.
 var (
@@ -183,6 +184,79 @@ func verifyBoardExportObject(ctx context.Context, store MediaStore, m Communicat
 	return nil
 }
 
+// boardExportSnapshot is the board content an export freezes, with its
+// place in the room's history at the moment it was read. A member re-added
+// between the read and the reservation must not read the older content, so
+// the reservation stores these values and never its own, later ones.
+type boardExportSnapshot struct {
+	board    ConnectBoard
+	format   string
+	content  []byte
+	sequence int64
+	readAt   time.Time
+}
+
+// readBoardExport renders the board in one read snapshot. readAt is taken
+// before the snapshot begins: a join after it is then always later.
+func (s *Server) readBoardExport(r *http.Request, format string) (boardExportSnapshot, error) {
+	snap := boardExportSnapshot{format: format, readAt: time.Now().UTC()}
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		var e error
+		if snap.board, e = scopedBoard(tx, a, r.PathValue("bid"), ""); e != nil {
+			return e
+		}
+		if a.Conversation.Archived {
+			return boardExportArchived()
+		}
+		rows := []ConnectBoardElement{}
+		if e := tx.Where("board_id=? AND company_id=? AND deleted=?", snap.board.ID, a.CompanyID, false).Limit(boardMaxElements + 1).Find(&rows).Error; e != nil {
+			return e
+		}
+		snap.sequence = a.Conversation.NextSequence + 1
+		snap.content = renderBoardExport(snap.board, rows, format, snap.readAt.Format(time.RFC3339Nano))
+		return nil
+	})
+	return snap, e
+}
+
+// boardExportHeld counts the live exports of a board that fill the caller's
+// personal cap: their own ones they can still see (and so delete), and those
+// still being made. Exports hidden by a newer history floor count only
+// toward the board's ceiling.
+func boardExportHeld(tx *gorm.DB, a *conversationScope, boardID string) (int, error) {
+	exports := []ConnectBoardExport{}
+	if e := tx.Where("company_id=? AND board_id=? AND created_by=?", a.CompanyID, boardID, a.UserID).Find(&exports).Error; e != nil || len(exports) == 0 {
+		return 0, e
+	}
+	ids := make([]string, 0, len(exports))
+	for _, x := range exports {
+		ids = append(ids, x.MediaID)
+	}
+	media := []CommunicationMedia{}
+	if e := tx.Where("company_id=? AND id IN ? AND state IN ?", a.CompanyID, ids, []string{"reserved", "clean", "unavailable"}).Find(&media).Error; e != nil {
+		return 0, e
+	}
+	byID := map[string]CommunicationMedia{}
+	for _, m := range media {
+		byID[m.ID] = m
+	}
+	held, now := 0, time.Now()
+	for _, x := range exports {
+		m, ok := byID[x.MediaID]
+		if !ok || !unexpired(m.ExpiresAt, now) {
+			continue
+		}
+		visible, e := boardExportVisible(tx, a, m, x)
+		if e != nil {
+			return 0, e
+		}
+		if visible {
+			held++
+		}
+	}
+	return held, nil
+}
+
 func (s *Server) createBoardExport(w http.ResponseWriter, r *http.Request) error {
 	if s.opts.MediaStore == nil {
 		return &apiError{503, "media_unconfigured", "Media storage is not configured.", nil}
@@ -200,56 +274,45 @@ func (s *Server) createBoardExport(w http.ResponseWriter, r *http.Request) error
 		return invalid("An export format is \"json\" or \"markdown\".")
 	}
 	// 1. Render the board in a read snapshot; no IO holds a transaction.
-	var board ConnectBoard
-	var content []byte
-	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		var e error
-		if board, e = scopedBoard(tx, a, r.PathValue("bid"), ""); e != nil {
-			return e
-		}
-		if a.Conversation.Archived {
-			return boardExportArchived()
-		}
-		rows := []ConnectBoardElement{}
-		if e := tx.Where("board_id=? AND company_id=? AND deleted=?", board.ID, a.CompanyID, false).Limit(boardMaxElements + 1).Find(&rows).Error; e != nil {
-			return e
-		}
-		content = renderBoardExport(board, rows, input.Format, nowString())
-		return nil
-	})
+	snap, e := s.readBoardExport(r, input.Format)
 	if e != nil {
 		return e
 	}
+	view, e := s.saveBoardExport(r, snap)
+	if e != nil {
+		return e
+	}
+	return respond(w, 200, map[string]any{"export": view})
+}
+
+// saveBoardExport reserves, stores, scans and commits a read snapshot.
+func (s *Server) saveBoardExport(r *http.Request, snap boardExportSnapshot) (boardExportView, error) {
+	var view boardExportView
+	board, content := snap.board, snap.content
 	if int64(len(content)) > s.opts.MediaLimitBytes {
-		return &apiError{413, "media_size", "The export exceeds the " + mediaLimitLabel(s.opts.MediaLimitBytes) + " file limit.", nil}
+		return view, &apiError{413, "media_size", "The export exceeds the " + mediaLimitLabel(s.opts.MediaLimitBytes) + " file limit.", nil}
 	}
 	sum := sha256.Sum256(content)
-	media := CommunicationMedia{ID: newID("med"), FileName: boardExportFileName(board, input.Format), Size: int64(len(content)), SHA256: hex.EncodeToString(sum[:]), MimeType: boardExportTypes[input.Format].mime, State: "reserved", CreatedAt: nowString(), ExpiresAt: time.Now().UTC().Add(time.Duration(s.opts.UnusedUploadHours) * time.Hour).Format(time.RFC3339Nano)}
-	export := ConnectBoardExport{ID: newID("bex"), BoardID: board.ID, MediaID: media.ID, Format: input.Format, Revision: board.Revision}
+	media := CommunicationMedia{ID: newID("med"), FileName: boardExportFileName(board, snap.format), Size: int64(len(content)), SHA256: hex.EncodeToString(sum[:]), MimeType: boardExportTypes[snap.format].mime, State: "reserved", HistorySequence: snap.sequence, CreatedAt: snap.readAt.Format(time.RFC3339Nano), ExpiresAt: time.Now().UTC().Add(time.Duration(s.opts.UnusedUploadHours) * time.Hour).Format(time.RFC3339Nano)}
+	export := ConnectBoardExport{ID: newID("bex"), BoardID: board.ID, MediaID: media.ID, Format: snap.format, Revision: board.Revision}
 	// 2. Reserve: quota and the export bound, under the room write lock.
-	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if _, e := scopedBoard(tx, a, board.ID, ""); e != nil {
 			return e
 		}
 		if a.Conversation.Archived {
 			return boardExportArchived()
 		}
-		live := func(own bool) (int64, error) {
-			var count int64
-			q := tx.Table("connect_board_exports AS x").Joins("JOIN communication_media m ON m.company_id=x.company_id AND m.id=x.media_id").Where("x.company_id=? AND x.board_id=? AND m.state IN ?", a.CompanyID, board.ID, []string{"reserved", "clean", "unavailable"})
-			if own {
-				q = q.Where("x.created_by=?", a.UserID)
-			}
-			return count, q.Count(&count).Error
-		}
-		if mine, e := live(true); e != nil {
+		if mine, e := boardExportHeld(tx, a, board.ID); e != nil {
 			return e
-		} else if mine >= int64(boardExportMaxPerUser) {
+		} else if mine >= boardExportMaxPerUser {
 			return boardLimit("You keep up to " + strconv.Itoa(boardExportMaxPerUser) + " exports of a board. Delete an older one first.")
 		}
-		if all, e := live(false); e != nil {
+		var all int64
+		if e := tx.Table("connect_board_exports AS x").Joins("JOIN communication_media m ON m.company_id=x.company_id AND m.id=x.media_id").Where("x.company_id=? AND x.board_id=? AND m.state IN ?", a.CompanyID, board.ID, []string{"reserved", "clean", "unavailable"}).Count(&all).Error; e != nil {
 			return e
-		} else if all >= int64(boardExportMaxPerBoard) {
+		}
+		if all >= int64(boardExportMaxPerBoard) {
 			return boardLimit("A board keeps up to " + strconv.Itoa(boardExportMaxPerBoard) + " exports. Older ones must be deleted or expire first.")
 		}
 		if tx.Dialector.Name() == "postgres" {
@@ -260,7 +323,7 @@ func (s *Server) createBoardExport(w http.ResponseWriter, r *http.Request) error
 		if e := mediaQuotaHolds(tx, s, a.CompanyID, a.UserID, media.Size); e != nil {
 			return e
 		}
-		media.CompanyID, media.ConversationID, media.UserID, media.HistorySequence = a.CompanyID, a.Conversation.ID, a.UserID, a.Conversation.NextSequence+1
+		media.CompanyID, media.ConversationID, media.UserID = a.CompanyID, a.Conversation.ID, a.UserID
 		export.CompanyID, export.ConversationID, export.CreatedBy, export.CreatedAt = a.CompanyID, a.Conversation.ID, a.UserID, media.CreatedAt
 		if e := tx.Create(&media).Error; e != nil {
 			return e
@@ -268,32 +331,31 @@ func (s *Server) createBoardExport(w http.ResponseWriter, r *http.Request) error
 		return tx.Create(&export).Error
 	})
 	if e != nil {
-		return e
+		return view, e
 	}
 	// 3. Store, verify and scan outside any transaction.
 	ctx := withMediaCompany(r.Context(), media.CompanyID)
 	if e := s.opts.MediaStore.Put(ctx, media.ID, bytes.NewReader(content)); e != nil {
 		s.discardBoardExport(r.Context(), media)
 		slog.Error("board export store failed", "company", media.CompanyID, "media", media.ID)
-		return mediaStoreUnavailable()
+		return view, mediaStoreUnavailable()
 	}
 	if e := verifyBoardExportObject(r.Context(), s.opts.MediaStore, media); e != nil {
 		s.discardBoardExport(r.Context(), media)
-		return mediaStoreUnavailable()
+		return view, mediaStoreUnavailable()
 	}
 	reader, e := s.opts.MediaStore.Open(ctx, media.ID)
 	if e != nil {
 		s.discardBoardExport(r.Context(), media)
-		return mediaStoreUnavailable()
+		return view, mediaStoreUnavailable()
 	}
 	scanErr := s.opts.MediaScanner.Scan(r.Context(), reader)
 	_ = reader.Close()
 	if scanErr != nil && !errors.Is(scanErr, ErrMediaScanRejected) {
 		s.discardBoardExport(r.Context(), media)
-		return &apiError{503, "media_scanner_unavailable", "The file scanner is temporarily unavailable. Try the export again in a moment.", nil}
+		return view, &apiError{503, "media_scanner_unavailable", "The file scanner is temporarily unavailable. Try the export again in a moment.", nil}
 	}
 	// 4. Commit the verdict after the room and board are authorized again.
-	var view boardExportView
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if _, e := scopedBoard(tx, a, board.ID, ""); e != nil {
 			return e
@@ -327,13 +389,13 @@ func (s *Server) createBoardExport(w http.ResponseWriter, r *http.Request) error
 	})
 	if e != nil {
 		s.discardBoardExport(r.Context(), media)
-		return e
+		return view, e
 	}
 	if scanErr != nil {
 		s.discardBoardExport(r.Context(), media)
-		return invalid("Media scanning rejected the export. Nothing was saved.")
+		return view, invalid("Media scanning rejected the export. Nothing was saved.")
 	}
-	return respond(w, 200, map[string]any{"export": view})
+	return view, nil
 }
 
 func boardExportArchived() error {
