@@ -111,6 +111,29 @@ Web: a completed call in the room's call history has a **Recap** button that ope
 
 ## Test results
 
+### Fix round 1 (server f45f8210, clients b61a6f7b)
+
+The full suites have **not** been run since fix round 1. These runs were seen:
+
+| Run | Result |
+|---|---|
+| `go vet ./...` | clean |
+| Recap, migration 101, T049 seam and intelligence tests, SQLite | pass, except the known unrelated `TestIntelligenceVoiceBoundsAndCleanup` (no ffmpeg in the image) |
+| Same new tests on the code before the fixes | all eight failed, so they reproduce the review findings |
+| `TestRevocationMatrix`, six admin rows only, SQLite | pass |
+| Web `tsc`; the recap, call and call-history test files | clean; 28 tests pass |
+| Mobile `tsc`; the recap, call-history and client test files | clean; 64 tests pass |
+| Scratch merge with `c2/t045` at bece2b0d and the adapter below, SQLite | vet clean; all recap, migration 101 and adapter tests pass |
+
+Still to run on the final commit:
+
+- Go `-short`.
+- The full matrix on SQLite and PostgreSQL.
+- All recap tests on PostgreSQL. `TestMeetingRecapCorrectionRacesApprovalAndTask` has four parts that need PostgreSQL and have never run anywhere.
+- Full vitest for web and mobile.
+
+### Before fix round 1 (f28a630e, d1364365)
+
 All with a fake model. Except for the last row, the recap tests use a fake transcript store. The full suites ran on f28a630e. The only later code change, d1364365, moves one type declaration to another file; vet, the recap tests and the SQLite matrix were run again on it.
 
 | Suite | Result |
@@ -136,6 +159,41 @@ All with a fake model. Except for the last row, the recap tests use a fake trans
 ## Merge notes
 
 1. **T045.** Take T045's `transcript_contract.go` whole; this branch holds only a few of its declarations. In `New`, set `s.opts.Transcripts = transcriptStore{}` when it is nil.
-2. **Adapter.** Add the file `meeting_recap_transcripts.go` kept with the task report. It connects the change hook and gives `transcriptStore` the one method it lacks, `Participants`. Its test checks that this agrees with T045's own reader rule.
+2. **Adapter.** Add this as `backend/platform/meeting_recap_transcripts.go`. It connects the change hook and gives `transcriptStore` the one method it lacks, `Participants`.
+
+   ```go
+   package platform
+
+   import "gorm.io/gorm"
+
+   // Meeting recaps (T046) on the transcript store (T045).
+
+   // T045 reports every change to a transcript in the same transaction. Recaps
+   // made from the changed text then end.
+   func init() { transcriptSourceChanged = recapTranscriptHook(transcriptStore{}) }
+
+   // Participants lists everyone captionReaderSQL admits for their own part:
+   // who started the captions, the host (the meeting's organizer, else the
+   // caller), and who consented and really was in the call. Like that rule it
+   // leaves room access to the caller, and gives the room sequence the
+   // transcript belongs to. TestTranscriptParticipantsMatchTheReaderRule keeps
+   // the two in step.
+   func (transcriptStore) Participants(tx *gorm.DB, companyID, transcriptID string) ([]string, int64, error) {
+   	var session ConnectCaptionSession
+   	if e := tx.Limit(1).Find(&session, "company_id=? AND id=?", companyID, transcriptID).Error; e != nil || session.ID == "" {
+   		return nil, 0, e
+   	}
+   	var ids []string
+   	e := tx.Raw(`SELECT s.requested_by FROM connect_caption_sessions s WHERE s.id=?
+   		UNION SELECT COALESCE(
+   			(SELECT m.organizer_id FROM connect_meeting_occurrences o JOIN connect_meetings m ON m.company_id=o.company_id AND m.id=o.meeting_id
+   			 WHERE o.company_id=? AND o.call_id=? ORDER BY o.start_at DESC, o.id LIMIT 1),
+   			(SELECT c.created_by FROM communication_calls c WHERE c.id=?), '')
+   		UNION SELECT c.user_id FROM connect_caption_consents c WHERE c.session_id=? AND c.decision='granted'
+   			AND EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.company_id=? AND g.call_id=? AND g.user_id=c.user_id AND g.joined_at IS NOT NULL)`,
+   		session.ID, companyID, session.CallID, session.CallID, session.ID, companyID, session.CallID).Scan(&ids).Error
+   	return ids, session.HistorySequence, e
+   }
+   ```
 3. **T036 and T044.** A past occurrence, or an entry of the admins' company recordings list, can open the same dialog or sheet with its `callId`. The second is the way in for an admin who is not in the room; until then the admin read exists only in the API.
 4. **Migration.** 101 leaves a gap until the controller renumbers. `online.go` and the two mirror tests name the number.
