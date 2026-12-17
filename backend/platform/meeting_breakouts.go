@@ -116,19 +116,19 @@ type ConnectBreakoutRoom struct {
 func (ConnectBreakoutRoom) TableName() string { return "connect_breakout_rooms" }
 
 type ConnectBreakoutAssignment struct {
-	OccurrenceID  string    `gorm:"primaryKey;size:80"`
-	PrincipalID   string    `gorm:"primaryKey;size:80"`
-	PrincipalKind string    `gorm:"size:8;not null;check:connect_breakout_assignments_kind_check,principal_kind IN ('member','guest')"`
-	CompanyID     string    `gorm:"size:80;not null"`
-	SetID         string    `gorm:"size:80;not null;index:connect_breakout_assignments_room,priority:1"`
-	RoomID        string    `gorm:"size:80;not null;default:'';index:connect_breakout_assignments_room,priority:2"`
+	OccurrenceID  string `gorm:"primaryKey;size:80"`
+	PrincipalID   string `gorm:"primaryKey;size:80"`
+	PrincipalKind string `gorm:"size:8;not null;check:connect_breakout_assignments_kind_check,principal_kind IN ('member','guest')"`
+	CompanyID     string `gorm:"size:80;not null"`
+	SetID         string `gorm:"size:80;not null;index:connect_breakout_assignments_room,priority:1"`
+	RoomID        string `gorm:"size:80;not null;default:'';index:connect_breakout_assignments_room,priority:2"`
 	// MemberEpoch is the room membership the member was placed under: someone
 	// who left the conversation and came back has to be placed again.
 	MemberEpoch int64     `gorm:"not null;default:0"`
-	InRoom        bool      `gorm:"not null;default:false;check:connect_breakout_assignments_place_check,NOT in_room OR room_id <> ''"`
-	Generation    int64     `gorm:"not null;check:connect_breakout_assignments_generation_check,generation >= 1"`
-	AssignedBy    string    `gorm:"size:80;not null"`
-	UpdatedAt     time.Time `gorm:"not null"`
+	InRoom      bool      `gorm:"not null;default:false;check:connect_breakout_assignments_place_check,NOT in_room OR room_id <> ''"`
+	Generation  int64     `gorm:"not null;check:connect_breakout_assignments_generation_check,generation >= 1"`
+	AssignedBy  string    `gorm:"size:80;not null"`
+	UpdatedAt   time.Time `gorm:"not null"`
 }
 
 func (ConnectBreakoutAssignment) TableName() string { return "connect_breakout_assignments" }

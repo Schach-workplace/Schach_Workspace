@@ -1402,8 +1402,8 @@ type guestMatrixFixture struct {
 	claims      liveKitClaims
 	transitions time.Time
 	latency     time.Duration
-	// T042: the fixture whose guest is in a breakout room.
-	inBreakout              *guestMatrixFixture
+	// T042: the same transition for a guest in a breakout room.
+	breakout                string
 	breakoutRoom, otherRoom string
 	breakoutGeneration      int64
 }
@@ -1465,7 +1465,7 @@ func (f *guestMatrixFixture) probe(name string) string {
 		st, _, _ := guestReq(f.t, f.s, "POST", "/api/meeting-guest/redeem", map[string]any{"token": f.token, "displayName": "Second"}, nil)
 		return verdict(st == 200)
 	case "guest_breakout":
-		return f.inBreakout.breakoutVerdict()
+		return f.breakout
 	case "member_routes":
 		root := "/api/companies/" + f.cid
 		for _, path := range []string{root + "/workspace", root + "/bootstrap", root + "/tasks", root + "/expenses", root + "/finance/events", root + "/reports/tasks/summary",
@@ -1498,7 +1498,7 @@ func (f *guestMatrixFixture) breakoutVerdict() string {
 
 // openBreakout puts the guest and Alice in a breakout room. The guest's
 // main-call grant ends with the move, so guest_breakout runs on a fixture of
-// its own (inBreakout), next to the one the main-call columns probe.
+// its own (the row's breakout_room subtest).
 func (f *guestMatrixFixture) openBreakout() {
 	f.t.Helper()
 	base := f.root + "/meetings/" + f.meeting + "/occurrences/" + f.occurrence + "/breakouts"
@@ -1592,12 +1592,12 @@ func TestRevocationMatrixGuest(t *testing.T) {
 			f := newGuestMatrixFixture(t)
 			f.transitions = time.Now()
 			tr.apply(f)
-			// T042: the same transition with the guest in a breakout room.
-			b := newGuestMatrixFixture(t)
-			b.openBreakout()
-			b.transitions = time.Now()
-			tr.apply(b)
-			f.inBreakout = b
+			t.Run("breakout_room", func(t *testing.T) { // T042
+				b := newGuestMatrixFixture(t)
+				b.openBreakout()
+				tr.apply(b)
+				f.breakout = b.breakoutVerdict()
+			})
 			table.WriteString("| guest / " + tr.name + " |")
 			for _, name := range guestMatrixSurfaces {
 				got, want := f.probe(name), verdict(in(name, tr.allows...))
