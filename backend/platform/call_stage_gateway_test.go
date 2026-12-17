@@ -183,20 +183,17 @@ func TestStagePromotionBeforeTheFirstConnect(t *testing.T) {
 func TestCallGatewayComparesPublishSources(t *testing.T) {
 	f := newGatewayFixture(t)
 	_, speaker := f.token(t, f.aliceC, f.aliceD)
-	h := newHuddleFixture(t, "group")
-	plain, _ := h.mustStart(t, h.aliceC)
-	h.join(t, plain, h.aliceC, h.aliceD)
-	token := financeOK(t, h.s, "POST", h.root+"/calls/"+plain+"/token", map[string]any{"deviceId": h.aliceD, "lifecycleReports": true}, h.aliceC)["token"].(string)
+	group := newConversation(t, f.s, f.aliceC, f.cid, []string{f.alice, f.bob}, "group")
+	plain := financeOK(t, f.s, "POST", f.root+"/conversations/"+group+"/calls", map[string]any{"kind": "audio", "retryKey": "plain"}, f.aliceC)["id"].(string)
+	token := financeOK(t, f.s, "POST", f.root+"/calls/"+plain+"/token", map[string]any{"deviceId": f.aliceD, "lifecycleReports": true}, f.aliceC)["token"].(string)
 	ordinary, e := parseCallToken(token, testLiveKitSecret, testLiveKitKey)
 	if e != nil {
 		t.Fatal(e)
 	}
 	for name, c := range map[string]struct {
-		s      *Server
-		cid    string
 		call   string
 		claims liveKitClaims
-	}{"stage speaker": {f.s, f.cid, f.call, speaker}, "ordinary call": {h.s, h.cid, plain, ordinary}} {
+	}{"stage speaker": {f.call, speaker}, "ordinary call": {plain, ordinary}} {
 		t.Run(name, func(t *testing.T) {
 			with := func(change func(map[string]any)) error {
 				claims := c.claims
@@ -205,7 +202,7 @@ func TestCallGatewayComparesPublishSources(t *testing.T) {
 					claims.Video[k] = v
 				}
 				change(claims.Video)
-				return c.s.authorizeCallGrant(t.Context(), claims, c.cid, c.call, true)
+				return f.s.authorizeCallGrant(t.Context(), claims, f.cid, c.call, true)
 			}
 			if e := with(func(map[string]any) {}); e != nil {
 				t.Fatalf("the issued token is refused: %v", e)
