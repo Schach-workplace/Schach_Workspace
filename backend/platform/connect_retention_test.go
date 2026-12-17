@@ -389,7 +389,7 @@ func TestRetentionHoldsKeepContentUntilConfirmedRelease(t *testing.T) {
 	}
 	// The decision is taken again under the room lock: a purge picked before
 	// the hold does nothing.
-	if purged, e := f.s.purgeRetentionItem(t.Context(), messageRetentionSource(), retentionItem{a, f.cid, held}, time.Now()); e != nil || purged {
+	if purged, e := f.s.purgeRetentionItem(t.Context(), messageRetentionSource(), retentionItem{ID: a, CompanyID: f.cid, ConversationID: held}, time.Now()); e != nil || purged {
 		t.Fatal("a purge overtook the hold", purged, e)
 	}
 	// The hold also keeps the file's bytes past its own expiry stamp.

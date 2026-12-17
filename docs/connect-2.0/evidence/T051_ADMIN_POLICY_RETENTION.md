@@ -4,7 +4,7 @@ Scope: T051.01 (policy dashboard, role governance, guest expiry), T051.02 (reten
 
 Results come from automated tests on one developer machine (Docker `golang:1.26` with SQLite, a disposable PostgreSQL 18 container, vitest under happy-dom). **Legal and compliance sign-off on the retention periods, holds and redaction rules is Pending.** Nothing here claims it. Lab items are listed at the end.
 
-T037, T040, T044, T048 and T049 are not on this base. Guest links, meeting chat, recordings and board exports are therefore **not** connected yet: the seams below are built and tested with the content types on this base and one synthetic recording table. The merge section lists the exact change for each.
+T037, T040, T044, T048 and T049 are not on this base. Guest links, meeting chat, recordings and board exports are therefore **not** connected yet: the seams below are built and tested with the content types on this base and one synthetic recording table. The [merge notes](T051_MERGE_NOTES.md) list the exact change for each.
 
 ## Policy model
 
