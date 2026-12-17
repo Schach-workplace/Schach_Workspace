@@ -9,6 +9,7 @@
 // guest waits in the lobby until the organizer admits it, and only then may
 // it ask for a call grant.
 
+import { breakoutErrorText, parseGuestBreakout, type BreakoutPlace, type GuestBreakout } from "./breakouts";
 import { parseGuestModeration, type GuestModeration } from "./meetingModeration";
 
 export type GuestState = "waiting" | "admitted" | "removed" | "left" | "ended";
@@ -73,6 +74,8 @@ export interface GuestSession {
   pollAfterMs: number;
   /** T039: the guest's own moderation state (absent from older servers). */
   moderation?: GuestModeration;
+  /** T042: where an admitted guest is (absent from older servers). */
+  breakout?: GuestBreakout;
 }
 
 export interface GuestCallConnection {
@@ -80,6 +83,8 @@ export interface GuestCallConnection {
   url: string;
   expiresAt: string;
   call: { id: string; kind: "audio" | "video"; state: string; version: number };
+  /** T042: the place this connection is for. */
+  place?: BreakoutPlace | null;
   /** T039: what the token may publish (absent from older servers). */
   publishSources?: string[];
 }
@@ -218,7 +223,7 @@ export function guestErrorText(code: string | undefined, fallback: string): stri
     case "guest_not_active":
       return "This guest already left or was removed.";
     default:
-      return fallback;
+      return code?.startsWith("breakout") ? breakoutErrorText(code, fallback) : fallback;
   }
 }
 
@@ -302,6 +307,7 @@ export function parseGuestSession(raw: unknown): GuestSession | null {
     },
     pollAfterMs: poll >= 1000 && poll <= 60000 ? poll : GUEST_LOBBY_POLL_MS,
     ...(v.moderation && typeof v.moderation === "object" ? { moderation: parseGuestModeration(v.moderation) } : {}),
+    ...(v.breakout && typeof v.breakout === "object" ? { breakout: parseGuestBreakout(v.breakout) } : {}),
   };
 }
 

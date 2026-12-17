@@ -415,6 +415,12 @@ func finishCall(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, 
 			return false, e
 		}
 	}
+	// T042: a call's breakout rooms close with it (every end of a call comes
+	// through here). A path with a person or a more precise reason closes them
+	// first; closing is idempotent.
+	if e := closeBreakoutsForCall(tx, call.CompanyID, call.ID, breakoutReasonCallEnded, breakoutSystemActor, now); e != nil {
+		return false, e
+	}
 	kind := "call_ended"
 	if phase == callPhaseMissed {
 		kind = "call_missed"
@@ -467,6 +473,15 @@ func settleCallPhase(tx *gorm.DB, scope *conversationScope, call *CommunicationC
 		if meeting {
 			if guests, e = meetingGuestsInCall(tx, call.ID); e != nil {
 				return "", e
+			}
+			// T042: everyone may be in the call's breakout rooms, which
+			// leaves the main room empty. The call goes on; the occupancy
+			// reconciliation (RunCallOccupancy, breakoutOccupancy) ends it
+			// once the provider has nobody in any of its rooms.
+			if guests == 0 {
+				if guests, e = breakoutPeopleInRooms(tx, call.CompanyID, call.ID); e != nil {
+					return "", e
+				}
 			}
 		}
 		phase, reason := callPhaseEnded, "last_leave"

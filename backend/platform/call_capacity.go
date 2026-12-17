@@ -185,10 +185,12 @@ func (s *Server) callSeatsTaken(tx *gorm.DB, call CommunicationCall, seat callSe
 		return 0, false, e
 	}
 	taken := 0
+	members := map[string]bool{}
 	for _, p := range rows {
 		if !participantHoldsSeat(p, now) || !s.callSeatCapped(call, callSeat{UserID: p.UserID}, speakers) {
 			continue
 		}
+		members[p.UserID] = true
 		if seat.UserID != "" && p.UserID == seat.UserID {
 			held = true
 			continue
@@ -206,6 +208,27 @@ func (s *Server) callSeatsTaken(tx *gorm.DB, call CommunicationCall, seat callSe
 		}
 		guests[g.GuestID] = true
 		if seat.GuestID != "" && g.GuestID == seat.GuestID {
+			held = true
+			continue
+		}
+		taken++
+	}
+	// T042: someone in a breakout room of the call, or on the way back from
+	// one, holds their seat there; a person is counted once.
+	places, e := breakoutSeats(tx, call, now)
+	if e != nil {
+		return 0, false, e
+	}
+	for _, place := range places {
+		id := place.PrincipalID
+		self := callSeat{UserID: id}
+		if place.PrincipalKind == principalGuest {
+			self = callSeat{GuestID: id}
+		}
+		if members[id] || guests[id] || !s.callSeatCapped(call, self, speakers) {
+			continue
+		}
+		if (seat.UserID != "" && seat.UserID == id) || (seat.GuestID != "" && seat.GuestID == id) {
 			held = true
 			continue
 		}

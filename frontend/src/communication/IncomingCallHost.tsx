@@ -9,6 +9,7 @@ import { communicationRequest } from './api';
 import { acquireRealtime } from './realtime';
 import { callMovedSource } from './callMoved';
 import type { CallConnection, CallReport, CallSummary } from './CallRoom';
+import { joinCall, type CompanyRequest, type PlacedConnection } from './joinCall';
 import { useWebCallActive } from './callPresence';
 import { startRingtone } from './ringtone';
 import { registerWebDevice } from './webDevice';
@@ -17,7 +18,7 @@ import { LOBBY_ANSWER_CODES } from '../../../shared/communication/meetingLobby';
 import '../styles/connect-dialogs.css';
 
 // The host is part of the shell; the media stack loads only once answered.
-const CallRoom = lazy(() => import('./CallRoom'));
+const CallRoom = lazy(() => import('./MeetingCallRoom'));
 
 interface Invitation extends CallSummary {
   conversationId: string;
@@ -58,7 +59,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ callId: string; message: string }>();
   const [announcement, setAnnouncement] = useState('');
-  const [connection, setConnection] = useState<{ value: CallConnection; name: string }>();
+  const [connection, setConnection] = useState<{ value: PlacedConnection; name: string }>();
   const inCall = useWebCallActive();
   const handled = useRef(new Set<string>());
   const acting = useRef(false);
@@ -187,6 +188,8 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     return startRingtone();
   }, [ringingId]);
 
+  const request: CompanyRequest = (path, body, method = body === undefined ? 'GET' : 'POST') => communicationRequest(company, path, { method, body });
+
   function settle(invitation: Invitation, message: string) {
     handled.current.add(invitation.id);
     setInvitations((current) => current.filter((call) => call.id !== invitation.id));
@@ -211,11 +214,9 @@ export default function IncomingCallHost({ company, userId }: { company: string;
           method: 'POST',
           body: { deviceId, lifecycleReports: true },
         });
-        const value = await communicationRequest<CallConnection>(
-          company,
-          `/calls/${encodeURIComponent(invitation.id)}/token`,
-          { method: 'POST', body: { deviceId, lifecycleReports: true } },
-        );
+        // T042: in a meeting, where the server has the person (the main room
+        // or a breakout room).
+        const value = await joinCall(request, userId, invitation.id, () => alive.current, { lifecycleReports: true });
         if (!alive.current) return;
         handled.current.add(invitation.id);
         setInvitations((current) => current.filter((call) => call.id !== invitation.id));
@@ -268,14 +269,16 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         <Suspense fallback={<p className="sr-only">Connecting to the call…</p>}>
           <CallRoom
             connection={connection.value}
+            request={request}
+            company={company}
             name={connection.name}
             userId={userId}
             onClose={() => setConnection(undefined)}
             report={reportCall}
             moved={callMovedSource(company, userId)}
-            company={company}
             // T039: a fresh token for this device when the server refuses the
             // one in use (a host restricted the person after it was issued).
+            // In a meeting, MeetingCallRoom asks for wherever the person is.
             rejoin={() =>
               communicationRequest<CallConnection>(company, `/calls/${encodeURIComponent(connection.value.call.id)}/token`, {
                 method: 'POST',
@@ -292,6 +295,8 @@ export default function IncomingCallHost({ company, userId }: { company: string;
                 body,
               })
             }
+            onRefused={(e) => setAnnouncement(e instanceof Error ? e.message : 'The call could not be joined again.')}
+            joinBody={{ lifecycleReports: true }}
             endCall={(call) =>
               communicationRequest(company, `/calls/${encodeURIComponent(call.id)}/end`, {
                 method: 'POST',

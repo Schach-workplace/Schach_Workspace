@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // T018.01: the revocation matrix. Each row applies one transition to an
@@ -207,6 +209,7 @@ type matrixFixture struct {
 	ownMeeting                  string
 	absentMeeting               string // T039: its organizer can no longer host
 	meetingGuest                string
+	breakouts                   matrixBreakouts // T042
 	v2, v1                      *v2Client
 	afterSeq                    int64
 	// T027: a room outside every transition where the actor posts, the
@@ -237,6 +240,69 @@ type matrixFixture struct {
 	// an open webinar (call_stage_matrix_test.go).
 	stage       string
 	stageClaims liveKitClaims
+}
+
+// matrixToken signs claims again, for another provider identity when given.
+func matrixToken(t *testing.T, claims liveKitClaims, subject string) string {
+	t.Helper()
+	if subject != "" {
+		claims.Subject = subject
+	}
+	token, e := signCallToken(claims, testLiveKitSecret)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return token
+}
+
+// matrixBreakouts is the T042 meeting with open rooms the actor is in.
+type matrixBreakouts struct {
+	base, occurrence, room, call string
+	generation             int64
+	claims                 liveKitClaims
+}
+
+// openMatrixBreakouts gives the poster a third meeting with a running call,
+// the actor its co-host, and opens one breakout room with the actor in it.
+func (f *matrixFixture) openMatrixBreakouts() {
+	f.t.Helper()
+	root := "/api/companies/" + f.cid
+	m := financeOK(f.t, f.s, "POST", root+"/meetings", map[string]any{"conversationId": f.target, "retryKey": "matrix-breakouts", "title": "Matrix workshop", "kind": "one_time",
+		"timeZone": "UTC", "localStart": time.Now().UTC().Add(4 * time.Hour).Format(wallTimeLayout), "durationMinutes": 30, "inviteeIds": []string{f.actor}}, f.posterC)
+	id := m["id"].(string)
+	x := &f.breakouts
+	x.occurrence = asList(m["occurrences"])[0].(map[string]any)["id"].(string)
+	x.base = root + "/meetings/" + id + "/occurrences/" + x.occurrence + "/breakouts"
+	financeOK(f.t, f.s, "POST", strings.TrimSuffix(x.base, "breakouts")+"moderation", map[string]any{"action": "promote_cohost", "targetKind": "member", "targetId": f.actor}, f.posterC)
+	// Its call starts hours early, so the row is written directly.
+	poster := f.owner
+	if f.target == f.dm {
+		poster = f.peer
+	}
+	call := CommunicationCall{ID: newID("call"), CompanyID: f.cid, ConversationID: f.target, CreatedBy: poster, RetryKey: "matrix-breakouts", Kind: "audio", Room: newID("room"), State: "active", Version: 1, CreatedAt: nowString()}
+	if e := f.s.db.Create(&call).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	if e := f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", x.occurrence).Update("call_id", call.ID).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	x.call = call.ID
+	// T038 (integration): the call is the meeting's through the lobby binding.
+	now := time.Now().UTC()
+	if e := f.s.db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "occurrence_id"}}, DoUpdates: clause.Assignments(map[string]any{"call_id": call.ID, "bound_at": now})}).
+		Create(&ConnectMeetingLobby{OccurrenceID: x.occurrence, CompanyID: f.cid, MeetingID: id, ConversationID: f.target, CallID: call.ID, BoundAt: &now, Version: 1, UpdatedAt: now}).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	financeOK(f.t, f.s, "POST", x.base, map[string]any{"expectedVersion": 0, "rooms": []map[string]any{{"name": "Matrix room", "people": []map[string]any{{"kind": "member", "id": f.actor}}}}}, f.posterC)
+	financeOK(f.t, f.s, "POST", x.base+"/open", map[string]any{"expectedVersion": 1}, f.posterC)
+	me := financeOK(f.t, f.s, "GET", x.base, nil, f.actorC)["me"].(map[string]any)
+	x.room, x.generation = me["roomId"].(string), num(me["generation"])
+	token := financeOK(f.t, f.s, "POST", x.base+"/token", map[string]any{"deviceId": f.device, "roomId": x.room, "generation": x.generation}, f.actorC)["token"].(string)
+	claims, e := parseCallToken(token, testLiveKitSecret, testLiveKitKey)
+	if e != nil {
+		f.t.Fatal(e)
+	}
+	x.claims = claims
 }
 
 const matrixWord = "zirconledger"
@@ -426,6 +492,7 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		t.Fatal(e)
 	}
 	f.openStage()
+	f.openMatrixBreakouts()
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -1042,6 +1109,45 @@ var matrixSurfaces = []matrixSurface{
 			f.t.Errorf("takeover answered %v", b)
 		}
 		return statusVerdict(st, st == 200)
+	}},
+	// T042: breakout rooms are open in a third meeting; the actor is its
+	// co-host and in one of them. The state is read like the meeting.
+	{"breakout_read", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", f.breakouts.base, nil, f.actorC)
+		return statusVerdict(st, st == 200 && b["occurrenceId"] == f.breakouts.occurrence && b["state"] == "open")
+	}},
+	// T042: the co-host manages the rooms (cancelling a countdown that does
+	// not run changes nothing).
+	{"breakout_manage", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "POST", f.breakouts.base+"/close", map[string]any{"generation": 1, "cancel": true}, f.actorC)
+		return statusVerdict(st, st == 200)
+	}},
+	// T042: the breakout grant issued before the transition, at its
+	// transport's authorization; for a deny the provider was told to remove it.
+	{"breakout_grant", func(f *matrixFixture) string {
+		e := f.s.withAuthorizedBreakoutGrant(f.t.Context(), f.breakouts.claims, f.cid, f.breakouts.room, false, nil)
+		if e == nil {
+			return probeAllow
+		}
+		var refused *apiError
+		if !errors.As(e, &refused) {
+			return "error " + e.Error()
+		}
+		if _, e := f.s.revokeBreakoutGrants(f.t.Context(), time.Now().UTC()); e != nil {
+			f.t.Fatal(e)
+		}
+		if _, e := f.s.RunCallCleanup(f.t.Context()); e != nil {
+			f.t.Fatal(e)
+		}
+		if _, removed := f.lk.removedAt(f.breakouts.claims.Subject); !removed {
+			f.t.Errorf("breakout grant denied but never removed at the provider")
+		}
+		return statusVerdict(refused.Status, false)
+	}},
+	// T042: a new grant for the actor's breakout room.
+	{"breakout_token", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "POST", f.breakouts.base+"/token", map[string]any{"deviceId": f.device, "roomId": f.breakouts.room, "generation": f.breakouts.generation}, f.actorC)
+		return statusVerdict(st, st == 200 && b["token"] != nil)
 	}},
 	// T039: a moderation notice for the actor reaches their v2 socket as a
 	// "moderation" frame only while they can read the meeting's room.
@@ -1760,6 +1866,7 @@ var t027Mirrors = map[string][]string{
 // It must deny in every row, so everySurface leaves it out.
 var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) string {
 	root, other := "/api/companies/"+f.cid, "/api/companies/"+f.otherCID
+	breakouts := strings.TrimPrefix(f.breakouts.base, root)
 	moderation := "/meetings/" + f.meeting + "/occurrences/" + f.meetingOccurrence + "/moderation"
 	probes := []struct{ method, path string }{
 		// T039: the moderation surfaces under both company paths.
@@ -1769,6 +1876,25 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"GET", other + moderation},
 		{"POST", other + moderation},
 		{"POST", other + "/meetings/" + f.meeting + "/organizer"},
+		// T042: the breakout surfaces under both company paths.
+		{"GET", root + breakouts},
+		{"POST", root + breakouts},
+		{"POST", root + breakouts + "/assign"},
+		{"POST", root + breakouts + "/open"},
+		{"POST", root + breakouts + "/move"},
+		{"POST", root + breakouts + "/announce"},
+		{"POST", root + breakouts + "/close"},
+		{"POST", root + breakouts + "/return"},
+		{"POST", root + breakouts + "/token"},
+		{"GET", other + "/breakouts/" + f.breakouts.room + "/transport/rtc?access_token=" + matrixToken(f.t, f.breakouts.claims, "eve")},
+		{"GET", other + "/breakouts/" + f.breakouts.room + "/transport/rtc?access_token=" + matrixToken(f.t, f.breakouts.claims, "")},
+		{"GET", other + breakouts},
+		{"POST", other + breakouts},
+		{"POST", other + breakouts + "/open"},
+		{"POST", other + breakouts + "/close"},
+		{"POST", other + breakouts + "/token"},
+		// The place read by call (integration): uniform 404 across tenants.
+		{"GET", other + "/calls/" + f.breakouts.call + "/breakouts"},
 		{"GET", root + "/conversations/" + f.target + "/messages"},
 		{"POST", root + "/conversations/" + f.target + "/join"},
 		{"POST", root + "/conversations/" + f.target + "/leave"},
@@ -1839,7 +1965,10 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"DELETE", root + "/connect/v2/automation/webhooks/whe_any"},
 		{"DELETE", root + "/connect/v2/calendar"},
 	}
-	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}, "/ops": map[string]any{"clientOpId": "eve", "ops": []any{map[string]any{"op": "set", "id": "eve", "kind": "rect", "baseVersion": 0}}}, "/exports": map[string]any{"format": "json"}, "/tabs": map[string]any{"kind": "task", "targetId": f.workTask}, f.flowID: map[string]any{"status": "paused"}, f.flowAccount: map[string]any{"status": "disabled"},
+	token := map[string]any{"deviceId": f.eveDevice, "roomId": f.breakouts.room, "generation": f.breakouts.generation}
+	bodies := map[string]any{"/breakouts": map[string]any{"expectedVersion": 2, "rooms": []map[string]any{{"name": "Eve"}}}, "/breakouts/open": map[string]any{"expectedVersion": 2}, "/breakouts/close": map[string]any{"generation": 1}, "/breakouts/token": token,
+		"/breakouts/move": map[string]any{"kind": "member", "id": f.actor, "roomId": "", "generation": f.breakouts.generation}, "/breakouts/announce": map[string]any{"generation": 1, "retryKey": "eve", "text": "Hello"},
+		"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}, "/ops": map[string]any{"clientOpId": "eve", "ops": []any{map[string]any{"op": "set", "id": "eve", "kind": "rect", "baseVersion": 0}}}, "/exports": map[string]any{"format": "json"}, "/tabs": map[string]any{"kind": "task", "targetId": f.workTask}, f.flowID: map[string]any{"status": "paused"}, f.flowAccount: map[string]any{"status": "disabled"},
 		"/moderation": map[string]any{"action": "lock", "locked": true}, "/organizer": map[string]any{"userId": f.eve, "expectedVersion": 1}}
 	for _, p := range probes {
 		var body any = map[string]any{}
@@ -2318,6 +2447,15 @@ func TestRevocationMatrix(t *testing.T) {
 				}
 				allowed["webinar_read"] = allowed["receipts"]
 				allowed["stage_host"] = false
+				// T042: the state is read like the meeting and managed by a
+				// co-host; a breakout grant lives and dies with a main-call
+				// grant. A new one also needs the place the host gave: it
+				// ends with the room membership, and an archive empties the
+				// rooms in its commit.
+				allowed["breakout_read"] = allowed["meeting_read"]
+				allowed["breakout_manage"] = allowed["meeting_moderate"]
+				allowed["breakout_grant"] = allowed["call_grant"]
+				allowed["breakout_token"] = allowed["call_join"] && !matrixNewMembership[transition.name] && transition.name != "unarchive"
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
@@ -2440,6 +2578,9 @@ func (f *matrixFixture) participantReport(surface string, body map[string]any) s
 //     provider removal reached the fake LiveKit (latency recorded);
 //   - guest_redeem: the link's remaining use;
 //   - guest_live (T040): the meeting chat, a raised hand and a reaction;
+//   - guest_breakout (T042): the host opens a room and puts the guest in it
+//     with a member; the guest asks for that room's grant, and a grant it got
+//     is refused again for another room;
 //   - member_routes: a guest credential against company data (projects,
 //     tasks, people, finance, reports, conversations, search, notifications,
 //     realtime). It must deny in every row; the full route sweep is
@@ -2456,9 +2597,13 @@ type guestMatrixFixture struct {
 	claims      liveKitClaims
 	transitions time.Time
 	latency     time.Duration
+	// T042: the same transition for a guest in a breakout room.
+	breakout                string
+	breakoutRoom, otherRoom string
+	breakoutGeneration      int64
 }
 
-var guestMatrixSurfaces = []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem", "guest_live", "member_routes"}
+var guestMatrixSurfaces = []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem", "guest_live", "guest_breakout", "member_routes"}
 
 func newGuestMatrixFixture(t *testing.T) *guestMatrixFixture {
 	t.Helper()
@@ -2529,6 +2674,8 @@ func (f *guestMatrixFixture) probe(name string) string {
 			f.t.Errorf("guest_live disagrees: chat=%v hand=%v reaction=%v read=%v", chat, hand, reaction, read)
 		}
 		return verdict(chat && hand && reaction && read)
+	case "guest_breakout":
+		return f.breakout
 	case "member_routes":
 		root := "/api/companies/" + f.cid
 		for _, path := range []string{root + "/workspace", root + "/bootstrap", root + "/tasks", root + "/expenses", root + "/finance/events", root + "/reports/tasks/summary",
@@ -2546,9 +2693,42 @@ func (f *guestMatrixFixture) probe(name string) string {
 	return ""
 }
 
+// breakoutVerdict: the room was opened before the transition (openBreakout).
+func (f *guestMatrixFixture) breakoutVerdict() string {
+	ask := func(room string) int {
+		st, _, _ := guestReq(f.t, f.s, "POST", "/api/meeting-guest/breakouts/token", map[string]any{"roomId": room, "generation": f.breakoutGeneration}, f.guestC)
+		return st
+	}
+	if st := ask(f.otherRoom); st == 200 {
+		f.t.Error("guest got a grant for a room it was not put in")
+		return probeAllow
+	}
+	st := ask(f.breakoutRoom)
+	return statusVerdict(st, st == 200)
+}
+
+// openBreakout puts the guest and Alice in a breakout room. The guest's
+// main-call grant ends with the move, so guest_breakout runs on a fixture of
+// its own (the row's breakout_room subtest).
+func (f *guestMatrixFixture) openBreakout() {
+	f.t.Helper()
+	base := f.root + "/meetings/" + f.meeting + "/occurrences/" + f.occurrence + "/breakouts"
+	people := []map[string]any{{"kind": "member", "id": f.alice}, {"kind": "guest", "id": f.guestID}}
+	out := financeOK(f.t, f.s, "POST", base, map[string]any{"expectedVersion": 0, "rooms": []map[string]any{{"name": "With Alice", "people": people}, {"name": "Other"}}}, f.ownerC)
+	rooms := asList(out["breakouts"].(map[string]any)["rooms"])
+	f.breakoutRoom, f.otherRoom = rooms[0].(map[string]any)["id"].(string), rooms[1].(map[string]any)["id"].(string)
+	f.s.db.Model(&ConnectMeetingGuestGrant{}).Where("guest_id=?", f.guestID).Update("breakouts", true)
+	financeOK(f.t, f.s, "POST", base+"/open", map[string]any{"expectedVersion": 1}, f.ownerC)
+	var place ConnectBreakoutAssignment
+	if e := f.s.db.First(&place, "principal_id=?", f.guestID).Error; e != nil || !place.InRoom {
+		f.t.Fatalf("guest not moved: %+v %v", place, e)
+	}
+	f.breakoutGeneration = place.Generation
+}
+
 func TestRevocationMatrixGuest(t *testing.T) {
-	all := []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem", "guest_live"}
-	held := []string{"guest_session", "guest_call_token", "guest_rtc", "guest_live"}
+	all := []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem", "guest_live", "guest_breakout"}
+	held := []string{"guest_session", "guest_call_token", "guest_rtc", "guest_live", "guest_breakout"}
 	transitions := []struct {
 		name   string
 		apply  func(f *guestMatrixFixture)
@@ -2604,7 +2784,11 @@ func TestRevocationMatrixGuest(t *testing.T) {
 			if _, e := f.s.RunMeetingGuestPresence(f.t.Context(), now); e != nil {
 				f.t.Fatal(e)
 			}
-			if n, e := f.s.RunMeetingGuestPresence(f.t.Context(), now.Add(guestAloneWindow+guestPresenceInterval)); e != nil || n != 1 {
+			evicted := 1
+			if f.breakoutRoom != "" {
+				evicted = 0 // T042: this guest has no main-call grant.
+			}
+			if n, e := f.s.RunMeetingGuestPresence(f.t.Context(), now.Add(guestAloneWindow+guestPresenceInterval)); e != nil || n != evicted {
 				f.t.Fatalf("presence job: %d %v", n, e)
 			}
 		}, []string{"guest_session", "guest_redeem", "guest_live"}},
@@ -2617,7 +2801,15 @@ func TestRevocationMatrixGuest(t *testing.T) {
 	table.WriteString("---|\n")
 	for _, tr := range transitions {
 		t.Run(tr.name, func(t *testing.T) {
+			breakout := ""
+			t.Run("breakout_room", func(t *testing.T) { // T042
+				b := newGuestMatrixFixture(t)
+				b.openBreakout()
+				tr.apply(b)
+				breakout = b.breakoutVerdict()
+			})
 			f := newGuestMatrixFixture(t)
+			f.breakout = breakout
 			f.transitions = time.Now()
 			tr.apply(f)
 			table.WriteString("| guest / " + tr.name + " |")

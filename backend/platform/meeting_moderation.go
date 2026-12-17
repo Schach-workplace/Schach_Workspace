@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -648,6 +649,10 @@ func endMeetingCallLocked(tx *gorm.DB, a *conversationScope, call CommunicationC
 	if call.ID == "" || !meetingCallLive(call) {
 		return "", nil
 	}
+	// T042: its breakout rooms close first, with the reason and the person.
+	if e := closeBreakoutsForCall(tx, a.CompanyID, call.ID, breakoutReasonMeetingEnded, a.UserID, now); e != nil {
+		return "", e
+	}
 	if _, e := finishCall(tx, a, &call, callPhaseEnded, "ended_for_everyone", "server", now); e != nil {
 		return "", e
 	}
@@ -769,6 +774,18 @@ func loadModerationView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 		}
 		for _, g := range guestGrants {
 			guestIdentities[g.GuestID] = append(guestIdentities[g.GuestID], g.Identity)
+		}
+		// T042: people in a breakout room are in the call too.
+		inRooms, e := breakoutIdentities(tx, m.CompanyID, o.CallID)
+		if e != nil {
+			return v, e
+		}
+		for id, list := range inRooms {
+			if strings.HasPrefix(list[0], guestIdentityPrefix) {
+				guestIdentities[id] = append(guestIdentities[id], list...)
+			} else {
+				memberIdentities[id] = append(memberIdentities[id], list...)
+			}
 		}
 	}
 	var guests []ConnectMeetingGuest
@@ -1000,8 +1017,16 @@ func (x *moderation) apply(p ConnectMeetingParticipant) error {
 		return nil
 	}
 	identities, e := x.identities(p)
-	if e != nil || len(identities) == 0 {
+	if e != nil {
 		return e
+	}
+	// T042: someone in a breakout room has no main-room identity, and their
+	// breakout grant must hear the change all the same.
+	if len(identities) == 0 {
+		var n int64
+		if e := x.tx.Model(&ConnectBreakoutGrant{}).Where("company_id=? AND occurrence_id=? AND principal_id=? AND active=?", x.a.CompanyID, x.o.ID, p.PrincipalID, true).Count(&n).Error; e != nil || n == 0 {
+			return e
+		}
 	}
 	// The same base as the token (callPublishSources for members, the guest
 	// grant for guests), narrowed by the row just saved.
@@ -1023,7 +1048,7 @@ func (x *moderation) apply(p ConnectMeetingParticipant) error {
 			return e
 		}
 	}
-	return nil
+	return breakoutProviderOps(x.tx, x.a.CompanyID, x.o.ID, p.PrincipalID, sources, x.now) // T042
 }
 
 func (x *moderation) identities(p ConnectMeetingParticipant) ([]string, error) {
@@ -1656,6 +1681,10 @@ func (x *moderation) remove(t moderationTarget) error {
 			return e
 		}
 	}
+	// T042: out of any breakout room in the same commit.
+	if e := endBreakoutPlaces(x.tx, x.tx.Where("company_id=? AND occurrence_id=? AND principal_id=?", x.a.CompanyID, x.o.ID, t.id), x.a.UserID, x.now); e != nil {
+		return e
+	}
 	x.changed, x.event = true, true
 	if e := x.audit("participant_removed", nil, map[string]any{"targetKind": targetMember, "targetId": t.id}); e != nil {
 		return e
@@ -2071,6 +2100,9 @@ func (s *Server) guestMedia(w http.ResponseWriter, r *http.Request) error {
 					if e := enqueueProviderOp(tx, gc.Guest.CompanyID, call.ID, g.Identity, providerOpUpdate, moderatedSources(guestCallSources(call.Kind), p), now); e != nil {
 						return e
 					}
+				}
+				if e := breakoutProviderOps(tx, gc.Guest.CompanyID, gc.Occurrence.ID, gc.Guest.ID, moderatedSources(guestCallSources(call.Kind), p), now); e != nil { // T042
+					return e
 				}
 			}
 			if e := connectAudit(tx, gc.Guest.CompanyID, gc.Guest.ID, "meeting:"+gc.Meeting.ID, "connect_meeting_guest_media_restored", nil, map[string]any{"guestId": gc.Guest.ID, "action": input.Action, "occurrenceId": gc.Occurrence.ID}); e != nil {

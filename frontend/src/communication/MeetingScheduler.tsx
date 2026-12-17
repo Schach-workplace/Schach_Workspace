@@ -16,6 +16,7 @@ import { MemberMeetingLivePanel } from './MemberMeetingLivePanel';
 import { MeetingLobbyPanel } from './MeetingLobbyPanel';
 import { MeetingPrejoin } from './MeetingPrejoin';
 import type { PrejoinDevices } from '../../../shared/communication/meetingLobby';
+import { MeetingBreakouts } from './BreakoutManager';
 import { MeetingModerationPanel } from './MeetingModerationPanel';
 import {
   MEETING_REMINDER_CHOICES,
@@ -393,6 +394,7 @@ export function MeetingAgenda({
       {controlsFor && (
         <Modal open title={`People & controls · ${controlsFor.title ?? 'Meeting'}`} onClose={() => setControlsFor(null)}>
           <MeetingModerationPanel company={company} meetingId={controlsFor.meetingId} occurrenceId={controlsFor.id} userId={userId} />
+          <MeetingBreakouts company={company} meetingId={controlsFor.meetingId} occurrenceId={controlsFor.id} />
         </Modal>
       )}
     </div>

@@ -328,6 +328,10 @@ func Migrate(db *gorm.DB) error {
 	if err := migrateStageWebinar(db); err != nil {
 		return err
 	}
+	// T042: breakout rooms (migration 97).
+	if err := migrateMeetingBreakouts(db); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -500,6 +504,7 @@ func (s *Server) routes() {
 	s.meetingLiveRoutes()
 	s.meetingLobbyRoutes()
 	s.meetingModerationRoutes()
+	s.meetingBreakoutRoutes()
 	// Public liveness covers the process and database only. Calling, scanning
 	// and alert readiness is reported by the authenticated readiness endpoint.
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {

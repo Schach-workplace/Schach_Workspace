@@ -1,9 +1,10 @@
 import { Button } from '@/components/ui/button';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   LiveKitRoom,
   RoomAudioRenderer,
   ControlBar,
+  useLocalParticipant,
   useRemoteParticipants,
   useMaybeRoomContext,
 } from '@livekit/components-react';
@@ -92,6 +93,21 @@ export interface CallConnection {
   meeting?: unknown;
   /** T043: names this grant in an automatic rejoin (absent from older servers). */
   grantId?: string;
+}
+
+/** Whether the person's own microphone and camera are on (T042). */
+export interface CallMedia {
+  audio: boolean;
+  video: boolean;
+}
+
+/** Reports the person's own microphone and camera state (T042: kept across a move). */
+function LocalMedia({ onChange }: { onChange: (media: CallMedia) => void }) {
+  const { isMicrophoneEnabled: audio, isCameraEnabled: video } = useLocalParticipant();
+  useEffect(() => {
+    onChange({ audio, video });
+  }, [audio, video, onChange]);
+  return null;
 }
 
 /**
@@ -224,6 +240,11 @@ export default function CallRoom({
   onReplaced,
   stageSlots,
   stage,
+  startMedia,
+  onMedia,
+  panel,
+  following,
+  onRoomEnd,
 }: {
   connection: CallConnection;
   name: string;
@@ -257,6 +278,20 @@ export default function CallRoom({
   stage?: StageContext;
   /** T041: host controls, hands and chat on the stage of a meeting's call. */
   stageSlots?: CallStageSlots;
+  /** T042: start with this microphone and camera state (after a move). */
+  startMedia?: CallMedia;
+  /** T042: the person's own microphone and camera state, while connected. */
+  onMedia?: (media: CallMedia) => void;
+  /** T042: the breakout panel, under the call. */
+  panel?: ReactNode;
+  /** T042: a move to another room of the meeting is under way: a disconnect is no news. */
+  following?: () => boolean;
+  /**
+   * T042: the last word before the call screen closes after a disconnect:
+   * true when the connection's end was a move (the meeting screen follows
+   * the person) and the screen must stay.
+   */
+  onRoomEnd?: (reason?: number) => boolean;
 }) {
   // T028: one reporter per reservation; leaving (any way) is reported once.
   // The report callback may be a new function on every parent render; the
@@ -283,7 +318,9 @@ export default function CallRoom({
   // T033: the grant the room connects with; a renewal replaces it while the
   // reservation, reporter and sequence stay the same.
   const [renewed, setRenewed] = useState<{ of: CallConnection; token: string; url: string; rtc?: unknown; publish?: unknown; meeting?: unknown; grantId?: string; microphone: boolean; camera: boolean } | null>(null);
-  const grant = renewed?.of === connection ? renewed : { ...connection, microphone: true, camera: false };
+  // T042: after a move the person starts with the microphone and camera as
+  // they had them (a move never unmutes anyone).
+  const grant = renewed?.of === connection ? renewed : { ...connection, microphone: startMedia?.audio ?? true, camera: startMedia?.video ?? false };
   // T039: one moderated list (the server narrows both the same way): what the
   // grant may publish now, and the meeting the call belongs to.
   const sources = grantPublishSources(grant);
@@ -473,6 +510,11 @@ export default function CallRoom({
       setReconnectEnd(end);
       return;
     }
+    // T042: a renewal refused because the person was moved to a breakout room.
+    if (onRoomEnd?.()) {
+      setConnected(false);
+      return;
+    }
     leave('disconnected');
     onDisconnected?.();
   };
@@ -502,6 +544,9 @@ export default function CallRoom({
     if (count > 0) setJoined(true);
   }, []);
   useEffect(() => holdWebCall(), []);
+  const reportMedia = useRef(onMedia);
+  reportMedia.current = onMedia;
+  const onLocalMedia = useCallback((next: CallMedia) => reportMedia.current?.(next), []);
   const video = connection.call.kind === 'video';
   // T034: a huddle or voice room session rings nobody and belongs to the
   // room: it never shows Ringing, and only the server's canEnd offers End.
@@ -576,6 +621,11 @@ export default function CallRoom({
         onDisconnected={(reason) => {
           // A failed join stays on screen with its explanation until Leave.
           if (failedRef.current || reconnectEndRef.current || closing.current || awaitingRef.current) return;
+          // T042: the meeting screen is moving the person to another room.
+          if (following?.()) {
+            setConnected(false);
+            return;
+          }
           // T043: on a stage the token path comes first: it re-admits a
           // lapsed seat (a new reservation) and never evicts another tab of
           // this browser (rejoinOf), which a renewal of the device would.
@@ -590,6 +640,11 @@ export default function CallRoom({
           // T039: a token the server no longer accepts: join again, before
           // leaving.
           if (tryRejoin(reason)) return;
+          // T042: the person may have been moved to another room.
+          if (onRoomEnd?.(reason)) {
+            setConnected(false);
+            return;
+          }
           leave('disconnected');
           onDisconnected?.();
         }}
@@ -613,7 +668,8 @@ export default function CallRoom({
           kind={connection.call.kind}
           // T039: a camera the grant may not publish is never switched on.
           // T043: on a stage the camera, too, waits for the person's own click.
-          audioOnly={onStage || !!connection.prejoin?.audioOnly || !tokenMayPublish(sources, 'camera')}
+          // T042: a camera that was off before a move stays off.
+          audioOnly={onStage || !!connection.prejoin?.audioOnly || !tokenMayPublish(sources, 'camera') || startMedia?.video === false}
           rtc={firstMedia.rtc}
           reporter={reporter}
           onState={setMediaState}
@@ -627,6 +683,7 @@ export default function CallRoom({
         {company && meeting && (
           <CallModerationBar company={company} userId={userId} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} />
         )}
+        {connected && onMedia && <LocalMedia onChange={onLocalMedia} />}
         {video ? (
           // T032.03/T041: speaker and gallery views, pin, pages, full screen.
           <CallStage media={mediaState} slots={stageSlots} />
@@ -661,6 +718,7 @@ export default function CallRoom({
           </>
         )}
       </LiveKitRoom>
+      {panel}
       <footer className="connect-call-footer">
         <div className="connect-call-status">
           <span role="status">

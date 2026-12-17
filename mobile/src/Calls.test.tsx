@@ -1133,10 +1133,11 @@ it("ends the join cleanly on a 403 or 404 from /token without the generation-bou
     };
     const join = connectNativeCall("c", "device-7", "call-1", "audio", check, () => true);
     await expect(join).rejects.toMatchObject({ status });
-    // Only the contextual call request ran (the mock records both kinds in
-    // env.requests; callRequests only the contextual ones).
-    expect(env.requests.length - before).toBe(1);
-    expect(callRequests.slice(calls)).toEqual(["/companies/c/calls/call-1/token"]);
+    // Only contextual call requests ran (the mock records both kinds in
+    // env.requests; callRequests only the contextual ones): the place read
+    // (T042) and /token.
+    expect(env.requests.length - before).toBe(2);
+    expect(callRequests.slice(calls)).toEqual(["/companies/c/calls/call-1/breakouts", "/companies/c/calls/call-1/token"]);
     expect(start).not.toHaveBeenCalled();
     expect(stop).toHaveBeenCalledTimes(1);
     stop.mockRestore();

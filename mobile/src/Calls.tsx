@@ -45,6 +45,8 @@ import { nativeCallBridge } from "./callBridge";
 import { callMovedSource } from "./callMoved";
 import { callStatusLabel, isLocalMediaError, type PrejoinResult } from "../../shared/communication/callMedia";
 import type { CallMediaSession, CallMediaState } from "../../shared/communication/callMediaSession";
+import { joinNativePlace } from "./callPlace";
+import { BreakoutStatus, LocalCallMedia, useCallBreakouts } from "./CallBreakouts";
 import { useCommunicationReadiness } from "./communicationReadiness";
 import { featureUnavailableMessage } from "../../shared/communication/readiness";
 import {
@@ -231,13 +233,25 @@ export async function connectNativeCall(
     // generation, bounded by its own timeout). A 403/404 here throws to the
     // caller (the catch below stops the native call first); it is not a
     // change of company access, so no global scope reset runs.
-    const connection = await client.requestCall<CallConnection>(
-      `/companies/${company}/calls/${id}/${via}`, "POST",
-      via === "token"
-        ? { deviceId, lifecycleReports: true, ...(stage ? { stage: true } : {}) }
-        // T043: this build joins a stage muted (an older one is refused).
-        : { deviceId, stage: true },
-    );
+    // T042: a meeting's call is joined where the server has the person (the
+    // main room or a breakout room); a stage is never a meeting's call.
+    const current = () => {
+      try {
+        check();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const connection = via === "token" && !stage
+      ? await joinNativePlace(company, deviceId, id, current, { lifecycleReports: true })
+      : await client.requestCall<CallConnection>(
+          `/companies/${company}/calls/${id}/${via}`, "POST",
+          via === "token"
+            ? { deviceId, lifecycleReports: true, stage: true }
+            // T043: this build joins a stage muted (an older one is refused).
+            : { deviceId, stage: true },
+        );
     moved = connection;
     // T030: a check passed in ran before /answer and never runs again after
     // it; a call that turns out to be video then joins audio only.
@@ -578,11 +592,30 @@ function HuddleCard({
  * another device, starts fresh instead of inheriting that call's end state.
  */
 export function ActiveCall() {
-  const { call } = useWorkspace();
-  return call ? <ActiveCallRoom key={`${call.call.id}:${call.participant?.reservationId ?? ""}`} /> : null;
+  const w = useWorkspace();
+  const { call } = w;
+  // T042: the call follows its person between a meeting's rooms. The place
+  // outlives each room's screen (a move remounts it), so the microphone and
+  // camera are kept across a move and a move never unmutes anyone.
+  const over = useRef<() => void>(() => w.setCall(null));
+  const breakouts = useCallBreakouts({
+    company: call?.companyId || w.company,
+    device: call?.deviceId || w.device,
+    connection: call,
+    onMove: (next) => {
+      const from = w.call;
+      w.setCall({ ...next, deviceId: next.deviceId ?? from?.deviceId, prejoin: from?.prejoin, companyId: from?.companyId });
+    },
+    onOver: () => over.current(),
+    onRefused: (e) => w.setError(message(e)),
+  });
+  if (!call) return null;
+  // Each place is its own room: its own reservation (main) or grant (room).
+  const place = call.place ? `:${call.place.place}:${call.place.roomId}:${call.place.place === "room" ? call.token : ""}` : "";
+  return <ActiveCallRoom key={`${call.call.id}:${call.participant?.reservationId ?? ""}${place}`} breakouts={breakouts} over={over} />;
 }
 
-function ActiveCallRoom() {
+function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useCallBreakouts>; over: { current: () => void } }) {
   const w = useWorkspace();
   const [connected, setConnected] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -848,6 +881,11 @@ function ActiveCallRoom() {
     return true;
   };
   leaveRef.current = () => leave();
+  // T042: the place could not be followed, or the room ended without a move.
+  over.current = () => {
+    leave("disconnected");
+    notifyDisconnected(undefined);
+  };
   // T041: why the call went away by itself, once it finally leaves.
   const notifyDisconnected = (reason: unknown) => {
     const text = disconnectText(name, reason);
@@ -862,6 +900,11 @@ function ActiveCallRoom() {
       // audio (LiveKit's session, the foreground service) ends too.
       stopNativeCall(connection.call.id);
       setReconnectEnd(end);
+      return;
+    }
+    // T042: a renewal refused because the person was moved: follow them.
+    if (connection.place) {
+      void breakouts.disconnected(connection.token);
       return;
     }
     leave("disconnected");
@@ -905,10 +948,11 @@ function ActiveCallRoom() {
         // T039: never a source the token may not publish (a muted person
         // joins muted).
         // T043: on a stage nothing is published until the person turns it on.
-        audio={!onStage && (renewed ? renewed.microphone : true) && tokenMayPublish(sources, "microphone")}
+        // T042: after a move, the microphone as it was.
+        audio={!onStage && (renewed ? renewed.microphone : (breakouts.startWith?.audio ?? true)) && tokenMayPublish(sources, "microphone")}
         // Audio first (T029.03): the camera follows the microphone. A renewal
         // restores a camera that was on, with the same facing.
-        video={!onStage && renewed?.camera && tokenMayPublish(sources, "camera") ? { facingMode: facing } : false}
+        video={!onStage && (renewed ? renewed.camera : breakouts.startWith?.video) && tokenMayPublish(sources, "camera") ? { facingMode: facing } : false}
         options={media.options}
         // T033: a renewed grant brings fresh relay credentials.
         connectOptions={renewedMedia.connectOptions}
@@ -925,6 +969,13 @@ function ActiveCallRoom() {
           const reason = typeof args[0] === "number" ? args[0] : undefined;
           // A failed join stays on screen with its explanation until Leave.
           if (failedRef.current || reconnectEndRef.current || closing.current || awaitingRef.current || left.current === connection.call.id) return;
+          // T042: a move is under way; in a breakout room the place decides
+          // (a refused token, a move, or the end of the rooms).
+          if (breakouts.joining()) return;
+          if (connection.place?.place === "room") {
+            void breakouts.disconnected(connection.token, reason);
+            return;
+          }
           // T043: on a stage the token path comes first: it re-admits a
           // lapsed seat (a new reservation) and never evicts another tab of
           // this device (rejoinOf), which a renewal of the device would.
@@ -937,12 +988,17 @@ function ActiveCallRoom() {
           }
           // T039: a token the server no longer accepts: join again first.
           if (tryRejoin(reason)) return;
+          // T042: in a meeting the person may have been moved.
+          if (connection.place) {
+            void breakouts.disconnected(connection.token, reason);
+            return;
+          }
           leave("disconnected");
           // The call screen or card goes away: say why (T041).
           notifyDisconnected(reason);
         }}
         onError={(e) => {
-          if (awaitingRef.current) return;
+          if (awaitingRef.current || breakouts.joining()) return;
           // T039: no failed-join screen while joining again, nor for a token
           // refused as outdated (the disconnect joins again).
           if (rejoiningRef.current || ((meeting || onStage) && /call_token_outdated|call_seat_lapsed/.test(e.message))) return;
@@ -960,7 +1016,8 @@ function ActiveCallRoom() {
           kind={connection.call.kind}
           // T039: a camera the grant may not publish is never switched on.
           // T043: on a stage the camera, too, waits for the person's own click.
-          audioOnly={onStage || !!connection.prejoin?.audioOnly || !tokenMayPublish(sources, "camera")}
+          // T042: a camera that was off before a move stays off.
+          audioOnly={onStage || !!connection.prejoin?.audioOnly || !tokenMayPublish(sources, "camera") || breakouts.startWith?.video === false}
           rtc={media.rtc}
           reporter={reporter}
           onState={setMediaState}
@@ -978,6 +1035,7 @@ function ActiveCallRoom() {
           pushToTalk={pushToTalkOn || listening}
         />
         {reporter && <LifecycleEvents reporter={reporter} />}
+        {connected && breakouts.remember && <LocalCallMedia onChange={breakouts.remember} />}
         <MediaIntent intent={mediaIntent} />
         <NativeCallSession callId={connection.call.id} onHangUp={hangUp} />
         {Platform.OS === "ios" && <IosCallKitRoomBridge callId={connection.call.id} />}
@@ -1044,6 +1102,7 @@ function ActiveCallRoom() {
             {!!(mediaState.failure || error) && (
               <Text accessibilityRole="alert" style={callStyles.callError}>{mediaState.failure || error}</Text>
             )}
+            <BreakoutStatus company={w.company} state={breakouts} textStyle={callStyles.callMeta} />
             {!mediaState.failure && !!(interruption.notice || deviceNotice || mediaState.notice || connection.prejoin?.warning) && (
               <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
                 {interruption.notice || deviceNotice || mediaState.notice || connection.prejoin?.warning}
