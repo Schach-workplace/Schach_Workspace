@@ -555,6 +555,26 @@ it("places outgoing and incoming messages on opposite sides with their body in t
     .toBe("flex-end");
 });
 
+it("marks automated messages, visibly and in the accessible name (T050)", async () => {
+  state.rows = [
+    { senderId: "person", body: "Request received", automation: { workflowId: "wfl", workflowName: "Intake bot" } },
+    { senderId: "person", body: "Typed by me" },
+  ].map((row, index) => ({
+    ...row,
+    id: "automated-" + index,
+    sequence: index + 1,
+    revision: 1,
+    createdAt: "2026-10-10T12:00:00Z",
+    removed: false,
+    replyToId: "",
+    mediaIds: [],
+  }));
+  await act(async () => root.render(<NativeConversation />));
+  expect(container.querySelector('[aria-label="You (Automated · Intake bot): Request received"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="You: Typed by me"]')).not.toBeNull();
+  expect(container.textContent!.split("Automated · Intake bot")).toHaveLength(2);
+});
+
 it("opens a scanned picture using its accessible thumbnail action", async () => {
   state.rows = [{
     id: "image-message", conversationId: "chat", sequence: 1, revision: 1,

@@ -9,7 +9,7 @@ import AttentionInbox from '../components/AttentionInbox';
 import ChatMentions from '../components/ChatMentions';
 import AuthenticatorSettings from '../components/AuthenticatorSettings';
 import AutomationAdmin from '../components/AutomationAdmin';
-import { calendarReturn } from '../calendarReturn';
+import { hasCalendarReturn } from '../calendarReturn';
 import { CompanyLogoControls, CompanyMark } from '../components/CompanyLogo';
 import {
   Bell,
@@ -261,7 +261,7 @@ export function InboxPage({
 export function SettingsPage() {
   const store = useWorkspace();
   const data = store.data!;
-  const [tab, setTab] = useState(() => (calendarReturn() ? 'workflow' : 'company'));
+  const [tab, setTab] = useState(() => (hasCalendarReturn() ? 'workflow' : 'company'));
   const [editing, setEditing] = useState<'current' | 'new' | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');

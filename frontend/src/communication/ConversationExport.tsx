@@ -1,3 +1,4 @@
+import { attributedAuthor } from '../../../shared/communication/attribution';
 import { useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -202,7 +203,7 @@ export default function ConversationExport({
                   onChange={(e) => choose(m, e.target.checked)}
                 />
                 <span>
-                  {names[m.senderId] ?? 'Company member'}, {time}: {text}
+                  {attributedAuthor(names[m.senderId] ?? 'Company member', m.automation)}, {time}: {text}
                 </span>
               </label>
             );

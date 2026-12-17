@@ -34,12 +34,14 @@ vi.mock('../data/api', () => ({
 }));
 
 import AutomationAdmin from './AutomationAdmin';
-import { calendarReturn, routeCalendarReturn, startCalendarSignIn } from '../calendarReturn';
+import mainSource from '../main.tsx?raw';
+import { captureCalendarReturn, hasCalendarReturn, startCalendarSignIn } from '../calendarReturn';
 
 beforeEach(() => {
   api.calls = [];
   sessionStorage.clear();
   window.history.replaceState(null, '', '/');
+  captureCalendarReturn();
 });
 afterEach(cleanup);
 
@@ -91,30 +93,58 @@ it('lets a member connect their calendar when the connector is on', async () => 
   expect(api.calls.some((c) => c.path.includes('/automation/'))).toBe(false);
 });
 
-it('completes a calendar sign-in this browser started, once, and stays on settings', async () => {
-  api.features = { features: { workflowAutomation: false, calendarConnector: true } };
+const connectorOn = { features: { workflowAutomation: false, calendarConnector: true } };
+const callbacks = () => api.calls.filter((c) => c.path.endsWith('/calendar/callback'));
+
+it('strips the code at app start and completes a sign-in this browser started once', async () => {
+  api.features = connectorOn;
   startCalendarSignIn('co-1');
-  window.history.replaceState(null, '', '/?state=state-1&code=code-1');
-  routeCalendarReturn();
+  window.history.replaceState(null, '', '/?keep=1&state=state-1&code=code-1&scope=calendar');
+  captureCalendarReturn();
+  expect(window.location.search).toBe('?keep=1');
   expect(window.location.hash).toBe('#settings');
   render(<AutomationAdmin company="co-1" admin={false} />);
   await screen.findByText('Connect calendar');
-  const callbacks = api.calls.filter((c) => c.path.endsWith('/calendar/callback'));
-  expect(callbacks).toEqual([
+  expect(callbacks()).toEqual([
     { path: '/companies/co-1/connect/v2/calendar/callback', method: 'POST', body: { state: 'state-1', code: 'code-1' } },
   ]);
-  expect(window.location.search).toBe('');
-  expect(window.location.hash).toBe('#settings');
-  expect(calendarReturn()).toBeNull();
+  expect(hasCalendarReturn()).toBe(false);
 });
 
-it('ignores a calendar return this browser did not start or that belongs to another company', async () => {
-  api.features = { features: { workflowAutomation: false, calendarConnector: true } };
+it('strips but never sends a return this browser did not start, or for another company', async () => {
+  api.features = connectorOn;
   window.history.replaceState(null, '', '/?state=state-1&code=code-1');
-  routeCalendarReturn();
-  expect(window.location.hash).toBe('');
+  captureCalendarReturn();
+  expect(window.location.search + window.location.hash).toBe('');
+  expect(hasCalendarReturn()).toBe(false);
   startCalendarSignIn('co-2');
+  window.history.replaceState(null, '', '/?state=state-1&code=code-1');
+  captureCalendarReturn();
   render(<AutomationAdmin company="co-1" admin={false} />);
   await screen.findByText('Connect calendar');
-  expect(api.calls.some((c) => c.path.endsWith('/calendar/callback'))).toBe(false);
+  expect(callbacks()).toEqual([]);
+});
+
+it('explains a refused sign-in without showing provider text', async () => {
+  api.features = connectorOn;
+  startCalendarSignIn('co-1');
+  window.history.replaceState(null, '', '/?error=access_denied&error_description=Evil+text&state=state-1');
+  captureCalendarReturn();
+  expect(window.location.search).toBe('');
+  render(<AutomationAdmin company="co-1" admin={false} />);
+  expect((await screen.findByRole('alert')).textContent).toBe('The calendar sign-in was cancelled. Nothing was connected.');
+  expect(document.body.textContent).not.toContain('Evil');
+  expect(callbacks()).toEqual([]);
+});
+
+it('keeps Disconnect available after the connector was switched off', async () => {
+  api.features = { features: { workflowAutomation: false, calendarConnector: false }, calendarConnected: true };
+  render(<AutomationAdmin company="co-1" admin={false} />);
+  fireEvent.click(await screen.findByText('Disconnect'));
+  await waitFor(() => expect(api.calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/connect/v2/calendar'))).toBe(true));
+  expect(screen.queryByText('Connect calendar')).toBeNull();
+});
+
+it('loads the return capture before any other module', () => {
+  expect(mainSource.split(/\r?\n/)[0]).toContain("import './calendarReturn'");
 });

@@ -1,3 +1,5 @@
+import AutomatedBadge from './AutomatedBadge';
+import { automatedLabel } from '../../../shared/communication/attribution';
 import { FieldGroup } from '@/components/ui/field';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Button } from '@/components/ui/button';
@@ -1471,6 +1473,7 @@ function ConnectView({
                           <div className="connect-message-content">
                             <div className="connect-message-meta">
                               <strong>{own ? 'You' : author}</strong>
+                              {!m.removed && <AutomatedBadge automation={m.automation} />}
                               <time dateTime={m.createdAt}>
                                 {new Date(m.createdAt).toLocaleTimeString(undefined, {
                                   hour: '2-digit',
@@ -2077,6 +2080,7 @@ function ConnectView({
                 )
               }
             />
+            {!thread.root.removed && <AutomatedBadge automation={thread.root.automation} />}
             {messageText(thread.root) && (
               <blockquote>
                 <RichText
@@ -2102,6 +2106,7 @@ function ConnectView({
                     className={own ? 'connect-thread-own' : undefined}
                   >
                     <strong>{own ? 'You' : (names[m.senderId] ?? 'Company member')}</strong>
+                    {!m.removed && <AutomatedBadge automation={m.automation} />}
                     {messageText(m) &&
                       (m.removed ? (
                         <p>{messageText(m)}</p>
@@ -2172,7 +2177,7 @@ function ConnectView({
         <Modal
           open
           title="Message actions"
-          description={preview(actionSource) || 'Attachment'}
+          description={[automatedLabel(actionSource.automation), preview(actionSource) || 'Attachment'].filter(Boolean).join(': ')}
           onClose={() => setActionSource(null)}
         >
           <div className="connect-action-menu">

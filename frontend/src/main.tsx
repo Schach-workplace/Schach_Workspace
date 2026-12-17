@@ -1,3 +1,4 @@
+import './calendarReturn'; // First: strips a returned OAuth code from the URL.
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';

@@ -98,8 +98,10 @@ export default function AutomationAdmin({ company, admin }: { company: string; a
     void (async () => {
       // Completing a calendar sign-in this browser started (OAuth redirect).
       const signIn = takeCalendarReturn(company);
-      if (signIn) {
-        await request(base + calendarCallbackPath, { method: 'POST', body: signIn }).catch((e) =>
+      if (signIn && 'error' in signIn) {
+        setError(signIn.error);
+      } else if (signIn) {
+        await request(base + calendarCallbackPath, { method: 'POST', body: { state: signIn.state, code: signIn.code } }).catch((e) =>
           setError(e instanceof Error ? e.message : 'The calendar sign-in failed.'),
         );
       }
@@ -127,7 +129,9 @@ export default function AutomationAdmin({ company, admin }: { company: string; a
   if (!features) return null;
   const flags = features.flags;
   const showAdmin = admin && flags;
-  if (!showAdmin && !features.calendarConnector) return null;
+  // A connection can always be removed, also after the connector was switched off.
+  const leftover = !features.calendarConnector && features.calendarConnected;
+  if (!showAdmin && !features.calendarConnector && !leftover) return null;
   const toggle = (name: 'workflow_automation' | 'calendar_connector', enabled: boolean) =>
     act(() => request(base + featurePath(name), { method: 'PUT', body: { enabled } }));
 
@@ -323,6 +327,23 @@ export default function AutomationAdmin({ company, admin }: { company: string; a
             </Button>
           </div>
         </>
+      )}
+      {leftover && (
+        <div className="workflow-description" aria-label="Calendar connection">
+          <h3>Your calendar</h3>
+          <p>
+            The calendar connector is switched off. Your earlier connection is not used; you can still remove it.{' '}
+            <Button
+              size="workspace"
+              variant="secondary"
+              className="button button-secondary"
+              disabled={busy}
+              onClick={() => void act(() => request(base + calendarPath, { method: 'DELETE' }))}
+            >
+              Disconnect
+            </Button>
+          </p>
+        </div>
       )}
       {features.calendarConnector && calendar && (
         <div className="workflow-description" aria-label="Calendar connector">

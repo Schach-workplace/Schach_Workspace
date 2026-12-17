@@ -1,3 +1,4 @@
+import { attributedAuthor, automatedLabel } from "../../shared/communication/attribution";
 import { ChatCallControls, ConversationTools, connectStyle, conversationType } from "./ConnectPresentation";
 import type { CallKind } from "./Calls";
 import { randomUUID } from "expo-crypto";
@@ -1340,6 +1341,9 @@ function ConversationContent() {
                     <Box style={connectStyle.messageContent}>
                       <Box style={[connectStyle.messageRow, own && connectStyle.ownRow]}>
                         <Text style={ui.name}>{own ? "You" : name}</Text>
+                        {!!m.automation && !m.removed && (
+                          <Text style={ui.metadata}>{automatedLabel(m.automation)}</Text>
+                        )}
                         <Text style={ui.metadata}>
                           {new Date(m.createdAt).toLocaleTimeString(undefined, {
                             hour: "2-digit",
@@ -1358,7 +1362,7 @@ function ConversationContent() {
                         accessibilityLabel={
                           m.removed
                             ? "Message removed"
-                            : `${own ? "You" : name}: ${
+                            : `${attributedAuthor(own ? "You" : name, m.automation)}: ${
                                 (body === m.body
                                   ? messagePreview(body, { format: m.format, mentions: messageMentionTargets(m, names) }, 1000)
                                   : body) || "Media"
@@ -1803,6 +1807,9 @@ function ConversationContent() {
               setThreadSummary((s) => (!s || s.rootId === next.rootId ? next : s))
             }
           />
+          {!!thread.root.automation && !thread.root.removed && (
+            <Text style={ui.metadata}>{automatedLabel(thread.root.automation)}</Text>
+          )}
           {!!displayBody(thread.root) && <Text style={ui.quote}>{displayBody(thread.root)}</Text>}
           {attachments(thread.root, "thread")}
           <FlatList
@@ -1842,6 +1849,9 @@ function ConversationContent() {
                       <Text style={ui.name}>
                         {own ? "You" : names[m.senderId] ?? "Company member"}
                       </Text>
+                      {!!m.automation && !m.removed && (
+                        <Text style={ui.metadata}>{automatedLabel(m.automation)}</Text>
+                      )}
                       {/* T021/T022: replies share the timeline's message actions. */}
                       {!m.removed && (
                         <Pressable

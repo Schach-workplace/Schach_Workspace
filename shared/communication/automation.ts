@@ -42,6 +42,8 @@ export interface TenantFeatures {
   workflowAutomation: boolean;
   calendarConnector: boolean;
   canManage: boolean;
+  /** The caller has a stored calendar connection (also while the connector is off). */
+  calendarConnected?: boolean;
   /** Raw flag states, sent to admins only. */
   flags?: { workflow_automation: boolean; calendar_connector: boolean };
   calendarConfigured?: boolean;
@@ -142,6 +144,7 @@ export function parseFeatures(raw: unknown): TenantFeatures {
   out.workflowAutomation = f.workflowAutomation === true;
   out.calendarConnector = f.calendarConnector === true;
   out.canManage = raw.canManage === true;
+  if (raw.calendarConnected === true) out.calendarConnected = true;
   if (isObject(raw.flags)) {
     out.flags = {
       workflow_automation: raw.flags.workflow_automation === true,
