@@ -58,3 +58,9 @@ The full Go suite and the PostgreSQL revocation matrix are left to the controlle
 3. **Push to talk does not survive minimizing** (merge note 3). The behaviour is safe (the microphone stays muted), but the mode is off when the person returns. Moving `usePushToTalk` beside the surface needs one microphone switch shared by the controls and the card.
 4. **Host tile actions, hands order and the chat panel in `stageSlots` are not wired** (notes 5, 6 and 9), and the guest page still uses `GridLayout` with full subscriptions (note 7). With 50 people, that means a guest browser subscribes to every video. These are T041/T040 follow-ups, not regressions of this merge.
 5. A meeting's stored `capacity` can still be set above the call cap. The lobby view shows the stored value, while refusals use the lower one and say so.
+
+## Final checks and review fix (2026-12-17)
+
+- Full Go -short (only the known ffmpeg failure), TestRevocationMatrix on PostgreSQL 18; after the fix, capacity, call, meeting and guest tests and the matrix again on SQLite and PostgreSQL: all pass.
+- Independent review: one Important finding, fixed in `0601da90`: a guest who dropped without leaving kept a seat until the session or the call ended. Test `TestCallSeatOfAVanishedGuestIsFreed` fails without the fix.
+- Minor, recorded: guests and members take the room and call locks in a different order (no deadlock traced); a member who never reached signaling loses the seat after 125 s and may then get `call_full`; a camera change while the app is in the background is turned off again (unchanged behaviour).
