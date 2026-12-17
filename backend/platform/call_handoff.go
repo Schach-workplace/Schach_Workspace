@@ -199,6 +199,9 @@ type callGrantIssue struct {
 	// meeting (T039) names the meeting occurrence the call is bound to and
 	// what this grant may publish in it; nil outside a meeting.
 	meeting map[string]any
+	// recording (T044) is the call's pending or running recording as this
+	// person sees it; nil when there is none.
+	recording *callRecordingView
 }
 
 // issueCallGrant mints a join grant for the reserving device in the caller's
@@ -208,6 +211,16 @@ type callGrantIssue struct {
 // policy (T032) narrowed by meeting moderation (T039, callGrantSources), and
 // T029 relay credentials ride along.
 func (s *Server) issueCallGrant(tx *gorm.DB, a *conversationScope, call CommunicationCall, device CommunicationDevice, sessionHash string, p CommunicationCallParticipant) (callGrantIssue, error) {
+	// T044: no media grant (/token, /renew, /handoff) before consent to the
+	// call's pending or running recording; the caller's transaction rolls
+	// back, so a refused renewal or handoff moves nothing.
+	if e := recordingJoinRefusal(tx, a.CompanyID, call.ID, a.UserID); e != nil {
+		return callGrantIssue{}, e
+	}
+	recording, e := callRecordingSummary(tx, a, call)
+	if e != nil {
+		return callGrantIssue{}, e
+	}
 	now := time.Now().UTC()
 	grant := CommunicationCallGrant{CheckedAt: now, ID: newID("grant"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, UserID: a.UserID, DeviceID: device.ID, SessionHash: sessionHash, MemberEpoch: a.Epoch, DeviceEpoch: p.DeviceEpoch, Active: true, ExpiresAt: now.Add(2 * time.Minute)}
 	// Provider cleanup addresses an immutable grant identity, so old leased
@@ -244,7 +257,7 @@ func (s *Server) issueCallGrant(tx *gorm.DB, a *conversationScope, call Communic
 	// the access check and the reservation, in the same commit. A renewal
 	// therefore also renews an expired relay credential.
 	rtc, e := issueCallRTC(tx, s.opts.CallRTC, a, call, grant)
-	return callGrantIssue{grant: grant, token: token, rtc: rtc, sources: sources, meeting: meeting}, e
+	return callGrantIssue{grant: grant, token: token, rtc: rtc, sources: sources, meeting: meeting, recording: recording}, e
 }
 
 // callJoinAnswer is the join answer shared by /token, /renew and /handoff.
@@ -258,7 +271,9 @@ func callJoinAnswer(r *http.Request, secure bool, call CommunicationCall, issued
 		// T032: the sources this grant may publish (older clients ignore it).
 		"publish": map[string]any{"sources": issued.sources},
 		// T043: names this grant in a later automatic rejoin (rejoinOf).
-		"grantId": issued.grant.ID}
+		"grantId": issued.grant.ID,
+		// T044: the pending or running recording (older clients ignore it).
+		"recording": issued.recording}
 	if issued.meeting != nil {
 		// T039: the meeting the call belongs to (clients load its moderation).
 		out["meeting"] = issued.meeting

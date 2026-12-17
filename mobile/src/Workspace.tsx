@@ -1,5 +1,6 @@
 import type { MessageAutomation } from "../../shared/communication/attribution";
 import type { MessageForward } from "../../shared/communication/scheduling";
+import type { CallRecordingView } from "../../shared/communication/callRecording";
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
 import type { RoomPermissions } from "../../shared/communication/spaces";
@@ -298,6 +299,8 @@ export interface CallConnection {
   meeting?: unknown;
   /** T043: names this grant in an automatic rejoin (absent from older servers). */
   grantId?: string;
+  /** T044: the call's pending or running recording (absent from older servers). */
+  recording?: CallRecordingView | null;
 }
 function useController() {
   const expoGo = isRunningInExpoGo();

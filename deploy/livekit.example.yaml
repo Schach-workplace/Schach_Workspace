@@ -35,5 +35,9 @@ webhook:
   api_key: replace-with-private-api-key
   urls:
     - http://app:8080/api/internal/connect/livekit/webhook
+# Only with call recording (the "recording" profile in compose.livekit.yaml):
+# LiveKit and the recorder find each other through this private Redis.
+# redis:
+#   address: egress-redis:6379
 logging:
   level: warn

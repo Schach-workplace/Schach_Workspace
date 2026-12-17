@@ -16,6 +16,7 @@ import { colors, space, typeScale } from "./mobileTheme";
 import { useWorkspace } from "./Workspace";
 import { nativelyRinging } from "./callsNative/inApp";
 import { useIosCallKitPresentsCalls } from "./callsNative/iosCallKitState";
+import { useRecordingConsentPrompt } from "./RecordingConsent";
 import phoneIcon from "../assets/tabs/phone.png";
 import videoIcon from "../assets/tabs/video.png";
 import endIcon from "../assets/tabs/phone-off.png";
@@ -56,10 +57,15 @@ function IncomingCallHost() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ callId: string; message: string }>();
   const acting = useRef(false);
+  // T044: a recorded call asks for consent on this screen before joining.
+  const recordingConsent = useRecordingConsentPrompt();
   const dismissed = useRef(new Set<string>());
   const alive = useRef(true);
+  // The call whose consent sheet is open stays on screen whatever a late
+  // poll says: its answer is under way and waits for this decision.
+  const [asking, setAsking] = useState<Invitation>();
   // T030: a call the OS call surface is ringing is answered there, not twice.
-  const ring = w.foreground && !w.call ? calls.find((call) => !nativelyRinging(call.id)) : undefined;
+  const ring = w.foreground && !w.call ? asking ?? calls.find((call) => !nativelyRinging(call.id)) : undefined;
   const active = !!w.call;
   useEffect(() => {
     alive.current = true;
@@ -75,7 +81,7 @@ function IncomingCallHost() {
       const generation = client.generation;
       try {
         const { calls } = await client.request<{ calls: Invitation[] }>(`/companies/${w.company}/calls/incoming`);
-        if (current && generation === client.generation) {
+        if (current && !acting.current && generation === client.generation) {
           setCalls(calls.filter((call) => !dismissed.current.has(call.id)));
         }
       } catch {
@@ -137,7 +143,10 @@ function IncomingCallHost() {
         // T028: take the answer reservation first, so the person's other
         // devices stop ringing at once; then join on this device.
         await client.request(`/companies/${w.company}/calls/${invitation.id}/answer`, "POST", { deviceId: w.device, lifecycleReports: true });
-        const connection = await answerNativeCall(w.company, w.device, invitation.id, invitation.kind, check);
+        const connection = await answerNativeCall(w.company, w.device, invitation.id, invitation.kind, check, undefined, (status) => {
+          setAsking(invitation);
+          return recordingConsent.ask(status);
+        });
         if (alive.current) w.setCall(connection);
       } else {
         await client.request(`/companies/${w.company}/calls/${invitation.id}/decline`, "POST");
@@ -156,6 +165,7 @@ function IncomingCallHost() {
       setFailure({ callId: invitation.id, message: error instanceof Error ? error.message : "Could not respond to the call." });
     } finally {
       acting.current = false;
+      setAsking(undefined);
       setBusy(false);
     }
   }
@@ -172,6 +182,7 @@ function IncomingCallHost() {
           <Text style={style.name}>{invitation.callerName}</Text>
           {!!invitation.conversationName && <Text style={style.meta}>{invitation.conversationName}</Text>}
         </Box>
+        {recordingConsent.sheet}
         {failure?.callId === invitation.id && <Text style={style.error} accessibilityRole="alert">{failure.message}</Text>}
         <Box style={style.controls}>
           <Box style={style.choice}>

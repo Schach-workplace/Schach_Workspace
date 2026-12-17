@@ -1,4 +1,5 @@
 import CalendarExport from "./CalendarExport";
+import CallRecordings from "./CallRecordings";
 import MeetingsSection from "./MeetingsSection";
 import DeadlinePicker from "./DeadlinePicker";
 import {
@@ -130,6 +131,8 @@ export default function DeadlineAgenda() {
               />
             </Surface>
             <MeetingsSection from={from} to={to} fallbackZone={zone} />
+            {/* T044: company admins may play every recording of the company. */}
+            {["founder", "ceo", "admin"].includes(w.work?.me?.role ?? "") && <CallRecordings company={w.company} conversationId={null} />}
             {agenda.loading && (
               <Text style={ui.subtitle} accessibilityRole="progressbar">
                 Loading current deadlines…

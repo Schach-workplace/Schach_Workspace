@@ -273,15 +273,28 @@ func memberRoleIn(tx *gorm.DB, m ConnectMeeting, c ConnectMeetingControl, userID
 
 func moderatorRole(role string) bool { return role == meetingRoleHost || role == meetingRoleCohost }
 
-// meetingCanRecord is the recording check T044 uses, signature (tx, a, call)
-// as in T044: in a meeting's call, recording is host-only (product decision:
-// the CURRENT host of the occurrence the call is bound to, who must still be
-// able to host the room's calls). The wider rule (host or a company admin who
-// is in the call) belongs to T044's recordingMayControl, not here. A call
-// that is no meeting's call answers false.
+// meetingCanRecord is the host-only recording check, signature (tx, a, call)
+// as in T044 (product decision): in a meeting's call, the CURRENT host of the
+// occurrence the call is bound to (after a transfer or claim, T039), while
+// the meeting and occurrence are scheduled and not ended for everyone; in any
+// other room call, whoever started it. Either way the person must still hold
+// the room's call right. The wider rule (host, or a company admin who is in
+// the call) is T044's recordingMayControl, which captions reuse; it never
+// lives here.
 func meetingCanRecord(tx *gorm.DB, a *conversationScope, call CommunicationCall) (bool, error) {
+	if a == nil || a.UserID == "" || a.previewOnly() || !a.can(roomCall) {
+		return false, nil
+	}
+	bound, ok, e := meetingCallBinding(tx, call.CompanyID, call.ID)
+	if e != nil {
+		return false, e
+	}
+	if !ok {
+		return call.CreatedBy != "" && call.CreatedBy == a.UserID, nil
+	}
 	m, o, ok, e := meetingOfCall(tx, call)
-	if e != nil || !ok {
+	if e != nil || !ok || bound.OccurrenceID != o.ID {
+		// Bound to an occurrence that cannot be read: nobody hosts it.
 		return false, e
 	}
 	c, e := readMeetingControl(tx, m, o)
@@ -829,7 +842,14 @@ func loadModerationView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 	v.Me = moderationMeView{Role: role, CanModerate: moderatorRole(role) && !ended, CanManageRoles: role == meetingRoleHost && !ended, CanEndForAll: role == meetingRoleHost && !ended,
 		CanUnmute: canSelfUnmute(role, c, me), AudioMuted: me.AudioMuted, VideoStopped: me.VideoStopped, ShareStopped: me.ShareStopped, Removed: me.Removed,
 		UnmuteRequested: me.UnmuteRequestedAt != nil && me.AudioMuted}
+	// T044: who may record is recordingMayControl's rule (the host, or a
+	// company admin who is in the call); without a running call, the host.
 	v.Me.CanRecord = role == meetingRoleHost && !ended && m.State == meetingScheduled && o.State == meetingScheduled
+	if call.ID != "" && !ended && m.State == meetingScheduled && o.State == meetingScheduled {
+		if v.Me.CanRecord, e = recordingMayControl(tx, a, call); e != nil {
+			return v, e
+		}
+	}
 	if !ended && role != meetingRoleNone && role != meetingRoleHost {
 		_, e := meetingClaim(tx, a, m, o, c, call, role, me, now)
 		var refused *apiError

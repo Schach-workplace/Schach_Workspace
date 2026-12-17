@@ -49,6 +49,13 @@ import { createRejoinBudget, disconnectMayRejoin, parseCallMeeting, tokenMayPubl
 import StagePanel, { type StageContext } from './StagePanel';
 import { joinedInAnotherTab } from '../../../shared/communication/stage';
 import { CallModerationBar } from './CallModerationBar';
+import { readRecording } from '../../../shared/communication/callRecording';
+import {
+  CallRecordingActions,
+  CallRecordingBanner,
+  useCallRecording,
+  type CallRecordingSupport,
+} from './CallRecordingControls';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -92,6 +99,8 @@ export interface CallConnection {
   meeting?: unknown;
   /** T043: names this grant in an automatic rejoin (absent from older servers). */
   grantId?: string;
+  /** T044: the call's pending or running recording (absent from older servers). */
+  recording?: unknown;
 }
 
 /**
@@ -224,6 +233,7 @@ export default function CallRoom({
   onReplaced,
   stageSlots,
   stage,
+  recording: recordingSupport,
 }: {
   connection: CallConnection;
   name: string;
@@ -257,7 +267,10 @@ export default function CallRoom({
   stage?: StageContext;
   /** T041: host controls, hands and chat on the stage of a meeting's call. */
   stageSlots?: CallStageSlots;
+  /** T044: recording status, controls and consent (absent: as before). */
+  recording?: CallRecordingSupport;
 }) {
+  const recording = useCallRecording(connection.call.id, recordingSupport, readRecording(connection.recording));
   // T028: one reporter per reservation; leaving (any way) is reported once.
   // The report callback may be a new function on every parent render; the
   // reporter (and its sequence) lives as long as the connection.
@@ -548,6 +561,8 @@ export default function CallRoom({
       className="connect-call-screen"
       showClose={false}
     >
+      {/* T044: always visible while a recording is pending or running. */}
+      <CallRecordingBanner state={recording} />
       <LiveKitRoom
         token={grant.token}
         serverUrl={grant.url}
@@ -673,7 +688,7 @@ export default function CallRoom({
                   remoteMedia: mediaState.remoteMedia,
                 })}
           </span>
-          <span>Recording off</span>
+          <CallRecordingActions state={recording} />
           {!!(connection.prejoin?.warning || mediaState.notice) && !failed && (
             <p aria-live="polite" className="connect-hint">
               {mediaState.notice || connection.prejoin?.warning}

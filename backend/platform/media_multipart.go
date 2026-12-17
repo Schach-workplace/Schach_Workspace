@@ -467,8 +467,9 @@ func mediaQuotaHolds(tx *gorm.DB, s *Server, companyID, userID string, extra int
 	if used+extra > s.opts.MediaUserQuotaBytes {
 		return invalid("Your media quota is full.")
 	}
-	var companyUsed int64
-	if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND state<>?", companyID, "purged").Select("COALESCE(sum(size),0)").Scan(&companyUsed).Error; e != nil {
+	// T044: stored call recordings count against the company quota too.
+	companyUsed, e := companyMediaBytes(tx, companyID)
+	if e != nil {
 		return e
 	}
 	if companyUsed+extra > s.opts.MediaCompanyQuotaBytes {

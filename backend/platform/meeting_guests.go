@@ -1378,6 +1378,12 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 		if call.ID != checked.ID {
 			return meetingHostAbsentError()
 		}
+		// T044: no guest consent exists yet, so a guest never joins a call
+		// whose recording is pending or running (recording_no_guests). The
+		// call row lock above orders this against startRecording.
+		if e := recordingGuestRefusal(tx, call.CompanyID, call.ID); e != nil {
+			return e
+		}
 		// T041: the call's participant cap counts guests. A guest who holds a
 		// seat (a renewal of its grant) is never refused; its own old grants
 		// end only after the check, so they still name its seat.
@@ -1526,6 +1532,17 @@ func (s *Server) withAuthorizedMeetingGuestGrant(ctx context.Context, claims liv
 		}
 		// T039 (T043's check, guest version): a token that may publish more
 		// than the guest may now never opens a transport.
+		// T044: nor while the call's recording is pending or running, or a
+		// stray egress is being stopped: on joining and on every check, so a
+		// guest never stays connected to a call that may be captured (the
+		// revocation sweep then ends the grant at the provider).
+		if e := recordingGuestRefusal(tx, call.CompanyID, call.ID); e != nil {
+			var refused *apiError
+			if errors.As(e, &refused) {
+				return denied()
+			}
+			return e
+		}
 		if joining {
 			allowed, e := guestGrantSources(tx, call, grant.GuestID)
 			if e != nil {
@@ -1676,7 +1693,10 @@ func (s *Server) revokeMeetingGuestGrant(ctx context.Context, grant ConnectMeeti
 
 // endGuestGrantLocked ends one guest grant and queues its provider removal.
 func endGuestGrantLocked(tx *gorm.DB, g ConnectMeetingGuestGrant) error {
-	if e := tx.Model(&ConnectMeetingGuestGrant{}).Where("id=?", g.ID).Update("active", false).Error; e != nil {
+	// T044: checked_at marks when the grant ended, so a recording is refused
+	// while a guest left less than callReconnectGrace ago (its provider
+	// session may outlive the grant until the removal job runs).
+	if e := tx.Model(&ConnectMeetingGuestGrant{}).Where("id=?", g.ID).Updates(map[string]any{"active": false, "checked_at": time.Now().UTC()}).Error; e != nil {
 		return e
 	}
 	var call CommunicationCall
