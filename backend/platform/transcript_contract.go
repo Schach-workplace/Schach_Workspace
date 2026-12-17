@@ -49,13 +49,6 @@ type TranscriptSnapshot struct {
 	Segments       []TranscriptSegment `json:"segments"`
 }
 
-// TranscriptRef pins one exact source text.
-type TranscriptRef struct {
-	SegmentID string `json:"segmentId"`
-	Revision  int64  `json:"revision"`
-	TextHash  string `json:"textHash"`
-}
-
 func transcriptTextHash(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])

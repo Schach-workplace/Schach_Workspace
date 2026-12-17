@@ -51,6 +51,13 @@ type TranscriptSource interface {
 	Current(tx *gorm.DB, companyID, transcriptID string) (snapshot TranscriptSnapshot, reason string, e error)
 }
 
+// TranscriptRef pins one exact source text.
+type TranscriptRef struct {
+	SegmentID string `json:"segmentId"`
+	Revision  int64  `json:"revision"`
+	TextHash  string `json:"textHash"`
+}
+
 // recapSegment is a selected segment with the speaker's directory name, which
 // is for display only and never part of a hash.
 type recapSegment struct {
