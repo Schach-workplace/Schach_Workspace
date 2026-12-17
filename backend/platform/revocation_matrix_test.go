@@ -1252,33 +1252,6 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeDeny
 	}},
-	// T052: who from outside reads the room, for its readers; and ending that
-	// access, for a company admin who is a member of the room.
-	{"external_access", func(f *matrixFixture) string {
-		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/external-guests", nil, f.actorC)
-		if st != 200 {
-			f.assertRefused("external_access", st)
-			return probeDeny
-		}
-		guests := asList(b["guests"])
-		if len(guests) != 1 || guests[0].(map[string]any)["id"] != f.externalGuest || guests[0].(map[string]any)["external"] != true {
-			f.t.Errorf("external_access: guests %v", guests)
-		}
-		return probeAllow
-	}},
-	{"external_revoke", func(f *matrixFixture) string {
-		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/external-guests/"+f.externalGuest+"/revoke", map[string]any{}, f.actorC)
-		var g ConnectExternalGuest
-		f.s.db.First(&g, "id=?", f.externalGuest)
-		if st != 200 {
-			f.assertRefused("external_revoke", st)
-			if g.State != externalActive {
-				f.t.Errorf("external_revoke: refused with %d but the guest is %s", st, g.State)
-			}
-			return probeDeny
-		}
-		return verdict(g.State == externalEnded)
-	}},
 	{"media", func(f *matrixFixture) string {
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.mediaID+"/download", nil, f.actorC)
 		return verdict(st == 200 && w.Body.String() == string(f.media))
@@ -1776,6 +1749,35 @@ var matrixSurfaces = []matrixSurface{
 	}},
 	{"audit_export_download", func(f *matrixFixture) string {
 		return f.adminProbe("audit_export_download", "POST", "/connect/v2/policy/audit-exports/"+f.approvedExport+"/download", map[string]any{})
+	}},
+	// T052: who from outside reads the room, for its readers; and ending that
+	// access, for a company admin who is a member of the room. Ending it is a
+	// room policy change, which ends every open recap draft by design (T046), so
+	// these run after the recap surfaces and T051's policy write, as that write does.
+	{"external_access", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/external-guests", nil, f.actorC)
+		if st != 200 {
+			f.assertRefused("external_access", st)
+			return probeDeny
+		}
+		guests := asList(b["guests"])
+		if len(guests) != 1 || guests[0].(map[string]any)["id"] != f.externalGuest || guests[0].(map[string]any)["external"] != true {
+			f.t.Errorf("external_access: guests %v", guests)
+		}
+		return probeAllow
+	}},
+	{"external_revoke", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/external-guests/"+f.externalGuest+"/revoke", map[string]any{}, f.actorC)
+		var g ConnectExternalGuest
+		f.s.db.First(&g, "id=?", f.externalGuest)
+		if st != 200 {
+			f.assertRefused("external_revoke", st)
+			if g.State != externalActive {
+				f.t.Errorf("external_revoke: refused with %d but the guest is %s", st, g.State)
+			}
+			return probeDeny
+		}
+		return verdict(g.State == externalEnded)
 	}},
 	// T040: the meeting's live surfaces for an admitted attendee: chat (write
 	// and read back), a raised hand, a reaction and a vote in a poll the host
