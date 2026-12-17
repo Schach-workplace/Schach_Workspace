@@ -499,7 +499,7 @@ it("joins a meeting call again with a fresh token when its token is refused (T03
   // T042 reads where the person is first; here the call has no breakout rooms.
   expect(env.requests[0].path).toBe(`/companies/${env.w.company}/calls/call/breakouts`);
   expect(env.requests.slice(1)).toEqual([{ path: `/companies/${env.w.company}/calls/call/token`, method: "POST", body: { deviceId: env.w.device } }]);
-  expect(env.w.setCall).toHaveBeenCalledExactlyOnceWith(fresh);
+  expect(env.w.setCall).toHaveBeenCalledExactlyOnceWith({ ...fresh, place: null });
   workspace({ call: fresh });
   env.w.setCall = vi.fn();
   await render(createElement(ActiveCall));
