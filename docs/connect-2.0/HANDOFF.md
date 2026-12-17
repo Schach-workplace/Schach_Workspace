@@ -6,8 +6,8 @@ Connect 2.0 adds chat, calls, meetings and collaboration to Schach Workspace (Go
 
 | | Tasks |
 |---|---|
-| Merged into this branch | **45 of 57** |
-| Ongoing (code exists, not merged) | **9** |
+| Merged into this branch | **46 of 57** |
+| Ongoing (code exists, not merged) | **8** |
 | Not started, or needs people | **3** (T035, T054, T057) |
 
 What you see checked out is the merged, tested code. The ongoing work is packed in `docs/connect-2.0/handoff/unfinished-branches.bundle`, because mixing half-finished code in would break the build.
@@ -47,7 +47,7 @@ Then read, in this order:
 | M2 Realtime | T013, T014, T015, T016, T017, T018 |
 | M3 Chat | T019, T020, T021, T022, T023, T024, T025, T026, T027 |
 | M4 Calls | T028, T029, T030, T031, T032, T033, T034 |
-| M5 Meetings | T036, T037, T038, T039, T040 |
+| M5 Meetings | T036, T037, T038, T039, T040, T041 |
 | M6 Collaboration | T047, T048 |
 | M7 Work | T049, T050 |
 | M8 Release | T053*, T055 |
@@ -68,7 +68,6 @@ Each row is a branch in the bundle. Branches named `c2-wip/<task>` are snapshots
 
 | Task | Branch | Migration now | State | Next step |
 |---|---|---|---|---|
-| T041 Meeting layouts | `c2/t041` | none | Review fixes and the 50-person limit done; final tests running | Re-review, merge |
 | T042 Breakout rooms | `c2/t042` | 98 | Built on T039. **Never reviewed** | Take the last T039 commit, full tests, first review |
 | T043 Stage, webinar | `c2/t043` | 99 | Review fixes written | Tests, re-review, merge |
 | T044 Recording | `c2/t044` | 96 | Review fixes and owner decisions being finished. Privacy-critical. Off by default | Finish, full tests, careful re-review |
@@ -103,7 +102,7 @@ Each row is a branch in the bundle. Branches named `c2-wip/<task>` are snapshots
  3. T037 + T040 + T038 ........ MERGED 2026-12-17 (91-93)
  4. T039 host controls ........ MERGED 2026-12-17 (94)
       |
-      +-- 5a. T041 layouts .... re-review, merge                      needs 4 (T035 for real media)
+      +-- 5a. T041 layouts .... MERGED 2026-12-17
       +-- 5b. T042 breakouts .. first review, merge                   needs 4
       +-- 5c. T043 stage ...... re-review, merge                      needs 4 (and T034, merged)
       +-- 5d. T044 recording .. finish fixes, re-review, merge        needs 4
