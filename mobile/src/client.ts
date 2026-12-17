@@ -2,6 +2,7 @@ import { isIntelligenceRawExpiry } from "../../shared/intelligence/rawExpiry";
 import { capabilitiesPath } from "../../shared/communication/messageCapabilities";
 import * as SecureStore from "expo-secure-store";
 import { authorizedSource } from "../../shared/communication/history";
+import { nativeClientHeaders } from "./clientInfo";
 import { configuredServer, expoGoServerPinned } from "./serverConfig";
 
 /** How long sign-out waits for the server before signing out locally. */
@@ -333,6 +334,7 @@ export class NativeClient {
           signal: abort.signal,
           headers: {
             Accept: readCsv ? "text/csv" : "application/json",
+            ...nativeClientHeaders(),
             ...(this.token ? { Authorization: "Bearer " + this.token } : {}),
             ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
           },

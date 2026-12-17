@@ -1,6 +1,7 @@
 import { isIntelligenceRawExpiry } from '../../../shared/intelligence/rawExpiry';
 import { businessAttemptGeneration } from '../../../shared/business/attempts';
 import { companyLogoPath } from '../../../shared/companySettings';
+import { webClientHeaders } from './clientInfo';
 const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 
 export function companyLogoURL(companyId: string, logoId: string) {
@@ -25,7 +26,10 @@ export async function request<T>(
 ): Promise<T> {
   const { method = 'GET', body, signal, keepalive } = options;
   const capturedGeneration = businessAttemptGeneration();
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...webClientHeaders(`${base}/api${path}`),
+  };
   if (body !== undefined && !(body instanceof FormData))
     headers['Content-Type'] = 'application/json';
   let response: Response;

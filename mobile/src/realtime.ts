@@ -1,6 +1,7 @@
 import { AppState, Platform } from "react-native";
 import { RealtimeConnection, type RealtimeSocket } from "../../shared/communication/realtime";
 import { client } from "./client";
+import { nativeClient, nativeClientHeaders } from "./clientInfo";
 
 // One v2 company socket per company and session (T015), shared by the
 // open conversation and the incoming-call host. Native builds send the
@@ -11,13 +12,14 @@ export function realtimeURL(company: string) {
   const url = new URL(client.endpoint);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.pathname = `/api/companies/${encodeURIComponent(company)}/connect/v2/stream`;
-  url.search = "";
+  // T056: the browser preview cannot set WebSocket headers; native can.
+  url.search = Platform.OS === "web" ? "?" + new URLSearchParams({ client: nativeClient }).toString() : "";
   url.hash = "";
   return url.href;
 }
 
 /**
- * After a socket failed before hello: a plain GET of the stream URL answers
+ * After an attempt failed before its hello: a plain GET of the stream URL answers
  * 404 when this server does not offer v2 (disabled or older). Any other
  * answer or a network error is transient and v2 is retried with backoff.
  */
@@ -26,7 +28,7 @@ export async function probeRealtime(company: string, token: string): Promise<"un
   url.protocol = url.protocol === "wss:" ? "https:" : "http:";
   const response = await fetch(
     url.href,
-    Platform.OS === "web" ? { credentials: "include" } : { headers: { Authorization: "Bearer " + token } },
+    Platform.OS === "web" ? { credentials: "include" } : { headers: { Authorization: "Bearer " + token, ...nativeClientHeaders() } },
   );
   return response.status === 404 ? "unsupported" : "retry";
 }
@@ -79,7 +81,7 @@ export function acquireRealtime(company: string): RealtimeLease | null {
         Platform.OS === "web"
           ? (new WebSocket(url) as unknown as RealtimeSocket)
           : new (WebSocket as unknown as HeaderSocket)(url, undefined, {
-              headers: { Authorization: "Bearer " + token },
+              headers: { Authorization: "Bearer " + token, ...nativeClientHeaders() },
             }),
       inbox: true,
       probe: () => probeRealtime(company, token),

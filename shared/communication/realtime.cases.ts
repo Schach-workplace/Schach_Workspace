@@ -212,6 +212,69 @@ export function registerRealtimeCases(it: any, expect: any, implementation: type
     expect(statuses).not.toContain("unavailable");
   });
 
+  it("falls back to v1 when an open socket is closed and the server no longer offers v2 (T056 kill switch)", async () => {
+    // The server closes every socket with 1012 at the same moment; each
+    // client reconnects at its own jittered time, so the probes are spread too.
+    const probedAt: number[] = [];
+    for (const random of [0, 0.5, 1]) {
+      let probes = 0;
+      const { sockets, timers, connection, hello, socket } = setup(true, {
+        random: () => random,
+        probe: async () => {
+          probes++;
+          probedAt.push(timers.now);
+          return "unsupported";
+        },
+      });
+      const statuses: string[] = [];
+      hello();
+      connection.onStatus((status: string) => statuses.push(status));
+      socket().drop(1012);
+      await flush();
+      // Nothing is asked at the moment of the close.
+      expect(probes).toBe(0);
+      expect(connection.status).toBe("closed");
+      timers.advance(5000);
+      expect(sockets.length).toBe(2);
+      socket().drop(1006);
+      await flush();
+      expect(probes).toBe(1);
+      expect(connection.status).toBe("unavailable");
+      expect(statuses[statuses.length - 1]).toBe("unavailable");
+      timers.advance(600000);
+      expect(sockets.length).toBe(2);
+      expect(timers.pending).toBe(0);
+    }
+    expect(probedAt.length).toBe(3);
+  });
+
+  it("after an open socket, keeps reconnecting while the probe is transient, fails or hangs", async () => {
+    const verdicts = ["retry", "error", "hang", "retry"];
+    const { sockets, timers, connection, hello, socket } = setup(true, {
+      probe: () => {
+        const verdict = verdicts.shift();
+        if (verdict === "error") return Promise.reject(new Error("offline"));
+        if (verdict === "hang") return new Promise<string>(() => {});
+        return Promise.resolve(verdict);
+      },
+    });
+    hello();
+    socket().drop(1006);
+    for (let i = 2; i <= 5; i++) {
+      timers.advance(45000);
+      await flush();
+      expect(sockets.length).toBe(i);
+      socket().drop(1006);
+      await flush();
+      expect(connection.status).toBe("closed");
+    }
+    timers.advance(45000);
+    hello();
+    expect(connection.status).toBe("open");
+    connection.close();
+    expect(timers.pending).toBe(0);
+  });
+
   it("without a probe, gives up on v2 only after repeated failures before any hello", () => {
     const { sockets, timers, connection, socket } = setup();
     socket().drop(1006);

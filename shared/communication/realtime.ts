@@ -18,6 +18,8 @@
 // use the v1 stream) only on a definitive signal: the probe reports that the
 // server does not offer it (404 when disabled or on an older server). A
 // transient failure before hello (network, restart) is retried with backoff;
+// this also holds for a reconnect after v2 was open, because the server can
+// withdraw v2 at any time (T056: kill switch or smaller release cohort);
 // without a probe, three consecutive failures before any hello count as
 // definitive.
 //
@@ -104,6 +106,8 @@ export interface RealtimeOptions {
 const DRAIN_CLOSE_CODES = new Set([1001, 1012]);
 /** Failures before any hello that count as "unsupported" when there is no probe. */
 const UNPROBED_PREHELLO_LIMIT = 3;
+/** How long a probe may take before it counts as a transient failure. */
+const PROBE_TIMEOUT_MS = 10000;
 
 /** Status code the server uses when the socket lost access (session, membership). */
 export const REALTIME_POLICY_CLOSE = 1008;
@@ -140,6 +144,7 @@ export class RealtimeConnection {
   private watchdog?: unknown;
   private closed = false;
   private preHelloFailures = 0;
+  private cancelProbe?: () => void;
   private readonly rooms = new Map<string, Room>();
   private readonly hintListeners = new Set<(hint: RealtimeHint) => void>();
   private readonly syncListeners = new Set<(sync: RealtimeSync) => void>();
@@ -302,6 +307,8 @@ export class RealtimeConnection {
   }
 
   private clear() {
+    this.cancelProbe?.();
+    this.cancelProbe = undefined;
     if (this.retry !== undefined) this.timers.clearTimeout(this.retry);
     if (this.watchdog !== undefined) this.timers.clearTimeout(this.watchdog);
     this.retry = this.watchdog = undefined;
@@ -481,10 +488,16 @@ export class RealtimeConnection {
     this.presence.clear();
     this.stopRosterRetry();
     if (this.closed) return;
-    if (!this.everOpen) {
-      // v2 never answered. Only a definitive signal falls back to v1.
+    const probe = this.options.probe;
+    if (!this.helloSeen && (probe || !this.everOpen)) {
+      // This attempt got no hello. Only a definitive signal falls back to v1.
+      // It is asked after every such failure, also on a connection that was
+      // open before: the server can withdraw v2 at any time (T056: the kill
+      // switch or a smaller cohort closes the socket, and every reconnect is
+      // then refused). The reconnect that failed was itself jittered, so the
+      // probes of many clients are spread as well.
+      if (this.everOpen) this.setStatus("closed");
       const attempt = this.attempt++;
-      const probe = this.options.probe;
       if (!probe) {
         if (++this.preHelloFailures >= UNPROBED_PREHELLO_LIMIT) this.setStatus("unavailable");
         else this.schedule(reconnectDelay(attempt, this.options.random, this.options.baseDelayMs, this.options.maxDelayMs));
@@ -494,11 +507,19 @@ export class RealtimeConnection {
         if (!this.closed && !this.socket && this.retry === undefined)
           this.schedule(reconnectDelay(attempt, this.options.random, this.options.baseDelayMs, this.options.maxDelayMs));
       };
-      probe().then((verdict) => {
+      let settled = false;
+      const settle = (verdict?: string) => {
+        if (settled) return;
+        settled = true;
+        this.timers.clearTimeout(timeout);
         if (this.closed || this.socket) return;
         if (verdict === "unsupported") this.setStatus("unavailable");
         else retry();
-      }, retry);
+      };
+      // A probe that never answers must not end the reconnects.
+      const timeout = this.timers.setTimeout(() => settle(), PROBE_TIMEOUT_MS);
+      this.cancelProbe = () => settle();
+      probe().then(settle, () => settle());
       return;
     }
     this.setStatus("closed");

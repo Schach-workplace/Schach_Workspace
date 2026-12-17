@@ -1,4 +1,5 @@
 import { RealtimeConnection, type RealtimeSocket } from '../../../shared/communication/realtime';
+import { webClient } from '../data/clientInfo';
 import { ActivityMonitor } from '../../../shared/communication/presence';
 
 // One v2 socket per company and user in this tab (T015), shared by the
@@ -9,13 +10,14 @@ export function realtimeURL(company: string) {
   const base = new URL(import.meta.env.VITE_API_URL || '/', window.location.origin);
   base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
   base.pathname = `${base.pathname.replace(/\/$/, '')}/api/companies/${encodeURIComponent(company)}/connect/v2/stream`;
-  base.search = '';
+  // T056: a browser cannot set WebSocket headers; version only, no token.
+  base.search = '?' + new URLSearchParams({ client: webClient }).toString();
   base.hash = '';
   return base.href;
 }
 
 /**
- * After a socket failed before hello: a plain GET of the stream URL answers
+ * After an attempt failed before its hello: a plain GET of the stream URL answers
  * 404 when this server does not offer v2 (disabled or older). Any other
  * answer (426 upgrade required, 401, 503) or a network error is transient.
  */
