@@ -944,12 +944,15 @@ func TestBreakoutRoomsKeepTheCallAlive(t *testing.T) {
 	if e := f.s.withAuthorizedBreakoutGrant(t.Context(), inA.claims, f.cid, a, false, nil); e == nil {
 		t.Fatal("grant survives the call")
 	}
-	// Someone who only ever joined a breakout room still answered the call.
-	g := newBreakoutFixture(t)
-	g.joinMain(g.ownerC)
-	g.plan([]map[string]any{inRoom(g.alice)}, nil)
-	g.open()
-	if n, e := g.s.RunMissedCalls(t.Context(), time.Now().Add(time.Hour)); e != nil || n != 0 {
+}
+
+// Someone who only ever joined a breakout room still answered the call.
+func TestBreakoutJoinAnswersTheCall(t *testing.T) {
+	f := newBreakoutFixture(t)
+	f.joinMain(f.ownerC)
+	f.plan([]map[string]any{inRoom(f.alice)}, nil)
+	f.open()
+	if n, e := f.s.RunMissedCalls(t.Context(), time.Now().Add(time.Hour)); e != nil || n != 0 {
 		t.Fatalf("missed while breakout rooms are open: %d %v", n, e)
 	}
 }
