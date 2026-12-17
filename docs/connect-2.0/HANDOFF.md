@@ -6,8 +6,8 @@ Connect 2.0 adds chat, calls, meetings and collaboration to Schach Workspace (Go
 
 | | Tasks |
 |---|---|
-| Merged into this branch | **38 of 57** |
-| Ongoing (code exists, not merged) | **16** |
+| Merged into this branch | **39 of 57** |
+| Ongoing (code exists, not merged) | **15** |
 | Not started, or needs people | **3** (T035, T054, T057) |
 
 What you see checked out is the merged, tested code. The ongoing work is packed in `docs/connect-2.0/handoff/unfinished-branches.bundle`, because mixing half-finished code in would break the build.
@@ -46,7 +46,7 @@ Then read, in this order:
 | M1 Foundation | T005, T006, T007, T008, T009, T010, T011, T012 |
 | M2 Realtime | T013, T014, T015, T016, T017, T018 |
 | M3 Chat | T019, T020, T021, T022, T023, T024, T025, T026, T027 |
-| M4 Calls | T028, T029, T030, T031, T032, T034 |
+| M4 Calls | T028, T029, T030, T031, T032, T033, T034 |
 | M5 Meetings | T036 |
 | M6 Collaboration | T047 |
 | M7 Work | T049 |
@@ -68,7 +68,6 @@ Each row is a branch in the bundle. Branches named `c2-wip/<task>` are snapshots
 
 | Task | Branch | Migration now | State | Next step |
 |---|---|---|---|---|
-| T033 Reconnect, move a call to another device | `c2/batch2b-integrate` | 88 | Approved. Combined with the merged calls code; focused tests pass; full tests running at handoff | Full tests, then merge first |
 | T048 Files, whiteboard | `c2/batch4-integrate` | 89 | Approved. Combined with T050 and T033; full tests running at handoff | Full tests, merge after T033 |
 | T050 Workflow automation | `c2/batch4-integrate` (source: `c2/t050`) | 90 | Approved, off by default | Same branch as T048 |
 | T037 Meeting links, guests | `c2/batch3-integrate` | 89, becomes 91 | Approved alone; combining exposed 3 bugs, fixes committed, not re-reviewed (a 60-second call end, "Meet now" takeover, ordinary call becoming a meeting) | Full tests, re-review, renumber, merge |
@@ -105,7 +104,7 @@ Each row is a branch in the bundle. Branches named `c2-wip/<task>` are snapshots
 ### What to do, in order
 
 ```
- 1. T033 reconnect ............ final tests, merge (migration 88)
+ 1. T033 reconnect ............ MERGED 2026-12-17 (migration 88)
  2. T048 + T050 ............... final tests, merge (89, 90)          needs 1
  3. T037 + T040 + T038 ........ finish review fixes, merge (91-93)    needs 1, 2
  4. T039 host controls ........ merge with its notes (94)             needs 3
@@ -151,7 +150,7 @@ Several tasks were started before their dependency was merged, using a small sta
 
 ### Migration numbers
 
-This branch ends at **87**. Numbers must stay unbroken, so renumber when you merge, in both `backend/migrations` and `encore/api/migrations` (byte-identical), plus the tests, comments and evidence that name the number. Register every `NOT VALID` constraint in `backend/migrations/online.go`.
+This branch ends at **88**. Numbers must stay unbroken, so renumber when you merge, in both `backend/migrations` and `encore/api/migrations` (byte-identical), plus the tests, comments and evidence that name the number. Register every `NOT VALID` constraint in `backend/migrations/online.go`.
 
 ### Traps when merging
 - **T039:** follow `T039-MERGE-NOTES.md`. Keep T043's `callGrantSources` as the only token check, and keep calling `meetingSeen` in the gateways, or every host counts as away after 2 minutes.
