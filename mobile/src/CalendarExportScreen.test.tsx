@@ -30,6 +30,7 @@ vi.mock("./client", () => ({ client: { request: h.request } }));
 vi.mock("./DeadlinePicker", () => ({ default: () => null }));
 // T036 meetings have their own test (MeetingsSection.test.tsx).
 vi.mock("./MeetingsSection", () => ({ default: () => null }));
+vi.mock("./MeetingRecap", () => ({ default: () => null }));
 vi.mock("./shareDocument", () => ({ shareDocument: h.share }));
 vi.mock("react-native", () => ({
   StyleSheet: { create: (value: unknown) => value },

@@ -92,7 +92,12 @@ func (f *fakeTranscripts) Current(_ *gorm.DB, companyID, transcriptID string) (T
 // AuditRead does what T045's auditTranscriptRead does: the reader rule again
 // (uniform 404), then one audit row for a company admin's read.
 func (f *fakeTranscripts) AuditRead(tx *gorm.DB, a *conversationScope, transcriptID string) error {
-	if ok, _ := f.CanRead(tx, a, transcriptID); !ok {
+	// T045's transcriptAccess: a company admin's access does not depend on
+	// the room or its history window.
+	f.mu.Lock()
+	admin := captionAdminReader(a) && a.CompanyID == f.company && transcriptID == f.current.ID && f.gone == ""
+	f.mu.Unlock()
+	if ok, _ := f.CanRead(tx, a, transcriptID); !ok && !admin {
 		return missing()
 	}
 	if !captionAdminReader(a) {

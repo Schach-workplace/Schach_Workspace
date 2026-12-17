@@ -39,34 +39,51 @@ func newStoredRecapFixture(t *testing.T) (f *recapFixture, absent string) {
 	return f, absent
 }
 
-// The batch rule admits exactly the people T045's own rule does.
+// The batch rule admits exactly the people T045's own rule does: the starter,
+// the call's current host, and who consented, was captured and was in the
+// call (integration: captured_at and the current host are T045's rule now).
 func TestTranscriptParticipantsMatchTheReaderRule(t *testing.T) {
 	f, absent := newStoredRecapFixture(t)
-	var people []string
-	e := f.s.db.Transaction(func(tx *gorm.DB) error {
-		var e error
-		people, _, e = transcriptStore{}.Participants(tx, f.cid, "cap_1")
-		if e != nil {
-			return e
-		}
-		for _, id := range []string{f.owner, f.member, absent} {
-			scope, e := conversationAccess(tx, id, f.cid, f.room)
+	check := func(where string, want int) {
+		t.Helper()
+		var people []string
+		e := f.s.db.Transaction(func(tx *gorm.DB) error {
+			var e error
+			people, _, e = transcriptStore{}.Participants(tx, f.cid, "cap_1")
 			if e != nil {
 				return e
 			}
-			_, access, e := accessibleTranscript(tx, scope, "cap_1")
-			if e != nil && !isAPIError(e) {
-				return e
+			for _, id := range []string{f.owner, f.member, absent} {
+				scope, e := conversationAccess(tx, id, f.cid, f.room)
+				if e != nil {
+					return e
+				}
+				_, access, e := accessibleTranscript(tx, scope, "cap_1")
+				if e != nil && !isAPIError(e) {
+					return e
+				}
+				if (access == transcriptAccessParticipant) != in(id, people...) {
+					t.Errorf("%s: %s: access %q, listed %v", where, id, access, people)
+				}
 			}
-			if (access == transcriptAccessParticipant) != in(id, people...) {
-				t.Errorf("%s: access %q, listed %v", id, access, people)
-			}
+			return nil
+		})
+		if e != nil || len(people) != want {
+			t.Fatal(where, people, e)
 		}
-		return nil
-	})
-	if e != nil || len(people) != 2 {
-		t.Fatal(people, e)
 	}
+	check("as stored", 2)
+	// Consented and in the call, but never captured: not a reader.
+	if e := f.s.db.Model(&ConnectCaptionConsent{}).Where("session_id=? AND user_id=?", "cap_1", f.member).Update("captured_at", nil).Error; e != nil {
+		t.Fatal(e)
+	}
+	check("not captured", 1)
+	// The member started the captions: the host (the call's creator) still
+	// reads through the host rule alone.
+	if e := f.s.db.Model(&ConnectCaptionSession{}).Where("id=?", "cap_1").Update("requested_by", f.member).Error; e != nil {
+		t.Fatal(e)
+	}
+	check("host who did not start them", 2)
 }
 
 // Each change goes through T045's own writer, so its hook is exercised too.
