@@ -121,7 +121,7 @@ func exportEditor(tx *gorm.DB, a *conversationScope) error {
 // auditDenial records a refused export (no right, or not possible in its
 // state: undecided, decided, expired) by an active member of the company,
 // in its own transaction (the refused one rolled back). One row a minute per
-// person, subject and action is enough to show the attempt.
+// person, subject, action and refusal code is enough to show the attempt.
 func (s *Server) auditDenial(r *http.Request, subject, action string, failure error) error {
 	var refused *apiError
 	if !errors.As(failure, &refused) || !in(strconv.Itoa(refused.Status), "403", "404", "409", "410") {
@@ -146,7 +146,7 @@ func (s *Server) auditDenial(r *http.Request, subject, action string, failure er
 		return e
 	}
 	now := time.Now().UTC()
-	row := Activity{ID: "act_" + payloadHash([]string{"denied", cid, u.ID, subject, action, now.Format("2006-01-02T15:04")})[:32], CompanyID: cid, TaskID: "connect:" + subject, UserID: u.ID, Action: action, Detail: string(raw), CreatedAt: now.Format(time.RFC3339Nano)}
+	row := Activity{ID: "act_" + payloadHash([]string{"denied", cid, u.ID, subject, action, refused.Code, now.Format("2006-01-02T15:04")})[:32], CompanyID: cid, TaskID: "connect:" + subject, UserID: u.ID, Action: action, Detail: string(raw), CreatedAt: now.Format(time.RFC3339Nano)}
 	if e := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; e != nil {
 		// Still refused; an unrecorded refusal is a server error.
 		return e

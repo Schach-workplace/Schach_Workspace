@@ -291,8 +291,16 @@ func TestAuditExportNeedsSecondAdministratorAndRedacts(t *testing.T) {
 		}
 	}
 	denials := connectAudits(t, f.s, f.cid, "connect_audit_export_denied")
-	if len(denials) == 0 || denials[0]["actor"] != f.owner || denials[0]["after"].(map[string]any)["code"] != "self_approval_denied" {
-		t.Fatalf("self-approval not audited: %v", denials)
+	// It is recorded even though the same person was refused a download of the
+	// same export ("not approved") within the same minute.
+	codes := map[string]int{}
+	for _, d := range denials {
+		if d["actor"] == f.owner {
+			codes[d["after"].(map[string]any)["code"].(string)]++
+		}
+	}
+	if codes["self_approval_denied"] != 1 || codes["export_not_approved"] != 1 {
+		t.Fatalf("refusals of the requester audited: %v", denials)
 	}
 	// Expiry and the download limit.
 	f.s.db.Model(&ConnectAuditExport{}).Where("id=?", id).Update("downloads", auditExportMaxDownloads)
