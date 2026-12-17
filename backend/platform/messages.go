@@ -105,6 +105,17 @@ func scopedMessage(tx *gorm.DB, a *conversationScope, id string) (Message, error
 	if e == gorm.ErrRecordNotFound {
 		return m, missing()
 	}
+	if e == nil && a.Role == externalScopeRole {
+		// T052: an external guest reads no server notice and no reply in its
+		// thread, by any path that loads one message (its media included).
+		hidden, he := externalHidesMessage(tx, a.CompanyID, m)
+		if he != nil {
+			return Message{}, he
+		}
+		if hidden {
+			return Message{}, missing()
+		}
+	}
 	return m, e
 }
 func projectMessage(tx *gorm.DB, a *conversationScope, m Message) Message {

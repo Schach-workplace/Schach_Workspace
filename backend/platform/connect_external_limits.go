@@ -162,7 +162,12 @@ type externalFacts struct {
 	SessionHash    string
 	ExpiresAt      time.Time
 	NextEvent      int64
-	Authority      externalAuthority `gorm:"embedded"`
+	// The history floor's inputs (externalHistoryFloor). They are no authority
+	// (the visibility is), but a socket's floor follows them on every recheck.
+	HistoryFromSequence int64
+	AcceptSequence      int64
+	NextSequence        int64
+	Authority           externalAuthority `gorm:"embedded"`
 }
 
 type externalAuthority struct {
@@ -180,12 +185,16 @@ type externalAuthority struct {
 	JoinedFrom        int64
 	Banned            bool
 	PolicyVersion     int64 // T051: the company policy (guests allowed, link limit)
-	// Approved is the operator's switch (not a column): flipping it is a
-	// changed fact, so the next recheck runs the complete rule.
+	// Approved is the operator's switch (not a column). It is read from the
+	// server options, which do not change in a running process: the operator
+	// changes CONNECT_EXTERNAL_CHANNELS_APPROVED and restarts (runbook). It is
+	// kept as a safeguard: should the option ever change while running, it is a
+	// changed fact and the next recheck runs the complete rule.
 	Approved bool `gorm:"-"`
 }
 
 const externalFactsSQL = `SELECT g.id, g.conversation_id, g.state, COALESCE(g.session_hash,'') AS session_hash, g.expires_at, c.next_event,
+ g.history_from_sequence, g.accept_sequence, c.next_sequence,
  g.feature_version, COALESCE(f.enabled,false) AS flag_enabled, COALESCE(f.version,0) AS flag_version,
  c.archived, c.kind, c.public, c.history_visibility,
  COALESCE(u.suspended,true) AS suspended, COALESCE(m.active,false) AS member_active, COALESCE(m.role,'') AS member_role,
@@ -203,9 +212,9 @@ WHERE g.id IN ?`
 
 type externalSocket struct {
 	guest, session, conversation string
-	from                         int64 // the guest's history floor
 
 	// Used by the watching goroutine alone.
+	from     int64 // the guest's history floor, refreshed on every recheck
 	after    int64
 	facts    externalAuthority
 	checked  time.Time
@@ -311,7 +320,7 @@ func (s *Server) checkExternalSockets(ctx context.Context, open []*externalSocke
 		}
 		facts := map[string]externalFacts{}
 		for _, row := range rows {
-			row.Authority.Approved = s.opts.ExternalChannelsApproved
+			row.Authority.Approved = s.opts.ExternalChannelsApproved // constant in production; see Approved
 			facts[row.ID] = row
 		}
 		for _, id := range batch {
@@ -339,6 +348,13 @@ func (s *Server) checkExternalSockets(ctx context.Context, open []*externalSocke
 				if e != nil || !stands {
 					continue
 				}
+			}
+			// The floor follows the channel: narrowed to history from joining,
+			// no hint is given for a message below the new floor.
+			floor := externalHistoryFloor(ConnectExternalGuest{HistoryFromSequence: row.HistoryFromSequence, AcceptSequence: row.AcceptSequence},
+				Conversation{HistoryVisibility: row.Authority.HistoryVisibility, NextSequence: row.NextSequence})
+			for _, k := range byGuest[id] {
+				k.from = floor
 			}
 			for _, k := range byGuest[id] {
 				k.failures = 0

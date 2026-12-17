@@ -62,6 +62,17 @@ func noticeIDs(tx *gorm.DB, ids []string) (map[string]bool, error) {
 // longer chain is treated as under a notice (fail closed).
 const noticeThreadDepth = 20
 
+// externalHidesMessage: m is a server notice or a reply, at any depth, in a
+// notice's thread, so an external guest does not read it.
+func externalHidesMessage(tx *gorm.DB, cid string, m Message) (bool, error) {
+	notices, e := noticeIDs(tx, []string{m.ID})
+	if e != nil || notices[m.ID] {
+		return notices[m.ID], e
+	}
+	hidden, e := underNotice(tx, cid, []Message{m})
+	return hidden[m.ID], e
+}
+
 // underNotice reports which of rows are replies, at any depth, in the thread
 // of a server notice (a voice room's "notes and links" thread, a huddle's
 // thread): an external guest sees neither the notice nor its thread. One

@@ -205,7 +205,7 @@ type scheduleInput struct {
 // checkScheduledContent validates the message part of a schedule the way a
 // send does, except the group-mention rate (checked at dispatch), and records
 // whether its author sees the room as shared outside the company.
-func checkScheduledContent(tx *gorm.DB, a *conversationScope, row *ConnectScheduledMessage) error {
+func (s *Server) checkScheduledContent(tx *gorm.DB, a *conversationScope, row *ConnectScheduledMessage) error {
 	if e := verifyMentions(tx, a, SendMessageInput{MentionIDs: row.MentionIDs}); e != nil {
 		return e
 	}
@@ -221,7 +221,7 @@ func checkScheduledContent(tx *gorm.DB, a *conversationScope, row *ConnectSchedu
 			return missing()
 		}
 	}
-	shared, e := externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
+	shared, e := s.externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
 	row.ExternalSeen = shared[a.Conversation.ID]
 	return e
 }
@@ -293,7 +293,7 @@ func (s *Server) createScheduledMessage(w http.ResponseWriter, r *http.Request) 
 		}
 		loc, _ := time.LoadLocation(input.TimeZone)
 		result = ConnectScheduledMessage{ID: newID("sch"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, SenderID: a.UserID, ClientMessageID: input.ClientMessageID, RequestHash: hash, Body: input.Body, Format: input.Format, MentionIDs: input.MentionIDs, MentionAll: input.MentionAll, ReplyToID: input.ReplyToID, SendAt: at, TimeZone: input.TimeZone, LocalTime: at.In(loc).Format("2006-01-02T15:04"), Status: scheduleScheduled, Version: 1, MembershipEpoch: a.Epoch, AccessEpochGranted: a.AccessEpoch, CreatedAt: now, UpdatedAt: now}
-		if e := checkScheduledContent(tx, a, &result); e != nil {
+		if e := s.checkScheduledContent(tx, a, &result); e != nil {
 			return e
 		}
 		if e := tx.Create(&result).Error; e != nil {
@@ -454,7 +454,7 @@ func (s *Server) editScheduledMessage(w http.ResponseWriter, r *http.Request) er
 			loc, _ := time.LoadLocation(zone)
 			next.SendAt, next.TimeZone, next.LocalTime = at, zone, at.In(loc).Format("2006-01-02T15:04")
 		}
-		if e := checkScheduledContent(tx, a, &next); e != nil {
+		if e := s.checkScheduledContent(tx, a, &next); e != nil {
 			return e
 		}
 		next.Version, next.UpdatedAt, next.MembershipEpoch, next.AccessEpochGranted = row.Version+1, now, a.Epoch, a.AccessEpoch

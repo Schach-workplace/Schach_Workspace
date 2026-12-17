@@ -199,8 +199,8 @@ func (a *conversationScope) projectDMPeer(c *Conversation, peerID string) {
 // projectListRows projects DM peers and block state onto already-authorized
 // list rows (the conversation list and the T019 favorite rooms). The caller
 // has loaded the company directory.
-func (a *conversationScope) projectListRows(tx *gorm.DB, rows []Conversation) error {
-	if e := labelExternalRooms(tx, a.CompanyID, rows); e != nil {
+func (a *conversationScope) projectListRows(s *Server, tx *gorm.DB, rows []Conversation) error {
+	if e := s.labelExternalRooms(tx, a.CompanyID, rows); e != nil {
 		return e
 	}
 	// Only project peers for DMs in this already-authorized company page.
@@ -271,7 +271,7 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) error
 		if hasMore {
 			rows = rows[:100]
 		}
-		if e := a.projectListRows(tx, rows); e != nil {
+		if e := a.projectListRows(s, tx, rows); e != nil {
 			return e
 		}
 		if len(rows) > 0 {
@@ -297,7 +297,7 @@ func (s *Server) getConversation(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		labelled := []Conversation{c}
-		if e := labelExternalRooms(tx, a.CompanyID, labelled); e != nil {
+		if e := s.labelExternalRooms(tx, a.CompanyID, labelled); e != nil {
 			return e
 		}
 		c = labelled[0]

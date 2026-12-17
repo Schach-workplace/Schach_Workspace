@@ -238,7 +238,7 @@ func (s *Server) forwardMessage(w http.ResponseWriter, r *http.Request) error {
 		}
 		// Decided under the room lock, so a channel shared a moment ago
 		// counts, whatever the sender's app showed.
-		shared, e := externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
+		shared, e := s.externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
 		if e != nil {
 			return e
 		}
@@ -300,7 +300,7 @@ func (s *Server) previewForward(w http.ResponseWriter, r *http.Request) error {
 		default:
 			out["allowed"] = true
 		}
-		shared, e := externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
+		shared, e := s.externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
 		if e != nil {
 			return e
 		}

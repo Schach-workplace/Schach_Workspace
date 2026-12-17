@@ -193,13 +193,15 @@ func labelExternalAuthors(tx *gorm.DB, cid string, rows []Message) {
 
 // externalSharedRooms reports which of the rooms are shared with someone
 // outside the company right now: an open invitation or an active guest,
-// while the tenant flag is on. Those rooms carry the external label.
-func externalSharedRooms(tx *gorm.DB, cid string, ids []string) (map[string]bool, error) {
+// while the tenant flag is on and the operator has approved the pilot. Those
+// rooms carry the external label. Without the approval no grant gives
+// anything, so no room is shared.
+func (s *Server) externalSharedRooms(tx *gorm.DB, cid string, ids []string) (map[string]bool, error) {
 	out := map[string]bool{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	version, e := externalFeature(tx, cid)
+	version, e := s.approvedExternalFeature(tx, cid)
 	if e != nil || version == 0 {
 		return out, e
 	}
@@ -217,14 +219,14 @@ func externalSharedRooms(tx *gorm.DB, cid string, ids []string) (map[string]bool
 }
 
 // labelExternalRooms sets ExternalShared on already authorized rooms.
-func labelExternalRooms(tx *gorm.DB, cid string, rows []Conversation) error {
+func (s *Server) labelExternalRooms(tx *gorm.DB, cid string, rows []Conversation) error {
 	ids := []string{}
 	for _, c := range rows {
 		if c.Kind == "channel" {
 			ids = append(ids, c.ID)
 		}
 	}
-	shared, e := externalSharedRooms(tx, cid, ids)
+	shared, e := s.externalSharedRooms(tx, cid, ids)
 	if e != nil {
 		return e
 	}
@@ -235,7 +237,8 @@ func labelExternalRooms(tx *gorm.DB, cid string, rows []Conversation) error {
 }
 
 // externalFeature is the version of the company's flag while it is on, or 0
-// while it is off.
+// while it is off. It ignores the operator's approval: callers that decide
+// what anyone sees or may do use approvedExternalFeature.
 func externalFeature(tx *gorm.DB, cid string) (int64, error) {
 	var row ConnectTenantFeature
 	if e := tx.Where("company_id=? AND feature=?", cid, featureExternalChannels).Limit(1).Find(&row).Error; e != nil || !row.Enabled {

@@ -266,7 +266,7 @@ func (s *Server) dispatchScheduledMessage(ctx context.Context, id, token string,
 		}
 		if !row.ExternalSeen {
 			// T052: written for members only, so not posted to outsiders.
-			shared, e := externalSharedRooms(tx, row.CompanyID, []string{row.ConversationID})
+			shared, e := s.externalSharedRooms(tx, row.CompanyID, []string{row.ConversationID})
 			if e != nil {
 				return e
 			}
