@@ -56,7 +56,7 @@ func (s *Server) listTranscripts(w http.ResponseWriter, r *http.Request) error {
 		if occurrence := r.URL.Query().Get("occurrence"); occurrence != "" {
 			q = q.Where("occurrence_id=?", occurrence)
 		}
-		if !captionAdminReader(a) {
+		if !captionAdminReader(a) || a.Conversation.Kind == "dm" {
 			filter, args := captionReaderSQL(a)
 			q = q.Where("history_sequence>=?", a.HistoryFromSequence).Where(filter, args...)
 		}
@@ -80,7 +80,7 @@ func (s *Server) listCompanyTranscripts(w http.ResponseWriter, r *http.Request) 
 			return denied()
 		}
 		var e error
-		if out, e = transcriptViews(tx, a, tx.Where("company_id=?", a.CompanyID)); e != nil {
+		if out, e = transcriptViews(tx, a, tx.Where("company_id=?", a.CompanyID).Where(captionAdminRoomSQL)); e != nil {
 			return e
 		}
 		for i := range out {

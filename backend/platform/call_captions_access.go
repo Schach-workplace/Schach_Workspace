@@ -34,6 +34,18 @@ func captionStarterAllowed(tx *gorm.DB, call CommunicationCall, session ConnectC
 
 func captionAdminReader(a *conversationScope) bool { return recordingAdminReader(a) }
 
+// Company admins read transcripts of meetings and group calls, never of
+// direct-message calls (product owner, 2026-12-17): there only the people
+// captured, the host and the starter read, as anywhere else.
+const captionAdminRoomSQL = "connect_caption_sessions.conversation_id NOT IN (SELECT id FROM conversations WHERE company_id=connect_caption_sessions.company_id AND kind='dm')"
+
+// captionAdminRoom reports whether admin access applies to a session's room.
+func captionAdminRoom(tx *gorm.DB, session ConnectCaptionSession) (bool, error) {
+	var n int64
+	e := tx.Model(&ConnectCaptionSession{}).Where("connect_caption_sessions.id=?", session.ID).Where(captionAdminRoomSQL).Count(&n).Error
+	return n > 0, e
+}
+
 func captionGuestInCall(tx *gorm.DB, companyID, callID string) (bool, error) {
 	return recordingGuestInCall(tx, companyID, callID)
 }
