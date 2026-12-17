@@ -474,10 +474,15 @@ func loadReleaseSnapshot(db *gorm.DB, since time.Time) (map[string]map[string]re
 // event, with the age of the oldest. One entry per room: an event that can
 // never be delivered is one room, not a platform incident.
 func releaseStuckRooms(db *gorm.DB, cohort map[string]bool, now time.Time) ([]releaseStuckRoom, error) {
+	if len(cohortIDs(cohort)) == 0 {
+		return []releaseStuckRoom{}, nil
+	}
 	var rows []struct{ CompanyID, Oldest string }
 	if e := db.Table("communication_outboxes o").Select("o.company_id, MIN(ev.created_at) AS oldest").
 		Joins("JOIN communication_events ev ON ev.id=o.event_id").
-		Where("o.delivered=? AND o.dead_lettered_at IS NULL", false).
+		// Only cohort companies: stuck rooms of v1 companies must not fill
+		// the limit and hide the cohort's.
+		Where("o.delivered=? AND o.dead_lettered_at IS NULL AND o.company_id IN ?", false, cohortIDs(cohort)).
 		Group("o.company_id, o.conversation_id").Order("oldest").Limit(1000).Scan(&rows).Error; e != nil {
 		return nil, e
 	}
@@ -695,4 +700,16 @@ func (s *Server) observeReleaseSocket(c *gatewayConn) func() {
 			outcome(http.StatusOK)
 		}
 	}
+}
+
+// cohortIDs lists the companies of a cohort set, sorted.
+func cohortIDs(cohort map[string]bool) []string {
+	ids := make([]string, 0, len(cohort))
+	for id, on := range cohort {
+		if on {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
 }
