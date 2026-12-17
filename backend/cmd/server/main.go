@@ -149,6 +149,7 @@ func run() error {
 	}
 	options := platform.Options{AllowedOrigins: origins, SecureCookies: secure, SessionHours: hours, TrustedProxies: proxies, ReportQuestionsEnabled: os.Getenv("REPORT_QUESTIONS_ENABLED") == "true"}
 	options.PeopleBulkImportEnabled = os.Getenv("PEOPLE_BULK_IMPORT_ENABLED") == "true"
+	options.ExternalChannelsApproved = os.Getenv("CONNECT_EXTERNAL_CHANNELS_APPROVED") == "true"
 	options.Production = production
 	if err := platform.ConfigurePeopleCredentialRetry(&options); err != nil {
 		return err

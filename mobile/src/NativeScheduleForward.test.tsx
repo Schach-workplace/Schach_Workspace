@@ -272,6 +272,50 @@ it("explains a refused forward and does not post", async () => {
   expect(env.calls.filter((c) => c.method === "POST")).toHaveLength(0);
 });
 
+// T052 fix 1: content leaves the company only after an explicit yes.
+it("marks a destination outsiders read and asks before forwarding there", async () => {
+  const forwarded: string[] = [];
+  const confirm = "I want people outside the company to read this message";
+  env.answer = (path, method, body) => {
+    if (path.includes("/forwards/preview")) return { allowed: true, omittedAttachments: 0, sourceVisibility: "members", body: "Secret" };
+    // "late" was shared after the list was loaded.
+    if (method === "POST" && !(body as any).confirmExternal)
+      throw new NativeApiError(409, "external_confirmation_required", "Confirm that you want to share this message with them.");
+    return { message: { id: "copy" } };
+  };
+  await mount(
+    createElement(ForwardSheet, {
+      company: "co",
+      message: { id: "m1", body: "Secret", conversationId: "src" } as any,
+      sourceConversationId: "src",
+      sourceTitle: "Leads",
+      rooms: [
+        { id: "vendor", name: "Vendor", externalShared: true },
+        { id: "late", name: "Late" },
+      ] as any[],
+      label: (room: any) => room.name,
+      onClose: () => {},
+      onForwarded: (room: any) => forwarded.push(room.id),
+    }),
+  );
+  const posts = () => env.calls.filter((c) => c.method === "POST");
+  await press("Vendor · Shared externally");
+  expect(host.textContent).toContain("People outside your company can read this channel");
+  expect(button("Forward to Vendor")?.disabled).toBe(true);
+  await press(confirm);
+  expect(button("Forward to Vendor")?.disabled).toBe(false);
+  // The yes belongs to this destination only.
+  await press("Late");
+  expect(button(confirm)).toBeUndefined();
+  await press("Forward to Late");
+  expect(forwarded).toEqual([]);
+  expect(button("Forward to Late")?.disabled).toBe(true);
+  await press(confirm);
+  await press("Forward to Late");
+  expect(forwarded).toEqual(["late"]);
+  expect(posts().map((c) => !!(c.body as any).confirmExternal)).toEqual([false, true]);
+});
+
 it("keeps Cancel (and no Edit) in a room where the sender cannot post", async () => {
   const key = scheduledStore.key("co", "me");
   scheduledStore.set(key, [pending]);

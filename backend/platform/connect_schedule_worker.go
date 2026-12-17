@@ -222,6 +222,11 @@ func (s *Server) dispatchScheduledMessage(ctx context.Context, id, token string,
 		if !scope.canPost() {
 			return scheduleVerdict{scheduleReasonNotAllowed}
 		}
+		if unaware, e := becameExternalSince(tx, scope, row.UpdatedAt); e != nil {
+			return e
+		} else if unaware {
+			return scheduleVerdict{scheduleReasonExternal}
+		}
 		for _, uid := range row.MentionIDs {
 			if !active[uid].Active || current[uid].ID == "" || current[uid].Suspended {
 				return scheduleVerdict{scheduleReasonMention}

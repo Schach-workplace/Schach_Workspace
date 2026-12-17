@@ -14,8 +14,11 @@ import (
 // branch yet, so this file carries the same model, the same read helper, the
 // same gate and the same two routes, limited to the one flag T052 adds. On
 // merge, T050's definitions replace all of it and only this remains to do:
-// append featureExternalChannels to tenantFeatureNames, and add
-// "externalChannels" to the features object of readTenantFeatures.
+// append featureExternalChannels to tenantFeatureNames, add "externalChannels"
+// to the features object of readTenantFeatures, and carry the two hooks of
+// writeTenantFeature below over into T050's: tenantFeatureApproved before a
+// flag is stored, and endCompanyExternalGrants (with its after-commit step)
+// when external_channels goes off.
 
 var tenantFeatureNames = []string{featureExternalChannels}
 
@@ -74,6 +77,7 @@ func (s *Server) writeTenantFeature(w http.ResponseWriter, r *http.Request) erro
 		return e
 	}
 	var row ConnectTenantFeature
+	afterCommit := func() {}
 	if e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !in(feature, tenantFeatureNames...) {
 			return missing()
@@ -87,15 +91,27 @@ func (s *Server) writeTenantFeature(w http.ResponseWriter, r *http.Request) erro
 		if row.Enabled == input.Enabled {
 			return nil
 		}
+		if input.Enabled {
+			if e := s.tenantFeatureApproved(feature); e != nil {
+				return e
+			}
+		}
 		before := map[string]any{"enabled": row.Enabled}
 		row = ConnectTenantFeature{CompanyID: a.CompanyID, Feature: feature, Enabled: input.Enabled, Version: row.Version + 1, UpdatedBy: a.UserID, UpdatedAt: time.Now().UTC()}
 		if e := tx.Save(&row).Error; e != nil {
 			return e
 		}
+		if feature == featureExternalChannels && !input.Enabled {
+			var e error
+			if afterCommit, e = s.endCompanyExternalGrants(tx, a.CompanyID, a.UserID, row.UpdatedAt); e != nil {
+				return e
+			}
+		}
 		return connectAudit(tx, a.CompanyID, a.UserID, "feature:"+feature, "tenant_feature_changed", before, map[string]any{"enabled": input.Enabled, "version": row.Version})
 	}); e != nil {
 		return e
 	}
+	afterCommit()
 	return respond(w, 200, map[string]any{"feature": feature, "enabled": input.Enabled, "version": row.Version})
 }
 

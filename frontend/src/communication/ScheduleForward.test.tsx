@@ -191,3 +191,59 @@ it('explains a refused forward and never posts it', async () => {
   expect((screen.getByRole('button', { name: 'Forward to Design' }) as HTMLButtonElement).disabled).toBe(true);
   expect(command).toHaveBeenCalledTimes(1);
 });
+
+// T052 fix 1: content leaves the company only after an explicit yes.
+const openForward = (rooms: Conversation[], command: unknown, onForwarded = vi.fn()) => {
+  render(
+    <ForwardDialog message={message} sourceConversationId="src" sourceTitle="Board" rooms={rooms} label={(r) => r.title} command={command as never} onClose={() => {}} onForwarded={onForwarded} />,
+  );
+  return onForwarded;
+};
+const forwardButton = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+
+it('marks a destination outsiders read and asks before forwarding there', async () => {
+  const posts: unknown[] = [];
+  const command = vi.fn(async (path: string, body: unknown) => {
+    if (path.includes('/preview')) return { allowed: true, omittedAttachments: 0, sourceVisibility: 'members', body: 'Figures', ...(path.includes('/vendor/') ? { destinationExternal: true } : {}) };
+    posts.push(body);
+    return { message: {} };
+  });
+  const done = openForward([room('vendor', 'Vendor', { externalShared: true }), room('dst', 'Design')], command);
+  fireEvent.click(screen.getByLabelText('Vendor · Shared externally'));
+  const confirm = (await screen.findByRole('checkbox')) as HTMLInputElement;
+  expect(screen.getByRole('note').textContent).toContain('People outside your company can read this channel');
+  expect(forwardButton('Forward to Vendor').disabled).toBe(true);
+  fireEvent.submit(forwardButton('Forward to Vendor').closest('form')!);
+  expect(posts).toHaveLength(0);
+  fireEvent.click(confirm);
+  // The yes belongs to this destination only.
+  fireEvent.click(screen.getByLabelText('Design'));
+  await waitFor(() => expect(forwardButton('Forward to Design').disabled).toBe(false));
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Vendor · Shared externally'));
+  expect(((await screen.findByRole('checkbox')) as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(forwardButton('Forward to Vendor'));
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  expect(posts).toHaveLength(1);
+  expect(posts[0]).toMatchObject({ confirmExternal: true });
+});
+
+it('asks when the channel was shared after the list was loaded', async () => {
+  const posts: any[] = [];
+  const command = vi.fn(async (path: string, body: any) => {
+    if (path.includes('/preview')) return { allowed: true, omittedAttachments: 0, sourceVisibility: 'members', body: 'Figures' };
+    posts.push(body);
+    if (!body.confirmExternal) throw new ApiError('Confirm that you want to share this message with them.', 409, 'external_confirmation_required');
+    return { message: {} };
+  });
+  const done = openForward([room('dst', 'Design')], command);
+  fireEvent.click(screen.getByLabelText('Design'));
+  await waitFor(() => expect(forwardButton('Forward to Design').disabled).toBe(false));
+  fireEvent.click(forwardButton('Forward to Design'));
+  fireEvent.click(await screen.findByRole('checkbox'));
+  fireEvent.click(forwardButton('Forward to Design'));
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  // The same forward, now confirmed.
+  expect(posts.map((b) => [b.clientMessageId === posts[0].clientMessageId, !!b.confirmExternal])).toEqual([[true, false], [true, true]]);
+});

@@ -120,6 +120,12 @@ describe('external channel page', () => {
     expect(sends[0].body).toBe('Our quote');
   });
 
+  it('says a file is gone without naming it', async () => {
+    answers['GET /external/messages'] = () => [200, { messages: [{ ...hello, body: '', files: [], unavailableFiles: 1 }], hasMore: false }];
+    open('#/external');
+    expect(await screen.findByText('A file is no longer available')).toBeTruthy();
+  });
+
   it('clears the channel as soon as access ends', async () => {
     open('#/external');
     expect(await screen.findByText('Welcome')).toBeTruthy();

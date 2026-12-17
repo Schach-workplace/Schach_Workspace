@@ -292,12 +292,13 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	// T052: the pilot is on in both companies, and the owner's external guest
 	// is in the target. The target is a group or a DM in most rows, so the
 	// grant is written directly; the probes read and revoke it.
+	s.opts.ExternalChannelsApproved = true
 	for _, cid := range []string{f.cid, f.otherCID} {
 		financeOK(t, s, "PUT", "/api/companies/"+cid+"/connect/v2/features/external_channels", map[string]any{"enabled": true}, f.ownerC)
 	}
 	now, session := time.Now().UTC(), externalHash(externalSessionPrefix, newID("raw"))
 	f.externalGuest = newID("xguest")
-	if e := s.db.Create(&ConnectExternalGuest{ID: f.externalGuest, CompanyID: f.cid, ConversationID: f.target, DisplayName: "Matrix Vendor", Organization: "Vendor Ltd", State: externalActive, History: externalHistoryFull, HistoryFromSequence: 1,
+	if e := s.db.Create(&ConnectExternalGuest{ID: f.externalGuest, CompanyID: f.cid, ConversationID: f.target, DisplayName: "Matrix Vendor", FeatureVersion: 1, Organization: "Vendor Ltd", State: externalActive, History: externalHistoryFull, HistoryFromSequence: 1,
 		TokenHash: externalHash(externalInvitePrefix, newID("raw")), SessionHash: &session, InvitedBy: f.owner, InviteExpiresAt: now.Add(time.Hour), ExpiresAt: now.Add(time.Hour), AcceptedAt: &now, NoticeVersion: 1, Version: 1, CreatedAt: now, CheckedAt: now}).Error; e != nil {
 		t.Fatal(e)
 	}

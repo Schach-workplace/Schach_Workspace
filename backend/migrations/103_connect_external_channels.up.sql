@@ -6,15 +6,30 @@
 --
 -- A guest's messages and uploads are stored under the guest's id ("xguest_").
 -- The foreign keys from messages.sender_id and communication_media.user_id to
--- memberships would refuse that id, so a trigger replaces them with the same
+-- memberships would refuse that id, so triggers replace them with the same
 -- rule plus one case: the author is a member of the company (share-locked, as
--- a foreign key does) or an external guest of exactly this channel. A second
--- trigger keeps a membership that wrote something from being deleted.
--- Dropping and creating them takes brief locks and rewrites no row.
+-- a foreign key does) or an external guest of exactly this channel. Like a
+-- foreign key they run only for a new row or a changed key, never for an
+-- update that leaves the author alone (GORM's Save sets every column), and
+-- they keep an author with messages or files from being deleted or renamed.
 --
 -- The tenant flag lives in connect_tenant_features (T050, migration 95). The
 -- table is created here only when it does not exist yet; the widened feature
 -- check is added NOT VALID and validated online (backend/migrations/online.go).
+--
+-- Locks: every lock on an existing table is taken first, in the order the
+-- application takes them (company, memberships, conversation, messages and
+-- files), so the upgrade cannot deadlock with a running request. Dropping a
+-- foreign key needs ACCESS EXCLUSIVE on both its tables, but no row is read or
+-- rewritten under it. After 5 seconds without a lock the upgrade fails and
+-- changes nothing: run it again at a quieter moment.
+SELECT set_config('schach.lock_timeout_before', current_setting('lock_timeout'), true);
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE companies IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE memberships IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE conversations IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE messages, communication_media IN ACCESS EXCLUSIVE MODE;
+
 CREATE TABLE connect_external_guests (
  id varchar(80) PRIMARY KEY,
  company_id varchar(80) NOT NULL REFERENCES companies(id),
@@ -27,6 +42,7 @@ CREATE TABLE connect_external_guests (
  token_hash varchar(64) NOT NULL,
  session_hash varchar(64),
  invited_by varchar(80) NOT NULL,
+ feature_version bigint NOT NULL,
  invite_expires_at timestamptz NOT NULL,
  expires_at timestamptz NOT NULL,
  accepted_at timestamptz,
@@ -49,6 +65,60 @@ CREATE UNIQUE INDEX connect_external_guests_session_hash_key ON connect_external
 CREATE INDEX connect_external_guests_channel ON connect_external_guests(company_id,conversation_id);
 CREATE INDEX connect_external_guests_live ON connect_external_guests(state,checked_at);
 
+CREATE FUNCTION connect_author_exists() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE author text;
+BEGIN
+ IF TG_TABLE_NAME = 'messages' THEN author := NEW.sender_id; ELSE author := NEW.user_id; END IF;
+ PERFORM 1 FROM memberships WHERE company_id = NEW.company_id AND user_id = author FOR KEY SHARE;
+ IF FOUND THEN RETURN NULL; END IF;
+ PERFORM 1 FROM connect_external_guests WHERE id = author AND company_id = NEW.company_id AND conversation_id = NEW.conversation_id FOR KEY SHARE;
+ IF FOUND THEN RETURN NULL; END IF;
+ RAISE EXCEPTION 'author of % is not a member or an external guest of this channel', TG_TABLE_NAME USING ERRCODE = 'foreign_key_violation';
+END;
+$$;
+CREATE TRIGGER messages_author_exists AFTER INSERT ON messages
+ FOR EACH ROW EXECUTE FUNCTION connect_author_exists();
+CREATE TRIGGER messages_author_changed AFTER UPDATE ON messages
+ FOR EACH ROW WHEN (OLD.company_id IS DISTINCT FROM NEW.company_id OR OLD.conversation_id IS DISTINCT FROM NEW.conversation_id OR OLD.sender_id IS DISTINCT FROM NEW.sender_id)
+ EXECUTE FUNCTION connect_author_exists();
+CREATE TRIGGER communication_media_author_exists AFTER INSERT ON communication_media
+ FOR EACH ROW EXECUTE FUNCTION connect_author_exists();
+CREATE TRIGGER communication_media_author_changed AFTER UPDATE ON communication_media
+ FOR EACH ROW WHEN (OLD.company_id IS DISTINCT FROM NEW.company_id OR OLD.conversation_id IS DISTINCT FROM NEW.conversation_id OR OLD.user_id IS DISTINCT FROM NEW.user_id)
+ EXECUTE FUNCTION connect_author_exists();
+
+-- The other side of the key. A writer of a message holds a key-share lock on
+-- its author, so a delete waits for it and then looks again. Only READ
+-- COMMITTED sees what was committed meanwhile; a foreign key's own check has a
+-- special snapshot for this that a trigger cannot use, so the stricter levels
+-- are refused instead of trusted. The application deletes neither row.
+CREATE FUNCTION connect_author_keep() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE author text;
+BEGIN
+ IF current_setting('transaction_isolation') IN ('repeatable read','serializable') THEN
+  RAISE EXCEPTION 'delete or rename an author of % in READ COMMITTED: a % transaction cannot see messages committed after it began', TG_TABLE_NAME, current_setting('transaction_isolation') USING ERRCODE = 'feature_not_supported';
+ END IF;
+ IF TG_TABLE_NAME = 'memberships' THEN author := OLD.user_id; ELSE author := OLD.id; END IF;
+ IF EXISTS (SELECT 1 FROM messages WHERE company_id = OLD.company_id AND sender_id = author)
+ OR EXISTS (SELECT 1 FROM communication_media WHERE company_id = OLD.company_id AND user_id = author) THEN
+  RAISE EXCEPTION '% row still owns messages or files', TG_TABLE_NAME USING ERRCODE = 'foreign_key_violation';
+ END IF;
+ RETURN NULL;
+END;
+$$;
+CREATE TRIGGER memberships_author_deleted AFTER DELETE ON memberships
+ FOR EACH ROW EXECUTE FUNCTION connect_author_keep();
+CREATE TRIGGER memberships_author_changed AFTER UPDATE ON memberships
+ FOR EACH ROW WHEN (OLD.company_id IS DISTINCT FROM NEW.company_id OR OLD.user_id IS DISTINCT FROM NEW.user_id)
+ EXECUTE FUNCTION connect_author_keep();
+CREATE TRIGGER connect_external_guests_author_deleted AFTER DELETE ON connect_external_guests
+ FOR EACH ROW EXECUTE FUNCTION connect_author_keep();
+CREATE TRIGGER connect_external_guests_author_changed AFTER UPDATE ON connect_external_guests
+ FOR EACH ROW WHEN (OLD.id IS DISTINCT FROM NEW.id OR OLD.company_id IS DISTINCT FROM NEW.company_id OR OLD.conversation_id IS DISTINCT FROM NEW.conversation_id)
+ EXECUTE FUNCTION connect_author_keep();
+ALTER TABLE messages DROP CONSTRAINT messages_company_id_sender_id_fkey;
+ALTER TABLE communication_media DROP CONSTRAINT communication_media_company_id_user_id_fkey;
+
 CREATE TABLE IF NOT EXISTS connect_tenant_features (
  company_id varchar(80) NOT NULL REFERENCES companies(id),
  feature varchar(40) NOT NULL,
@@ -62,30 +132,4 @@ CREATE TABLE IF NOT EXISTS connect_tenant_features (
 ALTER TABLE connect_tenant_features DROP CONSTRAINT IF EXISTS connect_tenant_features_feature_check;
 ALTER TABLE connect_tenant_features ADD CONSTRAINT connect_tenant_features_feature_check
  CHECK (feature IN ('workflow_automation','calendar_connector','external_channels')) NOT VALID;
-
-CREATE FUNCTION connect_author_exists() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE author text;
-BEGIN
- IF TG_TABLE_NAME = 'messages' THEN author := NEW.sender_id; ELSE author := NEW.user_id; END IF;
- PERFORM 1 FROM memberships WHERE company_id = NEW.company_id AND user_id = author FOR KEY SHARE;
- IF FOUND THEN RETURN NULL; END IF;
- PERFORM 1 FROM connect_external_guests WHERE id = author AND company_id = NEW.company_id AND conversation_id = NEW.conversation_id FOR KEY SHARE;
- IF FOUND THEN RETURN NULL; END IF;
- RAISE EXCEPTION 'author of % is not a member or an external guest of this channel', TG_TABLE_NAME USING ERRCODE = 'foreign_key_violation';
-END;
-$$;
-CREATE FUNCTION connect_author_keep_membership() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- IF TG_OP = 'UPDATE' AND NEW.company_id = OLD.company_id AND NEW.user_id = OLD.user_id THEN RETURN NULL; END IF;
- IF EXISTS (SELECT 1 FROM messages WHERE company_id = OLD.company_id AND sender_id = OLD.user_id)
- OR EXISTS (SELECT 1 FROM communication_media WHERE company_id = OLD.company_id AND user_id = OLD.user_id) THEN
-  RAISE EXCEPTION 'membership still owns messages or media' USING ERRCODE = 'foreign_key_violation';
- END IF;
- RETURN NULL;
-END;
-$$;
-CREATE TRIGGER messages_author_exists AFTER INSERT OR UPDATE OF company_id,conversation_id,sender_id ON messages FOR EACH ROW EXECUTE FUNCTION connect_author_exists();
-CREATE TRIGGER communication_media_author_exists AFTER INSERT OR UPDATE OF company_id,conversation_id,user_id ON communication_media FOR EACH ROW EXECUTE FUNCTION connect_author_exists();
-CREATE TRIGGER memberships_keep_authors AFTER DELETE OR UPDATE OF company_id,user_id ON memberships FOR EACH ROW EXECUTE FUNCTION connect_author_keep_membership();
-ALTER TABLE messages DROP CONSTRAINT messages_company_id_sender_id_fkey;
-ALTER TABLE communication_media DROP CONSTRAINT communication_media_company_id_user_id_fkey;
+SELECT set_config('lock_timeout', current_setting('schach.lock_timeout_before'), true);

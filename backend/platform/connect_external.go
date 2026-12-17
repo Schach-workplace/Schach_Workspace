@@ -77,6 +77,10 @@ const (
 	// externalNoticeVersion is the wording of the consent notice (what the
 	// guest is told before accepting). The accepted version is stored.
 	externalNoticeVersion = 1
+
+	// externalApprovalSetting is the operator's setting without which no
+	// company can switch the pilot on (Options.ExternalChannelsApproved).
+	externalApprovalSetting = "CONNECT_EXTERNAL_CHANNELS_APPROVED"
 )
 
 // externalRouteAllowList is everything an external guest can reach. A route
@@ -110,19 +114,23 @@ type ConnectExternalGuest struct {
 	State        string `gorm:"size:16;not null;index:connect_external_guests_live,priority:1;check:connect_external_guests_state_check,state IN ('invited','active','ended')"`
 	History      string `gorm:"size:20;not null;check:connect_external_guests_history_check,history IN ('from_acceptance','full')"`
 	// HistoryFromSequence is the guest's history floor, fixed on acceptance.
-	HistoryFromSequence int64      `gorm:"not null;default:0"`
-	TokenHash           string     `gorm:"size:64;not null;uniqueIndex:connect_external_guests_token_hash_key"`
-	SessionHash         *string    `gorm:"size:64;uniqueIndex:connect_external_guests_session_hash_key"`
-	InvitedBy           string     `gorm:"size:80;not null"`
-	InviteExpiresAt     time.Time  `gorm:"not null"`
-	ExpiresAt           time.Time  `gorm:"not null"`
-	AcceptedAt          *time.Time `gorm:""`
-	NoticeVersion       int        `gorm:"type:integer;not null;default:0"`
-	EndReason           string     `gorm:"size:32;not null;default:''"`
-	EndedBy             string     `gorm:"size:80;not null;default:''"`
-	EndedAt             *time.Time `gorm:""`
-	Version             int64      `gorm:"not null"`
-	CreatedAt           time.Time  `gorm:"not null"`
+	HistoryFromSequence int64   `gorm:"not null;default:0"`
+	TokenHash           string  `gorm:"size:64;not null;uniqueIndex:connect_external_guests_token_hash_key"`
+	SessionHash         *string `gorm:"size:64;uniqueIndex:connect_external_guests_session_hash_key"`
+	InvitedBy           string  `gorm:"size:80;not null"`
+	// FeatureVersion is the version of the tenant flag the grant was made
+	// under. Every switch moves the flag's version, so a grant that slipped in
+	// next to a switch-off never works under a later switch-on.
+	FeatureVersion  int64      `gorm:"not null"`
+	InviteExpiresAt time.Time  `gorm:"not null"`
+	ExpiresAt       time.Time  `gorm:"not null"`
+	AcceptedAt      *time.Time `gorm:""`
+	NoticeVersion   int        `gorm:"type:integer;not null;default:0"`
+	EndReason       string     `gorm:"size:32;not null;default:''"`
+	EndedBy         string     `gorm:"size:80;not null;default:''"`
+	EndedAt         *time.Time `gorm:""`
+	Version         int64      `gorm:"not null"`
+	CreatedAt       time.Time  `gorm:"not null"`
 	// CheckedAt orders the sweep of live grants.
 	CheckedAt time.Time `gorm:"not null;index:connect_external_guests_live,priority:2"`
 }
@@ -186,13 +194,14 @@ func externalSharedRooms(tx *gorm.DB, cid string, ids []string) (map[string]bool
 	if len(ids) == 0 {
 		return out, nil
 	}
-	if on, e := tenantFeatureOn(tx, cid, featureExternalChannels); e != nil || !on {
+	version, e := externalFeature(tx, cid)
+	if e != nil || version == 0 {
 		return out, e
 	}
 	now := time.Now().UTC()
 	var shared []string
 	if e := tx.Model(&ConnectExternalGuest{}).Distinct("conversation_id").
-		Where("company_id=? AND conversation_id IN ? AND expires_at>? AND (state=? OR (state=? AND invite_expires_at>?))", cid, ids, now, externalActive, externalInvited, now).
+		Where("company_id=? AND conversation_id IN ? AND feature_version=? AND expires_at>? AND (state=? OR (state=? AND invite_expires_at>?))", cid, ids, version, now, externalActive, externalInvited, now).
 		Pluck("conversation_id", &shared).Error; e != nil {
 		return nil, e
 	}
@@ -218,6 +227,69 @@ func labelExternalRooms(tx *gorm.DB, cid string, rows []Conversation) error {
 		rows[i].ExternalShared = shared[rows[i].ID]
 	}
 	return nil
+}
+
+// becameExternalSince: outsiders can read the room now, but nobody from
+// outside was invited when the text was written, so its author was never told.
+// The caller holds the room lock.
+func becameExternalSince(tx *gorm.DB, a *conversationScope, written time.Time) (bool, error) {
+	shared, e := externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
+	if e != nil || !shared[a.Conversation.ID] {
+		return false, e
+	}
+	var known int64
+	e = tx.Model(&ConnectExternalGuest{}).Where("company_id=? AND conversation_id=? AND created_at<=? AND (ended_at IS NULL OR ended_at>?)", a.CompanyID, a.Conversation.ID, written, written).Count(&known).Error
+	return known == 0, e
+}
+
+// externalFeature is the version of the company's flag while it is on, or 0
+// while it is off.
+func externalFeature(tx *gorm.DB, cid string) (int64, error) {
+	var row ConnectTenantFeature
+	if e := tx.Where("company_id=? AND feature=?", cid, featureExternalChannels).Limit(1).Find(&row).Error; e != nil || !row.Enabled {
+		return 0, e
+	}
+	return row.Version, nil
+}
+
+// tenantFeatureApproved: a company admin cannot judge whether the whole
+// server is ready for outsiders, so the operator decides that first.
+func (s *Server) tenantFeatureApproved(feature string) error {
+	if feature != featureExternalChannels || s.opts.ExternalChannelsApproved {
+		return nil
+	}
+	return &apiError{403, "external_channels_not_approved", "External shared channels are not approved on this server. They need a completed security review, and an app version that shows the external labels for everyone in the company. Then the server operator sets " + externalApprovalSetting + "=true.", nil}
+}
+
+// endCompanyExternalGrants ends every grant of a company in the commit that
+// switches the flag off. The returned step runs after that commit: it wakes
+// the rooms and removes the bytes of the purged uploads.
+func (s *Server) endCompanyExternalGrants(tx *gorm.DB, cid, by string, now time.Time) (func(), error) {
+	live := []string{externalInvited, externalActive}
+	var rooms []Conversation
+	if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND id IN (?)", cid, tx.Model(&ConnectExternalGuest{}).Select("conversation_id").Where("company_id=? AND state IN ?", cid, live)).Order("id").Find(&rooms).Error; e != nil {
+		return nil, e
+	}
+	var uploads []CommunicationMedia
+	for _, c := range rooms {
+		var guests []ConnectExternalGuest
+		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND conversation_id=? AND state IN ?", cid, c.ID, live).Order("id").Find(&guests).Error; e != nil {
+			return nil, e
+		}
+		for _, g := range guests {
+			purged, e := endExternalGrant(tx, g, c, "feature_off", by, now)
+			if e != nil {
+				return nil, e
+			}
+			uploads = append(uploads, purged...)
+		}
+	}
+	return func() {
+		for _, c := range rooms {
+			s.realtime.publish(cid, c.ID)
+		}
+		s.discardExternalUploads(context.Background(), uploads)
+	}, nil
 }
 
 // --- Errors ------------------------------------------------------------------
@@ -367,11 +439,11 @@ func externalDenial(tx *gorm.DB, g ConnectExternalGuest, c Conversation, now tim
 	case c.ID != g.ConversationID || c.CompanyID != g.CompanyID || c.Kind != "channel" || c.Archived:
 		return "channel_closed", nil
 	}
-	on, e := tenantFeatureOn(tx, g.CompanyID, featureExternalChannels)
+	version, e := externalFeature(tx, g.CompanyID)
 	if e != nil {
 		return "", e
 	}
-	if !on {
+	if version == 0 || version != g.FeatureVersion {
 		return "feature_off", nil
 	}
 	ok, e := externalSponsorAllowed(tx, g)
@@ -486,7 +558,7 @@ func (s *Server) finalizeExternalDenial(ctx context.Context, id string, now time
 }
 
 // RunExternalGuestSweep ends live grants that lost their authority while
-// nobody used them (expired, channel archived, sponsor gone, flag off), so
+// nobody used them (expired, channel archived, sponsor gone), so
 // the external label disappears and abandoned uploads are purged.
 func (s *Server) RunExternalGuestSweep(ctx context.Context, now time.Time) (int, error) {
 	var due []ConnectExternalGuest
@@ -531,6 +603,7 @@ func (s *Server) externalRoute(pattern string, fn endpoint) {
 	if !in(pattern, externalRouteAllowList...) || !strings.HasPrefix(pattern[strings.IndexByte(pattern, ' ')+1:], externalRoutePrefix) {
 		panic("external route not on the allow-list: " + pattern)
 	}
+	fn = s.limitExternalGuest(pattern, fn)
 	s.register(pattern, func(w http.ResponseWriter, r *http.Request) error {
 		var on int64
 		if e := s.db.WithContext(r.Context()).Model(&ConnectTenantFeature{}).Where("feature=? AND enabled=?", featureExternalChannels, true).Limit(1).Count(&on).Error; e != nil {
@@ -543,6 +616,15 @@ func (s *Server) externalRoute(pattern string, fn endpoint) {
 	}, true)
 }
 
+// externalSnapshot: one read-only snapshot on PostgreSQL, so the authority and
+// what it opens are read in the same state.
+func externalSnapshot(db *gorm.DB) []*sql.TxOptions {
+	if db.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return []*sql.TxOptions{{Isolation: sql.LevelRepeatableRead, ReadOnly: true}}
+}
+
 // externalTransaction is the guest form of communicationTransactionLocked: it
 // authorizes the external cookie against a live grant and runs fn in that one
 // room. A denial of a live grant is persisted, so it is final.
@@ -552,8 +634,8 @@ func (s *Server) externalTransaction(r *http.Request, readOnly bool, roomLock st
 		return e
 	}
 	var options []*sql.TxOptions
-	if readOnly && s.db.Dialector.Name() == "postgres" {
-		options = append(options, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if readOnly {
+		options = externalSnapshot(s.db)
 	}
 	refused := ""
 	var written *conversationScope

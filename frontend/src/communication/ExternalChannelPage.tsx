@@ -299,6 +299,11 @@ export default function ExternalChannelPage({
                       {f.name}
                     </a>
                   ))}
+                  {!!m.unavailableFiles && (
+                    <p className="external-channel-removed">
+                      {m.unavailableFiles === 1 ? 'A file is' : `${m.unavailableFiles} files are`} no longer available
+                    </p>
+                  )}
                 </li>
               ))}
             </ol>

@@ -28,17 +28,23 @@ type loginAttempt struct {
 type attemptLimiter struct {
 	mu      sync.Mutex
 	limit   int
+	window  time.Duration
 	entries map[string]loginAttempt
 }
 
 func newAttemptLimiter(limit int) *attemptLimiter {
-	return &attemptLimiter{limit: limit, entries: map[string]loginAttempt{}}
+	return newWindowLimiter(limit, attemptWindow)
+}
+
+// newWindowLimiter is an attemptLimiter with its own window.
+func newWindowLimiter(limit int, window time.Duration) *attemptLimiter {
+	return &attemptLimiter{limit: limit, window: window, entries: map[string]loginAttempt{}}
 }
 
 func (l *attemptLimiter) current(key string, now time.Time) loginAttempt {
 	a := l.entries[key]
 	if a.Until.Before(now) {
-		a = loginAttempt{Until: now.Add(attemptWindow)}
+		a = loginAttempt{Until: now.Add(l.window)}
 	}
 	return a
 }

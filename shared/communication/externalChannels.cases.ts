@@ -118,11 +118,13 @@ export function registerExternalChannelCases(it: It, expect: Expect) {
         { id: "m1", sequence: 1, author: { name: "Mia", kind: "member" }, body: "Hi", createdAt: "x", files: [{ id: "f", name: "a.txt", size: 3 }, {}], senderId: "u1" },
         { id: "m2", sequence: 2, author: { name: "Odd", kind: "admin" }, body: "x" },
         { id: "m3", author: {} },
+        { id: "m4", sequence: 4, author: { name: "Mia", kind: "member" }, body: "", files: [], unavailableFiles: 2 },
       ],
       hasMore: true,
     });
     expect(hasMore).toBe(true);
-    expect(messages.map((m) => [m.id, m.author.kind, m.files.length])).toEqual([["m1", "member", 1], ["m2", "member", 0]]);
+    expect(messages.map((m) => [m.id, m.author.kind, m.files.length])).toEqual([["m1", "member", 1], ["m2", "member", 0], ["m4", "member", 0]]);
+    expect(messages.map((m) => m.unavailableFiles)).toEqual([undefined, undefined, 2]);
     expect("senderId" in messages[0]!).toBe(false);
   });
 

@@ -1662,6 +1662,7 @@ function ConversationContent() {
             setMedia(false);
           }}
         >
+          {conversation?.externalShared && <ExternalChannelNotice />}
           <Media
             company={w.company}
             conversation={w.selected}

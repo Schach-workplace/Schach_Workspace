@@ -4,7 +4,7 @@
 // forward's source reference per reader. These helpers only prepare requests
 // and explain answers.
 
-import { externalAuthorName, type ExternalAuthor } from "./externalChannels";
+import { EXTERNAL_CHANNEL_BADGE, externalAuthorName, type ExternalAuthor } from "./externalChannels";
 
 export type ScheduledStatus = "scheduled" | "sent" | "cancelled" | "failed";
 
@@ -56,6 +56,8 @@ export interface ForwardPreview {
   omittedAttachments: number;
   /** "company": every company member can follow the reference; "members": only people who can read the source. */
   sourceVisibility: "company" | "members";
+  /** T052: people outside the company can read the destination. */
+  destinationExternal?: boolean;
   body: string;
   format?: string;
 }
@@ -263,6 +265,8 @@ const FAILURES: Record<string, string> = {
   reply_unavailable: "Not sent: the message it replies to is no longer available.",
   mention_unavailable: "Not sent: someone it mentions is no longer a participant.",
   rejected: "Not sent: the server no longer accepts this message as written. Copy the text and send it again.",
+  external_shared:
+    "Not sent: this channel was shared with someone outside the company after you wrote this. Check the text and send it again if they may read it.",
   conflict: "Not sent: another message already used this message's ID.",
   delivery_failed: "Not sent: the server could not deliver it after several attempts.",
 };
@@ -311,6 +315,27 @@ export function forwardPreviewNotes(preview: ForwardPreview): string[] {
       : "People in the destination who cannot read the original see “Forwarded from a private conversation”.",
   );
   return notes;
+}
+
+/**
+ * T052: forwarding into a channel that people outside the company can read
+ * needs the sender's explicit yes. The room list, the server's preview and a
+ * refused send (the channel was shared a moment ago) each say so.
+ */
+export const EXTERNAL_FORWARD_CODE = "external_confirmation_required";
+export const EXTERNAL_FORWARD_CONFIRM = "I want people outside the company to read this message";
+
+export function forwardsOutside(
+  destination: { externalShared?: boolean } | null,
+  preview: ForwardPreview | null,
+  refused = false,
+): boolean {
+  return refused || destination?.externalShared === true || preview?.destinationExternal === true;
+}
+
+/** A destination's name in the forward list, marked when outsiders read it. */
+export function forwardDestinationLabel(name: string, room: { externalShared?: boolean }): string {
+  return room.externalShared ? `${name} · ${EXTERNAL_CHANNEL_BADGE}` : name;
 }
 
 /** Rooms offered as forward destinations: ones the user may post in. */

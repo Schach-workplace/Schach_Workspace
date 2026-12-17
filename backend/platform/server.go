@@ -24,6 +24,10 @@ import (
 
 type Options struct {
 	PeopleBulkImportEnabled          bool
+	// ExternalChannelsApproved is the operator's consent to external shared
+	// channels (T052, CONNECT_EXTERNAL_CHANNELS_APPROVED). Without it no
+	// company can switch the pilot on. See runbooks/EXTERNAL_CHANNELS.md.
+	ExternalChannelsApproved         bool
 	ReportQuestionsEnabled           bool
 	ReportQuestionRouter             ReportQuestionRouter
 	Intelligence                     *IntelligenceConfig
@@ -163,6 +167,8 @@ type Server struct {
 	// externalInvites limits external channel invitation attempts per
 	// client address (T052).
 	externalInvites *attemptLimiter
+	// external bounds what each external guest may use (T052).
+	external *externalLimits
 }
 
 type routeEntry struct {
@@ -333,6 +339,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit), resetAddresses: newAttemptLimiter(passwordResetAddressLimit), resetEmails: newAttemptLimiter(passwordResetEmailLimit), inviteActors: newAttemptLimiter(invitationActorLimit), inviteAddresses: newAttemptLimiter(invitationAddressLimit)}
 	s.peopleImports = newAttemptLimiter(3)
 	s.externalInvites = newAttemptLimiter(externalInviteAddressLimit)
+	s.external = newExternalLimits()
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)

@@ -198,6 +198,8 @@ export interface ExternalMessage {
   removed?: boolean;
   createdAt: string;
   files: ExternalFile[];
+  /** Attachments that are no longer offered, without their names. */
+  unavailableFiles?: number;
 }
 
 /** Guest paths. None carries a company, channel or guest id. */
@@ -302,6 +304,7 @@ export function parseExternalMessages(raw: unknown): { messages: ExternalMessage
       ...(text(m.replyToId) ? { replyToId: text(m.replyToId) } : {}),
       ...(m.removed === true ? { removed: true } : {}),
       createdAt: text(m.createdAt),
+      ...(typeof m.unavailableFiles === "number" && m.unavailableFiles > 0 ? { unavailableFiles: m.unavailableFiles } : {}),
       files: (Array.isArray(m.files) ? m.files : [])
         .filter(isObject)
         .filter((f) => text(f.id))

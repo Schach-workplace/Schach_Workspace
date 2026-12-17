@@ -1765,6 +1765,7 @@ function ConnectView({
           }}
         >
           <div className="connect-dialog-body">
+            {conversation?.externalShared && <ExternalChannelNotice />}
             <MediaComposer
               key={attachmentConversation}
               company={workspace.companyId}

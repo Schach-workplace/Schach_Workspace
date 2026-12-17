@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -265,6 +266,9 @@ type externalMessage struct {
 	Removed   bool                  `json:"removed,omitempty"`
 	CreatedAt string                `json:"createdAt"`
 	Files     []externalFile        `json:"files"`
+	// UnavailableFiles counts attachments that are no longer offered (expired,
+	// purged or missing), without their names.
+	UnavailableFiles int `json:"unavailableFiles,omitempty"`
 }
 
 type externalMessageAuthor struct {
@@ -303,11 +307,15 @@ func projectExternalMessages(tx *gorm.DB, a *conversationScope, rows []Message) 
 		names[u.ID] = u.Name
 	}
 	var media []CommunicationMedia
-	if e := tx.Where("company_id=? AND conversation_id=? AND message_id IN ? AND state=?", a.CompanyID, a.Conversation.ID, ids, "clean").Order("id").Find(&media).Error; e != nil {
+	if e := tx.Where("company_id=? AND conversation_id=? AND message_id IN ?", a.CompanyID, a.Conversation.ID, ids).Order("id").Find(&media).Error; e != nil {
 		return nil, e
 	}
-	files, now := map[string][]externalFile{}, time.Now()
+	files, fileNames, now := map[string][]externalFile{}, map[string]string{}, time.Now()
 	for _, f := range media {
+		fileNames[f.ID] = f.FileName
+		if f.State != "clean" {
+			continue
+		}
 		if expiry, e := time.Parse(time.RFC3339Nano, f.ExpiresAt); e == nil && now.Before(expiry) {
 			files[f.MessageID] = append(files[f.MessageID], externalFile{ID: f.ID, Name: f.FileName, MimeType: f.MimeType, Size: f.Size})
 		}
@@ -326,15 +334,31 @@ func projectExternalMessages(tx *gorm.DB, a *conversationScope, rows []Message) 
 		if !m.Removed && files[m.ID] != nil {
 			v.Files = files[m.ID]
 		}
-		// A file message's body is the file's id or name; the file says it.
-		for _, f := range v.Files {
-			if v.Body == f.ID || v.Body == f.Name {
-				v.Body = ""
-			}
+		if !m.Removed {
+			v.UnavailableFiles = max(0, len(m.MediaIDs)-len(v.Files))
+		}
+		// A message that is only files has their ids or names as its body.
+		// The files say it while they exist; afterwards nothing does.
+		if onlyNamesFiles(m, fileNames) {
+			v.Body = ""
 		}
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// onlyNamesFiles: the body is an attachment's id or name, or the names of all
+// of them joined, which is how the clients post files without a text.
+func onlyNamesFiles(m Message, names map[string]string) bool {
+	all := []string{}
+	for _, id := range m.MediaIDs {
+		name := names[id]
+		if m.Body == id || name != "" && m.Body == name {
+			return true
+		}
+		all = append(all, name)
+	}
+	return len(all) > 1 && m.Body == strings.Join(all, ", ")
 }
 
 // listExternalMessages: GET /api/external/messages?before=&limit=. The newest
@@ -430,15 +454,16 @@ func (s *Server) sendExternalMessage(w http.ResponseWriter, r *http.Request) err
 var externalStreamKinds = []string{eventMessageCreated, eventMessageEdited, eventMessageRemoved, eventContentExpired}
 
 // streamExternalChannel: GET /api/external/stream. The socket says only that
-// the messages changed; the guest reads them through the authorized list. The
-// grant is checked again on every tick, so a revocation closes it.
+// the messages changed; the guest reads them through the authorized list. All
+// open sockets are checked together on every recheck (connect_external_limits.go),
+// so a revocation closes this one within that interval.
 func (s *Server) streamExternalChannel(w http.ResponseWriter, r *http.Request) error {
 	if !s.communicationOriginAllowed(r) {
 		return &apiError{403, "origin_rejected", "Request origin is not allowed.", nil}
 	}
-	var after int64
+	var watched *externalSocket
 	if e := s.withCommunicationRead(r, func(_ *gorm.DB, a *conversationScope) error {
-		after = a.Conversation.NextEvent
+		watched = newExternalSocket(a)
 		return nil
 	}); e != nil {
 		return e
@@ -452,7 +477,6 @@ func (s *Server) streamExternalChannel(w http.ResponseWriter, r *http.Request) e
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
 	ctx = connection.CloseRead(ctx)
-	request := r.WithContext(ctx)
 	write := func(kind string) error {
 		b, e := json.Marshal(map[string]string{"kind": kind})
 		if e != nil {
@@ -465,46 +489,29 @@ func (s *Server) streamExternalChannel(w http.ResponseWriter, r *http.Request) e
 	if write("ready") != nil {
 		return nil
 	}
-	every := s.opts.MediaStreamRecheck
-	if every <= 0 {
-		every = time.Second
-	}
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
-	failures := 0
+	defer s.watchExternalSocket(watched)()
+	// A dead connection must not keep one of the guest's few places.
+	ping := time.NewTicker(externalSocketPing)
+	defer ping.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-ticker.C:
-		}
-		var changed int64
-		e := s.withCommunicationRead(request, func(tx *gorm.DB, a *conversationScope) error {
-			head := a.Conversation.NextEvent
-			if e := tx.Model(&CommunicationEvent{}).Where("company_id=? AND conversation_id=? AND sequence>? AND sequence<=? AND kind IN ? AND message_sequence>=?", a.CompanyID, a.Conversation.ID, after, head, externalStreamKinds, a.HistoryFromSequence).Count(&changed).Error; e != nil {
-				return e
-			}
-			after = head
-			return nil
-		})
-		if ctx.Err() != nil {
-			return nil
-		}
-		if e != nil {
-			// A database error is not a revocation, but access that cannot be
-			// confirmed for several checks in a row ends the socket.
-			if !isAPIRefusal(e) {
-				if failures++; failures < mediaStreamFailureLimit {
-					continue
-				}
-			}
+		case <-watched.ended:
 			_ = write("ended")
 			_ = connection.Close(websocket.StatusPolicyViolation, "Access ended.")
 			return nil
-		}
-		failures = 0
-		if changed > 0 && write("changed") != nil {
-			return nil
+		case <-watched.changed:
+			if write("changed") != nil {
+				return nil
+			}
+		case <-ping.C:
+			bounded, stop := context.WithTimeout(ctx, 10*time.Second)
+			e := connection.Ping(bounded)
+			stop()
+			if e != nil {
+				return nil
+			}
 		}
 	}
 }

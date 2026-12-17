@@ -48,6 +48,7 @@ func newExternalFixture(t *testing.T) *externalFixture {
 	}
 	s.opts.MediaStore, s.opts.MediaScanner = files, cleanTestScanner{}
 	s.opts.MediaStreamRecheck = 50 * time.Millisecond
+	s.opts.ExternalChannelsApproved = true
 	f.root = "/api/companies/" + f.cid
 	f.channel = newConversation(t, s, f.ownerC, f.cid, []string{f.owner, f.admin, f.member}, "channel")
 	f.other = newConversation(t, s, f.ownerC, f.cid, []string{f.owner, f.admin, f.member}, "channel")
@@ -203,10 +204,7 @@ func TestExternalChannelsOffByDefault(t *testing.T) {
 			t.Fatal("flag off still labels a channel")
 		}
 	}
-	// The sweep ends both grants; switching back on revives neither.
-	if n, e := f.s.RunExternalGuestSweep(t.Context(), time.Now().UTC().Add(time.Minute)); e != nil || n != 2 {
-		t.Fatalf("sweep %d %v", n, e)
-	}
+	// Switching off ended both grants; switching back on revives neither.
 	f.flag(true)
 	if g := f.row(active); g.State != externalEnded || g.EndReason != "feature_off" || g.SessionHash != nil {
 		t.Fatalf("grant after flag off %+v", g)
@@ -984,8 +982,16 @@ func TestMigration103MirrorsCoversModelsAndDownUp(t *testing.T) {
 	}
 	// No guest wrote anything: a clean round trip, both keys validated.
 	run(down)
-	if !validated("messages_company_id_sender_id_fkey") || !validated("communication_media_company_id_user_id_fkey") {
-		t.Fatal("author keys are not validated after a clean down")
+	for _, key := range []string{"messages.messages_company_id_sender_id_fkey", "communication_media.communication_media_company_id_user_id_fkey"} {
+		table, name, _ := strings.Cut(key, ".")
+		if validated(name) {
+			t.Fatalf("%s is validated under the rollback's locks", name)
+		}
+		// No guest wrote anything: the operator's online step succeeds.
+		run([]byte("ALTER TABLE " + table + " VALIDATE CONSTRAINT " + name))
+		if !validated(name) {
+			t.Fatalf("%s was not validated", name)
+		}
 	}
 	run(up)
 	f.flag(true)

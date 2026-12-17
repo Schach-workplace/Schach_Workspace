@@ -65,6 +65,8 @@ const (
 	scheduleReasonConflict       = "conflict"
 	scheduleReasonDeliveryFailed = "delivery_failed"
 	scheduleReasonRejected       = "rejected"
+	// T052: the channel was shared outside the company after this was written.
+	scheduleReasonExternal = "external_shared"
 )
 
 // ConnectScheduledMessage is one scheduled send (migration 79).

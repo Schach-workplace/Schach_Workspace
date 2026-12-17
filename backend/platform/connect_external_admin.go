@@ -173,12 +173,18 @@ func (s *Server) inviteExternalGuest(w http.ResponseWriter, r *http.Request) err
 			return &apiError{409, "external_limit", "This channel already has the maximum number of external guests.", nil}
 		}
 		var hash string
-		var e error
-		if token, hash, e = newExternalToken(externalInvitePrefix); e != nil {
+		{
+			var e error
+			if token, hash, e = newExternalToken(externalInvitePrefix); e != nil {
+				return e
+			}
+		}
+		version, e := externalFeature(tx, a.CompanyID)
+		if e != nil {
 			return e
 		}
 		now := time.Now().UTC()
-		g = ConnectExternalGuest{ID: newID(strings.TrimSuffix(externalGuestPrefix, "_")), CompanyID: a.CompanyID, ConversationID: c.ID, DisplayName: name, Organization: organization, State: externalInvited, History: input.History,
+		g = ConnectExternalGuest{FeatureVersion: version, ID: newID(strings.TrimSuffix(externalGuestPrefix, "_")), CompanyID: a.CompanyID, ConversationID: c.ID, DisplayName: name, Organization: organization, State: externalInvited, History: input.History,
 			TokenHash: hash, InvitedBy: a.UserID, InviteExpiresAt: now.AddDate(0, 0, min(externalInviteDays, input.ExpiresInDays)), ExpiresAt: now.AddDate(0, 0, input.ExpiresInDays), Version: 1, CreatedAt: now, CheckedAt: now}
 		if allowed, _, e := externalGuestPolicy(tx, g); e != nil {
 			return e

@@ -50,8 +50,9 @@ export default function ExternalChannelsAdmin({ company }: { company: string }) 
           <h2>External shared channels (pilot)</h2>
           <p>
             Lets a company admin give one person outside the company access to one channel, for a limited
-            time. Off by default. Switch it on only after the security review. Switching it off ends every
-            external guest’s access for good.
+            time. Off by default. The server operator must approve it first, after the security review and
+            once everyone’s app shows the external labels. Switching it off ends every external guest’s
+            access at once and for good.
           </p>
         </div>
       </div>
