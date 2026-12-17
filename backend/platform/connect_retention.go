@@ -31,15 +31,23 @@ import (
 //   - The position is stored, so another replica or a restarted process
 //     continues where the last run stopped. A lease keeps it to one runner.
 
-// retentionItem names one row of one room.
-type retentionItem struct{ ID, CompanyID, ConversationID string }
+// retentionItem names one row of one room. Cutoff is the age limit this
+// purge was decided with: a purge that removes more than the one row (every
+// row of a meeting, say) must still spare what is newer.
+type retentionItem struct {
+	ID, CompanyID, ConversationID string
+	Cutoff                        time.Time
+}
 
 // retentionSource is one content type.
 type retentionSource struct {
 	// Kind is the stable name (holds, ledger, job failures): [a-z_], at most
 	// 29 characters. Label is what an administrator reads.
 	Kind, Label string
-	Class       retentionClass
+	// HeldWith names another kind whose holds keep this one too (guest names
+	// belong to the meeting chat).
+	HeldWith string
+	Class    retentionClass
 	// Table holds the rows (id, company_id, conversation_id) and Live selects
 	// the ones that still hold content, joined as Age needs.
 	Table string
@@ -51,6 +59,9 @@ type retentionSource struct {
 	// the first 19 characters of an RFC 3339 text, otherwise a timestamp.
 	Age     string
 	TextAge bool
+	// Days, when set, replaces the class's retention (a fixed housekeeping
+	// period, or the shorter of two).
+	Days func(effectiveRetention) int
 	// Applies, when set, limits the source to rooms where it returns true.
 	Applies func(effectiveRetention) bool
 	// Unexpired, when set, replaces "still within its current retention" in
@@ -83,12 +94,31 @@ func (src retentionSource) id() string {
 	return src.Table + ".id"
 }
 
+func (src retentionSource) days(r effectiveRetention) int {
+	if src.Days != nil {
+		return src.Days(r)
+	}
+	return r.days(src.Class)
+}
+
 func (src retentionSource) job() string { return "retention_" + src.Kind }
 
 // notHeld matches rows no active hold covers (except leaves one hold out).
 func (src retentionSource) notHeld(except string) (string, []any) {
-	held, args := activeHoldSQL(src.Table+".company_id", src.Table+".conversation_id", src.id(), src.Kind, except)
+	held, args := src.held(except)
 	return "NOT " + held, args
+}
+
+// holdKinds are the hold kinds that keep this content type.
+func (src retentionSource) holdKinds() []string {
+	if src.HeldWith != "" {
+		return []string{src.Kind, src.HeldWith}
+	}
+	return []string{src.Kind}
+}
+
+func (src retentionSource) held(except string) (string, []any) {
+	return activeHoldSQL(src.Table+".company_id", src.Table+".conversation_id", src.id(), except, src.holdKinds()...)
 }
 
 // retentionBounds limits one run.
@@ -278,7 +308,7 @@ func (s *Server) retentionDue(ctx context.Context, sources []retentionSource, ro
 		for _, r := range rooms {
 			p := policies[r.ID]
 			if src.Applies == nil || src.Applies(p) {
-				groups[p.days(src.Class)] = append(groups[p.days(src.Class)], r.ID)
+				groups[src.days(p)] = append(groups[src.days(p)], r.ID)
 			}
 		}
 		found := map[string]bool{}
@@ -304,7 +334,7 @@ func (s *Server) purgeRetentionRoom(ctx context.Context, src retentionSource, ro
 		return 0, false, []error{e}
 	}
 	var ids []string
-	if e := src.expired(s.db.WithContext(ctx), now, policy.days(src.Class)).Where(src.Table+".company_id=? AND "+src.Table+".conversation_id=?", room.CompanyID, room.ID).
+	if e := src.expired(s.db.WithContext(ctx), now, src.days(policy)).Where(src.Table+".company_id=? AND "+src.Table+".conversation_id=?", room.CompanyID, room.ID).
 		Order(src.Age+","+src.id()).Limit(batch).Pluck(src.id(), &ids).Error; e != nil {
 		return 0, false, []error{e}
 	}
@@ -365,9 +395,10 @@ func (s *Server) purgeRetentionItem(ctx context.Context, src retentionSource, it
 			return nil
 		}
 		var still int64
-		if e := src.expired(tx, now, r.days(src.Class)).Where(src.Table+".company_id=? AND "+src.id()+"=?", item.CompanyID, item.ID).Count(&still).Error; e != nil || still == 0 {
+		if e := src.expired(tx, now, src.days(r)).Where(src.Table+".company_id=? AND "+src.id()+"=?", item.CompanyID, item.ID).Count(&still).Error; e != nil || still == 0 {
 			return e
 		}
+		item.Cutoff = now.UTC().AddDate(0, 0, -src.days(r))
 		if e := src.Purge(tx, item, c); e != nil {
 			return e
 		}

@@ -35,11 +35,11 @@ func (c retentionChange) shortens() bool {
 
 // impactDays is how long a content type really survives: a file never
 // outlives the message it was shared in.
-func (r effectiveRetention) impactDays(class retentionClass) int {
-	if class == retainFiles {
-		return min(r.Files.Days, r.Messages.Days)
+func (src retentionSource) impactDays(r effectiveRetention) int {
+	if src.Class == retainFiles {
+		return min(src.days(r), r.Messages.Days)
 	}
-	return r.days(class)
+	return src.days(r)
 }
 
 // scope limits q to the rooms of a change.
@@ -58,7 +58,7 @@ func (s *Server) retentionImpactOf(tx *gorm.DB, companyID string, changes []rete
 	for _, src := range s.retentionKinds() {
 		line := retentionImpact{Kind: src.Kind, Label: src.Label}
 		for _, c := range changes {
-			from, to := c.from.impactDays(src.Class), c.to.impactDays(src.Class)
+			from, to := src.impactDays(c.from), src.impactDays(c.to)
 			managed := src.Applies == nil || src.Applies(c.to)
 			if src.Unexpired == nil && to >= from || !managed && to >= from {
 				continue
@@ -146,9 +146,10 @@ func (s *Server) companyRetentionChanges(tx *gorm.DB, from, to ConnectCompanyPol
 	return out, nil
 }
 
-// holdReleaseImpact counts what releasing a hold lets the jobs delete:
-// expired rows under this hold that no other active hold keeps.
-func (s *Server) holdReleaseImpact(tx *gorm.DB, hold ConnectRetentionHold, now time.Time) ([]retentionImpact, error) {
+// holdImpact counts expired rows under a hold: those no other active hold
+// keeps, which releasing it lets the jobs delete, or (protected) those
+// another hold still keeps.
+func (s *Server) holdImpact(tx *gorm.DB, hold ConnectRetentionHold, now time.Time, protected bool) ([]retentionImpact, error) {
 	out := []retentionImpact{}
 	var changes []retentionChange
 	if hold.ConversationID != "" {
@@ -167,14 +168,17 @@ func (s *Server) holdReleaseImpact(tx *gorm.DB, hold ConnectRetentionHold, now t
 		}
 	}
 	for _, src := range s.retentionKinds() {
-		if hold.Kind != "" && hold.Kind != src.Kind {
+		if hold.Kind != "" && !in(hold.Kind, src.holdKinds()...) {
 			continue
 		}
 		line := retentionImpact{Kind: src.Kind, Label: src.Label}
 		for _, c := range changes {
-			free, args := src.notHeld(hold.ID)
-			q := c.scope(src.Live(tx), src, hold.CompanyID).Where(free, args...)
-			cutoff := src.cutoff(now, c.to.impactDays(src.Class))
+			others, args := src.notHeld(hold.ID)
+			if protected {
+				others, args = src.held(hold.ID)
+			}
+			q := c.scope(src.Live(tx), src, hold.CompanyID).Where(others, args...)
+			cutoff := src.cutoff(now, src.impactDays(c.to))
 			if src.Unexpired != nil {
 				// Files also end when their stamp passed.
 				sql, args := src.Unexpired(now)

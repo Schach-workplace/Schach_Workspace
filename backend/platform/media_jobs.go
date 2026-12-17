@@ -22,7 +22,7 @@ func (s *Server) RunMediaCleanup(ctx context.Context) (int, error) {
 	failed, failedArgs := jobFailureFilter(jobMediaCleanup, "communication_media", now)
 	// T051: so are files under a retention hold, which keeps the bytes of a
 	// shared file past its expiry (it does not reopen access to them).
-	held, heldArgs := activeHoldSQL("communication_media.company_id", "communication_media.conversation_id", "communication_media.id", "files", "")
+	held, heldArgs := activeHoldSQL("communication_media.company_id", "communication_media.conversation_id", "communication_media.id", "", "files")
 	rows := []CommunicationMedia{}
 	if e := s.db.WithContext(ctx).Where("state <> ? AND expires_at < ? AND "+failed, append([]any{"purged", now.Format(time.RFC3339Nano)}, failedArgs...)...).Where("(message_id='' OR NOT "+held+")", heldArgs...).Order("company_id,conversation_id,id").Limit(100).Find(&rows).Error; e != nil {
 		return 0, e

@@ -13,14 +13,14 @@ import { useConfirmation } from '../components/ConfirmationDialog';
 import { downloadAuditExport } from '../data/api';
 import type { WorkspaceData } from '../types';
 import { communicationRequest } from './api';
-import { policyError, RetentionEditor } from './RetentionEditor';
+import { commitReviewed, policyError, RetentionEditor } from './RetentionEditor';
 import {
   auditExportsPath,
   editorChoices,
   editorLabel,
-  effectText,
   exportStateText,
   policyPath,
+  releaseText,
   ruleText,
   RETENTION_FIELDS,
   type AuditExport,
@@ -349,6 +349,7 @@ function Holds({
   const id = useId();
   const [kind, setKind] = useState('');
   const [reason, setReason] = useState('');
+  const [includeFiles, setIncludeFiles] = useState(true);
   const release = (hold: RetentionHold) => {
     const path = `${policyPath}/holds/${hold.id}/release`;
     return run(async () => {
@@ -356,18 +357,17 @@ function Holds({
         method: 'POST',
         body: {},
       });
-      if (
-        !(await confirm({
+      await commitReviewed(
+        confirm,
+        effect,
+        (seen) => ({
           title: 'Release this hold?',
-          description: effectText(effect),
-          confirmLabel: effect.total > 0 ? 'Release and delete' : 'Release hold',
-        }))
-      )
-        return;
-      await communicationRequest(company, path, {
-        method: 'POST',
-        body: { confirmation: effect.confirmation },
-      });
+          description: releaseText(seen),
+          confirmLabel: seen.total > 0 ? 'Release and delete' : 'Release hold',
+        }),
+        (confirmation) =>
+          communicationRequest(company, path, { method: 'POST', body: { confirmation } }),
+      );
       await reload();
     });
   };
@@ -423,7 +423,11 @@ function Holds({
             void run(async () => {
               await communicationRequest(company, policyPath + '/holds', {
                 method: 'POST',
-                body: { kind, reason: reason.trim() },
+                body: {
+                  kind,
+                  reason: reason.trim(),
+                  ...(kind === 'messages' ? { includeFiles } : {}),
+                },
               });
               setReason('');
               await reload();
@@ -460,6 +464,23 @@ function Holds({
               />
             </div>
           </div>
+          {kind === 'messages' && (
+            <div className="policy-field">
+              <Label className="policy-check" htmlFor={id + 'files'}>
+                <Checkbox
+                  id={id + 'files'}
+                  checked={includeFiles}
+                  disabled={busy}
+                  onCheckedChange={(checked) => setIncludeFiles(checked === true)}
+                />
+                Also keep the files shared in them
+              </Label>
+              <small className="muted">
+                A hold on messages does not keep their files: without this, files are still deleted
+                when they expire.
+              </small>
+            </div>
+          )}
           <Button
             type="submit"
             variant="secondary"
@@ -547,9 +568,10 @@ function AuditExports({
     <Card as="section" className="panel" aria-label="Audit exports">
       <h2>Audit exports</h2>
       <p className="muted">
-        Another administrator must approve your request. The file lists who changed what and when;
-        names, titles, reasons and private conversations are redacted, and message content is never
-        included. An approved export works for 24 hours.
+        Another administrator must approve your request. The file lists who changed what and when.
+        Names, titles and reasons are redacted, and message content is never included. Where
+        something is not public to you, people and conversations appear under pseudonyms that are
+        valid only in that file. An approved export works for 24 hours.
       </p>
       <form
         className="policy-form"

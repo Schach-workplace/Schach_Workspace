@@ -2,6 +2,7 @@ package platform
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/hex"
@@ -31,7 +32,8 @@ import (
 //     decide their own request, in the handler and in a database constraint.
 //   - Only the requester can download, for 24 hours and at most 10 times. The
 //     file is produced for that one response and never stored, so nothing
-//     outlives the expiry.
+//     outlives the expiry. People and rooms that are not public to the
+//     requester appear only under pseudonyms (auditRedactor).
 //   - Request, decision, cancellation, every download and every refusal are
 //     audit rows themselves.
 
@@ -116,12 +118,13 @@ func exportEditor(tx *gorm.DB, a *conversationScope) error {
 	return nil
 }
 
-// auditDenial records a refused export by an active member of the company,
+// auditDenial records a refused export (no right, or not possible in its
+// state: undecided, decided, expired) by an active member of the company,
 // in its own transaction (the refused one rolled back). One row a minute per
 // person, subject and action is enough to show the attempt.
 func (s *Server) auditDenial(r *http.Request, subject, action string, failure error) error {
 	var refused *apiError
-	if !errors.As(failure, &refused) || refused.Status != 403 && refused.Status != 404 {
+	if !errors.As(failure, &refused) || !in(strconv.Itoa(refused.Status), "403", "404", "409", "410") {
 		return failure
 	}
 	u, _, e := s.authenticate(r)
@@ -154,6 +157,11 @@ func (s *Server) auditDenial(r *http.Request, subject, action string, failure er
 // auditContentExportDenial audits a refused content export of one room. The
 // subject names the room only when it exists in this company.
 func (s *Server) auditContentExportDenial(r *http.Request, failure error) error {
+	// A stale selection (409) is an ordinary retry, not a refused right.
+	var refused *apiError
+	if !errors.As(failure, &refused) || refused.Status != 403 && refused.Status != 404 {
+		return failure
+	}
 	subject, id := "room:unknown", r.PathValue("id")
 	var n int64
 	if e := s.db.WithContext(r.Context()).Model(&Conversation{}).Where("company_id=? AND id=?", r.PathValue("cid"), id).Count(&n).Error; e == nil && n == 1 {
@@ -386,7 +394,7 @@ func (s *Server) downloadAuditExport(w http.ResponseWriter, r *http.Request) err
 		if e != nil {
 			return e
 		}
-		if file, e = redactedAuditCSV(tx, *x, rows); e != nil {
+		if file, e = s.redactedAuditCSV(tx, *x, rows, now); e != nil {
 			return e
 		}
 		count = len(rows)
@@ -467,30 +475,55 @@ var auditSafeKeys = map[string]bool{"state": true, "status": true, "kind": true,
 // auditSafeWords are the policies audited as a bare before/after value.
 var auditSafeWords = []string{postingOpen, postingAnnouncement, historyFull, historyFromJoin}
 
-// auditRedactor rewrites one export's rows.
+// auditRedactor rewrites one export's rows. A row is open when everything
+// it refers to is public to the administrator who requested the export: a
+// public channel they can open, or a company-level setting. Only open rows
+// name people and channels. In every other row (private rooms, messages,
+// calls, meetings, spaces, media) people and things become pseudonyms:
+// stable inside this export, so one person or room can be followed through
+// the file, and different in every other export. They are keyed with a
+// server secret, so nobody can compute one from a known ID.
 type auditRedactor struct {
-	salt   string
+	key    []byte
+	export string
 	public map[string]bool
 }
 
-// id keeps people (the log is about who did what) and public channels, and
-// replaces every other identifier by a reference that is stable inside this
-// export only: a private room can be followed through the file but not named
-// or matched with another export.
-func (a auditRedactor) id(id string) string {
-	if strings.HasPrefix(id, "usr_") || a.public[id] {
-		return id
-	}
-	sum := sha256.Sum256([]byte(a.salt + "|" + id))
-	return strings.SplitN(id, "_", 2)[0] + "_ref_" + hex.EncodeToString(sum[:6])
+func (a auditRedactor) pseudonym(id string) string {
+	mac := hmac.New(sha256.New, a.key)
+	mac.Write([]byte(a.export + "|" + id))
+	return strings.SplitN(id, "_", 2)[0] + "_ref_" + hex.EncodeToString(mac.Sum(nil)[:8])
 }
 
-func (a auditRedactor) text(key, v string) string {
+func (a auditRedactor) id(id string, open bool) string {
+	if a.public[id] || open && strings.HasPrefix(id, "usr_") {
+		return id
+	}
+	return a.pseudonym(id)
+}
+
+// open decides from the subject and from every room the detail refers to.
+// What is not known to be public is not: a new subject kind stays closed
+// until it is added here.
+func (a auditRedactor) open(r auditExportRow) bool {
+	kind, id, _ := strings.Cut(r.Subject, ":")
+	if !(kind == "room" && (a.public[id] || id == "unknown") || in(kind, "policy", "hold", "audit_export")) {
+		return false
+	}
+	for _, room := range auditRoomID.FindAllString(r.Detail, -1) {
+		if !a.public[room] {
+			return false
+		}
+	}
+	return true
+}
+
+func (a auditRedactor) text(key, v string, open bool) string {
 	switch {
 	case v == "":
 		return v
 	case auditIDValue.MatchString(v):
-		return a.id(v)
+		return a.id(v, open)
 	case auditSafeKeys[key] && auditWord.MatchString(v):
 		return v
 	case in(key, "before", "after") && in(v, auditSafeWords...):
@@ -502,23 +535,23 @@ func (a auditRedactor) text(key, v string) string {
 	return auditRedacted
 }
 
-func (a auditRedactor) value(key string, v any) any {
+func (a auditRedactor) value(key string, v any, open bool) any {
 	switch v := v.(type) {
 	case string:
-		return a.text(key, v)
+		return a.text(key, v, open)
 	case map[string]any:
 		out := map[string]any{}
 		for k, item := range v {
 			if !auditKey.MatchString(k) {
 				k = auditRedacted
 			}
-			out[k] = a.value(k, item)
+			out[k] = a.value(k, item, open)
 		}
 		return out
 	case []any:
 		out := make([]any, len(v))
 		for i, item := range v {
-			out[i] = a.value(key+"[]", item)
+			out[i] = a.value(key+"[]", item, open)
 		}
 		return out
 	}
@@ -526,6 +559,7 @@ func (a auditRedactor) value(key string, v any) any {
 }
 
 func (a auditRedactor) row(r auditExportRow) []string {
+	open := a.open(r)
 	kind, id, named := strings.Cut(r.Subject, ":")
 	subject := auditRedacted
 	if auditWord.MatchString(kind) {
@@ -533,7 +567,7 @@ func (a auditRedactor) row(r auditExportRow) []string {
 		case !named:
 			subject = kind
 		case auditIDValue.MatchString(id):
-			subject = kind + ":" + a.id(id)
+			subject = kind + ":" + a.id(id, open)
 		case in(id, "company", "new", "unknown"):
 			subject = r.Subject
 		default:
@@ -541,7 +575,9 @@ func (a auditRedactor) row(r auditExportRow) []string {
 		}
 	}
 	actor, action, detail := r.Actor, r.Action, auditRedacted
-	if !auditIDValue.MatchString(actor) && !auditWord.MatchString(actor) {
+	if auditIDValue.MatchString(actor) {
+		actor = a.id(actor, open)
+	} else if !auditWord.MatchString(actor) {
 		actor = auditRedacted
 	}
 	if !auditAction.MatchString(action) {
@@ -552,14 +588,14 @@ func (a auditRedactor) row(r auditExportRow) []string {
 	var parsed map[string]any
 	if decoder.Decode(&parsed) == nil && parsed != nil {
 		delete(parsed, "subject")
-		if raw, e := json.Marshal(a.value("", parsed)); e == nil {
+		if raw, e := json.Marshal(a.value("", parsed, open)); e == nil {
 			detail = string(raw)
 		}
 	}
 	return []string{r.At, actor, action, subject, detail}
 }
 
-func redactedAuditCSV(tx *gorm.DB, x ConnectAuditExport, rows []auditExportRow) ([]byte, error) {
+func (s *Server) redactedAuditCSV(tx *gorm.DB, x ConnectAuditExport, rows []auditExportRow, now time.Time) ([]byte, error) {
 	seen := map[string]bool{}
 	ids := []string{}
 	for _, r := range rows {
@@ -570,11 +606,12 @@ func redactedAuditCSV(tx *gorm.DB, x ConnectAuditExport, rows []auditExportRow) 
 			}
 		}
 	}
-	redactor := auditRedactor{salt: x.ID, public: map[string]bool{}}
+	redactor := auditRedactor{key: s.connectSecret("audit export pseudonyms v1"), export: x.ID, public: map[string]bool{}}
 	for len(ids) > 0 {
 		n := min(500, len(ids))
 		var public []string
-		if e := tx.Model(&Conversation{}).Where("company_id=? AND public=? AND id IN ?", x.CompanyID, true, ids[:n]).Pluck("id", &public).Error; e != nil {
+		if e := tx.Model(&Conversation{}).Where("company_id=? AND public=? AND id IN ?", x.CompanyID, true, ids[:n]).
+			Where("NOT EXISTS (SELECT 1 FROM connect_room_bans b WHERE b.company_id=conversations.company_id AND b.conversation_id=conversations.id AND b.user_id=?)", x.RequestedBy).Pluck("id", &public).Error; e != nil {
 			return nil, e
 		}
 		for _, id := range public {
@@ -585,6 +622,11 @@ func redactedAuditCSV(tx *gorm.DB, x ConnectAuditExport, rows []auditExportRow) 
 	var out bytes.Buffer
 	writer := csv.NewWriter(&out)
 	if e := writer.Write([]string{"time", "actor", "action", "subject", "detail"}); e != nil {
+		return nil, e
+	}
+	// The file says itself what was done to it.
+	if e := writer.Write([]string{now.UTC().Format(time.RFC3339), "system", "export_notice", "audit_export",
+		"Names, titles, reasons and other text are redacted. In entries about anything that is not public to the administrator who requested this export, people and rooms are replaced by pseudonyms that are valid only inside this file."}); e != nil {
 		return nil, e
 	}
 	for _, r := range rows {

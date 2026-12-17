@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type { ConfirmationOptions } from '../../../shared/auth/confirmation';
 import { useConfirmation } from '../components/ConfirmationDialog';
 import { ApiError } from '../data/api';
 import { communicationRequest } from './api';
@@ -13,6 +14,7 @@ import {
   effectText,
   parseDays,
   policyErrorText,
+  refusedEffect,
   retentionNotice,
   RETENTION_FIELDS,
   roomRetentionPath,
@@ -27,6 +29,38 @@ import {
 export function policyError(e: unknown): string {
   const code = e instanceof ApiError ? e.code : undefined;
   return policyErrorText(code) ?? (e as Error).message;
+}
+
+/**
+ * Shows an effect, asks, and commits. When something changed since the review
+ * the server refuses with new numbers: those are shown and asked again, as
+ * often as it happens. Returns undefined when the person cancels.
+ */
+export async function commitReviewed<T>(
+  confirm: (options: ConfirmationOptions) => Promise<boolean>,
+  first: RetentionEffect,
+  words: (effect: RetentionEffect) => ConfirmationOptions,
+  commit: (confirmation: string) => Promise<T>,
+): Promise<T | undefined> {
+  let effect = first;
+  let changed = false;
+  for (;;) {
+    if (effect.requiresConfirmation) {
+      const options = words(effect);
+      const description = changed
+        ? 'This changed since you reviewed it. ' + options.description
+        : options.description;
+      if (!(await confirm({ ...options, description }))) return undefined;
+    }
+    try {
+      return await commit(effect.confirmation);
+    } catch (e) {
+      const next = e instanceof ApiError ? refusedEffect(e.code, e.effect) : null;
+      if (!next) throw e;
+      effect = next;
+      changed = true;
+    }
+  }
 }
 
 type Texts = Record<keyof RetentionValues, string>;
@@ -86,19 +120,21 @@ export function RetentionEditor<T>({
         method: 'POST',
         body: change,
       });
-      if (
-        effect.requiresConfirmation &&
-        !(await confirm({
-          title: effect.total > 0 ? 'Delete this content?' : 'Keep content for less time?',
-          description: effectText(effect),
-          confirmLabel: effect.total > 0 ? 'Delete and save' : 'Save shorter retention',
-        }))
-      )
-        return;
-      const view = await communicationRequest<T>(companyId, path, {
-        method: 'PATCH',
-        body: { ...change, expectedVersion: version, confirmation: effect.confirmation },
-      });
+      const view = await commitReviewed(
+        confirm,
+        effect,
+        (seen) => ({
+          title: seen.total > 0 ? 'Delete this content?' : 'Keep content for less time?',
+          description: effectText(seen),
+          confirmLabel: seen.total > 0 ? 'Delete and save' : 'Save shorter retention',
+        }),
+        (confirmation) =>
+          communicationRequest<T>(companyId, path, {
+            method: 'PATCH',
+            body: { ...change, expectedVersion: version, confirmation },
+          }),
+      );
+      if (view === undefined) return;
       setSaved('Retention saved.');
       onSaved(view);
     } catch (e) {

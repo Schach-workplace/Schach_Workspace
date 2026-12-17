@@ -123,14 +123,6 @@ func (input companyPolicyInput) applyTo(p ConnectCompanyPolicy, role string) (Co
 	return next, nil
 }
 
-func companyPolicyConfirmation(p ConnectCompanyPolicy, version int64) string {
-	return payloadHash([]any{"company", p.CompanyID, version, p.MessageRetentionDays, p.FileRetentionDays, p.RecordingRetentionDays, p.FilesManaged})
-}
-
-func roomPolicyConfirmation(p ConnectRoomPolicy, version int64) string {
-	return payloadHash([]any{"room", p.CompanyID, p.ConversationID, version, p.MessageRetentionDays, p.FileRetentionDays, p.RecordingRetentionDays, p.FilesManaged})
-}
-
 func policyAudit(p ConnectCompanyPolicy) map[string]any {
 	return map[string]any{"messageRetentionDays": p.MessageRetentionDays, "fileRetentionDays": p.FileRetentionDays, "recordingRetentionDays": p.RecordingRetentionDays,
 		"guestsAllowed": p.GuestsAllowed, "guestLinkMaxMinutes": p.GuestLinkMaxMinutes, "guestLinkMaxUses": p.GuestLinkMaxUses,
@@ -139,24 +131,6 @@ func policyAudit(p ConnectCompanyPolicy) map[string]any {
 
 func roomPolicyAudit(p ConnectRoomPolicy) map[string]any {
 	return map[string]any{"messageRetentionDays": p.MessageRetentionDays, "fileRetentionDays": p.FileRetentionDays, "recordingRetentionDays": p.RecordingRetentionDays, "version": p.Version}
-}
-
-// policyEffect is the answer of every preview.
-func policyEffect(impact []retentionImpact, shortens bool, confirmation string, extra map[string]any) map[string]any {
-	out := map[string]any{"impact": impact, "total": impactTotal(impact), "requiresConfirmation": shortens || impactTotal(impact) > 0, "confirmation": confirmation}
-	for k, v := range extra {
-		out[k] = v
-	}
-	return out
-}
-
-func anyShortens(changes []retentionChange) bool {
-	for _, c := range changes {
-		if c.shortens() {
-			return true
-		}
-	}
-	return false
 }
 
 // getConnectPolicy: GET /connect/v2/policy, for company leadership.
@@ -183,11 +157,9 @@ const policyListLimit = 200
 
 func (s *Server) policyView(tx *gorm.DB, a *conversationScope, p ConnectCompanyPolicy) (map[string]any, error) {
 	effective := s.resolveRetention(p, ConnectRoomPolicy{})
-	kinds := []map[string]string{}
-	labels := map[string]string{}
+	kinds, labels := []map[string]string{}, s.retentionLabels()
 	for _, src := range s.retentionKinds() {
 		kinds = append(kinds, map[string]string{"kind": src.Kind, "label": src.Label, "class": string(src.Class)})
-		labels[src.Kind] = src.Label
 	}
 	// Rooms with their own retention: named only when the reader can open
 	// them; the others are counted.
@@ -317,37 +289,17 @@ func (s *Server) previewConnectPolicy(w http.ResponseWriter, r *http.Request) er
 		if e != nil {
 			return e
 		}
-		changes, e := s.companyRetentionChanges(tx, p, next)
+		review, e := s.companyReview(tx, p, next)
 		if e != nil {
 			return e
 		}
-		impact, e := s.retentionImpactOf(tx, a.CompanyID, changes, time.Now())
-		if e != nil {
-			return e
-		}
-		out = policyEffect(impact, anyShortens(changes), companyPolicyConfirmation(next, p.Version), map[string]any{"version": p.Version, "before": changes[0].from, "after": changes[0].to})
-		return nil
+		out, e = s.retentionEffect(a, review, time.Now())
+		return e
 	})
 	if e != nil {
 		return e
 	}
 	return respond(w, 200, out)
-}
-
-// confirmRetention refuses an unconfirmed change that deletes content. It
-// counts only when nothing gets shorter, so the policy lock is held briefly.
-func (s *Server) confirmRetention(tx *gorm.DB, companyID string, changes []retentionChange, given, want string) error {
-	if given == want {
-		return nil
-	}
-	if given != "" || anyShortens(changes) {
-		return retentionConfirmationRequired()
-	}
-	impact, e := s.retentionImpactOf(tx, companyID, changes, time.Now())
-	if e == nil && impactTotal(impact) > 0 {
-		return retentionConfirmationRequired()
-	}
-	return e
 }
 
 // patchConnectPolicy: PATCH /connect/v2/policy.
@@ -376,11 +328,11 @@ func (s *Server) patchConnectPolicy(w http.ResponseWriter, r *http.Request) erro
 			return conflict()
 		}
 		if input.retentionInput.set() {
-			changes, e := s.companyRetentionChanges(tx, p, next)
+			review, e := s.companyReview(tx, p, next)
 			if e != nil {
 				return e
 			}
-			if e := s.confirmRetention(tx, a.CompanyID, changes, input.Confirmation, companyPolicyConfirmation(next, p.Version)); e != nil {
+			if e := s.confirmRetention(a, review, input.Confirmation, time.Now()); e != nil {
 				return e
 			}
 		}
@@ -493,13 +445,12 @@ func (s *Server) previewRoomRetention(w http.ResponseWriter, r *http.Request) er
 		if e != nil {
 			return e
 		}
-		change := retentionChange{rooms: []string{a.Conversation.ID}, from: s.resolveRetention(company, room), to: s.resolveRetention(company, next)}
-		impact, e := s.retentionImpactOf(tx, a.CompanyID, []retentionChange{change}, time.Now())
+		review, e := s.roomReview(tx, company, room, next)
 		if e != nil {
 			return e
 		}
-		out = policyEffect(impact, change.shortens(), roomPolicyConfirmation(next, room.Version), map[string]any{"version": room.Version, "before": change.from, "after": change.to})
-		return nil
+		out, e = s.retentionEffect(a, review, time.Now())
+		return e
 	})
 	if e != nil {
 		return e
@@ -537,8 +488,11 @@ func (s *Server) patchRoomRetention(w http.ResponseWriter, r *http.Request) erro
 		if *input.ExpectedVersion != room.Version {
 			return conflict()
 		}
-		change := retentionChange{rooms: []string{a.Conversation.ID}, from: s.resolveRetention(company, room), to: s.resolveRetention(company, next)}
-		if e := s.confirmRetention(tx, a.CompanyID, []retentionChange{change}, input.Confirmation, roomPolicyConfirmation(next, room.Version)); e != nil {
+		review, e := s.roomReview(tx, company, room, next)
+		if e != nil {
+			return e
+		}
+		if e := s.confirmRetention(a, review, input.Confirmation, time.Now()); e != nil {
 			return e
 		}
 		next.Version, next.UpdatedBy, next.UpdatedAt = room.Version+1, a.UserID, time.Now().UTC()
@@ -569,6 +523,9 @@ func (s *Server) placeRetentionHold(w http.ResponseWriter, r *http.Request) erro
 		Kind           string `json:"kind"`
 		ItemID         string `json:"itemId"`
 		Reason         string `json:"reason"`
+		// IncludeFiles adds a hold on files with the same scope: a hold on
+		// messages alone does not keep the files shared in them.
+		IncludeFiles bool `json:"includeFiles"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -580,10 +537,12 @@ func (s *Server) placeRetentionHold(w http.ResponseWriter, r *http.Request) erro
 	if input.ItemID != "" && (input.Kind == "" || input.ConversationID == "") {
 		return invalid("A hold on one item names its room and content type.")
 	}
+	if input.IncludeFiles && (input.Kind != "messages" || input.ItemID != "") {
+		return invalid("Files can be included in a hold on the messages of a conversation or the company.")
+	}
 	var source *retentionSource
-	labels := map[string]string{}
+	labels := s.retentionLabels()
 	for _, src := range s.retentionKinds() {
-		labels[src.Kind] = src.Label
 		if src.Kind == input.Kind {
 			found := src
 			source = &found
@@ -623,19 +582,18 @@ func (s *Server) placeRetentionHold(w http.ResponseWriter, r *http.Request) erro
 				return missing()
 			}
 		}
-		var same int64
-		if e := tx.Model(&ConnectRetentionHold{}).Where("company_id=? AND released_at IS NULL AND conversation_id=? AND kind=? AND item_id=?", a.CompanyID, input.ConversationID, input.Kind, input.ItemID).Count(&same).Error; e != nil {
+		hold, placed, e := placeHold(tx, a, input.ConversationID, input.Kind, input.ItemID, input.Reason)
+		if e != nil {
 			return e
 		}
-		if same > 0 {
+		if !placed {
 			return &apiError{409, "hold_exists", "This content is already on hold.", nil}
 		}
-		hold := ConnectRetentionHold{ID: newID("hold"), CompanyID: a.CompanyID, ConversationID: input.ConversationID, Kind: input.Kind, ItemID: input.ItemID, Reason: input.Reason, PlacedBy: a.UserID, PlacedAt: time.Now().UTC()}
-		if e := tx.Create(&hold).Error; e != nil {
-			return e
-		}
-		if e := connectAudit(tx, a.CompanyID, a.UserID, "hold:"+hold.ID, "connect_retention_hold_placed", nil, holdAudit(hold)); e != nil {
-			return e
+		if input.IncludeFiles {
+			// Files already on hold stay so.
+			if _, _, e := placeHold(tx, a, input.ConversationID, "files", "", input.Reason); e != nil {
+				return e
+			}
 		}
 		out, e = s.holdView(tx, a, hold, labels)
 		return e
@@ -646,12 +604,21 @@ func (s *Server) placeRetentionHold(w http.ResponseWriter, r *http.Request) erro
 	return respond(w, 200, map[string]any{"hold": out})
 }
 
-func holdAudit(h ConnectRetentionHold) map[string]any {
-	return map[string]any{"conversationId": h.ConversationID, "kind": h.Kind, "itemId": h.ItemID, "reason": h.Reason}
+// placeHold adds and audits one hold unless the same one is active.
+func placeHold(tx *gorm.DB, a *conversationScope, conversationID, kind, itemID, reason string) (ConnectRetentionHold, bool, error) {
+	var same int64
+	if e := tx.Model(&ConnectRetentionHold{}).Where("company_id=? AND released_at IS NULL AND conversation_id=? AND kind=? AND item_id=?", a.CompanyID, conversationID, kind, itemID).Count(&same).Error; e != nil || same > 0 {
+		return ConnectRetentionHold{}, false, e
+	}
+	hold := ConnectRetentionHold{ID: newID("hold"), CompanyID: a.CompanyID, ConversationID: conversationID, Kind: kind, ItemID: itemID, Reason: reason, PlacedBy: a.UserID, PlacedAt: time.Now().UTC()}
+	if e := tx.Create(&hold).Error; e != nil {
+		return hold, false, e
+	}
+	return hold, true, connectAudit(tx, a.CompanyID, a.UserID, "hold:"+hold.ID, "connect_retention_hold_placed", nil, holdAudit(hold))
 }
 
-func holdConfirmation(h ConnectRetentionHold) string {
-	return payloadHash([]any{"hold-release", h.CompanyID, h.ID})
+func holdAudit(h ConnectRetentionHold) map[string]any {
+	return map[string]any{"conversationId": h.ConversationID, "kind": h.Kind, "itemId": h.ItemID, "reason": h.Reason}
 }
 
 // activeHold loads an active hold of the company for an editor of holds.
@@ -687,12 +654,12 @@ func (s *Server) previewHoldRelease(w http.ResponseWriter, r *http.Request) erro
 		if e != nil {
 			return e
 		}
-		impact, e := s.holdReleaseImpact(tx, hold, time.Now())
+		review, e := s.releaseReview(tx, a, hold)
 		if e != nil {
 			return e
 		}
-		out = policyEffect(impact, false, holdConfirmation(hold), nil)
-		return nil
+		out, e = s.retentionEffect(a, review, time.Now())
+		return e
 	})
 	if e != nil {
 		return e
@@ -701,7 +668,7 @@ func (s *Server) previewHoldRelease(w http.ResponseWriter, r *http.Request) erro
 }
 
 // releaseRetentionHold: POST /connect/v2/policy/holds/{hid}/release. Content
-// past its retention is deleted by the next runs, so it needs the preview's
+// past its retention is deleted by the next runs, so it needs a valid
 // confirmation in every case.
 func (s *Server) releaseRetentionHold(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
@@ -711,12 +678,30 @@ func (s *Server) releaseRetentionHold(w http.ResponseWriter, r *http.Request) er
 		return e
 	}
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		hold, e := activeHold(tx, a, r.PathValue("hid"), "UPDATE")
+		hold, e := activeHold(tx, a, r.PathValue("hid"), "")
 		if e != nil {
 			return e
 		}
-		if input.Confirmation != holdConfirmation(hold) {
-			return retentionConfirmationRequired()
+		// Lock order as for placing: room, company policy, hold. Under these
+		// no policy, override or hold can change while this decides.
+		if hold.ConversationID != "" {
+			var c []Conversation
+			if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND id=?", a.CompanyID, hold.ConversationID).Limit(1).Find(&c).Error; e != nil {
+				return e
+			}
+		}
+		if _, e := lockCompanyPolicy(tx, a.CompanyID); e != nil {
+			return e
+		}
+		if hold, e = activeHold(tx, a, hold.ID, "UPDATE"); e != nil {
+			return e
+		}
+		review, e := s.releaseReview(tx, a, hold)
+		if e != nil {
+			return e
+		}
+		if e := s.confirmRetention(a, review, input.Confirmation, time.Now()); e != nil {
+			return e
 		}
 		if e := tx.Model(&ConnectRetentionHold{}).Where("id=?", hold.ID).Updates(map[string]any{"released_at": time.Now().UTC(), "released_by": a.UserID}).Error; e != nil {
 			return e

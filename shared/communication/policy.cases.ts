@@ -83,6 +83,37 @@ export function registerPolicyCases(it: any, expect: any, policy: Policy) {
     expect(policy.editorChoices("member", "admin")).toEqual([]);
   });
 
+  it("names the holds that still protect content when one is released", () => {
+    const other = (extra: object) => ({
+      id: "h2",
+      scope: "company" as const,
+      kind: "",
+      label: "Everything",
+      reason: "",
+      placedBy: "ben",
+      placedAt: "2026-12-17T10:00:00Z",
+      ...extra,
+    });
+    expect(policy.releaseText(retentionEffect())).toBe(policy.effectText(retentionEffect()));
+    const text = policy.releaseText(
+      retentionEffect({
+        impact: [],
+        total: 0,
+        stillHeld: 3,
+        stillHeldBy: [other({}), other({ id: "h3", scope: "room", hidden: true, label: "Messages" })],
+      }),
+    );
+    expect(text).toContain("Everything in the whole company, Messages in a private conversation you are not in");
+    expect(text).toContain("still keep 3 expired items");
+  });
+
+  it("takes new numbers only from a refused retention change", () => {
+    const effect = retentionEffect();
+    expect(policy.refusedEffect("retention_confirmation_required", effect)).toBe(effect);
+    expect(policy.refusedEffect("version_conflict", effect)).toBeNull();
+    expect(policy.refusedEffect("retention_confirmation_required", undefined)).toBeNull();
+  });
+
   it("explains policy errors and leaves unknown codes to the server", () => {
     expect(policy.policyErrorText("self_approval_denied")).toContain("Another administrator");
     expect(policy.policyErrorText("something_new")).toBeUndefined();

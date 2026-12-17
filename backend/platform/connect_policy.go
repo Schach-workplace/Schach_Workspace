@@ -2,6 +2,7 @@ package platform
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
@@ -147,12 +148,24 @@ func lockCompanyPolicy(tx *gorm.DB, companyID string) (ConnectCompanyPolicy, err
 	return row, lockCommunicationRow(tx, "UPDATE").First(&row, "company_id=?", companyID).Error
 }
 
-// shareCompanyPolicy share-locks the policy row (when there is one), so a
-// decision made under the room lock also waits for, or is seen by, a change
-// of the company policy or a company-wide hold. Order: room, then policy.
+// shareCompanyPolicy share-locks the policy row, so a decision made under the
+// room lock also waits for, or is seen by, a change of the company policy or
+// a company-wide hold (both take the row for update). Order: room, then
+// policy. A company without a policy gets its default row first (version 0,
+// the same meaning as no row): a lock on no row would fence nothing, and the
+// insert itself waits for another session creating the row.
 func shareCompanyPolicy(tx *gorm.DB, companyID string) error {
-	var rows []ConnectCompanyPolicy
-	return lockCommunicationRow(tx, "SHARE").Where("company_id=?", companyID).Limit(1).Find(&rows).Error
+	for range 2 {
+		var rows []ConnectCompanyPolicy
+		if e := lockCommunicationRow(tx, "SHARE").Where("company_id=?", companyID).Limit(1).Find(&rows).Error; e != nil || len(rows) == 1 {
+			return e
+		}
+		row := defaultCompanyPolicy(companyID)
+		if e := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; e != nil {
+			return e
+		}
+	}
+	return errors.New("company policy row could not be locked")
 }
 
 func roomPolicy(tx *gorm.DB, companyID, conversationID string) (ConnectRoomPolicy, error) {
@@ -288,9 +301,10 @@ func (s *Server) fileExpiry(tx *gorm.DB, companyID, conversationID string, now t
 
 // activeHoldSQL matches rows an active hold covers. room, item and kind are
 // SQL expressions of the outer query; except leaves one hold out ("" none).
-func activeHoldSQL(company, room, item, kind, except string) (string, []any) {
-	sql := "EXISTS (SELECT 1 FROM connect_retention_holds h WHERE h.company_id=" + company + " AND h.released_at IS NULL AND h.id<>? AND (h.conversation_id='' OR h.conversation_id=" + room + ") AND (h.kind='' OR h.kind=?) AND (h.item_id='' OR h.item_id=" + item + "))"
-	return sql, []any{except, kind}
+// A hold on any of the kinds counts.
+func activeHoldSQL(company, room, item, except string, kinds ...string) (string, []any) {
+	sql := "EXISTS (SELECT 1 FROM connect_retention_holds h WHERE h.company_id=" + company + " AND h.released_at IS NULL AND h.id<>? AND (h.conversation_id='' OR h.conversation_id=" + room + ") AND (h.kind='' OR h.kind IN ?) AND (h.item_id='' OR h.item_id=" + item + "))"
+	return sql, []any{except, kinds}
 }
 
 // retentionHeld reports whether an active hold covers one item.

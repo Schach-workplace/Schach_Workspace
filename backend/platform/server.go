@@ -545,6 +545,11 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 	if len(a.Rows) > 0 {
 		data["rows"] = a.Rows
 	}
+	var refusal *retentionRefusal
+	if errors.As(err, &refusal) {
+		// T051: what the change would delete now, with a new confirmation.
+		data["effect"] = refusal.effect
+	}
 	var rejection *replayRejection
 	if errors.As(err, &rejection) {
 		// T016: a definitive "load an authorized snapshot" answer.

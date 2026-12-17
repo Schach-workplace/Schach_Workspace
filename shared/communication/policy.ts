@@ -61,8 +61,24 @@ export interface RetentionEffect {
   impact: RetentionImpact[];
   total: number;
   requiresConfirmation: boolean;
+  /** Signed by the server; works for ten minutes and for these numbers only. */
   confirmation: string;
+  confirmBefore?: string;
   version?: number;
+  /** Releasing a hold: the other holds over the same content. */
+  stillHeldBy?: RetentionHold[];
+  /** Expired items those holds still keep. */
+  stillHeld?: number;
+}
+
+export const CONFIRMATION_REQUIRED = "retention_confirmation_required";
+
+/** The new numbers of a refused change (409), when the server sent them. */
+export function refusedEffect(code: string | undefined, effect: unknown): RetentionEffect | null {
+  const e = effect as RetentionEffect | undefined;
+  return code === CONFIRMATION_REQUIRED && Array.isArray(e?.impact) && !!e?.confirmation
+    ? (e as RetentionEffect)
+    : null;
 }
 
 export interface RetentionHold {
@@ -189,6 +205,25 @@ export function effectText(effect: RetentionEffect): string {
       (line.oldest ? ` (oldest ${line.oldest})` : ""),
   );
   return `This permanently deletes ${parts.join(", ")}. It starts within minutes and cannot be undone. Tasks, expenses and requests already created from this content stay.`;
+}
+
+/** Where a hold applies, in words that never name a hidden room. */
+export function holdScopeText(hold: RetentionHold): string {
+  if (hold.scope === "company") return "the whole company";
+  return hold.hidden ? "a private conversation you are not in" : (hold.title ?? "one conversation");
+}
+
+/** The words before a hold is released, with what other holds still keep. */
+export function releaseText(effect: RetentionEffect): string {
+  const others = effect.stillHeldBy ?? [];
+  if (!others.length) return effectText(effect);
+  const names = others.map((h) => `${h.label} in ${holdScopeText(h)}`).join(", ");
+  const kept = effect.stillHeld ?? 0;
+  return (
+    effectText(effect) +
+    ` Other holds stay active: ${names}.` +
+    (kept > 0 ? ` They still keep ${kept.toLocaleString("en")} expired ${kept === 1 ? "item" : "items"}.` : "")
+  );
 }
 
 const editorOrder: EditorRole[] = ["admin", "ceo", "founder"];

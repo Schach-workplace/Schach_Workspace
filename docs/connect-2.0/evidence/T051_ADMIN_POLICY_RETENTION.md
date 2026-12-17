@@ -32,7 +32,7 @@ Files: before anyone chooses a file retention, a file expires only by the stamp 
 | Request, decide, download audit exports | export editors; never one's own request; only the requester downloads | 403; outsider 404 |
 
 - A private conversation the administrator is not in appears only as a count. A hold on one is listed without its name or reason, so it can still be released.
-- The last active founder cannot be demoted or deactivated, nor can the last administrator of a company without a founder. A suspended account does not count as the remaining one.
+- The last active founder cannot be demoted or deactivated, nor can the last administrator of a company without a founder. This also holds for global offboarding by a platform administrator. A suspended account does not count as the remaining one.
 - Whether a channel is on hold is shown only to people who can read its messages.
 - Every change writes a `connect:` audit row with the values before and after.
 
@@ -42,18 +42,22 @@ There is one job (`RunRetention`, every minute) and one registry (`retentionSour
 
 - **Bounded and fair.** The job walks conversations in key order and takes at most 100 rows per content type from one conversation before moving on, about 500 rows per run. A backlog in one place keeps nobody else waiting (`TestRetentionIsFairBoundedAndResumable`).
 - **Resumable.** The position is stored in the database. A lease allows one runner; an expired lease is taken over.
-- **Decided under the lock.** Each row is purged in its own transaction that locks the conversation and reads policy and holds again, so a new hold wins over a purge that has not committed.
+- **Decided under the lock.** Each row is purged in its own transaction. It locks the conversation and then the company policy row, and reads policy and holds again. Placing a hold takes the same locks for update, so a hold that has answered success always wins: a purge already running commits before the hold answers, and any later one sees the hold. The company row is created first when there is none. Before fix round 1 it was not, and a company-wide hold could lose to a running purge in a company without a policy. The housekeeping of finished scheduled messages takes the same locks. `TestHoldWinsAgainstConcurrentPurge` runs both orders with two PostgreSQL sessions, for company and conversation holds.
 - **Failures.** A failing row backs off alone. After 10 failures it is reported as dead-lettered, and it is still retried: the deletion is owed.
 - **What a message purge removes:** body, revisions, search words, mentions, the forward reference, pins, saved messages, reactions, the thread count, records and action titles inside the conversation, and derived AI drafts. Its files stop being readable in the same commit and their bytes go at the next media cleanup. Clients get `content_expired` and show a tombstone.
 - **Counts.** `connect_retention_ledger` keeps counts per conversation, type and day, never content.
 
 ### Before anything is deleted
 
-A change that shortens a retention, or deletes content in any other way, is refused with 409 `retention_confirmation_required` until the caller sends the confirmation from the preview of exactly those values at that version. The preview counts messages, files and every other registered type, with the oldest date, and leaves out content on hold. Releasing a hold always needs its own preview.
+A change that shortens a retention, or deletes content in any other way, is refused with 409 `retention_confirmation_required` until the caller has reviewed it. The preview counts messages, files and every other registered type, with the oldest date, and leaves out content on hold. Releasing a hold always needs a review, and its preview names the other holds that still protect part of the content and how much they keep.
+
+The preview's confirmation is signed by the server and works for ten minutes. It is bound to the person, the proposed values, the company policy version, the conversations' own retention, the active holds, and the numbers shown. Every commit counts again under the locks. If anything in that list changed, or any type would lose more than was shown, nothing changes and the refusal carries the new numbers with a new confirmation. The web client shows them and asks again.
+
+The recount uses the moment of the preview. Content that reaches the reviewed age during those ten minutes is therefore not counted as a difference; a busy company could otherwise never confirm.
 
 ### Holds (T002.03)
 
-A hold pauses automatic deletion for the company, one conversation, one content type or one item. It gives nobody access: a held file past its expiry keeps its bytes but stays unreadable. People can still remove their own messages. The web form places company-wide holds; conversation and item holds are available through the API.
+A hold pauses automatic deletion for the company, one conversation, one content type or one item. It gives nobody access: a held file past its expiry keeps its bytes but stays unreadable. People can still remove their own messages. A hold on messages alone does not keep the files shared in them. The web form says so and offers to include them (on by default), which places a second hold on files. The web form places company-wide holds; conversation and item holds are available through the API.
 
 ## Audit export
 
@@ -61,9 +65,11 @@ A hold pauses automatic deletion for the company, one conversation, one content 
 2. A second export editor approves or rejects it within 7 days. The requester gets 403 `self_approval_denied`, and a database constraint refuses the same.
 3. The requester can download for 24 hours, at most 10 times. The file is produced for that response and never stored.
 
-Request, decision, cancellation, each download (with row count and SHA-256) and each refusal are audit rows.
+Request, decision, cancellation, each download (with row count and SHA-256) and each refusal are audit rows. Refusals include those by state: not approved yet, already decided, expired, download limit.
 
-The file holds `connect:` audit rows and the daily deletion counts only. Redaction works from an allow-list: numbers, dates, user IDs and public channel IDs stay, as do values from a fixed vocabulary. Every other text (names, titles, topics, reasons, purposes, tags) becomes `[redacted]`, and other identifiers become references that are stable only inside that file. A new audit field is redacted until someone adds it to the list. Cells are protected against spreadsheet formulas.
+The file holds `connect:` audit rows and the daily deletion counts only. Redaction works from an allow-list: numbers, dates and values from a fixed vocabulary stay. Every other text (names, titles, topics, reasons, purposes, tags) becomes `[redacted]`. A new audit field is redacted until someone adds it to the list. Cells are protected against spreadsheet formulas.
+
+People and rooms are named only in entries where everything referred to is public to the administrator who made the request: company settings, and public channels they are not banned from. In every other entry (private conversations, messages, calls, meetings, spaces, files) people, rooms and other identifiers become pseudonyms. They are stable inside one file and differ between files. They are keyed with a server secret, so they cannot be computed from a known ID. The first line of the file says this. One consequence: the file does not name who tried to export a private conversation; the audit log itself does.
 
 There is no export of private content for administrators. Asking for it is 403 `private_content_export_denied`, and a refused conversation export (403 or 404) is audited as `connect_content_export_denied` (QA-051-02).
 
@@ -82,6 +88,8 @@ Polls, decisions and other records that live **inside** a conversation are part 
 - **Mobile:** read-only. Conversation details show what applies. Shortening a retention deletes content and needs the reviewed counts, and an export ends in a file download, so these controls stay on the web. Older builds are unaffected.
 
 ## Migration 102
+
+Rolling out and back: [retention policy runbook](../runbooks/RETENTION_POLICY.md). Rolling 102 back drops every hold, and servers from before T051 ignore holds and per-conversation retention.
 
 `102_connect_admin_policy` adds six tables. It also replaces the fixed job list of `communication_job_failures_job_check` with a format check, so later content types need no migration. Foreign keys and that check are added NOT VALID and listed in `online.go`; the retention index on `messages` is built concurrently. The upgrade runner reports a gap until migrations 84 to 101 are merged. Down returns to the deployment defaults.
 
@@ -117,14 +125,13 @@ The first matrix run failed one transition, `from_join_leave`: after leaving a `
 
 ## Limits
 
-- The policy-versus-purge race is tested by calling the purge after the hold, not with two concurrent database sessions.
+- Every commit of a retention change counts again while it holds the company policy row, so the job waits for that company meanwhile. No timing was measured for a large tenant.
 - No timing or load figure was measured for the job on a large tenant.
-- Global offboarding by a platform administrator protects the last founder, as before, but not the last administrator of a company without a founder.
 - An administrator cannot set a retention or a hold on a private conversation they are not in. The company value and a company-wide hold still cover it.
 
 ## Pending
 
 - Legal and compliance sign-off.
 - Guest links, meeting chat, recordings, transcripts and board exports, once their branches are merged and registered.
-- **Pending lab:** deletion of bytes in a real S3 store, real recordings past their retention, the job with several replicas, a browser and device check of the new screens.
+- **Pending lab:** a rehearsal of the runbook, deletion of bytes in a real S3 store, real recordings past their retention, the job with several replicas, a browser and device check of the new screens.
 

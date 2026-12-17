@@ -231,6 +231,61 @@ it('releases a hold only after its effect is confirmed', async () => {
   expect(asked[0].description).toContain('cannot be undone');
 });
 
+it('asks again with the new numbers when something changed since the review', async () => {
+  routes['POST /connect/v2/policy/preview'] = () => ({
+    body: retentionEffect({ version: 3, confirmation: 'first' }),
+  });
+  routes['PATCH /connect/v2/policy'] = (body) =>
+    body.confirmation === 'second'
+      ? { body: policy({ version: 4 }) }
+      : {
+          status: 409,
+          body: {
+            error: {
+              code: 'retention_confirmation_required',
+              message: 'Review again.',
+              effect: retentionEffect({
+                confirmation: 'second',
+                total: 1500,
+                impact: [{ kind: 'messages', label: 'Messages', count: 1500 }],
+              }),
+            },
+          },
+        };
+  render(<ConnectPolicyPanel data={data} />);
+  const area = await section('Retention');
+  fireEvent.change(area.getByLabelText('Messages (days)'), { target: { value: '30' } });
+  fireEvent.click(area.getByRole('button', { name: 'Review and save' }));
+  expect(await area.findByText('Retention saved.')).toBeTruthy();
+  expect(asked).toHaveLength(2);
+  expect(asked[1].description).toContain('changed since you reviewed it');
+  expect(asked[1].description).toContain('1,500 messages');
+  expect(called('PATCH /connect/v2/policy').map((c) => c.body.confirmation)).toEqual([
+    'first',
+    'second',
+  ]);
+});
+
+it('says that a hold on messages leaves files out and offers to include them', async () => {
+  routes['POST /connect/v2/policy/holds'] = () => ({ body: { hold: {} } });
+  render(<ConnectPolicyPanel data={data} />);
+  const area = await section('Retention holds');
+  expect(area.queryByText(/does not keep their files/)).toBeNull();
+  fireEvent.change(area.getByRole('combobox', { name: 'Content to hold' }), {
+    target: { value: 'messages' },
+  });
+  expect(area.getByText(/does not keep their files/)).toBeTruthy();
+  fireEvent.change(area.getByLabelText('Reason'), { target: { value: 'Case 12' } });
+  fireEvent.click(area.getByRole('button', { name: 'Place hold' }));
+  await waitFor(() =>
+    expect(called('POST /connect/v2/policy/holds')[0]?.body).toEqual({
+      kind: 'messages',
+      reason: 'Case 12',
+      includeFiles: true,
+    }),
+  );
+});
+
 it('offers a decision only on another person’s export and a download only to its requester', async () => {
   routes['GET /connect/v2/policy/audit-exports'] = () => ({
     body: {

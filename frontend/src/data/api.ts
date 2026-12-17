@@ -14,6 +14,8 @@ export class ApiError extends Error {
     public code: string,
     /** Additive detail, e.g. why a replay position needs a snapshot (T016). */
     public reason = '',
+    /** T051: what a refused retention change would delete now. */
+    public effect?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -52,11 +54,13 @@ export async function request<T>(
     let message = `Request failed (${response.status}).`;
     let code = 'request_failed';
     let reason = '';
+    let effect: unknown;
     try {
       const error = await response.json();
       message = error.error?.message || error.message || message;
       code = error.error?.code || error.code || code;
       reason = typeof error.error?.reason === 'string' ? error.error.reason : '';
+      effect = error.error?.effect;
     } catch {
       /* A proxy may return a non-JSON error. */
     }
@@ -69,7 +73,7 @@ export async function request<T>(
       window.dispatchEvent(
         new CustomEvent('schach-api-hard-denial', { detail: { status: response.status, path } }),
       );
-    throw new ApiError(message, response.status, code, reason);
+    throw new ApiError(message, response.status, code, reason, effect);
   }
   if (response.status === 204) return { ok: true } as T;
   return response.json() as Promise<T>;
