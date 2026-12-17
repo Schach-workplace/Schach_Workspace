@@ -127,3 +127,17 @@ Merge commit 2889ce50. The conflicts were additive only: `online.go` (100, then 
 Matrix cause: revoking an external guest sends `policy_changed`, which ends open recap drafts by T046's design (fail closed). The admin's `external_revoke` probe ran before the recap probes. Fix 79451dd3 (test only) moves `external_access` and `external_revoke` after T051's admin surfaces. T046 ordered its own surfaces the same way. No product code changed.
 
 Concern: revoking an external guest also ends every open recap draft in that room. This is consistent with T046's rule, but users will have to generate those drafts again.
+
+## Round 4: re-review of 83749495 (commit 17b2c62f)
+
+1. **Shared-room label behind the approval.** `externalSharedRooms` and `labelExternalRooms` are now `Server` methods. They call `approvedExternalFeature` instead of the raw `externalFeature`. Without the approval, no room carries the external label or counts as shared, even while a grant row is still live before the sweep ends it. This covers the conversation list, the room, the nav favourites, forward and forward preview, and the scheduled-message checks. Only `approvedExternalFeature` itself still calls `externalFeature`. This resolves the round-2 concern about labels.
+2. **Socket floor.** `externalFacts` now reads `history_from_sequence`, `accept_sequence` and `next_sequence`. Each recheck sets the socket's `from` to `externalHistoryFloor`, so a channel narrowed to history from joining stops hints below the new floor. Only the watcher goroutine reads and writes `from`.
+3. **Notice threads on every guest read.** The guest API has no single-message, thread or search route. Its one-message path is file download and preview, through `scopedMessage`. For an external scope, `scopedMessage` now hides a server notice and any reply in its thread (`externalHidesMessage`, built on `underNotice`) with a 404. Members are unaffected.
+4. **`externalAuthority.Approved`.** It is now documented as a safeguard. The option is fixed for the life of a process; the runbook's rule (change the variable, then restart) stands. The field stays because the kill-switch test flips the option at runtime.
+
+New tests are in `connect_external_round3_test.go`:
+- `TestExternalLabelNeedsTheApproval`: with the approval off and the grant still live, the list, the room and the forward preview carry no external label.
+- `TestExternalGuestsDoNotLoadOneMessageOfANoticeThread`: a guest gets 404 for files on notice-thread replies and cannot load the notice or its replies through `scopedMessage`; an ordinary file still returns 200.
+- `TestExternalSocketFloorFollowsTheChannel`.
+
+Heat rule: this round I ran no `go test`, `go vet` or vitest; only gofmt, which is clean on every changed file. The coordinator runs the tests and does the mutation checks.
