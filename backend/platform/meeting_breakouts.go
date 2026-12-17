@@ -74,25 +74,25 @@ const (
 )
 
 type ConnectBreakoutSet struct {
-	ID                   string     `gorm:"primaryKey;size:80"`
-	OccurrenceID         string     `gorm:"size:80;not null;uniqueIndex:connect_breakout_sets_occurrence_key"`
-	CompanyID            string     `gorm:"size:80;not null"`
-	MeetingID            string     `gorm:"size:80;not null"`
-	ConversationID       string     `gorm:"size:80;not null"`
-	CallID               string     `gorm:"size:80;not null;default:'';index:connect_breakout_sets_call"`
-	State                string     `gorm:"size:16;not null;check:connect_breakout_sets_state_check,state IN ('planned','open','closed') AND (state <> 'open' OR call_id <> '')"`
-	Generation           int64      `gorm:"not null;default:0;check:connect_breakout_sets_generation_check,generation >= 0"`
-	Version              int64      `gorm:"not null"`
-	ClosesAt             *time.Time `gorm:""`
-	OpenedAt             *time.Time `gorm:""`
-	OpenedBy             string     `gorm:"size:80;not null;default:''"`
-	ClosedAt             *time.Time `gorm:""`
-	ClosedBy             string     `gorm:"size:80;not null;default:''"`
-	CloseReason          string     `gorm:"size:32;not null;default:''"`
-	PresenceCheckedAt    *time.Time `gorm:"index:connect_breakout_sets_open,where:state = 'open'"`
-	CreatedBy            string     `gorm:"size:80;not null"`
-	CreatedAt            time.Time  `gorm:"not null"`
-	UpdatedAt            time.Time  `gorm:"not null"`
+	ID                string     `gorm:"primaryKey;size:80"`
+	OccurrenceID      string     `gorm:"size:80;not null;uniqueIndex:connect_breakout_sets_occurrence_key"`
+	CompanyID         string     `gorm:"size:80;not null"`
+	MeetingID         string     `gorm:"size:80;not null"`
+	ConversationID    string     `gorm:"size:80;not null"`
+	CallID            string     `gorm:"size:80;not null;default:'';index:connect_breakout_sets_call"`
+	State             string     `gorm:"size:16;not null;check:connect_breakout_sets_state_check,state IN ('planned','open','closed') AND (state <> 'open' OR call_id <> '')"`
+	Generation        int64      `gorm:"not null;default:0;check:connect_breakout_sets_generation_check,generation >= 0"`
+	Version           int64      `gorm:"not null"`
+	ClosesAt          *time.Time `gorm:""`
+	OpenedAt          *time.Time `gorm:""`
+	OpenedBy          string     `gorm:"size:80;not null;default:''"`
+	ClosedAt          *time.Time `gorm:""`
+	ClosedBy          string     `gorm:"size:80;not null;default:''"`
+	CloseReason       string     `gorm:"size:32;not null;default:''"`
+	PresenceCheckedAt *time.Time `gorm:"index:connect_breakout_sets_open,where:state = 'open'"`
+	CreatedBy         string     `gorm:"size:80;not null"`
+	CreatedAt         time.Time  `gorm:"not null"`
+	UpdatedAt         time.Time  `gorm:"not null"`
 }
 
 func (ConnectBreakoutSet) TableName() string { return "connect_breakout_sets" }
