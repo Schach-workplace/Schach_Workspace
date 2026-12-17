@@ -1,0 +1,78 @@
+{
+  "started": "2026-12-17T02:13:24.906404222Z",
+  "finished": "2026-12-17T02:14:12.726576464Z",
+  "environmentClass": "local-smoke",
+  "tier": "smoke",
+  "targetHost": "127.0.0.1:8080",
+  "runId": "9c8c2026",
+  "harnessGo": "go1.26.12",
+  "harnessCPUs": 22,
+  "overall": "pass",
+  "scenarios": [
+    {
+      "name": "stage_audience",
+      "status": "pass",
+      "config": {
+        "audienceCap": 39,
+        "durationSec": 45,
+        "listeners": 40
+      },
+      "durationSec": 47.675940281,
+      "metrics": {
+        "stage_join": {
+          "count": 39,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 89.81,
+          "meanMs": 1171.3,
+          "p50Ms": 1392.54,
+          "p95Ms": 1805.64,
+          "p99Ms": 1849.68,
+          "maxMs": 1849.68
+        },
+        "stage_read": {
+          "count": 1698,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 4.74,
+          "meanMs": 28.27,
+          "p50Ms": 12.44,
+          "p95Ms": 114.2,
+          "p99Ms": 331.64,
+          "maxMs": 523.18
+        },
+        "stage_refresh": {
+          "count": 78,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 12.24,
+          "meanMs": 317.91,
+          "p50Ms": 62.71,
+          "p95Ms": 998.98,
+          "p99Ms": 1102.31,
+          "maxMs": 1102.31
+        },
+        "stage_role_change": {
+          "count": 12,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 43.14,
+          "meanMs": 122.84,
+          "p50Ms": 70.29,
+          "p95Ms": 632.73,
+          "p99Ms": 632.73,
+          "maxMs": 632.73
+        }
+      },
+      "counters": {
+        "joins_refused_full": 1,
+        "listeners_seated": 39
+      },
+      "notes": [
+        "Control plane only: joins, seats, stage reads and role changes. No media was sent or received; subscriber egress at the media server is Pending lab.",
+        "The audience is bounded by the number of accounts (one person holds one seat). The plan sets no numeric target for stage joins: the latencies are a baseline.",
+        "Every listener token was audited: canPublish must be false with no sources. The cap is one below the number of listeners, who all join at once."
+      ]
+    }
+  ]
+}

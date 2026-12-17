@@ -24,9 +24,14 @@ The server decides. The client only shows the matching controls.
 | --- | --- |
 | Join token | A listener's token has `canPublish: false` and no sources. A speaker's has the room policy's sources (T032). |
 | Media server | Every role change queues the permission of each live grant in the same commit. The worker sends LiveKit `UpdateParticipant`. The newest revision wins, also when an older one is in flight. |
-| Transport gateway | A token that can publish is refused unless the person is a speaker now. A token without an explicit `canPublish: false` counts as publishing. |
-| Fail closed | If the media server has not confirmed a demotion after 10 s, the per-second grant check ends the connection, and the revocation sweep removes the participant. |
+| Transport gateway | A token stays valid for two minutes. On every connect its sources are compared with what the person may publish now; a token with more is refused with `403 call_token_outdated`. A missing or empty source list counts as every source, as it does at LiveKit. This applies to every call, not only to stages. |
+| After connecting | The media server answers `not_found` for a person who is not connected yet, and that counts as done. So when a grant connects and its role changed since the token was made, the current permission is queued again. |
+| Fail closed | If the media server has not confirmed a demotion after 10 s (counted from the role change or the last connect), the per-second grant check ends the connection, and the revocation sweep removes the participant. |
 | Access loss | The role is bound to the room membership epoch. A person who is removed and re-added is a listener. |
+
+One function, `callGrantSources` in `call_publish.go`, answers "which sources may this grant publish now". The token, the gateway check and the re-queued permission all use it.
+
+When a stage connection ends, web and mobile take a fresh token and connect again by themselves, at most three times a minute. The token request says whether the person may still be there. If not, the client leaves.
 
 Older builds do not declare stage support. They get `409 stage_client_unsupported` ("Update the app to join it") on start, answer and token, before anything is reserved. So an older build never holds a stage grant, as a speaker or otherwise.
 
@@ -81,7 +86,44 @@ Eight columns. A deny must be a 401, 403 or 404 that carries no room content.
 
 ## Tests
 
-@@RESULTS@@
+| Run | Result |
+| --- | --- |
+| `go vet ./...` | clean |
+| `go test -short ./...` (SQLite) | one failure, the known `TestIntelligenceVoiceBoundsAndCleanup` (no ffmpeg in the image) |
+| `TestRevocationMatrix`, not short, SQLite | pass: 52 rows, no unexpected cell. The `guest` row is skipped, as before, because guests are not on this base |
+@@PG@@
+| Web: `tsc`, full vitest | clean; 165 files, 1,182 tests passed |
+| Mobile: `tsc`, full vitest | clean; 151 files, 1,349 tests passed |
+
+What the new Go tests cover:
+
+| Test | Checks |
+| --- | --- |
+| `TestStagePromoteThenDemoteChangesAudioRights` | QA-043-01 up to the provider seam: token, gateway, provider permission, view and audit at each step; a raised hand wakes only the moderators and the person |
+| `TestStageNeedsThePersonsOwnConsent` | Nobody is put on stage or unmuted by someone else |
+| `TestStageModerationAuthority` | 403 for listeners, 404 for outsiders, owner protected, stale decision refused |
+| `TestStageListenerCannotPublishWithAnyToken` | QA-043-02: forged rights refused; an unconfirmed demotion ends the connection |
+| `TestStageDemotedSpeakerCannotReuseAnOldToken` | The speaker token is refused after the demotion; a fresh one connects. Real WebSocket through the gateway |
+| `TestStageDemotionBeforeTheFirstConnect`, `TestStagePromotionBeforeTheFirstConnect` | A role change that the provider missed is sent again on connect |
+| `TestCallGatewayComparesPublishSources` | More sources, a missing, an empty and an unreadable list are refused, on a stage and in an ordinary call |
+| `TestStageProviderPermissionIsFencedByRevision` | The newest role is the provider's last word |
+| `TestStageAudienceCapIsAtomic`, `TestWebinarRegistrationCapIsAtomic` | 8 people at once for 3 places: exactly 3 get one |
+| `TestWebinar...` (3 more) | Private registrations, moderated questions, retention, archive |
+| `TestStageAndWebinarCrossTenant` | 14 requests under two company paths, all 404 |
+| `TestStageRefusesClientsWithoutStageSupport` | An older build gets 409 and holds nothing |
+| `TestRevocationSweepKeepsASeatWhoseGrantWasRefreshed` | The defect below |
+
+I broke the code on purpose in 17 places (gateway check, cap, consent, privacy, revision order and others). The tests caught 16. The other change had no effect, because a later step in the same function does the same work; a stronger version of it was caught.
+
+### Load: LOCAL only, not evidence of any target
+
+`stage_audience` on a developer machine: a throwaway PostgreSQL and LiveKit container, 40 listeners joining at once for 39 places, 45 s. No media was sent. Files: [T043_local](T043_local/summary.md).
+
+- 39 seated, 1 refused as full, no listener token that could publish, no seat lost.
+- Joins: p50 1.4 s, p95 1.8 s. Reads: p95 114 ms.
+- Joins are handled one after the other, because the cap is counted under the room lock. That is about 45 ms each here, so 1,000 people joining at the same moment would wait for most of a minute. Measure this in the lab before raising the cap.
+
+The first run failed and found a defect in the existing call code: 204 of 1,670 reads said a listener was no longer in the stage. The sweep that removes people without access released the seat of a person whose token had just been refreshed. It now checks the grant again under the room lock. The rerun lost no seat.
 
 ## Pending lab
 

@@ -656,9 +656,22 @@ func TestCallSessionsMigration85DownUp(t *testing.T) {
 	financeOK(t, f.s, "POST", f.roomPath(), map[string]any{"name": "Ops"}, f.aliceC)
 	call, _ := f.mustStart(t, f.aliceC)
 	f.join(t, call, f.aliceC, f.aliceD)
-	down, _ := os.ReadFile("../migrations/85_call_sessions.down.sql")
-	up, _ := os.ReadFile("../migrations/85_call_sessions.up.sql")
-	if e := f.s.db.Exec(string(down)).Error; e != nil {
+	// Rolled back in version order: migration 99 (T043 stages and webinars)
+	// builds on the voice rooms, so it goes first and comes back last.
+	script := func(names ...string) string {
+		out := ""
+		for _, name := range names {
+			b, e := os.ReadFile("../migrations/" + name)
+			if e != nil {
+				t.Fatal(e)
+			}
+			out += string(b) + "\n"
+		}
+		return out
+	}
+	down := script("99_connect_stage_webinar.down.sql", "85_call_sessions.down.sql")
+	up := script("85_call_sessions.up.sql", "99_connect_stage_webinar.up.sql")
+	if e := f.s.db.Exec(down).Error; e != nil {
 		t.Fatal(e)
 	}
 	var state string
@@ -668,7 +681,7 @@ func TestCallSessionsMigration85DownUp(t *testing.T) {
 	if state != "ended" || active != 0 {
 		t.Fatal("down must end live sessions", state, active)
 	}
-	if e := f.s.db.Exec(string(up)).Error; e != nil {
+	if e := f.s.db.Exec(up).Error; e != nil {
 		t.Fatal(e)
 	}
 	if e := f.s.db.Exec("UPDATE communication_calls SET mode='bogus' WHERE id=?", call).Error; e == nil {
@@ -684,10 +697,10 @@ func TestCallSessionsMigration85DownUp(t *testing.T) {
 		t.Fatal("voice room after down/up")
 	}
 	f.join(t, next, f.bobC, f.bobD)
-	if e := f.s.db.Exec(string(down)).Error; e != nil {
+	if e := f.s.db.Exec(down).Error; e != nil {
 		t.Fatal(e)
 	}
-	if e := f.s.db.Exec(string(up)).Error; e != nil {
+	if e := f.s.db.Exec(up).Error; e != nil {
 		t.Fatal(e)
 	}
 	// The online runner validates the NOT VALID mode check (OnlineConstraints,
