@@ -222,7 +222,11 @@ Runs on `e9a03af`, one at a time through the machine queue, Docker `golang:1.26`
 
 The first two tests were run against the unfixed code (`210864b`) first and failed: the removed organizer had the host role, ended the meeting for everyone (200) and kept the guests in; a co-host took the host role three minutes before the scheduled start.
 
-R3_RESULTS
+| Run on `18a2672` (SQLite, Docker `golang:1.26`) | Result |
+| --- | --- |
+| `go vet ./platform/`, gofmt (T039 files), `go test -count=1 -v -run '^TestRevocationMatrix$\|TestRevocationMatrixGuest\|TestMeeting\|TestGuest\|TestLiveKitParticipant\|TestMigration92\|TestCommunicationWorkerJobs\|TestCall\|TestMemberCall' ./platform/` | clean; all 63 top-level tests pass (492 s), including `TestRevocationMatrix` (non-short, 280 s, no `UNEXPECTED` cell) and `TestRevocationMatrixGuest` |
+
+Not run again for round 3: PostgreSQL and the full Go suite (last runs on `e9a03af`, see fix round 2), and the web and mobile suites (no client file changed).
 
 ## Residual risks and notes
 
