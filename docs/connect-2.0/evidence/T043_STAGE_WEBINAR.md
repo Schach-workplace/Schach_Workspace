@@ -91,7 +91,9 @@ Eight columns. A deny must be a 401, 403 or 404 that carries no room content.
 | `go vet ./...` | clean |
 | `go test -short ./...` (SQLite) | one failure, the known `TestIntelligenceVoiceBoundsAndCleanup` (no ffmpeg in the image) |
 | `TestRevocationMatrix`, not short, SQLite | pass: 52 rows, no unexpected cell. The `guest` row is skipped, as before, because guests are not on this base |
-@@PG@@
+| PostgreSQL 18: T043, T034 and gateway tests, not short | pass, after one fix: T034's rollback test for migration 85 must take 99 down first |
+| PostgreSQL 18: all migration tests, with 99 up, down, up, down, up and online validation | pass, except the five upgrade-runner tests, which all report `noncontiguous migration version 99`. That gap (85 to 99) is expected until the controller renumbers |
+| `TestRevocationMatrix`, not short, PostgreSQL 18 | pass: 52 rows, no unexpected cell |
 | Web: `tsc`, full vitest | clean; 165 files, 1,182 tests passed |
 | Mobile: `tsc`, full vitest | clean; 151 files, 1,349 tests passed |
 
