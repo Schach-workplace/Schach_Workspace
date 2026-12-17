@@ -351,6 +351,10 @@ func revokeCompanyConversations(tx *gorm.DB, cid, uid string) error {
 	if e := revokeCompanySpaceRoles(tx, cid, uid); e != nil {
 		return e
 	}
+	// T043: webinar registrations end with the company membership too.
+	if e := tx.Where("company_id = ? AND user_id = ?", cid, uid).Delete(&ConnectWebinarRegistration{}).Error; e != nil {
+		return e
+	}
 	var rows []Conversation
 	if e := lockCommunicationRow(tx, "UPDATE").Where("company_id = ? AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.company_id = conversations.company_id AND cm.conversation_id = conversations.id AND cm.user_id = ? AND cm.active = ?)", cid, uid, true).Order("id").Find(&rows).Error; e != nil {
 		return e

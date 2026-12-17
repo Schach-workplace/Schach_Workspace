@@ -233,6 +233,10 @@ type matrixFixture struct {
 	// service account.
 	flowID, flowToken        string
 	flowAccount, flowTokenID string
+	// T043: a stage session in the target with the actor as a listener, and
+	// an open webinar (call_stage_matrix_test.go).
+	stage       string
+	stageClaims liveKitClaims
 }
 
 const matrixWord = "zirconledger"
@@ -421,6 +425,7 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	if e := s.db.Model(&ConnectMeeting{}).Where("id=?", f.absentMeeting).Update("organizer_id", gone).Error; e != nil {
 		t.Fatal(e)
 	}
+	f.openStage()
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -906,6 +911,8 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeDeny
 	}},
+	// T043: the actor's listener grant on the stage.
+	{"stage_grant", probeStageGrant},
 	{"rest_read", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages", nil, f.actorC)
 		return verdict(st == 200 && matrixMessagesContain(b, f.secretID))
@@ -1388,6 +1395,15 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeDeny
 	}},
+	// T043: the stage and its webinar (call_stage_matrix_test.go).
+	// stage_join comes before stage_request, which needs a present listener.
+	{"stage_join", probeStageJoin},
+	{"stage_view", probeStageView},
+	{"stage_request", probeStageRequest},
+	{"stage_host", probeStageHost},
+	{"webinar_read", probeWebinarRead},
+	{"webinar_register", probeWebinarRegister},
+	{"webinar_ask", probeWebinarAsk},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
 	// T031: registering, removing and registering again the PushKit VoIP
@@ -1863,6 +1879,15 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 			return probeAllow
 		}
 	}
+	// T043: every stage and webinar surface, under both company paths.
+	for _, p := range stageProbes(f.target, f.stage, f.actor) {
+		for _, base := range []string{root, other} {
+			if st, _, _ := req(f.t, f.s, p.method, base+p.path, p.body, f.eveC); st != 404 {
+				f.t.Errorf("cross tenant %s %s: %d", p.method, p.path, st)
+				return probeAllow
+			}
+		}
+	}
 	st, _, _ := req(f.t, f.s, "POST", other+"/connect/v2/room-invitations/accept", map[string]any{"token": "cri_" + strings.Repeat("a", 64)}, f.eveC)
 	if st != 404 {
 		return probeAllow
@@ -2281,6 +2306,18 @@ func TestRevocationMatrix(t *testing.T) {
 				// the co-host authority holds; a company admin whenever they
 				// may join the room's calls.
 				allowed["meeting_takeover"] = allowed["meeting_moderate"] || (role == "admin" && allowed["call_join"])
+				// T043: a stage grant is a call grant; joining a stage,
+				// reading it, asking to speak, registering and asking a
+				// question need the right to join the room's calls; the
+				// webinar is shown to the room's current readers. The actor
+				// is never a host: moderating, the registrations and running
+				// the webinar deny in every row.
+				allowed["stage_grant"] = allowed["call_grant"]
+				for _, name := range []string{"stage_join", "stage_view", "stage_request", "webinar_register", "webinar_ask"} {
+					allowed[name] = allowed["call_join"]
+				}
+				allowed["webinar_read"] = allowed["receipts"]
+				allowed["stage_host"] = false
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

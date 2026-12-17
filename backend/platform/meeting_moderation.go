@@ -482,8 +482,19 @@ func meetingGrantRemoved(tx *gorm.DB, companyID, callID, principalID string) (bo
 // (issueCallGrant: /token, /renew, /handoff), the publish.sources answer, the
 // provider permission of a moderation change (x.apply) and the gateway's
 // token check are all made from it, so they can never disagree.
+//
+// T043: on a stage the person's role narrows it further: a speaker keeps the
+// room policy's sources, a listener (or someone without a current role)
+// publishes nothing. A stage session is never a meeting's call.
 func callGrantSources(tx *gorm.DB, a *conversationScope, call CommunicationCall, userID string) ([]string, error) {
 	sources := callPublishSources(call.Kind, a)
+	if call.Stage {
+		p, e := readStageParticipant(tx, call.ID, userID, "")
+		if e != nil {
+			return nil, e
+		}
+		return stageCallSources(a, call, p, sources), nil
+	}
 	p, e := meetingCallParticipant(tx, call.CompanyID, call.ID, userID)
 	if e != nil {
 		return nil, e
@@ -496,7 +507,14 @@ func callGrantSources(tx *gorm.DB, a *conversationScope, call CommunicationCall,
 
 // guestGrantSources is callGrantSources for a meeting guest: the T037 guest
 // grant narrowed by the guest's moderation row of the bound occurrence.
+//
+// T043: a guest never joins a stage (no room access, and a stage session is
+// never a meeting's call); should a guest grant ever name one, it publishes
+// nothing.
 func guestGrantSources(tx *gorm.DB, call CommunicationCall, guestID string) ([]string, error) {
+	if call.Stage {
+		return []string{}, nil
+	}
 	sources := guestCallSources(call.Kind)
 	p, e := meetingCallParticipant(tx, call.CompanyID, call.ID, guestID)
 	if e != nil {

@@ -103,6 +103,9 @@ func requeueCallPermission(tx *gorm.DB, claims liveKitClaims, grant Communicatio
 	if e != nil {
 		return e
 	}
+	if e := restartStageDeadline(tx, claims, call, grant.UserID, grant.Identity, sources, now); e != nil {
+		return e
+	}
 	return requeueProviderPermission(tx, claims, call, grant.CompanyID, grant.Identity, sources, now)
 }
 
@@ -129,4 +132,27 @@ func requeueProviderPermission(tx *gorm.DB, claims liveKitClaims, call Communica
 		return nil
 	}
 	return enqueueProviderOp(tx, companyID, call.ID, identity, providerOpUpdate, sources, now)
+}
+
+// restartStageDeadline (T043) runs before requeueProviderPermission for a
+// member grant on a stage. A permission the provider had confirmed is asked
+// again, so its stageDemotionGrace starts again. One the provider never
+// confirmed keeps its deadline: reconnecting must not postpone the end of a
+// demoted speaker's connection (review I2).
+func restartStageDeadline(tx *gorm.DB, claims liveKitClaims, call CommunicationCall, userID, identity string, sources []string, now time.Time) error {
+	if !call.Stage {
+		return nil
+	}
+	var earlier []ConnectMeetingProviderOp
+	if e := tx.Where("call_id=? AND identity=?", call.ID, identity).Limit(1).Find(&earlier).Error; e != nil {
+		return e
+	}
+	held := tokenPublishSources(claims)
+	if len(earlier) == 0 && sourcesWithin(held, sources) && sourcesWithin(sources, held) {
+		return nil // nothing is queued
+	}
+	if len(earlier) == 1 && !earlier[0].Done {
+		return nil
+	}
+	return tx.Model(&ConnectStageParticipant{}).Where("call_id=? AND user_id=?", call.ID, userID).UpdateColumn("unconfirmed_since", now).Error
 }

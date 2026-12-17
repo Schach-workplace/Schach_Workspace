@@ -58,11 +58,14 @@ import {
   huddleBadge,
   huddleTitle,
   isSessionCall,
+  retryWhileBusy,
   rosterSummary,
   supportsPushToTalk,
   type HuddleState,
 } from "../../shared/communication/huddles";
 import { joinNativeHuddle, useHuddle } from "./huddle";
+import { NativeStagePanel, NativeWebinar } from "./StagePanel";
+import { joinedInAnotherTab } from "../../shared/communication/stage";
 import { usePushToTalk } from "./pushToTalk";
 import { nativeMicrophoneSwitch } from "./calls/devices/microphoneSwitch";
 import {
@@ -206,6 +209,8 @@ export async function connectNativeCall(
   isCurrent?: () => boolean,
   // T033.03: "handoff" moves the person's live call to this device.
   via: "token" | "handoff" = "token",
+  // T043: the session is a stage; this build joins it muted.
+  stage = false,
 ) {
   const { token, endpoint } = client;
   // The system permission prompt can background the app and invalidate the
@@ -227,7 +232,11 @@ export async function connectNativeCall(
     // caller (the catch below stops the native call first); it is not a
     // change of company access, so no global scope reset runs.
     const connection = await client.requestCall<CallConnection>(
-      `/companies/${company}/calls/${id}/${via}`, "POST", via === "token" ? { deviceId, lifecycleReports: true } : { deviceId },
+      `/companies/${company}/calls/${id}/${via}`, "POST",
+      via === "token"
+        ? { deviceId, lifecycleReports: true, ...(stage ? { stage: true } : {}) }
+        // T043: this build joins a stage muted (an older one is refused).
+        : { deviceId, stage: true },
     );
     moved = connection;
     // T030: a check passed in ran before /answer and never runs again after
@@ -286,7 +295,9 @@ function message(e: unknown) {
 
 type CameraFacing = "user" | "environment";
 
-function CallControls({ video, callId, kind, publish, scope, onNotice, onUserChanged, pushToTalk = false, onPushToTalk, connected, canEnd, ending, facing, onFacingChange, leave, end }: {
+function CallControls({ listening = false, video, callId, kind, publish, scope, onNotice, onUserChanged, pushToTalk = false, onPushToTalk, connected, canEnd, ending, facing, onFacingChange, leave, end }: {
+  /** T043: a stage listener publishes nothing and gets no capture controls. */
+  listening?: boolean;
   video: boolean;
   callId: string;
   kind: string;
@@ -385,9 +396,9 @@ function CallControls({ video, callId, kind, publish, scope, onNotice, onUserCha
         </Text>
       )}
       {/* T032.02/.03: grant-aware share with an always-visible stop. */}
-      {video && <NativeShareControl kind={kind} publish={publish} connected={connected} />}
+      {video && !listening && <NativeShareControl kind={kind} publish={publish} connected={connected} />}
       <Box accessibilityLabel="Active call controls" style={callStyles.callTools}>
-        {w.foreground && (
+        {w.foreground && !listening && (
           <>
             {pttOn && ptt ? (
               <NativePressable
@@ -525,13 +536,20 @@ function HuddleCard({
   if (!state.voiceRoom && !session && !state.canJoin) return null;
   const badge = huddleBadge(state);
   const title = huddleTitle(state);
-  const place = state.voiceRoom ? "voice room" : "huddle";
-  const summary = badge && session
-    ? `${rosterSummary(session.roster, nameOf)} ${session.occupied === 1 ? "is" : "are"} here.`
-    : state.voiceRoom?.state === "archived"
-      ? "This voice room is archived."
-      : "Nobody is here yet. Joining rings nobody.";
-  const join = session?.joined ? `Rejoin ${place}` : session || state.voiceRoom ? `Join ${place}` : "Start huddle";
+  // T043: a stage has an audience; only a moderator starts it.
+  const stage = !!state.voiceRoom?.stage;
+  const place = stage ? "stage" : state.voiceRoom ? "voice room" : "huddle";
+  const speakers = session ? rosterSummary(session.roster, nameOf) : "";
+  const summary = stage && session
+    ? `${speakers ? `On stage or with you: ${speakers}. ` : ""}You join with your microphone off.`
+    : stage && !state.canJoin && state.voiceRoom?.state === "open"
+      ? "The stage has not started. A moderator starts it."
+      : badge && session
+        ? `${speakers} ${session.occupied === 1 ? "is" : "are"} here.`
+        : state.voiceRoom?.state === "archived"
+          ? "This voice room is archived."
+          : "Nobody is here yet. Joining rings nobody.";
+  const join = session?.joined ? `Rejoin ${place}` : stage && !session ? "Start stage" : session || state.voiceRoom ? `Join ${place}` : "Start huddle";
   return (
     <Surface>
       <Box style={callStyles.choiceHeader}>
@@ -546,7 +564,7 @@ function HuddleCard({
       {state.canJoin ? (
         <Action primary disabled={disabled} title={join} onPress={onJoin} />
       ) : (
-        (session || state.voiceRoom?.state === "open") && (
+        (session || (state.voiceRoom?.state === "open" && !stage)) && (
           <Text style={mobileUI.secondary}>You can see who is here, but you cannot join in this conversation.</Text>
         )
       )}
@@ -574,6 +592,9 @@ function ActiveCallRoom() {
   const interruptions = useRef<InterruptionController | null>(null);
   // T034.04 + T032.04: push-to-talk on keeps the microphone off after an interruption.
   const [pushToTalkOn, setPushToTalkOn] = useState(false);
+  // T043: what the person may publish on a stage now, per call (none until
+  // the stage panel has read it; the server enforces it).
+  const [stageRights, setStageRights] = useState<{ call: string; sources: string[] }>({ call: "", sources: [] });
   // T032: remembered devices (camera facing, audio route) per user here.
   const deviceScope = w.session?.user.id ? devicePreferenceScope(client.endpoint ?? "", w.session.user.id) : "";
   const [deviceNotice, setDeviceNotice] = useState("");
@@ -648,6 +669,7 @@ function ActiveCallRoom() {
     rtc?: unknown;
     publish?: unknown;
     meeting?: unknown;
+    grantId?: string;
     microphone: boolean;
     camera: boolean;
   } | null>(null);
@@ -698,6 +720,7 @@ function ActiveCallRoom() {
           rtc: next.rtc,
           publish: next.publish ?? current.publish,
           meeting: next.meeting ?? current.meeting,
+          grantId: next.grantId,
           microphone: mediaIntent.microphone && !pushToTalkRef.current,
           camera: mediaIntent.camera,
         });
@@ -744,6 +767,8 @@ function ActiveCallRoom() {
   const renewedMedia = useNativeCallRoomSetup(current?.call.kind ?? "audio", renewed?.rtc ?? current?.rtc);
   // T041.01: full screen or mini-player, and the stage view, for this call.
   const callWindow = useCallWindow(activeID);
+  // T043: what the stage panel says this person may publish now.
+  const onStageSources = useCallback((sources: string[]) => setStageRights({ call: activeID ?? "", sources }), [activeID]);
   if (!w.call) return null;
   const connection = w.call;
   const video = connection.call.kind === "video";
@@ -753,7 +778,10 @@ function ActiveCallRoom() {
   // T034: only managers end a session for everyone (the server says so in
   // canEnd); its first joiner does not own it.
   const canEnd = connection.canEnd ?? (!session && !!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
-  const pushToTalk = session && supportsPushToTalk(Platform.OS);
+  const onStage = !!connection.call.stage;
+  const stageSources = stageRights.call === connection.call.id ? stageRights.sources : [];
+  const listening = onStage && !stageSources.includes("microphone");
+  const pushToTalk = session && !onStage && supportsPushToTalk(Platform.OS);
   const leave = (reason: "user_left" | "disconnected" = "user_left") => {
     closing.current = true;
     reconnectorRef.current?.dispose();
@@ -767,16 +795,33 @@ function ActiveCallRoom() {
   const meeting = parseCallMeeting(renewed?.meeting ?? connection.meeting);
   // T039: a token the server no longer accepts: a fresh one for this device
   // (the same reservation), in place like a T033 renewal.
+  // T043: the same mechanism for a stage, whose role change ends a
+  // connection the same way; a stage join waits out a busy stage.
   const tryRejoin = (reason?: number) => {
     const deviceId = connection.deviceId || w.device;
-    if (!meeting || !company || !deviceId || closing.current || !disconnectMayRejoin(reason) || !rejoinBudget.take()) return false;
+    if ((!meeting && !onStage) || !company || !deviceId || closing.current || !disconnectMayRejoin(reason) || !rejoinBudget.take()) return false;
     rejoiningRef.current = true;
     awaitGrant(true);
     setConnected(false);
-    void client
-      .requestCall<CallConnection>(`/companies/${company}/calls/${connection.call.id}/token`, "POST", { deviceId, lifecycleReports: true })
+    const grantId = renewed?.grantId ?? connection.grantId;
+    const path = `/companies/${company}/calls/${connection.call.id}/token`;
+    const fetchToken = onStage
+      ? retryWhileBusy(() =>
+          client.requestCall<CallConnection>(path, "POST", { deviceId, lifecycleReports: true, stage: true, ...(grantId ? { rejoinOf: grantId } : {}) }),
+        )
+      : client.requestCall<CallConnection>(path, "POST", { deviceId, lifecycleReports: true });
+    void fetchToken
       .then((next) => {
         if (closing.current || w.call !== connection) return;
+        if (next.participant?.reservationId !== connection.participant?.reservationId) {
+          // T043: a new reservation (the old one lapsed). Reports name the
+          // reservation, and the old one is already over.
+          rejoiningRef.current = false;
+          awaitGrant(false);
+          reporter?.stop();
+          w.setCall({ ...connection, ...next });
+          return;
+        }
         setGrant({
           reservation: next.participant?.reservationId ?? connection.participant?.reservationId ?? "",
           token: next.token,
@@ -784,6 +829,7 @@ function ActiveCallRoom() {
           rtc: next.rtc ?? connection.rtc,
           publish: next.publish ?? connection.publish,
           meeting: next.meeting ?? connection.meeting,
+          grantId: next.grantId,
           microphone: mediaIntent.microphone && !pushToTalkRef.current,
           camera: mediaIntent.camera,
         });
@@ -793,6 +839,9 @@ function ActiveCallRoom() {
         rejoiningRef.current = false;
         awaitGrant(false);
         if (closing.current) return;
+        // T043: another client with this registration has the place. Both
+        // hold one reservation, so a leave reported here would end the other.
+        if (joinedInAnotherTab(e)) reporter?.stop();
         leave("disconnected");
         w.setError(e instanceof Error ? e.message : "The call could not be joined again.");
       });
@@ -855,10 +904,11 @@ function ActiveCallRoom() {
         connect={!mediaState.failure && !reconnectEnd && !awaitingGrant}
         // T039: never a source the token may not publish (a muted person
         // joins muted).
-        audio={(renewed ? renewed.microphone : true) && tokenMayPublish(sources, "microphone")}
+        // T043: on a stage nothing is published until the person turns it on.
+        audio={!onStage && (renewed ? renewed.microphone : true) && tokenMayPublish(sources, "microphone")}
         // Audio first (T029.03): the camera follows the microphone. A renewal
         // restores a camera that was on, with the same facing.
-        video={renewed?.camera && tokenMayPublish(sources, "camera") ? { facingMode: facing } : false}
+        video={!onStage && renewed?.camera && tokenMayPublish(sources, "camera") ? { facingMode: facing } : false}
         options={media.options}
         // T033: a renewed grant brings fresh relay credentials.
         connectOptions={renewedMedia.connectOptions}
@@ -875,6 +925,10 @@ function ActiveCallRoom() {
           const reason = typeof args[0] === "number" ? args[0] : undefined;
           // A failed join stays on screen with its explanation until Leave.
           if (failedRef.current || reconnectEndRef.current || closing.current || awaitingRef.current || left.current === connection.call.id) return;
+          // T043: on a stage the token path comes first: it re-admits a
+          // lapsed seat (a new reservation) and never evicts another tab of
+          // this device (rejoinOf), which a renewal of the device would.
+          if (onStage && tryRejoin(reason)) return;
           // T033: after a connection, a provider drop renews the grant.
           const reconnector = reconnectorRef.current;
           if (everConnected.current && reconnector && reconnector.dropped(reason) === "renew") {
@@ -891,7 +945,7 @@ function ActiveCallRoom() {
           if (awaitingRef.current) return;
           // T039: no failed-join screen while joining again, nor for a token
           // refused as outdated (the disconnect joins again).
-          if (rejoiningRef.current || (meeting && /call_token_outdated/.test(e.message))) return;
+          if (rejoiningRef.current || ((meeting || onStage) && /call_token_outdated|call_seat_lapsed/.test(e.message))) return;
           const reconnector = reconnectorRef.current;
           // A microphone or camera that cannot be opened is not a failed join.
           if (reconnector?.state === "rejoining" && !isLocalMediaError(e)) {
@@ -905,7 +959,8 @@ function ActiveCallRoom() {
         <NativeCallMediaMonitor
           kind={connection.call.kind}
           // T039: a camera the grant may not publish is never switched on.
-          audioOnly={!!connection.prejoin?.audioOnly || !tokenMayPublish(sources, "camera")}
+          // T043: on a stage the camera, too, waits for the person's own click.
+          audioOnly={onStage || !!connection.prejoin?.audioOnly || !tokenMayPublish(sources, "camera")}
           rtc={media.rtc}
           reporter={reporter}
           onState={setMediaState}
@@ -919,7 +974,8 @@ function ActiveCallRoom() {
           reporter={reporter}
           controller={interruptions}
           onState={setInterruption}
-          pushToTalk={pushToTalkOn}
+          // A listener's microphone never comes back after an interruption.
+          pushToTalk={pushToTalkOn || listening}
         />
         {reporter && <LifecycleEvents reporter={reporter} />}
         <MediaIntent intent={mediaIntent} />
@@ -960,17 +1016,29 @@ function ActiveCallRoom() {
           <Box style={callStyles.activeHeader}>
             <MinimizeCallButton onPress={() => callWindow.setMinimized(true)} />
             <Text style={callStyles.callTitle} accessibilityRole="header">
-              {session ? (connection.call.mode === "voice_room" ? "Voice room" : "Huddle") : video ? "Video call" : "Audio call"}
+              {onStage ? "Stage" : session ? (connection.call.mode === "voice_room" ? "Voice room" : "Huddle") : video ? "Video call" : "Audio call"}
             </Text>
             <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
           </Box>
           {video && w.foreground ? (
             // T032.03/T041: speaker and gallery views, pin, pages.
             <NativeCallStage facing={facing} window={callWindow} media={mediaState} />
-          ) : (
+          ) : onStage ? null : (
             <Box style={callStyles.audioStage} accessible={false}>
               <PersonAvatar name={name} />
             </Box>
+          )}
+          {onStage && !!connection.call.conversationId && (
+            <NativeStagePanel
+              key={connection.call.id}
+              company={w.company}
+              conversation={connection.call.conversationId}
+              callId={connection.call.id}
+              userId={w.session?.user.id ?? ""}
+              foreground={w.foreground}
+              nameOf={(id) => w.work?.people?.find((person) => person.id === id)?.name ?? ""}
+              onSources={onStageSources}
+            />
           )}
           <Box style={callStyles.activeFooter}>
             {!!(mediaState.failure || error) && (
@@ -988,7 +1056,7 @@ function ActiveCallRoom() {
             {meeting && company && (
               <CallModerationBar company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} textStyle={callStyles.callMeta} />
             )}
-            <CallControls video={video} callId={connection.call.id} kind={connection.call.kind} publish={renewed ? renewed.publish : connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected && !renewing && !reconnectEnd} canEnd={canEnd && !reconnectEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
+            <CallControls listening={listening} video={video} callId={connection.call.id} kind={connection.call.kind} publish={onStage ? { sources: stageSources } : renewed ? renewed.publish : connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected && !renewing && !reconnectEnd} canEnd={canEnd && !reconnectEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </NativeCallSurface>
       </LiveKitRoom>
@@ -1240,10 +1308,10 @@ export default function Calls({
         w.company,
         selected.id,
         w.device,
-        { kind: "audio" },
-        (id, kind) => {
+        { kind: "audio", ...(huddle.state?.voiceRoom?.stage || huddle.state?.session?.call.stage ? { stage: true as const } : {}) },
+        (id, kind, stage) => {
           session = { id, kind };
-          return connectNativeCall(w.company, w.device, id, kind);
+          return connectNativeCall(w.company, w.device, id, kind, false, undefined, "token", stage);
         },
       );
       w.setCall(connection);
@@ -1500,6 +1568,16 @@ export default function Calls({
           nameOf={nameOf}
           disabled={busy || !!w.call || !w.device || callingBlocked}
           onJoin={() => void joinSession()}
+        />
+      )}
+      {selected && !w.call && !!huddle.state?.voiceRoom?.stage && (
+        <NativeWebinar
+          key={selected.id}
+          company={w.company}
+          conversation={selected.id}
+          userId={viewerId ?? ""}
+          foreground={focused && w.foreground}
+          nameOf={nameOf}
         />
       )}
       {selected && !callingBlocked && !w.call && (

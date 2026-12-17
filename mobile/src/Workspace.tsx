@@ -278,6 +278,8 @@ export interface CallConnection {
     mode?: string;
     voiceRoomId?: string;
     sessionGeneration?: number;
+    /** T043: a stage session; its people join muted, most as listeners. */
+    stage?: boolean;
   };
   /** T028: this device's answer reservation (absent from older servers). */
   participant?: { reservationId?: string; state?: string; deviceEpoch?: number };
@@ -294,6 +296,8 @@ export interface CallConnection {
   publish?: unknown;
   /** T039: the call's meeting and what the token may publish (parseCallMeeting). */
   meeting?: unknown;
+  /** T043: names this grant in an automatic rejoin (absent from older servers). */
+  grantId?: string;
 }
 function useController() {
   const expoGo = isRunningInExpoGo();

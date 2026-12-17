@@ -57,7 +57,7 @@ var tiers = map[string]tier{
 	"scale": {Sockets: 2000, Rooms: 50, BurstSeconds: 30, Workers: 100, Rate: 50, BurstRate: 150, Duration: 30 * time.Minute, ReconnectPct: 0.10, ReconnectEvery: time.Minute},
 }
 
-var allScenarios = []string{"fanout", "reconnect", "search", "notifications", "upload", "chaos_gateway", "chaos_db", "call_join", "meeting_fanout"}
+var allScenarios = []string{"fanout", "reconnect", "search", "notifications", "upload", "chaos_gateway", "chaos_db", "call_join", "meeting_fanout", "stage_audience"}
 
 func splitList(s string) []string {
 	var out []string

@@ -6,6 +6,7 @@ export function registerHuddleCases(it: any, expect: any, implementation: typeof
     huddleTitle,
     isSessionCall,
     joinHuddle,
+    retryWhileBusy,
     rosterSummary,
     supportsPushToTalk,
     pushToTalkInputs,
@@ -47,6 +48,52 @@ export function registerHuddleCases(it: any, expect: any, implementation: typeof
     expect(rosterSummary(roster(["a", "b", "c"]), nameOf)).toBe("Alice, Bob and Carol");
     expect(rosterSummary(roster(["a", "b", "c", "d"]), nameOf)).toBe("Alice, Bob, Carol and 1 other");
     expect(rosterSummary(roster(["a", "b", "c", "d", "x"]), nameOf)).toBe("Alice, Bob, Carol and 2 others");
+  });
+
+  it("waits longer and at random while the room is busy, then gives up", async () => {
+    const busy = Object.assign(new Error("busy"), { code: "stage_busy" });
+    const waits: number[] = [];
+    const wait = async (ms: number) => void waits.push(ms);
+    let left = 3;
+    const answer = await retryWhileBusy(async () => {
+      if (left-- > 0) throw busy;
+      return "in";
+    }, wait, () => 0.5);
+    expect(answer).toBe("in");
+    expect(waits).toEqual([750, 1250, 2250]);
+    // Two people turned away together come back at different times.
+    const first: number[] = [];
+    await retryWhileBusy(async () => { if (!first.length) throw busy; }, async (ms) => void first.push(ms), () => 0.1);
+    expect(first[0]).not.toBe(waits[0]);
+    let calls = 0;
+    await expect(retryWhileBusy(async () => { calls++; throw busy; }, async () => undefined)).rejects.toBe(busy);
+    expect(calls).toBe(8);
+    const other = new Error("no");
+    calls = 0;
+    await expect(retryWhileBusy(async () => { calls++; throw other; }, async () => undefined)).rejects.toBe(other);
+    expect(calls).toBe(1);
+  });
+
+  it("repeats the join as a stage join when the card was out of date", async () => {
+    const starts: any[] = [];
+    const tokens: any[] = [];
+    const api = {
+      start: async (body: any) => {
+        starts.push(body);
+        if (!body.stage) throw Object.assign(new Error("Update the app"), { code: "stage_client_unsupported" });
+        return { call: { ...call, stage: true }, created: false, voiceRoom: room };
+      },
+      token: async (_id: string, body: any) => {
+        tokens.push(body);
+        return { token: "t" };
+      },
+    };
+    await joinHuddle(api, "dev", { kind: "audio" }, () => false);
+    expect(starts).toEqual([{ kind: "audio" }, { kind: "audio", stage: true }]);
+    expect(tokens).toEqual([{ deviceId: "dev", lifecycleReports: true, stage: true }]);
+    // Declared and still refused: that is the server's answer.
+    const refuse = { ...api, start: async () => { throw Object.assign(new Error("no"), { code: "stage_client_unsupported" }); } };
+    await expect(joinHuddle(refuse as any, "dev", { stage: true }, () => false)).rejects.toThrow("no");
   });
 
   it("joins through start then the T028 token, starting once more if the session just ended", async () => {

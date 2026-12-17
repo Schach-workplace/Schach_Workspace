@@ -363,20 +363,25 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 // Go's now.Sub(t) < d is t > now-d. TestSessionAbandonedSQLMatchesParticipantPresent
 // keeps the two in step.
 func sessionAbandonedSQL(now time.Time) (string, []any) {
-	present := "EXISTS (SELECT 1 FROM communication_call_participants q WHERE q.call_id=communication_calls.id AND (" +
-		"(q.state=? AND (q.provider_left_at IS NULL OR q.provider_left_at>?)) OR " +
-		"q.state=? OR " +
-		"(q.state=? AND q.updated_at>?) OR " +
-		"(q.state=? AND ((q.report_seq=0 AND q.lifecycle_reports=?) OR q.updated_at>?)) OR " +
-		"(q.state=? AND q.device_id<>'' AND q.reserved_at IS NOT NULL AND q.reserved_at>?)))"
-	return "(mode<>'' AND created_at<? AND NOT " + present + ")", []any{
-		now.Add(-callConnectWindow).Format(time.RFC3339Nano),
-		participantMediaActive, now.Add(-callReconnectGrace),
-		participantAdmitted,
-		participantReconnecting, now.Add(-callReconnectGrace),
-		participantConnecting, false, now.Add(-callConnectWindow),
-		participantAccepted, now.Add(-callConnectWindow),
-	}
+	present, args := participantPresentSQL(now)
+	return "(mode<>'' AND created_at<? AND NOT EXISTS (SELECT 1 FROM communication_call_participants q WHERE q.call_id=communication_calls.id AND " + present + "))",
+		append([]any{now.Add(-callConnectWindow).Format(time.RFC3339Nano)}, args...)
+}
+
+// participantPresentSQL is the participant clause alone, on the alias q
+// (shared with the T043 audience count).
+func participantPresentSQL(now time.Time) (string, []any) {
+	return "((q.state=? AND (q.provider_left_at IS NULL OR q.provider_left_at>?)) OR " +
+			"q.state=? OR " +
+			"(q.state=? AND q.updated_at>?) OR " +
+			"(q.state=? AND ((q.report_seq=0 AND q.lifecycle_reports=?) OR q.updated_at>?)) OR " +
+			"(q.state=? AND q.device_id<>'' AND q.reserved_at IS NOT NULL AND q.reserved_at>?))", []any{
+			participantMediaActive, now.Add(-callReconnectGrace),
+			participantAdmitted,
+			participantReconnecting, now.Add(-callReconnectGrace),
+			participantConnecting, false, now.Add(-callConnectWindow),
+			participantAccepted, now.Add(-callConnectWindow),
+		}
 }
 
 // RunCallParticipantExpiry ends participations that stopped progressing
@@ -460,8 +465,11 @@ func (s *Server) RunCallParticipantExpiry(ctx context.Context, now time.Time) (i
 				if ended || moved == 0 {
 					return nil
 				}
-				if e := appendCallEvent(tx, scope, eventCallSessionChanged, call.ID); e != nil {
-					return e
+				// T043: a stage's audience is a count its clients poll.
+				if !call.Stage {
+					if e := appendCallEvent(tx, scope, eventCallSessionChanged, call.ID); e != nil {
+						return e
+					}
 				}
 			}
 			if moved == 0 {

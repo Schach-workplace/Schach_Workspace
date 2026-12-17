@@ -10,6 +10,7 @@ import { CALL_GONE_CODES } from "../../shared/communication/callLifecycle";
 import { isCallEventKind } from "../../shared/communication/events";
 import {
   joinHuddle,
+  type HuddleJoinOptions,
   type HuddleStart,
   type HuddleState,
 } from "../../shared/communication/huddles";
@@ -59,8 +60,9 @@ export async function joinNativeHuddle<T>(
   company: string,
   conversation: string,
   deviceId: string,
-  options: { kind?: "audio" | "video"; startThread?: boolean },
-  token: (callId: string, kind: string) => Promise<T>,
+  options: HuddleJoinOptions,
+  // T043: stage is true for a stage session (connectNativeCall declares it).
+  token: (callId: string, kind: string, stage: boolean) => Promise<T>,
 ) {
   const kinds = new Map<string, string>();
   return joinHuddle<T>(
@@ -70,7 +72,7 @@ export async function joinNativeHuddle<T>(
         kinds.set(started.call.id, started.call.kind);
         return started;
       },
-      token: (callId) => token(callId, kinds.get(callId) ?? options.kind ?? "audio"),
+      token: (callId, body) => token(callId, kinds.get(callId) ?? options.kind ?? "audio", body.stage === true),
     },
     deviceId,
     options,
