@@ -44,6 +44,9 @@ type retentionSource struct {
 	// the ones that still hold content, joined as Age needs.
 	Table string
 	Live  func(db *gorm.DB) *gorm.DB
+	// IDExpr replaces Table.id for a table without an id column (at most 80
+	// characters, unique per item).
+	IDExpr string
 	// Age is the SQL expression the cutoff is compared with. TextAge: it is
 	// the first 19 characters of an RFC 3339 text, otherwise a timestamp.
 	Age     string
@@ -73,11 +76,18 @@ func (src retentionSource) cutoff(now time.Time, days int) any {
 	return at
 }
 
+func (src retentionSource) id() string {
+	if src.IDExpr != "" {
+		return src.IDExpr
+	}
+	return src.Table + ".id"
+}
+
 func (src retentionSource) job() string { return "retention_" + src.Kind }
 
 // notHeld matches rows no active hold covers (except leaves one hold out).
 func (src retentionSource) notHeld(except string) (string, []any) {
-	held, args := activeHoldSQL(src.Table+".company_id", src.Table+".conversation_id", src.Table+".id", src.Kind, except)
+	held, args := activeHoldSQL(src.Table+".company_id", src.Table+".conversation_id", src.id(), src.Kind, except)
 	return "NOT " + held, args
 }
 
@@ -251,7 +261,7 @@ func (s *Server) loadRoomRetention(db *gorm.DB, rooms []Conversation) (map[strin
 func (src retentionSource) expired(db *gorm.DB, now time.Time, days int) *gorm.DB {
 	free, args := src.notHeld("")
 	return src.Live(db).Where(src.Age+"<?", src.cutoff(now, days)).Where(free, args...).
-		Where("NOT EXISTS (SELECT 1 FROM communication_job_failures jf WHERE jf.job=? AND jf.item_id="+src.Table+".id AND jf.retry_at>?)", src.job(), now.UTC())
+		Where("NOT EXISTS (SELECT 1 FROM communication_job_failures jf WHERE jf.job=? AND jf.item_id="+src.id()+" AND jf.retry_at>?)", src.job(), now.UTC())
 }
 
 // retentionDue finds, with one query per content type and distinct
@@ -295,7 +305,7 @@ func (s *Server) purgeRetentionRoom(ctx context.Context, src retentionSource, ro
 	}
 	var ids []string
 	if e := src.expired(s.db.WithContext(ctx), now, policy.days(src.Class)).Where(src.Table+".company_id=? AND "+src.Table+".conversation_id=?", room.CompanyID, room.ID).
-		Order(src.Age+","+src.Table+".id").Limit(batch).Pluck(src.Table+".id", &ids).Error; e != nil {
+		Order(src.Age+","+src.id()).Limit(batch).Pluck(src.id(), &ids).Error; e != nil {
 		return 0, false, []error{e}
 	}
 	count := 0
@@ -355,7 +365,7 @@ func (s *Server) purgeRetentionItem(ctx context.Context, src retentionSource, it
 			return nil
 		}
 		var still int64
-		if e := src.expired(tx, now, r.days(src.Class)).Where(src.Table+".company_id=? AND "+src.Table+".id=?", item.CompanyID, item.ID).Count(&still).Error; e != nil || still == 0 {
+		if e := src.expired(tx, now, r.days(src.Class)).Where(src.Table+".company_id=? AND "+src.id()+"=?", item.CompanyID, item.ID).Count(&still).Error; e != nil || still == 0 {
 			return e
 		}
 		if e := src.Purge(tx, item, c); e != nil {

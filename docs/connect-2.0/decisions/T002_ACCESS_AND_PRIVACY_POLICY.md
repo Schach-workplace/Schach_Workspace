@@ -78,3 +78,14 @@ These are decisions by the product owner, made on 2026-12-16.
 - **External shared channels ([T052](../milestones/M7.md#t052)) and the calendar connector ([T050](../milestones/M7.md#t050)).**
   - Both are built and tested, but ship switched off behind tenant flags.
   - An admin may switch them on only after the security review, and for the calendar connector also the OAuth review.
+
+### Addendum (2026-12-17, T051): retention, holds and audit export as implemented
+
+This records how [T051](../milestones/M7.md#t051) implements the decisions above. It makes no new product decision. Legal and compliance sign-off on the periods, holds and redaction rules is pending.
+
+- **Retention.** A company administrator sets a company default and, for a channel or private group they can open, its own value. Nothing set means the deployment default. Direct messages follow the company. Recordings never exceed 90 days.
+- **Shortening deletes.** The administrator sees what would be deleted and must confirm it.
+- **Holds.** A hold pauses automatic deletion and gives nobody access. An expired file on hold stays unreadable. People can still remove their own messages.
+- **Administrators outside a private room** still get 404 for it. The policy page shows only a count of such rooms.
+- **Audit export** holds redacted Connect audit entries only, never content, and needs a second administrator.
+- **Published copies.** Tasks, expenses and intake requests created from a message stay when the message goes. Polls, decisions and other records inside a conversation go with it.

@@ -463,13 +463,23 @@ func TestRetentionDeletesFinishedSchedules(t *testing.T) {
 	f := newRetentionFixture(t)
 	room := f.room("group")
 	done := time.Now().UTC().AddDate(0, 0, -10)
-	row := ConnectScheduledMessage{ID: newID("sch"), CompanyID: f.cid, ConversationID: room, SenderID: f.owner, ClientMessageID: "s1", Body: "Failed text", SendAt: done, TimeZone: "UTC", LocalTime: "2026-01-01T10:00", Status: scheduleFailed, FailureReason: "room_access", Version: 1, FinishedAt: &done, CreatedAt: nowString(), UpdatedAt: nowString()}
+	row := ConnectScheduledMessage{ID: newID("sch"), CompanyID: f.cid, ConversationID: room, SenderID: f.owner, ClientMessageID: "s1", Body: "Failed text", SendAt: done, TimeZone: "UTC", LocalTime: "2026-01-01T10:00", Status: scheduleFailed, FailureReason: "room_access", Version: 1, FinishedAt: &done, CreatedAt: done, UpdatedAt: done}
 	if e := f.s.db.Create(&row).Error; e != nil {
 		t.Fatal(e)
 	}
 	if n := f.run(); n != 0 {
 		t.Fatal("default retention touched it", n)
 	}
+	// A hold also stops the older 30-day housekeeping of schedules.
+	hold := ConnectRetentionHold{ID: newID("hold"), CompanyID: f.cid, ConversationID: room, Reason: "x", PlacedBy: f.owner, PlacedAt: done}
+	if e := f.s.db.Create(&hold).Error; e != nil {
+		t.Fatal(e)
+	}
+	later := time.Now().UTC().AddDate(0, 0, 60)
+	if n, e := f.s.RunScheduledMessagePurge(t.Context(), later); e != nil || n != 0 {
+		t.Fatal("held schedule deleted", n, e)
+	}
+	f.s.db.Delete(&hold)
 	f.setRoom(room, map[string]any{"messageRetentionDays": 7})
 	if n := f.run(); n != 1 {
 		t.Fatal("finished schedule kept", n)

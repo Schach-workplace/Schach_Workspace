@@ -187,7 +187,7 @@ func (s *Server) holdReleaseImpact(tx *gorm.DB, hold ConnectRetentionHold, now t
 				q = q.Where(src.Age+"<?", cutoff)
 			}
 			if hold.ItemID != "" {
-				q = q.Where(src.Table+".id=?", hold.ItemID)
+				q = q.Where(src.id()+"=?", hold.ItemID)
 			}
 			if e := line.add(q, src); e != nil {
 				return nil, e

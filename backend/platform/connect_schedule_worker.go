@@ -89,9 +89,11 @@ func (s *Server) scheduledKeepFor() time.Duration {
 // RunScheduledMessagePurge deletes finished rows past scheduledKeepFor, in
 // batches of at most 500 ids (a bounded subquery on the finished_at index;
 // GORM ignores Limit on Delete). It runs every minute, not every second.
+// T051: rows under a retention hold stay.
 func (s *Server) RunScheduledMessagePurge(ctx context.Context, now time.Time) (int, error) {
 	cutoff := now.UTC().Add(-s.scheduledKeepFor())
-	batch := s.db.WithContext(ctx).Model(&ConnectScheduledMessage{}).Select("id").Where("status <> ? AND finished_at IS NOT NULL AND finished_at < ?", scheduleScheduled, cutoff).Order("finished_at").Limit(500)
+	free, args := scheduledRetentionSource().notHeld("")
+	batch := s.db.WithContext(ctx).Model(&ConnectScheduledMessage{}).Select("id").Where("status <> ? AND finished_at IS NOT NULL AND finished_at < ?", scheduleScheduled, cutoff).Where(free, args...).Order("finished_at").Limit(500)
 	res := s.db.WithContext(ctx).Where("id IN (?)", batch).Delete(&ConnectScheduledMessage{})
 	return int(res.RowsAffected), res.Error
 }

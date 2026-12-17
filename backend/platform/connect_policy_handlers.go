@@ -608,7 +608,7 @@ func (s *Server) placeRetentionHold(w http.ResponseWriter, r *http.Request) erro
 		}
 		if input.ItemID != "" {
 			var n int64
-			if e := source.Live(tx).Where(source.Table+".company_id=? AND "+source.Table+".conversation_id=? AND "+source.Table+".id=?", a.CompanyID, input.ConversationID, input.ItemID).Count(&n).Error; e != nil {
+			if e := source.Live(tx).Where(source.Table+".company_id=? AND "+source.Table+".conversation_id=? AND "+source.id()+"=?", a.CompanyID, input.ConversationID, input.ItemID).Count(&n).Error; e != nil {
 				return e
 			}
 			if n == 0 {
