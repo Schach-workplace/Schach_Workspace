@@ -432,6 +432,16 @@ func TestApprovedActionItemSeamIsIdempotentAndInfersNothingFromAttendance(t *tes
 			t.Fatalf("%s: %v", name, e)
 		}
 	}
+	// The owner is checked on the canonical value: padded, escaped or blank
+	// spellings of "no owner" are refused with the same message.
+	for _, raw := range []string{`""`, ` "" `, "null", " null\n", `" "`, "\"\\u0020\"", "7", "{}"} {
+		fields := rawTask(t, taskBody(uid))
+		fields["ownerId"] = json.RawMessage(raw)
+		_, e := runSeam(s, fa, ApprovedActionItem{CallID: call, SourceHash: hash, Approved: true, ApprovedBy: owner, Task: fields})
+		if status(e) != 422 || !strings.Contains(e.Error(), "owner explicitly") {
+			t.Fatalf("owner %q: %v", raw, e)
+		}
+	}
 	if _, e := runSeam(s, fa, ApprovedActionItem{CallID: "call_missing", SourceHash: hash, Approved: true, ApprovedBy: owner, Task: item.Task}); status(e) != 404 {
 		t.Fatal("missing meeting", e)
 	}

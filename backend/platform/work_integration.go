@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"sort"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -618,6 +619,20 @@ func canonicalActionItemTask(fields map[string]json.RawMessage) ([][2]string, er
 	return out, nil
 }
 
+// explicitActionItemOwner reports whether the canonical task fields name an
+// owner: a JSON string that is not blank. It reads the canonical values, so
+// whitespace around the JSON or an escaped spelling of "" or null cannot pass
+// for an owner.
+func explicitActionItemOwner(canonical [][2]string) bool {
+	for _, field := range canonical {
+		if field[0] == "ownerId" {
+			var owner string
+			return json.Unmarshal([]byte(field[1]), &owner) == nil && strings.TrimSpace(owner) != ""
+		}
+	}
+	return false
+}
+
 // createTaskFromApprovedActionItem is the seam T046 calls inside its own
 // fenced transaction (tx, with a from s.access) to turn one approved action
 // item into one task through the existing task engine. It is idempotent by
@@ -675,12 +690,12 @@ func (s *Server) createTaskFromApprovedActionItem(tx *gorm.DB, a *access, item A
 			return out, invalid("Unknown task field: " + key)
 		}
 	}
-	if owner, ok := item.Task["ownerId"]; !ok || string(owner) == `""` || string(owner) == "null" {
-		return out, invalid("Choose the task owner explicitly; meeting attendance never assigns work.")
-	}
 	canonical, e := canonicalActionItemTask(item.Task)
 	if e != nil {
 		return out, e
+	}
+	if !explicitActionItemOwner(canonical) {
+		return out, invalid("Choose the task owner explicitly; meeting attendance never assigns work.")
 	}
 	requestHash := payloadHash(map[string]any{"callId": call.ID, "sourceHash": item.SourceHash, "task": canonical})
 	var prior CommunicationActionItemTask
