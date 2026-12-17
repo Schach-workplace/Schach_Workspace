@@ -91,12 +91,8 @@ func TestExternalGuestsDoNotReadHuddleOrVoiceRoomNotices(t *testing.T) {
 			t.Errorf("guest reads a notice: %q", body)
 		}
 	}
-	reply, ok := seen["Thread reply"]
-	if !ok || seen["Ordinary words"] == nil {
-		t.Fatalf("guest misses member messages: %v", seen)
-	}
-	if reply["replyToId"] != nil {
-		t.Errorf("reply names the hidden notice: %v", reply)
+	if seen["Thread reply"] != nil || seen["Ordinary words"] == nil {
+		t.Fatalf("guest reads a notice thread or misses member messages: %v", seen)
 	}
 	// Members still read the notices.
 	var count int64

@@ -52,7 +52,7 @@ func (s *Server) withExternalInvitation(r *http.Request, token string, fn func(*
 		if g.State != externalInvited {
 			return &externalRefusal{g, "already_" + g.State}
 		}
-		reason, e := externalDenial(tx, g, c, now)
+		reason, e := s.externalDenial(tx, g, c, now)
 		if e != nil {
 			return e
 		}
@@ -149,6 +149,7 @@ func (s *Server) acceptExternalInvitation(w http.ResponseWriter, r *http.Request
 		}
 		g.State, g.SessionHash, g.AcceptedAt, g.NoticeVersion, g.Version, g.CheckedAt = externalActive, &hash, &now, input.NoticeVersion, g.Version+1, now
 		g.HistoryFromSequence = c.NextSequence + 1
+		g.AcceptSequence = c.NextSequence + 1
 		if g.History == externalHistoryFull {
 			g.HistoryFromSequence = 1
 		}
@@ -402,17 +403,40 @@ func (s *Server) listExternalMessages(w http.ResponseWriter, r *http.Request) er
 	hasMore := false
 	if e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		// Server notices about calls, recordings and captions are not the
-		// guest's business (connect_external_notices.go).
-		query := tx.Where("company_id=? AND conversation_id=? AND sequence>=?", a.CompanyID, a.Conversation.ID, a.HistoryFromSequence).Where(noNoticeSQL)
-		if before > 0 {
-			query = query.Where("sequence<?", before)
-		}
+		// guest's business (connect_external_notices.go), nor are the
+		// replies in their threads. Pages are filled past hidden rows.
 		rows := []Message{}
-		if e := query.Order("sequence DESC").Limit(limit + 1).Find(&rows).Error; e != nil {
-			return e
+		cursor := before
+		for round := 0; len(rows) <= limit; round++ {
+			if round == 20 {
+				hasMore = true
+				break
+			}
+			want := limit + 1 - len(rows)
+			query := tx.Where("company_id=? AND conversation_id=? AND sequence>=?", a.CompanyID, a.Conversation.ID, a.HistoryFromSequence).Where(noNoticeSQL)
+			if cursor > 0 {
+				query = query.Where("sequence<?", cursor)
+			}
+			batch := []Message{}
+			if e := query.Order("sequence DESC").Limit(want).Find(&batch).Error; e != nil {
+				return e
+			}
+			hidden, e := underNotice(tx, a.CompanyID, batch)
+			if e != nil {
+				return e
+			}
+			for _, m := range batch {
+				if !hidden[m.ID] {
+					rows = append(rows, m)
+				}
+			}
+			if len(batch) < want {
+				break
+			}
+			cursor = batch[len(batch)-1].Sequence
 		}
-		if hasMore = len(rows) > limit; hasMore {
-			rows = rows[:limit]
+		if len(rows) > limit {
+			hasMore, rows = true, rows[:limit]
 		}
 		for left, right := 0, len(rows)-1; left < right; left, right = left+1, right-1 {
 			rows[left], rows[right] = rows[right], rows[left]
@@ -454,6 +478,15 @@ func (s *Server) sendExternalMessage(w http.ResponseWriter, r *http.Request) err
 	}
 	var out []externalMessage
 	if e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+		if send.ReplyToID != "" {
+			// A guest cannot reply into a thread it cannot see.
+			if notices, e := noticeIDs(tx, []string{send.ReplyToID}); e != nil || notices[send.ReplyToID] {
+				return errors.Join(e, missing())
+			}
+			if hidden, e := underNotice(tx, a.CompanyID, []Message{{ID: "new", ReplyToID: send.ReplyToID}}); e != nil || hidden["new"] {
+				return errors.Join(e, missing())
+			}
+		}
 		m, _, e := s.postMessage(tx, a, outgoingMessage{Input: send, Hash: payloadHash(send)})
 		if e != nil {
 			return e

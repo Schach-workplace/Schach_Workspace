@@ -80,7 +80,7 @@ func (s *Server) readTenantFeatures(w http.ResponseWriter, r *http.Request) erro
 		"features": map[string]bool{
 			"workflowAutomation": flags[featureWorkflowAutomation],
 			"calendarConnector":  flags[featureCalendarConnector] && s.opts.CalendarProvider != nil,
-			"externalChannels":   flags[featureExternalChannels],
+			"externalChannels":   flags[featureExternalChannels] && s.opts.ExternalChannelsApproved,
 		},
 		"canManage": leadership(a.Member.Role),
 	}

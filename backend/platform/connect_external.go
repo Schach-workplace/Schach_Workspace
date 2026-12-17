@@ -65,7 +65,9 @@ const (
 	externalHistoryFromAcceptance = "from_acceptance"
 	externalHistoryFull           = "full"
 
-	externalInviteAddressLimit  = 30
+	externalInviteAddressLimit = 30
+	// Invitations one admin, or one channel, may create per 15 minutes.
+	externalInviteCreateLimit   = 30 // above maxExternalGuestsPerChannel
 	externalDefaultDays         = 30
 	externalMaxDays             = 90
 	externalInviteDays          = 7
@@ -114,10 +116,13 @@ type ConnectExternalGuest struct {
 	State        string `gorm:"size:16;not null;index:connect_external_guests_live,priority:1;check:connect_external_guests_state_check,state IN ('invited','active','ended')"`
 	History      string `gorm:"size:20;not null;check:connect_external_guests_history_check,history IN ('from_acceptance','full')"`
 	// HistoryFromSequence is the guest's history floor, fixed on acceptance.
-	HistoryFromSequence int64   `gorm:"not null;default:0"`
-	TokenHash           string  `gorm:"size:64;not null;uniqueIndex:connect_external_guests_token_hash_key"`
-	SessionHash         *string `gorm:"size:64;uniqueIndex:connect_external_guests_session_hash_key"`
-	InvitedBy           string  `gorm:"size:80;not null"`
+	HistoryFromSequence int64 `gorm:"not null;default:0"`
+	// AcceptSequence is the first sequence after acceptance. When the channel
+	// later stops showing earlier history to new members, it is the floor.
+	AcceptSequence int64   `gorm:"not null;default:0"`
+	TokenHash      string  `gorm:"size:64;not null;uniqueIndex:connect_external_guests_token_hash_key"`
+	SessionHash    *string `gorm:"size:64;uniqueIndex:connect_external_guests_session_hash_key"`
+	InvitedBy      string  `gorm:"size:80;not null"`
 	// FeatureVersion is the version of the tenant flag the grant was made
 	// under. Every switch moves the flag's version, so a grant that slipped in
 	// next to a switch-off never works under a later switch-on.
@@ -168,7 +173,7 @@ func externalAuthors(tx *gorm.DB, cid string, ids []string) map[string]*External
 	var rows []ConnectExternalGuest
 	if tx.Select("id", "display_name", "organization").Where("company_id=? AND id IN ?", cid, lookup).Find(&rows).Error == nil {
 		for _, g := range rows {
-			out[g.ID] = &ExternalAuthor{Name: g.DisplayName, Organization: g.Organization}
+			out[g.ID] = &ExternalAuthor{Name: guestDisplayName(g.DisplayName), Organization: g.Organization}
 		}
 	}
 	return out
@@ -409,8 +414,18 @@ var externalGuestPolicy = func(tx *gorm.DB, g ConnectExternalGuest) (allowed boo
 	return policy.GuestsAllowed, policy.guestLinkDeadline(g.CreatedAt, g.InviteExpiresAt), nil
 }
 
+// approvedExternalFeature is externalFeature behind the operator's switch:
+// without CONNECT_EXTERNAL_CHANNELS_APPROVED the pilot is off for every
+// company (a server-wide kill switch), whatever the company flags say.
+func (s *Server) approvedExternalFeature(tx *gorm.DB, cid string) (int64, error) {
+	if !s.opts.ExternalChannelsApproved {
+		return 0, nil
+	}
+	return externalFeature(tx, cid)
+}
+
 // externalDenial: why this grant gives nothing right now ("" when it does).
-func externalDenial(tx *gorm.DB, g ConnectExternalGuest, c Conversation, now time.Time) (string, error) {
+func (s *Server) externalDenial(tx *gorm.DB, g ConnectExternalGuest, c Conversation, now time.Time) (string, error) {
 	if !g.live() {
 		return "ended", nil
 	}
@@ -426,7 +441,7 @@ func externalDenial(tx *gorm.DB, g ConnectExternalGuest, c Conversation, now tim
 	case c.ID != g.ConversationID || c.CompanyID != g.CompanyID || c.Kind != "channel" || c.Archived:
 		return "channel_closed", nil
 	}
-	version, e := externalFeature(tx, g.CompanyID)
+	version, e := s.approvedExternalFeature(tx, g.CompanyID)
 	if e != nil {
 		return "", e
 	}
@@ -443,11 +458,27 @@ func externalDenial(tx *gorm.DB, g ConnectExternalGuest, c Conversation, now tim
 	return "", nil
 }
 
+// externalHistoryFloor is the first sequence the guest may read now. Full
+// history granted at acceptance narrows to the acceptance point as soon as
+// the channel shows new members only what follows their joining (a grant
+// from before AcceptSequence existed then sees nothing older than now).
+func externalHistoryFloor(g ConnectExternalGuest, c Conversation) int64 {
+	floor := g.HistoryFromSequence
+	if c.HistoryVisibility != historyFull {
+		accept := g.AcceptSequence
+		if accept == 0 {
+			accept = c.NextSequence + 1
+		}
+		floor = max(floor, accept)
+	}
+	return floor
+}
+
 // externalScope is what the shared communication code sees for a guest: one
 // joined room, no company role, no right to manage.
 func externalScope(g ConnectExternalGuest, c Conversation) *conversationScope {
 	return &conversationScope{CompanyID: g.CompanyID, UserID: g.ID, Role: externalScopeRole, CompanyRole: externalScopeRole,
-		HistoryFromSequence: g.HistoryFromSequence, Version: c.Version, Epoch: 1, Conversation: c, Joined: true, sessionHash: *g.SessionHash}
+		HistoryFromSequence: externalHistoryFloor(g, c), Version: c.Version, Epoch: 1, Conversation: c, Joined: true, sessionHash: *g.SessionHash}
 }
 
 // lockExternalGrant takes the locks of a grant write in the communication
@@ -496,7 +527,9 @@ func endExternalGrant(tx *gorm.DB, g ConnectExternalGuest, c Conversation, reaso
 	if actor == "" {
 		actor = g.ID
 	}
-	if e := connectAudit(tx, g.CompanyID, actor, "external_guest:"+g.ID, "connect_external_guest_ended", map[string]any{"state": g.State}, map[string]any{"state": externalEnded, "reason": reason, "conversationId": g.ConversationID, "uploadsPurged": len(uploads)}); e != nil {
+	if e := connectAudit(tx, g.CompanyID, actor, "external_guest:"+g.ID, "connect_external_guest_ended", map[string]any{"state": g.State}, map[string]any{"state": externalEnded, "reason": reason, "conversationId": g.ConversationID, "uploadsPurged": len(uploads),
+		// Who had access stays identifiable after retention anonymizes the row.
+		"name": g.DisplayName, "organization": g.Organization, "invitedBy": g.InvitedBy, "acceptedAt": g.AcceptedAt}); e != nil {
 		return nil, e
 	}
 	return uploads, externalAccessChanged(tx, g.CompanyID, by, c)
@@ -528,7 +561,7 @@ func (s *Server) finalizeExternalDenial(ctx context.Context, id string, now time
 		if e != nil {
 			return e
 		}
-		reason, e := externalDenial(tx, g, c, now)
+		reason, e := s.externalDenial(tx, g, c, now)
 		if e != nil || reason == "" || !g.live() {
 			return e
 		}
@@ -549,7 +582,11 @@ func (s *Server) finalizeExternalDenial(ctx context.Context, id string, now time
 // the external label disappears and abandoned uploads are purged.
 func (s *Server) RunExternalGuestSweep(ctx context.Context, now time.Time) (int, error) {
 	var due []ConnectExternalGuest
-	if e := s.db.WithContext(ctx).Where("state IN ? AND checked_at<=?", []string{externalInvited, externalActive}, now.Add(-externalSweepEvery)).Order("checked_at,id").Limit(externalSweepBatch).Find(&due).Error; e != nil {
+	dueQuery := s.db.WithContext(ctx).Where("state IN ?", []string{externalInvited, externalActive})
+	if s.opts.ExternalChannelsApproved {
+		dueQuery = dueQuery.Where("checked_at<=?", now.Add(-externalSweepEvery))
+	} // without the operator's approval every live grant is due: it ends now
+	if e := dueQuery.Order("checked_at,id").Limit(externalSweepBatch).Find(&due).Error; e != nil {
 		return 0, e
 	}
 	count := 0
@@ -592,6 +629,9 @@ func (s *Server) externalRoute(pattern string, fn endpoint) {
 	}
 	fn = s.limitExternalGuest(pattern, fn)
 	s.register(pattern, func(w http.ResponseWriter, r *http.Request) error {
+		if !s.opts.ExternalChannelsApproved {
+			return missing() // the operator's kill switch
+		}
 		var on int64
 		if e := s.db.WithContext(r.Context()).Model(&ConnectTenantFeature{}).Where("feature=? AND enabled=?", featureExternalChannels, true).Limit(1).Count(&on).Error; e != nil {
 			return e
@@ -647,7 +687,7 @@ func (s *Server) externalTransaction(r *http.Request, readOnly bool, roomLock st
 		if g.State != externalActive || g.SessionHash == nil || *g.SessionHash != hash {
 			return externalSessionEnded()
 		}
-		reason, e := externalDenial(tx, g, c, time.Now().UTC())
+		reason, e := s.externalDenial(tx, g, c, time.Now().UTC())
 		if e != nil {
 			return e
 		}

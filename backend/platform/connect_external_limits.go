@@ -180,6 +180,9 @@ type externalAuthority struct {
 	JoinedFrom        int64
 	Banned            bool
 	PolicyVersion     int64 // T051: the company policy (guests allowed, link limit)
+	// Approved is the operator's switch (not a column): flipping it is a
+	// changed fact, so the next recheck runs the complete rule.
+	Approved bool `gorm:"-"`
 }
 
 const externalFactsSQL = `SELECT g.id, g.conversation_id, g.state, COALESCE(g.session_hash,'') AS session_hash, g.expires_at, c.next_event,
@@ -308,6 +311,7 @@ func (s *Server) checkExternalSockets(ctx context.Context, open []*externalSocke
 		}
 		facts := map[string]externalFacts{}
 		for _, row := range rows {
+			row.Authority.Approved = s.opts.ExternalChannelsApproved
 			facts[row.ID] = row
 		}
 		for _, id := range batch {
@@ -364,7 +368,7 @@ func (s *Server) externalGrantStands(ctx context.Context, id string, now time.Ti
 			return e
 		}
 		var e error
-		reason, e = externalDenial(tx, g, c, now)
+		reason, e = s.externalDenial(tx, g, c, now)
 		return e
 	}, externalSnapshot(s.db)...)
 	if errors.Is(e, gorm.ErrRecordNotFound) {
@@ -387,9 +391,29 @@ func (s *Server) hintExternalSockets(ctx context.Context, room string, head int6
 	}
 	var events []CommunicationEvent
 	// A server notice (connect_external_notices.go) is not hinted at either.
-	if e := s.db.WithContext(ctx).Model(&CommunicationEvent{}).Select("sequence", "message_sequence").Where("conversation_id=? AND sequence>? AND sequence<=? AND kind IN ?", room, after, head, externalStreamKinds).
+	if e := s.db.WithContext(ctx).Model(&CommunicationEvent{}).Select("sequence", "message_sequence", "message_id").Where("conversation_id=? AND sequence>? AND sequence<=? AND kind IN ?", room, after, head, externalStreamKinds).
 		Where("NOT EXISTS (SELECT 1 FROM connect_message_notices n WHERE n.message_id=communication_events.message_id)").Find(&events).Error; e != nil {
 		return // the same events are read again on the next recheck
+	}
+	// Nor is a reply in a notice's thread.
+	if ids := eventMessageIDs(events); len(ids) > 0 {
+		var replies []Message
+		if e := s.db.WithContext(ctx).Select("id", "company_id", "reply_to_id").Where("id IN ? AND reply_to_id<>''", ids).Find(&replies).Error; e != nil {
+			return
+		}
+		if len(replies) > 0 {
+			hidden, e := underNotice(s.db.WithContext(ctx), replies[0].CompanyID, replies)
+			if e != nil {
+				return
+			}
+			kept := events[:0]
+			for _, event := range events {
+				if !hidden[event.MessageID] {
+					kept = append(kept, event)
+				}
+			}
+			events = kept
+		}
 	}
 	for _, k := range sockets {
 		for _, event := range events {
@@ -403,4 +427,14 @@ func (s *Server) hintExternalSockets(ctx context.Context, room string, head int6
 		}
 		k.after = head
 	}
+}
+
+func eventMessageIDs(events []CommunicationEvent) []string {
+	ids := []string{}
+	for _, event := range events {
+		if event.MessageID != "" {
+			ids = append(ids, event.MessageID)
+		}
+	}
+	return ids
 }

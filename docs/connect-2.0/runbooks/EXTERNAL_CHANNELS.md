@@ -30,7 +30,7 @@ Until step 1 is done, step 2 answers 403 `external_channels_not_approved` and na
 
 - **One guest:** a company admin in the channel ends their access in the channel details.
 - **One company:** a company admin switches the pilot off. Every grant of that company ends in that commit, for good. Switching it on again revives nobody.
-- **The whole server:** switch it off for each company that has it on. Removing the operator setting only stops new companies from switching it on; it does not end access already given. To see who has it on:
+- **The whole server (kill switch):** set `CONNECT_EXTERNAL_CHANNELS_APPROVED=false` (or remove it) and restart every replica. Without it the pilot is off for every company, whatever their flags say: every live grant ends as `feature_off` (on its next request, socket recheck or the sweep, which then ends all live grants at once), guest routes answer 404, admins cannot invite or list guests, and no company can switch the flag on. Ended grants stay ended when the setting returns; companies' flags are kept, so their admins invite again. To see which companies had it on:
 
 ```sql
 SELECT company_id, updated_at FROM connect_tenant_features

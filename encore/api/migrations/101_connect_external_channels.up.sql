@@ -42,6 +42,7 @@ CREATE TABLE connect_external_guests (
  state varchar(16) NOT NULL CONSTRAINT connect_external_guests_state_check CHECK (state IN ('invited','active','ended')),
  history varchar(20) NOT NULL CONSTRAINT connect_external_guests_history_check CHECK (history IN ('from_acceptance','full')),
  history_from_sequence bigint NOT NULL DEFAULT 0,
+ accept_sequence bigint NOT NULL DEFAULT 0,
  token_hash varchar(64) NOT NULL,
  session_hash varchar(64),
  invited_by varchar(80) NOT NULL,

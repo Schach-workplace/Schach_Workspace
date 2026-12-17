@@ -233,6 +233,9 @@ type Server struct {
 	externalInvites *attemptLimiter
 	// external bounds what each external guest may use (T052).
 	external *externalLimits
+	// externalInviteActors and externalInviteRooms limit how many external
+	// invitations one admin and one channel create (T052).
+	externalInviteActors, externalInviteRooms *attemptLimiter
 }
 
 // routeEntry is one registered pattern. guest marks a meeting guest surface
@@ -493,6 +496,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	s.callJoins = newCallJoinGate()
 	s.externalInvites = newAttemptLimiter(externalInviteAddressLimit)
 	s.external = newExternalLimits()
+	s.externalInviteActors, s.externalInviteRooms = newAttemptLimiter(externalInviteCreateLimit), newAttemptLimiter(externalInviteCreateLimit)
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)

@@ -72,3 +72,39 @@ Known noise not run here: `TestIntelligenceVoiceBoundsAndCleanup` (no ffmpeg).
 - Ended guest rows keep display name and organization indefinitely (needed for labels; the author trigger refuses deleting a guest with messages). No retention source; a product decision.
 - Older app builds show external authors as "Company member": the flag must stay off until all builds label them (unchanged from T052).
 - The pending lab items of T052 remain: security review, real pilot, browsers and devices behind TLS, S3, several replicas, QA-052-01/02, E027.
+
+---
+
+# Round 2 (2026-12-17): security review and the product owner's data decision
+
+Every fix below has a test that fails without it: each fix was removed one at a time in a scratch copy, and every one of the 20 mutants made a test fail.
+
+## Fixes
+
+| Finding | Fix | Test (mutants killed) |
+|---|---|---|
+| 1 IMPORTANT: approval checked only when switching on | `CONNECT_EXTERNAL_CHANNELS_APPROVED` is a server-wide kill switch. Without it: `approvedExternalFeature` returns 0, so `externalDenial` gives `feature_off` (requests, accept, invitation preview, socket recheck); the `externalRoute` gate answers 404; `externalRoom` (invite, list, revoke) answers 404; the features read reports `externalChannels: false`; the sweep takes every live grant at once instead of waiting for `checked_at`. Approval is part of the socket facts, so a change triggers the full check on the next recheck. Ended grants stay ended. Runbook "Switch it off" rewritten | `TestExternalApprovalIsAServerWideKillSwitch`: socket closed, session/messages/invitation 404, invite and list 404, features off, grant ended `feature_off`, still ended after approval returns (5 mutants) |
+| 2 Minor: notice threads readable | `underNotice` walks reply chains (batched, one query per level, at most 20 levels, deeper is hidden: fail closed). Hidden in `listExternalMessages`, which fills a page past hidden rows (at most 20 rounds, then `hasMore`); in socket hints; and a guest's reply into such a thread is 404 | `TestExternalGuestsDoNotReadNoticeThreads` (nested replies hidden, ordinary replies kept, page of 2 filled past 3 hidden rows, reply refused, no hint) (4 mutants). `TestExternalGuestsDoNotReadHuddleOrVoiceRoomNotices` updated: the huddle thread reply is now hidden |
+| 3 Minor: full history kept after narrowing | New column `connect_external_guests.accept_sequence` (migration 101, mirrored), set on accept. `externalHistoryFloor`: when the channel no longer shows full history, the floor is the acceptance point (no stored point: now, fail closed). Used by `externalScope`, so list, downloads and replies follow it | `TestExternalFullHistoryNarrowsWithTheChannel` (1 mutant) |
+| 4 Minor: invitations unlimited | `externalInviteActors` and `externalInviteRooms` (existing `attemptLimiter`, 30 per 15 minutes each (above the 20-guest channel cap), key company+admin and company+channel); 429 `too_many_attempts` | `TestExternalInvitationsAreRateLimited` (2 mutants) |
+| PO decision: ended guests' data | Registry source `external_guests` (T051, `connect_external_retention.go`): 90 days after `ended_at`, the ended row's display name and organization are cleared (no other personal data is stored). Not a delete, so the author triggers never refuse it and messages still resolve; labels show "Former guest". Holds apply: kind `external_guests`, and holds on `messages` (or an Everything hold) keep it too. The `connect:` audit rows are untouched by any retention source; the "ended" row now also carries name, organization, inviter and acceptance time, next to the "invited" row's name, organization, inviter and time | `TestEndedExternalGuestDataIsAnonymizedAfter90Days`: 91 days anonymized, 89 days kept, under a hold kept and anonymized after release, "Former guest" on the message, both audit rows still name the guest. `TestRetentionRegistryCoversTheLine` lists the kind (4 mutants) |
+
+## Commands and results (round 2)
+
+| Command | Result |
+|---|---|
+| `go vet ./...` | Clean |
+| SQLite `-short ./platform -run "External\|Guest\|Feature\|Workflow\|Automation\|Record\|Caption\|Transcript\|Huddle\|Retention\|Hold\|Meeting"` | Pass (final code). The first run caught `TestExternalGrantCreationRules`: a limit of 10 was below the 20-guest channel cap. The limit is now 30 |
+| SQLite `TestRevocationMatrix` (+`External`, +`Guest`), not short | Pass |
+| PostgreSQL `./platform -run "External\|Guest\|Feature\|Workflow\|Automation\|Retention\|Hold\|TestMigration101\|TestForward\|Schedule\|…"` | Pass (final code) |
+| PostgreSQL `./cmd/migration-rehearsal` | Pass |
+| Scratch copy renamed to 100, PostgreSQL: `./migrations`, `TestNativeVersionedUpgradeRunner`, `TestMigration101*` (with `accept_sequence`) | Pass |
+| Mutation checks (20) | All killed. Two mutants first failed only to build and one survived (the page fill); the mutants and the test were fixed, then all were killed |
+
+## Concerns (round 2)
+
+- When the approval flag is flipped while running, the sweep ends live grants within about one second and a socket within one recheck. Requests are refused at once. Restarting replicas one at a time leaves the old setting on the others until they restart.
+- External labels on channels (`externalSharedRooms`) still follow the company flag and live grants, not the approval. A channel can stay labelled for up to a second after the switch, until the sweep ends its grants. Showing the label too long is the safe side.
+- Rate limits are per replica and in memory, like the other attempt limiters.
+- The page fill reads at most 20 batches. A channel with thousands of consecutive notice-thread replies returns a short page with `hasMore` set.
+- No client changed, so web and mobile were not run again this round.

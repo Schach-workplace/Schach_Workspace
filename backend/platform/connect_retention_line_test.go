@@ -63,7 +63,7 @@ func TestRetentionRegistryCoversTheLine(t *testing.T) {
 			t.Fatalf("source %s is incomplete", src.Kind)
 		}
 	}
-	for _, kind := range []string{"messages", "files", "meeting_chat", "meeting_polls", "meeting_hands", "guest_names", "webinars", "recordings", "transcripts", "board_exports", "workflow_runs"} {
+	for _, kind := range []string{"messages", "files", "meeting_chat", "meeting_polls", "meeting_hands", "guest_names", "webinars", "recordings", "transcripts", "board_exports", "workflow_runs", "external_guests"} {
 		if seen[kind] != 1 {
 			t.Errorf("%s registered %d times", kind, seen[kind])
 		}
@@ -75,7 +75,7 @@ func TestRetentionRegistryCoversTheLine(t *testing.T) {
 	for _, src := range s.retentionKinds() {
 		kinds[src.Kind] = true
 	}
-	for _, kind := range []string{"meeting_chat", "guest_names", "webinars", "recordings", "transcripts", "board_exports", "workflow_runs"} {
+	for _, kind := range []string{"meeting_chat", "guest_names", "webinars", "recordings", "transcripts", "board_exports", "workflow_runs", "external_guests"} {
 		if !kinds[kind] {
 			t.Errorf("no hold can name %s", kind)
 		}

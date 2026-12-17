@@ -29,7 +29,7 @@ type externalGuestView struct {
 }
 
 func viewExternalGuest(g ConnectExternalGuest, manager bool, now time.Time) externalGuestView {
-	v := externalGuestView{ID: g.ID, Name: g.DisplayName, Organization: g.Organization, State: g.State, External: true, AcceptedAt: g.AcceptedAt, ExpiresAt: g.ExpiresAt}
+	v := externalGuestView{ID: g.ID, Name: guestDisplayName(g.DisplayName), Organization: g.Organization, State: g.State, External: true, AcceptedAt: g.AcceptedAt, ExpiresAt: g.ExpiresAt}
 	if g.live() && (!now.Before(g.ExpiresAt) || g.State == externalInvited && !now.Before(g.InviteExpiresAt)) {
 		v.State = externalEnded
 		if manager {
@@ -56,9 +56,9 @@ func canManageExternalGuests(a *conversationScope) bool {
 
 // externalRoom gates a member surface: room access first (the transaction),
 // then the flag, so an outsider and a flag-off company both get not_found.
-func externalRoom(tx *gorm.DB, a *conversationScope) error {
-	if a.previewOnly() {
-		return missing()
+func (s *Server) externalRoom(tx *gorm.DB, a *conversationScope) error {
+	if a.previewOnly() || !s.opts.ExternalChannelsApproved {
+		return missing() // without the operator's approval the pilot is off
 	}
 	return requireFeature(tx, a.CompanyID, featureExternalChannels)
 }
@@ -70,7 +70,7 @@ func (s *Server) listExternalGuests(w http.ResponseWriter, r *http.Request) erro
 	out := []externalGuestView{}
 	manage, shareable := false, false
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		if e := externalRoom(tx, a); e != nil {
+		if e := s.externalRoom(tx, a); e != nil {
 			return e
 		}
 		manage = canManageExternalGuests(a)
@@ -129,7 +129,7 @@ func (s *Server) inviteExternalGuest(w http.ResponseWriter, r *http.Request) err
 	var g ConnectExternalGuest
 	token := ""
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if e := externalRoom(tx, a); e != nil {
+		if e := s.externalRoom(tx, a); e != nil {
 			return e
 		}
 		if !canManageExternalGuests(a) {
@@ -165,6 +165,13 @@ func (s *Server) inviteExternalGuest(w http.ResponseWriter, r *http.Request) err
 		if baseError != nil {
 			return baseError
 		}
+		// Per admin and per channel, so neither one admin nor several on
+		// one channel can mint links in bulk.
+		if s.externalInviteActors.blocked(a.CompanyID+":"+a.UserID) || s.externalInviteRooms.blocked(a.CompanyID+":"+c.ID) {
+			return tooManyAttempts()
+		}
+		s.externalInviteActors.take(a.CompanyID + ":" + a.UserID)
+		s.externalInviteRooms.take(a.CompanyID + ":" + c.ID)
 		var live int64
 		if e := tx.Model(&ConnectExternalGuest{}).Where("company_id=? AND conversation_id=? AND state IN ?", a.CompanyID, c.ID, []string{externalInvited, externalActive}).Count(&live).Error; e != nil {
 			return e
@@ -179,7 +186,7 @@ func (s *Server) inviteExternalGuest(w http.ResponseWriter, r *http.Request) err
 				return e
 			}
 		}
-		version, e := externalFeature(tx, a.CompanyID)
+		version, e := s.approvedExternalFeature(tx, a.CompanyID)
 		if e != nil {
 			return e
 		}
@@ -216,7 +223,7 @@ func (s *Server) revokeExternalGuest(w http.ResponseWriter, r *http.Request) err
 	var g ConnectExternalGuest
 	var uploads []CommunicationMedia
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if e := externalRoom(tx, a); e != nil {
+		if e := s.externalRoom(tx, a); e != nil {
 			return e
 		}
 		if !canManageExternalGuests(a) {
