@@ -169,7 +169,11 @@ Code: `18a2672`. Evidence: "Fix round 3" in `docs/connect-2.0/evidence/T039_HOST
 
 ### Tests
 
-R3_RESULTS
+| Run on `18a2672` (SQLite, Docker `golang:1.26`) | Result |
+| --- | --- |
+| `go vet ./platform/`, gofmt (T039 files), `go test -count=1 -v -run '^TestRevocationMatrix$\|TestRevocationMatrixGuest\|TestMeeting\|TestGuest\|TestLiveKitParticipant\|TestMigration92\|TestCommunicationWorkerJobs\|TestCall\|TestMemberCall' ./platform/` | clean; all 63 top-level tests pass (492 s), including `TestRevocationMatrix` (non-short, 280 s, no `UNEXPECTED` cell) and `TestRevocationMatrixGuest` |
+
+Before the fix, the two new tests failed on `210864b` (`end_for_all` by the removed organizer answered 200; a claim three minutes before the scheduled start answered 200). Log of the passing run: `D:/Schach_C2/tmp/t039/r3_sqlite.txt`.
 
 Still to run, by the next person: full Go `-short`, and the T039 tests on PostgreSQL (`-run 'TestMeetingModeration|TestMeetingToken|TestMeetingClaim|TestMeetingLapsed|TestMeetingGateway|TestMeetingRemoved|TestMeetingPresence|TestMeetingHost|TestMeetingOrganizer|TestMeetingProviderOps|TestMeetingGuestMedia|TestLiveKitParticipantProvider|TestMigration92'` with `TEST_DATABASE_URL`). Both passed on `e9a03af`, apart from the known ffmpeg test `TestIntelligenceVoiceBoundsAndCleanup`. Web and mobile need no rerun: no client file changed since `e9a03af` (tsc clean, 999 web and 1066 mobile tests).
 

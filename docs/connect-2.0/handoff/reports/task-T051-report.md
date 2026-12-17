@@ -53,9 +53,62 @@ Commands: `D:/Schach_C2/bin/heavy.sh t051 docker run --rm --memory=4g --cpus=6 .
 
 ## Concerns
 
-1. **The T037, T040, T044 and T048 seams are written but not compiled together.** Until T040's and T044's own retention jobs are removed at merge, they ignore holds.
-2. **Matrix expectation changed** for `retention_read` and `retention_write` in `from_join_leave` (reason in the evidence, Results). Please confirm in review.
-3. `TestNativeVersionedUpgradeRunner` fails on PostgreSQL until the migration gap is closed.
-4. Boards (T048) and workflow runs (T050) have no retention. Both need a decision.
-5. Legal and compliance sign-off is Pending.
-6. The limits listed in the evidence: no concurrent-session test of the hold race, no load figure, last administrator in global offboarding.
+1. The other branches' seams are written down, not compiled. Until their own retention jobs are removed at merge, those jobs ignore holds.
+2. `TestNativeVersionedUpgradeRunner` fails on PostgreSQL until the migration gap is closed.
+3. Legal and compliance sign-off is Pending.
+
+## SAFE POINT 2026-12-17
+
+Branch `c2/t051`. All fixes of fix round 1 are written and committed. They have not been reviewed again.
+
+### Done
+
+| Finding | Fix | Test |
+| --- | --- | --- |
+| I1 confirmations | Signed, ten minutes, bound to person, values, company policy, overrides, holds and shown numbers; recount at every commit; refusal carries the new numbers; release names the holds that still protect content (`connect_retention_review.go`) | `TestConfirmationDoesNotCoverLaterChanges`, `TestRoomConfirmationIsBoundToCompanyPolicy`, `TestHoldReleaseConfirmationIsBound`, `TestOverlappingHoldsAreNamed`, `TestRetentionConfirmationRules`; web `asks again with the new numbers...` |
+| I2 company hold against a running purge | `shareCompanyPolicy` creates the row before it locks (`connect_policy.go`) | `TestHoldWinsAgainstConcurrentPurge` (PostgreSQL only) |
+| I3 audit export | People and rooms that are not public to the requester get pseudonyms, keyed with the server secret, different in every export; first line of the file says so (`connect_audit_exports.go`) | `TestAuditExportPseudonymisesPrivateRoomPeople` |
+| `RunScheduledMessagePurge` locks | Same locks as a hold, per conversation | `TestHoldWinsAgainstConcurrentPurge` (hold first), `TestRetentionDeletesFinishedSchedules` |
+| 409/410 export refusals | Audited | `TestAuditExportStateRefusalsAreAudited` |
+| "Messages" hold and files | Said in the web form, with a checkbox; `includeFiles` in the API | `TestMessageHoldCanIncludeFiles`; web `says that a hold on messages leaves files out...` |
+| Runbook | `docs/connect-2.0/runbooks/RETENTION_POLICY.md` | not rehearsed |
+| Last administrator in global offboarding | Protected; suspended accounts do not count | `TestGlobalOffboardingKeepsLastAdministrator` |
+| Merge notes | Corrected; moved into the repository | none |
+
+Found on the way: with state refusals audited, an earlier "not approved yet" hid a later self-approval attempt by the same person in the same minute. Fixed; `TestAuditExportNeedsSecondAdministratorAndRedacts` covers it. That test used to expect the self-approval as the first refusal in the log and now looks for the exact entry.
+
+**The PostgreSQL run that printed nothing for an hour** was the run of the new tests against the OLD code. It was not a deadlock: it finished with the expected failures once it continued, and its output was written to a file until the end. Why it stood still I do not know; the other agents' jobs show the same gap, so probably the whole machine paused. With the fixes, the two-session test alone finishes in 51 s and the sessions only wait for each other.
+
+### Not done
+
+1. **Run the suites listed under Tests** on this code, and fix what they show. The revocation matrix matters most: the export and hold surfaces changed.
+2. **Second review of fix round 1.** This code deletes customer data. Look first at `connect_retention_review.go`, `shareCompanyPolicy` and `RunScheduledMessagePurge`.
+3. **Connect the other branches** (T037, T040, T044, T045, T048, T050) as the merge notes describe, each with a test that a hold keeps its content. Until then guest links, guest names, meeting chat, recordings, transcripts, board exports and workflow runs are not under this policy.
+4. **Renumber migration 102** when 84 to 101 are in, in `backend/migrations`, the Encore mirror, `online.go` (5 entries) and `TestMigration102MirrorsCoversModelsAndDownUp`. Then `TestNativeVersionedUpgradeRunner` must pass.
+5. **Holds on one conversation or item have no web form**, only the API (`POST /connect/v2/policy/holds` with `conversationId`, `kind`, `itemId`). Decide whether administrators need it.
+6. **Pending people and lab:** legal and compliance sign-off; a rehearsal of the runbook with several replicas; deletion in a real S3 store; a check of the screens in a browser and on a device; timing of the recount and the job on a large tenant.
+
+### Tests
+
+Run and seen:
+
+| Command | Result | Commit |
+| --- | --- | --- |
+| `go vet ./platform ./migrations` | clean | `e6a023f8` |
+| T051, migration and neighbouring tests, `-short`, SQLite | 91 pass, 0 fail | `e6a023f8` |
+| `-run '^TestHoldWinsAgainstConcurrentPurge$'`, PostgreSQL 18 | pass, 51 s | `2bc5f8ab` (later commits do not touch locking) |
+| `npx tsc --noEmit` in `frontend` and `mobile` | clean | working tree of `e1f057a1`; no client change since |
+| `npx vitest run` for `ConnectPolicy`, `policy` (web) and `policy`, `RetentionNotice`, `ConnectList` (mobile) | 21 and 35 pass | same |
+
+Still to run on the final code: `go vet ./...`; `go test -short ./...`; `TestRevocationMatrix` without `-short` on SQLite and PostgreSQL; the T051 tests on PostgreSQL (`-run 'Policy|GuestLink|Retention|Export|Deletion|Migration102|LastAdministrator|Hold|Confirmation|Offboard|Scheduled|MediaCleanup'`); full vitest, web and mobile. The results in the Tests section further up are from before the fix round (`a600e9cb`).
+
+Expected failures: `TestIntelligenceVoiceBoundsAndCleanup` (needs ffmpeg) and, on PostgreSQL, `TestNativeVersionedUpgradeRunner` (migration gap).
+
+### Depends on / blocks
+
+- Depends on T047 (in the base). Item 3 needs T037, T040, T044, T045, T048 and T050.
+- T052 uses the policy helpers in `connect_policy.go`. Their signatures have not changed since `f3d9a8f0`.
+
+### Merge notes
+
+`docs/connect-2.0/evidence/T051_MERGE_NOTES.md`. This report is not tracked by git: copy it if you move to another computer.

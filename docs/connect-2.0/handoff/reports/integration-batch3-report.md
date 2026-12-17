@@ -142,7 +142,25 @@ Three existing tests changed because the rules changed: `TestMeetingJoinReusesRu
 
 ### Tests
 
-@@TESTS@@
+Go ran in Docker `golang:1.26` on a `git archive` snapshot of the commit, through `heavy.sh batch3`.
+
+| Commit | Command | Result |
+|---|---|---|
+| `ba78c8aa` (HEAD) | `go vet ./...` | clean |
+| `ba78c8aa` | `go test -v -run` on SQLite, without `-short`: all `TestMeeting*`, `TestCall*`, `TestHuddle*`, `TestVoice*`, `TestMissed*`, `TestGuest*`, `TestMigration*`, event and frame registries, the new tests, `TestRevocationMatrixGuest` | 159 pass, 0 fail, 3 skip (PostgreSQL only: `TestMigration89DownUp`, `TestMigration90And91DownUp`, `TestMeetingGuestModelsMatchMigration89`) |
+| `ba78c8aa` | `go test ./migrations/` (includes `TestEveryNotValidConstraintIsRegisteredOnline`) | pass |
+| `ba78c8aa` | Web: `npx tsc --noEmit -p .`; vitest for `IncomingCallHost`, `MeetingScheduler`, `meetingLobby`, `meetings` | clean; 61 pass |
+| `ba78c8aa` | Mobile: `npx tsc --noEmit`; vitest for `IncomingCall`, `MeetingsSection`, `meetingLobby`, `meetings`, `MeetingPrejoinSheet` | clean; 43 pass |
+| `2c9644fd` (before the review fixes) | SQLite, without `-short`, including the full `TestRevocationMatrix` | 170 pass, 0 fail, no `UNEXPECTED` cell |
+
+PostgreSQL has **not** run since `b5b48c8`, so neither the batch 2 merge nor the review fixes have been tested on it.
+
+Still to run, on the final numbering:
+- `go test -short ./...` (the known ffmpeg test `TestIntelligenceVoiceBoundsAndCleanup` fails without ffmpeg).
+- `TestRevocationMatrix` without `-short` on SQLite and PostgreSQL 18.
+- The set above on PostgreSQL 18, which includes the down/up tests.
+- `TestNativeVersionedUpgradeRunner` on PostgreSQL. It needs gapless migration numbers, so run it after T033 and batch 4 are merged.
+- The full web and mobile vitest suites.
 
 ### Depends on / blocks
 

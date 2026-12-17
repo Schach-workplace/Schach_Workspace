@@ -132,3 +132,56 @@ All heavy runs went through `D:/Schach_C2/bin/heavy.sh t043`. Go ran in `golang:
 - A stage in an announcement channel has no audience, because the T020 rule keeps calls there for owners and moderators. Allowing listeners there is a product decision.
 - The web and mobile screens were tested with component tests only, not looked at in a browser or on a device.
 - The cap ceiling of 1,000 is a setting, not a tested size. Joins are taken one after the other under the room lock, about 45 ms each on this machine, so 1,000 people joining at once would wait for most of a minute.
+
+## SAFE POINT 2026-12-17
+
+The review's findings (4 important, 4 minor) are fixed in code and pass on SQLite. Fix round 1 has not run on PostgreSQL yet, and no full suite or matrix has run since b4c92790.
+
+### Done
+
+| Finding | Test |
+| --- | --- |
+| I1: a lapsed seat cannot connect | `TestStageLapsedSeatCannotConnect`, `TestStageLapsedSeatCanBeTakenAgain` |
+| I2: reconnecting does not postpone the 10 s cutoff | `TestStageDemotionDeadlineSurvivesReconnects` |
+| I3: a registration follows its person into the channel | `TestWebinarRegistrationSurvivesJoiningTheChannel` |
+| I4: bounded joins, quick busy answer, client retry | `TestCallJoinGate`, `TestStageBusyAnswersQuickly`, `huddles.cases.ts`; the PostgreSQL test is under "Not done" |
+| I4: audience ceiling is a size that was run (39) | `TestStageAudienceCeilingMatchesClients` |
+| Two tabs do not evict each other | `TestStageRejoinDoesNotEvictAnotherTab`, `StagePanel.test.tsx`, mobile `Calls.test.tsx` |
+| Audience over the limit is shown; a returning speaker respects the limit | `TestStageAudienceOverTheLimitIsShown`, `TestStageReturningSpeakerRespectsTheLimit` |
+| Moderators page and search listeners | `TestStageListenerSearchAndPages`, `StagePanel.test.tsx`, mobile `Calls.test.tsx` |
+| A stale card no longer says "Update the app" | `huddles.cases.ts` |
+
+### Not done
+
+1. **Run fix round 1 on PostgreSQL.** `TestStageJoinStormLeavesConnectionsForOthers` in `call_stage_review_test.go` is skipped on SQLite and has never run. It is the proof for I4: one room's joins must not block an unrelated request. Run the T043 tests and the migration tests with `TEST_DATABASE_URL`.
+2. **Run the revocation matrix again** on SQLite and PostgreSQL, not short. Since the last pass, the listener search was added to the `stage_host` and `cross_tenant` probes, and the gate and the registration deletes were added to the join and leave paths.
+3. **Show that the Go review tests fail on the old code.** The reviewer asked for this. Copy `call_stage_review_test.go` onto b4c92790 and set `stageClock` to `role_changed_at`. The tests for I1 to I4 should fail there.
+4. **Run the new load scenario and then raise the ceiling.** `backend/cmd/loadtest/stage.go` now starts, connects and reports as a real client does, but only its unit tests have run. `T043_stage_local.sh` next to this report starts PostgreSQL, LiveKit, the server and 201 listeners in Docker. Its paths were changed for a new computer and not run since; the LiveKit server image must be present. If it passes, set `maxStageAudienceCap` in `call_stage.go` and `STAGE_MAX_AUDIENCE` in `shared/communication/stage.ts` to the number of seats it had, and replace the files in `docs/connect-2.0/evidence/T043_local/`. Until then a stage holds 39 listeners.
+5. **Update the evidence.** The results in `docs/connect-2.0/evidence/T043_STAGE_WEBINAR.md` are for b4c92790.
+6. **Second review** of fix round 1. Nobody has read it yet.
+7. **Look at the screens** in a browser and on a phone. They have component tests only.
+8. **Pending lab** items: listed in the evidence document. All of them need real media.
+
+### Tests
+
+| Run | Commit | Result |
+| --- | --- | --- |
+| `go vet ./...` | 4f3c9a8a plus formatting of `call_stage.go` (the code of the safe-point commit) | clean |
+| `go test ./cmd/loadtest` | same | pass |
+| T043, call, membership and migration tests, SQLite, not short | same | 119 passed, 0 failed. Skipped because they need PostgreSQL or a real LiveKit: the join storm test and three older ones |
+| Web `tsc` and 6 touched test files | 4f3c9a8a | clean; 54 of 55 passed. `Huddle.test.tsx` "re-reads the roster while the room is occupied" failed in that run and passed alone (7 of 7). It depends on timing, and the machine was busy |
+| Mobile `tsc` and 4 touched test files | 4f3c9a8a | clean; 71 passed |
+| Full Go `-short`, matrix on both databases, full web and mobile suites | **b4c92790, before fix round 1** | passed, except the known ffmpeg test and the expected gap below migration 99 |
+
+Still to run on the final commit: full Go `-short`; the matrix on SQLite and PostgreSQL; the T043 and migration tests on PostgreSQL; full web and mobile vitest.
+
+### Depends on / blocks
+
+- **T039 (`c2/t039`):** must be merged with or before T043. T043 carries a copy of its permission code in `call_permission_seam.go`, which is deleted then.
+- **T037 (guests), T033 (device handoff), T044 (recording):** each must use T043's source check or stage rules. See "Merge notes from the review".
+- **T034 (voice rooms):** already in the base. Its rollback test takes migration 99 down first.
+- Built on `c2/batch2-integrate` at 9b2e03c. Migration 99 must be renumbered at the merge.
+
+### Merge notes
+
+Both lists in this file are still valid: "Merge notes" (8 items) and "Merge notes from the review" (9 items).
