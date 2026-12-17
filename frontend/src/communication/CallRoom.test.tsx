@@ -362,3 +362,240 @@ it('offers a screen share in a video call only when the grant allows it', async 
   rerender(<CallRoom {...props} connection={connection} />);
   expect(screen.queryByRole('button', { name: 'Share screen' })).toBeNull();
 });
+
+// T033: a provider drop renews the grant on the same reservation and the
+// room reconnects with it; the call stays open and nobody is re-invited.
+it('renews the grant on the same reservation after a provider drop and reconnects with it', async () => {
+  const report = vi.fn().mockResolvedValue({});
+  const renew = vi.fn().mockResolvedValue({ ...connection, token: 'jwt-2', url: 'wss://rtc.test/2' });
+  const onClose = vi.fn();
+  render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      name="Alice"
+      userId="carol"
+      onClose={onClose}
+      endCall={vi.fn()}
+      report={report}
+      renew={renew}
+    />,
+  );
+  await screen.findByRole('status');
+  act(() => room.emit('localTrackPublished'));
+  await waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+  act(() => roomProps.onDisconnected(9)); // SIGNAL_CLOSE
+  await waitFor(() => expect(renew).toHaveBeenCalledWith('call', { deviceId: 'dev-1', reservationId: 'rsv-1', cause: 'signal_lost' }));
+  await waitFor(() => expect(roomProps.token).toBe('jwt-2'));
+  expect(roomProps.serverUrl).toBe('wss://rtc.test/2');
+  expect(roomProps.connect).toBe(true);
+  expect(screen.getByRole('status').textContent).toBe('Reconnecting…');
+  act(() => roomProps.onConnected());
+  act(() => room.emit('localTrackPublished'));
+  await waitFor(() => expect(report).toHaveBeenCalledTimes(3));
+  expect(report.mock.calls.map(([, body]) => `${body.seq}:${body.event}:${body.reservationId}`)).toEqual([
+    '1:media_active:rsv-1',
+    '2:reconnecting:rsv-1',
+    '3:media_active:rsv-1',
+  ]);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('ends quietly when the call moved to another device', async () => {
+  const report = vi.fn().mockResolvedValue({});
+  const renew = vi.fn().mockRejectedValue(new ApiError('This call moved to another of your devices.', 410, 'handed_off'));
+  const onClose = vi.fn();
+  render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      name="Alice"
+      userId="carol"
+      onClose={onClose}
+      endCall={vi.fn()}
+      report={report}
+      renew={renew}
+    />,
+  );
+  await screen.findByRole('status');
+  act(() => roomProps.onDisconnected(4)); // PARTICIPANT_REMOVED
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('This call moved to your other device.'));
+  expect(renew).toHaveBeenCalledWith('call', expect.objectContaining({ cause: 'removed' }));
+  expect(roomProps.connect).toBe(false);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: /End call/ })).toBeNull();
+  act(() => roomProps.onDisconnected(1));
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(onClose).toHaveBeenCalled();
+  await act(async () => {});
+  expect(report.mock.calls.filter(([, body]) => body.event === 'left')).toHaveLength(0);
+});
+
+it('leaves when the renewal is refused for good, and on a local disconnect without renewing', async () => {
+  const renew = vi.fn().mockRejectedValue(new ApiError('This device was away too long.', 410, 'reconnect_expired'));
+  const onClose = vi.fn();
+  const onDisconnected = vi.fn();
+  const props = {
+    connection: { ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } },
+    name: 'Alice',
+    userId: 'carol',
+    onClose,
+    onDisconnected,
+    endCall: vi.fn(),
+    report: vi.fn().mockResolvedValue({}),
+    renew,
+  };
+  const { unmount } = render(<CallRoom {...props} />);
+  await screen.findByRole('status');
+  act(() => roomProps.onDisconnected(15)); // MEDIA_FAILURE
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(onDisconnected).toHaveBeenCalled();
+  expect(renew).toHaveBeenCalledTimes(1);
+  unmount();
+  renew.mockClear();
+  onClose.mockClear();
+  render(<CallRoom {...props} />);
+  await screen.findByRole('status');
+  act(() => roomProps.onDisconnected(1)); // CLIENT_INITIATED
+  expect(onClose).toHaveBeenCalled();
+  expect(renew).not.toHaveBeenCalled();
+});
+
+// T033 fix 1: the server tells the person's own sockets that the call moved
+// (realtime call_moved); the old device ends quietly at once, without
+// waiting for the provider removal or a renewal answer.
+it('ends quietly at once on a call_moved frame for another device under a newer epoch', async () => {
+  const listeners = new Set<(m: { callId: string; deviceId: string; deviceEpoch: number }) => void>();
+  let unsubscribed = 0;
+  const moved = (listener: (m: { callId: string; deviceId: string; deviceEpoch: number }) => void) => {
+    listeners.add(listener);
+    return () => {
+      unsubscribed++;
+      listeners.delete(listener);
+    };
+  };
+  const emit = (m: { callId: string; deviceId: string; deviceEpoch: number }) => {
+    for (const l of [...listeners]) l(m);
+  };
+  const renew = vi.fn();
+  const report = vi.fn().mockResolvedValue({});
+  const onClose = vi.fn();
+  const { unmount } = render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1', deviceEpoch: 2 } }}
+      name="Alice"
+      userId="carol"
+      onClose={onClose}
+      endCall={vi.fn()}
+      report={report}
+      renew={renew}
+      moved={moved}
+    />,
+  );
+  await screen.findByRole('status');
+  // Other calls, this device itself and older epochs change nothing.
+  act(() => emit({ callId: 'other', deviceId: 'dev-2', deviceEpoch: 3 }));
+  act(() => emit({ callId: 'call', deviceId: 'dev-1', deviceEpoch: 3 }));
+  act(() => emit({ callId: 'call', deviceId: 'dev-2', deviceEpoch: 2 }));
+  expect(roomProps.connect).toBe(true);
+  act(() => emit({ callId: 'call', deviceId: 'dev-2', deviceEpoch: 3 }));
+  expect(screen.getByRole('status').textContent).toBe('This call moved to your other device.');
+  expect(roomProps.connect).toBe(false);
+  expect(renew).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  act(() => roomProps.onDisconnected(4));
+  expect(renew).not.toHaveBeenCalled();
+  unmount();
+  expect(unsubscribed).toBeGreaterThan(0);
+  await act(async () => {});
+  expect(report.mock.calls.filter(([, body]) => body.event === 'left')).toHaveLength(0);
+});
+
+// Batch 2b (T033 with T032/T034): a renewed grant is a fresh connection, and
+// LiveKitRoom applies `audio`/`video` to it. It sends what the person was
+// sending, and the room never reconnects with the replaced grant meanwhile.
+it('keeps a muted microphone muted and a running camera on across a renewal', async () => {
+  const report = vi.fn().mockResolvedValue({});
+  let grant: (value: unknown) => void = () => {};
+  const renew = vi.fn(() => new Promise((resolve) => (grant = resolve)));
+  const me = { isLocal: true };
+  render(
+    <CallRoom
+      connection={{ ...connection, call: { ...call, kind: 'video' }, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      name="Alice"
+      userId="carol"
+      onClose={vi.fn()}
+      endCall={vi.fn()}
+      report={report}
+      renew={renew as never}
+    />,
+  );
+  await screen.findByRole('status');
+  expect([roomProps.audio, roomProps.video]).toEqual([true, false]);
+  act(() => room.emit('localTrackPublished', { source: 'microphone' }, me));
+  act(() => room.emit('localTrackPublished', { source: 'camera' }, me));
+  act(() => room.emit('trackMuted', { source: 'microphone' }, me));
+  act(() => roomProps.onDisconnected(9)); // SIGNAL_CLOSE
+  // Until the renewal answers, the room stays disconnected: no render may
+  // reconnect it with the old grant, and its late events are not new drops.
+  expect(roomProps.connect).toBe(false);
+  await waitFor(() => expect(renew).toHaveBeenCalledTimes(1));
+  act(() => roomProps.onDisconnected(1));
+  act(() => roomProps.onError(new Error('late')));
+  expect(roomProps.connect).toBe(false);
+  expect(screen.queryByRole('alert')).toBeNull();
+  await act(async () => grant({ ...connection, token: 'jwt-2', url: 'wss://rtc.test/2' }));
+  expect([roomProps.token, roomProps.connect, roomProps.audio, roomProps.video]).toEqual(['jwt-2', true, false, true]);
+  // The renewed connection fails too: same drop, disconnected until the next grant.
+  act(() => roomProps.onError(new Error('join failed')));
+  expect(roomProps.connect).toBe(false);
+  expect(screen.queryByRole('alert')).toBeNull();
+  await waitFor(() => expect(renew).toHaveBeenCalledTimes(2), { timeout: 3000 });
+});
+
+// A renewed connection publishes the microphone before it reports connected.
+// A device that cannot be opened is not a failed join: the transport is fine.
+it('keeps the renewed connection when only the microphone or camera fails on it', async () => {
+  const renew = vi.fn().mockResolvedValue({ ...connection, token: 'jwt-2', url: 'wss://rtc.test/2' });
+  render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      name="Alice"
+      userId="carol"
+      onClose={vi.fn()}
+      endCall={vi.fn()}
+      report={vi.fn().mockResolvedValue({})}
+      renew={renew as never}
+    />,
+  );
+  await screen.findByRole('status');
+  act(() => room.emit('localTrackPublished', { source: 'microphone' }, { isLocal: true }));
+  act(() => roomProps.onDisconnected(9)); // SIGNAL_CLOSE
+  await waitFor(() => expect(roomProps.token).toBe('jwt-2'), { timeout: 3000 });
+  act(() => roomProps.onError(Object.assign(new Error('Could not start audio source'), { name: 'NotReadableError' })));
+  expect(roomProps.connect).toBe(true);
+  expect(renew).toHaveBeenCalledTimes(1);
+  act(() => roomProps.onConnected());
+  expect(roomProps.connect).toBe(true);
+  expect(renew).toHaveBeenCalledTimes(1);
+});
+
+it('does not open the microphone by itself when push-to-talk is on during a renewal (T034)', async () => {
+  const renew = vi.fn().mockResolvedValue({ ...connection, token: 'jwt-2', url: 'wss://rtc.test/2' });
+  render(
+    <CallRoom
+      connection={{ ...connection, call: { ...call, mode: 'huddle' }, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      name="Room"
+      userId="carol"
+      onClose={vi.fn()}
+      endCall={vi.fn()}
+      report={vi.fn().mockResolvedValue({})}
+      renew={renew}
+    />,
+  );
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Push to talk/ }));
+  // Talking at the moment of the drop.
+  act(() => room.emit('trackUnmuted', { source: 'microphone' }, { isLocal: true }));
+  act(() => roomProps.onDisconnected(9));
+  await waitFor(() => expect(roomProps.token).toBe('jwt-2'));
+  expect(roomProps.audio).toBe(false);
+});

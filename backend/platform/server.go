@@ -264,6 +264,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectRoomTab{}, &CommunicationActionItemTask{}); err != nil {
 		return err
 	}
+	// T033: renewal and handoff measurements (migration 88).
+	if err := db.AutoMigrate(&CommunicationCallTransition{}); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
