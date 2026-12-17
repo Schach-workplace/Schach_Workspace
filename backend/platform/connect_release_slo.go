@@ -533,7 +533,11 @@ func (th releaseThresholds) releaseSeverity(severity string, users, companies, w
 	if users < th.MinUsers {
 		return releaseNotice
 	}
-	if severity == releaseCritical && companies < min(th.MinCompanies, withTraffic) {
+	// A critical finding engages the kill switch for every company, so it
+	// needs MinCompanies companies even while fewer have v2 traffic (product
+	// owner, 2026-12-17): accounts of one company, or one company's flaky
+	// networks, only freeze the rollout and never halt it for everyone.
+	if severity == releaseCritical && companies < th.MinCompanies {
 		return releaseWarning
 	}
 	return severity
@@ -570,7 +574,7 @@ func evaluateReleaseSLO(th releaseThresholds, snap releaseSnapshot, halt bool) r
 			switch {
 			case r.Critical > 0 && float64(rooms) >= r.Critical:
 				severity, limit = releaseCritical, r.Critical
-				if len(companies) < min(th.MinCompanies, snap.Cohort) {
+				if len(companies) < th.MinCompanies {
 					severity = releaseWarning
 				}
 			case r.Warn > 0 && float64(rooms) >= r.Warn:

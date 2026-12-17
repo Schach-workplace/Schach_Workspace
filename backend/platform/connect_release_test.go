@@ -479,7 +479,7 @@ func TestReleaseSLOEvaluationSynthetic(t *testing.T) {
 		{"one person", "api_error_rate", releaseNotice, fail("api", 900, 1, 1)},
 		{"two people", "api_error_rate", releaseNotice, fail("api", 900, 2, 2)},
 		{"one company of several", "api_error_rate", releaseWarning, fail("api", 900, 9, 1)},
-		{"the only company with traffic", "api_error_rate", releaseCritical, onlyCompany(fail("api", 900, 9, 1), "api")},
+		{"the only company with traffic", "api_error_rate", releaseWarning, onlyCompany(fail("api", 900, 9, 1), "api")},
 		{"send p95 at the limit", "", releaseHealthy, slow("send", 50, 0, 9)},
 		{"send p95", "send_commit_p95_ms", releaseWarning, slow("send", 51, 0, 9)},
 		{"send p99", "send_commit_p99_ms", releaseWarning, slow("send", 20, 11, 9)},
@@ -495,6 +495,10 @@ func TestReleaseSLOEvaluationSynthetic(t *testing.T) {
 		{"delivery late", "outbox_delayed_rooms", releaseWarning, stuck(45, "a", "a", "b")},
 		{"delivery stuck in one company", "outbox_stuck_rooms", releaseWarning, stuck(400, "a", "a", "a", "a", "a")},
 		{"delivery stuck", "outbox_stuck_rooms", releaseCritical, stuck(400, "a", "a", "a", "a", "b")},
+		{"delivery stuck, one company in the cohort", "outbox_stuck_rooms", releaseWarning, func(s *releaseSnapshot) {
+			s.Cohort = 1
+			stuck(400, "a", "a", "a", "a", "a")(s)
+		}},
 		{"outbox unreadable", "outbox_stuck_rooms", releaseInsufficient, func(s *releaseSnapshot) { s.StuckKnown = false }},
 		{"no calls", "call_setup_success", releaseInsufficient, func(s *releaseSnapshot) { delete(s.Tracks["v2"], "call_setup") }},
 	} {
@@ -605,7 +609,7 @@ func TestReleaseEvidenceCountsAndWindows(t *testing.T) {
 
 func TestReleaseGuardAutoHaltsAndFreezes(t *testing.T) {
 	f := newReleaseFix(t)
-	f.mustAllow(t)
+	f.mustAllowBoth(t)
 	now := time.Now()
 	tick := func(want string) {
 		t.Helper()
@@ -628,10 +632,19 @@ func TestReleaseGuardAutoHaltsAndFreezes(t *testing.T) {
 	if st, _, _ := req(t, f.s, "POST", releaseRoot+"/kill-switch", map[string]any{"engaged": true, "reason": "INC-9 by hand"}, f.opC); st != 200 {
 		t.Fatal(st)
 	}
-	f.s.release.mu.Lock()
-	f.s.release.cohort[f.cid] = true // traffic another replica served before the switch
-	f.s.release.mu.Unlock()
-	f.feed(now, f.cid, "POST /api/companies/{cid}/calls/{call}/token", "", 503, 0, 60, 4)
+	// Traffic another replica served before the switch (each tick refreshes
+	// the labels, and the engaged switch empties the cohort).
+	served := func() {
+		f.s.release.mu.Lock()
+		f.s.release.cohort[f.cid], f.s.release.cohort[f.otherCID] = true, true
+		f.s.release.mu.Unlock()
+	}
+	// One company alone only keeps the freeze; the second makes it critical.
+	served()
+	f.feed(now, f.cid, "POST /api/companies/{cid}/calls/{call}/token", "", 503, 0, 40, 3)
+	tick(releaseWarning)
+	served()
+	f.feed(now, f.otherCID, "POST /api/companies/{cid}/calls/{call}/token", "", 503, 0, 20, 1)
 	tick(releaseCritical)
 	state = f.state(t)
 	if reasons := fmt.Sprint(state["killReasons"]); state["killed"] != true || !strings.Contains(reasons, "call_setup_success") || !strings.Contains(reasons, "INC-9") {
@@ -674,29 +687,45 @@ func TestReleaseGuardAutoHaltsAndFreezes(t *testing.T) {
 // that would come back are still the ones it is judged for.
 func TestReleaseStuckDeliveryBlocksTheRelease(t *testing.T) {
 	f := newReleaseFix(t)
-	f.mustAllow(t)
+	f.mustAllowBoth(t)
 	var members []Membership
-	if e := f.s.db.Where("company_id=?", f.cid).Find(&members).Error; e != nil {
+	if e := f.s.db.Where("active=?", true).Find(&members).Error; e != nil {
 		t.Fatal(e)
 	}
-	ids := []string{}
+	people := map[string][]string{}
 	for _, m := range members {
-		ids = append(ids, m.UserID)
+		people[m.CompanyID] = append(people[m.CompanyID], m.UserID)
 	}
-	for i := 0; i < 5; i++ {
-		room := newConversation(t, f.s, f.opC, f.cid, ids, "group")
-		if st, _, w := req(t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+room+"/messages", map[string]any{"clientMessageId": fmt.Sprintf("stuck-%d", i), "body": "Waiting"}, f.memberC); st != 200 {
-			t.Fatal(st, w.Body.String())
+	wait := func(cid string, from, to int, who *http.Cookie) {
+		t.Helper()
+		for i := from; i < to; i++ {
+			room := newConversation(t, f.s, f.opC, cid, people[cid], "group")
+			if st, _, w := req(t, f.s, "POST", "/api/companies/"+cid+"/conversations/"+room+"/messages", map[string]any{"clientMessageId": fmt.Sprintf("stuck-%s-%d", cid, i), "body": "Waiting"}, who); st != 200 {
+				t.Fatal(st, w.Body.String())
+			}
 		}
 	}
-	old := time.Now().UTC().Add(-10 * time.Minute).Format(time.RFC3339Nano)
-	if e := f.s.db.Exec("UPDATE communication_events SET created_at=?", old).Error; e != nil {
-		t.Fatal(e)
+	strand := func(atLeast int64) {
+		t.Helper()
+		old := time.Now().UTC().Add(-10 * time.Minute).Format(time.RFC3339Nano)
+		if e := f.s.db.Exec("UPDATE communication_events SET created_at=?", old).Error; e != nil {
+			t.Fatal(e)
+		}
+		stuck := f.s.db.Exec("UPDATE communication_outboxes SET delivered=?", false)
+		if stuck.Error != nil || stuck.RowsAffected < atLeast {
+			t.Fatal(stuck.Error, stuck.RowsAffected)
+		}
 	}
-	stuck := f.s.db.Exec("UPDATE communication_outboxes SET delivered=?", false)
-	if stuck.Error != nil || stuck.RowsAffected < 5 {
-		t.Fatal(stuck.Error, stuck.RowsAffected)
+	// Stuck rooms of one company alone only freeze the rollout.
+	wait(f.cid, 0, 5, f.memberC)
+	strand(5)
+	f.evaluate(t)
+	if s := f.state(t); s["killed"] != false || s["expansionFrozen"] != true || !strings.Contains(fmt.Sprint(s["freezeReasons"]), "outbox_stuck_rooms") {
+		t.Fatalf("one company with stuck delivery: killed=%v frozen=%v halt=%v", s["killed"], s["expansionFrozen"], s["halt"])
 	}
+	// A second cohort company with stuck rooms makes it critical.
+	wait(f.otherCID, 0, 1, f.eveC)
+	strand(6)
 	f.evaluate(t)
 	if s := f.state(t); s["killed"] != true || !strings.Contains(fmt.Sprint(s["killReasons"]), "outbox_stuck_rooms") {
 		t.Fatalf("stuck delivery ignored: %v", s["halt"])

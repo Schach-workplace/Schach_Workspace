@@ -30,6 +30,23 @@ func (f *releaseFix) mustAllow(t *testing.T) {
 	}
 }
 
+// mustAllowBoth puts both companies into the cohort: a halt needs findings
+// from at least two of them. The second one is admitted on healthy evidence,
+// which is then cleared so the test starts from an empty window.
+func (f *releaseFix) mustAllowBoth(t *testing.T) {
+	t.Helper()
+	f.mustAllow(t)
+	f.feedHealthy(time.Now())
+	if st, b := f.allow(t, f.otherCID, "allow"); st != 200 {
+		t.Fatalf("allow other %d %v", st, b)
+	}
+	for _, table := range []string{"connect_release_samples", "connect_release_failures"} {
+		if e := f.s.db.Exec("DELETE FROM " + table).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+}
+
 // breakCalls makes every call start of a company answer a real 500.
 func (f *releaseFix) breakCalls(t *testing.T) func() {
 	t.Helper()
@@ -151,29 +168,39 @@ func TestReleaseOnePersonCannotHalt(t *testing.T) {
 func TestReleaseCohortFailureIsNotDiluted(t *testing.T) {
 	f := newReleaseFix(t)
 	roomA, roomB := f.rooms(t)
-	f.mustAllow(t)
+	// A third company outside the cohort carries the healthy traffic.
+	st, third, w := req(t, f.s, "POST", "/api/companies", map[string]any{"name": "Tenant C", "slug": "tenant-c", "timezone": "UTC", "color": "#10B981"}, f.opC)
+	if st != 200 {
+		t.Fatal(st, w.Body.String())
+	}
+	cidC := third["id"].(string)
+	fox := addPerson(t, f.s, f.opC, cidC, "fox@example.com", "member")
+	roomC := newConversation(t, f.s, f.opC, cidC, []string{fox}, "group")
+	f.mustAllowBoth(t)
 	// Each person's first start creates a call; the rest are retries.
-	f.startCalls(t, f.otherCID, roomB, f.eveC, 1300, 200)
+	f.startCalls(t, cidC, roomC, f.opC, 1300, 200)
 	restore := f.breakCalls(t)
 	for _, who := range []*http.Cookie{f.opC, f.adminC, f.memberC} {
 		f.startCalls(t, f.cid, roomA, who, 20, 500)
 	}
+	f.startCalls(t, f.otherCID, roomB, f.eveC, 20, 500)
 	restore()
 	f.evaluate(t)
 	if s := f.state(t); s["killed"] != true {
-		t.Fatalf("60 of 60 cohort call starts failed and nothing happened: %v", s["halt"])
+		t.Fatalf("80 of 80 cohort call starts failed and nothing happened: %v", s["halt"])
 	}
 }
 
 // I5: the evidence is shared and outlives the process that saw it.
 func TestReleaseEvidenceIsSharedAndSurvivesRestart(t *testing.T) {
 	f := newReleaseFix(t)
-	room, _ := f.rooms(t)
-	f.mustAllow(t)
+	room, roomB := f.rooms(t)
+	f.mustAllowBoth(t)
 	restore := f.breakCalls(t)
 	for _, who := range []*http.Cookie{f.opC, f.adminC, f.memberC} {
 		f.startCalls(t, f.cid, room, who, 20, 500)
 	}
+	f.startCalls(t, f.otherCID, roomB, f.eveC, 20, 500)
 	restore()
 	f.evaluate(t)
 	if s := f.state(t); s["killed"] != true {
@@ -229,5 +256,26 @@ func TestReleaseSecondIncidentIsNotLost(t *testing.T) {
 	last := releaseAudits(t, f.s)
 	if d := last[len(last)-1].Detail; !strings.Contains(d, "INC-1") || !strings.Contains(d, "INC-2") {
 		t.Fatalf("the release does not name what it lifted: %s", d)
+	}
+}
+
+// One company alone, however badly it fails, only freezes the rollout: the
+// kill switch needs findings from at least two companies (2026-12-17).
+func TestReleaseOneCompanyOnlyFreezes(t *testing.T) {
+	f := newReleaseFix(t)
+	room, _ := f.rooms(t)
+	f.mustAllow(t)
+	restore := f.breakCalls(t)
+	for _, who := range []*http.Cookie{f.opC, f.adminC, f.memberC} {
+		f.startCalls(t, f.cid, room, who, 20, 500)
+	}
+	restore()
+	f.evaluate(t)
+	s := f.state(t)
+	if s["killed"] != false || s["expansionFrozen"] != true || !strings.Contains(fmt.Sprint(s["freezeReasons"]), "call_setup_success") {
+		t.Fatalf("one company: killed=%v frozen=%v reasons=%v halt=%v", s["killed"], s["expansionFrozen"], s["freezeReasons"], s["halt"])
+	}
+	if !strings.Contains(fmt.Sprint(s["halt"]), releaseWarning) {
+		t.Fatalf("not a warning: %v", s["halt"])
 	}
 }
