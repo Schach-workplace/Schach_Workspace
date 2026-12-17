@@ -58,6 +58,13 @@ func (f *guestFixture) entryOf(user string) ConnectMeetingLobbyEntry {
 	return e
 }
 
+func (f *guestFixture) entryOfOccurrence(occurrence, user string) ConnectMeetingLobbyEntry {
+	f.t.Helper()
+	var e ConnectMeetingLobbyEntry
+	f.s.db.Where("occurrence_id=? AND user_id=?", occurrence, user).Limit(1).Find(&e)
+	return e
+}
+
 func (f *guestFixture) setLobby(body map[string]any) map[string]any {
 	f.t.Helper()
 	body["occurrenceId"] = f.occurrence

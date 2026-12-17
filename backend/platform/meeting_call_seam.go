@@ -160,7 +160,11 @@ func takeRunningCall(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o Conn
 		}
 		return roomCallBusyError()
 	}
-	return nil
+	// The people admitted to the previous occurrence who are in the call
+	// come along (product owner, 2026-12-17), so moving the call cuts nobody.
+	// The same rules as adopting an ordinary call apply, except that the host
+	// who moves it need not be in it.
+	return admitCallPeopleFor(tx, a, m, o, running, now, false)
 }
 
 // admitCallPeople admits everyone in an ordinary running call to the
@@ -173,6 +177,13 @@ func takeRunningCall(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o Conn
 // the call runtime's wall clock. The caller of startMeetingCall holds the
 // room, meeting and occurrence locks and has been admitted.
 func admitCallPeople(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, call CommunicationCall, now time.Time) error {
+	return admitCallPeopleFor(tx, a, m, o, call, now, true)
+}
+
+// admitCallPeopleFor is admitCallPeople; callerInCall says whether the caller
+// must be in the call (adopting an ordinary call) or not (a host moving the
+// call of an earlier occurrence).
+func admitCallPeopleFor(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, call CommunicationCall, now time.Time, callerInCall bool) error {
 	var rows []CommunicationCallParticipant
 	if e := tx.Where("call_id=?", call.ID).Order("user_id").Find(&rows).Error; e != nil {
 		return e
@@ -189,7 +200,7 @@ func admitCallPeople(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o Conn
 		}
 		people = append(people, p.UserID)
 	}
-	if !inCall {
+	if callerInCall && !inCall {
 		return roomCallBusyError()
 	}
 	l, e := loadMeetingLobby(tx, m, o)
