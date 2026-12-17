@@ -47,8 +47,8 @@ Room admins (room owner/moderator) and company owners/admins who are not the hos
 
 - **Transfer host** (per occurrence) moves `host_id` to a room member; the former host becomes a participant.
 - **Claim host** when the host is unavailable: a co-host, a room admin, or a company owner/admin takes over, with an audit row `connect_meeting_host_claimed` (`reason: host_unavailable|host_away`). The claimer must not be removed and, while the call runs, must be connected to it; `canClaimHost` follows the same function (`meetingClaim`).
-- **Away host** (confirmed by the product owner on 2026-12-17: after 2 minutes out of the running call, a co-host or an admin who is in the call may take over, audited, and the old host returns as a normal participant; constant `meetingClaimFromAwayHost`, on): a host who has not been connected to the running call for 2 minutes (counted from the call's start when they never joined) can be replaced. A co-host in the call goes first (`409 cohost_present` for an admin while one is connected), then a room or company admin in the call. The old host comes back as an ordinary participant, and is muted if the audio lock is on. Guest access does not depend on the host's connection.
-- **Organizer transfer / takeover** (`POST /api/companies/{cid}/meetings/{mid}/organizer`) closes the T036 gap "organizer leaves the company or the room and nobody can manage the meeting": the organizer may hand the meeting over; when the organizer is unavailable, a room admin, company owner/admin, or a co-host of an upcoming occurrence (for themselves only) takes it over. The meeting version and sequence advance (calendar clients see an update), and the audit row `connect_meeting_organizer_transferred` records `reason: transfer|takeover`. Codes `organizer_only`, `takeover_not_allowed`, `participant_ineligible`.
+- **Away host** (confirmed by the product owner on 2026-12-17: after 2 minutes out of the running call, a co-host or an admin who is in the call may take over, audited, and the old host returns as a normal participant; constant `meetingClaimFromAwayHost`, on): a host who has not been connected to the running call for 2 minutes can be replaced. The count starts no earlier than the call and the scheduled start, so nobody takes over a call that was started early (up to 15 minutes) before the meeting is due. A co-host in the call goes first (`409 cohost_present` for an admin while one is connected), then a room or company admin in the call. The old host comes back as an ordinary participant, and is muted if the audio lock is on. Guest access does not depend on the host's connection.
+- **Organizer transfer / takeover** (`POST /api/companies/{cid}/meetings/{mid}/organizer`) closes the T036 gap "organizer leaves the company or the room and nobody can manage the meeting": the organizer may hand the meeting over; when the organizer is unavailable, a room admin, company owner/admin, or a co-host of an upcoming occurrence (for themselves only) takes it over. The meeting version and sequence advance (calendar clients see an update), and the audit row `connect_meeting_organizer_transferred` records `reason: transfer|takeover`. Codes `organizer_only`, `takeover_not_allowed`, `participant_ineligible`. This route manages the series, so on purpose it does not apply `claimer_not_present` or `cohost_present`. It is no way around them: it needs an organizer who lost access (not one who is away), an explicit host of an occurrence stays, and a person removed from an occurrence is never its host or co-host, also as organizer.
 - **Guest access follows the host**: T037 refused guests when the organizer was unavailable; it now refuses them when neither the occurrence's current host nor the organizer is available (`meetingOccurrenceHostAvailable`), so a takeover restores a guest lobby.
 - **End for all** (host only) ends the call (member grants inactive, guest grants inactive, provider room deleted through the existing cleanup job), marks the occurrence `ended_at`, and refuses a restart of the call for that occurrence (`409 meeting_ended`).
 
@@ -208,6 +208,19 @@ Runs on `e9a03af`, one at a time through the machine queue, Docker `golang:1.26`
 | PostgreSQL: all 80 `*.up.sql`, `92 down`, `92 up` | 5 moderation tables, 0, 5; Encore mirror byte-identical |
 | Web: `npx tsc --noEmit -p . && npx vitest run --maxWorkers=2` | clean; 156 files, 999 tests pass |
 | Mobile: the same | clean; 133 files, 1066 tests pass |
+
+## Fix round 3
+
+| Review item | Change | Test |
+| --- | --- | --- |
+| A removed admin became host through the organizer route | `meetingRoleOf` gives a removed person no host or co-host role; `meetingCanRecord` reads the real participant row; a removed organizer is not shown as the host and is not the available host that keeps guests in | `TestMeetingRemovedOrganizerIsNotHost` (every moderation action refused, recording refused, the co-host takes over and re-admits) |
+| Early start | "away" counts from the later of the call start and the scheduled start | `TestMeetingClaimWaitsForTheScheduledStart` |
+| Organizer route skips the in-call claim rules | on purpose; stated in the code and under "Host transfer" above | |
+| Presence write counted checks | it follows elapsed time (10 s); a failed write is due again at the next check | `TestMeetingPresenceHeartbeatFollowsTheClock` |
+
+The first two tests were run against the unfixed code (`210864b`) first and failed: the removed organizer had the host role, ended the meeting for everyone (200) and kept the guests in; a co-host took the host role three minutes before the scheduled start.
+
+R3_RESULTS
 
 ## Residual risks and notes
 
