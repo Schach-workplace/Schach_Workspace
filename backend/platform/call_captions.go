@@ -229,6 +229,10 @@ type callCaptionView struct {
 }
 
 func captionView(tx *gorm.DB, session ConnectCaptionSession, viewer string, host bool) (*callCaptionView, error) {
+	session, e := withTranscriptExpiry(tx, session)
+	if e != nil {
+		return nil, e
+	}
 	view := &callCaptionView{ID: session.ID, CallID: session.CallID, ConversationID: session.ConversationID, OccurrenceID: session.OccurrenceID, State: session.State, Reason: session.Reason,
 		RequestedBy: session.RequestedBy, Language: session.Language, StartedAt: session.StartedAt, EndedAt: session.EndedAt, ExpiresAt: session.ExpiresAt, Version: session.Version, Gaps: session.Gaps,
 		RetentionDays: session.RetentionDays, CanStop: host && session.State == captionActive, MyConsent: "not_required"}

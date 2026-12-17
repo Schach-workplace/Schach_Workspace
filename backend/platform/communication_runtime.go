@@ -172,25 +172,19 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"call voip push", second, budget, func(c context.Context) error { return ignore(s.RunCallVoIPPush(c, now())) }},
 		{"attention push", second, budget, func(c context.Context) error { return ignore(s.RunAttentionPush(c, now())) }},
 		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},
+		// T051: one retention job for every kind of Connect content (messages,
+		// files, meeting chat, polls, hands and guest names, webinars,
+		// recordings, board exports, workflow runs), with holds. T039's
+		// moderation notices and T043's webinar housekeeping run with it.
 		{"communication retention", minute, budget, func(c context.Context) error {
-			// T039: moderation notices and settled provider operations too.
-			return errors.Join(ignore(s.RunMessageRetention(c)), ignore(s.pruneMeetingModeration(c, now())), ignore(s.pruneMeetingBreakouts(c, now())))
+			return errors.Join(ignore(s.RunRetention(c, now())), ignore(s.pruneMeetingModeration(c, now())), ignore(s.RunWebinarHousekeeping(c, now())), ignore(s.pruneMeetingBreakouts(c, now())))
 		}},
-		// T043: webinar registrations, questions and texts.
-		{"webinar retention", minute, budget, func(c context.Context) error { return ignore(s.RunWebinarRetention(c, now())) }},
 		{"call stats retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallStatsRetention(c, now())) }},
-		{"meeting chat retention", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingChatRetention(c)) }},
 		{"meeting hand sweep", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingHandSweep(c)) }},
 		{"call transition retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallTransitionRetention(c, now())) }},
-		// T044: recording retention (90 days) runs with the media cleanup.
-		// T051 MARKER: this retention job moves into T051's retention registry
-		// (RunRecordingRetention as one registered policy); not built here.
-		{"communication media cleanup", minute, budget, func(c context.Context) error {
-			_, media := s.RunMediaCleanup(c)
-			_, recordings := s.RunRecordingRetention(c, now())
-			_, transcripts := s.RunCaptionRetention(c, now())
-			return errors.Join(media, recordings, transcripts)
-		}},
+		// T044 recordings and T045 transcripts expire through the T051 retention
+		// job (90 days at most, audited holds keep them).
+		{"communication media cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunMediaCleanup(c)) }},
 		// T044: recorder start and stop, storage of finished outputs (large
 		// files, so a job of its own), and the recording reconciler.
 		{"call recording control", second, 2 * minute, func(c context.Context) error { return ignore(s.RunRecordingControl(c)) }},

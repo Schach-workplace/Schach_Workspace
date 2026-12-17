@@ -598,6 +598,52 @@ func recordingStageListener(tx *gorm.DB, companyID, callID, userID string) (bool
 	return changing == 0, nil
 }
 
+// recordingExpiry is when a ready recording stops being playable: ready_at
+// plus the room's CURRENT recording retention (T051 policy, read at check
+// time so a later change applies both ways), never later than the stamp
+// written when it became ready (the deployment ceiling). The T051 retention
+// job expires it by the same rule unless a hold keeps it; a hold keeps the
+// bytes but grants no playback.
+func recordingExpiry(tx *gorm.DB, rec ConnectCallRecording) (*time.Time, error) {
+	return recordingClassExpiry(tx, rec.CompanyID, rec.ConversationID, rec.ReadyAt, rec.ExpiresAt)
+}
+
+// recordingClassExpiry is when content of the recordings class (recordings,
+// T045 transcripts) that started its retention at start stops being
+// readable: start plus the room's CURRENT recording retention (T051 policy),
+// never later than stamp (the deployment ceiling written at start).
+func recordingClassExpiry(tx *gorm.DB, companyID, conversationID string, start, stamp *time.Time) (*time.Time, error) {
+	if start == nil || stamp == nil {
+		return stamp, nil
+	}
+	company, e := companyPolicy(tx, companyID)
+	if e != nil {
+		return nil, e
+	}
+	room, e := roomPolicy(tx, companyID, conversationID)
+	if e != nil {
+		return nil, e
+	}
+	days := room.RecordingRetentionDays
+	if days == nil {
+		days = company.RecordingRetentionDays
+	}
+	if days == nil {
+		return stamp, nil
+	}
+	if at := start.UTC().AddDate(0, 0, *days); at.Before(*stamp) {
+		return &at, nil
+	}
+	return stamp, nil
+}
+
+// withRecordingExpiry replaces the stamped expiry of rec by recordingExpiry.
+func withRecordingExpiry(tx *gorm.DB, rec ConnectCallRecording) (ConnectCallRecording, error) {
+	at, e := recordingExpiry(tx, rec)
+	rec.ExpiresAt = at
+	return rec, e
+}
+
 func recordingPlayable(rec ConnectCallRecording, now time.Time) bool {
 	return rec.State == recordingReady && rec.ArtifactKey != "" && rec.ExpiresAt != nil && now.Before(*rec.ExpiresAt)
 }
@@ -643,6 +689,10 @@ type callRecordingView struct {
 // the stored recording ("" when that does not apply).
 func recordingView(tx *gorm.DB, rec ConnectCallRecording, a *conversationScope, control bool, access string, now time.Time) (*callRecordingView, error) {
 	viewer := a.UserID
+	rec, e := withRecordingExpiry(tx, rec)
+	if e != nil {
+		return nil, e
+	}
 	view := &callRecordingView{ID: rec.ID, CallID: rec.CallID, ConversationID: rec.ConversationID, State: rec.State, Reason: rec.Reason, RequestedBy: rec.RequestedBy, RequestedAt: rec.RequestedAt,
 		StartedAt: rec.StartedAt, StoppedAt: rec.StoppedAt, ReadyAt: rec.ReadyAt, ExpiresAt: rec.ExpiresAt, Version: rec.Version, PendingUserIDs: []string{},
 		Capturing: in(rec.State, recordingCaptureStates...)}
@@ -1220,6 +1270,9 @@ func (s *Server) playableRecording(r *http.Request, id string) (ConnectCallRecor
 	check := func(tx *gorm.DB, a *conversationScope) error {
 		current, via, e := readableRecording(tx, a, id)
 		if e != nil {
+			return e
+		}
+		if current, e = withRecordingExpiry(tx, current); e != nil {
 			return e
 		}
 		if !recordingPlayable(current, time.Now().UTC()) {

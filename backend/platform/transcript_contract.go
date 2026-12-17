@@ -156,6 +156,10 @@ func (transcriptStore) ForCall(tx *gorm.DB, a *conversationScope, callID string)
 	}
 	out, now := []TranscriptSnapshot{}, time.Now().UTC()
 	for _, session := range rows {
+		session, e := withTranscriptExpiry(tx, session)
+		if e != nil {
+			return nil, e
+		}
 		access, e := transcriptAccess(tx, a, session, now)
 		if e != nil {
 			return nil, e
@@ -179,6 +183,10 @@ func (transcriptStore) CanRead(tx *gorm.DB, a *conversationScope, transcriptID s
 func (transcriptStore) Current(tx *gorm.DB, companyID, transcriptID string) (TranscriptSnapshot, string, error) {
 	var session ConnectCaptionSession
 	if e := tx.Limit(1).Find(&session, "company_id=? AND id=?", companyID, transcriptID).Error; e != nil {
+		return TranscriptSnapshot{}, "", e
+	}
+	session, e := withTranscriptExpiry(tx, session)
+	if e != nil {
 		return TranscriptSnapshot{}, "", e
 	}
 	switch {
@@ -225,6 +233,18 @@ func transcriptAccess(tx *gorm.DB, a *conversationScope, session ConnectCaptionS
 	return "", nil
 }
 
+// withTranscriptExpiry replaces the stamped expiry of an ended transcript by
+// ended_at plus the room's CURRENT recording retention (T051 policy, at most
+// the stamp), so a policy change applies both ways at read time. Callers
+// read sessions through it before transcriptAccess and every view. The
+// T051 retention job (transcriptRetentionSource) deletes by the same rule
+// unless a hold keeps the transcript; a hold grants no reading.
+func withTranscriptExpiry(tx *gorm.DB, session ConnectCaptionSession) (ConnectCaptionSession, error) {
+	at, e := recordingClassExpiry(tx, session.CompanyID, session.ConversationID, session.EndedAt, session.ExpiresAt)
+	session.ExpiresAt = at
+	return session, e
+}
+
 // accessibleTranscript re-reads a transcript for a scope; any refusal is the
 // uniform not found.
 func accessibleTranscript(tx *gorm.DB, a *conversationScope, id string) (ConnectCaptionSession, string, error) {
@@ -233,6 +253,10 @@ func accessibleTranscript(tx *gorm.DB, a *conversationScope, id string) (Connect
 		return session, "", missing()
 	}
 	if e := tx.Limit(1).Find(&session, "company_id=? AND id=?", a.CompanyID, id).Error; e != nil {
+		return session, "", e
+	}
+	session, e := withTranscriptExpiry(tx, session)
+	if e != nil {
 		return session, "", e
 	}
 	access, e := transcriptAccess(tx, a, session, time.Now().UTC())

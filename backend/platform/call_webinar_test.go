@@ -101,7 +101,7 @@ func TestWebinarRegistrationIsPrivateAndGatesTheAudience(t *testing.T) {
 	if rows := list(); len(rows) != 0 {
 		t.Fatalf("a removed person is still listed: %v", rows)
 	}
-	if _, e := f.s.RunWebinarRetention(t.Context(), time.Now()); e != nil {
+	if _, e := f.s.RunWebinarHousekeeping(t.Context(), time.Now()); e != nil {
 		t.Fatal(e)
 	}
 	var rows int64
@@ -238,11 +238,11 @@ func TestWebinarRetentionAndArchive(t *testing.T) {
 	f.register(t, f.bobC, "keep me private")
 	financeOK(t, f.s, "POST", f.webinarPath()+"/questions", map[string]any{"clientKey": "q", "body": "Old question?"}, f.bobC)
 	now := time.Now().UTC()
-	if n, e := f.s.RunWebinarRetention(t.Context(), now); e != nil || n != 0 {
+	if n, e := runRetentionKinds(t, f.s, now, "webinars"); e != nil || n != 0 {
 		t.Fatalf("a current webinar was purged: %d %v", n, e)
 	}
 	later := now.AddDate(0, 0, f.s.opts.MessageRetentionDays+1)
-	if n, e := f.s.RunWebinarRetention(t.Context(), later); e != nil || n != 1 {
+	if n, e := runRetentionKinds(t, f.s, later, "webinars"); e != nil || n != 1 {
 		t.Fatalf("retention %d %v", n, e)
 	}
 	var registrations, questions int64

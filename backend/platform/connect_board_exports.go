@@ -371,7 +371,12 @@ func (s *Server) saveBoardExport(r *http.Request, snap boardExportSnapshot) (boa
 		}
 		media.State = verdict
 		if verdict == "clean" {
-			media.ExpiresAt = time.Now().UTC().AddDate(0, 0, s.opts.MediaRetentionDays).Format(time.RFC3339Nano)
+			// T051: the room's file retention (room, company, deployment).
+			expires, e := s.fileExpiry(tx, a.CompanyID, a.Conversation.ID, time.Now())
+			if e != nil {
+				return e
+			}
+			media.ExpiresAt = expires
 		}
 		update := tx.Model(&CommunicationMedia{}).Where("company_id=? AND id=? AND state=?", media.CompanyID, media.ID, "reserved").Updates(map[string]any{"state": media.State, "expires_at": media.ExpiresAt})
 		if update.Error != nil {
@@ -581,6 +586,21 @@ func (s *Server) deleteBoardExport(w http.ResponseWriter, r *http.Request) error
 		}
 		if x.CreatedBy != a.UserID && !(a.canManage() && a.canParticipate()) {
 			return denied()
+		}
+		// A legal hold keeps the export from its people too, not only from
+		// retention (review of T051). The policy lock serializes with a hold
+		// being placed.
+		if x.ID != "" {
+			if e := shareCompanyPolicy(tx, a.CompanyID); e != nil {
+				return e
+			}
+			for _, kind := range []string{"board_exports", "files"} {
+				if held, e := retentionHeld(tx, a.CompanyID, x.ConversationID, kind, x.ID); e != nil {
+					return e
+				} else if held {
+					return &apiError{409, "on_hold", "This export is on hold and cannot be deleted.", nil}
+				}
+			}
 		}
 		if e := purgeBoardExportRows(tx, []ConnectBoardExport{x}, []CommunicationMedia{m}); e != nil {
 			return e

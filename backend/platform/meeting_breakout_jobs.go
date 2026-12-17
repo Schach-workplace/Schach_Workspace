@@ -326,16 +326,21 @@ func (s *Server) breakoutOccupancy(ctx context.Context, companyID, callID string
 }
 
 // pruneMeetingBreakouts deletes old announcements and ended breakout grants,
-// a bounded batch of each per run (run with the minute retention job).
+// a bounded batch of each per run (run with the minute retention job). An
+// announcement is text the host wrote into the meeting: a T051 hold on the
+// meeting chat (or everything) of its room keeps it.
 func (s *Server) pruneMeetingBreakouts(ctx context.Context, now time.Time) (int, error) {
 	db := s.db.WithContext(ctx)
 	count := 0
+	held, heldArgs := activeHoldSQL("connect_breakout_announcements.company_id",
+		"(SELECT bs.conversation_id FROM connect_breakout_sets bs WHERE bs.id=connect_breakout_announcements.set_id)",
+		"connect_breakout_announcements.id", "", "meeting_chat")
 	for _, old := range []struct {
 		model any
 		where string
 		args  []any
 	}{
-		{&ConnectBreakoutAnnouncement{}, "created_at<?", []any{now.Add(-breakoutAnnouncementRetention)}},
+		{&ConnectBreakoutAnnouncement{}, "created_at<? AND NOT " + held, append([]any{now.Add(-breakoutAnnouncementRetention)}, heldArgs...)},
 		{&ConnectBreakoutGrant{}, "active=? AND created_at<?", []any{false, now.Add(-breakoutGrantRetention)}},
 	} {
 		var ids []string

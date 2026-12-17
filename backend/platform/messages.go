@@ -304,8 +304,16 @@ func (s *Server) postMessage(tx *gorm.DB, a *conversationScope, out outgoingMess
 	if e := tx.Create(&result).Error; e != nil {
 		return Message{}, false, e
 	}
+	expiresAt := ""
+	if len(media) > 0 {
+		// T051: the room's file retention (the deployment default until set).
+		var e error
+		if expiresAt, e = s.fileExpiry(tx, a.CompanyID, a.Conversation.ID, time.Now()); e != nil {
+			return Message{}, false, e
+		}
+	}
 	for _, m := range media {
-		if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND id=?", a.CompanyID, m.ID).Updates(map[string]any{"message_id": result.ID, "history_sequence": result.Sequence, "expires_at": time.Now().UTC().AddDate(0, 0, s.opts.MediaRetentionDays).Format(time.RFC3339Nano)}).Error; e != nil {
+		if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND id=?", a.CompanyID, m.ID).Updates(map[string]any{"message_id": result.ID, "history_sequence": result.Sequence, "expires_at": expiresAt}).Error; e != nil {
 			return Message{}, false, e
 		}
 		result.addInlineMedia(m)

@@ -850,7 +850,7 @@ func loadModerationView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 	}
 	for _, g := range guests {
 		p := byID[g.ID]
-		v.Participants = append(v.Participants, moderationParticipantView{Kind: principalGuest, ID: g.ID, Name: g.DisplayName, Role: meetingRoleParticipant, Guest: true, AudioMuted: p.AudioMuted, UnmuteAllowed: p.UnmuteAllowed,
+		v.Participants = append(v.Participants, moderationParticipantView{Kind: principalGuest, ID: g.ID, Name: guestDisplayName(g.DisplayName), Role: meetingRoleParticipant, Guest: true, AudioMuted: p.AudioMuted, UnmuteAllowed: p.UnmuteAllowed,
 			VideoStopped: p.VideoStopped, ShareStopped: p.ShareStopped, InCall: call.ID != "" && participantInCall(p, now), Identities: append([]string{}, guestIdentities[g.ID]...)})
 	}
 	me := lapseCohost(byID[a.UserID], a.Epoch)

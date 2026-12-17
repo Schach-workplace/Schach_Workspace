@@ -683,10 +683,10 @@ func TestRecordingRetentionDeletesArtifact(t *testing.T) {
 	if rec.State != recordingReady {
 		t.Fatalf("%+v", rec)
 	}
-	if n, e := f.s.RunRecordingRetention(t.Context(), rec.ExpiresAt.Add(-time.Minute)); e != nil || n != 0 {
+	if n, e := runRetentionKinds(t, f.s, rec.ExpiresAt.Add(-time.Minute), "recordings"); e != nil || n != 0 {
 		t.Fatal("expired early", n, e)
 	}
-	if n, e := f.s.RunRecordingRetention(t.Context(), rec.ExpiresAt.Add(time.Minute)); e != nil || n != 1 {
+	if n, e := runRetentionKinds(t, f.s, rec.ExpiresAt.Add(time.Minute), "recordings"); e != nil || n != 1 {
 		t.Fatal(n, e)
 	}
 	if rec := f.rec(id); rec.State != recordingExpired || rec.Reason != "retention" {
