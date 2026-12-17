@@ -6,8 +6,8 @@ Connect 2.0 adds chat, calls, meetings and collaboration to Schach Workspace (Go
 
 | | Tasks |
 |---|---|
-| Merged into this branch | **46 of 57** |
-| Ongoing (code exists, not merged) | **8** |
+| Merged into this branch | **47 of 57** |
+| Ongoing (code exists, not merged) | **7** |
 | Not started, or needs people | **3** (T035, T054, T057) |
 
 What you see checked out is the merged, tested code. The ongoing work is packed in `docs/connect-2.0/handoff/unfinished-branches.bundle`, because mixing half-finished code in would break the build.
@@ -48,7 +48,7 @@ Then read, in this order:
 | M3 Chat | T019, T020, T021, T022, T023, T024, T025, T026, T027 |
 | M4 Calls | T028, T029, T030, T031, T032, T033, T034 |
 | M5 Meetings | T036, T037, T038, T039, T040, T041 |
-| M6 Collaboration | T047, T048 |
+| M6 Collaboration | T043, T047, T048 |
 | M7 Work | T049, T050 |
 | M8 Release | T053*, T055 |
 
@@ -69,7 +69,6 @@ Each row is a branch in the bundle.
 | Task | Branch | Migration now | State | Next step |
 |---|---|---|---|---|
 | T042 Breakout rooms | `c2/t042` | 98 | Built on T039, its own tests pass on SQLite. **Never reviewed** | Merge the last T039 commits into it, full tests, first review. Main risk: the call ending while everyone is in breakout rooms |
-| T043 Stage, webinar | `c2/t043` | 99 | Review fixes done, pass on SQLite, not re-reviewed. Audience limit is 39 for now | PostgreSQL run of `TestStageJoinStormLeavesConnectionsForOthers`, full tests, re-review |
 | T044 Recording | `c2/t044` | 96 | Review fixes and owner decisions done, not re-reviewed. Privacy-critical. Off by default. Only part of the tests ran (SQLite) | PostgreSQL and full tests, careful re-review, merge after T039 (both define `meetingCanRecord`) |
 | T045 Captions, transcript | `c2/t045` | 100 | Built, off by default; its own tests pass on SQLite. The flaky retention test was a test fault, now fixed. **Never reviewed**, and the PostgreSQL matrix has never passed | PostgreSQL and full tests, first review (its report names the 5 places to check), merge after T044 |
 | T046 Meeting recap | `c2/t046` | 101 | Review fixes done, pass on SQLite, not re-reviewed. Says "transcript unavailable" until T045 is connected | Full tests (a shared check in `tasks.go` changed), the PostgreSQL race test, re-review, connect T045 |
@@ -104,7 +103,7 @@ Each row is a branch in the bundle.
       |
       +-- 5a. T041 layouts .... MERGED 2026-12-17
       +-- 5b. T042 breakouts .. first review, merge                   needs 4
-      +-- 5c. T043 stage ...... re-review, merge                      needs 4 (and T034, merged)
+      +-- 5c. T043 stage ...... MERGED 2026-12-17 (95)
       +-- 5d. T044 recording .. finish fixes, re-review, merge        needs 4
                  |
                  +-- 6. T045 captions ... first review, merge         needs 5d
@@ -140,7 +139,7 @@ Several tasks were started before their dependency was merged, using a small sta
 
 ### Migration numbers
 
-This branch ends at **94**. Numbers must stay unbroken, so renumber when you merge, in both `backend/migrations` and `encore/api/migrations` (byte-identical), plus the tests, comments and evidence that name the number. Register every `NOT VALID` constraint in `backend/migrations/online.go`.
+This branch ends at **95**. Numbers must stay unbroken, so renumber when you merge, in both `backend/migrations` and `encore/api/migrations` (byte-identical), plus the tests, comments and evidence that name the number. Register every `NOT VALID` constraint in `backend/migrations/online.go`.
 
 ### Traps when merging
 The full list per task is in [REVIEW-MERGE-NOTES.md](handoff/reports/REVIEW-MERGE-NOTES.md). The most important:
