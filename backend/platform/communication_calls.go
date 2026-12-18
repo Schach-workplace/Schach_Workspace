@@ -122,7 +122,7 @@ func (s *Server) createCall(w http.ResponseWriter, r *http.Request) error {
 		if e != gorm.ErrRecordNotFound {
 			return e
 		}
-		call, e := beginCall(tx, a, input.Kind, input.RetryKey)
+		call, e := beginCall(tx, a, input.Kind, input.RetryKey, eventCallStarted)
 		id = call.ID
 		return e
 	})
@@ -137,9 +137,10 @@ func (s *Server) createCall(w http.ResponseWriter, r *http.Request) error {
 // the lifecycle in phase ringing (legacy state active, lifecycle version 1),
 // the caller is an accepted participant from the start (reason initiator,
 // with its history row; the device is bound when the caller's join token or
-// answer reserves it), and call_started rings the room. It runs inside the
-// caller's room transaction; a.can(roomCall) is already checked.
-func beginCall(tx *gorm.DB, a *conversationScope, kind, retryKey string) (CommunicationCall, error) {
+// answer reserves it). The start event determines whether this is an incoming
+// call or a room state update. It runs inside the caller's room transaction;
+// a.can(roomCall) is already checked.
+func beginCall(tx *gorm.DB, a *conversationScope, kind, retryKey, startEvent string) (CommunicationCall, error) {
 	call := CommunicationCall{ID: newID("call"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CreatedBy: a.UserID, RetryKey: retryKey, Kind: kind, Room: newID("room"), State: "active", Version: 1, CreatedAt: nowString(),
 		Phase: callPhaseRinging, LifecycleVersion: 1}
 	if e := tx.Create(&call).Error; e != nil {
@@ -153,7 +154,7 @@ func beginCall(tx *gorm.DB, a *conversationScope, kind, retryKey string) (Commun
 	if e := participantHistory(tx, caller, "initiated", "", "initiator", "server", now); e != nil {
 		return call, e
 	}
-	return call, appendCommunicationEventWithCall(tx, a, eventCallStarted, "", 0, call.ID)
+	return call, appendCommunicationEventWithCall(tx, a, startEvent, "", 0, call.ID)
 }
 func (s *Server) callScope(r *http.Request) (CommunicationCall, error) {
 	var call CommunicationCall

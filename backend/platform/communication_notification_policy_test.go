@@ -11,13 +11,14 @@ import (
 func TestNotificationPolicyTable(t *testing.T) {
 	type cell struct{ push, badge, center bool }
 	want := map[string]map[string]cell{
-		reasonMention:    {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {true, true, true}},
-		reasonMentionAll: {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {}},
-		reasonThread:     {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {}},
-		reasonDirect:     {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {}, notifyMute: {}},
-		reasonMessage:    {notifyAll: {true, true, false}, notifyImplicit: {true, false, false}, notifyMentions: {}, notifyMute: {}},
-		reasonCall:       {notifyAll: {true, false, true}, notifyImplicit: {true, false, true}, notifyMentions: {true, false, true}, notifyMute: {}},
-		reasonActivity:   {notifyAll: {true, false, false}, notifyImplicit: {true, false, false}, notifyMentions: {}, notifyMute: {}},
+		reasonMention:           {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {true, true, true}},
+		reasonMentionAll:        {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {}},
+		reasonThread:            {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {}},
+		reasonDirect:            {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {}, notifyMute: {}},
+		reasonMessage:           {notifyAll: {true, true, false}, notifyImplicit: {true, false, false}, notifyMentions: {}, notifyMute: {}},
+		reasonCall:              {notifyAll: {true, false, true}, notifyImplicit: {true, false, true}, notifyMentions: {true, false, true}, notifyMute: {}},
+		reasonActivity:          {notifyAll: {true, false, false}, notifyImplicit: {true, false, false}, notifyMentions: {}, notifyMute: {}},
+		reasonMeetingInvitation: {notifyAll: {false, true, true}, notifyImplicit: {false, true, true}, notifyMentions: {false, true, true}, notifyMute: {false, true, true}},
 	}
 	for reason, levels := range want {
 		for level, c := range levels {

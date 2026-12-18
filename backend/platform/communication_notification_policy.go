@@ -54,6 +54,8 @@ const (
 	// room level never silences it; DND still holds back the push. It never
 	// counts toward the badge.
 	reasonMeetingReminder = "meeting_reminder"
+	// A personal in-app invitation, which stays visible in muted rooms.
+	reasonMeetingInvitation = "meeting_invitation"
 	// T038: someone waits in the lobby of a meeting the recipient hosts.
 	// Addressed personally like a reminder; never counts toward the badge.
 	reasonMeetingLobby = "meeting_lobby"
@@ -63,6 +65,7 @@ type notifyDecision struct{ Push, Badge, Center bool }
 
 var (
 	notifyEverything = notifyDecision{Push: true, Badge: true, Center: true}
+	notifyInApp      = notifyDecision{Badge: true, Center: true}
 	notifyNothing    = notifyDecision{}
 )
 
@@ -70,15 +73,16 @@ var (
 // recipient who is named personally; everything else in it stays silent.
 var notificationPolicy = map[string][4]notifyDecision{
 	//                all                         implicit                    mentions                    mute
-	reasonMention:    {notifyEverything, notifyEverything, notifyEverything, notifyEverything},
-	reasonMentionAll: {notifyEverything, notifyEverything, notifyEverything, notifyNothing},
-	reasonThread:     {notifyEverything, notifyEverything, notifyEverything, notifyNothing},
-	reasonDirect:     {notifyEverything, notifyEverything, notifyNothing, notifyNothing},
-	reasonMessage:    {{Push: true, Badge: true}, {Push: true}, notifyNothing, notifyNothing},
-	reasonCall:       {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, notifyNothing},
-	reasonActivity:   {{Push: true}, {Push: true}, notifyNothing, notifyNothing},
-	reasonMeetingReminder: {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}},
-	reasonMeetingLobby:    {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}},
+	reasonMention:           {notifyEverything, notifyEverything, notifyEverything, notifyEverything},
+	reasonMentionAll:        {notifyEverything, notifyEverything, notifyEverything, notifyNothing},
+	reasonThread:            {notifyEverything, notifyEverything, notifyEverything, notifyNothing},
+	reasonDirect:            {notifyEverything, notifyEverything, notifyNothing, notifyNothing},
+	reasonMessage:           {{Push: true, Badge: true}, {Push: true}, notifyNothing, notifyNothing},
+	reasonCall:              {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, notifyNothing},
+	reasonActivity:          {{Push: true}, {Push: true}, notifyNothing, notifyNothing},
+	reasonMeetingReminder:   {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}},
+	reasonMeetingInvitation: {notifyInApp, notifyInApp, notifyInApp, notifyInApp},
+	reasonMeetingLobby:      {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}},
 }
 
 // decideNotification fails closed: an unknown level or reason notifies nothing.
@@ -256,7 +260,7 @@ type unreadForBadge struct {
 	Member         bool
 }
 
-// notificationBadge counts, for userID in companyID, the unread message
+// notificationBadge counts unread meeting invitations and the unread message
 // events of the shared inbox authority (notificationInboxScope: current
 // epochs, readable room, T020 delivery, history window) that are not their
 // own, not removed, after the room's read position, and that the policy
@@ -303,6 +307,14 @@ func notificationBadge(tx *gorm.DB, companyID, userID string) (notifySummary, er
 			}
 		}
 	}
+	var invites int64
+	current := currentMeetingInvitations(tx, time.Now().UTC()).Select("1").
+		Where("mi.company_id=i.company_id AND mi.user_id=i.user_id AND mi.invitation_event_id=i.event_id")
+	if e := notificationInboxScope(tx, companyID, userID).
+		Where("i.read=? AND e.kind=? AND EXISTS (?)", false, eventMeetingInvitation, current).Count(&invites).Error; e != nil {
+		return out, e
+	}
+	out.Badge += int(invites)
 	return out, nil
 }
 

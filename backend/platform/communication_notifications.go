@@ -145,7 +145,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 	now = now.UTC()
 	// Populate bounded deduplicated device intents. No message body leaves this process.
 	var candidates []CommunicationPush
-	if e := s.db.WithContext(ctx).Table("communication_inboxes i").Select("i.event_id,d.id AS device_id,i.company_id,i.user_id").Joins("JOIN communication_devices d ON d.user_id=i.user_id AND d.active=? AND d.push_provider IN ? AND d.push_token<>''", true, providers).Joins("JOIN sessions ss ON ss.token_hash=d.session_hash AND ss.user_id=d.user_id AND ss.expires_at>?", now).Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").Joins("JOIN memberships pm ON pm.user_id=i.user_id AND pm.company_id=i.company_id AND pm.active=true AND pm.access_epoch=i.membership_epoch").Joins("LEFT JOIN communication_pushes p ON p.event_id=i.event_id AND p.device_id=d.id").Joins("JOIN communication_events ev ON ev.id=i.event_id AND ev.actor_id<>i.user_id").Where("i.read=? AND p.event_id IS NULL", false).Order("ev.created_at,ev.sequence,d.id").Limit(100).Scan(&candidates).Error; e != nil {
+	if e := s.db.WithContext(ctx).Table("communication_inboxes i").Select("i.event_id,d.id AS device_id,i.company_id,i.user_id").Joins("JOIN communication_devices d ON d.user_id=i.user_id AND d.active=? AND d.push_provider IN ? AND d.push_token<>''", true, providers).Joins("JOIN sessions ss ON ss.token_hash=d.session_hash AND ss.user_id=d.user_id AND ss.expires_at>?", now).Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").Joins("JOIN memberships pm ON pm.user_id=i.user_id AND pm.company_id=i.company_id AND pm.active=true AND pm.access_epoch=i.membership_epoch").Joins("LEFT JOIN communication_pushes p ON p.event_id=i.event_id AND p.device_id=d.id").Joins("JOIN communication_events ev ON ev.id=i.event_id AND ev.actor_id<>i.user_id").Where("i.read=? AND p.event_id IS NULL AND ev.kind<>?", false, eventMeetingInvitation).Order("ev.created_at,ev.sequence,d.id").Limit(100).Scan(&candidates).Error; e != nil {
 		return 0, e
 	}
 	if len(candidates) > 0 {
@@ -435,8 +435,8 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 			// type, camera prejoin before the answer).
 			hint.callKind = call.Kind
 			hint.callExpires = now.Add(callRingRemaining(call, now))
-		} else if event.Kind == eventMeetingUpdated {
-			// T036: a meeting change syncs clients; it never interrupts.
+		} else if in(event.Kind, eventMeetingUpdated, eventMeetingInvitation) {
+			// Meeting changes and invitations are delivered in the app.
 			return finishPush(tx, job, token, pushOutcomePolicy)
 		} else if event.Kind == eventMeetingReminder {
 			_, current, e := meetingReminderCurrent(tx, event, job.UserID, now)
@@ -628,7 +628,7 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 			keep = append(keep, job) // T036: a reminder is never collapsed away.
 			continue
 		}
-		if ev.Kind == eventMeetingUpdated {
+		if in(ev.Kind, eventMeetingUpdated, eventMeetingInvitation) {
 			// T036: never pushed, so it must not supersede a pushable event.
 			if e := finishPush(db, job, token, pushOutcomePolicy); e != nil {
 				return nil, e

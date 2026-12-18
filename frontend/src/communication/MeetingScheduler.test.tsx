@@ -8,6 +8,13 @@ const api = vi.hoisted(() => ({
   calls: [] as { path: string; method?: string; body?: unknown }[],
   fail: '' as string,
 }));
+vi.mock('./webDevice', () => ({ registerWebDevice: async () => 'test-device' }));
+vi.mock('./realtime', () => ({ acquireRealtime: () => null }));
+vi.mock('./MeetingCallRoom', () => ({
+  default: ({ name, connection }: { name: string; connection: { call: { id: string } } }) => (
+    <div role="dialog" aria-label={`Video call · ${name}`}>{connection.call.id}</div>
+  ),
+}));
 vi.mock('../data/api', () => {
   class ApiError extends Error {
     constructor(
@@ -31,6 +38,7 @@ vi.mock('../data/api', () => {
           occurrences: [occurrence()],
         };
       if (path.endsWith('/start')) return { callId: 'call-1', occurrenceId: 'occ-1' };
+      if (path.endsWith('/token')) return { token: 'grant', url: 'wss://rtc.test', call: { id: 'call-1', kind: 'video' } };
       if (/\/meetings\/meet-1(\?|$)/.test(path) && !options.method) return meetingDetail();
       if (path === '/companies/company-1/conversations/room-1')
         return { members: [{ userId: 'owner', active: true }, { userId: 'alice', displayName: 'Alice', active: true }, { userId: 'peer', displayName: 'Peer', active: true }, { userId: 'gone', displayName: 'Gone', active: false }] };
@@ -118,6 +126,10 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+function openOptions() {
+  fireEvent.click(screen.getByRole('button', { name: 'Meeting options' }));
+}
+
 it('groups occurrences by the viewer date, not the organizer date', () => {
   const late = occurrence({ id: 'occ-2', viewerLocalStart: '2027-03-16T23:30', viewerLocalEnd: '2027-03-17T00:00', localStart: '2027-03-17T09:00' });
   const days = meetingsByDay({ timeZone: 'America/New_York', complete: true, occurrences: [occurrence(), late] }, 'America/New_York');
@@ -134,13 +146,13 @@ it('shows local and organizer times, answers for one occurrence with its version
       occurrences={[occurrence()]}
       names={() => 'Owner'}
       onChanged={onChanged}
-      onOpenRoom={vi.fn()}
       now={() => Date.parse('2027-03-01T00:00:00Z')}
     />,
   );
   expect(screen.getByText(/10:00/)).toBeTruthy();
   expect(screen.getByText(/19:30 Asia\/Kolkata/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Join' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^(Join|Start) meeting$/ })).toBeNull();
+  openOptions();
   fireEvent.click(screen.getByRole('button', { name: 'Going' }));
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
   expect(api.calls[0]).toEqual({
@@ -164,15 +176,14 @@ it('reports a stale answer instead of overwriting a newer schedule', async () =>
       occurrences={[occurrence()]}
       names={() => 'Owner'}
       onChanged={vi.fn()}
-      onOpenRoom={vi.fn()}
     />,
   );
+  openOptions();
   fireEvent.click(screen.getByRole('button', { name: 'Maybe' }));
   expect((await screen.findByRole('alert')).textContent).toMatch(/changed/i);
 });
 
 it('joins inside the window through the prejoin, the lobby and start, and never offers join for a cancelled occurrence', async () => {
-  const onOpenRoom = vi.fn();
   const now = () => Date.parse('2027-03-17T13:50:00Z');
   const devices = { check: vi.fn(async () => ({ ok: true, blocking: '', audioOnly: false, warning: '' })), release: vi.fn() };
   const { rerender } = render(
@@ -182,18 +193,19 @@ it('joins inside the window through the prejoin, the lobby and start, and never 
       occurrences={[occurrence()]}
       names={() => 'Owner'}
       onChanged={vi.fn()}
-      onOpenRoom={onOpenRoom}
+      userId="owner"
       now={now}
       prejoinDevices={devices}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Join' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start meeting' }));
   const join = await screen.findByRole('button', { name: 'Join meeting' });
   await waitFor(() => expect((join as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(join);
-  await waitFor(() => expect(onOpenRoom).toHaveBeenCalledWith('room-1'));
+  expect((await screen.findByRole('dialog', { name: 'Video call · Weekly sync' })).textContent).toBe('call-1');
   const paths = api.calls.map((c) => c.path);
   expect(paths.indexOf('/companies/company-1/meetings/meet-1/lobby/join')).toBeLessThan(paths.indexOf('/companies/company-1/meetings/meet-1/start'));
+  expect(paths.indexOf('/companies/company-1/meetings/meet-1/start')).toBeLessThan(paths.indexOf('/companies/company-1/calls/call-1/token'));
   expect(api.calls.find((c) => c.path.endsWith('/start'))).toMatchObject({ body: { occurrenceId: 'occ-1', callKind: 'video' } });
   expect(devices.release).toHaveBeenCalled();
   rerender(
@@ -203,11 +215,10 @@ it('joins inside the window through the prejoin, the lobby and start, and never 
       occurrences={[occurrence({ state: 'cancelled' })]}
       names={() => 'Owner'}
       onChanged={vi.fn()}
-      onOpenRoom={onOpenRoom}
       now={now}
     />,
   );
-  expect(screen.queryByRole('button', { name: 'Join' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^(Join|Start) meeting$/ })).toBeNull();
   expect(screen.getByText(/^Cancelled/)).toBeTruthy();
 });
 
@@ -238,10 +249,10 @@ function agenda(now: number) {
       occurrences={[occurrence({ id: 'occ-2', startAt: '2027-03-17T14:00:00Z', endAt: '2027-03-17T14:30:00Z', version: 3 })]}
       names={(id) => ({ owner: 'Owner' })[id] ?? ''}
       onChanged={onChanged}
-      onOpenRoom={vi.fn()}
       now={() => now}
     />,
   );
+  openOptions();
   return onChanged;
 }
 
@@ -314,10 +325,10 @@ it('manages one occurrence kept by a series a split ended, but not the series', 
       occurrences={[occurrence({ id: 'occ-k', version: 5, overridden: true, canManage: false, canManageOccurrence: true })]}
       names={(id) => ({ owner: 'Owner' })[id] ?? ''}
       onChanged={onChanged}
-      onOpenRoom={vi.fn()}
       now={() => Date.parse('2027-03-01T00:00:00Z')}
     />,
   );
+  openOptions();
   for (const name of ['Edit series', 'Invite', 'Cancel series']) expect(screen.queryByRole('button', { name })).toBeNull();
   expect(screen.getByRole('button', { name: 'Move this one' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Cancel this one' }));
@@ -330,20 +341,24 @@ it('manages one occurrence kept by a series a split ended, but not the series', 
 });
 
 it('opens a reminder at its occurrence with Join, and says so when it was cancelled', async () => {
-  const onJoined = vi.fn();
+  const devices = { check: vi.fn(async () => ({ ok: true, blocking: '', audioOnly: false, warning: '' })), release: vi.fn() };
   const { unmount } = render(
     <MeetingReminderDialog
       company="company-1"
+      userId="alice"
       meetingId="meet-1"
       occurrenceId="occ-2"
       zone="America/New_York"
       now={() => Date.parse('2027-03-17T13:50:00Z')}
       onClose={vi.fn()}
-      onJoined={onJoined}
+      devices={devices}
     />,
   );
-  fireEvent.click(await screen.findByRole('button', { name: 'Join' }));
-  await waitFor(() => expect(onJoined).toHaveBeenCalledWith('room-1'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Join meeting' }));
+  const prejoin = await screen.findByRole('button', { name: 'Join meeting' });
+  await waitFor(() => expect((prejoin as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(prejoin);
+  await screen.findByRole('dialog', { name: 'Video call · Weekly sync' });
   expect(api.calls.find((c) => c.path.endsWith('/start'))?.body).toEqual({ occurrenceId: 'occ-2', callKind: 'video' });
   expect(api.calls[0].path).toBe('/companies/company-1/meetings/meet-1?timeZone=America%2FNew_York');
   unmount();
@@ -351,14 +366,14 @@ it('opens a reminder at its occurrence with Join, and says so when it was cancel
   render(
     <MeetingReminderDialog
       company="company-1"
+      userId="alice"
       meetingId="meet-1"
       occurrenceId="occ-2"
       zone="America/New_York"
       now={() => Date.parse('2027-03-17T13:50:00Z')}
       onClose={vi.fn()}
-      onJoined={onJoined}
     />,
   );
   expect(await screen.findByText('This meeting was cancelled or moved.')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Join' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Join meeting' })).toBeNull();
 });

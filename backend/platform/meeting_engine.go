@@ -375,7 +375,7 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 		"localStart": next.LocalStart, "rrule": next.RRule, "invitees": len(rows) - 1, "previousSeriesId": current.ID}); e != nil {
 		return next, e
 	}
-	return next, nil
+	return next, deliverMeetingInvitations(tx, a, next.ID, attendees)
 }
 
 // seriesException is a future occurrence of a series that differs from what

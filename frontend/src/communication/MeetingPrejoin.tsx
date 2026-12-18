@@ -2,7 +2,7 @@
 // checks their microphone and camera (device preview and a live microphone
 // meter, through the PrejoinDevices seam), then asks to join. The server
 // decides: the host and admitted people go straight in (POST /start, then the
-// room where the call is); everyone else waits in the lobby, which this view
+// media room); everyone else waits in the lobby, which this view
 // polls until the host decides. No call token is asked for before admission.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -22,14 +22,15 @@ import {
 import { webPrejoinDevices } from './prejoinDevices';
 
 function errorText(e: unknown, fallback: string) {
-  return e instanceof ApiError ? lobbyErrorText(e.code, e.message || fallback) : fallback;
+  return e instanceof ApiError ? lobbyErrorText(e.code, e.message || fallback) : e instanceof Error ? e.message || fallback : fallback;
 }
+
+export type MeetingJoin = { callId: string; audioOnly: boolean; warning: string };
 
 export function MeetingPrejoin({
   company,
   meetingId,
   occurrenceId,
-  conversationId,
   title,
   onJoined,
   onClose,
@@ -39,9 +40,8 @@ export function MeetingPrejoin({
   company: string;
   meetingId: string;
   occurrenceId: string;
-  conversationId: string;
   title: string;
-  onJoined: (conversationId: string) => void;
+  onJoined: (join: MeetingJoin) => void | Promise<void>;
   onClose: () => void;
   devices?: PrejoinDevices;
   pollMs?: number;
@@ -104,19 +104,21 @@ export function MeetingPrejoin({
     try {
       // The call takes the devices: the preview stops first.
       devices.current.release();
-      await request(meetingPaths.start(company, meetingId), {
+      const result = await request<{ callId?: string }>(meetingPaths.start(company, meetingId), {
         method: 'POST',
         body: { occurrenceId, callKind: check?.audioOnly ? 'audio' : kind },
       });
-      onJoined(conversationId);
+      if (!result.callId) throw new Error('The meeting did not return a call. Try joining again.');
+      await onJoined({ callId: result.callId, audioOnly: !camera || !!check?.audioOnly, warning: check?.warning ?? '' });
     } catch (e) {
       entering.current = false;
+      setAsked(false);
       setNotice(errorText(e, 'The meeting could not be joined. Retry.'));
       void load();
     } finally {
       setBusy(false);
     }
-  }, [company, meetingId, occurrenceId, conversationId, kind, check, onJoined, load]);
+  }, [company, meetingId, occurrenceId, camera, kind, check, onJoined, load]);
 
   // While waiting, follow the host's decision.
   const waiting = lobby?.you.state === 'waiting';

@@ -30,6 +30,11 @@ func incomingCallEligible(tx *gorm.DB, a *conversationScope, call CommunicationC
 		a.Epoch == 0 || callRingRemaining(call, now) <= 0 {
 		return false, nil
 	}
+	// A meeting can take over a running conversation call; stop offering its
+	// old incoming prompt once access is controlled by the meeting lobby.
+	if _, meeting, e := meetingCallBinding(tx, call.CompanyID, call.ID); e != nil || meeting {
+		return false, e
+	}
 	var count int64
 	err := tx.Table("communication_events e").
 		Joins("JOIN communication_audiences ca ON ca.event_id=e.id AND ca.user_id=?", a.UserID).

@@ -16,7 +16,7 @@ import {
   type NotificationTarget,
   type RoomNotificationLevel,
 } from '../../../shared/communication/notifications';
-import { setRealtimeDnd } from './realtime';
+import { acquireRealtime, setRealtimeDnd } from './realtime';
 import { registerWebDevice } from './webDevice';
 
 export const NOTIFICATIONS_CHANGED = 'schach-notifications-changed';
@@ -120,11 +120,18 @@ export function useNotificationCenter(company: string, userId: string, enabled: 
     const changed = () => void refresh();
     window.addEventListener(NOTIFICATIONS_CHANGED, changed);
     document.addEventListener('visibilitychange', changed);
+    const lease = acquireRealtime(company, userId);
+    const off = lease?.connection.onHint((hint) => {
+      if (hint.kind === 'refetch_required' || (hint.kind === 'changed' &&
+        (hint.eventKind === 'meeting_invitation' || hint.eventKind === 'meeting_updated'))) changed();
+    });
     return () => {
       generation.current++;
       window.clearInterval(timer);
       window.removeEventListener(NOTIFICATIONS_CHANGED, changed);
       document.removeEventListener('visibilitychange', changed);
+      off?.();
+      lease?.release();
     };
   }, [company, userId, enabled, refresh]);
   return { center, error, refresh };

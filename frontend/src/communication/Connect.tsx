@@ -308,14 +308,11 @@ export default function Connect({
       <MeetingReminderDialog
         key={workspace.companyId + ':' + meetingTarget.occurrenceId}
         company={workspace.companyId}
+        userId={userId}
         meetingId={meetingTarget.meetingId}
         occurrenceId={meetingTarget.occurrenceId}
         zone={viewerTimeZone('UTC')}
         onClose={() => setMeetingTarget(null)}
-        onJoined={(conversation) => {
-          setMeetingTarget(null);
-          chat.select(conversation);
-        }}
       />
     )}
     </>

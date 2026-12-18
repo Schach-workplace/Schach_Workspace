@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../store';
 import { CompanyCallRecordings } from '../communication/CallRecordings';
+import { MeetingJoinDialog } from '../communication/MeetingJoinDialog';
+import type { MeetingOccurrence } from '../../../shared/communication/meetings';
 import type { Task } from '../types';
 import {
   addDays,
@@ -97,12 +99,11 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
   const demo = mode === 'demo';
   // T036: meetings in the viewer's own zone (an attendee abroad sees local times).
   const meetingZone = viewerTimeZone(data.company.timezone);
-  const meetings = useMeetingCalendar(companyId ?? '', first, days[days.length - 1], meetingZone, !demo && !!companyId);
+  const userId = session?.user.id ?? '';
+  const meetings = useMeetingCalendar(companyId ?? '', first, days[days.length - 1], meetingZone, !demo && !!companyId, userId);
   const meetingDays = meetingsByDay(meetings.calendar, meetingZone);
   const [scheduling, setScheduling] = useState(false);
-  const openRoom = (conversation: string) => {
-    window.location.hash = '#connect?' + new URLSearchParams({ conversation });
-  };
+  const [instantMeeting, setInstantMeeting] = useState<MeetingOccurrence | null>(null);
   const complete = demo || (agenda.ready && agenda.data?.complete === true);
   const tasks: CalendarTask[] = demo
     ? data.tasks.filter(
@@ -343,8 +344,8 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
         <CalendarDays size={18} />
       </div>
       {!demo && (
-        <Card className="panel calendar-meetings">
-          <h3>Meetings</h3>
+        <Card as="section" className="panel calendar-meetings" aria-labelledby="calendar-meetings-heading">
+          <h3 id="calendar-meetings-heading" className="calendar-meetings-heading">Meetings</h3>
           {meetings.error && (
             <p className="notice" role="status">
               {meetings.error}
@@ -357,8 +358,7 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
               occurrences={meetingDays.get(selected) ?? []}
               names={(id) => personName(data, id)}
               onChanged={() => void meetings.reload()}
-              onOpenRoom={openRoom}
-              userId={session?.user.id ?? ''}
+              userId={userId}
             />
           )}
           {/* T044: company admins may play every recording of the company. */}
@@ -370,16 +370,23 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
       {!demo && (
         <ScheduleMeetingDialog
           company={companyId ?? ''}
-          userId={session?.user.id ?? ''}
+          userId={userId}
           zone={meetingZone}
           date={selected}
           open={scheduling}
           onClose={() => setScheduling(false)}
-          onScheduled={(conversation, callId) => {
+          onScheduled={(meeting) => {
             void meetings.reload();
-            if (callId) openRoom(conversation);
+            if (meeting.kind === 'instant' && meeting.occurrences[0]) {
+              setInstantMeeting({ ...meeting.occurrences[0], title: meeting.title });
+            }
           }}
         />
+      )}
+      {!demo && instantMeeting && (
+        <MeetingJoinDialog company={companyId ?? ''} userId={userId} meetingId={instantMeeting.meetingId}
+          occurrenceId={instantMeeting.id} conversationId={instantMeeting.conversationId}
+          title={instantMeeting.title ?? 'Meeting'} onClose={() => setInstantMeeting(null)} />
       )}
       <Card className="panel">
         {complete && <TaskTable tasks={selectedTasks} data={data} onTask={onTask} compact />}

@@ -6,7 +6,8 @@
 // version whenever a kind is added, renamed or removed.
 // 5: call_recording_changed (T044).
 // 6: call_captions_changed (T045).
-export const COMMUNICATION_EVENT_SCHEMA_VERSION = 6;
+// 7: meeting_invitation.
+export const COMMUNICATION_EVENT_SCHEMA_VERSION = 7;
 
 export const COMMUNICATION_EVENT_KINDS = [
   "message_created",
@@ -34,6 +35,7 @@ export const COMMUNICATION_EVENT_KINDS = [
   // T036: meeting series/occurrence changes and occurrence reminders.
   "meeting_updated",
   "meeting_reminder",
+  "meeting_invitation",
   // T038: someone waits in a meeting's lobby (addressed to the host only).
   "meeting_lobby",
   // T034: huddle / voice room roster, session or definition changed (room

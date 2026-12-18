@@ -25,6 +25,7 @@ export const NOTIFICATION_REASONS = [
   "call",
   // T036: a reminder of a meeting occurrence the person is invited to.
   "meeting_reminder",
+  "meeting_invitation",
   // T038: someone waits in the lobby of a meeting the person hosts.
   "meeting_lobby",
 ] as const;
@@ -37,7 +38,7 @@ export interface NotificationItem {
   reason: NotificationReason;
   messageId?: string;
   threadRootId?: string;
-  /** T036/T038: a meeting reminder or lobby notice names its meeting and occurrence. */
+  /** A meeting invitation, reminder or lobby notice names its meeting and occurrence. */
   meetingId?: string;
   occurrenceId?: string;
   /** T050: a workflow posted the message. */
@@ -108,6 +109,7 @@ export const reasonLabels: Record<NotificationReason, string> = {
   message: "New message",
   call: "Called",
   meeting_reminder: "Meeting reminder",
+  meeting_invitation: "Meeting invitation",
   meeting_lobby: "Waiting in your meeting lobby",
 };
 

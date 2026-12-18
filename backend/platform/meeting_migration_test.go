@@ -17,7 +17,11 @@ func TestMeetingMigration83MirrorsCoversModelsAndDownUp(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, name := range []string{"83_connect_meetings.up.sql", "83_connect_meetings.down.sql"} {
+	invitationUp, e := os.ReadFile("../migrations/103_connect_meeting_invitations.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, name := range []string{"83_connect_meetings.up.sql", "83_connect_meetings.down.sql", "103_connect_meeting_invitations.up.sql", "103_connect_meeting_invitations.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
 		if e1 != nil || e2 != nil || !bytes.Equal(a, b) {
@@ -34,6 +38,12 @@ func TestMeetingMigration83MirrorsCoversModelsAndDownUp(t *testing.T) {
 			t.Fatalf("table %s missing", statement.Schema.Table)
 		}
 		for _, field := range statement.Schema.Fields {
+			if statement.Schema.Table == "connect_meeting_invitees" && field.DBName == "invitation_event_id" {
+				if !bytes.Contains(invitationUp, []byte("ALTER TABLE connect_meeting_invitees ADD COLUMN invitation_event_id ")) {
+					t.Error("invitation_event_id is missing from migration 103")
+				}
+				continue
+			}
 			if field.DBName != "" && !bytes.Contains(up, []byte("\n "+field.DBName+" ")) {
 				t.Errorf("%s.%s is not created by migration 83", statement.Schema.Table, field.DBName)
 			}

@@ -5,7 +5,8 @@ package platform
 // keeps both lists and every emitted literal in step.
 // 5: call_recording_changed (T044).
 // 6: call_captions_changed (T045).
-const communicationEventSchemaVersion = 6
+// 7: meeting_invitation.
+const communicationEventSchemaVersion = 7
 
 const (
 	eventMessageCreated          = "message_created"
@@ -33,8 +34,9 @@ const (
 	eventCallInvitationChanged = "call_invitation_changed"
 	// T036: a meeting series or occurrence changed (no push), and one
 	// occurrence reminder addressed to its invitees.
-	eventMeetingUpdated  = "meeting_updated"
-	eventMeetingReminder = "meeting_reminder"
+	eventMeetingUpdated    = "meeting_updated"
+	eventMeetingReminder   = "meeting_reminder"
+	eventMeetingInvitation = "meeting_invitation"
 	// T038: someone waits in a meeting's lobby; addressed to the host only.
 	eventMeetingLobby = "meeting_lobby"
 	// T034: a huddle or voice room roster, session or definition changed
@@ -54,7 +56,7 @@ var communicationEventKinds = []string{
 	eventCallStarted, eventCallEnded, eventCallMissed,
 	eventWorkLinked, eventWorkActionsDeclared, eventExpenseLinked, eventSelectedContentExported,
 	eventCallStateChanged, eventCallInvitationChanged,
-	eventMeetingUpdated, eventMeetingReminder, eventMeetingLobby,
+	eventMeetingUpdated, eventMeetingReminder, eventMeetingInvitation, eventMeetingLobby,
 	eventCallSessionChanged, eventCallStageChanged, eventCallRecordingChanged,
 	eventCallCaptionsChanged,
 }

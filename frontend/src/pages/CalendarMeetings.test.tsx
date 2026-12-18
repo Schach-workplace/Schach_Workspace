@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // T036: meetings appear in the existing Calendar view (not a parallel one).
-import { render, screen, waitFor, cleanup, within } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, within, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { CalendarPage } from './CalendarWorkload';
@@ -85,9 +85,14 @@ const mount = () =>
 it('shows the caller meetings in the day cell and the agenda, in the viewer zone, with a schedule action', async () => {
   mount();
   const agenda = await screen.findByRole('list', { name: 'Meetings' });
-  expect(within(agenda).getByText('Team sync')).toBeTruthy();
+  expect(within(agenda).getByRole('heading', { name: 'Team sync' })).toBeTruthy();
   expect(screen.getByRole('button', { name: /15:30 Team sync/ })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Schedule meeting' })).toBeTruthy();
+  const options = within(agenda).getByRole('button', { name: 'Meeting options' });
+  expect(options.getAttribute('aria-expanded')).toBe('false');
+  expect(within(agenda).queryByRole('button', { name: 'Edit meeting' })).toBeNull();
+  fireEvent.click(options);
+  expect(options.getAttribute('aria-expanded')).toBe('true');
   expect(screen.getByRole('link', { name: 'Add to calendar (.ics)' }).getAttribute('href')).toContain(
     '/api/companies/c/meetings/meet-1/ics',
   );

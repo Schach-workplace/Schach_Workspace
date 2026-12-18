@@ -163,6 +163,9 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 		if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+m.ID, "connect_meeting_created", nil, map[string]any{"conversationId": m.ConversationID, "kind": m.Kind, "timeZone": m.TimeZone, "localStart": m.LocalStart, "rrule": m.RRule, "invitees": len(invitees), "callId": callID}); e != nil {
 			return e
 		}
+		if e := deliverMeetingInvitations(tx, a, m.ID, invitees); e != nil {
+			return e
+		}
 		if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
 			return e
 		}
@@ -466,6 +469,7 @@ func replaceInvitees(tx *gorm.DB, a *conversationScope, m ConnectMeeting, ids []
 	for _, id := range existing {
 		have[id] = true
 	}
+	var added []string
 	for _, id := range ids {
 		if have[id] {
 			continue
@@ -473,8 +477,9 @@ func replaceInvitees(tx *gorm.DB, a *conversationScope, m ConnectMeeting, ids []
 		if e := tx.Create(&ConnectMeetingInvitee{MeetingID: m.ID, UserID: id, CompanyID: a.CompanyID, Role: "attendee", Response: meetingNeedsAction, Version: 1, UpdatedAt: now.Format(time.RFC3339Nano)}).Error; e != nil {
 			return e
 		}
+		added = append(added, id)
 	}
-	return nil
+	return deliverMeetingInvitations(tx, a, m.ID, added)
 }
 
 type occurrencePatchInput struct {

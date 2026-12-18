@@ -670,9 +670,13 @@ func TestMeetingStartAndJoinThroughSeam(t *testing.T) {
 		t.Fatalf("call %+v %v", call, e)
 	}
 	var events int64
-	f.s.db.Model(&CommunicationEvent{}).Where("call_id=? AND kind=?", callID, eventCallStarted).Count(&events)
+	f.s.db.Model(&CommunicationEvent{}).Where("call_id=? AND kind=?", callID, eventCallStateChanged).Count(&events)
 	if events != 1 {
-		t.Fatalf("call_started events %d", events)
+		t.Fatalf("call state events %d", events)
+	}
+	incoming := financeOK(t, f.s, "GET", f.root+"/calls/incoming", nil, f.bobC)
+	if len(asList(incoming["calls"])) != 0 {
+		t.Fatalf("scheduled meeting call rang as an ordinary call: %v", incoming)
 	}
 	if joined := financeOK(t, f.s, "POST", path(soon), body(soon), f.ownerC); joined["callId"] != callID {
 		t.Fatalf("second start made another call")
@@ -703,6 +707,21 @@ func TestMeetingStartAndJoinThroughSeam(t *testing.T) {
 	again2 := financeOK(t, f.s, "POST", f.root+"/meetings", instant, f.ownerC)
 	if made["callId"] == nil || made["callId"] == "" || made["id"] != again2["id"] || made["callId"] != again2["callId"] || made["reminderMinutes"] != float64(-1) {
 		t.Fatalf("instant %v / %v", made, again2)
+	}
+	center := financeOK(t, f.s, "GET", f.root+"/communication/notifications", nil, f.aliceC)
+	found := false
+	for _, raw := range asList(center["items"]) {
+		item := raw.(map[string]any)
+		if item["reason"] == reasonMeetingInvitation && item["meetingId"] == made["id"] {
+			found = item["occurrenceId"] == occurrencesOf(made)[0]["id"]
+		}
+	}
+	if !found {
+		t.Fatalf("instant meeting did not deliver an invitation: %v", center)
+	}
+	incoming = financeOK(t, f.s, "GET", f.root+"/calls/incoming", nil, f.aliceC)
+	if len(asList(incoming["calls"])) != 0 {
+		t.Fatalf("instant meeting call rang as an ordinary call: %v", incoming)
 	}
 }
 

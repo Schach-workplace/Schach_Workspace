@@ -94,6 +94,8 @@ type ConnectMeetingInvitee struct {
 	Response  string `gorm:"size:16;not null"`
 	Version   int64  `gorm:"not null"`
 	UpdatedAt string `gorm:"not null"`
+
+	InvitationEventID string `gorm:"size:80;not null;default:'';index:connect_meeting_invitees_invitation"`
 }
 
 func (ConnectMeetingInvitee) TableName() string { return "connect_meeting_invitees" }

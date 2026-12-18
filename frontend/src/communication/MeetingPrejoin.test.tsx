@@ -43,7 +43,6 @@ function mount(d: PrejoinDevices, onJoined = vi.fn()) {
       company="c1"
       meetingId="m1"
       occurrenceId="o1"
-      conversationId="room-1"
       title="Weekly"
       onJoined={onJoined}
       onClose={vi.fn()}
@@ -83,7 +82,7 @@ it('waits in the lobby, polls, and starts only once the host admitted', async ()
   expect(screen.getByRole('button', { name: 'Leave the lobby' })).toBeTruthy();
   expect(request.mock.calls.some(([p]) => String(p).endsWith('/start'))).toBe(false);
   state = 'admitted';
-  await waitFor(() => expect(onJoined).toHaveBeenCalledWith('room-1'));
+  await waitFor(() => expect(onJoined).toHaveBeenCalledWith({ callId: 'call-1', audioOnly: false, warning: '' }));
   expect(d.release).toHaveBeenCalled();
   expect(request.mock.calls.find(([p]) => String(p).endsWith('/start'))?.[1]).toMatchObject({ body: { occurrenceId: 'o1', callKind: 'video' } });
 });

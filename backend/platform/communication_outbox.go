@@ -68,7 +68,7 @@ func appendCommunicationEventFor(tx *gorm.DB, a *conversationScope, kind, callID
 }
 
 // communicationPersonalEventKinds reach only their captured audience.
-var communicationPersonalEventKinds = []string{eventCallInvitationChanged, eventMeetingLobby, eventCallStageChanged}
+var communicationPersonalEventKinds = []string{eventCallInvitationChanged, eventMeetingLobby, eventMeetingInvitation, eventCallStageChanged}
 
 // personalEventFilter keeps a person-scoped event out of a room event read
 // unless the reader is in its audience. table is the events table name or

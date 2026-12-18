@@ -3,18 +3,21 @@
 // the viewer's own zone, answers for the signed-in person only, and joins
 // through the T038 prejoin and lobby (MeetingPrejoin: device check, then the
 // server's admission) and POST /meetings/{id}/start (the server's T028 seam),
-// then opens the meeting's conversation where the call is. The organizer edits
+// then opens the meeting call directly. The organizer edits
 // a meeting ("this and following" for a running series), moves or cancels one
 // occurrence and invites people; a refusal because the meeting changed
 // meanwhile (409) offers a refresh.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { ChevronDown, Clock3, Video } from 'lucide-react';
 import { ApiError, request } from '../data/api';
 import { Modal } from '../components/UI';
 import { MeetingGuestsPanel } from './MeetingGuestsPanel';
 import { MemberMeetingLivePanel } from './MemberMeetingLivePanel';
 import { MeetingLobbyPanel } from './MeetingLobbyPanel';
-import { MeetingPrejoin } from './MeetingPrejoin';
+import { MeetingJoinDialog } from './MeetingJoinDialog';
+import { acquireRealtime } from './realtime';
 import type { PrejoinDevices } from '../../../shared/communication/meetingLobby';
 import { MeetingBreakouts } from './BreakoutManager';
 import { MeetingModerationPanel } from './MeetingModerationPanel';
@@ -86,7 +89,7 @@ function ProblemNotice({ problem, onRefresh }: { problem: Problem | null; onRefr
 }
 
 /** The caller's meetings between from and to (civil dates in zone). */
-export function useMeetingCalendar(company: string, from: string, to: string, zone: string, enabled = true) {
+export function useMeetingCalendar(company: string, from: string, to: string, zone: string, enabled = true, userId = '') {
   const [calendar, setCalendar] = useState<MeetingCalendar | null>(null);
   const [error, setError] = useState('');
   const generation = useRef(0);
@@ -111,11 +114,19 @@ export function useMeetingCalendar(company: string, from: string, to: string, zo
     const timer = window.setInterval(() => void reload(), 60_000);
     const focus = () => void reload();
     window.addEventListener('focus', focus);
+    const lease = userId ? acquireRealtime(company, userId) : null;
+    const off = lease?.connection.onHint((hint) => {
+      if (hint.kind === 'refetch_required' || (hint.kind === 'changed' &&
+        (hint.eventKind === 'meeting_invitation' || hint.eventKind === 'meeting_updated'))) void reload();
+    });
     return () => {
+      generation.current++;
       window.clearInterval(timer);
       window.removeEventListener('focus', focus);
+      off?.();
+      lease?.release();
     };
-  }, [reload, enabled]);
+  }, [reload, enabled, company, userId]);
   return { calendar, error, reload };
 }
 
@@ -138,7 +149,6 @@ export function MeetingAgenda({
   occurrences,
   names,
   onChanged,
-  onOpenRoom,
   userId = '',
   now = () => Date.now(),
   prejoinDevices,
@@ -148,7 +158,6 @@ export function MeetingAgenda({
   occurrences: MeetingOccurrence[];
   names: (id: string) => string;
   onChanged: () => void;
-  onOpenRoom: (conversationId: string) => void;
   /** T040/T039: the signed-in member (realtime reactions in the meeting
    * chat; their own moderation frames and actions). */
   userId?: string;
@@ -200,139 +209,148 @@ export function MeetingAgenda({
       <ul aria-label="Meetings">
         {occurrences.map((o) => {
           const cancelled = o.state === 'cancelled' || o.meetingState === 'cancelled';
-          const started = Date.parse(o.startAt) <= now() || !!o.callId;
-          const label = `${o.title ?? 'Meeting'}, ${occurrenceLabel(o, zone)}${cancelled ? ', cancelled' : ''}`;
+          const currentTime = now();
+          const started = Date.parse(o.startAt) <= currentTime || !!o.callId;
+          const joinable = !cancelled && canJoinNow(o, currentTime);
+          const title = o.title ?? 'Meeting';
+          const time = occurrenceLabel(o, zone);
+          const organizer = o.organizerId ? names(o.organizerId) : '';
+          const response = o.response ?? 'needs_action';
+          const label = `${title}, ${time}${cancelled ? ', cancelled' : ''}`;
           return (
             <li key={o.id} className={cancelled ? 'meeting-row cancelled' : 'meeting-row'} aria-label={label}>
-              <div className="meeting-main">
-                <strong>{o.title ?? 'Meeting'}</strong>
-                <span>
-                  {occurrenceLabel(o, zone)} · {zone}
-                  {o.timeZone !== zone && ` (${o.localStart.slice(11)} ${o.timeZone})`}
-                </span>
-                <span className="meeting-meta">
-                  {cancelled ? 'Cancelled' : responseLabels[o.response ?? 'needs_action']}
-                  {o.recurring && ' · Repeats'}
-                  {o.overridden && ' · Moved'}
-                  {o.organizerId && ` · Organizer ${names(o.organizerId)}`}
-                </span>
-              </div>
-              {!cancelled && (
-                <div className="meeting-actions">
-                  {responses.map((r) => (
-                    <Button
-                      key={r}
-                      {...secondary}
-                      aria-pressed={o.response === r}
-                      onClick={() =>
-                        void act(o.id + r, () =>
-                          request(meetingPaths.rsvp(company, o.meetingId), {
-                            method: 'POST',
-                            body: { response: r, occurrenceId: o.id, expectedVersion: o.version },
-                          }),
-                        )
-                      }
-                    >
-                      {responseLabels[r]}
-                    </Button>
-                  ))}
-                  {canJoinNow(o, now()) && (
-                    <Button className="button button-primary" disabled={!!busy} onClick={() => setJoining(o)}>
-                      Join
-                    </Button>
-                  )}
-                  {canJoinNow(o, now()) && (
-                    <Button
-                      variant="secondary"
-                      size="workspace"
-                      className="button button-secondary"
-                      onClick={() => setLobbyFor(o)}
-                    >
-                      Lobby
-                    </Button>
-                  )}
-                  <Button
-                    variant="secondary"
-                    size="workspace"
-                    className="button button-secondary"
-                    onClick={() => setGuestsFor(o)}
-                  >
-                    Guests
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="workspace"
-                    className="button button-secondary"
-                    onClick={() => setLiveFor(o)}
-                  >
-                    Meeting chat
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="workspace"
-                    className="button button-secondary"
-                    onClick={() => setControlsFor(o)}
-                  >
-                    People &amp; controls
-                  </Button>
-                  {(o.canManage || o.canManageOccurrence) && (
-                    <>
-                      {o.canManage && (
-                        <Button {...secondary} onClick={() => setEditing({ kind: 'edit', occurrence: o })}>
-                          {o.recurring ? 'Edit series' : 'Edit meeting'}
-                        </Button>
-                      )}
-                      {o.recurring && !started && (
-                        <Button {...secondary} onClick={() => setEditing({ kind: 'move', occurrence: o })}>
-                          Move this one
-                        </Button>
-                      )}
-                      {o.canManage && (
-                        <Button {...secondary} onClick={() => setEditing({ kind: 'invite', occurrence: o })}>
-                          Invite
-                        </Button>
-                      )}
-                      {o.recurring && (
-                        <Button
-                          {...secondary}
-                          onClick={() =>
-                            void act(o.id + 'cancel1', () =>
-                              request(meetingPaths.cancel(company, o.meetingId), {
-                                method: 'POST',
-                                body: { occurrenceId: o.id, expectedVersion: o.version },
-                              }),
-                            )
-                          }
-                        >
-                          Cancel this one
-                        </Button>
-                      )}
-                      {o.canManage && (
-                        <Button
-                          {...secondary}
-                          onClick={() =>
-                            void act(o.id + 'cancel', () =>
-                              request(meetingPaths.cancel(company, o.meetingId), {
-                                method: 'POST',
-                                body: { expectedVersion: o.meetingVersion ?? 0 },
-                              }),
-                            )
-                          }
-                        >
-                          {o.recurring ? 'Cancel series' : 'Cancel meeting'}
-                        </Button>
-                      )}
-                    </>
-                  )}
+              <Collapsible>
+                <div className="meeting-summary">
+                  <div className="meeting-main">
+                    <div className="meeting-title">
+                      <h4>{title}</h4>
+                      <span className="meeting-status" data-response={cancelled ? 'cancelled' : response}>
+                        {cancelled ? 'Cancelled' : responseLabels[response]}
+                      </span>
+                    </div>
+                    <span className="meeting-time">
+                      <Clock3 size={15} aria-hidden="true" />
+                      <time dateTime={o.startAt}>
+                        {time} · {zone}
+                        {o.timeZone !== zone && ` (${o.localStart.slice(11)} ${o.timeZone})`}
+                      </time>
+                    </span>
+                    {(organizer || o.recurring || o.overridden) && (
+                      <span className="meeting-meta">
+                        {[organizer && `Organizer ${organizer}`, o.recurring && 'Repeats', o.overridden && 'Moved'].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="meeting-actions">
+                    {joinable && (
+                      <Button className="button button-primary" disabled={!!busy} onClick={() => setJoining(o)}>
+                        <Video size={16} aria-hidden="true" />
+                        {o.canManage && !o.callId ? 'Start meeting' : 'Join meeting'}
+                      </Button>
+                    )}
+                    <CollapsibleTrigger asChild>
+                      <Button variant="secondary" size="workspace" className="button button-secondary meeting-options">
+                        Meeting options <ChevronDown size={16} aria-hidden="true" />
+                      </Button>
+                    </CollapsibleTrigger>
+                  </div>
                 </div>
-              )}
-              <a
-                className="meeting-ics"
-                href={`${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api${meetingPaths.ics(company, o.meetingId)}`}
-                download="meeting.ics"
-              >
-                Add to calendar (.ics)
-              </a>
+                <CollapsibleContent className="meeting-details">
+                  {!cancelled && (
+                    <div className="meeting-details-actions">
+                      <div className="meeting-responses" role="group" aria-label="Respond to invitation">
+                        {responses.map((r) => (
+                          <Button
+                            key={r}
+                            {...secondary}
+                            aria-pressed={o.response === r}
+                            onClick={() =>
+                              void act(o.id + r, () =>
+                                request(meetingPaths.rsvp(company, o.meetingId), {
+                                  method: 'POST',
+                                  body: { response: r, occurrenceId: o.id, expectedVersion: o.version },
+                                }),
+                              )
+                            }
+                          >
+                            {responseLabels[r]}
+                          </Button>
+                        ))}
+                      </div>
+                      {joinable && (
+                        <Button {...secondary} onClick={() => setLobbyFor(o)}>
+                          Lobby
+                        </Button>
+                      )}
+                      <Button {...secondary} onClick={() => setGuestsFor(o)}>
+                        Guests
+                      </Button>
+                      <Button {...secondary} onClick={() => setLiveFor(o)}>
+                        Meeting chat
+                      </Button>
+                      <Button {...secondary} onClick={() => setControlsFor(o)}>
+                        People &amp; controls
+                      </Button>
+                      {(o.canManage || o.canManageOccurrence) && (
+                        <>
+                          {o.canManage && (
+                            <Button {...secondary} onClick={() => setEditing({ kind: 'edit', occurrence: o })}>
+                              {o.recurring ? 'Edit series' : 'Edit meeting'}
+                            </Button>
+                          )}
+                          {o.recurring && !started && (
+                            <Button {...secondary} onClick={() => setEditing({ kind: 'move', occurrence: o })}>
+                              Move this one
+                            </Button>
+                          )}
+                          {o.canManage && (
+                            <Button {...secondary} onClick={() => setEditing({ kind: 'invite', occurrence: o })}>
+                              Invite
+                            </Button>
+                          )}
+                          {o.recurring && (
+                            <Button
+                              {...secondary}
+                              onClick={() =>
+                                void act(o.id + 'cancel1', () =>
+                                  request(meetingPaths.cancel(company, o.meetingId), {
+                                    method: 'POST',
+                                    body: { occurrenceId: o.id, expectedVersion: o.version },
+                                  }),
+                                )
+                              }
+                            >
+                              Cancel this one
+                            </Button>
+                          )}
+                          {o.canManage && (
+                            <Button
+                              {...secondary}
+                              onClick={() =>
+                                void act(o.id + 'cancel', () =>
+                                  request(meetingPaths.cancel(company, o.meetingId), {
+                                    method: 'POST',
+                                    body: { expectedVersion: o.meetingVersion ?? 0 },
+                                  }),
+                                )
+                              }
+                            >
+                              {o.recurring ? 'Cancel series' : 'Cancel meeting'}
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+                  <a
+                    className="meeting-ics"
+                    href={`${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api${meetingPaths.ics(company, o.meetingId)}`}
+                    download="meeting.ics"
+                  >
+                    Add to calendar (.ics)
+                  </a>
+                </CollapsibleContent>
+              </Collapsible>
             </li>
           );
         })}
@@ -359,22 +377,9 @@ export function MeetingAgenda({
         </Modal>
       )}
       {joining && (
-        <Modal open title={`Join · ${joining.title ?? 'Meeting'}`} onClose={() => setJoining(null)}>
-          <MeetingPrejoin
-            company={company}
-            meetingId={joining.meetingId}
-            occurrenceId={joining.id}
-            conversationId={joining.conversationId}
-            title={joining.title ?? 'Meeting'}
-            devices={prejoinDevices}
-            onClose={() => setJoining(null)}
-            onJoined={(room) => {
-              setJoining(null);
-              onChanged();
-              onOpenRoom(room);
-            }}
-          />
-        </Modal>
+        <MeetingJoinDialog company={company} userId={userId} meetingId={joining.meetingId}
+          occurrenceId={joining.id} conversationId={joining.conversationId} title={joining.title ?? 'Meeting'}
+          devices={prejoinDevices} onClose={() => setJoining(null)} onJoined={onChanged} />
       )}
       {lobbyFor && (
         <Modal open title={`Lobby · ${lobbyFor.title ?? 'Meeting'}`} onClose={() => setLobbyFor(null)}>
@@ -765,24 +770,27 @@ export function InviteDialog({
  */
 export function MeetingReminderDialog({
   company,
+  userId,
   meetingId,
   occurrenceId,
   zone,
   now = () => Date.now(),
   onClose,
-  onJoined,
+  devices,
 }: {
   company: string;
+  userId: string;
   meetingId: string;
   occurrenceId: string;
   zone: string;
   now?: () => number;
   onClose: () => void;
-  onJoined: (conversationId: string) => void;
+  devices?: PrejoinDevices;
 }) {
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
+  const [joining, setJoining] = useState(false);
   const load = useCallback(async () => {
     setProblem(null);
     try {
@@ -796,21 +804,27 @@ export function MeetingReminderDialog({
   }, [load]);
   const occurrence = meeting?.occurrences.find((o) => o.id === occurrenceId);
   const cancelled = !occurrence || occurrence.state !== 'scheduled' || meeting?.state !== 'scheduled';
-  async function join() {
+  async function respond(response: MeetingResponse) {
     if (!meeting || !occurrence) return;
     setBusy(true);
     setProblem(null);
     try {
-      await request(meetingPaths.start(company, meeting.id), { method: 'POST', body: { occurrenceId: occurrence.id, callKind: 'video' } });
-      onJoined(meeting.conversationId);
+      await request(meetingPaths.rsvp(company, meeting.id), {
+        method: 'POST', body: { occurrenceId: occurrence.id, expectedVersion: occurrence.version, response },
+      });
+      await load();
     } catch (e) {
-      setProblem(problemOf(e, 'The meeting could not be joined. Retry.'));
+      setProblem(problemOf(e, 'Your response could not be saved. Retry.'));
     } finally {
       setBusy(false);
     }
   }
+  if (joining && meeting && occurrence && !cancelled) {
+    return <MeetingJoinDialog company={company} userId={userId} meetingId={meeting.id} occurrenceId={occurrence.id}
+      conversationId={meeting.conversationId} title={meeting.title} devices={devices} onClose={onClose} />;
+  }
   return (
-    <Modal open onClose={onClose} title={meeting?.title ?? 'Meeting'} description="Meeting reminder">
+    <Modal open onClose={onClose} title={meeting?.title ?? 'Meeting'} description="Meeting details">
       <div className="meeting-form">
         {meeting && occurrence && (
           <p>
@@ -823,9 +837,19 @@ export function MeetingReminderDialog({
           </p>
         )}
         <ProblemNotice problem={problem} onRefresh={() => void load()} />
+        {meeting?.invited && occurrence && !cancelled && (
+          <div className="meeting-actions" role="group" aria-label="Your response">
+            {responses.map((response) => (
+              <Button key={response} className="button button-secondary" disabled={busy}
+                aria-pressed={(occurrence.response ?? meeting.myResponse) === response} onClick={() => void respond(response)}>
+                {responseLabels[response]}
+              </Button>
+            ))}
+          </div>
+        )}
         {meeting && occurrence && !cancelled && meeting.canJoin && canJoinNow(occurrence, now()) && (
-          <Button className="button button-primary" disabled={busy} onClick={() => void join()}>
-            Join
+          <Button className="button button-primary" disabled={busy} onClick={() => setJoining(true)}>
+            Join meeting
           </Button>
         )}
         {meeting && occurrence && !cancelled && !canJoinNow(occurrence, now()) && (
@@ -851,7 +875,7 @@ export function ScheduleMeetingDialog({
   date: string;
   open: boolean;
   onClose: () => void;
-  onScheduled: (conversationId: string, callId?: string) => void;
+  onScheduled: (meeting: Meeting) => void;
 }) {
   const draftKey = meetingDraftKey({ companyId: company, userId });
   const [form, setForm] = useState<MeetingForm>(() => emptyMeetingForm(zone, date));
@@ -881,8 +905,9 @@ export function ScheduleMeetingDialog({
       const meeting = parseMeeting(
         await request<unknown>(meetingPaths.create(company), { method: 'POST', body: { ...meetingRequest(form), retryKey } }),
       );
+      if (!meeting) throw new Error('The meeting could not be loaded after saving. Try again.');
       forgetMeetingDraft(draftKey);
-      onScheduled(meeting?.conversationId ?? form.conversationId, meeting?.callId);
+      onScheduled(meeting);
       onClose();
     } catch (e) {
       setProblem(problemOf(e, 'The meeting could not be scheduled. Retry; it will not be created twice.').text);
@@ -891,7 +916,7 @@ export function ScheduleMeetingDialog({
     }
   }
   return (
-    <Modal open={open} onClose={onClose} title="Schedule meeting" description="Invitees get a reminder and can answer for themselves.">
+    <Modal open={open} onClose={onClose} title="Schedule meeting" description="Selected invitees receive an invitation in Connect.">
       <form
         className="meeting-form"
         onSubmit={(e) => {

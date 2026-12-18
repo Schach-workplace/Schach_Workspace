@@ -28,10 +28,9 @@ func meetingCallLive(call CommunicationCall) bool {
 // T028 seam (rewired at the M4 integration): a new call is started through
 // beginCall, the same T028 start as POST /conversations/{id}/calls: phase
 // ringing in the lifecycle state machine, the starter an accepted
-// participant (initiator) with its history row, and call_started, which
-// rings the room through T028's invitations. Joining is not done here: the
-// client opens the room and joins through T028's answer/token path (answer
-// reservation, join grant, participant reports), like any other call.
+// participant (initiator) with its history row. A meeting starts with a room
+// state update so its attendees enter through the meeting lobby. Joining
+// still uses T028's join grant and participant reports.
 //
 // Contract:
 //   - runs inside the caller's room transaction (a is the authorized scope of
@@ -112,7 +111,7 @@ func startMeetingCall(tx *gorm.DB, a *conversationScope, m ConnectMeeting, occur
 	}
 	// A fresh retry key: idempotency comes from occurrence.CallID under the
 	// room lock, and an ended call must not be returned for a new start.
-	call, e := beginCall(tx, a, kind, "meeting:"+newID("mcall"))
+	call, e := beginCall(tx, a, kind, "meeting:"+newID("mcall"), eventCallStateChanged)
 	if e != nil {
 		return "", e
 	}
