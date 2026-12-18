@@ -128,6 +128,9 @@ var OnlineConstraints = []OnlineConstraint{
 	// the tenant allow/deny list to the existing companies table is added NOT
 	// VALID, so the migration holds only a brief lock on companies.
 	{102, "connect_release_tenants", "connect_release_tenants_company_fkey"},
+	// Migration 104 widens the format checks first installed by migration 72.
+	{104, "messages", "messages_format_check"},
+	{104, "message_revisions", "message_revisions_format_check"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the
