@@ -68,8 +68,6 @@ import {
   conversationParticipantNames,
 } from '../../../shared/communication/identity';
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -168,8 +166,9 @@ import KnowledgeTabs, { KnowledgeLinkCards } from './KnowledgeTabs';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
 import { callMovedSource } from './callMoved';
-const Calls = lazy(() => import('./Calls'));
-const HuddleCard = lazy(() => import('./Huddle'));
+import Calls from './Calls';
+import { conversationTimeline } from './conversationTimeline';
+import HuddleCard from './Huddle';
 type Panel =
   | 'search'
   | 'saved'
@@ -1305,512 +1304,547 @@ function ConnectView({
       </aside>
       <section className="connect-chat" aria-label="Conversation history">
         {conversation ? (
-          <>
-            <header className="connect-chat-heading">
-              <Button
-                className="connect-icon connect-back"
-                aria-label="Back to conversations"
-                onClick={() => chat.select('')}
-              >
-                <ArrowLeft size={20} />
-              </Button>
-              <span className={'connect-conversation-icon ' + conversation.kind}>
-                {conversation.icon ? <span aria-hidden="true">{conversation.icon}</span> : icon(conversation)}
-              </span>
-              <div className="connect-heading-copy">
-                <h2>
-                  {label(conversation)} {conversation.externalShared && <ExternalChannelBadge />}
-                </h2>
-                {conversation.topic && <p className="connect-topic">{conversation.topic}</p>}
-                <p>
-                  <LockKeyhole size={12} />
-                  {channelType(conversation)
-                    ? CHANNEL_TYPE_LABELS[channelType(conversation)!]
-                    : conversation.public
-                      ? 'Company channel'
-                      : 'Private'}
-                  <span>·</span>
-                  {chat.members.length} {chat.members.length === 1 ? 'participant' : 'participants'}
-                  <span>·</span>
-                  <span className={chat.connected ? 'connect-online' : ''}>
-                    {chat.connected ? 'Live updates' : 'Checking for updates'}
-                  </span>
-                </p>
-              </div>
-              <div className="connect-header-actions">
-                <Button
-                  className="connect-icon"
-                  aria-label={
-                    navState.nav.favorites.includes(conversation.id)
-                      ? 'Remove from favorites'
-                      : 'Add to favorites'
-                  }
-                  aria-pressed={navState.nav.favorites.includes(conversation.id)}
-                  title="Favorite"
-                  onClick={() =>
-                    void navState
-                      .toggleFavorite(
-                        conversation.id,
-                        !navState.nav.favorites.includes(conversation.id),
-                      )
-                      .catch((e) => setError(e.message))
-                  }
-                >
-                  <Star
-                    size={19}
-                    fill={navState.nav.favorites.includes(conversation.id) ? 'currentColor' : 'none'}
-                  />
-                </Button>
-                <Button
-                  className="connect-icon"
-                  aria-label={conversation.layout === 'forum' ? 'Forum topics' : 'Threads'}
-                  title={conversation.layout === 'forum' ? 'Forum topics' : 'Threads'}
-                  onClick={() => setPanel('threads')}
-                >
-                  <MessageSquareText size={19} />
-                </Button>
-                <Button
-                  className="connect-icon"
-                  aria-label="Search messages"
-                  title="Search messages"
-                  onClick={() => setPanel('search')}
-                >
-                  <Search size={19} />
-                </Button>
-                <Button
-                  className="connect-icon"
-                  aria-label="Files and boards"
-                  title="Files and boards"
-                  onClick={() => {
-                    setKnowledgeTarget(null);
-                    setPanel('knowledge');
-                  }}
-                >
-                  <FolderOpen size={19} />
-                </Button>
-                <Button
-                  className="connect-icon"
-                  aria-label="Published work"
-                  title="Published work"
-                  onClick={() => setPanel('work')}
-                >
-                  <Briefcase size={19} />
-                </Button>
-                <Button
-                  className="connect-icon"
-                  aria-label="Conversation details"
-                  title="Conversation details"
-                  onClick={() => setPanel('details')}
-                >
-                  <Info size={19} />
-                </Button>
-              </div>
-            </header>
-            {conversation.layout === 'forum' && (
-              <p className="connect-hint connect-forum-hint">
-                This is a forum: each new message starts a topic.{' '}
-                <Button className="connect-inline-link" onClick={() => setPanel('threads')}>
-                  Browse topics
-                </Button>
-              </p>
-            )}
-            {(jumpNotice || jump) && (
-              <p className="connect-hint connect-jump-notice" role="status">
-                {jump ? 'Finding the message…' : jumpNotice}
-                {jumpNotice && (
-                  <Button className="connect-inline-link" onClick={() => setJumpNotice('')}>
-                    Dismiss
-                  </Button>
-                )}
-              </p>
-            )}
-            {(error || chat.error) && (
-              <p className="connect-error" role="alert">
-                {error || chat.error}
-              </p>
-            )}
-            <div className="connect-toolbar">
-              {!disabled ? (
-                <Collapsible className="connect-call-strip">
-                  <CollapsibleTrigger>
-                    <Phone size={14} aria-hidden="true" />
-                    Audio & video calls
-                  </CollapsibleTrigger>
-                  <CollapsibleContent forceMount>
-                    <Suspense fallback={<p className="connect-hint">Loading call controls…</p>}>
-                      <Calls
+          <Calls
+            key={`${workspace.companyId}:${data.me.id}:${chat.selected}:${disabled}`}
+            enabled={!disabled}
+            conversation={chat.selected}
+            name={label(conversation)}
+            revision={chat.callRevision}
+            command={chat.command}
+            companyId={workspace.companyId}
+            nameOf={(id) => data.people.find((person) => person.id === id)?.name ?? ''}
+            report={(id, body, options) =>
+              communicationRequest(
+                workspace.companyId,
+                `/calls/${encodeURIComponent(id)}/participant`,
+                { method: 'POST', body, keepalive: options?.keepalive },
+              )
+            }
+            readiness={readiness.readiness}
+            onRecheck={readiness.recheck}
+            moved={workspace.mode === 'api' ? callMovedSource(workspace.companyId, data.me.id) : undefined}
+            company={data.company.id}
+            people={data.people}
+            onHistoryLayout={() => {
+              const el = historyRef.current;
+              if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+            }}
+          >
+            {(calling) => {
+              const timeline = conversationTimeline(
+                chat.messages,
+                calling?.history ?? [],
+                chat.hasMore,
+              );
+              return (
+                <>
+                  <header className="connect-chat-heading">
+                    <Button
+                      className="connect-icon connect-back"
+                      aria-label="Back to conversations"
+                      onClick={() => chat.select('')}
+                    >
+                      <ArrowLeft size={20} />
+                    </Button>
+                    <span className={'connect-conversation-icon ' + conversation.kind}>
+                      {conversation.icon ? <span aria-hidden="true">{conversation.icon}</span> : icon(conversation)}
+                    </span>
+                    <div className="connect-heading-copy">
+                      <h2>
+                        {label(conversation)} {conversation.externalShared && <ExternalChannelBadge />}
+                      </h2>
+                      {!disabled && (
+                        <ConversationActivity
+                          company={workspace.companyId}
+                          userId={data.me.id}
+                          room={chat.selected}
+                          draftScope={draftScope}
+                          names={names}
+                          peerId={
+                            conversation.kind === 'dm'
+                              ? conversation.peerId ?? selectedPeerId
+                              : undefined
+                          }
+                        />
+                      )}
+                      {conversation.topic && <p className="connect-topic">{conversation.topic}</p>}
+                      <p>
+                        <LockKeyhole size={12} />
+                        {channelType(conversation)
+                          ? CHANNEL_TYPE_LABELS[channelType(conversation)!]
+                          : conversation.public
+                            ? 'Company channel'
+                            : 'Private'}
+                        <span>·</span>
+                        {chat.members.length} {chat.members.length === 1 ? 'participant' : 'participants'}
+                        {(conversation.kind !== 'dm' || !chat.connected) && (
+                          <>
+                            <span>·</span>
+                            <span className={chat.connected ? 'connect-online' : ''}>
+                              {chat.connected ? 'Live updates' : 'Checking for updates'}
+                            </span>
+                          </>
+                        )}
+                      </p>
+                    </div>
+                    {calling?.controls}
+                    <div className="connect-header-actions">
+                      <Button
+                        className="connect-icon"
+                        aria-label={
+                          navState.nav.favorites.includes(conversation.id)
+                            ? 'Remove from favorites'
+                            : 'Add to favorites'
+                        }
+                        aria-pressed={navState.nav.favorites.includes(conversation.id)}
+                        title="Favorite"
+                        onClick={() =>
+                          void navState
+                            .toggleFavorite(
+                              conversation.id,
+                              !navState.nav.favorites.includes(conversation.id),
+                            )
+                            .catch((e) => setError(e.message))
+                        }
+                      >
+                        <Star
+                          size={19}
+                          fill={navState.nav.favorites.includes(conversation.id) ? 'currentColor' : 'none'}
+                        />
+                      </Button>
+                      <Button
+                        className="connect-icon"
+                        aria-label={conversation.layout === 'forum' ? 'Forum topics' : 'Threads'}
+                        title={conversation.layout === 'forum' ? 'Forum topics' : 'Threads'}
+                        onClick={() => setPanel('threads')}
+                      >
+                        <MessageSquareText size={19} />
+                      </Button>
+                      <Button
+                        className="connect-icon"
+                        aria-label="Search messages"
+                        title="Search messages"
+                        onClick={() => setPanel('search')}
+                      >
+                        <Search size={19} />
+                      </Button>
+                      <Button
+                        className="connect-icon"
+                        aria-label="Files and boards"
+                        title="Files and boards"
+                        onClick={() => {
+                          setKnowledgeTarget(null);
+                          setPanel('knowledge');
+                        }}
+                      >
+                        <FolderOpen size={19} />
+                      </Button>
+                      <Button
+                        className="connect-icon"
+                        aria-label="Published work"
+                        title="Published work"
+                        onClick={() => setPanel('work')}
+                      >
+                        <Briefcase size={19} />
+                      </Button>
+                      <Button
+                        className="connect-icon"
+                        aria-label="Conversation details"
+                        title="Conversation details"
+                        onClick={() => setPanel('details')}
+                      >
+                        <Info size={19} />
+                      </Button>
+                    </div>
+                  </header>
+                  {conversation.layout === 'forum' && (
+                    <p className="connect-hint connect-forum-hint">
+                      This is a forum: each new message starts a topic.{' '}
+                      <Button className="connect-inline-link" onClick={() => setPanel('threads')}>
+                        Browse topics
+                      </Button>
+                    </p>
+                  )}
+                  {(jumpNotice || jump) && (
+                    <p className="connect-hint connect-jump-notice" role="status">
+                      {jump ? 'Finding the message…' : jumpNotice}
+                      {jumpNotice && (
+                        <Button className="connect-inline-link" onClick={() => setJumpNotice('')}>
+                          Dismiss
+                        </Button>
+                      )}
+                    </p>
+                  )}
+                  {(error || chat.error) && (
+                    <p className="connect-error" role="alert">
+                      {error || chat.error}
+                    </p>
+                  )}
+                  {calling?.notices}
+                  <div className="connect-toolbar">
+                    {calling ? (
+                      <Collapsible className="connect-call-strip">
+                        <CollapsibleTrigger>
+                          <Phone size={14} aria-hidden="true" />
+                          Call tools
+                        </CollapsibleTrigger>
+                        <CollapsibleContent forceMount>
+                          {calling.details}
+                        </CollapsibleContent>
+                      </Collapsible>
+                    ) : disabled && !conversation.archived ? (
+                      // T034: readers who may not call here (an announcement
+                      // channel) still see the voice room and who is in it.
+                      <HuddleCard
                         key={chat.selected}
                         conversation={chat.selected}
-                        name={label(conversation)}
+                        companyId={workspace.companyId}
                         revision={chat.callRevision}
                         command={chat.command}
-                        companyId={workspace.companyId}
                         nameOf={(id) => data.people.find((person) => person.id === id)?.name ?? ''}
-                        report={(id, body, options) =>
-                          communicationRequest(
-                            workspace.companyId,
-                            `/calls/${encodeURIComponent(id)}/participant`,
-                            { method: 'POST', body, keepalive: options?.keepalive },
-                          )
-                        }
-                        readiness={readiness.readiness}
-                        onRecheck={readiness.recheck}
-                        moved={workspace.mode === 'api' ? callMovedSource(workspace.companyId, data.me.id) : undefined}
-                        company={data.company.id}
-                        people={data.people}
+                        userId={data.me.id}
+                        canAct={false}
                       />
-                    </Suspense>
-                  </CollapsibleContent>
-                </Collapsible>
-              ) : conversation && !conversation.archived ? (
-                // T034: readers who may not call here (an announcement
-                // channel) still see the voice room and who is in it.
-                <Suspense fallback={<span />}>
-                  <HuddleCard
-                    key={chat.selected}
-                    conversation={chat.selected}
-                    companyId={workspace.companyId}
-                    revision={chat.callRevision}
-                    command={chat.command}
-                    nameOf={(id) => data.people.find((person) => person.id === id)?.name ?? ''}
-                    userId={data.me.id}
-                    canAct={false}
-                  />
-                </Suspense>
-              ) : (
-                <span />
-              )}
-              <div className="connect-toolbar-end">
-                <IntelligenceLauncher
-                  choices={chat.messages
-                    .filter((m) => !m.removed)
-                    .flatMap((m) => [
-                      {
-                        label: 'Message: ' + preview(m),
-                        source: {
-                          kind: 'message' as const,
-                          id: m.id,
-                          conversationId: chat.selected,
-                          expectedRevision: m.revision,
-                          selectedFieldSet: 'body',
-                        },
-                      },
-                      ...(m.mediaIds ?? []).map((id) => ({
-                        label: 'Attached audio from selected message',
-                        source: {
-                          kind: 'voice_media' as const,
-                          id,
-                          parentId: m.id,
-                          conversationId: chat.selected,
-                          expectedRevision: m.revision,
-                          selectedFieldSet: 'audio',
-                        },
-                      })),
-                    ])}
-                />
-              </div>
-            </div>
-            <div
-              className="connect-history"
-              ref={historyRef}
-              onScroll={(e) => {
-                const el = e.currentTarget;
-                const movingUp = scrollingTowardOlderMessages(
-                  previousScrollTop.current,
-                  el.scrollTop,
-                );
-                previousScrollTop.current = el.scrollTop;
-                atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 70;
-                captureAnchor();
-                const oldest = chat.messages[0]?.id;
-                if (
-                  movingUp &&
-                  !atBottom.current &&
-                  chat.hasMore &&
-                  !chat.olderBusy &&
-                  oldest &&
-                  requestedOlderFrom.current !== oldest
-                ) {
-                  requestedOlderFrom.current = oldest;
-                  void chat.loadMore().catch((error) => setError(error.message));
-                }
-                if (atBottom.current) {
-                  setNewCount(0);
-                  acknowledgeRead();
-                }
-              }}
-            >
-              {chat.hasMore && (
-                <Button
-                  className="connect-load"
-                  disabled={chat.olderBusy}
-                  onClick={() => {
-                    captureAnchor();
-                    void chat.loadMore().catch((e) => setError(e.message));
-                  }}
-                >
-                  {chat.olderBusy ? 'Loading older messages…' : 'Load older messages'}
-                </Button>
-              )}
-              {chat.messages.length === 0 ? (
-                <div className="connect-empty-chat">
-                  <MessagesSquare size={38} />
-                  <h3>Start the conversation</h3>
-                  <p>
-                    {conversation.public
-                      ? 'Messages here are visible to all active company members.'
-                      : 'Messages and files stay within this conversation.'}
-                  </p>
-                </div>
-              ) : (
-                <ol className="connect-messages">
-                  {chat.messages.map((m, i) => {
-                    const author = names[m.senderId] ?? 'Company member';
-                    const own = m.senderId === data.me.id;
-                    const previous = chat.messages[i - 1];
-                    const day = new Date(m.createdAt).toLocaleDateString(undefined, {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                    });
-                    return (
-                      <li
-                        className="connect-message-group"
-                        key={m.id}
-                        data-message-id={m.id}
-                        data-sequence={m.sequence}
-                        data-revision={m.revision}
-                        tabIndex={-1}
-                      >
-                        {(!previous ||
-                          new Date(previous.createdAt).toDateString() !==
-                            new Date(m.createdAt).toDateString()) && (
-                          <div className="connect-day">
-                            <span>{day}</span>
-                          </div>
-                        )}
-                        <article
-                          className={
-                            'connect-message' +
-                            (own ? ' connect-message-own' : '') +
-                            (m.removed ? ' connect-message-removed' : '')
-                          }
-                        >
-                          <Avatar name={author} size="sm" />
-                          <div className="connect-message-content">
-                            <div className="connect-message-meta">
-                              <strong>{own ? 'You' : (m.external?.name ?? author)}</strong>
-                              {!m.removed && <AutomatedBadge automation={m.automation} />}
-                              {m.external && <ExternalAuthorBadge author={m.external} />}
-                              <time dateTime={m.createdAt}>
-                                {new Date(m.createdAt).toLocaleTimeString(undefined, {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
-                              </time>
-                              {m.revision > 1 && !m.removed && <small>edited</small>}
-                            </div>
-                            {m.replyToId && (
-                              <Button
-                                className="connect-reply-anchor"
-                                onClick={() => void openThread(m)}
-                              >
-                                ↳ In a thread
-                              </Button>
-                            )}
-                            {m.forwardedFrom && !m.removed && (
-                              <p className="connect-forwarded">
-                                {m.forwardedFrom.accessible &&
-                                m.forwardedFrom.conversationId &&
-                                m.forwardedFrom.messageId ? (
-                                  <Button
-                                    className="connect-forwarded-link"
-                                    onClick={() =>
-                                      openMessageLink({
-                                        conversationId: m.forwardedFrom!.conversationId!,
-                                        messageId: m.forwardedFrom!.messageId!,
-                                      })
-                                    }
-                                  >
-                                    <Forward size={14} aria-hidden="true" />{' '}
-                                    {forwardSourceText(m.forwardedFrom, roomTitle(m.forwardedFrom.conversationId))}
-                                  </Button>
-                                ) : (
-                                  <span>
-                                    <Forward size={14} aria-hidden="true" /> {forwardSourceText(m.forwardedFrom)}
-                                  </span>
-                                )}
-                                {!!m.forwardedFrom.omittedAttachments && (
-                                  <small> {omittedAttachmentsText(m.forwardedFrom.omittedAttachments)}</small>
-                                )}
-                              </p>
-                            )}
-                            {messageText(m) &&
-                              (m.removed ? (
-                                <p className="connect-message-body">{messageText(m)}</p>
-                              ) : (
-                                <RichText
-                                  className="connect-message-body connect-rich"
-                                  body={messageText(m)}
-                                  format={m.format}
-                                  mentions={messageMentionTargets(m, names)}
-                                  onMessageLink={openMessageLink}
-                                />
-                              ))}
-                            {attachments(m)}
-                            {!m.removed && m.body && (
-                              <KnowledgeLinkCards
-                                body={m.body}
-                                companyId={workspace.companyId}
-                                canOpenConversation={canOpenConversation}
-                                onOpenBoard={openKnowledgeBoard}
-                              />
-                            )}
-                            {own && !m.removed && m.sequence === lastOwnSequence && ownReceipt && (
-                              <p className="connect-receipt" aria-live="polite">
-                                {ownReceipt}
-                              </p>
-                            )}
-                            {!m.removed && (
-                              <div className="connect-message-actions">
-                                <Button disabled={disabled} onClick={() => chooseReply(m)}>
-                                  Reply
-                                </Button>
-                                <Button onClick={() => void openThread(m)}>Open thread</Button>
-                                <Button
-                                  aria-label={`More actions for message from ${author}`}
-                                  onClick={() => setActionSource(m)}
-                                >
-                                  <MoreHorizontal size={18} />
-                                </Button>
-                              </div>
-                            )}
-                          </div>
-                        </article>
-                      </li>
-                    );
-                  })}
-                </ol>
-              )}
-            </div>
-            <footer className="connect-compose-area">
-              {attachmentTransfer && !disabled && attachmentConversation === chat.selected && (
-                <div className="connect-media-transfer" role="status">
-                  <strong>{attachmentTransferLabel(attachmentTransfer)}</strong>
-                  <small>{attachmentTransfer.fileName}</small>
-                  <Progress aria-label={attachmentTransferLabel(attachmentTransfer)} />
-                </div>
-              )}
-              {!!newCount && (
-                <Button
-                  onClick={() => {
-                    const el = historyRef.current;
-                    if (el) el.scrollTop = el.scrollHeight;
-                    atBottom.current = true;
-                    setNewCount(0);
-                    acknowledgeRead();
-                  }}
-                >
-                  {newCount} new messages
-                </Button>
-              )}
-              <Collapsible className="connect-mention-list">
-                <CollapsibleTrigger>
-                  <AtSign size={13} aria-hidden="true" />
-                  Mentions in loaded history
-                </CollapsibleTrigger>
-                <CollapsibleContent forceMount>
-                  {chat.messages
-                    .filter(
-                      (m) => !m.removed && (m.mentionAll || m.mentionIds?.includes(data.me.id)),
-                    )
-                    .map((m) => (
-                      <Button
-                        key={m.id}
-                        onClick={() => onTarget({ conversationId: chat.selected, messageId: m.id })}
-                      >
-                        {m.mentionAll ? '@all · ' : ''}
-                        {preview(m, 80)}
-                      </Button>
-                    ))}
-                  {chat.hasMore && (
-                    <Button disabled={chat.olderBusy} onClick={() => void chat.loadMore()}>
-                      Load older mentions
-                    </Button>
-                  )}
-                </CollapsibleContent>
-              </Collapsible>
-              {capabilities?.scheduledSend && (
-                <ScheduledMessages
-                  storeKey={schedules.key}
-                  rows={schedules.rows}
-                  conversationId={chat.selected}
-                  format={messageFormat}
-                  command={chat.command}
-                  reload={schedules.reload}
-                  editable={!disabled}
-                />
-              )}
-              {disabled ? (
-                <p className="connect-readonly">
-                  <LockKeyhole size={16} />
-                  {conversation.archived
-                    ? 'This conversation is archived. Reopen it in details to send messages.'
-                    : conversation.postingBlocked
-                      ? 'Messaging and calls are unavailable in this conversation.'
-                      : announcementOnly
-                        ? 'This is an announcement channel. Only its owner and moderators post here.'
-                        : 'You have read-only access to this conversation.'}
-                </p>
-              ) : (
-                <>
-                  {conversation.externalShared && <ExternalChannelNotice />}
-                  <ConversationActivity
-                    company={workspace.companyId}
-                    userId={data.me.id}
-                    room={chat.selected}
-                    draftScope={draftScope}
-                    names={names}
-                    peerId={conversation.kind === 'dm' ? conversation.peerId : undefined}
-                  />
-                  <Composer
-                    onSchedule={
-                      capabilities?.scheduledSend
-                        ? async (input, when) => {
-                            const answer = await chat.command<{ scheduledMessage: ScheduledMessage }>(
-                              scheduledCreatePath(chat.selected),
-                              scheduleRequest(input, when.local, when.zone, when.choice),
-                            );
-                            scheduledStore.upsert(schedules.key, answer.scheduledMessage);
-                            setAnnouncement('Message scheduled.');
-                          }
-                        : undefined
-                    }
-                    durable={workspace.mode === 'api'}
-                    scope={draftScope}
-                    members={chat.members}
-                    names={names}
-                    canMentionAll={['owner', 'moderator'].includes(me?.role ?? '')}
-                    disabled={disabled}
-                    format={messageFormat}
-                    onEditLast={editLastOwnMessage}
-                    reply={reply}
-                    onAttach={() => {
-                      setAttachmentTransfer(null);
-                      setAttachmentConversation(chat.selected);
+                    ) : (
+                      <span />
+                    )}
+                    <div className="connect-toolbar-end">
+                      <IntelligenceLauncher
+                        choices={chat.messages
+                          .filter((m) => !m.removed)
+                          .flatMap((m) => [
+                            {
+                              label: 'Message: ' + preview(m),
+                              source: {
+                                kind: 'message' as const,
+                                id: m.id,
+                                conversationId: chat.selected,
+                                expectedRevision: m.revision,
+                                selectedFieldSet: 'body',
+                              },
+                            },
+                            ...(m.mediaIds ?? []).map((id) => ({
+                              label: 'Attached audio from selected message',
+                              source: {
+                                kind: 'voice_media' as const,
+                                id,
+                                parentId: m.id,
+                                conversationId: chat.selected,
+                                expectedRevision: m.revision,
+                                selectedFieldSet: 'audio',
+                              },
+                            })),
+                          ])}
+                      />
+                    </div>
+                  </div>
+                  <div
+                    className="connect-history"
+                    ref={historyRef}
+                    onScroll={(e) => {
+                      const el = e.currentTarget;
+                      const movingUp = scrollingTowardOlderMessages(
+                        previousScrollTop.current,
+                        el.scrollTop,
+                      );
+                      previousScrollTop.current = el.scrollTop;
+                      atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 70;
+                      captureAnchor();
+                      const oldest = chat.messages[0]?.id;
+                      if (
+                        movingUp &&
+                        !atBottom.current &&
+                        chat.hasMore &&
+                        !chat.olderBusy &&
+                        oldest &&
+                        requestedOlderFrom.current !== oldest
+                      ) {
+                        requestedOlderFrom.current = oldest;
+                        void chat.loadMore().catch((error) => setError(error.message));
+                      }
+                      if (atBottom.current) {
+                        setNewCount(0);
+                        acknowledgeRead();
+                      }
                     }}
-                    onClearReply={() => chooseReply(null)}
-                    send={(input) =>
-                      chat.command(`/conversations/${chat.selected}/messages`, input)
-                    }
-                  />
+                  >
+                    {chat.hasMore && (
+                      <Button
+                        className="connect-load"
+                        disabled={chat.olderBusy}
+                        onClick={() => {
+                          captureAnchor();
+                          void chat.loadMore().catch((e) => setError(e.message));
+                        }}
+                      >
+                        {chat.olderBusy ? 'Loading older messages…' : 'Load older messages'}
+                      </Button>
+                    )}
+                    {timeline.length === 0 ? (
+                      <div className="connect-empty-chat">
+                        <MessagesSquare size={38} />
+                        <h3>Start the conversation</h3>
+                        <p>
+                          {conversation.public
+                            ? 'Messages here are visible to all active company members.'
+                            : 'Messages and files stay within this conversation.'}
+                        </p>
+                      </div>
+                    ) : (
+                      <ol className="connect-messages">
+                        {timeline.map((entry, i) => {
+                          const date = new Date(entry.createdAt);
+                          const previous = timeline[i - 1];
+                          const day = (!previous ||
+                            new Date(previous.createdAt).toDateString() !== date.toDateString()) && (
+                            <div className="connect-day">
+                              <span>
+                                {date.toLocaleDateString(undefined, {
+                                  day: 'numeric',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })}
+                              </span>
+                            </div>
+                          );
+                          if (entry.type === 'call') {
+                            return (
+                              <li className="connect-call-entry" key={`call:${entry.id}`}>
+                                {day}
+                                {entry.card}
+                              </li>
+                            );
+                          }
+                          const m = entry.message;
+                          const author = names[m.senderId] ?? 'Company member';
+                          const own = m.senderId === data.me.id;
+                          return (
+                            <li
+                              className="connect-message-group"
+                              key={m.id}
+                              data-message-id={m.id}
+                              data-sequence={m.sequence}
+                              data-revision={m.revision}
+                              tabIndex={-1}
+                            >
+                              {day}
+                              <article
+                                className={
+                                  'connect-message' +
+                                  (own ? ' connect-message-own' : '') +
+                                  (m.removed ? ' connect-message-removed' : '')
+                                }
+                              >
+                                <Avatar name={author} size="sm" />
+                                <div className="connect-message-content">
+                                  <div className="connect-message-meta">
+                                    <strong>{own ? 'You' : (m.external?.name ?? author)}</strong>
+                                    {!m.removed && <AutomatedBadge automation={m.automation} />}
+                                    {m.external && <ExternalAuthorBadge author={m.external} />}
+                                    <time dateTime={m.createdAt}>
+                                      {new Date(m.createdAt).toLocaleTimeString(undefined, {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}
+                                    </time>
+                                    {m.revision > 1 && !m.removed && <small>edited</small>}
+                                  </div>
+                                  {m.replyToId && (
+                                    <Button
+                                      className="connect-reply-anchor"
+                                      onClick={() => void openThread(m)}
+                                    >
+                                      ↳ In a thread
+                                    </Button>
+                                  )}
+                                  {m.forwardedFrom && !m.removed && (
+                                    <p className="connect-forwarded">
+                                      {m.forwardedFrom.accessible &&
+                                      m.forwardedFrom.conversationId &&
+                                      m.forwardedFrom.messageId ? (
+                                        <Button
+                                          className="connect-forwarded-link"
+                                          onClick={() =>
+                                            openMessageLink({
+                                              conversationId: m.forwardedFrom!.conversationId!,
+                                              messageId: m.forwardedFrom!.messageId!,
+                                            })
+                                          }
+                                        >
+                                          <Forward size={14} aria-hidden="true" />{' '}
+                                          {forwardSourceText(m.forwardedFrom, roomTitle(m.forwardedFrom.conversationId))}
+                                        </Button>
+                                      ) : (
+                                        <span>
+                                          <Forward size={14} aria-hidden="true" /> {forwardSourceText(m.forwardedFrom)}
+                                        </span>
+                                      )}
+                                      {!!m.forwardedFrom.omittedAttachments && (
+                                        <small> {omittedAttachmentsText(m.forwardedFrom.omittedAttachments)}</small>
+                                      )}
+                                    </p>
+                                  )}
+                                  {messageText(m) &&
+                                    (m.removed ? (
+                                      <p className="connect-message-body">{messageText(m)}</p>
+                                    ) : (
+                                      <RichText
+                                        className="connect-message-body connect-rich"
+                                        body={messageText(m)}
+                                        format={m.format}
+                                        mentions={messageMentionTargets(m, names)}
+                                        onMessageLink={openMessageLink}
+                                      />
+                                    ))}
+                                  {attachments(m)}
+                                  {!m.removed && m.body && (
+                                    <KnowledgeLinkCards
+                                      body={m.body}
+                                      companyId={workspace.companyId}
+                                      canOpenConversation={canOpenConversation}
+                                      onOpenBoard={openKnowledgeBoard}
+                                    />
+                                  )}
+                                  {own && !m.removed && m.sequence === lastOwnSequence && ownReceipt && (
+                                    <p className="connect-receipt" aria-live="polite">
+                                      {ownReceipt}
+                                    </p>
+                                  )}
+                                  {!m.removed && (
+                                    <div className="connect-message-actions">
+                                      <Button disabled={disabled} onClick={() => chooseReply(m)}>
+                                        Reply
+                                      </Button>
+                                      <Button onClick={() => void openThread(m)}>Open thread</Button>
+                                      <Button
+                                        aria-label={`More actions for message from ${author}`}
+                                        onClick={() => setActionSource(m)}
+                                      >
+                                        <MoreHorizontal size={18} />
+                                      </Button>
+                                    </div>
+                                  )}
+                                </div>
+                              </article>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    )}
+                  </div>
+                  <footer className="connect-compose-area">
+                    {attachmentTransfer && !disabled && attachmentConversation === chat.selected && (
+                      <div className="connect-media-transfer" role="status">
+                        <strong>{attachmentTransferLabel(attachmentTransfer)}</strong>
+                        <small>{attachmentTransfer.fileName}</small>
+                        <Progress aria-label={attachmentTransferLabel(attachmentTransfer)} />
+                      </div>
+                    )}
+                    {!!newCount && (
+                      <Button
+                        onClick={() => {
+                          const el = historyRef.current;
+                          if (el) el.scrollTop = el.scrollHeight;
+                          atBottom.current = true;
+                          setNewCount(0);
+                          acknowledgeRead();
+                        }}
+                      >
+                        {newCount} new messages
+                      </Button>
+                    )}
+                    <Collapsible className="connect-mention-list">
+                      <CollapsibleTrigger>
+                        <AtSign size={13} aria-hidden="true" />
+                        Mentions in loaded history
+                      </CollapsibleTrigger>
+                      <CollapsibleContent forceMount>
+                        {chat.messages
+                          .filter(
+                            (m) => !m.removed && (m.mentionAll || m.mentionIds?.includes(data.me.id)),
+                          )
+                          .map((m) => (
+                            <Button
+                              key={m.id}
+                              onClick={() => onTarget({ conversationId: chat.selected, messageId: m.id })}
+                            >
+                              {m.mentionAll ? '@all · ' : ''}
+                              {preview(m, 80)}
+                            </Button>
+                          ))}
+                        {chat.hasMore && (
+                          <Button disabled={chat.olderBusy} onClick={() => void chat.loadMore()}>
+                            Load older mentions
+                          </Button>
+                        )}
+                      </CollapsibleContent>
+                    </Collapsible>
+                    {capabilities?.scheduledSend && (
+                      <ScheduledMessages
+                        storeKey={schedules.key}
+                        rows={schedules.rows}
+                        conversationId={chat.selected}
+                        format={messageFormat}
+                        command={chat.command}
+                        reload={schedules.reload}
+                        editable={!disabled}
+                      />
+                    )}
+                    {disabled ? (
+                      <p className="connect-readonly">
+                        <LockKeyhole size={16} />
+                        {conversation.archived
+                          ? 'This conversation is archived. Reopen it in details to send messages.'
+                          : conversation.postingBlocked
+                            ? 'Messaging and calls are unavailable in this conversation.'
+                            : announcementOnly
+                              ? 'This is an announcement channel. Only its owner and moderators post here.'
+                              : 'You have read-only access to this conversation.'}
+                      </p>
+                    ) : (
+                      <>
+                        {conversation.externalShared && <ExternalChannelNotice />}
+                        <Composer
+                          onSchedule={
+                            capabilities?.scheduledSend
+                              ? async (input, when) => {
+                                  const answer = await chat.command<{ scheduledMessage: ScheduledMessage }>(
+                                    scheduledCreatePath(chat.selected),
+                                    scheduleRequest(input, when.local, when.zone, when.choice),
+                                  );
+                                  scheduledStore.upsert(schedules.key, answer.scheduledMessage);
+                                  setAnnouncement('Message scheduled.');
+                                }
+                              : undefined
+                          }
+                          durable={workspace.mode === 'api'}
+                          scope={draftScope}
+                          members={chat.members}
+                          names={names}
+                          canMentionAll={['owner', 'moderator'].includes(me?.role ?? '')}
+                          disabled={disabled}
+                          format={messageFormat}
+                          onEditLast={editLastOwnMessage}
+                          reply={reply}
+                          onAttach={() => {
+                            setAttachmentTransfer(null);
+                            setAttachmentConversation(chat.selected);
+                          }}
+                          onClearReply={() => chooseReply(null)}
+                          send={(input) =>
+                            chat.command(`/conversations/${chat.selected}/messages`, input)
+                          }
+                        />
+                      </>
+                    )}
+                    <p role="status" className="sr-only">
+                      {announcement}
+                    </p>
+                  </footer>
                 </>
-              )}
-              <p role="status" className="sr-only">
-                {announcement}
-              </p>
-            </footer>
-          </>
+              );
+            }}
+          </Calls>
         ) : (
           <div className="connect-welcome">
             <div className="connect-welcome-icon">

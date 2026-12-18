@@ -19,7 +19,7 @@ vi.mock('../store', () => ({
   }),
 }));
 vi.mock('./store', () => ({ useCommunication: () => scope.chat }));
-vi.mock('./Calls', () => ({ default: () => null }));
+vi.mock('./Calls', () => ({ default: ({ children }: { children: () => unknown }) => children() }));
 vi.mock('./readiness', () => ({
   useCommunicationReadiness: () => ({ readiness: null, recheck: async () => null }),
 }));

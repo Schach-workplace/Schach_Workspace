@@ -37,7 +37,7 @@ vi.mock('../store', () => ({
   }),
 }));
 vi.mock('./store', () => ({ useCommunication: () => fixture.chat }));
-vi.mock('./Calls', () => ({ default: () => null }));
+vi.mock('./Calls', () => ({ default: ({ children }: { children: () => unknown }) => children() }));
 vi.mock('./readiness', () => ({ useCommunicationReadiness: () => ({ readiness: null, recheck: async () => null }) }));
 vi.mock('./MediaComposer', () => ({ default: () => null }));
 vi.mock('./ConversationSettings', () => ({ default: () => null }));

@@ -1,17 +1,41 @@
 import { Button } from '@/components/ui/button';
-import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Phone, PhoneCall, Video, CircleDot, FileText } from 'lucide-react';
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Phone,
+  PhoneCall,
+  Video,
+  CircleDot,
+  FileText,
+} from 'lucide-react';
 import { businessKey } from '../data/businessAttempts';
 import { callHistoryStatus, callKindLabel } from '../../../shared/communication/callHistory';
 import { webPrejoin } from './callPrejoin';
 import type { PrejoinResult } from '../../../shared/communication/callMedia';
 import { type CallConnection, type CallReport, type CallSummary } from './CallRoom';
-import MeetingCallRoom from './MeetingCallRoom';
 import { joinCall, type PlacedConnection } from './joinCall';
 import HuddleCard from './Huddle';
 import { ApiError } from '../data/api';
 import { CALL_GONE_CODES } from '../../../shared/communication/callLifecycle';
-import { isSessionCall, joinHuddle, retryWhileBusy, type HuddleJoinOptions, type HuddleStart } from '../../../shared/communication/huddles';
+import {
+  isSessionCall,
+  joinHuddle,
+  retryWhileBusy,
+  type HuddleJoinOptions,
+  type HuddleStart,
+} from '../../../shared/communication/huddles';
 import { registerWebDevice, useSignedInUserId } from './webDevice';
 import {
   browserCapabilities,
@@ -33,85 +57,144 @@ import type { RecapPerson } from './MeetingRecap';
 
 // T046: loaded only when someone opens a recap.
 const MeetingRecap = lazy(() => import('./MeetingRecap'));
+const MeetingCallRoom = lazy(() => import('./MeetingCallRoom'));
 
 interface Call extends CallSummary {
   createdAt?: string;
+  connectedAt?: string;
+  endedAt?: string;
   answered?: boolean;
   declined?: boolean;
   /** T044: the call's pending or running recording (absent from older servers). */
   recording?: unknown;
 }
 
-// Newest first, as the server orders them; enough to call someone back.
-const HISTORY_ROWS = 10;
+export interface CallTimelineEntry {
+  id: string;
+  createdAt: string;
+  card: ReactNode;
+}
 
-function CallHistory({
-  calls,
+export interface ConversationCallLayout {
+  controls: ReactNode;
+  details: ReactNode;
+  notices: ReactNode;
+  history: CallTimelineEntry[];
+}
+
+function CallHistoryCard({
+  call,
   userId,
   disabled,
   onRedial,
+  onJoin,
   onRecap,
+  inline = false,
 }: {
-  calls: Call[];
+  call: Call;
   userId: string;
   disabled: boolean;
   onRedial?: (kind: string) => void;
+  onJoin?: () => void;
   onRecap?: (call: string) => void;
+  inline?: boolean;
 }) {
-  if (!calls.length) return null;
+  // Huddles and voice rooms ring nobody and are rejoined from their room card.
+  const session = isSessionCall(call);
+  const kind = session
+    ? call.mode === 'voice_room'
+      ? 'Voice room'
+      : 'Huddle'
+    : callKindLabel(call.kind);
+  const status = session
+    ? call.state === 'active'
+      ? 'In progress'
+      : 'Ended'
+    : callHistoryStatus(call, userId);
+  const outgoing = !!userId && call.createdBy === userId;
+  const direction = outgoing ? 'Outgoing' : 'Incoming';
+  const created = call.createdAt ? new Date(call.createdAt) : undefined;
+  const time =
+    created && !Number.isNaN(created.getTime())
+      ? created.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+      : '';
+  const details = [kind, status, direction, time].filter(Boolean).join(', ');
+  const missed = status === 'Missed' || status === 'Declined';
+  const elapsed = Date.parse(call.endedAt ?? '') - Date.parse(call.connectedAt ?? '');
+  const seconds = Math.floor(elapsed / 1000);
+  const duration =
+    status === 'Completed' && seconds >= 0
+      ? [
+          Math.floor(seconds / 3600) ? `${Math.floor(seconds / 3600)}h` : '',
+          Math.floor(seconds / 60) % 60 ? `${Math.floor(seconds / 60) % 60}m` : '',
+          `${seconds % 60}s`,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : '';
+  const KindIcon = call.kind === 'video' ? Video : Phone;
+  const DirectionIcon = outgoing ? ArrowUpRight : ArrowDownLeft;
   return (
-    <ul className="connect-call-history" aria-label="Recent calls">
-      {calls.slice(0, HISTORY_ROWS).map((call) => {
-        // T034: a huddle or voice room session rang nobody: it is never
-        // missed or unanswered, and it is rejoined from the card, not redialled.
-        const session = isSessionCall(call);
-        const kind = session ? (call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : callKindLabel(call.kind);
-        const status = session ? (call.state === 'active' ? 'In progress' : 'Ended') : callHistoryStatus(call, userId);
-        const direction = userId && call.createdBy === userId ? 'Outgoing' : 'Incoming';
-        const created = call.createdAt ? new Date(call.createdAt) : undefined;
-        const time =
-          created && !Number.isNaN(created.getTime())
-            ? created.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-            : '';
-        const details = [kind, status, direction, time].filter(Boolean).join(', ');
-        return (
-          <li
-            key={call.id}
-            className={status === 'Missed' || status === 'Declined' ? 'connect-call-history-missed' : ''}
-          >
-            <span>
-              {kind} · {status}
-              <span className="connect-hint">
-                {' '}
-                · {direction}
-                {time ? ` · ${time}` : ''}
-              </span>
-            </span>
-            {status === 'Completed' && onRecap && (
-              <Button
-                className="button button-secondary button-small"
-                aria-label={`Recap: ${details}`}
-                onClick={() => onRecap(call.id)}
-              >
-                <FileText size={14} aria-hidden="true" />
-                Recap
-              </Button>
-            )}
-            {status !== 'In progress' && !session && onRedial && (
-              <Button
-                className="button button-secondary button-small"
-                disabled={disabled}
-                aria-label={`Call again: ${details}`}
-                onClick={() => onRedial(call.kind)}
-              >
-                <PhoneCall size={14} aria-hidden="true" />
-                Call again
-              </Button>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <article
+      className={`connect-call-card${outgoing ? ' connect-call-card-outgoing' : ''}${missed ? ' connect-call-card-missed' : ''}`}
+    >
+      <span className="connect-call-card-icon" aria-hidden="true">
+        <KindIcon size={18} />
+      </span>
+      <div className="connect-call-card-copy">
+        <strong>
+          {kind} · {status}
+        </strong>
+        <span className="connect-call-card-meta">
+          {!session && (
+            <>
+              <DirectionIcon size={13} aria-hidden="true" />
+              {direction}
+            </>
+          )}
+          {duration && <span>· {duration}</span>}
+          {time && (
+            <time dateTime={call.createdAt}>
+              {inline
+                ? created!.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+                : time}
+            </time>
+          )}
+        </span>
+      </div>
+      {status === 'Completed' && onRecap && (
+        <Button
+          className="connect-icon"
+          aria-label={`Recap: ${details}`}
+          title="Open call recap"
+          onClick={() => onRecap(call.id)}
+        >
+          <FileText size={17} aria-hidden="true" />
+        </Button>
+      )}
+      {status === 'In progress' && onJoin && (
+        <Button
+          className="connect-icon"
+          disabled={disabled}
+          aria-label={`Join ${kind.toLowerCase()}`}
+          title={`Join ${kind.toLowerCase()}`}
+          onClick={onJoin}
+        >
+          <KindIcon size={17} aria-hidden="true" />
+        </Button>
+      )}
+      {status !== 'In progress' && !session && onRedial && (
+        <Button
+          className="connect-icon"
+          disabled={disabled}
+          aria-label={`Call again: ${details}`}
+          title="Call again"
+          onClick={() => onRedial(call.kind)}
+        >
+          <KindIcon size={17} aria-hidden="true" />
+        </Button>
+      )}
+    </article>
   );
 }
 
@@ -130,6 +213,9 @@ export default function Calls({
   moved,
   company,
   people,
+  enabled = true,
+  children,
+  onHistoryLayout,
 }: {
   conversation: string;
   /** For the voice room's notes-thread link (T034). */
@@ -155,10 +241,16 @@ export default function Calls({
   /** T046: with both, a completed call offers its recap. */
   company?: string;
   people?: readonly RecapPerson[];
+  enabled?: boolean;
+  children?: (layout?: ConversationCallLayout) => ReactNode;
+  onHistoryLayout?: () => void;
 }) {
   const recordings = useMemo(() => (companyId ? recordingApi(companyId) : undefined), [companyId]);
   // T045: the room's caption transcripts.
-  const transcripts = useMemo(() => (companyId ? webCaptionApi(companyId) : undefined), [companyId]);
+  const transcripts = useMemo(
+    () => (companyId ? webCaptionApi(companyId) : undefined),
+    [companyId],
+  );
   const [consentAsk, setConsentAsk] = useState<{
     view: CallRecordingView;
     resolve: (answer: ConsentAnswer) => void;
@@ -190,6 +282,10 @@ export default function Calls({
   }
   const [connection, setConnection] = useState<PlacedConnection | null>(null);
   const [available, setAvailable] = useState<Call[]>([]);
+  const syncHistoryLayout = useEffectEvent(() => onHistoryLayout?.());
+  useLayoutEffect(() => {
+    if (enabled && available.length) syncHistoryLayout();
+  }, [enabled, available]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [recapCall, setRecapCall] = useState('');
@@ -222,15 +318,21 @@ export default function Calls({
     };
   }, [conversation]);
   useEffect(() => {
+    if (!enabled) return;
     void load().catch((e) => {
       if (alive.current) setError(e.message);
     });
-  }, [conversation, revision]);
-  async function join(id: string, kind: string) {
+    return () => {
+      loadSequence.current++;
+    };
+  }, [conversation, revision, enabled]);
+  async function checkPrejoin(kind: string) {
     if (browserBlocked) throw new Error(browserBlocked);
-    // T029.02: permissions, devices and network before taking the reservation.
     const check = await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(kind);
     if (!check.ok) throw new Error(check.blocking);
+    return check;
+  }
+  async function join(id: string, check: PrejoinResult) {
     // Reuses this browser's registration so joins do not pile up duplicate devices.
     // The token takes this device's answer reservation (T028); this client
     // sends lifecycle reports, so the server bounds its connecting state.
@@ -264,21 +366,28 @@ export default function Calls({
       // microphone; the browser asks when a speaker turns theirs on.
       const check = options.stage
         ? { ok: true, blocking: '', audioOnly: true, warning: '' }
-        : await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(options.kind);
-      if (!check.ok) throw new Error(check.blocking);
+        : await checkPrejoin(options.kind);
       const deviceId = await registerWebDevice(userId);
       if (!alive.current) return;
       const { connection: result } = await joinHuddle<CallConnection>(
         {
           start: async (body) => {
-            const started = await command<HuddleStart>(`/conversations/${conversation}/huddle`, body);
+            const started = await command<HuddleStart>(
+              `/conversations/${conversation}/huddle`,
+              body,
+            );
             session = started.call;
             return started;
           },
           // T044: a huddle or voice room join answers a recording waiting
           // for this person's consent like any other join.
           token: (id, body) =>
-            joinWithRecordingConsent(() => command<CallConnection>(`/calls/${id}/token`, body), recordings, id, askConsent),
+            joinWithRecordingConsent(
+              () => command<CallConnection>(`/calls/${id}/token`, body),
+              recordings,
+              id,
+              askConsent,
+            ),
         },
         deviceId,
         options,
@@ -286,8 +395,10 @@ export default function Calls({
       );
       // A voice room that turns out to be video after an audio check joins
       // audio only (the check is not re-run after the reservation).
-      const audioOnly = check.audioOnly || (result.call.kind === 'video' && options.kind !== 'video');
-      if (alive.current) setConnection({ ...result, deviceId, prejoin: { audioOnly, warning: check.warning } });
+      const audioOnly =
+        check.audioOnly || (result.call.kind === 'video' && options.kind !== 'video');
+      if (alive.current)
+        setConnection({ ...result, deviceId, prejoin: { audioOnly, warning: check.warning } });
     } catch (e) {
       // T033: the person is in this session on another device: offer to move it.
       if (!session || !canOfferHandoff((e as { code?: string } | null)?.code)) throw e;
@@ -297,9 +408,12 @@ export default function Calls({
     }
   }
   async function joinAdmitted(id: string, kind: string) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
     setHandoff(null);
     try {
-      if (await admitted()) await join(id, kind);
+      if (await admitted()) await join(id, await checkPrejoin(kind));
     } catch (e) {
       // T033: the person is in this call on another device: offer to move it.
       if (canOfferHandoff((e as { code?: string } | null)?.code)) {
@@ -307,6 +421,8 @@ export default function Calls({
         return;
       }
       throw e;
+    } finally {
+      if (alive.current) setBusy(false);
     }
   }
   // T033.03: explicit transfer of the person's live call to this browser.
@@ -316,8 +432,7 @@ export default function Calls({
     setBusy(true);
     setError('');
     try {
-      const check = await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(kind);
-      if (!check.ok) throw new Error(check.blocking);
+      const check = await checkPrejoin(kind);
       const deviceId = await registerWebDevice(userId);
       if (!alive.current) return;
       // T044: moving the call here needs consent to its recording too.
@@ -334,7 +449,11 @@ export default function Calls({
       );
       if (alive.current) {
         setHandoff(null);
-        setConnection({ ...result, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
+        setConnection({
+          ...result,
+          deviceId,
+          prejoin: { audioOnly: check.audioOnly, warning: check.warning },
+        });
       }
     } catch (e) {
       if (alive.current) setError((e as Error).message);
@@ -348,6 +467,9 @@ export default function Calls({
     setError('');
     try {
       if (!(await admitted())) return;
+      // Check access to capture before creating a call that rings other people.
+      const check = await checkPrejoin(attempt.current?.kind ?? kind);
+      if (!alive.current) return;
       const pending = attempt.current ?? { kind, retryKey: businessKey() };
       attempt.current = pending;
       if (!pending.id) {
@@ -357,7 +479,7 @@ export default function Calls({
         });
         pending.id = call.id;
       }
-      await join(pending.id, pending.kind);
+      await join(pending.id, check);
       attempt.current = null;
     } catch (e) {
       if (alive.current) setError((e as Error).message);
@@ -367,158 +489,249 @@ export default function Calls({
   }
   const leave = (id: string) =>
     setConnection((current) => (current?.call.id === id ? null : current));
-  return (
-    <section aria-label="Conversation calls" className="connect-calls">
-      {connection ? (
-        <MeetingCallRoom
-          key={connection.call.id}
-          connection={connection}
-          request={command}
-          name={name}
-          userId={userId}
-          onClose={() => leave(connection.call.id)}
-          onDisconnected={() => void load().catch((e) => setError(e.message))}
-          onRefused={(e) => {
-            setError((e as Error).message);
-            void load().catch(() => undefined);
-          }}
-          joinBody={{ lifecycleReports: true }}
-          consent={(id, join) => joinWithRecordingConsent(join, recordings, id, askConsent)}
-          endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
-          report={report ?? ((id, body) => command(`/calls/${id}/participant`, body))}
-          renew={(id, body) => command<CallConnection>(`/calls/${id}/renew`, body)}
-          moved={moved}
-          company={companyId}
-          // T039/T043: a fresh token for this device when the server refuses
-          // the one in use (a host restricted the person, or a stage role
-          // changed, after it was issued). One mechanism for meetings and
-          // stages; a stage join waits out a busy stage (stage_busy).
-          rejoin={(grantId) =>
-            (connection.call.stage
-              ? retryWhileBusy(() =>
-                  command<CallConnection>(`/calls/${connection.call.id}/token`, {
-                    deviceId: connection.deviceId,
-                    lifecycleReports: true,
-                    stage: true,
-                    ...(grantId ? { rejoinOf: grantId } : {}),
-                  }),
-                )
-              : command<CallConnection>(`/calls/${connection.call.id}/token`, {
-                  deviceId: connection.deviceId,
-                  lifecycleReports: true,
-                })
-            ).catch((e: unknown) => {
-              // The call screen closes; the reason stays shown here.
-              if (alive.current) setError((e as Error).message);
-              throw e;
-            })
+  if (!enabled) return children?.() ?? null;
+
+  const pendingKind = attempt.current?.kind;
+  const actionDisabled = busy || !!browserBlocked || !!connection;
+  const joinActiveCall = (call: Call) =>
+    void joinAdmitted(call.id, call.kind).catch((e) => setError(e.message));
+  const controls = (
+    <div
+      className={children ? 'connect-header-calls' : 'connect-call-actions'}
+      role="group"
+      aria-label="Call controls"
+    >
+      {pendingKind ? (
+        <Button
+          className={
+            children ? 'connect-icon connect-header-call' : 'button button-secondary button-small'
           }
-          onReplaced={(fresh) =>
-            setConnection((old) => (old?.call.id === fresh.call.id ? { ...old, ...fresh } : old))
-          }
-          stage={
-            connection.call.stage
-              ? { conversation, command, revision, nameOf: nameOf ?? (() => '') }
-              : undefined
-          }
-          recording={recordings && { api: recordings, revision }}
-          captions={companyId ? { company: companyId, revision } : undefined}
-        />
+          disabled={actionDisabled}
+          aria-disabled={gated}
+          aria-describedby={describedBy}
+          aria-label="Retry same call"
+          title="Retry same call"
+          onClick={() => void start(pendingKind)}
+        >
+          <PhoneCall size={19} aria-hidden="true" />
+          {!children && 'Retry same call'}
+        </Button>
       ) : (
         <>
-          <HuddleCard
-            conversation={conversation}
-            companyId={companyId}
-            revision={revision}
-            command={command}
-            nameOf={nameOf ?? (() => '')}
-            userId={userId}
-            canAct={!browserBlocked}
-            busy={busy}
-            onJoin={joinSession}
-          />
-          <div className="connect-call-actions">
-            {!!unavailable && (
-              <p id={noticeId} role="status" aria-label="Calls unavailable" className="connect-hint">
-                {unavailable}
-              </p>
-            )}
-            {attempt.current ? (
-              <Button
-                className="button button-secondary button-small"
-                disabled={busy || !!browserBlocked}
-                aria-disabled={gated}
-                aria-describedby={describedBy}
-                onClick={() => void start(attempt.current!.kind)}
-              >
-                Retry same call
-              </Button>
-            ) : (
-              <>
-                <Button
-                  className="button button-secondary button-small"
-                  disabled={busy || !!browserBlocked}
-                  aria-disabled={gated}
-                  aria-describedby={describedBy}
-                  onClick={() => void start('audio')}
-                >
-                  <Phone size={14} aria-hidden="true" />
-                  Start audio call
-                </Button>
-                <Button
-                  className="button button-secondary button-small"
-                  disabled={busy || !!browserBlocked}
-                  aria-disabled={gated}
-                  aria-describedby={describedBy}
-                  onClick={() => void start('video')}
-                >
-                  <Video size={14} aria-hidden="true" />
-                  Start video call
-                </Button>
-              </>
-            )}
-            {available
-              .filter((c) => c.state === 'active' && !isSessionCall(c))
-              .map((c) => (
-                <Button
-                  className="button button-primary button-small"
-                  disabled={busy || !!browserBlocked}
-                  aria-disabled={gated}
-                  aria-describedby={describedBy}
-                  key={c.id}
-                  onClick={() => void joinAdmitted(c.id, c.kind).catch((e) => setError(e.message))}
-                >
-                  <CircleDot size={14} aria-hidden="true" />
-                  Join {c.kind} call
-                </Button>
-              ))}
-            {handoff && (
-              <div role="group" aria-label="Call on another device" className="connect-call-handoff">
-                <p className="connect-hint">You are in this call on another device.</p>
-                <Button
-                  className="button button-primary button-small"
-                  disabled={busy || !!browserBlocked}
-                  onClick={() => void moveHere(handoff.id, handoff.kind)}
-                >
-                  <PhoneCall size={14} aria-hidden="true" />
-                  Move call here
-                </Button>
-              </div>
-            )}
-          </div>
-          <CallHistory
-            calls={available}
-            userId={userId}
-            disabled={busy || !!browserBlocked}
-            onRedial={attempt.current ? undefined : (kind) => void start(kind)}
-            onRecap={company ? setRecapCall : undefined}
-          />
-          {recordings && <CallRecordings conversation={conversation} api={recordings} revision={revision} />}
-          {transcripts && <CallTranscripts conversation={conversation} api={transcripts} revision={revision} />}
+          <Button
+            className={
+              children ? 'connect-icon connect-header-call' : 'button button-secondary button-small'
+            }
+            disabled={actionDisabled}
+            aria-disabled={gated}
+            aria-describedby={describedBy}
+            aria-label={children ? 'Voice call' : undefined}
+            title="Voice call"
+            onClick={() => void start('audio')}
+          >
+            <Phone size={children ? 19 : 14} aria-hidden="true" />
+            {!children && 'Start audio call'}
+          </Button>
+          <Button
+            className={
+              children ? 'connect-icon connect-header-call' : 'button button-secondary button-small'
+            }
+            disabled={actionDisabled}
+            aria-disabled={gated}
+            aria-describedby={describedBy}
+            aria-label={children ? 'Video call' : undefined}
+            title="Video call"
+            onClick={() => void start('video')}
+          >
+            <Video size={children ? 20 : 14} aria-hidden="true" />
+            {!children && 'Start video call'}
+          </Button>
         </>
       )}
+    </div>
+  );
+  const notices = (
+    <>
+      {!!unavailable && (
+        <p
+          id={noticeId}
+          role="status"
+          aria-label="Calls unavailable"
+          className="connect-hint connect-call-notice"
+        >
+          {unavailable}
+        </p>
+      )}
+      {error && !connection && (
+        <p role="alert" className="connect-error">
+          {error}
+        </p>
+      )}
+      {handoff && !connection && (
+        <div role="group" aria-label="Call on another device" className="connect-call-handoff">
+          <p className="connect-hint">You are in this call on another device.</p>
+          <Button
+            className="button button-primary button-small"
+            disabled={actionDisabled}
+            onClick={() => void moveHere(handoff.id, handoff.kind)}
+          >
+            <PhoneCall size={14} aria-hidden="true" />
+            Move call here
+          </Button>
+        </div>
+      )}
+    </>
+  );
+  const details = !connection && (
+    <section aria-label="Conversation calls" className="connect-calls">
+      <HuddleCard
+        conversation={conversation}
+        companyId={companyId}
+        revision={revision}
+        command={command}
+        nameOf={nameOf ?? (() => '')}
+        userId={userId}
+        canAct={!browserBlocked}
+        busy={busy}
+        onJoin={joinSession}
+      />
+      <div className="connect-call-actions">
+        {available
+          .filter((call) => call.state === 'active' && !isSessionCall(call))
+          .map((call) => (
+            <Button
+              className="button button-primary button-small"
+              disabled={actionDisabled}
+              aria-disabled={gated}
+              aria-describedby={describedBy}
+              key={call.id}
+              onClick={() => joinActiveCall(call)}
+            >
+              <CircleDot size={14} aria-hidden="true" />
+              Join {call.kind} call
+            </Button>
+          ))}
+      </div>
+      {recordings && (
+        <CallRecordings conversation={conversation} api={recordings} revision={revision} />
+      )}
+      {transcripts && (
+        <CallTranscripts conversation={conversation} api={transcripts} revision={revision} />
+      )}
+    </section>
+  );
+  const callCard = (call: Call) => (
+    <CallHistoryCard
+      call={call}
+      userId={userId}
+      disabled={actionDisabled}
+      onJoin={
+        children && call.state === 'active' && !isSessionCall(call)
+          ? () => joinActiveCall(call)
+          : undefined
+      }
+      onRedial={pendingKind ? undefined : (kind) => void start(kind)}
+      onRecap={company ? setRecapCall : undefined}
+      inline={!!children}
+    />
+  );
+  return (
+    <>
+      {children
+        ? children({
+            controls,
+            details,
+            notices,
+            history: available.flatMap((call) =>
+              call.createdAt && Number.isFinite(Date.parse(call.createdAt))
+                ? [{ id: call.id, createdAt: call.createdAt, card: callCard(call) }]
+                : [],
+            ),
+          })
+        : !connection && (
+            <>
+              {notices}
+              {controls}
+              {details}
+              {available.length > 0 && (
+                <ul className="connect-call-history" aria-label="Recent calls">
+                  {available.slice(0, 10).map((call) => (
+                    <li key={call.id}>{callCard(call)}</li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+      {connection && (
+        <Suspense
+          fallback={
+            <p className="connect-hint connect-call-notice" role="status">
+              Opening call…
+            </p>
+          }
+        >
+          <MeetingCallRoom
+            key={connection.call.id}
+            connection={connection}
+            request={command}
+            name={name}
+            userId={userId}
+            onClose={() => leave(connection.call.id)}
+            onDisconnected={() => void load().catch((e) => setError(e.message))}
+            onRefused={(e) => {
+              setError((e as Error).message);
+              void load().catch(() => undefined);
+            }}
+            joinBody={{ lifecycleReports: true }}
+            consent={(id, join) => joinWithRecordingConsent(join, recordings, id, askConsent)}
+            endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
+            report={report ?? ((id, body) => command(`/calls/${id}/participant`, body))}
+            renew={(id, body) => command<CallConnection>(`/calls/${id}/renew`, body)}
+            moved={moved}
+            company={companyId}
+            // T039/T043: a fresh token for this device when the server refuses
+            // the one in use (a host restricted the person, or a stage role
+            // changed, after it was issued). One mechanism for meetings and
+            // stages; a stage join waits out a busy stage (stage_busy).
+            rejoin={(grantId) =>
+              (connection.call.stage
+                ? retryWhileBusy(() =>
+                    command<CallConnection>(`/calls/${connection.call.id}/token`, {
+                      deviceId: connection.deviceId,
+                      lifecycleReports: true,
+                      stage: true,
+                      ...(grantId ? { rejoinOf: grantId } : {}),
+                    }),
+                  )
+                : command<CallConnection>(`/calls/${connection.call.id}/token`, {
+                    deviceId: connection.deviceId,
+                    lifecycleReports: true,
+                  })
+              ).catch((e: unknown) => {
+                // The call screen closes; the reason stays shown here.
+                if (alive.current) setError((e as Error).message);
+                throw e;
+              })
+            }
+            onReplaced={(fresh) =>
+              setConnection((old) => (old?.call.id === fresh.call.id ? { ...old, ...fresh } : old))
+            }
+            stage={
+              connection.call.stage
+                ? { conversation, command, revision, nameOf: nameOf ?? (() => '') }
+                : undefined
+            }
+            recording={recordings && { api: recordings, revision }}
+            captions={companyId ? { company: companyId, revision } : undefined}
+          />
+        </Suspense>
+      )}
       {consentAsk && (
-        <Modal open title={consentTitle(consentAsk.view)} onClose={() => answerConsent('dismissed')}>
+        <Modal
+          open
+          title={consentTitle(consentAsk.view)}
+          onClose={() => answerConsent('dismissed')}
+        >
           <RecordingConsentContent joining onDecide={answerConsent} />
         </Modal>
       )}
@@ -533,11 +746,6 @@ export default function Calls({
           />
         </Suspense>
       )}
-      {error && !connection && (
-        <p role="alert" className="connect-error">
-          {error}
-        </p>
-      )}
-    </section>
+    </>
   );
 }

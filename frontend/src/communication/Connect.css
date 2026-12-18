@@ -215,6 +215,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  container-type: inline-size;
 }
 .connect-chat-heading {
   display: flex;
@@ -229,7 +230,7 @@
   min-width: 0;
 }
 .connect-heading-copy h2 {
-  font-size: 15px !important;
+  font-size: 16px !important;
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -250,6 +251,38 @@
 .connect-header-actions {
   display: flex;
   gap: 4px;
+}
+.connect-header-calls {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #f0dfd2;
+  border-radius: 12px;
+  background: #fff7f0;
+}
+.connect-header-calls .connect-header-call {
+  color: #9d481b;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+}
+.connect-header-calls .connect-header-call:hover:not(:disabled) {
+  color: #7f3712;
+  background: #fce7d6;
+}
+.connect-header-calls .connect-header-call:focus-visible,
+.connect-call-card .connect-icon:focus-visible {
+  outline: 2px solid #b95019;
+  outline-offset: -2px;
+}
+.connect-header-calls .connect-header-call[aria-disabled="true"] {
+  opacity: 0.65;
+}
+.connect-call-notice {
+  margin: 0;
+  padding: 8px 24px;
+  border-bottom: 1px solid var(--line);
 }
 .connect-back {
   display: none;
@@ -364,6 +397,72 @@
   height: 1px;
   flex: 1;
   background: #f0f1f4;
+}
+.connect-call-entry {
+  margin-bottom: 14px;
+}
+.connect-call-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 59px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px 14px 14px;
+  background: #f8fafc;
+}
+.connect-call-card-outgoing {
+  margin-inline-start: auto;
+  border-color: #f1dfd1;
+  border-radius: 14px 4px 14px 14px;
+  background: #fff5ec;
+}
+.connect-call-card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: #4d5b71;
+  background: #eaf0f6;
+}
+.connect-call-card-outgoing .connect-call-card-icon {
+  color: #935126;
+  background: #f8e4d4;
+}
+.connect-call-card-missed .connect-call-card-icon {
+  color: #a1332a;
+  background: #fae5e2;
+}
+.connect-call-card-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  padding-block: 2px;
+  color: #303b4e;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.connect-call-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: #606c80;
+  font-size: 11px;
+}
+.connect-call-card-meta time {
+  margin-inline-start: 3px;
+  white-space: nowrap;
+}
+.connect-call-card .connect-icon {
+  flex: none;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
 }
 .connect-message {
   display: flex;
@@ -867,13 +966,12 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-/* T025: presence of a DM peer and who is typing, above the composer. */
+/* Presence and typing are shown with the conversation name. */
 .connect-activity {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 18px;
-  padding: 0 4px 4px;
+  gap: 8px;
+  margin-top: 3px;
   color: #6b7486;
   font-size: 12px;
   line-height: 1.5;
@@ -883,7 +981,11 @@
   align-items: center;
   gap: 6px;
 }
+.connect-presence-online {
+  color: #216d4d;
+}
 .connect-presence-dot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -1254,6 +1356,16 @@
     min-width: 32px;
   }
 }
+@container (max-width: 480px) {
+  .connect-chat-heading {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .connect-header-actions {
+    flex: 0 0 100%;
+    justify-content: flex-end;
+  }
+}
 @media (max-width: 760px) {
   .connect-shell.connect-layout {
     display: flex;
@@ -1313,6 +1425,11 @@
     width: 32px;
     min-width: 32px;
     height: 40px;
+  }
+  .connect-header-calls .connect-header-call {
+    width: 42px;
+    min-width: 42px;
+    height: 42px;
   }
   .connect-history {
     padding: 10px 12px;
