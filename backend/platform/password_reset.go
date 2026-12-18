@@ -63,8 +63,8 @@ func (s *Server) queuePasswordReset(tx *gorm.DB, base string, u User, introducti
 	if name := strings.TrimSpace(u.Name); name != "" {
 		greeting += " " + name
 	}
-	body := greeting + ",\n\n" + introduction + "\n\nTo choose a new password, open this link within 30 minutes:\n\n" + link + "\n\nThe link works once. Resetting signs you out on every device; if your account uses an authenticator, you will still need it to sign in.\n\nIf you did not ask for this, ignore this email; your password stays the same.\n"
-	return s.enqueueEmail(tx, EmailMessage{To: u.Email, Subject: "Reset your Schach Workspace password", Body: body}, passwordResetTTL)
+	body := greeting + ",\n\n" + introduction + "\n\n" + resetActionPrompt + "\n\n" + link + "\n\nThe link works once. Resetting signs you out on every device; if your account uses an authenticator, you will still need it to sign in.\n\nIf you did not ask for this, ignore this email; your password stays the same.\n"
+	return s.enqueueEmail(tx, EmailMessage{To: u.Email, Subject: resetEmailSubject, Body: body}, passwordResetTTL)
 }
 
 // requestPasswordReset always answers the same way, whether or not the email

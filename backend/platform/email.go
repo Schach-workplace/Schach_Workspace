@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"mime"
 	"net"
 	"net/smtp"
 	"net/url"
@@ -20,8 +19,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// EmailMessage is one plain-text email. Bodies may carry single-use links, so
-// they are never logged by the SMTP sender.
+// EmailMessage contains the canonical plain-text content. The SMTP sender also
+// renders an HTML alternative. Bodies may carry single-use links and are never
+// logged by the SMTP sender.
 type EmailMessage struct {
 	To      string
 	Subject string
@@ -227,13 +227,17 @@ func (s *Server) releaseEmailClaims(ctx context.Context, rows []EmailOutbox, tok
 // port 587), "tls" (implicit TLS, port 465) or "none" (local relays only).
 type smtpMailer struct {
 	host, port, username, password, from, mode string
+	publicBaseURL                              string
 }
 
 func (m smtpMailer) Send(ctx context.Context, msg EmailMessage) error {
+	message, e := renderEmail(m.from, msg, m.publicBaseURL)
+	if e != nil {
+		return fmt.Errorf("render email: %w", e)
+	}
 	addr := net.JoinHostPort(m.host, m.port)
 	dialer := &net.Dialer{Timeout: 15 * time.Second}
 	var conn net.Conn
-	var e error
 	if m.mode == "tls" {
 		conn, e = tls.DialWithDialer(dialer, "tcp", addr, &tls.Config{ServerName: m.host, MinVersion: tls.VersionTLS12})
 	} else {
@@ -274,7 +278,7 @@ func (m smtpMailer) Send(ctx context.Context, msg EmailMessage) error {
 	if e != nil {
 		return e
 	}
-	if _, e = w.Write(renderEmail(m.from, msg)); e != nil {
+	if _, e = w.Write(message); e != nil {
 		return e
 	}
 	if e = w.Close(); e != nil {
@@ -288,23 +292,6 @@ func envelopeAddress(from string) string {
 		return strings.TrimSpace(from[i+1 : j])
 	}
 	return strings.TrimSpace(from)
-}
-
-func renderEmail(from string, msg EmailMessage) []byte {
-	clean := func(v string) string { return strings.NewReplacer("\r", " ", "\n", " ").Replace(v) }
-	var b strings.Builder
-	b.WriteString("From: " + clean(from) + "\r\n")
-	b.WriteString("To: " + clean(msg.To) + "\r\n")
-	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", clean(msg.Subject)) + "\r\n")
-	b.WriteString("Date: " + time.Now().UTC().Format(time.RFC1123Z) + "\r\n")
-	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
-	for _, line := range strings.Split(strings.ReplaceAll(msg.Body, "\r\n", "\n"), "\n") {
-		if strings.HasPrefix(line, ".") {
-			line = "." + line
-		}
-		b.WriteString(line + "\r\n")
-	}
-	return []byte(b.String())
 }
 
 // logMailer is for local development only: it prints the email, including
@@ -363,6 +350,6 @@ func ConfigureEmail(options *Options, production bool) error {
 	if options.PublicBaseURL == "" {
 		return invalid("PUBLIC_BASE_URL is required when SMTP_HOST is set, so emailed links point at this workspace")
 	}
-	options.Mailer = smtpMailer{host: host, port: port, username: os.Getenv("SMTP_USERNAME"), password: os.Getenv("SMTP_PASSWORD"), from: from, mode: mode}
+	options.Mailer = smtpMailer{host: host, port: port, username: os.Getenv("SMTP_USERNAME"), password: os.Getenv("SMTP_PASSWORD"), from: from, mode: mode, publicBaseURL: options.PublicBaseURL}
 	return nil
 }

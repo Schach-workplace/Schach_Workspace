@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{{.Title}}</title>
+  <style>
+    @media only screen and (max-width: 620px) {
+      .outer-spacing { padding: 12px !important; }
+      .panel-spacing { padding: 24px !important; }
+      .email-heading { font-size: 26px !important; line-height: 34px !important; }
+      .action-table { width: 100% !important; }
+      .action-link { display: block !important; text-align: center !important; }
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background-color:#f1f3f6;color:#243247;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+  {{if .Preheader}}<div style="display:none;visibility:hidden;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;">{{.Preheader}}</div>{{end}}
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f1f3f6" style="width:100%;background-color:#f1f3f6;">
+    <tr><td align="center" class="outer-spacing" style="padding:32px 16px;">
+      <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;table-layout:fixed;">
+        <tr><td class="panel-spacing" bgcolor="#263345" style="padding:24px 32px;background-color:#263345;border-radius:12px 12px 0 0;color:#ffffff;">
+          <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+            <tr>
+              <td width="34" height="34" align="center" valign="middle" bgcolor="#c2410c" aria-hidden="true" style="width:34px;height:34px;background-color:#c2410c;border-radius:8px;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:23px;font-weight:bold;line-height:34px;">&#10003;</td>
+              <td style="padding-left:12px;font-size:21px;line-height:27px;font-weight:bold;color:#ffffff;">Schach Workspace</td>
+            </tr>
+          </table>
+        </td></tr>
+        <tr><td class="panel-spacing" bgcolor="#ffffff" style="padding:32px;background-color:#ffffff;border-left:1px solid #dce2ea;border-right:1px solid #dce2ea;overflow-wrap:anywhere;word-wrap:break-word;">
+          <p style="margin:0 0 10px;font-size:12px;line-height:18px;font-weight:bold;color:#a3360a;">{{.Category}}</p>
+          <h1 class="email-heading" style="margin:0 0 24px;font-size:30px;line-height:38px;letter-spacing:-0.5px;font-weight:bold;color:#1b2838;overflow-wrap:anywhere;word-wrap:break-word;">{{.Title}}</h1>
+          {{range .Before}}
+          <p style="margin:0 0 16px;font-size:16px;line-height:25px;color:#334155;overflow-wrap:anywhere;word-wrap:break-word;">{{range $i, $line := .}}{{if $i}}<br>{{end}}{{$line}}{{end}}</p>
+          {{end}}
+          {{if .ActionURL}}
+          <table role="presentation" align="center" cellspacing="0" cellpadding="0" border="0" class="action-table" style="margin:24px auto 8px;">
+            <tr><td align="center" bgcolor="#b63d0c" style="background-color:#b63d0c;border-radius:8px;mso-padding-alt:14px 24px;">
+              <a class="action-link" href="{{.ActionURL}}" style="display:inline-block;padding:14px 24px;color:#ffffff;font-size:16px;line-height:22px;font-weight:bold;text-decoration:none;border-radius:8px;mso-padding-alt:0;">{{.ActionLabel}}</a>
+            </td></tr>
+          </table>
+          <p style="margin:0 0 26px;font-size:14px;line-height:21px;color:#546176;text-align:center;">{{.ActionHint}}</p>
+          {{range .After}}
+          <p style="margin:0 0 16px;font-size:16px;line-height:25px;color:#334155;overflow-wrap:anywhere;word-wrap:break-word;">{{range $i, $line := .}}{{if $i}}<br>{{end}}{{$line}}{{end}}</p>
+          {{end}}
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;table-layout:fixed;margin-top:24px;">
+            <tr><td bgcolor="#f5f7fa" style="padding:16px;background-color:#f5f7fa;border:1px solid #dce2ea;border-radius:8px;">
+              <p style="margin:0 0 8px;font-size:13px;line-height:20px;font-weight:bold;color:#344256;">Copy the link into your browser if needed.</p>
+              <a href="{{.ActionURL}}" style="display:block;color:#9c320b;text-decoration:underline;font-size:13px;line-height:20px;word-break:break-all;overflow-wrap:anywhere;">{{.ActionURL}}</a>
+            </td></tr>
+          </table>
+          {{end}}
+        </td></tr>
+        <tr><td class="panel-spacing" bgcolor="#ffffff" style="padding:20px 32px;background-color:#ffffff;border:1px solid #dce2ea;border-radius:0 0 12px 12px;">
+          <p style="margin:0;font-size:13px;line-height:20px;color:#546176;">This automated email was sent by Schach Workspace.</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>
