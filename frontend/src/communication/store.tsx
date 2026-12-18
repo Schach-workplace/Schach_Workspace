@@ -14,6 +14,7 @@ import { ReceiptReporter, syncChanges } from '../../../shared/communication/rece
 import { acquireRealtime, type RealtimeLease } from './realtime';
 import { registerWebDevice } from './webDevice';
 import { offlineStore } from '../../../shared/communication/offline';
+import { NAV_PATH } from '../../../shared/communication/spaces';
 import {
   clearConversationDrafts,
   clearDraftSources,
@@ -486,6 +487,9 @@ export function useCommunication(company: string, user: string, enabled = true) 
   const command = async <T,>(path: string, body: unknown, method = 'POST'): Promise<T> => {
     const current = generation.current;
     const inForeground = () => document.visibilityState !== 'hidden';
+    // The navigation snapshot belongs to the company, even as the selected room initializes.
+    const companyNavigation = method === 'GET' && path === NAV_PATH;
+    const stillCurrent = () => live.current === key && (companyNavigation || current === generation.current);
     const looksUpCallBreakouts = method === 'GET' && /^\/calls\/[^/]+\/breakouts$/.test(path);
     if (live.current !== key || !inForeground()) throw Error('Company changed or backgrounded.');
     const abort = new AbortController();
@@ -499,13 +503,13 @@ export function useCommunication(company: string, user: string, enabled = true) 
       const result = source
         ? await authorizedSource<T>(read, path, path.split('/messages/')[0])
         : await read(path);
-      if (current !== generation.current || live.current !== key)
+      if (!stillCurrent())
         throw Error('Company or conversation changed.');
       const canonical = (result as { message?: Message })?.message;
       if (canonical && canonical.conversationId === selected)
         await engine.current?.merge([canonical]);
       if (method !== 'GET' && !path.endsWith('/read')) await refresh();
-      if (current !== generation.current || live.current !== key || !inForeground())
+      if (!stillCurrent() || !inForeground())
         throw Error('Company or conversation changed.');
       return result;
     } catch (e) {
