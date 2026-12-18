@@ -365,32 +365,122 @@
   align-items: center;
   gap: 8px;
 }
-.meeting-responses {
-  flex-basis: 100%;
-}
 .meeting-options[data-state='open'] svg {
   transform: rotate(180deg);
 }
-.meeting-details[data-state='open'] {
+.calendar-meetings .meeting-details[data-state='open'] {
   display: grid;
-  justify-items: start;
-  gap: 12px;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 16px 24px;
   margin-top: 14px;
-  padding-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f7f9fb;
+}
+.meeting-detail-group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.meeting-detail-group h5 {
+  margin: 0;
+  color: #344054;
+  font-size: .8125rem;
+  font-weight: 650;
+}
+.meeting-responses .button,
+.meeting-details-actions .button {
+  min-height: 44px;
+}
+.meeting-responses .button[aria-pressed='true'] {
+  border-color: #977a5f;
+  background: #fbe8d8;
+  color: #753415;
+}
+.meeting-details-actions .button {
+  gap: 6px;
+}
+.meeting-manage {
+  grid-column: 1 / -1;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
 }
 .meeting-ics {
-  color: #475467;
+  display: inline-flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 2px;
+  color: #344054;
   font-size: 0.875rem;
   text-underline-offset: 3px;
 }
-.calendar-meetings > .connect-call-recordings {
-  padding: 16px 20px;
-  border-top: 1px solid var(--line);
+.calendar-recordings {
+  min-width: 0;
 }
-@container (max-width: 36rem) {
+.calendar-recordings h3 {
+  margin: 0;
+  padding: 16px 20px 4px;
+  font-size: 1rem;
+}
+.calendar-recordings > .connect-hint {
+  margin: 0;
+  padding: 0 20px 12px;
+}
+.calendar-recordings > .connect-error {
+  padding: 16px 20px;
+}
+.calendar-recordings .connect-call-history {
+  margin: 0;
+}
+.calendar-recordings .connect-call-history li {
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  gap: 10px 16px;
+}
+.calendar-recordings .call-recording-info {
+  display: grid;
+  flex: 1 1 16rem;
+  min-width: 0;
+  gap: 4px;
+}
+.calendar-recordings .call-recording-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.calendar-recordings .call-recording-state {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #eef2f6;
+  color: #344054;
+  font-size: .75rem;
+}
+.calendar-recordings .call-recording-state[data-state='failed'] {
+  background: #fceeed;
+  color: #922e25;
+}
+.calendar-recordings .call-recording-state[data-state='ready'] {
+  background: #eef7f0;
+  color: #315c3e;
+}
+.calendar-recordings .connect-call-history .button {
+  min-height: 44px;
+}
+@container (max-width: 42rem) {
   .meeting-summary {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .calendar-meetings .meeting-details[data-state='open'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
   }
 }
 .meeting-form {

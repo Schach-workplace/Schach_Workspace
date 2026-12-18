@@ -329,6 +329,7 @@ it('lists every recording of the company for an admin, with what was kept', asyn
   routes['/companies/c1/recordings'] = () => ({
     recordings: [
       view({ id: 'rec_9', state: 'ready', canPlay: true, access: 'admin', meetingTitle: 'Budget review', mimeType: 'audio/mp4', durationMs: 120_000, keptUntil: '2026-12-17T10:05:00Z' }),
+      view({ id: 'rec_10', state: 'failed', canPlay: false, access: 'admin', meetingTitle: 'Friday sync' }),
     ],
     adminsCanPlay: true,
   });
@@ -337,8 +338,13 @@ it('lists every recording of the company for an admin, with what was kept', asyn
   expect(list.textContent).toMatch(/Budget review/);
   expect(list.textContent).toMatch(/2 min/);
   expect(list.textContent).toMatch(/withdrew consent; the rest was deleted/);
-  expect(list.textContent).toMatch(/as a company admin/);
+  expect(list.textContent).toMatch(/Company admin access/);
   expect(within(list).getByLabelText(/^Play Recording of Budget review/)).toBeTruthy();
+  const failed = within(list).getByText('Failed').closest('li');
+  expect(failed?.textContent).toContain('Friday sync');
+  expect(failed?.textContent).not.toContain('Company admin access');
+  expect(within(list).queryByLabelText(/^Play Recording of Friday sync/)).toBeNull();
+  expect(within(screen.getByRole('region', { name: 'Recordings and recaps' })).getByRole('list')).toBe(list);
   expect(document.body.textContent).toMatch(/company admins can play recordings/);
 });
 

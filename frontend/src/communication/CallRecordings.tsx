@@ -86,8 +86,14 @@ export default function CallRecordings({
     }
   }
   if (!rows.length && !error) return null;
+  const company = conversation === null;
+  const Container = company ? 'section' : 'div';
   return (
-    <div className="connect-call-recordings">
+    <Container
+      className={company ? 'panel calendar-recordings connect-call-recordings' : 'connect-call-recordings'}
+      aria-label={company ? 'Recordings and recaps' : undefined}
+    >
+      {company && <h3>Recordings and recaps</h3>}
       {!!rows.length && <p className="connect-hint">{RECORDING_AUDIENCE_TEXT}</p>}
       {!!rows.length && (
         <ul aria-label={conversation === null ? 'All call recordings' : 'Call recordings'} className="connect-call-history">
@@ -99,22 +105,24 @@ export default function CallRecordings({
             const notes = [
               recordingLengthText(view),
               recordingKeptText(view),
-              view.access === 'admin' ? 'You can play this as a company admin' : '',
+              view.access === 'admin' && view.canPlay ? 'Company admin access' : '',
             ].filter(Boolean);
             const left = expiry(view);
             const video = (view.mimeType ?? '').startsWith('video/');
             return (
               <li key={view.id}>
-                <span>
-                  {name} · {label}
-                  {notes.map((note) => (
-                    <span key={note} className="connect-hint">
-                      {' '}
-                      · {note}
+                <div className="call-recording-info">
+                  <span className="call-recording-summary">
+                    <span>{name}</span>
+                    {!company && ' · '}
+                    <span className="call-recording-state" data-state={view.state}>{label}</span>
+                  </span>
+                  {!!(notes.length || left) && (
+                    <span className="call-recording-meta connect-hint">
+                      {!company && ' · '}{[...notes, left].filter(Boolean).join(' · ')}
                     </span>
-                  ))}
-                  {left && <span className="connect-hint"> · {left}</span>}
-                </span>
+                  )}
+                </div>
                 {view.canPlay &&
                   (video ? (
                     <video controls preload="none" src={api.playURL(view.id)} aria-label={`Play ${name}`} />
@@ -169,7 +177,7 @@ export default function CallRecordings({
           {error}
         </p>
       )}
-    </div>
+    </Container>
   );
 }
 

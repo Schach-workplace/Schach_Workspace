@@ -93,11 +93,16 @@ it('shows the caller meetings in the day cell and the agenda, in the viewer zone
   expect(within(agenda).queryByRole('button', { name: 'Edit meeting' })).toBeNull();
   fireEvent.click(options);
   expect(options.getAttribute('aria-expanded')).toBe('true');
+  expect(within(agenda).getByRole('heading', { name: 'Your response' })).toBeTruthy();
+  expect(within(agenda).getByRole('heading', { name: 'Meeting tools' })).toBeTruthy();
+  expect(within(agenda).getByRole('group', { name: 'Respond to invitation' })).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Add to calendar (.ics)' }).getAttribute('href')).toContain(
     '/api/companies/c/meetings/meet-1/ics',
   );
   const read = s.urls.find((u) => u.startsWith('/api/companies/c/meetings?'));
   expect(read).toMatch(/from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}&timeZone=/);
+  fireEvent.click(options);
+  expect(within(agenda).queryByRole('heading', { name: 'Your response' })).toBeNull();
 });
 
 it('does not read meetings in demo mode', async () => {

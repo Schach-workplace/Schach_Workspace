@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { ChevronDown, Clock3, Video } from 'lucide-react';
+import { CalendarPlus, ChevronDown, Clock3, DoorOpen, MessageSquare, SlidersHorizontal, Users, Video } from 'lucide-react';
 import { ApiError, request } from '../data/api';
 import { Modal } from '../components/UI';
 import { MeetingGuestsPanel } from './MeetingGuestsPanel';
@@ -257,97 +257,125 @@ export function MeetingAgenda({
                 </div>
                 <CollapsibleContent className="meeting-details">
                   {!cancelled && (
-                    <div className="meeting-details-actions">
-                      <div className="meeting-responses" role="group" aria-label="Respond to invitation">
-                        {responses.map((r) => (
-                          <Button
-                            key={r}
-                            {...secondary}
-                            aria-pressed={o.response === r}
-                            onClick={() =>
-                              void act(o.id + r, () =>
-                                request(meetingPaths.rsvp(company, o.meetingId), {
-                                  method: 'POST',
-                                  body: { response: r, occurrenceId: o.id, expectedVersion: o.version },
-                                }),
-                              )
-                            }
-                          >
-                            {responseLabels[r]}
-                          </Button>
-                        ))}
+                    <>
+                      <div className="meeting-detail-group">
+                        <h5>Your response</h5>
+                        <div
+                          className="meeting-responses"
+                          role="group"
+                          aria-label="Respond to invitation"
+                        >
+                          {responses.map((r) => (
+                            <Button
+                              key={r}
+                              {...secondary}
+                              aria-pressed={o.response === r}
+                              onClick={() =>
+                                void act(o.id + r, () =>
+                                  request(meetingPaths.rsvp(company, o.meetingId), {
+                                    method: 'POST',
+                                    body: {
+                                      response: r,
+                                      occurrenceId: o.id,
+                                      expectedVersion: o.version,
+                                    },
+                                  }),
+                                )
+                              }
+                            >
+                              {responseLabels[r]}
+                            </Button>
+                          ))}
+                        </div>
                       </div>
-                      {joinable && (
-                        <Button {...secondary} onClick={() => setLobbyFor(o)}>
-                          Lobby
-                        </Button>
+                      <div className="meeting-detail-group">
+                        <h5>Meeting tools</h5>
+                        <div className="meeting-details-actions">
+                          {joinable && (
+                            <Button {...secondary} onClick={() => setLobbyFor(o)}>
+                              <DoorOpen size={16} aria-hidden="true" /> Lobby
+                            </Button>
+                          )}
+                          <Button {...secondary} onClick={() => setGuestsFor(o)}>
+                            <Users size={16} aria-hidden="true" /> Guests
+                          </Button>
+                          <Button {...secondary} onClick={() => setLiveFor(o)}>
+                            <MessageSquare size={16} aria-hidden="true" /> Meeting chat
+                          </Button>
+                          <Button {...secondary} onClick={() => setControlsFor(o)}>
+                            <SlidersHorizontal size={16} aria-hidden="true" /> People &amp; controls
+                          </Button>
+                        </div>
+                      </div>
+                      {(o.canManage || (o.recurring && o.canManageOccurrence)) && (
+                        <div className="meeting-detail-group meeting-manage">
+                          <h5>Organizer tools</h5>
+                          <div className="meeting-details-actions">
+                            {o.canManage && (
+                              <Button
+                                {...secondary}
+                                onClick={() => setEditing({ kind: 'edit', occurrence: o })}
+                              >
+                                {o.recurring ? 'Edit series' : 'Edit meeting'}
+                              </Button>
+                            )}
+                            {o.recurring && !started && (
+                              <Button
+                                {...secondary}
+                                onClick={() => setEditing({ kind: 'move', occurrence: o })}
+                              >
+                                Move this one
+                              </Button>
+                            )}
+                            {o.canManage && (
+                              <Button
+                                {...secondary}
+                                onClick={() => setEditing({ kind: 'invite', occurrence: o })}
+                              >
+                                Invite
+                              </Button>
+                            )}
+                            {o.recurring && (
+                              <Button
+                                {...secondary}
+                                onClick={() =>
+                                  void act(o.id + 'cancel1', () =>
+                                    request(meetingPaths.cancel(company, o.meetingId), {
+                                      method: 'POST',
+                                      body: { occurrenceId: o.id, expectedVersion: o.version },
+                                    }),
+                                  )
+                                }
+                              >
+                                Cancel this one
+                              </Button>
+                            )}
+                            {o.canManage && (
+                              <Button
+                                {...secondary}
+                                onClick={() =>
+                                  void act(o.id + 'cancel', () =>
+                                    request(meetingPaths.cancel(company, o.meetingId), {
+                                      method: 'POST',
+                                      body: { expectedVersion: o.meetingVersion ?? 0 },
+                                    }),
+                                  )
+                                }
+                              >
+                                {o.recurring ? 'Cancel series' : 'Cancel meeting'}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
                       )}
-                      <Button {...secondary} onClick={() => setGuestsFor(o)}>
-                        Guests
-                      </Button>
-                      <Button {...secondary} onClick={() => setLiveFor(o)}>
-                        Meeting chat
-                      </Button>
-                      <Button {...secondary} onClick={() => setControlsFor(o)}>
-                        People &amp; controls
-                      </Button>
-                      {(o.canManage || o.canManageOccurrence) && (
-                        <>
-                          {o.canManage && (
-                            <Button {...secondary} onClick={() => setEditing({ kind: 'edit', occurrence: o })}>
-                              {o.recurring ? 'Edit series' : 'Edit meeting'}
-                            </Button>
-                          )}
-                          {o.recurring && !started && (
-                            <Button {...secondary} onClick={() => setEditing({ kind: 'move', occurrence: o })}>
-                              Move this one
-                            </Button>
-                          )}
-                          {o.canManage && (
-                            <Button {...secondary} onClick={() => setEditing({ kind: 'invite', occurrence: o })}>
-                              Invite
-                            </Button>
-                          )}
-                          {o.recurring && (
-                            <Button
-                              {...secondary}
-                              onClick={() =>
-                                void act(o.id + 'cancel1', () =>
-                                  request(meetingPaths.cancel(company, o.meetingId), {
-                                    method: 'POST',
-                                    body: { occurrenceId: o.id, expectedVersion: o.version },
-                                  }),
-                                )
-                              }
-                            >
-                              Cancel this one
-                            </Button>
-                          )}
-                          {o.canManage && (
-                            <Button
-                              {...secondary}
-                              onClick={() =>
-                                void act(o.id + 'cancel', () =>
-                                  request(meetingPaths.cancel(company, o.meetingId), {
-                                    method: 'POST',
-                                    body: { expectedVersion: o.meetingVersion ?? 0 },
-                                  }),
-                                )
-                              }
-                            >
-                              {o.recurring ? 'Cancel series' : 'Cancel meeting'}
-                            </Button>
-                          )}
-                        </>
-                      )}
-                    </div>
+                    </>
                   )}
                   <a
                     className="meeting-ics"
                     href={`${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api${meetingPaths.ics(company, o.meetingId)}`}
                     download="meeting.ics"
                   >
-                    Add to calendar (.ics)
+                    <CalendarPlus size={16} aria-hidden="true" /> Add to calendar (.ics)
                   </a>
                 </CollapsibleContent>
               </Collapsible>
