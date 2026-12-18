@@ -477,8 +477,28 @@ func (s *Server) acceptInvitation(ctx context.Context, invitationID, inviteeID, 
 		if e := lockCompany(tx, inv.CompanyID); e != nil {
 			return e
 		}
+		// Read the current plan under the company fence before locking the session
+		// and membership union. A head accepting may change existing reports.
+		if e := tx.First(&inv, "id=?", invitationID).Error; e != nil {
+			return invitationInvalid()
+		}
+		var department Department
+		if inv.DepartmentID != "" {
+			if e := tx.First(&department, "id=? AND company_id=?", inv.DepartmentID, inv.CompanyID).Error; e != nil && e != gorm.ErrRecordNotFound {
+				return e
+			}
+		}
+		plannedHead := department.PlannedHeadInvitationID == inv.ID && department.PlannedHeadEmployeeID != "" && department.PlannedHeadEmployeeID == inv.EmployeeID
+		affected := []string{inviteeID}
+		if plannedHead {
+			var reports []string
+			if e := tx.Model(&Membership{}).Where("company_id=? AND department_id=? AND role NOT IN ? AND user_id<>?", inv.CompanyID, department.ID, []string{"founder", "ceo", "admin"}, inviteeID).Order("user_id").Pluck("user_id", &reports).Error; e != nil {
+				return e
+			}
+			affected = append(affected, reports...)
+		}
 		var sessions []SessionRecord
-		if e := lockCommunicationRow(tx, "UPDATE").Where("user_id=?", inviteeID).Order("token_hash").Find(&sessions).Error; e != nil {
+		if e := lockCommunicationRow(tx, "UPDATE").Where("user_id IN ?", affected).Order("token_hash").Find(&sessions).Error; e != nil {
 			return e
 		}
 		var members []Membership
@@ -497,7 +517,7 @@ func (s *Server) acceptInvitation(ctx context.Context, invitationID, inviteeID, 
 		sort.Strings(ids)
 		for _, id := range ids {
 			mode := "SHARE"
-			if id == inviteeID {
+			if in(id, affected...) {
 				mode = "UPDATE"
 			}
 			var u User
@@ -549,7 +569,7 @@ func (s *Server) acceptInvitation(ctx context.Context, invitationID, inviteeID, 
 		if _, member := a.Members[inviteeID]; member {
 			return invalid("You already have a membership in this company. Ask an administrator to rejoin you.")
 		}
-		if e := prelockPeopleRevocationSources(tx, inv.CompanyID, []string{inviteeID}); e != nil {
+		if e := prelockPeopleRevocationSources(tx, inv.CompanyID, affected); e != nil {
 			return e
 		}
 		if newUser != nil {
@@ -570,6 +590,18 @@ func (s *Server) acceptInvitation(ctx context.Context, invitationID, inviteeID, 
 			return invalid("A suspended account cannot join a company.")
 		}
 		m := Membership{ID: newID("mem"), CompanyID: inv.CompanyID, UserID: inviteeID, Version: 1, AccessEpoch: 1, Role: inv.Role, EmployeeID: inv.EmployeeID, DepartmentID: inv.DepartmentID, Title: inv.Title, CapacityHours: inv.CapacityHours, Active: true}
+		if plannedHead && !in(m.Role, "head", "founder", "ceo", "admin", "finance") {
+			if !canGrantRole(inviter, "head") {
+				return invalid("Ask your administrator to correct your department head invitation.")
+			}
+			m.Role = "head"
+		}
+		if !plannedHead && department.PlannedHeadInvitationID == "" && department.PlannedHeadEmployeeID != "" && !leadership(m.Role) {
+			head := a.Members[department.HeadID]
+			if head.EmployeeID == department.PlannedHeadEmployeeID && head.DepartmentID == department.ID && a.activeUser(head.UserID) {
+				m.ManagerID = head.UserID
+			}
+		}
 		if e := lockEmployeeIDs(tx, m.EmployeeID); e != nil {
 			return e
 		}
@@ -584,17 +616,37 @@ func (s *Server) acceptInvitation(ctx context.Context, invitationID, inviteeID, 
 			return e
 		}
 		a.Members[inviteeID] = m
+		if plannedHead {
+			for _, id := range affected[1:] {
+				old := a.Members[id]
+				next := old
+				next.ManagerID = m.UserID
+				if e := validateMember(tx, a, next); e != nil {
+					return e
+				}
+				if e := commitMemberPatch(tx, a, old, next, "Assigned department head accepted invitation.", "reporting_updated"); e != nil {
+					return e
+				}
+			}
+			oldVersion := department.Version
+			department.HeadID = m.UserID
+			department.PlannedHeadInvitationID = ""
+			department.Version++
+			if e := commitDepartmentRevision(tx, a, department, oldVersion); e != nil {
+				return e
+			}
+		}
 		if _, e := finalizeMembershipConsequences(tx, a, before, a.Members, "Accepted invitation.", "invitation_accepted"); e != nil {
 			return e
 		}
-		res := tx.Model(&CompanyInvitation{}).Where("id=? AND status=?", inv.ID, "pending").Updates(map[string]any{"status": "accepted", "responded_at": time.Now().UTC(), "user_id": inviteeID})
+		res := tx.Model(&CompanyInvitation{}).Where("id=? AND status=?", inv.ID, "pending").Updates(map[string]any{"status": "accepted", "responded_at": time.Now().UTC(), "user_id": inviteeID, "role": m.Role})
 		if res.Error != nil {
 			return res.Error
 		}
 		if res.RowsAffected != 1 {
 			return conflict()
 		}
-		return audit(tx, inv.CompanyID, "", inviteeID, "invitation_accepted", auditName(invitee)+" accepted the invitation and joined as "+roleLabel(inv.Role)+".")
+		return audit(tx, inv.CompanyID, "", inviteeID, "invitation_accepted", auditName(invitee)+" accepted the invitation and joined as "+roleLabel(m.Role)+".")
 	})
 }
 

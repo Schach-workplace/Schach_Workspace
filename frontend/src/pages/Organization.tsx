@@ -85,6 +85,50 @@ export default function Organization({
       (i.status === 'pending' || i.status === 'expired') &&
       !memberEmails.has(i.email.toLowerCase()),
   );
+  const departmentsById = new Map(data.departments.map((d) => [d.id, d]));
+  const pendingHeads = new Map(
+    invitations
+      .filter((i) => {
+        const department = departmentsById.get(i.departmentId);
+        return (
+          department?.plannedHeadInvitationId === i.id &&
+          i.employeeId &&
+          i.employeeId === department.plannedHeadEmployeeId
+        );
+      })
+      .map((i) => [i.departmentId, i]),
+  );
+  const reportingManagerName = (
+    departmentId: string,
+    employeeId: string | undefined,
+    role: string,
+    managerId?: string,
+  ) => {
+    const d = departmentsById.get(departmentId);
+    if (
+      d?.plannedHeadEmployeeId &&
+      employeeId !== d.plannedHeadEmployeeId &&
+      !['founder', 'ceo', 'admin'].includes(role)
+    ) {
+      const pendingHead = pendingHeads.get(departmentId);
+      if (pendingHead) {
+        return `${pendingHead.employeeName || pendingHead.email} (${pendingHead.status === 'expired' ? 'invitation expired' : 'invited'})`;
+      }
+      // An invitation inherits the configured head on acceptance. Existing
+      // members retain their actual manager if changed by an administrator.
+      if (managerId === undefined && !d.plannedHeadInvitationId) {
+        const head = data.people.find(
+          (p) =>
+            p.id === d.headId &&
+            p.active &&
+            p.departmentId === d.id &&
+            p.employeeId === d.plannedHeadEmployeeId,
+        );
+        if (head) return head.name;
+      }
+    }
+    return managerId ? personName(data, managerId) : undefined;
+  };
   const people = data.people.filter(
     (p) =>
       `${p.name} ${p.email} ${p.title} ${p.employeeId ?? ''}`
@@ -168,7 +212,12 @@ export default function Organization({
           </span>
           <div>
             <strong>
-              {data.people.filter((p) => p.active && ['head', 'manager'].includes(p.role)).length}
+              {data.people.filter((p) => p.active && ['head', 'manager'].includes(p.role)).length +
+                invitations.filter(
+                  (i) =>
+                    ['head', 'manager'].includes(i.role) ||
+                    pendingHeads.get(i.departmentId)?.id === i.id,
+                ).length}
             </strong>
             <span>Heads & managers</span>
           </div>
@@ -354,7 +403,10 @@ export default function Organization({
                           {p.active ? 'Active' : 'Inactive'}
                         </Badge>
                       </TableCell>
-                      <TableCell>{p.managerId ? personName(data, p.managerId) : '—'}</TableCell>
+                      <TableCell>
+                        {reportingManagerName(p.departmentId, p.employeeId, p.role, p.managerId) ||
+                          '—'}
+                      </TableCell>
                       <TableCell>{p.capacityHours}h / week</TableCell>
                       <TableCell>
                         {admin ? (
@@ -395,7 +447,9 @@ export default function Organization({
                       <TableCell>{departmentName(data, i.departmentId)}</TableCell>
                       <TableCell>
                         <Badge className="pill pill-slate">
-                          {inviteRoleNames[i.role] ?? i.role}
+                          {pendingHeads.get(i.departmentId)?.id === i.id
+                            ? 'Department head (planned)'
+                            : (inviteRoleNames[i.role] ?? i.role)}
                         </Badge>
                       </TableCell>
                       <TableCell>
@@ -403,7 +457,9 @@ export default function Organization({
                           {i.status === 'expired' ? 'Invitation expired' : 'Invited'}
                         </Badge>
                       </TableCell>
-                      <TableCell>—</TableCell>
+                      <TableCell>
+                        {reportingManagerName(i.departmentId, i.employeeId, i.role) || '—'}
+                      </TableCell>
                       <TableCell>{i.capacityHours}h / week</TableCell>
                       <TableCell>
                         <Button
@@ -433,6 +489,7 @@ export default function Organization({
           {data.departments.map((d) => {
             const members = data.people.filter((p) => p.departmentId === d.id);
             const invited = invitations.filter((i) => i.departmentId === d.id);
+            const pendingHead = pendingHeads.get(d.id);
             const tasks = data.tasks.filter((t) => t.departmentId === d.id && isOpen(t));
             return (
               <Card as="section" className="panel department-card" key={d.id}>
@@ -458,8 +515,20 @@ export default function Organization({
                 <div className="department-head">
                   <span className="muted">Department head</span>
                   <div>
-                    <Avatar person={data.people.find((p) => p.id === d.headId)} size="xs" />
-                    <strong>{d.headId ? personName(data, d.headId) : 'Not assigned'}</strong>
+                    {pendingHead ? (
+                      <>
+                        <Avatar name={pendingHead.employeeName || pendingHead.email} size="xs" />
+                        <strong>
+                          {pendingHead.employeeName || pendingHead.email} (
+                          {pendingHead.status === 'expired' ? 'invitation expired' : 'invited'})
+                        </strong>
+                      </>
+                    ) : (
+                      <>
+                        <Avatar person={data.people.find((p) => p.id === d.headId)} size="xs" />
+                        <strong>{d.headId ? personName(data, d.headId) : 'Not assigned'}</strong>
+                      </>
+                    )}
                   </div>
                 </div>
                 <div className="department-card-stats">
@@ -551,8 +620,11 @@ export default function Organization({
           </div>
           <div className="hierarchy-departments">
             {hierarchyDepartments.map((d) => {
-              const head = d.headId ? data.people.find((p) => p.id === d.headId) : undefined;
+              const pendingHead = pendingHeads.get(d.id);
+              const head =
+                !pendingHead && d.headId ? data.people.find((p) => p.id === d.headId) : undefined;
               const members = d.members.filter((p) => p.id !== head?.id);
+              const invited = d.invited.filter((i) => i.id !== pendingHead?.id);
               return (
                 <Card as="section" className="panel hierarchy-department" key={d.id}>
                   <header style={{ borderTopColor: d.color }}>
@@ -563,7 +635,21 @@ export default function Organization({
                   {d.id && (
                     <div className="hierarchy-head">
                       <span>DEPARTMENT HEAD</span>
-                      {head ? (
+                      {pendingHead ? (
+                        <Button
+                          onClick={() => setInviting(true)}
+                          aria-label={`Manage invitation for ${pendingHead.employeeName || pendingHead.email}`}
+                        >
+                          <Avatar name={pendingHead.employeeName || pendingHead.email} />
+                          <div className="hierarchy-head-details">
+                            <strong>{pendingHead.employeeName || pendingHead.email}</strong>
+                            <small>Employee ID: {pendingHead.employeeId}</small>
+                            <small>
+                              {pendingHead.status === 'expired' ? 'Invitation expired' : 'Invited'}
+                            </small>
+                          </div>
+                        </Button>
+                      ) : head ? (
                         <Button onClick={() => setSelected(head)}>
                           <Avatar person={head} />
                           <div className="hierarchy-head-details">
@@ -593,14 +679,14 @@ export default function Organization({
                           </span>
                           <small>Employee ID: {p.employeeId || 'Not assigned'}</small>
                           <small>
-                            {p.managerId
-                              ? `Reports to ${personName(data, p.managerId)}`
+                            {reportingManagerName(p.departmentId, p.employeeId, p.role, p.managerId)
+                              ? `Reports to ${reportingManagerName(p.departmentId, p.employeeId, p.role, p.managerId)}`
                               : 'Reporting manager not assigned'}
                           </small>
                         </div>
                       </Button>
                     ))}
-                    {d.invited.map((i) => (
+                    {invited.map((i) => (
                       <Button
                         key={i.id}
                         onClick={() => setInviting(true)}
@@ -614,11 +700,15 @@ export default function Organization({
                             {i.status === 'expired' ? 'Invitation expired' : 'Invited'}
                           </span>
                           <small>Employee ID: {i.employeeId || 'Not assigned'}</small>
-                          <small>Reporting manager not assigned</small>
+                          <small>
+                            {reportingManagerName(i.departmentId, i.employeeId, i.role)
+                              ? `Reports to ${reportingManagerName(i.departmentId, i.employeeId, i.role)}`
+                              : 'Reporting manager not assigned'}
+                          </small>
                         </div>
                       </Button>
                     ))}
-                    {members.length === 0 && d.invited.length === 0 && !head && (
+                    {members.length === 0 && invited.length === 0 && !head && !pendingHead && (
                       <p className="muted small">No members assigned.</p>
                     )}
                   </div>
@@ -681,9 +771,12 @@ export default function Organization({
               <div>
                 <dt>Reports to</dt>
                 <dd>
-                  {selected.managerId
-                    ? personName(data, selected.managerId)
-                    : 'No manager assigned'}
+                  {reportingManagerName(
+                    selected.departmentId,
+                    selected.employeeId,
+                    selected.role,
+                    selected.managerId,
+                  ) || 'No manager assigned'}
                 </dd>
               </div>
               <div>
@@ -763,7 +856,19 @@ export default function Organization({
         </Modal>
       )}
       {editing && (
-        <EntityForm kind={editing.kind} item={editing.item} onClose={() => setEditing(null)} />
+        <EntityForm
+          kind={editing.kind}
+          item={editing.item}
+          pendingHeadInvitations={
+            editing.kind === 'department' && editing.item && invitationRead.ready
+              ? invitations.filter((i) => i.departmentId === editing.item?.id)
+              : undefined
+          }
+          onClose={() => {
+            setEditing(null);
+            if (canViewInvitations) void invitationRead.retry();
+          }}
+        />
       )}
     </div>
   );

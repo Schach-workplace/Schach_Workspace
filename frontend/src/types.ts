@@ -61,6 +61,8 @@ export interface Department {
   companyId: string;
   name: string;
   headId: string;
+  plannedHeadEmployeeId?: string;
+  plannedHeadInvitationId?: string;
   color: string;
   description: string;
 }

@@ -198,7 +198,7 @@ func (s *Server) saveDepartment(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	f, e := readFields(w, r, "name", "headId", "color", "description", "expectedVersion")
+	f, e := readFields(w, r, "name", "headId", "plannedHeadEmployeeId", "plannedHeadInvitationId", "color", "description", "expectedVersion")
 	if e != nil {
 		return e
 	}
@@ -235,6 +235,45 @@ func (s *Server) saveDepartment(w http.ResponseWriter, r *http.Request) error {
 		}
 		if d.HeadID != "" && !a.activeUser(d.HeadID) {
 			return invalid("Department head must be an active member of this company.")
+		}
+		if _, supplied := f["plannedHeadEmployeeId"]; !supplied && d.HeadID != old.HeadID {
+			d.PlannedHeadEmployeeID = ""
+		}
+		if _, supplied := f["plannedHeadInvitationId"]; !supplied && d.PlannedHeadEmployeeID != old.PlannedHeadEmployeeID {
+			d.PlannedHeadInvitationID = ""
+		}
+		if d.PlannedHeadEmployeeID != old.PlannedHeadEmployeeID || d.PlannedHeadInvitationID != old.PlannedHeadInvitationID {
+			id, e := normalizeEmployeeID(d.PlannedHeadEmployeeID)
+			if e != nil {
+				return e
+			}
+			d.PlannedHeadEmployeeID = id
+			if id == "" {
+				d.PlannedHeadInvitationID = ""
+			} else {
+				head := a.Members[d.HeadID]
+				if head.EmployeeID == id && head.DepartmentID == d.ID && a.activeUser(head.UserID) {
+					d.PlannedHeadInvitationID = ""
+				} else {
+					var inv CompanyInvitation
+					query := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND department_id=? AND employee_id=? AND status=?", a.Company.ID, d.ID, id, "pending")
+					if d.PlannedHeadInvitationID != "" {
+						query = query.Where("id=?", d.PlannedHeadInvitationID)
+					}
+					if e := query.First(&inv).Error; e != nil {
+						return invalid("Choose an invited employee in this department with an employee ID.")
+					}
+					role := inv.Role
+					if !in(role, "head", "founder", "ceo", "admin", "finance") {
+						role = "head"
+					}
+					inviter := a.Members[inv.InvitedBy]
+					if !a.activeUser(inv.InvitedBy) || !canGrantRole(inviter, role) || !canGrantRole(a.Member, role) {
+						return invalid("The invitation authority cannot grant the department head role.")
+					}
+					d.PlannedHeadInvitationID = inv.ID
+				}
+			}
 		}
 		if r.Method == "PATCH" {
 			if d == old {

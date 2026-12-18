@@ -12,6 +12,9 @@ const state = vi.hoisted(() => ({
   enabled: false,
   role: 'founder',
   inactive: false,
+  plannedHead: '',
+  plannedHeadInvitationId: '',
+  joinedHeadEmployeeId: '',
   mutate: vi.fn(),
 }));
 vi.mock('../store', () => ({
@@ -22,10 +25,26 @@ vi.mock('../store', () => ({
     data: {
       ...sample.workspaces[0],
       me: { ...sample.workspaces[0].me, role: state.role },
-      people: sample.workspaces[0].people.map((person, index) =>
-        state.inactive && index === 1 ? { ...person, active: false } : person,
-      ),
+      people: sample.workspaces[0].people.map((person, index) => {
+        if (state.inactive && index === 1) return { ...person, active: false };
+        if (
+          state.joinedHeadEmployeeId &&
+          person.id === sample.workspaces[0].departments[0].headId
+        ) {
+          return { ...person, employeeId: state.joinedHeadEmployeeId };
+        }
+        return person;
+      }),
       peopleBulkImportEnabled: state.enabled,
+      departments: sample.workspaces[0].departments.map((department, index) =>
+        index === 0 && state.plannedHead
+          ? {
+              ...department,
+              plannedHeadEmployeeId: state.plannedHead,
+              plannedHeadInvitationId: state.plannedHeadInvitationId,
+            }
+          : department,
+      ),
     },
     mutate: state.mutate,
   }),
@@ -36,6 +55,9 @@ beforeEach(() => {
   state.enabled = false;
   state.role = 'founder';
   state.inactive = false;
+  state.plannedHead = '';
+  state.plannedHeadInvitationId = '';
+  state.joinedHeadEmployeeId = '';
   state.mutate.mockReset();
   vi.stubGlobal(
     'fetch',
@@ -47,9 +69,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function view() {
+function view(queryClient = new QueryClient()) {
   return (
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <PeopleTools>
         <Organization onNavigate={() => {}} />
       </PeopleTools>
@@ -192,6 +214,107 @@ it('shows invited employees alongside members and in their department', async ()
       `${sample.workspaces[0].departments.length} departments · ${sample.workspaces[0].people.length + 2} people`,
     ),
   ).toBeTruthy();
+});
+
+it('shows an invited head and the planned reporting manager across the roster', async () => {
+  const department = sample.workspaces[0].departments[0];
+  state.plannedHead = 'PENDING-HEAD';
+  state.plannedHeadInvitationId = 'inv_original_head';
+  const staff = {
+    id: 'inv_report',
+    email: 'report@example.invalid',
+    employeeName: 'Pending Report',
+    employeeId: 'PENDING-REPORT',
+    departmentId: department.id,
+    status: 'pending',
+    role: 'member',
+    title: 'Engineer',
+    capacityHours: 40,
+  };
+  const head = {
+    ...staff,
+    id: 'inv_head',
+    email: 'head@example.invalid',
+    employeeName: 'Pending Head',
+    employeeId: state.plannedHead,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ invitations: [staff, head] }))),
+  );
+  const queryClient = new QueryClient();
+  const page = render(view(queryClient));
+  const report = (await screen.findByText('Pending Report')).closest('tr')!;
+  const headRow = screen.getByText('Pending Head', { selector: 'strong' }).closest('tr')!;
+  expect(within(headRow).queryByText('Department head (planned)')).toBeNull();
+  state.plannedHeadInvitationId = head.id;
+  page.rerender(view(queryClient));
+  expect(within(report).getByText('Pending Head (invited)')).toBeTruthy();
+  expect(within(headRow).getByText('Department head (planned)')).toBeTruthy();
+  const joinedHeads = sample.workspaces[0].people.filter(
+    (person) => person.active && ['head', 'manager'].includes(person.role),
+  ).length;
+  expect(screen.getByText('Heads & managers').previousElementSibling?.textContent).toBe(
+    String(joinedHeads + 1),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Departments' }));
+  const card = screen.getByRole('heading', { name: department.name }).closest('section')!;
+  expect(within(card).getByText('Pending Head (invited)')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Reporting lines' }));
+  const hierarchy = screen.getByRole('heading', { name: department.name }).closest('section')!;
+  const invitedHead = within(hierarchy).getByRole('button', {
+    name: 'Manage invitation for Pending Head',
+  });
+  expect(within(invitedHead).getByText('Employee ID: PENDING-HEAD')).toBeTruthy();
+  expect(within(invitedHead).getByText('Invited')).toBeTruthy();
+  const invitedReport = within(hierarchy).getByRole('button', {
+    name: 'Manage invitation for Pending Report',
+  });
+  expect(within(invitedReport).getByText('Reports to Pending Head (invited)')).toBeTruthy();
+  const joinedReport = within(hierarchy).getByText('Meera Iyer').closest('button')!;
+  expect(within(joinedReport).getByText('Reports to Pending Head (invited)')).toBeTruthy();
+});
+
+it('reports invited employees to a joined planned head and saves a replacement from the department editor', async () => {
+  const department = sample.workspaces[0].departments[0];
+  const joinedHead = sample.workspaces[0].people.find((person) => person.id === department.headId)!;
+  state.plannedHead = 'JOINED-HEAD';
+  state.joinedHeadEmployeeId = state.plannedHead;
+  const invitation = {
+    id: 'inv_replacement',
+    email: 'replacement@example.invalid',
+    employeeName: 'Invited Replacement',
+    employeeId: 'REPLACEMENT-HEAD',
+    departmentId: department.id,
+    status: 'pending',
+    role: 'member',
+    title: 'Engineer',
+    capacityHours: 40,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ invitations: [invitation] }))),
+  );
+  render(view());
+  const report = (await screen.findByText(invitation.employeeName)).closest('tr')!;
+  expect(within(report).getByText(joinedHead.name)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Departments' }));
+  fireEvent.click(screen.getByRole('button', { name: `Edit ${department.name}` }));
+  const editor = screen.getByRole('dialog', { name: 'Edit department' });
+  const select = within(editor).getByRole('combobox', { name: 'Planned reporting head' });
+  expect(within(select).getByText(`${joinedHead.name} (active)`)).toBeTruthy();
+  chooseOption(select, `invitation:${invitation.id}`);
+  fireEvent.click(within(editor).getByRole('button', { name: 'Save changes' }));
+  expect(state.mutate).toHaveBeenCalledWith(
+    `/departments/${department.id}`,
+    expect.objectContaining({
+      expectedVersion: department.version,
+      headId: joinedHead.id,
+      plannedHeadEmployeeId: invitation.employeeId,
+      plannedHeadInvitationId: invitation.id,
+    }),
+    'PATCH',
+  );
 });
 
 it('confirms an ID-only repair of existing invitations', async () => {

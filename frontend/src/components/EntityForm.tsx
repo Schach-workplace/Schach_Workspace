@@ -14,12 +14,14 @@ import type { Company, Department, Goal, Person, Project } from '../types';
 import { canAdmin, ErrorMessage, Field, Modal, ownsScope, SaveButton } from './UI';
 import PasswordField from './PasswordField';
 import { newPasswordProblem, passwordRequirement } from '../../../shared/auth/password';
+import type { Invitation } from './Invitations';
 
 export type EntityKind = 'project' | 'goal' | 'person' | 'department' | 'company';
 type Entity = Project | Goal | Person | Department | Company;
 export default function EntityForm(props: {
   kind: EntityKind;
   item?: Entity;
+  pendingHeadInvitations?: Invitation[];
   onClose: () => void;
 }) {
   return props.kind === 'goal' ? (
@@ -31,10 +33,12 @@ export default function EntityForm(props: {
 function GenericEntityForm({
   kind,
   item,
+  pendingHeadInvitations,
   onClose,
 }: {
   kind: EntityKind;
   item?: Entity;
+  pendingHeadInvitations?: Invitation[];
   onClose: () => void;
 }) {
   const { data: workspace, mutate, saving } = useWorkspace();
@@ -50,6 +54,8 @@ function GenericEntityForm({
     memberIds: [],
     managerId: '',
     headId: '',
+    plannedHeadEmployeeId: '',
+    plannedHeadInvitationId: '',
     dueDate: '',
     color: '#f97316',
     status: 'active',
@@ -171,6 +177,10 @@ function GenericEntityForm({
     if (kind === 'project' && item) body.version = values.version;
     if (kind === 'person' && item) body.expectedVersion = values.membershipVersion;
     if (kind === 'department' && item) body.expectedVersion = values.version;
+    if (kind === 'department' && pendingHeadInvitations !== undefined) {
+      body.plannedHeadEmployeeId = values.plannedHeadEmployeeId;
+      body.plannedHeadInvitationId = values.plannedHeadInvitationId;
+    }
     try {
       await mutate(
         item ? (kind === 'company' ? '' : `${paths[kind]}/${item.id}`) : paths[kind],
@@ -222,6 +232,22 @@ function GenericEntityForm({
   const projectPeople = data.people.filter(
     (person) => projectMembers.includes(person.id) || (person.active && ownsScope(data, person.id)),
   );
+  const activeDepartmentHead =
+    pendingHeadInvitations &&
+    data.people.find(
+      (p) => p.active && p.departmentId === item?.id && p.employeeId && p.id === get('headId'),
+    );
+  const headInvitations = pendingHeadInvitations?.filter((i) => i.employeeId);
+  const plannedEmployeeId = get('plannedHeadEmployeeId');
+  const plannedInvitationId = get('plannedHeadInvitationId');
+  const plannedHeadSelection = plannedInvitationId
+    ? `invitation:${plannedInvitationId}`
+    : plannedEmployeeId;
+  const plannedHeadAvailable = plannedInvitationId
+    ? headInvitations?.some(
+        (i) => i.id === plannedInvitationId && i.employeeId === plannedEmployeeId,
+      )
+    : activeDepartmentHead?.employeeId === plannedEmployeeId;
   return (
     <Modal
       open
@@ -544,21 +570,67 @@ function GenericEntityForm({
           </>
         )}
         {kind === 'department' && (
-          <Field label="Department head">
-            <WorkspaceSelect
-              value={get('headId')}
-              onValueChange={(selectedValue) => set('headId', selectedValue)}
-            >
-              <SelectOption value="">Not assigned yet</SelectOption>
-              {data.people
-                .filter((p) => p.active)
-                .map((p) => (
-                  <SelectOption key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectOption>
-                ))}
-            </WorkspaceSelect>
-          </Field>
+          <>
+            <Field label="Department head">
+              <WorkspaceSelect
+                value={get('headId')}
+                onValueChange={(selectedValue) =>
+                  setValues((v) => ({
+                    ...v,
+                    headId: selectedValue,
+                    plannedHeadEmployeeId: '',
+                    plannedHeadInvitationId: '',
+                  }))
+                }
+              >
+                <SelectOption value="">Not assigned yet</SelectOption>
+                {data.people
+                  .filter((p) => p.active)
+                  .map((p) => (
+                    <SelectOption key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectOption>
+                  ))}
+              </WorkspaceSelect>
+            </Field>
+            {pendingHeadInvitations !== undefined && (
+              <Field
+                label="Planned reporting head"
+                hint="Assign an invited department head now. Their team will report to them automatically when they join."
+              >
+                <WorkspaceSelect
+                  aria-label="Planned reporting head"
+                  value={plannedHeadSelection}
+                  onValueChange={(value) => {
+                    const invite = headInvitations?.find((i) => `invitation:${i.id}` === value);
+                    setValues((v) => ({
+                      ...v,
+                      plannedHeadEmployeeId: invite?.employeeId ?? value,
+                      plannedHeadInvitationId: invite?.id ?? '',
+                    }));
+                  }}
+                >
+                  <SelectOption value="">No planned assignment</SelectOption>
+                  {activeDepartmentHead && (
+                    <SelectOption value={activeDepartmentHead.employeeId}>
+                      {activeDepartmentHead.name} (active)
+                    </SelectOption>
+                  )}
+                  {headInvitations?.map((i) => (
+                    <SelectOption key={i.id} value={`invitation:${i.id}`}>
+                      {i.employeeName || i.email} (
+                      {i.status === 'expired' ? 'invitation expired' : 'invited'})
+                    </SelectOption>
+                  ))}
+                  {plannedHeadSelection && !plannedHeadAvailable && (
+                    <SelectOption value={plannedHeadSelection} disabled>
+                      {plannedEmployeeId} (unavailable)
+                    </SelectOption>
+                  )}
+                </WorkspaceSelect>
+              </Field>
+            )}
+          </>
         )}
         {kind === 'company' && (
           <>

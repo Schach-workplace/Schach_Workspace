@@ -59,13 +59,15 @@ type Person struct {
 	Active                 bool    `json:"active"`
 }
 type Department struct {
-	Version     int64  `json:"version" gorm:"not null;default:1;check:version > 0"`
-	ID          string `json:"id" gorm:"primaryKey;size:80"`
-	CompanyID   string `json:"companyId" gorm:"index"`
-	Name        string `json:"name"`
-	HeadID      string `json:"headId"`
-	Color       string `json:"color"`
-	Description string `json:"description"`
+	Version                 int64  `json:"version" gorm:"not null;default:1;check:version > 0"`
+	ID                      string `json:"id" gorm:"primaryKey;size:80"`
+	CompanyID               string `json:"companyId" gorm:"index;uniqueIndex:department_planned_head_employee_id,where:planned_head_employee_id <> ''"`
+	Name                    string `json:"name"`
+	HeadID                  string `json:"headId"`
+	PlannedHeadEmployeeID   string `json:"plannedHeadEmployeeId,omitempty" gorm:"size:64;not null;default:'';uniqueIndex:department_planned_head_employee_id,where:planned_head_employee_id <> ''"`
+	PlannedHeadInvitationID string `json:"plannedHeadInvitationId,omitempty" gorm:"size:80;not null;default:''"`
+	Color                   string `json:"color"`
+	Description             string `json:"description"`
 }
 type Project struct {
 	Version                 int64    `json:"version" gorm:"default:1"`
