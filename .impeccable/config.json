@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "frontend/src/styles/connect-dialogs.css"
+        ],
+        "createdAt": "2026-12-18T05:43:20.482Z",
+        "reason": "Agent review: the source blockquote uses a conventional quotation marker, and the audience disclosure uses a deliberate warning accent where users review the audience before confirmation."
+      }
+    ]
+  }
+}
