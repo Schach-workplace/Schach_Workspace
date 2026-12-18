@@ -90,7 +90,8 @@ if [ -e "$incomplete" ]; then
 fi
 
 say "Fetching origin/main"
-git fetch --quiet origin refs/heads/main:refs/remotes/origin/main
+GIT_TERMINAL_PROMPT=0 git fetch --quiet origin refs/heads/main:refs/remotes/origin/main ||
+  fail "Could not fetch origin/main. Check network access and Git credentials for the deployment account."
 OLD=$(git rev-parse HEAD)
 NEW=$(git rev-parse refs/remotes/origin/main)
 if [ "$OLD" = "$NEW" ]; then
@@ -117,11 +118,12 @@ dc config --quiet || fail "The production Compose configuration is invalid."
 # 3. CI status ---------------------------------------------------------------
 if [ "$REQUIRE_CI" = 1 ]; then
   command -v python3 >/dev/null || fail "python3 is required for the CI check."
-  workflow_url=https://api.github.com/repos/Schach-workplace/Schach_Workspace/actions/workflows/ci.yml/runs
-  if ! ci=$(curl --fail --silent --show-error --max-time 20 \
-    -H 'Accept: application/vnd.github+json' -G "$workflow_url" \
-    --data-urlencode branch=main --data-urlencode event=push \
-    --data-urlencode "head_sha=$NEW" --data-urlencode per_page=1 |
+  command -v gh >/dev/null || fail "GitHub CLI is required to read Actions in the private repository."
+  gh auth status --hostname github.com >/dev/null 2>&1 ||
+    fail "Authenticate GitHub CLI for the deployment account with access to read repository Actions."
+  if ! ci=$(gh api --hostname github.com --method GET \
+    repos/Schach-workplace/Schach_Workspace/actions/workflows/ci.yml/runs \
+    -f branch=main -f event=push -f "head_sha=$NEW" -F per_page=1 |
     python3 -c '
 import json
 import sys
