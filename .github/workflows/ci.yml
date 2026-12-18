@@ -18,9 +18,13 @@ concurrency:
 
 jobs:
   backend-sqlite:
-    name: Backend (SQLite)
+    name: Backend (SQLite ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     defaults:
       run:
         working-directory: backend
@@ -33,15 +37,35 @@ jobs:
       - name: Install ffmpeg (voice note tests)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: Format
+        if: matrix.shard == 0
         run: |
           unformatted=$(gofmt -l . | grep -v '^platform/communication_finance_test.go$' || true)
           if [ -n "$unformatted" ]; then echo "Run gofmt on:"; echo "$unformatted"; exit 1; fi
       - name: Vet
+        if: matrix.shard == 0
         run: go vet ./...
       - name: Build
+        if: matrix.shard == 0
         run: go build ./...
-      - name: Test
-        run: go test ./... -count=1 -timeout 25m
+      - name: Test other backend packages
+        if: matrix.shard == 0
+        run: |
+          platform=$(go list ./platform)
+          packages=$(go list ./...)
+          other_packages=()
+          while IFS= read -r package; do
+            if [[ "$package" != "$platform" ]]; then
+              other_packages+=("$package")
+            fi
+          done <<< "$packages"
+          if (( ${#other_packages[@]} )); then
+            go test -v "${other_packages[@]}" -count=1 -timeout 40m
+          fi
+      - name: Test platform against SQLite
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ strategy.job-total }}
+        run: bash ../scripts/ci-test-platform.sh
 
   backend-postgres:
     name: Backend (PostgreSQL ${{ matrix.shard }})
@@ -83,15 +107,7 @@ jobs:
         env:
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_COUNT: ${{ strategy.job-total }}
-        run: |
-          tests=$(go test ./platform -list '^(Test|Fuzz|Example)')
-          pattern=$(awk -v shard="$SHARD_INDEX" -v count="$SHARD_COUNT" '
-            /^(Test|Fuzz|Example)[[:alnum:]_]+$/ && found++ % count == shard {
-              printf "%s%s", separator, $0
-              separator = "|"
-            }' <<< "$tests")
-          test -n "$pattern"
-          go test ./platform -run "^($pattern)$" -count=1 -p 1 -timeout 40m
+        run: bash ../scripts/ci-test-platform.sh
 
   migrations:
     name: Migration mirror

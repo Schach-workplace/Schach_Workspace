@@ -346,9 +346,9 @@ Backups go to `/backups` (change with `BACKUP_DIR=...`), with a log of every dep
 
 ### Automatic updates after passing CI
 
-On the existing systemd server, the deploy timer runs as the `deploy` checkout owner. It polls every five minutes and deploys the exact fetched `main` commit only after its push-triggered CI workflow succeeds. The timer uses outbound HTTPS to GitHub and the public repository's CI API. Keep production settings in `/opt/schach/.env`.
+On the existing systemd server, the deploy timer runs as the `deploy` checkout owner. It polls every five minutes and deploys the exact fetched `main` commit only after its push-triggered CI workflow succeeds. The timer uses GitHub CLI authenticated as the deployment account to read the private repository's Actions results. Keep production settings in `/opt/schach/.env`.
 
-Before installing the timer, verify that `deploy` can fetch `origin/main`, read `.env`, use Docker, and write the backup directory. Rehearse the database and private-file restore from section 9 before enabling the timer for a server with data. If Compose uses additional overlays, configure `COMPOSE_FILES` in `/etc/schach-deploy.conf` with the same files in the same order.
+Before installing the timer, verify that `deploy` can fetch `origin/main`, read `.env`, use Docker, and write the backup directory. Run `sudo -u deploy gh auth status --hostname github.com` to check that GitHub CLI has credentials with Actions read access to `Schach-workplace/Schach_Workspace`. Rehearse the database and private-file restore from section 9 before enabling the timer for a server with data. If Compose uses additional overlays, configure `COMPOSE_FILES` in `/etc/schach-deploy.conf` with the same files in the same order.
 
 From a trusted local copy at the reviewed revision, install `scripts/deploy.sh` as `/usr/local/libexec/schach-deploy` with mode `0755`, owned by root. Install `deploy/systemd/schach-deploy.service` and `deploy/systemd/schach-deploy.timer` under `/etc/systemd/system` with mode `0644`, owned by root. Review and replace the installed script when updating deployment tooling.
 
