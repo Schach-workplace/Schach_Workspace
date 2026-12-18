@@ -46,6 +46,7 @@ export interface Person {
   membershipId: string;
   name: string;
   email: string;
+  employeeId?: string;
   role: Role;
   departmentId: string;
   managerId: string;

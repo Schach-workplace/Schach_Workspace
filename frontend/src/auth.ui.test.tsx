@@ -42,12 +42,12 @@ it('waits for a confirmed session result after a temporary local backend error',
   expect(
     await screen.findByRole('heading', { name: 'Couldn’t verify your session.' }),
   ).toBeTruthy();
-  expect(screen.queryByLabelText('Email address')).toBeNull();
+  expect(screen.queryByLabelText('Email address or employee ID')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(checks).toBe(2));
-  expect(screen.queryByLabelText('Email address')).toBeNull();
+  expect(screen.queryByLabelText('Email address or employee ID')).toBeNull();
   await act(async () => finishCheck(unauthenticated()));
-  expect(await screen.findByLabelText('Email address')).toBeTruthy();
+  expect(await screen.findByLabelText('Email address or employee ID')).toBeTruthy();
 });
 
 it('keeps the email and form mounted during a rejected sign-in', async () => {
@@ -65,11 +65,11 @@ it('keeps the email and form mounted during a rejected sign-in', async () => {
     }),
   );
   mount();
-  const input = await screen.findByLabelText<HTMLInputElement>('Email address');
+  const input = await screen.findByLabelText<HTMLInputElement>('Email address or employee ID');
   changeField(input, { target: { value: email } });
   changeField(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-  expect(screen.getByLabelText('Email address')).toBe(input);
+  expect(screen.getByLabelText('Email address or employee ID')).toBe(input);
   await act(async () => finishLogin(reply({ error: { message: 'Invalid sign-in.' } }, 401)));
   expect(await screen.findByText('Invalid sign-in.')).toBeTruthy();
   expect(input.value).toBe(email);
@@ -94,7 +94,9 @@ it('restores only the email after reloading the sign-in form and clears it on su
     }),
   );
   const first = mount();
-  changeField(await screen.findByLabelText('Email address'), { target: { value: email } });
+  changeField(await screen.findByLabelText('Email address or employee ID'), {
+    target: { value: email },
+  });
   changeField(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   const firstCode = await screen.findByLabelText('Authenticator code');
@@ -102,7 +104,9 @@ it('restores only the email after reloading the sign-in form and clears it on su
   first.unmount();
 
   mount();
-  expect((await screen.findByLabelText<HTMLInputElement>('Email address')).value).toBe(email);
+  expect(
+    (await screen.findByLabelText<HTMLInputElement>('Email address or employee ID')).value,
+  ).toBe(email);
   expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
   expect(screen.queryByLabelText('Authenticator code')).toBeNull();
   expect(screen.queryByLabelText('Recovery code')).toBeNull();

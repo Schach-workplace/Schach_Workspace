@@ -13,6 +13,7 @@ export const peopleImportEmployeeActions = {
   rejoin: "Rejoin from People",
   pending: "Already invited",
   expired: "Expired invitation. Resend from People.",
+  assign_id: "Assign employee ID",
 };
 
 export interface PeopleImportPreview {
@@ -28,6 +29,9 @@ export interface PeopleImportPreview {
   employees: {
     row: number;
     email: string;
+    name?: string;
+    employeeId?: string;
+    previousEmployeeId?: string;
     department: string;
     role: string;
     title: string;
@@ -39,4 +43,5 @@ export interface PeopleImportPreview {
 export interface PeopleImportResult {
   departmentsCreated: number;
   invitationsQueued: number;
+  employeeIdsAssigned?: number;
 }

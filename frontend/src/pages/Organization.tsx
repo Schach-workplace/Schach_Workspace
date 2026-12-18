@@ -66,7 +66,9 @@ export default function Organization({
   );
   const people = data.people.filter(
     (p) =>
-      `${p.name} ${p.email} ${p.title}`.toLowerCase().includes(search.toLowerCase()) &&
+      `${p.name} ${p.email} ${p.title} ${p.employeeId ?? ''}`
+        .toLowerCase()
+        .includes(search.toLowerCase()) &&
       (!department || p.departmentId === department) &&
       (active === 'all' || p.active === (active === 'active')),
   );
@@ -211,7 +213,7 @@ export default function Organization({
                 <Search size={16} />
                 <Input
                   aria-label="Search people"
-                  placeholder="Search people, roles or email…"
+                  placeholder="Search name, email or employee ID…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -264,6 +266,9 @@ export default function Organization({
                               {!p.active && <span className="inactive-label">Inactive</span>}
                             </strong>
                             <span>{p.title || p.email}</span>
+                            <span className="person-employee-id">
+                              Employee ID: {p.employeeId || 'Not assigned'}
+                            </span>
                           </div>
                         </Button>
                       </TableCell>
@@ -485,6 +490,10 @@ export default function Organization({
               </div>
             </div>
             <dl className="profile-facts">
+              <div>
+                <dt>Employee ID</dt>
+                <dd>{selected.employeeId || 'Not assigned'}</dd>
+              </div>
               <div>
                 <dt>Department</dt>
                 <dd>{departmentName(data, selected.departmentId)}</dd>

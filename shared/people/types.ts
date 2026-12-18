@@ -3,6 +3,7 @@ export interface PeoplePerson {
   membershipId: string;
   name: string;
   email: string;
+  employeeId?: string;
   role: string;
   departmentId: string;
   managerId: string;

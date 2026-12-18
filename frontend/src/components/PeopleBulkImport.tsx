@@ -28,6 +28,8 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
   const preview = review?.preview;
   const createCount = preview?.departments.filter((row) => !row.existingId).length ?? 0;
   const inviteCount = preview?.employees.filter((row) => row.action === 'invite').length ?? 0;
+  const assignCount = preview?.employees.filter((row) => row.action === 'assign_id').length ?? 0;
+  const isWorkbook = !!employees?.name.toLowerCase().endsWith('.xlsx');
 
   function clearReview() {
     setReview(undefined);
@@ -40,11 +42,22 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
     try {
       if ((departments?.size ?? 0) + (employees?.size ?? 0) > peopleImportMaxBytes)
         throw Error('The combined CSV files must be no larger than 256 KiB.');
+      if (isWorkbook && departments)
+        throw Error('Upload the staff Excel workbook separately from CSV files.');
       const decoder = new TextDecoder('utf-8', { fatal: true });
-      const files = {
-        departmentsCsv: departments ? decoder.decode(await departments.arrayBuffer()) : '',
-        employeesCsv: employees ? decoder.decode(await employees.arrayBuffer()) : '',
-      };
+      const files: Record<string, string> =
+        isWorkbook && employees
+          ? {
+              staffWorkbook: btoa(
+                Array.from(new Uint8Array(await employees.arrayBuffer()), (byte) =>
+                  String.fromCharCode(byte),
+                ).join(''),
+              ),
+            }
+          : {
+              departmentsCsv: departments ? decoder.decode(await departments.arrayBuffer()) : '',
+              employeesCsv: employees ? decoder.decode(await employees.arrayBuffer()) : '',
+            };
       const preview = await request<ImportPreview>(
         `/companies/${encodeURIComponent(workspace.companyId)}/people/import/preview`,
         { method: 'POST', body: files },
@@ -101,6 +114,8 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
             <p role="status">
               Import complete. Departments created: {result.departmentsCreated}. Employee
               invitations queued: {result.invitationsQueued}.
+              {result.employeeIdsAssigned !== undefined &&
+                ` Employee IDs assigned: ${result.employeeIdsAssigned}.`}
             </p>
             <div className="form-actions">
               <Button
@@ -146,10 +161,10 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
                     </Button>
                   </div>
                   <div>
-                    <Field label="Employees CSV">
+                    <Field label="Employees CSV or staff Excel workbook">
                       <Input
                         type="file"
-                        accept=".csv,text/csv"
+                        accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                         disabled={busy}
                         onChange={(event) => {
                           setEmployees(event.target.files?.[0]);
@@ -172,6 +187,11 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
                   Use UTF-8 CSV with up to 200 rows in total. A blank role uses Member and a blank
                   weekly capacity uses 40 hours. Employees join after accepting an email invitation.
                 </p>
+                <p className="muted">
+                  For employee IDs, upload the staff Excel (.xlsx) workbook with ID and Name
+                  columns. Existing members are matched by name or an optional Email column. Review
+                  the matches before saving. Correct any unmatched or duplicate rows.
+                </p>
                 {preview && (
                   <section
                     aria-label="Import preview"
@@ -192,14 +212,15 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
                         ))}
                       </ul>
                     )}
-                    {(createCount > 0 || inviteCount > 0) && (
+                    {(createCount > 0 || inviteCount > 0 || assignCount > 0) && (
                       <p role="status">
                         Departments to create: {createCount}. Invitations to queue: {inviteCount}.
+                        {` Employee IDs to assign: ${assignCount}.`}
                       </p>
                     )}
-                    {preview.previewKey && createCount + inviteCount === 0 && (
+                    {preview.previewKey && createCount + inviteCount + assignCount === 0 && (
                       <p role="status">
-                        There are no new departments or invitations in these files.
+                        There are no new departments, invitations or employee IDs in these files.
                       </p>
                     )}
                     {preview.departments.length > 0 && (
@@ -221,8 +242,17 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
                       <ul aria-label="Employees in this import">
                         {preview.employees.map((row) => (
                           <li key={row.row}>
-                            <strong>{row.email}</strong>
+                            <strong>{row.name ? `${row.name} · ${row.email}` : row.email}</strong>
                             <span>{employeeActions[row.action]}</span>
+                            {row.employeeId && (
+                              <span>
+                                Employee ID:{' '}
+                                {row.previousEmployeeId && row.previousEmployeeId !== row.employeeId
+                                  ? `${row.previousEmployeeId} → `
+                                  : ''}
+                                {row.employeeId}
+                              </span>
+                            )}
                             {row.action === 'invite' && (
                               <span>
                                 {workspaceRoleLabels[row.role]} ·{' '}
@@ -252,7 +282,8 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
                   {reading ? 'Reviewing…' : 'Preview import'}
                 </Button>
               )}
-              {(unknown || (preview?.previewKey && createCount + inviteCount > 0)) && (
+              {(unknown ||
+                (preview?.previewKey && createCount + inviteCount + assignCount > 0)) && (
                 <Button
                   variant="default"
                   size="workspace"

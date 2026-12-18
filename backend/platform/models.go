@@ -32,6 +32,7 @@ type Membership struct {
 	ID            string  `json:"membershipId" gorm:"primaryKey;size:80"`
 	CompanyID     string  `json:"-" gorm:"uniqueIndex:membership_company_user;index"`
 	UserID        string  `json:"id" gorm:"uniqueIndex:membership_company_user;index"`
+	EmployeeID    string  `json:"employeeId" gorm:"size:64;not null;default:'';uniqueIndex:membership_employee_id,where:employee_id <> ''"`
 	Role          string  `json:"role"`
 	DepartmentID  string  `json:"departmentId"`
 	ManagerID     string  `json:"managerId"`
@@ -48,6 +49,7 @@ type Person struct {
 	MembershipID           string  `json:"membershipId"`
 	Name                   string  `json:"name"`
 	Email                  string  `json:"email"`
+	EmployeeID             string  `json:"employeeId"`
 	Role                   string  `json:"role"`
 	DepartmentID           string  `json:"departmentId"`
 	ManagerID              string  `json:"managerId"`

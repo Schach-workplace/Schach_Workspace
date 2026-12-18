@@ -52,7 +52,7 @@ it('requests MFA only after valid credentials and sends only the selected factor
   const password = await screen.findByLabelText('Password');
   expect(screen.queryByLabelText('Authenticator code')).toBeNull();
   expect(screen.queryByLabelText('Recovery code')).toBeNull();
-  fireEvent.change(screen.getByLabelText('Email address'), {
+  fireEvent.change(screen.getByLabelText('Email address or employee ID'), {
     target: { value: 'fictional-user@example.invalid' },
   });
   fireEvent.change(password, { target: { value: 'wrong-password' } });

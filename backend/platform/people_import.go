@@ -22,6 +22,7 @@ const (
 type peopleImportFiles struct {
 	DepartmentsCSV string `json:"departmentsCsv"`
 	EmployeesCSV   string `json:"employeesCsv"`
+	StaffWorkbook  string `json:"staffWorkbook,omitempty"`
 }
 
 type peopleImportIssue struct {
@@ -44,14 +45,19 @@ type peopleImportDepartment struct {
 }
 
 type peopleImportEmployee struct {
-	Row          int     `json:"row"`
-	Email        string  `json:"email"`
-	Department   string  `json:"department"`
-	DepartmentID string  `json:"departmentId,omitempty"`
-	Role         string  `json:"role"`
-	Title        string  `json:"title"`
-	Capacity     float64 `json:"capacity"`
-	Action       string  `json:"action"`
+	Name               string  `json:"name,omitempty"`
+	EmployeeID         string  `json:"employeeId,omitempty"`
+	PreviousEmployeeID string  `json:"previousEmployeeId,omitempty"`
+	MembershipID       string  `json:"membershipId,omitempty"`
+	MembershipVersion  int64   `json:"membershipVersion,omitempty"`
+	Row                int     `json:"row"`
+	Email              string  `json:"email"`
+	Department         string  `json:"department"`
+	DepartmentID       string  `json:"departmentId,omitempty"`
+	Role               string  `json:"role"`
+	Title              string  `json:"title"`
+	Capacity           float64 `json:"capacity"`
+	Action             string  `json:"action"`
 }
 
 type peopleImportPlan struct {
@@ -135,6 +141,22 @@ func (s *Server) peopleImportAccess(r *http.Request) (*access, error) {
 func (s *Server) planPeopleImport(tx *gorm.DB, a *access, files peopleImportFiles) (peopleImportPlan, error) {
 	plan := peopleImportPlan{
 		Departments: []peopleImportDepartment{}, Employees: []peopleImportEmployee{}, Issues: []peopleImportIssue{},
+	}
+	if files.StaffWorkbook != "" {
+		if strings.TrimSpace(files.DepartmentsCSV+files.EmployeesCSV) != "" {
+			return plan, invalid("Upload the staff workbook separately from invitation CSVs.")
+		}
+		if err := planEmployeeIDs(tx, a, files.StaffWorkbook, &plan); err != nil {
+			return plan, err
+		}
+		if len(plan.Issues) == 0 {
+			key, err := businessHash([]any{a.Company.ID, a.User.ID, plan})
+			if err != nil {
+				return plan, err
+			}
+			plan.PreviewKey = key
+		}
+		return plan, nil
 	}
 	departments, departmentIssues := readPeopleImportCSV(files.DepartmentsCSV, "departments", "department_name", "description", "color")
 	employees, employeeIssues := readPeopleImportCSV(files.EmployeesCSV, "employees", "email", "department_name", "role", "title", "weekly_capacity")
@@ -337,20 +359,22 @@ func (s *Server) applyPeopleImport(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	created, queued := 0, 0
+	created, queued, assigned := 0, 0, 0
 	for _, id := range result.IDs {
 		if strings.HasPrefix(id, "dep_") {
 			created++
+		} else if strings.HasPrefix(id, "mem_") {
+			assigned++
 		} else {
 			queued++
 		}
 	}
-	return respond(w, http.StatusOK, map[string]int{"departmentsCreated": created, "invitationsQueued": queued})
+	return respond(w, http.StatusOK, map[string]int{"departmentsCreated": created, "invitationsQueued": queued, "employeeIdsAssigned": assigned})
 }
 
 func (s *Server) commitPeopleImport(tx *gorm.DB, r *http.Request, a *access, plan peopleImportPlan) (BusinessResult, error) {
 	out := BusinessResult{Kind: "people_import", IDs: []string{}, Versions: []int64{}}
-	created, queued := 0, 0
+	created, queued, assigned := 0, 0, 0
 	for _, e := range plan.Employees {
 		if e.Action == "invite" {
 			queued++
@@ -374,6 +398,20 @@ func (s *Server) commitPeopleImport(tx *gorm.DB, r *http.Request, a *access, pla
 	}
 	now := time.Now().UTC()
 	for _, row := range plan.Employees {
+		if row.Action == "assign_id" {
+			var member Membership
+			if err := tx.First(&member, "company_id=? AND id=? AND version=?", a.Company.ID, row.MembershipID, row.MembershipVersion).Error; err != nil {
+				return out, conflict()
+			}
+			next := member
+			next.EmployeeID = row.EmployeeID
+			if err := commitMemberPatch(tx, a, member, next, "Employee ID assigned from staff workbook.", "employee_id_updated"); err != nil {
+				return out, err
+			}
+			out.IDs = append(out.IDs, member.ID)
+			assigned++
+			continue
+		}
 		if row.Action != "invite" {
 			continue
 		}
@@ -388,8 +426,8 @@ func (s *Server) commitPeopleImport(tx *gorm.DB, r *http.Request, a *access, pla
 		}
 		out.IDs = append(out.IDs, invitation.ID)
 	}
-	if created+queued == 0 {
-		return out, invalid("The import has no new departments or invitations to save.")
+	if created+queued+assigned == 0 {
+		return out, invalid("The import has no new departments, invitations or employee IDs to save.")
 	}
-	return out, audit(tx, a.Company.ID, "", a.User.ID, "people_imported", fmt.Sprintf("Created %d departments and queued %d invitations.", created, queued))
+	return out, audit(tx, a.Company.ID, "", a.User.ID, "people_imported", fmt.Sprintf("Created %d departments, queued %d invitations and assigned %d employee IDs.", created, queued, assigned))
 }

@@ -414,16 +414,18 @@ function Login() {
               <FieldGroup as="form" onSubmit={login}>
                 <ErrorMessage error={error || store.error} />
                 <Label className="field">
-                  <span className="field-label">Email address</span>
+                  <span className="field-label">Email address or employee ID</span>
                   <Input
-                    type="email"
+                    type="text"
                     autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     disabled={busy}
                     required
                     autoFocus
                     value={email}
                     onChange={(e) => changeEmail(e.target.value)}
-                    placeholder="you@company.com"
+                    placeholder="Email or employee ID"
                   />
                 </Label>
                 <div className="field">

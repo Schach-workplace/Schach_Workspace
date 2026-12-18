@@ -59,6 +59,7 @@ function GenericEntityForm({
     defaultRequiresApproval: false,
     title: '',
     email: '',
+    employeeId: '',
     password: '',
     role: 'member',
     capacityHours: 40,
@@ -143,10 +144,11 @@ function GenericEntityForm({
         'taskIds',
       ],
       person: item
-        ? ['role', 'departmentId', 'managerId', 'title', 'capacityHours', 'active']
+        ? ['role', 'departmentId', 'managerId', 'title', 'capacityHours', 'active', 'employeeId']
         : [
             'name',
             'email',
+            'employeeId',
             'password',
             'role',
             'departmentId',
@@ -435,6 +437,15 @@ function GenericEntityForm({
                 disabled={!!item}
                 value={get('email')}
                 onChange={(e) => set('email', e.target.value)}
+              />
+            </Field>
+            <Field label="Employee ID" hint="Optional. This ID can also be used to sign in.">
+              <Input
+                value={get('employeeId')}
+                maxLength={64}
+                autoCapitalize="characters"
+                onChange={(e) => set('employeeId', e.target.value)}
+                placeholder="e.g. EMP-001"
               />
             </Field>
             {!item && (
