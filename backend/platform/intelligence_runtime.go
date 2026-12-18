@@ -420,5 +420,7 @@ func (s *Server) withIntelligenceAccessTransaction(r *http.Request, a *access, f
 		current.Isolation = sql.LevelReadCommitted
 		opts = []*sql.TxOptions{&current}
 	}
-	return s.withCompanyAccessFenceUsing(r, a, nil, lockIntelligenceCompany, fn, opts...)
+	// Intelligence reads membership authority. Share locks keep it stable
+	// while allowing a room writer's membership foreign-key checks to finish.
+	return s.withCompanyAccessFenceUsing(r, a, nil, lockIntelligenceCompany, "SHARE", fn, opts...)
 }
