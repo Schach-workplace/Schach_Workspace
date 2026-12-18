@@ -512,3 +512,116 @@
   gap: 0.35rem;
   margin-right: 0.75rem;
 }
+
+.meeting-schedule-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.meeting-schedule-main,
+.meeting-date-time,
+.meeting-time-options,
+.meeting-repeat-options {
+  display: grid;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.meeting-schedule-main,
+.meeting-date-time {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.meeting-time-options,
+.meeting-repeat-options {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.meeting-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 0.75rem;
+}
+
+.meeting-kind-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+
+.meeting-kind-options .meeting-kind-choice {
+  width: 100%;
+  min-height: 2.625rem;
+  padding: 0.375rem 0.5rem;
+  gap: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.meeting-kind-choice:has(input:checked) {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--line));
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
+}
+
+.meeting-kind-choice input {
+  flex: none;
+  width: 1rem;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.meeting-weekdays {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.875rem;
+}
+
+.meeting-weekdays > [data-slot='field'] {
+  width: auto;
+  min-height: 2rem;
+}
+
+.meeting-form .meeting-weekday-check {
+  border: 1px solid var(--muted);
+  border-radius: 0.25rem;
+}
+
+.meeting-form .meeting-weekday-check[data-state='checked'] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.meeting-schedule-form :is([data-slot='select-trigger'], [data-slot='multi-select-trigger']) {
+  width: 100%;
+  min-height: 2.5rem;
+}
+
+.meeting-load-message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+@media (max-width: 540px) {
+  .meeting-schedule-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .meeting-time-options,
+  .meeting-repeat-options {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .meeting-time-options:has(> :nth-child(3)) > .meeting-time-zone {
+    grid-column: 1 / -1;
+  }
+}

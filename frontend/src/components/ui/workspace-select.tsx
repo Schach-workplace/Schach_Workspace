@@ -79,6 +79,7 @@ type MultiProps = TriggerProps & {
   multiple: true;
   value: string[];
   onValueChange: (values: string[]) => void;
+  placeholder?: string;
 };
 
 function WorkspaceSelect(props: (SingleProps | MultiProps) & { children: ReactNode }) {
@@ -147,6 +148,7 @@ function MultiSelect({
   options,
   onValueChange,
   className,
+  placeholder = 'Choose options',
   ...trigger
 }: Omit<MultiProps, 'multiple'> & { options: Choice[] }) {
   const [search, setSearch] = useState('');
@@ -159,7 +161,7 @@ function MultiSelect({
       ? (options.find((option) => selected.has(option.value))?.label ?? '1 selected')
       : selected.size
         ? `${selected.size} selected`
-        : 'Choose options';
+        : placeholder;
 
   return (
     <Popover modal onOpenChange={() => setSearch('')}>
@@ -171,7 +173,7 @@ function MultiSelect({
         <span className="truncate">{summary}</span>
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       </PopoverTrigger>
-      <PopoverContent align="start" className="workspace-multi-select" aria-label="Choose options">
+      <PopoverContent align="start" className="workspace-multi-select" aria-label={placeholder}>
         {options.length > 6 && (
           <Input
             aria-label="Search options"

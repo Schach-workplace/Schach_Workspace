@@ -263,7 +263,7 @@ it('edits a running series as this and following, sending only the changed rule'
     'Changes to the time or repeat apply to this and following meetings from 2027-03-17. Earlier meetings stay as they were.',
   );
   expect((screen.getByLabelText('Date') as HTMLInputElement).value).toBe('2027-03-17');
-  fireEvent.click(screen.getByLabelText('FR'));
+  fireEvent.click(screen.getByLabelText('Fri'));
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
   const patch = api.calls.find((c) => c.method === 'PATCH');

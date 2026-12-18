@@ -366,13 +366,12 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
       {!demo && !!companyId && ['founder', 'ceo', 'admin'].includes(workspace?.me?.role ?? '') && (
         <CompanyCallRecordings company={companyId} people={data.people} />
       )}
-      {!demo && (
+      {!demo && scheduling && (
         <ScheduleMeetingDialog
           company={companyId ?? ''}
           userId={userId}
           zone={meetingZone}
           date={selected}
-          open={scheduling}
           onClose={() => setScheduling(false)}
           onScheduled={(meeting) => {
             void meetings.reload();
