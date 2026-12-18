@@ -256,8 +256,8 @@ export function MeetingAgenda({
                   </div>
                 </div>
                 <CollapsibleContent className="meeting-details">
-                  {!cancelled && (
-                    <>
+                  <div className="meeting-attendee-options">
+                    {!cancelled && (
                       <div className="meeting-detail-group">
                         <h5>Your response</h5>
                         <div
@@ -288,6 +288,17 @@ export function MeetingAgenda({
                           ))}
                         </div>
                       </div>
+                    )}
+                    <a
+                      className="meeting-ics"
+                      href={`${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api${meetingPaths.ics(company, o.meetingId)}`}
+                      download="meeting.ics"
+                    >
+                      <CalendarPlus size={16} aria-hidden="true" /> Add to calendar (.ics)
+                    </a>
+                  </div>
+                  {!cancelled && (
+                    <div className="meeting-tool-groups">
                       <div className="meeting-detail-group">
                         <h5>Meeting tools</h5>
                         <div className="meeting-details-actions">
@@ -308,7 +319,7 @@ export function MeetingAgenda({
                         </div>
                       </div>
                       {(o.canManage || (o.recurring && o.canManageOccurrence)) && (
-                        <div className="meeting-detail-group meeting-manage">
+                        <div className="meeting-detail-group">
                           <h5>Organizer tools</h5>
                           <div className="meeting-details-actions">
                             {o.canManage && (
@@ -368,15 +379,8 @@ export function MeetingAgenda({
                           </div>
                         </div>
                       )}
-                    </>
+                    </div>
                   )}
-                  <a
-                    className="meeting-ics"
-                    href={`${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api${meetingPaths.ics(company, o.meetingId)}`}
-                    download="meeting.ics"
-                  >
-                    <CalendarPlus size={16} aria-hidden="true" /> Add to calendar (.ics)
-                  </a>
                 </CollapsibleContent>
               </Collapsible>
             </li>
