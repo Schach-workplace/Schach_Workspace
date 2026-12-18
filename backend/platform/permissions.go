@@ -198,11 +198,11 @@ func (s *Server) withPeopleAccessTransaction(r *http.Request, a *access, affecte
 	return s.withCompanyAccessFence(r, a, affected, fn)
 }
 func (s *Server) withCompanyAccessFence(r *http.Request, a *access, affected []string, fn func(*gorm.DB) error, opts ...*sql.TxOptions) error {
-	return s.withCompanyAccessFenceUsing(r, a, affected, lockCompany, fn, opts...)
+	return s.withCompanyAccessFenceUsing(r, a, affected, lockCompany, "UPDATE", fn, opts...)
 }
 
 // The caller declares its company fence before any session or member lock.
-func (s *Server) withCompanyAccessFenceUsing(r *http.Request, a *access, affected []string, companyFence func(*gorm.DB, string) error, fn func(*gorm.DB) error, opts ...*sql.TxOptions) error {
+func (s *Server) withCompanyAccessFenceUsing(r *http.Request, a *access, affected []string, companyFence func(*gorm.DB, string) error, membershipLock string, fn func(*gorm.DB) error, opts ...*sql.TxOptions) error {
 	return s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		if err := companyFence(tx, a.Company.ID); err != nil {
 			return err
@@ -228,7 +228,7 @@ func (s *Server) withCompanyAccessFenceUsing(r *http.Request, a *access, affecte
 		}
 		a.LockedSessions = sessions
 		var members []Membership
-		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id = ?", a.Company.ID).Order("user_id").Find(&members).Error; e != nil {
+		if e := lockCommunicationRow(tx, membershipLock).Where("company_id = ?", a.Company.ID).Order("user_id").Find(&members).Error; e != nil {
 			return e
 		}
 		a.Members = map[string]Membership{}

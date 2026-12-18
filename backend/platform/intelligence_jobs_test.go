@@ -110,22 +110,11 @@ func TestIntelligenceMigration(t *testing.T) {
 	if os.Getenv("TEST_DATABASE_URL") == "" {
 		return
 	}
-	s, db := testServer(t)
-	_ = s
-	down, _ := os.ReadFile("../migrations/57_intelligence_jobs.down.sql")
-	up, _ := os.ReadFile("../migrations/57_intelligence_jobs.up.sql")
-	if e := db.Exec(string(down)).Error; e != nil {
-		t.Fatal(e)
-	}
-	if e := db.Exec(string(up)).Error; e != nil {
-		t.Fatal(e)
-	}
-	if e := db.Exec(string(down)).Error; e != nil {
-		t.Fatal(e)
-	}
-	if e := db.Exec(string(up)).Error; e != nil {
-		t.Fatal(e)
-	}
+	db := testDatabase(t)
+	// Later migrations add foreign keys into these tables, so roll them back
+	// first and restore them in order on each pass.
+	redoMigrations(t, db, 57)
+	redoMigrations(t, db, 57)
 }
 func TestIntelligenceEnqueueConcurrent(t *testing.T) {
 	s, db := testServer(t)
