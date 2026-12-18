@@ -9,11 +9,15 @@ vi.mock('@livekit/components-react', () => ({
   useTracks: () => [],
   RoomAudioRenderer: () => null,
   ControlBar: () => null,
+  useRemoteParticipants: () => [],
+  useMaybeRoomContext: () => undefined,
 }));
 const request = vi.fn();
 vi.mock('../data/api', () => ({ request: (...args: unknown[]) => request(...args) }));
 vi.mock('../store', () => ({ useWorkspace: () => ({ session: { user: { id: 'user-1' } } }) }));
 import Calls from './Calls';
+// happy-dom has no media devices; these tests model a secure, capable browser.
+Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({}) } });
 
 const active = { id: 'call-1', kind: 'audio', version: 1, state: 'active' };
 function command() {
@@ -30,7 +34,7 @@ afterEach(cleanup);
 async function joinOnce() {
   const view = render(<Calls conversation="c1" command={command() as never} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Join audio call' }));
-  await screen.findByRole('dialog', { name: 'Audio call' });
+  await screen.findByRole('dialog', { name: 'Voice call' });
   view.unmount();
 }
 

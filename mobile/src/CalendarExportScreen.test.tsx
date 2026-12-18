@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
 import CalendarExport from "./CalendarExport";
 import DeadlineAgenda from "./DeadlineAgendaScreen";
+import { calendarMonth } from "./deadlineAgenda";
 const h = vi.hoisted(() => ({
   valid: true,
   read: {} as any,
@@ -26,8 +27,14 @@ vi.mock("./execution", () => ({
   useExecutionGuard: () => () => () => h.valid,
 }));
 vi.mock("./client", () => ({ client: { request: h.request } }));
+vi.mock("./DeadlinePicker", () => ({ default: () => null }));
+// T036 meetings have their own test (MeetingsSection.test.tsx).
+vi.mock("./MeetingsSection", () => ({ default: () => null }));
+vi.mock("./MeetingRecap", () => ({ default: () => null }));
 vi.mock("./shareDocument", () => ({ shareDocument: h.share }));
 vi.mock("react-native", () => ({
+  // T056 clientInfo reads Platform.OS through the API client.
+  Platform: { OS: "web" },
   StyleSheet: { create: (value: unknown) => value },
   Text: ({ children, accessibilityRole }: any) =>
     createElement("span", { role: accessibilityRole }, children),
@@ -87,6 +94,11 @@ beforeEach(() => {
   h.retry.mockReset();
   h.push.mockReset();
   h.request.mockImplementation(async () => h.read);
+});
+it("uses civil dates across leap months and year boundaries", () => {
+  expect(calendarMonth("2028-01-31", 1)).toMatchObject({ from: "2028-02-01", to: "2028-02-29" });
+  expect(calendarMonth("2028-01-01", -1).from).toBe("2027-12-01");
+  expect(calendarMonth("2026-12-31", 1).to).toBe("2027-01-31");
 });
 it("renders dense deadline days as individual navigable section items and disables partial exports", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

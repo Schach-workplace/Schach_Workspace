@@ -11,6 +11,7 @@ const env = vi.hoisted(() => ({
   foreground: true,
   push: vi.fn(),
   select: vi.fn(),
+  notificationUnread: undefined as number | undefined,
   inbox: [] as {
     eventId: string;
     conversationId: string;
@@ -59,6 +60,7 @@ vi.mock("./Workspace", () => ({
       me: { id: "u" },
       people: [{ id: "peer", name: "QA colleague" }],
       notifications: env.notifications,
+      notificationUnread: env.notificationUnread,
     },
     refresh: async () => {},
     select: env.select,
@@ -107,6 +109,8 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
 vi.mock("react-native", () => ({
+  // T056 clientInfo reads Platform.OS through the API client.
+  Platform: { OS: "web" },
   StyleSheet: { create: (x: unknown) => x },
   ScrollView: ({ children }: any) => createElement("div", {}, children),
   Pressable: ({
@@ -181,6 +185,7 @@ beforeEach(() => {
   env.foreground = true;
   env.epoch = 0;
   env.notifications = [];
+  env.notificationUnread = undefined;
   env.inbox = [];
   env.request.mockReset();
   env.push.mockReset();
@@ -196,6 +201,30 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   clearAllDrafts();
+});
+it("uses the authorized Inbox count and sends the history snapshot when marking all read", async () => {
+  env.notificationUnread = 501;
+  env.request.mockImplementation(async (path: string) => ({
+    items: [{
+      id: "update",
+      title: path.includes("cursor=older") ? "Older pinned update" : "First page update",
+      body: "Workspace fixture",
+      read: false,
+      createdAt: "2026-12-15T00:00:00Z",
+    }],
+    snapshot: "original-snapshot",
+    nextCursor: path.includes("cursor=older") ? "" : "older",
+  }));
+  await act(async () => root.render(createElement(AttentionInbox)));
+  expect(container.textContent).toContain("Unread (501)");
+  await click("Older updates");
+  expect(container.textContent).toContain("Older pinned update");
+  await click("Mark all read");
+  expect(env.request).toHaveBeenCalledWith(
+    "/companies/c/notifications/read",
+    "POST",
+    { ids: [], through: "original-snapshot" },
+  );
 });
 it("marks a tapped workspace notification and all remaining updates as read", async () => {
   env.notifications = [

@@ -35,6 +35,7 @@ import {
   SessionEffect,
 } from "./PeopleControls";
 import { copy as copyStyle } from "./copy";
+import GlobalAccountOffboarding from "./GlobalAccountOffboarding";
 export function DirectCompanyRevocation({ userId }: { userId: string }) {
   const w = useWorkspace();
   const context = usePeopleRead<PeopleContext>("/people/context");
@@ -440,6 +441,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
         </>
       )}
       <DirectCompanyRevocation userId={userId} />
+      <GlobalAccountOffboarding key={userId} userId={userId} />
     </Page>
   );
 }

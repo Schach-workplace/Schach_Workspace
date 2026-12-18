@@ -2,12 +2,26 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { communicationRequest, streamURL } from './api';
 import type { Conversation, Member, Message } from './types';
 import { ApiError } from '../data/api';
-import { ConversationHistory, authorizedSource } from './history';
+import {
+  ConversationHistory,
+  authorizedSource,
+  replayRecovery,
+  type HistoryCheckpoint,
+} from './history';
+import { isCallEventKind, requiresSafeResync } from '../../../shared/communication/events';
+import type { RealtimeHint, RealtimeSync } from '../../../shared/communication/realtime';
+import { ReceiptReporter, syncChanges } from '../../../shared/communication/receipts';
+import { acquireRealtime, type RealtimeLease } from './realtime';
+import { registerWebDevice } from './webDevice';
+import { offlineStore } from '../../../shared/communication/offline';
+import { NAV_PATH } from '../../../shared/communication/spaces';
 import {
   clearConversationDrafts,
   clearDraftSources,
   readHistoryPosition,
+  readReplayCheckpoint,
   writeHistoryPosition,
+  writeReplayCheckpoint,
 } from './drafts';
 export function useCommunication(company: string, user: string, enabled = true) {
   const key = company + ':' + user;
@@ -63,8 +77,66 @@ export function useCommunication(company: string, user: string, enabled = true) 
     document.addEventListener('visibilitychange', visibility);
     return () => document.removeEventListener('visibilitychange', visibility);
   }, [key]);
+  // T017.04: counters that move when another device of this user read
+  // something (readSync) or when receipts this user may see changed.
+  const [readSync, setReadSync] = useState(0);
+  const [receiptSync, setReceiptSync] = useState(0);
+  useEffect(() => {
+    if (!enabled || !foreground || !company || !user || typeof WebSocket === 'undefined') return;
+    const lease = acquireRealtime(company, user);
+    if (!lease) return;
+    // Baseline: the shared socket's last frame, if it was reused.
+    let last: RealtimeSync | null = lease.connection.sync ?? null;
+    const stop = lease.connection.onSync((sync) => {
+      if (live.current !== key) return;
+      const changed = syncChanges(last, sync);
+      last = sync;
+      if (changed.read) setReadSync((n) => n + 1);
+      if (changed.receipts) setReceiptSync((n) => n + 1);
+    });
+    return () => {
+      stop();
+      lease.release();
+    };
+  }, [key, enabled, company, user, foreground]);
+  // T017.01: this device's applied watermark per room, coalesced and
+  // monotonic. Delivery only: it never marks anything read.
+  const receipts = useRef<ReceiptReporter | null>(null);
+  useEffect(() => {
+    if (!enabled || !company || !user) return;
+    let device: Promise<string> | null = null;
+    const reporter = new ReceiptReporter(async (update) => {
+      device ??= registerWebDevice(user);
+      let deviceId: string;
+      try {
+        deviceId = await device;
+      } catch {
+        // Without a device there is no delivery receipt; drop, do not retry.
+        throw Object.assign(new Error('No device registration.'), { status: 400 });
+      }
+      if (live.current !== key || update.applied === undefined) return;
+      return communicationRequest<{ applied: number; read: number }>(company, '/connect/v2/receipts', {
+        method: 'POST',
+        body: { deviceId, conversationId: update.conversationId, applied: update.applied },
+      });
+    });
+    receipts.current = reporter;
+    return () => {
+      reporter.dispose();
+      if (receipts.current === reporter) receipts.current = null;
+    };
+  }, [key, enabled, company, user]);
   const syncRef = useRef<() => Promise<void>>(async () => {});
   const refresh = useCallback(async () => syncRef.current(), []);
+  // T024: a queued send the server just stored appears in the open room.
+  useEffect(
+    () =>
+      offlineStore.onDelivered((item) => {
+        if (item.companyId === company && item.userId === user && item.conversationId === selected)
+          void syncRef.current();
+      }),
+    [company, user, selected],
+  );
   useEffect(() => {
     generation.current++;
     listGeneration.current++;
@@ -107,6 +179,11 @@ export function useCommunication(company: string, user: string, enabled = true) 
     let socket: WebSocket | undefined;
     let reconnect: ReturnType<typeof setTimeout> | undefined;
     let overflow = false;
+    // T016.03: the room policy key the applied checkpoint is valid under.
+    let policy = '';
+    // One immediate re-snapshot after a replay rejection (T016.04); local to
+    // this effect run, so each room and remount gets its own.
+    let resnapshot = false;
     let lane: Promise<void> = Promise.resolve();
     let pending: Promise<void> | null = null;
     const active = () =>
@@ -171,17 +248,20 @@ export function useCommunication(company: string, user: string, enabled = true) 
           setMessages([...h.messages]);
           setHasMore(h.hasMore);
         },
+        { resolveSources: true },
       );
       engine.current = h;
       return h;
     };
     const check = async () => {
-      const meta = await communicationRequest<{ conversation: Conversation; members: Member[] }>(
-        company,
-        root,
-        { signal: abort.signal },
-      );
+      const meta = await communicationRequest<{
+        conversation: Conversation;
+        members: Member[];
+        permissions?: Conversation['permissions'];
+      }>(company, root, { signal: abort.signal });
       if (!active()) return null;
+      // T019: the room's rights travel with the conversation object.
+      if (meta.permissions) meta.conversation = { ...meta.conversation, permissions: meta.permissions };
       const old = metaRef.current;
       const own = (m: Member[]) => m.find((x) => x.userId === user);
       const a = old && own(old.members),
@@ -204,6 +284,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
       const saved = readHistoryPosition(draftScope);
       if (saved?.policyKey && saved.policyKey !== policyKey) boundary();
       writeHistoryPosition(draftScope, { policyKey });
+      policy = policyKey;
       metaRef.current = meta;
       return meta;
     };
@@ -215,7 +296,9 @@ export function useCommunication(company: string, user: string, enabled = true) 
         let h = engine.current;
         if (!h) {
           h = create();
-          await h.bootstrap();
+          const saved = readReplayCheckpoint<HistoryCheckpoint<Message>>(draftScope, policy);
+          if (saved) await h.resume(saved);
+          else await h.bootstrap();
         } else {
           if (overflow) {
             await h.reconcileLoadedRange();
@@ -224,22 +307,57 @@ export function useCommunication(company: string, user: string, enabled = true) 
           await h.sync();
         }
         if (!active()) return;
+        writeReplayCheckpoint(draftScope, policy, h.checkpoint());
+        resnapshot = false;
+        const applied = h.messages.reduce((top, m) => Math.max(top, m.sequence), 0);
+        if (applied > 0) receipts.current?.note(selected, { applied });
         setConversation(meta.conversation);
+        // T019: keep the list row (placement, details) in step with the room.
+        setConversations((list) =>
+          list.map((c) =>
+            c.id === meta.conversation.id && c.version !== meta.conversation.version
+              ? { ...c, ...meta.conversation, peerName: meta.conversation.peerName ?? c.peerName }
+              : c,
+          ),
+        );
         setMembers(meta.members);
         setMessages([...h.messages]);
         setHasMore(h.hasMore);
         setError('');
       } catch (e) {
         if (!active() || (e as Error).name === 'AbortError') return;
+        const recovery = replayRecovery(e);
+        if (recovery === 'snapshot') {
+          // Position only (expired, gap, too far behind, signature or key
+          // mismatch): the read was authorized, so drafts and the view stay.
+          // Drop the engine and checkpoint and load a fresh snapshot once.
+          engine.current?.dispose();
+          engine.current = null;
+          writeReplayCheckpoint(draftScope, policy, null);
+          if (!resnapshot) {
+            resnapshot = true;
+            setTimeout(() => void schedule(), 0);
+            return;
+          }
+          setError((e as Error).message);
+          return;
+        }
+        if (recovery === null) resnapshot = false;
         if (
           e instanceof ApiError &&
-          ([401, 403, 404].includes(e.status) ||
-            (e.status === 409 && e.code === 'refetch_required'))
+          ([401, 403, 404].includes(e.status) || recovery === 'boundary')
         ) {
           boundary();
           if ([401, 403, 404].includes(e.status)) {
             listGeneration.current++;
             setConversations((old) => old.filter((c) => c.id !== selected));
+          } else if (!resnapshot) {
+            // An authorization boundary (another user, session or company,
+            // rejoin, access or policy change): drafts and checkpoint are
+            // cleared; load a full authorized snapshot now.
+            resnapshot = true;
+            setTimeout(() => void schedule(), 0);
+            return;
           }
         }
         setError((e as Error).message);
@@ -259,42 +377,49 @@ export function useCommunication(company: string, user: string, enabled = true) 
     };
     syncRef.current = schedule;
     void schedule();
+    // One handler for v1 room-stream hints and v2 company-socket hints:
+    // both carry only IDs and kinds; the payload is always refetched.
+    const handle = (hint: RealtimeHint, seen: { last: number }) => {
+      if (
+        hint.conversationId !== selected ||
+        !['ready', 'changed', 'refetch_required'].includes(hint.kind)
+      )
+        return;
+      if (hint.kind === 'refetch_required') {
+        overflow = true;
+        hide();
+      } else if (hint.kind === 'changed') {
+        if (!Number.isSafeInteger(hint.eventSequence) || hint.eventSequence! <= seen.last) return;
+        seen.last = hint.eventSequence!;
+      }
+      window.dispatchEvent(
+        new CustomEvent('schach-work-event', {
+          detail: { company, user, kind: hint.eventKind ?? hint.kind },
+        }),
+      );
+      // Every call transition, including the terminal call_missed (C06),
+      // and any unrecognised kind refreshes call state.
+      if (
+        hint.kind !== 'changed' ||
+        isCallEventKind(hint.eventKind ?? '') ||
+        requiresSafeResync(hint.eventKind ?? '')
+      ) {
+        setCallRevision((revision) => revision + 1);
+      }
+      void schedule();
+    };
+    // v1 fallback: the per-conversation stream (servers without gateway v2).
     const connect = () => {
       if (!active() || document.visibilityState === 'hidden') return;
       socket = new WebSocket(streamURL(company, selected));
-      let lastHint = 0;
+      const seen = { last: 0 };
       socket.onopen = () => {
         if (active()) setConnected(true);
       };
       socket.onmessage = (e) => {
         if (!active()) return;
         try {
-          const hint = JSON.parse(String(e.data));
-          if (
-            hint.conversationId !== selected ||
-            !['ready', 'changed', 'refetch_required'].includes(hint.kind)
-          )
-            return;
-          if (hint.kind === 'refetch_required') {
-            overflow = true;
-            hide();
-          } else if (hint.kind === 'changed') {
-            if (!Number.isSafeInteger(hint.eventSequence) || hint.eventSequence <= lastHint) return;
-            lastHint = hint.eventSequence;
-          }
-          window.dispatchEvent(
-            new CustomEvent('schach-work-event', {
-              detail: { company, user, kind: hint.eventKind ?? hint.kind },
-            }),
-          );
-          if (
-            hint.kind !== 'changed' ||
-            hint.eventKind === 'call_started' ||
-            hint.eventKind === 'call_ended'
-          ) {
-            setCallRevision((revision) => revision + 1);
-          }
-          void schedule();
+          handle(JSON.parse(String(e.data)) as RealtimeHint, seen);
         } catch {}
       };
       socket.onclose = (e) => {
@@ -309,7 +434,40 @@ export function useCommunication(company: string, user: string, enabled = true) 
       };
       socket.onerror = () => socket?.close();
     };
-    if (typeof WebSocket !== 'undefined') connect();
+    // v2 (T015): follow this room on the shared company socket; it
+    // reconnects with backoff itself and turns revocation into
+    // refetch_required hints. A 404 or failed upgrade falls back to v1.
+    let lease: RealtimeLease | null = null;
+    const stops: (() => void)[] = [];
+    const fallback = () => {
+      if (!lease) return;
+      for (const stop of stops.splice(0)) stop();
+      lease.release();
+      lease = null;
+      connect();
+    };
+    if (typeof WebSocket !== 'undefined') {
+      lease = acquireRealtime(company, user);
+      if (!lease || lease.connection.status === 'unavailable') {
+        lease?.release();
+        lease = null;
+        connect();
+      } else {
+        const connection = lease.connection;
+        const seen = { last: 0 };
+        stops.push(
+          connection.subscribe(selected, (hint) => {
+            if (active()) handle(hint, seen);
+          }),
+          connection.onStatus((status) => {
+            if (!active()) return;
+            if (status === 'unavailable') return fallback();
+            setConnected(status === 'open');
+          }),
+        );
+        if (connection.status === 'open') setConnected(true);
+      }
+    }
     const poll = setInterval(() => void schedule(), 15000);
     return () => {
       disposed = true;
@@ -317,14 +475,22 @@ export function useCommunication(company: string, user: string, enabled = true) 
       clearInterval(poll);
       if (reconnect) clearTimeout(reconnect);
       socket?.close();
+      for (const stop of stops.splice(0)) stop();
+      lease?.release();
       engine.current?.dispose();
       engine.current = null;
       generation.current++;
+      // The one immediate re-snapshot belongs to this room and run only.
+      resnapshot = false;
     };
   }, [company, user, selected, enabled, key, foreground]);
   const command = async <T,>(path: string, body: unknown, method = 'POST'): Promise<T> => {
     const current = generation.current;
     const inForeground = () => document.visibilityState !== 'hidden';
+    // The navigation snapshot belongs to the company, even as the selected room initializes.
+    const companyNavigation = method === 'GET' && path === NAV_PATH;
+    const stillCurrent = () => live.current === key && (companyNavigation || current === generation.current);
+    const looksUpCallBreakouts = method === 'GET' && /^\/calls\/[^/]+\/breakouts$/.test(path);
     if (live.current !== key || !inForeground()) throw Error('Company changed or backgrounded.');
     const abort = new AbortController();
     commands.current.add(abort);
@@ -332,17 +498,18 @@ export function useCommunication(company: string, user: string, enabled = true) 
       const read = (p: string) =>
         communicationRequest<T>(company, p, { method, body, signal: abort.signal });
       const source =
-        method === 'GET' && /^\/conversations\/[^/]+\/messages\/[^/]+\/thread$/.test(path);
+        method === 'GET' &&
+        /^\/conversations\/[^/]+\/messages\/[^/]+\/thread(\?cursor=[^&/?]+)?$/.test(path);
       const result = source
         ? await authorizedSource<T>(read, path, path.split('/messages/')[0])
         : await read(path);
-      if (current !== generation.current || live.current !== key)
+      if (!stillCurrent())
         throw Error('Company or conversation changed.');
       const canonical = (result as { message?: Message })?.message;
       if (canonical && canonical.conversationId === selected)
         await engine.current?.merge([canonical]);
       if (method !== 'GET' && !path.endsWith('/read')) await refresh();
-      if (current !== generation.current || live.current !== key || !inForeground())
+      if (!stillCurrent() || !inForeground())
         throw Error('Company or conversation changed.');
       return result;
     } catch (e) {
@@ -350,7 +517,8 @@ export function useCommunication(company: string, user: string, enabled = true) 
         current === generation.current &&
         live.current === key &&
         e instanceof ApiError &&
-        [401, 403, 404].includes(e.status)
+        // Direct calls have no breakout view. A missing view says nothing about chat access.
+        (e.status === 401 || e.status === 403 || (e.status === 404 && !looksUpCallBreakouts))
       ) {
         listGeneration.current++;
         setConversations((old) => old.filter((c) => c.id !== selected));
@@ -429,5 +597,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
     listHasMore,
     loadMoreConversations,
     olderBusy,
+    readSync,
+    receiptSync,
   };
 }

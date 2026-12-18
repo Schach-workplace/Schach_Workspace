@@ -53,14 +53,23 @@ Run each command on the server and save the output in your password manager.
 ```bash
 openssl rand -base64 32 | tr -d '/+=' | cut -c1-32   # POSTGRES_PASSWORD
 openssl rand -hex 32                                  # MFA_ENCRYPTION_KEY
+openssl rand -hex 32                                  # CONNECT_REPLAY_CURSOR_KEY
 openssl rand -hex 32                                  # onboarding key (goes inside PEOPLE_CREDENTIAL_RETRY_KEYS_JSON)
 ```
 
 | Secret | If it is lost |
 |---|---|
 | `MFA_ENCRYPTION_KEY` | Everyone's authenticator setup becomes unusable. |
+| `CONNECT_REPLAY_CURSOR_KEY` | Nothing is lost: open chats reload their history once (unsent drafts stay). Set a new one. |
 | Onboarding key | In-progress onboarding retries cannot be recovered. If you ever rotate it, keep the old key ID listed alongside the new one. |
 | `POSTGRES_PASSWORD` | The app cannot reach its database. |
+
+**Chat replay key (required since T016).** The server signs chat sync positions with `CONNECT_REPLAY_CURSOR_KEY`. With `ENVIRONMENT=production`, or with a Redis broker (`CONNECT_REALTIME_BROKER=redis` or `CONNECT_REDIS_URL`), the server **refuses to start** unless `CONNECT_REPLAY_CURSOR_KEY` or `MFA_ENCRYPTION_KEY` is set. Without it, the startup error names `CONNECT_REPLAY_CURSOR_KEY`.
+
+- Format: at least 64 hexadecimal characters (32 bytes). Generate it with `openssl rand -hex 32`. A shorter or non-hex value, or a placeholder, also stops startup.
+- Every replica must use the same value; otherwise each replica rejects the others' sync positions and chats keep reloading.
+- If it is not set, the key is derived from `MFA_ENCRYPTION_KEY`. Rotating the MFA key then also rotates the replay key. Setting a dedicated `CONNECT_REPLAY_CURSOR_KEY` keeps the two independent.
+- Rotating either key is safe: outstanding positions are rejected once and clients reload a fresh snapshot without losing drafts.
 
 ---
 
@@ -70,7 +79,7 @@ openssl rand -hex 32                                  # onboarding key (goes ins
 nano /opt/schach/.env
 ```
 
-Paste the following, replacing the three `<…>` values with the secrets from step 3:
+Paste the following, replacing the `<…>` values with the secrets from step 3:
 
 ```bash
 # Database
@@ -93,6 +102,10 @@ TRUSTED_PROXY_CIDRS=172.16.0.0/12
 
 # Authenticator (MFA) encryption; also seals queued email bodies at rest
 MFA_ENCRYPTION_KEY=<64 hex characters>
+
+# Signs chat sync positions; the same value on every replica. Required in
+# production (or with Redis) unless MFA_ENCRYPTION_KEY is set (see step 3).
+CONNECT_REPLAY_CURSOR_KEY=<64 hex characters>
 
 # Email for "Forgot password?" links (optional but recommended)
 PUBLIC_BASE_URL=https://work.example.com
@@ -163,15 +176,20 @@ Replace the contents of `/etc/caddy/Caddyfile` with:
 ```
 work.schachengineers.com {
     encode zstd gzip
+    request_body {
+        max_size 30MB
+    }
     reverse_proxy 127.0.0.1:8080
 }
 ```
+
+`max_size 30MB` matches the nginx setting below: it admits the largest chat file (25 MiB = 26,214,400 bytes, the database ceiling) with headroom, while still bounding request bodies at the proxy. The app enforces the exact limits itself.
 
 Reload and check:
 
 ```bash
 sudo systemctl reload caddy
-curl -s https://work.schachengineers.com/api/health    # {"ok":true}
+curl -s https://work.schachengineers.com/api/health    # {"checks":{"database":"reachable"},"ok":true,"scope":"database"}
 ```
 
 Caddy obtains and renews the TLS certificate automatically, and handles WebSockets (needed for chat) without extra settings.
@@ -287,8 +305,30 @@ That message means `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` are empty. Call signal
    docker compose -f compose.yaml -f compose.production.yaml -f deploy/compose.livekit.yaml up -d
    docker compose -f compose.yaml -f compose.production.yaml -f deploy/compose.livekit.yaml logs livekit --tail 30
    ```
-6. Test two phones on Wi-Fi first, then on mobile data. If Wi-Fi works but mobile data fails, add a **TURN** relay: a DNS name such as `turn.schachengineers.com`, the `turn:` section in `deploy/livekit.yaml` (`enabled: true`, `domain`, `udp_port: 3478`, `tls_port: 5349`, TLS certificate), and those ports opened and published.
+6. Test two phones on Wi-Fi first, then on mobile data. If Wi-Fi works but mobile data fails, add a **TURN** relay with TLS on 443: either LiveKit's own (`turn:` section in `deploy/livekit.yaml`) or an external coturn (`deploy/coturn.example.conf` plus `CALL_TURN_URLS` and `CALL_TURN_SHARED_SECRET` in `.env`). The server refuses to start on an inconsistent relay setting. Ports, choices and checks: [`docs/connect-2.0/lab/RTC_CONNECTIVITY.md`](../connect-2.0/lab/RTC_CONNECTIVITY.md).
 7. Phone browsers must be allowed microphone (and camera) access. Native apps need a development or release build, not Expo Go.
+
+### Call recording (optional, off by default)
+
+Recording needs the recorder service (LiveKit Egress), which is in the `recording` profile of `deploy/compose.livekit.yaml` and does not start on its own.
+
+1. In `deploy/livekit.yaml`, uncomment the `redis:` section.
+2. In `.env`, set `RECORDING_EGRESS=livekit` and `RECORDING_COMPANY_IDS` (the companies approved for recording, comma separated, or `*` for all).
+3. Start with the profile: add `--profile recording` to the `docker compose ... up -d` command above.
+
+| Setting | Meaning |
+|---|---|
+| `RECORDING_EGRESS` | `livekit` turns recording on. Empty keeps it unavailable. |
+| `RECORDING_COMPANY_IDS` | Companies approved for recording. Required. |
+| `RECORDING_STAGING_ROOT` | Private volume shared with the recorder, as the app sees it. Set by the compose file. |
+| `RECORDING_EGRESS_OUTPUT_DIR` | The same volume as the recorder sees it. Set by the compose file. |
+| `RECORDING_RETENTION_DAYS` | 1 to 90 (default 90). |
+| `RECORDING_MAX_BYTES` | Largest recording kept (default and S3 maximum: 5 GiB). |
+| `RECORDING_KEEP_PART_BEFORE_WITHDRAWAL` | `true` keeps the part of a recording before someone withdrew consent. Leave it empty (the whole recording is deleted) until the lab check in `docs/connect-2.0/evidence/T044_RECORDING.md` has passed. |
+
+The server refuses to start on a partial setup, including a missing media store or scanner. Set ClamAV's `StreamMaxLength` to at least `RECORDING_MAX_BYTES`; a recording larger than the scanner accepts is never made playable.
+
+Keeping the part before a withdrawal uses `ffmpeg`, which is in the app image. Without it, such a recording is deleted in full. Keep the clocks of the app and recorder hosts in sync (NTP): when they disagree by more than a second, the recording is also deleted in full.
 
 ## 11. Updating to a new version
 
@@ -301,6 +341,8 @@ scripts/deploy.sh           # deploy (asks you to type "deploy")
 ```
 
 Backups go to `/backups` (change with `BACKUP_DIR=...`), with a log of every deploy in `/backups/deploy.log`. The script never deletes old backups.
+
+**Upgrade note (Connect 2.0 T016, chat replay).** From this release the production server refuses to start without a chat replay key. Before deploying, make sure `/opt/schach/.env` has `CONNECT_REPLAY_CURSOR_KEY=<64 hex characters>` (generate with `openssl rand -hex 32`) or an existing `MFA_ENCRYPTION_KEY`. See step 3 for the rules.
 
 ### Automatic updates after passing CI
 

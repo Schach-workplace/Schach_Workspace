@@ -1,0 +1,32 @@
+package platform
+
+import "gorm.io/gorm"
+
+// Meeting recaps (T046) on the transcript store (T045).
+
+// T045 reports every change to a transcript in the same transaction. Recaps
+// made from the changed text then end.
+func init() { transcriptSourceChanged = recapTranscriptHook(transcriptStore{}) }
+
+// Participants lists everyone captionReaderSQL admits for their own part:
+// who started the captions, the host (the meeting's organizer, else the
+// caller), and who consented and really was in the call. Like that rule it
+// leaves room access to the caller, and gives the room sequence the
+// transcript belongs to. TestTranscriptParticipantsMatchTheReaderRule keeps
+// the two in step.
+func (transcriptStore) Participants(tx *gorm.DB, companyID, transcriptID string) ([]string, int64, error) {
+	var session ConnectCaptionSession
+	if e := tx.Limit(1).Find(&session, "company_id=? AND id=?", companyID, transcriptID).Error; e != nil || session.ID == "" {
+		return nil, 0, e
+	}
+	var ids []string
+	e := tx.Raw(`SELECT s.requested_by FROM connect_caption_sessions s WHERE s.id=?
+		UNION SELECT COALESCE(
+			(SELECT m.organizer_id FROM connect_meeting_occurrences o JOIN connect_meetings m ON m.company_id=o.company_id AND m.id=o.meeting_id
+			 WHERE o.company_id=? AND o.call_id=? ORDER BY o.start_at DESC, o.id LIMIT 1),
+			(SELECT c.created_by FROM communication_calls c WHERE c.id=?), '')
+		UNION SELECT c.user_id FROM connect_caption_consents c WHERE c.session_id=? AND c.decision='granted'
+			AND EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.company_id=? AND g.call_id=? AND g.user_id=c.user_id AND g.joined_at IS NOT NULL)`,
+		session.ID, companyID, session.CallID, session.CallID, session.ID, companyID, session.CallID).Scan(&ids).Error
+	return ids, session.HistorySequence, e
+}

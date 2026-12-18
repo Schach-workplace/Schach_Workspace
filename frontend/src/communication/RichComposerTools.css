@@ -1,0 +1,86 @@
+/* Connect 2.0 T021: formatting toolbar and emoji picker. */
+.connect-format-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  align-items: center;
+}
+.connect-format-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  min-height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.connect-format-button:hover:not(:disabled),
+.connect-format-button:focus-visible {
+  background: var(--muted, rgba(127, 127, 127, 0.15));
+}
+.connect-format-button:focus-visible,
+.connect-emoji:focus-visible,
+.connect-emoji-search:focus-visible,
+.connect-emoji-category:focus-visible {
+  outline: 2px solid var(--ring, #2563eb);
+  outline-offset: 1px;
+}
+.connect-format-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.connect-emoji-picker {
+  z-index: 108;
+  gap: 6px;
+  width: min(350px, calc(100vw - 16px));
+  max-width: var(--radix-popover-content-available-width, calc(100vw - 16px));
+  max-height: var(--radix-popover-content-available-height, 100dvh);
+  border: 1px solid var(--border, #d4d4d8);
+  border-radius: 10px;
+  background: var(--popover, var(--background, #fff));
+  padding: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+.connect-emoji-search,
+.connect-emoji-category {
+  flex: none;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--border, #d4d4d8);
+  border-radius: 6px;
+  background: var(--popover, #fff);
+  color: inherit;
+}
+.connect-emoji-category {
+  min-height: 34px;
+  font: inherit;
+}
+.connect-emoji-scroll {
+  min-height: 0;
+  max-height: 252px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+}
+.connect-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  align-content: start;
+}
+.connect-emoji {
+  min-width: 0;
+  padding: 0;
+  font-size: 20px;
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.connect-emoji:hover {
+  background: var(--accent, rgba(127, 127, 127, 0.15));
+}

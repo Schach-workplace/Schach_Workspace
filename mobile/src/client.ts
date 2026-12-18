@@ -1,7 +1,27 @@
 import { isIntelligenceRawExpiry } from "../../shared/intelligence/rawExpiry";
+import { capabilitiesPath } from "../../shared/communication/messageCapabilities";
 import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 import { authorizedSource } from "../../shared/communication/history";
+import { nativeClientHeaders } from "./clientInfo";
 import { configuredServer, expoGoServerPinned } from "./serverConfig";
+
+/**
+ * T031: on iOS the session is stored readable after the first unlock (this
+ * device only, never in backups), so a call answered from the lock screen
+ * through CallKit can still reach the server while the phone stays locked.
+ */
+function vaultOptions(): SecureStore.SecureStoreOptions | undefined {
+  try {
+    return Platform.OS === "ios" ? { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function vaultSet(name: string, value: string) {
+  const options = vaultOptions();
+  return options ? SecureStore.setItemAsync(name, value, options) : SecureStore.setItemAsync(name, value);
+}
 
 /** How long sign-out waits for the server before signing out locally. */
 export const logoutWaitMs = 5000;
@@ -11,6 +31,24 @@ export interface Session {
   user: { id: string; name: string; isPlatformAdmin?: boolean };
   companies: { id: string; name: string }[];
 }
+/** How long one native call request may take before its outcome counts as unknown. */
+export const CALL_REQUEST_TIMEOUT_MS = 15_000;
+
+const CALL_SEGMENT = "[^/?#]+";
+const CALL_ROUTES: readonly [string, RegExp][] = [
+  ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/incoming$`)],
+  ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}$`)],
+  // T042: where the person is in a meeting's call (404: no meeting's call).
+  ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}/breakouts$`)],
+  ["POST", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}/(answer|decline|participant|token|renew|handoff)$`)],
+];
+
+/** T030: the (method, path) pairs requestCall accepts; no dot segments. */
+export function callRoute(method: string, path: string) {
+  if (path.split("/").some((segment) => /^(\.|%2e){1,2}$/i.test(segment))) return false;
+  return CALL_ROUTES.some(([m, route]) => m === method && route.test(path));
+}
+
 export class NativeApiError extends Error {
   constructor(
     public status: number,
@@ -18,6 +56,8 @@ export class NativeApiError extends Error {
     message: string,
     // Per-row validation details (e.g. atomic task import), when sent.
     public rows: { row: number; message: string }[] = [],
+    /** Additive detail, e.g. why a replay position needs a snapshot (T016). */
+    public reason = "",
   ) {
     super(message);
     this.name = "NativeApiError";
@@ -25,6 +65,13 @@ export class NativeApiError extends Error {
 }
 const key = "schach.session";
 const endpointKey = "schach.endpoint";
+/**
+ * T031: the only paths iOS CallKit requests may use. The call segment must be
+ * a call id ("call_…"), never a route literal such as "incoming".
+ */
+const callKitPath =
+  /^\/(devices\/[A-Za-z0-9_-]{1,100}\/voip|companies\/[A-Za-z0-9_-]{1,100}\/calls\/call_[A-Za-z0-9_-]{1,95}(\/(answer|decline|token|participant))?)$/;
+export const callKitRequestMs = 20000;
 export class NativeClient {
   endpoint = "";
   token = "";
@@ -32,6 +79,7 @@ export class NativeClient {
   generation = 0;
   onPolicyChange: ((status: number) => void) | undefined;
   private requests = new Set<AbortController>();
+  private callKitRequests = new Set<AbortController>();
   private privateCancellations = new Set<() => void>();
   registerCancellation(cancel: () => void) {
     this.privateCancellations.add(cancel);
@@ -70,13 +118,14 @@ export class NativeClient {
       .catch(() => {})
       .then(async () => {
         if (generation !== this.generation) return;
-        await SecureStore.setItemAsync(key, token);
-        await SecureStore.setItemAsync(endpointKey, endpoint);
+        await vaultSet(key, token);
+        await vaultSet(endpointKey, endpoint);
       });
     return this.vault;
   }
   async restore() {
     const current = this.generation;
+    await this.vault.catch(() => {});
     const [endpoint, token] = await Promise.all([
       SecureStore.getItemAsync(endpointKey),
       SecureStore.getItemAsync(key),
@@ -88,6 +137,9 @@ export class NativeClient {
       this.endpoint = configured || stored;
       this.token = stored && stored === this.endpoint ? (token ?? "") : "";
       if (!this.token) this.userId = "";
+      // T031: a session stored by an older build moves to the lock-screen
+      // readable class on the first unlocked start.
+      else if (vaultOptions() && endpoint) void this.persist(current, this.token, endpoint).catch(() => {});
     } catch {
       this.token = "";
       this.endpoint = "";
@@ -127,34 +179,240 @@ export class NativeClient {
     this.requests.clear();
   }
   async logout() {
+    const { token, endpoint } = this;
+    this.forgetToken();
+    this.clearGeneration();
+    const cleared = this.vault;
+    // Revocation addresses the old session only, even if the person signs in again.
+    const confirmed = token ? this.revokeSession(endpoint, token) : Promise.resolve(true);
+    await cleared;
+    return { confirmed: await confirmed };
+  }
+  private async revokeSession(endpoint: string, token: string) {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Best effort: offline or slow servers must not keep the person signed in
-      // on this device. The local session is cleared either way.
-      if (this.token)
-        await Promise.race([
-          this.request("/auth/logout", "POST", {}),
-          new Promise((resolve) => setTimeout(resolve, logoutWaitMs)),
-        ]).catch(() => {});
+      const response = fetch(endpoint + "/api/auth/logout", {
+        method: "POST",
+        headers: { Accept: "application/json", Authorization: "Bearer " + token },
+        credentials: "omit",
+        signal: controller.signal,
+      }).then((reply) => reply.ok, () => false);
+      const deadline = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve(false);
+        }, logoutWaitMs);
+      });
+      return await Promise.race([response, deadline]);
+    } catch {
+      return false;
     } finally {
-      this.token = "";
-      this.userId = "";
-      this.clearGeneration();
-      this.vault = this.vault
-        .catch(() => {})
-        .then(() => SecureStore.deleteItemAsync(key));
-      await this.vault;
+      clearTimeout(timer);
     }
   }
   /** The server ended this session (revoked, expired or signed out
    * elsewhere): drop the stored token so it is not restored on next launch. */
   forgetToken() {
+    for (const request of this.callKitRequests) request.abort();
+    this.callKitRequests.clear();
     this.token = "";
+    this.userId = "";
     this.vault = this.vault
       .catch(() => {})
       .then(() => SecureStore.deleteItemAsync(key));
   }
   async request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
     return this.send<T>(path, method, body, false, signal);
+  }
+  /**
+   * T017 receipts are best effort: a 404 (an older server without the
+   * endpoint, a retired device, a room left meanwhile) is answered in place
+   * and is not treated as a change of company access.
+   */
+  async requestReceipt<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+    if (
+      !/^\/companies\/[^/]+\/(connect\/v2\/receipts(\/preference)?|conversations\/[^/]+\/receipts)$/.test(
+        path,
+      )
+    )
+      throw Error("Choose a receipt path.");
+    return this.send<T>(path, method, body, true);
+  }
+  /**
+   * T021 capability negotiation: an older server answers 404, which means
+   * "no rich formats" and is not treated as a change of company access.
+   */
+  async requestCapabilities<T>(company: string): Promise<T> {
+    return this.send<T>(capabilitiesPath(company), "GET", undefined, true);
+  }
+  /**
+   * T023 search: an older server has no v2 search route and answers 404
+   * without an error code, which the caller treats as "use the legacy
+   * search"; it is answered in place and not treated as a change of company
+   * access. Any other answer is thrown as usual.
+   */
+  async requestSearch<T>(path: string): Promise<T> {
+    if (!/^\/companies\/[^/?]+\/connect\/v2\/search\/(messages|rooms|people)(\?|$)/.test(path))
+      throw Error("Choose a search path.");
+    return this.send<T>(path, "GET", undefined, true);
+  }
+  /**
+   * T030 native call requests: GET the incoming list or one call's state, and
+   * POST answer, decline, participant (the release of a reservation whose join
+   * failed), token (the join), renew or handoff (T033). Only these (method, path) pairs pass; a "."
+   * or ".." segment (also percent-encoded) never does. A 403 or 404 here means
+   * "this call is gone for you", never a change of company access, so the
+   * global scope reset does not run. They run in their own abort scope:
+   * clearGeneration (the app going to the background, a company switch) does
+   * not cancel one in flight; the caller's signal, the timeout
+   * (CALL_REQUEST_TIMEOUT_MS) or a change of account does. A 401 still ends
+   * the session as everywhere else.
+   */
+  async requestCall<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+    if (!callRoute(method, path)) throw Error("Choose a call path.");
+    const { endpoint, token } = this;
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, CALL_REQUEST_TIMEOUT_MS);
+    const forward = () => controller.abort();
+    if (signal?.aborted) controller.abort();
+    else signal?.addEventListener("abort", forward);
+    try {
+      let response: Response;
+      try {
+        response = await fetch(endpoint + "/api" + path, {
+          method,
+          signal: controller.signal,
+          headers: {
+            Accept: "application/json",
+            ...(token ? { Authorization: "Bearer " + token } : {}),
+            ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        // A timeout or a lost connection: the outcome is unknown to the caller.
+        throw new NativeApiError(0, timedOut ? "timeout" : "network", companyNetworkMessage);
+      }
+      const value = await response.json().catch(() => ({}));
+      if (endpoint !== this.endpoint || token !== this.token)
+        throw new Error("The account changed during the call request.");
+      if (!response.ok) {
+        if (response.status === 401) {
+          this.forgetToken();
+          this.clearGeneration();
+          this.onPolicyChange?.(401);
+        }
+        throw new NativeApiError(
+          response.status,
+          value.error?.code ?? "",
+          value.error?.message ?? "The call is no longer available.",
+        );
+      }
+      return value as T;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", forward);
+    }
+  }
+  /**
+   * T031: requests for iOS CallKit (VoIP registration, the call a push names,
+   * answer, decline, join token, releasing a reservation). They differ from
+   * ordinary requests in two ways:
+   * - 403 and 404 are answered in place and never reset the app's scope: an
+   *   older server without the VoIP route, a device not bound to this session
+   *   or a call in another company than the selected one says nothing about
+   *   the selected company's access. A 401 still ends the session.
+   * - CallKit's own screens move the app out of "active", which aborts every
+   *   ordinary request (clearGeneration). These run in their own abort scope,
+   *   ended only by sign-out or an account change, and time out on their own.
+   * A request that was cancelled, timed out or lost the network rejects with
+   * status 0: its effect on the server is unknown.
+   */
+  async requestCallKit<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+    if (!callKitPath.test(path)) throw Error("Choose a CallKit path.");
+    const { token, endpoint } = this;
+    if (!token) throw new NativeApiError(401, "unauthenticated", "Sign in to Workspace to answer calls.");
+    const abort = new AbortController();
+    this.callKitRequests.add(abort);
+    const timer = setTimeout(() => abort.abort(), callKitRequestMs);
+    try {
+      let response: Response;
+      try {
+        response = await fetch(endpoint + "/api" + path, {
+          method,
+          signal: abort.signal,
+          headers: {
+            Accept: "application/json",
+            Authorization: "Bearer " + token,
+            ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch {
+        if (abort.signal.aborted) throw new NativeApiError(0, "cancelled", "The request was cancelled.");
+        throw new NativeApiError(0, "network", companyNetworkMessage);
+      }
+      const value = await response.json().catch(() => ({}));
+      if (token !== this.token || endpoint !== this.endpoint)
+        throw new NativeApiError(0, "account_changed", "The account changed during call setup.");
+      if (abort.signal.aborted) throw new NativeApiError(0, "cancelled", "The request was cancelled.");
+      if (!response.ok) {
+        if (response.status === 401) {
+          this.forgetToken();
+          this.clearGeneration();
+          this.onPolicyChange?.(401);
+        }
+        throw new NativeApiError(
+          response.status,
+          value.error?.code ?? "",
+          value.error?.message ?? "The call is not available.",
+        );
+      }
+      return value as T;
+    } finally {
+      clearTimeout(timer);
+      this.callKitRequests.delete(abort);
+    }
+  }
+  /**
+   * T046 meeting recaps: an older server has no recap routes and answers 404,
+   * as does a call whose transcript this person cannot read. Both are shown in
+   * place and are not treated as a change of company access.
+   */
+  async requestRecap<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+    if (!/^\/companies\/[^/?]+\/calls\/[^/?]+\/(recaps|recap-sources)(\/|\?|$)/.test(path))
+      throw Error("Choose a meeting recap path.");
+    return this.send<T>(path, method, body, true);
+  }
+  async requestStatementCsv(company: string, importId: string) {
+    const path = `/companies/${encodeURIComponent(company)}/finance/statement-imports/${encodeURIComponent(importId)}/export`;
+    return this.send<Uint8Array>(path, "GET", undefined, false, undefined, async (response) => {
+      const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+      const size = Number(response.headers.get("Content-Length"));
+      if (type !== "text/csv" || !Number.isInteger(size) || size < 1 || size > 16 * 1024 * 1024)
+        throw Error("The server returned an invalid or oversized statement file.");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length !== size) throw Error("The statement download was incomplete.");
+      return bytes;
+    });
+  }
+  /** T036: one meeting's calendar file (text/calendar, at most 1 MiB). */
+  async requestMeetingIcs(company: string, meeting: string) {
+    const path = `/companies/${encodeURIComponent(company)}/meetings/${encodeURIComponent(meeting)}/ics`;
+    return this.send<string>(path, "GET", undefined, false, undefined, async (response) => {
+      const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+      if (type !== "text/calendar") throw Error("The server returned an invalid calendar file.");
+      const text = await response.text();
+      if (!text.startsWith("BEGIN:VCALENDAR") || text.length > 1024 * 1024)
+        throw Error("The server returned an invalid calendar file.");
+      return text;
+    });
   }
   async requestReportQuestion<T>(
     companyId: string,
@@ -182,7 +440,9 @@ export class NativeClient {
     path:
       | "/auth/password-reset"
       | "/auth/password-reset/request"
-      | "/auth/password-reset/confirm",
+      | "/auth/password-reset/confirm"
+      | "/invitations/preview"
+      | "/invitations/join",
     method = "GET",
     body?: unknown,
   ): Promise<T> {
@@ -199,6 +459,7 @@ export class NativeClient {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
         credentials: "omit",
+        redirect: "error",
       });
     } catch {
       throw new NativeApiError(
@@ -222,7 +483,7 @@ export class NativeClient {
   }
   async requestThread<T>(path: string): Promise<T> {
     if (
-      !/^\/companies\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+\/thread$/.test(
+      !/^\/companies\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+\/thread(\?cursor=[^&/?]+)?$/.test(
         path,
       )
     )
@@ -233,12 +494,61 @@ export class NativeClient {
       path.split("/messages/")[0],
     );
   }
+  /**
+   * T048 files, boards and board exports of a room: one exchange answered as
+   * { status, body } and never thrown (status 0 when the server cannot be
+   * reached or the account changed meanwhile), as the shared BoardTransport
+   * expects. A 403 or 404 here concerns this room's files or boards (no right
+   * to post, an older server without the routes, a linked source room the
+   * reader cannot read) and is answered in place, not treated as a change of
+   * company access; a 401 still ends the session.
+   */
+  async requestKnowledge(
+    companyId: string,
+    method: "GET" | "POST" | "DELETE",
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; body: any }> {
+    if (!/^\/conversations\/[^/?]+\/(files|boards)(\/|\?|$)/.test(path))
+      return { status: 400, body: { error: { code: "invalid_path", message: "Choose a files or boards path." } } };
+    const current = this.generation;
+    const abort = new AbortController();
+    this.requests.add(abort);
+    try {
+      let response: Response;
+      try {
+        response = await fetch(this.endpoint + "/api/companies/" + encodeURIComponent(companyId) + path, {
+          method,
+          signal: abort.signal,
+          headers: {
+            Accept: "application/json",
+            ...(this.token ? { Authorization: "Bearer " + this.token } : {}),
+            ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch {
+        return { status: 0, body: null };
+      }
+      const value: unknown = await response.json().catch(() => null);
+      if (current !== this.generation || abort.signal.aborted) return { status: 0, body: null };
+      if (response.status === 401) {
+        this.forgetToken();
+        this.clearGeneration();
+        this.onPolicyChange?.(401);
+      }
+      return { status: response.status, body: value };
+    } finally {
+      this.requests.delete(abort);
+    }
+  }
   private async send<T>(
     path: string,
     method: string,
     body?: unknown,
     contextual = false,
     signal?: AbortSignal,
+    readCsv?: (response: Response) => Promise<T>,
   ): Promise<T> {
     const current = this.generation;
     const abort = new AbortController();
@@ -253,7 +563,8 @@ export class NativeClient {
           method,
           signal: abort.signal,
           headers: {
-            Accept: "application/json",
+            Accept: readCsv ? "text/csv" : "application/json",
+            ...nativeClientHeaders(),
             ...(this.token ? { Authorization: "Bearer " + this.token } : {}),
             ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
           },
@@ -263,7 +574,9 @@ export class NativeClient {
         if (abort.signal.aborted) throw error;
         throw new NativeApiError(0, "network", companyNetworkMessage);
       }
-      const value = await response.json().catch(() => ({}));
+      const value = response.ok && readCsv
+        ? await readCsv(response)
+        : await response.json().catch(() => ({}));
       if (current !== this.generation)
         throw new Error("Account or company changed. Refresh current access.");
       if (abort.signal.aborted) throw Error("Request was cancelled.");
@@ -278,7 +591,10 @@ export class NativeClient {
           ) &&
           !(contextual && response.status === 404) &&
           // A mistyped password is not a change of access.
-          value.error?.code !== "invalid_password"
+          value.error?.code !== "invalid_password" &&
+          // Authenticator verification can reject a code while the session is valid.
+          !(response.status === 401 && value.error?.code === "invalid_mfa" &&
+            ["/auth/mfa/confirm", "/auth/mfa/disable"].includes(path))
         ) {
           if (response.status === 401) this.forgetToken();
           this.clearGeneration();
@@ -289,6 +605,7 @@ export class NativeClient {
           value.error?.code ?? "",
           value.error?.message ?? "Company access is unavailable.",
           Array.isArray(value.error?.rows) ? value.error.rows : [],
+          typeof value.error?.reason === "string" ? value.error.reason : "",
         );
       }
       return value as T;
@@ -299,18 +616,21 @@ export class NativeClient {
   }
   async appendFile(path: string, file: Blob, name: string, method: "POST" | "PUT" = "POST") {
     const current = this.generation;
+    const { endpoint, token } = this;
     const abort = new AbortController();
     this.requests.add(abort);
     try {
       const { fetch: send } = await import("expo/fetch");
+      if (abort.signal.aborted || endpoint !== this.endpoint || token !== this.token)
+        throw Error("Company changed during evidence upload.");
       const form = new FormData();
       form.append("file", file, name);
-      const response = await send(this.endpoint + "/api" + path, {
+      const response = await send(endpoint + "/api" + path, {
         method,
         signal: abort.signal,
         headers: {
           Accept: "application/json",
-          Authorization: "Bearer " + this.token,
+          Authorization: "Bearer " + token,
         },
         body: form,
       });
@@ -338,18 +658,21 @@ export class NativeClient {
   }
   async stageFinanceFile(company: string, id: string, file: Blob) {
     const current = this.generation;
+    const { endpoint, token } = this;
     const abort = new AbortController();
     this.requests.add(abort);
     try {
       const { fetch: send } = await import("expo/fetch");
+      if (abort.signal.aborted || endpoint !== this.endpoint || token !== this.token)
+        throw Error("Company changed during file staging.");
       const response = await send(
-        this.endpoint +
-          `/api/companies/${company}/finance/intakes/${id}/upload`,
+        endpoint +
+          `/api/companies/${encodeURIComponent(company)}/finance/intakes/${encodeURIComponent(id)}/upload`,
         {
           method: "POST",
           signal: abort.signal,
           headers: {
-            Authorization: "Bearer " + this.token,
+            Authorization: "Bearer " + token,
             "Content-Type": "application/octet-stream",
           },
           body: file,
@@ -377,26 +700,67 @@ export class NativeClient {
       this.requests.delete(abort);
     }
   }
-  async upload(company: string, conversation: string, id: string, file: Blob) {
+  async upload(company: string, conversation: string, id: string, file: Blob, signal?: AbortSignal) {
     const current = this.generation;
+    const { endpoint, token } = this;
     const abort = new AbortController();
+    if (signal?.aborted) abort.abort();
+    signal?.addEventListener("abort", () => abort.abort(), { once: true });
     this.requests.add(abort);
     try {
       const { fetch: uploadFetch } = await import("expo/fetch");
+      if (abort.signal.aborted || endpoint !== this.endpoint || token !== this.token)
+        throw Error("Company changed during upload.");
       const response = await uploadFetch(
-        this.endpoint +
-          `/api/companies/${company}/conversations/${conversation}/media/${id}/upload`,
+        endpoint +
+          `/api/companies/${encodeURIComponent(company)}/conversations/${encodeURIComponent(conversation)}/media/${encodeURIComponent(id)}/upload`,
         {
           method: "POST",
           signal: abort.signal,
-          headers: { Authorization: "Bearer " + this.token },
+          headers: { Authorization: "Bearer " + token },
           body: file,
         },
       );
       if (current !== this.generation)
         throw new Error("Company changed during upload.");
       if (!response.ok)
-        throw new Error("Media upload failed. Keep the original and retry.");
+        throw new NativeApiError(response.status, "", "Media upload failed. Keep the original and retry.");
+    } finally {
+      this.requests.delete(abort);
+    }
+  }
+  /**
+   * T047.03: sends one part of a resumable upload with its SHA-256. The
+   * request is cancelled with the signal and by a sign-out or company switch
+   * (like every request of this client).
+   */
+  async putMediaPart(company: string, path: string, bytes: Uint8Array, sha256: string, signal: AbortSignal) {
+    if (!/^\/conversations\/[^/]+\/media\/[^/]+\/parts\/\d+$/.test(path)) throw Error("Choose a media part.");
+    const current = this.generation;
+    const { endpoint, token } = this;
+    const abort = new AbortController();
+    if (signal.aborted) abort.abort();
+    signal.addEventListener("abort", () => abort.abort(), { once: true });
+    this.requests.add(abort);
+    try {
+      const { fetch: uploadFetch } = await import("expo/fetch");
+      if (abort.signal.aborted || endpoint !== this.endpoint || token !== this.token)
+        throw Error("Company changed during upload.");
+      let response: Awaited<ReturnType<typeof uploadFetch>>;
+      try {
+        response = await uploadFetch(endpoint + `/api/companies/${encodeURIComponent(company)}${path}`, {
+          method: "PUT",
+          signal: abort.signal,
+          headers: { Authorization: "Bearer " + token, "X-Part-SHA256": sha256 },
+          body: bytes as unknown as BodyInit,
+        });
+      } catch (error) {
+        if (abort.signal.aborted) throw error;
+        throw new NativeApiError(0, "network", "Cannot reach the server. The upload resumes when the connection is back.");
+      }
+      if (current !== this.generation) throw new Error("Company changed during upload.");
+      if (!response.ok)
+        throw new NativeApiError(response.status, "", "Part of the file was not accepted. Retry the upload.");
     } finally {
       this.requests.delete(abort);
     }

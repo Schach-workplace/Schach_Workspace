@@ -1,0 +1,9 @@
+{
+  "name": "schach-call-media",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Workspace call media events (T032): interruptions, audio routes, screen-share stop and call rotation.",
+  "license": "UNLICENSED",
+  "author": "Schach Engineers",
+  "homepage": "https://schachengineers.com"
+}

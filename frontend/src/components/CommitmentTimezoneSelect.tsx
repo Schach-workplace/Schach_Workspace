@@ -1,3 +1,4 @@
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { WorkspaceSelect, SelectOption, SelectOptGroup } from '@/components/ui/workspace-select';
 const commonTimezones = [
   'UTC',
@@ -26,29 +27,38 @@ export default function CommitmentTimezoneSelect({
   onChange: (timezone: string) => void;
 }) {
   const selected = value || workspaceTimezone;
-  const primary = new Set([workspaceTimezone, selected, ...commonTimezones].filter(Boolean));
-  const other = browserTimezones.filter((timezone) => !primary.has(timezone));
+  // Parents pass a new handler on every render. Reading the latest one through
+  // a ref lets the ~420-option select below re-render only when the choice
+  // itself changes (T006/C12: re-rendering it on each keystroke was costly).
+  const latestOnChange = useRef(onChange);
+  useLayoutEffect(() => {
+    latestOnChange.current = onChange;
+  });
 
-  return (
-    <WorkspaceSelect
-      required
-      value={selected}
-      onValueChange={(selectedValue) => onChange(selectedValue)}
-    >
-      {[...primary].map((timezone) => (
-        <SelectOption key={timezone} value={timezone}>
-          {timezone}
-        </SelectOption>
-      ))}
-      {other.length > 0 && (
-        <SelectOptGroup label="Other timezones">
-          {other.map((timezone) => (
-            <SelectOption key={timezone} value={timezone}>
-              {timezone}
-            </SelectOption>
-          ))}
-        </SelectOptGroup>
-      )}
-    </WorkspaceSelect>
-  );
+  return useMemo(() => {
+    const primary = new Set([workspaceTimezone, selected, ...commonTimezones].filter(Boolean));
+    const other = browserTimezones.filter((timezone) => !primary.has(timezone));
+    return (
+      <WorkspaceSelect
+        required
+        value={selected}
+        onValueChange={(selectedValue) => latestOnChange.current(selectedValue)}
+      >
+        {[...primary].map((timezone) => (
+          <SelectOption key={timezone} value={timezone}>
+            {timezone}
+          </SelectOption>
+        ))}
+        {other.length > 0 && (
+          <SelectOptGroup label="Other timezones">
+            {other.map((timezone) => (
+              <SelectOption key={timezone} value={timezone}>
+                {timezone}
+              </SelectOption>
+            ))}
+          </SelectOptGroup>
+        )}
+      </WorkspaceSelect>
+    );
+  }, [selected, workspaceTimezone]);
 }

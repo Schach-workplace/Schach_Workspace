@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,6 +29,43 @@ type queryMeasurement struct {
 	duration time.Duration
 }
 type measurementKey struct{}
+
+// statusClientClosedRequest is recorded (never sent) for a request whose
+// client went away before the answer.
+const statusClientClosedRequest = 499
+
+// requestCaller is who authenticate resolved for the request (T056). It is
+// used in this process only and is not part of RequestMetric.
+// A meeting guest route has no company in its path: the guest's company is
+// noted with the guest (integration T056, so guest joins count for the
+// release guard).
+type requestCaller struct{ id, company atomic.Value }
+type requestCallerKey struct{}
+
+func (c *requestCaller) user() string { id, _ := c.id.Load().(string); return id }
+
+// companyOr is the path's company, else the one noted for a guest.
+func (c *requestCaller) companyOr(path string) string {
+	if path != "" {
+		return path
+	}
+	id, _ := c.company.Load().(string)
+	return id
+}
+func noteRequestUser(ctx context.Context, id string) {
+	if c, ok := ctx.Value(requestCallerKey{}).(*requestCaller); ok {
+		c.id.Store(id)
+	}
+}
+
+// noteRequestGuest records a meeting guest (never a member id) and its company.
+func noteRequestGuest(ctx context.Context, company, guest string) {
+	if c, ok := ctx.Value(requestCallerKey{}).(*requestCaller); ok {
+		c.id.Store("guest:" + guest)
+		c.company.Store(company)
+	}
+}
+
 type measuredLogger struct{}
 
 func (measuredLogger) LogMode(logger.LogLevel) logger.Interface { return measuredLogger{} }

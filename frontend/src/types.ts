@@ -200,6 +200,8 @@ export interface WorkspaceData {
   goals: Goal[];
   activities: Activity[];
   notifications: Notification[];
+  notificationTotal?: number;
+  notificationUnread?: number;
   financeScope: FinanceScope;
   expenseCategories: ExpenseCategory[];
   budgets: Budget[];

@@ -15,10 +15,16 @@ import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import ChangePassword from "./ChangePassword";
 import AttentionPreferences from "./AttentionPreferences";
+import NotificationCenterPanel from "./NotificationCenterPanel";
+import { markNotificationsRead, resolveNotificationTarget } from "./notifications";
+import { router } from "expo-router";
+import { conversationDisplayName } from "../../shared/communication/identity";
 import PasswordInput from "./PasswordInput";
 import { confirmAction } from "./confirmAction";
 import { signOutConfirmation } from "../../shared/auth/confirmation";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
+type AuthenticatorStatus = { enabled: boolean; configured: boolean };
+
 export default function AccountScreen() {
   const w = useWorkspace();
   const scope = [
@@ -57,6 +63,20 @@ export default function AccountScreen() {
   const [secret, setSecret] = useState("");
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState<string[]>([]);
+  const [mfa, setMfa] = useState<AuthenticatorStatus | null>(null);
+  const [mfaError, setMfaError] = useState("");
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const mfaPending = useRef(false);
+  function loadAuthenticator() {
+    const captured = scope;
+    setMfaError("");
+    void guardedRequest<AuthenticatorStatus>("/auth/mfa")
+      .then(setMfa)
+      .catch((e: Error) => {
+        if (current.current === captured) setMfaError(e.message);
+      });
+  }
+  const loadAuthenticatorEvent = useEffectEvent(loadAuthenticator);
   const scrubFetched = useEffectEvent(() => {
     setDevices([]);
     setDevicesLoaded(false);
@@ -65,13 +85,53 @@ export default function AccountScreen() {
     setRecovery([]);
     setPassword("");
     setCode("");
+    setMfa(null);
+    setMfaError("");
   });
   useEffect(() => {
     void Promise.resolve().then(() => {
       scrubFetched();
       setDisclosedScope(scope);
+      if (w.foreground) loadAuthenticatorEvent();
     });
-  }, [scope]);
+  }, [scope, w.foreground]);
+  async function changeAuthenticator(action: "setup" | "confirm" | "disable") {
+    if (mfaPending.current || !mfa?.configured) return;
+    const captured = scope;
+    const generation = client.generation;
+    const stillCurrent = () => current.current === captured && client.generation === generation;
+    mfaPending.current = true;
+    setMfaBusy(true);
+    setMfaError("");
+    try {
+      if (action === "setup") {
+        const result = await guardedRequest<{ secret: string }>("/auth/mfa/setup", "POST", { password });
+        setSecret(result.secret);
+      } else if (action === "confirm") {
+        const result = await guardedRequest<{ recoveryCodes: string[] }>("/auth/mfa/confirm", "POST", { code });
+        setRecovery(result.recoveryCodes);
+        setSecret("");
+        setMfa({ enabled: true, configured: true });
+      } else {
+        const confirmed = await confirmAction({
+          title: "Disable authenticator protection?",
+          description: "Other sessions will be signed out and existing recovery codes will stop working.",
+          confirmLabel: "Disable authenticator",
+        });
+        if (!confirmed || !stillCurrent()) return;
+        await guardedRequest("/auth/mfa/disable", "POST", { password, code });
+        setRecovery([]);
+        setMfa({ enabled: false, configured: true });
+      }
+      setPassword("");
+      setCode("");
+    } catch (e) {
+      if (stillCurrent()) setMfaError((e as Error).message);
+    } finally {
+      mfaPending.current = false;
+      setMfaBusy(false);
+    }
+  }
   if (!w.foreground || disclosedScope !== scope)
     return (
       <Page safeBottom>
@@ -92,6 +152,45 @@ export default function AccountScreen() {
         <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
           Notifications
         </Text>
+        <NotificationCenterPanel
+          company={w.company}
+          userId={w.session?.user.id ?? ""}
+          enabled={w.foreground}
+          roomName={(id) => {
+            const room = w.conversations.find((c) => c.id === id);
+            return room ? conversationDisplayName(room, w.work?.people ?? []) || undefined : undefined;
+          }}
+          onOpen={(item) => {
+            // T026.03: re-authorized for this session before anything opens.
+            void resolveNotificationTarget(w.company, item.eventId)
+              .then((target) => {
+                if (!target) {
+                  w.setError("This notification is no longer available.");
+                  return;
+                }
+                void markNotificationsRead(w.company, [item.eventId]).catch(() => {});
+                const messageId = target.threadRootId ?? target.messageId;
+                w.select(target.conversationId);
+                if (target.meetingId && target.occurrenceId) {
+                  // T036: a meeting reminder opens its occurrence with Join.
+                  router.push({
+                    pathname: "/meeting/[id]",
+                    params: { id: target.meetingId, occurrence: target.occurrenceId, company: target.companyId },
+                  });
+                  return;
+                }
+                router.push({
+                  pathname: "/chat/[id]",
+                  params: {
+                    id: target.conversationId,
+                    company: target.companyId,
+                    ...(messageId ? { messageId } : {}),
+                  },
+                });
+              })
+              .catch((e) => w.setError((e as Error).message));
+          }}
+        />
         {isRunningInExpoGo() ? (
           <Text style={copyStyle.text}>
             Push notifications are unavailable in Expo Go. Inbox updates still
@@ -229,30 +328,35 @@ export default function AccountScreen() {
         <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
           Authenticator protection
         </Text>
-        <Box style={accountStyles.field}>
-          <Text style={accountStyles.label}>Current password</Text>
-          <PasswordInput
-            style={[styles.input, accountStyles.input]}
-            accessibilityLabel="Current password for authenticator"
-            autoComplete="current-password"
-            textContentType="password"
-            value={password}
-            onChangeText={setPassword}
-          />
-        </Box>
-        <Action
-          title="Set up authenticator"
-          onPress={() =>
-            void guardedRequest<{ secret: string }>("/auth/mfa/setup", "POST", {
-              password,
-            })
-              .then((v) => {
-                setSecret(v.secret);
-                setPassword("");
-              })
-              .catch((e) => w.setError(e.message))
-          }
-        />
+        <Text style={copyStyle.text} accessibilityLiveRegion="polite">
+          {mfa?.enabled ? "Enabled"
+            : mfa?.configured ? "Off"
+            : mfa ? "Authenticator setup is unavailable on this server."
+            : mfaError ? "Authenticator status is unavailable." : "Checking authenticator status…"}
+        </Text>
+        {!!mfaError && (
+          <Box style={accountStyles.field}>
+            <Text style={copyStyle.text} accessibilityLiveRegion="polite">{mfaError}</Text>
+            {!mfa && <Action title="Retry authenticator status" onPress={loadAuthenticator} />}
+          </Box>
+        )}
+        {mfa?.configured && !secret && (
+          <Box style={accountStyles.field}>
+            <Text style={accountStyles.label}>Current password</Text>
+            <PasswordInput
+              style={[styles.input, accountStyles.input]}
+              accessibilityLabel="Current password for authenticator"
+              autoComplete="current-password"
+              textContentType="password"
+              value={password}
+              onChangeText={setPassword}
+            />
+          </Box>
+        )}
+        {mfa?.configured && !mfa.enabled && !secret && (
+          <Action title="Set up authenticator" busy={mfaBusy} disabled={!password}
+            onPress={() => void changeAuthenticator("setup")} />
+        )}
         {!!secret && (
           <Box style={accountStyles.securityDetail}>
             <Text style={copyStyle.text}>
@@ -261,31 +365,25 @@ export default function AccountScreen() {
             <Text selectable style={accountStyles.label}>
               {secret}
             </Text>
-            <Box style={accountStyles.field}>
-              <Text style={accountStyles.label}>Authenticator code</Text>
-              <TextInput
-                style={[styles.input, accountStyles.input]}
-                accessibilityLabel="Authenticator confirmation code"
-                keyboardType="number-pad"
-                value={code}
-                onChangeText={setCode}
-              />
-            </Box>
+          </Box>
+        )}
+        {mfa?.configured && (!!secret || mfa.enabled) && (
+          <Box style={accountStyles.field}>
+            <Text style={accountStyles.label}>Current authenticator code</Text>
+            <TextInput
+              style={[styles.input, accountStyles.input]}
+              accessibilityLabel="Current authenticator code"
+              autoComplete="one-time-code"
+              keyboardType="number-pad"
+              maxLength={6}
+              value={code}
+              onChangeText={(value) => setCode(value.replace(/\D/g, ""))}
+            />
             <Action
-              title="Confirm authenticator"
-              onPress={() =>
-                void guardedRequest<{ recoveryCodes: string[] }>(
-                  "/auth/mfa/confirm",
-                  "POST",
-                  { code },
-                )
-                  .then((v) => {
-                    setRecovery(v.recoveryCodes);
-                    setSecret("");
-                    setCode("");
-                  })
-                  .catch((e) => w.setError(e.message))
-              }
+              title={mfa.enabled ? "Disable authenticator" : "Confirm authenticator"}
+              busy={mfaBusy}
+              disabled={code.length !== 6 || (mfa.enabled && !password)}
+              onPress={() => void changeAuthenticator(mfa.enabled ? "disable" : "confirm")}
             />
           </Box>
         )}

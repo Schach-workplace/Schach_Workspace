@@ -12,7 +12,7 @@ import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select'
 import { Label } from '@/components/ui/label';
 import { Card } from '@/components/ui/card';
 import ExecutionRecovery from '../components/ExecutionRecovery';
-import { emptyTaskFilters, filterTaskList } from '../../../shared/taskFilters';
+import { compareTasks, emptyTaskFilters, filterTaskList, taskSortOptions, type TaskSort } from '../../../shared/taskFilters';
 import CompletedTaskStatusDialog from '../components/CompletedTaskStatusDialog';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { ApiError } from '../data/api';
@@ -191,7 +191,7 @@ export default function TasksPage({
   const business = useBusinessAttempt<{ rows: CreateTaskInput[] }>('task-import');
   const data = store.data!;
   const [layout, setLayout] = useState('list');
-  const [sort, setSort] = useState('deadline');
+  const [sort, setSort] = useState<TaskSort>('deadline');
   const [expanded, setExpanded] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [rows, setRows] = useState<CreateTaskInput[]>(() => business.attempt?.payload.rows ?? []);
@@ -215,16 +215,7 @@ export default function TasksPage({
     completedMove?.scope === scope
       ? source.find((task) => task.id === completedMove.task.id && canEditTask(data, task))
       : undefined;
-  const shown = filterTasks(source, filters, date).sort((a, b) =>
-    sort === 'deadline'
-      ? (a.dueDate || '9999').localeCompare(b.dueDate || '9999')
-      : sort === 'newest'
-        ? b.createdAt.localeCompare(a.createdAt)
-        : sort === 'priority'
-          ? ['critical', 'high', 'medium', 'low'].indexOf(a.priority) -
-            ['critical', 'high', 'medium', 'low'].indexOf(b.priority)
-          : a.title.localeCompare(b.title),
-  );
+  const shown = filterTasks(source, filters, date).sort((a, b) => compareTasks(sort, a, b));
   const filterCount = Object.entries(filters).filter(([k, v]) => k !== 'search' && !!v).length;
   const set = (key: keyof TaskFilters, value: string) =>
     setFilters((v) => ({ ...v, [key]: value }));
@@ -466,12 +457,14 @@ export default function TasksPage({
           <WorkspaceSelect
             aria-label="Sort tasks"
             value={sort}
-            onValueChange={(selectedValue) => setSort(selectedValue)}
+            onValueChange={(value) => {
+              const choice = taskSortOptions.find((entry) => entry.value === value);
+              if (choice) setSort(choice.value);
+            }}
           >
-            <SelectOption value="deadline">Deadline</SelectOption>
-            <SelectOption value="priority">Priority</SelectOption>
-            <SelectOption value="newest">Newest first</SelectOption>
-            <SelectOption value="title">Title</SelectOption>
+            {taskSortOptions.map(({ value, label }) => (
+              <SelectOption key={value} value={value}>{label}</SelectOption>
+            ))}
           </WorkspaceSelect>
         </Label>
       </div>

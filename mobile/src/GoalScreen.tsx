@@ -15,6 +15,7 @@ import type {
   MeasuredGoal,
 } from "../../shared/goals/types";
 import { copy as copyStyle } from "./copy";
+import { formatWorkDate } from "./workDates";
 import {
   EmptyState,
   ScreenHeading,
@@ -54,14 +55,36 @@ export default function GoalScreen({ id }: { id: string }) {
     legacyObservedUnit: "",
   };
   const permitted = q.ready && !!q.data?.canMeasure;
+  const measurements = history.ready ? history.data?.measurements ?? [] : [];
   const corrected = new Set(
-    history.ready ? history.data?.measurements.map((m) => m.correctsId) : [],
+    measurements.map((m) => m.correctsId),
   );
+  const prior = new Map<string, GoalMeasurement>();
+  let previous: GoalMeasurement | undefined;
+  for (const measurement of measurements.filter(({ id }) => !corrected.has(id))
+    .sort((a, b) => a.effectiveAt.localeCompare(b.effectiveAt) || a.createdAt.localeCompare(b.createdAt))) {
+    if (previous && previous.effectiveAt < measurement.effectiveAt)
+      prior.set(measurement.id, previous);
+    previous = measurement;
+  }
+  const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 9 });
+  const change = (measurement: GoalMeasurement) => {
+    if (corrected.has(measurement.id)) return "This value was corrected. The original remains in the history.";
+    const before = prior.get(measurement.id);
+    if (!before) return "No earlier active measurement is available.";
+    if (before.unit !== measurement.unit || before.baseline !== measurement.baseline || before.target !== measurement.target)
+      return "The measurement definition changed since the previous value.";
+    const delta = measurement.value - before.value;
+    if (!Number.isFinite(delta)) return "The change could not be calculated.";
+    return delta === 0
+      ? `Unchanged from ${number.format(before.value)} ${before.unit}.`
+      : `${delta > 0 ? "Up" : "Down"} ${number.format(Math.abs(delta))} ${measurement.unit} from ${number.format(before.value)}.`;
+  };
   return (
     <Page scroll={false} safeBottom>
       <FlatList
         showsVerticalScrollIndicator={false}
-        data={history.ready ? (history.data?.measurements ?? []) : []}
+        data={measurements}
         keyExtractor={(m) => m.id}
         contentContainerStyle={mobileUI.listContent}
         ListHeaderComponent={
@@ -204,8 +227,9 @@ export default function GoalScreen({ id }: { id: string }) {
               {m.target}
             </Text>
             <Text style={copyStyle.text}>Observed: {m.effectiveAt}</Text>
+            <Text style={mobileUI.secondary}>{change(m)}</Text>
             <Text style={copyStyle.text}>
-              Recorded: {m.createdAt} by {m.actorName}
+              Recorded {formatWorkDate(m.createdAt, w.work?.company.timezone)} by {m.actorName}
             </Text>
             <Text style={copyStyle.text}>{m.reason}</Text>
             {!!m.correctsId && (

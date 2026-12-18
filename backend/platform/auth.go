@@ -65,6 +65,10 @@ func validEmail(s string) bool {
 func hashToken(t string) string { v := sha256.Sum256([]byte(t)); return hex.EncodeToString(v[:]) }
 func (s *Server) authenticate(r *http.Request) (User, string, error) {
 	var u User
+	if externalRequest(r) {
+		// T052: an external guest surface never acts as a member.
+		return u, "", externalSessionEnded()
+	}
 	token, e := sessionToken(r)
 	if e != nil {
 		return u, "", &apiError{401, "unauthenticated", "Please sign in to continue.", nil}
@@ -80,6 +84,7 @@ func (s *Server) authenticate(r *http.Request) (User, string, error) {
 	if u.Suspended || u.SessionEpoch < 1 || sr.SessionEpoch != u.SessionEpoch {
 		return u, "", &apiError{401, "unauthenticated", "Please sign in again.", nil}
 	}
+	noteRequestUser(r.Context(), u.ID)
 	return u, hash, nil
 }
 func (s *Server) sessionFor(db *gorm.DB, u User) (Session, error) {

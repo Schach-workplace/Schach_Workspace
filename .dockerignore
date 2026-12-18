@@ -11,6 +11,9 @@ release
 **/*.db
 **/*.log
 .env
+.env.*
+deploy/secrets/
+deploy/livekit.yaml
 **/.env.local
 **/.secrets.local.cue
 

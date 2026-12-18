@@ -26,9 +26,14 @@ func callRingRemaining(call CommunicationCall, now time.Time) time.Duration {
 // A call can ring only for a current participant who was in its audience
 // when it started and who has not answered or declined on another device.
 func incomingCallEligible(tx *gorm.DB, a *conversationScope, call CommunicationCall, now time.Time) (bool, error) {
-	if call.State != "active" || call.CreatedBy == a.UserID || !a.canPost() ||
+	if call.State != "active" || call.CreatedBy == a.UserID || !a.can(roomCall) ||
 		a.Epoch == 0 || callRingRemaining(call, now) <= 0 {
 		return false, nil
+	}
+	// A meeting can take over a running conversation call; stop offering its
+	// old incoming prompt once access is controlled by the meeting lobby.
+	if _, meeting, e := meetingCallBinding(tx, call.CompanyID, call.ID); e != nil || meeting {
+		return false, e
 	}
 	var count int64
 	err := tx.Table("communication_events e").
@@ -37,6 +42,9 @@ func incomingCallEligible(tx *gorm.DB, a *conversationScope, call CommunicationC
 		Where("e.company_id=? AND e.conversation_id=? AND e.call_id=? AND e.kind='call_started' AND ca.recipient_epoch=?", a.CompanyID, a.Conversation.ID, call.ID, a.Epoch).
 		Where("NOT EXISTS (SELECT 1 FROM communication_call_declines d WHERE d.call_id=e.call_id AND d.user_id=ca.user_id)").
 		Where("NOT EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=e.call_id AND g.user_id=ca.user_id AND g.joined_at IS NOT NULL)").
+		// T028: once the person answered on any device (or declined, left or
+		// missed it), none of their devices rings for this call any more.
+		Where("NOT EXISTS (SELECT 1 FROM communication_call_participants p WHERE p.call_id=e.call_id AND p.user_id=ca.user_id AND p.state NOT IN ?)", []string{participantInvited, participantRinging}).
 		Count(&count).Error
 	return count > 0, err
 }
@@ -49,9 +57,12 @@ func (s *Server) incomingCalls(w http.ResponseWriter, r *http.Request) error {
 	}
 	rows := []incomingCall{}
 	now := time.Now().UTC()
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, company *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, company *conversationScope) error {
 		if company.Role == "viewer" {
 			return nil
+		}
+		if e := company.loadCompanyDirectory(tx); e != nil {
+			return e
 		}
 		var calls []CommunicationCall
 		err := tx.Table("communication_calls c").Select("c.*").
@@ -98,10 +109,13 @@ func (s *Server) declineCall(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if e := tx.First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
+		if e := lockCommunicationRow(tx, "UPDATE").First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
 			return e
 		}
-		eligible, e := incomingCallEligible(tx, a, call, time.Now().UTC())
+		now := time.Now().UTC()
+		// Not eligible covers a decline after answering on another device, a
+		// repeated decline and a call that stopped ringing: all no-ops.
+		eligible, e := incomingCallEligible(tx, a, call, now)
 		if e != nil {
 			return e
 		}
@@ -111,22 +125,37 @@ func (s *Server) declineCall(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&CommunicationCallDecline{CallID: call.ID, UserID: a.UserID}).Error; e != nil {
 			return e
 		}
-		if a.Conversation.Kind != "dm" {
-			return nil
-		}
-		call.State = "ended"
-		call.EndedAt = nowString()
-		call.Version++
-		if e := tx.Save(&call).Error; e != nil {
+		// T028: the decline is a participant state with history.
+		p := CommunicationCallParticipant{CallID: call.ID, UserID: a.UserID, CompanyID: a.CompanyID, ConversationID: call.ConversationID, CreatedAt: now, UpdatedAt: now}
+		if e := tx.First(&p, "call_id=? AND user_id=?", call.ID, a.UserID).Error; e == gorm.ErrRecordNotFound {
+			p.State, p.Reason, p.Version = participantDeclined, "declined", 1
+			if e := tx.Create(&p).Error; e != nil {
+				return e
+			}
+			if e := participantHistory(tx, p, participantDeclined, "", "declined", "server", now); e != nil {
+				return e
+			}
+		} else if e != nil {
+			return e
+		} else if _, e := moveParticipant(tx, &p, participantDeclined, "", "declined", "server", now); e != nil {
 			return e
 		}
-		if e := tx.Model(&CommunicationCallGrant{}).Where("call_id=?", call.ID).Update("active", false).Error; e != nil {
+		// A decline ends a direct call, but never a meeting held in that room.
+		_, meeting, e := meetingCallBinding(tx, call.CompanyID, call.ID)
+		if e != nil {
 			return e
 		}
-		if e := enqueueCallJob(tx, call, "DeleteRoom", ""); e != nil {
+		ends := a.Conversation.Kind == "dm" && !meeting
+		if e := connectAudit(tx, a.CompanyID, a.UserID, "call:"+call.ID, "connect_call_declined", map[string]any{"phase": callPhase(call)}, map[string]any{"declined": true, "endsCall": ends}); e != nil {
 			return e
 		}
-		return appendCommunicationEvent(tx, a, "call_ended", "", 0)
+		if !ends {
+			// Group declines are local; only the decliner's other devices hear
+			// it (and stop ringing).
+			return appendCommunicationEventFor(tx, a, eventCallInvitationChanged, call.ID, a.UserID)
+		}
+		_, e = finishCall(tx, a, &call, callPhaseDeclined, "declined", "server", now)
+		return e
 	})
 	if e != nil {
 		return e

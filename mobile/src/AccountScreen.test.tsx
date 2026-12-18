@@ -5,9 +5,11 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 const runtime = vi.hoisted(() => ({
   go: false,
-  request: vi.fn(async () => ({ devices: [] })),
+  enabled: false,
+  request: vi.fn(),
 }));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => runtime.go }));
+vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
     foreground: true,
@@ -24,10 +26,33 @@ vi.mock("./client", () => ({
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
-  Action: ({ title, onPress }: any) =>
-    createElement("button", { onClick: onPress }, title),
+  Action: ({ title, disabled, onPress }: any) =>
+    createElement("button", { onClick: onPress, disabled }, title),
 }));
+runtime.request.mockImplementation(async (path: string) =>
+  path === "/auth/mfa" ? { configured: true, enabled: runtime.enabled } : { devices: [] },
+);
+
+it("shows enabled authenticator status and requires credentials before allowing disable", async () => {
+  runtime.enabled = true;
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const c = document.createElement("div");
+  const r = createRoot(c);
+  try {
+    await act(async () => r.render(createElement(AccountScreen)));
+    expect(c.textContent).toContain("Enabled");
+    expect(c.textContent).not.toContain("Set up authenticator");
+    expect(c.querySelector('[aria-label="Current authenticator code"]')).not.toBeNull();
+    expect([...c.querySelectorAll("button")].find((b) => b.textContent === "Disable authenticator")?.disabled)
+      .toBe(true);
+  } finally {
+    await act(async () => r.unmount());
+    runtime.enabled = false;
+  }
+});
 vi.mock("react-native", () => ({
+  // T056 clientInfo reads Platform.OS through the API client.
+  Platform: { OS: "web" },
   StyleSheet: { create: (value: unknown) => value },
   View: ({ children }: any) => createElement("div", {}, children),
   Pressable: ({ accessibilityLabel, onPress, children }: any) =>

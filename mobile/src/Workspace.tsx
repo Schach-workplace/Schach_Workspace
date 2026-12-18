@@ -1,7 +1,12 @@
+import type { MessageAutomation } from "../../shared/communication/attribution";
+import type { MessageForward } from "../../shared/communication/scheduling";
+import type { BreakoutPlace } from "../../shared/communication/breakouts";
+import type { CallRecordingView } from "../../shared/communication/callRecording";
+import type { ExternalAuthor } from "../../shared/communication/externalChannels";
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
+import type { RoomPermissions } from "../../shared/communication/spaces";
 import {
-  clearAllBusinessAttempts,
   filterBusinessAttemptsForGraph,
   sameBusinessActorBasis,
   type BusinessActorBasis,
@@ -11,7 +16,14 @@ import {
   AuthorizedNotificationTarget,
   type AttentionTarget,
 } from "./notificationTarget";
+import {
+  notificationsChanged,
+  reportNotificationReceipt,
+  resolveNotificationTarget,
+  useAppBadgeSync,
+} from "./notifications";
 import WorkspaceFrame from "./WorkspaceFrame";
+import WorkspaceTaskSearch from "./WorkspaceTaskSearch";
 import { companyLogoPath } from "../../shared/companySettings";
 import { workspaceRoleLabels } from "../../shared/workspaceNavigation";
 import { unreadNotificationCount } from "./tabBadges";
@@ -35,9 +47,12 @@ import {
   sameNativeReadBasis,
   confirmedNativeWork,
 } from "./readScopes";
-import { clearCaptures, setCaptureContext, recoverCamera } from "./capture";
-import { clearAllDrafts } from "./conversationDrafts";
+import { setCaptureContext, recoverCamera } from "./capture";
+import { resetConnectScope, type ScopeResetReason } from "./scope";
 import { client, NativeApiError, type Session } from "./client";
+import { useOfflineQueue } from "./offlineQueue";
+import { ANDROID_TELECOM_DELIVERY, nativeCallDelivery, nativeCalls } from "./callsNative/bridge";
+import { rememberPushEnabled, shouldResumePush } from "./callsNative/pushResume";
 export interface Conversation {
   peerId?: string;
   peerName?: string;
@@ -50,6 +65,26 @@ export interface Conversation {
   archived: boolean;
   version: number;
   forwarding: string;
+  // T019 (additive): channel metadata and placement, and the server's
+  // decision of what this user may do in the room (conversation read only).
+  spaceId?: string | null;
+  categoryId?: string | null;
+  topic?: string;
+  description?: string;
+  icon?: string;
+  position?: number;
+  postingPolicy?: "open" | "announcement";
+  /** T020 (T002.01): public channel history; absent on older servers (full). */
+  historyVisibility?: "full" | "from_join";
+  /** T022.03 (additive): "forum" channels list root messages as topics. */
+  layout?: "chat" | "forum";
+  /** T022.03: the tags a forum offers its topics. */
+  forumTags?: string[];
+  /** T052: someone outside the company can read this channel, or is invited. */
+  externalShared?: boolean;
+  // post = send; react/removeOwn stay open to readers of announcement
+  // channels; call is moderators-only there (T019 review item 6).
+  permissions?: RoomPermissions;
 }
 export interface Message {
   conversationId: string;
@@ -58,6 +93,14 @@ export interface Message {
   mentionAll?: boolean;
   id: string;
   body: string;
+  /** T021: the body's grammar; absent is legacy plain text. */
+  format?: string;
+  /** T027: the source of a forwarded copy, as this reader may see it. */
+  forwardedFrom?: MessageForward;
+  /** T050: set when a workflow posted the message (its publisher is the sender). */
+  automation?: MessageAutomation;
+  /** T052: the author is an external guest, not a company member. */
+  external?: ExternalAuthor;
   sequence: number;
   revision: number;
   removed: boolean;
@@ -65,6 +108,7 @@ export interface Message {
   mediaIds: string[];
   images?: MessageImage[];
   recordings?: MessageRecording[];
+  unavailableMediaIds?: string[];
   replyToId: string;
   createdAt: string;
 }
@@ -170,17 +214,28 @@ export interface WorkCompany {
   currency: string;
   fiscalYearStartMonth?: number;
 }
+export interface WorkDepartment {
+  id: string;
+  name: string;
+  headId?: string;
+  description?: string;
+  color?: string;
+  version?: number;
+}
 export interface WorkData {
   peopleBulkImportEnabled?: boolean;
+  financeScope?: "none" | "personal" | "department" | "company";
   readBasis?: string;
   tasks: WorkTask[];
   people: Person[];
-  departments: { id: string; name: string; headId?: string }[];
+  departments: WorkDepartment[];
   projects?: { id: string; name: string }[];
   activities?: TaskActivity[];
   expenseCategories: NativeExpenseCategory[];
   budgets?: NativeBudget[];
   expenses: NativeExpense[];
+  notificationTotal?: number;
+  notificationUnread?: number;
   notifications?: {
     id: string;
     taskId?: string;
@@ -217,7 +272,43 @@ export interface CallConnection {
   token: string;
   url: string;
   canEnd?: boolean;
-  call: { id: string; kind: string; version: number; conversationId?: string; createdBy?: string };
+  /** T042: the meeting room this connection is for (null: not a meeting). */
+  place?: BreakoutPlace | null;
+  call: {
+    id: string;
+    kind: string;
+    version: number;
+    conversationId?: string;
+    createdBy?: string;
+    /** T028 canonical phase and end reason (absent from older servers). */
+    phase?: string;
+    endReason?: string;
+    /** T034: "huddle" or "voice_room" for a session that rings nobody. */
+    mode?: string;
+    voiceRoomId?: string;
+    sessionGeneration?: number;
+    /** T043: a stage session; its people join muted, most as listeners. */
+    stage?: boolean;
+  };
+  /** T028: this device's answer reservation (absent from older servers). */
+  participant?: { reservationId?: string; state?: string; deviceEpoch?: number };
+  /** The registered device the token was issued to (set by the client). */
+  deviceId?: string;
+  /** T031: the call's company when it was answered through CallKit, which
+   * can differ from the selected company (or precede any, in the background). */
+  companyId?: string;
+  /** T029.01: ICE routes of the join grant (absent from older servers). */
+  rtc?: unknown;
+  /** T029.02: the prejoin decision (set by the client). */
+  prejoin?: { audioOnly: boolean; warning: string };
+  /** T032: the sources the grant may publish (absent from older servers). */
+  publish?: unknown;
+  /** T039: the call's meeting and what the token may publish (parseCallMeeting). */
+  meeting?: unknown;
+  /** T043: names this grant in an automatic rejoin (absent from older servers). */
+  grantId?: string;
+  /** T044: the call's pending or running recording (absent from older servers). */
+  recording?: CallRecordingView | null;
 }
 function useController() {
   const expoGo = isRunningInExpoGo();
@@ -252,15 +343,20 @@ function useController() {
   const [restoring, setRestoring] = useState(true);
   const [call, setCall] = useState<CallConnection | null>(null);
   const restoreSequence = useRef(0);
-  // User id that explicitly enabled push on this device during this session.
-  // The device registration response only returns the id, so this is the only
-  // trustworthy opt-in signal; rotated tokens are re-sent only for that user.
-  const pushOptIn = useRef<string | null>(null);
+  const deviceRegistration = useRef<{
+    userId: string;
+    endpoint: string;
+    sessionToken: string;
+    id: string;
+    pushEnabled: boolean;
+    pending: Promise<void>;
+  } | null>(null);
   const pollFailure = useRef("");
   const sessionAuthorized = useRef(false);
   // Content-free authorization fingerprint survives fetched-history background clearing.
   const confirmedBasis = useRef<string | null>(null);
   const confirmedActor = useRef<BusinessActorBasis | null>(null);
+  const pendingRefresh = useRef<AbortController | null>(null);
   const currentScope = useRef({
     company,
     sessionId: session?.user.id,
@@ -279,10 +375,12 @@ function useController() {
   // Drafts are cleared on 401/403/404 too: the server answers 404 when access
   // was withdrawn, and drafts can hold company data. Contextual 404s (a source
   // that no longer exists) are excluded in the client.
-  function clearPrivate() {
-    clearAllDrafts();
-    clearAllBusinessAttempts();
-    clearCaptures();
+  // T018.02: every registered scoped store (drafts, retry intents, export keys,
+  // captures and, on sign-out or a switch, the shared sockets) is reset here.
+  function clearPrivate(reason: ScopeResetReason) {
+    pendingRefresh.current?.abort();
+    pendingRefresh.current = null;
+    resetConnectScope(reason);
     confirmedBasis.current = null;
     confirmedActor.current = null;
     sessionAuthorized.current = false;
@@ -311,11 +409,12 @@ function useController() {
         ? currentScope.current.company
         : (value.companies[0]?.id ?? "");
       if (
-        (currentScope.current.sessionId &&
-          currentScope.current.sessionId !== value.user.id) ||
-        (currentScope.current.company && currentScope.current.company !== next)
+        currentScope.current.sessionId &&
+        currentScope.current.sessionId !== value.user.id
       )
-        clearPrivate();
+        clearPrivate("logout");
+      else if (currentScope.current.company && currentScope.current.company !== next)
+        clearPrivate("company_switch");
       currentScope.current.sessionId = value.user.id;
       client.userId = value.user.id;
       currentScope.current.company = next;
@@ -333,11 +432,11 @@ function useController() {
       if (e instanceof NativeApiError && [401, 403, 404].includes(e.status)) {
         setSession(null);
         setCall(null);
-        clearPrivate();
+        clearPrivate("logout");
       }
     }
   }
-  async function conversationPages() {
+  async function conversationPages(signal: AbortSignal) {
     let cursor = "";
     let rows: Conversation[] = [];
     let more = false;
@@ -348,6 +447,9 @@ function useController() {
         hasMore: boolean;
       }>(
         `/companies/${company}/conversations${cursor ? "?cursor=" + encodeURIComponent(cursor) : ""}`,
+        "GET",
+        undefined,
+        signal,
       );
       rows = rows.concat(v.conversations);
       cursor = v.cursor;
@@ -369,95 +471,123 @@ function useController() {
       !currentScope.current.foreground
     )
       return;
-    const generation = client.generation;
-    // Reauthorize directory/role before displaying scoped lists. A changed role
-    // cannot reuse the previous list projection.
-    const bootstrap = await client.request<WorkData>(
-      `/companies/${company}/bootstrap`,
-    );
-    if (
-      generation !== client.generation ||
-      currentScope.current.company !== company ||
-      currentScope.current.sessionId !== session.user.id ||
-      !currentScope.current.foreground
-    )
-      return;
-    const sameRole = sameNativeReadBasis(work, bootstrap);
-    const nextBasis = JSON.stringify([
-      client.endpoint,
-      company,
-      session.user.id,
-      bootstrap.readBasis,
-      bootstrap.me.role,
-      bootstrap.me.departmentId,
-      bootstrap.me.managerId,
-      bootstrap.me.memberAccessEpoch,
-    ]);
-    if (confirmedBasis.current && confirmedBasis.current !== nextBasis) {
-      clearAllDrafts();
-      if (sameBusinessActorBasis(confirmedActor.current, bootstrap.me))
-        filterBusinessAttemptsForGraph(
-          client.endpoint,
-          company,
-          session.user.id,
-          bootstrap.me,
-        );
-      else clearAllBusinessAttempts();
-      clearCaptures();
-      setPolicyEpoch((p) => p + 1);
+    if (pendingRefresh.current) {
+      pendingRefresh.current.abort();
+      // A pending refresh may be updating a different list.
+      scope = "all";
     }
-    confirmedBasis.current = nextBasis;
-    confirmedActor.current = bootstrap.me;
-    // Confirmed membership changes take effect before subsequent pages arrive.
-    // A transport error before bootstrap confirmation preserves the last work.
-    setWork(confirmedNativeWork(work, bootstrap));
-    const [chat, tasks, expenses, attention] = await Promise.all([
-      conversationPages(),
-      (scope === "finance" || scope === "attention") && sameRole
-        ? Promise.resolve(work!.tasks)
-        : readWorkPages<WorkTask>(
-            (path) => client.request(path),
+    const controller = new AbortController();
+    pendingRefresh.current = controller;
+    const { signal } = controller;
+    let generation = client.generation;
+    const origin = client.endpoint;
+    const userId = session.user.id;
+    const current = () =>
+      !signal.aborted &&
+      generation === client.generation &&
+      origin === client.endpoint &&
+      currentScope.current.company === company &&
+      currentScope.current.sessionId === userId &&
+      currentScope.current.foreground;
+    const read = <T,>(path: string) =>
+      client.request<T>(path, "GET", undefined, signal);
+    try {
+      // Reauthorize directory/role before displaying scoped lists. A changed role
+      // cannot reuse the previous list projection.
+      const bootstrap = await read<WorkData>(
+        `/companies/${company}/bootstrap`,
+      );
+      if (!current()) return;
+      const nextBasis = JSON.stringify([
+        client.endpoint,
+        company,
+        userId,
+        bootstrap.readBasis,
+        bootstrap.me.role,
+        bootstrap.me.departmentId,
+        bootstrap.me.managerId,
+        bootstrap.me.memberAccessEpoch,
+      ]);
+      const accessChanged = confirmedBasis.current !== null && confirmedBasis.current !== nextBasis;
+      const sameRole = !accessChanged && sameNativeReadBasis(work, bootstrap);
+      if (accessChanged) {
+        client.clearGeneration();
+        generation = client.generation;
+        setAuthorized(false);
+        setConversations([]);
+        setInbox([]);
+        setSelected("");
+        setCall(null);
+        setListMore(false);
+        // T018 review: every scoped store is reset (drafts, export retry
+        // keys, captures, ...); the same actor's retry intents are narrowed
+        // to the new graph instead of dropped. Sockets stay for mounted views.
+        const sameActor = sameBusinessActorBasis(confirmedActor.current, bootstrap.me);
+        resetConnectScope("denied", sameActor ? ["business_attempts"] : []);
+        if (sameActor)
+          filterBusinessAttemptsForGraph(
+            client.endpoint,
             company,
-            "tasks",
-          ),
-      (scope === "tasks" || scope === "attention") && sameRole
-        ? Promise.resolve(work!.expenses)
-        : readWorkPages<NativeExpense>(
-            (path) => client.request(path),
-            company,
-            "expenses",
-          ),
-      client.request<{ events: typeof inbox }>(
-        `/companies/${company}/communication/inbox`,
-      ),
-    ]);
-    if (
-      generation !== client.generation ||
-      currentScope.current.company !== company ||
-      currentScope.current.sessionId !== session.user.id ||
-      !currentScope.current.foreground
-    )
-      return;
-    setConversations(chat.conversations);
-    setListMore(chat.hasMore);
-    setWork({ ...bootstrap, tasks, expenses });
-    setAuthorized(true);
-    setAttentionEpoch((old) => old + 1);
-    setExecutionEpoch((old) => old + 1);
-    let businessChanged = false,
-      otherScope = false;
-    for (const event of attention.events) {
-      if (seenWorkEvents.current.has(event.eventId)) continue;
-      seenWorkEvents.current.add(event.eventId);
-      const changed = nativeEventScope(event.kind ?? "");
-      if (changed) {
-        businessChanged = true;
-        if (scope !== "all" && changed !== scope) otherScope = true;
+            userId,
+            bootstrap.me,
+          );
+        setPolicyEpoch((p) => p + 1);
       }
+      confirmedBasis.current = nextBasis;
+      confirmedActor.current = bootstrap.me;
+      // Confirmed membership changes take effect before subsequent pages arrive.
+      // A transport error before bootstrap confirmation preserves the last work.
+      setWork(confirmedNativeWork(accessChanged ? null : work, bootstrap));
+      const [chat, tasks, expenses, attention] = await Promise.all([
+        conversationPages(signal),
+        (scope === "finance" || scope === "attention") && sameRole
+          ? Promise.resolve(work!.tasks)
+          : readWorkPages<WorkTask>(
+              read,
+              company,
+              "tasks",
+            ),
+        (scope === "tasks" || scope === "attention") && sameRole
+          ? Promise.resolve(work!.expenses)
+          : readWorkPages<NativeExpense>(
+              read,
+              company,
+              "expenses",
+            ),
+        read<{ events: typeof inbox }>(
+          `/companies/${company}/communication/inbox`,
+        ),
+      ]);
+      if (!current()) return;
+      setConversations(chat.conversations);
+      setListMore(chat.hasMore);
+      setWork({ ...bootstrap, tasks, expenses });
+      setAuthorized(true);
+      setAttentionEpoch((old) => old + 1);
+      setExecutionEpoch((old) => old + 1);
+      let businessChanged = false,
+        otherScope = false;
+      for (const event of attention.events) {
+        if (seenWorkEvents.current.has(event.eventId)) continue;
+        seenWorkEvents.current.add(event.eventId);
+        const changed = nativeEventScope(event.kind ?? "");
+        if (changed) {
+          businessChanged = true;
+          if (scope !== "all" && changed !== scope) otherScope = true;
+        }
+      }
+      if (businessChanged) setRecordEpoch((old) => old + 1);
+      setInbox(attention.events);
+      if (otherScope) {
+        pendingRefresh.current = null;
+        await refresh("all");
+      }
+    } catch (error) {
+      if (current()) throw error;
+    } finally {
+      if (pendingRefresh.current === controller) pendingRefresh.current = null;
+      controller.abort();
     }
-    if (businessChanged) setRecordEpoch((old) => old + 1);
-    setInbox(attention.events);
-    if (otherScope) await refresh("all");
   }
   /**
    * Registers this device session. `push`:
@@ -515,24 +645,49 @@ function useController() {
       throw new Error(
         "This build did not provide a valid device notification token.",
       );
-    const saved = await SecureStore.getItemAsync("schach.device." + userId);
-    if (!current()) return;
-    const result = await client.request<{ id: string }>("/devices", "POST", {
-      ...(device || saved ? { deviceId: device || saved } : {}),
-      platform,
-      name: "Workspace mobile",
-      ...(token
-        ? {
-            pushProvider: platform === "ios" ? "apns" : "fcm",
-            pushToken: pushData,
-          }
-        : {}),
+    if (
+      deviceRegistration.current?.userId !== userId ||
+      deviceRegistration.current.endpoint !== endpoint ||
+      deviceRegistration.current.sessionToken !== sessionToken
+    ) {
+      deviceRegistration.current = {
+        userId, endpoint, sessionToken, id: "", pushEnabled: false, pending: Promise.resolve(),
+      };
+    }
+    const registration = deviceRegistration.current;
+    // Sign-in registration and permission approval may finish together. Reuse
+    // the first acknowledged device ID for the next request in this session.
+    const next = registration.pending.catch(() => {}).then(async () => {
+      if (!current()) return;
+      const id = registration.id || await SecureStore.getItemAsync("schach.device." + userId);
+      if (!current()) return;
+      // T030: the native call capability of this build (omitted where none exists).
+      const callDelivery = await nativeCallDelivery();
+      if (!current()) return;
+      const result = await client.request<{ id: string }>("/devices", "POST", {
+        ...(id ? { deviceId: id } : {}),
+        platform,
+        name: "Workspace mobile",
+        ...(token
+          ? {
+              pushProvider: platform === "ios" ? "apns" : "fcm",
+              pushToken: pushData,
+            }
+          : {}),
+        ...(callDelivery !== undefined ? { callDelivery } : {}),
+      });
+      if (!current()) return;
+      if (callDelivery === ANDROID_TELECOM_DELIVERY) await nativeCalls()?.arm().catch(() => {});
+      registration.id = result.id;
+      if (push && token) {
+        registration.pushEnabled = true;
+        await rememberPushEnabled(userId);
+      }
+      setDevice(result.id);
+      await SecureStore.setItemAsync("schach.device." + userId, result.id);
     });
-    if (!current()) return;
-    await SecureStore.setItemAsync("schach.device." + userId, result.id);
-    if (!current()) return;
-    if (push && token) pushOptIn.current = userId;
-    setDevice(result.id);
+    registration.pending = next;
+    await next;
   }
   function invalidatePrivateViews() {
     client.clearGeneration();
@@ -546,9 +701,11 @@ function useController() {
   const sessionId = session?.user.id;
   useEffect(() => {
     client.onPolicyChange = (status) => {
-      clearEvent();
+      clearEvent(status === 401 ? "logout" : "denied");
       setPolicyEpoch((p) => p + 1);
       if (status === 401) {
+        deviceRegistration.current = null;
+        setDevice("");
         setCall(null);
         setSession(null);
       }
@@ -605,12 +762,32 @@ function useController() {
               };
             },
           });
-          const received = Notifications.addNotificationReceivedListener(() => {
+          // T026.04: "displayed" and "opened" are reported for this device
+          // separately from the provider's acceptance. Only ids are sent.
+          const receipt = (data: unknown, state: "displayed" | "opened") => {
+            const hint = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+            const id = deviceRegistration.current?.id;
+            if (
+              client.token && id &&
+              typeof hint.eventId === "string" && typeof hint.companyId === "string" &&
+              typeof hint.attentionId !== "string"
+            )
+              void reportNotificationReceipt(hint.companyId, hint.eventId, id, state).then(() => {
+                // Opening marks the notification read: refresh the icon badge.
+                if (state === "opened") notificationsChanged();
+              });
+          };
+          const received = Notifications.addNotificationReceivedListener((notification) => {
+            receipt(notification.request?.content.data, "displayed");
+            notificationsChanged();
             if (client.token) void restoreEvent();
           });
           const tokenChange = Notifications.addPushTokenListener((token) => {
-            const user = currentScope.current.sessionId;
-            if (client.token && user && pushOptIn.current === user)
+            const registration = deviceRegistration.current;
+            if (registration?.pushEnabled &&
+              registration.userId === currentScope.current.sessionId &&
+              registration.sessionToken === client.token &&
+              registration.endpoint === client.endpoint)
               void registerEvent(false, token).catch((e) =>
                 setError(e.message),
               );
@@ -631,6 +808,11 @@ function useController() {
                 router.push("/(tabs)/inbox");
                 return;
               }
+              if ("route" in target) {
+                if (target.route.pathname === "/chat/[id]") setSelected(target.route.params.id);
+                router.push(target.route);
+                return;
+              }
               if ("taskId" in target) {
                 router.push({
                   pathname: "/task/[id]",
@@ -646,11 +828,20 @@ function useController() {
                 return;
               }
               setSelected(target.conversationId);
+              if (target.meetingId && target.occurrenceId) {
+                // T036: a meeting reminder opens its occurrence with Join.
+                router.push({
+                  pathname: "/meeting/[id]",
+                  params: { id: target.meetingId, occurrence: target.occurrenceId, company: target.companyId },
+                });
+                return;
+              }
               router.push({
                 pathname: "/chat/[id]",
                 params: {
                   id: target.conversationId,
                   company: target.companyId,
+                  ...(target.messageId ? { messageId: target.messageId } : {}),
                 },
               });
             },
@@ -662,10 +853,14 @@ function useController() {
                   `/companies/${company}/attention/${encodeURIComponent(id)}`,
                 )
                 .then((r) => r.item),
+            // T026.03: the notification event is re-authorized at open time.
+            resolveNotificationTarget,
           );
           const openResponse = (
             response: NotificationTypes.NotificationResponse | null,
           ) => {
+            if (!disposed && response && client.token)
+              receipt(response.notification.request.content.data, "opened");
             if (!disposed && response && client.token)
               void notificationTarget
                 .open(
@@ -707,10 +902,11 @@ function useController() {
     };
   }, [expoGo]);
   useEffect(() => {
-    if (pushOptIn.current !== sessionId) pushOptIn.current = null;
+    if (deviceRegistration.current?.userId !== sessionId) deviceRegistration.current = null;
     if (sessionId)
-      void Promise.resolve()
-        .then(() => registerEvent())
+      // T030: sign-out cleared the push token; resume pushes the person enabled.
+      void shouldResumePush(sessionId, expoGo)
+        .then((push) => registerEvent(push))
         .catch((e) => setError(e.message));
   }, [sessionId]);
   useEffect(() => {
@@ -729,15 +925,14 @@ function useController() {
     void Promise.resolve()
       .then(() => refreshEvent())
       .then(succeeded, failed);
-    const timer = setInterval(
-      () =>
+    const timer = setInterval(() => {
+      if (!pendingRefresh.current)
         void (
           sessionAuthorized.current
             ? refreshEvent()
             : restoreEvent().then(() => refreshEvent())
-        ).then(succeeded, failed),
-      15000,
-    );
+        ).then(succeeded, failed);
+    }, 15000);
     return () => clearInterval(timer);
   }, [company, sessionId, foreground, listPages]);
   async function signIn(
@@ -747,9 +942,7 @@ function useController() {
     code: string,
     recovery: string,
   ) {
-    clearAllDrafts();
-    clearAllBusinessAttempts();
-    clearCaptures();
+    resetConnectScope("logout");
     const value = await client.login(endpoint, email, password, code, recovery);
     sessionAuthorized.current = true;
     setSession(value);
@@ -757,17 +950,22 @@ function useController() {
     setError("");
   }
   async function signOut() {
+    if (!currentScope.current.sessionId) return;
     currentScope.current.sessionId = undefined;
+    currentScope.current.company = "";
     restoreSequence.current++;
     setCall(null);
-    pushOptIn.current = null;
-    try {
-      await client.logout();
-    } finally {
-      clearPrivate();
-      setSession(null);
-      setDevice("");
-    }
+    deviceRegistration.current = null;
+    clearPrivate("logout");
+    setSession(null);
+    setCompany("");
+    setDevice("");
+    setError("");
+    const revocation = client.logout();
+    const generation = client.generation;
+    const { confirmed } = await revocation;
+    if (!confirmed && generation === client.generation)
+      setError("Signed out on this device. Workspace could not confirm server sign-out.");
   }
   /** Re-reads the account's companies (after accepting an invitation) and
    * enters the joined company when none is selected yet. */
@@ -801,11 +999,15 @@ function useController() {
     setListMore(false);
     currentScope.current.company = id;
     setCall(null);
-    clearPrivate();
+    clearPrivate("company_switch");
     setError("");
     sessionAuthorized.current = true;
     setCompany(id);
   }
+  // T024: durable drafts and the offline queue of this company and user.
+  useOfflineQueue(company, session?.user.id ?? "", foreground && authorized, work?.me.role === "viewer");
+  // T026.03: the icon badge follows reads and returns to the foreground.
+  useAppBadgeSync(company, session?.user.id ?? "", foreground && authorized);
   return {
     session,
     company,
@@ -874,7 +1076,11 @@ export function Page({
     w.work?.company.id === w.company
       ? w.work
       : null;
+  const scope = JSON.stringify([client.endpoint, w.company, w.session?.user.id, w.policyEpoch]);
+  const [taskSearchScope, setTaskSearchScope] = useState("");
+  if (taskSearchScope && (!headerWork || taskSearchScope !== scope)) setTaskSearchScope("");
   return (
+    <>
     <WorkspaceFrame
       roleName={headerWork ? workspaceRoleLabels[headerWork.me.role] : undefined}
       companies={w.session?.companies ?? []}
@@ -903,12 +1109,22 @@ export function Page({
           : undefined
       }
       onOpenInbox={headerWork ? () => router.push("/(tabs)/inbox") : undefined}
+      onOpenTaskSearch={headerWork ? () => setTaskSearchScope(scope) : undefined}
       error={w.error}
       onSwitchCompany={w.switchCompany}
       onDismissError={() => w.setError("")}
     >
       {children}
     </WorkspaceFrame>
+    {headerWork && taskSearchScope === scope && (
+      <WorkspaceTaskSearch tasks={headerWork.tasks}
+        onClose={() => setTaskSearchScope("")}
+        onOpen={(id) => {
+          setTaskSearchScope("");
+          router.push({ pathname: "/task/[id]", params: { id, company: w.company } });
+        }} />
+    )}
+    </>
   );
 }
 

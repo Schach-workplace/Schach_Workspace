@@ -1,0 +1,8 @@
+# Optional overlay for a local LiveKit server reached by other devices on a LAN.
+services:
+  livekit:
+    environment:
+      LIVEKIT_RTC_NODE_IP_IPV4: ${LIVEKIT_LAN_IP:?Set LIVEKIT_LAN_IP to the host IPv4 address reachable by the test devices}
+      LIVEKIT_RTC_USE_EXTERNAL_IP: "false"
+      LIVEKIT_RTC_ADVERTISE_INTERNAL_IP: "true"
+      LIVEKIT_RTC_ENABLE_LOOPBACK_CANDIDATE: "false"

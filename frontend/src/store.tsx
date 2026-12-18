@@ -1,10 +1,10 @@
 import {
-  clearAllBusinessAttempts,
   filterBusinessAttemptsForGraph,
   sameBusinessActorBasis,
   type BusinessActorBasis,
 } from '../../shared/business/attempts';
-import { clearAllDrafts as clearConnectDrafts } from './communication/drafts';
+import { resetConnectScope } from './communication/scope';
+import { useOfflineQueue } from './communication/offlineQueue';
 import {
   createContext,
   useCallback,
@@ -72,8 +72,7 @@ function Store({ children }: { children: ReactNode }) {
       const { status, path } = (event as CustomEvent<{ status: number; path: string }>).detail;
       const deniedCompany = path.match(/^\/companies\/([^/]+)/)?.[1];
       if (status !== 401 && deniedCompany !== encodeURIComponent(companyId)) return;
-      clearConnectDrafts();
-      clearAllBusinessAttempts();
+      resetConnectScope(status === 401 ? 'logout' : 'denied');
       if (status === 401) {
         authGeneration.current++;
         applySession(null);
@@ -161,9 +160,24 @@ function Store({ children }: { children: ReactNode }) {
   const connectOwner = useRef('');
   const nextConnectOwner = (session?.user.id ?? '') + ':' + companyId;
   useLayoutEffect(() => {
-    if (connectOwner.current && connectOwner.current !== nextConnectOwner) {
-      clearConnectDrafts();
-      clearAllBusinessAttempts();
+    const previous = connectOwner.current;
+    // T024: an owner without a user (the first render before the session is
+    // known, or after a logout that already reset) held no private data, so
+    // the session arriving is not a switch. Without this every page load would
+    // wipe the drafts and queued sends it is about to restore.
+    if (previous && !previous.startsWith(':') && previous !== nextConnectOwner) {
+      // T018.02: a new user or company starts from empty scoped stores and
+      // closed sockets; the previous company's cached reads are dropped too.
+      const split = previous.indexOf(':');
+      const previousUser = previous.slice(0, split);
+      const previousCompany = previous.slice(split + 1);
+      resetConnectScope(
+        previousUser && previousUser !== (session?.user.id ?? '') ? 'logout' : 'company_switch',
+      );
+      if (previousCompany && previousCompany !== companyId)
+        client.removeQueries({
+          predicate: (query) => JSON.stringify(query.queryKey).includes(previousCompany),
+        });
     }
     connectOwner.current = nextConnectOwner;
   }, [nextConnectOwner]);
@@ -190,6 +204,13 @@ function Store({ children }: { children: ReactNode }) {
     workspace.isFetchedAfterMount &&
     !!workspace.data &&
     !(workspace.error instanceof ApiError && [401, 403].includes(workspace.error.status));
+  // T024: durable drafts and the offline queue of this company and user.
+  useOfflineQueue(
+    companyId,
+    session?.user.id ?? '',
+    MODE === 'api' && authorized,
+    workspace.data?.me.role === 'viewer',
+  );
   const reauthorizing =
     authLoading || !authorized || client.getQueryState(bootstrapKey)?.isInvalidated === true;
   const connectAuthorization = useRef<{
@@ -210,15 +231,18 @@ function Store({ children }: { children: ReactNode }) {
     if (!authorized || !roleBasis) return;
     const previous = connectAuthorization.current;
     if (previous && previous.owner === nextConnectOwner && previous.basis !== roleBasis) {
-      clearConnectDrafts();
-      if (sameBusinessActorBasis(previous.actor, workspace.data?.me))
+      // T018 review: the access basis changed. Every scoped store is reset
+      // (drafts, export retry keys, ...); retry intents of the same actor are
+      // narrowed to the new graph instead of dropped.
+      const sameActor = sameBusinessActorBasis(previous.actor, workspace.data?.me);
+      resetConnectScope('denied', sameActor ? ['business_attempts'] : []);
+      if (sameActor)
         filterBusinessAttemptsForGraph(
           (import.meta.env.VITE_API_URL ?? window.location.origin) + ':' + MODE,
           companyId,
           session?.user.id ?? '',
           workspace.data!.me,
         );
-      else clearAllBusinessAttempts();
     }
     connectAuthorization.current = {
       owner: nextConnectOwner,
@@ -408,13 +432,13 @@ function Store({ children }: { children: ReactNode }) {
     [client, applySession, notify],
   );
   const logout = useCallback(async () => {
-    {
-      clearConnectDrafts();
-      clearAllBusinessAttempts();
-    }
+    // Private data goes first; sockets close once the server ended the session,
+    // so a failed sign-out leaves the still-signed-in views working.
+    resetConnectScope('denied');
     try {
       if (MODE === 'demo') await demoLogout();
       else await request('/auth/logout', { method: 'POST' });
+      resetConnectScope('logout');
       authGeneration.current++;
       applySession(null);
       client.clear();
@@ -447,11 +471,12 @@ function Store({ children }: { children: ReactNode }) {
       const targetUser = session.user.id;
       const workspaceKey = ['workspace', MODE, targetUser, targetCompany, 'bootstrap'];
       const markingRead = path === '/notifications/read';
-      const requestedIds = markingRead ? ((body as { ids?: string[] }).ids ?? []) : [];
+      const readInput = markingRead ? (body as { ids?: string[]; through?: string }) : {};
+      const requestedIds = readInput.ids ?? [];
       // For mark-all, track the cached unread rows the request started with. A
       // notification that arrives later stays unread until the server says otherwise.
       const readIds = new Set(
-        markingRead && !requestedIds.length
+        markingRead && !requestedIds.length && !readInput.through
           ? client.getQueryData<WorkspaceData>(workspaceKey)?.notifications
               .filter((notification) => !notification.read)
               .map((notification) => notification.id)

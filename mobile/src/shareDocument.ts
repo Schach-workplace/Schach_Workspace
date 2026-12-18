@@ -3,7 +3,7 @@ import { Directory, File, Paths } from "expo-file-system";
 import { randomUUID } from "expo-crypto";
 export async function shareDocument(
   name: string,
-  text: string,
+  content: string | Uint8Array,
   current: () => boolean,
   options: { mimeType: string; UTI: string; dialogTitle: string } = {
     mimeType: "text/calendar",
@@ -23,7 +23,7 @@ export async function shareDocument(
     directory.create();
     const file = new File(directory, name);
     file.create();
-    file.write(text);
+    file.write(content);
     await Sharing.shareAsync(file.uri, options);
   } finally {
     try {

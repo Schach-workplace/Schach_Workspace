@@ -261,11 +261,13 @@ func (s *Server) StartBackgroundWorkers(parent context.Context) *WorkerLifecycle
 	ctx, cancel := context.WithCancel(parent)
 	lifecycle := &WorkerLifecycle{cancel: cancel, done: make(chan struct{})}
 	var workers sync.WaitGroup
-	workers.Add(4)
+	workers.Add(5)
 	go func() { defer workers.Done(); s.RunCommunicationWorker(ctx) }()
 	go func() { defer workers.Done(); s.RunReportWorker(ctx) }()
 	go func() { defer workers.Done(); s.RunFinanceAssistanceWorker(ctx) }()
 	go func() { defer workers.Done(); s.RunIntelligenceWorker(ctx) }()
+	// T056: the release SLO guard (auto-halt and expansion freeze).
+	go func() { defer workers.Done(); s.RunReleaseGuard(ctx) }()
 	go func() { workers.Wait(); close(lifecycle.done) }()
 	return lifecycle
 }

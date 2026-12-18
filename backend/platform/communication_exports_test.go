@@ -35,6 +35,41 @@ func TestSelectedExportIsCurrentOwnerOnlyAndAuditedPrivately(t *testing.T) {
 		t.Fatal("revoked export", st)
 	}
 }
+
+func TestRetryableSelectedExportPinsReviewedRevisionsAndReusesAudit(t *testing.T) {
+	s, c, cid, owner, uid, member := conversationFixture(t)
+	conv := newConversation(t, s, c, cid, []string{owner, uid}, "group")
+	allowPublication(t, s, c, cid, conv)
+	message := sendMessage(t, s, member, cid, conv, "selected", "Reviewed text")
+	sendMessage(t, s, member, cid, conv, "unselected", "Unselected private text")
+	id := message["id"].(string)
+	root := "/api/companies/" + cid + "/conversations/" + conv
+	body := map[string]any{
+		"expectedPolicyVersion": 2, "messageIds": []string{id}, "messageRevisions": map[string]int64{id: 1},
+		"purpose": "Reviewed selection", "acknowledgedIndependentCopy": true, "retryKey": "mobile-export",
+	}
+	draft := financeOK(t, s, "POST", root+"/exports", body, c)
+	replay := financeOK(t, s, "POST", root+"/exports", body, c)
+	rows := replay["messages"].([]any)
+	if replay["auditId"] != draft["auditId"] || replay["exportedAt"] != draft["exportedAt"] ||
+		len(rows) != 1 || rows[0].(map[string]any)["body"] != "Reviewed text" {
+		t.Fatal("export replay changed outcome", replay)
+	}
+	body["purpose"] = "A different selection intent"
+	if st, _, _ := req(t, s, "POST", root+"/exports", body, c); st != 409 {
+		t.Fatal("modified export reused retry key", st)
+	}
+	body["purpose"] = "Reviewed selection"
+	financeOK(t, s, "PATCH", root+"/messages/"+id, map[string]any{"expectedRevision": 1, "body": "Edited after review"}, member)
+	if st, _, _ := req(t, s, "POST", root+"/exports", body, c); st != 409 {
+		t.Fatal("stale reviewed revision was exported", st)
+	}
+	var count int64
+	if err := s.db.Model(&CommunicationExportAudit{}).Where("conversation_id=?", conv).Count(&count).Error; err != nil || count != 1 {
+		t.Fatal("export retry or rejection created another audit", count, err)
+	}
+}
+
 func TestPublishedWorkBriefingDoesNotHarvestPrivateMessages(t *testing.T) {
 	s, c, cid, owner, uid, mc := conversationFixture(t)
 	conv := newConversation(t, s, mc, cid, []string{uid}, "group")

@@ -546,6 +546,80 @@
 }
 
 /* ---------- Conversation details ---------- */
+.connect-details-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: #344054;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.connect-details-content .connect-settings {
+  gap: 14px;
+  font-size: inherit;
+}
+.connect-details-content .connect-settings-block {
+  gap: 8px;
+}
+.connect-details-content .connect-settings-block > p {
+  margin: 0;
+}
+.connect-details-content :is(.connect-settings-block h3, .connect-settings-heading) {
+  margin: 0;
+  color: #344054;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.connect-details-content .connect-settings-block small {
+  color: #667085;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.connect-details-content .connect-settings-links .connect-settings-link {
+  min-height: 44px;
+  white-space: normal;
+}
+.connect-details-content .connect-settings-manage button {
+  min-height: 40px;
+  white-space: normal;
+}
+.connect-preference-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+}
+.connect-preference-copy {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.connect-preference-copy h3 {
+  margin: 0;
+}
+.connect-preference-copy label {
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.connect-preference-row [data-slot='checkbox'] {
+  width: 22px;
+  height: 22px;
+  margin: 10px;
+  border: 1px solid #667085;
+  background: white;
+  border-radius: 5px;
+}
+.connect-preference-row [data-slot='checkbox'][data-state='checked'] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+.connect-preference-row [data-slot='checkbox']:focus-visible {
+  outline: 2px solid #a54a1c;
+  outline-offset: 3px;
+}
 .connect-settings {
   display: flex;
   flex-direction: column;
@@ -713,10 +787,6 @@
   border: 0;
   border-radius: 0;
 }
-.connect-media {
-  display: grid;
-  gap: 12px;
-}
 .connect-media-transfer {
   display: grid;
   gap: 4px;
@@ -730,53 +800,6 @@
   width: 100%;
   height: 6px;
   accent-color: var(--accent, #a73c12);
-}
-.connect-attachment-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.connect-attachment-options .connect-attach {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 8px 12px;
-  border: 1px solid var(--line, #e5e8ed);
-  border-radius: 10px;
-  color: var(--text, #25262a);
-  background: var(--surface, #fff);
-  text-align: start;
-  cursor: pointer;
-}
-.connect-attach svg { flex-shrink: 0; color: var(--accent, #a73c12); }
-.connect-attach input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.connect-attach:focus-within { outline: 2px solid var(--accent, #a73c12); }
-.connect-attach:disabled,
-.connect-attach:has(:disabled) { opacity: 0.55; cursor: default; }
-.connect-attachment-preview {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-  overflow-wrap: anywhere;
-}
-.connect-attachment-preview audio { max-width: 100%; }
-.connect-attachment-preview img { max-width: 100%; max-height: 30dvh; object-fit: contain; }
-.connect-attachment-preview video { max-width: 100%; max-height: 40dvh; }
-@media (min-width: 761px) {
-  .connect-attachment-options .connect-camera { display: none; }
-}
-@media (max-width: 760px) {
-  .connect-attachment-dialog.dialog-content {
-    inset: auto 0 0;
-    transform: none;
-    width: 100%;
-    max-width: none;
-    max-height: 84dvh;
-    border-radius: 16px 16px 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
 }
 .connect-call-screen .dialog-header {
   padding: max(16px, env(safe-area-inset-top)) clamp(16px, 4vw, 40px) 16px;
@@ -846,6 +869,239 @@
 .connect-call-exit .button {
   min-height: 44px;
 }
+.connect-incoming-call {
+  max-width: 420px;
+}
+.connect-incoming-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+}
+.connect-incoming-actions .button {
+  flex: 1 1 140px;
+  min-height: 44px;
+}
+.connect-call-history {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.connect-call-history li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.connect-call-history-missed {
+  color: #b42318;
+}
+/* T044: call recording banner, consent sheet and recordings list. */
+.connect-call-recording {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 8px;
+  padding: 8px clamp(16px, 4vw, 40px);
+}
+.connect-recording-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 12px;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  background: #f9fafb;
+  color: #344054;
+  font-size: 13px;
+}
+.connect-recording-banner strong {
+  font-weight: 700;
+}
+.connect-recording-live {
+  border-color: #b42318;
+  background: #fef3f2;
+  color: #912018;
+}
+.connect-recording-pending {
+  border-color: #dc6803;
+  background: #fffaeb;
+  color: #93370d;
+}
+.connect-recording-error {
+  border-color: #fda29b;
+  background: #fef3f2;
+  color: #b42318;
+}
+.connect-recording-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #d92d20;
+  box-shadow: 0 0 0 3px rgba(217, 45, 32, 0.2);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .connect-recording-dot {
+    animation: connect-recording-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes connect-recording-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+.connect-recording-consent {
+  padding: 12px;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  background: #fff;
+}
+.connect-recording-consent h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.connect-recording-terms {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: #475467;
+}
+.connect-recording-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+.connect-recording-actions .button {
+  min-height: 44px;
+}
+.connect-call-recordings video,
+.connect-call-recordings audio {
+  width: min(100%, 360px);
+  max-height: 200px;
+}
+.connect-call-recording-delete {
+  display: inline-flex;
+  gap: 8px;
+}
+/* T045: live captions and transcripts. Colors and size are the reader's own
+   choice (inline, shared/communication/callCaptions). */
+.connect-captions {
+  max-height: 30vh;
+  overflow-y: auto;
+  padding: 10px 14px;
+  border-radius: 8px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.connect-captions p {
+  margin: 0 0 0.35em;
+}
+.connect-captions:focus-visible {
+  outline: 3px solid #2e90fa;
+  outline-offset: 2px;
+}
+.connect-caption-tools,
+.connect-caption-settings,
+.connect-caption-announce {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.connect-caption-settings {
+  padding: 10px 12px;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+}
+.connect-caption-settings select,
+.connect-caption-announce input {
+  min-height: 32px;
+}
+.connect-transcript {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.connect-transcript p {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+.connect-transcript textarea {
+  display: block;
+  width: 100%;
+}
+.connect-transcript-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+/* T046 meeting recap */
+.connect-recap {
+  display: grid;
+  gap: 12px;
+}
+.connect-recap h3 {
+  margin: 12px 0 0;
+  font-size: 15px;
+}
+.connect-recap-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.connect-recap-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.connect-recap-segments {
+  display: grid;
+  gap: 8px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.connect-recap-segments label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 32px;
+  font-weight: 400;
+}
+.connect-recap-cited {
+  display: grid;
+  gap: 4px;
+  max-height: 160px;
+  margin: 4px 0 0;
+  padding: 0 0 0 10px;
+  overflow-y: auto;
+  border-left: 2px solid currentColor;
+  font-size: 13px;
+  list-style: none;
+}
+.connect-recap-entry {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.connect-recap-entry :where(input:not([type='checkbox']), textarea) {
+  width: 100%;
+}
 
 @media (max-width: 760px) {
   .connect-conversion {
@@ -897,4 +1153,179 @@
 /* Local assistance launcher inside the records dialog. */
 .connect-structured > .button {
   align-self: flex-start;
+}
+
+/* T034: huddle / voice room card and push-to-talk. */
+.connect-huddle {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.connect-huddle-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.connect-huddle-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-success-soft, #dcfce7);
+  color: var(--color-success, #166534);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.connect-huddle-manage,
+.connect-huddle-manage form,
+.connect-ptt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.connect-ptt {
+  padding: 6px 0;
+}
+/* T037: the meeting guest page and the organizer's guest panel. */
+.meeting-guests-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.meeting-guests {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.meeting-guests ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.meeting-guests li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.meeting-guest-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+.meeting-guests-issued input {
+  width: 100%;
+}
+
+/* T043: stage panel and webinar. */
+.connect-stage,
+.connect-stage-listeners,
+.connect-webinar,
+.connect-webinar-questions {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.connect-stage {
+  max-height: 45vh;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+.connect-stage h4,
+.connect-webinar h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+}
+.connect-stage ul,
+.connect-webinar ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.connect-stage li,
+.connect-webinar li,
+.connect-webinar-questions form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.connect-stage li > span:first-child,
+.connect-webinar li > span:first-child {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.connect-webinar-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* T042: breakout rooms, in the call screen and the meeting controls. */
+.breakout-panel {
+  flex: 0 1 auto;
+  max-height: 45vh;
+  overflow-y: auto;
+  padding: 12px clamp(16px, 4vw, 40px);
+  background: #fff;
+  color: #0f172a;
+}
+.breakout-panel p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.breakout-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.breakout-countdown {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.breakout-manager,
+.breakout-announce {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.breakout-announce textarea {
+  width: 100%;
+}
+.breakout-split,
+.breakout-rooms li,
+.breakout-people label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.breakout-split {
+  justify-content: flex-start;
+}
+.breakout-rooms,
+.breakout-people {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }

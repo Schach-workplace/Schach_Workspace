@@ -1,4 +1,5 @@
 import { captureImage, captureOwner, chatCaptureScope, chooseCapture, chooseChatGallery } from "./capture";
+import { CALL_AUDIO_PLAY, CALL_AUDIO_RECORD, callHoldsAudio, stopForCall } from "./callAudio";
 import { confirmAction } from "./confirmAction";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StyleSheet } from "react-native";
@@ -7,6 +8,8 @@ import { Button } from "./ButtonCompat";
 import { Action, ui } from "./ConnectUI";
 import { colors, metrics, space } from "./mobileTheme";
 import { attachmentKind, attachmentTransferLabel, type AttachmentTransfer } from "../../shared/communication/media";
+import { featureUnavailableMessage } from "../../shared/communication/readiness";
+import { useCommunicationReadiness } from "./communicationReadiness";
 import { File, Paths } from "expo-file-system";
 import * as Crypto from "expo-crypto";
 import * as Sharing from "expo-sharing";
@@ -18,6 +21,8 @@ import {
   useAudioPlayer,
 } from "expo-audio";
 import { client } from "./client";
+import { listenForUploadResume, nativeFileSource, nativeSha256, nativeUploadTransport } from "./mediaUploads";
+import { mediaUploads, UploadCancelledError } from "../../shared/communication/resumableUpload";
 import { copy as copyStyle } from "./copy";
 import RecordingVideo from "./RecordingVideo";
 export function AttachmentProgress({ transfer }: { transfer: AttachmentTransfer }) {
@@ -105,6 +110,11 @@ function Media({
       });
     else owner.clear();
   };
+  // Without a reachable scanner every upload stays quarantined, so explain it
+  // before the person picks, records or uploads anything. Controls stay
+  // pressable: each press re-reads readiness before staying blocked.
+  const { readiness, admit } = useCommunicationReadiness(company);
+  const scanningUnavailable = featureUnavailableMessage(readiness, "mediaScanning");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [transfer, setTransfer] = useState<AttachmentTransfer | null>(null);
@@ -115,8 +125,26 @@ function Media({
   const player = useAudioPlayer(kind === "audio" && file ? file.uri : null);
   const alive = useRef(true);
   const startGeneration = useRef(client.generation);
+  // T047.03: transfers live in the shared resumable queue (progress, cancel).
+  const uploads = useSyncExternalStore(mediaUploads.subscribe, mediaUploads.snapshot);
+  const [uploadKey, setUploadKey] = useState("");
+  const progress = uploads.find((u) => u.key === uploadKey);
 
+  // T041: a call takes the audio. A recording in progress ends and is kept.
+  const stopAudio = useRef<() => Promise<boolean>>(async () => false);
+  stopAudio.current = async () => {
+    if (recorder.isRecording) {
+      await keepRecording();
+      if (alive.current) setError("The call stopped your recording. The voice note is kept.");
+      return true;
+    }
+    if (!player.playing) return false;
+    player.pause();
+    return true;
+  };
+  useEffect(() => stopForCall(() => stopAudio.current()), []);
   useEffect(() => {
+    listenForUploadResume();
     alive.current = true;
     return () => {
       alive.current = false;
@@ -138,6 +166,7 @@ function Media({
     setPicking(true);
     setError("");
     try {
+      if (!(await admit("mediaScanning"))) return;
       await action();
     } catch (e) {
       if (alive.current) setError((e as Error).message);
@@ -145,30 +174,45 @@ function Media({
       if (alive.current) setPicking(false);
     }
   }
+  async function keepRecording() {
+    await recorder.stop();
+    current();
+    setRecording(false);
+    if (recorder.uri) {
+      const voiceFile = new File(recorder.uri);
+      setFile(voiceFile, "Voice note.m4a", "audio/mp4");
+    }
+  }
+  function requireAudio(message: string) {
+    if (callHoldsAudio()) throw new Error(message);
+  }
   async function voice() {
     if (recording) {
-      await recorder.stop();
-      current();
-      setRecording(false);
-      if (recorder.uri) {
-        const voiceFile = new File(recorder.uri);
-        setFile(voiceFile, "Voice note.m4a", "audio/mp4");
-      }
+      await keepRecording();
       return;
     }
+    setError("");
+    requireAudio(CALL_AUDIO_RECORD);
+    if (!(await admit("mediaScanning"))) return;
     const permission = await AudioModule.requestRecordingPermissionsAsync();
     current();
     if (!permission.granted) throw new Error("Microphone access is disabled.");
+    // A call may have started during the permission question.
+    requireAudio(CALL_AUDIO_RECORD);
     await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
     current();
     await recorder.prepareToRecordAsync();
     current();
+    requireAudio(CALL_AUDIO_RECORD);
     recorder.record();
     setRecording(true);
   }
   async function send() {
-    if (!file || !owner.beginIntent()) return;
+    if (!file || !(await admit("mediaScanning")) || !owner.beginIntent()) return;
+    let last: AttachmentTransfer["stage"] | null = null;
     function stage(value: AttachmentTransfer["stage"]) {
+      if (value === last) return;
+      last = value;
       const update = { fileName: name, kind, stage: value };
       setTransfer(update);
       onTransfer?.(update);
@@ -188,48 +232,25 @@ function Media({
       };
       owner.setIntent({ ...attempt });
       setRetry(true);
-      const root = `/companies/${company}/conversations/${conversation}/media`;
-      if (!attempt.reservation) {
-        const bytes = await attempt.file.bytes();
-        const hash = await Crypto.digest(
-          Crypto.CryptoDigestAlgorithm.SHA256,
-          bytes,
-        );
-        const sha256 = Array.from(new Uint8Array(hash))
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join("");
-        current();
-        const reserved = await client.request<{ id: string }>(root, "POST", {
-          clientUploadId: attempt.clientMessageId,
-          fileName: attempt.name,
-          size: attempt.file.size,
-          sha256,
-        });
-        current();
-        attempt.reservation = reserved.id;
-        owner.setIntent({ ...attempt });
-      }
-      if (!attempt.uploaded) {
-        stage("uploading");
-        await client.upload(
-          company,
-          conversation,
-          attempt.reservation,
-          attempt.file,
-        );
-        current();
-        attempt.uploaded = true;
-        owner.setIntent({ ...attempt });
-      }
       if (!attempt.clean) {
-        stage("checking");
-        await client.request(
-          root + `/${attempt.reservation}/finalize`,
-          "POST",
-          {},
+        // Reserve, send verified parts (resuming from the server's list after
+        // an interruption), complete and scan; older servers get the
+        // single-request upload. Retries reuse the same reservation.
+        setUploadKey(attempt.clientMessageId);
+        attempt.reservation = await mediaUploads.start(
+          { serverOrigin: client.endpoint, companyId: company, userId: client.userId ?? "", conversationId: conversation },
+          nativeFileSource(attempt.file, attempt.name),
+          {
+            key: attempt.clientMessageId,
+            transport: nativeUploadTransport(company, conversation, attempt.file),
+            sha256: nativeSha256,
+            onPhase: (phase) => {
+              if (phase === "preparing" || phase === "uploading" || phase === "checking") stage(phase);
+            },
+          },
         );
         current();
-        attempt.clean = true;
+        attempt.uploaded = attempt.clean = true;
         owner.setIntent({ ...attempt });
       }
       stage("sending");
@@ -249,8 +270,13 @@ function Media({
       setFile(null);
       await onSent();
     } catch (e) {
-      if (alive.current) setError((e as Error).message);
+      if (e instanceof UploadCancelledError) {
+        // Cancelled: the next send starts a new upload of the kept file.
+        owner.setIntent(null);
+        if (alive.current) setRetry(false);
+      } else if (alive.current) setError((e as Error).message);
     } finally {
+      if (alive.current) setUploadKey("");
       owner.endIntent();
       if (alive.current) {
         setBusy(false);
@@ -261,6 +287,11 @@ function Media({
   }
   return (
     <Box style={copyStyle.stack}>
+      {!!scanningUnavailable && (
+        <Text style={copyStyle.text} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          {scanningUnavailable}
+        </Text>
+      )}
       <Box style={styles.options}>
         <Box style={styles.row}>
           <Action title="Take photo" style={styles.choice}
@@ -297,7 +328,13 @@ function Media({
           )}
           {kind === "audio" && (
             <>
-              <Button title="Play preview" onPress={() => player.play()} />
+              <Button
+                title="Play preview"
+                onPress={() => {
+                  setError(callHoldsAudio() ? CALL_AUDIO_PLAY : "");
+                  if (!callHoldsAudio()) player.play();
+                }}
+              />
               <Button title="Pause preview" onPress={() => player.pause()} />
             </>
           )}
@@ -330,6 +367,19 @@ function Media({
         </Box>
       )}
       {transfer && <AttachmentProgress transfer={transfer} />}
+      {(transfer?.stage === "uploading" || progress?.phase === "waiting") && !!uploadKey && (
+        <>
+          {progress?.phase === "waiting" && (
+            <Text style={copyStyle.text}>Waiting for the connection. The upload resumes automatically.</Text>
+          )}
+          {!!progress?.size && (
+            <Text style={copyStyle.text}>
+              {Math.round((progress.sentBytes / progress.size) * 100)}% sent
+            </Text>
+          )}
+          <Button title="Cancel upload" onPress={() => void mediaUploads.cancel(uploadKey)} />
+        </>
+      )}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
     </Box>
   );

@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, loadEnv, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -31,6 +32,12 @@ export default defineConfig(({ mode }) => ({
     ),
   ],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  // T006/C12 timeout policy. The slowest DOM test takes about 3.7 s even on one
+  // worker, and the default worker count (logical CPUs - 1) on a shared host
+  // slows CPU-bound happy-dom tests five-fold, past the 5 s default. Budgets
+  // only; assertions and the worker count are unchanged. Evidence:
+  // docs/connect-2.0/evidence/T006_REGRESSION_EVIDENCE.md
+  test: { testTimeout: 15_000, hookTimeout: 30_000 },
   base: './',
   server: {
     port: 5173,

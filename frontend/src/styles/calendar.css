@@ -26,6 +26,12 @@
   flex-direction: column;
   min-height: 0;
 }
+@media (min-width: 701px) {
+  .calendar-page .calendar-grid:not(.calendar-week) .calendar-day {
+    height: auto;
+    min-height: 116px;
+  }
+}
 .calendar-page .calendar-day.is-today:not(.selected) {
   background: #fffcf9;
 }
@@ -251,5 +257,377 @@
   }
   .calendar-export-body {
     overflow: visible;
+  }
+}
+
+/* T036: meetings in the calendar. */
+.calendar-meeting span {
+  background: var(--accent, #4f46e5);
+}
+.calendar-meeting.cancelled {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.calendar-meetings {
+  container-type: inline-size;
+}
+.calendar-meetings-heading {
+  margin: 0;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+  color: #344054;
+  font-size: 1rem;
+}
+.calendar-meetings > .notice,
+.meeting-agenda > .notice,
+.calendar-meetings > .meeting-empty {
+  margin: 12px 20px;
+}
+.meeting-agenda > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.meeting-row {
+  padding: 16px 20px;
+}
+.meeting-row + .meeting-row {
+  border-top: 1px solid var(--line);
+}
+.meeting-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px 20px;
+}
+.meeting-main {
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.meeting-title,
+.meeting-time {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.meeting-title {
+  flex-wrap: wrap;
+}
+.meeting-title h4 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.meeting-row.cancelled h4 {
+  text-decoration: line-through;
+}
+.meeting-time {
+  align-items: flex-start;
+  color: #475467;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.meeting-time svg {
+  flex: none;
+  margin-top: 2px;
+}
+.meeting-status {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f0f2f5;
+  color: #475467;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.meeting-status[data-response='accepted'] {
+  background: #eef7f0;
+  color: #315c3e;
+}
+.meeting-status[data-response='needs_action'],
+.meeting-status[data-response='tentative'] {
+  background: #fff4e8;
+  color: #85470f;
+}
+.meeting-status[data-response='cancelled'] {
+  background: #fceeed;
+  color: #922e25;
+}
+.meeting-meta {
+  color: var(--muted, #6b7280);
+  font-size: 0.875rem;
+}
+.meeting-main .meeting-meta {
+  color: #667085;
+}
+.meeting-actions,
+.meeting-details-actions,
+.meeting-responses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.meeting-options[data-state='open'] svg {
+  transform: rotate(180deg);
+}
+.calendar-meetings .meeting-details[data-state='open'] {
+  display: grid;
+  grid-template-columns: minmax(13rem, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: 16px 24px;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f7f9fb;
+}
+.meeting-attendee-options {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.meeting-tool-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: start;
+  gap: 16px 20px;
+  min-width: 0;
+  padding-inline-start: 20px;
+  border-inline-start: 1px solid var(--line);
+}
+.meeting-detail-group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.meeting-detail-group h5 {
+  margin: 0;
+  color: #344054;
+  font-size: .8125rem;
+  font-weight: 650;
+}
+.meeting-responses .button,
+.meeting-details-actions .button {
+  min-height: 44px;
+}
+.meeting-responses .button[aria-pressed='true'] {
+  border-color: #977a5f;
+  background: #fbe8d8;
+  color: #753415;
+}
+.meeting-details-actions .button {
+  gap: 6px;
+}
+.meeting-ics {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 2px;
+  color: #344054;
+  font-size: 0.875rem;
+  text-underline-offset: 3px;
+}
+.calendar-recordings {
+  min-width: 0;
+}
+.calendar-recordings h3 {
+  margin: 0;
+  padding: 16px 20px 4px;
+  font-size: 1rem;
+}
+.calendar-recordings > .connect-hint {
+  margin: 0;
+  padding: 0 20px 12px;
+}
+.calendar-recordings > .connect-error {
+  padding: 16px 20px;
+}
+.calendar-recordings .connect-call-history {
+  margin: 0;
+}
+.calendar-recordings .connect-call-history li {
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  gap: 10px 16px;
+}
+.calendar-recordings .call-recording-info {
+  display: grid;
+  flex: 1 1 16rem;
+  min-width: 0;
+  gap: 4px;
+}
+.calendar-recordings .call-recording-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.calendar-recordings .call-recording-state {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #eef2f6;
+  color: #344054;
+  font-size: .75rem;
+}
+.calendar-recordings .call-recording-state[data-state='failed'] {
+  background: #fceeed;
+  color: #922e25;
+}
+.calendar-recordings .call-recording-state[data-state='ready'] {
+  background: #eef7f0;
+  color: #315c3e;
+}
+.calendar-recordings .connect-call-history .button {
+  min-height: 44px;
+}
+@container (max-width: 42rem) {
+  .meeting-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .calendar-meetings .meeting-details[data-state='open'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .meeting-tool-groups {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block-start: 12px;
+    padding-inline-start: 0;
+    border-block-start: 1px solid var(--line);
+    border-inline-start: 0;
+  }
+}
+.meeting-form {
+  display: grid;
+  gap: 0.75rem;
+}
+.meeting-form label {
+  display: grid;
+  gap: 0.25rem;
+}
+.meeting-form .check-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-right: 0.75rem;
+}
+
+.meeting-schedule-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.meeting-schedule-main,
+.meeting-date-time,
+.meeting-time-options,
+.meeting-repeat-options {
+  display: grid;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.meeting-schedule-main,
+.meeting-date-time {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.meeting-time-options,
+.meeting-repeat-options {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.meeting-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 0.75rem;
+}
+
+.meeting-kind-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+
+.meeting-kind-options .meeting-kind-choice {
+  width: 100%;
+  min-height: 2.625rem;
+  padding: 0.375rem 0.5rem;
+  gap: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.meeting-kind-choice:has(input:checked) {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--line));
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
+}
+
+.meeting-kind-choice input {
+  flex: none;
+  width: 1rem;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.meeting-weekdays {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.875rem;
+}
+
+.meeting-weekdays > [data-slot='field'] {
+  width: auto;
+  min-height: 2rem;
+}
+
+.meeting-form .meeting-weekday-check {
+  border: 1px solid var(--muted);
+  border-radius: 0.25rem;
+}
+
+.meeting-form .meeting-weekday-check[data-state='checked'] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.meeting-schedule-form :is([data-slot='select-trigger'], [data-slot='multi-select-trigger']) {
+  width: 100%;
+  min-height: 2.5rem;
+}
+
+.meeting-load-message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+@media (max-width: 540px) {
+  .meeting-schedule-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .meeting-time-options,
+  .meeting-repeat-options {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .meeting-time-options:has(> :nth-child(3)) > .meeting-time-zone {
+    grid-column: 1 / -1;
   }
 }

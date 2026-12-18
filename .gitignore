@@ -32,6 +32,10 @@ mobile/.gradle/
 *.pem
 deploy/livekit.yaml
 deploy/secrets/
+# Connect 2.0 lab (docs/connect-2.0/lab): certificates, credentials and env copy
+deploy/lab.env
+deploy/lab-certs/
+deploy/lab-secrets/
 
 # Private local configuration and distribution artifacts
 .env.*
@@ -47,3 +51,11 @@ verification/**/logs/
 
 # Local TypeScript incremental compiler cache.
 *.tsbuildinfo
+
+# T030: Firebase client config (google-services.json / GoogleService-Info.plist) never belongs in git.
+google-services.json
+GoogleService-Info.plist
+
+# T055 rehearsal output (dumps, media copies, binaries)
+.rehearsal-out/
+backend/.rehearsal-build/

@@ -176,9 +176,34 @@ func (s *Server) listWorkRequests(w http.ResponseWriter, r *http.Request) error 
 	}
 	db := s.db.WithContext(r.Context())
 	query := workRequestReadQuery(db, a)
+	params := r.URL.Query()
+	paged := params.Has("limit") || params.Has("cursor")
+	limit, queryLimit := 200, 200
+	var basis string
+	if paged {
+		limit, e = pageLimit(r)
+		if e != nil {
+			return e
+		}
+		queryLimit = limit + 1
+		basis = payloadHash([]string{accessBasis(a), "work_requests"})
+		if raw := params.Get("cursor"); raw != "" {
+			cursor, err := decodeReadCursor(raw, basis)
+			if err != nil {
+				return err
+			}
+			query = query.Where("(created_at < ? OR (created_at = ? AND id > ?))", cursor.Created, cursor.Created, cursor.ID)
+		}
+	}
 	var rows []WorkRequest
-	if e := query.Order("created_at DESC, id").Limit(200).Find(&rows).Error; e != nil {
+	if e := query.Order("created_at DESC, id").Limit(queryLimit).Find(&rows).Error; e != nil {
 		return e
+	}
+	var nextCursor string
+	if len(rows) > limit {
+		rows = rows[:limit]
+		last := rows[len(rows)-1]
+		nextCursor = encodeReadCursor(readCursor{Basis: basis, Created: last.CreatedAt, ID: last.ID})
 	}
 	names, e := departmentNames(db, a.Company.ID)
 	if e != nil {
@@ -214,7 +239,12 @@ func (s *Server) listWorkRequests(w http.ResponseWriter, r *http.Request) error 
 		targets = append(targets, map[string]string{"id": id, "name": name})
 	}
 	sort.Slice(targets, func(i, j int) bool { return targets[i]["name"] < targets[j]["name"] })
-	return respond(w, 200, map[string]any{"incoming": incoming, "mine": mine, "pipelines": pipelines, "departments": targets})
+	out := map[string]any{"incoming": incoming, "mine": mine, "pipelines": pipelines, "departments": targets}
+	if paged {
+		out["hasMore"] = nextCursor != ""
+		out["nextCursor"] = nextCursor
+	}
+	return respond(w, 200, out)
 }
 
 func (s *Server) createWorkRequest(w http.ResponseWriter, r *http.Request) error {

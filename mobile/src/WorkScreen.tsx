@@ -1,5 +1,5 @@
 import { workFocusReasons } from "./workFocus";
-import { emptyTaskFilters, filterTaskList, type TaskListFilters } from "../../shared/taskFilters";
+import { compareTasks, emptyTaskFilters, filterTaskList, taskSortOptions, type TaskListFilters, type TaskSort } from "../../shared/taskFilters";
 import { NativeTemplates } from "./ExecutionControls";
 import { useExecutionGuard, type ProjectDetail } from "./execution";
 import {
@@ -13,14 +13,14 @@ import {
 import { router } from "expo-router";
 import TaskCreateFields from "./TaskCreateFields";
 import { newTaskDraft, taskCreateDeadline, taskCreateHint, taskCreatePayload, type TaskCreateDraft } from "./taskCreateModel";
-import { ownsScope } from "./taskCollaboration";
+import { canEditTask, ownsScope } from "./taskCollaboration";
 import TaskCsv from "./TaskCsv";
 import PersonPicker from "./PersonPicker";
 import { useRamInput } from "./ramInput";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { FlatList, Platform, RefreshControl, StyleSheet } from "react-native";
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
-import { Page, useWorkspace } from "./Workspace";
+import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useFeedback } from "./feedback";
 import { client } from "./client";
@@ -39,12 +39,15 @@ import {
 import { taskPriorityLabel, taskStatus } from "./taskPresentation";
 import { copy as copyStyle } from "./copy";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
-type TaskComposerRequest = { company: string; onHandled: () => void };
+import { confirmAction } from "./confirmAction";
+type TaskComposerRequest = { company: string; project?: string; onHandled: () => void };
+const lanes = ["backlog", "todo", "in_progress", "blocked", "in_review", "done", "cancelled"];
 
-export default function WorkScreen({ personal = false, form = "$work", taskComposerRequest }: {
+export default function WorkScreen({ personal = false, form = "$work", taskComposerRequest, headerSupplement }: {
   personal?: boolean;
   form?: string;
   taskComposerRequest?: TaskComposerRequest;
+  headerSupplement?: ReactNode;
 } = {}) {
   const w = useWorkspace();
   // Missing work can mean an outage/background clear, not a confirmed role change.
@@ -61,14 +64,16 @@ export default function WorkScreen({ personal = false, form = "$work", taskCompo
       personal={personal}
       form={form}
       taskComposerRequest={taskComposerRequest}
+      headerSupplement={headerSupplement}
     />
   );
 }
-function WorkView({ w, personal, form, taskComposerRequest }: {
+function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: {
   w: ReturnType<typeof useWorkspace>;
   personal: boolean;
   form: string;
   taskComposerRequest?: TaskComposerRequest;
+  headerSupplement?: ReactNode;
 }) {
   const feedback = useFeedback();
   const business = useBusinessAttempt<Record<string, unknown>>("task-create");
@@ -80,6 +85,12 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
   const [filter, setFilter] = useState("all");
   const [filterSheet, setFilterSheet] = useState(false);
   const [listFilters, setListFilters] = useState<TaskListFilters>(emptyTaskFilters);
+  const [sort, setSort] = useState<TaskSort>("deadline");
+  const [board, setBoard] = useState(false);
+  const [lane, setLane] = useState("todo");
+  const [moveTarget, setMoveTarget] = useState<WorkTask | null>(null);
+  const [moving, setMoving] = useState(false);
+  const pendingMove = useRef(false);
   const [creating, setCreating, retireCreating, matchesCreating] = useRamInput(
     form,
     "creating",
@@ -107,7 +118,11 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
   const zone = w.work?.company.timezone || "Asia/Kolkata";
   const editable = !!w.work && w.work.me.role !== "viewer";
   const openRequestedForm = useEffectEvent(() => {
-    if (editable && taskComposerRequest?.company === w.company) openCreate();
+    if (editable && taskComposerRequest?.company === w.company) {
+      const project = taskComposerRequest.project;
+      if (project) void openForProject(project);
+      else openCreate();
+    }
     taskComposerRequest?.onHandled();
   });
   const requested = !!taskComposerRequest;
@@ -121,7 +136,8 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
     task.ownerId === actorId || task.reviewerId === actorId;
   const tasks = personal ? allTasks.filter(isMyTask) : allTasks;
   const filterCount = Object.values(listFilters).filter(Boolean).length;
-  const matches = filterTaskList(tasks, { ...listFilters, search: query }, companyDate(new Date(), zone));
+  const matches = filterTaskList(tasks, { ...listFilters, search: query }, companyDate(new Date(), zone))
+    .sort((a, b) => compareTasks(sort, a, b));
   const openTasks = matches.filter((task) => !["done", "cancelled"].includes(task.status));
   const awaitingReview = matches.filter((task) => task.status === "in_review");
   const views = [
@@ -133,6 +149,47 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
     (t) =>
       filter === "focus" ? workFocusReasons(t, actorId, zone).length > 0 : isMyTask(t),
   );
+  const displayed = board ? rows.filter((task) => task.status === lane) : rows;
+  const canMove = (task: WorkTask) => w.foreground && !!w.work && canEditTask(w.work, task);
+  function openTask(task: WorkTask) {
+    router.push({ pathname: "/task/[id]", params: { id: task.id, company: w.company } });
+  }
+  async function moveTask(task: WorkTask, status: string) {
+    if (pendingMove.current || !canMove(task) || task.status === status) return;
+    if (status === "blocked" || (status === "done" && task.requiresApproval) || status === "in_review") {
+      setMoveTarget(null);
+      feedback(status === "blocked"
+        ? "Add the blocker reason in task details."
+        : "Use the review controls in task details.", "warning");
+      openTask(task);
+      return;
+    }
+    const current = captureProject();
+    pendingMove.current = true;
+    setMoving(true);
+    try {
+      if (task.status === "done") {
+        const approved = await confirmAction({
+          title: "Reopen accepted work?",
+          description: `Move this task to ${taskStatus(status).label}.`,
+          confirmLabel: "Reopen task",
+        });
+        if (!approved) return;
+      }
+      if (!current()) return;
+      await client.request(`/companies/${encodeURIComponent(w.company)}/tasks/${encodeURIComponent(task.id)}`,
+        "PATCH", { status, version: task.version });
+      if (!current()) return;
+      setMoveTarget(null);
+      feedback("Task moved.");
+      await w.refresh("tasks");
+    } catch (error) {
+      if (current()) feedback((error as Error).message, "error");
+    } finally {
+      pendingMove.current = false;
+      if (alive.current) setMoving(false);
+    }
+  }
   const updateListFilter = (key: keyof TaskListFilters, value: string) =>
     setListFilters((current) => ({ ...current, [key]: value }));
   const deadline = useMemo(() => draft ? taskCreateDeadline(draft, zone) : null, [draft, zone]);
@@ -175,14 +232,36 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
     setError("");
     setCreating(true);
   }
+  async function openForProject(id: string) {
+    if (!w.work) return;
+    if (frozen || projectLoading) {
+      w.setError("Finish or recover the current task submission before changing projects.");
+      return;
+    }
+    const base = draft ?? newTaskDraft(w.work);
+    if (base.projectId === id) {
+      openCreate();
+      return;
+    }
+    const fields = await projectDraftFields(id, base);
+    if (!fields) return;
+    setDraft((current) => ({ ...(current ?? base), ...fields }));
+    setOpenDropdown("");
+    setCreating(true);
+  }
   async function selectProject(id: string) {
-    const work = w.work;
-    if (!work || !draft || frozen || projectLoading || id === draft.projectId) return;
+    if (!w.work || !draft || frozen || projectLoading || id === draft.projectId) return;
     setError("");
     if (!id) {
       updateDraft({ projectId: "" });
       return;
     }
+    const fields = await projectDraftFields(id, draft);
+    if (fields) updateDraft(fields);
+  }
+  async function projectDraftFields(id: string, base: TaskCreateDraft): Promise<Partial<TaskCreateDraft> | undefined> {
+    const work = w.work;
+    if (!work) return;
     const isCurrent = captureProject();
     const generation = client.generation;
     setProjectLoading(true);
@@ -195,13 +274,16 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
         ? project.defaultTaskOwnerId
         : project.taskOwnerPolicy === "project_owner" ? project.ownerId : actorId;
       const ownerId = work.people.some((person) => person.id === defaultOwner && person.active)
-        && ownsScope(work, defaultOwner) ? defaultOwner : draft.ownerId;
+        && ownsScope(work, defaultOwner) ? defaultOwner : base.ownerId;
       const reviewerId = work.people.find((person) => person.id === project.defaultReviewerId
         && person.active && person.role !== "viewer" && person.id !== ownerId)?.id ?? "";
-      updateDraft({ projectId: project.id, ownerId, reviewerId, requiresApproval: !!(project.defaultRequiresApproval || reviewerId) });
+      return { projectId: project.id, ownerId, reviewerId, requiresApproval: !!(project.defaultRequiresApproval || reviewerId) };
     } catch {
-      if (isCurrent() && client.generation === generation)
-        setError("Could not load the selected project. Choose it again.");
+      if (isCurrent() && client.generation === generation) {
+        const message = "Could not load the selected project. Choose it again.";
+        if (creating) setError(message);
+        else w.setError(message);
+      }
     } finally {
       if (alive.current) setProjectLoading(false);
     }
@@ -247,7 +329,7 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
     <Page scroll={false}>
       <FlatList
         testID="workspace-task-list"
-        data={rows}
+        data={displayed}
         keyExtractor={(t) => t.id}
         contentContainerStyle={mobileUI.listContent}
         showsHorizontalScrollIndicator={false}
@@ -267,6 +349,7 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
                 ) : undefined
               }
             />
+            {headerSupplement}
             <Box style={{ gap: space.xs }}>
               <Text accessible={false} style={mobileUI.filterLabel}>Search tasks</Text>
               <TextInput
@@ -292,6 +375,8 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
               ))}
             </Box>
             <Box style={workStyles.filters}>
+              <Action title="List" selected={!board} onPress={() => setBoard(false)} />
+              <Action title="Board" selected={board} onPress={() => setBoard(true)} />
               {!personal && <Action title="My work" selected={filter === "mine"} onPress={() => setFilter("mine")} />}
               <Action title="Focus" selected={filter === "focus"} onPress={() => setFilter("focus")} />
               <Action title={filterCount ? `Filters (${filterCount})` : "Filters"} onPress={() => setFilterSheet(true)} />
@@ -302,8 +387,14 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
                 Your open tasks and work that is blocked, awaiting review, due today or overdue.
               </Text>
             )}
+            {board && (
+              <FilterBar label="Board lanes" value={lane} onChange={setLane} options={lanes.map((value) => ({
+                value,
+                label: `${taskStatus(value).label} · ${rows.filter((task) => task.status === value).length}`,
+              }))} />
+            )}
             <Text style={mobileUI.filterLabel} accessibilityLiveRegion="polite">
-              {rows.length} {rows.length === 1 ? "task" : "tasks"}
+              {displayed.length} {displayed.length === 1 ? "task" : "tasks"}
             </Text>
           </Box>
         }
@@ -356,6 +447,7 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
               : []),
           ].filter(Boolean);
           return (
+            <Box>
             <RecordCard
               title={t.title}
               label={[`Open: ${t.title}`, status.label, t.code, ...details].filter(Boolean).join(". ")}
@@ -366,17 +458,30 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
               detail={details.join(" · ")}
               onPress={() => {
                 setError("");
-                router.push({
-                  pathname: "/task/[id]",
-                  params: { id: t.id, company: w.company },
-                });
+                openTask(t);
               }}
             />
+            {board && canMove(t) && (
+              <Action title="Move task" accessibilityLabel={`Move ${t.title}`} onPress={() => setMoveTarget(t)} />
+            )}
+            </Box>
           );
         }}
       />
+      {moveTarget && canMove(moveTarget) && (
+        <Sheet title="Move task" busy={moving} onClose={() => setMoveTarget(null)}>
+          <Text style={copyStyle.text}>{moveTarget.title}</Text>
+          <FilterBar label="New status" value={moveTarget.status} disabled={moving}
+            options={lanes.map((value) => ({ value, label: taskStatus(value).label }))}
+            onChange={(status) => void moveTask(moveTarget, status)} />
+        </Sheet>
+      )}
       {filterSheet && (
         <Sheet title="Filter tasks" onClose={() => setFilterSheet(false)}>
+          <FilterBar label="Sort tasks" value={sort} options={taskSortOptions} onChange={(value) => {
+            const choice = taskSortOptions.find((entry) => entry.value === value);
+            if (choice) setSort(choice.value);
+          }} />
           <FilterBar label="Department" value={listFilters.departmentId} options={[{ value: "", label: "All departments" }, ...(w.work?.departments ?? []).map((item) => ({ value: item.id, label: item.name }))]} onChange={(value) => updateListFilter("departmentId", value)} />
           <FilterBar label="Project" value={listFilters.projectId} options={[{ value: "", label: "All projects" }, ...(w.work?.projects ?? []).map((item) => ({ value: item.id, label: item.name }))]} onChange={(value) => updateListFilter("projectId", value)} />
           <PersonPicker label="Accountable owner" people={w.work?.people ?? []} value={listFilters.ownerId} onChange={(value) => updateListFilter("ownerId", value)} />

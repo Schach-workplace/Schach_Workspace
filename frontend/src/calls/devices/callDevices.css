@@ -1,0 +1,25 @@
+/* T032: call layouts, device settings and the sharer's banner. */
+.connect-call-video { display: flex; flex-direction: column; gap: 0.5rem; min-height: 0; }
+.connect-call-layout-switch { display: flex; gap: 0.25rem; justify-content: flex-end; }
+.connect-call-layout-switch button,
+.connect-call-pin { font: inherit; font-size: 0.8rem; padding: 0.2rem 0.6rem; border-radius: 999px; border: 1px solid var(--border, #d4d4d4); background: transparent; color: inherit; cursor: pointer; }
+.connect-call-layout-switch button[aria-pressed='true'],
+.connect-call-pin[aria-pressed='true'] { background: var(--accent, #1f2937); color: var(--accent-contrast, #fff); }
+.connect-call-speaker { display: flex; flex-direction: column; gap: 0.5rem; min-height: 0; }
+.connect-call-tile { margin: 0; position: relative; display: flex; flex-direction: column; min-width: 0; }
+.connect-call-tile figcaption { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.8rem; padding-top: 0.25rem; }
+.connect-call-tile-stage { flex: 1 1 auto; min-height: 14rem; }
+.connect-call-tile-stage .lk-participant-tile video { object-fit: contain; }
+.connect-call-strip { display: flex; gap: 0.5rem; overflow-x: auto; }
+.connect-call-strip .connect-call-tile { flex: 0 0 10rem; }
+.connect-call-gallery { display: grid; gap: 0.5rem; }
+.connect-call-share { display: flex; flex-direction: column; gap: 0.25rem; }
+.connect-share-banner { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 0.75rem; border-radius: 0.5rem; background: #7f1d1d; color: #fff; }
+.connect-call-devices { display: flex; flex-direction: column; gap: 0.25rem; }
+.connect-call-device-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; padding: 0.5rem 0; }
+.connect-call-device { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 0.25rem; font-size: 0.85rem; }
+.connect-call-device select { width: 100%; min-width: 0; font: inherit; padding: 0.4rem; text-overflow: ellipsis; }
+.connect-call-controls { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem; }
+/* LiveKit ControlBar's own device menus: devices are chosen in "Audio and video settings" (remembered per person). */
+.connect-call-controls .lk-button-group-menu { display: none; }
+@media (max-width: 640px) { .connect-call-strip .connect-call-tile { flex-basis: 7rem; } }

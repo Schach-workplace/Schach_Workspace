@@ -16,7 +16,7 @@ PINS = {
     'tokenizer.json': 'fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab',
     'vocabulary.txt': '34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913',
 }
-VERSIONS = {'faster-whisper': '1.2.1', 'av': '18.1.0', 'ctranslate2': '4.8.2', 'huggingface_hub': '2.2.0'}
+VERSIONS = {'faster-whisper': '1.2.1', 'av': '18.1.1', 'ctranslate2': '4.8.2', 'huggingface_hub': '2.2.0'}
 
 def main():
     p = argparse.ArgumentParser()
@@ -25,6 +25,7 @@ def main():
     p.add_argument('--source-key')
     p.add_argument('--language', default='')
     p.add_argument('--verify', action='store_true')
+    p.add_argument('--languages', action='store_true')
     args = p.parse_args()
     if sys.version_info[:3] != (3, 14, 7): raise ValueError('version')
     for name, expected in VERSIONS.items():
@@ -38,6 +39,13 @@ def main():
             if hashlib.file_digest(f, 'sha256').hexdigest() != digest: raise ValueError('model identity')
     if args.verify:
         print(json.dumps({'verified': True})); return
+    if args.languages:
+        # The loaded model's own list, never a list kept by this application.
+        os.environ['HF_HUB_OFFLINE'] = '1'
+        os.environ['TRANSFORMERS_OFFLINE'] = '1'
+        from faster_whisper import WhisperModel
+        model = WhisperModel(str(root), device='cpu', compute_type='int8', local_files_only=True, cpu_threads=4, num_workers=1)
+        print(json.dumps({'languages': sorted(model.supported_languages)})); return
     path = Path(args.audio)
     if path.is_symlink() or not path.is_absolute() or not path.is_file(): raise ValueError('audio path')
     with wave.open(str(path), 'rb') as f:

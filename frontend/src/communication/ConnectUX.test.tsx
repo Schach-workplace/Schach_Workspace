@@ -25,7 +25,10 @@ vi.mock('../store', () => ({
   }),
 }));
 vi.mock('./store', () => ({ useCommunication: () => fixture.chat }));
-vi.mock('./Calls', () => ({ default: () => null }));
+vi.mock('./Calls', () => ({ default: ({ children }: { children: () => unknown }) => children() }));
+vi.mock('./readiness', () => ({
+  useCommunicationReadiness: () => ({ readiness: null, recheck: async () => null }),
+}));
 vi.mock('./MediaComposer', () => ({ default: () => null }));
 vi.mock('./ConversationSettings', () => ({ default: () => null }));
 const message = {
@@ -66,12 +69,15 @@ afterEach(() => {
 });
 describe('Connect everyday flows', () => {
   it('shows the newest messages when reopening a conversation with an old saved scroll position', () => {
-    writeHistoryPosition({
-      serverOrigin: window.location.origin,
-      companyId: 'company',
-      userId: 'me',
-      conversationId: 'chat',
-    }, { anchorId: 'msg', offset: -20, atBottom: false });
+    writeHistoryPosition(
+      {
+        serverOrigin: window.location.origin,
+        companyId: 'company',
+        userId: 'me',
+        conversationId: 'chat',
+      },
+      { anchorId: 'msg', offset: -20, atBottom: false },
+    );
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
     const { rerender, container } = render(<Connect />);
     const conversation = { id: 'chat', title: 'Site', kind: 'group' };
@@ -84,6 +90,19 @@ describe('Connect everyday flows', () => {
     rerender(<Connect />);
     expect(container.querySelector('.connect-history')?.scrollTop).toBe(1000);
     expect(screen.getByText('Latest site update')).toBeTruthy();
+  });
+  it('shows an attachment whose stored bytes are missing as unavailable instead of a download link', () => {
+    const conversation = { id: 'chat', title: 'Site', kind: 'group' };
+    fixture.chat = {
+      ...fixture.chat,
+      selected: conversation.id,
+      conversation,
+      conversations: [conversation],
+      messages: [{ ...message, body: '', mediaIds: ['lost'], unavailableMediaIds: ['lost'] }],
+    };
+    render(<Connect />);
+    expect(screen.getByLabelText('Attachment unavailable on the server').textContent).toContain('File unavailable');
+    expect(screen.queryByText('Download attachment')).toBeNull();
   });
   it('names a private peer outside the People projection in the list, header, and incoming message', () => {
     const conversation = {
@@ -103,7 +122,9 @@ describe('Connect everyday flows', () => {
     render(<Connect />);
     expect(screen.getByRole('button', { name: /^Mira Sen/ })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Mira Sen' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'More actions for message from Mira Sen' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'More actions for message from Mira Sen' }),
+    ).toBeTruthy();
   });
   it('opens a person’s existing DM without asking for a conversation name', async () => {
     fixture.chat.command.mockImplementation(async (path: string) =>

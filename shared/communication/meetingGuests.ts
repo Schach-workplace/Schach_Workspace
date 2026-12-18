@@ -1,0 +1,362 @@
+// T037: meeting links and guest isolation, shared by web and mobile.
+//
+// The server is the authority. A guest link is an opaque invite to ONE
+// meeting occurrence; the join URL carries it in the fragment
+// (`/#/meet?invite=cmg_…`), which browsers never send to a server, and the
+// web guest page removes it from the address bar as soon as it reads it.
+// Redeeming it gives the browser a guest cookie that only the
+// /api/meeting-guest surfaces accept; every other API refuses it. A redeemed
+// guest waits in the lobby until the organizer admits it, and only then may
+// it ask for a call grant.
+
+import { breakoutErrorText, parseGuestBreakout, type BreakoutPlace, type GuestBreakout } from "./breakouts";
+import { parseGuestModeration, type GuestModeration } from "./meetingModeration";
+
+export type GuestState = "waiting" | "admitted" | "removed" | "left" | "ended";
+export type GuestLinkState = "active" | "revoked" | "expired" | "used_up";
+
+export const GUEST_INVITE_PREFIX = "cmg_";
+export const MAX_GUEST_LINK_USES = 50;
+export const MAX_GUEST_LINK_LABEL = 80;
+export const MAX_GUEST_DISPLAY_NAME = 60;
+export const GUEST_LOBBY_POLL_MS = 3000;
+/** Expiry choices for a new link, in minutes; null means "until the meeting ends". */
+export const GUEST_LINK_EXPIRY_CHOICES: readonly (number | null)[] = [null, 60, 24 * 60, 7 * 24 * 60];
+
+const INVITE = /^cmg_[0-9a-f]{64}$/;
+
+/** A guest link as its organizer sees it (never with its token). */
+export interface GuestLink {
+  id: string;
+  occurrenceId: string;
+  label: string;
+  state: GuestLinkState;
+  maxUses: number;
+  useCount: number;
+  expiresAt: string;
+  revokedAt?: string;
+  createdAt: string;
+}
+
+/** A link just issued: the token and URL exist only in this response. */
+export interface IssuedGuestLink {
+  link: GuestLink;
+  token: string;
+  url: string;
+}
+
+/** A guest as members see it: a display name, always labelled as a guest. */
+export interface MeetingGuest {
+  id: string;
+  occurrenceId: string;
+  displayName: string;
+  guest: true;
+  state: GuestState;
+  endReason?: string;
+  version: number;
+  createdAt: string;
+}
+
+/** The guest's own view of its meeting: nothing beyond what it needs. */
+export interface GuestSession {
+  guest: { id: string; displayName: string; state: GuestState; version: number };
+  meeting: {
+    title: string;
+    organizerName: string;
+    companyName: string;
+    timeZone: string;
+    localStart: string;
+    startAt: string;
+    endAt: string;
+    callActive: boolean;
+    callKind?: "audio" | "video";
+  };
+  pollAfterMs: number;
+  /** T039: the guest's own moderation state (absent from older servers). */
+  moderation?: GuestModeration;
+  /** T042: where an admitted guest is (absent from older servers). */
+  breakout?: GuestBreakout;
+}
+
+export interface GuestCallConnection {
+  token: string;
+  url: string;
+  expiresAt: string;
+  call: { id: string; kind: "audio" | "video"; state: string; version: number };
+  /** T042: the place this connection is for. */
+  place?: BreakoutPlace | null;
+  /** T039: what the token may publish (absent from older servers). */
+  publishSources?: string[];
+}
+
+const enc = encodeURIComponent;
+/** Member (organizer and room reader) routes. */
+export const guestLinkPaths = {
+  links: (company: string, meeting: string, occurrence?: string) =>
+    `/companies/${enc(company)}/meetings/${enc(meeting)}/guest-links` +
+    (occurrence ? `?occurrenceId=${enc(occurrence)}` : ""),
+  revoke: (company: string, meeting: string, link: string) =>
+    `/companies/${enc(company)}/meetings/${enc(meeting)}/guest-links/${enc(link)}/revoke`,
+  guests: (company: string, meeting: string, occurrence: string) =>
+    `/companies/${enc(company)}/meetings/${enc(meeting)}/guests?occurrenceId=${enc(occurrence)}`,
+  admit: (company: string, meeting: string, guest: string) =>
+    `/companies/${enc(company)}/meetings/${enc(meeting)}/guests/${enc(guest)}/admit`,
+  remove: (company: string, meeting: string, guest: string) =>
+    `/companies/${enc(company)}/meetings/${enc(meeting)}/guests/${enc(guest)}/remove`,
+};
+
+/** Guest routes (relative to /api). Nothing in them names a company or meeting. */
+export const guestPaths = {
+  redeem: "/meeting-guest/redeem",
+  session: "/meeting-guest/session",
+  callToken: "/meeting-guest/call/token",
+  leave: "/meeting-guest/leave",
+};
+
+/** The issue request body for a new link. */
+export function guestLinkRequest(input: {
+  occurrenceId: string;
+  maxUses: number;
+  expiresInMinutes: number | null;
+  label: string;
+}): Record<string, unknown> {
+  const body: Record<string, unknown> = { occurrenceId: input.occurrenceId, maxUses: input.maxUses };
+  if (input.expiresInMinutes !== null) body.expiresInMinutes = input.expiresInMinutes;
+  const label = input.label.trim();
+  if (label) body.label = label;
+  return body;
+}
+
+export function guestLinkProblem(maxUses: number, label: string): string {
+  if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > MAX_GUEST_LINK_USES)
+    return `A link can be used 1 to ${MAX_GUEST_LINK_USES} times.`;
+  if ([...label.trim()].length > MAX_GUEST_LINK_LABEL) return `Keep the label under ${MAX_GUEST_LINK_LABEL} characters.`;
+  return "";
+}
+
+// Control (Cc) and format (Cf) characters, bidi overrides included, as the server refuses them.
+const CONTROL = /[\p{Cc}\p{Cf}]/u;
+
+/** Mirrors the server's display name rule; "" when the name is acceptable. */
+export function guestNameProblem(name: string): string {
+  const v = name.trim();
+  if (!v) return "Enter the name others will see.";
+  if ([...v].length > MAX_GUEST_DISPLAY_NAME) return `Use at most ${MAX_GUEST_DISPLAY_NAME} characters.`;
+  if (CONTROL.test(v)) return "Use letters, numbers and punctuation only.";
+  return "";
+}
+
+/** The invite in a join URL fragment, or "" (malformed invites are ignored). */
+export function guestInviteFromHash(hash: string): string {
+  const [view, query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
+  if (view !== "meet") return "";
+  const invite = new URLSearchParams(query).get("invite") ?? "";
+  return INVITE.test(invite) ? invite : "";
+}
+
+/** The guest page: the join link, or the lobby after the invite was consumed. */
+export function isGuestMeetingHash(hash: string): boolean {
+  return hash.replace(/^#\/?/, "").split("?")[0] === "meet";
+}
+
+/** How a participant is shown to everyone: guests always carry the label. */
+export function guestDisplayLabel(displayName: string): string {
+  return `${displayName} (guest)`;
+}
+
+/** A call participant is a meeting guest (its provider identity says so). */
+export function isGuestIdentity(identity: string | undefined): boolean {
+  return typeof identity === "string" && identity.startsWith("guest.");
+}
+
+export function guestStateLabel(g: Pick<MeetingGuest, "state" | "endReason">): string {
+  switch (g.state) {
+    case "waiting":
+      return "Waiting in the lobby";
+    case "admitted":
+      return "Admitted";
+    case "left":
+      return "Left";
+    case "removed":
+      return g.endReason === "denied" ? "Turned away" : g.endReason === "link_revoked" ? "Link revoked" : "Removed";
+    default:
+      return "Access ended";
+  }
+}
+
+export function guestLinkStateLabel(state: GuestLinkState): string {
+  return { active: "Active", revoked: "Revoked", expired: "Expired", used_up: "Used up" }[state];
+}
+
+/** Explains a guest-surface refusal in plain words. */
+export function guestErrorText(code: string | undefined, fallback: string): string {
+  switch (code) {
+    case "invite_unavailable":
+      return "This link may have expired, been revoked, or reached its use limit. Ask the organizer for a new link if the meeting is still open.";
+    case "meeting_not_open":
+      return "This meeting opens 15 minutes before it starts. Use your link again then.";
+    case "lobby_full":
+      return "This meeting has no room for more guests.";
+    case "too_many_attempts":
+      return "Too many attempts. Try again in 15 minutes.";
+    case "guest_session_ended":
+    case "guest_unauthenticated":
+      return "Your access to this meeting has ended.";
+    case "guest_not_admitted":
+      return "Wait until the organizer lets you in.";
+    case "meeting_not_started":
+      return "The organizer has not started the meeting yet.";
+    case "meeting_host_absent":
+      return "Nobody from the meeting is in the call right now. Wait here and try again.";
+    case "guest_links_unconfigured":
+      return "Guest links need the server's public address. Ask your administrator.";
+    case "call_provider_unavailable":
+      return "The call service is not answering. Try again in a moment.";
+    case "calls_unconfigured":
+      return "Calling is not available on this server.";
+    case "too_many_guest_links":
+      return "This meeting already has 20 open guest links. Revoke one first.";
+    case "guest_link_revoked":
+      return "This link was already revoked.";
+    case "guests_off":
+      return "Guests are switched off for this company.";
+    case "guest_not_waiting":
+      return "This guest is no longer waiting.";
+    case "guest_not_active":
+      return "This guest already left or was removed.";
+    default:
+      return code?.startsWith("breakout") ? breakoutErrorText(code, fallback) : fallback;
+  }
+}
+
+// --- Parsing (defensive: unknown or malformed rows are dropped) -------------
+
+const str = (v: unknown, max = 200): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
+const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : 0);
+const GUEST_STATES: readonly string[] = ["waiting", "admitted", "removed", "left", "ended"];
+const LINK_STATES: readonly string[] = ["active", "revoked", "expired", "used_up"];
+
+export function parseGuestLink(raw: unknown): GuestLink | null {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  if (!str(v.id, 80) || !str(v.occurrenceId, 80) || !LINK_STATES.includes(v.state as string) || !str(v.expiresAt, 40)) return null;
+  const link: GuestLink = {
+    id: v.id,
+    occurrenceId: v.occurrenceId,
+    label: typeof v.label === "string" ? v.label.slice(0, MAX_GUEST_LINK_LABEL) : "",
+    state: v.state as GuestLinkState,
+    maxUses: int(v.maxUses),
+    useCount: int(v.useCount),
+    expiresAt: v.expiresAt,
+    createdAt: str(v.createdAt, 40) ? v.createdAt : "",
+  };
+  if (str(v.revokedAt, 40)) link.revokedAt = v.revokedAt;
+  return link;
+}
+
+export function parseIssuedGuestLink(raw: unknown): IssuedGuestLink | null {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const link = parseGuestLink(v.link);
+  if (!link || typeof v.token !== "string" || !INVITE.test(v.token) || !str(v.url, 2000)) return null;
+  return { link, token: v.token, url: v.url };
+}
+
+export function parseGuestLinks(raw: unknown): GuestLink[] {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return (Array.isArray(v.links) ? v.links : []).map(parseGuestLink).filter((l): l is GuestLink => l !== null);
+}
+
+export function parseMeetingGuest(raw: unknown): MeetingGuest | null {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  // A row the server did not mark as a guest is never shown as one.
+  if (v.guest !== true || !str(v.id, 80) || !str(v.displayName, 400) || !GUEST_STATES.includes(v.state as string)) return null;
+  const g: MeetingGuest = {
+    id: v.id,
+    occurrenceId: str(v.occurrenceId, 80) ? v.occurrenceId : "",
+    displayName: v.displayName,
+    guest: true,
+    state: v.state as GuestState,
+    version: int(v.version),
+    createdAt: str(v.createdAt, 40) ? v.createdAt : "",
+  };
+  if (str(v.endReason, 40)) g.endReason = v.endReason;
+  return g;
+}
+
+export function parseMeetingGuests(raw: unknown): MeetingGuest[] {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return (Array.isArray(v.guests) ? v.guests : []).map(parseMeetingGuest).filter((g): g is MeetingGuest => g !== null);
+}
+
+export function parseGuestSession(raw: unknown): GuestSession | null {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const g = (v.guest && typeof v.guest === "object" ? v.guest : {}) as Record<string, unknown>;
+  const m = (v.meeting && typeof v.meeting === "object" ? v.meeting : {}) as Record<string, unknown>;
+  if (!str(g.id, 80) || !str(g.displayName, 400) || !GUEST_STATES.includes(g.state as string)) return null;
+  if (!str(m.title) || !str(m.startAt, 40) || !str(m.endAt, 40)) return null;
+  const poll = int(v.pollAfterMs);
+  return {
+    guest: { id: g.id, displayName: g.displayName, state: g.state as GuestState, version: int(g.version) },
+    meeting: {
+      title: m.title,
+      organizerName: typeof m.organizerName === "string" ? m.organizerName : "",
+      companyName: typeof m.companyName === "string" ? m.companyName : "",
+      timeZone: str(m.timeZone, 64) ? m.timeZone : "UTC",
+      localStart: typeof m.localStart === "string" ? m.localStart : "",
+      startAt: m.startAt,
+      endAt: m.endAt,
+      callActive: m.callActive === true,
+      ...(m.callKind === "audio" || m.callKind === "video" ? { callKind: m.callKind } : {}),
+    },
+    pollAfterMs: poll >= 1000 && poll <= 60000 ? poll : GUEST_LOBBY_POLL_MS,
+    ...(v.moderation && typeof v.moderation === "object" ? { moderation: parseGuestModeration(v.moderation) } : {}),
+    ...(v.breakout && typeof v.breakout === "object" ? { breakout: parseGuestBreakout(v.breakout) } : {}),
+  };
+}
+
+// --- Guest requests ------------------------------------------------------------
+//
+// Guest requests never go through the member API client: a refusal of a
+// guest credential must not look like the member's own session ending.
+
+export class GuestRequestError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public code: string,
+  ) {
+    super(message);
+    this.name = "GuestRequestError";
+  }
+}
+
+export async function guestRequest<T>(
+  fetchImpl: typeof fetch,
+  apiBase: string,
+  path: string,
+  options: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${apiBase.replace(/\/$/, "")}/api${path}`, {
+      method: options.method ?? "GET",
+      credentials: "include",
+      headers: options.body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+  } catch {
+    throw new GuestRequestError("Cannot reach the server. Check the connection and retry.", 0, "network");
+  }
+  if (!response.ok) {
+    let code = "request_failed";
+    let message = `Request failed (${response.status}).`;
+    try {
+      const body = (await response.json()) as { error?: { code?: string; message?: string } };
+      code = body.error?.code || code;
+      message = body.error?.message || message;
+    } catch {
+      /* non-JSON proxy error */
+    }
+    throw new GuestRequestError(guestErrorText(code, message), response.status, code);
+  }
+  return (await response.json()) as T;
+}

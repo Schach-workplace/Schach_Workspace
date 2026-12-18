@@ -23,6 +23,9 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { useWorkspace } from '../store';
+import { CompanyCallRecordings } from '../communication/CallRecordings';
+import { MeetingJoinDialog } from '../communication/MeetingJoinDialog';
+import type { MeetingOccurrence } from '../../../shared/communication/meetings';
 import type { Task } from '../types';
 import {
   addDays,
@@ -40,6 +43,13 @@ import {
   today,
 } from '../components/UI';
 import { TaskTable } from './Tasks';
+import {
+  MeetingAgenda,
+  ScheduleMeetingDialog,
+  meetingsByDay,
+  useMeetingCalendar,
+  viewerTimeZone,
+} from '../communication/MeetingScheduler';
 import '../styles/calendar.css';
 
 function weekStart(date: string) {
@@ -60,7 +70,7 @@ function calendarTaskDate(t: CalendarTask, zone: string) {
   return t.dueDate;
 }
 export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
-  const { data: workspace, mode } = useWorkspace();
+  const { data: workspace, mode, companyId, session } = useWorkspace();
   const data = workspace!;
   const date = today(data.company.timezone);
   const [anchor, setAnchor] = useExecutionInput('$calendar', 'anchor', date);
@@ -87,6 +97,13 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
     { keepVisibleDuringRefresh: true },
   );
   const demo = mode === 'demo';
+  // T036: meetings in the viewer's own zone (an attendee abroad sees local times).
+  const meetingZone = viewerTimeZone(data.company.timezone);
+  const userId = session?.user.id ?? '';
+  const meetings = useMeetingCalendar(companyId ?? '', first, days[days.length - 1], meetingZone, !demo && !!companyId, userId);
+  const meetingDays = meetingsByDay(meetings.calendar, meetingZone);
+  const [scheduling, setScheduling] = useState(false);
+  const [instantMeeting, setInstantMeeting] = useState<MeetingOccurrence | null>(null);
   const complete = demo || (agenda.ready && agenda.data?.complete === true);
   const tasks: CalendarTask[] = demo
     ? data.tasks.filter(
@@ -102,7 +119,9 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
   const taskDate = (task: CalendarTask) =>
     demo ? calendarTaskDate(task, calendarZone) : task.dueDate;
   const selectedTasks = tasks.filter((t) => taskDate(t) === selected);
+  const selectedMeetings = meetingDays.get(selected) ?? [];
   const visibleTaskCount = view === 'week' ? 8 : 2;
+  const visibleMeetingCount = view === 'week' ? 8 : 4;
   function showAgenda(day: string) {
     flushSync(() => setSelected(day));
     agendaHeading.current?.focus({ preventScroll: true });
@@ -213,6 +232,19 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
           Open work only
         </Label>
         <span className="timezone-note">Deadlines in {calendarZone}</span>
+        {!demo && (
+          <>
+            <span className="timezone-note">Meetings in {meetingZone}</span>
+            <Button
+              variant="secondary"
+              size="workspace"
+              className="button button-secondary"
+              onClick={() => setScheduling(true)}
+            >
+              Schedule meeting
+            </Button>
+          </>
+        )}
         <CalendarExportButton
           path={'/planning/calendar?' + calendarQuery}
           from={first}
@@ -238,6 +270,15 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
         <div className="calendar-days">
           {days.map((day) => {
             const work = tasks.filter((t) => taskDate(t) === day);
+            const appointments = meetingDays.get(day) ?? [];
+            const moreMeetings = Math.max(0, appointments.length - visibleMeetingCount);
+            const moreTasks = Math.max(0, work.length - visibleTaskCount);
+            const itemCount = appointments.length + work.length;
+            const dayLabel = [
+              dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' }),
+              complete ? `${work.length} tasks` : 'checking current calendar',
+              appointments.length > 0 && `${appointments.length} ${appointments.length === 1 ? 'meeting' : 'meetings'}`,
+            ].filter(Boolean).join(', ');
             return (
               <div
                 className={cx(
@@ -250,14 +291,26 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
               >
                 <Button
                   className="calendar-day-number"
-                  aria-label={`${dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' })}, ${complete ? work.length + ' tasks' : 'checking current calendar'}`}
+                  aria-label={dayLabel}
                   aria-controls="calendar-day-agenda"
                   onClick={() => showAgenda(day)}
                 >
                   {Number(day.slice(-2))}
-                  {work.length > 0 && <span className="mobile-task-count">{work.length}</span>}
+                  {itemCount > 0 && <span className="mobile-task-count" aria-hidden="true">{itemCount}</span>}
                 </Button>
                 <div className="calendar-day-tasks">
+                  {appointments.slice(0, visibleMeetingCount).map((o) => (
+                    <Button
+                      className={cx('calendar-task', 'calendar-meeting', o.state === 'cancelled' && 'cancelled')}
+                      key={o.id}
+                      aria-controls="calendar-day-agenda"
+                      onClick={() => showAgenda(day)}
+                      title={o.title}
+                    >
+                      <span />
+                      {(o.viewerLocalStart ?? '').slice(11)} {o.title}
+                    </Button>
+                  ))}
                   {work.slice(0, visibleTaskCount).map((t) => (
                     <Button
                       className={cx(
@@ -273,13 +326,13 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
                       {t.title}
                     </Button>
                   ))}
-                  {work.length > visibleTaskCount && (
+                  {moreTasks + moreMeetings > 0 && (
                     <Button
                       className="calendar-more"
                       aria-controls="calendar-day-agenda"
                       onClick={() => showAgenda(day)}
                     >
-                      +{work.length - visibleTaskCount} more
+                      +{moreTasks + moreMeetings} more{!moreTasks && ` ${moreMeetings === 1 ? 'meeting' : 'meetings'}`}
                     </Button>
                   )}
                 </div>
@@ -294,6 +347,8 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
             {dateLabel(selected, { weekday: 'long', day: 'numeric', month: 'long' })}
           </h2>
           <p>
+            {selectedMeetings.length > 0 &&
+              `${selectedMeetings.length} ${selectedMeetings.length === 1 ? 'meeting' : 'meetings'} · `}
             {complete
               ? `${selectedTasks.length} deadlines on this day`
               : 'Current day count unavailable while the complete range is checked.'}
@@ -301,6 +356,49 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
         </div>
         <CalendarDays size={18} />
       </div>
+      {!demo && (
+        <Card as="section" className="panel calendar-meetings" aria-labelledby="calendar-meetings-heading">
+          <h3 id="calendar-meetings-heading" className="calendar-meetings-heading">Meetings</h3>
+          {meetings.error && (
+            <p className="notice" role="status">
+              {meetings.error}
+            </p>
+          )}
+          {meetings.calendar && (
+            <MeetingAgenda
+              company={companyId ?? ''}
+              zone={meetingZone}
+              occurrences={selectedMeetings}
+              names={(id) => personName(data, id)}
+              onChanged={() => void meetings.reload()}
+              userId={userId}
+            />
+          )}
+        </Card>
+      )}
+      {!demo && !!companyId && ['founder', 'ceo', 'admin'].includes(workspace?.me?.role ?? '') && (
+        <CompanyCallRecordings company={companyId} people={data.people} />
+      )}
+      {!demo && scheduling && (
+        <ScheduleMeetingDialog
+          company={companyId ?? ''}
+          userId={userId}
+          zone={meetingZone}
+          date={selected}
+          onClose={() => setScheduling(false)}
+          onScheduled={(meeting) => {
+            void meetings.reload();
+            if (meeting.kind === 'instant' && meeting.occurrences[0]) {
+              setInstantMeeting({ ...meeting.occurrences[0], title: meeting.title });
+            }
+          }}
+        />
+      )}
+      {!demo && instantMeeting && (
+        <MeetingJoinDialog company={companyId ?? ''} userId={userId} meetingId={instantMeeting.meetingId}
+          occurrenceId={instantMeeting.id} conversationId={instantMeeting.conversationId}
+          title={instantMeeting.title ?? 'Meeting'} onClose={() => setInstantMeeting(null)} />
+      )}
       <Card className="panel">
         {complete && <TaskTable tasks={selectedTasks} data={data} onTask={onTask} compact />}
         {!complete && agenda.error && (

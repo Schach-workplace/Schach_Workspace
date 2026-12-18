@@ -1,0 +1,114 @@
+{
+  "started": "2026-12-16T19:32:02.473133275Z",
+  "finished": "2026-12-16T19:32:50.25314547Z",
+  "environmentClass": "local-smoke",
+  "tier": "smoke",
+  "targetHost": "c2t053-app:8080",
+  "runId": "f5908954",
+  "harnessGo": "go1.26.12",
+  "harnessCPUs": 22,
+  "overall": "pass",
+  "scenarios": [
+    {
+      "name": "search",
+      "status": "pass",
+      "config": {
+        "declaredCorpusMessages": 0,
+        "seedMessages": 50,
+        "workers": 6
+      },
+      "durationSec": 27.636363608,
+      "metrics": {
+        "search": {
+          "count": 992,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 31.69,
+          "meanMs": 119.78,
+          "p50Ms": 113.4,
+          "p95Ms": 200.63,
+          "p99Ms": 278.58,
+          "maxMs": 533.51
+        }
+      },
+      "slos": [
+        {
+          "name": "Search",
+          "metric": "search",
+          "p95MaxMs": 750,
+          "maxErrorRate": 0,
+          "source": "04_DELIVERY_AND_GATES.md",
+          "condition": "representative 1M synthetic messages",
+          "measuredP95Ms": 200.63,
+          "measuredP99Ms": 278.58,
+          "measuredErrorRate": 0,
+          "samples": 992,
+          "met": true,
+          "informational": true,
+          "informationalReason": "corpus is below the 1M messages the target is defined at"
+        }
+      ],
+      "counters": {
+        "queries_with_results": 992
+      },
+      "notes": [
+        "corpus is 0 messages, not the 1M the target is defined at: the search SLO is informational here (set LOADTEST_CORPUS_MESSAGES after loading a 1M corpus).",
+        "Closed loop: workers send the next query when the last returns, so offered load adapts to server speed."
+      ]
+    },
+    {
+      "name": "upload",
+      "status": "pass",
+      "config": {
+        "uploadMiB": 2,
+        "workers": 6
+      },
+      "durationSec": 20.120989469,
+      "metrics": {
+        "upload_complete": {
+          "count": 0,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 0,
+          "meanMs": 0,
+          "p50Ms": 0,
+          "p95Ms": 0,
+          "p99Ms": 0,
+          "maxMs": 0
+        },
+        "upload_part": {
+          "count": 124,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 264.28,
+          "meanMs": 557.17,
+          "p50Ms": 526.1,
+          "p95Ms": 871.46,
+          "p99Ms": 1252.06,
+          "maxMs": 1377.24
+        },
+        "upload_reserve": {
+          "count": 130,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 29.1,
+          "meanMs": 159.43,
+          "p50Ms": 146.27,
+          "p95Ms": 266.74,
+          "p99Ms": 428.99,
+          "maxMs": 608.09
+        }
+      },
+      "counters": {
+        "bytes_uploaded": 260046848,
+        "complete_blocked_scanner_unconfigured": 124,
+        "throughput_kib_per_s": 12621
+      },
+      "notes": [
+        "Closed loop: workers upload back to back, so offered load adapts to server speed.",
+        "The plan sets no numeric upload target: these figures are a baseline only. Throughput is bytes accepted by part PUTs over scenario wall time.",
+        "complete step blocked: no ClamAV scanner is configured on this server (CLAMAV_ADDRESS), so media stays quarantined. Reserve and part PUT were measured; complete and the scan were not (Pending lab)."
+      ]
+    }
+  ]
+}

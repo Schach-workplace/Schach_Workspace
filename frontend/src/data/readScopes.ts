@@ -1,5 +1,13 @@
 import { request } from './api';
 import { readDetailEvidence } from '../../../shared/readDetailEvidence';
+import {
+  ATTENTION_EVENT_KINDS,
+  FINANCE_EVENT_KINDS,
+  FULL_RESYNC_EVENT_KINDS,
+  WORK_EVENT_KINDS,
+  requiresSafeResync,
+  type CommunicationEventKind,
+} from '../../../shared/communication/events';
 export async function readPages<T>(
   path: string,
   key: string,
@@ -49,26 +57,21 @@ export function affectedScopes(path: string): string[] {
   if (parts[0] === 'notifications') return ['bootstrap'];
   return ['execution', 'attention', 'bootstrap', 'tasks', 'finance', 'reports', 'details'];
 }
+const ALL_WORK_SCOPES = ['execution', 'attention', 'bootstrap', 'tasks', 'finance', 'reports', 'details'];
 export function eventScopes(kind: string): string[] {
+  // Attention changes and request publication touch every derived view; an
+  // unrecognised kind (newer server) resynchronises conservatively.
   if (
-    [
-      'record_created',
-      'record_revised',
-      'record_response',
-      'message_edited',
-      'message_removed',
-      'request_published',
-      'policy_changed',
-      'membership_changed',
-      'refetch_required',
-    ].includes(kind)
+    ATTENTION_EVENT_KINDS.includes(kind as CommunicationEventKind) ||
+    FULL_RESYNC_EVENT_KINDS.includes(kind) ||
+    kind === 'request_published' ||
+    requiresSafeResync(kind)
   )
-    return ['execution', 'attention', 'bootstrap', 'tasks', 'finance', 'reports', 'details'];
-  if (['work_linked', 'work_actions_declared', 'request_published'].includes(kind))
+    return [...ALL_WORK_SCOPES];
+  if (WORK_EVENT_KINDS.includes(kind as CommunicationEventKind))
     return ['execution', 'attention', 'bootstrap', 'tasks', 'reports', 'task-details'];
-  if (kind === 'expense_linked') return ['attention', 'bootstrap', 'finance', 'expense-details'];
-  if (['policy_changed', 'membership_changed', 'refetch_required'].includes(kind))
-    return ['execution', 'attention', 'bootstrap', 'tasks', 'finance', 'reports', 'details'];
+  if (FINANCE_EVENT_KINDS.includes(kind as CommunicationEventKind))
+    return ['attention', 'bootstrap', 'finance', 'expense-details'];
   return [];
 }
 export async function readDetail<T>(

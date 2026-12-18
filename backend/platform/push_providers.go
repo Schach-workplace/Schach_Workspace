@@ -100,6 +100,10 @@ func nativePushData(hint PushHint) (map[string]string, string) {
 	if hint.CallID != "" {
 		return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID, "callId": hint.CallID}, hint.CallID
 	}
+	if hint.alertKind == "meeting_reminder" || hint.alertKind == "meeting_lobby" {
+		// T036: a reminder collapses only with itself, never with the room.
+		return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID}, hint.EventID
+	}
 	return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID}, hint.ConversationID
 }
 
@@ -109,8 +113,16 @@ func nativePushTitle(hint PushHint) string {
 	switch hint.alertKind {
 	case "message_created":
 		return "New chat message"
+	case "message_automated":
+		return "New automated chat message"
 	case "message_mention":
 		return "Mentioned in chat"
+	case "meeting_reminder":
+		return "Meeting reminder"
+	case "meeting_lobby":
+		return "Someone is waiting in your meeting lobby"
+	case "thread_reply":
+		return "New reply in a thread you follow"
 	case "call_missed":
 		return "Missed Workspace call"
 	case "incoming_audio_call":
@@ -151,6 +163,11 @@ func nativePushTitle(hint PushHint) string {
 }
 
 func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevice, hint PushHint) error {
+	// T030: a ring-stop hint exists only as a native data message; it never
+	// becomes a visible alert on any other device.
+	if hint.callCancel != "" && !nativeCallDevice(device) {
+		return ErrPushExpired
+	}
 	data, collapse := nativePushData(hint)
 	alert := map[string]string{"title": nativePushTitle(hint), "body": "Open Workspace for details."}
 	var target, bearer string
@@ -160,7 +177,7 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 	channel := "schach-updates"
 	if hint.CallID != "" {
 		if time.Now().After(hint.callExpires) {
-			return nil
+			return ErrPushExpired
 		}
 		expiration = hint.callExpires
 		channel = "schach-incoming-calls"
@@ -177,12 +194,20 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 		}
 		bearer = token.AccessToken
 		target = "https://fcm.googleapis.com/v1/projects/" + p.FCMProject + "/messages:send"
-		android := map[string]any{"collapse_key": collapse, "ttl": "60s", "notification": map[string]string{"channel_id": channel}}
+		notification := map[string]any{"channel_id": channel}
+		if hint.Badge != nil {
+			notification["notification_count"] = *hint.Badge
+		}
+		android := map[string]any{"collapse_key": collapse, "ttl": "60s", "notification": notification}
 		if hint.CallID != "" {
 			android["priority"] = "HIGH"
 			android["ttl"] = fmt.Sprintf("%ds", max(0, int(time.Until(expiration).Seconds())))
 		}
 		payload = map[string]any{"message": map[string]any{"token": device.PushToken, "notification": alert, "data": data, "android": android}}
+		// T030: a build with the native call bridge gets a data message only.
+		if message := nativeCallFCMMessage(device, hint, expiration); message != nil {
+			payload = map[string]any{"message": message}
+		}
 	case "apns":
 		if p.APNSKey == nil {
 			return errors.New("APNs delivery is not configured")
@@ -207,7 +232,12 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 			host = "https://api.sandbox.push.apple.com"
 		}
 		target = host + "/3/device/" + device.PushToken
+		// T026.03: the app icon badge is a count only; 0 clears it. Without a
+		// known count (attention hints) the icon is left unchanged.
 		aps := map[string]any{"alert": alert}
+		if hint.Badge != nil {
+			aps["badge"] = *hint.Badge
+		}
 		if hint.CallID != "" {
 			aps["sound"] = "default"
 		}

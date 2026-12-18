@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import FinanceDraftForm from "./FinanceDraftForm";
+import type { NativeExpense } from "./Workspace";
 const s = vi.hoisted(() => ({ w: {} as any, request: vi.fn() }));
 vi.mock("./ExecutionControls", () => ({ NativeProjectChoice: () => null }));
 vi.mock("./DeadlinePicker", () => ({
@@ -100,4 +101,44 @@ it("submits human decimal amount as a keyed exact draft and keeps frozen unknown
   expect(s.request.mock.calls[1][2]).toEqual(first);
   await act(async () => root.unmount());
   c.remove();
+});
+it("prefills corrections and sends only the existing versioned expense patch contract", async () => {
+  s.request.mockReset().mockResolvedValue({ id: "rejected" });
+  s.w = {
+    company: "c",
+    foreground: true,
+    session: { user: { id: "u" } },
+    work: {
+      company: { currency: "INR" },
+      me: { id: "u", role: "member", departmentId: "d" },
+      departments: [{ id: "d", name: "Finance" }],
+      expenseCategories: [{ id: "cat", name: "Materials", active: true }],
+    },
+    refresh: vi.fn(),
+  };
+  const expense: NativeExpense = {
+    id: "rejected", version: 7, title: "Materials", description: "", status: "rejected",
+    amountMinor: 931, currency: "INR", createdBy: "u", departmentId: "d", categoryId: "cat",
+    vendor: "Fictional vendor", invoiceNumber: "", expenseDate: "2026-10-10", receiptExceptionReason: "", receipts: [],
+  };
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  try {
+    await act(async () =>
+      root.render(<FinanceDraftForm expense={expense} onClose={() => {}} onCreated={() => {}} />),
+    );
+    expect(node.querySelector<HTMLInputElement>('[aria-label="Amount (INR)"]')?.value).toBe("9.31");
+    await act(async () => {
+      const vendor = node.querySelector<HTMLInputElement>('[aria-label="Vendor"]')!;
+      vendor.value = "Updated fictional vendor";
+      vendor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => [...node.querySelectorAll("button")].find((b) => b.textContent === "Save corrections")!.click());
+    expect(s.request).toHaveBeenCalledWith("/companies/c/expenses/rejected", "PATCH", expect.objectContaining({
+      version: 7, amountMinor: 931, vendor: "Updated fictional vendor",
+    }));
+    expect(s.request.mock.calls[0][2]).not.toHaveProperty("retryKey");
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

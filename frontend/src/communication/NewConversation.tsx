@@ -1,26 +1,63 @@
 import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { useEffect, useRef, useState } from 'react';
-import { MessageCircle, Users, Hash, Search, Check } from 'lucide-react';
-import { Avatar, Modal } from '../components/UI';
+import { useEffect, useId, useRef, useState } from 'react';
+import { MessageCircle, Users, Hash } from 'lucide-react';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
+import { ConnectCreateActions, ConnectModal, ConnectPeoplePicker, toggleConnectMember } from './ConnectModal';
 import type { WorkspaceData } from '../types';
+import {
+  CHANNEL_TYPE_HINTS,
+  CHANNEL_TYPE_LABELS,
+  EMPTY_NAV,
+  channelTypeRequest,
+  compareCategories,
+  compareSpaces,
+  type ChannelType,
+  type NavSnapshot,
+} from '../../../shared/communication/spaces';
+import { parseTagText } from '../../../shared/communication/threads';
+const CONVERSATION_TYPES = [
+  ['dm', 'Direct message', MessageCircle],
+  ['group', 'Private group', Users],
+  ['channel', 'Channel', Hash],
+] as const;
+
 export default function NewConversation({
   data,
   command,
   onOpen,
   onClose,
+  nav = EMPTY_NAV,
+  initialKind = 'dm',
+  initialSpaceId = '',
+  initialCategoryId = '',
 }: {
   data: WorkspaceData;
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
   onOpen: (id: string) => Promise<void>;
   onClose: () => void;
+  /** T019: spaces the actor may create channels in. */
+  nav?: NavSnapshot;
+  initialKind?: 'dm' | 'group' | 'channel';
+  initialSpaceId?: string;
+  initialCategoryId?: string;
 }) {
-  const [kind, setKind] = useState<'dm' | 'group' | 'channel'>('dm');
+  const [kind, setKind] = useState<'dm' | 'group' | 'channel'>(initialKind);
   const [title, setTitle] = useState('');
-  const [query, setQuery] = useState('');
+  const id = useId();
   const [ids, setIds] = useState<string[]>([]);
-  const [publicChannel, setPublic] = useState(false);
+  const [channelType, setChannelType] = useState<ChannelType>('private');
+  const [spaceId, setSpaceId] = useState(initialSpaceId);
+  const [categoryId, setCategoryId] = useState(initialCategoryId);
+  const [topic, setTopic] = useState('');
+  // T022.03: a forum channel lists its top-level messages as topics.
+  const [forum, setForum] = useState(false);
+  const [tagText, setTagText] = useState('');
+  const publicChannel = kind === 'channel' && channelType !== 'private';
+  const spaces = nav.spaces.filter((s) => s.canCreateChannel && !s.archived).sort(compareSpaces);
+  const categories = nav.categories.filter((c) => c.spaceId === spaceId).sort(compareCategories);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const alive = useRef(true);
@@ -30,22 +67,28 @@ export default function NewConversation({
       alive.current = false;
     };
   }, []);
-  const people = data.people.filter(
-    (p) =>
-      p.active &&
-      p.id !== data.me.id &&
-      p.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
-  );
+  const people = data.people.filter((p) => p.active && p.id !== data.me.id);
   async function create(participants = ids) {
     if (busy) return;
+    const tags = parseTagText(tagText);
+    if (kind === 'channel' && forum && tags.error) {
+      setError(tags.error);
+      return;
+    }
     setBusy(true);
     setError('');
     try {
+      const channel = kind === 'channel' ? channelTypeRequest(channelType) : null;
       const result = await command<{ id: string }>('/conversations', {
         kind,
         ...(kind !== 'dm' ? { title: title.trim() } : {}),
         participantIds: participants,
         public: kind === 'channel' && publicChannel,
+        ...(channel?.postingPolicy === 'announcement' ? { postingPolicy: 'announcement' } : {}),
+        ...(kind === 'channel' && spaceId ? { spaceId } : {}),
+        ...(kind === 'channel' && spaceId && categoryId ? { categoryId } : {}),
+        ...(kind === 'channel' && topic.trim() ? { topic: topic.trim() } : {}),
+        ...(kind === 'channel' && forum ? { layout: 'forum', forumTags: tags.tags } : {}),
       });
       if (alive.current) await onOpen(result.id);
     } catch (e) {
@@ -54,24 +97,54 @@ export default function NewConversation({
       if (alive.current) setBusy(false);
     }
   }
+  const canCreate = title.trim().length > 0 && (publicChannel || ids.length > 0);
+  const picker = (
+    <ConnectPeoplePicker
+      heading={kind === 'dm' ? 'People' : 'Members'}
+      hint={
+        kind === 'dm'
+          ? 'Choose a person to open or start a direct message.'
+          : publicChannel
+            ? 'Add members now, or let people join later.'
+            : 'Choose who can access this conversation.'
+      }
+      people={people}
+      selected={kind === 'dm' ? undefined : ids}
+      disabled={busy}
+      onPick={(id) => {
+        if (kind === 'dm') void create([id]);
+        else setIds((old) => toggleConnectMember(old, id));
+      }}
+    />
+  );
   return (
-    <Modal
-      open
+    <ConnectModal
       title="New conversation"
-      description="Start with a person, or bring your team together."
+      description="Start a direct message, private group, or channel."
       onClose={onClose}
+      wide={kind !== 'dm'}
+      footer={kind !== 'dm' && (
+        <ConnectCreateActions selected={ids.length} disabled={busy || !canCreate} busy={busy}>
+          {kind === 'channel'
+            ? 'Create ' + CHANNEL_TYPE_LABELS[channelType].toLowerCase()
+            : 'Create conversation'}
+        </ConnectCreateActions>
+      )}
     >
-      <div className="connect-dialog-body">
-        <div className="connect-kind-picker">
-          {(
-            [
-              ['dm', 'Direct message', MessageCircle],
-              ['group', 'Private group', Users],
-              ['channel', 'Channel', Hash],
-            ] as const
-          ).map(([value, label, Icon]) => (
+      <FieldGroup
+        as="form"
+        id="connect-create-form"
+        className="connect-modal-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (kind !== 'dm' && canCreate) void create();
+        }}
+      >
+        <div className="connect-modal-options" role="group" aria-label="Conversation type">
+          {CONVERSATION_TYPES.map(([value, label, Icon]) => (
             <Button
               type="button"
+              variant="outline"
               key={value}
               aria-pressed={kind === value}
               disabled={busy}
@@ -81,114 +154,137 @@ export default function NewConversation({
                 setError('');
               }}
             >
-              <Icon size={19} />
+              <Icon aria-hidden="true" />
               {label}
             </Button>
           ))}
         </div>
-        {kind === 'dm' ? (
-          <p className="connect-hint">
-            Choose a person to open your existing chat or start a new one. Only the two of you can
-            access it.
-          </p>
-        ) : (
-          <Label>
-            Conversation name
-            <Input
-              maxLength={120}
-              placeholder={kind === 'group' ? 'e.g. Site coordination' : 'e.g. Project updates'}
-              value={title}
-              disabled={busy}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </Label>
-        )}
-        {kind === 'channel' && (
-          <Label className="connect-check">
-            <Input
-              type="checkbox"
-              checked={publicChannel}
-              disabled={busy}
-              onChange={(e) => setPublic(e.target.checked)}
-            />
-            Company channel — every active company member can read retained history.
-          </Label>
-        )}
-        <Label className="connect-search">
-          <Search size={17} />
-          <Input
-            aria-label="Find a person"
-            placeholder="Find a person…"
-            value={query}
-            disabled={busy}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </Label>
-        <div className="connect-people">
-          {people.map((p) => (
-            <Button
-              type="button"
-              aria-label={p.name}
-              aria-pressed={kind === 'dm' ? undefined : ids.includes(p.id)}
-              disabled={busy}
-              key={p.id}
-              onClick={() =>
-                kind === 'dm'
-                  ? void create([p.id])
-                  : setIds((old) =>
-                      old.includes(p.id) ? old.filter((id) => id !== p.id) : [...old, p.id],
-                    )
-              }
-            >
-              <Avatar name={p.name} />
-              <span className="connect-people-copy">
-                <strong>{p.name}</strong>
-                <small>
-                  {kind === 'dm'
-                    ? 'Open direct message'
-                    : ids.includes(p.id)
-                      ? 'Selected'
-                      : 'Add to conversation'}
-                </small>
-              </span>
-              {ids.includes(p.id) && <Check size={18} aria-hidden="true" />}
-            </Button>
-          ))}
-          {people.length === 0 && (
-            <p className="connect-hint">No active people match your search.</p>
-          )}
-        </div>
-        {error && (
-          <p role="alert" className="connect-error">
-            {error}
-          </p>
-        )}
-        {busy && (
-          <p role="status" className="connect-hint">
-            Opening conversation…
-          </p>
-        )}
-        {kind !== 'dm' && (
-          <div className="connect-dialog-footer">
-            <span>
-              {ids.length} {ids.length === 1 ? 'person' : 'people'} selected
-            </span>
-            <Button
-              variant="default"
-              size="workspace"
-              className="button button-primary"
-              disabled={busy || !title.trim() || (!publicChannel && ids.length === 0)}
-              onClick={() => void create()}
-            >
-              {busy
-                ? 'Creating…'
-                : publicChannel && kind === 'channel'
-                  ? 'Create company channel'
-                  : 'Create conversation'}
-            </Button>
+        {kind === 'dm' ? picker : (
+          <div className="connect-modal-columns">
+            <FieldGroup className="connect-modal-fields">
+              <Field>
+                <FieldLabel htmlFor={id + '-name'}>Conversation name</FieldLabel>
+                <Input
+                  id={id + '-name'}
+                  maxLength={120}
+                  placeholder={kind === 'group' ? 'e.g. Site coordination' : 'e.g. Project updates'}
+                  value={title}
+                  disabled={busy}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </Field>
+              {kind === 'channel' && (
+                <>
+                  <Field>
+                    <FieldTitle id={id + '-channel-type'}>Channel type</FieldTitle>
+                    <div
+                      className="connect-modal-options"
+                      role="group"
+                      aria-labelledby={id + '-channel-type'}
+                      aria-describedby={id + '-channel-hint'}
+                    >
+                      {(['standard', 'private', 'announcement'] as const).map((value) => (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          key={value}
+                          aria-pressed={channelType === value}
+                          disabled={busy}
+                          onClick={() => setChannelType(value)}
+                        >
+                          {CHANNEL_TYPE_LABELS[value]}
+                        </Button>
+                      ))}
+                    </div>
+                    <FieldDescription id={id + '-channel-hint'}>
+                      {CHANNEL_TYPE_HINTS[channelType]}
+                    </FieldDescription>
+                  </Field>
+                  <Field orientation="horizontal">
+                    <Checkbox
+                      id={id + '-forum'}
+                      checked={forum}
+                      disabled={busy}
+                      aria-describedby={id + '-forum-hint'}
+                      onCheckedChange={(checked) => setForum(checked === true)}
+                    />
+                    <FieldContent>
+                      <FieldLabel htmlFor={id + '-forum'}>Forum</FieldLabel>
+                      <FieldDescription id={id + '-forum-hint'}>
+                        Each new message starts a topic with replies, tags and a resolved status.
+                      </FieldDescription>
+                    </FieldContent>
+                  </Field>
+                  {forum && (
+                    <Field>
+                      <FieldLabel htmlFor={id + '-tags'}>Topic tags (optional, comma-separated)</FieldLabel>
+                      <Input
+                        id={id + '-tags'}
+                        value={tagText}
+                        disabled={busy}
+                        placeholder="e.g. question, bug, idea"
+                        onChange={(e) => setTagText(e.target.value)}
+                      />
+                    </Field>
+                  )}
+                  <Field>
+                    <FieldLabel htmlFor={id + '-topic'}>Topic (optional)</FieldLabel>
+                    <Input
+                      id={id + '-topic'}
+                      maxLength={250}
+                      value={topic}
+                      disabled={busy}
+                      placeholder="What this channel is for"
+                      onChange={(e) => setTopic(e.target.value.replace(/[\r\n]+/g, ' '))}
+                    />
+                  </Field>
+                  {(spaces.length > 0 || spaceId) && (
+                    <Field>
+                      <FieldLabel htmlFor={id + '-space'}>Space</FieldLabel>
+                      <WorkspaceSelect
+                        id={id + '-space'}
+                        disabled={busy}
+                        value={spaceId}
+                        onValueChange={(value) => {
+                          setSpaceId(value);
+                          setCategoryId('');
+                        }}
+                      >
+                        <SelectOption value="">No space (company channels)</SelectOption>
+                        {spaces.map((s) => (
+                          <SelectOption key={s.id} value={s.id}>{s.name}</SelectOption>
+                        ))}
+                      </WorkspaceSelect>
+                    </Field>
+                  )}
+                  {spaceId && categories.length > 0 && (
+                    <Field>
+                      <FieldLabel htmlFor={id + '-category'}>Category</FieldLabel>
+                      <WorkspaceSelect
+                        id={id + '-category'}
+                        value={categoryId}
+                        disabled={busy}
+                        onValueChange={setCategoryId}
+                      >
+                        <SelectOption value="">Uncategorized</SelectOption>
+                        {categories.map((c) => (
+                          <SelectOption key={c.id} value={c.id}>{c.name}</SelectOption>
+                        ))}
+                      </WorkspaceSelect>
+                    </Field>
+                  )}
+                </>
+              )}
+            </FieldGroup>
+            {picker}
           </div>
         )}
-      </div>
-    </Modal>
+        <FieldError>{error}</FieldError>
+        {kind === 'dm' && busy && (
+          <p role="status" className="connect-modal-hint">Opening conversation…</p>
+        )}
+      </FieldGroup>
+    </ConnectModal>
   );
 }

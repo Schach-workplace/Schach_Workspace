@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"gorm.io/gorm"
-	"io"
 	"net/http"
 )
 
@@ -95,6 +94,7 @@ func (s *Server) convertMessageToExpense(w http.ResponseWriter, r *http.Request)
 		return e
 	}
 	id := ""
+	evidence := s.prefetchEvidenceMedia(r, input.Publication.AttachmentIDs)
 	e := s.conversionTransaction(r, input.IntelligenceBasis, func(tx *gorm.DB, a *access, scope *conversationScope) error {
 		if e := verifyConversionSources(tx, scope, input.ConversionInput, false); e != nil {
 			return e
@@ -152,12 +152,7 @@ func (s *Server) convertMessageToExpense(w http.ResponseWriter, r *http.Request)
 				if e := tx.First(&media, "id=? AND company_id=? AND conversation_id=?", mid, a.Company.ID, scope.Conversation.ID).Error; e != nil {
 					return e
 				}
-				reader, e := s.opts.MediaStore.Open(r.Context(), mid)
-				if e != nil {
-					return e
-				}
-				data, e := io.ReadAll(io.LimitReader(reader, maxUpload+1))
-				_ = reader.Close()
+				data, e := evidenceBytes(evidence, media)
 				if e != nil {
 					return e
 				}

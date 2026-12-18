@@ -35,6 +35,22 @@ type CommunicationRecipient struct {
 	RespondedAt    string `json:"respondedAt"`
 }
 
+// validatePollOptions is the one poll option rule (room polls and, T040,
+// meeting polls): 2–10 unique, nonempty options of up to 120 characters.
+func validatePollOptions(options []string) error {
+	if len(options) < 2 || len(options) > 10 {
+		return invalid("Polls require 2–10 options.")
+	}
+	seen := map[string]bool{}
+	for _, o := range options {
+		if !clean(o, 120) || seen[o] {
+			return invalid("Poll options must be unique, nonempty and up to 120 characters.")
+		}
+		seen[o] = true
+	}
+	return nil
+}
+
 func (s *Server) createCommunicationRecord(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		RetryKey        string   `json:"retryKey"`
@@ -58,15 +74,8 @@ func (s *Server) createCommunicationRecord(w http.ResponseWriter, r *http.Reques
 		input.Options = []string{}
 	}
 	if input.Kind == "poll" {
-		if len(input.Options) < 2 || len(input.Options) > 10 {
-			return invalid("Polls require 2–10 options.")
-		}
-		seen := map[string]bool{}
-		for _, o := range input.Options {
-			if !clean(o, 120) || seen[o] {
-				return invalid("Poll options must be unique, nonempty and up to 120 characters.")
-			}
-			seen[o] = true
+		if e := validatePollOptions(input.Options); e != nil {
+			return e
 		}
 	}
 	if input.DueAt != "" {

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	_ "time/tzdata"
 
@@ -22,10 +23,15 @@ import (
 )
 
 type Options struct {
-	PeopleBulkImportEnabled          bool
+	PeopleBulkImportEnabled bool
+	// ExternalChannelsApproved is the operator's consent to external shared
+	// channels (T052, CONNECT_EXTERNAL_CHANNELS_APPROVED). Without it no
+	// company can switch the pilot on. See runbooks/EXTERNAL_CHANNELS.md.
+	ExternalChannelsApproved         bool
 	ReportQuestionsEnabled           bool
 	ReportQuestionRouter             ReportQuestionRouter
 	Intelligence                     *IntelligenceConfig
+	Transcripts                      TranscriptSource // T045's store, read by recaps (T046); nil: recaps unavailable
 	CredentialRetryActiveKeyID       string
 	CredentialRetryKeys              map[string][]byte
 	CredentialRetryActorCompanyLimit int
@@ -51,21 +57,88 @@ type Options struct {
 	MediaRetentionDays               int
 	UnusedUploadHours                int
 	MessageRetentionDays             int
+	OfflineStorage                   string // T024: "device" (default) or "memory"; see offlineStoragePolicy
 	MFAEncryptionKey                 []byte
 	PushSender                       PushSender
-	LiveKitURL                       string
-	LiveKitAPIKey                    string
-	LiveKitAPISecret                 string
-	MediaStore                       MediaStore
-	MediaScanner                     MediaScanner
-	AllowedOrigins                   []string
-	TrustedProxies                   []netip.Prefix
-	SecureCookies                    bool
-	SessionHours                     int
+
+	// WebPush delivers browser Web Push (T026.02); nil when VAPID keys are
+	// not configured.
+	WebPush *WebPushProvider
+	// VoIPSender delivers iOS PushKit VoIP call pushes (T031); nil when
+	// APNS_VOIP_ENABLED is off. Then nothing is sent and iOS devices keep
+	// their ordinary call alerts.
+	VoIPSender VoIPSender
+
+	LiveKitURL       string
+	LiveKitAPIKey    string
+	LiveKitAPISecret string
+	CallEmptyGrace   time.Duration
+	// CallCapacity is the most people one call admits (T041.03); zero means
+	// callCapacityDefault (50).
+	CallCapacity int
+	// CallRTC holds the optional external TURN/STUN routes delivered with
+	// call join grants (T029.01).
+	CallRTC      CallRTCOptions
+	MediaStore   MediaStore
+	MediaScanner MediaScanner
+	// MediaPartBytes is the resumable-upload part size (T047); zero means
+	// 5 MiB, the smallest part an S3-compatible store accepts.
+	MediaPartBytes int64
+	// MediaStreamRecheck is how often an in-flight media download is
+	// re-authorized (T018.03); zero means one second.
+	MediaStreamRecheck time.Duration
+	// T044: the recorder provider (nil: recording unavailable, fail
+	// closed), the recording retention in days (0: 90), the consent window
+	// of a request (0: two minutes) and the largest stored recording (0:
+	// 8 GiB).
+	RecordingEgress RecordingEgress
+	// RecordingCompanies are the companies approved for recording ("*": all).
+	RecordingCompanies     []string
+	RecordingRetentionDays int
+	RecordingConsentWindow time.Duration
+	RecordingMaxBytes      int64
+	// RecordingKeepPart keeps the part of a recording before a withdrawal
+	// when its end is proven. Off (the default) discards all of it: how a
+	// real recorder stamps its files has not been verified in the lab yet.
+	RecordingKeepPart bool
+	// RecordingTrimmer cuts the part after a withdrawal in the private
+	// RecordingWorkDir; nil: such a recording is discarded in full.
+	RecordingTrimmer RecordingTrimmer
+	RecordingWorkDir string
+	// T045: live captions. CaptionEngine is the self-hosted speech engine and
+	// CaptionAudio the audio source (either nil: captions unavailable, fail
+	// closed); CaptionCompanies the approved companies ("*": all). Zero bounds
+	// select the defaults of call_captions_runtime.go.
+	CaptionEngine      CaptionEngine
+	CaptionAudio       CaptionAudioSource
+	CaptionCompanies   []string
+	CaptionConcurrency int
+	CaptionMaxSessions int
+	AllowedOrigins     []string
+	TrustedProxies     []netip.Prefix
+	SecureCookies      bool
+	SessionHours       int
 	// Mailer sends queued email; nil disables password reset by email.
 	Mailer Mailer
 	// PublicBaseURL is the browser address used in emailed links.
 	PublicBaseURL string
+	// Realtime configures the v2 gateway and its optional broker (T015).
+	Realtime RealtimeOptions
+	// ReplayCursorKey signs replay cursors (T016; at least 32 bytes, the same
+	// on every replica). Empty: derived from MFAEncryptionKey, else random
+	// per process.
+	ReplayCursorKey []byte
+	// ReplayCursorTTL bounds the age of a replay cursor (default 24 h).
+	ReplayCursorTTL time.Duration
+	// Production marks a production deployment (ENVIRONMENT=production); it
+	// requires a configured replay key (T016).
+	Production bool
+	// CalendarProvider is the optional calendar connector (T050.04); nil
+	// (the default, and without CONNECT_CALENDAR_* configuration) disables it.
+	CalendarProvider CalendarProvider
+	// Release configures the Connect 2.0 release cohort gate and its SLO
+	// guard (T056); see configureRelease.
+	Release ReleaseOptions
 }
 type Server struct {
 	credentialAdmission *credentialAdmission
@@ -73,11 +146,55 @@ type Server struct {
 	opts                Options
 	mux                 *http.ServeMux
 	reportMu            sync.Mutex
+	mediaCursor         mediaReconcileCursor
 	reportSnapshots     map[string]*reportSnapshot
 	questionCursorKey   [32]byte
+	// release collects this replica's counts for the release guard and
+	// routePatterns lists every registered route (T056 checks that the
+	// thresholds name real endpoints).
+	release       *releaseMonitor
+	routePatterns map[string]bool
+	// searchIndexed is set once the search backfill has found no row left
+	// to fill (T023); until then message search also matches unfilled rows
+	// on their body.
+	searchIndexed         atomic.Bool
+	searchBackfillChecked atomic.Int64
+	// searchBackfillMu serializes this process's backfill batches and guards
+	// searchBackfillCursor, the last id of the current pass ("" between
+	// passes).
+	searchBackfillMu     sync.Mutex
+	searchBackfillCursor string
+	// searchBackfillAfterRead, when set (tests), runs between a batch's read
+	// and its write, inside the batch transaction.
+	searchBackfillAfterRead func()
+	// callSeatExempt, when set, frees a seat from the call participant cap
+	// (T041) and leaves it uncounted: the hook T043 uses for stage listeners,
+	// who follow the stage audience cap instead. Nil: every seat is capped.
+	callSeatExempt func(CommunicationCall, callSeat) bool
+	// T022 thread backfill: threadsDone is set once every thread from
+	// before migration 78 has its rows (the marker row is written);
+	// threadBackfillMu guards the pass state below.
+	threadsDone         atomic.Bool
+	threadBackfillMu    sync.Mutex
+	threadBackfillPass  threadBackfillPass
+	threadIndexReady    atomic.Bool
+	threadBackfillCheck atomic.Int64
+	// replayKey signs communication replay cursors (T016).
+	replayKey []byte
+	// receiptPeers coalesces "receipts changed" hints to other participants
+	// (T017): at most one per reader and room per interval, never dropped.
+	receiptPeers receiptPeerCoalescer
+	// callParticipants overrides the call provider participant seam (T039,
+	// tests); nil uses LiveKit when calling is configured.
+	callParticipants CallParticipantProvider
+	// callJoins bounds the room-locking call requests (T043).
+	callJoins *callJoinGate
 
 	reportQuestionActors     sync.Map
 	reportQuestionAdmissions chan struct{}
+
+	// callPushCancelScan is the T030 ring-stop decision cursor.
+	callPushCancelScan callPushCancelCursor
 
 	loginPairs       *attemptLimiter
 	loginAddresses   *attemptLimiter
@@ -88,6 +205,55 @@ type Server struct {
 	inviteActors     *attemptLimiter
 	inviteAddresses  *attemptLimiter
 	peopleImports    *attemptLimiter
+
+	readinessMu     sync.Mutex
+	readinessAt     time.Time
+	readinessCache  []readinessComponent
+	readinessFlight *readinessFlight
+
+	// realtime is the v2 company/device gateway (T015).
+	realtime *realtimeGateway
+
+	// captions captures and transcribes live captions (T045).
+	captions *captionRuntime
+
+	// meetingClock is the meeting scheduler's clock (T036); nil is time.Now.
+	// Tests set it to move a series into the past.
+	meetingClock func() time.Time
+	// automation holds the T050 rate limits and outgoing-request policy.
+	automation automationRuntime
+	// routeTable lists every registered pattern and whether it is a meeting
+	// guest surface (T037) or an external guest surface (T052); both
+	// isolation sweeps walk it.
+	routeTable []routeEntry
+	// guestRedeems limits meeting link redemptions per client address (T037).
+	guestRedeems *attemptLimiter
+	// meetingReactions rate-limits and briefly buffers meeting reactions
+	// (T040; per replica, never stored).
+	meetingReactions *meetingReactionHub
+
+	// T051: content types added to the retention registry at run time and
+	// smaller run bounds; both are set by tests only.
+	extraRetention  []retentionSource
+	retentionBounds *retentionBounds
+
+	// externalInvites limits external channel invitation attempts per
+	// client address (T052).
+	externalInvites *attemptLimiter
+	// external bounds what each external guest may use (T052).
+	external *externalLimits
+	// externalInviteActors and externalInviteRooms limit how many external
+	// invitations one admin and one channel create (T052).
+	externalInviteActors, externalInviteRooms *attemptLimiter
+}
+
+// routeEntry is one registered pattern. guest marks a meeting guest surface
+// (T037), external an external channel surface (T052); at most one is set,
+// and each credential is refused on every route without its own marker.
+type routeEntry struct {
+	pattern  string
+	guest    bool
+	external bool
 }
 type apiError struct {
 	Status  int
@@ -123,13 +289,144 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&KnowledgeArticle{}, &KnowledgeReview{}, &DevelopmentPlan{}, &DevelopmentReview{}, &IntelligenceJob{}, &IntelligenceSource{}, &IntelligencePublication{}, &CompanyDeparture{}, &DepartureTransfer{}, &AccessReview{}, &AccessReviewDecision{}, &OnboardingPreset{}, &PeoplePreview{}, &OnboardingApplication{}, &GoalReminderPreference{}, &GoalMeasurement{}, &GoalRevision{}, &GoalAudit{}, &FinanceReconciliationAttentionWork{}, &FinanceAssistanceHistory{}, &FinanceReconciliationAllocation{}, &FinanceReconciliationDecision{}, &FinanceStatementPreview{}, &FinanceStatementImport{}, &FinanceStatementRow{}, &FinanceStatementAudit{}, &FinanceDuplicateCandidate{}, &FinanceDuplicateDecision{}, &FinanceExtractionAcceptance{}, &ReceiptExtractionResult{}, &FinanceAssistanceIntake{}, &ReceiptEvidenceFingerprint{}, &FinanceAssistanceJob{}, &ReportScheduleFailure{}, &SavedReportDefinition{}, &SavedReportRevision{}, &ReportSchedule{}, &ReportExportJob{}, &ReportArtifact{}, &ReportDeliveryIntent{}, &HistoricalReportSnapshot{}, &HistoricalReportRow{}, &ReportSnapshotSource{}, &TaskFact{}, &TaskHistoryCoverage{}, &TaskHistoryGap{}, &TaskAcceptanceFact{}, &TaskTimeFact{}, &TaskScheduleProposal{}, &ProjectMilestone{}, &MilestoneAcceptance{}, &MilestoneEvent{}, &TaskTemplate{}, &TaskTemplateApplication{}, &BusinessMutationRetry{}, &Company{}, &User{}, &Membership{}, &Department{}, &Project{}, &Task{}, &Comment{}, &TimeEntry{}, &Attachment{}, &Goal{}, &Activity{}, &Notification{}, &SessionRecord{}, &AutomationRecord{}, &ExpenseCategory{}, &Budget{}, &Expense{}, &ExpenseReceipt{}, &FinanceEvent{}, &Conversation{}, &ConversationMember{}, &ConversationInterval{}, &Message{}, &MessageRevision{}, &CommunicationEvent{}, &CommunicationAudience{}, &CommunicationOutbox{}, &CommunicationInbox{}, &CommunicationAction{}, &CommunicationRetry{}, &CommunicationWorkSource{}, &CommunicationBookmark{}, &CommunicationReaction{}, &CommunicationMedia{}, &CommunicationDevice{}, &CommunicationPreference{}, &CommunicationCall{}, &CommunicationCallGrant{}, &CommunicationRecord{}, &CommunicationRecipient{}, &CommunicationRequest{}, &CommunicationRecordRevision{}, &CommunicationExportAudit{}, &CommunicationCallJob{}, &CommunicationExpenseLink{}, &CommunicationExpenseRetry{}, &CommunicationBlock{}, &CommunicationPin{}, &CommunicationBundle{}, &CommunicationBundleAction{}, &UserMFA{}, &MFARecovery{}, &CommunicationPush{}, &AttentionItem{}, &AttentionRetry{}, &AttentionPreference{}, &AttentionReminder{}, &AttentionDelivery{}, &AttentionPush{}, &EmailOutbox{}, &PasswordResetToken{}, &CompanyInvitation{}, &WorkRequest{}); err != nil {
 		return err
 	}
-	if err := db.AutoMigrate(&CompanyLogo{}, &CommunicationCallDecline{}); err != nil {
+	if err := db.AutoMigrate(&CompanyLogo{}, &CommunicationCallDecline{}, &CommunicationProviderEvent{}, &CommunicationJobFailure{}, &DeviceRoomReceipt{}, &CommunicationReceiptSetting{}, &CommunicationReadSync{}); err != nil {
+		return err
+	}
+	if err := db.AutoMigrate(&ConnectSpace{}, &ConnectSpaceMember{}, &ConnectCategory{}, &ConnectRoomPreference{}, &ConnectNavSection{}); err != nil {
+		return err
+	}
+	if err := migrateConnectMembership(db); err != nil {
+		return err
+	}
+	// T022: thread summaries, forum tags and thread follow (migration 78).
+	if err := migrateCommunicationThreads(db); err != nil {
 		return err
 	}
 	if err := migrateCommunicationAudience(db); err != nil {
 		return err
 	}
 	if err := migrateGoalMeasurements(db); err != nil {
+		return err
+	}
+	// T025: opt-in last seen (migration 74).
+	if err := db.AutoMigrate(&CommunicationPresenceSetting{}); err != nil {
+		return err
+	}
+	// T026: notification rules, DND and push delivery states (migration 77).
+	if err := db.AutoMigrate(&CommunicationNotificationRule{}, &CommunicationNotificationSetting{}); err != nil {
+		return err
+	}
+	// T027: scheduled send (migration 79).
+	if err := db.AutoMigrate(&ConnectScheduledMessage{}); err != nil {
+		return err
+	}
+	// T047: resumable multipart upload sessions and verified parts (migration 80).
+	if err := db.AutoMigrate(&CommunicationMediaUpload{}, &CommunicationMediaPart{}); err != nil {
+		return err
+	}
+	// T028: call participants and their lifecycle history (migration 81).
+	if err := db.AutoMigrate(&CommunicationCallParticipant{}, &CommunicationCallParticipantEvent{}); err != nil {
+		return err
+	}
+	// T029.04: call media summary and bounded WebRTC stats (migration 82).
+	if err := db.AutoMigrate(&CommunicationCallMedia{}, &CommunicationCallStat{}); err != nil {
+		return err
+	}
+	// T036: meeting series, occurrences, invitees, answers and reminders (migration 83).
+	if err := db.AutoMigrate(&ConnectMeeting{}, &ConnectMeetingOccurrence{}, &ConnectMeetingInvitee{}, &ConnectMeetingResponse{}, &ConnectMeetingReminder{}); err != nil {
+		return err
+	}
+	// T030: native call delivery ring stops (migration 84).
+	if err := db.AutoMigrate(&CommunicationCallPushCancel{}); err != nil {
+		return err
+	}
+	// T034: voice room definitions, one per channel (migration 85).
+	if err := db.AutoMigrate(&CommunicationVoiceRoom{}); err != nil {
+		return err
+	}
+	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS communication_voice_rooms_channel ON communication_voice_rooms(company_id,conversation_id) WHERE state <> 'deleted'").Error; err != nil {
+		return err
+	}
+	// T031: PushKit VoIP registrations and VoIP call pushes (migration 86).
+	if err := db.AutoMigrate(&CommunicationVoIPToken{}, &CommunicationCallVoIPPush{}); err != nil {
+		return err
+	}
+	// T049: room tabs for existing projects/tasks and the meeting action
+	// item -> task idempotency ledger (migration 87).
+	if err := db.AutoMigrate(&ConnectRoomTab{}, &CommunicationActionItemTask{}); err != nil {
+		return err
+	}
+	// T033: renewal and handoff measurements (migration 88).
+	if err := db.AutoMigrate(&CommunicationCallTransition{}); err != nil {
+		return err
+	}
+	// T048: boards and notes, their revision ledger and exports (migration 89).
+	if err := db.AutoMigrate(&ConnectBoard{}, &ConnectBoardElement{}, &ConnectBoardRevision{}, &ConnectBoardExport{}); err != nil {
+		return err
+	}
+	// T050: tenant flags, service accounts, webhooks, workflows, runs and the
+	// calendar connector (migration 90).
+	if err := db.AutoMigrate(automationModels()...); err != nil {
+		return err
+	}
+	// T037: meeting guest links, guests and their call grants (migration 91).
+	if err := migrateMeetingGuests(db); err != nil {
+		return err
+	}
+	// T040: meeting chat, hands and polls (migration 92).
+	if err := migrateMeetingLive(db); err != nil {
+		return err
+	}
+	// T038: meeting lobby settings, member lobby entries and host notices (migration 93).
+	if err := migrateMeetingLobby(db); err != nil {
+		return err
+	}
+	// T039: meeting controls, participants, moderation notices and provider
+	// operations (migration 94).
+	if err := migrateMeetingModeration(db); err != nil {
+		return err
+	}
+	// T043: stage roles, webinars, registrations and questions (migration 95).
+	if err := migrateStageWebinar(db); err != nil {
+		return err
+	}
+	// T044: call recordings, consent decisions, transition audit and jobs (migration 96).
+	if err := db.AutoMigrate(&ConnectCallRecording{}, &ConnectCallRecordingConsent{}, &ConnectCallRecordingTransition{}, &ConnectCallRecordingJob{}, &ConnectCallStrayEgress{}); err != nil {
+		return err
+	}
+	for _, index := range []string{
+		"CREATE UNIQUE INDEX IF NOT EXISTS connect_call_recordings_active ON connect_call_recordings(call_id) WHERE state IN ('requested','consent_pending','recording','stopping')",
+		"CREATE INDEX IF NOT EXISTS connect_call_recordings_egress ON connect_call_recordings(egress_id) WHERE egress_id <> ''",
+	} {
+		if err := db.Exec(index).Error; err != nil {
+			return err
+		}
+	}
+	// T042: breakout rooms (migration 102).
+	if err := migrateMeetingBreakouts(db); err != nil {
+		return err
+	}
+	// T045: caption sessions, consent, segments, revisions and the company switch (migration 98).
+	if err := db.AutoMigrate(&ConnectCaptionSession{}, &ConnectCaptionConsent{}, &ConnectCaptionSegment{}, &ConnectCaptionRevision{}, &ConnectCaptionSettings{}); err != nil {
+		return err
+	}
+	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS connect_caption_sessions_active ON connect_caption_sessions(call_id) WHERE state = 'active'").Error; err != nil {
+		return err
+	}
+	// T051: admin policy, retention holds and audit exports (migration 99).
+	if err := db.AutoMigrate(connectPolicyModels()...); err != nil {
+		return err
+	}
+	// T046: meeting recaps (migration 100).
+	if err := db.AutoMigrate(&ConnectMeetingRecap{}, &ConnectMeetingRecapSource{}, &ConnectMeetingRecapItem{}, &ConnectMeetingRecapRecipient{}); err != nil {
+		return err
+	}
+	// T052: external shared channels, off by default (migration 101).
+	if err := migrateExternalChannels(db); err != nil {
+		return err
+	}
+	// T056: release cohort, tenant allow/deny list and audit (migration 102).
+	if err := db.AutoMigrate(&ConnectReleaseCohort{}, &ConnectReleaseTenant{}, &ConnectReleaseAudit{}, &ConnectReleaseSample{}, &ConnectReleaseFailure{}); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
@@ -152,6 +449,11 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	}
 	if opts.LocalProviderBudget == nil {
 		opts.LocalProviderBudget = processLocalProviderBudget
+	}
+	// T046: recaps read T045's transcript store (nil would answer
+	// transcript_unavailable everywhere).
+	if opts.Transcripts == nil {
+		opts.Transcripts = transcriptStore{}
 	}
 	if opts.FinanceIntakeTTL == 0 {
 		opts.FinanceIntakeTTL = 7 * 24 * time.Hour
@@ -180,10 +482,14 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	if opts.UnusedUploadHours == 0 {
 		opts.UnusedUploadHours = 24
 	}
+	if opts.MediaPartBytes == 0 {
+		opts.MediaPartBytes = mediaMinPartBytes
+	}
 	if opts.MessageRetentionDays == 0 {
 		opts.MessageRetentionDays = 365
 	}
-	if opts.MediaLimitBytes < 1 || opts.MediaLimitBytes > 100<<20 || opts.MediaUserQuotaBytes < opts.MediaLimitBytes || opts.MediaCompanyQuotaBytes < opts.MediaUserQuotaBytes || opts.MediaRetentionDays < 1 || opts.UnusedUploadHours < 1 || opts.MessageRetentionDays < 1 {
+	opts.MediaLimitBytes = clampMediaLimit(opts.MediaLimitBytes)
+	if opts.MediaLimitBytes < 1 || opts.MediaUserQuotaBytes < opts.MediaLimitBytes || opts.MediaCompanyQuotaBytes < opts.MediaUserQuotaBytes || opts.MediaRetentionDays < 1 || opts.UnusedUploadHours < 1 || opts.MessageRetentionDays < 1 {
 		return nil, errors.New("Invalid communication capacity or retention limits")
 	}
 	if opts.ReportArtifactTTL == 0 {
@@ -206,6 +512,14 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	}
 	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit), resetAddresses: newAttemptLimiter(passwordResetAddressLimit), resetEmails: newAttemptLimiter(passwordResetEmailLimit), inviteActors: newAttemptLimiter(invitationActorLimit), inviteAddresses: newAttemptLimiter(invitationAddressLimit)}
 	s.peopleImports = newAttemptLimiter(3)
+	s.release, s.routePatterns = newReleaseMonitor(releaseThresholdConfig()), map[string]bool{}
+	s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
+	s.meetingReactions = newMeetingReactionHub()
+	s.automation = newAutomationRuntime()
+	s.callJoins = newCallJoinGate()
+	s.externalInvites = newAttemptLimiter(externalInviteAddressLimit)
+	s.external = newExternalLimits()
+	s.externalInviteActors, s.externalInviteRooms = newAttemptLimiter(externalInviteCreateLimit), newAttemptLimiter(externalInviteCreateLimit)
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)
@@ -215,23 +529,66 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 			s.reportQuestionAdmissions = make(chan struct{}, 2)
 		}
 	}
+	if err := s.initReplayKey(); err != nil {
+		return nil, err
+	}
+	s.realtime = newRealtimeGateway(s, opts.Realtime)
+	s.captions = newCaptionRuntime(s)
 	s.routes()
 	return s, nil
 }
 
 type endpoint func(http.ResponseWriter, *http.Request) error
 
-func (s *Server) route(pattern string, fn endpoint) {
+// route registers a member (or public) endpoint. Such an endpoint never
+// serves a request that presents a meeting guest credential (T037: guests are
+// deny-by-default; only guestRoute endpoints accept them) or an external
+// channel credential (T052: only the externalRoute allow-list accepts it).
+func (s *Server) route(pattern string, fn endpoint) { s.register(pattern, fn, routeMember) }
+
+// guestRoute registers a meeting guest surface (T037), always under
+// /api/meeting-guest/. Its handler authenticates the guest credential itself
+// and never a member session.
+func (s *Server) guestRoute(pattern string, fn endpoint) {
+	if !strings.HasPrefix(pattern[strings.IndexByte(pattern, ' ')+1:], guestRoutePrefix) {
+		panic("guest route outside " + guestRoutePrefix + ": " + pattern)
+	}
+	s.register(pattern, fn, routeMeetingGuest)
+}
+
+// routeKind says which credential a registered route serves.
+type routeKind int
+
+const (
+	routeMember       routeKind = iota
+	routeMeetingGuest           // T037, only under /api/meeting-guest/
+	routeExternal               // T052, only the externalRoute allow-list
+)
+
+func (s *Server) register(pattern string, fn endpoint, kind routeKind) {
+	guest, external := kind == routeMeetingGuest, kind == routeExternal
+	s.routePatterns[pattern] = true
+	s.routeTable = append(s.routeTable, routeEntry{pattern: pattern, guest: guest, external: external})
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		begin := time.Now()
 		queries := &queryMeasurement{}
 		measured := &measuredResponse{ResponseWriter: w}
-		r = r.WithContext(context.WithValue(r.Context(), measurementKey{}, queries))
+		caller := &requestCaller{}
+		r = r.WithContext(context.WithValue(context.WithValue(r.Context(), measurementKey{}, queries), requestCallerKey{}, caller))
+		expected := false
 		defer func() {
 			queries.mu.Lock()
 			count, duration, rows := queries.count, queries.duration, queries.rows
 			queries.mu.Unlock()
 			metric := RequestMetric{Endpoint: pattern, Status: measured.status, Bytes: measured.bytes, Duration: time.Since(begin), Queries: count, QueryDuration: duration, QueryRows: rows}
+			// The person left before the answer: not a server failure.
+			canceled := errors.Is(r.Context().Err(), context.Canceled)
+			if canceled && metric.Status == http.StatusInternalServerError {
+				metric.Status = statusClientClosedRequest
+			}
+			if !canceled && !expected {
+				s.release.observe(releaseObservation{Endpoint: pattern, Status: metric.Status, Duration: metric.Duration, Company: caller.companyOr(r.PathValue("cid")), User: caller.user()})
+			}
 			if s.opts.MetricSink != nil {
 				s.opts.MetricSink(metric)
 			} else {
@@ -239,7 +596,17 @@ func (s *Server) route(pattern string, fn endpoint) {
 			}
 		}()
 		w = measured
+		if !guest && presentsGuestCredential(r) {
+			s.writeError(w, guestNotAllowed())
+			return
+		}
+		if !external && presentsExternalCredential(r) {
+			s.writeError(w, externalNotAllowed())
+			return
+		}
 		if err := fn(w, r); err != nil {
+			var answer *apiError
+			expected = errors.As(err, &answer) && releaseExpected[answer.Code]
 			if measured.status == 0 {
 				s.writeError(w, err)
 			} else {
@@ -259,6 +626,9 @@ func (s *Server) routes() {
 	s.savedReportRoutes()
 	s.historicalReportRoutes()
 	s.communicationRoutes()
+	s.workIntegrationRoutes()
+	s.automationRoutes()
+	s.meetingRecapRoutes()
 	s.peopleRoutes()
 	s.developmentRoutes()
 	s.knowledgeRoutes()
@@ -266,6 +636,15 @@ func (s *Server) routes() {
 	s.milestoneRoutes()
 	s.scheduleRoutes()
 	s.attentionRoutes()
+	s.releaseRoutes()
+	s.meetingGuestRoutes()
+	s.meetingLiveRoutes()
+	s.meetingLobbyRoutes()
+	s.meetingModerationRoutes()
+	s.meetingBreakoutRoutes()
+	s.externalChannelRoutes()
+	// Public liveness covers the process and database only. Calling, scanning
+	// and alert readiness is reported by the authenticated readiness endpoint.
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {
 		db, e := s.db.DB()
 		if e != nil {
@@ -274,7 +653,7 @@ func (s *Server) routes() {
 		if e = db.PingContext(r.Context()); e != nil {
 			return &apiError{503, "unavailable", "Database unavailable.", nil}
 		}
-		return respond(w, 200, map[string]any{"ok": true})
+		return respond(w, 200, map[string]any{"ok": true, "scope": "database", "checks": map[string]string{"database": readinessReachable}})
 	})
 	s.route("POST /api/auth/login", s.login)
 	s.route("GET /api/auth/session", s.session)
@@ -362,6 +741,13 @@ func (s *Server) routes() {
 	s.route("GET /api/companies/{cid}/expense-receipts/{id}", s.downloadExpenseReceipt)
 	s.route("/api/", func(w http.ResponseWriter, r *http.Request) error { return missing() })
 }
+
+// corsAllowedHeaders lists the request headers an allowed cross-origin web
+// client may send. X-Part-SHA256 carries the checksum of a resumable media
+// part (T047); the server verifies it on every part. X-Schach-Client names
+// the client version (T056).
+const corsAllowedHeaders = "Content-Type, X-Part-SHA256, X-Schach-Client"
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
@@ -389,7 +775,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == "OPTIONS" {
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Headers", corsAllowedHeaders)
 		w.WriteHeader(204)
 		return
 	}
@@ -414,6 +800,16 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 	data := map[string]any{"code": a.Code, "message": a.Message}
 	if len(a.Rows) > 0 {
 		data["rows"] = a.Rows
+	}
+	var refusal *retentionRefusal
+	if errors.As(err, &refusal) {
+		// T051: what the change would delete now, with a new confirmation.
+		data["effect"] = refusal.effect
+	}
+	var rejection *replayRejection
+	if errors.As(err, &rejection) {
+		// T016: a definitive "load an authorized snapshot" answer.
+		data["reason"], data["snapshotRequired"] = rejection.Reason, true
 	}
 	_ = respond(w, a.Status, map[string]any{"error": data})
 }

@@ -4,6 +4,8 @@ import { renderHook, act, waitFor, cleanup } from '@testing-library/react';
 import { useCommunication } from './store';
 import { clearAllDrafts } from './drafts';
 const env = vi.hoisted(() => ({ hidden: false, release: null as any, hold: '' }));
+// T017: the delivery reporter registers a device; keep tests off the network.
+vi.mock('./webDevice', () => ({ registerWebDevice: async () => 'device-test' }));
 vi.mock('./api', () => ({
   streamURL: () => '',
   communicationRequest: async (_: string, path: string) => {
@@ -57,7 +59,7 @@ it.each(['metadata', 'history', 'older', 'list', 'command'])(
       });
     }
     if (lane === 'history') {
-      env.hold = '/conversations/a/sync?cursor=e';
+      env.hold = '/conversations/a/sync?cursor=e&include=messages';
       act(() => {
         pending = result.current.refresh();
       });

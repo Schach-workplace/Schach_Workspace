@@ -102,9 +102,7 @@ func (s *Server) listCommunicationPins(w http.ResponseWriter, r *http.Request) e
 		if e := tx.Table("messages m").Select("m.*").Joins("JOIN communication_pins p ON p.company_id=m.company_id AND p.message_id=m.id").Where("m.company_id=? AND m.conversation_id=? AND m.sequence>=? AND m.removed=?", a.CompanyID, a.Conversation.ID, a.HistoryFromSequence, false).Order("p.created_at DESC").Limit(100).Find(&rows).Error; e != nil {
 			return e
 		}
-		for i, m := range rows {
-			rows[i] = projectMessage(tx, a, m)
-		}
+		rows = projectMessages(tx, a, rows)
 		return nil
 	})
 	if e != nil {
@@ -113,30 +111,54 @@ func (s *Server) listCommunicationPins(w http.ResponseWriter, r *http.Request) e
 	return respond(w, 200, map[string]any{"messages": rows})
 }
 func (s *Server) communicationThread(w http.ResponseWriter, r *http.Request) error {
+	const pageSize = 100
 	var root Message
 	rows := []Message{}
 	reactions := []CommunicationReaction{}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		m, e := scopedMessage(tx, a, r.PathValue("mid"))
+	cursor, hasMore := "", false
+	var summary *ThreadSummary
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		m, e := threadRoot(tx, a, r.PathValue("mid"))
 		if e != nil {
 			return e
 		}
-		if m.Removed {
-			return missing()
-		}
-		root = projectMessage(tx, a, m)
-		if e := tx.Where("company_id=? AND conversation_id=? AND reply_to_id=? AND sequence>=?", a.CompanyID, a.Conversation.ID, m.ID, a.HistoryFromSequence).Order("sequence DESC").Limit(100).Find(&rows).Error; e != nil {
+		// Optional older-reply cursor, bound to this root, caller and room epoch.
+		kind := "thread:" + m.ID
+		before, e := s.parseCommunicationCursor(a, r.URL.Query().Get("cursor"), kind)
+		if e != nil {
 			return e
 		}
-		for i, m := range rows {
-			rows[i] = projectMessage(tx, a, m)
+		root = projectMessage(tx, a, m)
+		q := tx.Where("company_id=? AND conversation_id=? AND reply_to_id=? AND sequence>=?", a.CompanyID, a.Conversation.ID, m.ID, a.HistoryFromSequence)
+		if before > 0 {
+			q = q.Where("sequence<?", before)
+		}
+		if e := q.Order("sequence DESC").Limit(pageSize + 1).Find(&rows).Error; e != nil {
+			return e
+		}
+		if hasMore = len(rows) > pageSize; hasMore {
+			rows = rows[:pageSize]
+		}
+		rows = projectMessages(tx, a, rows)
+		if len(rows) > 0 {
+			cursor = s.makeCommunicationCursor(a, rows[len(rows)-1].Sequence, kind)
+		}
+		// T022 (additive): the reader's thread summary (follow, unread, forum).
+		// Only a top-level message has a thread; a reply opened as a source
+		// shows its own replies without one.
+		if m.ReplyToID == "" {
+			t, e := threadSummaryFor(tx, a, m)
+			if e != nil {
+				return e
+			}
+			summary = &t
 		}
 		return tx.Where("company_id=? AND conversation_id=? AND message_id=?", a.CompanyID, a.Conversation.ID, root.ID).Find(&reactions).Error
 	})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"root": root, "messages": rows, "reactions": reactions})
+	return respond(w, 200, map[string]any{"root": root, "messages": rows, "reactions": reactions, "cursor": cursor, "hasMore": hasMore, "thread": summary})
 }
 func verifyMentions(tx *gorm.DB, a *conversationScope, input SendMessageInput) error {
 	if len(input.MentionIDs) > 100 {
@@ -177,6 +199,9 @@ func (s *Server) communicationAttention(w http.ResponseWriter, r *http.Request) 
 		PreviewMediaID string `json:"-"`
 		PreviewName    string `json:"-"`
 		PreviewMIME    string `json:"-"`
+		LatestID       string `json:"-"`
+		// T050: a workflow posted the latest message.
+		LatestAutomation *MessageAutomation `json:"latestAutomation,omitempty" gorm:"-"`
 	}
 	var ids []string
 	if raw := r.URL.Query().Get("conversationIds"); raw != "" {
@@ -186,28 +211,43 @@ func (s *Server) communicationAttention(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	rows := []Attention{}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		q := tx.Table("conversations c").
 			Joins("LEFT JOIN conversation_members cm ON cm.company_id=c.company_id AND cm.conversation_id=c.id AND cm.user_id=?", a.UserID).
-			Joins("LEFT JOIN messages m ON m.company_id=c.company_id AND m.conversation_id=c.id AND m.removed=? AND m.sender_id<>? AND m.sequence>COALESCE(cm.read_sequence,0) AND (c.public=? OR m.sequence>=cm.history_from_sequence)", false, a.UserID, true).
-			Where("c.company_id=? AND (c.public=? OR cm.active=?)", a.CompanyID, true, true)
+			// T020: a reader who left a full public channel can still open it,
+			// but is not following it, so its new messages are not unread.
+			Joins("LEFT JOIN messages m ON m.company_id=c.company_id AND m.conversation_id=c.id AND m.removed=? AND m.sender_id<>? AND m.sequence>COALESCE(cm.read_sequence,0) AND (("+publicFullReadSQL("c", "?")+" AND (cm.active=? OR COALESCE(cm.left_at,'')='')) OR (cm.active=? AND m.sequence>=cm.history_from_sequence))", false, a.UserID, true, a.UserID, true, true).
+			Where("c.company_id=? AND ("+publicVisibleSQL("c", "?")+" OR cm.active=?)", a.CompanyID, true, a.UserID, true)
 		columns := "c.id AS conversation_id,COALESCE(cm.read_sequence,0) AS read_sequence,COUNT(m.id) AS unread"
 		group := "c.id,cm.read_sequence"
 		if len(ids) > 0 {
 			// Match the conversation history boundary for newly added members.
 			q = q.Where("c.id IN ?", ids).Joins(`LEFT JOIN messages latest ON latest.id = (
 				SELECT p.id FROM messages p WHERE p.company_id=c.company_id AND p.conversation_id=c.id
-				AND p.removed=? AND (c.public=? OR p.sequence>=cm.history_from_sequence)
-				ORDER BY p.sequence DESC LIMIT 1)`, false, true)
+				AND p.removed=? AND (`+publicFullReadSQL("c", "?")+` OR (cm.active=? AND p.sequence>=cm.history_from_sequence))
+				ORDER BY p.sequence DESC LIMIT 1)`, false, true, a.UserID, true)
 			q = q.Joins(`LEFT JOIN communication_media asset ON asset.id=(
 				SELECT f.id FROM communication_media f WHERE f.company_id=c.company_id AND f.conversation_id=c.id
 				AND f.message_id=latest.id AND (f.id=latest.body OR f.file_name=latest.body)
 				ORDER BY f.id LIMIT 1)`)
-			columns += ",COALESCE(SUBSTR(latest.body,1,160),'') AS latest_text,COALESCE(latest.sender_id,'') AS latest_sender_id" +
+			columns += ",COALESCE(SUBSTR(latest.body,1,160),'') AS latest_text,COALESCE(latest.sender_id,'') AS latest_sender_id,COALESCE(latest.id,'') AS latest_id" +
 				",COALESCE(asset.id,'') AS preview_media_id,COALESCE(asset.file_name,'') AS preview_name,COALESCE(asset.mime_type,'') AS preview_mime"
-			group += ",latest.body,latest.sender_id,asset.id,asset.file_name,asset.mime_type"
+			group += ",latest.id,latest.body,latest.sender_id,asset.id,asset.file_name,asset.mime_type"
 		}
-		return q.Select(columns).Group(group).Order("c.id").Limit(100).Scan(&rows).Error
+		if e := q.Select(columns).Group(group).Order("c.id").Limit(100).Scan(&rows).Error; e != nil {
+			return e
+		}
+		latest := []string{}
+		for _, row := range rows {
+			if row.LatestID != "" {
+				latest = append(latest, row.LatestID)
+			}
+		}
+		automations := messageAutomations(tx, a.CompanyID, latest)
+		for i := range rows {
+			rows[i].LatestAutomation = automations[rows[i].LatestID]
+		}
+		return nil
 	})
 	if e != nil {
 		return e

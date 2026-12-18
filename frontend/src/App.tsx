@@ -15,6 +15,7 @@ import {
   useNavigateWorkspaceHash,
 } from './components/DialogHistory';
 const Connect = lazy(() => import('./communication/Connect'));
+import IncomingCallHost from './communication/IncomingCallHost';
 import { lazy, useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import * as Dialog from '@/components/ui/dialog';
@@ -58,6 +59,7 @@ import { ApiError } from './data/api';
 import { reportQuestionScope } from './data/reportQuestions';
 import { ConfirmationProvider, useConfirmation } from './components/ConfirmationDialog';
 import { signOutConfirmation } from '../../shared/auth/confirmation';
+import { unreadNotificationCount } from '../../shared/notificationHistory';
 import {
   inboxIndicator,
   mobileQuickNavigation,
@@ -744,7 +746,7 @@ function WorkspaceApp() {
         )}
       </div>
     );
-  const unread = data.notifications.filter((n) => !n.read).length;
+  const unread = unreadNotificationCount(data);
   const inbox = inboxIndicator(unread);
   const role = data.me.role;
   const matches = search.trim()
@@ -889,7 +891,7 @@ function WorkspaceApp() {
     </>
   );
   return (
-    <div className={cx('app-shell', collapsed && 'sidebar-collapsed')}>
+    <div className={cx('app-shell', collapsed && 'sidebar-collapsed', view === 'connect' && 'app-shell-connect')}>
       <a
         className="skip-link"
         href="#main-content"
@@ -1070,28 +1072,36 @@ function WorkspaceApp() {
             </Button>
           </div>
         </header>
-        <main id="main-content" className="main-content" tabIndex={-1}>
+        <main
+          id="main-content"
+          className={view === 'connect' ? 'main-content main-content-connect' : 'main-content'}
+          tabIndex={-1}
+        >
           <InvitationsBanner />
-          <div className="page-heading">
-            <div>
-              <span className="page-eyebrow">
-                {view === 'overview'
-                  ? `WELCOME BACK, ${data.me.name.split(' ')[0].toUpperCase()}`
-                  : data.company.name.toUpperCase()}
-              </span>
-              <h1>{headings[view].title}</h1>
-              <p>{headings[view].description}</p>
+          {view === 'connect' ? (
+            <h1 className="sr-only">{headings.connect.title}</h1>
+          ) : (
+            <div className="page-heading">
+              <div>
+                <span className="page-eyebrow">
+                  {view === 'overview'
+                    ? `WELCOME BACK, ${data.me.name.split(' ')[0].toUpperCase()}`
+                    : data.company.name.toUpperCase()}
+                </span>
+                <h1>{headings[view].title}</h1>
+                <p>{headings[view].description}</p>
+              </div>
+              {['overview', 'calendar', 'my-work'].includes(view) && role !== 'viewer' && (
+                <Button
+                  className="button button-primary page-main-action"
+                  onClick={() => openTask('new')}
+                >
+                  <Plus size={16} />
+                  Create task
+                </Button>
+              )}
             </div>
-            {['overview', 'calendar', 'my-work'].includes(view) && role !== 'viewer' && (
-              <Button
-                className="button button-primary page-main-action"
-                onClick={() => openTask('new')}
-              >
-                <Plus size={16} />
-                Create task
-              </Button>
-            )}
-          </div>
+          )}
           {(store.error || localError) && (
             <div className="global-error" role="alert">
               <span>{localError || store.error}</span>
@@ -1130,7 +1140,9 @@ function WorkspaceApp() {
           {view === 'projects' && (
             <Projects selectedId={projectId} onSelect={setProjectId} onTask={openTask} />
           )}
-          {view === 'requests' && <WorkRequestsPage onTask={openTask} />}
+          {view === 'requests' && (
+            <WorkRequestsPage key={`${data.company.id}:${data.readBasis ?? ''}`} onTask={openTask} />
+          )}
           {view === 'calendar' && <CalendarPage onTask={openTask} />}
           {view === 'workload' && <WorkloadPage onTask={openTask} />}
           {view === 'goals' && <GoalsPage onTask={openTask} />}
@@ -1148,6 +1160,10 @@ function WorkspaceApp() {
             >
               <Connect
                 onTask={openTask}
+                onProject={(id) => {
+                  navigate('projects');
+                  setProjectId(id);
+                }}
                 key={store.companyId + ':' + (store.session?.user.id ?? '')}
               />
             </AsyncView>
@@ -1156,16 +1172,20 @@ function WorkspaceApp() {
           {view === 'finance' && (
             <FinancePage key={data.company.id} initialExpenseId={expenseId} onOpenTask={openTask} />
           )}
-          {view === 'inbox' && <InboxPage onTask={openTask} onExpense={openExpense} />}
+          {view === 'inbox' && (
+            <InboxPage key={`${data.company.id}:${data.me.id}:${data.readBasis ?? ''}`} onTask={openTask} onExpense={openExpense} />
+          )}
           {view === 'settings' && <SettingsPage />}
-          <footer className="workspace-footer">
-            <span>Workspace</span>
-            <span>
-              {store.mode === 'demo' ? 'Fictional demo data' : 'Connected workspace'}
-              <i />
-              {data.company.timezone}
-            </span>
-          </footer>
+          {view !== 'connect' && (
+            <footer className="workspace-footer">
+              <span>Workspace</span>
+              <span>
+                {store.mode === 'demo' ? 'Fictional demo data' : 'Connected workspace'}
+                <i />
+                {data.company.timezone}
+              </span>
+            </footer>
+          )}
         </main>
       </div>
       <nav className="mobile-bottom-nav" aria-label="Quick navigation">
@@ -1210,6 +1230,14 @@ function WorkspaceApp() {
           taskId={taskId}
           initialProject={initialProject}
           onClose={() => setTaskId('')}
+        />
+      )}
+      {store.mode === 'api' && (
+        // Rings on every route, not only inside Connect (T008.01).
+        <IncomingCallHost
+          key={`${data.company.id}:${session.user.id}:${data.me.memberAccessEpoch}`}
+          company={data.company.id}
+          userId={session.user.id}
         />
       )}
       {store.toast && (

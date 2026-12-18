@@ -3,7 +3,6 @@ package platform
 import (
 	"encoding/json"
 	"gorm.io/gorm"
-	"io"
 	"net/http"
 )
 
@@ -244,6 +243,7 @@ func (s *Server) convertMessageToTask(w http.ResponseWriter, r *http.Request) er
 	}
 	id := ""
 	outcome := "created"
+	evidence := s.prefetchEvidenceMedia(r, input.Publication.AttachmentIDs)
 	e := s.conversionTransaction(r, input.IntelligenceBasis, func(tx *gorm.DB, a *access, scope *conversationScope) error {
 		if e := verifyConversionSources(tx, scope, input, false); e != nil {
 			return e
@@ -343,12 +343,7 @@ func (s *Server) convertMessageToTask(w http.ResponseWriter, r *http.Request) er
 			if e := tx.First(&media, "company_id=? AND conversation_id=? AND id=?", a.Company.ID, scope.Conversation.ID, mediaID).Error; e != nil {
 				return e
 			}
-			reader, e := s.opts.MediaStore.Open(r.Context(), media.ID)
-			if e != nil {
-				return e
-			}
-			data, e := io.ReadAll(io.LimitReader(reader, maxUpload+1))
-			_ = reader.Close()
+			data, e := evidenceBytes(evidence, media)
 			if e != nil {
 				return e
 			}

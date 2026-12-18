@@ -6,7 +6,7 @@ import {
   StatusNotice,
   mobileUI,
 } from "./MobileUI";
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState, useEffect, type ReactNode } from "react";
 import { RefreshControl, ScrollView, StyleSheet, useWindowDimensions } from "react-native";
 import { Box, ProgressBar, Text } from "./GluestackUI";
 import { router } from "expo-router";
@@ -27,7 +27,7 @@ const pulseDate = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "nume
 // Read-only mobile Overview. It summarizes the current bootstrap and scoped
 // task pages already loaded by the workspace (the same /bootstrap + /tasks
 // reads the browser Overview uses) and never writes.
-export default function OverviewScreen() {
+export default function OverviewScreen({ headerSupplement }: { headerSupplement?: ReactNode } = {}) {
   const w = useWorkspace();
   const { width, fontScale } = useWindowDimensions();
   const readableWidth = (Math.min(width, metrics.maxContent) - 2 * metrics.gutter) / fontScale;
@@ -249,6 +249,7 @@ export default function OverviewScreen() {
           title="Overview"
           description="Delivery health and work that needs attention."
         />
+        {headerSupplement}
         {!!error && (
           <StatusNotice
             tone="error"

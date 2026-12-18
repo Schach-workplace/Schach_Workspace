@@ -112,6 +112,8 @@ The frontend is served separately from this Encore API adapter. From `frontend/`
 
 Before production, replace the localhost origins in `api/config.cue` with the exact HTTPS origin, keep `SecureCookies: true` and `SeedDemo: false`, and set the initial account identity deliberately. Supply `BootstrapPassword` for the intended environment, for example with `encore secret set --type prod BootstrapPassword`. Production environment metadata, or `ENVIRONMENT=production`, enables the adapter's production checks. After initialization, rotate the stored bootstrap secret to an unused random value if retaining the declared secret; doing so does not change the existing user's password. Change that password through the application.
 
+The adapter reads `MFA_ENCRYPTION_KEY` and the chat replay key `CONNECT_REPLAY_CURSOR_KEY` from the process environment, not from CUE or Encore secrets. In production at least one of them must be present (at least 64 hex characters, `openssl rand -hex 32`, the same on every instance), or the adapter refuses to start (T016 upgrade note; see [Communication operations](COMMUNICATION_OPERATIONS.md#configuration-and-startup)). For a self-hosted image, pass it as a runtime environment variable from your secret store; on Encore Cloud, supply it through the environment's secret or environment-variable mechanism.
+
 Encore uses logical database `workspace` and migrations in `encore/api/migrations/`, which mirror the standalone SQL schema. Do not add GORM AutoMigrate to the production adapter.
 
 For a self-hosted image, Encore supports:
@@ -145,6 +147,40 @@ pg_restore --dbname=schach_restore_check --no-owner --no-acl --exit-on-error --s
 `pg_dump` produces a consistent database snapshot while the service is running. Its database dump does not include cluster-wide role definitions; manage those separately. Custom archives use `pg_restore`. Recreate the intended owner/grants when using the portable `--no-owner --no-acl` restore above. Use a compatible PostgreSQL client version. [PostgreSQL backup](https://www.postgresql.org/docs/current/backup-dump.html); [restore reference](https://www.postgresql.org/docs/current/app-pgrestore.html).
 
 Test the restored database with a separate app instance, its scheduler disabled, and no external notification provider. Verify company counts, role boundaries, representative tasks, comments, evidence and receipt downloads, expense statuses, exact budget totals, and the latest migration. Record restore duration and the recovered backup time. Restoring also restores the session table; revoke sessions before reopening a recovered production service if old sessions must not become valid again.
+
+## Paired database and media backup/restore rehearsal
+
+**Status: procedure defined; rehearsal needs lab evidence (Connect 2.0 T012.04, QA-012-01).** Communication media rows live in PostgreSQL and their bytes in the private `MEDIA_ROOT` volume (`communication_media` in Compose). No transaction spans both, so a backup is only usable when both halves are taken at the same point and verified as a pair.
+
+`scripts/deploy.sh` backs up **only the database** (step 4, `pg_dump` to `$BACKUP_DIR`, verified with `pg_restore --list`) and its manual-restore instructions restore only that dump. Restoring it alone leaves bytes for rows created after the dump (row-less "orphans") and rows whose bytes were purged after it (missing bytes). The worker's media reconcile pass contains this drift: it moves row-less bytes older than 24 hours into `MEDIA_ROOT/.orphaned/` (never deletes them), deletes bytes of purged rows, marks clean rows without bytes `unavailable` (clients show "File unavailable"; downloads return 410), and returns them to `clean` when matching bytes reappear and their SHA-256 verifies. It never mass-marks rows while the store is empty (an unmounted or not yet restored volume) and skips the orphan scan if `MEDIA_ROOT` and `FINANCE_INTAKE_ROOT` are the same directory. An object it cannot inspect (for example a symlink where a file belongs) is skipped and counted as `statErrors` in the `communication media reconciled` log line; the rest of the pass continues. Review `.orphaned/` and any `statErrors` after a restore and clean up by policy.
+
+Migration 69 adds the `unavailable` media state. Its down file maps every `unavailable` row back to `clean` before restoring the old CHECK. Those rows still have no bytes: after a later upgrade the reconcile pass marks them `unavailable` again (and until then their downloads return 410 `media_unavailable` because the bytes are missing).
+
+**Upgrade note (media size limit).** Earlier releases accepted `COMMUNICATION_MEDIA_LIMIT_BYTES` up to 100 MiB, but the database has always rejected files above 26,214,400 bytes (25 MiB). From this release a larger setting does not stop startup: the app uses 26214400 and logs a warning `communication media limit lowered to the database ceiling` with `setting`, `configured` and `effective` fields. Set the value to 26214400 or less to remove the warning. Zero, negative or non-numeric values are still rejected at startup, as before.
+
+Rehearse in an isolated lab copy, never on the live host:
+
+1. Take the pair from the checkout directory. The app **must be stopped** for both halves, so no upload, cleanup or reconcile pass runs between the database dump and the media archive. Do not use a `scripts/deploy.sh` backup for this: deploy.sh keeps the old version running while it dumps the database, so its dump is not paired with any media snapshot. The database half below is the same `pg_dump` command deploy.sh runs:
+   ```sh
+   dc() { docker compose -f compose.yaml -f compose.production.yaml "$@"; }   # add -f deploy/compose.livekit.yaml if deploy.sh uses it
+   BACKUP_DIR=${BACKUP_DIR:-/backups}                                         # deploy.sh default
+   stamp=$(date +%Y%m%d-%H%M%S)
+   dc stop app                                                                # quiesce: no writes to SQL or MEDIA_ROOT
+   (umask 077; dc exec -T db pg_dump -U schach -d schach_workspace --format=custom > "$BACKUP_DIR/paired-$stamp.dump")
+   dc exec -T db pg_restore --list < "$BACKUP_DIR/paired-$stamp.dump" > /dev/null
+   (umask 077; dc run --rm --no-deps -T --entrypoint tar app \
+     -C /app/media --exclude='./.quarantine-*' -czf - . > "$BACKUP_DIR/paired-$stamp-media.tgz")
+   dc start app
+   ```
+   Record both file names, sizes and the stamp. Both files contain personal data; store them encrypted like other backups.
+2. Restore the pair into an empty lab stack (separate Compose project, no public ingress, providers and push disabled): restore the dump with the `pg_restore … --clean --if-exists` command `scripts/deploy.sh` prints, and extract the media archive into the lab's empty `communication_media` volume. Keep the lab `app` service stopped.
+3. Verify the pair before the app (and its reconcile worker) starts:
+   ```sh
+   dc run --rm --no-deps --entrypoint /app/media-inventory app
+   ```
+   The tool is read-only. It checks every `uploaded`, `clean` and `rejected` row against the stored object's size and SHA-256, every stored object against a non-purged row, and prints counts plus up to 100 media IDs per issue (no file names or content). Exit `0` means consistent, `2` means drift (`missing`, `sizeMismatch`, `checksumMismatch`, `orphaned`, `purgedWithBytes`), `1` means it could not run. A correctly paired backup must exit `0`.
+4. Start the lab app, sign in as an authorized member and play or download a restored attachment at the 25 MiB limit (QA-012-01: checksum match and authorized playback); confirm a non-member gets 404 and an anonymous request 401.
+5. Record in the restore drill log: stamp, archive sizes, restore duration, inventory JSON, the playback evidence and who ran it. Destroy the lab copy afterwards.
 
 ## Release and deployment validation
 

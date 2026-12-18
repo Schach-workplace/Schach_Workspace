@@ -1,0 +1,170 @@
+/* T041: pages, quality, degraded link, full screen and small windows on top of
+   the T032 stage (calls/devices/callDevices.css). */
+.connect-call-video { outline-offset: -2px; }
+.connect-call-stage-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; font-size: 0.8rem; }
+.connect-call-stage-bar > .connect-call-people { margin-inline-end: auto; }
+.connect-call-stage-bar button:focus-visible,
+.connect-call-pages button:focus-visible,
+.connect-call-pin:focus-visible { outline: 2px solid #ffb59b; outline-offset: 2px; }
+.connect-call-stage-button { display: inline-flex; align-items: center; gap: 0.3rem; font: inherit; padding: 0.2rem 0.6rem; border-radius: 999px; border: 1px solid var(--border, #d4d4d4); background: transparent; color: inherit; cursor: pointer; }
+.connect-call-stage-button:disabled { opacity: 0.5; cursor: default; }
+.connect-call-pages { display: flex; align-items: center; justify-content: center; gap: 0.75rem; font-size: 0.8rem; }
+.connect-call-degraded { margin: 0; align-self: center; padding: 0.25rem 0.75rem; border-radius: 999px; background: #7a2e0e; color: #fff; font-size: 0.8rem; }
+.connect-call-stage-body { display: flex; flex: 1 1 auto; min-height: 0; gap: 0.75rem; }
+.connect-call-stage-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 0.5rem; min-width: 0; min-height: 0; }
+.connect-call-stage-panel { flex: 0 0 20rem; min-height: 0; overflow: auto; }
+.connect-call-speaker { flex: 1 1 0; }
+.connect-call-speaker .connect-call-tile-stage { flex: 1 1 0; min-height: 9rem; }
+.connect-call-strip { flex: 0 0 auto; }
+.connect-call-gallery { flex: 1 1 0; min-height: 0; grid-auto-rows: minmax(3.5rem, 1fr); overflow-y: auto; }
+.connect-call-gallery .connect-call-tile { min-height: 0; }
+.connect-call-gallery .connect-call-tile .lk-participant-tile { aspect-ratio: auto; }
+.connect-call-tile .lk-participant-tile { flex: 1 1 auto; min-height: 0; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 0.5rem; }
+.connect-call-tile-stage .lk-participant-tile { aspect-ratio: auto; }
+.connect-call-tile-active .lk-participant-tile { position: relative; }
+.connect-call-tile-active .lk-participant-tile::after { content: ""; position: absolute; inset: 0; border: 3px solid #f08a5d; border-radius: inherit; opacity: 1; pointer-events: none; }
+/* The caption below the tile names the person and has the pin; LiveKit's own overlay repeats it. */
+.connect-call-tile .lk-participant-metadata,
+.connect-call-tile .lk-focus-toggle-button { display: none; }
+.connect-call-tile figcaption { min-width: 0; }
+.connect-call-tile-name { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; }
+.connect-call-tile-name > span:first-child { min-width: 1.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connect-call-tile-actions { display: inline-flex; align-items: center; gap: 0.25rem; flex: 0 0 auto; }
+.connect-call-no-video { display: grid; align-content: center; justify-items: center; gap: 0.35rem; padding: 0.5rem; background: #19251f; color: #fff; text-align: center; font-size: 0.75rem; }
+.connect-call-initials { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: #fff0e5; color: #a73c12; font-size: 1rem; font-weight: 600; }
+.connect-call-tile-stage .connect-call-initials { width: 5.5rem; height: 5.5rem; font-size: 2rem; }
+.connect-call-quality { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
+.connect-call-quality-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 0.8rem; }
+.connect-call-quality-bars i { width: 3px; background: currentColor; opacity: 0.25; }
+.connect-call-quality-bars i:nth-child(1) { height: 40%; }
+.connect-call-quality-bars i:nth-child(2) { height: 70%; }
+.connect-call-quality-bars i:nth-child(3) { height: 100%; }
+.connect-call-quality-bars i[data-on] { opacity: 1; }
+.connect-call-quality-weak { color: #ff9b8a; font-weight: 600; }
+/* In the narrow strip the bars stand alone (the words stay for screen readers). */
+.connect-call-strip .connect-call-quality-label { display: none; }
+.connect-call-screen:fullscreen { background: #fff; }
+/* LiveKit fades its speaking ring and moves the share preview; keep still when asked. */
+@media (prefers-reduced-motion: reduce) {
+  .connect-call-video * , .connect-call-video *::after { transition: none !important; animation: none !important; }
+}
+@media (pointer: coarse) {
+  .connect-call-stage-button, .connect-call-pin, .connect-call-layout-switch button { min-height: 44px; padding-inline: 0.8rem; }
+}
+@media (max-width: 760px) {
+  .connect-call-stage-body { flex-direction: column; }
+  .connect-call-stage-panel { flex: 0 1 40%; }
+  .connect-call-video { padding: 8px; }
+  .connect-call-tile-name .connect-call-quality-label { display: none; }
+}
+/* A phone on its side: the strip goes beside the stage, not under it. */
+@media (max-height: 480px) {
+  .connect-call-speaker { flex-direction: row; }
+  .connect-call-speaker .connect-call-tile-stage { min-height: 6rem; }
+  .connect-call-speaker .connect-call-strip { flex: 0 0 9rem; flex-direction: column; overflow: hidden; }
+  .connect-call-speaker .connect-call-strip .connect-call-tile { flex: 1 1 0; min-height: 0; }
+  .connect-call-speaker .connect-call-strip .lk-participant-tile { aspect-ratio: auto; }
+  .connect-call-tile figcaption { position: absolute; inset: auto 0 0; padding: 2px 6px; border-radius: 0 0 0.5rem 0.5rem; background: rgb(0 0 0 / 65%); color: #fff; }
+  .connect-call-no-video .connect-call-initials { display: none; }
+}
+
+.connect-call-video.connect-call-video-direct {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  max-width: 1280px;
+  padding: 0;
+}
+.connect-call-video-direct .connect-call-stage-bar {
+  gap: 4px 12px;
+  color: #d0dede;
+}
+@media (max-width: 760px) {
+  .connect-call-video-direct .connect-call-stage-bar { padding-inline: 10px; }
+}
+.connect-call-video-direct .connect-call-stage-button,
+.connect-call-video-direct .connect-call-layout-switch button,
+.connect-call-video-direct .connect-call-pin {
+  min-height: 44px;
+  border-color: #486064;
+}
+.connect-call-video-direct .connect-call-stage-button:focus-visible,
+.connect-call-video-direct .connect-call-layout-switch button:focus-visible,
+.connect-call-video-direct .connect-call-pin:focus-visible {
+  outline-color: #a7eee0;
+}
+.connect-call-video-pair .connect-call-speaker {
+  position: relative;
+  flex-direction: column;
+  isolation: isolate;
+  min-height: 0;
+  border-radius: 16px;
+  background: #0d191e;
+  overflow: hidden;
+}
+.connect-call-video-pair .connect-call-speaker .connect-call-tile-stage {
+  min-height: 0;
+}
+.connect-call-video-pair .connect-call-tile-stage > .lk-participant-tile {
+  border-radius: 0;
+  background: #0d191e;
+}
+.connect-call-video-pair .connect-call-tile figcaption {
+  position: absolute;
+  inset-block: auto 12px;
+  inset-inline: 12px auto;
+  max-width: calc(100% - 24px);
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: #091418;
+  color: #f3faf9;
+  font-size: 13px;
+}
+.connect-call-video-pair .connect-call-speaker:has(> .connect-call-strip) .connect-call-tile-stage figcaption {
+  max-width: 56%;
+}
+.connect-call-video-pair .connect-call-speaker > .connect-call-strip {
+  position: absolute;
+  inset-block-end: 12px;
+  inset-inline-end: 12px;
+  width: min(clamp(88px, 20vw, 184px), 34%, 32dvh);
+  overflow: visible;
+}
+.connect-call-video-pair .connect-call-speaker .connect-call-strip .connect-call-tile {
+  flex: 0 0 auto;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 1px solid #566e71;
+  border-radius: 11px;
+  background: #162a2e;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 32%);
+}
+.connect-call-video-pair .connect-call-strip .lk-participant-tile {
+  aspect-ratio: auto;
+  border-radius: inherit;
+}
+.connect-call-video-pair .connect-call-strip video {
+  object-fit: cover;
+}
+.connect-call-video-pair .connect-call-strip .connect-call-no-video {
+  padding-bottom: 22px;
+  background: #162a2e;
+}
+.connect-call-video-pair .connect-call-strip .connect-call-initials {
+  display: none;
+}
+.connect-call-video-pair .connect-call-strip figcaption {
+  inset-block-end: 4px;
+  inset-inline-start: 4px;
+  max-width: calc(100% - 8px);
+  padding: 2px 5px;
+  font-size: 11px;
+}
+.connect-call-video-pair .connect-call-tile-stage .connect-call-initials {
+  display: grid;
+  width: clamp(44px, 14dvh, 96px);
+  height: auto;
+  aspect-ratio: 1;
+  background: #254448;
+  color: #b6eee1;
+}

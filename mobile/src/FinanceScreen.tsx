@@ -1,5 +1,7 @@
 import FinanceExport from "./FinanceExport";
-import { useState } from "react";
+import FilteredLedgerExport from "./FilteredLedgerExport";
+import { filterLedger } from "./ledgerFilters";
+import { useState, type ReactNode } from "react";
 import { FlatList } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { router } from "expo-router";
@@ -18,7 +20,11 @@ import FinanceDraftForm from "./FinanceDraftForm";
 import FinanceManagement, { canManageFinance } from "./FinanceManagement";
 import { formatExactMoney } from "../../shared/finance/money";
 import { copy as copyStyle } from "./copy";
-import { formatWorkDate } from "./workDates";
+import { companyDate, formatWorkDate } from "./workDates";
+import { Choice, DropdownOptions } from "./InlinePicker";
+import FinanceOverview from "./FinanceOverview";
+import FinanceHistory from "./FinanceHistory";
+import { fiscalYearStart } from "../../shared/finance/summary";
 
 const expenseStatus = {
   draft: "Draft",
@@ -28,44 +34,78 @@ const expenseStatus = {
   rejected: "Rejected",
   void: "Void",
 } as const;
-export default function FinanceScreen() {
+export default function FinanceScreen({ headerSupplement }: { headerSupplement?: ReactNode } = {}) {
+  const w = useWorkspace();
+  return <FinanceView key={JSON.stringify([w.company, w.session?.user.id, w.policyEpoch])}
+    headerSupplement={headerSupplement} />;
+}
+
+function FinanceView({ headerSupplement }: { headerSupplement?: ReactNode }) {
   const w = useWorkspace();
   const [exporting, setExporting] = useState(false);
+  const [exportingLedger, setExportingLedger] = useState(false);
   const [create, setCreate] = useState(false);
   const [status, setStatus] = useState("all");
   const [manage, setManage] = useState(false);
   const [year, setYear] = useState("");
   const [department, setDepartment] = useState("");
   const [category, setCategory] = useState("");
+  const [project, setProject] = useState("");
+  const [creator, setCreator] = useState("");
+  const [perspective, setPerspective] = useState("");
+  const [history, setHistory] = useState(false);
+  const [overview, setOverview] = useState(false);
+  const [expanded, setExpanded] = useState("");
   const [search, setSearch] = useState("");
   const [showFilters, setShowFilters] = useState(false);
   const ready = w.foreground && !!w.work;
-  const allowed = ready && w.work?.me.role !== "viewer";
+  const allowed = ready && w.work?.me.role !== "viewer" && w.work?.financeScope !== "none";
+  const personal = perspective === "personal" || w.work?.financeScope === "personal";
+  const effectiveDepartment = !personal && w.work?.financeScope === "department"
+    ? w.work.me.departmentId : department;
   const fiscalMonth = w.work?.company?.fiscalYearStartMonth ?? 4;
   const expenses = w.work?.expenses ?? [];
+  const viewExpenses = personal ? expenses.filter(({ createdBy }) => createdBy === w.session?.user.id) : expenses;
+  const currentYear = fiscalYearStart(companyDate(new Date(), w.work?.company.timezone ?? "UTC"), fiscalMonth);
   const fiscalYear = (date: string) => {
     const [year, month] = (date || "").split("-").map(Number);
     return year ? String(month < fiscalMonth ? year - 1 : year) : "";
   };
   const years = Array.from(
-    new Set(expenses.map((e) => fiscalYear(e.expenseDate)).filter(Boolean)),
+    new Set([
+      String(currentYear),
+      ...expenses.map((e) => fiscalYear(e.expenseDate)),
+      ...(w.work?.budgets ?? []).map((budget) => fiscalYear(budget.startDate)),
+    ].filter(Boolean)),
   )
     .sort()
     .reverse();
-  const term = search.trim().toLowerCase();
-  const rows = expenses.filter(
-    (e) =>
-      (status === "all" || e.status === status) &&
-      (!year || fiscalYear(e.expenseDate) === year) &&
-      (!department || e.departmentId === department) &&
-      (!category || e.categoryId === category) &&
-      (!term ||
-        [e.title, e.vendor, e.invoiceNumber].some((value) =>
-          value?.toLowerCase().includes(term),
-        )),
-  );
+  const userId = w.session?.user.id ?? "";
+  const ledgerFilters = {
+    personal, status, year, department: effectiveDepartment, category, project, creator, search,
+  };
+  const rows = filterLedger(expenses, ledgerFilters, userId, fiscalMonth);
   const manageAllowed = !!allowed && canManageFinance(w.work?.me.role ?? "");
-  const activeFilters = [year, department, category].filter(Boolean).length;
+  const activeFilters = [year, department, category, project, creator].filter(Boolean).length;
+  const projects = (w.work?.projects ?? [])
+    .filter(({ id }) => expenses.some((expense) => expense.projectId === id))
+    .map(({ id, name }) => ({ id, label: name }));
+  const creators = (w.work?.people ?? [])
+    .filter(({ id }) => expenses.some((expense) => expense.createdBy === id))
+    .map(({ id, name }) => ({ id, label: name }));
+  function choose(label: string, value: string, options: { id: string; label: string }[], set: (id: string) => void) {
+    return (
+      <Choice label={label} value={options.find(({ id }) => id === value)?.label ?? "Current selection"}
+        disabled={false} expanded={expanded === label}
+        onPress={() => setExpanded(expanded === label ? "" : label)}>
+        {expanded === label && (
+          <DropdownOptions label={label} options={options} initial={[value]}
+            searchable={options.length > 8} multiple={false} disabled={false}
+            onSelect={([id]) => { set(id); setExpanded(""); }} />
+        )}
+      </Choice>
+    );
+  }
   return (
     <Page scroll={false} safeBottom>
       {!allowed ? (
@@ -104,12 +144,13 @@ export default function FinanceScreen() {
                     />
                   }
                 />
+                {headerSupplement}
                 <Text style={mobileUI.filterLabel}>Search expenses</Text>
                 <TextInput
                   accessibilityLabel="Search expenses"
                   autoCorrect={false}
                   returnKeyType="search"
-                  placeholder="Title, vendor or invoice"
+                  placeholder="Title, code, description, vendor or invoice"
                   value={search}
                   onChangeText={setSearch}
                   style={[ui.input, { marginTop: 0 }]}
@@ -134,6 +175,14 @@ export default function FinanceScreen() {
                   expanded={showFilters}
                   onPress={() => setShowFilters((value) => !value)}
                 />
+                {w.work?.financeScope !== "personal" && <FilterBar label="Expense view" value={perspective} onChange={(value) => {
+                  setPerspective(value);
+                  setCreator("");
+                  setDepartment("");
+                }} options={[
+                  { value: "", label: w.work?.financeScope === "department" ? "Department expenses" : "All visible expenses" },
+                  { value: "personal", label: "My claims" },
+                ]} />}
                 {showFilters && (
                   <Box style={copyStyle.stack}>
                     <FilterBar
@@ -151,7 +200,7 @@ export default function FinanceScreen() {
                         })),
                       ]}
                     />
-                    <FilterBar
+                    {w.work?.financeScope !== "department" && <FilterBar
                       label="Department"
                       value={department}
                       onChange={setDepartment}
@@ -162,7 +211,7 @@ export default function FinanceScreen() {
                           label: d.name,
                         })),
                       ]}
-                    />
+                    />}
                     <FilterBar
                       label="Category"
                       value={category}
@@ -175,6 +224,10 @@ export default function FinanceScreen() {
                         })),
                       ]}
                     />
+                    {projects.length > 0 && choose("Expense project", project,
+                      [{ id: "", label: "All projects" }, ...projects], setProject)}
+                    {!personal && creators.length > 0 && choose("Expense creator", creator,
+                      [{ id: "", label: "All creators" }, ...creators], setCreator)}
                     {!!activeFilters && (
                       <Action
                         title="Clear additional filters"
@@ -182,10 +235,22 @@ export default function FinanceScreen() {
                           setYear("");
                           setDepartment("");
                           setCategory("");
+                          setProject("");
+                          setCreator("");
+                          setExpanded("");
                         }}
                       />
                     )}
                   </Box>
+                )}
+                <Box style={ui.row}>
+                  <Action title={overview ? "Hide financial year summary" : "Financial year summary"}
+                    expanded={overview} onPress={() => setOverview((value) => !value)} />
+                  <Action title="Finance history" onPress={() => setHistory(true)} />
+                </Box>
+                {overview && w.work && (
+                  <FinanceOverview work={w.work} expenses={viewExpenses} year={year ? Number(year) : currentYear}
+                    department={effectiveDepartment} personal={personal} onDepartment={setDepartment} />
                 )}
                 <Surface>
                   <SectionHeading title="Finance tools" />
@@ -209,6 +274,11 @@ export default function FinanceScreen() {
                       title="Export reviewed expense CSV"
                       disabled={!rows.length}
                       onPress={() => setExporting(true)}
+                    />
+                    <Action
+                      title="Export detailed ledger CSV"
+                      disabled={!rows.length}
+                      onPress={() => setExportingLedger(true)}
                     />
                   </Box>
                 </Surface>
@@ -257,6 +327,20 @@ export default function FinanceScreen() {
           expenses={rows}
           onClose={() => setExporting(false)}
         />
+      )}
+      {exportingLedger && allowed && w.work && (
+        <FilteredLedgerExport
+          key={JSON.stringify(ledgerFilters)}
+          work={w.work}
+          rows={rows}
+          filters={ledgerFilters}
+          userId={userId}
+          onClose={() => setExportingLedger(false)}
+        />
+      )}
+      {history && allowed && (
+        <FinanceHistory key={`${personal}:${effectiveDepartment}`}
+          department={effectiveDepartment} personal={personal} onClose={() => setHistory(false)} />
       )}
       {manage && manageAllowed && (
         <FinanceManagement onClose={() => setManage(false)} />

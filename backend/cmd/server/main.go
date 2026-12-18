@@ -149,6 +149,8 @@ func run() error {
 	}
 	options := platform.Options{AllowedOrigins: origins, SecureCookies: secure, SessionHours: hours, TrustedProxies: proxies, ReportQuestionsEnabled: os.Getenv("REPORT_QUESTIONS_ENABLED") == "true"}
 	options.PeopleBulkImportEnabled = os.Getenv("PEOPLE_BULK_IMPORT_ENABLED") == "true"
+	options.ExternalChannelsApproved = os.Getenv("CONNECT_EXTERNAL_CHANNELS_APPROVED") == "true"
+	options.Production = production
 	if err := platform.ConfigurePeopleCredentialRetry(&options); err != nil {
 		return err
 	}
@@ -197,6 +199,11 @@ func run() error {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
+		// Hijacked WebSockets are not closed by Shutdown: drain the v2 gateway
+		// first so clients reconnect (and resume) on another replica.
+		drain, stop := context.WithTimeout(shutdown, 5*time.Second)
+		_ = app.DrainRealtime(drain)
+		stop()
 		_ = server.Shutdown(shutdown)
 	}()
 	slog.Info("Schach Workspace ready", "address", *addr, "frontend", absFrontend, "production", production)

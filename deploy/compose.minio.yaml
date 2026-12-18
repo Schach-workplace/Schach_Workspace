@@ -1,0 +1,76 @@
+# Combine with compose.yaml and a per-host .env.minio file.
+x-minio-image: &minio-image
+  image: schach-minio:release-2025-10-15
+  build:
+    context: .
+    dockerfile: deploy/minio.Dockerfile
+
+services:
+  minio:
+    <<: *minio-image
+    command: ["server", "--certs-dir", "/certs", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Generate a MinIO root user}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Generate a MinIO root password}
+      MINIO_BROWSER: "off"
+    volumes:
+      - minio_data:/data
+      - type: bind
+        source: ${MINIO_TLS_DIR:?Generate the MinIO TLS directory}/server
+        target: /certs
+        read_only: true
+    networks: [minio-storage]
+    restart: unless-stopped
+
+  minio-init:
+    <<: *minio-image
+    entrypoint: ["/bin/sh", "/opt/schach/minio-init.sh"]
+    depends_on:
+      minio:
+        condition: service_started
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Generate a MinIO root user}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Generate a MinIO root password}
+      MINIO_APP_ACCESS_KEY: ${MINIO_APP_ACCESS_KEY:?Generate a MinIO app access key}
+      MINIO_APP_SECRET_KEY: ${MINIO_APP_SECRET_KEY:?Generate a MinIO app secret key}
+      MINIO_BUCKET: ${MINIO_BUCKET:-schach-media}
+    volumes:
+      - ./deploy/minio-init.sh:/opt/schach/minio-init.sh:ro
+      - communication_media:/legacy-media:ro
+      - type: bind
+        source: ${MINIO_TLS_DIR:?Generate the MinIO TLS directory}/ca.crt
+        target: /etc/ssl/certs/schach-minio-ca.crt
+        read_only: true
+    networks: [minio-storage]
+    restart: "no"
+
+  app:
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      MEDIA_STORAGE: s3
+      MEDIA_S3_ENDPOINT: https://minio:9000
+      MEDIA_S3_ALLOW_HTTP: "false"
+      MEDIA_S3_BUCKET: ${MINIO_BUCKET:-schach-media}
+      MEDIA_S3_REGION: us-east-1
+      MEDIA_S3_PREFIX: ""
+      MEDIA_S3_ACCESS_KEY_ID: ${MINIO_APP_ACCESS_KEY:?Generate a MinIO app access key}
+      MEDIA_S3_SECRET_ACCESS_KEY: ${MINIO_APP_SECRET_KEY:?Generate a MinIO app secret key}
+      MEDIA_S3_SESSION_TOKEN: ""
+      MEDIA_S3_SSE: ""
+      MEDIA_S3_KMS_KEY_ID: ""
+      MEDIA_S3_PATH_STYLE: "true"
+    volumes:
+      - type: bind
+        source: ${MINIO_TLS_DIR:?Generate the MinIO TLS directory}/ca.crt
+        target: /etc/ssl/certs/schach-minio-ca.crt
+        read_only: true
+    networks: [default, minio-storage]
+
+networks:
+  minio-storage:
+    internal: true
+
+volumes:
+  minio_data:

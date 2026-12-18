@@ -44,9 +44,13 @@ jobs:
         run: go test ./... -count=1 -timeout 25m
 
   backend-postgres:
-    name: Backend (PostgreSQL)
+    name: Backend (PostgreSQL ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     services:
       postgres:
         # Same major version as compose.yaml.
@@ -54,11 +58,11 @@ jobs:
         env:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci
-          POSTGRES_DB: ci
+          POSTGRES_DB: schach_ci_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U ci -d ci"
+          --health-cmd "pg_isready -U ci -d schach_ci_test"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
@@ -66,7 +70,7 @@ jobs:
       run:
         working-directory: backend
     env:
-      TEST_DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/ci?sslmode=disable
+      TEST_DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/schach_ci_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -76,7 +80,18 @@ jobs:
       - name: Install ffmpeg (voice note tests)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: Test against PostgreSQL (numbered SQL migrations)
-        run: go test ./platform -count=1 -p 1 -timeout 40m
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ strategy.job-total }}
+        run: |
+          tests=$(go test ./platform -list '^(Test|Fuzz|Example)')
+          pattern=$(awk -v shard="$SHARD_INDEX" -v count="$SHARD_COUNT" '
+            /^(Test|Fuzz|Example)[[:alnum:]_]+$/ && found++ % count == shard {
+              printf "%s%s", separator, $0
+              separator = "|"
+            }' <<< "$tests")
+          test -n "$pattern"
+          go test ./platform -run "^($pattern)$" -count=1 -p 1 -timeout 40m
 
   migrations:
     name: Migration mirror

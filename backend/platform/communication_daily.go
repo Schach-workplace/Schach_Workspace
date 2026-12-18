@@ -4,7 +4,6 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -24,38 +23,7 @@ type CommunicationReaction struct {
 	Emoji          string `json:"emoji" gorm:"primaryKey;size:20"`
 }
 
-func (s *Server) searchCommunication(w http.ResponseWriter, r *http.Request) error {
-	text := strings.TrimSpace(r.URL.Query().Get("q"))
-	if !clean(text, 200) {
-		return invalid("Search requires 1–200 characters.")
-	}
-	rows := []Message{}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		query := tx.Table("messages AS m").Select("m.*").Joins("JOIN conversations c ON c.company_id=m.company_id AND c.id=m.conversation_id").Joins("LEFT JOIN conversation_members cm ON cm.company_id=m.company_id AND cm.conversation_id=m.conversation_id AND cm.user_id=?", a.UserID).
-			Where("m.company_id=? AND m.removed=? AND (c.public=? OR (cm.active=? AND m.sequence >= cm.history_from_sequence))", a.CompanyID, false, true, true)
-		if tx.Dialector.Name() == "postgres" {
-			query = query.Where("to_tsvector('simple',m.body) @@ websearch_to_tsquery('simple',?)", text)
-		} else {
-			escaped := strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(strings.ToLower(text))
-			query = query.Where("lower(m.body) LIKE ? ESCAPE '\\'", "%"+escaped+"%")
-		}
-		if e := query.Order("m.created_at DESC,m.id").Limit(100).Find(&rows).Error; e != nil {
-			return e
-		}
-		for i, m := range rows {
-			scope, e := conversationAccess(tx, a.UserID, a.CompanyID, m.ConversationID)
-			if e != nil {
-				return e
-			}
-			rows[i] = projectMessage(tx, scope, m)
-		}
-		return nil
-	})
-	if e != nil {
-		return e
-	}
-	return respond(w, 200, map[string]any{"messages": rows})
-}
+// searchCommunication (legacy A20) lives in communication_search.go (T023).
 func (s *Server) saveCommunicationMessage(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		Saved    bool   `json:"saved"`
@@ -99,10 +67,10 @@ func (s *Server) saveCommunicationMessage(w http.ResponseWriter, r *http.Request
 func (s *Server) listSavedCommunication(w http.ResponseWriter, r *http.Request) error {
 	rows := []Message{}
 	reminders := map[string]string{}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		// Scope and history predicates precede the limit, including derived bookmarks.
 		marks := []CommunicationBookmark{}
-		if e := tx.Table("communication_bookmarks AS b").Select("b.*").Joins("JOIN messages m ON m.company_id=b.company_id AND m.id=b.message_id").Joins("JOIN conversations c ON c.company_id=b.company_id AND c.id=b.conversation_id").Joins("LEFT JOIN conversation_members cm ON cm.company_id=b.company_id AND cm.conversation_id=b.conversation_id AND cm.user_id=b.user_id").Where("b.company_id=? AND b.user_id=? AND m.removed=? AND (c.public=? OR (cm.active=? AND m.sequence>=cm.history_from_sequence))", a.CompanyID, a.UserID, false, true, true).Order("b.created_at DESC").Limit(100).Scan(&marks).Error; e != nil {
+		if e := tx.Table("communication_bookmarks AS b").Select("b.*").Joins("JOIN messages m ON m.company_id=b.company_id AND m.id=b.message_id").Joins("JOIN conversations c ON c.company_id=b.company_id AND c.id=b.conversation_id").Joins("LEFT JOIN conversation_members cm ON cm.company_id=b.company_id AND cm.conversation_id=b.conversation_id AND cm.user_id=b.user_id").Where("b.company_id=? AND b.user_id=? AND m.removed=? AND ("+publicFullReadSQL("c", "b.user_id")+" OR (cm.active=? AND m.sequence>=cm.history_from_sequence))", a.CompanyID, a.UserID, false, true, true).Order("b.created_at DESC").Limit(100).Scan(&marks).Error; e != nil {
 			return e
 		}
 		for _, mark := range marks {
@@ -132,11 +100,11 @@ func (s *Server) reactCommunication(w http.ResponseWriter, r *http.Request) erro
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	if !in(input.Emoji, "👍", "👎", "❤️", "🎉", "✅", "👀", "❓") {
+	if !in(input.Emoji, communicationReactionEmoji...) {
 		return invalid("Choose an available reaction.")
 	}
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if !a.canPost() {
+		if !a.can(roomReact) {
 			return denied()
 		}
 		m, e := scopedMessage(tx, a, r.PathValue("mid"))
@@ -169,37 +137,32 @@ func (s *Server) readCommunication(w http.ResponseWriter, r *http.Request) error
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	// The legacy read endpoint (older builds) shares the T017 receipt path:
+	// same monotonic read state and the same cross-device sync.
+	var out receiptOutcome
+	e := s.withCommunicationReceipt(r, func(tx *gorm.DB, a *conversationScope) error {
 		if input.Sequence < 0 || input.Sequence > a.Conversation.NextSequence {
 			return invalid("Read position must be within current message order.")
 		}
-		if !a.Conversation.Public && input.Sequence < a.HistoryFromSequence-1 {
+		if !a.Conversation.fullPublic() && input.Sequence < a.HistoryFromSequence-1 {
 			return missing()
 		}
-		var cm ConversationMember
-		e := tx.First(&cm, "company_id=? AND conversation_id=? AND user_id=?", a.CompanyID, a.Conversation.ID, a.UserID).Error
-		if e == gorm.ErrRecordNotFound && a.Conversation.Public {
-			cm = ConversationMember{CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, UserID: a.UserID, Role: "member", Active: true, HistoryFromSequence: 1, Epoch: 1}
-			if e := tx.Create(&cm).Error; e != nil {
-				return e
-			}
-		} else if e != nil {
-			return e
-		}
-		if input.Sequence <= cm.ReadSequence {
-			return nil
-		}
-		return tx.Model(&ConversationMember{}).Where("company_id=? AND conversation_id=? AND user_id=?", a.CompanyID, a.Conversation.ID, a.UserID).Update("read_sequence", input.Sequence).Error
+		var e error
+		out, e = recordReceipt(tx, a, "", nil, &input.Sequence, s.admitReceiptPeers(a))
+		return e
 	})
 	if e != nil {
 		return e
 	}
+	s.wakeReadSync(r.PathValue("cid"), out.wake)
 	return ok(w, "")
 }
 func (s *Server) dailyCommunicationRoutes() {
 	s.route("GET /api/companies/{cid}/communication/search", s.searchCommunication)
+	s.searchRoutes()
 	s.route("GET /api/companies/{cid}/communication/saved", s.listSavedCommunication)
 	s.route("POST /api/companies/{cid}/conversations/{id}/messages/{mid}/save", s.saveCommunicationMessage)
 	s.route("POST /api/companies/{cid}/conversations/{id}/messages/{mid}/reactions", s.reactCommunication)
+	s.route("GET /api/companies/{cid}/conversations/{id}/messages/{mid}/interactions", s.communicationMessageInteractions)
 	s.route("POST /api/companies/{cid}/conversations/{id}/read", s.readCommunication)
 }

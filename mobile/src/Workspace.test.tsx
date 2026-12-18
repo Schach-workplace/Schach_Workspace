@@ -220,3 +220,48 @@ it("authorizes foreground promptly after delayed session restore", async () => {
     await act(async () => root.unmount());
   }
 });
+
+it("ignores an older refresh that resolves after a role change or company switch", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  client.token = "token";
+  vi.spyOn(client, "restore").mockResolvedValue();
+  let role = "manager";
+  let hold = false;
+  let release: (() => void) | undefined;
+  vi.spyOn(client, "request").mockImplementation(async (path) => {
+    if (path === "/auth/session") return {
+      user: { id: "u", name: "User" },
+      companies: [{ id: "a", name: "Company A" }, { id: "b", name: "Company B" }],
+    } as any;
+    if (path === "/devices") return { id: "device" } as any;
+    const company = path.split("/")[2];
+    if (path.endsWith("/bootstrap")) {
+      const value = { readBasis: role, me: { id: "u", role }, people: [],
+        tasks: [], expenses: [], company: { id: company, timezone: "UTC" } };
+      if (hold) await new Promise<void>((resolve) => { release = resolve; });
+      return value as any;
+    }
+    if (path.endsWith("/inbox")) return { events: [] } as any;
+    return { tasks: [], expenses: [], conversations: [], cursor: "", hasMore: false } as any;
+  });
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<WorkspaceProvider><Probe /></WorkspaceProvider>));
+    expect(w.work?.me.role).toBe("manager");
+    for (const switchCompany of [false, true]) {
+      hold = true;
+      let older: Promise<void>;
+      await act(async () => { older = w.refresh(); });
+      expect(release).toBeDefined();
+      hold = false;
+      role = "member";
+      if (switchCompany) await act(async () => w.switchCompany("b"));
+      else await act(async () => w.refresh());
+      await act(async () => { release?.(); await older; });
+      expect(w.work?.me.role).toBe("member");
+      expect(w.work?.company.id).toBe(switchCompany ? "b" : "a");
+    }
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

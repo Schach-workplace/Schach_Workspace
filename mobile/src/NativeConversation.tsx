@@ -1,10 +1,18 @@
+import { attributedAuthor, automatedLabel } from "../../shared/communication/attribution";
 import { ChatCallControls, ConversationTools, connectStyle, conversationType } from "./ConnectPresentation";
 import type { CallKind } from "./Calls";
 import { randomUUID } from "expo-crypto";
 import { startChatCall, supportsNativeCalls } from "./CallRuntime";
+import { useRecordingConsentPrompt } from "./RecordingConsent";
 import ChatCallHistory, { chatEntries, isChatCall, type ChatCall, type ChatEntry } from "./ChatCallHistory";
 import { conversationParticipantNames } from "../../shared/communication/identity";
-import { chatMediaBody, type AttachmentTransfer } from "../../shared/communication/media";
+import {
+  attachmentUnavailable,
+  chatMediaBody,
+  unavailableAttachmentLabel,
+  unavailableAttachmentText,
+  type AttachmentTransfer,
+} from "../../shared/communication/media";
 import { IntelligenceSheet } from "./IntelligenceLauncher";
 import KeyboardFrame from "./KeyboardFrame";
 import {
@@ -20,7 +28,24 @@ import {
 import { Platform, FlatList } from "react-native";
 import { Pressable, Text, Box } from "./GluestackUI";
 import { router, useLocalSearchParams } from "expo-router";
-import { client, NativeApiError } from "./client";
+import { client } from "./client";
+import { acquireRealtime, type RealtimeLease } from "./realtime";
+import type { RealtimeHint, RealtimeSync } from "../../shared/communication/realtime";
+import {
+  messageReceipt,
+  parseReceipts,
+  ReceiptReporter,
+  receiptLabel,
+  seenByEligible,
+  syncChanges,
+  type ReceiptsView,
+} from "../../shared/communication/receipts";
+import ReceiptSettings from "./ReceiptSettings";
+import LastSeenSettings from "./LastSeenSettings";
+import ExternalGuests, { ExternalChannelNotice } from "./ExternalGuests";
+import { EXTERNAL_CHANNEL_BADGE, externalBadge, withExternalNames } from "../../shared/communication/externalChannels";
+import RoomNotificationSettings from "./RoomNotificationSettings";
+import { notificationsChanged } from "./notifications";
 import {
   Page,
   useWorkspace,
@@ -32,13 +57,43 @@ import { conversationName, SearchSheet } from "./ConnectList";
 import NativeComposer from "./NativeComposer";
 import ChatRecording from "./ChatRecording";
 import VoiceWaveforms from "./VoiceWaveforms";
-import { ConversationHistory, mergeMessages } from "./conversationSync";
+import {
+  ConversationHistory,
+  mergeMessages,
+  replayRecovery,
+  type HistoryCheckpoint,
+} from "./conversationSync";
+import {
+  olderRepliesRevoked,
+  threadFromPage,
+  threadPath,
+  withOlderReplies,
+  type ThreadPage,
+  type ThreadView,
+} from "../../shared/communication/pagination";
+import {
+  MESSAGE_UNAVAILABLE_TEXT,
+  jumpStep,
+  messageAnchorPath,
+  parseMessageAnchor,
+  parseThreadSummary,
+  threadActionPath,
+  threadClosedKind,
+  threadClosedText,
+  threadReadTarget,
+  type MessageAnchor,
+  type ThreadClosedKind,
+  type ThreadSummary,
+} from "../../shared/communication/threads";
+import { NativeThreadControls, NativeThreadList } from "./ThreadSheets";
 import {
   clearConversationDrafts,
   clearDraftSources,
   readDraft,
   writeDraft,
   readHistoryPosition,
+  readReplayCheckpoint,
+  writeReplayCheckpoint,
   writeHistoryPosition,
 } from "./conversationDrafts";
 import Media, { AttachmentProgress } from "./Media";
@@ -46,9 +101,36 @@ import { captureOwner, chatCaptureScope } from "./capture";
 import ChatPicture from "./ChatPicture";
 import Publication from "./PublicationSheet";
 import LinkedWork from "./LinkedWork";
+import RoomAutomations from "./RoomAutomations";
+import MeetingRecap from "./MeetingRecap";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";
+import RichText from "./RichText";
+import { useConnectCapabilities, useMessageFormat } from "./messageFormat";
+import { ForwardSheet, ScheduledMessages, useScheduledMessages } from "./ScheduleForward";
+import {
+  forwardSourceText,
+  omittedAttachmentsText,
+  scheduledCreatePath,
+  scheduledStore,
+  scheduleRequest,
+  type ScheduledMessage,
+} from "../../shared/communication/scheduling";
+import { messageMentionTargets, messagePreview } from "../../shared/communication/richText";
+import type { MessageLinkTarget } from "../../shared/communication/messageLink";
+import ChannelDetails from "./ChannelDetails";
+import CallRecordings from "./CallRecordings";
+import CallTranscripts from "./CallTranscripts";
+import {
+  CHANNEL_TYPE_LABELS,
+  channelType,
+  type NavRoom,
+} from "../../shared/communication/spaces";
+import ConversationExport from "./ConversationExport";
+import KnowledgeTabs, { KnowledgeLinkCards } from "./KnowledgeTabs";
+import { ConversationActivity } from "./presence";
 import { copy as copyStyle } from "./copy";
+import { offlineStore } from "../../shared/communication/offline";
 export default function NativeConversation() {
   return <VoiceWaveforms><ConversationContent /></VoiceWaveforms>;
 }
@@ -61,20 +143,32 @@ function displayBody(message: Message) {
 function ConversationContent() {
   const w = useWorkspace();
   const root = `/companies/${w.company}/conversations/${w.selected}`;
+  const messageFormat = useMessageFormat(w.company, w.session?.user.id ?? "");
+  // T027: scheduled send and forwarding, offered once the server advertises them.
+  const capabilities = useConnectCapabilities(w.company, w.session?.user.id ?? "");
+  const schedules = useScheduledMessages(w.company, w.session?.user.id ?? "", !!capabilities?.scheduledSend);
+  const [forwarding, setForwarding] = useState<Message | null>(null);
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [callHistory, setCallHistory] = useState<{ root: string; calls: ChatCall[] }>();
   const [startingCall, setStartingCall] = useState(false);
+  // T044: a recorded call asks for consent in this chat before joining.
+  const recordingConsent = useRecordingConsentPrompt();
+  const [recapCall, setRecapCall] = useState("");
   const callAttempt = useRef<{ root: string; kind: CallKind; retryKey: string } | undefined>(undefined);
   const starting = useRef(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [reply, setReply] = useState<Message | null>(null);
   const [actions, setActions] = useState<Message | null>(null);
+  const [scheduleNotice, setScheduleNotice] = useState("");
   const [controls, setControls] = useState<Message | null>(null);
   const [settings, setSettings] = useState(false);
   const [assistance, setAssistance] = useState(false);
   const [search, setSearch] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  // T048: the "Files and boards" sheet (a board link opens its board, also of another readable room).
+  const [knowledge, setKnowledge] = useState<{ conversationId: string; boardId: string } | null>(null);
   const [publication, setPublication] = useState<Message | null>(null);
   const [conversion, setConversion] = useState<Message | null>(null);
   const [recordSource, setRecordSource] = useState<Message | null>(null);
@@ -88,10 +182,18 @@ function ConversationContent() {
   const media = mediaRequested || pendingPreview || attachmentTransfer !== null;
   const [playingRecording, setPlayingRecording] = useState("");
   const [picture, setPicture] = useState<{ messageId: string; imageId: string } | null>(null);
-  const [thread, setThread] = useState<{
-    root: Message;
-    messages: Message[];
-  } | null>(null);
+  const [thread, setThread] = useState<ThreadView<Message> | null>(null);
+  const [olderRepliesBusy, setOlderRepliesBusy] = useState(false);
+  // T022: the open thread's follow/unread/forum summary, the closed notice
+  // after its root is removed, the thread list sheet and a message jump.
+  const [threadSummary, setThreadSummary] = useState<ThreadSummary | null>(null);
+  // Why the open thread closed: its root was removed, or the reader lost it.
+  const [threadClosed, setThreadClosed] = useState<ThreadClosedKind | null>(null);
+  const [threadList, setThreadList] = useState(false);
+  const [jump, setJump] = useState<{ anchor: MessageAnchor; pages: number } | null>(null);
+  const [jumpNotice, setJumpNotice] = useState("");
+  const threadReadSent = useRef(0);
+  const jumpOldest = useRef(0);
   const [error, setError] = useState("");
   const known = useRef<{
     epoch: number;
@@ -112,6 +214,61 @@ function ConversationContent() {
   const requestedOlderFrom = useRef("");
   const viewed = useRef(0);
   const readSent = useRef(0);
+  // T017.01: this device's applied (delivered) watermark per room, coalesced
+  // and monotonic. Delivery only: read stays on the legacy /read endpoint,
+  // sent only while the latest messages are on screen in the foreground.
+  const receiptReporter = useRef<ReceiptReporter | null>(null);
+  const receiptDevice = useRef("");
+  receiptDevice.current = w.device ?? "";
+  const userId = w.session?.user.id ?? "";
+  useEffect(() => {
+    if (!w.company || !userId) return;
+    const company = w.company;
+    const reporter = new ReceiptReporter(async (update) => {
+      const deviceId = receiptDevice.current;
+      // Without a registered device there is no delivery receipt: drop it.
+      if (!deviceId || update.applied === undefined)
+        throw Object.assign(Error("No device registration."), { status: 400 });
+      return client.requestReceipt<{ applied: number; read: number }>(
+        `/companies/${company}/connect/v2/receipts`,
+        "POST",
+        { deviceId, conversationId: update.conversationId, applied: update.applied },
+      );
+    });
+    receiptReporter.current = reporter;
+    return () => {
+      reporter.dispose();
+      if (receiptReporter.current === reporter) receiptReporter.current = null;
+    };
+  }, [w.company, userId]);
+  // T017.03/.04: seen-by for the latest own message, refreshed when the
+  // gateway says receipts this user may see changed.
+  const [receipts, setReceipts] = useState<{ root: string; view: ReceiptsView } | null>(null);
+  const [receiptSync, setReceiptSync] = useState(0);
+  const lastOwnSequence = messages.reduce(
+    (n, m) => (m.senderId === userId && !m.removed ? Math.max(n, m.sequence) : n),
+    0,
+  );
+  const seenByRoom = seenByEligible(
+    conversation,
+    members.filter((m) => m.active !== false).length,
+  );
+  useEffect(() => {
+    if (!seenByRoom || !lastOwnSequence || !w.foreground) return;
+    let current = true;
+    client
+      .requestReceipt<unknown>(root + "/receipts")
+      .then((raw) => {
+        if (current) setReceipts({ root, view: parseReceipts(raw) });
+      })
+      .catch(() => {
+        // Receipts are optional (older servers have no endpoint): none shown.
+        if (current) setReceipts(null);
+      });
+    return () => {
+      current = false;
+    };
+  }, [root, seenByRoom, lastOwnSequence, receiptSync, w.foreground]);
   useEffect(() => {
     previousScrollTop.current = 0;
     requestedOlderFrom.current = "";
@@ -144,6 +301,10 @@ function ConversationContent() {
   }
   const engine = useRef<ConversationHistory<Message> | null>(null);
   const historyLane = useRef<Promise<void> | null>(null);
+  // The room that already had its one immediate re-snapshot after a replay
+  // rejection (T016.04); "" when none. Reset on success, on any other
+  // failure, and when the room effect ends (room change or background).
+  const resnapshot = useRef("");
   const [olderBusy, setOlderBusy] = useState(false);
   const atBottom = useRef(false);
   const followLatest = useRef(!target);
@@ -221,12 +382,37 @@ function ConversationContent() {
     };
   }
   const mine = members.find((m) => m.userId === w.session?.user.id);
+  // T019: in an announcement channel the server lets only owners and
+  // moderators post (messages, media, reactions, responses and calls).
+  // T022.03: a forum channel lists its root messages as topics.
+  const forum = conversation?.kind === "channel" && conversation.layout === "forum";
+  const announcementOnly =
+    conversation?.postingPolicy === "announcement" &&
+    conversation.permissions?.post === false;
   const disabled =
     !conversation ||
     w.work?.me.role === "viewer" ||
     mine?.role === "viewer" ||
     !!conversation.archived ||
-    !!conversation.postingBlocked;
+    !!conversation.postingBlocked ||
+    announcementOnly;
+  useEffect(() => {
+    // A dispatched schedule arrives as an ordinary message with its client ID.
+    const me = w.session?.user.id;
+    for (const m of messages)
+      if (m.senderId === me && m.clientMessageId) scheduledStore.delivered(schedules.key, m.clientMessageId);
+  }, [messages, schedules.key, w.session?.user.id]);
+  // The source room's policy allows forwarding out (the server checks again).
+  const forwardable =
+    !!capabilities?.forwarding &&
+    !!conversation &&
+    (conversation.forwarding === "selected" || (conversation.public && conversation.historyVisibility !== "from_join"));
+  const roomTitle = (id?: string) => {
+    const room = id ? w.conversations.find((c) => c.id === id) : undefined;
+    return room ? conversationName(room, w.work?.people ?? []) : undefined;
+  };
+  const canExport = w.foreground && !disabled && mine?.role === "owner" &&
+    conversation?.forwarding === "selected";
   function resetSources(ids: string[], created?: ReadonlySet<string>) {
     if (created) {
       const dependencies = [
@@ -277,11 +463,13 @@ function ConversationContent() {
     if (affected(publication)) setPublication(null);
     if (affected(conversion)) setConversion(null);
     if (affected(recordSource)) setRecordSource(null);
-    if (
-      affected(thread?.root ?? null) ||
-      thread?.messages.some((m) => ids.includes(m.id))
-    )
+    if (thread && affected(thread.root)) {
+      // T022: a changed root drops the thread at once and only says it is
+      // closed when the scoped read confirms the root is gone.
+      const rootId = thread.root.id;
       setThread(null);
+      void Promise.resolve().then(() => checkClosed(rootId));
+    } else if (thread?.messages.some((m) => ids.includes(m.id))) setThread(null);
   }
   const callbacks = useRef({ resetSources, acknowledge });
   useLayoutEffect(() => {
@@ -294,8 +482,12 @@ function ConversationContent() {
     const meta = await client.request<{
       conversation: Conversation;
       members: Member[];
+      permissions?: Conversation["permissions"];
     }>(root);
     if (!valid()) return;
+    // T019: the server's room permissions travel with the conversation.
+    if (meta.permissions)
+      meta.conversation = { ...meta.conversation, permissions: meta.permissions };
     const me = meta.members.find((m) => m.userId === w.session?.user.id),
       old = known.current;
     if (
@@ -356,11 +548,25 @@ function ConversationContent() {
           );
           if (restored) setReply(restored);
         },
+        { resolveSources: true },
       );
       engine.current = h;
-      await h.bootstrap();
+      // T016.03: resume from the applied checkpoint (memory only) when the
+      // room policy is unchanged; the server re-validates its cursor.
+      const saved = readReplayCheckpoint<HistoryCheckpoint<Message>>(
+        draftScope,
+        policyKey,
+      );
+      if (saved) await h.resume(saved);
+      else await h.bootstrap();
     } else await h.sync();
     if (!valid()) return;
+    writeReplayCheckpoint(draftScope, policyKey, h.checkpoint());
+    // T017.01: everything applied here is delivered to this device; it is
+    // not read until it is viewed (acknowledge()).
+    const applied = h.messages.reduce((n, m) => Math.max(n, m.sequence), 0);
+    if (applied > 0) receiptReporter.current?.note(w.selected, { applied });
+    resnapshot.current = "";
     setConversation(meta.conversation);
     setMembers(meta.members);
     setError("");
@@ -381,31 +587,86 @@ function ConversationContent() {
       .catch(() => {});
     return p;
   }
+  function reloadHistory() {
+    if (current()) void history().catch(clear);
+  }
   function clear(e: Error) {
     if (!current()) return;
-    if (
-      e instanceof NativeApiError &&
-      e.status === 409 &&
-      e.code === "refetch_required"
-    ) {
-      clearConversationDrafts(w.company, w.session?.user.id ?? "", w.selected);
+    const recovery = replayRecovery(e);
+    const room = w.selected;
+    if (recovery === "snapshot") {
+      // Position only (expired, gap, too far behind, signature or key
+      // mismatch): the read was authorized, so drafts and the view stay.
+      engine.current?.dispose();
+      engine.current = null;
+      writeReplayCheckpoint(draftScope, "", null);
+      if (resnapshot.current !== room) {
+        resnapshot.current = room;
+        setTimeout(reloadHistory, 0);
+        return;
+      }
+    } else if (recovery === "boundary") {
+      // An authorization boundary (another user, session or company,
+      // rejoin, access or policy change): clear, then snapshot now.
+      clearConversationDrafts(w.company, w.session?.user.id ?? "", room);
       engine.current?.dispose();
       engine.current = null;
       setConversation(null);
       setMessages([]);
       w.invalidatePrivateViews();
-    }
+      if (resnapshot.current !== room) {
+        resnapshot.current = room;
+        setTimeout(reloadHistory, 0);
+        return;
+      }
+    } else resnapshot.current = "";
     setError(e.message);
   }
-  const reload = useEffectEvent(() => void history().catch(clear));
+  const reload = useEffectEvent(reloadHistory);
   const clearEvent = useEffectEvent(clear);
+  // T024: a queued send the server just stored appears in the open room.
+  useEffect(
+    () =>
+      offlineStore.onDelivered((item) => {
+        if (item.companyId === w.company && item.conversationId === w.selected) reload();
+      }),
+    [w.company, w.selected],
+  );
   useEffect(() => {
     if (!w.foreground || !w.selected) return;
     let disposed = false;
     let socket: WebSocket | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     void Promise.resolve().then(() => reload());
-    const timer = setInterval(() => reload(), 15000);
+    const timer = setInterval(() => {
+      reload();
+      // Without gateway sync frames, seen-by is refreshed with the poll.
+      if (!lease) setReceiptSync((n) => n + 1);
+    }, 15000);
+    const refetch = () => {
+      setMessages([]);
+      setConversation(null);
+      void engine.current
+        ?.reconcileLoadedRange()
+        .then(() => reload())
+        .catch(clearEvent);
+    };
+    // One handler for v1 room-stream and v2 company-socket hints; both
+    // carry only IDs and kinds and the payload is always refetched.
+    const handle = (hint: RealtimeHint, seen: { last: number }) => {
+      if (
+        hint.conversationId !== w.selected ||
+        !["ready", "changed", "refetch_required"].includes(hint.kind)
+      )
+        return;
+      if (hint.kind === "changed") {
+        if (!Number.isSafeInteger(hint.eventSequence) || hint.eventSequence! <= seen.last) return;
+        seen.last = hint.eventSequence!;
+      }
+      if (hint.kind === "refetch_required") refetch();
+      else reload();
+    };
+    // v1 fallback: the per-conversation stream (servers without gateway v2).
     const connect = () => {
       if (disposed || !client.endpoint || !client.token) return;
       const url = new URL(client.endpoint);
@@ -424,58 +685,71 @@ function ConversationContent() {
           : new NativeSocket(url.href, undefined, {
               headers: { Authorization: "Bearer " + client.token },
             });
-      let lastHint = 0;
+      const seen = { last: 0 };
       socket.onmessage = (e) => {
         if (disposed) return;
         try {
-          const hint = JSON.parse(String(e.data));
-          if (
-            hint.conversationId !== w.selected ||
-            !["ready", "changed", "refetch_required"].includes(hint.kind)
-          )
-            return;
-          if (hint.kind === "changed") {
-            if (
-              !Number.isSafeInteger(hint.eventSequence) ||
-              hint.eventSequence <= lastHint
-            )
-              return;
-            lastHint = hint.eventSequence;
-          }
-          if (hint.kind === "refetch_required") {
-            setMessages([]);
-            setConversation(null);
-            void engine.current
-              ?.reconcileLoadedRange()
-              .then(() => reload())
-              .catch(clearEvent);
-          } else reload();
+          handle(JSON.parse(String(e.data)) as RealtimeHint, seen);
         } catch {}
       };
       socket.onclose = (e) => {
         if (disposed) return;
-        if (e.code === 1008) {
-          setMessages([]);
-          setConversation(null);
-          void engine.current
-            ?.reconcileLoadedRange()
-            .then(() => reload())
-            .catch(clearEvent);
-        }
+        if (e.code === 1008) refetch();
         retry = setTimeout(connect, 2000);
       };
       socket.onerror = () => socket?.close();
     };
-    if (typeof WebSocket !== "undefined") connect();
+    // v2 (T015): follow this chat on the shared company socket, which
+    // reconnects with backoff and turns revocation into refetch_required.
+    // A 404 or failed upgrade falls back to the v1 stream.
+    let lease: RealtimeLease | null = null;
+    const stops: (() => void)[] = [];
+    const fallback = () => {
+      for (const stop of stops.splice(0)) stop();
+      lease?.release();
+      lease = null;
+      connect();
+    };
+    if (typeof WebSocket !== "undefined") {
+      lease = acquireRealtime(w.company);
+      if (!lease || lease.connection.status === "unavailable") fallback();
+      else {
+        const seen = { last: 0 };
+        // Baseline: the shared socket's last frame (it may be reused after
+        // a release). Without one, the first frame counts as a change.
+        let lastSync: RealtimeSync | null = lease.connection.sync ?? null;
+        stops.push(
+          lease.connection.subscribe(w.selected, (hint) => {
+            if (!disposed) handle(hint, seen);
+          }),
+          // T017.04: another device of this user read something (refetch
+          // members, so this device's own read watermark converges) or
+          // receipts this user may see changed (refetch seen-by).
+          lease.connection.onSync((sync) => {
+            if (disposed) return;
+            const changed = syncChanges(lastSync, sync);
+            lastSync = sync;
+            if (changed.read) reload();
+            if (changed.receipts) setReceiptSync((n) => n + 1);
+          }),
+          lease.connection.onStatus((status) => {
+            if (!disposed && status === "unavailable") fallback();
+          }),
+        );
+      }
+    }
     return () => {
       disposed = true;
       clearInterval(timer);
       if (retry) clearTimeout(retry);
       socket?.close();
+      for (const stop of stops.splice(0)) stop();
+      lease?.release();
       engine.current?.dispose();
       engine.current = null;
       historyLane.current = null;
       known.current = null;
+      resnapshot.current = "";
     };
   }, [root, w.foreground, w.selected, draftScope]);
   async function older() {
@@ -501,6 +775,7 @@ function ConversationContent() {
     readSent.current = sequence;
     try {
       await client.request(root + "/read", "POST", { sequence });
+      notificationsChanged(); // T026: the icon badge follows the read.
     } catch (e) {
       readSent.current = mine?.readSequence ?? 0;
       clear(e as Error);
@@ -530,39 +805,223 @@ function ConversationContent() {
   const openTarget = useEffectEvent(() => {
     const valid = beginSource(target ?? "");
     if (!target || !conversation) return;
-    const index = entries.findIndex((m) => m.id === target && !isChatCall(m));
-    if (index >= 0) {
-      followLatest.current = false;
-      atBottom.current = false;
-      historyView.current?.scrollToIndex({ index, viewPosition: 0.5 });
-    } else
-      void client
-        .requestThread<{ root: Message; messages: Message[] }>(
-          root + "/messages/" + encodeURIComponent(target) + "/thread",
-        )
-        .then((v) => {
-          if (valid(v) && !v.root.removed) setThread(v);
-        })
-        .catch((e) => {
-          if (valid()) clear(e);
-        });
+    if (landOn(target)) return;
+    // An unloaded source opens through the scoped thread read (T021.03);
+    // "Show in conversation" there pages history to it (T022.04).
+    void client
+      .requestThread<ThreadPage<Message> & { thread?: unknown }>(root + threadPath(target))
+      .then((v) => {
+        if (valid(v)) adoptThread(v);
+      })
+      .catch((e) => {
+        if (valid()) clear(e);
+      });
   });
+  // T022.04: re-authorize the message's anchor, then page older history until
+  // the exact message is loaded, or say plainly that it is not available.
+  const jumpRequest = useRef(0);
+  function startJump(messageId: string) {
+    setJumpNotice("");
+    setJump(null);
+    if (landOn(messageId)) return;
+    const request = ++jumpRequest.current;
+    const valid = () => current() && request === jumpRequest.current;
+    void client
+      .request<unknown>(root + messageAnchorPath(messageId))
+      .then((v) => {
+        if (!valid()) return;
+        const anchor = parseMessageAnchor(v);
+        if (anchor && (!anchor.conversationId || anchor.conversationId === w.selected))
+          setJump({ anchor, pages: 0 });
+        else setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      })
+      .catch(() => {
+        if (valid()) setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      });
+  }
+  function checkClosed(rootId: string) {
+    const ownership = owner.current;
+    const valid = () => current() && ownership === owner.current;
+    void client
+      .requestThread<ThreadPage<Message>>(root + threadPath(rootId))
+      .then((v) => {
+        if (valid() && v.root.removed) setThreadClosed("removed");
+      })
+      .catch((e) => {
+        if (valid() && (e as { status?: number }).status === 404) closeLostThread(rootId);
+      });
+  }
+  /**
+   * A thread read answered 404: the root's anchor tells a removed first
+   * message (still visible as removed) from a thread the reader lost.
+   */
+  function closeLostThread(rootId: string) {
+    const ownership = owner.current;
+    void client
+      .request<unknown>(root + messageAnchorPath(rootId))
+      .then(parseMessageAnchor, () => null)
+      .then((anchor) => {
+        if (current() && ownership === owner.current) setThreadClosed(threadClosedKind(anchor));
+      });
+  }
   useEffect(() => {
     openTarget();
   }, [target, conversation?.id]);
+  function landOn(messageId: string) {
+    const index = entries.findIndex((m) => m.id === messageId && !isChatCall(m));
+    if (index < 0) return false;
+    followLatest.current = false;
+    atBottom.current = false;
+    historyView.current?.scrollToIndex({ index, viewPosition: 0.5 });
+    return true;
+  }
+  useEffect(() => {
+    setJump(null);
+    setJumpNotice("");
+    setThreadClosed(null);
+    setThreadList(false);
+    setThreadSummary(null);
+    threadReadSent.current = 0;
+  }, [root]);
+  const continueJump = useEffectEvent(() => {
+    if (!jump || olderBusy) return;
+    const step = jumpStep(jump.anchor, messages, hasMore, jump.pages);
+    if (step === "land") {
+      landOn(jump.anchor.messageId);
+      setJump(null);
+      return;
+    }
+    const oldest = messages[0]?.sequence ?? 0;
+    // A page that loaded nothing older ends the jump instead of looping.
+    if (step === "unavailable" || (jump.pages > 0 && oldest === jumpOldest.current)) {
+      setJump(null);
+      setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      return;
+    }
+    jumpOldest.current = oldest;
+    const anchor = jump.anchor;
+    void older()
+      .then(() => {
+        if (alive.current)
+          setJump((j) => (j?.anchor === anchor ? { ...j, pages: j.pages + 1 } : j));
+      })
+      .catch(() => {
+        if (!alive.current) return;
+        setJump(null);
+        setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      });
+  });
+  useEffect(() => {
+    continueJump();
+  }, [jump, messages, hasMore, olderBusy]);
+  /** Shows a scoped thread read, or the closed notice for a removed root. */
+  function adoptThread(result: ThreadPage<Message> & { thread?: unknown }, keep = false) {
+    if (result.root.removed) {
+      setThread((t) => (t?.root.id === result.root.id ? null : t));
+      setThreadClosed("removed");
+      return;
+    }
+    setThreadClosed(null);
+    setThread((t) =>
+      keep ? (t?.root.id === result.root.id ? threadFromPage(result, t) : t) : threadFromPage(result),
+    );
+    const summary = parseThreadSummary(result.thread);
+    setThreadSummary((current) =>
+      current && current.rootId !== result.root.id && keep ? current : summary,
+    );
+  }
   async function openThread(m: Message) {
     const valid = beginSource(m.id, m.replyToId);
+    const rootId = m.replyToId || m.id;
     try {
-      const result = await client.requestThread<{
-        root: Message;
-        messages: Message[];
-      }>(root + "/messages/" + m.id + "/thread");
-      if (valid(result) && !result.root.removed) setThread(result);
+      const result = await client.requestThread<ThreadPage<Message> & { thread?: unknown }>(
+        root + threadPath(rootId),
+      );
+      if (valid(result)) adoptThread(result);
     } catch (e) {
-      if (valid()) clear(e as Error);
+      if (!valid()) return;
+      // The root is gone (removed or outside the window): a closed notice,
+      // never the replies that were on screen.
+      if ((e as { status?: number }).status === 404) closeLostThread(rootId);
+      else clear(e as Error);
     }
   }
-  const names = conversationParticipantNames(conversation, w.work?.people ?? [], members);
+  // T022: keep the open thread's replies and summary current (15 s, like web).
+  const refreshOpenThread = useEffectEvent(() => {
+    if (!thread || !w.foreground) return;
+    const rootId = thread.root.id;
+    void client
+      .requestThread<ThreadPage<Message> & { thread?: unknown }>(root + threadPath(rootId))
+      .then((result) => {
+        if (current()) adoptThread(result, true);
+      })
+      .catch((e) => {
+        if (!current()) return;
+        setThread((t) => (t?.root.id === rootId ? null : t));
+        if ((e as { status?: number }).status === 404) closeLostThread(rootId);
+      });
+  });
+  useEffect(() => {
+    if (!thread) return;
+    const timer = setInterval(() => refreshOpenThread(), 15000);
+    return () => clearInterval(timer);
+  }, [thread?.root.id]);
+  // T022.02: viewing replies advances the thread read position (only for
+  // replies actually loaded); other devices hear of it through read sync.
+  useEffect(() => {
+    if (!thread || !threadSummary || threadSummary.rootId !== thread.root.id || !w.foreground) return;
+    const target = threadReadTarget(threadSummary, thread.messages, threadReadSent.current);
+    if (!target) return;
+    threadReadSent.current = target;
+    const rootId = thread.root.id;
+    void client
+      .request<{ thread?: unknown }>(root + threadActionPath(rootId, "read"), "POST", { sequence: target })
+      .then((v) => {
+        const next = parseThreadSummary(v?.thread);
+        if (current() && next)
+          setThreadSummary((s) => (s?.rootId === rootId ? next : s));
+      })
+      .catch(() => {
+        threadReadSent.current = 0;
+      });
+  }, [thread?.messages, threadSummary?.readSequence, threadSummary?.rootId, w.foreground]);
+  async function loadOlderReplies() {
+    const view = thread;
+    if (!view?.hasOlder || olderRepliesBusy) return;
+    const same = (t: ThreadView<Message> | null) =>
+      t?.root.id === view.root.id && t.olderCursor === view.olderCursor;
+    const valid = beginSource(view.root.id);
+    setOlderRepliesBusy(true);
+    try {
+      const page = await client.requestThread<ThreadPage<Message>>(
+        root + threadPath(view.root.id, view.olderCursor),
+      );
+      if (valid(page)) setThread((t) => (t && same(t) ? withOlderReplies(t, page) : t));
+    } catch (e) {
+      if (!valid()) return;
+      // A stale cursor or revoked room must not leave earlier rows on screen.
+      if (olderRepliesRevoked(e)) setThread((t) => (same(t) ? null : t));
+      clear(e as Error);
+    } finally {
+      if (current()) setOlderRepliesBusy(false);
+    }
+  }
+  // T052: external authors join the name map already labelled as external.
+  const names = withExternalNames(conversationParticipantNames(conversation, w.work?.people ?? [], members), [
+    ...messages,
+    thread?.root,
+    ...(thread?.messages ?? []),
+  ]);
+  // T017.03: "Delivered" / "Seen" / "Seen by …" under the latest own message,
+  // in DMs and small groups only (the server re-checks room size, opt-out
+  // and blocking and answers unavailable otherwise).
+  const ownReceipt = seenByRoom && receipts?.root === root
+    ? receiptLabel(
+        messageReceipt(receipts.view, lastOwnSequence),
+        conversation?.kind,
+        (id) => names[id] ?? "Company member",
+      )
+    : "";
   const picturedMessage = picture && (
     messages.find((m) => m.id === picture.messageId) ??
     thread?.messages.find((m) => m.id === picture.messageId)
@@ -573,6 +1032,12 @@ function ConversationContent() {
     picturedMessage.conversationId === w.selected &&
     picturedMessage.images?.find((image) => image.id === picture?.imageId);
   const attachments = (message: Message, layer: "history" | "thread" = "history") => w.foreground && !message.removed && message.mediaIds?.map((id) => {
+    if (attachmentUnavailable(message, id))
+      return (
+        <Text key={id} style={ui.subtitle} accessibilityLabel={unavailableAttachmentLabel}>
+          {unavailableAttachmentText}
+        </Text>
+      );
     const image = message.images?.find((file) => file.id === id);
     const recording = message.recordings?.find((file) => file.id === id);
     if (recording) {
@@ -609,6 +1074,14 @@ function ConversationContent() {
   const title = conversation
     ? conversationName(conversation, w.work?.people ?? [])
     : "Checking access…";
+  /** T021.03: a message link opens through the scoped thread read. */
+  function openMessageLink(target: Partial<MessageLinkTarget> & { conversationId: string; messageId: string }) {
+    if (target.companyId && target.companyId !== w.company) {
+      w.setError("This message link belongs to another workspace. Switch workspace to open it.");
+      return;
+    }
+    openOther(target.conversationId, target.messageId);
+  }
   function openOther(id: string, messageId?: string) {
     w.select(id);
     router.replace({
@@ -637,7 +1110,7 @@ function ConversationContent() {
     callAttempt.current = attempt;
     try {
       const current = () => alive.current && owner.current.root === root;
-      const connection = await startChatCall(w.company, w.selected, w.device, kind, attempt.retryKey, current);
+      const connection = await startChatCall(w.company, w.selected, w.device, kind, attempt.retryKey, current, recordingConsent.ask);
       if (current()) w.setCall(connection);
       callAttempt.current = undefined;
     } catch (error) {
@@ -661,9 +1134,25 @@ function ConversationContent() {
               </Text>
               {conversation && (
                 <Text style={ui.subtitle}>
-                  {conversationType(conversation)} ·{" "}
+                  {conversation.kind === "channel" && !conversation.archived
+                    ? CHANNEL_TYPE_LABELS[channelType(conversation as Conversation & NavRoom)!]
+                    : conversationType(conversation)}{" "}
+                  ·{" "}
                   {members.length}{" "}
                   {members.length === 1 ? "participant" : "participants"}
+                </Text>
+              )}
+              {conversation?.externalShared && (
+                <Text style={[ui.metadata, { fontWeight: "700" }]}>{EXTERNAL_CHANNEL_BADGE}</Text>
+              )}
+              {conversation?.kind === "channel" && !!conversation.topic && (
+                <Text style={ui.subtitle} numberOfLines={2}>
+                  {conversation.topic}
+                </Text>
+              )}
+              {forum && (
+                <Text style={ui.subtitle}>
+                  This is a forum: each new message starts a topic.
                 </Text>
               )}
             </Box>
@@ -672,10 +1161,16 @@ function ConversationContent() {
             <ConversationTools
               actions={[
                 { title: "Details", open: () => setSettings(true) },
+                { title: forum ? "Forum topics" : "Threads", open: () => setThreadList(true) },
                 { title: "AI Chat", testID: "workspace-ai-chat", disabled: !w.foreground, open: () => router.push({
                   pathname: "/ai-chat", params: { company: w.company },
                 }) },
                 { title: "Local assistance", open: () => setAssistance(true) },
+                { title: "Files and boards", open: () => setKnowledge({ conversationId: w.selected, boardId: "" }) },
+                ...(canExport ? [{
+                  title: "Export messages",
+                  open: () => setExporting(true),
+                }] : []),
               ]}
               disabled={disabled}
               onSearch={() => setSearch(true)}
@@ -686,12 +1181,23 @@ function ConversationContent() {
             )}
           </Box>
         </Box>
+        {exporting && canExport && conversation && (
+          <ConversationExport
+            root={root}
+            version={conversation.version}
+            messages={messages}
+            timezone={w.work?.company?.timezone}
+            current={() => current() && known.current?.version === conversation.version &&
+              known.current?.role === "owner" && known.current?.epoch === mine?.epoch}
+            onClose={() => setExporting(false)}
+          />
+        )}
         {assistance && (
           <IntelligenceSheet
             onClose={() => setAssistance(false)}
             choices={messages.filter((m) => !m.removed).flatMap((m) => [
               {
-                label: "Message: " + m.body.slice(0, 100),
+                label: "Message: " + messagePreview(m.body, { format: m.format }),
                 source: {
                   kind: "message" as const,
                   id: m.id,
@@ -714,7 +1220,16 @@ function ConversationContent() {
             ])}
           />
         )}
-        {startingCall && <Text accessibilityLiveRegion="polite" style={ui.metadata}>Starting call…</Text>}
+        {startingCall && !recordingConsent.sheet && <Text accessibilityLiveRegion="polite" style={ui.metadata}>Starting call…</Text>}
+        {recordingConsent.sheet}
+        {(!!jumpNotice || !!jump) && (
+          <Box style={connectStyle.messageRow}>
+            <Text accessibilityLiveRegion="polite" style={ui.subtitle}>
+              {jump ? "Finding the message…" : jumpNotice}
+            </Text>
+            {!!jumpNotice && <Action title="Dismiss" quiet onPress={() => setJumpNotice("")} />}
+          </Box>
+        )}
         {!!error && (
           <Text
             accessibilityRole="alert"
@@ -831,6 +1346,7 @@ function ConversationContent() {
                     call={m}
                     user={w.session?.user.id}
                     onCall={!disabled && !w.call && !startingCall && m.state !== "active" ? () => void callChat(m.kind) : undefined}
+                    onRecap={() => setRecapCall(m.id)}
                   />
                 </Box>
               );
@@ -850,8 +1366,12 @@ function ConversationContent() {
                     {!own && <PersonAvatar name={name} />}
                     <Box style={connectStyle.messageContent}>
                       <Box style={[connectStyle.messageRow, own && connectStyle.ownRow]}>
-                        <Text style={ui.name}>{own ? "You" : name}</Text>
+                        <Text style={ui.name}>{own ? "You" : m.external?.name ?? name}</Text>
+                        {!!m.automation && !m.removed && (
+                          <Text style={ui.metadata}>{automatedLabel(m.automation)}</Text>
+                        )}
                         <Text style={ui.metadata}>
+                          {m.external ? `${externalBadge(m.external)} · ` : ""}
                           {new Date(m.createdAt).toLocaleTimeString(undefined, {
                             hour: "2-digit",
                             minute: "2-digit",
@@ -869,7 +1389,11 @@ function ConversationContent() {
                         accessibilityLabel={
                           m.removed
                             ? "Message removed"
-                            : `${own ? "You" : name}: ${body || "Media"}`
+                            : `${attributedAuthor(own ? "You" : name, m.automation)}: ${
+                                (body === m.body
+                                  ? messagePreview(body, { format: m.format, mentions: messageMentionTargets(m, names) }, 1000)
+                                  : body) || "Media"
+                              }`
                         }
                         accessibilityHint={
                           m.removed ? undefined : "Opens message actions."
@@ -888,16 +1412,55 @@ function ConversationContent() {
                         {!!m.replyToId && (
                           <Text style={ui.subtitle}>↳ In a thread</Text>
                         )}
-                        <Box style={connectStyle.messageRow}>
-                          <Text style={[ui.body, connectStyle.bubbleBody]}>
-                            {body}
+                        {m.forwardedFrom && !m.removed && (
+                          <Text style={ui.subtitle}>
+                            ↪ {m.forwardedFrom.accessible
+                              ? forwardSourceText(m.forwardedFrom, roomTitle(m.forwardedFrom.conversationId))
+                              : forwardSourceText(m.forwardedFrom)}
+                            {m.forwardedFrom.omittedAttachments
+                              ? ` · ${omittedAttachmentsText(m.forwardedFrom.omittedAttachments)}`
+                              : ""}
                           </Text>
+                        )}
+                        <Box style={connectStyle.messageRow}>
+                          {m.removed || body !== m.body ? (
+                            <Text style={[ui.body, connectStyle.bubbleBody]}>
+                              {body}
+                            </Text>
+                          ) : (
+                            <Box style={connectStyle.bubbleBody}>
+                              <RichText
+                                body={body}
+                                format={m.format}
+                                mentions={messageMentionTargets(m, names)}
+                                server={client.endpoint}
+                                onMessageLink={openMessageLink}
+                                textStyle={ui.body}
+                              />
+                            </Box>
+                          )}
                           {!m.removed && (
                             <Text accessible={false} style={ui.metadata}>⋯</Text>
                           )}
                         </Box>
                       </Pressable>}
+                      {!m.removed && body === m.body && (
+                        <KnowledgeLinkCards
+                          body={m.body}
+                          companyId={w.company}
+                          canOpenConversation={(id) => w.conversations.some((c) => c.id === id)}
+                          onOpenBoard={(target) => setKnowledge(target)}
+                        />
+                      )}
                       {attachments(m)}
+                      {own && !m.removed && m.sequence === lastOwnSequence && !!ownReceipt && (
+                        <Text
+                          accessibilityLiveRegion="polite"
+                          style={[ui.metadata, connectStyle.ownRow]}
+                        >
+                          {ownReceipt}
+                        </Text>
+                      )}
                     </Box>
                   </Box>
                 </Box>
@@ -920,19 +1483,73 @@ function ConversationContent() {
 
         <Box>
           {attachmentTransfer && <AttachmentProgress transfer={attachmentTransfer} />}
+          {conversation && !disabled && (
+            <ConversationActivity
+              company={w.company}
+              room={draftScope.conversationId}
+              draftScope={draftScope}
+              names={names}
+              peerId={conversation.kind === "dm" ? conversation.peerId : undefined}
+            />
+          )}
           {conversation &&
             (disabled ? (
+              <>
+              {capabilities?.scheduledSend && (
+                <ScheduledMessages
+                  company={w.company}
+                  storeKey={schedules.key}
+                  rows={schedules.rows}
+                  conversationId={w.selected}
+                  reload={schedules.reload}
+                  editable={false}
+                />
+              )}
               <Text style={[ui.subtitle, connectStyle.readOnlyComposer]}>
                 {conversation.archived
                   ? "This conversation is archived. Reopen it in details to send messages."
                   : conversation.postingBlocked
                     ? "Messaging and calls are unavailable in this conversation."
-                    : "You have read-only access."}
+                    : announcementOnly
+                      ? "This is an announcement channel. Only its owner and moderators post here."
+                      : "You have read-only access."}
               </Text>
+              </>
             ) : (
+              <>
+              {capabilities?.scheduledSend && (
+                <ScheduledMessages
+                  company={w.company}
+                  storeKey={schedules.key}
+                  rows={schedules.rows}
+                  conversationId={w.selected}
+                  reload={schedules.reload}
+                />
+              )}
+              {!!scheduleNotice && (
+                <Text accessibilityLiveRegion="polite" style={ui.subtitle}>
+                  {scheduleNotice}
+                </Text>
+              )}
+              {conversation?.externalShared && <ExternalChannelNotice />}
               <NativeComposer
+                durable
+                format={messageFormat}
                 scope={draftScope}
                 disabled={disabled}
+                onSchedule={
+                  capabilities?.scheduledSend
+                    ? async (input, when) => {
+                        const answer = await client.request<{ scheduledMessage: ScheduledMessage }>(
+                          `/companies/${w.company}` + scheduledCreatePath(w.selected),
+                          "POST",
+                          scheduleRequest(input, when.local, when.zone, when.choice),
+                        );
+                        scheduledStore.upsert(schedules.key, answer.scheduledMessage);
+                        setScheduleNotice("Message scheduled.");
+                      }
+                    : undefined
+                }
                 reply={reply}
                 onClearReply={() => chooseReply(null)}
                 members={members}
@@ -962,6 +1579,7 @@ function ConversationContent() {
                   await history();
                 }}
               />
+              </>
             ))}
         </Box>
       </KeyboardFrame>
@@ -988,7 +1606,7 @@ function ConversationContent() {
             }
             renderItem={({ item: m }) => (
               <Action
-                title={(m.mentionAll ? "@all · " : "") + m.body.slice(0, 100)}
+                title={(m.mentionAll ? "@all · " : "") + messagePreview(m.body, { format: m.format })}
                 onPress={() => {
                   setShowMentions(false);
                   openOther(w.selected, m.id);
@@ -1005,6 +1623,9 @@ function ConversationContent() {
           )}
         </Sheet>
       )}
+      {!!recapCall && conversation && (
+        <MeetingRecap key={recapCall} call={recapCall} onClose={() => setRecapCall("")} />
+      )}
       {settings && conversation && (
         <Sheet title="Conversation details" onClose={() => setSettings(false)}>
           <LinkedWork
@@ -1015,6 +1636,18 @@ function ConversationContent() {
               openOther(w.selected, id);
             }}
           />
+          {conversation.kind !== "dm" && <RoomAutomations conversation={w.selected} />}
+          <ChannelDetails
+            conversation={conversation}
+            onChanged={async () => {
+              await w.refresh();
+              await history();
+            }}
+          />
+          {/* T044: this room's call recordings (hidden on older servers and when none). */}
+          <CallRecordings company={w.company} conversationId={conversation.id} />
+          {/* T045: this room's caption transcripts. */}
+          <CallTranscripts company={w.company} conversationId={conversation.id} />
           <ChatControls
             conversation={conversation}
             members={members}
@@ -1024,6 +1657,39 @@ function ConversationContent() {
               await history();
             }}
             onClose={() => setSettings(false)}
+          />
+          {conversation.kind !== "channel" && !conversation.public && (
+            <ReceiptSettings
+              company={w.company}
+              limited={!seenByRoom}
+              onChange={() => setReceiptSync((n) => n + 1)}
+            />
+          )}
+          {conversation.kind === "dm" && <LastSeenSettings company={w.company} />}
+          <RoomNotificationSettings company={w.company} conversationId={conversation.id} />
+          {conversation.kind === "channel" && (
+            <ExternalGuests
+              company={w.company}
+              conversationId={conversation.id}
+              onChanged={async () => {
+                await w.refresh();
+                await history();
+              }}
+            />
+          )}
+        </Sheet>
+      )}
+      {knowledge && (
+        <Sheet
+          title={knowledge.conversationId === w.selected ? "Files and boards" : `Files and boards · ${roomTitle(knowledge.conversationId) ?? "another conversation"}`}
+          onClose={() => setKnowledge(null)}
+        >
+          <KnowledgeTabs
+            key={`${knowledge.conversationId}:${knowledge.boardId}`}
+            companyId={w.company}
+            userId={w.session?.user.id ?? ""}
+            conversationId={knowledge.conversationId}
+            initialBoardId={knowledge.boardId}
           />
         </Sheet>
       )}
@@ -1047,6 +1713,7 @@ function ConversationContent() {
             setMedia(false);
           }}
         >
+          {conversation?.externalShared && <ExternalChannelNotice />}
           <Media
             company={w.company}
             conversation={w.selected}
@@ -1137,27 +1804,97 @@ function ConversationContent() {
             conversation={conversation}
             members={members}
             message={controls}
+            format={messageFormat}
             onRefresh={history}
             onClose={() => setControls(null)}
           />
         </Sheet>
       )}
-      {thread && !activePicture && (
+      {threadList && conversation && !thread && (
+        <Sheet
+          title={forum ? "Forum topics" : "Threads"}
+          onClose={() => setThreadList(false)}
+        >
+          <NativeThreadList
+            forum={forum}
+            forumTags={conversation.forumTags ?? []}
+            command={(path, method, body) => client.request(root + path, method, body)}
+            names={names}
+            preview={(m) =>
+              m.removed
+                ? "Message removed"
+                : messagePreview(displayBody(m), { format: m.format, mentions: messageMentionTargets(m, names) }, 200) || "Media"
+            }
+            onOpen={(m) => {
+              setThreadList(false);
+              void openThread(m);
+            }}
+          />
+        </Sheet>
+      )}
+      {threadClosed && !thread && (
+        <Sheet
+          compact
+          title={threadClosed === "removed" ? "Thread closed" : "Thread unavailable"}
+          onClose={() => setThreadClosed(null)}
+        >
+          <Text accessibilityRole="alert" style={ui.body}>
+            {threadClosedText(threadClosed)}
+          </Text>
+        </Sheet>
+      )}
+      {thread && !activePicture && !actions && !controls && (
         <Sheet
           keyboard
           scroll={false}
-          title="Thread"
+          title={forum ? "Topic" : "Thread"}
           onClose={() => {
             sourceRequest.current++;
             pendingSources.current.clear();
             setThread(null);
           }}
         >
+          {!messages.some((m) => m.id === thread.root.id) && (
+            <Action
+              title="Show in conversation"
+              quiet
+              onPress={() => {
+                const id = thread.root.id;
+                sourceRequest.current++;
+                pendingSources.current.clear();
+                setThread(null);
+                startJump(id);
+              }}
+            />
+          )}
+          <NativeThreadControls
+            summary={threadSummary?.rootId === thread.root.id ? threadSummary : null}
+            offeredTags={conversation?.forumTags ?? []}
+            command={(path, method, body) => client.request(root + path, method, body)}
+            onSummary={(next) =>
+              setThreadSummary((s) => (!s || s.rootId === next.rootId ? next : s))
+            }
+          />
+          {!!thread.root.automation && !thread.root.removed && (
+            <Text style={ui.metadata}>{automatedLabel(thread.root.automation)}</Text>
+          )}
           {!!displayBody(thread.root) && <Text style={ui.quote}>{displayBody(thread.root)}</Text>}
           {attachments(thread.root, "thread")}
           <FlatList
             data={thread.messages}
             keyExtractor={(m) => m.id}
+            // Keep the first visible reply in place when older replies are prepended.
+            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+            ListHeaderComponent={
+              thread.hasOlder ? (
+                <Action
+                  title={olderRepliesBusy ? "Loading older replies…" : "Load older replies"}
+                  quiet
+                  disabled={olderRepliesBusy}
+                  onPress={() => void loadOlderReplies()}
+                />
+              ) : undefined
+            }
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
@@ -1176,17 +1913,49 @@ function ConversationContent() {
                     own && ui.ownBubble,
                     own ? connectStyle.sentBubble : connectStyle.receivedBubble,
                   ]}>
-                    <Text style={ui.name}>
-                      {own ? "You" : names[m.senderId] ?? "Company member"}
-                    </Text>
-                    {!!displayBody(m) && <Text style={ui.body}>{displayBody(m)}</Text>}
+                    <Box style={connectStyle.messageRow}>
+                      <Text style={ui.name}>
+                        {own ? "You" : m.external?.name ?? names[m.senderId] ?? "Company member"}
+                        {m.external ? ` · ${externalBadge(m.external)}` : ""}
+                      </Text>
+                      {!!m.automation && !m.removed && (
+                        <Text style={ui.metadata}>{automatedLabel(m.automation)}</Text>
+                      )}
+                      {/* T021/T022: replies share the timeline's message actions. */}
+                      {!m.removed && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`More actions for reply from ${own ? "you" : names[m.senderId] ?? "Company member"}`}
+                          style={connectStyle.mediaMenu}
+                          onPress={() => setActions(m)}
+                        >
+                          <Text accessible={false} style={ui.metadata}>⋯</Text>
+                        </Pressable>
+                      )}
+                    </Box>
+                    {!!displayBody(m) &&
+                      (m.removed || displayBody(m) !== m.body ? (
+                        <Text style={ui.body}>{displayBody(m)}</Text>
+                      ) : (
+                        <RichText
+                          body={m.body}
+                          format={m.format}
+                          mentions={messageMentionTargets(m, names)}
+                          server={client.endpoint}
+                          onMessageLink={openMessageLink}
+                          textStyle={ui.body}
+                        />
+                      ))}
                     {attachments(m, "thread")}
                   </Box>
                 </Box>
               );
             }}
           />
+          {conversation?.externalShared && !disabled && <ExternalChannelNotice />}
           <NativeComposer
+            durable
+            format={messageFormat}
             scope={{ ...draftScope, threadRootId: thread.root.id }}
             disabled={disabled}
             reply={thread.root}
@@ -1201,11 +1970,10 @@ function ConversationContent() {
               // pending send or create a second message attempt.
               if (valid()) {
                 try {
-                  const result = await client.requestThread<{
-                    root: Message;
-                    messages: Message[];
-                  }>(root + "/messages/" + source.id + "/thread");
-                  if (valid(result) && !result.root.removed) setThread(result);
+                  const result = await client.requestThread<
+                    ThreadPage<Message> & { thread?: unknown }
+                  >(root + threadPath(source.id));
+                  if (valid(result)) adoptThread(result, true);
                 } catch (e) {
                   if (valid()) clear(e as Error);
                 }
@@ -1217,11 +1985,40 @@ function ConversationContent() {
           />
         </Sheet>
       )}
+      {forwarding && conversation && (
+        <ForwardSheet
+          company={w.company}
+          message={forwarding}
+          sourceConversationId={conversation.id}
+          sourceTitle={conversationName(conversation, w.work?.people ?? [])}
+          rooms={w.conversations}
+          label={(room) => conversationName(room, w.work?.people ?? [])}
+          onClose={() => setForwarding(null)}
+          onForwarded={(destination) => {
+            setForwarding(null);
+            setScheduleNotice(`Forwarded to ${conversationName(destination, w.work?.people ?? [])}.`);
+          }}
+        />
+      )}
       {actions && (
         <Sheet title="Message actions" onClose={() => setActions(null)}>
-          <Text style={ui.quote} numberOfLines={4}>
-            {actions.body}
-          </Text>
+          {/* T021: links inside a bubble are reachable here, outside the bubble button. */}
+          <Box style={ui.quote}>
+            {displayBody(actions) === actions.body ? (
+              <RichText
+                body={actions.body}
+                format={actions.format}
+                mentions={messageMentionTargets(actions, names)}
+                server={client.endpoint}
+                onMessageLink={(target) => {
+                  setActions(null);
+                  openMessageLink(target);
+                }}
+              />
+            ) : (
+              <Text numberOfLines={4}>{displayBody(actions)}</Text>
+            )}
+          </Box>
           <Box style={connectStyle.sheetSection}>
             <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Conversation</Text>
             <Action
@@ -1240,6 +2037,17 @@ function ConversationContent() {
                 setActions(null);
               }}
             />
+            {capabilities?.forwarding && !actions.removed && (
+              <Action
+                title="Forward"
+                accessibilityLabel={forwardable ? "Forward" : "Forward (this conversation does not allow forwarding)"}
+                disabled={!forwardable}
+                onPress={() => {
+                  setForwarding(actions);
+                  setActions(null);
+                }}
+              />
+            )}
             <Action
               title="Save privately"
               onPress={() => {

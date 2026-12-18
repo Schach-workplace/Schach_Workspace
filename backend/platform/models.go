@@ -218,21 +218,23 @@ type Session struct {
 	Companies []Company `json:"companies"`
 }
 type WorkspaceData struct {
-	ReadBasis         string            `json:"readBasis"`
-	Company           Company           `json:"company"`
-	Me                Person            `json:"me"`
-	Departments       []Department      `json:"departments"`
-	People            []Person          `json:"people"`
-	Projects          []Project         `json:"projects"`
-	Tasks             []Task            `json:"tasks"`
-	Goals             []Goal            `json:"goals"`
-	Activities        []Activity        `json:"activities"`
-	Notifications     []Notification    `json:"notifications"`
-	FinanceScope      string            `json:"financeScope"`
-	ExpenseCategories []ExpenseCategory `json:"expenseCategories"`
-	Budgets           []Budget          `json:"budgets"`
-	Expenses          []Expense         `json:"expenses"`
-	FinanceEvents     []FinanceEvent    `json:"financeEvents"`
+	ReadBasis          string            `json:"readBasis"`
+	Company            Company           `json:"company"`
+	Me                 Person            `json:"me"`
+	Departments        []Department      `json:"departments"`
+	People             []Person          `json:"people"`
+	Projects           []Project         `json:"projects"`
+	Tasks              []Task            `json:"tasks"`
+	Goals              []Goal            `json:"goals"`
+	Activities         []Activity        `json:"activities"`
+	Notifications      []Notification    `json:"notifications"`
+	NotificationTotal  int64             `json:"notificationTotal"`
+	NotificationUnread int64             `json:"notificationUnread"`
+	FinanceScope       string            `json:"financeScope"`
+	ExpenseCategories  []ExpenseCategory `json:"expenseCategories"`
+	Budgets            []Budget          `json:"budgets"`
+	Expenses           []Expense         `json:"expenses"`
+	FinanceEvents      []FinanceEvent    `json:"financeEvents"`
 
 	PeopleBulkImportEnabled bool `json:"peopleBulkImportEnabled,omitempty"`
 }

@@ -63,7 +63,13 @@ func (s *Server) requestPasswordReset(w http.ResponseWriter, r *http.Request) er
 	if !s.resetEmails.take(email) {
 		return respond(w, 202, accepted)
 	}
-	e := s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+	// Checked before the account lookup so the answer is the same for every
+	// address (review of T054).
+	base, e := s.emailLinkBase(r)
+	if e != nil {
+		return e
+	}
+	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		var u User
 		if e := tx.Where("email=?", email).First(&u).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
@@ -86,11 +92,6 @@ func (s *Server) requestPasswordReset(w http.ResponseWriter, r *http.Request) er
 		}
 		if e := tx.Create(&PasswordResetToken{TokenHash: resetTokenHash(token), UserID: u.ID, CreatedAt: now, ExpiresAt: now.Add(passwordResetTTL)}).Error; e != nil {
 			return e
-		}
-		base := s.opts.PublicBaseURL
-		if base == "" {
-			// Development only: SMTP requires PUBLIC_BASE_URL (see ConfigureEmail).
-			base = "http://" + r.Host
 		}
 		// The token travels in the fragment so it never reaches server or proxy logs.
 		link := base + "/#/reset-password?token=" + token

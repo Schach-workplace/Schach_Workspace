@@ -23,6 +23,28 @@ type FilterableTask = {
   dueAt?: string;
 };
 
+export const taskSortOptions = [
+  { value: "deadline", label: "Deadline" },
+  { value: "priority", label: "Priority" },
+  { value: "newest", label: "Newest first" },
+  { value: "title", label: "Title" },
+] as const;
+export type TaskSort = (typeof taskSortOptions)[number]["value"];
+
+const priorities = ["critical", "high", "medium", "low"];
+export function compareTasks(
+  sort: TaskSort,
+  a: { title: string; dueDate: string; createdAt?: string; priority?: string },
+  b: typeof a,
+) {
+  if (sort === "deadline") return (a.dueDate || "9999").localeCompare(b.dueDate || "9999");
+  if (sort === "newest") return (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
+  if (sort === "priority") {
+    return priorities.indexOf(a.priority ?? "") - priorities.indexOf(b.priority ?? "");
+  }
+  return a.title.localeCompare(b.title);
+}
+
 export const emptyTaskFilters = {
   search: "",
   departmentId: "",

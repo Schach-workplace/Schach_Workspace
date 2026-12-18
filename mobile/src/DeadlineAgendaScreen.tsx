@@ -1,4 +1,8 @@
 import CalendarExport from "./CalendarExport";
+import CallRecordings from "./CallRecordings";
+import MeetingRecap from "./MeetingRecap";
+import MeetingsSection from "./MeetingsSection";
+import DeadlinePicker from "./DeadlinePicker";
 import {
   EmptyState,
   RecordCard,
@@ -19,6 +23,7 @@ import { companyDate, formatWorkDate, shiftDate } from "./workDates";
 import {
   AGENDA_DAYS,
   agendaPath,
+  calendarMonth,
   groupAgenda,
   type AgendaView,
 } from "./deadlineAgenda";
@@ -29,8 +34,12 @@ export default function DeadlineAgenda() {
   const w = useWorkspace();
   const zone = w.work?.company.timezone || "Asia/Kolkata";
   const [exporting, setExporting] = useState(false);
-  const [from, setFrom] = useState(() => companyDate(new Date(), zone));
-  const to = shiftDate(from, AGENDA_DAYS - 1);
+  const [recapCall, setRecapCall] = useState("");
+  const [start, setStart] = useState(() => companyDate(new Date(), zone));
+  const [mode, setMode] = useState<"agenda" | "month">("agenda");
+  const [dayFilter, setDayFilter] = useState("");
+  const month = calendarMonth(start);
+  const [from, to] = mode === "month" ? [month.from, month.to] : [start, shiftDate(start, AGENDA_DAYS - 1)];
   const agenda = useExecutionRead<AgendaView>(agendaPath(from, to));
   const complete = agenda.ready && agenda.data?.complete === true;
   const sections = complete
@@ -40,6 +49,18 @@ export default function DeadlineAgenda() {
         data: rows,
       }))
     : [];
+  const visibleSections = dayFilter && mode === "month"
+    ? sections.filter(({ date }) => date === dayFilter) : sections;
+  const counts = new Map(sections.map(({ date, data }) => [date, data.length]));
+  function goTo(date: string) {
+    if (!date) return;
+    setExporting(false);
+    setDayFilter("");
+    setStart(date);
+  }
+  function step(direction: number) {
+    goTo(mode === "month" ? calendarMonth(start, direction).from : shiftDate(start, direction * AGENDA_DAYS));
+  }
   const person = (id: string) =>
     w.work?.people.find((p) => p.id === id)?.name || "Unassigned";
   const day = (date: string) =>
@@ -52,7 +73,7 @@ export default function DeadlineAgenda() {
   return (
     <Page scroll={false} safeBottom>
       <SectionList
-        sections={sections}
+        sections={visibleSections}
         keyExtractor={({ task }) => task.id}
         contentContainerStyle={mobileUI.listContent}
         stickySectionHeadersEnabled={false}
@@ -63,30 +84,58 @@ export default function DeadlineAgenda() {
           <Box style={copyStyle.stack}>
             <ScreenHeading title="Deadline agenda" />
             <Surface>
+              <Box style={ui.row}>
+                <Action title="Agenda" selected={mode === "agenda"}
+                  onPress={() => { setMode("agenda"); setDayFilter(""); }} />
+                <Action title="Month" selected={mode === "month"}
+                  onPress={() => { setMode("month"); setDayFilter(""); }} />
+              </Box>
               <SectionHeading
                 title={`${formatWorkDate(from)} to ${formatWorkDate(to)}`}
                 description={`Open work · ${zone}`}
               />
               <Box style={ui.row}>
                 <Action
-                  title="Earlier"
-                  onPress={() => setFrom((d) => shiftDate(d, -AGENDA_DAYS))}
+                  title={mode === "month" ? "Previous month" : "Earlier"}
+                  onPress={() => step(-1)}
                 />
                 <Action
                   title="Today"
-                  onPress={() => setFrom(companyDate(new Date(), zone))}
+                  onPress={() => goTo(companyDate(new Date(), zone))}
                 />
                 <Action
-                  title="Later"
-                  onPress={() => setFrom((d) => shiftDate(d, AGENDA_DAYS))}
+                  title={mode === "month" ? "Next month" : "Later"}
+                  onPress={() => step(1)}
                 />
               </Box>
+              <DeadlinePicker calendarOnly label="Jump to date" dateLabel="Jump to date"
+                date={start} time="" timezone={zone} onChange={({ date }) => goTo(date)} />
+              {mode === "month" && complete && (
+                <Box>
+                  <Action title="All dates this month" selected={!dayFilter} onPress={() => setDayFilter("")} />
+                  <Box style={ui.row}>
+                    {month.days.map((date) => {
+                      const count = counts.get(date) ?? 0;
+                      return (
+                        <Action key={date} title={String(Number(date.slice(-2)))}
+                          accessibilityLabel={`${day(date)}, ${count} ${count === 1 ? "deadline" : "deadlines"}`}
+                          selected={date === dayFilter}
+                          onPress={() => setDayFilter(date === dayFilter ? "" : date)} />
+                      );
+                    })}
+                  </Box>
+                </Box>
+              )}
               <Action
                 title="Export calendar"
                 disabled={!complete}
                 onPress={() => setExporting(true)}
               />
             </Surface>
+            <MeetingsSection from={from} to={to} fallbackZone={zone} />
+            {/* T044: company admins may play every recording of the company. */}
+            {/* T046: an admin outside a room reads the call's approved recaps from here (audited by the server). */}
+            {["founder", "ceo", "admin"].includes(w.work?.me?.role ?? "") && <CallRecordings company={w.company} conversationId={null} onRecap={setRecapCall} />}
             {agenda.loading && (
               <Text style={ui.subtitle} accessibilityRole="progressbar">
                 Loading current deadlines…
@@ -110,7 +159,7 @@ export default function DeadlineAgenda() {
         ListEmptyComponent={
           complete ? (
             <EmptyState
-              title="No open deadlines in this range."
+              title={dayFilter && mode === "month" ? "No open deadlines on this date." : "No open deadlines in this range."}
               description="Check an earlier or later period."
             />
           ) : undefined
@@ -154,6 +203,9 @@ export default function DeadlineAgenda() {
           to={to}
           onClose={() => setExporting(false)}
         />
+      )}
+      {!!recapCall && (
+        <MeetingRecap key={w.company + ":" + recapCall} call={recapCall} onClose={() => setRecapCall("")} />
       )}
     </Page>
   );

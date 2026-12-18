@@ -99,7 +99,7 @@ func (s *Server) transcribeIntelligence(ctx context.Context, lease IntelligenceL
 	if e != nil {
 		return nil, e
 	}
-	reader, e := s.opts.MediaStore.Open(ctx, media.ID)
+	reader, e := s.opts.MediaStore.Open(withMediaCompany(ctx, media.CompanyID), media.ID)
 	if e != nil {
 		f.Close()
 		return nil, intelligenceError(422, "invalid_audio")

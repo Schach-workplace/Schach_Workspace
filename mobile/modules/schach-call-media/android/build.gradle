@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.schachengineers.workspace'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.schachcallmedia"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+    // Keeps the projection service's notification id readable in minified
+    // builds (one sharing notice instead of two; see showShareNotice).
+    consumerProguardFiles "consumer-rules.pro"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}

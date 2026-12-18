@@ -46,8 +46,54 @@ it("opens the expense detail for an expense attention hint", async () => {
   await n.open({ eventId: "e2", companyId: "d", attentionId: "a1" });
   expect(opened).toEqual([{ companyId: "d", expenseId: "x4" }]);
 });
+it("allows a tap that failed offline to retry and deduplicates after navigation", async () => {
+  let offline = true;
+  const { n, opened, fetched } = target(async () => {
+    if (offline) throw Object.assign(Error("Offline"), { status: 0 });
+    return item("expense", "x4");
+  });
+  const hint = { eventId: "same-event", companyId: "d", attentionId: "a1" };
+  await expect(n.open(hint)).rejects.toThrow("Offline");
+  expect(opened).toEqual([]);
+  offline = false;
+  await n.open(hint);
+  await n.open(hint);
+  expect(fetched).toEqual(["d/a1", "d/a1"]);
+  expect(opened).toEqual([{ companyId: "d", expenseId: "x4" }]);
+});
+it.each([
+  ["goal", "/goals/[id]", {}],
+  ["intake", "/intake/[id]", {}],
+  ["report_export", "/report/[id]", { kind: "job" }],
+] as const)("opens the authorized %s record", async (kind, pathname, params) => {
+  const { n, opened } = target(async () => item(kind));
+  await n.open({ eventId: "source-event", companyId: "d", attentionId: "a1" });
+  expect(opened).toEqual([
+    { companyId: "d", route: { pathname, params: { company: "d", id: "s1", ...params } } },
+  ]);
+});
+it("uses the authenticated saved message link and ignores links outside Connect", async () => {
+  const bookmark = target(async () => ({
+    ...item("bookmark", "m1"),
+    link: "#connect?conversation=conv1&message=m1",
+  }));
+  await bookmark.n.open({ eventId: "save-reminder", companyId: "d", attentionId: "a1" });
+  expect(bookmark.opened).toEqual([{
+    companyId: "d",
+    route: {
+      pathname: "/chat/[id]",
+      params: { company: "d", id: "conv1", messageId: "m1", recordId: "" },
+    },
+  }]);
+  const invalid = target(async () => ({
+    ...item("bookmark", "m1"),
+    link: "https://example.invalid/?conversation=conv1&message=m1",
+  }));
+  await invalid.n.open({ eventId: "invalid-link", companyId: "d", attentionId: "a1" });
+  expect(invalid.opened).toEqual([{ companyId: "d", inbox: true }]);
+});
 it("falls back to the company Inbox for other kinds, denial, or mismatched items", async () => {
-  const other = target(async () => item("goal"));
+  const other = target(async () => item("unrecognized"));
   await other.n.open({ eventId: "e3", companyId: "d", attentionId: "a1" });
   expect(other.opened).toEqual([{ companyId: "d", inbox: true }]);
   const denied = target(async () => {

@@ -14,6 +14,7 @@ import {
 } from "../../shared/finance/assistanceIntent";
 import { formatExactMoney } from "../../shared/finance/money";
 import { copy as copyStyle } from "./copy";
+import { formatWorkDate } from "./workDates";
 export default function FinanceStatementReview({
   intakeId,
   onClose,
@@ -35,7 +36,8 @@ export default function FinanceStatementReview({
     "preview",
     "",
   );
-  const [pageCursor, setPageCursor] = useState("");
+  const [visitedCursors, setVisitedCursors] = useState<string[]>([]);
+  const pageCursor = visitedCursors.at(-1) ?? "";
   const [confirmed, setConfirmed] = useRamInput(
     "$statement-map:" + intakeId,
     "confirmed",
@@ -66,7 +68,7 @@ export default function FinanceStatementReview({
     setChoices((v) => ({ ...v, [key]: value }));
     setPreview("");
     setConfirmed(false);
-    setPageCursor("");
+    setVisitedCursors([]);
   };
   const header = (
     <Box style={copyStyle.stack}>
@@ -144,7 +146,7 @@ export default function FinanceStatementReview({
                 },
                 "POST",
                 (r) => {
-                  setPageCursor("");
+                  setVisitedCursors([]);
                   setConfirmed(false);
                   setPreview(r.preview.id);
                 },
@@ -175,6 +177,9 @@ export default function FinanceStatementReview({
             )}
             . {p.data.rowCount} distinct records.
           </Text>
+          <Text style={copyStyle.text} accessibilityLiveRegion="polite">
+            Page {visitedCursors.length + 1} · {p.data.rows.length} records on this page
+          </Text>
           {p.data.preview.errors.slice(0, 100).map((e) => (
             <Text key={e.row}>
               Record {e.row}: {e.message}
@@ -182,6 +187,7 @@ export default function FinanceStatementReview({
           ))}
         </>
       )}
+      {p.loading && <Text accessibilityRole="progressbar">Loading statement rows…</Text>}
       <Text accessibilityRole="alert">
         {error || m.error || imported.error || q.error || p.error}
       </Text>
@@ -200,7 +206,7 @@ export default function FinanceStatementReview({
         keyExtractor={(r) => String(r.recordOrdinal)}
         renderItem={({ item: r }) => (
           <Text style={copyStyle.text}>
-            Record {r.recordOrdinal} · {r.bookedDate} ·{" "}
+            Record {r.recordOrdinal} · {formatWorkDate(r.bookedDate)} ·{" "}
             {formatExactMoney(r.signedAmountMinor, r.currency)} · {r.reference}
           </Text>
         )}
@@ -208,13 +214,24 @@ export default function FinanceStatementReview({
           <Box style={copyStyle.stack}>
             {p.data && (
               <>
-                {p.data.hasMore && (
+                {!!visitedCursors.length && (
                   <Action
-                    title="Review next rows"
-                    onPress={() => setPageCursor(p.data!.nextPageCursor)}
+                    title="Review previous rows"
+                    onPress={() => setVisitedCursors((pages) => pages.slice(0, -1))}
                   />
                 )}
-                <Action title="First rows" onPress={() => setPageCursor("")} />
+                {p.data.hasMore && !!p.data.nextPageCursor && (
+                  <Action
+                    title="Review next rows"
+                    onPress={() => {
+                      const cursor = p.data?.nextPageCursor;
+                      if (cursor) setVisitedCursors((pages) => [...pages, cursor]);
+                    }}
+                  />
+                )}
+                {visitedCursors.length > 1 && (
+                  <Action title="First rows" onPress={() => setVisitedCursors([])} />
+                )}
                 <Action
                   title="I reviewed the full mapping and all normalized rows"
                   selected={confirmed}

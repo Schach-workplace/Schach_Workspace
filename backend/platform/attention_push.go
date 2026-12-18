@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -38,14 +39,15 @@ const attentionPushMaxAttempts = 5
 // recipient's attention working/quiet-hour, due and snooze policy allowed it.
 // Every send re-authorizes the recipient exactly as GET /attention does.
 func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, error) {
-	if s.opts.PushSender == nil {
+	providers := s.pushProviders()
+	if len(providers) == 0 {
 		return 0, nil
 	}
 	now = now.UTC()
 	var candidates []AttentionPush
 	if e := s.db.WithContext(ctx).Table("attention_items i").Distinct("i.id AS item_id", "dv.id AS device_id", "i.company_id", "i.recipient_id AS user_id").
 		Joins("JOIN attention_deliveries ad ON ad.company_id=i.company_id AND ad.item_id=i.id AND ad.recipient_id=i.recipient_id AND ad.created_at>?", now.Add(-attentionPushFreshness)).
-		Joins("JOIN communication_devices dv ON dv.user_id=i.recipient_id AND dv.active=? AND dv.push_provider<>'' AND dv.push_token<>''", true).
+		Joins("JOIN communication_devices dv ON dv.user_id=i.recipient_id AND dv.active=? AND dv.push_provider IN ? AND dv.push_token<>''", true, providers).
 		Joins("JOIN sessions ss ON ss.token_hash=dv.session_hash AND ss.user_id=dv.user_id AND ss.expires_at>?", now).
 		Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").
 		Joins("JOIN memberships pm ON pm.user_id=i.recipient_id AND pm.company_id=i.company_id AND pm.active=true AND pm.access_epoch=i.membership_epoch").
@@ -60,11 +62,18 @@ func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, erro
 			return 0, e
 		}
 	}
+	// An intent whose last counted attempt never finished (worker crash) is
+	// dropped once its lease has expired, like any exhausted intent.
+	if e := s.db.WithContext(ctx).Model(&AttentionPush{}).Where("done=? AND attempts>=? AND (lease_until IS NULL OR lease_until<?)", false, attentionPushMaxAttempts, now).Updates(map[string]any{"done": true, "lease_until": nil, "lease_token": ""}); e.Error != nil {
+		return 0, e.Error
+	} else if e.RowsAffected > 0 {
+		slog.Warn("attention push intents dropped after an unfinished final attempt", "count", e.RowsAffected)
+	}
 	claimed := []AttentionPush{}
 	token := newID("lease")
 	until := now.Add(time.Minute)
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		q := tx.Where("done=? AND (lease_until IS NULL OR lease_until<?)", false, now).Order("item_id,device_id").Limit(100)
+		q := tx.Where("done=? AND attempts<? AND (lease_until IS NULL OR lease_until<?)", false, attentionPushMaxAttempts, now).Order("item_id,device_id").Limit(100)
 		if tx.Dialector.Name() == "postgres" {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
 		}
@@ -82,48 +91,93 @@ func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, erro
 		return 0, e
 	}
 	sent := 0
-	var failure error
-	for _, job := range claimed {
-		device, hint, send, e := s.authorizeAttentionPush(ctx, job, token, now)
+	var failures []error
+	// T014: every intent has its own deadline and failure handling. A failing
+	// intent backs off with jitter (attempts were counted at claim time) and
+	// never aborts the batch; shutdown releases the unprocessed claims.
+	retry := func(job AttentionPush) {
+		finish, cancel := workerFinishContext(ctx)
+		defer cancel()
+		delay := workerRetryDelay(job.Attempts+1, 30*time.Second, 15*time.Minute)
+		_ = s.db.WithContext(finish).Model(&AttentionPush{}).Where("item_id=? AND device_id=? AND lease_token=?", job.ItemID, job.DeviceID, token).Updates(map[string]any{"lease_until": now.Add(delay), "lease_token": ""}).Error
+	}
+	// drop finishes an intent that exhausted its attempts and logs it with
+	// identifiers and an error class only.
+	drop := func(job AttentionPush, failure error, class string) {
+		finish, cancel := workerFinishContext(ctx)
+		defer cancel()
+		if e := finishAttentionPush(s.db.WithContext(finish), job, token); e != nil {
+			failures = append(failures, e)
+			return
+		}
+		slog.Warn("attention push intent dropped", "item", job.ItemID, "device", job.DeviceID, "attempts", job.Attempts+1, "class", workerErrorClass(failure, class))
+	}
+	release := func(jobs []AttentionPush) {
+		finish, cancel := workerFinishContext(ctx)
+		defer cancel()
+		for _, job := range jobs {
+			_ = s.db.WithContext(finish).Model(&AttentionPush{}).Where("item_id=? AND device_id=? AND lease_token=? AND done=?", job.ItemID, job.DeviceID, token, false).
+				Updates(map[string]any{"lease_until": nil, "lease_token": "", "attempts": gorm.Expr("CASE WHEN attempts > 0 THEN attempts-1 ELSE 0 END")}).Error
+		}
+	}
+	for i, job := range claimed {
+		if ctx.Err() != nil {
+			release(claimed[i:])
+			break
+		}
+		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		device, hint, send, e := s.authorizeAttentionPush(item, job, token, now)
+		cancel()
 		if e != nil {
-			_ = s.db.WithContext(ctx).Model(&AttentionPush{}).Where("item_id=? AND device_id=? AND lease_token=?", job.ItemID, job.DeviceID, token).Update("lease_until", now.Add(30*time.Second)).Error
-			return sent, e
+			failures = append(failures, e)
+			if job.Attempts+1 < attentionPushMaxAttempts {
+				retry(job)
+				continue
+			}
+			drop(job, e, "failed")
+			continue
 		}
 		if !send {
 			continue
 		}
 		// No transaction or lock is held across the provider call.
 		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
-		e = s.opts.PushSender.Send(bounded, device, hint)
+		e = s.sendPush(bounded, device, hint)
 		cancel()
-		e = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			switch {
-			case errors.Is(e, ErrPushDeviceGone):
-				if e := tx.Model(&CommunicationDevice{}).Where("id=? AND push_token=?", device.ID, device.PushToken).Update("push_token", "").Error; e != nil {
-					return e
-				}
-				return finishAttentionPush(tx, job, token)
-			case e != nil:
-				if failure == nil {
-					failure = e
-				}
-				if job.Attempts+1 >= attentionPushMaxAttempts {
-					return finishAttentionPush(tx, job, token)
-				}
-				return tx.Model(&AttentionPush{}).Where("item_id=? AND device_id=? AND lease_token=?", job.ItemID, job.DeviceID, token).Updates(map[string]any{"lease_until": now.Add(30 * time.Second), "lease_token": ""}).Error
-			default:
-				if e := finishAttentionPush(tx, job, token); e != nil {
-					return e
-				}
-				sent++
-				return nil
+		if e != nil && !errors.Is(e, ErrPushDeviceGone) && ctx.Err() != nil {
+			release(claimed[i:])
+			break
+		}
+		if e != nil && !errors.Is(e, ErrPushDeviceGone) {
+			failures = append(failures, e)
+			if job.Attempts+1 < attentionPushMaxAttempts {
+				retry(job)
+				continue
 			}
+			drop(job, e, "provider")
+			continue
+		}
+		finish, cancel := workerFinishContext(ctx)
+		gone := errors.Is(e, ErrPushDeviceGone)
+		delivered := e == nil
+		e = s.db.WithContext(finish).Transaction(func(tx *gorm.DB) error {
+			if gone {
+				if e := retirePushRegistration(tx, device); e != nil {
+					return e
+				}
+			}
+			return finishAttentionPush(tx, job, token)
 		})
+		cancel()
 		if e != nil {
-			return sent, e
+			failures = append(failures, e)
+			continue
+		}
+		if delivered {
+			sent++
 		}
 	}
-	return sent, failure
+	return sent, errors.Join(failures...)
 }
 
 // authorizeAttentionPush re-authorizes one leased intent in a short transaction
@@ -210,6 +264,16 @@ func (s *Server) authorizeAttentionPush(ctx context.Context, job AttentionPush, 
 			return e
 		}
 		if devicePref.Muted {
+			return retire()
+		}
+		// T026: do not disturb is one setting for every alert. The Inbox still
+		// lists the item; only the interruption is suppressed (retired, like a
+		// muted device, so ending DND does not replay a backlog of alerts).
+		setting, e := loadNotificationSetting(tx, job.CompanyID, job.UserID)
+		if e != nil {
+			return e
+		}
+		if setting.dndActive(now) {
 			return retire()
 		}
 		if item.SnoozedUntil != nil && item.SnoozedUntil.After(now) {

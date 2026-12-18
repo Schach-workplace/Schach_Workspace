@@ -14,7 +14,13 @@ import (
 // A token walk rejects duplicate keys before typed decoding (which otherwise
 // silently chooses the last value). It also bounds nesting and JSON numbers.
 func strictIntelligenceJSON(raw []byte, out any) error {
-	if len(raw) == 0 || len(raw) > 65536 || !utf8.Valid(raw) || utf8.RuneCount(raw) > 20000 {
+	if utf8.RuneCount(raw) > 20000 {
+		return intelligenceError(422, "invalid_output")
+	}
+	return strictJSONWithin(raw, out, 65536)
+}
+func strictJSONWithin(raw []byte, out any, limit int) error {
+	if len(raw) == 0 || len(raw) > limit || !utf8.Valid(raw) {
 		return intelligenceError(422, "invalid_output")
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))

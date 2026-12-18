@@ -86,6 +86,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "FOREGROUND_SERVICE",
       "FOREGROUND_SERVICE_MICROPHONE",
       "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+      "FOREGROUND_SERVICE_MEDIA_PROJECTION",
     ],
   },
   web: {
@@ -104,12 +105,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
     [
       "@livekit/react-native-expo-plugin",
-      // The app shows others' screen shares but never shares its own screen, so
-      // the Android media-projection service is not declared.
       {
         android: {
           audioType: "communication",
-          enableScreenShareService: false,
+          enableScreenShareService: true,
         },
       },
     ],
@@ -126,6 +125,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-asset",
     "expo-image",
     "./plugins/withCallService",
+    // T032.02: screen sharing (Android projection checks, iOS broadcast extension).
+    "./plugins/withScreenShare",
+    // T030: Android native call delivery (Telecom, FCM data messages).
+    "./plugins/withNativeCalls",
+    // T031: iOS VoIP background mode and push entitlement for CallKit/PushKit.
+    "./plugins/withCallKit",
     "@react-native-community/datetimepicker",
     [
       "expo-image-picker",

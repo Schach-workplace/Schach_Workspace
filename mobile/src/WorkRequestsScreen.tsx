@@ -1,5 +1,6 @@
 import { confirmAction } from "./confirmAction";
 import { useState, type ReactNode } from "react";
+import { router } from "expo-router";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useActionNotice, useFeedback } from "./feedback";
@@ -30,6 +31,7 @@ export interface WorkRequest {
   state: "open" | "scheduled" | "declined" | "cancelled";
   version: number;
   assigneeName: string;
+  taskId?: string;
   taskStatus: string;
   committedStart: string;
   committedDue: string;
@@ -120,12 +122,15 @@ function DateField({
 function RequestCard({
   item,
   incoming,
+  company,
   children,
 }: {
   item: WorkRequest;
   incoming: boolean;
+  company: string;
   children?: ReactNode;
 }) {
+  const taskId = item.taskId;
   return (
     <Surface>
       <Text style={mobileUI.eyebrow}>{stateLabel[item.state]}</Text>
@@ -151,11 +156,20 @@ function RequestCard({
               : "")}
         </Text>
       )}
-      {item.state === "scheduled" && item.laterThanNeeded && (
-        <Text style={ui.error}>
-          {"Later than needed" +
-            (item.commitNote ? ": " + item.commitNote : ".")}
-        </Text>
+      {item.state === "scheduled" && (
+        <>
+          {item.laterThanNeeded && <Text style={ui.error}>Later than needed</Text>}
+          {!!item.commitNote && <Text style={ui.subtitle}>{item.commitNote}</Text>}
+          {!!taskId && (
+            <Action
+              title="Open scheduled task"
+              onPress={() => router.push({
+                pathname: "/task/[id]",
+                params: { company, id: taskId },
+              })}
+            />
+          )}
+        </>
       )}
       {item.state === "declined" && (
         <Text style={ui.subtitle}>{item.declineReason}</Text>
@@ -489,7 +503,7 @@ function NewRequestSheet({
 export default function WorkRequestsScreen() {
   const w = useWorkspace();
   const feedback = useFeedback();
-  const listing = useExecutionRead<Listing>("/work-requests", true, undefined, {
+  const listing = useExecutionRead<Listing>("/work-requests?limit=100", true, undefined, {
     refreshOnWorkspaceUpdate: false,
   });
   const incoming = listing.data?.incoming ?? [];
@@ -555,7 +569,7 @@ export default function WorkRequestsScreen() {
             />
           )}
           {incoming.map((r) => (
-            <RequestCard key={r.id} item={r} incoming>
+            <RequestCard key={r.id} item={r} company={company} incoming>
               {r.state === "open" && r.canTriage && (
                 <Action
                   primary
@@ -575,7 +589,7 @@ export default function WorkRequestsScreen() {
         />
       )}
       {mine.map((r) => (
-        <RequestCard key={r.id} item={r} incoming={false}>
+        <RequestCard key={r.id} item={r} company={company} incoming={false}>
           {r.state === "open" && (
             <Action
               title="Withdraw"

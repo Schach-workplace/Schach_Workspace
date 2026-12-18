@@ -158,7 +158,12 @@ it('requires a reason when delivery is later than needed, then commits the timel
 });
 
 it('shows the requester the committed timeline and the lateness reason', async () => {
-  env.request.mockResolvedValue({
+  env.request.mockResolvedValueOnce({
+    incoming: [],
+    pipelines: {},
+    mine: [{ ...base, id: 'w0', title: 'First page request' }],
+    nextCursor: 'next-page',
+  }).mockResolvedValueOnce({
     incoming: [],
     pipelines: {},
     mine: [
@@ -179,6 +184,11 @@ it('shows the requester the committed timeline and the lateness reason', async (
   const onTask = vi.fn();
   render(<WorkRequestsPage onTask={onTask} />);
   await screen.findByText('Scheduled');
+  expect(screen.getByText('First page request')).toBeTruthy();
+  expect(env.request).toHaveBeenLastCalledWith(
+    '/companies/c1/work-requests?limit=100&cursor=next-page',
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
   expect(screen.getByText(/Release freeze first/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /Open task/ }));
   expect(onTask).toHaveBeenCalledWith('t1');

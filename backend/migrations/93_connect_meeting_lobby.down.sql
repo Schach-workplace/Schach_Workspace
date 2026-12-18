@@ -1,0 +1,7 @@
+DROP INDEX connect_meeting_lobby_notices_subject;
+DROP TABLE connect_meeting_lobby_notices;
+DROP INDEX connect_meeting_lobby_entries_occurrence;
+DROP INDEX connect_meeting_lobby_entries_member_key;
+DROP TABLE connect_meeting_lobby_entries;
+DROP INDEX connect_meeting_lobbies_call;
+DROP TABLE connect_meeting_lobbies;

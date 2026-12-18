@@ -1,0 +1,3986 @@
+# Unicode Emoji 18.0 keyboard data
+# Copyright 2026 Unicode, Inc. Licensed under the Unicode License v3.
+# Source: https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt
+# License: /licenses/unicode-emoji.txt
+# group: Smileys & Emotion
+😀	Grinning face
+😃	Grinning face with big eyes
+😄	Grinning face with smiling eyes
+😁	Beaming face with smiling eyes
+😆	Grinning squinting face
+😅	Grinning face with sweat
+🤣	Rolling on the floor laughing
+😂	Face with tears of joy
+🙂	Slightly smiling face
+🙃	Upside-down face
+🫠	Melting face
+🫫	Cracking face
+😉	Winking face
+😊	Smiling face with smiling eyes
+😇	Smiling face with halo
+🥰	Smiling face with hearts
+😍	Smiling face with heart-eyes
+🤩	Star-struck
+😘	Face blowing a kiss
+😗	Kissing face
+☺️	Smiling face
+😚	Kissing face with closed eyes
+😙	Kissing face with smiling eyes
+🥲	Smiling face with tear
+😋	Face savoring food
+😛	Face with tongue
+😜	Winking face with tongue
+🤪	Zany face
+😝	Squinting face with tongue
+🤑	Money-mouth face
+🤗	Smiling face with open hands
+🤭	Face with hand over mouth
+🫢	Face with open eyes and hand over mouth
+🫣	Face with peeking eye
+🤫	Shushing face
+🤔	Thinking face
+🫡	Saluting face
+🤐	Zipper-mouth face
+🤨	Face with raised eyebrow
+😐	Neutral face
+😑	Expressionless face
+😶	Face without mouth
+🫥	Dotted line face
+😶‍🌫️	Face in clouds
+😏	Smirking face
+😒	Unamused face
+🙄	Face with rolling eyes
+😬	Grimacing face
+😮‍💨	Face exhaling
+🤥	Lying face
+🫨	Shaking face
+🙂‍↔️	Head shaking horizontally
+🙂‍↕️	Head shaking vertically
+😌	Relieved face
+😔	Pensive face
+😪	Sleepy face
+🤤	Drooling face
+😴	Sleeping face
+🫩	Face with bags under eyes
+😷	Face with medical mask
+🤒	Face with thermometer
+🤕	Face with head-bandage
+🤢	Nauseated face
+🤮	Face vomiting
+🤧	Sneezing face
+🥵	Hot face
+🥶	Cold face
+🥴	Woozy face
+😵	Face with crossed-out eyes
+😵‍💫	Face with spiral eyes
+🤯	Exploding head
+🤠	Cowboy hat face
+🥳	Partying face
+🥸	Disguised face
+😎	Smiling face with sunglasses
+🤓	Nerd face
+🧐	Face with monocle
+😕	Confused face
+🫤	Face with diagonal mouth
+😟	Worried face
+🙁	Slightly frowning face
+☹️	Frowning face
+😮	Face with open mouth
+😯	Hushed face
+😲	Astonished face
+😳	Flushed face
+🫪	Distorted face
+🥺	Pleading face
+🥹	Face holding back tears
+😦	Frowning face with open mouth
+😧	Anguished face
+😨	Fearful face
+😰	Anxious face with sweat
+😥	Sad but relieved face
+😢	Crying face
+😭	Loudly crying face
+😱	Face screaming in fear
+😖	Confounded face
+😣	Persevering face
+😞	Disappointed face
+😓	Downcast face with sweat
+😩	Weary face
+😫	Tired face
+🥱	Yawning face
+😤	Face with steam from nose
+😡	Enraged face
+😠	Angry face
+🤬	Face with symbols on mouth
+😈	Smiling face with horns
+👿	Angry face with horns
+💀	Skull
+☠️	Skull and crossbones
+💩	Pile of poo
+🤡	Clown face
+👹	Ogre
+👺	Goblin
+👻	Ghost
+👽	Alien
+👾	Alien monster
+🤖	Robot
+😺	Grinning cat
+😸	Grinning cat with smiling eyes
+😹	Cat with tears of joy
+😻	Smiling cat with heart-eyes
+😼	Cat with wry smile
+😽	Kissing cat
+🙀	Weary cat
+😿	Crying cat
+😾	Pouting cat
+🙈	See-no-evil monkey
+🙉	Hear-no-evil monkey
+🙊	Speak-no-evil monkey
+💌	Love letter
+💘	Heart with arrow
+💝	Heart with ribbon
+💖	Sparkling heart
+💗	Growing heart
+💓	Beating heart
+💞	Revolving hearts
+💕	Two hearts
+💟	Heart decoration
+❣️	Heart exclamation
+💔	Broken heart
+❤️‍🔥	Heart on fire
+❤️‍🩹	Mending heart
+❤️	Red heart
+🩷	Pink heart
+🧡	Orange heart
+💛	Yellow heart
+💚	Green heart
+💙	Blue heart
+🩵	Light blue heart
+💜	Purple heart
+🤎	Brown heart
+🖤	Black heart
+🩶	Grey heart
+🤍	White heart
+💋	Kiss mark
+💯	Hundred points
+💢	Anger symbol
+🫯	Fight cloud
+💥	Collision
+💫	Dizzy
+💦	Sweat droplets
+💨	Dashing away
+🕳️	Hole
+💬	Speech balloon
+👁️‍🗨️	Eye in speech bubble
+🗨️	Left speech bubble
+🗯️	Right anger bubble
+💭	Thought balloon
+💤	ZZZ
+# group: People & Body
+👋	Waving hand
+👋🏻	Waving hand: light skin tone
+👋🏼	Waving hand: medium-light skin tone
+👋🏽	Waving hand: medium skin tone
+👋🏾	Waving hand: medium-dark skin tone
+👋🏿	Waving hand: dark skin tone
+🤚	Raised back of hand
+🤚🏻	Raised back of hand: light skin tone
+🤚🏼	Raised back of hand: medium-light skin tone
+🤚🏽	Raised back of hand: medium skin tone
+🤚🏾	Raised back of hand: medium-dark skin tone
+🤚🏿	Raised back of hand: dark skin tone
+🖐️	Hand with fingers splayed
+🖐🏻	Hand with fingers splayed: light skin tone
+🖐🏼	Hand with fingers splayed: medium-light skin tone
+🖐🏽	Hand with fingers splayed: medium skin tone
+🖐🏾	Hand with fingers splayed: medium-dark skin tone
+🖐🏿	Hand with fingers splayed: dark skin tone
+✋	Raised hand
+✋🏻	Raised hand: light skin tone
+✋🏼	Raised hand: medium-light skin tone
+✋🏽	Raised hand: medium skin tone
+✋🏾	Raised hand: medium-dark skin tone
+✋🏿	Raised hand: dark skin tone
+🖖	Vulcan salute
+🖖🏻	Vulcan salute: light skin tone
+🖖🏼	Vulcan salute: medium-light skin tone
+🖖🏽	Vulcan salute: medium skin tone
+🖖🏾	Vulcan salute: medium-dark skin tone
+🖖🏿	Vulcan salute: dark skin tone
+🫱	Rightwards hand
+🫱🏻	Rightwards hand: light skin tone
+🫱🏼	Rightwards hand: medium-light skin tone
+🫱🏽	Rightwards hand: medium skin tone
+🫱🏾	Rightwards hand: medium-dark skin tone
+🫱🏿	Rightwards hand: dark skin tone
+🫲	Leftwards hand
+🫲🏻	Leftwards hand: light skin tone
+🫲🏼	Leftwards hand: medium-light skin tone
+🫲🏽	Leftwards hand: medium skin tone
+🫲🏾	Leftwards hand: medium-dark skin tone
+🫲🏿	Leftwards hand: dark skin tone
+🫳	Palm down hand
+🫳🏻	Palm down hand: light skin tone
+🫳🏼	Palm down hand: medium-light skin tone
+🫳🏽	Palm down hand: medium skin tone
+🫳🏾	Palm down hand: medium-dark skin tone
+🫳🏿	Palm down hand: dark skin tone
+🫴	Palm up hand
+🫴🏻	Palm up hand: light skin tone
+🫴🏼	Palm up hand: medium-light skin tone
+🫴🏽	Palm up hand: medium skin tone
+🫴🏾	Palm up hand: medium-dark skin tone
+🫴🏿	Palm up hand: dark skin tone
+🫷	Leftwards pushing hand
+🫷🏻	Leftwards pushing hand: light skin tone
+🫷🏼	Leftwards pushing hand: medium-light skin tone
+🫷🏽	Leftwards pushing hand: medium skin tone
+🫷🏾	Leftwards pushing hand: medium-dark skin tone
+🫷🏿	Leftwards pushing hand: dark skin tone
+🫸	Rightwards pushing hand
+🫸🏻	Rightwards pushing hand: light skin tone
+🫸🏼	Rightwards pushing hand: medium-light skin tone
+🫸🏽	Rightwards pushing hand: medium skin tone
+🫸🏾	Rightwards pushing hand: medium-dark skin tone
+🫸🏿	Rightwards pushing hand: dark skin tone
+👌	OK hand
+👌🏻	OK hand: light skin tone
+👌🏼	OK hand: medium-light skin tone
+👌🏽	OK hand: medium skin tone
+👌🏾	OK hand: medium-dark skin tone
+👌🏿	OK hand: dark skin tone
+🤌	Pinched fingers
+🤌🏻	Pinched fingers: light skin tone
+🤌🏼	Pinched fingers: medium-light skin tone
+🤌🏽	Pinched fingers: medium skin tone
+🤌🏾	Pinched fingers: medium-dark skin tone
+🤌🏿	Pinched fingers: dark skin tone
+🤏	Pinching hand
+🤏🏻	Pinching hand: light skin tone
+🤏🏼	Pinching hand: medium-light skin tone
+🤏🏽	Pinching hand: medium skin tone
+🤏🏾	Pinching hand: medium-dark skin tone
+🤏🏿	Pinching hand: dark skin tone
+✌️	Victory hand
+✌🏻	Victory hand: light skin tone
+✌🏼	Victory hand: medium-light skin tone
+✌🏽	Victory hand: medium skin tone
+✌🏾	Victory hand: medium-dark skin tone
+✌🏿	Victory hand: dark skin tone
+🤞	Crossed fingers
+🤞🏻	Crossed fingers: light skin tone
+🤞🏼	Crossed fingers: medium-light skin tone
+🤞🏽	Crossed fingers: medium skin tone
+🤞🏾	Crossed fingers: medium-dark skin tone
+🤞🏿	Crossed fingers: dark skin tone
+🫰	Hand with index finger and thumb crossed
+🫰🏻	Hand with index finger and thumb crossed: light skin tone
+🫰🏼	Hand with index finger and thumb crossed: medium-light skin tone
+🫰🏽	Hand with index finger and thumb crossed: medium skin tone
+🫰🏾	Hand with index finger and thumb crossed: medium-dark skin tone
+🫰🏿	Hand with index finger and thumb crossed: dark skin tone
+🤟	Love-you gesture
+🤟🏻	Love-you gesture: light skin tone
+🤟🏼	Love-you gesture: medium-light skin tone
+🤟🏽	Love-you gesture: medium skin tone
+🤟🏾	Love-you gesture: medium-dark skin tone
+🤟🏿	Love-you gesture: dark skin tone
+🤘	Sign of the horns
+🤘🏻	Sign of the horns: light skin tone
+🤘🏼	Sign of the horns: medium-light skin tone
+🤘🏽	Sign of the horns: medium skin tone
+🤘🏾	Sign of the horns: medium-dark skin tone
+🤘🏿	Sign of the horns: dark skin tone
+🤙	Call me hand
+🤙🏻	Call me hand: light skin tone
+🤙🏼	Call me hand: medium-light skin tone
+🤙🏽	Call me hand: medium skin tone
+🤙🏾	Call me hand: medium-dark skin tone
+🤙🏿	Call me hand: dark skin tone
+👈	Backhand index pointing left
+👈🏻	Backhand index pointing left: light skin tone
+👈🏼	Backhand index pointing left: medium-light skin tone
+👈🏽	Backhand index pointing left: medium skin tone
+👈🏾	Backhand index pointing left: medium-dark skin tone
+👈🏿	Backhand index pointing left: dark skin tone
+👉	Backhand index pointing right
+👉🏻	Backhand index pointing right: light skin tone
+👉🏼	Backhand index pointing right: medium-light skin tone
+👉🏽	Backhand index pointing right: medium skin tone
+👉🏾	Backhand index pointing right: medium-dark skin tone
+👉🏿	Backhand index pointing right: dark skin tone
+👆	Backhand index pointing up
+👆🏻	Backhand index pointing up: light skin tone
+👆🏼	Backhand index pointing up: medium-light skin tone
+👆🏽	Backhand index pointing up: medium skin tone
+👆🏾	Backhand index pointing up: medium-dark skin tone
+👆🏿	Backhand index pointing up: dark skin tone
+🖕	Middle finger
+🖕🏻	Middle finger: light skin tone
+🖕🏼	Middle finger: medium-light skin tone
+🖕🏽	Middle finger: medium skin tone
+🖕🏾	Middle finger: medium-dark skin tone
+🖕🏿	Middle finger: dark skin tone
+👇	Backhand index pointing down
+👇🏻	Backhand index pointing down: light skin tone
+👇🏼	Backhand index pointing down: medium-light skin tone
+👇🏽	Backhand index pointing down: medium skin tone
+👇🏾	Backhand index pointing down: medium-dark skin tone
+👇🏿	Backhand index pointing down: dark skin tone
+☝️	Index pointing up
+☝🏻	Index pointing up: light skin tone
+☝🏼	Index pointing up: medium-light skin tone
+☝🏽	Index pointing up: medium skin tone
+☝🏾	Index pointing up: medium-dark skin tone
+☝🏿	Index pointing up: dark skin tone
+🫵	Index pointing at the viewer
+🫵🏻	Index pointing at the viewer: light skin tone
+🫵🏼	Index pointing at the viewer: medium-light skin tone
+🫵🏽	Index pointing at the viewer: medium skin tone
+🫵🏾	Index pointing at the viewer: medium-dark skin tone
+🫵🏿	Index pointing at the viewer: dark skin tone
+👍	Thumbs up
+👍🏻	Thumbs up: light skin tone
+👍🏼	Thumbs up: medium-light skin tone
+👍🏽	Thumbs up: medium skin tone
+👍🏾	Thumbs up: medium-dark skin tone
+👍🏿	Thumbs up: dark skin tone
+👎	Thumbs down
+👎🏻	Thumbs down: light skin tone
+👎🏼	Thumbs down: medium-light skin tone
+👎🏽	Thumbs down: medium skin tone
+👎🏾	Thumbs down: medium-dark skin tone
+👎🏿	Thumbs down: dark skin tone
+🫹	Leftwards thumb sign
+🫹🏻	Leftwards thumb sign: light skin tone
+🫹🏼	Leftwards thumb sign: medium-light skin tone
+🫹🏽	Leftwards thumb sign: medium skin tone
+🫹🏾	Leftwards thumb sign: medium-dark skin tone
+🫹🏿	Leftwards thumb sign: dark skin tone
+🫺	Rightwards thumb sign
+🫺🏻	Rightwards thumb sign: light skin tone
+🫺🏼	Rightwards thumb sign: medium-light skin tone
+🫺🏽	Rightwards thumb sign: medium skin tone
+🫺🏾	Rightwards thumb sign: medium-dark skin tone
+🫺🏿	Rightwards thumb sign: dark skin tone
+✊	Raised fist
+✊🏻	Raised fist: light skin tone
+✊🏼	Raised fist: medium-light skin tone
+✊🏽	Raised fist: medium skin tone
+✊🏾	Raised fist: medium-dark skin tone
+✊🏿	Raised fist: dark skin tone
+👊	Oncoming fist
+👊🏻	Oncoming fist: light skin tone
+👊🏼	Oncoming fist: medium-light skin tone
+👊🏽	Oncoming fist: medium skin tone
+👊🏾	Oncoming fist: medium-dark skin tone
+👊🏿	Oncoming fist: dark skin tone
+🤛	Left-facing fist
+🤛🏻	Left-facing fist: light skin tone
+🤛🏼	Left-facing fist: medium-light skin tone
+🤛🏽	Left-facing fist: medium skin tone
+🤛🏾	Left-facing fist: medium-dark skin tone
+🤛🏿	Left-facing fist: dark skin tone
+🤜	Right-facing fist
+🤜🏻	Right-facing fist: light skin tone
+🤜🏼	Right-facing fist: medium-light skin tone
+🤜🏽	Right-facing fist: medium skin tone
+🤜🏾	Right-facing fist: medium-dark skin tone
+🤜🏿	Right-facing fist: dark skin tone
+👏	Clapping hands
+👏🏻	Clapping hands: light skin tone
+👏🏼	Clapping hands: medium-light skin tone
+👏🏽	Clapping hands: medium skin tone
+👏🏾	Clapping hands: medium-dark skin tone
+👏🏿	Clapping hands: dark skin tone
+🙌	Raising hands
+🙌🏻	Raising hands: light skin tone
+🙌🏼	Raising hands: medium-light skin tone
+🙌🏽	Raising hands: medium skin tone
+🙌🏾	Raising hands: medium-dark skin tone
+🙌🏿	Raising hands: dark skin tone
+🫶	Heart hands
+🫶🏻	Heart hands: light skin tone
+🫶🏼	Heart hands: medium-light skin tone
+🫶🏽	Heart hands: medium skin tone
+🫶🏾	Heart hands: medium-dark skin tone
+🫶🏿	Heart hands: dark skin tone
+👐	Open hands
+👐🏻	Open hands: light skin tone
+👐🏼	Open hands: medium-light skin tone
+👐🏽	Open hands: medium skin tone
+👐🏾	Open hands: medium-dark skin tone
+👐🏿	Open hands: dark skin tone
+🤲	Palms up together
+🤲🏻	Palms up together: light skin tone
+🤲🏼	Palms up together: medium-light skin tone
+🤲🏽	Palms up together: medium skin tone
+🤲🏾	Palms up together: medium-dark skin tone
+🤲🏿	Palms up together: dark skin tone
+🤝	Handshake
+🤝🏻	Handshake: light skin tone
+🤝🏼	Handshake: medium-light skin tone
+🤝🏽	Handshake: medium skin tone
+🤝🏾	Handshake: medium-dark skin tone
+🤝🏿	Handshake: dark skin tone
+🫱🏻‍🫲🏼	Handshake: light skin tone, medium-light skin tone
+🫱🏻‍🫲🏽	Handshake: light skin tone, medium skin tone
+🫱🏻‍🫲🏾	Handshake: light skin tone, medium-dark skin tone
+🫱🏻‍🫲🏿	Handshake: light skin tone, dark skin tone
+🫱🏼‍🫲🏻	Handshake: medium-light skin tone, light skin tone
+🫱🏼‍🫲🏽	Handshake: medium-light skin tone, medium skin tone
+🫱🏼‍🫲🏾	Handshake: medium-light skin tone, medium-dark skin tone
+🫱🏼‍🫲🏿	Handshake: medium-light skin tone, dark skin tone
+🫱🏽‍🫲🏻	Handshake: medium skin tone, light skin tone
+🫱🏽‍🫲🏼	Handshake: medium skin tone, medium-light skin tone
+🫱🏽‍🫲🏾	Handshake: medium skin tone, medium-dark skin tone
+🫱🏽‍🫲🏿	Handshake: medium skin tone, dark skin tone
+🫱🏾‍🫲🏻	Handshake: medium-dark skin tone, light skin tone
+🫱🏾‍🫲🏼	Handshake: medium-dark skin tone, medium-light skin tone
+🫱🏾‍🫲🏽	Handshake: medium-dark skin tone, medium skin tone
+🫱🏾‍🫲🏿	Handshake: medium-dark skin tone, dark skin tone
+🫱🏿‍🫲🏻	Handshake: dark skin tone, light skin tone
+🫱🏿‍🫲🏼	Handshake: dark skin tone, medium-light skin tone
+🫱🏿‍🫲🏽	Handshake: dark skin tone, medium skin tone
+🫱🏿‍🫲🏾	Handshake: dark skin tone, medium-dark skin tone
+🙏	Folded hands
+🙏🏻	Folded hands: light skin tone
+🙏🏼	Folded hands: medium-light skin tone
+🙏🏽	Folded hands: medium skin tone
+🙏🏾	Folded hands: medium-dark skin tone
+🙏🏿	Folded hands: dark skin tone
+✍️	Writing hand
+✍🏻	Writing hand: light skin tone
+✍🏼	Writing hand: medium-light skin tone
+✍🏽	Writing hand: medium skin tone
+✍🏾	Writing hand: medium-dark skin tone
+✍🏿	Writing hand: dark skin tone
+💅	Nail polish
+💅🏻	Nail polish: light skin tone
+💅🏼	Nail polish: medium-light skin tone
+💅🏽	Nail polish: medium skin tone
+💅🏾	Nail polish: medium-dark skin tone
+💅🏿	Nail polish: dark skin tone
+🤳	Selfie
+🤳🏻	Selfie: light skin tone
+🤳🏼	Selfie: medium-light skin tone
+🤳🏽	Selfie: medium skin tone
+🤳🏾	Selfie: medium-dark skin tone
+🤳🏿	Selfie: dark skin tone
+💪	Flexed biceps
+💪🏻	Flexed biceps: light skin tone
+💪🏼	Flexed biceps: medium-light skin tone
+💪🏽	Flexed biceps: medium skin tone
+💪🏾	Flexed biceps: medium-dark skin tone
+💪🏿	Flexed biceps: dark skin tone
+🦾	Mechanical arm
+🦿	Mechanical leg
+🦵	Leg
+🦵🏻	Leg: light skin tone
+🦵🏼	Leg: medium-light skin tone
+🦵🏽	Leg: medium skin tone
+🦵🏾	Leg: medium-dark skin tone
+🦵🏿	Leg: dark skin tone
+🦶	Foot
+🦶🏻	Foot: light skin tone
+🦶🏼	Foot: medium-light skin tone
+🦶🏽	Foot: medium skin tone
+🦶🏾	Foot: medium-dark skin tone
+🦶🏿	Foot: dark skin tone
+👂	Ear
+👂🏻	Ear: light skin tone
+👂🏼	Ear: medium-light skin tone
+👂🏽	Ear: medium skin tone
+👂🏾	Ear: medium-dark skin tone
+👂🏿	Ear: dark skin tone
+🦻	Ear with hearing aid
+🦻🏻	Ear with hearing aid: light skin tone
+🦻🏼	Ear with hearing aid: medium-light skin tone
+🦻🏽	Ear with hearing aid: medium skin tone
+🦻🏾	Ear with hearing aid: medium-dark skin tone
+🦻🏿	Ear with hearing aid: dark skin tone
+👃	Nose
+👃🏻	Nose: light skin tone
+👃🏼	Nose: medium-light skin tone
+👃🏽	Nose: medium skin tone
+👃🏾	Nose: medium-dark skin tone
+👃🏿	Nose: dark skin tone
+🧠	Brain
+🫀	Anatomical heart
+🫁	Lungs
+🦷	Tooth
+🦴	Bone
+👀	Eyes
+👁️	Eye
+👅	Tongue
+👄	Mouth
+🫦	Biting lip
+👶	Baby
+👶🏻	Baby: light skin tone
+👶🏼	Baby: medium-light skin tone
+👶🏽	Baby: medium skin tone
+👶🏾	Baby: medium-dark skin tone
+👶🏿	Baby: dark skin tone
+🧒	Child
+🧒🏻	Child: light skin tone
+🧒🏼	Child: medium-light skin tone
+🧒🏽	Child: medium skin tone
+🧒🏾	Child: medium-dark skin tone
+🧒🏿	Child: dark skin tone
+👦	Boy
+👦🏻	Boy: light skin tone
+👦🏼	Boy: medium-light skin tone
+👦🏽	Boy: medium skin tone
+👦🏾	Boy: medium-dark skin tone
+👦🏿	Boy: dark skin tone
+👧	Girl
+👧🏻	Girl: light skin tone
+👧🏼	Girl: medium-light skin tone
+👧🏽	Girl: medium skin tone
+👧🏾	Girl: medium-dark skin tone
+👧🏿	Girl: dark skin tone
+🧑	Person
+🧑🏻	Person: light skin tone
+🧑🏼	Person: medium-light skin tone
+🧑🏽	Person: medium skin tone
+🧑🏾	Person: medium-dark skin tone
+🧑🏿	Person: dark skin tone
+👱	Person: blond hair
+👱🏻	Person: light skin tone, blond hair
+👱🏼	Person: medium-light skin tone, blond hair
+👱🏽	Person: medium skin tone, blond hair
+👱🏾	Person: medium-dark skin tone, blond hair
+👱🏿	Person: dark skin tone, blond hair
+👨	Man
+👨🏻	Man: light skin tone
+👨🏼	Man: medium-light skin tone
+👨🏽	Man: medium skin tone
+👨🏾	Man: medium-dark skin tone
+👨🏿	Man: dark skin tone
+🧔	Person: beard
+🧔🏻	Person: light skin tone, beard
+🧔🏼	Person: medium-light skin tone, beard
+🧔🏽	Person: medium skin tone, beard
+🧔🏾	Person: medium-dark skin tone, beard
+🧔🏿	Person: dark skin tone, beard
+🧔‍♂️	Man: beard
+🧔🏻‍♂️	Man: light skin tone, beard
+🧔🏼‍♂️	Man: medium-light skin tone, beard
+🧔🏽‍♂️	Man: medium skin tone, beard
+🧔🏾‍♂️	Man: medium-dark skin tone, beard
+🧔🏿‍♂️	Man: dark skin tone, beard
+🧔‍♀️	Woman: beard
+🧔🏻‍♀️	Woman: light skin tone, beard
+🧔🏼‍♀️	Woman: medium-light skin tone, beard
+🧔🏽‍♀️	Woman: medium skin tone, beard
+🧔🏾‍♀️	Woman: medium-dark skin tone, beard
+🧔🏿‍♀️	Woman: dark skin tone, beard
+👨‍🦰	Man: red hair
+👨🏻‍🦰	Man: light skin tone, red hair
+👨🏼‍🦰	Man: medium-light skin tone, red hair
+👨🏽‍🦰	Man: medium skin tone, red hair
+👨🏾‍🦰	Man: medium-dark skin tone, red hair
+👨🏿‍🦰	Man: dark skin tone, red hair
+👨‍🦱	Man: curly hair
+👨🏻‍🦱	Man: light skin tone, curly hair
+👨🏼‍🦱	Man: medium-light skin tone, curly hair
+👨🏽‍🦱	Man: medium skin tone, curly hair
+👨🏾‍🦱	Man: medium-dark skin tone, curly hair
+👨🏿‍🦱	Man: dark skin tone, curly hair
+👨‍🦳	Man: white hair
+👨🏻‍🦳	Man: light skin tone, white hair
+👨🏼‍🦳	Man: medium-light skin tone, white hair
+👨🏽‍🦳	Man: medium skin tone, white hair
+👨🏾‍🦳	Man: medium-dark skin tone, white hair
+👨🏿‍🦳	Man: dark skin tone, white hair
+👨‍🦲	Man: bald
+👨🏻‍🦲	Man: light skin tone, bald
+👨🏼‍🦲	Man: medium-light skin tone, bald
+👨🏽‍🦲	Man: medium skin tone, bald
+👨🏾‍🦲	Man: medium-dark skin tone, bald
+👨🏿‍🦲	Man: dark skin tone, bald
+👩	Woman
+👩🏻	Woman: light skin tone
+👩🏼	Woman: medium-light skin tone
+👩🏽	Woman: medium skin tone
+👩🏾	Woman: medium-dark skin tone
+👩🏿	Woman: dark skin tone
+👩‍🦰	Woman: red hair
+👩🏻‍🦰	Woman: light skin tone, red hair
+👩🏼‍🦰	Woman: medium-light skin tone, red hair
+👩🏽‍🦰	Woman: medium skin tone, red hair
+👩🏾‍🦰	Woman: medium-dark skin tone, red hair
+👩🏿‍🦰	Woman: dark skin tone, red hair
+🧑‍🦰	Person: red hair
+🧑🏻‍🦰	Person: light skin tone, red hair
+🧑🏼‍🦰	Person: medium-light skin tone, red hair
+🧑🏽‍🦰	Person: medium skin tone, red hair
+🧑🏾‍🦰	Person: medium-dark skin tone, red hair
+🧑🏿‍🦰	Person: dark skin tone, red hair
+👩‍🦱	Woman: curly hair
+👩🏻‍🦱	Woman: light skin tone, curly hair
+👩🏼‍🦱	Woman: medium-light skin tone, curly hair
+👩🏽‍🦱	Woman: medium skin tone, curly hair
+👩🏾‍🦱	Woman: medium-dark skin tone, curly hair
+👩🏿‍🦱	Woman: dark skin tone, curly hair
+🧑‍🦱	Person: curly hair
+🧑🏻‍🦱	Person: light skin tone, curly hair
+🧑🏼‍🦱	Person: medium-light skin tone, curly hair
+🧑🏽‍🦱	Person: medium skin tone, curly hair
+🧑🏾‍🦱	Person: medium-dark skin tone, curly hair
+🧑🏿‍🦱	Person: dark skin tone, curly hair
+👩‍🦳	Woman: white hair
+👩🏻‍🦳	Woman: light skin tone, white hair
+👩🏼‍🦳	Woman: medium-light skin tone, white hair
+👩🏽‍🦳	Woman: medium skin tone, white hair
+👩🏾‍🦳	Woman: medium-dark skin tone, white hair
+👩🏿‍🦳	Woman: dark skin tone, white hair
+🧑‍🦳	Person: white hair
+🧑🏻‍🦳	Person: light skin tone, white hair
+🧑🏼‍🦳	Person: medium-light skin tone, white hair
+🧑🏽‍🦳	Person: medium skin tone, white hair
+🧑🏾‍🦳	Person: medium-dark skin tone, white hair
+🧑🏿‍🦳	Person: dark skin tone, white hair
+👩‍🦲	Woman: bald
+👩🏻‍🦲	Woman: light skin tone, bald
+👩🏼‍🦲	Woman: medium-light skin tone, bald
+👩🏽‍🦲	Woman: medium skin tone, bald
+👩🏾‍🦲	Woman: medium-dark skin tone, bald
+👩🏿‍🦲	Woman: dark skin tone, bald
+🧑‍🦲	Person: bald
+🧑🏻‍🦲	Person: light skin tone, bald
+🧑🏼‍🦲	Person: medium-light skin tone, bald
+🧑🏽‍🦲	Person: medium skin tone, bald
+🧑🏾‍🦲	Person: medium-dark skin tone, bald
+🧑🏿‍🦲	Person: dark skin tone, bald
+👱‍♀️	Woman: blond hair
+👱🏻‍♀️	Woman: light skin tone, blond hair
+👱🏼‍♀️	Woman: medium-light skin tone, blond hair
+👱🏽‍♀️	Woman: medium skin tone, blond hair
+👱🏾‍♀️	Woman: medium-dark skin tone, blond hair
+👱🏿‍♀️	Woman: dark skin tone, blond hair
+👱‍♂️	Man: blond hair
+👱🏻‍♂️	Man: light skin tone, blond hair
+👱🏼‍♂️	Man: medium-light skin tone, blond hair
+👱🏽‍♂️	Man: medium skin tone, blond hair
+👱🏾‍♂️	Man: medium-dark skin tone, blond hair
+👱🏿‍♂️	Man: dark skin tone, blond hair
+🧓	Older person
+🧓🏻	Older person: light skin tone
+🧓🏼	Older person: medium-light skin tone
+🧓🏽	Older person: medium skin tone
+🧓🏾	Older person: medium-dark skin tone
+🧓🏿	Older person: dark skin tone
+👴	Old man
+👴🏻	Old man: light skin tone
+👴🏼	Old man: medium-light skin tone
+👴🏽	Old man: medium skin tone
+👴🏾	Old man: medium-dark skin tone
+👴🏿	Old man: dark skin tone
+👵	Old woman
+👵🏻	Old woman: light skin tone
+👵🏼	Old woman: medium-light skin tone
+👵🏽	Old woman: medium skin tone
+👵🏾	Old woman: medium-dark skin tone
+👵🏿	Old woman: dark skin tone
+🙍	Person frowning
+🙍🏻	Person frowning: light skin tone
+🙍🏼	Person frowning: medium-light skin tone
+🙍🏽	Person frowning: medium skin tone
+🙍🏾	Person frowning: medium-dark skin tone
+🙍🏿	Person frowning: dark skin tone
+🙍‍♂️	Man frowning
+🙍🏻‍♂️	Man frowning: light skin tone
+🙍🏼‍♂️	Man frowning: medium-light skin tone
+🙍🏽‍♂️	Man frowning: medium skin tone
+🙍🏾‍♂️	Man frowning: medium-dark skin tone
+🙍🏿‍♂️	Man frowning: dark skin tone
+🙍‍♀️	Woman frowning
+🙍🏻‍♀️	Woman frowning: light skin tone
+🙍🏼‍♀️	Woman frowning: medium-light skin tone
+🙍🏽‍♀️	Woman frowning: medium skin tone
+🙍🏾‍♀️	Woman frowning: medium-dark skin tone
+🙍🏿‍♀️	Woman frowning: dark skin tone
+🙎	Person pouting
+🙎🏻	Person pouting: light skin tone
+🙎🏼	Person pouting: medium-light skin tone
+🙎🏽	Person pouting: medium skin tone
+🙎🏾	Person pouting: medium-dark skin tone
+🙎🏿	Person pouting: dark skin tone
+🙎‍♂️	Man pouting
+🙎🏻‍♂️	Man pouting: light skin tone
+🙎🏼‍♂️	Man pouting: medium-light skin tone
+🙎🏽‍♂️	Man pouting: medium skin tone
+🙎🏾‍♂️	Man pouting: medium-dark skin tone
+🙎🏿‍♂️	Man pouting: dark skin tone
+🙎‍♀️	Woman pouting
+🙎🏻‍♀️	Woman pouting: light skin tone
+🙎🏼‍♀️	Woman pouting: medium-light skin tone
+🙎🏽‍♀️	Woman pouting: medium skin tone
+🙎🏾‍♀️	Woman pouting: medium-dark skin tone
+🙎🏿‍♀️	Woman pouting: dark skin tone
+🙅	Person gesturing NO
+🙅🏻	Person gesturing NO: light skin tone
+🙅🏼	Person gesturing NO: medium-light skin tone
+🙅🏽	Person gesturing NO: medium skin tone
+🙅🏾	Person gesturing NO: medium-dark skin tone
+🙅🏿	Person gesturing NO: dark skin tone
+🙅‍♂️	Man gesturing NO
+🙅🏻‍♂️	Man gesturing NO: light skin tone
+🙅🏼‍♂️	Man gesturing NO: medium-light skin tone
+🙅🏽‍♂️	Man gesturing NO: medium skin tone
+🙅🏾‍♂️	Man gesturing NO: medium-dark skin tone
+🙅🏿‍♂️	Man gesturing NO: dark skin tone
+🙅‍♀️	Woman gesturing NO
+🙅🏻‍♀️	Woman gesturing NO: light skin tone
+🙅🏼‍♀️	Woman gesturing NO: medium-light skin tone
+🙅🏽‍♀️	Woman gesturing NO: medium skin tone
+🙅🏾‍♀️	Woman gesturing NO: medium-dark skin tone
+🙅🏿‍♀️	Woman gesturing NO: dark skin tone
+🙆	Person gesturing OK
+🙆🏻	Person gesturing OK: light skin tone
+🙆🏼	Person gesturing OK: medium-light skin tone
+🙆🏽	Person gesturing OK: medium skin tone
+🙆🏾	Person gesturing OK: medium-dark skin tone
+🙆🏿	Person gesturing OK: dark skin tone
+🙆‍♂️	Man gesturing OK
+🙆🏻‍♂️	Man gesturing OK: light skin tone
+🙆🏼‍♂️	Man gesturing OK: medium-light skin tone
+🙆🏽‍♂️	Man gesturing OK: medium skin tone
+🙆🏾‍♂️	Man gesturing OK: medium-dark skin tone
+🙆🏿‍♂️	Man gesturing OK: dark skin tone
+🙆‍♀️	Woman gesturing OK
+🙆🏻‍♀️	Woman gesturing OK: light skin tone
+🙆🏼‍♀️	Woman gesturing OK: medium-light skin tone
+🙆🏽‍♀️	Woman gesturing OK: medium skin tone
+🙆🏾‍♀️	Woman gesturing OK: medium-dark skin tone
+🙆🏿‍♀️	Woman gesturing OK: dark skin tone
+💁	Person tipping hand
+💁🏻	Person tipping hand: light skin tone
+💁🏼	Person tipping hand: medium-light skin tone
+💁🏽	Person tipping hand: medium skin tone
+💁🏾	Person tipping hand: medium-dark skin tone
+💁🏿	Person tipping hand: dark skin tone
+💁‍♂️	Man tipping hand
+💁🏻‍♂️	Man tipping hand: light skin tone
+💁🏼‍♂️	Man tipping hand: medium-light skin tone
+💁🏽‍♂️	Man tipping hand: medium skin tone
+💁🏾‍♂️	Man tipping hand: medium-dark skin tone
+💁🏿‍♂️	Man tipping hand: dark skin tone
+💁‍♀️	Woman tipping hand
+💁🏻‍♀️	Woman tipping hand: light skin tone
+💁🏼‍♀️	Woman tipping hand: medium-light skin tone
+💁🏽‍♀️	Woman tipping hand: medium skin tone
+💁🏾‍♀️	Woman tipping hand: medium-dark skin tone
+💁🏿‍♀️	Woman tipping hand: dark skin tone
+🙋	Person raising hand
+🙋🏻	Person raising hand: light skin tone
+🙋🏼	Person raising hand: medium-light skin tone
+🙋🏽	Person raising hand: medium skin tone
+🙋🏾	Person raising hand: medium-dark skin tone
+🙋🏿	Person raising hand: dark skin tone
+🙋‍♂️	Man raising hand
+🙋🏻‍♂️	Man raising hand: light skin tone
+🙋🏼‍♂️	Man raising hand: medium-light skin tone
+🙋🏽‍♂️	Man raising hand: medium skin tone
+🙋🏾‍♂️	Man raising hand: medium-dark skin tone
+🙋🏿‍♂️	Man raising hand: dark skin tone
+🙋‍♀️	Woman raising hand
+🙋🏻‍♀️	Woman raising hand: light skin tone
+🙋🏼‍♀️	Woman raising hand: medium-light skin tone
+🙋🏽‍♀️	Woman raising hand: medium skin tone
+🙋🏾‍♀️	Woman raising hand: medium-dark skin tone
+🙋🏿‍♀️	Woman raising hand: dark skin tone
+🧏	Deaf person
+🧏🏻	Deaf person: light skin tone
+🧏🏼	Deaf person: medium-light skin tone
+🧏🏽	Deaf person: medium skin tone
+🧏🏾	Deaf person: medium-dark skin tone
+🧏🏿	Deaf person: dark skin tone
+🧏‍♂️	Deaf man
+🧏🏻‍♂️	Deaf man: light skin tone
+🧏🏼‍♂️	Deaf man: medium-light skin tone
+🧏🏽‍♂️	Deaf man: medium skin tone
+🧏🏾‍♂️	Deaf man: medium-dark skin tone
+🧏🏿‍♂️	Deaf man: dark skin tone
+🧏‍♀️	Deaf woman
+🧏🏻‍♀️	Deaf woman: light skin tone
+🧏🏼‍♀️	Deaf woman: medium-light skin tone
+🧏🏽‍♀️	Deaf woman: medium skin tone
+🧏🏾‍♀️	Deaf woman: medium-dark skin tone
+🧏🏿‍♀️	Deaf woman: dark skin tone
+🙇	Person bowing
+🙇🏻	Person bowing: light skin tone
+🙇🏼	Person bowing: medium-light skin tone
+🙇🏽	Person bowing: medium skin tone
+🙇🏾	Person bowing: medium-dark skin tone
+🙇🏿	Person bowing: dark skin tone
+🙇‍♂️	Man bowing
+🙇🏻‍♂️	Man bowing: light skin tone
+🙇🏼‍♂️	Man bowing: medium-light skin tone
+🙇🏽‍♂️	Man bowing: medium skin tone
+🙇🏾‍♂️	Man bowing: medium-dark skin tone
+🙇🏿‍♂️	Man bowing: dark skin tone
+🙇‍♀️	Woman bowing
+🙇🏻‍♀️	Woman bowing: light skin tone
+🙇🏼‍♀️	Woman bowing: medium-light skin tone
+🙇🏽‍♀️	Woman bowing: medium skin tone
+🙇🏾‍♀️	Woman bowing: medium-dark skin tone
+🙇🏿‍♀️	Woman bowing: dark skin tone
+🤦	Person facepalming
+🤦🏻	Person facepalming: light skin tone
+🤦🏼	Person facepalming: medium-light skin tone
+🤦🏽	Person facepalming: medium skin tone
+🤦🏾	Person facepalming: medium-dark skin tone
+🤦🏿	Person facepalming: dark skin tone
+🤦‍♂️	Man facepalming
+🤦🏻‍♂️	Man facepalming: light skin tone
+🤦🏼‍♂️	Man facepalming: medium-light skin tone
+🤦🏽‍♂️	Man facepalming: medium skin tone
+🤦🏾‍♂️	Man facepalming: medium-dark skin tone
+🤦🏿‍♂️	Man facepalming: dark skin tone
+🤦‍♀️	Woman facepalming
+🤦🏻‍♀️	Woman facepalming: light skin tone
+🤦🏼‍♀️	Woman facepalming: medium-light skin tone
+🤦🏽‍♀️	Woman facepalming: medium skin tone
+🤦🏾‍♀️	Woman facepalming: medium-dark skin tone
+🤦🏿‍♀️	Woman facepalming: dark skin tone
+🤷	Person shrugging
+🤷🏻	Person shrugging: light skin tone
+🤷🏼	Person shrugging: medium-light skin tone
+🤷🏽	Person shrugging: medium skin tone
+🤷🏾	Person shrugging: medium-dark skin tone
+🤷🏿	Person shrugging: dark skin tone
+🤷‍♂️	Man shrugging
+🤷🏻‍♂️	Man shrugging: light skin tone
+🤷🏼‍♂️	Man shrugging: medium-light skin tone
+🤷🏽‍♂️	Man shrugging: medium skin tone
+🤷🏾‍♂️	Man shrugging: medium-dark skin tone
+🤷🏿‍♂️	Man shrugging: dark skin tone
+🤷‍♀️	Woman shrugging
+🤷🏻‍♀️	Woman shrugging: light skin tone
+🤷🏼‍♀️	Woman shrugging: medium-light skin tone
+🤷🏽‍♀️	Woman shrugging: medium skin tone
+🤷🏾‍♀️	Woman shrugging: medium-dark skin tone
+🤷🏿‍♀️	Woman shrugging: dark skin tone
+🧑‍⚕️	Health worker
+🧑🏻‍⚕️	Health worker: light skin tone
+🧑🏼‍⚕️	Health worker: medium-light skin tone
+🧑🏽‍⚕️	Health worker: medium skin tone
+🧑🏾‍⚕️	Health worker: medium-dark skin tone
+🧑🏿‍⚕️	Health worker: dark skin tone
+👨‍⚕️	Man health worker
+👨🏻‍⚕️	Man health worker: light skin tone
+👨🏼‍⚕️	Man health worker: medium-light skin tone
+👨🏽‍⚕️	Man health worker: medium skin tone
+👨🏾‍⚕️	Man health worker: medium-dark skin tone
+👨🏿‍⚕️	Man health worker: dark skin tone
+👩‍⚕️	Woman health worker
+👩🏻‍⚕️	Woman health worker: light skin tone
+👩🏼‍⚕️	Woman health worker: medium-light skin tone
+👩🏽‍⚕️	Woman health worker: medium skin tone
+👩🏾‍⚕️	Woman health worker: medium-dark skin tone
+👩🏿‍⚕️	Woman health worker: dark skin tone
+🧑‍🎓	Student
+🧑🏻‍🎓	Student: light skin tone
+🧑🏼‍🎓	Student: medium-light skin tone
+🧑🏽‍🎓	Student: medium skin tone
+🧑🏾‍🎓	Student: medium-dark skin tone
+🧑🏿‍🎓	Student: dark skin tone
+👨‍🎓	Man student
+👨🏻‍🎓	Man student: light skin tone
+👨🏼‍🎓	Man student: medium-light skin tone
+👨🏽‍🎓	Man student: medium skin tone
+👨🏾‍🎓	Man student: medium-dark skin tone
+👨🏿‍🎓	Man student: dark skin tone
+👩‍🎓	Woman student
+👩🏻‍🎓	Woman student: light skin tone
+👩🏼‍🎓	Woman student: medium-light skin tone
+👩🏽‍🎓	Woman student: medium skin tone
+👩🏾‍🎓	Woman student: medium-dark skin tone
+👩🏿‍🎓	Woman student: dark skin tone
+🧑‍🏫	Teacher
+🧑🏻‍🏫	Teacher: light skin tone
+🧑🏼‍🏫	Teacher: medium-light skin tone
+🧑🏽‍🏫	Teacher: medium skin tone
+🧑🏾‍🏫	Teacher: medium-dark skin tone
+🧑🏿‍🏫	Teacher: dark skin tone
+👨‍🏫	Man teacher
+👨🏻‍🏫	Man teacher: light skin tone
+👨🏼‍🏫	Man teacher: medium-light skin tone
+👨🏽‍🏫	Man teacher: medium skin tone
+👨🏾‍🏫	Man teacher: medium-dark skin tone
+👨🏿‍🏫	Man teacher: dark skin tone
+👩‍🏫	Woman teacher
+👩🏻‍🏫	Woman teacher: light skin tone
+👩🏼‍🏫	Woman teacher: medium-light skin tone
+👩🏽‍🏫	Woman teacher: medium skin tone
+👩🏾‍🏫	Woman teacher: medium-dark skin tone
+👩🏿‍🏫	Woman teacher: dark skin tone
+🧑‍⚖️	Judge
+🧑🏻‍⚖️	Judge: light skin tone
+🧑🏼‍⚖️	Judge: medium-light skin tone
+🧑🏽‍⚖️	Judge: medium skin tone
+🧑🏾‍⚖️	Judge: medium-dark skin tone
+🧑🏿‍⚖️	Judge: dark skin tone
+👨‍⚖️	Man judge
+👨🏻‍⚖️	Man judge: light skin tone
+👨🏼‍⚖️	Man judge: medium-light skin tone
+👨🏽‍⚖️	Man judge: medium skin tone
+👨🏾‍⚖️	Man judge: medium-dark skin tone
+👨🏿‍⚖️	Man judge: dark skin tone
+👩‍⚖️	Woman judge
+👩🏻‍⚖️	Woman judge: light skin tone
+👩🏼‍⚖️	Woman judge: medium-light skin tone
+👩🏽‍⚖️	Woman judge: medium skin tone
+👩🏾‍⚖️	Woman judge: medium-dark skin tone
+👩🏿‍⚖️	Woman judge: dark skin tone
+🧑‍🌾	Farmer
+🧑🏻‍🌾	Farmer: light skin tone
+🧑🏼‍🌾	Farmer: medium-light skin tone
+🧑🏽‍🌾	Farmer: medium skin tone
+🧑🏾‍🌾	Farmer: medium-dark skin tone
+🧑🏿‍🌾	Farmer: dark skin tone
+👨‍🌾	Man farmer
+👨🏻‍🌾	Man farmer: light skin tone
+👨🏼‍🌾	Man farmer: medium-light skin tone
+👨🏽‍🌾	Man farmer: medium skin tone
+👨🏾‍🌾	Man farmer: medium-dark skin tone
+👨🏿‍🌾	Man farmer: dark skin tone
+👩‍🌾	Woman farmer
+👩🏻‍🌾	Woman farmer: light skin tone
+👩🏼‍🌾	Woman farmer: medium-light skin tone
+👩🏽‍🌾	Woman farmer: medium skin tone
+👩🏾‍🌾	Woman farmer: medium-dark skin tone
+👩🏿‍🌾	Woman farmer: dark skin tone
+🧑‍🍳	Cook
+🧑🏻‍🍳	Cook: light skin tone
+🧑🏼‍🍳	Cook: medium-light skin tone
+🧑🏽‍🍳	Cook: medium skin tone
+🧑🏾‍🍳	Cook: medium-dark skin tone
+🧑🏿‍🍳	Cook: dark skin tone
+👨‍🍳	Man cook
+👨🏻‍🍳	Man cook: light skin tone
+👨🏼‍🍳	Man cook: medium-light skin tone
+👨🏽‍🍳	Man cook: medium skin tone
+👨🏾‍🍳	Man cook: medium-dark skin tone
+👨🏿‍🍳	Man cook: dark skin tone
+👩‍🍳	Woman cook
+👩🏻‍🍳	Woman cook: light skin tone
+👩🏼‍🍳	Woman cook: medium-light skin tone
+👩🏽‍🍳	Woman cook: medium skin tone
+👩🏾‍🍳	Woman cook: medium-dark skin tone
+👩🏿‍🍳	Woman cook: dark skin tone
+🧑‍🔧	Mechanic
+🧑🏻‍🔧	Mechanic: light skin tone
+🧑🏼‍🔧	Mechanic: medium-light skin tone
+🧑🏽‍🔧	Mechanic: medium skin tone
+🧑🏾‍🔧	Mechanic: medium-dark skin tone
+🧑🏿‍🔧	Mechanic: dark skin tone
+👨‍🔧	Man mechanic
+👨🏻‍🔧	Man mechanic: light skin tone
+👨🏼‍🔧	Man mechanic: medium-light skin tone
+👨🏽‍🔧	Man mechanic: medium skin tone
+👨🏾‍🔧	Man mechanic: medium-dark skin tone
+👨🏿‍🔧	Man mechanic: dark skin tone
+👩‍🔧	Woman mechanic
+👩🏻‍🔧	Woman mechanic: light skin tone
+👩🏼‍🔧	Woman mechanic: medium-light skin tone
+👩🏽‍🔧	Woman mechanic: medium skin tone
+👩🏾‍🔧	Woman mechanic: medium-dark skin tone
+👩🏿‍🔧	Woman mechanic: dark skin tone
+🧑‍🏭	Factory worker
+🧑🏻‍🏭	Factory worker: light skin tone
+🧑🏼‍🏭	Factory worker: medium-light skin tone
+🧑🏽‍🏭	Factory worker: medium skin tone
+🧑🏾‍🏭	Factory worker: medium-dark skin tone
+🧑🏿‍🏭	Factory worker: dark skin tone
+👨‍🏭	Man factory worker
+👨🏻‍🏭	Man factory worker: light skin tone
+👨🏼‍🏭	Man factory worker: medium-light skin tone
+👨🏽‍🏭	Man factory worker: medium skin tone
+👨🏾‍🏭	Man factory worker: medium-dark skin tone
+👨🏿‍🏭	Man factory worker: dark skin tone
+👩‍🏭	Woman factory worker
+👩🏻‍🏭	Woman factory worker: light skin tone
+👩🏼‍🏭	Woman factory worker: medium-light skin tone
+👩🏽‍🏭	Woman factory worker: medium skin tone
+👩🏾‍🏭	Woman factory worker: medium-dark skin tone
+👩🏿‍🏭	Woman factory worker: dark skin tone
+🧑‍💼	Office worker
+🧑🏻‍💼	Office worker: light skin tone
+🧑🏼‍💼	Office worker: medium-light skin tone
+🧑🏽‍💼	Office worker: medium skin tone
+🧑🏾‍💼	Office worker: medium-dark skin tone
+🧑🏿‍💼	Office worker: dark skin tone
+👨‍💼	Man office worker
+👨🏻‍💼	Man office worker: light skin tone
+👨🏼‍💼	Man office worker: medium-light skin tone
+👨🏽‍💼	Man office worker: medium skin tone
+👨🏾‍💼	Man office worker: medium-dark skin tone
+👨🏿‍💼	Man office worker: dark skin tone
+👩‍💼	Woman office worker
+👩🏻‍💼	Woman office worker: light skin tone
+👩🏼‍💼	Woman office worker: medium-light skin tone
+👩🏽‍💼	Woman office worker: medium skin tone
+👩🏾‍💼	Woman office worker: medium-dark skin tone
+👩🏿‍💼	Woman office worker: dark skin tone
+🧑‍🔬	Scientist
+🧑🏻‍🔬	Scientist: light skin tone
+🧑🏼‍🔬	Scientist: medium-light skin tone
+🧑🏽‍🔬	Scientist: medium skin tone
+🧑🏾‍🔬	Scientist: medium-dark skin tone
+🧑🏿‍🔬	Scientist: dark skin tone
+👨‍🔬	Man scientist
+👨🏻‍🔬	Man scientist: light skin tone
+👨🏼‍🔬	Man scientist: medium-light skin tone
+👨🏽‍🔬	Man scientist: medium skin tone
+👨🏾‍🔬	Man scientist: medium-dark skin tone
+👨🏿‍🔬	Man scientist: dark skin tone
+👩‍🔬	Woman scientist
+👩🏻‍🔬	Woman scientist: light skin tone
+👩🏼‍🔬	Woman scientist: medium-light skin tone
+👩🏽‍🔬	Woman scientist: medium skin tone
+👩🏾‍🔬	Woman scientist: medium-dark skin tone
+👩🏿‍🔬	Woman scientist: dark skin tone
+🧑‍💻	Technologist
+🧑🏻‍💻	Technologist: light skin tone
+🧑🏼‍💻	Technologist: medium-light skin tone
+🧑🏽‍💻	Technologist: medium skin tone
+🧑🏾‍💻	Technologist: medium-dark skin tone
+🧑🏿‍💻	Technologist: dark skin tone
+👨‍💻	Man technologist
+👨🏻‍💻	Man technologist: light skin tone
+👨🏼‍💻	Man technologist: medium-light skin tone
+👨🏽‍💻	Man technologist: medium skin tone
+👨🏾‍💻	Man technologist: medium-dark skin tone
+👨🏿‍💻	Man technologist: dark skin tone
+👩‍💻	Woman technologist
+👩🏻‍💻	Woman technologist: light skin tone
+👩🏼‍💻	Woman technologist: medium-light skin tone
+👩🏽‍💻	Woman technologist: medium skin tone
+👩🏾‍💻	Woman technologist: medium-dark skin tone
+👩🏿‍💻	Woman technologist: dark skin tone
+🧑‍🎤	Singer
+🧑🏻‍🎤	Singer: light skin tone
+🧑🏼‍🎤	Singer: medium-light skin tone
+🧑🏽‍🎤	Singer: medium skin tone
+🧑🏾‍🎤	Singer: medium-dark skin tone
+🧑🏿‍🎤	Singer: dark skin tone
+👨‍🎤	Man singer
+👨🏻‍🎤	Man singer: light skin tone
+👨🏼‍🎤	Man singer: medium-light skin tone
+👨🏽‍🎤	Man singer: medium skin tone
+👨🏾‍🎤	Man singer: medium-dark skin tone
+👨🏿‍🎤	Man singer: dark skin tone
+👩‍🎤	Woman singer
+👩🏻‍🎤	Woman singer: light skin tone
+👩🏼‍🎤	Woman singer: medium-light skin tone
+👩🏽‍🎤	Woman singer: medium skin tone
+👩🏾‍🎤	Woman singer: medium-dark skin tone
+👩🏿‍🎤	Woman singer: dark skin tone
+🧑‍🎨	Artist
+🧑🏻‍🎨	Artist: light skin tone
+🧑🏼‍🎨	Artist: medium-light skin tone
+🧑🏽‍🎨	Artist: medium skin tone
+🧑🏾‍🎨	Artist: medium-dark skin tone
+🧑🏿‍🎨	Artist: dark skin tone
+👨‍🎨	Man artist
+👨🏻‍🎨	Man artist: light skin tone
+👨🏼‍🎨	Man artist: medium-light skin tone
+👨🏽‍🎨	Man artist: medium skin tone
+👨🏾‍🎨	Man artist: medium-dark skin tone
+👨🏿‍🎨	Man artist: dark skin tone
+👩‍🎨	Woman artist
+👩🏻‍🎨	Woman artist: light skin tone
+👩🏼‍🎨	Woman artist: medium-light skin tone
+👩🏽‍🎨	Woman artist: medium skin tone
+👩🏾‍🎨	Woman artist: medium-dark skin tone
+👩🏿‍🎨	Woman artist: dark skin tone
+🧑‍✈️	Pilot
+🧑🏻‍✈️	Pilot: light skin tone
+🧑🏼‍✈️	Pilot: medium-light skin tone
+🧑🏽‍✈️	Pilot: medium skin tone
+🧑🏾‍✈️	Pilot: medium-dark skin tone
+🧑🏿‍✈️	Pilot: dark skin tone
+👨‍✈️	Man pilot
+👨🏻‍✈️	Man pilot: light skin tone
+👨🏼‍✈️	Man pilot: medium-light skin tone
+👨🏽‍✈️	Man pilot: medium skin tone
+👨🏾‍✈️	Man pilot: medium-dark skin tone
+👨🏿‍✈️	Man pilot: dark skin tone
+👩‍✈️	Woman pilot
+👩🏻‍✈️	Woman pilot: light skin tone
+👩🏼‍✈️	Woman pilot: medium-light skin tone
+👩🏽‍✈️	Woman pilot: medium skin tone
+👩🏾‍✈️	Woman pilot: medium-dark skin tone
+👩🏿‍✈️	Woman pilot: dark skin tone
+🧑‍🚀	Astronaut
+🧑🏻‍🚀	Astronaut: light skin tone
+🧑🏼‍🚀	Astronaut: medium-light skin tone
+🧑🏽‍🚀	Astronaut: medium skin tone
+🧑🏾‍🚀	Astronaut: medium-dark skin tone
+🧑🏿‍🚀	Astronaut: dark skin tone
+👨‍🚀	Man astronaut
+👨🏻‍🚀	Man astronaut: light skin tone
+👨🏼‍🚀	Man astronaut: medium-light skin tone
+👨🏽‍🚀	Man astronaut: medium skin tone
+👨🏾‍🚀	Man astronaut: medium-dark skin tone
+👨🏿‍🚀	Man astronaut: dark skin tone
+👩‍🚀	Woman astronaut
+👩🏻‍🚀	Woman astronaut: light skin tone
+👩🏼‍🚀	Woman astronaut: medium-light skin tone
+👩🏽‍🚀	Woman astronaut: medium skin tone
+👩🏾‍🚀	Woman astronaut: medium-dark skin tone
+👩🏿‍🚀	Woman astronaut: dark skin tone
+🧑‍🚒	Firefighter
+🧑🏻‍🚒	Firefighter: light skin tone
+🧑🏼‍🚒	Firefighter: medium-light skin tone
+🧑🏽‍🚒	Firefighter: medium skin tone
+🧑🏾‍🚒	Firefighter: medium-dark skin tone
+🧑🏿‍🚒	Firefighter: dark skin tone
+👨‍🚒	Man firefighter
+👨🏻‍🚒	Man firefighter: light skin tone
+👨🏼‍🚒	Man firefighter: medium-light skin tone
+👨🏽‍🚒	Man firefighter: medium skin tone
+👨🏾‍🚒	Man firefighter: medium-dark skin tone
+👨🏿‍🚒	Man firefighter: dark skin tone
+👩‍🚒	Woman firefighter
+👩🏻‍🚒	Woman firefighter: light skin tone
+👩🏼‍🚒	Woman firefighter: medium-light skin tone
+👩🏽‍🚒	Woman firefighter: medium skin tone
+👩🏾‍🚒	Woman firefighter: medium-dark skin tone
+👩🏿‍🚒	Woman firefighter: dark skin tone
+👮	Police officer
+👮🏻	Police officer: light skin tone
+👮🏼	Police officer: medium-light skin tone
+👮🏽	Police officer: medium skin tone
+👮🏾	Police officer: medium-dark skin tone
+👮🏿	Police officer: dark skin tone
+👮‍♂️	Man police officer
+👮🏻‍♂️	Man police officer: light skin tone
+👮🏼‍♂️	Man police officer: medium-light skin tone
+👮🏽‍♂️	Man police officer: medium skin tone
+👮🏾‍♂️	Man police officer: medium-dark skin tone
+👮🏿‍♂️	Man police officer: dark skin tone
+👮‍♀️	Woman police officer
+👮🏻‍♀️	Woman police officer: light skin tone
+👮🏼‍♀️	Woman police officer: medium-light skin tone
+👮🏽‍♀️	Woman police officer: medium skin tone
+👮🏾‍♀️	Woman police officer: medium-dark skin tone
+👮🏿‍♀️	Woman police officer: dark skin tone
+🕵️	Detective
+🕵🏻	Detective: light skin tone
+🕵🏼	Detective: medium-light skin tone
+🕵🏽	Detective: medium skin tone
+🕵🏾	Detective: medium-dark skin tone
+🕵🏿	Detective: dark skin tone
+🕵️‍♂️	Man detective
+🕵🏻‍♂️	Man detective: light skin tone
+🕵🏼‍♂️	Man detective: medium-light skin tone
+🕵🏽‍♂️	Man detective: medium skin tone
+🕵🏾‍♂️	Man detective: medium-dark skin tone
+🕵🏿‍♂️	Man detective: dark skin tone
+🕵️‍♀️	Woman detective
+🕵🏻‍♀️	Woman detective: light skin tone
+🕵🏼‍♀️	Woman detective: medium-light skin tone
+🕵🏽‍♀️	Woman detective: medium skin tone
+🕵🏾‍♀️	Woman detective: medium-dark skin tone
+🕵🏿‍♀️	Woman detective: dark skin tone
+💂	Guard
+💂🏻	Guard: light skin tone
+💂🏼	Guard: medium-light skin tone
+💂🏽	Guard: medium skin tone
+💂🏾	Guard: medium-dark skin tone
+💂🏿	Guard: dark skin tone
+💂‍♂️	Man guard
+💂🏻‍♂️	Man guard: light skin tone
+💂🏼‍♂️	Man guard: medium-light skin tone
+💂🏽‍♂️	Man guard: medium skin tone
+💂🏾‍♂️	Man guard: medium-dark skin tone
+💂🏿‍♂️	Man guard: dark skin tone
+💂‍♀️	Woman guard
+💂🏻‍♀️	Woman guard: light skin tone
+💂🏼‍♀️	Woman guard: medium-light skin tone
+💂🏽‍♀️	Woman guard: medium skin tone
+💂🏾‍♀️	Woman guard: medium-dark skin tone
+💂🏿‍♀️	Woman guard: dark skin tone
+🥷	Ninja
+🥷🏻	Ninja: light skin tone
+🥷🏼	Ninja: medium-light skin tone
+🥷🏽	Ninja: medium skin tone
+🥷🏾	Ninja: medium-dark skin tone
+🥷🏿	Ninja: dark skin tone
+👷	Construction worker
+👷🏻	Construction worker: light skin tone
+👷🏼	Construction worker: medium-light skin tone
+👷🏽	Construction worker: medium skin tone
+👷🏾	Construction worker: medium-dark skin tone
+👷🏿	Construction worker: dark skin tone
+👷‍♂️	Man construction worker
+👷🏻‍♂️	Man construction worker: light skin tone
+👷🏼‍♂️	Man construction worker: medium-light skin tone
+👷🏽‍♂️	Man construction worker: medium skin tone
+👷🏾‍♂️	Man construction worker: medium-dark skin tone
+👷🏿‍♂️	Man construction worker: dark skin tone
+👷‍♀️	Woman construction worker
+👷🏻‍♀️	Woman construction worker: light skin tone
+👷🏼‍♀️	Woman construction worker: medium-light skin tone
+👷🏽‍♀️	Woman construction worker: medium skin tone
+👷🏾‍♀️	Woman construction worker: medium-dark skin tone
+👷🏿‍♀️	Woman construction worker: dark skin tone
+🫅	Person with crown
+🫅🏻	Person with crown: light skin tone
+🫅🏼	Person with crown: medium-light skin tone
+🫅🏽	Person with crown: medium skin tone
+🫅🏾	Person with crown: medium-dark skin tone
+🫅🏿	Person with crown: dark skin tone
+🤴	Prince
+🤴🏻	Prince: light skin tone
+🤴🏼	Prince: medium-light skin tone
+🤴🏽	Prince: medium skin tone
+🤴🏾	Prince: medium-dark skin tone
+🤴🏿	Prince: dark skin tone
+👸	Princess
+👸🏻	Princess: light skin tone
+👸🏼	Princess: medium-light skin tone
+👸🏽	Princess: medium skin tone
+👸🏾	Princess: medium-dark skin tone
+👸🏿	Princess: dark skin tone
+👳	Person wearing turban
+👳🏻	Person wearing turban: light skin tone
+👳🏼	Person wearing turban: medium-light skin tone
+👳🏽	Person wearing turban: medium skin tone
+👳🏾	Person wearing turban: medium-dark skin tone
+👳🏿	Person wearing turban: dark skin tone
+👳‍♂️	Man wearing turban
+👳🏻‍♂️	Man wearing turban: light skin tone
+👳🏼‍♂️	Man wearing turban: medium-light skin tone
+👳🏽‍♂️	Man wearing turban: medium skin tone
+👳🏾‍♂️	Man wearing turban: medium-dark skin tone
+👳🏿‍♂️	Man wearing turban: dark skin tone
+👳‍♀️	Woman wearing turban
+👳🏻‍♀️	Woman wearing turban: light skin tone
+👳🏼‍♀️	Woman wearing turban: medium-light skin tone
+👳🏽‍♀️	Woman wearing turban: medium skin tone
+👳🏾‍♀️	Woman wearing turban: medium-dark skin tone
+👳🏿‍♀️	Woman wearing turban: dark skin tone
+👲	Person with skullcap
+👲🏻	Person with skullcap: light skin tone
+👲🏼	Person with skullcap: medium-light skin tone
+👲🏽	Person with skullcap: medium skin tone
+👲🏾	Person with skullcap: medium-dark skin tone
+👲🏿	Person with skullcap: dark skin tone
+🧕	Woman with headscarf
+🧕🏻	Woman with headscarf: light skin tone
+🧕🏼	Woman with headscarf: medium-light skin tone
+🧕🏽	Woman with headscarf: medium skin tone
+🧕🏾	Woman with headscarf: medium-dark skin tone
+🧕🏿	Woman with headscarf: dark skin tone
+🤵	Person in tuxedo
+🤵🏻	Person in tuxedo: light skin tone
+🤵🏼	Person in tuxedo: medium-light skin tone
+🤵🏽	Person in tuxedo: medium skin tone
+🤵🏾	Person in tuxedo: medium-dark skin tone
+🤵🏿	Person in tuxedo: dark skin tone
+🤵‍♂️	Man in tuxedo
+🤵🏻‍♂️	Man in tuxedo: light skin tone
+🤵🏼‍♂️	Man in tuxedo: medium-light skin tone
+🤵🏽‍♂️	Man in tuxedo: medium skin tone
+🤵🏾‍♂️	Man in tuxedo: medium-dark skin tone
+🤵🏿‍♂️	Man in tuxedo: dark skin tone
+🤵‍♀️	Woman in tuxedo
+🤵🏻‍♀️	Woman in tuxedo: light skin tone
+🤵🏼‍♀️	Woman in tuxedo: medium-light skin tone
+🤵🏽‍♀️	Woman in tuxedo: medium skin tone
+🤵🏾‍♀️	Woman in tuxedo: medium-dark skin tone
+🤵🏿‍♀️	Woman in tuxedo: dark skin tone
+👰	Person with veil
+👰🏻	Person with veil: light skin tone
+👰🏼	Person with veil: medium-light skin tone
+👰🏽	Person with veil: medium skin tone
+👰🏾	Person with veil: medium-dark skin tone
+👰🏿	Person with veil: dark skin tone
+👰‍♂️	Man with veil
+👰🏻‍♂️	Man with veil: light skin tone
+👰🏼‍♂️	Man with veil: medium-light skin tone
+👰🏽‍♂️	Man with veil: medium skin tone
+👰🏾‍♂️	Man with veil: medium-dark skin tone
+👰🏿‍♂️	Man with veil: dark skin tone
+👰‍♀️	Woman with veil
+👰🏻‍♀️	Woman with veil: light skin tone
+👰🏼‍♀️	Woman with veil: medium-light skin tone
+👰🏽‍♀️	Woman with veil: medium skin tone
+👰🏾‍♀️	Woman with veil: medium-dark skin tone
+👰🏿‍♀️	Woman with veil: dark skin tone
+🤰	Pregnant woman
+🤰🏻	Pregnant woman: light skin tone
+🤰🏼	Pregnant woman: medium-light skin tone
+🤰🏽	Pregnant woman: medium skin tone
+🤰🏾	Pregnant woman: medium-dark skin tone
+🤰🏿	Pregnant woman: dark skin tone
+🫃	Pregnant man
+🫃🏻	Pregnant man: light skin tone
+🫃🏼	Pregnant man: medium-light skin tone
+🫃🏽	Pregnant man: medium skin tone
+🫃🏾	Pregnant man: medium-dark skin tone
+🫃🏿	Pregnant man: dark skin tone
+🫄	Pregnant person
+🫄🏻	Pregnant person: light skin tone
+🫄🏼	Pregnant person: medium-light skin tone
+🫄🏽	Pregnant person: medium skin tone
+🫄🏾	Pregnant person: medium-dark skin tone
+🫄🏿	Pregnant person: dark skin tone
+🤱	Breast-feeding
+🤱🏻	Breast-feeding: light skin tone
+🤱🏼	Breast-feeding: medium-light skin tone
+🤱🏽	Breast-feeding: medium skin tone
+🤱🏾	Breast-feeding: medium-dark skin tone
+🤱🏿	Breast-feeding: dark skin tone
+👩‍🍼	Woman feeding baby
+👩🏻‍🍼	Woman feeding baby: light skin tone
+👩🏼‍🍼	Woman feeding baby: medium-light skin tone
+👩🏽‍🍼	Woman feeding baby: medium skin tone
+👩🏾‍🍼	Woman feeding baby: medium-dark skin tone
+👩🏿‍🍼	Woman feeding baby: dark skin tone
+👨‍🍼	Man feeding baby
+👨🏻‍🍼	Man feeding baby: light skin tone
+👨🏼‍🍼	Man feeding baby: medium-light skin tone
+👨🏽‍🍼	Man feeding baby: medium skin tone
+👨🏾‍🍼	Man feeding baby: medium-dark skin tone
+👨🏿‍🍼	Man feeding baby: dark skin tone
+🧑‍🍼	Person feeding baby
+🧑🏻‍🍼	Person feeding baby: light skin tone
+🧑🏼‍🍼	Person feeding baby: medium-light skin tone
+🧑🏽‍🍼	Person feeding baby: medium skin tone
+🧑🏾‍🍼	Person feeding baby: medium-dark skin tone
+🧑🏿‍🍼	Person feeding baby: dark skin tone
+👼	Baby angel
+👼🏻	Baby angel: light skin tone
+👼🏼	Baby angel: medium-light skin tone
+👼🏽	Baby angel: medium skin tone
+👼🏾	Baby angel: medium-dark skin tone
+👼🏿	Baby angel: dark skin tone
+🎅	Santa Claus
+🎅🏻	Santa Claus: light skin tone
+🎅🏼	Santa Claus: medium-light skin tone
+🎅🏽	Santa Claus: medium skin tone
+🎅🏾	Santa Claus: medium-dark skin tone
+🎅🏿	Santa Claus: dark skin tone
+🤶	Mrs. Claus
+🤶🏻	Mrs. Claus: light skin tone
+🤶🏼	Mrs. Claus: medium-light skin tone
+🤶🏽	Mrs. Claus: medium skin tone
+🤶🏾	Mrs. Claus: medium-dark skin tone
+🤶🏿	Mrs. Claus: dark skin tone
+🧑‍🎄	Mx Claus
+🧑🏻‍🎄	Mx Claus: light skin tone
+🧑🏼‍🎄	Mx Claus: medium-light skin tone
+🧑🏽‍🎄	Mx Claus: medium skin tone
+🧑🏾‍🎄	Mx Claus: medium-dark skin tone
+🧑🏿‍🎄	Mx Claus: dark skin tone
+🦸	Superhero
+🦸🏻	Superhero: light skin tone
+🦸🏼	Superhero: medium-light skin tone
+🦸🏽	Superhero: medium skin tone
+🦸🏾	Superhero: medium-dark skin tone
+🦸🏿	Superhero: dark skin tone
+🦸‍♂️	Man superhero
+🦸🏻‍♂️	Man superhero: light skin tone
+🦸🏼‍♂️	Man superhero: medium-light skin tone
+🦸🏽‍♂️	Man superhero: medium skin tone
+🦸🏾‍♂️	Man superhero: medium-dark skin tone
+🦸🏿‍♂️	Man superhero: dark skin tone
+🦸‍♀️	Woman superhero
+🦸🏻‍♀️	Woman superhero: light skin tone
+🦸🏼‍♀️	Woman superhero: medium-light skin tone
+🦸🏽‍♀️	Woman superhero: medium skin tone
+🦸🏾‍♀️	Woman superhero: medium-dark skin tone
+🦸🏿‍♀️	Woman superhero: dark skin tone
+🦹	Supervillain
+🦹🏻	Supervillain: light skin tone
+🦹🏼	Supervillain: medium-light skin tone
+🦹🏽	Supervillain: medium skin tone
+🦹🏾	Supervillain: medium-dark skin tone
+🦹🏿	Supervillain: dark skin tone
+🦹‍♂️	Man supervillain
+🦹🏻‍♂️	Man supervillain: light skin tone
+🦹🏼‍♂️	Man supervillain: medium-light skin tone
+🦹🏽‍♂️	Man supervillain: medium skin tone
+🦹🏾‍♂️	Man supervillain: medium-dark skin tone
+🦹🏿‍♂️	Man supervillain: dark skin tone
+🦹‍♀️	Woman supervillain
+🦹🏻‍♀️	Woman supervillain: light skin tone
+🦹🏼‍♀️	Woman supervillain: medium-light skin tone
+🦹🏽‍♀️	Woman supervillain: medium skin tone
+🦹🏾‍♀️	Woman supervillain: medium-dark skin tone
+🦹🏿‍♀️	Woman supervillain: dark skin tone
+🧙	Mage
+🧙🏻	Mage: light skin tone
+🧙🏼	Mage: medium-light skin tone
+🧙🏽	Mage: medium skin tone
+🧙🏾	Mage: medium-dark skin tone
+🧙🏿	Mage: dark skin tone
+🧙‍♂️	Man mage
+🧙🏻‍♂️	Man mage: light skin tone
+🧙🏼‍♂️	Man mage: medium-light skin tone
+🧙🏽‍♂️	Man mage: medium skin tone
+🧙🏾‍♂️	Man mage: medium-dark skin tone
+🧙🏿‍♂️	Man mage: dark skin tone
+🧙‍♀️	Woman mage
+🧙🏻‍♀️	Woman mage: light skin tone
+🧙🏼‍♀️	Woman mage: medium-light skin tone
+🧙🏽‍♀️	Woman mage: medium skin tone
+🧙🏾‍♀️	Woman mage: medium-dark skin tone
+🧙🏿‍♀️	Woman mage: dark skin tone
+🧚	Fairy
+🧚🏻	Fairy: light skin tone
+🧚🏼	Fairy: medium-light skin tone
+🧚🏽	Fairy: medium skin tone
+🧚🏾	Fairy: medium-dark skin tone
+🧚🏿	Fairy: dark skin tone
+🧚‍♂️	Man fairy
+🧚🏻‍♂️	Man fairy: light skin tone
+🧚🏼‍♂️	Man fairy: medium-light skin tone
+🧚🏽‍♂️	Man fairy: medium skin tone
+🧚🏾‍♂️	Man fairy: medium-dark skin tone
+🧚🏿‍♂️	Man fairy: dark skin tone
+🧚‍♀️	Woman fairy
+🧚🏻‍♀️	Woman fairy: light skin tone
+🧚🏼‍♀️	Woman fairy: medium-light skin tone
+🧚🏽‍♀️	Woman fairy: medium skin tone
+🧚🏾‍♀️	Woman fairy: medium-dark skin tone
+🧚🏿‍♀️	Woman fairy: dark skin tone
+🧛	Vampire
+🧛🏻	Vampire: light skin tone
+🧛🏼	Vampire: medium-light skin tone
+🧛🏽	Vampire: medium skin tone
+🧛🏾	Vampire: medium-dark skin tone
+🧛🏿	Vampire: dark skin tone
+🧛‍♂️	Man vampire
+🧛🏻‍♂️	Man vampire: light skin tone
+🧛🏼‍♂️	Man vampire: medium-light skin tone
+🧛🏽‍♂️	Man vampire: medium skin tone
+🧛🏾‍♂️	Man vampire: medium-dark skin tone
+🧛🏿‍♂️	Man vampire: dark skin tone
+🧛‍♀️	Woman vampire
+🧛🏻‍♀️	Woman vampire: light skin tone
+🧛🏼‍♀️	Woman vampire: medium-light skin tone
+🧛🏽‍♀️	Woman vampire: medium skin tone
+🧛🏾‍♀️	Woman vampire: medium-dark skin tone
+🧛🏿‍♀️	Woman vampire: dark skin tone
+🧜	Merperson
+🧜🏻	Merperson: light skin tone
+🧜🏼	Merperson: medium-light skin tone
+🧜🏽	Merperson: medium skin tone
+🧜🏾	Merperson: medium-dark skin tone
+🧜🏿	Merperson: dark skin tone
+🧜‍♂️	Merman
+🧜🏻‍♂️	Merman: light skin tone
+🧜🏼‍♂️	Merman: medium-light skin tone
+🧜🏽‍♂️	Merman: medium skin tone
+🧜🏾‍♂️	Merman: medium-dark skin tone
+🧜🏿‍♂️	Merman: dark skin tone
+🧜‍♀️	Mermaid
+🧜🏻‍♀️	Mermaid: light skin tone
+🧜🏼‍♀️	Mermaid: medium-light skin tone
+🧜🏽‍♀️	Mermaid: medium skin tone
+🧜🏾‍♀️	Mermaid: medium-dark skin tone
+🧜🏿‍♀️	Mermaid: dark skin tone
+🧝	Elf
+🧝🏻	Elf: light skin tone
+🧝🏼	Elf: medium-light skin tone
+🧝🏽	Elf: medium skin tone
+🧝🏾	Elf: medium-dark skin tone
+🧝🏿	Elf: dark skin tone
+🧝‍♂️	Man elf
+🧝🏻‍♂️	Man elf: light skin tone
+🧝🏼‍♂️	Man elf: medium-light skin tone
+🧝🏽‍♂️	Man elf: medium skin tone
+🧝🏾‍♂️	Man elf: medium-dark skin tone
+🧝🏿‍♂️	Man elf: dark skin tone
+🧝‍♀️	Woman elf
+🧝🏻‍♀️	Woman elf: light skin tone
+🧝🏼‍♀️	Woman elf: medium-light skin tone
+🧝🏽‍♀️	Woman elf: medium skin tone
+🧝🏾‍♀️	Woman elf: medium-dark skin tone
+🧝🏿‍♀️	Woman elf: dark skin tone
+🧞	Genie
+🧞‍♂️	Man genie
+🧞‍♀️	Woman genie
+🧟	Zombie
+🧟‍♂️	Man zombie
+🧟‍♀️	Woman zombie
+🧌	Troll
+🫈	Hairy creature
+💆	Person getting massage
+💆🏻	Person getting massage: light skin tone
+💆🏼	Person getting massage: medium-light skin tone
+💆🏽	Person getting massage: medium skin tone
+💆🏾	Person getting massage: medium-dark skin tone
+💆🏿	Person getting massage: dark skin tone
+💆‍♂️	Man getting massage
+💆🏻‍♂️	Man getting massage: light skin tone
+💆🏼‍♂️	Man getting massage: medium-light skin tone
+💆🏽‍♂️	Man getting massage: medium skin tone
+💆🏾‍♂️	Man getting massage: medium-dark skin tone
+💆🏿‍♂️	Man getting massage: dark skin tone
+💆‍♀️	Woman getting massage
+💆🏻‍♀️	Woman getting massage: light skin tone
+💆🏼‍♀️	Woman getting massage: medium-light skin tone
+💆🏽‍♀️	Woman getting massage: medium skin tone
+💆🏾‍♀️	Woman getting massage: medium-dark skin tone
+💆🏿‍♀️	Woman getting massage: dark skin tone
+💇	Person getting haircut
+💇🏻	Person getting haircut: light skin tone
+💇🏼	Person getting haircut: medium-light skin tone
+💇🏽	Person getting haircut: medium skin tone
+💇🏾	Person getting haircut: medium-dark skin tone
+💇🏿	Person getting haircut: dark skin tone
+💇‍♂️	Man getting haircut
+💇🏻‍♂️	Man getting haircut: light skin tone
+💇🏼‍♂️	Man getting haircut: medium-light skin tone
+💇🏽‍♂️	Man getting haircut: medium skin tone
+💇🏾‍♂️	Man getting haircut: medium-dark skin tone
+💇🏿‍♂️	Man getting haircut: dark skin tone
+💇‍♀️	Woman getting haircut
+💇🏻‍♀️	Woman getting haircut: light skin tone
+💇🏼‍♀️	Woman getting haircut: medium-light skin tone
+💇🏽‍♀️	Woman getting haircut: medium skin tone
+💇🏾‍♀️	Woman getting haircut: medium-dark skin tone
+💇🏿‍♀️	Woman getting haircut: dark skin tone
+🚶	Person walking
+🚶🏻	Person walking: light skin tone
+🚶🏼	Person walking: medium-light skin tone
+🚶🏽	Person walking: medium skin tone
+🚶🏾	Person walking: medium-dark skin tone
+🚶🏿	Person walking: dark skin tone
+🚶‍♂️	Man walking
+🚶🏻‍♂️	Man walking: light skin tone
+🚶🏼‍♂️	Man walking: medium-light skin tone
+🚶🏽‍♂️	Man walking: medium skin tone
+🚶🏾‍♂️	Man walking: medium-dark skin tone
+🚶🏿‍♂️	Man walking: dark skin tone
+🚶‍♀️	Woman walking
+🚶🏻‍♀️	Woman walking: light skin tone
+🚶🏼‍♀️	Woman walking: medium-light skin tone
+🚶🏽‍♀️	Woman walking: medium skin tone
+🚶🏾‍♀️	Woman walking: medium-dark skin tone
+🚶🏿‍♀️	Woman walking: dark skin tone
+🚶‍➡️	Person walking facing right
+🚶🏻‍➡️	Person walking facing right: light skin tone
+🚶🏼‍➡️	Person walking facing right: medium-light skin tone
+🚶🏽‍➡️	Person walking facing right: medium skin tone
+🚶🏾‍➡️	Person walking facing right: medium-dark skin tone
+🚶🏿‍➡️	Person walking facing right: dark skin tone
+🚶‍♀️‍➡️	Woman walking facing right
+🚶🏻‍♀️‍➡️	Woman walking facing right: light skin tone
+🚶🏼‍♀️‍➡️	Woman walking facing right: medium-light skin tone
+🚶🏽‍♀️‍➡️	Woman walking facing right: medium skin tone
+🚶🏾‍♀️‍➡️	Woman walking facing right: medium-dark skin tone
+🚶🏿‍♀️‍➡️	Woman walking facing right: dark skin tone
+🚶‍♂️‍➡️	Man walking facing right
+🚶🏻‍♂️‍➡️	Man walking facing right: light skin tone
+🚶🏼‍♂️‍➡️	Man walking facing right: medium-light skin tone
+🚶🏽‍♂️‍➡️	Man walking facing right: medium skin tone
+🚶🏾‍♂️‍➡️	Man walking facing right: medium-dark skin tone
+🚶🏿‍♂️‍➡️	Man walking facing right: dark skin tone
+🧍	Person standing
+🧍🏻	Person standing: light skin tone
+🧍🏼	Person standing: medium-light skin tone
+🧍🏽	Person standing: medium skin tone
+🧍🏾	Person standing: medium-dark skin tone
+🧍🏿	Person standing: dark skin tone
+🧍‍♂️	Man standing
+🧍🏻‍♂️	Man standing: light skin tone
+🧍🏼‍♂️	Man standing: medium-light skin tone
+🧍🏽‍♂️	Man standing: medium skin tone
+🧍🏾‍♂️	Man standing: medium-dark skin tone
+🧍🏿‍♂️	Man standing: dark skin tone
+🧍‍♀️	Woman standing
+🧍🏻‍♀️	Woman standing: light skin tone
+🧍🏼‍♀️	Woman standing: medium-light skin tone
+🧍🏽‍♀️	Woman standing: medium skin tone
+🧍🏾‍♀️	Woman standing: medium-dark skin tone
+🧍🏿‍♀️	Woman standing: dark skin tone
+🧎	Person kneeling
+🧎🏻	Person kneeling: light skin tone
+🧎🏼	Person kneeling: medium-light skin tone
+🧎🏽	Person kneeling: medium skin tone
+🧎🏾	Person kneeling: medium-dark skin tone
+🧎🏿	Person kneeling: dark skin tone
+🧎‍♂️	Man kneeling
+🧎🏻‍♂️	Man kneeling: light skin tone
+🧎🏼‍♂️	Man kneeling: medium-light skin tone
+🧎🏽‍♂️	Man kneeling: medium skin tone
+🧎🏾‍♂️	Man kneeling: medium-dark skin tone
+🧎🏿‍♂️	Man kneeling: dark skin tone
+🧎‍♀️	Woman kneeling
+🧎🏻‍♀️	Woman kneeling: light skin tone
+🧎🏼‍♀️	Woman kneeling: medium-light skin tone
+🧎🏽‍♀️	Woman kneeling: medium skin tone
+🧎🏾‍♀️	Woman kneeling: medium-dark skin tone
+🧎🏿‍♀️	Woman kneeling: dark skin tone
+🧎‍➡️	Person kneeling facing right
+🧎🏻‍➡️	Person kneeling facing right: light skin tone
+🧎🏼‍➡️	Person kneeling facing right: medium-light skin tone
+🧎🏽‍➡️	Person kneeling facing right: medium skin tone
+🧎🏾‍➡️	Person kneeling facing right: medium-dark skin tone
+🧎🏿‍➡️	Person kneeling facing right: dark skin tone
+🧎‍♀️‍➡️	Woman kneeling facing right
+🧎🏻‍♀️‍➡️	Woman kneeling facing right: light skin tone
+🧎🏼‍♀️‍➡️	Woman kneeling facing right: medium-light skin tone
+🧎🏽‍♀️‍➡️	Woman kneeling facing right: medium skin tone
+🧎🏾‍♀️‍➡️	Woman kneeling facing right: medium-dark skin tone
+🧎🏿‍♀️‍➡️	Woman kneeling facing right: dark skin tone
+🧎‍♂️‍➡️	Man kneeling facing right
+🧎🏻‍♂️‍➡️	Man kneeling facing right: light skin tone
+🧎🏼‍♂️‍➡️	Man kneeling facing right: medium-light skin tone
+🧎🏽‍♂️‍➡️	Man kneeling facing right: medium skin tone
+🧎🏾‍♂️‍➡️	Man kneeling facing right: medium-dark skin tone
+🧎🏿‍♂️‍➡️	Man kneeling facing right: dark skin tone
+🧑‍🦯	Person with white cane
+🧑🏻‍🦯	Person with white cane: light skin tone
+🧑🏼‍🦯	Person with white cane: medium-light skin tone
+🧑🏽‍🦯	Person with white cane: medium skin tone
+🧑🏾‍🦯	Person with white cane: medium-dark skin tone
+🧑🏿‍🦯	Person with white cane: dark skin tone
+🧑‍🦯‍➡️	Person with white cane facing right
+🧑🏻‍🦯‍➡️	Person with white cane facing right: light skin tone
+🧑🏼‍🦯‍➡️	Person with white cane facing right: medium-light skin tone
+🧑🏽‍🦯‍➡️	Person with white cane facing right: medium skin tone
+🧑🏾‍🦯‍➡️	Person with white cane facing right: medium-dark skin tone
+🧑🏿‍🦯‍➡️	Person with white cane facing right: dark skin tone
+👨‍🦯	Man with white cane
+👨🏻‍🦯	Man with white cane: light skin tone
+👨🏼‍🦯	Man with white cane: medium-light skin tone
+👨🏽‍🦯	Man with white cane: medium skin tone
+👨🏾‍🦯	Man with white cane: medium-dark skin tone
+👨🏿‍🦯	Man with white cane: dark skin tone
+👨‍🦯‍➡️	Man with white cane facing right
+👨🏻‍🦯‍➡️	Man with white cane facing right: light skin tone
+👨🏼‍🦯‍➡️	Man with white cane facing right: medium-light skin tone
+👨🏽‍🦯‍➡️	Man with white cane facing right: medium skin tone
+👨🏾‍🦯‍➡️	Man with white cane facing right: medium-dark skin tone
+👨🏿‍🦯‍➡️	Man with white cane facing right: dark skin tone
+👩‍🦯	Woman with white cane
+👩🏻‍🦯	Woman with white cane: light skin tone
+👩🏼‍🦯	Woman with white cane: medium-light skin tone
+👩🏽‍🦯	Woman with white cane: medium skin tone
+👩🏾‍🦯	Woman with white cane: medium-dark skin tone
+👩🏿‍🦯	Woman with white cane: dark skin tone
+👩‍🦯‍➡️	Woman with white cane facing right
+👩🏻‍🦯‍➡️	Woman with white cane facing right: light skin tone
+👩🏼‍🦯‍➡️	Woman with white cane facing right: medium-light skin tone
+👩🏽‍🦯‍➡️	Woman with white cane facing right: medium skin tone
+👩🏾‍🦯‍➡️	Woman with white cane facing right: medium-dark skin tone
+👩🏿‍🦯‍➡️	Woman with white cane facing right: dark skin tone
+🧑‍🦼	Person in motorized wheelchair
+🧑🏻‍🦼	Person in motorized wheelchair: light skin tone
+🧑🏼‍🦼	Person in motorized wheelchair: medium-light skin tone
+🧑🏽‍🦼	Person in motorized wheelchair: medium skin tone
+🧑🏾‍🦼	Person in motorized wheelchair: medium-dark skin tone
+🧑🏿‍🦼	Person in motorized wheelchair: dark skin tone
+🧑‍🦼‍➡️	Person in motorized wheelchair facing right
+🧑🏻‍🦼‍➡️	Person in motorized wheelchair facing right: light skin tone
+🧑🏼‍🦼‍➡️	Person in motorized wheelchair facing right: medium-light skin tone
+🧑🏽‍🦼‍➡️	Person in motorized wheelchair facing right: medium skin tone
+🧑🏾‍🦼‍➡️	Person in motorized wheelchair facing right: medium-dark skin tone
+🧑🏿‍🦼‍➡️	Person in motorized wheelchair facing right: dark skin tone
+👨‍🦼	Man in motorized wheelchair
+👨🏻‍🦼	Man in motorized wheelchair: light skin tone
+👨🏼‍🦼	Man in motorized wheelchair: medium-light skin tone
+👨🏽‍🦼	Man in motorized wheelchair: medium skin tone
+👨🏾‍🦼	Man in motorized wheelchair: medium-dark skin tone
+👨🏿‍🦼	Man in motorized wheelchair: dark skin tone
+👨‍🦼‍➡️	Man in motorized wheelchair facing right
+👨🏻‍🦼‍➡️	Man in motorized wheelchair facing right: light skin tone
+👨🏼‍🦼‍➡️	Man in motorized wheelchair facing right: medium-light skin tone
+👨🏽‍🦼‍➡️	Man in motorized wheelchair facing right: medium skin tone
+👨🏾‍🦼‍➡️	Man in motorized wheelchair facing right: medium-dark skin tone
+👨🏿‍🦼‍➡️	Man in motorized wheelchair facing right: dark skin tone
+👩‍🦼	Woman in motorized wheelchair
+👩🏻‍🦼	Woman in motorized wheelchair: light skin tone
+👩🏼‍🦼	Woman in motorized wheelchair: medium-light skin tone
+👩🏽‍🦼	Woman in motorized wheelchair: medium skin tone
+👩🏾‍🦼	Woman in motorized wheelchair: medium-dark skin tone
+👩🏿‍🦼	Woman in motorized wheelchair: dark skin tone
+👩‍🦼‍➡️	Woman in motorized wheelchair facing right
+👩🏻‍🦼‍➡️	Woman in motorized wheelchair facing right: light skin tone
+👩🏼‍🦼‍➡️	Woman in motorized wheelchair facing right: medium-light skin tone
+👩🏽‍🦼‍➡️	Woman in motorized wheelchair facing right: medium skin tone
+👩🏾‍🦼‍➡️	Woman in motorized wheelchair facing right: medium-dark skin tone
+👩🏿‍🦼‍➡️	Woman in motorized wheelchair facing right: dark skin tone
+🧑‍🦽	Person in manual wheelchair
+🧑🏻‍🦽	Person in manual wheelchair: light skin tone
+🧑🏼‍🦽	Person in manual wheelchair: medium-light skin tone
+🧑🏽‍🦽	Person in manual wheelchair: medium skin tone
+🧑🏾‍🦽	Person in manual wheelchair: medium-dark skin tone
+🧑🏿‍🦽	Person in manual wheelchair: dark skin tone
+🧑‍🦽‍➡️	Person in manual wheelchair facing right
+🧑🏻‍🦽‍➡️	Person in manual wheelchair facing right: light skin tone
+🧑🏼‍🦽‍➡️	Person in manual wheelchair facing right: medium-light skin tone
+🧑🏽‍🦽‍➡️	Person in manual wheelchair facing right: medium skin tone
+🧑🏾‍🦽‍➡️	Person in manual wheelchair facing right: medium-dark skin tone
+🧑🏿‍🦽‍➡️	Person in manual wheelchair facing right: dark skin tone
+👨‍🦽	Man in manual wheelchair
+👨🏻‍🦽	Man in manual wheelchair: light skin tone
+👨🏼‍🦽	Man in manual wheelchair: medium-light skin tone
+👨🏽‍🦽	Man in manual wheelchair: medium skin tone
+👨🏾‍🦽	Man in manual wheelchair: medium-dark skin tone
+👨🏿‍🦽	Man in manual wheelchair: dark skin tone
+👨‍🦽‍➡️	Man in manual wheelchair facing right
+👨🏻‍🦽‍➡️	Man in manual wheelchair facing right: light skin tone
+👨🏼‍🦽‍➡️	Man in manual wheelchair facing right: medium-light skin tone
+👨🏽‍🦽‍➡️	Man in manual wheelchair facing right: medium skin tone
+👨🏾‍🦽‍➡️	Man in manual wheelchair facing right: medium-dark skin tone
+👨🏿‍🦽‍➡️	Man in manual wheelchair facing right: dark skin tone
+👩‍🦽	Woman in manual wheelchair
+👩🏻‍🦽	Woman in manual wheelchair: light skin tone
+👩🏼‍🦽	Woman in manual wheelchair: medium-light skin tone
+👩🏽‍🦽	Woman in manual wheelchair: medium skin tone
+👩🏾‍🦽	Woman in manual wheelchair: medium-dark skin tone
+👩🏿‍🦽	Woman in manual wheelchair: dark skin tone
+👩‍🦽‍➡️	Woman in manual wheelchair facing right
+👩🏻‍🦽‍➡️	Woman in manual wheelchair facing right: light skin tone
+👩🏼‍🦽‍➡️	Woman in manual wheelchair facing right: medium-light skin tone
+👩🏽‍🦽‍➡️	Woman in manual wheelchair facing right: medium skin tone
+👩🏾‍🦽‍➡️	Woman in manual wheelchair facing right: medium-dark skin tone
+👩🏿‍🦽‍➡️	Woman in manual wheelchair facing right: dark skin tone
+🏃	Person running
+🏃🏻	Person running: light skin tone
+🏃🏼	Person running: medium-light skin tone
+🏃🏽	Person running: medium skin tone
+🏃🏾	Person running: medium-dark skin tone
+🏃🏿	Person running: dark skin tone
+🏃‍♂️	Man running
+🏃🏻‍♂️	Man running: light skin tone
+🏃🏼‍♂️	Man running: medium-light skin tone
+🏃🏽‍♂️	Man running: medium skin tone
+🏃🏾‍♂️	Man running: medium-dark skin tone
+🏃🏿‍♂️	Man running: dark skin tone
+🏃‍♀️	Woman running
+🏃🏻‍♀️	Woman running: light skin tone
+🏃🏼‍♀️	Woman running: medium-light skin tone
+🏃🏽‍♀️	Woman running: medium skin tone
+🏃🏾‍♀️	Woman running: medium-dark skin tone
+🏃🏿‍♀️	Woman running: dark skin tone
+🏃‍➡️	Person running facing right
+🏃🏻‍➡️	Person running facing right: light skin tone
+🏃🏼‍➡️	Person running facing right: medium-light skin tone
+🏃🏽‍➡️	Person running facing right: medium skin tone
+🏃🏾‍➡️	Person running facing right: medium-dark skin tone
+🏃🏿‍➡️	Person running facing right: dark skin tone
+🏃‍♀️‍➡️	Woman running facing right
+🏃🏻‍♀️‍➡️	Woman running facing right: light skin tone
+🏃🏼‍♀️‍➡️	Woman running facing right: medium-light skin tone
+🏃🏽‍♀️‍➡️	Woman running facing right: medium skin tone
+🏃🏾‍♀️‍➡️	Woman running facing right: medium-dark skin tone
+🏃🏿‍♀️‍➡️	Woman running facing right: dark skin tone
+🏃‍♂️‍➡️	Man running facing right
+🏃🏻‍♂️‍➡️	Man running facing right: light skin tone
+🏃🏼‍♂️‍➡️	Man running facing right: medium-light skin tone
+🏃🏽‍♂️‍➡️	Man running facing right: medium skin tone
+🏃🏾‍♂️‍➡️	Man running facing right: medium-dark skin tone
+🏃🏿‍♂️‍➡️	Man running facing right: dark skin tone
+🧑‍🩰	Ballet dancer
+🧑🏻‍🩰	Ballet dancer: light skin tone
+🧑🏼‍🩰	Ballet dancer: medium-light skin tone
+🧑🏽‍🩰	Ballet dancer: medium skin tone
+🧑🏾‍🩰	Ballet dancer: medium-dark skin tone
+🧑🏿‍🩰	Ballet dancer: dark skin tone
+💃	Woman dancing
+💃🏻	Woman dancing: light skin tone
+💃🏼	Woman dancing: medium-light skin tone
+💃🏽	Woman dancing: medium skin tone
+💃🏾	Woman dancing: medium-dark skin tone
+💃🏿	Woman dancing: dark skin tone
+🕺	Man dancing
+🕺🏻	Man dancing: light skin tone
+🕺🏼	Man dancing: medium-light skin tone
+🕺🏽	Man dancing: medium skin tone
+🕺🏾	Man dancing: medium-dark skin tone
+🕺🏿	Man dancing: dark skin tone
+🕴️	Person in suit levitating
+🕴🏻	Person in suit levitating: light skin tone
+🕴🏼	Person in suit levitating: medium-light skin tone
+🕴🏽	Person in suit levitating: medium skin tone
+🕴🏾	Person in suit levitating: medium-dark skin tone
+🕴🏿	Person in suit levitating: dark skin tone
+👯	People with bunny ears
+👯🏻	People with bunny ears: light skin tone
+👯🏼	People with bunny ears: medium-light skin tone
+👯🏽	People with bunny ears: medium skin tone
+👯🏾	People with bunny ears: medium-dark skin tone
+👯🏿	People with bunny ears: dark skin tone
+👯‍♂️	Men with bunny ears
+👯🏻‍♂️	Men with bunny ears: light skin tone
+👯🏼‍♂️	Men with bunny ears: medium-light skin tone
+👯🏽‍♂️	Men with bunny ears: medium skin tone
+👯🏾‍♂️	Men with bunny ears: medium-dark skin tone
+👯🏿‍♂️	Men with bunny ears: dark skin tone
+👯‍♀️	Women with bunny ears
+👯🏻‍♀️	Women with bunny ears: light skin tone
+👯🏼‍♀️	Women with bunny ears: medium-light skin tone
+👯🏽‍♀️	Women with bunny ears: medium skin tone
+👯🏾‍♀️	Women with bunny ears: medium-dark skin tone
+👯🏿‍♀️	Women with bunny ears: dark skin tone
+🧑🏻‍🐰‍🧑🏼	People with bunny ears: light skin tone, medium-light skin tone
+🧑🏻‍🐰‍🧑🏽	People with bunny ears: light skin tone, medium skin tone
+🧑🏻‍🐰‍🧑🏾	People with bunny ears: light skin tone, medium-dark skin tone
+🧑🏻‍🐰‍🧑🏿	People with bunny ears: light skin tone, dark skin tone
+🧑🏼‍🐰‍🧑🏻	People with bunny ears: medium-light skin tone, light skin tone
+🧑🏼‍🐰‍🧑🏽	People with bunny ears: medium-light skin tone, medium skin tone
+🧑🏼‍🐰‍🧑🏾	People with bunny ears: medium-light skin tone, medium-dark skin tone
+🧑🏼‍🐰‍🧑🏿	People with bunny ears: medium-light skin tone, dark skin tone
+🧑🏽‍🐰‍🧑🏻	People with bunny ears: medium skin tone, light skin tone
+🧑🏽‍🐰‍🧑🏼	People with bunny ears: medium skin tone, medium-light skin tone
+🧑🏽‍🐰‍🧑🏾	People with bunny ears: medium skin tone, medium-dark skin tone
+🧑🏽‍🐰‍🧑🏿	People with bunny ears: medium skin tone, dark skin tone
+🧑🏾‍🐰‍🧑🏻	People with bunny ears: medium-dark skin tone, light skin tone
+🧑🏾‍🐰‍🧑🏼	People with bunny ears: medium-dark skin tone, medium-light skin tone
+🧑🏾‍🐰‍🧑🏽	People with bunny ears: medium-dark skin tone, medium skin tone
+🧑🏾‍🐰‍🧑🏿	People with bunny ears: medium-dark skin tone, dark skin tone
+🧑🏿‍🐰‍🧑🏻	People with bunny ears: dark skin tone, light skin tone
+🧑🏿‍🐰‍🧑🏼	People with bunny ears: dark skin tone, medium-light skin tone
+🧑🏿‍🐰‍🧑🏽	People with bunny ears: dark skin tone, medium skin tone
+🧑🏿‍🐰‍🧑🏾	People with bunny ears: dark skin tone, medium-dark skin tone
+👨🏻‍🐰‍👨🏼	Men with bunny ears: light skin tone, medium-light skin tone
+👨🏻‍🐰‍👨🏽	Men with bunny ears: light skin tone, medium skin tone
+👨🏻‍🐰‍👨🏾	Men with bunny ears: light skin tone, medium-dark skin tone
+👨🏻‍🐰‍👨🏿	Men with bunny ears: light skin tone, dark skin tone
+👨🏼‍🐰‍👨🏻	Men with bunny ears: medium-light skin tone, light skin tone
+👨🏼‍🐰‍👨🏽	Men with bunny ears: medium-light skin tone, medium skin tone
+👨🏼‍🐰‍👨🏾	Men with bunny ears: medium-light skin tone, medium-dark skin tone
+👨🏼‍🐰‍👨🏿	Men with bunny ears: medium-light skin tone, dark skin tone
+👨🏽‍🐰‍👨🏻	Men with bunny ears: medium skin tone, light skin tone
+👨🏽‍🐰‍👨🏼	Men with bunny ears: medium skin tone, medium-light skin tone
+👨🏽‍🐰‍👨🏾	Men with bunny ears: medium skin tone, medium-dark skin tone
+👨🏽‍🐰‍👨🏿	Men with bunny ears: medium skin tone, dark skin tone
+👨🏾‍🐰‍👨🏻	Men with bunny ears: medium-dark skin tone, light skin tone
+👨🏾‍🐰‍👨🏼	Men with bunny ears: medium-dark skin tone, medium-light skin tone
+👨🏾‍🐰‍👨🏽	Men with bunny ears: medium-dark skin tone, medium skin tone
+👨🏾‍🐰‍👨🏿	Men with bunny ears: medium-dark skin tone, dark skin tone
+👨🏿‍🐰‍👨🏻	Men with bunny ears: dark skin tone, light skin tone
+👨🏿‍🐰‍👨🏼	Men with bunny ears: dark skin tone, medium-light skin tone
+👨🏿‍🐰‍👨🏽	Men with bunny ears: dark skin tone, medium skin tone
+👨🏿‍🐰‍👨🏾	Men with bunny ears: dark skin tone, medium-dark skin tone
+👩🏻‍🐰‍👩🏼	Women with bunny ears: light skin tone, medium-light skin tone
+👩🏻‍🐰‍👩🏽	Women with bunny ears: light skin tone, medium skin tone
+👩🏻‍🐰‍👩🏾	Women with bunny ears: light skin tone, medium-dark skin tone
+👩🏻‍🐰‍👩🏿	Women with bunny ears: light skin tone, dark skin tone
+👩🏼‍🐰‍👩🏻	Women with bunny ears: medium-light skin tone, light skin tone
+👩🏼‍🐰‍👩🏽	Women with bunny ears: medium-light skin tone, medium skin tone
+👩🏼‍🐰‍👩🏾	Women with bunny ears: medium-light skin tone, medium-dark skin tone
+👩🏼‍🐰‍👩🏿	Women with bunny ears: medium-light skin tone, dark skin tone
+👩🏽‍🐰‍👩🏻	Women with bunny ears: medium skin tone, light skin tone
+👩🏽‍🐰‍👩🏼	Women with bunny ears: medium skin tone, medium-light skin tone
+👩🏽‍🐰‍👩🏾	Women with bunny ears: medium skin tone, medium-dark skin tone
+👩🏽‍🐰‍👩🏿	Women with bunny ears: medium skin tone, dark skin tone
+👩🏾‍🐰‍👩🏻	Women with bunny ears: medium-dark skin tone, light skin tone
+👩🏾‍🐰‍👩🏼	Women with bunny ears: medium-dark skin tone, medium-light skin tone
+👩🏾‍🐰‍👩🏽	Women with bunny ears: medium-dark skin tone, medium skin tone
+👩🏾‍🐰‍👩🏿	Women with bunny ears: medium-dark skin tone, dark skin tone
+👩🏿‍🐰‍👩🏻	Women with bunny ears: dark skin tone, light skin tone
+👩🏿‍🐰‍👩🏼	Women with bunny ears: dark skin tone, medium-light skin tone
+👩🏿‍🐰‍👩🏽	Women with bunny ears: dark skin tone, medium skin tone
+👩🏿‍🐰‍👩🏾	Women with bunny ears: dark skin tone, medium-dark skin tone
+🧖	Person in steamy room
+🧖🏻	Person in steamy room: light skin tone
+🧖🏼	Person in steamy room: medium-light skin tone
+🧖🏽	Person in steamy room: medium skin tone
+🧖🏾	Person in steamy room: medium-dark skin tone
+🧖🏿	Person in steamy room: dark skin tone
+🧖‍♂️	Man in steamy room
+🧖🏻‍♂️	Man in steamy room: light skin tone
+🧖🏼‍♂️	Man in steamy room: medium-light skin tone
+🧖🏽‍♂️	Man in steamy room: medium skin tone
+🧖🏾‍♂️	Man in steamy room: medium-dark skin tone
+🧖🏿‍♂️	Man in steamy room: dark skin tone
+🧖‍♀️	Woman in steamy room
+🧖🏻‍♀️	Woman in steamy room: light skin tone
+🧖🏼‍♀️	Woman in steamy room: medium-light skin tone
+🧖🏽‍♀️	Woman in steamy room: medium skin tone
+🧖🏾‍♀️	Woman in steamy room: medium-dark skin tone
+🧖🏿‍♀️	Woman in steamy room: dark skin tone
+🧗	Person climbing
+🧗🏻	Person climbing: light skin tone
+🧗🏼	Person climbing: medium-light skin tone
+🧗🏽	Person climbing: medium skin tone
+🧗🏾	Person climbing: medium-dark skin tone
+🧗🏿	Person climbing: dark skin tone
+🧗‍♂️	Man climbing
+🧗🏻‍♂️	Man climbing: light skin tone
+🧗🏼‍♂️	Man climbing: medium-light skin tone
+🧗🏽‍♂️	Man climbing: medium skin tone
+🧗🏾‍♂️	Man climbing: medium-dark skin tone
+🧗🏿‍♂️	Man climbing: dark skin tone
+🧗‍♀️	Woman climbing
+🧗🏻‍♀️	Woman climbing: light skin tone
+🧗🏼‍♀️	Woman climbing: medium-light skin tone
+🧗🏽‍♀️	Woman climbing: medium skin tone
+🧗🏾‍♀️	Woman climbing: medium-dark skin tone
+🧗🏿‍♀️	Woman climbing: dark skin tone
+🤺	Person fencing
+🏇	Horse racing
+🏇🏻	Horse racing: light skin tone
+🏇🏼	Horse racing: medium-light skin tone
+🏇🏽	Horse racing: medium skin tone
+🏇🏾	Horse racing: medium-dark skin tone
+🏇🏿	Horse racing: dark skin tone
+⛷️	Skier
+🏂	Snowboarder
+🏂🏻	Snowboarder: light skin tone
+🏂🏼	Snowboarder: medium-light skin tone
+🏂🏽	Snowboarder: medium skin tone
+🏂🏾	Snowboarder: medium-dark skin tone
+🏂🏿	Snowboarder: dark skin tone
+🏌️	Person golfing
+🏌🏻	Person golfing: light skin tone
+🏌🏼	Person golfing: medium-light skin tone
+🏌🏽	Person golfing: medium skin tone
+🏌🏾	Person golfing: medium-dark skin tone
+🏌🏿	Person golfing: dark skin tone
+🏌️‍♂️	Man golfing
+🏌🏻‍♂️	Man golfing: light skin tone
+🏌🏼‍♂️	Man golfing: medium-light skin tone
+🏌🏽‍♂️	Man golfing: medium skin tone
+🏌🏾‍♂️	Man golfing: medium-dark skin tone
+🏌🏿‍♂️	Man golfing: dark skin tone
+🏌️‍♀️	Woman golfing
+🏌🏻‍♀️	Woman golfing: light skin tone
+🏌🏼‍♀️	Woman golfing: medium-light skin tone
+🏌🏽‍♀️	Woman golfing: medium skin tone
+🏌🏾‍♀️	Woman golfing: medium-dark skin tone
+🏌🏿‍♀️	Woman golfing: dark skin tone
+🏄	Person surfing
+🏄🏻	Person surfing: light skin tone
+🏄🏼	Person surfing: medium-light skin tone
+🏄🏽	Person surfing: medium skin tone
+🏄🏾	Person surfing: medium-dark skin tone
+🏄🏿	Person surfing: dark skin tone
+🏄‍♂️	Man surfing
+🏄🏻‍♂️	Man surfing: light skin tone
+🏄🏼‍♂️	Man surfing: medium-light skin tone
+🏄🏽‍♂️	Man surfing: medium skin tone
+🏄🏾‍♂️	Man surfing: medium-dark skin tone
+🏄🏿‍♂️	Man surfing: dark skin tone
+🏄‍♀️	Woman surfing
+🏄🏻‍♀️	Woman surfing: light skin tone
+🏄🏼‍♀️	Woman surfing: medium-light skin tone
+🏄🏽‍♀️	Woman surfing: medium skin tone
+🏄🏾‍♀️	Woman surfing: medium-dark skin tone
+🏄🏿‍♀️	Woman surfing: dark skin tone
+🚣	Person rowing boat
+🚣🏻	Person rowing boat: light skin tone
+🚣🏼	Person rowing boat: medium-light skin tone
+🚣🏽	Person rowing boat: medium skin tone
+🚣🏾	Person rowing boat: medium-dark skin tone
+🚣🏿	Person rowing boat: dark skin tone
+🚣‍♂️	Man rowing boat
+🚣🏻‍♂️	Man rowing boat: light skin tone
+🚣🏼‍♂️	Man rowing boat: medium-light skin tone
+🚣🏽‍♂️	Man rowing boat: medium skin tone
+🚣🏾‍♂️	Man rowing boat: medium-dark skin tone
+🚣🏿‍♂️	Man rowing boat: dark skin tone
+🚣‍♀️	Woman rowing boat
+🚣🏻‍♀️	Woman rowing boat: light skin tone
+🚣🏼‍♀️	Woman rowing boat: medium-light skin tone
+🚣🏽‍♀️	Woman rowing boat: medium skin tone
+🚣🏾‍♀️	Woman rowing boat: medium-dark skin tone
+🚣🏿‍♀️	Woman rowing boat: dark skin tone
+🏊	Person swimming
+🏊🏻	Person swimming: light skin tone
+🏊🏼	Person swimming: medium-light skin tone
+🏊🏽	Person swimming: medium skin tone
+🏊🏾	Person swimming: medium-dark skin tone
+🏊🏿	Person swimming: dark skin tone
+🏊‍♂️	Man swimming
+🏊🏻‍♂️	Man swimming: light skin tone
+🏊🏼‍♂️	Man swimming: medium-light skin tone
+🏊🏽‍♂️	Man swimming: medium skin tone
+🏊🏾‍♂️	Man swimming: medium-dark skin tone
+🏊🏿‍♂️	Man swimming: dark skin tone
+🏊‍♀️	Woman swimming
+🏊🏻‍♀️	Woman swimming: light skin tone
+🏊🏼‍♀️	Woman swimming: medium-light skin tone
+🏊🏽‍♀️	Woman swimming: medium skin tone
+🏊🏾‍♀️	Woman swimming: medium-dark skin tone
+🏊🏿‍♀️	Woman swimming: dark skin tone
+⛹️	Person bouncing ball
+⛹🏻	Person bouncing ball: light skin tone
+⛹🏼	Person bouncing ball: medium-light skin tone
+⛹🏽	Person bouncing ball: medium skin tone
+⛹🏾	Person bouncing ball: medium-dark skin tone
+⛹🏿	Person bouncing ball: dark skin tone
+⛹️‍♂️	Man bouncing ball
+⛹🏻‍♂️	Man bouncing ball: light skin tone
+⛹🏼‍♂️	Man bouncing ball: medium-light skin tone
+⛹🏽‍♂️	Man bouncing ball: medium skin tone
+⛹🏾‍♂️	Man bouncing ball: medium-dark skin tone
+⛹🏿‍♂️	Man bouncing ball: dark skin tone
+⛹️‍♀️	Woman bouncing ball
+⛹🏻‍♀️	Woman bouncing ball: light skin tone
+⛹🏼‍♀️	Woman bouncing ball: medium-light skin tone
+⛹🏽‍♀️	Woman bouncing ball: medium skin tone
+⛹🏾‍♀️	Woman bouncing ball: medium-dark skin tone
+⛹🏿‍♀️	Woman bouncing ball: dark skin tone
+🏋️	Person lifting weights
+🏋🏻	Person lifting weights: light skin tone
+🏋🏼	Person lifting weights: medium-light skin tone
+🏋🏽	Person lifting weights: medium skin tone
+🏋🏾	Person lifting weights: medium-dark skin tone
+🏋🏿	Person lifting weights: dark skin tone
+🏋️‍♂️	Man lifting weights
+🏋🏻‍♂️	Man lifting weights: light skin tone
+🏋🏼‍♂️	Man lifting weights: medium-light skin tone
+🏋🏽‍♂️	Man lifting weights: medium skin tone
+🏋🏾‍♂️	Man lifting weights: medium-dark skin tone
+🏋🏿‍♂️	Man lifting weights: dark skin tone
+🏋️‍♀️	Woman lifting weights
+🏋🏻‍♀️	Woman lifting weights: light skin tone
+🏋🏼‍♀️	Woman lifting weights: medium-light skin tone
+🏋🏽‍♀️	Woman lifting weights: medium skin tone
+🏋🏾‍♀️	Woman lifting weights: medium-dark skin tone
+🏋🏿‍♀️	Woman lifting weights: dark skin tone
+🚴	Person biking
+🚴🏻	Person biking: light skin tone
+🚴🏼	Person biking: medium-light skin tone
+🚴🏽	Person biking: medium skin tone
+🚴🏾	Person biking: medium-dark skin tone
+🚴🏿	Person biking: dark skin tone
+🚴‍♂️	Man biking
+🚴🏻‍♂️	Man biking: light skin tone
+🚴🏼‍♂️	Man biking: medium-light skin tone
+🚴🏽‍♂️	Man biking: medium skin tone
+🚴🏾‍♂️	Man biking: medium-dark skin tone
+🚴🏿‍♂️	Man biking: dark skin tone
+🚴‍♀️	Woman biking
+🚴🏻‍♀️	Woman biking: light skin tone
+🚴🏼‍♀️	Woman biking: medium-light skin tone
+🚴🏽‍♀️	Woman biking: medium skin tone
+🚴🏾‍♀️	Woman biking: medium-dark skin tone
+🚴🏿‍♀️	Woman biking: dark skin tone
+🚵	Person mountain biking
+🚵🏻	Person mountain biking: light skin tone
+🚵🏼	Person mountain biking: medium-light skin tone
+🚵🏽	Person mountain biking: medium skin tone
+🚵🏾	Person mountain biking: medium-dark skin tone
+🚵🏿	Person mountain biking: dark skin tone
+🚵‍♂️	Man mountain biking
+🚵🏻‍♂️	Man mountain biking: light skin tone
+🚵🏼‍♂️	Man mountain biking: medium-light skin tone
+🚵🏽‍♂️	Man mountain biking: medium skin tone
+🚵🏾‍♂️	Man mountain biking: medium-dark skin tone
+🚵🏿‍♂️	Man mountain biking: dark skin tone
+🚵‍♀️	Woman mountain biking
+🚵🏻‍♀️	Woman mountain biking: light skin tone
+🚵🏼‍♀️	Woman mountain biking: medium-light skin tone
+🚵🏽‍♀️	Woman mountain biking: medium skin tone
+🚵🏾‍♀️	Woman mountain biking: medium-dark skin tone
+🚵🏿‍♀️	Woman mountain biking: dark skin tone
+🤸	Person cartwheeling
+🤸🏻	Person cartwheeling: light skin tone
+🤸🏼	Person cartwheeling: medium-light skin tone
+🤸🏽	Person cartwheeling: medium skin tone
+🤸🏾	Person cartwheeling: medium-dark skin tone
+🤸🏿	Person cartwheeling: dark skin tone
+🤸‍♂️	Man cartwheeling
+🤸🏻‍♂️	Man cartwheeling: light skin tone
+🤸🏼‍♂️	Man cartwheeling: medium-light skin tone
+🤸🏽‍♂️	Man cartwheeling: medium skin tone
+🤸🏾‍♂️	Man cartwheeling: medium-dark skin tone
+🤸🏿‍♂️	Man cartwheeling: dark skin tone
+🤸‍♀️	Woman cartwheeling
+🤸🏻‍♀️	Woman cartwheeling: light skin tone
+🤸🏼‍♀️	Woman cartwheeling: medium-light skin tone
+🤸🏽‍♀️	Woman cartwheeling: medium skin tone
+🤸🏾‍♀️	Woman cartwheeling: medium-dark skin tone
+🤸🏿‍♀️	Woman cartwheeling: dark skin tone
+🤼	People wrestling
+🤼🏻	People wrestling: light skin tone
+🤼🏼	People wrestling: medium-light skin tone
+🤼🏽	People wrestling: medium skin tone
+🤼🏾	People wrestling: medium-dark skin tone
+🤼🏿	People wrestling: dark skin tone
+🤼‍♂️	Men wrestling
+🤼🏻‍♂️	Men wrestling: light skin tone
+🤼🏼‍♂️	Men wrestling: medium-light skin tone
+🤼🏽‍♂️	Men wrestling: medium skin tone
+🤼🏾‍♂️	Men wrestling: medium-dark skin tone
+🤼🏿‍♂️	Men wrestling: dark skin tone
+🤼‍♀️	Women wrestling
+🤼🏻‍♀️	Women wrestling: light skin tone
+🤼🏼‍♀️	Women wrestling: medium-light skin tone
+🤼🏽‍♀️	Women wrestling: medium skin tone
+🤼🏾‍♀️	Women wrestling: medium-dark skin tone
+🤼🏿‍♀️	Women wrestling: dark skin tone
+🧑🏻‍🫯‍🧑🏼	People wrestling: light skin tone, medium-light skin tone
+🧑🏻‍🫯‍🧑🏽	People wrestling: light skin tone, medium skin tone
+🧑🏻‍🫯‍🧑🏾	People wrestling: light skin tone, medium-dark skin tone
+🧑🏻‍🫯‍🧑🏿	People wrestling: light skin tone, dark skin tone
+🧑🏼‍🫯‍🧑🏻	People wrestling: medium-light skin tone, light skin tone
+🧑🏼‍🫯‍🧑🏽	People wrestling: medium-light skin tone, medium skin tone
+🧑🏼‍🫯‍🧑🏾	People wrestling: medium-light skin tone, medium-dark skin tone
+🧑🏼‍🫯‍🧑🏿	People wrestling: medium-light skin tone, dark skin tone
+🧑🏽‍🫯‍🧑🏻	People wrestling: medium skin tone, light skin tone
+🧑🏽‍🫯‍🧑🏼	People wrestling: medium skin tone, medium-light skin tone
+🧑🏽‍🫯‍🧑🏾	People wrestling: medium skin tone, medium-dark skin tone
+🧑🏽‍🫯‍🧑🏿	People wrestling: medium skin tone, dark skin tone
+🧑🏾‍🫯‍🧑🏻	People wrestling: medium-dark skin tone, light skin tone
+🧑🏾‍🫯‍🧑🏼	People wrestling: medium-dark skin tone, medium-light skin tone
+🧑🏾‍🫯‍🧑🏽	People wrestling: medium-dark skin tone, medium skin tone
+🧑🏾‍🫯‍🧑🏿	People wrestling: medium-dark skin tone, dark skin tone
+🧑🏿‍🫯‍🧑🏻	People wrestling: dark skin tone, light skin tone
+🧑🏿‍🫯‍🧑🏼	People wrestling: dark skin tone, medium-light skin tone
+🧑🏿‍🫯‍🧑🏽	People wrestling: dark skin tone, medium skin tone
+🧑🏿‍🫯‍🧑🏾	People wrestling: dark skin tone, medium-dark skin tone
+👨🏻‍🫯‍👨🏼	Men wrestling: light skin tone, medium-light skin tone
+👨🏻‍🫯‍👨🏽	Men wrestling: light skin tone, medium skin tone
+👨🏻‍🫯‍👨🏾	Men wrestling: light skin tone, medium-dark skin tone
+👨🏻‍🫯‍👨🏿	Men wrestling: light skin tone, dark skin tone
+👨🏼‍🫯‍👨🏻	Men wrestling: medium-light skin tone, light skin tone
+👨🏼‍🫯‍👨🏽	Men wrestling: medium-light skin tone, medium skin tone
+👨🏼‍🫯‍👨🏾	Men wrestling: medium-light skin tone, medium-dark skin tone
+👨🏼‍🫯‍👨🏿	Men wrestling: medium-light skin tone, dark skin tone
+👨🏽‍🫯‍👨🏻	Men wrestling: medium skin tone, light skin tone
+👨🏽‍🫯‍👨🏼	Men wrestling: medium skin tone, medium-light skin tone
+👨🏽‍🫯‍👨🏾	Men wrestling: medium skin tone, medium-dark skin tone
+👨🏽‍🫯‍👨🏿	Men wrestling: medium skin tone, dark skin tone
+👨🏾‍🫯‍👨🏻	Men wrestling: medium-dark skin tone, light skin tone
+👨🏾‍🫯‍👨🏼	Men wrestling: medium-dark skin tone, medium-light skin tone
+👨🏾‍🫯‍👨🏽	Men wrestling: medium-dark skin tone, medium skin tone
+👨🏾‍🫯‍👨🏿	Men wrestling: medium-dark skin tone, dark skin tone
+👨🏿‍🫯‍👨🏻	Men wrestling: dark skin tone, light skin tone
+👨🏿‍🫯‍👨🏼	Men wrestling: dark skin tone, medium-light skin tone
+👨🏿‍🫯‍👨🏽	Men wrestling: dark skin tone, medium skin tone
+👨🏿‍🫯‍👨🏾	Men wrestling: dark skin tone, medium-dark skin tone
+👩🏻‍🫯‍👩🏼	Women wrestling: light skin tone, medium-light skin tone
+👩🏻‍🫯‍👩🏽	Women wrestling: light skin tone, medium skin tone
+👩🏻‍🫯‍👩🏾	Women wrestling: light skin tone, medium-dark skin tone
+👩🏻‍🫯‍👩🏿	Women wrestling: light skin tone, dark skin tone
+👩🏼‍🫯‍👩🏻	Women wrestling: medium-light skin tone, light skin tone
+👩🏼‍🫯‍👩🏽	Women wrestling: medium-light skin tone, medium skin tone
+👩🏼‍🫯‍👩🏾	Women wrestling: medium-light skin tone, medium-dark skin tone
+👩🏼‍🫯‍👩🏿	Women wrestling: medium-light skin tone, dark skin tone
+👩🏽‍🫯‍👩🏻	Women wrestling: medium skin tone, light skin tone
+👩🏽‍🫯‍👩🏼	Women wrestling: medium skin tone, medium-light skin tone
+👩🏽‍🫯‍👩🏾	Women wrestling: medium skin tone, medium-dark skin tone
+👩🏽‍🫯‍👩🏿	Women wrestling: medium skin tone, dark skin tone
+👩🏾‍🫯‍👩🏻	Women wrestling: medium-dark skin tone, light skin tone
+👩🏾‍🫯‍👩🏼	Women wrestling: medium-dark skin tone, medium-light skin tone
+👩🏾‍🫯‍👩🏽	Women wrestling: medium-dark skin tone, medium skin tone
+👩🏾‍🫯‍👩🏿	Women wrestling: medium-dark skin tone, dark skin tone
+👩🏿‍🫯‍👩🏻	Women wrestling: dark skin tone, light skin tone
+👩🏿‍🫯‍👩🏼	Women wrestling: dark skin tone, medium-light skin tone
+👩🏿‍🫯‍👩🏽	Women wrestling: dark skin tone, medium skin tone
+👩🏿‍🫯‍👩🏾	Women wrestling: dark skin tone, medium-dark skin tone
+🤽	Person playing water polo
+🤽🏻	Person playing water polo: light skin tone
+🤽🏼	Person playing water polo: medium-light skin tone
+🤽🏽	Person playing water polo: medium skin tone
+🤽🏾	Person playing water polo: medium-dark skin tone
+🤽🏿	Person playing water polo: dark skin tone
+🤽‍♂️	Man playing water polo
+🤽🏻‍♂️	Man playing water polo: light skin tone
+🤽🏼‍♂️	Man playing water polo: medium-light skin tone
+🤽🏽‍♂️	Man playing water polo: medium skin tone
+🤽🏾‍♂️	Man playing water polo: medium-dark skin tone
+🤽🏿‍♂️	Man playing water polo: dark skin tone
+🤽‍♀️	Woman playing water polo
+🤽🏻‍♀️	Woman playing water polo: light skin tone
+🤽🏼‍♀️	Woman playing water polo: medium-light skin tone
+🤽🏽‍♀️	Woman playing water polo: medium skin tone
+🤽🏾‍♀️	Woman playing water polo: medium-dark skin tone
+🤽🏿‍♀️	Woman playing water polo: dark skin tone
+🤾	Person playing handball
+🤾🏻	Person playing handball: light skin tone
+🤾🏼	Person playing handball: medium-light skin tone
+🤾🏽	Person playing handball: medium skin tone
+🤾🏾	Person playing handball: medium-dark skin tone
+🤾🏿	Person playing handball: dark skin tone
+🤾‍♂️	Man playing handball
+🤾🏻‍♂️	Man playing handball: light skin tone
+🤾🏼‍♂️	Man playing handball: medium-light skin tone
+🤾🏽‍♂️	Man playing handball: medium skin tone
+🤾🏾‍♂️	Man playing handball: medium-dark skin tone
+🤾🏿‍♂️	Man playing handball: dark skin tone
+🤾‍♀️	Woman playing handball
+🤾🏻‍♀️	Woman playing handball: light skin tone
+🤾🏼‍♀️	Woman playing handball: medium-light skin tone
+🤾🏽‍♀️	Woman playing handball: medium skin tone
+🤾🏾‍♀️	Woman playing handball: medium-dark skin tone
+🤾🏿‍♀️	Woman playing handball: dark skin tone
+🤹	Person juggling
+🤹🏻	Person juggling: light skin tone
+🤹🏼	Person juggling: medium-light skin tone
+🤹🏽	Person juggling: medium skin tone
+🤹🏾	Person juggling: medium-dark skin tone
+🤹🏿	Person juggling: dark skin tone
+🤹‍♂️	Man juggling
+🤹🏻‍♂️	Man juggling: light skin tone
+🤹🏼‍♂️	Man juggling: medium-light skin tone
+🤹🏽‍♂️	Man juggling: medium skin tone
+🤹🏾‍♂️	Man juggling: medium-dark skin tone
+🤹🏿‍♂️	Man juggling: dark skin tone
+🤹‍♀️	Woman juggling
+🤹🏻‍♀️	Woman juggling: light skin tone
+🤹🏼‍♀️	Woman juggling: medium-light skin tone
+🤹🏽‍♀️	Woman juggling: medium skin tone
+🤹🏾‍♀️	Woman juggling: medium-dark skin tone
+🤹🏿‍♀️	Woman juggling: dark skin tone
+🧘	Person in lotus position
+🧘🏻	Person in lotus position: light skin tone
+🧘🏼	Person in lotus position: medium-light skin tone
+🧘🏽	Person in lotus position: medium skin tone
+🧘🏾	Person in lotus position: medium-dark skin tone
+🧘🏿	Person in lotus position: dark skin tone
+🧘‍♂️	Man in lotus position
+🧘🏻‍♂️	Man in lotus position: light skin tone
+🧘🏼‍♂️	Man in lotus position: medium-light skin tone
+🧘🏽‍♂️	Man in lotus position: medium skin tone
+🧘🏾‍♂️	Man in lotus position: medium-dark skin tone
+🧘🏿‍♂️	Man in lotus position: dark skin tone
+🧘‍♀️	Woman in lotus position
+🧘🏻‍♀️	Woman in lotus position: light skin tone
+🧘🏼‍♀️	Woman in lotus position: medium-light skin tone
+🧘🏽‍♀️	Woman in lotus position: medium skin tone
+🧘🏾‍♀️	Woman in lotus position: medium-dark skin tone
+🧘🏿‍♀️	Woman in lotus position: dark skin tone
+🛀	Person taking bath
+🛀🏻	Person taking bath: light skin tone
+🛀🏼	Person taking bath: medium-light skin tone
+🛀🏽	Person taking bath: medium skin tone
+🛀🏾	Person taking bath: medium-dark skin tone
+🛀🏿	Person taking bath: dark skin tone
+🛌	Person in bed
+🛌🏻	Person in bed: light skin tone
+🛌🏼	Person in bed: medium-light skin tone
+🛌🏽	Person in bed: medium skin tone
+🛌🏾	Person in bed: medium-dark skin tone
+🛌🏿	Person in bed: dark skin tone
+🧑‍🤝‍🧑	People holding hands
+🧑🏻‍🤝‍🧑🏻	People holding hands: light skin tone
+🧑🏻‍🤝‍🧑🏼	People holding hands: light skin tone, medium-light skin tone
+🧑🏻‍🤝‍🧑🏽	People holding hands: light skin tone, medium skin tone
+🧑🏻‍🤝‍🧑🏾	People holding hands: light skin tone, medium-dark skin tone
+🧑🏻‍🤝‍🧑🏿	People holding hands: light skin tone, dark skin tone
+🧑🏼‍🤝‍🧑🏻	People holding hands: medium-light skin tone, light skin tone
+🧑🏼‍🤝‍🧑🏼	People holding hands: medium-light skin tone
+🧑🏼‍🤝‍🧑🏽	People holding hands: medium-light skin tone, medium skin tone
+🧑🏼‍🤝‍🧑🏾	People holding hands: medium-light skin tone, medium-dark skin tone
+🧑🏼‍🤝‍🧑🏿	People holding hands: medium-light skin tone, dark skin tone
+🧑🏽‍🤝‍🧑🏻	People holding hands: medium skin tone, light skin tone
+🧑🏽‍🤝‍🧑🏼	People holding hands: medium skin tone, medium-light skin tone
+🧑🏽‍🤝‍🧑🏽	People holding hands: medium skin tone
+🧑🏽‍🤝‍🧑🏾	People holding hands: medium skin tone, medium-dark skin tone
+🧑🏽‍🤝‍🧑🏿	People holding hands: medium skin tone, dark skin tone
+🧑🏾‍🤝‍🧑🏻	People holding hands: medium-dark skin tone, light skin tone
+🧑🏾‍🤝‍🧑🏼	People holding hands: medium-dark skin tone, medium-light skin tone
+🧑🏾‍🤝‍🧑🏽	People holding hands: medium-dark skin tone, medium skin tone
+🧑🏾‍🤝‍🧑🏾	People holding hands: medium-dark skin tone
+🧑🏾‍🤝‍🧑🏿	People holding hands: medium-dark skin tone, dark skin tone
+🧑🏿‍🤝‍🧑🏻	People holding hands: dark skin tone, light skin tone
+🧑🏿‍🤝‍🧑🏼	People holding hands: dark skin tone, medium-light skin tone
+🧑🏿‍🤝‍🧑🏽	People holding hands: dark skin tone, medium skin tone
+🧑🏿‍🤝‍🧑🏾	People holding hands: dark skin tone, medium-dark skin tone
+🧑🏿‍🤝‍🧑🏿	People holding hands: dark skin tone
+👭	Women holding hands
+👭🏻	Women holding hands: light skin tone
+👩🏻‍🤝‍👩🏼	Women holding hands: light skin tone, medium-light skin tone
+👩🏻‍🤝‍👩🏽	Women holding hands: light skin tone, medium skin tone
+👩🏻‍🤝‍👩🏾	Women holding hands: light skin tone, medium-dark skin tone
+👩🏻‍🤝‍👩🏿	Women holding hands: light skin tone, dark skin tone
+👩🏼‍🤝‍👩🏻	Women holding hands: medium-light skin tone, light skin tone
+👭🏼	Women holding hands: medium-light skin tone
+👩🏼‍🤝‍👩🏽	Women holding hands: medium-light skin tone, medium skin tone
+👩🏼‍🤝‍👩🏾	Women holding hands: medium-light skin tone, medium-dark skin tone
+👩🏼‍🤝‍👩🏿	Women holding hands: medium-light skin tone, dark skin tone
+👩🏽‍🤝‍👩🏻	Women holding hands: medium skin tone, light skin tone
+👩🏽‍🤝‍👩🏼	Women holding hands: medium skin tone, medium-light skin tone
+👭🏽	Women holding hands: medium skin tone
+👩🏽‍🤝‍👩🏾	Women holding hands: medium skin tone, medium-dark skin tone
+👩🏽‍🤝‍👩🏿	Women holding hands: medium skin tone, dark skin tone
+👩🏾‍🤝‍👩🏻	Women holding hands: medium-dark skin tone, light skin tone
+👩🏾‍🤝‍👩🏼	Women holding hands: medium-dark skin tone, medium-light skin tone
+👩🏾‍🤝‍👩🏽	Women holding hands: medium-dark skin tone, medium skin tone
+👭🏾	Women holding hands: medium-dark skin tone
+👩🏾‍🤝‍👩🏿	Women holding hands: medium-dark skin tone, dark skin tone
+👩🏿‍🤝‍👩🏻	Women holding hands: dark skin tone, light skin tone
+👩🏿‍🤝‍👩🏼	Women holding hands: dark skin tone, medium-light skin tone
+👩🏿‍🤝‍👩🏽	Women holding hands: dark skin tone, medium skin tone
+👩🏿‍🤝‍👩🏾	Women holding hands: dark skin tone, medium-dark skin tone
+👭🏿	Women holding hands: dark skin tone
+👫	Woman and man holding hands
+👫🏻	Woman and man holding hands: light skin tone
+👩🏻‍🤝‍👨🏼	Woman and man holding hands: light skin tone, medium-light skin tone
+👩🏻‍🤝‍👨🏽	Woman and man holding hands: light skin tone, medium skin tone
+👩🏻‍🤝‍👨🏾	Woman and man holding hands: light skin tone, medium-dark skin tone
+👩🏻‍🤝‍👨🏿	Woman and man holding hands: light skin tone, dark skin tone
+👩🏼‍🤝‍👨🏻	Woman and man holding hands: medium-light skin tone, light skin tone
+👫🏼	Woman and man holding hands: medium-light skin tone
+👩🏼‍🤝‍👨🏽	Woman and man holding hands: medium-light skin tone, medium skin tone
+👩🏼‍🤝‍👨🏾	Woman and man holding hands: medium-light skin tone, medium-dark skin tone
+👩🏼‍🤝‍👨🏿	Woman and man holding hands: medium-light skin tone, dark skin tone
+👩🏽‍🤝‍👨🏻	Woman and man holding hands: medium skin tone, light skin tone
+👩🏽‍🤝‍👨🏼	Woman and man holding hands: medium skin tone, medium-light skin tone
+👫🏽	Woman and man holding hands: medium skin tone
+👩🏽‍🤝‍👨🏾	Woman and man holding hands: medium skin tone, medium-dark skin tone
+👩🏽‍🤝‍👨🏿	Woman and man holding hands: medium skin tone, dark skin tone
+👩🏾‍🤝‍👨🏻	Woman and man holding hands: medium-dark skin tone, light skin tone
+👩🏾‍🤝‍👨🏼	Woman and man holding hands: medium-dark skin tone, medium-light skin tone
+👩🏾‍🤝‍👨🏽	Woman and man holding hands: medium-dark skin tone, medium skin tone
+👫🏾	Woman and man holding hands: medium-dark skin tone
+👩🏾‍🤝‍👨🏿	Woman and man holding hands: medium-dark skin tone, dark skin tone
+👩🏿‍🤝‍👨🏻	Woman and man holding hands: dark skin tone, light skin tone
+👩🏿‍🤝‍👨🏼	Woman and man holding hands: dark skin tone, medium-light skin tone
+👩🏿‍🤝‍👨🏽	Woman and man holding hands: dark skin tone, medium skin tone
+👩🏿‍🤝‍👨🏾	Woman and man holding hands: dark skin tone, medium-dark skin tone
+👫🏿	Woman and man holding hands: dark skin tone
+👬	Men holding hands
+👬🏻	Men holding hands: light skin tone
+👨🏻‍🤝‍👨🏼	Men holding hands: light skin tone, medium-light skin tone
+👨🏻‍🤝‍👨🏽	Men holding hands: light skin tone, medium skin tone
+👨🏻‍🤝‍👨🏾	Men holding hands: light skin tone, medium-dark skin tone
+👨🏻‍🤝‍👨🏿	Men holding hands: light skin tone, dark skin tone
+👨🏼‍🤝‍👨🏻	Men holding hands: medium-light skin tone, light skin tone
+👬🏼	Men holding hands: medium-light skin tone
+👨🏼‍🤝‍👨🏽	Men holding hands: medium-light skin tone, medium skin tone
+👨🏼‍🤝‍👨🏾	Men holding hands: medium-light skin tone, medium-dark skin tone
+👨🏼‍🤝‍👨🏿	Men holding hands: medium-light skin tone, dark skin tone
+👨🏽‍🤝‍👨🏻	Men holding hands: medium skin tone, light skin tone
+👨🏽‍🤝‍👨🏼	Men holding hands: medium skin tone, medium-light skin tone
+👬🏽	Men holding hands: medium skin tone
+👨🏽‍🤝‍👨🏾	Men holding hands: medium skin tone, medium-dark skin tone
+👨🏽‍🤝‍👨🏿	Men holding hands: medium skin tone, dark skin tone
+👨🏾‍🤝‍👨🏻	Men holding hands: medium-dark skin tone, light skin tone
+👨🏾‍🤝‍👨🏼	Men holding hands: medium-dark skin tone, medium-light skin tone
+👨🏾‍🤝‍👨🏽	Men holding hands: medium-dark skin tone, medium skin tone
+👬🏾	Men holding hands: medium-dark skin tone
+👨🏾‍🤝‍👨🏿	Men holding hands: medium-dark skin tone, dark skin tone
+👨🏿‍🤝‍👨🏻	Men holding hands: dark skin tone, light skin tone
+👨🏿‍🤝‍👨🏼	Men holding hands: dark skin tone, medium-light skin tone
+👨🏿‍🤝‍👨🏽	Men holding hands: dark skin tone, medium skin tone
+👨🏿‍🤝‍👨🏾	Men holding hands: dark skin tone, medium-dark skin tone
+👬🏿	Men holding hands: dark skin tone
+💏	Kiss
+💏🏻	Kiss: light skin tone
+💏🏼	Kiss: medium-light skin tone
+💏🏽	Kiss: medium skin tone
+💏🏾	Kiss: medium-dark skin tone
+💏🏿	Kiss: dark skin tone
+🧑🏻‍❤️‍💋‍🧑🏼	Kiss: person, person, light skin tone, medium-light skin tone
+🧑🏻‍❤️‍💋‍🧑🏽	Kiss: person, person, light skin tone, medium skin tone
+🧑🏻‍❤️‍💋‍🧑🏾	Kiss: person, person, light skin tone, medium-dark skin tone
+🧑🏻‍❤️‍💋‍🧑🏿	Kiss: person, person, light skin tone, dark skin tone
+🧑🏼‍❤️‍💋‍🧑🏻	Kiss: person, person, medium-light skin tone, light skin tone
+🧑🏼‍❤️‍💋‍🧑🏽	Kiss: person, person, medium-light skin tone, medium skin tone
+🧑🏼‍❤️‍💋‍🧑🏾	Kiss: person, person, medium-light skin tone, medium-dark skin tone
+🧑🏼‍❤️‍💋‍🧑🏿	Kiss: person, person, medium-light skin tone, dark skin tone
+🧑🏽‍❤️‍💋‍🧑🏻	Kiss: person, person, medium skin tone, light skin tone
+🧑🏽‍❤️‍💋‍🧑🏼	Kiss: person, person, medium skin tone, medium-light skin tone
+🧑🏽‍❤️‍💋‍🧑🏾	Kiss: person, person, medium skin tone, medium-dark skin tone
+🧑🏽‍❤️‍💋‍🧑🏿	Kiss: person, person, medium skin tone, dark skin tone
+🧑🏾‍❤️‍💋‍🧑🏻	Kiss: person, person, medium-dark skin tone, light skin tone
+🧑🏾‍❤️‍💋‍🧑🏼	Kiss: person, person, medium-dark skin tone, medium-light skin tone
+🧑🏾‍❤️‍💋‍🧑🏽	Kiss: person, person, medium-dark skin tone, medium skin tone
+🧑🏾‍❤️‍💋‍🧑🏿	Kiss: person, person, medium-dark skin tone, dark skin tone
+🧑🏿‍❤️‍💋‍🧑🏻	Kiss: person, person, dark skin tone, light skin tone
+🧑🏿‍❤️‍💋‍🧑🏼	Kiss: person, person, dark skin tone, medium-light skin tone
+🧑🏿‍❤️‍💋‍🧑🏽	Kiss: person, person, dark skin tone, medium skin tone
+🧑🏿‍❤️‍💋‍🧑🏾	Kiss: person, person, dark skin tone, medium-dark skin tone
+👩‍❤️‍💋‍👨	Kiss: woman, man
+👩🏻‍❤️‍💋‍👨🏻	Kiss: woman, man, light skin tone
+👩🏻‍❤️‍💋‍👨🏼	Kiss: woman, man, light skin tone, medium-light skin tone
+👩🏻‍❤️‍💋‍👨🏽	Kiss: woman, man, light skin tone, medium skin tone
+👩🏻‍❤️‍💋‍👨🏾	Kiss: woman, man, light skin tone, medium-dark skin tone
+👩🏻‍❤️‍💋‍👨🏿	Kiss: woman, man, light skin tone, dark skin tone
+👩🏼‍❤️‍💋‍👨🏻	Kiss: woman, man, medium-light skin tone, light skin tone
+👩🏼‍❤️‍💋‍👨🏼	Kiss: woman, man, medium-light skin tone
+👩🏼‍❤️‍💋‍👨🏽	Kiss: woman, man, medium-light skin tone, medium skin tone
+👩🏼‍❤️‍💋‍👨🏾	Kiss: woman, man, medium-light skin tone, medium-dark skin tone
+👩🏼‍❤️‍💋‍👨🏿	Kiss: woman, man, medium-light skin tone, dark skin tone
+👩🏽‍❤️‍💋‍👨🏻	Kiss: woman, man, medium skin tone, light skin tone
+👩🏽‍❤️‍💋‍👨🏼	Kiss: woman, man, medium skin tone, medium-light skin tone
+👩🏽‍❤️‍💋‍👨🏽	Kiss: woman, man, medium skin tone
+👩🏽‍❤️‍💋‍👨🏾	Kiss: woman, man, medium skin tone, medium-dark skin tone
+👩🏽‍❤️‍💋‍👨🏿	Kiss: woman, man, medium skin tone, dark skin tone
+👩🏾‍❤️‍💋‍👨🏻	Kiss: woman, man, medium-dark skin tone, light skin tone
+👩🏾‍❤️‍💋‍👨🏼	Kiss: woman, man, medium-dark skin tone, medium-light skin tone
+👩🏾‍❤️‍💋‍👨🏽	Kiss: woman, man, medium-dark skin tone, medium skin tone
+👩🏾‍❤️‍💋‍👨🏾	Kiss: woman, man, medium-dark skin tone
+👩🏾‍❤️‍💋‍👨🏿	Kiss: woman, man, medium-dark skin tone, dark skin tone
+👩🏿‍❤️‍💋‍👨🏻	Kiss: woman, man, dark skin tone, light skin tone
+👩🏿‍❤️‍💋‍👨🏼	Kiss: woman, man, dark skin tone, medium-light skin tone
+👩🏿‍❤️‍💋‍👨🏽	Kiss: woman, man, dark skin tone, medium skin tone
+👩🏿‍❤️‍💋‍👨🏾	Kiss: woman, man, dark skin tone, medium-dark skin tone
+👩🏿‍❤️‍💋‍👨🏿	Kiss: woman, man, dark skin tone
+👨‍❤️‍💋‍👨	Kiss: man, man
+👨🏻‍❤️‍💋‍👨🏻	Kiss: man, man, light skin tone
+👨🏻‍❤️‍💋‍👨🏼	Kiss: man, man, light skin tone, medium-light skin tone
+👨🏻‍❤️‍💋‍👨🏽	Kiss: man, man, light skin tone, medium skin tone
+👨🏻‍❤️‍💋‍👨🏾	Kiss: man, man, light skin tone, medium-dark skin tone
+👨🏻‍❤️‍💋‍👨🏿	Kiss: man, man, light skin tone, dark skin tone
+👨🏼‍❤️‍💋‍👨🏻	Kiss: man, man, medium-light skin tone, light skin tone
+👨🏼‍❤️‍💋‍👨🏼	Kiss: man, man, medium-light skin tone
+👨🏼‍❤️‍💋‍👨🏽	Kiss: man, man, medium-light skin tone, medium skin tone
+👨🏼‍❤️‍💋‍👨🏾	Kiss: man, man, medium-light skin tone, medium-dark skin tone
+👨🏼‍❤️‍💋‍👨🏿	Kiss: man, man, medium-light skin tone, dark skin tone
+👨🏽‍❤️‍💋‍👨🏻	Kiss: man, man, medium skin tone, light skin tone
+👨🏽‍❤️‍💋‍👨🏼	Kiss: man, man, medium skin tone, medium-light skin tone
+👨🏽‍❤️‍💋‍👨🏽	Kiss: man, man, medium skin tone
+👨🏽‍❤️‍💋‍👨🏾	Kiss: man, man, medium skin tone, medium-dark skin tone
+👨🏽‍❤️‍💋‍👨🏿	Kiss: man, man, medium skin tone, dark skin tone
+👨🏾‍❤️‍💋‍👨🏻	Kiss: man, man, medium-dark skin tone, light skin tone
+👨🏾‍❤️‍💋‍👨🏼	Kiss: man, man, medium-dark skin tone, medium-light skin tone
+👨🏾‍❤️‍💋‍👨🏽	Kiss: man, man, medium-dark skin tone, medium skin tone
+👨🏾‍❤️‍💋‍👨🏾	Kiss: man, man, medium-dark skin tone
+👨🏾‍❤️‍💋‍👨🏿	Kiss: man, man, medium-dark skin tone, dark skin tone
+👨🏿‍❤️‍💋‍👨🏻	Kiss: man, man, dark skin tone, light skin tone
+👨🏿‍❤️‍💋‍👨🏼	Kiss: man, man, dark skin tone, medium-light skin tone
+👨🏿‍❤️‍💋‍👨🏽	Kiss: man, man, dark skin tone, medium skin tone
+👨🏿‍❤️‍💋‍👨🏾	Kiss: man, man, dark skin tone, medium-dark skin tone
+👨🏿‍❤️‍💋‍👨🏿	Kiss: man, man, dark skin tone
+👩‍❤️‍💋‍👩	Kiss: woman, woman
+👩🏻‍❤️‍💋‍👩🏻	Kiss: woman, woman, light skin tone
+👩🏻‍❤️‍💋‍👩🏼	Kiss: woman, woman, light skin tone, medium-light skin tone
+👩🏻‍❤️‍💋‍👩🏽	Kiss: woman, woman, light skin tone, medium skin tone
+👩🏻‍❤️‍💋‍👩🏾	Kiss: woman, woman, light skin tone, medium-dark skin tone
+👩🏻‍❤️‍💋‍👩🏿	Kiss: woman, woman, light skin tone, dark skin tone
+👩🏼‍❤️‍💋‍👩🏻	Kiss: woman, woman, medium-light skin tone, light skin tone
+👩🏼‍❤️‍💋‍👩🏼	Kiss: woman, woman, medium-light skin tone
+👩🏼‍❤️‍💋‍👩🏽	Kiss: woman, woman, medium-light skin tone, medium skin tone
+👩🏼‍❤️‍💋‍👩🏾	Kiss: woman, woman, medium-light skin tone, medium-dark skin tone
+👩🏼‍❤️‍💋‍👩🏿	Kiss: woman, woman, medium-light skin tone, dark skin tone
+👩🏽‍❤️‍💋‍👩🏻	Kiss: woman, woman, medium skin tone, light skin tone
+👩🏽‍❤️‍💋‍👩🏼	Kiss: woman, woman, medium skin tone, medium-light skin tone
+👩🏽‍❤️‍💋‍👩🏽	Kiss: woman, woman, medium skin tone
+👩🏽‍❤️‍💋‍👩🏾	Kiss: woman, woman, medium skin tone, medium-dark skin tone
+👩🏽‍❤️‍💋‍👩🏿	Kiss: woman, woman, medium skin tone, dark skin tone
+👩🏾‍❤️‍💋‍👩🏻	Kiss: woman, woman, medium-dark skin tone, light skin tone
+👩🏾‍❤️‍💋‍👩🏼	Kiss: woman, woman, medium-dark skin tone, medium-light skin tone
+👩🏾‍❤️‍💋‍👩🏽	Kiss: woman, woman, medium-dark skin tone, medium skin tone
+👩🏾‍❤️‍💋‍👩🏾	Kiss: woman, woman, medium-dark skin tone
+👩🏾‍❤️‍💋‍👩🏿	Kiss: woman, woman, medium-dark skin tone, dark skin tone
+👩🏿‍❤️‍💋‍👩🏻	Kiss: woman, woman, dark skin tone, light skin tone
+👩🏿‍❤️‍💋‍👩🏼	Kiss: woman, woman, dark skin tone, medium-light skin tone
+👩🏿‍❤️‍💋‍👩🏽	Kiss: woman, woman, dark skin tone, medium skin tone
+👩🏿‍❤️‍💋‍👩🏾	Kiss: woman, woman, dark skin tone, medium-dark skin tone
+👩🏿‍❤️‍💋‍👩🏿	Kiss: woman, woman, dark skin tone
+💑	Couple with heart
+💑🏻	Couple with heart: light skin tone
+💑🏼	Couple with heart: medium-light skin tone
+💑🏽	Couple with heart: medium skin tone
+💑🏾	Couple with heart: medium-dark skin tone
+💑🏿	Couple with heart: dark skin tone
+🧑🏻‍❤️‍🧑🏼	Couple with heart: person, person, light skin tone, medium-light skin tone
+🧑🏻‍❤️‍🧑🏽	Couple with heart: person, person, light skin tone, medium skin tone
+🧑🏻‍❤️‍🧑🏾	Couple with heart: person, person, light skin tone, medium-dark skin tone
+🧑🏻‍❤️‍🧑🏿	Couple with heart: person, person, light skin tone, dark skin tone
+🧑🏼‍❤️‍🧑🏻	Couple with heart: person, person, medium-light skin tone, light skin tone
+🧑🏼‍❤️‍🧑🏽	Couple with heart: person, person, medium-light skin tone, medium skin tone
+🧑🏼‍❤️‍🧑🏾	Couple with heart: person, person, medium-light skin tone, medium-dark skin tone
+🧑🏼‍❤️‍🧑🏿	Couple with heart: person, person, medium-light skin tone, dark skin tone
+🧑🏽‍❤️‍🧑🏻	Couple with heart: person, person, medium skin tone, light skin tone
+🧑🏽‍❤️‍🧑🏼	Couple with heart: person, person, medium skin tone, medium-light skin tone
+🧑🏽‍❤️‍🧑🏾	Couple with heart: person, person, medium skin tone, medium-dark skin tone
+🧑🏽‍❤️‍🧑🏿	Couple with heart: person, person, medium skin tone, dark skin tone
+🧑🏾‍❤️‍🧑🏻	Couple with heart: person, person, medium-dark skin tone, light skin tone
+🧑🏾‍❤️‍🧑🏼	Couple with heart: person, person, medium-dark skin tone, medium-light skin tone
+🧑🏾‍❤️‍🧑🏽	Couple with heart: person, person, medium-dark skin tone, medium skin tone
+🧑🏾‍❤️‍🧑🏿	Couple with heart: person, person, medium-dark skin tone, dark skin tone
+🧑🏿‍❤️‍🧑🏻	Couple with heart: person, person, dark skin tone, light skin tone
+🧑🏿‍❤️‍🧑🏼	Couple with heart: person, person, dark skin tone, medium-light skin tone
+🧑🏿‍❤️‍🧑🏽	Couple with heart: person, person, dark skin tone, medium skin tone
+🧑🏿‍❤️‍🧑🏾	Couple with heart: person, person, dark skin tone, medium-dark skin tone
+👩‍❤️‍👨	Couple with heart: woman, man
+👩🏻‍❤️‍👨🏻	Couple with heart: woman, man, light skin tone
+👩🏻‍❤️‍👨🏼	Couple with heart: woman, man, light skin tone, medium-light skin tone
+👩🏻‍❤️‍👨🏽	Couple with heart: woman, man, light skin tone, medium skin tone
+👩🏻‍❤️‍👨🏾	Couple with heart: woman, man, light skin tone, medium-dark skin tone
+👩🏻‍❤️‍👨🏿	Couple with heart: woman, man, light skin tone, dark skin tone
+👩🏼‍❤️‍👨🏻	Couple with heart: woman, man, medium-light skin tone, light skin tone
+👩🏼‍❤️‍👨🏼	Couple with heart: woman, man, medium-light skin tone
+👩🏼‍❤️‍👨🏽	Couple with heart: woman, man, medium-light skin tone, medium skin tone
+👩🏼‍❤️‍👨🏾	Couple with heart: woman, man, medium-light skin tone, medium-dark skin tone
+👩🏼‍❤️‍👨🏿	Couple with heart: woman, man, medium-light skin tone, dark skin tone
+👩🏽‍❤️‍👨🏻	Couple with heart: woman, man, medium skin tone, light skin tone
+👩🏽‍❤️‍👨🏼	Couple with heart: woman, man, medium skin tone, medium-light skin tone
+👩🏽‍❤️‍👨🏽	Couple with heart: woman, man, medium skin tone
+👩🏽‍❤️‍👨🏾	Couple with heart: woman, man, medium skin tone, medium-dark skin tone
+👩🏽‍❤️‍👨🏿	Couple with heart: woman, man, medium skin tone, dark skin tone
+👩🏾‍❤️‍👨🏻	Couple with heart: woman, man, medium-dark skin tone, light skin tone
+👩🏾‍❤️‍👨🏼	Couple with heart: woman, man, medium-dark skin tone, medium-light skin tone
+👩🏾‍❤️‍👨🏽	Couple with heart: woman, man, medium-dark skin tone, medium skin tone
+👩🏾‍❤️‍👨🏾	Couple with heart: woman, man, medium-dark skin tone
+👩🏾‍❤️‍👨🏿	Couple with heart: woman, man, medium-dark skin tone, dark skin tone
+👩🏿‍❤️‍👨🏻	Couple with heart: woman, man, dark skin tone, light skin tone
+👩🏿‍❤️‍👨🏼	Couple with heart: woman, man, dark skin tone, medium-light skin tone
+👩🏿‍❤️‍👨🏽	Couple with heart: woman, man, dark skin tone, medium skin tone
+👩🏿‍❤️‍👨🏾	Couple with heart: woman, man, dark skin tone, medium-dark skin tone
+👩🏿‍❤️‍👨🏿	Couple with heart: woman, man, dark skin tone
+👨‍❤️‍👨	Couple with heart: man, man
+👨🏻‍❤️‍👨🏻	Couple with heart: man, man, light skin tone
+👨🏻‍❤️‍👨🏼	Couple with heart: man, man, light skin tone, medium-light skin tone
+👨🏻‍❤️‍👨🏽	Couple with heart: man, man, light skin tone, medium skin tone
+👨🏻‍❤️‍👨🏾	Couple with heart: man, man, light skin tone, medium-dark skin tone
+👨🏻‍❤️‍👨🏿	Couple with heart: man, man, light skin tone, dark skin tone
+👨🏼‍❤️‍👨🏻	Couple with heart: man, man, medium-light skin tone, light skin tone
+👨🏼‍❤️‍👨🏼	Couple with heart: man, man, medium-light skin tone
+👨🏼‍❤️‍👨🏽	Couple with heart: man, man, medium-light skin tone, medium skin tone
+👨🏼‍❤️‍👨🏾	Couple with heart: man, man, medium-light skin tone, medium-dark skin tone
+👨🏼‍❤️‍👨🏿	Couple with heart: man, man, medium-light skin tone, dark skin tone
+👨🏽‍❤️‍👨🏻	Couple with heart: man, man, medium skin tone, light skin tone
+👨🏽‍❤️‍👨🏼	Couple with heart: man, man, medium skin tone, medium-light skin tone
+👨🏽‍❤️‍👨🏽	Couple with heart: man, man, medium skin tone
+👨🏽‍❤️‍👨🏾	Couple with heart: man, man, medium skin tone, medium-dark skin tone
+👨🏽‍❤️‍👨🏿	Couple with heart: man, man, medium skin tone, dark skin tone
+👨🏾‍❤️‍👨🏻	Couple with heart: man, man, medium-dark skin tone, light skin tone
+👨🏾‍❤️‍👨🏼	Couple with heart: man, man, medium-dark skin tone, medium-light skin tone
+👨🏾‍❤️‍👨🏽	Couple with heart: man, man, medium-dark skin tone, medium skin tone
+👨🏾‍❤️‍👨🏾	Couple with heart: man, man, medium-dark skin tone
+👨🏾‍❤️‍👨🏿	Couple with heart: man, man, medium-dark skin tone, dark skin tone
+👨🏿‍❤️‍👨🏻	Couple with heart: man, man, dark skin tone, light skin tone
+👨🏿‍❤️‍👨🏼	Couple with heart: man, man, dark skin tone, medium-light skin tone
+👨🏿‍❤️‍👨🏽	Couple with heart: man, man, dark skin tone, medium skin tone
+👨🏿‍❤️‍👨🏾	Couple with heart: man, man, dark skin tone, medium-dark skin tone
+👨🏿‍❤️‍👨🏿	Couple with heart: man, man, dark skin tone
+👩‍❤️‍👩	Couple with heart: woman, woman
+👩🏻‍❤️‍👩🏻	Couple with heart: woman, woman, light skin tone
+👩🏻‍❤️‍👩🏼	Couple with heart: woman, woman, light skin tone, medium-light skin tone
+👩🏻‍❤️‍👩🏽	Couple with heart: woman, woman, light skin tone, medium skin tone
+👩🏻‍❤️‍👩🏾	Couple with heart: woman, woman, light skin tone, medium-dark skin tone
+👩🏻‍❤️‍👩🏿	Couple with heart: woman, woman, light skin tone, dark skin tone
+👩🏼‍❤️‍👩🏻	Couple with heart: woman, woman, medium-light skin tone, light skin tone
+👩🏼‍❤️‍👩🏼	Couple with heart: woman, woman, medium-light skin tone
+👩🏼‍❤️‍👩🏽	Couple with heart: woman, woman, medium-light skin tone, medium skin tone
+👩🏼‍❤️‍👩🏾	Couple with heart: woman, woman, medium-light skin tone, medium-dark skin tone
+👩🏼‍❤️‍👩🏿	Couple with heart: woman, woman, medium-light skin tone, dark skin tone
+👩🏽‍❤️‍👩🏻	Couple with heart: woman, woman, medium skin tone, light skin tone
+👩🏽‍❤️‍👩🏼	Couple with heart: woman, woman, medium skin tone, medium-light skin tone
+👩🏽‍❤️‍👩🏽	Couple with heart: woman, woman, medium skin tone
+👩🏽‍❤️‍👩🏾	Couple with heart: woman, woman, medium skin tone, medium-dark skin tone
+👩🏽‍❤️‍👩🏿	Couple with heart: woman, woman, medium skin tone, dark skin tone
+👩🏾‍❤️‍👩🏻	Couple with heart: woman, woman, medium-dark skin tone, light skin tone
+👩🏾‍❤️‍👩🏼	Couple with heart: woman, woman, medium-dark skin tone, medium-light skin tone
+👩🏾‍❤️‍👩🏽	Couple with heart: woman, woman, medium-dark skin tone, medium skin tone
+👩🏾‍❤️‍👩🏾	Couple with heart: woman, woman, medium-dark skin tone
+👩🏾‍❤️‍👩🏿	Couple with heart: woman, woman, medium-dark skin tone, dark skin tone
+👩🏿‍❤️‍👩🏻	Couple with heart: woman, woman, dark skin tone, light skin tone
+👩🏿‍❤️‍👩🏼	Couple with heart: woman, woman, dark skin tone, medium-light skin tone
+👩🏿‍❤️‍👩🏽	Couple with heart: woman, woman, dark skin tone, medium skin tone
+👩🏿‍❤️‍👩🏾	Couple with heart: woman, woman, dark skin tone, medium-dark skin tone
+👩🏿‍❤️‍👩🏿	Couple with heart: woman, woman, dark skin tone
+👨‍👩‍👦	Family: man, woman, boy
+👨‍👩‍👧	Family: man, woman, girl
+👨‍👩‍👧‍👦	Family: man, woman, girl, boy
+👨‍👩‍👦‍👦	Family: man, woman, boy, boy
+👨‍👩‍👧‍👧	Family: man, woman, girl, girl
+👨‍👨‍👦	Family: man, man, boy
+👨‍👨‍👧	Family: man, man, girl
+👨‍👨‍👧‍👦	Family: man, man, girl, boy
+👨‍👨‍👦‍👦	Family: man, man, boy, boy
+👨‍👨‍👧‍👧	Family: man, man, girl, girl
+👩‍👩‍👦	Family: woman, woman, boy
+👩‍👩‍👧	Family: woman, woman, girl
+👩‍👩‍👧‍👦	Family: woman, woman, girl, boy
+👩‍👩‍👦‍👦	Family: woman, woman, boy, boy
+👩‍👩‍👧‍👧	Family: woman, woman, girl, girl
+👨‍👦	Family: man, boy
+👨‍👦‍👦	Family: man, boy, boy
+👨‍👧	Family: man, girl
+👨‍👧‍👦	Family: man, girl, boy
+👨‍👧‍👧	Family: man, girl, girl
+👩‍👦	Family: woman, boy
+👩‍👦‍👦	Family: woman, boy, boy
+👩‍👧	Family: woman, girl
+👩‍👧‍👦	Family: woman, girl, boy
+👩‍👧‍👧	Family: woman, girl, girl
+🗣️	Speaking head
+👤	Bust in silhouette
+👥	Busts in silhouette
+🫂	People hugging
+👪	Family
+🧑‍🧑‍🧒	Family: adult, adult, child
+🧑‍🧑‍🧒‍🧒	Family: adult, adult, child, child
+🧑‍🧒	Family: adult, child
+🧑‍🧒‍🧒	Family: adult, child, child
+👣	Footprints
+🫆	Fingerprint
+# group: Component
+🏻	Light skin tone
+🏼	Medium-light skin tone
+🏽	Medium skin tone
+🏾	Medium-dark skin tone
+🏿	Dark skin tone
+🦰	Red hair
+🦱	Curly hair
+🦳	White hair
+🦲	Bald
+# group: Animals & Nature
+🐵	Monkey face
+🐒	Monkey
+🦍	Gorilla
+🦧	Orangutan
+🐶	Dog face
+🐕	Dog
+🦮	Guide dog
+🐕‍🦺	Service dog
+🐩	Poodle
+🐺	Wolf
+🦊	Fox
+🦝	Raccoon
+🐱	Cat face
+🐈	Cat
+🐈‍⬛	Black cat
+🦁	Lion
+🐯	Tiger face
+🐅	Tiger
+🐆	Leopard
+🐴	Horse face
+🫎	Moose
+🫏	Donkey
+🐎	Horse
+🦄	Unicorn
+🦓	Zebra
+🦌	Deer
+🦬	Bison
+🐮	Cow face
+🐂	Ox
+🐃	Water buffalo
+🐄	Cow
+🐷	Pig face
+🐖	Pig
+🐗	Boar
+🐽	Pig nose
+🐏	Ram
+🐑	Ewe
+🐐	Goat
+🐪	Camel
+🐫	Two-hump camel
+🦙	Llama
+🦒	Giraffe
+🐘	Elephant
+🦣	Mammoth
+🦏	Rhinoceros
+🦛	Hippopotamus
+🐭	Mouse face
+🐁	Mouse
+🐀	Rat
+🐹	Hamster
+🐰	Rabbit face
+🐇	Rabbit
+🐿️	Chipmunk
+🦫	Beaver
+🦔	Hedgehog
+🦇	Bat
+🐻	Bear
+🐻‍❄️	Polar bear
+🐨	Koala
+🐼	Panda
+🦥	Sloth
+🦦	Otter
+🦨	Skunk
+🦘	Kangaroo
+🦡	Badger
+🐾	Paw prints
+🦃	Turkey
+🐔	Chicken
+🐓	Rooster
+🐣	Hatching chick
+🐤	Baby chick
+🐥	Front-facing baby chick
+🐦	Bird
+🐧	Penguin
+🕊️	Dove
+🦅	Eagle
+🦆	Duck
+🦢	Swan
+🦉	Owl
+🦤	Dodo
+🪶	Feather
+🦩	Flamingo
+🦚	Peacock
+🦜	Parrot
+🪽	Wing
+🐦‍⬛	Black bird
+🪿	Goose
+🐦‍🔥	Phoenix
+🐸	Frog
+🐊	Crocodile
+🐢	Turtle
+🦎	Lizard
+🐍	Snake
+🐲	Dragon face
+🐉	Dragon
+🦕	Sauropod
+🦖	T-Rex
+🐳	Spouting whale
+🐋	Whale
+🐬	Dolphin
+🫍	Orca
+🦭	Seal
+🐟	Fish
+🐠	Tropical fish
+🐡	Blowfish
+🦈	Shark
+🐙	Octopus
+🐚	Spiral shell
+🪸	Coral
+🪼	Jellyfish
+🦀	Crab
+🦞	Lobster
+🦐	Shrimp
+🦑	Squid
+🦪	Oyster
+🐌	Snail
+🦋	Butterfly
+🫌	Monarch butterfly
+🐛	Bug
+🐜	Ant
+🐝	Honeybee
+🪲	Beetle
+🐞	Lady beetle
+🦗	Cricket
+🪳	Cockroach
+🕷️	Spider
+🕸️	Spider web
+🦂	Scorpion
+🦟	Mosquito
+🪰	Fly
+🪱	Worm
+🦠	Microbe
+💐	Bouquet
+🌸	Cherry blossom
+💮	White flower
+🪷	Lotus
+🏵️	Rosette
+🌹	Rose
+🥀	Wilted flower
+🌺	Hibiscus
+🌻	Sunflower
+🌼	Blossom
+🌷	Tulip
+🪻	Hyacinth
+🌱	Seedling
+🪴	Potted plant
+🌲	Evergreen tree
+🌳	Deciduous tree
+🌴	Palm tree
+🌵	Cactus
+🌾	Sheaf of rice
+🌿	Herb
+☘️	Shamrock
+🍀	Four leaf clover
+🍁	Maple leaf
+🍂	Fallen leaf
+🍃	Leaf fluttering in wind
+🪹	Empty nest
+🪺	Nest with eggs
+🍄	Mushroom
+🪾	Leafless tree
+# group: Food & Drink
+🍇	Grapes
+🍈	Melon
+🍉	Watermelon
+🍊	Tangerine
+🍋	Lemon
+🍋‍🟩	Lime
+🍌	Banana
+🍍	Pineapple
+🥭	Mango
+🍎	Red apple
+🍏	Green apple
+🍐	Pear
+🍑	Peach
+🍒	Cherries
+🍓	Strawberry
+🫐	Blueberries
+🥝	Kiwi fruit
+🍅	Tomato
+🫒	Olive
+🥥	Coconut
+🥑	Avocado
+🍆	Eggplant
+🥔	Potato
+🥕	Carrot
+🌽	Ear of corn
+🌶️	Hot pepper
+🫑	Bell pepper
+🥒	Cucumber
+🫝	Pickle
+🥬	Leafy green
+🥦	Broccoli
+🧄	Garlic
+🧅	Onion
+🥜	Peanuts
+🫘	Beans
+🌰	Chestnut
+🫚	Ginger root
+🫛	Pea pod
+🍄‍🟫	Brown mushroom
+🫜	Root vegetable
+🍞	Bread
+🥐	Croissant
+🥖	Baguette bread
+🫓	Flatbread
+🥨	Pretzel
+🥯	Bagel
+🥞	Pancakes
+🧇	Waffle
+🧀	Cheese wedge
+🍖	Meat on bone
+🍗	Poultry leg
+🥩	Cut of meat
+🥓	Bacon
+🍔	Hamburger
+🍟	French fries
+🍕	Pizza
+🌭	Hot dog
+🥪	Sandwich
+🌮	Taco
+🌯	Burrito
+🫔	Tamale
+🥙	Stuffed flatbread
+🧆	Falafel
+🥚	Egg
+🍳	Cooking
+🥘	Shallow pan of food
+🍲	Pot of food
+🫕	Fondue
+🥣	Bowl with spoon
+🥗	Green salad
+🍿	Popcorn
+🧈	Butter
+🧂	Salt
+🥫	Canned food
+🍱	Bento box
+🍘	Rice cracker
+🍙	Rice ball
+🍚	Cooked rice
+🍛	Curry rice
+🍜	Steaming bowl
+🍝	Spaghetti
+🍠	Roasted sweet potato
+🍢	Oden
+🍣	Sushi
+🍤	Fried shrimp
+🍥	Fish cake with swirl
+🥮	Moon cake
+🍡	Dango
+🥟	Dumpling
+🥠	Fortune cookie
+🥡	Takeout box
+🍦	Soft ice cream
+🍧	Shaved ice
+🍨	Ice cream
+🍩	Doughnut
+🍪	Cookie
+🎂	Birthday cake
+🍰	Shortcake
+🧁	Cupcake
+🥧	Pie
+🍫	Chocolate bar
+🍬	Candy
+🍭	Lollipop
+🍮	Custard
+🍯	Honey pot
+🍼	Baby bottle
+🥛	Glass of milk
+☕	Hot beverage
+🫖	Teapot
+🍵	Teacup without handle
+🍶	Sake
+🍾	Bottle with popping cork
+🍷	Wine glass
+🍸	Cocktail glass
+🍹	Tropical drink
+🍺	Beer mug
+🍻	Clinking beer mugs
+🥂	Clinking glasses
+🥃	Tumbler glass
+🫗	Pouring liquid
+🥤	Cup with straw
+🧋	Bubble tea
+🧃	Beverage box
+🧉	Mate
+🧊	Ice
+🥢	Chopsticks
+🍽️	Fork and knife with plate
+🍴	Fork and knife
+🥄	Spoon
+🔪	Kitchen knife
+🫙	Jar
+🏺	Amphora
+# group: Travel & Places
+🌍	Globe showing Europe-Africa
+🌎	Globe showing Americas
+🌏	Globe showing Asia-Australia
+🌐	Globe with meridians
+🗺️	World map
+🗾	Map of Japan
+🧭	Compass
+🏔️	Snow-capped mountain
+⛰️	Mountain
+🛘	Landslide
+🌋	Volcano
+🗻	Mount fuji
+🏕️	Camping
+🏖️	Beach with umbrella
+🏜️	Desert
+🏝️	Desert island
+🏞️	National park
+🏟️	Stadium
+🏛️	Classical building
+🏗️	Building construction
+🧱	Brick
+🪨	Rock
+🪵	Wood
+🛖	Hut
+🏘️	Houses
+🏚️	Derelict house
+🏠	House
+🏡	House with garden
+🏢	Office building
+🏣	Japanese post office
+🏤	Post office
+🏥	Hospital
+🏦	Bank
+🏨	Hotel
+🏩	Love hotel
+🏪	Convenience store
+🏫	School
+🏬	Department store
+🏭	Factory
+🏯	Japanese castle
+🏰	Castle
+💒	Wedding
+🗼	Tokyo tower
+🗽	Statue of Liberty
+⛪	Church
+🕌	Mosque
+🛕	Hindu temple
+🕍	Synagogue
+⛩️	Shinto shrine
+🕋	Kaaba
+⛲	Fountain
+⛺	Tent
+🌁	Foggy
+🌃	Night with stars
+🏙️	Cityscape
+🌄	Sunrise over mountains
+🌅	Sunrise
+🌆	Cityscape at dusk
+🌇	Sunset
+🌉	Bridge at night
+♨️	Hot springs
+🎠	Carousel horse
+🛝	Playground slide
+🎡	Ferris wheel
+🎢	Roller coaster
+💈	Barber pole
+🎪	Circus tent
+🚂	Locomotive
+🚃	Railway car
+🚄	High-speed train
+🚅	Bullet train
+🚆	Train
+🚇	Metro
+🚈	Light rail
+🚉	Station
+🚊	Tram
+🚝	Monorail
+🚞	Mountain railway
+🚋	Tram car
+🚌	Bus
+🚍	Oncoming bus
+🚎	Trolleybus
+🚐	Minibus
+🚑	Ambulance
+🚒	Fire engine
+🚓	Police car
+🚔	Oncoming police car
+🚕	Taxi
+🚖	Oncoming taxi
+🚗	Automobile
+🚘	Oncoming automobile
+🚙	Sport utility vehicle
+🛻	Pickup truck
+🚚	Delivery truck
+🚛	Articulated lorry
+🚜	Tractor
+🏎️	Racing car
+🏍️	Motorcycle
+🛵	Motor scooter
+🦽	Manual wheelchair
+🦼	Motorized wheelchair
+🛺	Auto rickshaw
+🚲	Bicycle
+🛴	Kick scooter
+🛹	Skateboard
+🛼	Roller skate
+🚏	Bus stop
+🛣️	Motorway
+🛤️	Railway track
+🛢️	Oil drum
+⛽	Fuel pump
+🛞	Wheel
+🚨	Police car light
+🚥	Horizontal traffic light
+🚦	Vertical traffic light
+🛑	Stop sign
+🚧	Construction
+🛙	Lighthouse
+⚓	Anchor
+🛟	Ring buoy
+⛵	Sailboat
+🛶	Canoe
+🚤	Speedboat
+🛳️	Passenger ship
+⛴️	Ferry
+🛥️	Motor boat
+🚢	Ship
+✈️	Airplane
+🛩️	Small airplane
+🛫	Airplane departure
+🛬	Airplane arrival
+🪂	Parachute
+💺	Seat
+🚁	Helicopter
+🚟	Suspension railway
+🚠	Mountain cableway
+🚡	Aerial tramway
+🛰️	Satellite
+🚀	Rocket
+🛸	Flying saucer
+🛎️	Bellhop bell
+🧳	Luggage
+⌛	Hourglass done
+⏳	Hourglass not done
+⌚	Watch
+⏰	Alarm clock
+⏱️	Stopwatch
+⏲️	Timer clock
+🕰️	Mantelpiece clock
+🕛	Twelve o’clock
+🕧	Twelve-thirty
+🕐	One o’clock
+🕜	One-thirty
+🕑	Two o’clock
+🕝	Two-thirty
+🕒	Three o’clock
+🕞	Three-thirty
+🕓	Four o’clock
+🕟	Four-thirty
+🕔	Five o’clock
+🕠	Five-thirty
+🕕	Six o’clock
+🕡	Six-thirty
+🕖	Seven o’clock
+🕢	Seven-thirty
+🕗	Eight o’clock
+🕣	Eight-thirty
+🕘	Nine o’clock
+🕤	Nine-thirty
+🕙	Ten o’clock
+🕥	Ten-thirty
+🕚	Eleven o’clock
+🕦	Eleven-thirty
+🌑	New moon
+🌒	Waxing crescent moon
+🌓	First quarter moon
+🌔	Waxing gibbous moon
+🌕	Full moon
+🌖	Waning gibbous moon
+🌗	Last quarter moon
+🌘	Waning crescent moon
+🌙	Crescent moon
+🌚	New moon face
+🌛	First quarter moon face
+🌜	Last quarter moon face
+🌡️	Thermometer
+☀️	Sun
+🌝	Full moon face
+🌞	Sun with face
+🪐	Ringed planet
+⭐	Star
+🌟	Glowing star
+🌠	Shooting star
+🌌	Milky way
+☁️	Cloud
+⛅	Sun behind cloud
+⛈️	Cloud with lightning and rain
+🌤️	Sun behind small cloud
+🌥️	Sun behind large cloud
+🌦️	Sun behind rain cloud
+🌧️	Cloud with rain
+🌨️	Cloud with snow
+🌩️	Cloud with lightning
+🌪️	Tornado
+🌫️	Fog
+🌬️	Wind face
+🌀	Cyclone
+🌈	Rainbow
+🌂	Closed umbrella
+☂️	Umbrella
+☔	Umbrella with rain drops
+⛱️	Umbrella on ground
+⚡	High voltage
+❄️	Snowflake
+☃️	Snowman
+⛄	Snowman without snow
+☄️	Comet
+🪋	Meteor
+🔥	Fire
+💧	Droplet
+🌊	Water wave
+# group: Activities
+🎃	Jack-o-lantern
+🎄	Christmas tree
+🎆	Fireworks
+🎇	Sparkler
+🧨	Firecracker
+✨	Sparkles
+🎈	Balloon
+🎉	Party popper
+🎊	Confetti ball
+🎋	Tanabata tree
+🎍	Pine decoration
+🎎	Japanese dolls
+🎏	Carp streamer
+🎐	Wind chime
+🎑	Moon viewing ceremony
+🧧	Red envelope
+🎀	Ribbon
+🎁	Wrapped gift
+🎗️	Reminder ribbon
+🎟️	Admission tickets
+🎫	Ticket
+🎖️	Military medal
+🏆	Trophy
+🏅	Sports medal
+🥇	1st place medal
+🥈	2nd place medal
+🥉	3rd place medal
+⚽	Soccer ball
+⚾	Baseball
+🥎	Softball
+🏀	Basketball
+🏐	Volleyball
+🏈	American football
+🏉	Rugby football
+🎾	Tennis
+🥏	Flying disc
+🎳	Bowling
+🏏	Cricket game
+🏑	Field hockey
+🏒	Ice hockey
+🥍	Lacrosse
+🏓	Ping pong
+🏸	Badminton
+🥊	Boxing glove
+🥋	Martial arts uniform
+🥅	Goal net
+⛳	Flag in hole
+⛸️	Ice skate
+🎣	Fishing pole
+🤿	Diving mask
+🎽	Running shirt
+🎿	Skis
+🛷	Sled
+🥌	Curling stone
+🎯	Bullseye
+🪀	Yo-yo
+🪁	Kite
+🔫	Water pistol
+🎱	Pool 8 ball
+🔮	Crystal ball
+🪄	Magic wand
+🎮	Video game
+🕹️	Joystick
+🎰	Slot machine
+🎲	Game die
+🧩	Puzzle piece
+🧸	Teddy bear
+🪅	Piñata
+🪩	Mirror ball
+🪆	Nesting dolls
+♠️	Spade suit
+♥️	Heart suit
+♦️	Diamond suit
+♣️	Club suit
+♟️	Chess pawn
+🃏	Joker
+🀄	Mahjong red dragon
+🎴	Flower playing cards
+🎭	Performing arts
+🖼️	Framed picture
+🎨	Artist palette
+🧵	Thread
+🪡	Sewing needle
+🧶	Yarn
+🪢	Knot
+# group: Objects
+👓	Glasses
+🕶️	Sunglasses
+🥽	Goggles
+🥼	Lab coat
+🦺	Safety vest
+👔	Necktie
+👕	T-shirt
+👖	Jeans
+🧣	Scarf
+🧤	Gloves
+🧥	Coat
+🧦	Socks
+👗	Dress
+👘	Kimono
+🥻	Sari
+🩱	One-piece swimsuit
+🩲	Briefs
+🩳	Shorts
+👙	Bikini
+👚	Woman’s clothes
+🪭	Folding hand fan
+👛	Purse
+👜	Handbag
+👝	Clutch bag
+🛍️	Shopping bags
+🎒	Backpack
+🩴	Thong sandal
+👞	Man’s shoe
+👟	Running shoe
+🥾	Hiking boot
+🥿	Flat shoe
+👠	High-heeled shoe
+👡	Woman’s sandal
+🩰	Ballet shoes
+👢	Woman’s boot
+🪮	Hair pick
+👑	Crown
+👒	Woman’s hat
+🎩	Top hat
+🎓	Graduation cap
+🧢	Billed cap
+🪖	Military helmet
+⛑️	Rescue worker’s helmet
+📿	Prayer beads
+💄	Lipstick
+💍	Ring
+💎	Gem stone
+🔇	Muted speaker
+🔈	Speaker low volume
+🔉	Speaker medium volume
+🔊	Speaker high volume
+📢	Loudspeaker
+📣	Megaphone
+📯	Postal horn
+🔔	Bell
+🔕	Bell with slash
+🎼	Musical score
+🎵	Musical note
+🎶	Musical notes
+🎙️	Studio microphone
+🎚️	Level slider
+🎛️	Control knobs
+🎤	Microphone
+🎧	Headphone
+📻	Radio
+🎷	Saxophone
+🎺	Trumpet
+🪊	Trombone
+🪗	Accordion
+🎸	Guitar
+🎹	Musical keyboard
+🎻	Violin
+🪕	Banjo
+🥁	Drum
+🪘	Long drum
+🪇	Maracas
+🪈	Flute
+🪉	Harp
+📱	Mobile phone
+📲	Mobile phone with arrow
+☎️	Telephone
+📞	Telephone receiver
+📟	Pager
+📠	Fax machine
+🔋	Battery
+🪫	Low battery
+🔌	Electric plug
+💻	Laptop
+🖥️	Desktop computer
+🖨️	Printer
+⌨️	Keyboard
+🖱️	Computer mouse
+🖲️	Trackball
+💽	Computer disk
+💾	Floppy disk
+💿	Optical disk
+📀	Dvd
+🧮	Abacus
+🎥	Movie camera
+🎞️	Film frames
+📽️	Film projector
+🎬	Clapper board
+📺	Television
+📷	Camera
+📸	Camera with flash
+📹	Video camera
+📼	Videocassette
+🔍	Magnifying glass tilted left
+🔎	Magnifying glass tilted right
+🕯️	Candle
+💡	Light bulb
+🔦	Flashlight
+🏮	Red paper lantern
+🪔	Diya lamp
+📔	Notebook with decorative cover
+📕	Closed book
+📖	Open book
+📗	Green book
+📘	Blue book
+📙	Orange book
+📚	Books
+📓	Notebook
+📒	Ledger
+📃	Page with curl
+📜	Scroll
+📄	Page facing up
+📰	Newspaper
+🗞️	Rolled-up newspaper
+📑	Bookmark tabs
+🔖	Bookmark
+🏷️	Label
+🪙	Coin
+💰	Money bag
+🪎	Treasure chest
+💴	Yen banknote
+💵	Dollar banknote
+💶	Euro banknote
+💷	Pound banknote
+💸	Money with wings
+💳	Credit card
+🧾	Receipt
+💹	Chart increasing with yen
+✉️	Envelope
+📧	E-mail
+📨	Incoming envelope
+📩	Envelope with arrow
+📤	Outbox tray
+📥	Inbox tray
+📦	Package
+📫	Closed mailbox with raised flag
+📪	Closed mailbox with lowered flag
+📬	Open mailbox with raised flag
+📭	Open mailbox with lowered flag
+📮	Postbox
+🗳️	Ballot box with ballot
+✏️	Pencil
+✒️	Black nib
+🖋️	Fountain pen
+🖊️	Pen
+🖌️	Paintbrush
+🖍️	Crayon
+📝	Memo
+🪌	Eraser
+💼	Briefcase
+📁	File folder
+📂	Open file folder
+🗂️	Card index dividers
+📅	Calendar
+📆	Tear-off calendar
+🗒️	Spiral notepad
+🗓️	Spiral calendar
+📇	Card index
+📈	Chart increasing
+📉	Chart decreasing
+📊	Bar chart
+📋	Clipboard
+📌	Pushpin
+📍	Round pushpin
+📎	Paperclip
+🖇️	Linked paperclips
+📏	Straight ruler
+📐	Triangular ruler
+✂️	Scissors
+🗃️	Card file box
+🗄️	File cabinet
+🗑️	Wastebasket
+🔒	Locked
+🔓	Unlocked
+🔏	Locked with pen
+🔐	Locked with key
+🔑	Key
+🗝️	Old key
+🪍	Net with handle
+🔨	Hammer
+🪓	Axe
+⛏️	Pick
+⚒️	Hammer and pick
+🛠️	Hammer and wrench
+🗡️	Dagger
+⚔️	Crossed swords
+💣	Bomb
+🪃	Boomerang
+🏹	Bow and arrow
+🛡️	Shield
+🪚	Carpentry saw
+🔧	Wrench
+🪛	Screwdriver
+🔩	Nut and bolt
+⚙️	Gear
+🗜️	Clamp
+⚖️	Balance scale
+🦯	White cane
+🔗	Link
+⛓️‍💥	Broken chain
+⛓️	Chains
+🪝	Hook
+🧰	Toolbox
+🧲	Magnet
+🪜	Ladder
+🪏	Shovel
+⚗️	Alembic
+🧪	Test tube
+🧫	Petri dish
+🧬	Dna
+🔬	Microscope
+🔭	Telescope
+📡	Satellite antenna
+💉	Syringe
+🩸	Drop of blood
+💊	Pill
+🩹	Adhesive bandage
+🩼	Crutch
+🩺	Stethoscope
+🩻	X-ray
+🚪	Door
+🛗	Elevator
+🪞	Mirror
+🪟	Window
+🛏️	Bed
+🛋️	Couch and lamp
+🪑	Chair
+🚽	Toilet
+🪠	Plunger
+🚿	Shower
+🛁	Bathtub
+🪤	Mouse trap
+🪒	Razor
+🧴	Lotion bottle
+🧷	Safety pin
+🧹	Broom
+🧺	Basket
+🧻	Roll of paper
+🪣	Bucket
+🧼	Soap
+🫧	Bubbles
+🪥	Toothbrush
+🧽	Sponge
+🧯	Fire extinguisher
+🛒	Shopping cart
+🚬	Cigarette
+⚰️	Coffin
+🪦	Headstone
+⚱️	Funeral urn
+🧿	Nazar amulet
+🪬	Hamsa
+🗿	Moai
+🪧	Placard
+🪪	Identification card
+# group: Symbols
+🏧	ATM sign
+🚮	Litter in bin sign
+🚰	Potable water
+♿	Wheelchair symbol
+🚹	Men’s room
+🚺	Women’s room
+🚻	Restroom
+🚼	Baby symbol
+🚾	Water closet
+🛂	Passport control
+🛃	Customs
+🛄	Baggage claim
+🛅	Left luggage
+⚠️	Warning
+🚸	Children crossing
+⛔	No entry
+🚫	Prohibited
+🚳	No bicycles
+🚭	No smoking
+🚯	No littering
+🚱	Non-potable water
+🚷	No pedestrians
+📵	No mobile phones
+🔞	No one under eighteen
+☢️	Radioactive
+☣️	Biohazard
+⬆️	Up arrow
+↗️	Up-right arrow
+➡️	Right arrow
+↘️	Down-right arrow
+⬇️	Down arrow
+↙️	Down-left arrow
+⬅️	Left arrow
+↖️	Up-left arrow
+↕️	Up-down arrow
+↔️	Left-right arrow
+↩️	Right arrow curving left
+↪️	Left arrow curving right
+⤴️	Right arrow curving up
+⤵️	Right arrow curving down
+🔃	Clockwise vertical arrows
+🔄	Counterclockwise arrows button
+🔙	BACK arrow
+🔚	END arrow
+🔛	ON! arrow
+🔜	SOON arrow
+🔝	TOP arrow
+🛐	Place of worship
+⚛️	Atom symbol
+🕉️	Om
+✡️	Star of David
+☸️	Wheel of dharma
+☯️	Yin yang
+✝️	Latin cross
+☦️	Orthodox cross
+☪️	Star and crescent
+☮️	Peace symbol
+🕎	Menorah
+🔯	Dotted six-pointed star
+🪯	Khanda
+♈	Aries
+♉	Taurus
+♊	Gemini
+♋	Cancer
+♌	Leo
+♍	Virgo
+♎	Libra
+♏	Scorpio
+♐	Sagittarius
+♑	Capricorn
+♒	Aquarius
+♓	Pisces
+⛎	Ophiuchus
+🔀	Shuffle tracks button
+🔁	Repeat button
+🔂	Repeat single button
+▶️	Play button
+⏩	Fast-forward button
+⏭️	Next track button
+⏯️	Play or pause button
+◀️	Reverse button
+⏪	Fast reverse button
+⏮️	Last track button
+🔼	Upwards button
+⏫	Fast up button
+🔽	Downwards button
+⏬	Fast down button
+⏸️	Pause button
+⏹️	Stop button
+⏺️	Record button
+⏏️	Eject button
+🎦	Cinema
+🔅	Dim button
+🔆	Bright button
+📶	Antenna bars
+🛜	Wireless
+📳	Vibration mode
+📴	Mobile phone off
+♀️	Female sign
+♂️	Male sign
+⚧️	Transgender symbol
+✖️	Multiply
+➕	Plus
+➖	Minus
+➗	Divide
+🟰	Heavy equals sign
+♾️	Infinity
+‼️	Double exclamation mark
+⁉️	Exclamation question mark
+❓	Red question mark
+❔	White question mark
+❕	White exclamation mark
+❗	Red exclamation mark
+〰️	Wavy dash
+💱	Currency exchange
+💲	Heavy dollar sign
+⚕️	Medical symbol
+♻️	Recycling symbol
+⚜️	Fleur-de-lis
+🔱	Trident emblem
+📛	Name badge
+🔰	Japanese symbol for beginner
+⭕	Hollow red circle
+✅	Check mark button
+☑️	Check box with check
+✔️	Check mark
+❌	Cross mark
+❎	Cross mark button
+➰	Curly loop
+➿	Double curly loop
+〽️	Part alternation mark
+✳️	Eight-spoked asterisk
+✴️	Eight-pointed star
+❇️	Sparkle
+©️	Copyright
+®️	Registered
+™️	Trade mark
+🫟	Splatter
+#️⃣	Keycap: #
+*️⃣	Keycap: *
+0️⃣	Keycap: 0
+1️⃣	Keycap: 1
+2️⃣	Keycap: 2
+3️⃣	Keycap: 3
+4️⃣	Keycap: 4
+5️⃣	Keycap: 5
+6️⃣	Keycap: 6
+7️⃣	Keycap: 7
+8️⃣	Keycap: 8
+9️⃣	Keycap: 9
+🔟	Keycap: 10
+🔠	Input latin uppercase
+🔡	Input latin lowercase
+🔢	Input numbers
+🔣	Input symbols
+🔤	Input latin letters
+🅰️	A button (blood type)
+🆎	AB button (blood type)
+🅱️	B button (blood type)
+🆑	CL button
+🆒	COOL button
+🆓	FREE button
+ℹ️	Information
+🆔	ID button
+Ⓜ️	Circled M
+🆕	NEW button
+🆖	NG button
+🅾️	O button (blood type)
+🆗	OK button
+🅿️	P button
+🆘	SOS button
+🆙	UP! button
+🆚	VS button
+🈁	Japanese “here” button
+🈂️	Japanese “service charge” button
+🈷️	Japanese “monthly amount” button
+🈶	Japanese “not free of charge” button
+🈯	Japanese “reserved” button
+🉐	Japanese “bargain” button
+🈹	Japanese “discount” button
+🈚	Japanese “free of charge” button
+🈲	Japanese “prohibited” button
+🉑	Japanese “acceptable” button
+🈸	Japanese “application” button
+🈴	Japanese “passing grade” button
+🈳	Japanese “vacancy” button
+㊗️	Japanese “congratulations” button
+㊙️	Japanese “secret” button
+🈺	Japanese “open for business” button
+🈵	Japanese “no vacancy” button
+🔴	Red circle
+🟠	Orange circle
+🟡	Yellow circle
+🟢	Green circle
+🔵	Blue circle
+🟣	Purple circle
+🟤	Brown circle
+⚫	Black circle
+⚪	White circle
+🟥	Red square
+🟧	Orange square
+🟨	Yellow square
+🟩	Green square
+🟦	Blue square
+🟪	Purple square
+🟫	Brown square
+⬛	Black large square
+⬜	White large square
+◼️	Black medium square
+◻️	White medium square
+◾	Black medium-small square
+◽	White medium-small square
+▪️	Black small square
+▫️	White small square
+🔶	Large orange diamond
+🔷	Large blue diamond
+🔸	Small orange diamond
+🔹	Small blue diamond
+🔺	Red triangle pointed up
+🔻	Red triangle pointed down
+💠	Diamond with a dot
+🔘	Radio button
+🔳	White square button
+🔲	Black square button
+# group: Flags
+🏁	Chequered flag
+🚩	Triangular flag
+🎌	Crossed flags
+🏴	Black flag
+🏳️	White flag
+🏳️‍🌈	Rainbow flag
+🏳️‍⚧️	Transgender flag
+🏴‍☠️	Pirate flag
+🇦🇨	Flag: Ascension Island
+🇦🇩	Flag: Andorra
+🇦🇪	Flag: United Arab Emirates
+🇦🇫	Flag: Afghanistan
+🇦🇬	Flag: Antigua & Barbuda
+🇦🇮	Flag: Anguilla
+🇦🇱	Flag: Albania
+🇦🇲	Flag: Armenia
+🇦🇴	Flag: Angola
+🇦🇶	Flag: Antarctica
+🇦🇷	Flag: Argentina
+🇦🇸	Flag: American Samoa
+🇦🇹	Flag: Austria
+🇦🇺	Flag: Australia
+🇦🇼	Flag: Aruba
+🇦🇽	Flag: Åland Islands
+🇦🇿	Flag: Azerbaijan
+🇧🇦	Flag: Bosnia & Herzegovina
+🇧🇧	Flag: Barbados
+🇧🇩	Flag: Bangladesh
+🇧🇪	Flag: Belgium
+🇧🇫	Flag: Burkina Faso
+🇧🇬	Flag: Bulgaria
+🇧🇭	Flag: Bahrain
+🇧🇮	Flag: Burundi
+🇧🇯	Flag: Benin
+🇧🇱	Flag: St. Barthélemy
+🇧🇲	Flag: Bermuda
+🇧🇳	Flag: Brunei
+🇧🇴	Flag: Bolivia
+🇧🇶	Flag: Caribbean Netherlands
+🇧🇷	Flag: Brazil
+🇧🇸	Flag: Bahamas
+🇧🇹	Flag: Bhutan
+🇧🇻	Flag: Bouvet Island
+🇧🇼	Flag: Botswana
+🇧🇾	Flag: Belarus
+🇧🇿	Flag: Belize
+🇨🇦	Flag: Canada
+🇨🇨	Flag: Cocos (Keeling) Islands
+🇨🇩	Flag: Congo - Kinshasa
+🇨🇫	Flag: Central African Republic
+🇨🇬	Flag: Congo - Brazzaville
+🇨🇭	Flag: Switzerland
+🇨🇮	Flag: Côte d’Ivoire
+🇨🇰	Flag: Cook Islands
+🇨🇱	Flag: Chile
+🇨🇲	Flag: Cameroon
+🇨🇳	Flag: China
+🇨🇴	Flag: Colombia
+🇨🇵	Flag: Clipperton Island
+🇨🇶	Flag: Sark
+🇨🇷	Flag: Costa Rica
+🇨🇺	Flag: Cuba
+🇨🇻	Flag: Cape Verde
+🇨🇼	Flag: Curaçao
+🇨🇽	Flag: Christmas Island
+🇨🇾	Flag: Cyprus
+🇨🇿	Flag: Czechia
+🇩🇪	Flag: Germany
+🇩🇬	Flag: Diego Garcia
+🇩🇯	Flag: Djibouti
+🇩🇰	Flag: Denmark
+🇩🇲	Flag: Dominica
+🇩🇴	Flag: Dominican Republic
+🇩🇿	Flag: Algeria
+🇪🇦	Flag: Ceuta & Melilla
+🇪🇨	Flag: Ecuador
+🇪🇪	Flag: Estonia
+🇪🇬	Flag: Egypt
+🇪🇭	Flag: Western Sahara
+🇪🇷	Flag: Eritrea
+🇪🇸	Flag: Spain
+🇪🇹	Flag: Ethiopia
+🇪🇺	Flag: European Union
+🇫🇮	Flag: Finland
+🇫🇯	Flag: Fiji
+🇫🇰	Flag: Falkland Islands
+🇫🇲	Flag: Micronesia
+🇫🇴	Flag: Faroe Islands
+🇫🇷	Flag: France
+🇬🇦	Flag: Gabon
+🇬🇧	Flag: United Kingdom
+🇬🇩	Flag: Grenada
+🇬🇪	Flag: Georgia
+🇬🇫	Flag: French Guiana
+🇬🇬	Flag: Guernsey
+🇬🇭	Flag: Ghana
+🇬🇮	Flag: Gibraltar
+🇬🇱	Flag: Greenland
+🇬🇲	Flag: Gambia
+🇬🇳	Flag: Guinea
+🇬🇵	Flag: Guadeloupe
+🇬🇶	Flag: Equatorial Guinea
+🇬🇷	Flag: Greece
+🇬🇸	Flag: South Georgia & South Sandwich Islands
+🇬🇹	Flag: Guatemala
+🇬🇺	Flag: Guam
+🇬🇼	Flag: Guinea-Bissau
+🇬🇾	Flag: Guyana
+🇭🇰	Flag: Hong Kong SAR China
+🇭🇲	Flag: Heard Island & McDonald Islands
+🇭🇳	Flag: Honduras
+🇭🇷	Flag: Croatia
+🇭🇹	Flag: Haiti
+🇭🇺	Flag: Hungary
+🇮🇨	Flag: Canary Islands
+🇮🇩	Flag: Indonesia
+🇮🇪	Flag: Ireland
+🇮🇱	Flag: Israel
+🇮🇲	Flag: Isle of Man
+🇮🇳	Flag: India
+🇮🇴	Flag: British Indian Ocean Territory
+🇮🇶	Flag: Iraq
+🇮🇷	Flag: Iran
+🇮🇸	Flag: Iceland
+🇮🇹	Flag: Italy
+🇯🇪	Flag: Jersey
+🇯🇲	Flag: Jamaica
+🇯🇴	Flag: Jordan
+🇯🇵	Flag: Japan
+🇰🇪	Flag: Kenya
+🇰🇬	Flag: Kyrgyzstan
+🇰🇭	Flag: Cambodia
+🇰🇮	Flag: Kiribati
+🇰🇲	Flag: Comoros
+🇰🇳	Flag: St. Kitts & Nevis
+🇰🇵	Flag: North Korea
+🇰🇷	Flag: South Korea
+🇰🇼	Flag: Kuwait
+🇰🇾	Flag: Cayman Islands
+🇰🇿	Flag: Kazakhstan
+🇱🇦	Flag: Laos
+🇱🇧	Flag: Lebanon
+🇱🇨	Flag: St. Lucia
+🇱🇮	Flag: Liechtenstein
+🇱🇰	Flag: Sri Lanka
+🇱🇷	Flag: Liberia
+🇱🇸	Flag: Lesotho
+🇱🇹	Flag: Lithuania
+🇱🇺	Flag: Luxembourg
+🇱🇻	Flag: Latvia
+🇱🇾	Flag: Libya
+🇲🇦	Flag: Morocco
+🇲🇨	Flag: Monaco
+🇲🇩	Flag: Moldova
+🇲🇪	Flag: Montenegro
+🇲🇫	Flag: St. Martin
+🇲🇬	Flag: Madagascar
+🇲🇭	Flag: Marshall Islands
+🇲🇰	Flag: North Macedonia
+🇲🇱	Flag: Mali
+🇲🇲	Flag: Myanmar (Burma)
+🇲🇳	Flag: Mongolia
+🇲🇴	Flag: Macao SAR China
+🇲🇵	Flag: Northern Mariana Islands
+🇲🇶	Flag: Martinique
+🇲🇷	Flag: Mauritania
+🇲🇸	Flag: Montserrat
+🇲🇹	Flag: Malta
+🇲🇺	Flag: Mauritius
+🇲🇻	Flag: Maldives
+🇲🇼	Flag: Malawi
+🇲🇽	Flag: Mexico
+🇲🇾	Flag: Malaysia
+🇲🇿	Flag: Mozambique
+🇳🇦	Flag: Namibia
+🇳🇨	Flag: New Caledonia
+🇳🇪	Flag: Niger
+🇳🇫	Flag: Norfolk Island
+🇳🇬	Flag: Nigeria
+🇳🇮	Flag: Nicaragua
+🇳🇱	Flag: Netherlands
+🇳🇴	Flag: Norway
+🇳🇵	Flag: Nepal
+🇳🇷	Flag: Nauru
+🇳🇺	Flag: Niue
+🇳🇿	Flag: New Zealand
+🇴🇲	Flag: Oman
+🇵🇦	Flag: Panama
+🇵🇪	Flag: Peru
+🇵🇫	Flag: French Polynesia
+🇵🇬	Flag: Papua New Guinea
+🇵🇭	Flag: Philippines
+🇵🇰	Flag: Pakistan
+🇵🇱	Flag: Poland
+🇵🇲	Flag: St. Pierre & Miquelon
+🇵🇳	Flag: Pitcairn Islands
+🇵🇷	Flag: Puerto Rico
+🇵🇸	Flag: Palestinian Territories
+🇵🇹	Flag: Portugal
+🇵🇼	Flag: Palau
+🇵🇾	Flag: Paraguay
+🇶🇦	Flag: Qatar
+🇷🇪	Flag: Réunion
+🇷🇴	Flag: Romania
+🇷🇸	Flag: Serbia
+🇷🇺	Flag: Russia
+🇷🇼	Flag: Rwanda
+🇸🇦	Flag: Saudi Arabia
+🇸🇧	Flag: Solomon Islands
+🇸🇨	Flag: Seychelles
+🇸🇩	Flag: Sudan
+🇸🇪	Flag: Sweden
+🇸🇬	Flag: Singapore
+🇸🇭	Flag: St. Helena, Ascension & Tristan da Cunha
+🇸🇮	Flag: Slovenia
+🇸🇯	Flag: Svalbard & Jan Mayen
+🇸🇰	Flag: Slovakia
+🇸🇱	Flag: Sierra Leone
+🇸🇲	Flag: San Marino
+🇸🇳	Flag: Senegal
+🇸🇴	Flag: Somalia
+🇸🇷	Flag: Suriname
+🇸🇸	Flag: South Sudan
+🇸🇹	Flag: São Tomé & Príncipe
+🇸🇻	Flag: El Salvador
+🇸🇽	Flag: Sint Maarten
+🇸🇾	Flag: Syria
+🇸🇿	Flag: Eswatini
+🇹🇦	Flag: Tristan da Cunha
+🇹🇨	Flag: Turks & Caicos Islands
+🇹🇩	Flag: Chad
+🇹🇫	Flag: French Southern and Antarctic Lands
+🇹🇬	Flag: Togo
+🇹🇭	Flag: Thailand
+🇹🇯	Flag: Tajikistan
+🇹🇰	Flag: Tokelau
+🇹🇱	Flag: Timor-Leste
+🇹🇲	Flag: Turkmenistan
+🇹🇳	Flag: Tunisia
+🇹🇴	Flag: Tonga
+🇹🇷	Flag: Türkiye
+🇹🇹	Flag: Trinidad & Tobago
+🇹🇻	Flag: Tuvalu
+🇹🇼	Flag: Taiwan
+🇹🇿	Flag: Tanzania
+🇺🇦	Flag: Ukraine
+🇺🇬	Flag: Uganda
+🇺🇲	Flag: U.S. Outlying Islands
+🇺🇳	Flag: United Nations
+🇺🇸	Flag: United States
+🇺🇾	Flag: Uruguay
+🇺🇿	Flag: Uzbekistan
+🇻🇦	Flag: Vatican City
+🇻🇨	Flag: St. Vincent & Grenadines
+🇻🇪	Flag: Venezuela
+🇻🇬	Flag: British Virgin Islands
+🇻🇮	Flag: U.S. Virgin Islands
+🇻🇳	Flag: Vietnam
+🇻🇺	Flag: Vanuatu
+🇼🇫	Flag: Wallis & Futuna
+🇼🇸	Flag: Samoa
+🇽🇰	Flag: Kosovo
+🇾🇪	Flag: Yemen
+🇾🇹	Flag: Mayotte
+🇿🇦	Flag: South Africa
+🇿🇲	Flag: Zambia
+🇿🇼	Flag: Zimbabwe
+🏴󠁧󠁢󠁥󠁮󠁧󠁿	Flag: England
+🏴󠁧󠁢󠁳󠁣󠁴󠁿	Flag: Scotland
+🏴󠁧󠁢󠁷󠁬󠁳󠁿	Flag: Wales
