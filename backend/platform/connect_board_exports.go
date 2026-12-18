@@ -591,15 +591,8 @@ func (s *Server) deleteBoardExport(w http.ResponseWriter, r *http.Request) error
 		// retention (review of T051). The policy lock serializes with a hold
 		// being placed.
 		if x.ID != "" {
-			if e := shareCompanyPolicy(tx, a.CompanyID); e != nil {
+			if e := refuseHeldDelete(tx, a.CompanyID, x.ConversationID, x.ID, "export", "board_exports", "files"); e != nil {
 				return e
-			}
-			for _, kind := range []string{"board_exports", "files"} {
-				if held, e := retentionHeld(tx, a.CompanyID, x.ConversationID, kind, x.ID); e != nil {
-					return e
-				} else if held {
-					return &apiError{409, "on_hold", "This export is on hold and cannot be deleted.", nil}
-				}
 			}
 		}
 		if e := purgeBoardExportRows(tx, []ConnectBoardExport{x}, []CommunicationMedia{m}); e != nil {

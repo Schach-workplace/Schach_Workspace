@@ -73,12 +73,26 @@ func newInvitationToken() (string, string, error) {
 	return token, resetTokenHash(token), nil
 }
 
-func (s *Server) invitationLink(r *http.Request, token string) string {
-	base := s.opts.PublicBaseURL
-	if base == "" {
-		base = "http://" + r.Host // development only; SMTP requires PUBLIC_BASE_URL
+func (s *Server) invitationLink(r *http.Request, token string) (string, error) {
+	base, e := s.emailLinkBase(r)
+	if e != nil {
+		return "", e
 	}
-	return base + "/#/invitation?token=" + token
+	return base + "/#/invitation?token=" + token, nil
+}
+
+// emailLinkBase is the origin of a link sent by email. Production needs
+// PUBLIC_BASE_URL (fail closed: a queued email must never carry a link built
+// from a request's Host header); only a non-production server falls back to
+// the request's own host (review of T054).
+func (s *Server) emailLinkBase(r *http.Request) (string, error) {
+	if base := strings.TrimRight(s.opts.PublicBaseURL, "/"); base != "" {
+		return base, nil
+	}
+	if s.opts.Production || r.Host == "" {
+		return "", &apiError{503, "email_links_unconfigured", "Email links need the server's public address (PUBLIC_BASE_URL).", nil}
+	}
+	return "http://" + r.Host, nil
 }
 
 func roleLabel(role string) string {
@@ -86,11 +100,15 @@ func roleLabel(role string) string {
 }
 
 func (s *Server) queueInvitationEmail(tx *gorm.DB, r *http.Request, inv CompanyInvitation, company Company, inviter User, token string) error {
+	link, e := s.invitationLink(r, token)
+	if e != nil {
+		return e
+	}
 	who := strings.TrimSpace(inviter.Name)
 	if who == "" {
 		who = "Your company"
 	}
-	body := "Hello,\n\n" + who + " invited you to join " + company.Name + " on Schach Workspace as " + roleLabel(inv.Role) + ".\n\nOpen this link to accept or decline:\n\n" + s.invitationLink(r, token) + "\n\nIf you already have a Schach Workspace account, sign in with this email address to accept. Otherwise the link lets you create your account.\n\nThe invitation expires on " + inv.ExpiresAt.UTC().Format("2 January 2006") + ". If you did not expect it, you can ignore this email.\n"
+	body := "Hello,\n\n" + who + " invited you to join " + company.Name + " on Schach Workspace as " + roleLabel(inv.Role) + ".\n\nOpen this link to accept or decline:\n\n" + link + "\n\nIf you already have a Schach Workspace account, sign in with this email address to accept. Otherwise the link lets you create your account.\n\nThe invitation expires on " + inv.ExpiresAt.UTC().Format("2 January 2006") + ". If you did not expect it, you can ignore this email.\n"
 	return s.enqueueEmail(tx, EmailMessage{To: inv.Email, Subject: "You're invited to join " + company.Name + " on Schach Workspace", Body: body}, invitationTTL)
 }
 

@@ -319,6 +319,24 @@ func retentionHeld(tx *gorm.DB, companyID, conversationID, kind, itemID string) 
 	return n > 0, e
 }
 
+// refuseHeldDelete stops a person deleting an item an active hold covers
+// (any of kinds): a hold keeps content from its people too, not only from
+// retention (reviews of T051 and T054). The policy lock serializes with a
+// hold being placed.
+func refuseHeldDelete(tx *gorm.DB, companyID, conversationID, itemID, what string, kinds ...string) error {
+	if e := shareCompanyPolicy(tx, companyID); e != nil {
+		return e
+	}
+	for _, kind := range kinds {
+		if held, e := retentionHeld(tx, companyID, conversationID, kind, itemID); e != nil {
+			return e
+		} else if held {
+			return &apiError{409, "on_hold", "This " + what + " is on hold and cannot be deleted.", nil}
+		}
+	}
+	return nil
+}
+
 // optionalInt distinguishes an absent JSON field from an explicit null
 // ("use the default").
 type optionalInt struct {
