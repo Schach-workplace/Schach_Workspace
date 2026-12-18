@@ -68,6 +68,7 @@ const CALL_GONE = [404, 409, 410];
 import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
 import './DirectCall.css';
+import './MeetingCall.css';
 
 export interface CallSummary {
   id: string;
@@ -161,13 +162,13 @@ function MediaIntent({ intent }: { intent: CallMediaIntent }) {
  */
 function CallControlsBar({
   video,
-  direct,
+  compact,
   userId,
   inputs,
   onPushToTalk,
 }: {
   video: boolean;
-  direct: boolean;
+  compact: boolean;
   userId: string;
   inputs: PushToTalkInput[];
   /** Push-to-talk was turned on or off (a renewal keeps the microphone closed, T033). */
@@ -211,7 +212,7 @@ function CallControlsBar({
       )}
       <div className="connect-call-controls">
         <ControlBar
-          variation={direct ? 'verbose' : 'minimal'}
+          variation={compact ? 'verbose' : 'minimal'}
           // Device choices are remembered per user by CallDeviceControls
           // (cleared at sign-out), not in LiveKit's unscoped localStorage.
           saveUserChoices={false}
@@ -224,7 +225,7 @@ function CallControlsBar({
           }}
         />
         {/* T032.01: microphone, camera and speaker choice. */}
-        <CallDeviceControls userId={userId} video={video} direct={direct} />
+        <CallDeviceControls userId={userId} video={video} direct={compact} />
       </div>
     </>
   );
@@ -380,6 +381,8 @@ export default function CallRoom({
   const meeting = parseCallMeeting(grant.meeting ?? connection.meeting);
   const session = isSessionCall(connection.call);
   const direct = !session && !meeting && !stageSlots;
+  const meetingPresentation = !!meeting && !session;
+  const compact = direct || meetingPresentation;
   const mediaIntent = useRef({ microphone: grant.microphone, camera: grant.camera }).current;
   const pushToTalkOn = useRef(false);
   const onPushToTalk = useCallback((enabled: boolean) => {
@@ -690,19 +693,22 @@ export default function CallRoom({
     ? ending
       ? 'Cancelling call…'
       : 'Cancel call'
-    : ending
-      ? 'Ending call…'
-      : 'End call for everyone';
+    : meetingPresentation
+      ? ending ? 'Ending meeting…' : 'End meeting for everyone'
+      : ending ? 'Ending call…' : 'End call for everyone';
   const canHangUp = canEnd && !reconnectEnd;
-  const leaveLabel = reconnectEnd ? 'Close' : session ? 'Leave' : 'Leave call';
-  const hangUpLabel = canHangUp ? endLabel : leaveLabel;
+  const leaveLabel = reconnectEnd ? 'Close' : meetingPresentation ? 'Leave meeting' : session ? 'Leave' : 'Leave call';
+  const endsForEveryone = direct && canHangUp;
+  const hangUpLabel = endsForEveryone ? endLabel : leaveLabel;
   const active = !reconnectEnd && !failed && !renewing && !mediaState.reconnecting &&
     (mediaState.remoteMedia || (connected && remoteActive));
+  const waitingForOthers = meetingPresentation && connected && !joined && !active &&
+    !failed && !renewing && !mediaState.reconnecting;
   const status = (
     <span role="status">
       {reconnectEnd
         ? callReconnectMessage(reconnectEnd)
-        : callStatusLabel({
+        : waitingForOthers ? 'Waiting for others' : callStatusLabel({
             failed,
             reconnecting: mediaState.reconnecting || renewing,
             ringing,
@@ -732,13 +738,13 @@ export default function CallRoom({
       kind={connection.call.kind}
       publish={onStage ? { sources: stageSources } : grant.publish}
       connected={connected && !renewing && !reconnectEnd}
-      direct={direct}
+      direct={compact}
     />
   );
   const controls = (
-    <CallControlsBar video={video} direct={direct} userId={userId} inputs={pushToTalk} onPushToTalk={onPushToTalk} />
+    <CallControlsBar video={video} compact={compact} userId={userId} inputs={pushToTalk} onPushToTalk={onPushToTalk} />
   );
-  const directStatus = direct && (
+  const compactStatus = compact && (
     <div className="connect-direct-status" data-active={active}>
       {status}
       <CallDuration active={active} />
@@ -746,18 +752,18 @@ export default function CallRoom({
   );
   const stageView = video ? (
     <>
-      {directStatus}
-      <CallStage media={mediaState} slots={stageSlots} direct={direct} />
+      {compactStatus}
+      <CallStage media={mediaState} slots={stageSlots} direct={direct} meeting={meetingPresentation} />
     </>
   ) : (
     <div className="connect-call-audio">
       <span className="connect-call-avatar" aria-hidden="true">
-        {direct ? initials(name) : <Phone size={32} />}
+        {compact ? initials(name) : <Phone size={32} />}
       </span>
-      {direct && (
+      {compact && (
         <>
-          <p className="connect-direct-peer">{name}</p>
-          {directStatus}
+          {direct && <p className="connect-direct-peer">{name}</p>}
+          {compactStatus}
         </>
       )}
     </div>
@@ -768,8 +774,14 @@ export default function CallRoom({
       title={session ? (onStage ? 'Stage' : connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : video ? 'Video call' : direct ? 'Voice call' : 'Audio call'}
       description={name}
       onClose={() => leave('user_left')}
-      onEscapeKeyDown={direct ? (event) => event.preventDefault() : undefined}
-      className={`connect-call-screen${direct ? ` connect-direct-call${video ? '' : ' connect-direct-voice'}` : ''}`}
+      onEscapeKeyDown={compact ? (event) => event.preventDefault() : undefined}
+      className={[
+        'connect-call-screen',
+        compact && 'connect-call-compact',
+        direct && 'connect-direct-call',
+        direct && !video && 'connect-direct-voice',
+        meetingPresentation && 'connect-meeting-call',
+      ].filter(Boolean).join(' ')}
       showClose={false}
     >
       {/* T044: always visible while a recording is pending or running. */}
@@ -871,7 +883,12 @@ export default function CallRoom({
           <CallModerationBar company={company} userId={userId} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} />
         )}
         {connected && onMedia && <LocalMedia onChange={onLocalMedia} />}
-        {direct ? <div className="connect-direct-stage">{stageView}</div> : stageView}
+        {compact ? (
+          <div className="connect-direct-stage">
+            {stageView}
+            {panel}
+          </div>
+        ) : stageView}
         {/* T032.02: the share (grant-aware) with its always-visible stop. */}
         {onStage && stage && (
           <StagePanel
@@ -885,7 +902,7 @@ export default function CallRoom({
           />
         )}
         {/* T043: a listener has nothing to publish: no share, no controls. */}
-        {direct ? (
+        {compact ? (
           <footer className="connect-direct-dock">
             <div className="connect-direct-notices">{notices}</div>
             <div className="connect-direct-actions" role="group" aria-label="In-call controls">
@@ -894,8 +911,8 @@ export default function CallRoom({
                 type="button"
                 className="connect-direct-action connect-direct-hangup"
                 aria-label={hangUpLabel}
-                disabled={canHangUp && ending}
-                onClick={() => canHangUp ? void end() : leave('user_left')}
+                disabled={endsForEveryone && ending}
+                onClick={() => endsForEveryone ? void end() : leave('user_left')}
               >
                 <PhoneOff size={20} aria-hidden="true" />
                 <span>{hangUpLabel === 'End call for everyone' ? 'End call' : hangUpLabel}</span>
@@ -903,7 +920,12 @@ export default function CallRoom({
             </div>
             <div className="connect-direct-options">
               {callFeatures}
-              {canHangUp && <button type="button" onClick={() => leave('user_left')}>{leaveLabel}</button>}
+              {endsForEveryone && <button type="button" onClick={() => leave('user_left')}>{leaveLabel}</button>}
+              {meetingPresentation && canHangUp && (
+                <button type="button" className="connect-meeting-end" disabled={ending} onClick={() => void end()}>
+                  {endLabel}
+                </button>
+              )}
             </div>
           </footer>
         ) : !listening && (
@@ -913,8 +935,8 @@ export default function CallRoom({
           </>
         )}
       </LiveKitRoom>
-      {panel}
-      {!direct && (
+      {!compact && panel}
+      {!compact && (
         <footer className="connect-call-footer">
           <div className="connect-call-status">
             {status}

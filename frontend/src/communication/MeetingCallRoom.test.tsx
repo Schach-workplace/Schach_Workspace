@@ -36,6 +36,7 @@ vi.mock('./webDevice', () => ({ registerWebDevice: async () => 'device-1' }));
 vi.mock('./realtime', () => ({
   acquireRealtime: () => ({
     connection: {
+      onHint: () => () => undefined,
       onModeration: (l: (m: Record<string, string>) => void) => {
         h.frames.push(l);
         return () => (h.frames = h.frames.filter((x) => x !== l));

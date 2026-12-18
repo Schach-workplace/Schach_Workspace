@@ -1,4 +1,5 @@
-.connect-call-screen.connect-direct-call {
+.connect-call-screen.connect-call-compact,
+.connect-call-screen.connect-call-compact:fullscreen {
   --call-surface: #132428;
   --call-panel: #20343a;
   --call-border: #395057;
@@ -12,7 +13,7 @@
   overscroll-behavior: contain;
 }
 
-.connect-direct-call .dialog-header {
+.connect-call-compact .dialog-header {
   position: relative;
   flex: none;
   padding: max(12px, env(safe-area-inset-top)) clamp(16px, 3vw, 36px) 12px;
@@ -20,13 +21,13 @@
   background: var(--call-surface);
 }
 
-.connect-direct-call.dialog-content .dialog-header h2 {
+.connect-call-compact.dialog-content .dialog-header h2 {
   margin: 0;
   color: var(--call-ink);
   font-size: clamp(17px, 2vw, 21px);
 }
 
-.connect-direct-call.dialog-content .dialog-header p {
+.connect-call-compact.dialog-content .dialog-header p {
   max-width: 100%;
   margin: 2px 0 0;
   color: var(--call-muted);
@@ -42,7 +43,7 @@
   clip-path: inset(50%);
 }
 
-.connect-direct-call .connect-call-room {
+.connect-call-compact .connect-call-room {
   justify-content: flex-start;
   min-height: 0;
   background: transparent;
@@ -184,7 +185,7 @@
   cursor: default;
 }
 
-.connect-direct-call :is(button, select):focus-visible {
+.connect-call-compact :is(button, select):focus-visible {
   outline: 2px solid var(--call-focus);
   outline-offset: 2px;
 }
@@ -227,17 +228,17 @@
   text-align: center;
 }
 
-.connect-direct-call .connect-hint,
-.connect-direct-call .connect-recording-terms,
+.connect-call-compact .connect-hint,
+.connect-call-compact .connect-recording-terms,
 .connect-direct-share-notice {
   color: var(--call-muted);
 }
 
-.connect-direct-call .connect-error {
+.connect-call-compact .connect-error {
   color: #ffccd0;
 }
 
-.connect-direct-call .connect-recording-consent {
+.connect-call-compact .connect-recording-consent {
   border-color: var(--call-border);
   background: var(--call-panel);
   color: var(--call-ink);

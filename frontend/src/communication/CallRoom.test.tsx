@@ -88,6 +88,34 @@ it('keeps Escape from hanging up and reports when the other person ends a voice 
   expect(endCall).not.toHaveBeenCalled();
 });
 
+it('puts Leave in the meeting controls and keeps End meeting as a separate host action', async () => {
+  const onClose = vi.fn();
+  const endCall = vi.fn().mockResolvedValue({});
+  const meetingConnection = {
+    ...connection,
+    call: { ...call, kind: 'video' },
+    meeting: { meetingId: 'meeting', occurrenceId: 'occurrence' },
+    canEnd: true,
+  };
+  render(
+    <CallRoom connection={meetingConnection} name="Planning review" userId="bob" onClose={onClose} endCall={endCall} />,
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Video call' });
+  expect(dialog.classList.contains('connect-meeting-call')).toBe(true);
+  expect(screen.getByText('Waiting for others')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Gallery view' })).toBeTruthy();
+  const controls = screen.getByRole('group', { name: 'In-call controls' });
+  const leave = screen.getByRole('button', { name: 'Leave meeting' });
+  const end = screen.getByRole('button', { name: 'End meeting for everyone' });
+  expect(controls.contains(leave)).toBe(true);
+  expect(controls.contains(end)).toBe(false);
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(leave);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(endCall).not.toHaveBeenCalled();
+});
+
 it.each([404, 409, 410])(
   'closes quietly when the call had already ended (HTTP %i)',
   async (status) => {

@@ -40,12 +40,14 @@ export function CallStage({
   media,
   slots = {},
   direct = false,
+  meeting = false,
 }: {
   /** T029's link state, for the degraded mode. */
   media?: Pick<CallMediaState, 'reconnecting' | 'videoCap'>;
   slots?: CallStageSlots;
   /** In a direct call, float the self preview over the other participant's video. */
   direct?: boolean;
+  meeting?: boolean;
 }) {
   const { layout, people, refs, video, degraded, count, view, dispatch, signals, size, ownQuality } = useCallStage({
     media,
@@ -112,7 +114,12 @@ export function CallStage({
   return (
     <div
       ref={root}
-      className={['connect-call-video', direct && 'connect-call-video-direct', pair && 'connect-call-video-pair'].filter(Boolean).join(' ')}
+      className={[
+        'connect-call-video',
+        direct && 'connect-call-video-direct',
+        pair && 'connect-call-video-pair',
+        meeting && 'connect-call-video-meeting',
+      ].filter(Boolean).join(' ')}
       role="group"
       aria-label="Call video feeds"
       onKeyDown={onKeyDown}
