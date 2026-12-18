@@ -135,6 +135,60 @@ func TestStaffWorkbookRejectsIncompleteEmailWithoutWrites(t *testing.T) {
 	}
 }
 
+func TestStaffWorkbookAssignsIDToCSVInvitationWithoutResending(t *testing.T) {
+	f := newInvitationFixture(t)
+	f.s.opts.PeopleBulkImportEnabled = true
+	base := "/api/companies/" + f.cid
+	const email, employeeID = "csv-staff@example.invalid", "EMP-CSV/2026/01"
+	files := map[string]any{"departmentsCsv": "department_name\nSite\n", "employeesCsv": "email,department_name,title\n" + email + ",Site,Engineer\n"}
+	preview := financeOK(t, f.s, "POST", base+"/people/import/preview", files, f.founder)
+	files["previewKey"], files["retryKey"] = preview["previewKey"], "csv-invite"
+	financeOK(t, f.s, "POST", base+"/people/import/apply", files, f.founder)
+	var before CompanyInvitation
+	if err := f.s.db.First(&before, "company_id=? AND email=?", f.cid, email).Error; err != nil {
+		t.Fatal(err)
+	}
+	workbook := staffWorkbook(t, []string{"ID", "Name", "Email", "Department", "Designation"}, []string{employeeID, "CSV Employee", email, "Site", "Engineer"})
+	files = map[string]any{"staffWorkbook": workbook}
+	// Assigning the employee ID must work even while transactional mail is paused.
+	f.s.opts.Mailer = nil
+	preview = financeOK(t, f.s, "POST", base+"/people/import/preview", files, f.founder)
+	if len(preview["issues"].([]any)) != 0 || preview["employees"].([]any)[0].(map[string]any)["action"] != "assign_invitation_id" {
+		t.Fatal(preview)
+	}
+	files["previewKey"], files["retryKey"] = preview["previewKey"], "attach-csv-id"
+	for i := 0; i < 2; i++ {
+		result := financeOK(t, f.s, "POST", base+"/people/import/apply", files, f.founder)
+		if result["employeeIdsAssigned"] != float64(1) || result["invitationsQueued"] != float64(0) {
+			t.Fatal(result)
+		}
+	}
+	var after CompanyInvitation
+	if err := f.s.db.First(&after, "id=?", before.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if after.EmployeeID != employeeID || after.EmployeeName != "CSV Employee" || after.TokenHash != before.TokenHash || after.Status != "pending" || after.DepartmentID != before.DepartmentID || !after.ExpiresAt.Equal(before.ExpiresAt) {
+		t.Fatal(after)
+	}
+	var count int64
+	if err := f.s.db.Model(&EmailOutbox{}).Where("to_address=?", email).Count(&count).Error; err != nil || count != 1 {
+		t.Fatal("original invitation email was duplicated", count, err)
+	}
+	f.s.opts.Mailer = f.mailer
+	token := f.lastToken(t)
+	status, _, w := req(t, f.s, "POST", "/api/invitations/join", map[string]any{"token": token, "password": strongPassword}, nil)
+	if status != 201 {
+		t.Fatal(status, w.Body.String())
+	}
+	member, found := f.member(t, email)
+	if !found || member.EmployeeID != employeeID || member.DepartmentID != before.DepartmentID {
+		t.Fatal(member, found)
+	}
+	if me(t, f.s, login(t, f.s, employeeID)) != member.UserID {
+		t.Fatal("employee ID did not resolve to invited employee")
+	}
+}
+
 func TestEmployeeIDWorkbookAndLogin(t *testing.T) {
 	f := newInvitationFixture(t)
 	f.s.opts.PeopleBulkImportEnabled = true

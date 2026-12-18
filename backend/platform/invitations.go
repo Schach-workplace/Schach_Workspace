@@ -217,7 +217,13 @@ func (s *Server) listCompanyInvitations(w http.ResponseWriter, r *http.Request) 
 		return e
 	}
 	var rows []CompanyInvitation
-	if e := s.db.WithContext(r.Context()).Where("company_id=?", a.Company.ID).Order("created_at DESC, id").Limit(200).Find(&rows).Error; e != nil {
+	query := s.db.WithContext(r.Context()).Where("company_id=?", a.Company.ID).Order("created_at DESC, id")
+	if r.URL.Query().Get("status") == "pending" {
+		query = query.Where("status=?", "pending")
+	} else {
+		query = query.Limit(200)
+	}
+	if e := query.Find(&rows).Error; e != nil {
 		return e
 	}
 	views, e := s.invitationViews(s.db.WithContext(r.Context()), rows, false)

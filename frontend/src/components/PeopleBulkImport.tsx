@@ -30,7 +30,10 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
   const inviteCount =
     preview?.employees.filter((row) => row.action === 'invite' || row.action === 'replace_invite')
       .length ?? 0;
-  const assignCount = preview?.employees.filter((row) => row.action === 'assign_id').length ?? 0;
+  const assignCount =
+    preview?.employees.filter(
+      (row) => row.action === 'assign_id' || row.action === 'assign_invitation_id',
+    ).length ?? 0;
   const isWorkbook = !!employees?.name.toLowerCase().endsWith('.xlsx');
 
   function clearReview() {
@@ -195,7 +198,8 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
                   Upload a single staff Excel (.xlsx) workbook using ID, Name, Email, Department and
                   Designation. Missing departments are created automatically for new employees, who
                   receive an email invitation and their employee ID after confirmation. Existing
-                  members keep their current membership and receive their employee ID. A valid email
+                  members receive their employee ID. Pending CSV invitations without an employee ID
+                  receive the staff details and keep their existing invitation link. A valid email
                   is required for new employees.
                 </p>
                 {preview && (
@@ -261,6 +265,7 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
                             )}
                             {(row.action === 'invite' ||
                               row.action === 'replace_invite' ||
+                              row.action === 'assign_invitation_id' ||
                               (row.action === 'pending' && row.employeeId)) && (
                               <span>
                                 {workspaceRoleLabels[row.role]} ·{' '}
