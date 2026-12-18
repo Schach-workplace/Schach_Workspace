@@ -70,6 +70,10 @@
   color: var(--call-ink);
 }
 
+.connect-meeting-call .breakout-panel:empty {
+  display: none;
+}
+
 .connect-meeting-call .breakout-panel summary {
   min-height: 44px;
   padding-block: 10px;
