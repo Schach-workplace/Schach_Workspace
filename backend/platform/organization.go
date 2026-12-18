@@ -357,7 +357,10 @@ func (s *Server) addPerson(w http.ResponseWriter, r *http.Request) error {
 		if e := validateMember(tx, a, m); e != nil {
 			return e
 		}
-		if e := employeeIDAvailable(tx, m.EmployeeID, m.ID); e != nil {
+		if e := lockEmployeeIDs(tx, m.EmployeeID); e != nil {
+			return e
+		}
+		if e := employeeIDAvailable(tx, m.EmployeeID, m.ID, ""); e != nil {
 			return e
 		}
 		before := cloneMembers(a.Members)

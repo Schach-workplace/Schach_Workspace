@@ -50,6 +50,7 @@ type peopleImportEmployee struct {
 	PreviousEmployeeID string  `json:"previousEmployeeId,omitempty"`
 	MembershipID       string  `json:"membershipId,omitempty"`
 	MembershipVersion  int64   `json:"membershipVersion,omitempty"`
+	InvitationID       string  `json:"invitationId,omitempty"`
 	Row                int     `json:"row"`
 	Email              string  `json:"email"`
 	Department         string  `json:"department"`
@@ -146,7 +147,7 @@ func (s *Server) planPeopleImport(tx *gorm.DB, a *access, files peopleImportFile
 		if strings.TrimSpace(files.DepartmentsCSV+files.EmployeesCSV) != "" {
 			return plan, invalid("Upload the staff workbook separately from invitation CSVs.")
 		}
-		if err := planEmployeeIDs(tx, a, files.StaffWorkbook, &plan); err != nil {
+		if err := s.planStaffWorkbook(tx, a, files.StaffWorkbook, &plan); err != nil {
 			return plan, err
 		}
 		if len(plan.Issues) == 0 {
@@ -375,10 +376,17 @@ func (s *Server) applyPeopleImport(w http.ResponseWriter, r *http.Request) error
 func (s *Server) commitPeopleImport(tx *gorm.DB, r *http.Request, a *access, plan peopleImportPlan) (BusinessResult, error) {
 	out := BusinessResult{Kind: "people_import", IDs: []string{}, Versions: []int64{}}
 	created, queued, assigned := 0, 0, 0
+	var ids []string
 	for _, e := range plan.Employees {
-		if e.Action == "invite" {
+		if in(e.Action, "invite", "replace_invite") {
 			queued++
 		}
+		if in(e.Action, "invite", "replace_invite", "assign_id") {
+			ids = append(ids, e.EmployeeID)
+		}
+	}
+	if err := lockEmployeeIDs(tx, ids...); err != nil {
+		return out, err
 	}
 	if queued > 0 && !s.peopleImports.take(a.Company.ID) {
 		return out, &apiError{Status: http.StatusTooManyRequests, Code: "people_import_rate_limit", Message: "This company reached its bulk invitation limit. Try again in 15 minutes."}
@@ -405,6 +413,9 @@ func (s *Server) commitPeopleImport(tx *gorm.DB, r *http.Request, a *access, pla
 			}
 			next := member
 			next.EmployeeID = row.EmployeeID
+			if err := employeeIDAvailable(tx, row.EmployeeID, member.ID, ""); err != nil {
+				return out, err
+			}
 			if err := commitMemberPatch(tx, a, member, next, "Employee ID assigned from staff workbook.", "employee_id_updated"); err != nil {
 				return out, err
 			}
@@ -412,15 +423,24 @@ func (s *Server) commitPeopleImport(tx *gorm.DB, r *http.Request, a *access, pla
 			assigned++
 			continue
 		}
-		if row.Action != "invite" {
+		if !in(row.Action, "invite", "replace_invite") {
 			continue
+		}
+		if row.Action == "replace_invite" {
+			res := tx.Model(&CompanyInvitation{}).Where("id=? AND company_id=? AND status=?", row.InvitationID, a.Company.ID, "pending").Updates(map[string]any{"status": "revoked", "responded_at": now})
+			if res.Error != nil {
+				return out, res.Error
+			}
+			if res.RowsAffected != 1 {
+				return out, conflict()
+			}
 		}
 		department := row.DepartmentID
 		if department == "" {
 			department = newDepartmentIDs[strings.ToLower(row.Department)]
 		}
-		member := Membership{Role: row.Role, DepartmentID: department, Title: row.Title, CapacityHours: row.Capacity}
-		invitation, err := s.persistCompanyInvitation(tx, r, a, member, row.Email, now)
+		member := Membership{Role: row.Role, EmployeeID: row.EmployeeID, DepartmentID: department, Title: row.Title, CapacityHours: row.Capacity}
+		invitation, err := s.persistCompanyInvitation(tx, r, a, member, row.Email, row.Name, now)
 		if err != nil {
 			return out, err
 		}

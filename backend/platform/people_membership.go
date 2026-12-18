@@ -61,7 +61,10 @@ func prepareMemberPatch(tx *gorm.DB, a *access, old Membership, patch MemberPatc
 			return m, e
 		}
 		m.EmployeeID = id
-		if e := employeeIDAvailable(tx, id, m.ID); e != nil {
+		if e := lockEmployeeIDs(tx, id); e != nil {
+			return m, e
+		}
+		if e := employeeIDAvailable(tx, id, m.ID, ""); e != nil {
 			return m, e
 		}
 	}

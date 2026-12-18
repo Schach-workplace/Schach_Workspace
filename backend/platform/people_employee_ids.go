@@ -7,8 +7,10 @@ import (
 	"encoding/xml"
 	"io"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -27,7 +29,26 @@ func invalidLoginCredentials() error {
 	return &apiError{401, "invalid_credentials", "Email, employee ID or password is incorrect.", nil}
 }
 
-func employeeIDAvailable(tx *gorm.DB, id, membershipID string) error {
+// Company membership writes already hold the company fence. The ID is a
+// global sign-in alias, so serialize new claims across companies as well.
+func lockEmployeeIDs(tx *gorm.DB, ids ...string) error {
+	if tx.Dialector.Name() != "postgres" {
+		return nil
+	}
+	ordered := append([]string(nil), ids...)
+	sort.Strings(ordered)
+	for i, id := range ordered {
+		if id == "" || (i > 0 && ordered[i-1] == id) {
+			continue
+		}
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "employee-id:"+id).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func employeeIDAvailable(tx *gorm.DB, id, membershipID, invitationID string) error {
 	if id == "" {
 		return nil
 	}
@@ -38,14 +59,19 @@ func employeeIDAvailable(tx *gorm.DB, id, membershipID string) error {
 	if count != 0 {
 		return invalid("This employee ID is already assigned to another membership.")
 	}
+	if err := tx.Model(&CompanyInvitation{}).Where("employee_id=? AND status=? AND id<>?", id, "pending", invitationID).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != 0 {
+		return invalid("This employee ID is reserved by another invitation.")
+	}
 	return nil
 }
 
-// Roster workbooks update existing accounts. The original staff sheet has ID
-// and Name columns, with Email optionally identifying a member explicitly.
+// Roster workbooks support existing accounts and new email invitations.
 type employeeRosterRow struct {
-	Row             int
-	ID, Name, Email string
+	Row                                int
+	ID, Name, Email, Department, Title string
 }
 
 type workbookText struct {
@@ -158,11 +184,17 @@ func readRosterWorkbook(encoded string) ([]employeeRosterRow, error) {
 				if label == "email address" {
 					label = "email"
 				}
-				if !in(label, "id", "name", "email") {
+				if label == "department name" {
+					label = "department"
+				}
+				if label == "designation" || label == "job title" {
+					label = "title"
+				}
+				if !in(label, "id", "name", "email", "department", "title") {
 					continue
 				}
 				if columns[label] != "" {
-					return nil, invalid("The staff workbook contains repeated ID, Name or Email columns.")
+					return nil, invalid("The staff workbook contains repeated employee or department columns.")
 				}
 				columns[label] = column
 			}
@@ -174,7 +206,7 @@ func readRosterWorkbook(encoded string) ([]employeeRosterRow, error) {
 		if len(rows) >= peopleImportMaxRows {
 			return nil, invalid("Use at most 200 staff rows per import.")
 		}
-		rows = append(rows, employeeRosterRow{Row: row.Number, ID: values[columns["id"]], Name: values[columns["name"]], Email: values[columns["email"]]})
+		rows = append(rows, employeeRosterRow{Row: row.Number, ID: values[columns["id"]], Name: values[columns["name"]], Email: values[columns["email"]], Department: values[columns["department"]], Title: values[columns["title"]]})
 	}
 	if len(rows) == 0 {
 		return nil, invalid("The staff workbook contains no employee rows.")
@@ -184,7 +216,7 @@ func readRosterWorkbook(encoded string) ([]employeeRosterRow, error) {
 
 func rosterName(name string) string { return strings.ToLower(strings.Join(strings.Fields(name), " ")) }
 
-func planEmployeeIDs(tx *gorm.DB, a *access, encoded string, plan *peopleImportPlan) error {
+func (s *Server) planStaffWorkbook(tx *gorm.DB, a *access, encoded string, plan *peopleImportPlan) error {
 	rows, err := readRosterWorkbook(encoded)
 	if err != nil {
 		return err
@@ -196,9 +228,27 @@ func planEmployeeIDs(tx *gorm.DB, a *access, encoded string, plan *peopleImportP
 		byName[rosterName(u.Name)] = append(byName[rosterName(u.Name)], member)
 		byEmail[strings.ToLower(u.Email)] = member
 	}
-	seenIDs, seenMembers := map[string]bool{}, map[string]bool{}
+	var departments []Department
+	if err := tx.Where("company_id=?", a.Company.ID).Find(&departments).Error; err != nil {
+		return err
+	}
+	byDepartment := map[string][]Department{}
+	for _, d := range departments {
+		byDepartment[rosterName(d.Name)] = append(byDepartment[rosterName(d.Name)], d)
+	}
+	var invitations []CompanyInvitation
+	if err := tx.Where("company_id=? AND status=?", a.Company.ID, "pending").Find(&invitations).Error; err != nil {
+		return err
+	}
+	byInvitationEmail := map[string]CompanyInvitation{}
+	for _, inv := range invitations {
+		byInvitationEmail[inv.Email] = inv
+	}
+	plannedDepartments := map[string]peopleImportDepartment{}
+	seenIDs, seenMembers, seenEmails := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, row := range rows {
 		id, idErr := normalizeEmployeeID(row.ID)
+		row.Email = strings.ToLower(row.Email)
 		matches := byName[rosterName(row.Name)]
 		if row.Email != "" {
 			matches = nil
@@ -214,8 +264,27 @@ func planEmployeeIDs(tx *gorm.DB, a *access, encoded string, plan *peopleImportP
 			message = "Employee ID is required."
 		case seenIDs[id]:
 			message = "This employee ID is repeated in the workbook."
+		case row.Email != "" && !validRosterEmail(row.Email):
+			message = "Enter a valid email address with a complete domain."
+		case row.Email != "" && seenEmails[row.Email]:
+			message = "This email is repeated in the workbook."
 		case len(matches) == 0:
-			message = "No company member matches this name or email. Invite the employee or correct the workbook."
+			if row.Email == "" {
+				message = "No company member matches this name. Add a valid email to invite this employee."
+			} else if len(byName[rosterName(row.Name)]) > 0 {
+				message = "A company member has this name but a different email. Verify the employee's email before inviting."
+			} else {
+				entry, e := s.planRosterInvitation(tx, a, row, id, byInvitationEmail[row.Email], byDepartment, plannedDepartments)
+				if e != nil {
+					if ae, ok := e.(*apiError); ok {
+						message = ae.Message
+					} else {
+						return e
+					}
+				} else {
+					plan.Employees = append(plan.Employees, entry)
+				}
+			}
 		case len(matches) > 1:
 			message = "Several company members match this name. Add the employee's email to identify the correct account."
 		default:
@@ -229,7 +298,7 @@ func planEmployeeIDs(tx *gorm.DB, a *access, encoded string, plan *peopleImportP
 			case row.Email != "" && row.Name != "" && rosterName(row.Name) != rosterName(u.Name):
 				message = "The supplied name and email refer to different records. Correct the workbook."
 			default:
-				if e := employeeIDAvailable(tx, id, m.ID); e != nil {
+				if e := employeeIDAvailable(tx, id, m.ID, ""); e != nil {
 					if ae, ok := e.(*apiError); ok {
 						message = ae.Message
 					} else {
@@ -246,9 +315,89 @@ func planEmployeeIDs(tx *gorm.DB, a *access, encoded string, plan *peopleImportP
 			seenMembers[m.ID] = true
 		}
 		seenIDs[id] = true
+		if row.Email != "" {
+			seenEmails[row.Email] = true
+		}
 		if message != "" {
 			plan.Issues = append(plan.Issues, peopleImportIssue{"employees", row.Row, message})
 		}
 	}
+	keys := make([]string, 0, len(plannedDepartments))
+	for key := range plannedDepartments {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		plan.Departments = append(plan.Departments, plannedDepartments[key])
+	}
 	return nil
+}
+
+func validRosterEmail(email string) bool {
+	if !validEmail(email) {
+		return false
+	}
+	_, domain, ok := strings.Cut(email, "@")
+	return ok && strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
+}
+
+func (s *Server) planRosterInvitation(tx *gorm.DB, a *access, row employeeRosterRow, id string, pending CompanyInvitation, departments map[string][]Department, planned map[string]peopleImportDepartment) (peopleImportEmployee, error) {
+	e := peopleImportEmployee{Row: row.Row, Name: row.Name, Email: row.Email, EmployeeID: id, Department: row.Department, Title: row.Title, Role: "member", Capacity: 40, Action: "invite"}
+	if !clean(e.Name, 120) {
+		return e, invalid("Enter the new employee's name (up to 120 characters).")
+	}
+	if err := employeeIDAvailable(tx, id, "", pending.ID); err != nil {
+		return e, err
+	}
+	if pending.ID != "" {
+		if !canGrantRole(a.Member, pending.Role) {
+			return e, denied()
+		}
+		e.Role, e.Capacity = pending.Role, pending.CapacityHours
+		e.InvitationID = pending.ID
+		if e.Title == "" {
+			e.Title = pending.Title
+		}
+	}
+	var department peopleImportDepartment
+	key := rosterName(row.Department)
+	if key != "" {
+		if len(departments[key]) > 1 {
+			return e, invalid("Several company departments match this name. Give them distinct names before importing.")
+		}
+		if existing, ok := planned[key]; ok {
+			department = existing
+		} else {
+			department = peopleImportDepartment{Row: row.Row, Name: row.Department, Color: "#F97316"}
+			if len(departments[key]) == 1 {
+				department.ExistingID, department.Name = departments[key][0].ID, departments[key][0].Name
+			}
+			if err := validateDepartmentDetails(Department{Name: department.Name, Color: department.Color}); err != nil {
+				return e, err
+			}
+		}
+		e.DepartmentID, e.Department = department.ExistingID, department.Name
+	} else if pending.ID != "" {
+		e.DepartmentID = pending.DepartmentID
+	}
+	if !canGrantRole(a.Member, e.Role) {
+		return e, denied()
+	}
+	if err := validateMember(tx, a, Membership{Role: e.Role, DepartmentID: e.DepartmentID, Title: e.Title, CapacityHours: e.Capacity}); err != nil {
+		return e, err
+	}
+	if pending.ID != "" {
+		if pending.EmployeeID == id && pending.EmployeeName == e.Name && pending.DepartmentID == e.DepartmentID && !(key != "" && department.ExistingID == "") && pending.Title == e.Title && pending.effectiveStatus(time.Now().UTC()) == "pending" {
+			e.Action = "pending"
+		} else {
+			e.Action = "replace_invite"
+		}
+	}
+	if e.Action != "pending" && s.opts.Mailer == nil {
+		return e, invalid("Email delivery is unavailable. Configure SMTP before inviting employees.")
+	}
+	if key != "" {
+		planned[key] = department
+	}
+	return e, nil
 }

@@ -9,6 +9,7 @@ export type PeopleImportFile = keyof typeof peopleImportTemplates;
 
 export const peopleImportEmployeeActions = {
   invite: "Queue invitation",
+  replace_invite: "Replace and resend invitation",
   member: "Already in Workspace",
   rejoin: "Rejoin from People",
   pending: "Already invited",

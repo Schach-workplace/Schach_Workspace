@@ -11,6 +11,15 @@ import (
 
 func employeeWorkbook(t *testing.T, rows ...[2]string) string {
 	t.Helper()
+	data := [][]string{{"ID", "Name"}}
+	for _, row := range rows {
+		data = append(data, row[:])
+	}
+	return staffWorkbook(t, data...)
+}
+
+func staffWorkbook(t *testing.T, rows ...[]string) string {
+	t.Helper()
 	var data bytes.Buffer
 	book := zip.NewWriter(&data)
 	sheet, err := book.Create("xl/worksheets/sheet1.xml")
@@ -18,7 +27,7 @@ func employeeWorkbook(t *testing.T, rows ...[2]string) string {
 		t.Fatal(err)
 	}
 	fmt.Fprint(sheet, `<worksheet><sheetData>`)
-	for i, row := range append([][2]string{{"ID", "Name"}}, rows...) {
+	for i, row := range rows {
 		fmt.Fprintf(sheet, `<row r="%d">`, i+1)
 		for j, value := range row {
 			fmt.Fprintf(sheet, `<c r="%c%d" t="inlineStr"><is><t>`, 'C'+j, i+1)
@@ -34,6 +43,96 @@ func employeeWorkbook(t *testing.T, rows ...[2]string) string {
 		t.Fatal(err)
 	}
 	return base64.StdEncoding.EncodeToString(data.Bytes())
+}
+
+func TestStaffWorkbookInvitesNewEmployeeWithDepartmentAndID(t *testing.T) {
+	f := newInvitationFixture(t)
+	f.s.opts.PeopleBulkImportEnabled = true
+	base := "/api/companies/" + f.cid
+	const id, email = "EMP-A/2026/1234", "new-staff@example.invalid"
+	workbook := staffWorkbook(t, []string{"ID", "Name", "Department", "Designation", "Email"}, []string{id, "New Staff", "Field Services", "Site Engineer", email})
+	files := map[string]any{"staffWorkbook": workbook}
+	preview := financeOK(t, f.s, "POST", base+"/people/import/preview", files, f.founder)
+	if len(preview["issues"].([]any)) != 0 || len(preview["departments"].([]any)) != 1 || preview["employees"].([]any)[0].(map[string]any)["action"] != "invite" {
+		t.Fatal(preview)
+	}
+	var count int64
+	f.s.db.Model(&Department{}).Where("company_id=? AND name=?", f.cid, "Field Services").Count(&count)
+	if count != 0 {
+		t.Fatal("preview created department")
+	}
+	files["previewKey"], files["retryKey"] = preview["previewKey"], "staff-invite-retry"
+	for i := 0; i < 2; i++ {
+		result := financeOK(t, f.s, "POST", base+"/people/import/apply", files, f.founder)
+		if result["departmentsCreated"] != float64(1) || result["invitationsQueued"] != float64(1) {
+			t.Fatal(result)
+		}
+	}
+	var department Department
+	if err := f.s.db.First(&department, "company_id=? AND name=?", f.cid, "Field Services").Error; err != nil {
+		t.Fatal(err)
+	}
+	var inv CompanyInvitation
+	if err := f.s.db.First(&inv, "company_id=? AND email=? AND status=?", f.cid, email, "pending").Error; err != nil {
+		t.Fatal(err)
+	}
+	if inv.EmployeeID != id || inv.EmployeeName != "New Staff" || inv.DepartmentID != department.ID || inv.Title != "Site Engineer" || inv.Role != "member" {
+		t.Fatal(inv)
+	}
+	if _, found := f.member(t, email); found {
+		t.Fatal("invitation created membership before acceptance")
+	}
+	duplicate := financeOK(t, f.s, "POST", base+"/people/import/preview", map[string]any{"staffWorkbook": workbook}, f.founder)
+	if duplicate["employees"].([]any)[0].(map[string]any)["action"] != "pending" {
+		t.Fatal(duplicate)
+	}
+	other := addPerson(t, f.s, f.founder, f.cid, "other-reservation@example.invalid", "viewer")
+	if status, _, _ := req(t, f.s, "PATCH", base+"/people/"+other, map[string]any{"employeeId": id}, f.founder); status != 422 {
+		t.Fatal("reserved ID was not rejected", status)
+	}
+	// Mail is captured by the test fixture, so the complete email-link journey
+	// runs without sending a real invitation to any address.
+	token := f.lastToken(t)
+	if len(f.mailer.sent) != 1 {
+		t.Fatal("retry duplicated email", len(f.mailer.sent))
+	}
+	status, _, w := req(t, f.s, "POST", "/api/invitations/join", map[string]any{"token": token, "password": strongPassword}, nil)
+	if status != 201 {
+		t.Fatal(status, w.Body.String())
+	}
+	member, found := f.member(t, email)
+	if !found || member.EmployeeID != id || member.DepartmentID != department.ID || member.Title != inv.Title {
+		t.Fatal(member, found)
+	}
+	for _, identifier := range []string{email, id} {
+		c := login(t, f.s, identifier)
+		_, session, _ := req(t, f.s, "GET", "/api/auth/session", nil, c)
+		user := session["user"].(map[string]any)
+		if user["id"] != member.UserID || user["name"] != "New Staff" {
+			t.Fatal(user)
+		}
+	}
+	preview = financeOK(t, f.s, "POST", base+"/people/import/preview", map[string]any{"staffWorkbook": workbook}, f.founder)
+	if preview["employees"].([]any)[0].(map[string]any)["action"] != "member" {
+		t.Fatal(preview)
+	}
+}
+
+func TestStaffWorkbookRejectsIncompleteEmailWithoutWrites(t *testing.T) {
+	f := newInvitationFixture(t)
+	f.s.opts.PeopleBulkImportEnabled = true
+	base := "/api/companies/" + f.cid
+	workbook := staffWorkbook(t, []string{"ID", "Name", "Email", "Department"}, []string{"EMP-1", "Valid Name", "valid@example.invalid", "Site"}, []string{"EMP-2", "Invalid Name", "missing@exampleinvalid", "Site"})
+	preview := financeOK(t, f.s, "POST", base+"/people/import/preview", map[string]any{"staffWorkbook": workbook}, f.founder)
+	issues := preview["issues"].([]any)
+	if len(issues) != 1 || issues[0].(map[string]any)["row"] != float64(3) || preview["previewKey"] != nil {
+		t.Fatal(preview)
+	}
+	var count int64
+	f.s.db.Model(&CompanyInvitation{}).Where("company_id=?", f.cid).Count(&count)
+	if count != 0 {
+		t.Fatal("preview wrote invitations")
+	}
 }
 
 func TestEmployeeIDWorkbookAndLogin(t *testing.T) {

@@ -21,6 +21,8 @@ type CompanyInvitation struct {
 	ID            string     `json:"id" gorm:"primaryKey;size:80"`
 	CompanyID     string     `json:"-" gorm:"not null;index"`
 	Email         string     `json:"email" gorm:"not null;index"`
+	EmployeeID    string     `json:"employeeId,omitempty" gorm:"size:64;not null;default:'';uniqueIndex:invitation_employee_id,where:employee_id <> '' AND status = 'pending'"`
+	EmployeeName  string     `json:"employeeName,omitempty" gorm:"size:120;not null;default:''"`
 	Role          string     `json:"role" gorm:"not null"`
 	DepartmentID  string     `json:"departmentId" gorm:"not null;default:''"`
 	Title         string     `json:"title" gorm:"not null;default:''"`
@@ -109,20 +111,33 @@ func (s *Server) queueInvitationEmail(tx *gorm.DB, r *http.Request, inv CompanyI
 		who = "Your company"
 	}
 	body := "Hello,\n\n" + who + " invited you to join " + company.Name + " on Schach Workspace as " + roleLabel(inv.Role) + ".\n\nOpen this link to accept or decline:\n\n" + link + "\n\nIf you already have a Schach Workspace account, sign in with this email address to accept. Otherwise the link lets you create your account.\n\nThe invitation expires on " + inv.ExpiresAt.UTC().Format("2 January 2006") + ". If you did not expect it, you can ignore this email.\n"
+	if inv.EmployeeID != "" {
+		body += "\nYour employee ID is " + inv.EmployeeID + ". After accepting, you can sign in using this ID or your email.\n"
+	}
 	return s.enqueueEmail(tx, EmailMessage{To: inv.Email, Subject: "You're invited to join " + company.Name + " on Schach Workspace", Body: body}, invitationTTL)
 }
 
-func (s *Server) persistCompanyInvitation(tx *gorm.DB, r *http.Request, a *access, member Membership, email string, now time.Time) (CompanyInvitation, error) {
+func (s *Server) persistCompanyInvitation(tx *gorm.DB, r *http.Request, a *access, member Membership, email, employeeName string, now time.Time) (CompanyInvitation, error) {
 	token, hash, e := newInvitationToken()
 	if e != nil {
 		return CompanyInvitation{}, e
 	}
 	inv := CompanyInvitation{
 		ID: newID("inv"), CompanyID: a.Company.ID, Email: email,
+		EmployeeID: member.EmployeeID, EmployeeName: employeeName,
 		Role: member.Role, DepartmentID: member.DepartmentID, Title: member.Title, CapacityHours: member.CapacityHours,
 		InvitedBy: a.User.ID, TokenHash: hash, Status: "pending", CreatedAt: now, ExpiresAt: now.Add(invitationTTL),
 	}
+	if e = lockEmployeeIDs(tx, inv.EmployeeID); e != nil {
+		return inv, e
+	}
+	if e = employeeIDAvailable(tx, inv.EmployeeID, "", ""); e != nil {
+		return inv, e
+	}
 	if e = tx.Create(&inv).Error; e != nil {
+		if inv.EmployeeID != "" && isUniqueViolation(e) {
+			return inv, conflict()
+		}
 		return inv, e
 	}
 	if e = s.queueInvitationEmail(tx, r, inv, a.Company, a.User, token); e != nil {
@@ -134,6 +149,8 @@ func (s *Server) persistCompanyInvitation(tx *gorm.DB, r *http.Request, a *acces
 type invitationView struct {
 	ID            string     `json:"id"`
 	Email         string     `json:"email"`
+	EmployeeID    string     `json:"employeeId,omitempty"`
+	EmployeeName  string     `json:"employeeName,omitempty"`
 	Role          string     `json:"role"`
 	DepartmentID  string     `json:"departmentId"`
 	Title         string     `json:"title"`
@@ -172,7 +189,7 @@ func (s *Server) invitationViews(db *gorm.DB, rows []CompanyInvitation, withComp
 	now := time.Now().UTC()
 	out := make([]invitationView, 0, len(rows))
 	for _, i := range rows {
-		v := invitationView{ID: i.ID, Email: i.Email, Role: i.Role, DepartmentID: i.DepartmentID, Title: i.Title, CapacityHours: i.CapacityHours, InvitedByName: names[i.InvitedBy], Status: i.effectiveStatus(now), CreatedAt: i.CreatedAt, ExpiresAt: i.ExpiresAt, RespondedAt: i.RespondedAt}
+		v := invitationView{ID: i.ID, Email: i.Email, EmployeeID: i.EmployeeID, EmployeeName: i.EmployeeName, Role: i.Role, DepartmentID: i.DepartmentID, Title: i.Title, CapacityHours: i.CapacityHours, InvitedByName: names[i.InvitedBy], Status: i.effectiveStatus(now), CreatedAt: i.CreatedAt, ExpiresAt: i.ExpiresAt, RespondedAt: i.RespondedAt}
 		if withCompany {
 			v.CompanyID, v.CompanyName = i.CompanyID, companies[i.CompanyID]
 		}
@@ -259,12 +276,24 @@ func (s *Server) createCompanyInvitation(w http.ResponseWriter, r *http.Request)
 			return e
 		}
 		now := time.Now().UTC()
+		// Preserve any employee ID reserved by the staff workbook when replacing
+		// an invitation for the same email through the regular invitation form.
+		var previous CompanyInvitation
+		if e := tx.Where("company_id=? AND email=? AND status=?", a.Company.ID, email, "pending").Order("created_at DESC, id").First(&previous).Error; e != nil && e != gorm.ErrRecordNotFound {
+			return e
+		}
+		if previous.EmployeeID != "" {
+			member.EmployeeID = previous.EmployeeID
+			if e := lockEmployeeIDs(tx, member.EmployeeID); e != nil {
+				return e
+			}
+		}
 		// Re-inviting replaces any earlier pending invitation for this email.
 		if e := tx.Model(&CompanyInvitation{}).Where("company_id=? AND email=? AND status=?", a.Company.ID, email, "pending").Updates(map[string]any{"status": "revoked", "responded_at": now}).Error; e != nil {
 			return e
 		}
 		var e error
-		inv, e = s.persistCompanyInvitation(tx, r, a, member, email, now)
+		inv, e = s.persistCompanyInvitation(tx, r, a, member, email, previous.EmployeeName, now)
 		return e
 	})
 	if e != nil {
@@ -514,6 +543,9 @@ func (s *Server) acceptInvitation(ctx context.Context, invitationID, inviteeID, 
 			return e
 		}
 		if newUser != nil {
+			if inv.EmployeeName != "" {
+				newUser.Name = inv.EmployeeName
+			}
 			res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(newUser)
 			if res.Error != nil {
 				return res.Error
@@ -527,7 +559,13 @@ func (s *Server) acceptInvitation(ctx context.Context, invitationID, inviteeID, 
 		if invitee.Suspended {
 			return invalid("A suspended account cannot join a company.")
 		}
-		m := Membership{ID: newID("mem"), CompanyID: inv.CompanyID, UserID: inviteeID, Version: 1, AccessEpoch: 1, Role: inv.Role, DepartmentID: inv.DepartmentID, Title: inv.Title, CapacityHours: inv.CapacityHours, Active: true}
+		m := Membership{ID: newID("mem"), CompanyID: inv.CompanyID, UserID: inviteeID, Version: 1, AccessEpoch: 1, Role: inv.Role, EmployeeID: inv.EmployeeID, DepartmentID: inv.DepartmentID, Title: inv.Title, CapacityHours: inv.CapacityHours, Active: true}
+		if e := lockEmployeeIDs(tx, m.EmployeeID); e != nil {
+			return e
+		}
+		if e := employeeIDAvailable(tx, m.EmployeeID, m.ID, inv.ID); e != nil {
+			return e
+		}
 		if e := validateMember(tx, a, m); e != nil {
 			return e
 		}
@@ -603,16 +641,19 @@ func (s *Server) joinFromInvitationLink(w http.ResponseWriter, r *http.Request) 
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	name := strings.TrimSpace(input.Name)
-	if !clean(name, 120) {
-		return invalid("Enter your name (up to 120 characters).")
-	}
 	if e := validatePassword(input.Password); e != nil {
 		return e
 	}
 	inv, e := s.invitationByToken(r, input.Token)
 	if e != nil {
 		return e
+	}
+	name := strings.TrimSpace(input.Name)
+	if inv.EmployeeName != "" {
+		name = inv.EmployeeName
+	}
+	if !clean(name, 120) {
+		return invalid("Enter your name (up to 120 characters).")
 	}
 	hash, e := passwordHash(input.Password)
 	if e != nil {

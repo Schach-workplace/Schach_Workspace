@@ -27,7 +27,9 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
   const busy = reading || action.busy;
   const preview = review?.preview;
   const createCount = preview?.departments.filter((row) => !row.existingId).length ?? 0;
-  const inviteCount = preview?.employees.filter((row) => row.action === 'invite').length ?? 0;
+  const inviteCount =
+    preview?.employees.filter((row) => row.action === 'invite' || row.action === 'replace_invite')
+      .length ?? 0;
   const assignCount = preview?.employees.filter((row) => row.action === 'assign_id').length ?? 0;
   const isWorkbook = !!employees?.name.toLowerCase().endsWith('.xlsx');
 
@@ -66,7 +68,9 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
     } catch (e) {
       setError(
         e instanceof TypeError
-          ? 'Save the files as UTF-8 CSV and try again.'
+          ? isWorkbook
+            ? 'Upload a readable Excel (.xlsx) staff workbook.'
+            : 'Save the files as UTF-8 CSV and try again.'
           : (e as Error).message,
       );
     } finally {
@@ -103,7 +107,7 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
       open
       wide
       title="Bulk import"
-      description="Upload departments, employees, or both. Review the changes before confirming."
+      description="Upload a staff workbook or CSV files. Review departments, employees and invitations before confirming."
       onClose={() => {
         if (!action.busy) onClose();
       }}
@@ -188,9 +192,11 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
                   weekly capacity uses 40 hours. Employees join after accepting an email invitation.
                 </p>
                 <p className="muted">
-                  For employee IDs, upload the staff Excel (.xlsx) workbook with ID and Name
-                  columns. Existing members are matched by name or an optional Email column. Review
-                  the matches before saving. Correct any unmatched or duplicate rows.
+                  Upload a single staff Excel (.xlsx) workbook using ID, Name, Email, Department and
+                  Designation. Missing departments are created automatically for new employees, who
+                  receive an email invitation and their employee ID after confirmation. Existing
+                  members keep their current membership and receive their employee ID. A valid email
+                  is required for new employees.
                 </p>
                 {preview && (
                   <section
@@ -253,7 +259,9 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
                                 {row.employeeId}
                               </span>
                             )}
-                            {row.action === 'invite' && (
+                            {(row.action === 'invite' ||
+                              row.action === 'replace_invite' ||
+                              (row.action === 'pending' && row.employeeId)) && (
                               <span>
                                 {workspaceRoleLabels[row.role]} ·{' '}
                                 {row.department || 'No department'} · {row.capacity} hours/week
