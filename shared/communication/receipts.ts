@@ -27,8 +27,8 @@ export interface ReceiptsView {
   reason?: string;
   members: SeenByMember[];
   /**
-   * Other participants not listed because they do not share receipts. When
-   * absent (unknown), "everyone" is never claimed.
+   * Older servers can omit participants with legacy receipt preferences.
+   * When the count is absent, "everyone" is never claimed.
    */
   hidden?: number;
 }

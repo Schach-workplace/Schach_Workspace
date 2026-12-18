@@ -16,6 +16,8 @@ import {
 } from './components/DialogHistory';
 const Connect = lazy(() => import('./communication/Connect'));
 import IncomingCallHost from './communication/IncomingCallHost';
+import { useNotificationCenter } from './communication/notifications';
+import { badgeText } from '../../shared/communication/notifications';
 import { lazy, useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import * as Dialog from '@/components/ui/dialog';
@@ -556,6 +558,14 @@ function WorkspaceApp() {
     if (session) rememberSignInEmail('');
   }, [session]);
   const [view, setView] = useState<View>(hashView);
+  const connectNotifications = useNotificationCenter(
+    store.companyId,
+    session?.user.id ?? '',
+    store.mode === 'api' && !!session && data?.company.id === store.companyId,
+    view !== 'connect',
+    data?.me.memberAccessEpoch,
+  );
+  const connectUnread = connectNotifications.summary?.badge ?? 0;
   const [filters, setFilters] = useState<TaskFilters>(emptyFilters);
   const [taskId, setTaskId] = useState('');
   useEffect(() => {
@@ -822,9 +832,11 @@ function WorkspaceApp() {
                   className={cx('nav-item', view === n.id && 'active')}
                   onClick={() => navigate(n.id)}
                   aria-current={view === n.id ? 'page' : undefined}
+                  aria-label={n.id === 'connect' && connectUnread > 0 ? `Connect, ${connectUnread} unread notifications` : undefined}
                 >
                   <n.icon size={18} />
                   <span>{n.label}</span>
+                  {n.id === 'connect' && connectUnread > 0 && <b className="nav-badge nav-connect-badge" aria-hidden="true">{badgeText(connectUnread)}</b>}
                   {n.id === 'inbox' && unread > 0 && <b className="nav-badge">{unread}</b>}
                   {n.id === 'my-work' &&
                     data.tasks.filter(
@@ -1159,6 +1171,7 @@ function WorkspaceApp() {
               }
             >
               <Connect
+                notificationState={connectNotifications}
                 onTask={openTask}
                 onProject={(id) => {
                   navigate('projects');
@@ -1198,10 +1211,12 @@ function WorkspaceApp() {
               className={view === destination ? 'active' : ''}
               aria-current={view === destination ? 'page' : undefined}
               aria-expanded={id === 'more' ? mobileNav : undefined}
+              aria-label={id === 'connect' && connectUnread > 0 ? `Connect, ${connectUnread} unread notifications` : undefined}
               onClick={() => (destination === 'more' ? setMobileNav(true) : navigate(destination))}
             >
               <Icon size={20} />
               <span>{label}</span>
+              {id === 'connect' && connectUnread > 0 && <b className="nav-badge mobile-connect-badge" aria-hidden="true">{badgeText(connectUnread)}</b>}
             </Button>
           );
         })}

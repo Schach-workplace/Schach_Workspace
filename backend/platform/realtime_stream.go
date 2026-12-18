@@ -93,7 +93,7 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	var accessEpoch, moderationRevision int64
-	shareLastSeen, capability := false, requestClientCapability(r)
+	capability := requestClientCapability(r)
 	if e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		var m Membership
 		if e := tx.Where("company_id = ? AND user_id = ? AND active = ?", a.CompanyID, a.UserID, true).First(&m).Error; e != nil {
@@ -109,12 +109,6 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 		if !s.releaseOn(tx, a.CompanyID, capability).Enabled {
 			return &apiError{404, "not_found", "Realtime v2 is not available; use the conversation stream.", nil}
 		}
-		// T025.04: whether this person shares last seen (no row: not shared).
-		var setting CommunicationPresenceSetting
-		if e := tx.Where("company_id = ? AND user_id = ?", a.CompanyID, a.UserID).Limit(1).Find(&setting).Error; e != nil {
-			return e
-		}
-		shareLastSeen = setting.ShareLastSeen
 		// T039: a new socket starts at the user's current moderation notice
 		// revision, so it is never replayed actions from before it connected
 		// (its client reads the moderation state over HTTP).
@@ -135,7 +129,7 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 	ws.SetReadLimit(64 << 10)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := &gatewayConn{companyID: r.PathValue("cid"), userID: u.ID, sessionHash: hash, accessEpoch: accessEpoch, capability: capability, request: r, ws: ws, ctx: ctx, cancel: cancel, subs: map[string]*gatewaySub{}, notify: make(chan struct{}, 1), done: make(chan struct{}), shareLastSeen: shareLastSeen, moderationRevision: moderationRevision}
+	c := &gatewayConn{companyID: r.PathValue("cid"), userID: u.ID, sessionHash: hash, accessEpoch: accessEpoch, capability: capability, request: r, ws: ws, ctx: ctx, cancel: cancel, subs: map[string]*gatewaySub{}, notify: make(chan struct{}, 1), done: make(chan struct{}), moderationRevision: moderationRevision}
 	c.lastSeen.Store(time.Now().UnixNano())
 	if hook := g.beforeRegister.Load(); hook != nil && *hook != nil {
 		(*hook)()
@@ -158,7 +152,7 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 	ended := s.observeReleaseSocket(c)
 	defer ended()
 	g.enqueue(c, gatewayFrame{data: g.helloFrame()})
-	// T025: a new live device; last seen is stored only for people who share it.
+	// T025: record the new device's actual observed connection time.
 	g.presenceConnected(c)
 	s.recordLastSeen(c, time.Now())
 	g.readLoop(c)

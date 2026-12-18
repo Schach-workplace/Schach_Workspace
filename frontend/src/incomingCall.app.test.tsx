@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // T008.01: the browser incoming-call prompt is mounted by the workspace shell,
 // so it rings while the user is on a non-Connect route.
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import fixture from './data/sample.json';
 import type { WorkspaceData } from './types';
@@ -21,6 +21,7 @@ it('rings over the Tasks view without opening Connect', async () => {
   const data = structuredClone(fixture.workspaces[0]) as WorkspaceData;
   const founder = fixture.sessions.find((session) => session.user.id === 'u-founder')!;
   const paths: string[] = [];
+  let connectUnread = 3;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string | URL | Request) => {
@@ -30,6 +31,8 @@ it('rings over the Tasks view without opening Connect', async () => {
         new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
       if (url.endsWith('/auth/session')) return reply(founder);
       if (url.endsWith(`/companies/${data.company.id}/bootstrap`)) return reply(data);
+      if (url.endsWith(`/companies/${data.company.id}/communication/notifications/summary`))
+        return reply({ badge: connectUnread, mentions: 0, total: connectUnread });
       if (url.endsWith(`/companies/${data.company.id}/calls/incoming`))
         return reply({
           calls: [
@@ -66,6 +69,11 @@ it('rings over the Tasks view without opening Connect', async () => {
     { timeout: 15000 },
   );
   expect(dialog.textContent).toContain('Alice Example');
+  const sidebar = within(screen.getByRole('navigation', { name: 'Main navigation', hidden: true }));
+  expect(await sidebar.findByRole('button', { name: 'Connect, 3 unread notifications', hidden: true })).toBeTruthy();
+  connectUnread = 0;
+  act(() => window.dispatchEvent(new Event('schach-notifications-changed')));
+  await waitFor(() => expect(sidebar.queryByRole('button', { name: 'Connect, 3 unread notifications', hidden: true })).toBeNull());
   expect(paths.some((path) => /\/conversations\/[^/]+\/stream/.test(path))).toBe(false);
   await waitFor(() =>
     expect(screen.getByRole('textbox', { name: 'Search tasks', hidden: true })).toBeTruthy(),

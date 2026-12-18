@@ -51,10 +51,8 @@ import (
 // the socket and discards queued frames. A roster request above the rate
 // limit is not lost: the latest one is applied when a token frees up.
 //
-// Last seen (T025.04) is opt-in and reciprocal, like receipts: it is stored
-// (in the database, in memory and on the broker) only for people who share
-// it, and shown only to watchers who share their own, only while the person
-// is offline, at minute precision. Opting in or out drops earlier values.
+// Last seen is stored for every connected member and shown to authorized
+// watchers only while that person is offline, at minute precision.
 //
 // Bounded work: presence frames to one socket are coalesced to one per
 // PresenceInterval; client presence and roster frames are rate-limited per
@@ -119,13 +117,12 @@ type presenceState struct {
 	// status is the aggregate last announced to watchers.
 	status string
 	// lastSeen is when a device of the user last disconnected (in memory
-	// only; it is shown only under the opt-in rules).
+	// only; it is shown only to authorized watchers).
 	lastSeen time.Time
 }
 
 // rosterEntry is one visible person on a connection's roster.
 type rosterEntry struct {
-	shares   bool
 	lastSeen time.Time
 	// blocked: a block in either direction. The person stays on the roster
 	// but is always reported offline without last seen and is not watched.
@@ -296,7 +293,7 @@ func (g *realtimeGateway) presenceFrameLocked(c *gatewayConn, users []string, no
 			status = presenceUnknown
 		}
 		item := map[string]any{"userId": user, "status": status}
-		if status == presenceOffline && !entry.blocked && c.shareLastSeen && entry.shares {
+		if status == presenceOffline && !entry.blocked {
 			seen := entry.lastSeen
 			if state := g.presence[key]; state != nil && state.lastSeen.After(seen) {
 				seen = state.lastSeen
@@ -377,10 +374,7 @@ func (g *realtimeGateway) presenceDisconnectedLocked(c *gatewayConn, now time.Ti
 	key := userKey{c.companyID, c.userID}
 	device := connDevice(c)
 	state := g.presenceStateLocked(key)
-	if c.shareLastSeen {
-		// Kept in memory only for people who share it.
-		state.lastSeen = now
-	}
+	state.lastSeen = now
 	grace := !c.revoked
 	if grace {
 		state.held[localDeviceID(c)] = presenceHeld{device: device, expires: now.Add(g.cfg.PresenceGrace)}
@@ -460,13 +454,12 @@ func (g *realtimeGateway) applyDeferredRoster(c *gatewayConn) {
 // Callers hold c.rosterMu (roster changes are applied in order).
 func (g *realtimeGateway) applyRosterLocked(c *gatewayConn, users []string) bool {
 	var visible map[string]rosterEntry
-	var shares bool
 	e := g.readSnapshot(c.ctx, func(tx *gorm.DB) error {
 		result, e := loadPresenceVisibility(tx, c.companyID, map[string][]string{c.userID: users})
 		if e != nil {
 			return e
 		}
-		visible, shares = result.visible[c.userID], result.shares[c.userID]
+		visible = result.visible[c.userID]
 		return nil
 	})
 	if e != nil {
@@ -485,7 +478,7 @@ func (g *realtimeGateway) applyRosterLocked(c *gatewayConn, users []string) bool
 	for user := range c.roster {
 		g.unwatchLocked(c, user)
 	}
-	c.roster, c.shareLastSeen, c.rosterRequested = visible, shares, users
+	c.roster, c.rosterRequested = visible, users
 	for user, entry := range visible {
 		if !entry.blocked {
 			g.watchLocked(c, user)
@@ -515,10 +508,9 @@ func rosterUsers(roster map[string]rosterEntry) map[string]bool {
 }
 
 // presenceVisibility is, per watcher, the requested people the watcher may
-// see, and whether each watcher shares their own last seen.
+// see.
 type presenceVisibility struct {
 	visible map[string]map[string]rosterEntry
-	shares  map[string]bool
 }
 
 // loadPresenceVisibility applies T002 to presence: same company and active
@@ -526,7 +518,7 @@ type presenceVisibility struct {
 // memberships, blocks and last-seen settings in one snapshot, with a bounded
 // number of queries.
 func loadPresenceVisibility(tx *gorm.DB, company string, rosters map[string][]string) (presenceVisibility, error) {
-	out := presenceVisibility{visible: map[string]map[string]rosterEntry{}, shares: map[string]bool{}}
+	out := presenceVisibility{visible: map[string]map[string]rosterEntry{}}
 	all := map[string]bool{}
 	for watcher, users := range rosters {
 		all[watcher] = true
@@ -569,7 +561,6 @@ func loadPresenceVisibility(tx *gorm.DB, company string, rosters map[string][]st
 		}
 	}
 	for watcher, users := range rosters {
-		out.shares[watcher] = settings[watcher].ShareLastSeen
 		visible := map[string]rosterEntry{}
 		if active[watcher] {
 			for _, user := range users {
@@ -581,11 +572,8 @@ func loadPresenceVisibility(tx *gorm.DB, company string, rosters map[string][]st
 					continue
 				}
 				entry := rosterEntry{}
-				if s, ok := settings[user]; ok && s.ShareLastSeen {
-					entry.shares = true
-					if s.LastSeenAt != nil {
-						entry.lastSeen, _ = time.Parse(time.RFC3339Nano, *s.LastSeenAt)
-					}
+				if s, ok := settings[user]; ok && s.LastSeenAt != nil {
+					entry.lastSeen, _ = time.Parse(time.RFC3339Nano, *s.LastSeenAt)
 				}
 				visible[user] = entry
 			}
@@ -598,7 +586,7 @@ func loadPresenceVisibility(tx *gorm.DB, company string, rosters map[string][]st
 // revalidatePresence re-applies visibility to every requested roster (part of
 // the revalidation pass). People who are no longer visible are sent as
 // "unknown"; people who became visible again (unblock, reactivation), a new
-// block and changed last-seen sharing are re-sent.
+// block and updated last-seen timestamps are re-sent.
 func (g *realtimeGateway) revalidatePresence(ctx context.Context) {
 	g.mu.Lock()
 	byCompany := map[string][]*gatewayConn{}
@@ -635,7 +623,6 @@ func (g *realtimeGateway) revalidatePresence(ctx context.Context) {
 				continue
 			}
 			visible := result.visible[c.userID]
-			shares := result.shares[c.userID]
 			changed := []string{}
 			for _, user := range c.rosterRequested {
 				old, had := c.roster[user]
@@ -648,10 +635,10 @@ func (g *realtimeGateway) revalidatePresence(ctx context.Context) {
 					g.unwatchLocked(c, user)
 					changed = append(changed, user)
 					continue
-				case !had || entry.blocked != old.blocked || entry.shares != old.shares || shares != c.shareLastSeen || entry.lastSeen.After(old.lastSeen):
+				case !had || entry.blocked != old.blocked || entry.lastSeen.After(old.lastSeen):
 					changed = append(changed, user)
 				}
-				if had && old.lastSeen.After(entry.lastSeen) && entry.shares {
+				if had && old.lastSeen.After(entry.lastSeen) && !entry.blocked {
 					entry.lastSeen = old.lastSeen
 				}
 				c.roster[user] = entry
@@ -661,7 +648,6 @@ func (g *realtimeGateway) revalidatePresence(ctx context.Context) {
 					g.watchLocked(c, user)
 				}
 			}
-			c.shareLastSeen = shares
 			for _, user := range changed {
 				if q, ok := g.markPresencePendingLocked(c, user, now); ok {
 					out = append(out, q)
@@ -671,38 +657,6 @@ func (g *realtimeGateway) revalidatePresence(ctx context.Context) {
 		g.mu.Unlock()
 		g.enqueuePresence(out...)
 	}
-}
-
-// presencePreferenceChanged applies a user's new last-seen choice on this
-// replica at once (the broker carries it to the others). Either way, a time
-// kept from before the change is dropped: after an opt-out nothing is kept,
-// after an opt-in only times from then on count.
-func (g *realtimeGateway) presencePreferenceChanged(company, user string, shares bool, now time.Time) {
-	out := []presenceQueued{}
-	key := userKey{company, user}
-	g.mu.Lock()
-	if state := g.presence[key]; state != nil {
-		state.lastSeen = time.Time{}
-	}
-	for _, c := range g.users[key] {
-		c.shareLastSeen = shares
-		for watched := range c.roster {
-			if q, ok := g.markPresencePendingLocked(c, watched, now); ok {
-				out = append(out, q)
-			}
-		}
-	}
-	for _, c := range g.watchers[key] {
-		if entry, ok := c.roster[user]; ok && !entry.blocked {
-			entry.shares, entry.lastSeen = shares, time.Time{}
-			c.roster[user] = entry
-			if q, ok := g.markPresencePendingLocked(c, user, now); ok {
-				out = append(out, q)
-			}
-		}
-	}
-	g.mu.Unlock()
-	g.enqueuePresence(out...)
 }
 
 // remoteKnownLocked: other replicas' devices are known, because there is no
@@ -821,8 +775,8 @@ func heartbeatRecord(company, user, device string, d presenceDevice, ttl time.Du
 
 // publishDevice tells other replicas about one local device change (connect,
 // report or disconnect) and how long to hold it: the device TTL, the grace
-// window after a close, or 0 after a revocation (drop it now). seen is set
-// only for a person who shares last seen. Nothing is published without a
+// window after a close, or 0 after a revocation (drop it now). seen records
+// a disconnect. Nothing is published without a
 // configured broker. Callers hold g.mu (publishing never blocks), which
 // orders device changes with heartbeats.
 func (g *realtimeGateway) publishDevice(c *gatewayConn, d presenceDevice, ttl time.Duration, gone bool, seen time.Time) {
@@ -846,7 +800,7 @@ func boolFlag(v bool) string {
 	return "0"
 }
 
-// receiveEphemeral applies a presence, heartbeat, typing or setting entry
+// receiveEphemeral applies a presence, heartbeat or typing entry
 // from another replica, or a peer's request for a heartbeat. Entries this
 // replica published are ignored.
 func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
@@ -888,7 +842,6 @@ func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
 			state.held[fields["d"]] = presenceHeld{device: presenceDevice{Activity: fields["a"], DND: fields["n"] == "1", InCall: fields["i"] == "1"}, expires: now.Add(time.Duration(min(ttl, g.cfg.PresenceDeviceTTL.Milliseconds())) * time.Millisecond)}
 		}
 		if fields["g"] == "1" {
-			// Sent only for people who share last seen.
 			if at, e := strconv.ParseInt(fields["l"], 10, 64); e == nil && at > 0 {
 				if seen := time.UnixMilli(at); seen.After(state.lastSeen) && !seen.After(now.Add(time.Minute)) {
 					state.lastSeen = seen
@@ -900,8 +853,6 @@ func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
 		g.enqueuePresence(out...)
 	case "t":
 		g.receiveRemoteTyping(company, fields["e"], user, fields["s"], time.Duration(ttl)*time.Millisecond, now)
-	case "s":
-		g.presencePreferenceChanged(company, user, fields["s"] == "1", now)
 	case "m":
 		// T040: a meeting live change or reaction (realtime_meeting.go).
 		g.receiveRemoteMeetingLive(fields)
@@ -933,9 +884,9 @@ func (g *realtimeGateway) receiveHeartbeat(origin, body string, now time.Time) {
 	g.enqueuePresence(out...)
 }
 
-// CommunicationPresenceSetting is a user's choice to share last seen in a
-// company (T025.04). No row means the default: not shared. LastSeenAt is kept
-// only while the user shares it.
+// CommunicationPresenceSetting stores the last observed connection time.
+// ShareLastSeen is a legacy schema field; last-seen visibility is mandatory
+// for authorized watchers, independent of the old preference.
 type CommunicationPresenceSetting struct {
 	CompanyID     string  `gorm:"primaryKey;size:80"`
 	UserID        string  `gorm:"primaryKey;size:80"`
@@ -944,26 +895,23 @@ type CommunicationPresenceSetting struct {
 	UpdatedAt     string  `gorm:"not null"`
 }
 
-// recordLastSeen stores the time a device of the user was last connected,
-// only for users who share last seen. A socket whose owner does not share it
-// (kept current by presencePreferenceChanged) causes no write at all; the
-// WHERE clause still guards a concurrent opt-out.
+// recordLastSeen persists observed activity, including the first connection
+// of a member without a legacy settings row. Minute precision makes the
+// stored timestamps monotonic even when sockets on different replicas close
+// out of order.
 func (s *Server) recordLastSeen(c *gatewayConn, at time.Time) {
-	g := s.realtime
-	g.mu.Lock()
-	shares := c.shareLastSeen
-	g.mu.Unlock()
-	if !shares {
-		return
-	}
-	stamp := at.UTC().Format(time.RFC3339Nano)
-	if e := s.db.Model(&CommunicationPresenceSetting{}).Where("company_id = ? AND user_id = ? AND share_last_seen = ?", c.companyID, c.userID, true).Update("last_seen_at", stamp).Error; e != nil {
+	stamp := at.UTC().Truncate(time.Minute).Format(time.RFC3339)
+	if e := s.db.Exec(`INSERT INTO communication_presence_settings (company_id, user_id, share_last_seen, last_seen_at, updated_at) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (company_id, user_id) DO UPDATE SET share_last_seen = excluded.share_last_seen,
+last_seen_at = CASE WHEN communication_presence_settings.last_seen_at IS NULL OR communication_presence_settings.last_seen_at < excluded.last_seen_at THEN excluded.last_seen_at ELSE communication_presence_settings.last_seen_at END, updated_at = excluded.updated_at`,
+		c.companyID, c.userID, true, stamp, nowString()).Error; e != nil {
 		slog.Warn("realtime last seen not recorded", "error_class", "database")
 	}
 }
 
 // presencePreference (GET/PATCH /api/companies/{cid}/connect/v2/presence/
-// preference) reads or changes the caller's own last-seen choice only.
+// preference) remains compatible with older clients. Requests to turn off
+// sharing return the effective, always-enabled policy.
 func (s *Server) presencePreference(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		ShareLastSeen *bool `json:"shareLastSeen"`
@@ -976,41 +924,10 @@ func (s *Server) presencePreference(w http.ResponseWriter, r *http.Request) erro
 			return invalid("Choose whether to share when you were last online.")
 		}
 	}
-	run := s.withCommunicationRead
-	if input.ShareLastSeen != nil {
-		run = func(r *http.Request, fn func(*gorm.DB, *conversationScope) error) error {
-			return s.withCommunicationTransaction(r, nil, fn)
-		}
-	}
-	share := false
-	var user string
-	e := run(r, func(tx *gorm.DB, a *conversationScope) error {
-		user = a.UserID
-		if input.ShareLastSeen != nil {
-			// Opting out erases the stored time; opting in starts from now.
-			var seen any
-			if *input.ShareLastSeen {
-				seen = nowString()
-			}
-			return tx.Exec(`INSERT INTO communication_presence_settings (company_id, user_id, share_last_seen, last_seen_at, updated_at) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (company_id, user_id) DO UPDATE SET share_last_seen = excluded.share_last_seen, last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at`,
-				a.CompanyID, a.UserID, *input.ShareLastSeen, seen, nowString()).Error
-		}
-		var row CommunicationPresenceSetting
-		e := tx.Where("company_id = ? AND user_id = ?", a.CompanyID, a.UserID).Limit(1).Find(&row).Error
-		share = row.ShareLastSeen
-		return e
-	})
-	if e != nil {
+	if e := s.withCommunicationRead(r, func(_ *gorm.DB, _ *conversationScope) error { return nil }); e != nil {
 		return e
 	}
-	if input.ShareLastSeen != nil {
-		share = *input.ShareLastSeen
-		company := r.PathValue("cid")
-		s.realtime.presencePreferenceChanged(company, user, share, time.Now())
-		s.realtime.broker.publishEphemeral("c", company, "k", "s", "u", user, "s", boolFlag(share), "o", s.realtime.replicaID)
-	}
-	return respond(w, 200, map[string]any{"shareLastSeen": share})
+	return respond(w, 200, map[string]any{"shareLastSeen": true})
 }
 
 func (s *Server) presenceRoutes() {

@@ -227,8 +227,8 @@ func TestPresenceMultiDeviceConvergesWithGrace(t *testing.T) {
 	if elapsed := time.Since(closed); elapsed < 350*time.Millisecond {
 		t.Fatalf("offline after %s, before the 400 ms grace", elapsed)
 	}
-	if offline["lastSeenAt"] != nil {
-		t.Fatalf("last seen shown without opt-in: %v", offline)
+	if offline["lastSeenAt"] == nil {
+		t.Fatalf("last seen missing after disconnect: %v", offline)
 	}
 	t.Logf("offline %s after the last device closed (grace 400 ms, sweep 50 ms)", time.Since(closed).Round(time.Millisecond))
 }
@@ -345,62 +345,65 @@ func TestPresenceVisibilityIsTenantScopedAndRespectsBlocks(t *testing.T) {
 	ownerA.waitFor(func(m map[string]any) bool { return m["type"] == "error" && m["code"] == "too_many_presence_users" }, 3*time.Second)
 }
 
-// T025.04: last seen is opt-in, reciprocal and stored only while shared.
-func TestPresenceLastSeenIsOptInAndReciprocal(t *testing.T) {
+// Last seen is enabled for new and existing members, regardless of legacy
+// preferences or attempts by an older client to disable it.
+func TestPresenceLastSeenIsAlwaysEnabled(t *testing.T) {
 	f := realtimeFixture(t, presenceOptions)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	path := "/api/companies/" + f.cid + "/connect/v2/presence/preference"
-	if b := financeOK(t, f.s, "GET", path, nil, f.mc2.c); b["shareLastSeen"] != false {
+	if b := financeOK(t, f.s, "GET", path, nil, f.mc2.c); b["shareLastSeen"] != true {
 		t.Fatalf("default %v", b)
+	}
+	if e := f.s.db.Exec("INSERT INTO communication_presence_settings (company_id, user_id, share_last_seen, updated_at) VALUES (?, ?, ?, ?)", f.cid, f.uid2, false, nowString()).Error; e != nil {
+		t.Fatal(e)
+	}
+	if b := financeOK(t, f.s, "GET", path, nil, f.mc2.c); b["shareLastSeen"] != true {
+		t.Fatalf("legacy opt-out %v", b)
 	}
 	if st, _, _ := req(t, f.s, "PATCH", path, map[string]any{}, f.mc2.c); st != 422 {
 		t.Fatalf("empty choice %d", st)
 	}
-	financeOK(t, f.s, "PATCH", path, map[string]any{"shareLastSeen": true}, f.mc2.c)
+	if b := financeOK(t, f.s, "PATCH", path, map[string]any{"shareLastSeen": false}, f.mc2.c); b["shareLastSeen"] != true {
+		t.Fatalf("legacy disable attempt %v", b)
+	}
 	// The second member is online once and leaves.
 	device := mustDialV2(t, ctx, f.server, f.cid, f.mc2.c)
 	device.ws.Close(websocket.StatusNormalClosure, "")
 	waitUntil(t, 3*time.Second, func() bool {
 		var row CommunicationPresenceSetting
-		return f.s.db.Where("company_id=? AND user_id=?", f.cid, f.uid2).First(&row).Error == nil && row.LastSeenAt != nil
+		return f.s.db.Where("company_id=? AND user_id=?", f.cid, f.uid2).First(&row).Error == nil && row.ShareLastSeen && row.LastSeenAt != nil
 	})
 
 	time.Sleep(600 * time.Millisecond) // past the grace window
 	watcher := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
 	watcher.send(map[string]any{"type": "presence_subscribe", "users": []string{f.uid2}})
 	got := snapshotUsers(watcher.waitSnapshot(0, 3*time.Second))[f.uid2]
-	if got["status"] != presenceOffline || got["lastSeenAt"] != nil {
-		t.Fatalf("a watcher who does not share sees last seen: %v", got)
+	seen, _ := got["lastSeenAt"].(string)
+	if got["status"] != presenceOffline || seen == "" {
+		t.Fatalf("last seen not visible by default: %v", got)
 	}
-	// Reciprocal: once the watcher shares too, the time appears (minutes only).
-	financeOK(t, f.s, "PATCH", path, map[string]any{"shareLastSeen": true}, f.mc.c)
-	var seen string
-	waitUntil(t, 3*time.Second, func() bool {
-		latest := watcher.latestPresence(f.uid2)
-		seen, _ = latest["lastSeenAt"].(string)
-		return seen != ""
-	})
 	at, e := time.Parse(time.RFC3339, seen)
 	if e != nil || at.Second() != 0 || time.Since(at) > 2*time.Minute {
 		t.Fatalf("last seen %q is not a recent minute", seen)
 	}
-	// Opting out hides and erases it.
-	financeOK(t, f.s, "PATCH", path, map[string]any{"shareLastSeen": false}, f.mc2.c)
-	waitUntil(t, 3*time.Second, func() bool {
-		latest := watcher.latestPresence(f.uid2)
-		return latest["status"] == presenceOffline && latest["lastSeenAt"] == nil
-	})
-	var row CommunicationPresenceSetting
-	if e := f.s.db.Where("company_id=? AND user_id=?", f.cid, f.uid2).First(&row).Error; e != nil || row.ShareLastSeen || row.LastSeenAt != nil {
-		t.Fatalf("opt-out kept data: %+v %v", row, e)
+	// Neither an old client nor a legacy broker preference event may erase it.
+	for _, member := range []*http.Cookie{f.mc.c, f.mc2.c} {
+		if b := financeOK(t, f.s, "PATCH", path, map[string]any{"shareLastSeen": false}, member); b["shareLastSeen"] != true {
+			t.Fatalf("legacy disable attempt %v", b)
+		}
 	}
-	// A disconnect while not sharing stores nothing.
+	f.s.realtime.receiveEphemeral(map[string]string{"c": f.cid, "k": "s", "u": f.uid2, "s": "0", "o": "old-replica"})
+	var row CommunicationPresenceSetting
+	if e := f.s.db.Where("company_id=? AND user_id=?", f.cid, f.uid2).First(&row).Error; e != nil || !row.ShareLastSeen || row.LastSeenAt == nil {
+		t.Fatalf("disable attempt changed data: %+v %v", row, e)
+	}
+	// Subsequent disconnects continue to report last seen.
 	again := mustDialV2(t, ctx, f.server, f.cid, f.mc2.c)
+	watcher.waitPresence(f.uid2, presenceOnline, 2*time.Second)
 	again.ws.Close(websocket.StatusNormalClosure, "")
-	time.Sleep(300 * time.Millisecond)
-	if e := f.s.db.Where("company_id=? AND user_id=?", f.cid, f.uid2).First(&row).Error; e != nil || row.LastSeenAt != nil {
-		t.Fatalf("last seen stored without consent: %+v", row)
+	if offline := watcher.waitPresence(f.uid2, presenceOffline, 3*time.Second); offline["lastSeenAt"] == nil {
+		t.Fatalf("last seen missing after legacy disable attempt: %v", offline)
 	}
 }
 
@@ -1077,9 +1080,8 @@ func (f *fakeRedis) streamFields(stream string) []map[string]string {
 }
 
 // Review fix 3 and last-seen review: the periodic refresh is one heartbeat
-// entry per replica (not one per socket), and a disconnect carries last seen
-// only for people who share it.
-func TestPresenceHeartbeatIsOneEntryPerReplicaAndLastSeenNeedsConsent(t *testing.T) {
+// entry per replica (not one per socket), and every disconnect carries last seen.
+func TestPresenceHeartbeatIsOneEntryPerReplicaAndLastSeenAlwaysShared(t *testing.T) {
 	fake := startFakeRedis(t)
 	stream := newID("t025-heartbeat")
 	f := realtimeFixture(t, func(o *RealtimeOptions) {
@@ -1089,7 +1091,6 @@ func TestPresenceHeartbeatIsOneEntryPerReplicaAndLastSeenNeedsConsent(t *testing
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	financeOK(t, f.s, "PATCH", "/api/companies/"+f.cid+"/connect/v2/presence/preference", map[string]any{"shareLastSeen": true}, f.mc2.c)
 	a1 := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
 	a2 := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
 	a3 := mustDialV2(t, ctx, f.server, f.cid, f.mc2.c)
@@ -1121,7 +1122,7 @@ func TestPresenceHeartbeatIsOneEntryPerReplicaAndLastSeenNeedsConsent(t *testing
 			t.Fatalf("heartbeat record %q", line)
 		}
 	}
-	// Last seen leaves the replica only for a person who shares it.
+	// Every disconnect reports last seen to peer replicas.
 	a1.ws.Close(websocket.StatusNormalClosure, "")
 	a3.ws.Close(websocket.StatusNormalClosure, "")
 	waitUntil(t, 3*time.Second, func() bool {
@@ -1137,22 +1138,15 @@ func TestPresenceHeartbeatIsOneEntryPerReplicaAndLastSeenNeedsConsent(t *testing
 		if p["g"] != "1" {
 			continue
 		}
-		switch p["u"] {
-		case f.uid:
-			if _, ok := p["l"]; ok {
-				t.Fatalf("last seen published without consent: %v", p)
-			}
-		case f.uid2:
-			if p["l"] == "" {
-				t.Fatalf("last seen missing for a person who shares it: %v", p)
-			}
+		if p["l"] == "" {
+			t.Fatalf("last seen missing from disconnect: %v", p)
 		}
 	}
 	g.mu.Lock()
 	kept := g.presence[userKey{f.cid, f.uid}]
 	g.mu.Unlock()
-	if kept != nil && !kept.lastSeen.IsZero() {
-		t.Fatal("last seen kept in memory without consent")
+	if kept == nil || kept.lastSeen.IsZero() {
+		t.Fatal("last seen missing from memory")
 	}
 	_ = a2
 }

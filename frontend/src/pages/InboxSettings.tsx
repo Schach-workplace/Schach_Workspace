@@ -12,6 +12,7 @@ import AutomationAdmin from '../components/AutomationAdmin';
 import { hasCalendarReturn } from '../calendarReturn';
 import ExternalChannelsAdmin from '../components/ExternalChannelsAdmin';
 import { CompanyLogoControls, CompanyMark } from '../components/CompanyLogo';
+import { BrowserNotifications } from '../communication/NotificationCenter';
 import {
   Bell,
   Building2,
@@ -123,6 +124,11 @@ export function InboxPage({
   }
   return (
     <div className="page-content inbox-page">
+      {store.mode === 'api' && store.session?.user.id && (
+        <Card as="section" className="panel inbox-browser-notifications">
+          <BrowserNotifications key={store.session.user.id} userId={store.session.user.id} />
+        </Card>
+      )}
       <AttentionInbox
         key={`attention:${store.companyId}:${store.session?.user.id}`}
         onTask={onTask}

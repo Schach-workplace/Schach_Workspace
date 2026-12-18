@@ -50,21 +50,25 @@ afterEach(() => {
   clearAllDrafts();
 });
 
-it('shows who is typing and the DM peer presence, and sends typing from the draft', async () => {
+it('shows who is typing and the DM peer presence, animates the chat indicator, and sends typing from the draft', async () => {
   open();
+  const typingTarget = document.createElement('div');
   render(
-    <ConversationActivity company="c1" userId="me" room="room" draftScope={scope} names={{ alex: 'Alex' }} peerId="alex" />,
+    <ConversationActivity company="c1" userId="me" room="room" draftScope={scope} names={{ alex: 'Alex' }} peerId="alex" typingTarget={typingTarget} />,
   );
   await act(async () => {
     live.socket!.server({ type: 'presence', snapshot: true, users: [{ userId: 'alex', status: 'online' }] });
     live.socket!.server({ type: 'typing', conversationId: 'room', userId: 'alex', state: 'start', ttlMs: 6000 });
   });
   expect(screen.getByText('Online')).toBeTruthy();
+  expect(typingTarget.querySelectorAll('.connect-typing-bubble > span')).toHaveLength(3);
+  expect(typingTarget.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
   expect(screen.getByText('Alex is typing…')).toBeTruthy();
   await act(async () => {
     live.socket!.server({ type: 'typing', conversationId: 'room', userId: 'alex', state: 'stop' });
   });
   expect(screen.queryByText('Alex is typing…')).toBeNull();
+  expect(typingTarget.childElementCount).toBe(0);
   // Typing in the composer is read from the draft; clearing it (sent) stops.
   await act(async () => {
     writeDraft(scope, { body: 'Hello' });
@@ -82,6 +86,27 @@ it('shows who is typing and the DM peer presence, and sends typing from the draf
     await new Promise((resolve) => setTimeout(resolve, 350));
   });
   expect(live.socket!.sent).toContainEqual({ type: 'presence_subscribe', users: ['alex'] });
+});
+
+it('clears the chat indicator when typing expires or the socket drops, and ignores other conversations', async () => {
+  vi.useFakeTimers();
+  try {
+    open();
+    const typingTarget = document.createElement('div');
+    render(<ConversationActivity company="c1" userId="me" room="room" draftScope={scope} names={{ alex: 'Alex' }} typingTarget={typingTarget} />);
+    act(() => live.socket!.server({ type: 'typing', conversationId: 'another-room', userId: 'alex', state: 'start', ttlMs: 6000 }));
+    expect(typingTarget.childElementCount).toBe(0);
+    act(() => live.socket!.server({ type: 'typing', conversationId: 'room', userId: 'alex', state: 'start', ttlMs: 1000 }));
+    expect(typingTarget.querySelector('[data-testid="conversation-typing-indicator"]')).toBeTruthy();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(typingTarget.childElementCount).toBe(0);
+    act(() => live.socket!.server({ type: 'typing', conversationId: 'room', userId: 'alex', state: 'start', ttlMs: 6000 }));
+    expect(typingTarget.childElementCount).toBe(1);
+    act(() => live.socket!.drop());
+    expect(typingTarget.childElementCount).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('renders nothing without the v2 socket (v1 fallback)', () => {

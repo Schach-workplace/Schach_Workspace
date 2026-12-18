@@ -98,3 +98,21 @@ it('a click reports opened and opens the Connect link that the app re-authorizes
     'https://work.example/app/#connect?company=company-1&notification=event-1',
   ]);
 });
+
+it('shows an Inbox attention alert separately from chat and opens the Inbox', async () => {
+  const worker = loadWorker();
+  await worker.dispatch('push', push({
+    title: 'Task assigned', body: 'Open Workspace for details.',
+    eventId: 'event-2', companyId: 'company-1', attentionId: 'attention-1',
+    deviceId: 'device-1', privateTaskTitle: 'private task details',
+  }));
+  expect(worker.shown).toHaveLength(1);
+  expect(worker.shown[0].title).toBe('Task assigned');
+  expect(worker.shown[0].options.tag).toBe('attention-1');
+  expect(JSON.stringify(worker.shown[0])).not.toContain('private task details');
+  expect(worker.fetches).toEqual([]);
+  await worker.dispatch('notificationclick', {
+    notification: { close: vi.fn(), data: worker.shown[0].options.data },
+  });
+  expect(worker.opened).toEqual(['https://work.example/app/#inbox']);
+});

@@ -320,3 +320,43 @@ func TestWebPushDeliversOpaqueEncryptedHints(t *testing.T) {
 		t.Fatal("expired subscription not retired")
 	}
 }
+
+// Inbox attention updates use the same browser provider as chat messages.
+// Exercise a real task assignment through the attention delivery worker and
+// decrypt the actual request sent to a local test push service.
+func TestWebPushDeliversInboxAttention(t *testing.T) {
+	s, founder, cid, _, memberID, member := conversationFixture(t)
+	service := newFakePushService(t)
+	public, private := testVAPID(t)
+	provider, err := newWebPushProvider(public, private, "mailto:ops@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.client = service.server.Client()
+	serviceHost, _ := url.Parse(service.server.URL)
+	provider.allowEndpoint = func(u *url.URL) bool { return u.Scheme == "https" && u.Host == serviceHost.Host }
+	s.opts.WebPush = provider
+	device := financeOK(t, s, "POST", "/api/devices", map[string]any{
+		"platform": "web", "name": "Browser", "pushProvider": "webpush", "pushToken": service.subscription(),
+	}, member)["id"].(string)
+	task := createTask(t, s, founder, cid, taskBody(memberID))
+	now := time.Now().UTC()
+	deliverAttention(t, s, now)
+	if n := runAttentionPush(t, s, now); n != 1 {
+		t.Fatalf("browser Inbox pushes: %d", n)
+	}
+	if len(service.payloads) != 1 {
+		t.Fatalf("push requests: %d", len(service.payloads))
+	}
+	payload := service.payloads[0]
+	var item AttentionItem
+	if err := s.db.Where("company_id=? AND recipient_id=? AND source_kind=? AND source_id=?", cid, memberID, "task", task).First(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+	if payload["title"] != "Task assigned" || payload["companyId"] != cid || payload["attentionId"] != item.ID || payload["deviceId"] != device || payload["conversationId"] != nil {
+		t.Fatalf("unexpected Inbox push payload: %v", payload)
+	}
+	if n := runAttentionPush(t, s, now.Add(time.Minute)); n != 0 {
+		t.Fatalf("duplicate browser Inbox push: %d", n)
+	}
+}

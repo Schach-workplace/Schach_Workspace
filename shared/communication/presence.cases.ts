@@ -327,7 +327,7 @@ export function registerPresenceCases(
     connection.close();
   });
 
-  it("T025.04: presence frames update watched people, with last seen only when shared and offline", () => {
+  it("T025.04: presence frames update watched people, with last seen only while offline", () => {
     const { connection, socket } = connect();
     connection.watchPresence(["u1"]);
     socket().server({ type: "hello" });

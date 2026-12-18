@@ -9,10 +9,12 @@ import {
   parseDnd,
   parseNotificationCenter,
   parseRoomLevel,
+  parseSummary,
   parseTarget,
   type DndState,
   type NotificationCenter,
   type NotificationLevel,
+  type NotificationSummary,
   type NotificationTarget,
   type RoomNotificationLevel,
 } from '../../../shared/communication/notifications';
@@ -86,55 +88,83 @@ export function applyAppBadge(count: number) {
 const REFRESH_MS = 30_000;
 
 /**
- * The center of the signed-in user in a company: refreshed while the tab is
- * visible, on focus and whenever a notification changed. The app badge shows
- * the user's total across companies (as every push does); DND is projected
- * into this tab's presence.
+ * The signed-in user's notification data. The shell loads only the summary
+ * outside Connect, and Connect uses the same authorized snapshot for its
+ * notification center. The app badge uses the total across companies.
  */
-export function useNotificationCenter(company: string, userId: string, enabled: boolean) {
-  const [center, setCenter] = useState<NotificationCenter | null>(null);
-  const [error, setError] = useState('');
+export function useNotificationCenter(
+  company: string,
+  userId: string,
+  enabled: boolean,
+  summaryOnly = false,
+  accessEpoch?: number,
+) {
+  const scope = `${company}:${userId}:${accessEpoch ?? ''}`;
+  const [snapshot, setSnapshot] = useState<{
+    scope: string;
+    center: NotificationCenter | null;
+    summary: NotificationSummary | null;
+    error: string;
+  } | null>(null);
   const generation = useRef(0);
   const refresh = useCallback(async () => {
     if (!enabled || !company || !userId) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     const current = ++generation.current;
     try {
-      const next = await loadNotificationCenter(company);
+      const center = summaryOnly ? null : await loadNotificationCenter(company);
+      const summary = center?.summary ?? parseSummary(await request<unknown>(notificationPaths.summary(company)));
       if (current !== generation.current) return;
-      setCenter(next);
-      setError('');
-      // The icon shows the user's total across companies, like every push.
-      applyAppBadge(next.summary.total);
-      setRealtimeDnd(company, userId, next.dnd.active);
+      setSnapshot({ scope, center, summary, error: '' });
+      applyAppBadge(summary.total);
+      if (center) setRealtimeDnd(company, userId, center.dnd.active);
     } catch (e) {
-      if (current === generation.current) setError((e as Error).message);
+      if (current === generation.current) setSnapshot({ scope, center: null, summary: null, error: (e as Error).message });
     }
-  }, [company, userId, enabled]);
+  }, [company, userId, enabled, scope, summaryOnly]);
   useEffect(() => {
-    setCenter(null);
-    setError('');
     if (!enabled || !company || !userId) return;
     void refresh();
     const timer = window.setInterval(() => void refresh(), REFRESH_MS);
     const changed = () => void refresh();
+    let pending: number | undefined;
+    const scheduleRefresh = () => {
+      if (pending !== undefined) return;
+      pending = window.setTimeout(() => {
+        pending = undefined;
+        changed();
+      }, 250);
+    };
     window.addEventListener(NOTIFICATIONS_CHANGED, changed);
+    window.addEventListener('focus', changed);
     document.addEventListener('visibilitychange', changed);
     const lease = acquireRealtime(company, userId);
     const off = lease?.connection.onHint((hint) => {
-      if (hint.kind === 'refetch_required' || (hint.kind === 'changed' &&
-        (hint.eventKind === 'meeting_invitation' || hint.eventKind === 'meeting_updated'))) changed();
+      if (hint.kind === 'refetch_required' || hint.kind === 'changed') scheduleRefresh();
+    });
+    let readRevision = lease?.connection.sync?.readRevision;
+    const offSync = lease?.connection.onSync?.((sync) => {
+      if (readRevision !== sync.readRevision) scheduleRefresh();
+      readRevision = sync.readRevision;
+    });
+    const offStatus = lease?.connection.onStatus?.(() => {
+      if (lease.connection.status === 'open') scheduleRefresh();
     });
     return () => {
       generation.current++;
       window.clearInterval(timer);
+      window.clearTimeout(pending);
       window.removeEventListener(NOTIFICATIONS_CHANGED, changed);
+      window.removeEventListener('focus', changed);
       document.removeEventListener('visibilitychange', changed);
       off?.();
+      offSync?.();
+      offStatus?.();
       lease?.release();
     };
   }, [company, userId, enabled, refresh]);
-  return { center, error, refresh };
+  const current = enabled && snapshot?.scope === scope ? snapshot : null;
+  return { center: current?.center ?? null, summary: current?.summary ?? null, error: current?.error ?? '', refresh };
 }
 
 // ---- Web Push (T026.02) ----
@@ -223,15 +253,39 @@ export async function disableBrowserNotifications(userId: string) {
   }
 }
 
-/** Whether this browser holds a push subscription now. */
-export async function browserNotificationsOn(): Promise<boolean> {
+/** Whether this browser has permission and a usable subscription. Rebind a
+ * pre-existing subscription to the current signed-in session if requested. */
+export async function browserNotificationsOn(userId?: string): Promise<boolean> {
   if (webPushSupport() !== 'supported') return false;
   try {
     const registration = await navigator.serviceWorker.getRegistration();
-    return !!(await registration?.pushManager.getSubscription()) && Notification.permission === 'granted';
+    const subscription = await registration?.pushManager.getSubscription();
+    if (!subscription || Notification.permission !== 'granted') return false;
+    if (userId) {
+      const config = await request<{ enabled?: boolean; publicKey?: string }>(notificationPaths.webPush());
+      if (!config.enabled || !config.publicKey) return false;
+      const current = subscription.options.applicationServerKey;
+      if (current && !sameBytes(new Uint8Array(current), base64UrlBytes(config.publicKey))) return false;
+      await registerWebDevice(userId, { pushProvider: 'webpush', pushToken: JSON.stringify(subscription) });
+      webPushOwner = userId;
+    }
+    return true;
   } catch {
     return false;
   }
+}
+
+/** Demonstrates native browser alert rendering without creating a work event. */
+export async function showBrowserTestNotification(kind: 'chat' | 'inbox') {
+  if (webPushSupport() !== 'supported' || Notification.permission !== 'granted') {
+    throw new Error('Allow notifications for Workspace before testing alerts.');
+  }
+  const registration = await currentRegistration();
+  await registration.showNotification(kind === 'chat' ? 'Test — New chat message' : 'Test — Task assigned', {
+    body: 'Open Workspace for details.',
+    icon: new URL('icons/icon-192.png', registration.scope).href,
+    tag: `workspace-test-${kind}`,
+  });
 }
 
 /**

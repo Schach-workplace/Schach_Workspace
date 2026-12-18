@@ -47,8 +47,8 @@ type DeviceRoomReceipt struct {
 	UpdatedAt       string `json:"-" gorm:"not null"`
 }
 
-// CommunicationReceiptSetting is a user's choice to share read receipts in a
-// company (T002.04). No row means the default: sharing.
+// CommunicationReceiptSetting retains the legacy preference schema. Read
+// receipts are now mandatory in eligible rooms regardless of stored choices.
 type CommunicationReceiptSetting struct {
 	CompanyID     string `gorm:"primaryKey;size:80"`
 	UserID        string `gorm:"primaryKey;size:80"`
@@ -77,25 +77,6 @@ func receiptOutOfRange() error {
 // behind each other.
 func (s *Server) withCommunicationReceipt(r *http.Request, fn func(*gorm.DB, *conversationScope) error) error {
 	return s.communicationTransactionLocked(r, nil, false, "SHARE", fn)
-}
-
-// receiptShares reads the sharing choice of each user; missing rows share.
-func receiptShares(tx *gorm.DB, company string, users []string) (map[string]bool, error) {
-	out := map[string]bool{}
-	for _, user := range users {
-		out[user] = true
-	}
-	if len(users) == 0 {
-		return out, nil
-	}
-	var rows []CommunicationReceiptSetting
-	if e := tx.Where("company_id = ? AND user_id IN ?", company, users).Find(&rows).Error; e != nil {
-		return nil, e
-	}
-	for _, row := range rows {
-		out[row.UserID] = row.ShareReceipts
-	}
-	return out, nil
 }
 
 // receiptRoom decides whether the room shows receipts at all (T017.03).
@@ -257,8 +238,7 @@ WHERE device_room_receipts.epoch <> excluded.epoch OR device_room_receipts.appli
 	if readAdvanced {
 		bumps[a.UserID] = syncBump{read: 1}
 	}
-	// Other participants learn that receipts changed only where seen-by is
-	// allowed and both sides share receipts (T002.04 reciprocity).
+	// Other participants learn that receipts changed where seen-by is allowed.
 	others, e := receiptAudience(tx, a)
 	if e != nil {
 		return out, e
@@ -280,25 +260,16 @@ WHERE device_room_receipts.epoch <> excluded.epoch OR device_room_receipts.appli
 }
 
 // receiptAudience lists the other participants who may see the scope user's
-// receipts in this room right now: none outside DMs and small groups, and
-// none unless the user and they share receipts.
+// receipts in this room right now: DMs and small private groups only.
 func receiptAudience(tx *gorm.DB, a *conversationScope) ([]string, error) {
 	room, e := loadReceiptRoom(tx, a)
 	if e != nil || !room.allowed {
 		return nil, e
 	}
-	ids := make([]string, 0, len(room.members))
-	for _, m := range room.members {
-		ids = append(ids, m.UserID)
-	}
-	shares, e := receiptShares(tx, a.CompanyID, append(ids, a.UserID))
-	if e != nil || !shares[a.UserID] {
-		return nil, e
-	}
 	others := []string{}
-	for _, id := range ids {
-		if id != a.UserID && shares[id] {
-			others = append(others, id)
+	for _, member := range room.members {
+		if member.UserID != a.UserID {
+			others = append(others, member.UserID)
 		}
 	}
 	return others, nil
@@ -364,8 +335,7 @@ func (s *Server) postReceipt(w http.ResponseWriter, r *http.Request) error {
 
 // communicationReceipts (GET /api/companies/{cid}/conversations/{id}/receipts)
 // is seen-by and delivery for the room's other participants, only in DMs and
-// groups of up to seenByMaxMembers, only for participants who share receipts,
-// and only to a viewer who shares them too.
+// groups of up to seenByMaxMembers.
 func (s *Server) communicationReceipts(w http.ResponseWriter, r *http.Request) error {
 	type seen struct {
 		UserID    string `json:"userId"`
@@ -374,10 +344,6 @@ func (s *Server) communicationReceipts(w http.ResponseWriter, r *http.Request) e
 	}
 	members := []seen{}
 	reason := ""
-	// hidden counts the other participants left out because they do not
-	// share receipts, so clients never claim "seen by everyone" over them.
-	// The viewer already knows the room's members; only the count is given.
-	hidden := 0
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		room, e := loadReceiptRoom(tx, a)
 		if e != nil {
@@ -390,14 +356,6 @@ func (s *Server) communicationReceipts(w http.ResponseWriter, r *http.Request) e
 		ids := make([]string, 0, len(room.members))
 		for _, m := range room.members {
 			ids = append(ids, m.UserID)
-		}
-		shares, e := receiptShares(tx, a.CompanyID, append(ids, a.UserID))
-		if e != nil {
-			return e
-		}
-		if !shares[a.UserID] {
-			reason = "opted_out"
-			return nil
 		}
 		var applied []struct {
 			UserID  string
@@ -424,10 +382,6 @@ func (s *Server) communicationReceipts(w http.ResponseWriter, r *http.Request) e
 			if m.UserID == a.UserID {
 				continue
 			}
-			if !shares[m.UserID] {
-				hidden++
-				continue
-			}
 			delivered := m.ReadSequence
 			for _, row := range applied {
 				// Only the current membership epoch: an earlier membership's
@@ -447,13 +401,14 @@ func (s *Server) communicationReceipts(w http.ResponseWriter, r *http.Request) e
 	if reason != "" {
 		out["reason"] = reason
 	} else {
-		out["hidden"] = hidden
+		out["hidden"] = 0
 	}
 	return respond(w, 200, out)
 }
 
 // receiptPreference (GET/PATCH /api/companies/{cid}/connect/v2/receipts/
-// preference) reads or changes the caller's own choice only.
+// preference) remains compatible with older clients. The company policy is
+// always enabled, including when a legacy client submits false.
 func (s *Server) receiptPreference(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		ShareReceipts *bool `json:"shareReceipts"`
@@ -466,37 +421,10 @@ func (s *Server) receiptPreference(w http.ResponseWriter, r *http.Request) error
 			return invalid("Choose whether to share read receipts.")
 		}
 	}
-	share := true
-	run := s.withCommunicationRead
-	if input.ShareReceipts != nil {
-		run = func(r *http.Request, fn func(*gorm.DB, *conversationScope) error) error {
-			return s.withCommunicationTransaction(r, nil, fn)
-		}
-	}
-	var user string
-	e := run(r, func(tx *gorm.DB, a *conversationScope) error {
-		user = a.UserID
-		if input.ShareReceipts != nil {
-			if e := tx.Exec(`INSERT INTO communication_receipt_settings (company_id, user_id, share_receipts, updated_at) VALUES (?, ?, ?, ?)
-ON CONFLICT (company_id, user_id) DO UPDATE SET share_receipts = excluded.share_receipts, updated_at = excluded.updated_at`,
-				a.CompanyID, a.UserID, *input.ShareReceipts, nowString()).Error; e != nil {
-				return e
-			}
-			// The user's own devices re-read seen-by under the new choice.
-			return bumpReadSync(tx, a.CompanyID, []string{a.UserID}, "receipt_revision")
-		}
-		shares, e := receiptShares(tx, a.CompanyID, []string{a.UserID})
-		share = shares[a.UserID]
-		return e
-	})
-	if e != nil {
+	if e := s.withCommunicationRead(r, func(_ *gorm.DB, _ *conversationScope) error { return nil }); e != nil {
 		return e
 	}
-	if input.ShareReceipts != nil {
-		share = *input.ShareReceipts
-		s.wakeReadSync(r.PathValue("cid"), []string{user})
-	}
-	return respond(w, 200, map[string]any{"shareReceipts": share})
+	return respond(w, 200, map[string]any{"shareReceipts": true})
 }
 
 func (s *Server) receiptRoutes() {

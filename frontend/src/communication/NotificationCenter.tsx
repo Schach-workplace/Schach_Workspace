@@ -1,14 +1,13 @@
 // T026: the unified notification center panel. Items carry only ids and a
 // reason (never message content); the room name comes from the rooms this
 // session can already list, and opening an item re-authorizes it first.
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { AtSign, Bell, CalendarDays, MessageSquare, Phone, Settings2 } from 'lucide-react';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   dndUntil,
@@ -22,6 +21,7 @@ import {
   enableBrowserNotifications,
   markNotificationsRead,
   setDnd,
+  showBrowserTestNotification,
   webPushSupport,
 } from './notifications';
 
@@ -102,19 +102,20 @@ export function DndControls({
 }
 
 export function BrowserNotifications({ userId }: { userId: string }) {
+  const headingId = useId();
   const support = webPushSupport();
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     let current = true;
-    void browserNotificationsOn().then((value) => {
+    void browserNotificationsOn(userId).then((value) => {
       if (current) setOn(value);
     });
     return () => {
       current = false;
     };
-  }, []);
+  }, [userId]);
   async function toggle() {
     setBusy(true);
     setError('');
@@ -128,19 +129,33 @@ export function BrowserNotifications({ userId }: { userId: string }) {
       setBusy(false);
     }
   }
+  async function testAlert(kind: 'chat' | 'inbox') {
+    setError('');
+    try {
+      await showBrowserTestNotification(kind);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   const description = {
     supported: 'Get browser alerts without showing message text.',
     insecure: 'Browser alerts require the HTTPS address of Workspace.',
     unsupported: 'This browser cannot show Workspace alerts.',
   }[support];
   return (
-    <section className="grid gap-2" aria-labelledby="connect-browser-push-heading">
-      <h4 className="font-semibold" id="connect-browser-push-heading">Browser notifications</h4>
-      <p className="text-sm text-muted-foreground">{description}</p>
+    <section className="grid gap-2" aria-labelledby={headingId}>
+      <h4 className="font-semibold" id={headingId}>Browser notifications</h4>
+      <p className="text-sm text-muted-foreground">{on ? 'Browser notifications are enabled for chat messages and eligible Inbox updates.' : description}</p>
       {support === 'supported' && (
-        <Button variant="outline" className="justify-self-start" disabled={busy || on === null} onClick={() => void toggle()}>
-          {on ? 'Turn off for this browser' : 'Turn on for this browser'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" className="button button-secondary" disabled={busy || on === null} onClick={() => void toggle()}>
+            {on ? 'Turn off for this browser' : 'Turn on for this browser'}
+          </Button>
+          {on && <>
+            <Button variant="outline" className="button button-secondary" disabled={busy} onClick={() => void testAlert('chat')}>Test chat alert</Button>
+            <Button variant="outline" className="button button-secondary" disabled={busy} onClick={() => void testAlert('inbox')}>Test Inbox alert</Button>
+          </>}
+        </div>
       )}
       {error && <Alert variant="destructive"><AlertTitle>{error}</AlertTitle></Alert>}
     </section>
@@ -178,19 +193,21 @@ export default function NotificationCenter({
       setBusy(false);
     }
   }
-  if (!center)
-    return error ? (
-      <Alert variant="destructive"><AlertTitle>{error}</AlertTitle></Alert>
-    ) : (
-      <div className="grid gap-2" role="status">
-        <span className="sr-only">Loading notifications…</span>
-        <Skeleton className="h-14 w-full" />
-        <Skeleton className="h-14 w-full" />
-      </div>
-    );
-  const unread = center.items.filter((item) => !item.read).length;
+  const unread = center?.items.filter((item) => !item.read).length ?? 0;
   return (
     <Collapsible className="grid gap-3">
+      <div className="rounded-lg border bg-muted/30 p-3">
+        <BrowserNotifications userId={userId} />
+      </div>
+      {!center ? error ? (
+        <Alert variant="destructive"><AlertTitle>{error}</AlertTitle></Alert>
+      ) : (
+        <div className="grid gap-2" role="status">
+          <span className="sr-only">Loading notifications…</span>
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+        </div>
+      ) : <>
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex items-center gap-2">
           <h3 id="connect-notification-list-heading" className="font-semibold">Recent activity</h3>
@@ -213,8 +230,6 @@ export default function NotificationCenter({
       <CollapsibleContent>
         <div className="grid gap-3 rounded-lg border bg-muted/30 p-3">
           <DndControls company={company} center={center} onChanged={onChanged} />
-          <Separator />
-          <BrowserNotifications userId={userId} />
         </div>
       </CollapsibleContent>
       {markError && <Alert variant="destructive"><AlertTitle>{markError}</AlertTitle></Alert>}
@@ -228,7 +243,7 @@ export default function NotificationCenter({
             </EmptyHeader>
           </Empty>
         ) : (
-          <ul className="grid gap-1">
+          <ul className="grid list-none gap-1 p-0">
             {center.items.map((item) => {
               const room = roomName(item.conversationId) ?? 'a conversation';
               const reason = itemReason(item);
@@ -263,6 +278,7 @@ export default function NotificationCenter({
           </ul>
         )}
       </section>
+      </>}
     </Collapsible>
   );
 }

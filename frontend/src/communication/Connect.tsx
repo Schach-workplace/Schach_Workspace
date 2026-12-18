@@ -79,6 +79,8 @@ import {
   ArrowLeft,
   Bookmark,
   Briefcase,
+  Check,
+  CheckCheck,
   ChevronRight,
   FileDown,
   FileX,
@@ -194,7 +196,8 @@ function messageText(message: Message) {
 export default function Connect({
   onTask,
   onProject,
-}: { onTask?: (id: string) => void; onProject?: (id: string) => void } = {}) {
+  notificationState,
+}: { onTask?: (id: string) => void; onProject?: (id: string) => void; notificationState?: ReturnType<typeof useNotificationCenter> } = {}) {
   const workspace = useWorkspace();
   const chat = useCommunication(
     workspace.companyId,
@@ -230,7 +233,8 @@ export default function Connect({
     }
   }, [workspace.companyId, workspace.mode, chat, hash]);
   const userId = workspace.session?.user.id ?? '';
-  const notifications = useNotificationCenter(workspace.companyId, userId, workspace.mode === 'api');
+  const localNotifications = useNotificationCenter(workspace.companyId, userId, workspace.mode === 'api' && !notificationState);
+  const notifications = notificationState ?? localNotifications;
   const latestInvitation = notifications.center?.items.find((item) => item.reason === 'meeting_invitation')?.eventId;
   const refreshInvitationChats = useEffectEvent(() => {
     void chat.refreshList().catch(() => {});
@@ -467,6 +471,7 @@ function ConnectView({
   const atBottom = useRef(true);
   const anchor = useRef<{ id: string; offset: number } | null>(null);
   const [newCount, setNewCount] = useState(0);
+  const [typingTarget, setTypingTarget] = useState<HTMLDivElement | null>(null);
   const lastSequence = useRef(0);
   const previousScrollTop = useRef(0);
   const requestedOlderFrom = useRef('');
@@ -903,27 +908,33 @@ function ConnectView({
     if (workspace.mode === 'api') refreshAttention();
   }, [chat.readSync]);
   // T017.03: seen-by and delivery for the viewer's own messages, only in DMs
-  // and small groups; the server applies the opt-out and the size limit.
-  const [receipts, setReceipts] = useState<ReceiptsView | null>(null);
+  // and small groups. Keep the last authorized view during receipt refreshes.
+  const [receiptResult, setReceiptResult] = useState<{ scope: string; view: ReceiptsView } | null>(null);
   const lastOwnSequence = chat.messages.reduce(
     (top, m) => (m.senderId === data.me.id && !m.removed ? Math.max(top, m.sequence) : top),
     0,
   );
-  const seenByRoom = seenByEligible(conversation, chat.members.length);
+  const seenByRoom = seenByEligible(conversation, chat.members.length) && !conversation?.postingBlocked;
+  const receiptScope = `${workspace.companyId}:${data.me.id}:${chat.selected}:${chat.privacyEpoch}:${conversation?.version}`;
+  const receipts = seenByRoom && workspace.mode === 'api' && receiptResult?.scope === receiptScope ? receiptResult.view : null;
   useEffect(() => {
-    setReceipts(null);
-    if (!seenByRoom || !chat.selected || !lastOwnSequence || workspace.mode !== 'api') return;
+    if (!seenByRoom || !chat.selected || !lastOwnSequence || workspace.mode !== 'api') {
+      setReceiptResult(null);
+      return;
+    }
     let current = true;
     void chat
       .command<unknown>(`/conversations/${chat.selected}/receipts`, undefined, 'GET')
       .then((v) => {
-        if (current && alive.current) setReceipts(parseReceipts(v));
+        if (current && alive.current) setReceiptResult({ scope: receiptScope, view: parseReceipts(v) });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (current && alive.current) setReceiptResult(null);
+      });
     return () => {
       current = false;
     };
-  }, [chat.selected, seenByRoom, lastOwnSequence, chat.receiptSync]);
+  }, [receiptScope, seenByRoom, lastOwnSequence, chat.receiptSync, workspace.mode]);
   const selectedPeerId = chat.members.find((m) => m.userId !== data.me.id)?.userId;
   const label = (c: Conversation) =>
     conversationDisplayName(c, data.people, c.id === chat.selected ? selectedPeerId : undefined);
@@ -997,11 +1008,6 @@ function ConnectView({
     const last = [...chat.messages].reverse().find((m) => m.senderId === data.me.id && !m.removed);
     if (last) setEdit(last);
   }
-  const ownReceipt = receiptLabel(
-    messageReceipt(receipts, lastOwnSequence),
-    conversation?.kind,
-    (id) => names[id] ?? 'Participant',
-  );
   const picturedMessage =
     picture &&
     (chat.messages.find((m) => m.id === picture.messageId) ??
@@ -1384,11 +1390,13 @@ function ConnectView({
                       </h2>
                       {!disabled && (
                         <ConversationActivity
+                          key={workspace.companyId + ':' + data.me.id + ':' + chat.selected}
                           company={workspace.companyId}
                           userId={data.me.id}
                           room={chat.selected}
                           draftScope={draftScope}
                           names={names}
+                          typingTarget={typingTarget}
                           peerId={
                             conversation.kind === 'dm'
                               ? conversation.peerId ?? selectedPeerId
@@ -1661,6 +1669,9 @@ function ConnectView({
                           const m = entry.message;
                           const author = names[m.senderId] ?? 'Company member';
                           const own = m.senderId === data.me.id;
+                          const receipt = own && !m.removed ? messageReceipt(receipts, m.sequence) : null;
+                          const receiptText = receiptLabel(receipt, conversation.kind, (id) => names[id] ?? 'Participant');
+                          const ReceiptIcon = receipt?.state === 'sent' ? Check : CheckCheck;
                           return (
                             <li
                               className="connect-message-group"
@@ -1745,6 +1756,17 @@ function ConnectView({
                                           minute: '2-digit',
                                         })}
                                       </time>
+                                      {receipt && (
+                                        <span
+                                          className="connect-message-receipt"
+                                          data-receipt-state={receipt.state}
+                                          title={receiptText}
+                                          role="img"
+                                          aria-label={receiptText}
+                                        >
+                                          <ReceiptIcon aria-hidden="true" size={15} strokeWidth={2.3} />
+                                        </span>
+                                      )}
                                     </span>
                                   </div>
                                   {!m.removed && m.body && (
@@ -1755,9 +1777,9 @@ function ConnectView({
                                       onOpenBoard={openKnowledgeBoard}
                                     />
                                   )}
-                                  {own && !m.removed && m.sequence === lastOwnSequence && ownReceipt && (
-                                    <p className="connect-receipt" aria-live="polite">
-                                      {ownReceipt}
+                                  {receipt && m.sequence === lastOwnSequence && (
+                                    <p className={conversation.kind === 'group' && receipt.state === 'seen' ? 'connect-receipt' : 'sr-only'} aria-live="polite">
+                                      {receiptText}
                                     </p>
                                   )}
                                   {!m.removed && (
@@ -1782,6 +1804,7 @@ function ConnectView({
                       </ol>
                     )}
                   </div>
+                  <div className="connect-typing-slot" ref={setTypingTarget} />
                   <footer className="connect-compose-area">
                     {attachmentTransfer && !disabled && attachmentConversation === chat.selected && (
                       <div className="connect-media-transfer" role="status">
@@ -2119,12 +2142,9 @@ function ConnectView({
               }}
             />
             {conversation.kind !== 'channel' && !conversation.public && (
-              <ReceiptSettings
-                command={chat.command}
-                limited={!seenByEligible(conversation, chat.members.length)}
-              />
+              <ReceiptSettings limited={!seenByEligible(conversation, chat.members.length)} />
             )}
-            {conversation.kind === 'dm' && <LastSeenSettings command={chat.command} />}
+            {conversation.kind === 'dm' && <LastSeenSettings />}
             <RoomNotificationSettings conversationId={conversation.id} command={chat.command} />
             {conversation.kind === 'channel' && workspace.mode === 'api' && (
               <ExternalGuests
