@@ -13,6 +13,42 @@
   width: 48rem;
 }
 
+.connect-modal :where([data-slot='button'])[data-variant='default'] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.connect-modal :where([data-slot='button'])[data-variant='default']:enabled:hover {
+  background: color-mix(in srgb, var(--primary) 87%, var(--foreground));
+}
+
+.connect-modal :where([data-slot='button'])[data-variant='default']:disabled {
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  color: var(--muted);
+  opacity: 1;
+}
+
+.connect-modal :where([data-slot='button'])[data-variant='outline'] {
+  border: 1px solid var(--line);
+}
+
+.connect-modal :where([data-slot='button'][data-variant='ghost'], [data-slot='button'][data-variant='outline']):enabled:hover,
+.connect-modal :where([data-slot='button'])[data-variant='secondary'] {
+  background: var(--subtle);
+}
+
+.connect-modal [data-slot='checkbox'] {
+  border: 1px solid var(--muted);
+  border-radius: 0.25rem;
+}
+
+.connect-modal [data-slot='checkbox'][data-state='checked'] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
 .connect-modal-header {
   flex: none;
   flex-direction: row;
@@ -56,6 +92,7 @@
   justify-content: space-between;
   margin: 0;
   padding: 0.875rem 1.375rem;
+  border-top: 1px solid var(--line);
   background: var(--card);
 }
 
@@ -69,10 +106,6 @@
 .connect-modal-actions > button {
   min-height: 2.375rem;
   padding-inline: 0.875rem;
-}
-
-.connect-modal-actions > button[data-variant='default'] {
-  color: var(--primary-foreground);
 }
 
 .connect-modal-selection,
@@ -222,8 +255,8 @@
   height: 0.75rem;
 }
 
-.connect-picker > button {
-  justify-self: start;
+.connect-picker-end {
+  height: 1px;
 }
 
 .connect-modal-empty {

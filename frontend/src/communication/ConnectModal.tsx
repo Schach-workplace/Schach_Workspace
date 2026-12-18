@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Check, Search, X } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -123,8 +123,26 @@ export function ConnectPeoplePicker({
   const id = useId();
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(PEOPLE_PAGE);
+  const listEnd = useRef<HTMLLIElement>(null);
   const term = query.trim().toLocaleLowerCase();
   const matches = people.filter((person) => person.name.toLocaleLowerCase().includes(term));
+  const hasMore = matches.length > limit;
+
+  useEffect(() => {
+    const end = listEnd.current;
+    if (!end || !hasMore || disabled || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        setLimit((visible) => visible + PEOPLE_PAGE);
+      },
+      { root: end.closest('.connect-modal-body'), rootMargin: '0px 0px 72px 0px' },
+    );
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [limit, term, hasMore, disabled]);
+
   return (
     <section className="connect-picker" aria-labelledby={`${id}-heading`}>
       <div>
@@ -165,15 +183,9 @@ export function ConnectPeoplePicker({
               </li>
             );
           })}
+          {hasMore && <li ref={listEnd} className="connect-picker-end" aria-hidden="true" />}
         </ul>
       ) : <p className="connect-modal-empty" role="status">No active people match your search.</p>}
-      {matches.length > limit && (
-        <Button type="button" variant="outline" size="sm" disabled={disabled}
-          onClick={() => setLimit((value) => value + PEOPLE_PAGE)}
-        >
-          Show more people
-        </Button>
-      )}
     </section>
   );
 }
