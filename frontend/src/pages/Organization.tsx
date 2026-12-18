@@ -32,7 +32,8 @@ import {
 import { useWorkspace } from '../store';
 import type { Department, Person, TaskFilters, View } from '../types';
 import EntityForm, { type EntityKind } from '../components/EntityForm';
-import { InvitePeoplePanel } from '../components/Invitations';
+import { grantableRoles, InvitePeoplePanel } from '../components/Invitations';
+import PersonPasswordReset from '../components/PersonPasswordReset';
 import PeopleBulkImport from '../components/PeopleBulkImport';
 import ConnectPolicyPanel from '../communication/ConnectPolicyPanel';
 import {
@@ -51,7 +52,7 @@ export default function Organization({
 }: {
   onNavigate: (view: View, filters?: Partial<TaskFilters>) => void;
 }) {
-  const { data: workspace, mode } = useWorkspace();
+  const { data: workspace, mode, authorizing } = useWorkspace();
   const data = workspace!;
   const [tab, setTab] = useState('people');
   const [inviting, setInviting] = useState(false);
@@ -521,6 +522,16 @@ export default function Organization({
             </dl>
             {admin && (
               <div className="people-profile-access">
+                {mode === 'api' &&
+                  selected.active &&
+                  grantableRoles(data.me.role).includes(selected.role) && (
+                    <PersonPasswordReset
+                      key={`${data.company.id}:${selected.id}`}
+                      person={selected}
+                      companyId={data.company.id}
+                      disabled={authorizing}
+                    />
+                  )}
                 <div className="people-profile-departure">
                   <div>
                     <strong>Company departure</strong>
