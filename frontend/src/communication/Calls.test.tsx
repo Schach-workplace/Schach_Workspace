@@ -31,7 +31,7 @@ it('updates the join button when an open conversation receives call changes', as
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Join audio call' })).toBeNull());
 });
 
-it('closes a joined room when the server reports the call ended', async () => {
+it('closes a joined room and shows the notice when history reports it ended first', async () => {
   const call = { id: 'call', kind: 'audio', version: 1, state: 'active' };
   const command = vi.fn(async (path: string) =>
     path.endsWith('/token')
@@ -44,6 +44,7 @@ it('closes a joined room when the server reports the call ended', async () => {
   command.mockResolvedValueOnce({ calls: [{ ...call, state: 'ended' }] });
   rerender(<Calls conversation="private" revision={1} command={command as never} />);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'End call for everyone' })).toBeNull());
+  expect(screen.getByText('Call ended').getAttribute('role')).toBe('status');
 });
 
 it.each(['missed', 'ended'])(

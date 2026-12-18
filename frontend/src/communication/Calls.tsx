@@ -284,6 +284,12 @@ export default function Calls({
   const [connection, setConnection] = useState<PlacedConnection | null>(null);
   const [endedId, setEndedId] = useState('');
   const [available, setAvailable] = useState<Call[]>([]);
+  useLayoutEffect(() => {
+    if (!connection || !available.some((call) => call.id === connection.call.id && call.state !== 'active')) return;
+    // History can see the terminal state before the media room does.
+    if (!connection.place && !isSessionCall(connection.call)) setEndedId(connection.call.id);
+    setConnection(null);
+  }, [available, connection]);
   const syncHistoryLayout = useEffectEvent(() => onHistoryLayout?.());
   useLayoutEffect(() => {
     if (enabled && available.length) syncHistoryLayout();
@@ -304,14 +310,7 @@ export default function Calls({
       undefined,
       'GET',
     );
-    if (alive.current && sequence === loadSequence.current) {
-      setAvailable(v.calls);
-      setConnection((current) =>
-        current && v.calls.some((call) => call.id === current.call.id && call.state !== 'active')
-          ? null
-          : current,
-      );
-    }
+    if (alive.current && sequence === loadSequence.current) setAvailable(v.calls);
   }
   useEffect(() => {
     alive.current = true;
