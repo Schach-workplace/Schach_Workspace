@@ -37,8 +37,8 @@ RUN pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: \
 # Keep the existing musl-linked Go binary and the application's volume UID/GID.
 COPY --from=runtime /lib/ld-musl-*.so.1 /lib/
 COPY --from=runtime /app /app
-COPY backend/tools/whisper_transcribe.py /app/tools/whisper_transcribe.py
-RUN install -d -m 0700 -o 100 -g 101 /app/intelligence-scratch /home/workspace && chmod 0777 /app/recording-staging
+COPY --chmod=0644 backend/tools/whisper_transcribe.py /app/tools/whisper_transcribe.py
+RUN chmod 0755 /app/tools && install -d -m 0700 -o 100 -g 101 /app/intelligence-scratch /home/workspace && chmod 0777 /app/recording-staging
 ENV HOME=/home/workspace
 WORKDIR /app
 USER 100:101
