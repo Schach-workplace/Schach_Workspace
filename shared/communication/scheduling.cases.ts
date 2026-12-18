@@ -155,6 +155,18 @@ export function registerSchedulingCases(it: any, expect: any, s: Scheduling) {
     ).toEqual(["a"]);
   });
 
+  it("asks before a message leaves the company (T052)", () => {
+    const preview = { allowed: true, omittedAttachments: 0, sourceVisibility: "members", body: "x" } as const;
+    expect(s.forwardsOutside({}, preview)).toBe(false);
+    expect(s.forwardsOutside(null, null)).toBe(false);
+    expect(s.forwardsOutside({ externalShared: true }, null)).toBe(true);
+    expect(s.forwardsOutside({}, { ...preview, destinationExternal: true })).toBe(true);
+    expect(s.forwardsOutside({}, preview, true)).toBe(true);
+    expect(s.forwardDestinationLabel("Launch", { externalShared: true })).toBe("Launch · Shared externally");
+    expect(s.forwardDestinationLabel("Launch", {})).toBe("Launch");
+    expect(s.scheduleFailureText("external_shared")).toMatch(/outside the company/);
+  });
+
   it("keeps the pending list in time order and drops delivered schedules", () => {
     const key = s.scheduledStore.key("company-a", "user-a");
     const row = (id: string, sendAt: string, status: any = "scheduled") => ({

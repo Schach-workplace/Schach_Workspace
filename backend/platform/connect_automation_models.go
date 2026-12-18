@@ -25,7 +25,9 @@ const (
 	featureCalendarConnector  = "calendar_connector"
 )
 
-var tenantFeatureNames = []string{featureWorkflowAutomation, featureCalendarConnector}
+// tenantFeatureNames: featureExternalChannels is T052's pilot (migration 101),
+// which also needs the operator's approval (tenantFeatureApproved).
+var tenantFeatureNames = []string{featureWorkflowAutomation, featureCalendarConnector, featureExternalChannels}
 
 // ConnectTenantFeature is one tenant flag. No row means off.
 type ConnectTenantFeature struct {

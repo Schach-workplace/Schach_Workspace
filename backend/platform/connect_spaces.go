@@ -485,7 +485,7 @@ func (s *Server) connectNav(w http.ResponseWriter, r *http.Request) error {
 			if e := conversationListQuery(tx, a.CompanyID, a.UserID).Where("id IN ?", favorites).Order("created_at,id").Find(&favoriteRooms).Error; e != nil {
 				return e
 			}
-			if e := a.projectListRows(tx, favoriteRooms); e != nil {
+			if e := a.projectListRows(s, tx, favoriteRooms); e != nil {
 				return e
 			}
 		}

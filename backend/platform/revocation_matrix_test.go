@@ -29,8 +29,9 @@ import (
 // the write, and "deny" otherwise. Every deny of a live surface also records
 // how long after the committed transition it took effect.
 //
-// Guest principals (T037, meeting guests) have their own rows in
-// TestRevocationMatrixGuest below; external shared-channel guests are T052.
+// Guest principals have their own rows: meeting guests (T037) in
+// TestRevocationMatrixGuest below, external channel guests (T052) in
+// TestRevocationMatrixExternal (connect_external_matrix_test.go).
 
 // matrixLiveKit is a fake LiveKit RoomService that records every provider
 // operation with its arrival time. Real LiveKit eviction is lab-only.
@@ -213,6 +214,7 @@ type matrixFixture struct {
 	ownMeeting             string
 	absentMeeting          string // T039: its organizer can no longer host
 	meetingGuest           string
+	externalGuest          string          // T052
 	breakouts              matrixBreakouts // T042
 	captions               matrixCaptions  // T045, see call_captions_matrix_test.go
 	v2, v1                 *v2Client
@@ -390,6 +392,22 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	// post-transition push in the collapse step.)
 	financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages/"+f.secretID+"/thread/follow", map[string]any{"following": true}, f.actorC)
 	financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-thread", "body": "Thread reply", "replyToId": f.secretID}, f.posterC)
+	// T052: the pilot is on in both companies, and the owner's external guest
+	// is in the target. The target is a group or a DM in most rows, so the
+	// grant is written directly; the probes read and revoke it. It is there before
+	// the actor schedules anything, so the schedules are written in a room
+	// marked as shared; a schedule written before sharing is
+	// TestScheduledMessageStopsWhenTheChannelBecameExternal.
+	s.opts.ExternalChannelsApproved = true
+	for _, cid := range []string{f.cid, f.otherCID} {
+		financeOK(t, s, "PUT", "/api/companies/"+cid+"/connect/v2/features/external_channels", map[string]any{"enabled": true}, f.ownerC)
+	}
+	shared, session := time.Now().UTC(), externalHash(externalSessionPrefix, newID("raw"))
+	f.externalGuest = newID("xguest")
+	if e := s.db.Create(&ConnectExternalGuest{ID: f.externalGuest, CompanyID: f.cid, ConversationID: f.target, DisplayName: "Matrix Vendor", FeatureVersion: 1, Organization: "Vendor Ltd", State: externalActive, History: externalHistoryFull, HistoryFromSequence: 1,
+		TokenHash: externalHash(externalInvitePrefix, newID("raw")), SessionHash: &session, InvitedBy: f.owner, InviteExpiresAt: shared.Add(time.Hour), ExpiresAt: shared.Add(time.Hour), AcceptedAt: &shared, NoticeVersion: 1, Version: 1, CreatedAt: shared, CheckedAt: shared}).Error; e != nil {
+		t.Fatal(e)
+	}
 	// T027: the target lets selected content leave it (set in the row, so
 	// no policy version moves); the actor schedules a message in it.
 	f.dest = newConversation(t, s, f.ownerC, f.cid, []string{f.owner, f.actor}, "group")
@@ -871,6 +889,15 @@ func matrixMessagesContain(b map[string]any, id string) bool {
 // matrixSearchHits reports whether a T023 search page lists the message.
 func matrixSearchHits(b map[string]any, id string) bool {
 	return matrixMessagesContain(map[string]any{"messages": b["results"]}, id)
+}
+
+// assertRefused: a deny is a real refusal (401, 403 or 404), never a server
+// error, a validation answer or a redirect that only looks like one.
+func (f *matrixFixture) assertRefused(surface string, st int) {
+	f.t.Helper()
+	if !slices.Contains([]int{401, 403, 404}, st) {
+		f.t.Errorf("%s: denied with %d, want 401, 403 or 404", surface, st)
+	}
 }
 
 type matrixSurface struct {
@@ -1642,7 +1669,7 @@ var matrixSurfaces = []matrixSurface{
 	}},
 	// T027.03: forward the actor's own note into the target: a write to it.
 	{"forward_in", func(f *matrixFixture) string {
-		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/forwards", map[string]any{"clientMessageId": "matrix-forward-in", "sourceConversationId": f.dest, "sourceMessageId": f.destMsg}, f.actorC)
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/forwards", map[string]any{"clientMessageId": "matrix-forward-in", "sourceConversationId": f.dest, "sourceMessageId": f.destMsg, "confirmExternal": true}, f.actorC)
 		return verdict(st == 200)
 	}},
 	// T027.03: the forward preview is a read of the source message: allowed
@@ -1722,6 +1749,35 @@ var matrixSurfaces = []matrixSurface{
 	}},
 	{"audit_export_download", func(f *matrixFixture) string {
 		return f.adminProbe("audit_export_download", "POST", "/connect/v2/policy/audit-exports/"+f.approvedExport+"/download", map[string]any{})
+	}},
+	// T052: who from outside reads the room, for its readers; and ending that
+	// access, for a company admin who is a member of the room. Ending it is a
+	// room policy change, which ends every open recap draft by design (T046), so
+	// these run after the recap surfaces and T051's policy write, as that write does.
+	{"external_access", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/external-guests", nil, f.actorC)
+		if st != 200 {
+			f.assertRefused("external_access", st)
+			return probeDeny
+		}
+		guests := asList(b["guests"])
+		if len(guests) != 1 || guests[0].(map[string]any)["id"] != f.externalGuest || guests[0].(map[string]any)["external"] != true {
+			f.t.Errorf("external_access: guests %v", guests)
+		}
+		return probeAllow
+	}},
+	{"external_revoke", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/external-guests/"+f.externalGuest+"/revoke", map[string]any{}, f.actorC)
+		var g ConnectExternalGuest
+		f.s.db.First(&g, "id=?", f.externalGuest)
+		if st != 200 {
+			f.assertRefused("external_revoke", st)
+			if g.State != externalActive {
+				f.t.Errorf("external_revoke: refused with %d but the guest is %s", st, g.State)
+			}
+			return probeDeny
+		}
+		return verdict(g.State == externalEnded)
 	}},
 	// T040: the meeting's live surfaces for an admitted attendee: chat (write
 	// and read back), a raised hand, a reaction and a vote in a poll the host
@@ -2418,6 +2474,14 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"GET", root + "/connect/v2/policy/audit-exports"},
 		{"POST", root + "/connect/v2/policy/audit-exports/" + f.pendingExport + "/approve"},
 		{"POST", root + "/connect/v2/policy/audit-exports/" + f.approvedExport + "/download"},
+		// T052: the room's external guests, under both company paths.
+		{"GET", root + "/conversations/" + f.target + "/external-guests"},
+		{"POST", root + "/conversations/" + f.target + "/external-guests"},
+		{"POST", root + "/conversations/" + f.target + "/external-guests/" + f.externalGuest + "/revoke"},
+		{"GET", other + "/conversations/" + f.target + "/external-guests"},
+		{"POST", other + "/conversations/" + f.target + "/external-guests/" + f.externalGuest + "/revoke"},
+		{"PUT", root + "/connect/v2/features/external_channels"},
+		{"GET", root + "/connect/v2/features"},
 	}
 	// T046: every recap route, under both paths.
 	for _, base := range []string{root, other} {
@@ -2431,7 +2495,7 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		}
 	}
 	token := map[string]any{"deviceId": f.eveDevice, "roomId": f.breakouts.room, "generation": f.breakouts.generation}
-	bodies := map[string]any{"/breakouts": map[string]any{"expectedVersion": 2, "rooms": []map[string]any{{"name": "Eve"}}}, "/breakouts/open": map[string]any{"expectedVersion": 2}, "/breakouts/close": map[string]any{"generation": 1}, "/breakouts/token": token,
+	bodies := map[string]any{"/external-guests": map[string]any{"name": "X", "organization": "Y"}, "/external_channels": map[string]any{"enabled": false}, "/breakouts": map[string]any{"expectedVersion": 2, "rooms": []map[string]any{{"name": "Eve"}}}, "/breakouts/open": map[string]any{"expectedVersion": 2}, "/breakouts/close": map[string]any{"generation": 1}, "/breakouts/token": token,
 		"/breakouts/move": map[string]any{"kind": "member", "id": f.actor, "roomId": "", "generation": f.breakouts.generation}, "/breakouts/announce": map[string]any{"generation": 1, "retryKey": "eve", "text": "Hello"},
 		"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}, "/ops": map[string]any{"clientOpId": "eve", "ops": []any{map[string]any{"op": "set", "id": "eve", "kind": "rect", "baseVersion": 0}}}, "/exports": map[string]any{"format": "json"}, "/tabs": map[string]any{"kind": "task", "targetId": f.workTask}, f.flowID: map[string]any{"status": "paused"}, f.flowAccount: map[string]any{"status": "disabled"},
 		"/moderation": map[string]any{"action": "lock", "locked": true}, "/organizer": map[string]any{"userId": f.eve, "expectedVersion": 1},
@@ -2731,7 +2795,8 @@ func TestRevocationMatrix(t *testing.T) {
 		latency map[string]time.Duration
 	}
 	rows := []row{}
-	// Guest principal rows: TestRevocationMatrixGuest (T037).
+	// Guest principal rows: TestRevocationMatrixGuest (T037) and
+	// TestRevocationMatrixExternal (T052).
 	for _, role := range []string{"member", "admin"} {
 		for _, transition := range matrixTransitions {
 			t.Run(role+"/"+transition.name, func(t *testing.T) {
@@ -2962,6 +3027,13 @@ func TestRevocationMatrix(t *testing.T) {
 				}
 				allowed["retention_write"] = admin && (allowed["room_search"] || transition.dm)
 				captionAllowances(allowed, role, transition.name)
+				// T052: the guest list follows the room (like meeting_read).
+				// Revoking needs, on top, company leadership now and room
+				// membership: an admin who only reads a public channel after
+				// leaving or an unban revokes nobody.
+				allowed["external_access"] = allowed["receipts"]
+				allowed["external_revoke"] = allowed["receipts"] && role == "admin" &&
+					!in(transition.name, "role_change_relogin", "public_unban", "public_leave")
 				// T046: the transcript and a recap addressed to the actor
 				// belong to the room history the secret is in (rest_read);
 				// starting a recap also posts (rest_write). Approving a

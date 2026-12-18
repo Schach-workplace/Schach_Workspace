@@ -344,6 +344,9 @@ func (s *Server) startCaptions(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		session.HistorySequence, session.NoticeMessageID = message.Sequence, message.ID
+		if e := markNotice(tx, a.CompanyID, message.ID, noticeCaptions); e != nil {
+			return e
+		}
 		if e := tx.Create(&session).Error; e != nil {
 			return e
 		}

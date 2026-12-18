@@ -357,6 +357,16 @@ func verify(ctx context.Context, db *gorm.DB, head bool) (Invariants, error) {
 			count(c.Child, "check "+c.Name, "SELECT count(*) FROM "+quoteIdent(c.Child)+" WHERE NOT "+checkExpression(c.Definition))
 		}
 	}
+	// T052 (migration 101): the foreign keys from messages.sender_id and
+	// communication_media.user_id to memberships became the triggers
+	// messages_author_exists and communication_media_author_exists, which the
+	// constraint loop above does not see and a restore does not re-check.
+	// These are the orphan queries of docs/connect-2.0/runbooks/EXTERNAL_CHANNELS.md.
+	if tableExists(db, "connect_external_guests") {
+		inv.TenantRules += 2
+		count("messages", "author exists (trigger messages_author_exists)", externalOrphanMessages)
+		count("communication_media", "author exists (trigger communication_media_author_exists)", externalOrphanMedia)
+	}
 	if companyColumn["companies"] || tableExists(db, "companies") {
 		for _, table := range tables {
 			if table == "companies" || !companyColumn[table] {
@@ -384,3 +394,14 @@ WHERE c.relnamespace = current_schema()::regnamespace AND NOT (i.indisvalid AND 
 	inv.Pass = len(inv.Violations) == 0 && len(inv.InvalidIndexes) == 0 && len(inv.OnlineIndexesMissing) == 0 && (!head || len(inv.NotValidated) == 0)
 	return inv, nil
 }
+
+// The orphan queries of the external channels runbook (T052), verbatim; a
+// test keeps them equal to the runbook's.
+const (
+	externalOrphanMessages = `SELECT count(*) FROM messages x
+WHERE NOT EXISTS (SELECT 1 FROM memberships m WHERE m.company_id = x.company_id AND m.user_id = x.sender_id)
+  AND NOT EXISTS (SELECT 1 FROM connect_external_guests g WHERE g.id = x.sender_id AND g.company_id = x.company_id AND g.conversation_id = x.conversation_id);`
+	externalOrphanMedia = `SELECT count(*) FROM communication_media x
+WHERE NOT EXISTS (SELECT 1 FROM memberships m WHERE m.company_id = x.company_id AND m.user_id = x.user_id)
+  AND NOT EXISTS (SELECT 1 FROM connect_external_guests g WHERE g.id = x.user_id AND g.company_id = x.company_id AND g.conversation_id = x.conversation_id);`
+)
