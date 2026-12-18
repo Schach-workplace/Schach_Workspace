@@ -103,6 +103,32 @@ export default function Organization({
         .includes(search.toLowerCase()) &&
       (!department || i.departmentId === department),
   );
+  const leadership = data.people.filter(
+    (p) => p.active && ['founder', 'ceo', 'admin'].includes(p.role),
+  );
+  const departmentIDs = new Set(data.departments.map((d) => d.id));
+  const unassignedMembers = data.people.filter(
+    (p) => !departmentIDs.has(p.departmentId) && !leadership.some((leader) => leader.id === p.id),
+  );
+  const unassignedInvitations = invitations.filter((i) => !departmentIDs.has(i.departmentId));
+  const hierarchyDepartments = data.departments.map((d) => ({
+    id: d.id,
+    name: d.name,
+    color: d.color,
+    headId: d.headId,
+    members: data.people.filter((p) => p.departmentId === d.id),
+    invited: invitations.filter((i) => i.departmentId === d.id),
+  }));
+  if (unassignedMembers.length || unassignedInvitations.length) {
+    hierarchyDepartments.push({
+      id: '',
+      name: 'No department',
+      color: '#94a3b8',
+      headId: '',
+      members: unassignedMembers,
+      invited: unassignedInvitations,
+    });
+  }
   const canImport = admin && mode === 'api' && data.peopleBulkImportEnabled;
   return (
     <div className="page-content">
@@ -241,7 +267,7 @@ export default function Organization({
       </div>
       {canViewInvitations &&
         invitationRead.error &&
-        (tab === 'people' || tab === 'departments') && (
+        (tab === 'people' || tab === 'departments' || tab === 'hierarchy') && (
           <p role="alert" className="notice">
             Invited employees could not be loaded.{' '}
             <Button onClick={() => void invitationRead.retry()}>Retry</Button>
@@ -505,66 +531,96 @@ export default function Organization({
             <div>
               <strong>{data.company.name}</strong>
               <span>
-                {data.departments.length} departments · {data.people.filter((p) => p.active).length}{' '}
+                {data.departments.length} departments · {data.people.length + invitations.length}{' '}
                 people
               </span>
             </div>
           </div>
           <div className="leadership-strip">
-            {data.people
-              .filter((p) => p.active && ['founder', 'ceo', 'admin'].includes(p.role))
-              .map((p) => (
-                <Button key={p.id} onClick={() => setSelected(p)}>
-                  <Avatar person={p} />
-                  <div>
-                    <strong>{p.name}</strong>
-                    <span>{roleNames[p.role]}</span>
-                  </div>
-                </Button>
-              ))}
+            {leadership.map((p) => (
+              <Button key={p.id} onClick={() => setSelected(p)}>
+                <Avatar person={p} />
+                <div>
+                  <strong>{p.name}</strong>
+                  <span>{roleNames[p.role]}</span>
+                  <span>Employee ID: {p.employeeId || 'Not assigned'}</span>
+                  {p.managerId && <span>Reports to {personName(data, p.managerId)}</span>}
+                </div>
+              </Button>
+            ))}
           </div>
           <div className="hierarchy-departments">
-            {data.departments.map((d) => {
-              const members = data.people.filter((p) => p.active && p.departmentId === d.id);
+            {hierarchyDepartments.map((d) => {
+              const head = d.headId ? data.people.find((p) => p.id === d.headId) : undefined;
+              const members = d.members.filter((p) => p.id !== head?.id);
               return (
                 <Card as="section" className="panel hierarchy-department" key={d.id}>
                   <header style={{ borderTopColor: d.color }}>
                     <Building2 size={17} />
                     <h3>{d.name}</h3>
-                    <span>{members.length}</span>
+                    <span>{d.members.length + d.invited.length}</span>
                   </header>
-                  <div className="hierarchy-head">
-                    <span>DEPARTMENT HEAD</span>
-                    {d.headId ? (
-                      <Button
-                        onClick={() =>
-                          setSelected(data.people.find((p) => p.id === d.headId) || null)
-                        }
-                      >
-                        <Avatar person={data.people.find((p) => p.id === d.headId)} />
-                        <strong>{personName(data, d.headId)}</strong>
-                      </Button>
-                    ) : (
-                      <p>Not assigned</p>
-                    )}
-                  </div>
-                  <div className="hierarchy-members">
-                    {members
-                      .filter((p) => p.id !== d.headId)
-                      .map((p) => (
-                        <Button key={p.id} onClick={() => setSelected(p)}>
-                          <Avatar person={p} size="xs" />
-                          <div>
-                            <strong>{p.name}</strong>
-                            <span>{p.title || roleNames[p.role]}</span>
+                  {d.id && (
+                    <div className="hierarchy-head">
+                      <span>DEPARTMENT HEAD</span>
+                      {head ? (
+                        <Button onClick={() => setSelected(head)}>
+                          <Avatar person={head} />
+                          <div className="hierarchy-head-details">
+                            <strong>{head.name}</strong>
+                            <small>Employee ID: {head.employeeId || 'Not assigned'}</small>
+                            <small>{head.active ? 'Active' : 'Inactive'}</small>
                             <small>
-                              Reports to{' '}
-                              {p.managerId ? personName(data, p.managerId) : 'company leadership'}
+                              {head.managerId
+                                ? `Reports to ${personName(data, head.managerId)}`
+                                : 'Reporting manager not assigned'}
                             </small>
                           </div>
                         </Button>
-                      ))}
-                    {members.length === 0 && <p className="muted small">No members assigned.</p>}
+                      ) : (
+                        <p>Not assigned</p>
+                      )}
+                    </div>
+                  )}
+                  <div className="hierarchy-members">
+                    {members.map((p) => (
+                      <Button key={p.id} onClick={() => setSelected(p)}>
+                        <Avatar person={p} size="xs" />
+                        <div>
+                          <strong>{p.name}</strong>
+                          <span>
+                            {p.title || roleNames[p.role]} · {p.active ? 'Active' : 'Inactive'}
+                          </span>
+                          <small>Employee ID: {p.employeeId || 'Not assigned'}</small>
+                          <small>
+                            {p.managerId
+                              ? `Reports to ${personName(data, p.managerId)}`
+                              : 'Reporting manager not assigned'}
+                          </small>
+                        </div>
+                      </Button>
+                    ))}
+                    {d.invited.map((i) => (
+                      <Button
+                        key={i.id}
+                        onClick={() => setInviting(true)}
+                        aria-label={`Manage invitation for ${i.employeeName || i.email}`}
+                      >
+                        <Avatar name={i.employeeName || i.email} size="xs" />
+                        <div>
+                          <strong>{i.employeeName || i.email}</strong>
+                          <span>
+                            {i.title || inviteRoleNames[i.role] || i.role} ·{' '}
+                            {i.status === 'expired' ? 'Invitation expired' : 'Invited'}
+                          </span>
+                          <small>Employee ID: {i.employeeId || 'Not assigned'}</small>
+                          <small>Reporting manager not assigned</small>
+                        </div>
+                      </Button>
+                    ))}
+                    {members.length === 0 && d.invited.length === 0 && !head && (
+                      <p className="muted small">No members assigned.</p>
+                    )}
                   </div>
                 </Card>
               );
