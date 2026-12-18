@@ -22,7 +22,7 @@ import {
   type CallReporter,
 } from '../../../shared/communication/callLifecycle';
 import { Modal } from '../components/UI';
-import { ApiError } from '../data/api';
+import { ApiError, request } from '../data/api';
 import { holdWebCall } from './callPresence';
 import { callStatusLabel, isLocalMediaError } from '../../../shared/communication/callMedia';
 import type { CallMediaSession, CallMediaState } from '../../../shared/communication/callMediaSession';
@@ -52,6 +52,7 @@ import { createRejoinBudget, disconnectMayRejoin, parseCallMeeting, tokenMayPubl
 import StagePanel, { type StageContext } from './StagePanel';
 import { joinedInAnotherTab } from '../../../shared/communication/stage';
 import { CallModerationBar } from './CallModerationBar';
+import { moderationPaths, moderationRequest } from '../../../shared/communication/meetingModeration';
 import { readRecording } from '../../../shared/communication/callRecording';
 import {
   CallRecordingActions,
@@ -658,7 +659,10 @@ export default function CallRoom({
   const video = connection.call.kind === 'video';
   // T034: a huddle or voice room session rings nobody and belongs to the
   // room: it never shows Ringing, and only the server's canEnd offers End.
-  const canEnd = connection.canEnd ?? (!session && !!userId && connection.call.createdBy === userId);
+  const [canEndMeeting, setCanEndMeeting] = useState(false);
+  const canEnd = company && meetingPresentation
+    ? canEndMeeting
+    : connection.canEnd ?? (!session && !!userId && connection.call.createdBy === userId);
   const ringing = !session && !meeting && connected && !!userId && connection.call.createdBy === userId && !joined;
   // T043: on a stage nothing is published on join. The sources are what the
   // person may publish now (none for a listener); the server enforces it.
@@ -670,7 +674,11 @@ export default function CallRoom({
     setEnding(true);
     setError('');
     try {
-      await endCall(connection.call);
+      if (company && meeting && meetingPresentation) {
+        await request(moderationPaths.state(company, meeting.meetingId, meeting.occurrenceId), {
+          method: 'POST', body: moderationRequest('end_for_all'),
+        });
+      } else await endCall(connection.call);
       if (direct) closeEnded();
       else {
         reporter?.stop();
@@ -889,7 +897,7 @@ export default function CallRoom({
         <RemotePresence onChange={onRemote} />
         {/* T039: the person's own moderation state and "Unmute me". */}
         {company && meeting && (
-          <CallModerationBar company={company} userId={userId} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} />
+          <CallModerationBar company={company} userId={userId} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} onEndPermission={setCanEndMeeting} />
         )}
         {connected && onMedia && <LocalMedia onChange={onLocalMedia} />}
         {compact ? (

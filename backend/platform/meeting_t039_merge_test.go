@@ -357,7 +357,28 @@ func TestMeetingEndForAllEndsGuestsAndLinks(t *testing.T) {
 	f := newModerationFixture(t)
 	gC, _, _, _ := f.admittedWithGrant("Supplier Sam")
 	token, _ := f.issue(nil)
+	now := f.s.meetingNow()
+	path := f.root + "/meetings?timeZone=UTC&from=" + now.AddDate(0, 0, -1).Format("2006-01-02") + "&to=" + now.AddDate(0, 0, 1).Format("2006-01-02")
+	calendarOccurrence := func() map[string]any {
+		t.Helper()
+		for _, occurrence := range occurrencesOf(financeOK(t, f.s, "GET", path, nil, f.aliceC)) {
+			if occurrence["id"] == f.occurrence {
+				return occurrence
+			}
+		}
+		t.Fatal("meeting occurrence missing from invitee calendar")
+		return nil
+	}
+	if occurrence := calendarOccurrence(); occurrence["endedAt"] != nil {
+		t.Fatalf("ongoing calendar occurrence reported ended: %v", occurrence)
+	}
 	f.must(f.ownerC, "end_for_all", nil)
+	if occurrence := calendarOccurrence(); occurrence["endedAt"] == nil || occurrence["state"] != meetingScheduled {
+		t.Fatalf("expected early end on the calendar without cancelling the occurrence: %v", occurrence)
+	}
+	if status, _, _ := req(t, f.s, "POST", f.root+"/meetings/"+f.meeting+"/guest-links", map[string]any{"occurrenceId": f.occurrence}, f.ownerC); status != 409 {
+		t.Fatalf("issuing a link after end for everyone returned %d, want 409", status)
+	}
 	if st, _, _ := guestReq(t, f.s, "GET", "/api/meeting-guest/session", nil, gC); st == 200 {
 		t.Fatal("guest session survived end for everyone")
 	}

@@ -139,9 +139,18 @@ it('answers every unusable link the same way and checks the name first', async (
   expect(calls).toHaveLength(0);
   fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Mallory' } });
   fireEvent.click(screen.getByRole('button', { name: 'Continue to the lobby' }));
-  await waitFor(() =>
-    expect(screen.getByRole('alert').textContent).toBe('This meeting link is not valid. Ask the organizer for a new one.'),
-  );
+  expect((await screen.findByRole('alert')).textContent).toContain('Ask the organizer for a new link if the meeting is still open.');
+  expect(screen.getByRole('heading', { name: 'Guest link unavailable' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Continue to the lobby' })).toBeNull();
+});
+
+it('lets a guest retry when the meeting is temporarily closed', async () => {
+  answer = () => json({ error: { code: 'meeting_not_open', message: 'server text' } }, 409);
+  render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to the lobby' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('This meeting opens 15 minutes before it starts.');
+  expect(screen.getByRole('button', { name: 'Continue to the lobby' })).toBeTruthy();
 });
 
 it('continues an existing guest session after a reload without an invite', async () => {

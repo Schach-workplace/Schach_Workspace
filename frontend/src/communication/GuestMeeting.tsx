@@ -19,6 +19,7 @@ import {
   useTracks,
 } from '@livekit/components-react';
 import { Track } from 'livekit-client';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -45,7 +46,7 @@ import '../styles/connect-dialogs.css';
 
 const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 
-type Phase = 'loading' | 'join' | 'lobby' | 'call' | 'ended';
+type Phase = 'loading' | 'join' | 'lobby' | 'call' | 'unavailable' | 'ended';
 const GUEST_TARGET = { kind: 'guest' as const };
 
 function errorText(e: unknown, fallback: string) {
@@ -191,6 +192,7 @@ export default function GuestMeetingPage({
       setPhase('lobby');
     } catch (e) {
       setError(errorText(e, 'The meeting link could not be used. Retry.'));
+      if (e instanceof GuestRequestError && e.code === 'invite_unavailable') setPhase('unavailable');
     } finally {
       setBusy(false);
     }
@@ -296,6 +298,17 @@ export default function GuestMeetingPage({
       setBusy(false);
       ended('You left the meeting.');
     }
+  }
+
+  if (phase === 'unavailable') {
+    return (
+      <main className="guest-meeting" aria-labelledby="guest-meeting-title">
+        <Alert>
+          <AlertTitle><h1 id="guest-meeting-title">Guest link unavailable</h1></AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      </main>
+    );
   }
 
   const state = session?.guest.state;

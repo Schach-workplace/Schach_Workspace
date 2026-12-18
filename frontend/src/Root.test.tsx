@@ -2,7 +2,8 @@
 // T037 fix 1 and T052: a meeting link opens the meeting guest page and an
 // external channel link the external guest page, each loaded on demand; any
 // other address opens the workspace without loading either page.
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const loaded = vi.hoisted(() => ({ guest: 0, external: 0 }));
@@ -13,7 +14,12 @@ vi.mock('./store', () => ({
 }));
 vi.mock('./communication/GuestMeeting', () => {
   loaded.guest += 1;
-  return { default: () => <p>guest meeting page</p> };
+  return {
+    default: function GuestMeetingMock() {
+      const [link] = useState(() => window.location.hash);
+      return <p data-link={link}>guest meeting page</p>;
+    },
+  };
 });
 vi.mock('./communication/ExternalChannelPage', () => {
   loaded.external += 1;
@@ -44,6 +50,20 @@ describe('Root', () => {
     expect(screen.queryByText('external channel page')).toBeNull();
     expect(loaded.guest).toBe(1);
     expect(loaded.external).toBe(0);
+  });
+
+  it('opens a replacement guest link in the same browser tab', async () => {
+    const link = (digit: string) => `#/meet?invite=cmg_${digit.repeat(64)}`;
+    window.history.replaceState(null, '', link('1'));
+    render(<Root />);
+    expect((await screen.findByText('guest meeting page')).getAttribute('data-link')).toBe(link('1'));
+
+    act(() => {
+      window.history.replaceState(null, '', link('2'));
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+    expect(screen.getByText('guest meeting page').getAttribute('data-link')).toBe(link('2'));
   });
 
   it('loads the external page lazily for an invitation link', async () => {

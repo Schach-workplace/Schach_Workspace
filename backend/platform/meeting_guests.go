@@ -699,6 +699,9 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if !now.Before(o.EndAt) {
 			return meetingEndedError()
 		}
+		if e := meetingOccurrenceEndedForAll(tx, a.CompanyID, o.ID); e != nil {
+			return e
+		}
 		var live int64
 		if e := tx.Model(&ConnectMeetingGuestLink{}).Where("company_id=? AND occurrence_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?) AND use_count<max_uses", a.CompanyID, o.ID, now).Count(&live).Error; e != nil {
 			return e

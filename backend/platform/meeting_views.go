@@ -35,13 +35,14 @@ type meetingOccurrenceView struct {
 	ViewerLocalStart string `json:"viewerLocalStart,omitempty"`
 	ViewerLocalEnd   string `json:"viewerLocalEnd,omitempty"`
 	// Calendar listing only: the series fields a calendar row needs.
-	Title          string `json:"title,omitempty"`
-	OrganizerID    string `json:"organizerId,omitempty"`
-	Kind           string `json:"kind,omitempty"`
-	Recurring      bool   `json:"recurring,omitempty"`
-	MeetingVersion int64  `json:"meetingVersion,omitempty"`
-	MeetingState   string `json:"meetingState,omitempty"`
-	CanManage      bool   `json:"canManage,omitempty"`
+	EndedAt        *time.Time `json:"endedAt,omitempty"`
+	Title          string     `json:"title,omitempty"`
+	OrganizerID    string     `json:"organizerId,omitempty"`
+	Kind           string     `json:"kind,omitempty"`
+	Recurring      bool       `json:"recurring,omitempty"`
+	MeetingVersion int64      `json:"meetingVersion,omitempty"`
+	MeetingState   string     `json:"meetingState,omitempty"`
+	CanManage      bool       `json:"canManage,omitempty"`
 	// CanManageOccurrence: the organizer may still move, cancel or answer this
 	// one occurrence, also in a series that a split ended (an occurrence whose
 	// slot is before the split stays with the old series). Additive: older
@@ -144,14 +145,15 @@ func (s *Server) getMeeting(w http.ResponseWriter, r *http.Request) error {
 
 type calendarRow struct {
 	ConnectMeetingOccurrence
-	Title         string
-	OrganizerID   string
-	Kind          string
-	Rrule         string
-	MeetingState  string
-	MVersion      int64
-	NextSeriesID  string
-	Response      string
+	EndedAt      *time.Time
+	Title        string
+	OrganizerID  string
+	Kind         string
+	Rrule        string
+	MeetingState string
+	MVersion     int64
+	NextSeriesID string
+	Response     string
 }
 
 // listMeetings: GET /meetings?from=YYYY-MM-DD&to=YYYY-MM-DD&timeZone=Zone.
@@ -208,8 +210,9 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 		var rows []calendarRow
 		if len(readable) > 0 {
 			if e := invited().
-				Select("o.*, m.title, m.organizer_id, m.kind, m.rrule, m.state AS meeting_state, m.version AS m_version, m.next_series_id, i.response").
+				Select("o.*, m.title, m.organizer_id, m.kind, m.rrule, m.state AS meeting_state, m.version AS m_version, m.next_series_id, i.response, c.ended_at").
 				Joins("JOIN connect_meetings m ON m.id=o.meeting_id AND m.company_id=o.company_id").
+				Joins("LEFT JOIN connect_meeting_controls c ON c.occurrence_id=o.id AND c.company_id=o.company_id").
 				Where("o.conversation_id IN ?", readable).
 				Order("o.start_at, o.id").Limit(maxMeetingListResults + 1).Scan(&rows).Error; e != nil {
 				return e
@@ -238,6 +241,7 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 				continue
 			}
 			v := occurrenceView(row.ConnectMeetingOccurrence, viewer)
+			v.EndedAt = row.EndedAt
 			v.Response = effectiveResponse(row.Response, mine, row.ID)
 			v.Title, v.OrganizerID, v.Kind, v.Recurring, v.MeetingVersion, v.MeetingState = row.Title, row.OrganizerID, row.Kind, row.Rrule != "", row.MVersion, row.MeetingState
 			organizer := row.OrganizerID == a.UserID && scope.can(roomCall) && row.MeetingState == meetingScheduled

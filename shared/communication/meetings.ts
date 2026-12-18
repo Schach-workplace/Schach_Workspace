@@ -42,6 +42,8 @@ export interface MeetingOccurrence {
   timeZone: string;
   startAt: string;
   endAt: string;
+  /** Time the host ended this occurrence for everyone, when available in Calendar. */
+  endedAt?: string;
   resolution: WallResolution;
   state: "scheduled" | "cancelled";
   overridden: boolean;
@@ -481,6 +483,7 @@ export function parseOccurrence(raw: unknown): MeetingOccurrence | null {
     sequence: int(v.sequence),
   };
   if (RESPONSES.includes(v.response as string)) o.response = v.response as MeetingResponse;
+  if (str(v.endedAt, 40) && Number.isFinite(Date.parse(v.endedAt))) o.endedAt = v.endedAt;
   if (str(v.callId, 80)) o.callId = v.callId;
   if (str(v.viewerLocalStart, 16)) o.viewerLocalStart = v.viewerLocalStart;
   if (str(v.viewerLocalEnd, 16)) o.viewerLocalEnd = v.viewerLocalEnd;

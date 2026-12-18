@@ -192,7 +192,7 @@ export function guestLinkStateLabel(state: GuestLinkState): string {
 export function guestErrorText(code: string | undefined, fallback: string): string {
   switch (code) {
     case "invite_unavailable":
-      return "This meeting link is not valid. Ask the organizer for a new one.";
+      return "This link may have expired, been revoked, or reached its use limit. Ask the organizer for a new link if the meeting is still open.";
     case "meeting_not_open":
       return "This meeting opens 15 minutes before it starts. Use your link again then.";
     case "lobby_full":

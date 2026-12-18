@@ -87,12 +87,18 @@ export function CallModerationBar({
   meetingId,
   occurrenceId,
   userId,
+  onEndPermission,
 }: {
   company: string;
   meetingId: string;
   occurrenceId: string;
   userId: string;
+  onEndPermission?: (allowed: boolean) => void;
 }) {
   const { state, busy, notice, run } = useMeetingModeration(company, meetingId, occurrenceId, userId);
+  const canEnd = state?.me.canEndForAll === true;
+  useEffect(() => {
+    onEndPermission?.(canEnd);
+  }, [canEnd, onEndPermission]);
   return <OwnMediaNotices me={state?.me} busy={!!busy} error={notice} restore={(action) => run(action, action)} />;
 }

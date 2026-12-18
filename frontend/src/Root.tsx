@@ -6,7 +6,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import App from './App';
 import { WorkspaceProvider } from './store';
-import { isGuestMeetingHash } from '../../shared/communication/meetingGuests';
+import { guestInviteFromHash, isGuestMeetingHash } from '../../shared/communication/meetingGuests';
 import { isExternalChannelHash } from '../../shared/communication/externalChannels';
 
 const GuestMeetingPage = lazy(() => import('./communication/GuestMeeting'));
@@ -22,15 +22,21 @@ function surfaceOf(hash: string): Surface {
 
 export default function Root() {
   const [surface, setSurface] = useState(() => surfaceOf(window.location.hash));
+  const [meetingLinkVersion, setMeetingLinkVersion] = useState(0);
   useEffect(() => {
-    const onHash = () => setSurface(surfaceOf(window.location.hash));
+    const onHash = () => {
+      const hash = window.location.hash;
+      const next = surfaceOf(hash);
+      setSurface(next);
+      if (next === 'meeting' && guestInviteFromHash(hash)) setMeetingLinkVersion((version) => version + 1);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   if (surface === 'meeting')
     return (
       <Suspense fallback={<main className="guest-meeting" aria-busy="true" />}>
-        <GuestMeetingPage />
+        <GuestMeetingPage key={meetingLinkVersion} />
       </Suspense>
     );
   if (surface === 'external')

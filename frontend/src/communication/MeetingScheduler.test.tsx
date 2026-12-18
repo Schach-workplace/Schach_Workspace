@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Connect 2.0 T036 on web: the meetings agenda in the Calendar view.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { MeetingOccurrence } from '../../../shared/communication/meetings';
 
 const api = vi.hoisted(() => ({
@@ -135,6 +135,43 @@ it('groups occurrences by the viewer date, not the organizer date', () => {
   const days = meetingsByDay({ timeZone: 'America/New_York', complete: true, occurrences: [occurrence(), late] }, 'America/New_York');
   expect(days.get('2027-03-17')?.map((o) => o.id)).toEqual(['occ-1']);
   expect(days.get('2027-03-16')?.map((o) => o.id)).toEqual(['occ-2']);
+});
+
+it('moves finished meetings below the current schedule as their end time passes', () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2027-03-17T14:25:00Z'));
+    const earlier = occurrence({ id: 'earlier', title: 'Earlier meeting', endAt: '2027-03-17T14:15:00Z' });
+    const current = occurrence({ id: 'current', title: 'Current meeting', callId: 'active-call', response: 'accepted' });
+    const next = occurrence({ id: 'next', title: 'Next meeting', startAt: '2027-03-17T14:45:00Z', endAt: '2027-03-17T15:15:00Z' });
+    const closed = occurrence({ id: 'closed', title: 'Ended early', endedAt: '2027-03-17T14:20:00Z', callId: 'ended-call' });
+    const cancelled = occurrence({ id: 'cancelled', title: 'Cancelled meeting', meetingState: 'cancelled' });
+    render(
+      <MeetingAgenda
+        company="company-1"
+        zone="UTC"
+        occurrences={[earlier, cancelled, next, closed, current]}
+        names={() => 'Owner'}
+        onChanged={vi.fn()}
+      />,
+    );
+    const titles = () => screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent);
+    const row = (name: RegExp) => within(screen.getByRole('listitem', { name }));
+    expect(titles()).toEqual(['Current meeting', 'Next meeting', 'Ended early', 'Earlier meeting', 'Cancelled meeting']);
+    expect(row(/^Ended early/).getByText('Meeting is over')).toBeTruthy();
+    expect(row(/^Ended early/).queryByRole('button', { name: 'Join meeting' })).toBeNull();
+    expect(row(/^Current meeting/).getByRole('button', { name: 'Join meeting' })).toBeTruthy();
+    expect(row(/^Cancelled meeting/).getByText('Cancelled')).toBeTruthy();
+
+    act(() => vi.advanceTimersByTime(5 * 60_000));
+
+    expect(titles()).toEqual(['Next meeting', 'Current meeting', 'Ended early', 'Earlier meeting', 'Cancelled meeting']);
+    expect(row(/^Current meeting/).getByText('Meeting is over')).toBeTruthy();
+    expect(row(/^Current meeting/).queryByRole('button', { name: 'Join meeting' })).toBeNull();
+    expect(row(/^Next meeting/).getByRole('button', { name: 'Start meeting' })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('shows local and organizer times, answers for one occurrence with its version and cancels one', async () => {

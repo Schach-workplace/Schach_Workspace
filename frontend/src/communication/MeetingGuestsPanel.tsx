@@ -261,6 +261,7 @@ export function MeetingGuestsPanel({
           {issued && (
             <div className="meeting-guests-issued">
               <p role="status">{copyStatus || 'Copy this link now. It’s shown only once.'}</p>
+              <p>Expires {new Date(issued.link.expiresAt).toLocaleString()} · {issued.link.maxUses} {issued.link.maxUses === 1 ? 'guest can' : 'guests can'} use this link.</p>
               <div className="meeting-guest-copy">
                 <Input
                   ref={linkField}

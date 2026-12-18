@@ -30,6 +30,7 @@ import type { PrejoinDevices } from '../../../shared/communication/meetingLobby'
 import { MeetingBreakouts } from './BreakoutManager';
 import { MeetingModerationPanel } from './MeetingModerationPanel';
 import {
+  MEETING_JOIN_LEAD_MS,
   MEETING_REMINDER_CHOICES,
   MEETING_WEEKDAYS,
   canJoinNow,
@@ -151,6 +152,23 @@ const responses: MeetingResponse[] = ['accepted', 'tentative', 'declined'];
 
 type Editing = { kind: 'edit' | 'move' | 'invite'; occurrence: MeetingOccurrence } | null;
 
+function agendaMeetings(occurrences: MeetingOccurrence[], now: number) {
+  return occurrences.map((occurrence) => {
+    const start = Date.parse(occurrence.startAt);
+    const scheduledEnd = Date.parse(occurrence.endAt);
+    const end = occurrence.endedAt ? Math.min(Date.parse(occurrence.endedAt), scheduledEnd) : scheduledEnd;
+    const cancelled = occurrence.state === 'cancelled' || occurrence.meetingState === 'cancelled';
+    const ended = !!occurrence.endedAt || scheduledEnd <= now;
+    return { occurrence, start, end, status: cancelled ? 'cancelled' : ended ? 'ended' : 'scheduled' } as const;
+  }).sort((a, b) => {
+    if (a.status !== b.status) {
+      const order = { scheduled: 0, ended: 1, cancelled: 2 };
+      return order[a.status] - order[b.status];
+    }
+    return a.status === 'ended' ? b.end - a.end : a.start - b.start;
+  });
+}
+
 export function MeetingAgenda({
   company,
   zone,
@@ -158,7 +176,7 @@ export function MeetingAgenda({
   names,
   onChanged,
   userId = '',
-  now = () => Date.now(),
+  now = Date.now,
   prejoinDevices,
 }: {
   company: string;
@@ -186,6 +204,18 @@ export function MeetingAgenda({
   const [lobbyFor, setLobbyFor] = useState<MeetingOccurrence | null>(null);
   // T039: the occurrence whose host controls are open.
   const [controlsFor, setControlsFor] = useState<MeetingOccurrence | null>(null);
+  const [, refreshClock] = useState(0);
+  const currentTime = now();
+  const ordered = agendaMeetings(occurrences, currentTime);
+  const nextChange = Math.min(...ordered.flatMap(({ status, start, end }) => status === 'scheduled'
+    ? [start - MEETING_JOIN_LEAD_MS, end].filter((time) => time > currentTime)
+    : []));
+  useEffect(() => {
+    if (!Number.isFinite(nextChange)) return;
+    const delay = Math.min(Math.max(0, nextChange - now()), 2_147_483_647);
+    const timer = window.setTimeout(() => refreshClock((tick) => tick + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [currentTime, nextChange, now]);
   async function act(key: string, run: () => Promise<unknown>, after?: (result: unknown) => void) {
     setBusy(key);
     setNotice(null);
@@ -215,16 +245,16 @@ export function MeetingAgenda({
         }}
       />
       <ul aria-label="Meetings">
-        {occurrences.map((o) => {
-          const cancelled = o.state === 'cancelled' || o.meetingState === 'cancelled';
-          const currentTime = now();
-          const started = Date.parse(o.startAt) <= currentTime || !!o.callId;
-          const joinable = !cancelled && canJoinNow(o, currentTime);
+        {ordered.map(({ occurrence: o, start, status }) => {
+          const cancelled = status === 'cancelled';
+          const started = start <= currentTime || !!o.callId;
+          const joinable = status === 'scheduled' && canJoinNow(o, currentTime);
           const title = o.title ?? 'Meeting';
           const time = occurrenceLabel(o, zone);
           const organizer = o.organizerId ? names(o.organizerId) : '';
           const response = o.response ?? 'needs_action';
-          const label = `${title}, ${time}${cancelled ? ', cancelled' : ''}`;
+          const statusLabel = cancelled ? 'Cancelled' : status === 'ended' ? 'Meeting is over' : responseLabels[response];
+          const label = `${title}, ${time}${status === 'scheduled' ? '' : `, ${statusLabel}`}`;
           return (
             <li key={o.id} className={cancelled ? 'meeting-row cancelled' : 'meeting-row'} aria-label={label}>
               <Collapsible>
@@ -232,8 +262,8 @@ export function MeetingAgenda({
                   <div className="meeting-main">
                     <div className="meeting-title">
                       <h4>{title}</h4>
-                      <span className="meeting-status" data-response={cancelled ? 'cancelled' : response}>
-                        {cancelled ? 'Cancelled' : responseLabels[response]}
+                      <span className="meeting-status" data-response={status === 'scheduled' ? response : status}>
+                        {statusLabel}
                       </span>
                     </div>
                     <span className="meeting-time">
