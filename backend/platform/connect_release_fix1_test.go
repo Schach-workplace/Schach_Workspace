@@ -183,7 +183,9 @@ func TestReleaseCohortFailureIsNotDiluted(t *testing.T) {
 	for _, who := range []*http.Cookie{f.opC, f.adminC, f.memberC} {
 		f.startCalls(t, f.cid, roomA, who, 20, 500)
 	}
-	f.startCalls(t, f.otherCID, roomB, f.eveC, 20, 500)
+	for _, who := range f.otherCs {
+		f.startCalls(t, f.otherCID, roomB, who, 20, 500)
+	}
 	restore()
 	f.evaluate(t)
 	if s := f.state(t); s["killed"] != true {
@@ -200,7 +202,9 @@ func TestReleaseEvidenceIsSharedAndSurvivesRestart(t *testing.T) {
 	for _, who := range []*http.Cookie{f.opC, f.adminC, f.memberC} {
 		f.startCalls(t, f.cid, room, who, 20, 500)
 	}
-	f.startCalls(t, f.otherCID, roomB, f.eveC, 20, 500)
+	for _, who := range f.otherCs {
+		f.startCalls(t, f.otherCID, roomB, who, 20, 500)
+	}
 	restore()
 	f.evaluate(t)
 	if s := f.state(t); s["killed"] != true {

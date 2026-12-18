@@ -111,9 +111,10 @@ The rules are code: `backend/platform/connect_release_thresholds.json`. A change
 |---|---|---|
 | Notice | Fewer than 3 people | Blocks expansion while it is in the window. Changes nothing |
 | Warning | 3 or more people | Freezes expansion until a person clears it |
-| Critical | 3 or more people in 2 or more companies | Engages the kill switch |
+| Warning, one company | One cohort company breaches a rule on its own (at least the rule's floor of samples and 3 people of its own), even when the total is healthy | Freezes expansion. Never kills |
+| Critical | 3 or more people, and 2 or more companies that each breach the rule on their own | Engages the kill switch |
 
-A critical finding needs findings from at least 2 companies, also while only one company in the cohort has traffic (product owner, 2026-12-17). A critical breach in a single company is a warning: expansion freezes, the kill switch is not engaged; deny that tenant if needed. **A pilot with fewer than three active people is never halted automatically; watch it yourself.**
+A critical finding needs at least 2 companies that each breach the rule on their own: their own error share (or slow share, for a latency rule) past the warning limit, with at least the rule's floor of samples and 3 failing (or slow) people of their own. A company with a stray server error does not count. This holds also while only one company in the cohort has traffic (product owner, 2026-12-17). A critical breach in a single company is a warning: expansion freezes, the kill switch is not engaged; deny that tenant if needed. **A pilot with fewer than three active people is never halted automatically; watch it yourself.**
 
 **Windows.** The guard acts on the last 15 minutes and needs at least 50 to 300 events, depending on the rule. Expansion needs 24 healthy hours. Its minimum is meant for 500 people (for example 200 call setups) and shrinks with the cohort's headcount, down to a floor (10 call setups).
 

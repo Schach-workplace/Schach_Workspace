@@ -22,9 +22,12 @@ import (
 // T056: release cohort gate, operator surface, SLO thresholds and auto-halt.
 
 type releaseFix struct {
-	s                      *Server
-	opC, adminC, memberC   *http.Cookie
-	eveC                   *http.Cookie
+	s                    *Server
+	opC, adminC, memberC *http.Cookie
+	eveC                 *http.Cookie
+	// otherCs are three people of tenant B (Eve first): a company counts
+	// toward a kill only with failing people of its own.
+	otherCs                []*http.Cookie
 	cid, otherCID, adminID string
 }
 
@@ -47,6 +50,11 @@ func newReleaseFix(t *testing.T) *releaseFix {
 	f.otherCID = other["id"].(string)
 	addPerson(t, s, f.opC, f.otherCID, "eve@example.com", "member")
 	f.eveC = login(t, s, "eve@example.com")
+	f.otherCs = []*http.Cookie{f.eveC}
+	for _, email := range []string{"fay@example.com", "gus@example.com"} {
+		addPerson(t, s, f.opC, f.otherCID, email, "member")
+		f.otherCs = append(f.otherCs, login(t, s, email))
+	}
 	return f
 }
 
@@ -431,32 +439,13 @@ func TestReleasePercentageSelectsTenantsByStableHash(t *testing.T) {
 
 func TestReleaseSLOEvaluationSynthetic(t *testing.T) {
 	th := releaseThresholdConfig()
-	healthy := func() releaseSnapshot {
-		classes := map[string]releaseClassStats{}
-		for _, class := range []string{"api", "send", "call_setup", "v2_connect"} {
-			classes[class] = releaseClassStats{Success: 1000, Companies: 3}
-		}
-		return releaseSnapshot{Tracks: map[string]map[string]releaseClassStats{"v2": classes, "v1": {}}, StuckKnown: true, Members: 500, Cohort: 3}
-	}
+	healthy := releaseHealthySnapshot
 	for _, halt := range []bool{true, false} {
 		if ev := evaluateReleaseSLO(th, healthy(), halt); ev.Status != releaseHealthy {
 			t.Fatalf("healthy (halt %v): %+v", halt, ev)
 		}
 	}
-	fail := func(class string, failures int64, users, companies int) func(*releaseSnapshot) {
-		return func(s *releaseSnapshot) {
-			c := s.Tracks["v2"][class]
-			c.Success, c.ServerErr, c.FailingUsers, c.FailingCompanies = c.Success-failures, failures, users, companies
-			s.Tracks["v2"][class] = c
-		}
-	}
-	slow := func(class string, slow1, slow2 int64, users int) func(*releaseSnapshot) {
-		return func(s *releaseSnapshot) {
-			c := s.Tracks["v2"][class]
-			c.Slow1, c.Slow2, c.SlowUsers = slow1, slow2, users
-			s.Tracks["v2"][class] = c
-		}
-	}
+	fail, slow := releaseFail, releaseSlow
 	stuck := func(age float64, companies ...string) func(*releaseSnapshot) {
 		return func(s *releaseSnapshot) {
 			for _, c := range companies {
@@ -477,7 +466,7 @@ func TestReleaseSLOEvaluationSynthetic(t *testing.T) {
 		mutate             func(*releaseSnapshot)
 	}{
 		{"error rate warning", "api_error_rate", releaseWarning, fail("api", 20, 5, 2)},
-		{"error rate critical", "api_error_rate", releaseCritical, fail("api", 60, 5, 2)},
+		{"error rate critical", "api_error_rate", releaseCritical, fail("api", 60, 6, 2)},
 		{"one person", "api_error_rate", releaseNotice, fail("api", 900, 1, 1)},
 		{"two people", "api_error_rate", releaseNotice, fail("api", 900, 2, 2)},
 		{"one company of several", "api_error_rate", releaseWarning, fail("api", 900, 9, 1)},
@@ -486,10 +475,11 @@ func TestReleaseSLOEvaluationSynthetic(t *testing.T) {
 		{"send p95", "send_commit_p95_ms", releaseWarning, slow("send", 51, 0, 9)},
 		{"send p99", "send_commit_p99_ms", releaseWarning, slow("send", 20, 11, 9)},
 		{"one slow person", "send_commit_p95_ms", releaseNotice, slow("send", 900, 0, 1)},
-		{"delivery", "message_delivery_success", releaseCritical, fail("send", 11, 4, 2)},
+		{"delivery", "message_delivery_success", releaseCritical, fail("send", 11, 6, 2)},
 		{"call setup warning", "call_setup_success", releaseWarning, fail("call_setup", 20, 4, 2)},
-		{"call setup critical", "call_setup_success", releaseCritical, fail("call_setup", 60, 4, 2)},
-		{"v2 sockets fail", "v2_connect_success", releaseCritical, fail("v2_connect", 110, 4, 2)},
+		{"call setup critical", "call_setup_success", releaseCritical, fail("call_setup", 60, 6, 2)},
+		{"call setup critical seen in one company", "call_setup_success", releaseWarning, fail("call_setup", 60, 4, 2)},
+		{"v2 sockets fail", "v2_connect_success", releaseCritical, fail("v2_connect", 110, 6, 2)},
 		{"search", "search_p95_ms", releaseWarning, func(s *releaseSnapshot) {
 			s.Tracks["v2"]["search"] = releaseClassStats{Success: 200, Slow1: 20, SlowUsers: 5, Companies: 2}
 		}},
@@ -519,6 +509,142 @@ func TestReleaseSLOEvaluationSynthetic(t *testing.T) {
 	if ev := evaluateReleaseSLO(th, snap, true); ev.Status != releaseHealthy || ev.Tracks["v1"]["api"].ServerErr != 5000 {
 		t.Fatalf("v1: %+v", ev)
 	}
+}
+
+// releaseHealthySnapshot: three cohort companies (a, b, c) with 1000 healthy
+// samples per class in total, split 334/333/333.
+func releaseHealthySnapshot() releaseSnapshot {
+	classes := map[string]releaseClassStats{}
+	per := map[string]map[string]releaseCompanyStats{}
+	for _, class := range []string{"api", "send", "call_setup", "v2_connect"} {
+		classes[class] = releaseClassStats{Success: 1000, Companies: 3}
+		per[class] = map[string]releaseCompanyStats{"a": {Success: 334}, "b": {Success: 333}, "c": {Success: 333}}
+	}
+	return releaseSnapshot{Tracks: map[string]map[string]releaseClassStats{"v2": classes, "v1": {}}, PerCompany: map[string]map[string]map[string]releaseCompanyStats{"v2": per}, StuckKnown: true, Members: 500, Cohort: 3}
+}
+
+// releaseFail spreads failures and failing people evenly over the first
+// companies (a, then b, then c); the totals carry the same numbers.
+func releaseFail(class string, failures int64, users, companies int) func(*releaseSnapshot) {
+	return func(s *releaseSnapshot) {
+		c := s.Tracks["v2"][class]
+		c.Success, c.ServerErr, c.FailingUsers, c.FailingCompanies = c.Success-failures, failures, users, companies
+		s.Tracks["v2"][class] = c
+		for i, id := range []string{"a", "b", "c"}[:companies] {
+			pc := s.PerCompany["v2"][class][id]
+			errs := failures / int64(companies)
+			if i == 0 {
+				errs += failures % int64(companies)
+			}
+			pc.Success, pc.ServerErr, pc.FailingUsers = max(0, pc.Success-errs), errs, users/companies
+			s.PerCompany["v2"][class][id] = pc
+		}
+	}
+}
+
+// releaseSlow spreads slow requests and slow people evenly over a, b and c.
+func releaseSlow(class string, slow1, slow2 int64, users int) func(*releaseSnapshot) {
+	return func(s *releaseSnapshot) {
+		c := s.Tracks["v2"][class]
+		c.Slow1, c.Slow2, c.SlowUsers = slow1, slow2, users
+		s.Tracks["v2"][class] = c
+		for _, id := range []string{"a", "b", "c"} {
+			pc := s.PerCompany["v2"][class][id]
+			pc.Slow1, pc.Slow2, pc.SlowUsers = slow1/3, slow2/3, users/3
+			s.PerCompany["v2"][class][id] = pc
+		}
+	}
+}
+
+// Review fix (integration): a company counts toward the two companies a kill
+// needs only when it breaches the rule on its own; a single company that
+// breaches under healthy ones freezes.
+func TestReleaseCompaniesCountOnlyWhenTheyBreach(t *testing.T) {
+	th := releaseThresholdConfig()
+	eval := func(t *testing.T, mutate func(*releaseSnapshot)) releaseEvaluation {
+		t.Helper()
+		snap := releaseHealthySnapshot()
+		mutate(&snap)
+		return evaluateReleaseSLO(th, snap, true)
+	}
+	setCompany := func(class, id string, c releaseCompanyStats) func(*releaseSnapshot) {
+		return func(s *releaseSnapshot) { s.PerCompany["v2"][class][id] = c }
+	}
+	total := func(class string, c releaseClassStats) func(*releaseSnapshot) {
+		return func(s *releaseSnapshot) { s.Tracks["v2"][class] = c }
+	}
+	both := func(fs ...func(*releaseSnapshot)) func(*releaseSnapshot) {
+		return func(s *releaseSnapshot) {
+			for _, f := range fs {
+				f(s)
+			}
+		}
+	}
+	t.Run("one company fails, one stray error elsewhere", func(t *testing.T) {
+		// A: every call setup fails (334, 5 people); B: one 5xx among 333.
+		ev := eval(t, both(
+			setCompany("call_setup", "a", releaseCompanyStats{ServerErr: 334, FailingUsers: 5}),
+			setCompany("call_setup", "b", releaseCompanyStats{Success: 332, ServerErr: 1, FailingUsers: 1}),
+			total("call_setup", releaseClassStats{Success: 665, ServerErr: 335, Companies: 3, FailingCompanies: 2, FailingUsers: 6}),
+		))
+		if ev.Status != releaseWarning || !strings.Contains(ev.summary(), "call_setup_success warning") {
+			t.Fatalf("a stray error made it a kill: %s (%s)", ev.Status, ev.summary())
+		}
+	})
+	t.Run("two companies breach", func(t *testing.T) {
+		ev := eval(t, both(
+			setCompany("call_setup", "a", releaseCompanyStats{ServerErr: 334, FailingUsers: 5}),
+			setCompany("call_setup", "b", releaseCompanyStats{Success: 300, ServerErr: 33, FailingUsers: 3}),
+			total("call_setup", releaseClassStats{Success: 633, ServerErr: 367, Companies: 3, FailingCompanies: 2, FailingUsers: 8}),
+		))
+		if ev.Status != releaseCritical || !strings.Contains(ev.summary(), "call_setup_success critical") {
+			t.Fatalf("two breaching companies: %s (%s)", ev.Status, ev.summary())
+		}
+	})
+	t.Run("slow companies, no server errors", func(t *testing.T) {
+		// The plan's latency rules have no critical level; give one a
+		// critical level to show that slow companies, not 5xx companies,
+		// carry its breadth.
+		slowTh := th
+		slowTh.Rules = append([]releaseRule(nil), th.Rules...)
+		for i := range slowTh.Rules {
+			if slowTh.Rules[i].ID == "send_commit_p95_ms" {
+				slowTh.Rules[i].Critical = 0.2
+			}
+		}
+		snap := releaseHealthySnapshot()
+		releaseSlow("send", 900, 0, 9)(&snap)
+		ev := evaluateReleaseSLO(slowTh, snap, true)
+		if ev.Status != releaseCritical || !strings.Contains(ev.summary(), "send_commit_p95_ms critical") {
+			t.Fatalf("slow companies: %s (%s)", ev.Status, ev.summary())
+		}
+		// The same with the real thresholds is a warning (no critical level).
+		snap = releaseHealthySnapshot()
+		releaseSlow("send", 900, 0, 9)(&snap)
+		if ev := evaluateReleaseSLO(th, snap, true); ev.Status != releaseWarning {
+			t.Fatalf("real latency rule: %s (%s)", ev.Status, ev.summary())
+		}
+	})
+	t.Run("small failing company under a big healthy one", func(t *testing.T) {
+		ev := eval(t, both(
+			setCompany("call_setup", "a", releaseCompanyStats{Success: 10000}),
+			setCompany("call_setup", "b", releaseCompanyStats{Success: 30, ServerErr: 30, FailingUsers: 3}),
+			setCompany("call_setup", "c", releaseCompanyStats{}),
+			total("call_setup", releaseClassStats{Success: 10030, ServerErr: 30, Companies: 2, FailingCompanies: 1, FailingUsers: 3}),
+		))
+		if ev.Status != releaseWarning || !strings.Contains(ev.summary(), "call_setup_success warning") {
+			t.Fatalf("a failing company hidden in the total: %s (%s)", ev.Status, ev.summary())
+		}
+		// Too few people of its own: nothing.
+		ev = eval(t, both(
+			setCompany("call_setup", "a", releaseCompanyStats{Success: 10000}),
+			setCompany("call_setup", "b", releaseCompanyStats{Success: 30, ServerErr: 30, FailingUsers: 2}),
+			total("call_setup", releaseClassStats{Success: 10363, ServerErr: 30, Companies: 3, FailingCompanies: 1, FailingUsers: 2}),
+		))
+		if ev.Status != releaseHealthy {
+			t.Fatalf("two people froze it: %s (%s)", ev.Status, ev.summary())
+		}
+	})
 }
 
 // The expansion minimum follows the cohort's headcount; the halt minimum does
@@ -646,7 +772,7 @@ func TestReleaseGuardAutoHaltsAndFreezes(t *testing.T) {
 	f.feed(now, f.cid, "POST /api/companies/{cid}/calls/{call}/token", "", 503, 0, 40, 3)
 	tick(releaseWarning)
 	served()
-	f.feed(now, f.otherCID, "POST /api/companies/{cid}/calls/{call}/token", "", 503, 0, 20, 1)
+	f.feed(now, f.otherCID, "POST /api/companies/{cid}/calls/{call}/token", "", 503, 0, 20, 3)
 	tick(releaseCritical)
 	state = f.state(t)
 	if reasons := fmt.Sprint(state["killReasons"]); state["killed"] != true || !strings.Contains(reasons, "call_setup_success") || !strings.Contains(reasons, "INC-9") {

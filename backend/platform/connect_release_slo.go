@@ -413,6 +413,14 @@ type releaseClassStats struct {
 	SlowUsers        int `json:"slowUsers"`
 }
 
+// releaseCompanyStats is one company's counts in one class of one track. It
+// stays inside the guard (never in an answer): the guard judges each company
+// on its own before it counts it toward a finding's breadth.
+type releaseCompanyStats struct {
+	Success, ServerErr, Slow1, Slow2 int64
+	FailingUsers, SlowUsers          int
+}
+
 type releaseStuckRoom struct {
 	company string
 	age     float64
@@ -420,7 +428,9 @@ type releaseStuckRoom struct {
 
 type releaseSnapshot struct {
 	Tracks map[string]map[string]releaseClassStats // track -> class
-	Stuck  []releaseStuckRoom
+	// PerCompany is track -> class -> company.
+	PerCompany map[string]map[string]map[string]releaseCompanyStats
+	Stuck      []releaseStuckRoom
 	// StuckKnown is false when the outbox could not be read.
 	StuckKnown bool
 	// Members is the cohort's active headcount, Cohort its company count.
@@ -429,8 +439,18 @@ type releaseSnapshot struct {
 }
 
 // loadReleaseSnapshot sums every replica's evidence since the given time.
-func loadReleaseSnapshot(db *gorm.DB, since time.Time) (map[string]map[string]releaseClassStats, error) {
+func loadReleaseSnapshot(db *gorm.DB, since time.Time) (map[string]map[string]releaseClassStats, map[string]map[string]map[string]releaseCompanyStats, error) {
 	out := map[string]map[string]releaseClassStats{releaseTrackV1: {}, releaseTrackV2: {}}
+	per := map[string]map[string]map[string]releaseCompanyStats{releaseTrackV1: {}, releaseTrackV2: {}}
+	company := func(track, class, id string) releaseCompanyStats {
+		if per[track] == nil {
+			per[track] = map[string]map[string]releaseCompanyStats{}
+		}
+		if per[track][class] == nil {
+			per[track][class] = map[string]releaseCompanyStats{}
+		}
+		return per[track][class][id]
+	}
 	var rows []struct {
 		Track, Class, CompanyID          string
 		Success, ServerErr, Slow1, Slow2 int64
@@ -438,7 +458,7 @@ func loadReleaseSnapshot(db *gorm.DB, since time.Time) (map[string]map[string]re
 	if e := db.Model(&ConnectReleaseSample{}).
 		Select("track, class, company_id, SUM(success) AS success, SUM(server_err) AS server_err, SUM(slow1) AS slow1, SUM(slow2) AS slow2").
 		Where("bucket_at>?", since.UTC()).Group("track, class, company_id").Scan(&rows).Error; e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	for _, r := range rows {
 		c := out[r.Track][r.Class]
@@ -448,6 +468,9 @@ func loadReleaseSnapshot(db *gorm.DB, since time.Time) (map[string]map[string]re
 			c.FailingCompanies++
 		}
 		out[r.Track][r.Class] = c
+		pc := company(r.Track, r.Class, r.CompanyID)
+		pc.Success, pc.ServerErr, pc.Slow1, pc.Slow2 = pc.Success+r.Success, pc.ServerErr+r.ServerErr, pc.Slow1+r.Slow1, pc.Slow2+r.Slow2
+		per[r.Track][r.Class][r.CompanyID] = pc
 	}
 	var people []struct {
 		Track, Class string
@@ -455,7 +478,7 @@ func loadReleaseSnapshot(db *gorm.DB, since time.Time) (map[string]map[string]re
 	}
 	if e := db.Model(&ConnectReleaseFailure{}).Select("track, class, COUNT(DISTINCT user_key) AS people").
 		Where("bucket_at>?", since.UTC()).Group("track, class").Scan(&people).Error; e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	for _, p := range people {
 		class, slow := strings.CutSuffix(p.Class, releaseSlowSuffix)
@@ -467,7 +490,25 @@ func loadReleaseSnapshot(db *gorm.DB, since time.Time) (map[string]map[string]re
 		}
 		out[p.Track][class] = c
 	}
-	return out, nil
+	var companyPeople []struct {
+		Track, Class, CompanyID string
+		People                  int
+	}
+	if e := db.Model(&ConnectReleaseFailure{}).Select("track, class, company_id, COUNT(DISTINCT user_key) AS people").
+		Where("bucket_at>?", since.UTC()).Group("track, class, company_id").Scan(&companyPeople).Error; e != nil {
+		return nil, nil, e
+	}
+	for _, p := range companyPeople {
+		class, slow := strings.CutSuffix(p.Class, releaseSlowSuffix)
+		pc := company(p.Track, class, p.CompanyID)
+		if slow {
+			pc.SlowUsers = p.People
+		} else {
+			pc.FailingUsers = p.People
+		}
+		per[p.Track][class][p.CompanyID] = pc
+	}
+	return out, per, nil
 }
 
 // releaseStuckRooms lists the rooms of cohort companies with an undelivered
@@ -529,7 +570,9 @@ func (e releaseEvaluation) summary() string {
 var releaseSeverityRank = map[string]int{releaseHealthy: 0, releaseInsufficient: 1, releaseNotice: 2, releaseWarning: 3, releaseCritical: 4}
 
 // releaseSeverity lowers a breach that too few people or companies saw.
-func (th releaseThresholds) releaseSeverity(severity string, users, companies, withTraffic int) string {
+// companies counts only companies that breach the rule on their own
+// (releaseCompanyBreaches), never companies with a stray error.
+func (th releaseThresholds) releaseSeverity(severity string, users, companies int) string {
 	if users < th.MinUsers {
 		return releaseNotice
 	}
@@ -603,38 +646,74 @@ func evaluateReleaseSLO(th releaseThresholds, snap releaseSnapshot, halt bool) r
 			}
 			continue
 		}
-		var observed float64
-		users, below := c.FailingUsers, false
-		switch r.Signal {
-		case "error_rate":
-			observed = float64(c.ServerErr) / float64(samples)
-		case "success_rate":
-			observed, below = float64(c.Success)/float64(samples), true
-		case "slow_share":
-			slow := c.Slow1
-			if th.slowLimits(r.Class)[1] == r.LimitMs {
-				slow = c.Slow2
-			}
-			observed, users = float64(slow)/float64(samples), c.SlowUsers
-		}
-		breached := func(limit float64) bool {
-			if below {
-				return observed < limit
-			}
-			return observed > limit
-		}
+		observed, users := th.releaseObserved(r, releaseCompanyStats{Success: c.Success, ServerErr: c.ServerErr, Slow1: c.Slow1, Slow2: c.Slow2, FailingUsers: c.FailingUsers, SlowUsers: c.SlowUsers}, samples)
+		// Breadth: only companies that breach the warning limit on their own,
+		// with enough samples and people of their own, count.
+		breaching := th.releaseCompanyBreaches(r, snap.PerCompany[releaseTrackV2][r.Class])
 		severity, limit := "", r.Warn
 		switch {
-		case r.Critical > 0 && breached(r.Critical):
+		case r.Critical > 0 && releaseBreached(r, observed, r.Critical):
 			severity, limit = releaseCritical, r.Critical
-		case breached(r.Warn):
+		case releaseBreached(r, observed, r.Warn):
 			severity = releaseWarning
+		case breaching > 0:
+			// A company that breaches alone, hidden under healthy ones in the
+			// total, freezes the rollout; it never kills it alone.
+			add(releaseFinding{Rule: r.ID, Severity: releaseWarning, Observed: observed, Limit: r.Warn, Samples: samples, Users: users, Companies: breaching})
+			continue
 		default:
 			continue
 		}
-		add(releaseFinding{Rule: r.ID, Severity: th.releaseSeverity(severity, users, c.FailingCompanies, c.Companies), Observed: observed, Limit: limit, Samples: samples, Users: users, Companies: c.FailingCompanies})
+		add(releaseFinding{Rule: r.ID, Severity: th.releaseSeverity(severity, users, breaching), Observed: observed, Limit: limit, Samples: samples, Users: users, Companies: breaching})
 	}
 	return ev
+}
+
+// releaseObserved is a rule's measure on some counts, and the people behind
+// it (failing people, or slow people for a latency rule).
+func (th releaseThresholds) releaseObserved(r releaseRule, c releaseCompanyStats, samples int64) (float64, int) {
+	switch r.Signal {
+	case "error_rate":
+		return float64(c.ServerErr) / float64(samples), c.FailingUsers
+	case "success_rate":
+		return float64(c.Success) / float64(samples), c.FailingUsers
+	case "slow_share":
+		slow := c.Slow1
+		if th.slowLimits(r.Class)[1] == r.LimitMs {
+			slow = c.Slow2
+		}
+		return float64(slow) / float64(samples), c.SlowUsers
+	}
+	return 0, 0
+}
+
+// releaseBreached says whether an observed value is past a limit.
+func releaseBreached(r releaseRule, observed, limit float64) bool {
+	if r.Signal == "success_rate" {
+		return observed < limit
+	}
+	return observed > limit
+}
+
+// releaseCompanyBreaches counts the companies that breach a rule's warning
+// limit on their own: at least the rule's floor of samples and MinUsers
+// failing (or, for a latency rule, slow) people of their own.
+func (th releaseThresholds) releaseCompanyBreaches(r releaseRule, companies map[string]releaseCompanyStats) int {
+	n := 0
+	for _, c := range companies {
+		samples := c.Success + c.ServerErr
+		if r.Signal == "slow_share" {
+			samples = c.Success
+		}
+		if samples == 0 || samples < max(1, r.FloorSamples) {
+			continue
+		}
+		observed, users := th.releaseObserved(r, c, samples)
+		if users >= th.MinUsers && releaseBreached(r, observed, r.Warn) {
+			n++
+		}
+	}
+	return n
 }
 
 // releaseEvaluations writes this replica's counts and evaluates both windows
@@ -663,11 +742,11 @@ func (s *Server) releaseEvaluations(ctx context.Context, now time.Time) (halt, e
 	if stuckErr != nil {
 		slog.Warn("release guard could not read the outbox", "error_class", "database")
 	}
-	if snap.Tracks, e = loadReleaseSnapshot(db, now.Add(-time.Duration(th.HaltWindowSeconds)*time.Second)); e != nil {
+	if snap.Tracks, snap.PerCompany, e = loadReleaseSnapshot(db, now.Add(-time.Duration(th.HaltWindowSeconds)*time.Second)); e != nil {
 		return halt, expansion, e
 	}
 	halt = evaluateReleaseSLO(th, snap, true)
-	if snap.Tracks, e = loadReleaseSnapshot(db, now.Add(-time.Duration(th.ExpansionWindowSeconds)*time.Second)); e != nil {
+	if snap.Tracks, snap.PerCompany, e = loadReleaseSnapshot(db, now.Add(-time.Duration(th.ExpansionWindowSeconds)*time.Second)); e != nil {
 		return halt, expansion, e
 	}
 	return halt, evaluateReleaseSLO(th, snap, false), nil

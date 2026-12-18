@@ -37,7 +37,7 @@ Scope: T056.01 (runbooks, support matrix), T056.02 (release cohort gate), T056.0
 | 15 min, 50 to 300 events | Guard | Critical: kill switch. Warning: freeze. Too few: no action |
 | 24 h, minimum scaled to the cohort's headcount | Expansion | Must be healthy. Too few samples blocks |
 
-**One person cannot act.** 4xx answers, cancelled requests and "not configured" answers are not counted, and an anonymous caller is now asked to sign in before call setup says anything. A breach seen by fewer than 3 people is a notice without effect. "Critical" also needs findings from two companies, even when only one has traffic (product owner, 2026-12-17; one company only freezes). Undelivered events count per room, so one poison event is one room.
+**One person cannot act.** 4xx answers, cancelled requests and "not configured" answers are not counted, and an anonymous caller is now asked to sign in before call setup says anything. A breach seen by fewer than 3 people is a notice without effect. "Critical" also needs two companies that each breach the rule on their own, even when only one has traffic (product owner, 2026-12-17; one company only freezes; integration review: a company with a stray error does not count, and one company breaching under healthy ones freezes). Undelivered events count per room, so one poison event is one room.
 
 **Identifiers.** Company IDs and a hash of the user ID exist only in the two evidence tables, for at most 25 hours. They are not in logs, audit details or API answers, which carry counts.
 
