@@ -12,30 +12,30 @@ import (
 )
 
 type Message struct {
-	ContentPurged   bool               `json:"-"`
-	MentionIDs      []string           `json:"mentionIds" gorm:"serializer:json;type:jsonb"`
-	MentionAll      bool               `json:"mentionAll"`
-	MediaIDs        []string           `json:"mediaIds" gorm:"serializer:json;type:jsonb"`
-	Images          []MessageImage     `json:"images,omitempty" gorm:"-"`
-	Recordings      []MessageRecording `json:"recordings,omitempty" gorm:"-"`
+	ContentPurged bool               `json:"-"`
+	MentionIDs    []string           `json:"mentionIds" gorm:"serializer:json;type:jsonb"`
+	MentionAll    bool               `json:"mentionAll"`
+	MediaIDs      []string           `json:"mediaIds" gorm:"serializer:json;type:jsonb"`
+	Images        []MessageImage     `json:"images,omitempty" gorm:"-"`
+	Recordings    []MessageRecording `json:"recordings,omitempty" gorm:"-"`
 	// Attachments whose stored bytes are missing; clients show them as unavailable.
 	UnavailableMediaIDs []string `json:"unavailableMediaIds,omitempty" gorm:"-"`
-	ID              string             `json:"id" gorm:"primaryKey;size:80"`
-	CompanyID       string             `json:"-" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
-	ConversationID  string             `json:"conversationId" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
-	SenderID        string             `json:"senderId" gorm:"uniqueIndex:message_send"`
-	ClientMessageID string             `json:"clientMessageId" gorm:"uniqueIndex:message_send"`
-	RequestHash     string             `json:"-"`
-	Body            string             `json:"body"`
+	ID                  string   `json:"id" gorm:"primaryKey;size:80"`
+	CompanyID           string   `json:"-" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
+	ConversationID      string   `json:"conversationId" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
+	SenderID            string   `json:"senderId" gorm:"uniqueIndex:message_send"`
+	ClientMessageID     string   `json:"clientMessageId" gorm:"uniqueIndex:message_send"`
+	RequestHash         string   `json:"-"`
+	Body                string   `json:"body"`
 	// Format names the body's grammar (T021): "" is legacy plain text and is
 	// omitted, so older builds see the same JSON as before.
-	Format          string             `json:"format,omitempty" gorm:"not null;default:''"`
-	ReplyToID       string             `json:"replyToId"`
-	Sequence        int64              `json:"sequence" gorm:"uniqueIndex:message_order"`
-	Revision        int64              `json:"revision"`
-	Removed         bool               `json:"removed"`
-	CreatedAt       string             `json:"createdAt"`
-	UpdatedAt       string             `json:"updatedAt"`
+	Format    string `json:"format,omitempty" gorm:"not null;default:''"`
+	ReplyToID string `json:"replyToId"`
+	Sequence  int64  `json:"sequence" gorm:"uniqueIndex:message_order"`
+	Revision  int64  `json:"revision"`
+	Removed   bool   `json:"removed"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
 	// T027.03: a forwarded copy records its source (migration 79). The raw
 	// source columns are never serialized: each reader gets ForwardedFrom,
 	// projected for what that reader can read (projectForwardSources).
@@ -350,6 +350,7 @@ func (s *Server) postMessage(tx *gorm.DB, a *conversationScope, out outgoingMess
 	}
 	return result, true, nil
 }
+
 // narrowMentions applies an edit's mentions: only people already mentioned
 // may stay, and @everyone may only be dropped (T021.02).
 func narrowMentions(m *Message, ids *[]string, all *bool) error {

@@ -731,8 +731,9 @@ func TestCallLifecycleMigration81DownUp(t *testing.T) {
 	if e := jobFailure(jobParticipantExpiry, "expiry-1"); e != nil {
 		t.Fatal("participant_expiry job refused", e)
 	}
-	if e := jobFailure("bogus", "bogus-1"); e == nil {
-		t.Fatal("unbounded job accepted")
+	// Migration 99 expanded the allowlist to well-formed worker names.
+	if e := jobFailure("bad job", "bogus-1"); e == nil {
+		t.Fatal("malformed job accepted by the current schema")
 	}
 	down, _ := os.ReadFile("../migrations/81_call_lifecycle.down.sql")
 	up, _ := os.ReadFile("../migrations/81_call_lifecycle.up.sql")
@@ -772,6 +773,9 @@ func TestCallLifecycleMigration81DownUp(t *testing.T) {
 	}
 	if e := jobFailure(jobParticipantExpiry, "expiry-3"); e != nil {
 		t.Fatal("participant_expiry job refused after down/up", e)
+	}
+	if e := jobFailure("bogus", "bogus-2"); e == nil {
+		t.Fatal("unlisted job accepted by migration 81")
 	}
 	// The lifecycle works on the re-created schema.
 	if st, _, _ := f.answer(t, f.webC, f.web); st != 200 {

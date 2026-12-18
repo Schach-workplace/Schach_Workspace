@@ -75,8 +75,8 @@ type replayCursorClaims struct {
 	Position     int64  `json:"n"`
 	// Key breaks ties at Position for keysets ordered by two columns (T022
 	// thread list: activity sequence, then root id). Empty elsewhere.
-	Key string `json:"x,omitempty"`
-	Issued       int64  `json:"t"`
+	Key    string `json:"x,omitempty"`
+	Issued int64  `json:"t"`
 }
 
 // replayRejection is a definitive "snapshot required" answer. It renders as

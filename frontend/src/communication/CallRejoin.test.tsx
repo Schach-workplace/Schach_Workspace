@@ -118,7 +118,7 @@ it('does not reopen a call the person left while joining again', async () => {
   await join();
   act(() => last().onDisconnected(USER_REJECTED));
   await waitFor(() => expect(asked()).toBe(2));
-  fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Leave meeting' }));
   await act(async () => release(token('late', { meeting: meeting(ALL) })()));
   expect(screen.queryByTestId('room')).toBeNull();
 });

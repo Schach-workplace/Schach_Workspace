@@ -263,13 +263,22 @@ func TestPositionsAreBounded(t *testing.T) {
 	room := createRoom(t, s, c, cid, map[string]any{"title": "desk", "kind": "channel", "public": true, "spaceId": sid})
 	tooBig := int64(1) << 31
 	for name, call := range map[string]func() int{
-		"space":    func() int { st, _, _ := req(t, s, "PATCH", spacesRoot(cid)+"/"+sid, map[string]any{"expectedVersion": 1, "position": tooBig}, c); return st },
-		"category": func() int { st, _, _ := req(t, s, "PATCH", spacesRoot(cid)+"/"+sid+"/categories/"+cat, map[string]any{"expectedVersion": 1, "position": -tooBig - 1}, c); return st },
+		"space": func() int {
+			st, _, _ := req(t, s, "PATCH", spacesRoot(cid)+"/"+sid, map[string]any{"expectedVersion": 1, "position": tooBig}, c)
+			return st
+		},
+		"category": func() int {
+			st, _, _ := req(t, s, "PATCH", spacesRoot(cid)+"/"+sid+"/categories/"+cat, map[string]any{"expectedVersion": 1, "position": -tooBig - 1}, c)
+			return st
+		},
 		"new category": func() int {
 			st, _, _ := req(t, s, "POST", spacesRoot(cid)+"/"+sid+"/categories", map[string]any{"name": "x", "position": tooBig}, c)
 			return st
 		},
-		"room": func() int { st, _, _ := req(t, s, "PATCH", roomPath(cid, room), map[string]any{"expectedVersion": roomVersion(t, s, cid, room), "position": tooBig}, c); return st },
+		"room": func() int {
+			st, _, _ := req(t, s, "PATCH", roomPath(cid, room), map[string]any{"expectedVersion": roomVersion(t, s, cid, room), "position": tooBig}, c)
+			return st
+		},
 	} {
 		if st := call(); st != 422 {
 			t.Errorf("%s position 2^31: %d, want 422", name, st)

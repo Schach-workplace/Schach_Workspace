@@ -215,7 +215,7 @@ describe('re-checking a gated control', () => {
     request.mockResolvedValueOnce(raw({ available: true }, { available: true }));
     fireEvent.click(start);
     // The press re-read readiness, found calling back and started the call.
-    await screen.findByRole('dialog', { name: 'Audio call' });
+    await screen.findByRole('dialog', { name: 'Voice call' });
     expect(
       send.mock.calls.some(([path, , method]) => path.endsWith('/calls') && method !== 'GET'),
     ).toBe(true);

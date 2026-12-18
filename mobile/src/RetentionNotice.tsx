@@ -41,7 +41,7 @@ export function RetentionNotice({
       <Text style={ui.subtitle}>{retentionNotice(view)}</Text>
       {view.canEdit && (
         <Text style={ui.subtitle}>
-          You can change this in Schach Workspace on the web, in the conversation's settings.
+          You can change this in Schach Workspace on the web, in the conversation&apos;s settings.
         </Text>
       )}
     </Box>

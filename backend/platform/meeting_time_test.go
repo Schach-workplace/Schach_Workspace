@@ -16,10 +16,10 @@ type meetingTimeVectors struct {
 		Zone, Local, UTC, Resolution string
 	} `json:"resolve"`
 	Weekly struct {
-		Zone       string            `json:"zone"`
-		Start      string            `json:"start"`
-		Recurrence meetingRecurrence `json:"recurrence"`
-		Viewer     string            `json:"viewer"`
+		Zone        string            `json:"zone"`
+		Start       string            `json:"start"`
+		Recurrence  meetingRecurrence `json:"recurrence"`
+		Viewer      string            `json:"viewer"`
 		Occurrences []struct {
 			Local       string `json:"local"`
 			UTC         string `json:"utc"`

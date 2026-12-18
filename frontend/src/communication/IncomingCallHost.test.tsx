@@ -221,7 +221,7 @@ it('declines through the existing route, announces it and stays dismissed', asyn
   fireEvent.click(screen.getByRole('button', { name: 'Decline call' }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   expect(calls('/companies/c1/calls/call-1/decline')[0][1]).toMatchObject({ method: 'POST' });
-  expect(screen.getByRole('status').textContent).toBe('Declined voice call from Alice Example.');
+  expect(screen.getByRole('status', { name: 'Incoming call announcements' }).textContent).toBe('Declined voice call from Alice Example.');
   // A poll racing the decline still lists the call; it must not ring again.
   hint('call_started');
   await waitFor(() => expect(calls('/calls/incoming').length).toBeGreaterThan(1));
@@ -252,7 +252,7 @@ it('keeps a live ring through a transient server error', async () => {
   await waitFor(() => expect(calls('/calls/incoming').length).toBeGreaterThan(1));
   await act(async () => {});
   expect(screen.getByRole('alertdialog', { name: 'Incoming voice call' })).toBeTruthy();
-  expect(screen.getByRole('status', { hidden: true }).textContent).toBe('');
+  expect(screen.getByRole('status', { name: 'Incoming call announcements', hidden: true }).textContent).toBe('');
 });
 
 it('backs off on repeated errors up to 30 s and resets after a success', async () => {
@@ -299,7 +299,7 @@ it.each([401, 403])('stops polling and announces it after HTTP %i', async (statu
   };
   await tick(3000);
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-  expect(screen.getByRole('status').textContent).toBe(
+  expect(screen.getByRole('status', { name: 'Incoming call announcements' }).textContent).toBe(
     'Incoming call alerts stopped. Reload the workspace to resume them.',
   );
   const after = calls('/calls/incoming').length;
@@ -391,7 +391,7 @@ it.each([
   if (byHint) hint('call_started');
   else await tick(3000);
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-  expect(screen.getByRole('status').textContent).toBe(
+  expect(screen.getByRole('status', { name: 'Incoming call announcements' }).textContent).toBe(
     'The voice call from Alice Example stopped ringing.',
   );
   expect(calls('/decline')).toHaveLength(0);
@@ -415,7 +415,7 @@ it('answers with this browser device and opens the call from any route', async (
   renderOnTasks();
   await ringing();
   fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
-  const room = await screen.findByRole('dialog', { name: 'Audio call' }, ROOM_LOAD);
+  const room = await screen.findByRole('dialog', { name: 'Voice call' }, ROOM_LOAD);
   expect(room.textContent).toContain('Alice Example');
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(calls('/companies/c1/calls/call-1/token')[0][1]).toMatchObject({
@@ -437,7 +437,7 @@ it('answers with this browser device and opens the call from any route', async (
   await act(async () => {});
   expect(screen.queryByRole('alertdialog')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Audio call' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Voice call' })).toBeNull());
   // Leaving is reported once, for this device's reservation.
   await waitFor(() => expect(calls('/calls/call-1/participant')).toHaveLength(1));
   expect(calls('/calls/call-1/participant')[0][1]).toMatchObject({
@@ -456,8 +456,8 @@ it('stops ringing without joining when another device of the person answered fir
   fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   expect(calls('/token')).toHaveLength(0);
-  expect(screen.queryByRole('dialog', { name: 'Audio call' })).toBeNull();
-  expect(screen.getByRole('status').textContent).toBe(
+  expect(screen.queryByRole('dialog', { name: 'Voice call' })).toBeNull();
+  expect(screen.getByRole('status', { name: 'Incoming call announcements' }).textContent).toBe(
     'The call from Alice Example was answered on another device.',
   );
 });
@@ -472,7 +472,7 @@ it("says so when a meeting's call keeps the person in the lobby", async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   expect(calls('/token')).toHaveLength(0);
-  expect(screen.getByRole('status').textContent).toBe('You are in the lobby. The host will let you in.');
+  expect(screen.getByRole('status', { name: 'Incoming call announcements' }).textContent).toBe('You are in the lobby. The host will let you in.');
 });
 
 it('says the call is full and lets the person try again when a seat frees (T041.03)', async () => {
@@ -498,8 +498,8 @@ it('clears a late invitation the caller already cancelled without opening a call
   await ringing();
   fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-  expect(screen.queryByRole('dialog', { name: 'Audio call' })).toBeNull();
-  expect(screen.getByRole('status').textContent).toBe(
+  expect(screen.queryByRole('dialog', { name: 'Voice call' })).toBeNull();
+  expect(screen.getByRole('status', { name: 'Incoming call announcements' }).textContent).toBe(
     'The call from Alice Example is no longer available.',
   );
 });
@@ -513,7 +513,7 @@ it.each(['call_ended', 'call_missed'])(
     incoming = [];
     hint(kind);
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(screen.getByRole('status').textContent).toBe(
+    expect(screen.getByRole('status', { name: 'Incoming call announcements' }).textContent).toBe(
       'The voice call from Alice Example stopped ringing.',
     );
     expect(calls('/decline')).toHaveLength(0);
@@ -577,7 +577,7 @@ it('plays the ring when audio is allowed and stops it once answered', async () =
   await ringing();
   await waitFor(() => expect(start).toHaveBeenCalled());
   fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
-  await screen.findByRole('dialog', { name: 'Audio call' }, ROOM_LOAD);
+  await screen.findByRole('dialog', { name: 'Voice call' }, ROOM_LOAD);
   expect(close).toHaveBeenCalled();
 });
 
@@ -657,7 +657,7 @@ it('opens the answered call muted when the microphone is blocked', async () => {
     renderOnTasks();
     await ringing();
     fireEvent.click(screen.getByRole('button', { name: /Answer/ }));
-    const room = await screen.findByRole('dialog', { name: 'Audio call' }, ROOM_LOAD);
+    const room = await screen.findByRole('dialog', { name: 'Voice call' }, ROOM_LOAD);
     expect(room.textContent).toMatch(/You joined muted/);
     expect(room.querySelector('[data-microphone="false"]')).toBeTruthy();
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -712,7 +712,7 @@ it('asks for recording consent before joining and retries the token once (T044)'
   await ringing();
   fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Consent to recording' }));
-  await screen.findByRole('dialog', { name: 'Audio call' }, ROOM_LOAD);
+  await screen.findByRole('dialog', { name: 'Voice call' }, ROOM_LOAD);
   expect(decisions).toEqual(['granted']);
   expect(calls('/companies/c1/calls/call-1/token')).toHaveLength(2);
   expect(await screen.findByRole('status', { name: /^Recording\. / })).toBeTruthy();
@@ -729,7 +729,7 @@ it('stays out of a recorded call the person declines (T044)', async () => {
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   expect(decisions).toEqual(['declined']);
   expect(calls('/companies/c1/calls/call-1/token')).toHaveLength(1);
-  expect(screen.queryByRole('dialog', { name: 'Audio call' })).toBeNull();
+  expect(screen.queryByRole('dialog', { name: 'Voice call' })).toBeNull();
   expect(document.body.textContent).toMatch(/cannot join this call while it is recorded/);
 });
 

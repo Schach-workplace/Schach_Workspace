@@ -109,7 +109,7 @@ type MediaReconcileResult struct {
 	// multipart uploads no open session owns.
 	UploadsAborted    int `json:"uploadsAborted"`
 	MultipartsAborted int `json:"multipartsAborted"`
-	ItemErrors         int `json:"itemErrors"`
+	ItemErrors        int `json:"itemErrors"`
 }
 
 // mediaReconcileCursor lets successive bounded passes walk the whole store.

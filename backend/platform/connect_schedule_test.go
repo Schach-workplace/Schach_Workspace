@@ -582,4 +582,3 @@ func TestScheduledDispatchDeadLetters(t *testing.T) {
 		t.Fatal("content in backlog")
 	}
 }
-

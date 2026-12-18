@@ -338,7 +338,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
   const video = ring?.kind === 'video';
   return (
     <>
-      <p role="status" aria-live="polite" className="sr-only">
+      <p role="status" aria-label="Incoming call announcements" aria-live="polite" className="sr-only">
         {announcement}
       </p>
       {connection && (

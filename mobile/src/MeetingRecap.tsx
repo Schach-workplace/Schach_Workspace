@@ -372,7 +372,7 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
                 ))}
                 <Text style={ui.title}>Share the approved recap with</Text>
                 <Text style={ui.subtitle}>
-                  Only people of this meeting's transcript are listed. Company admins can also open approved recaps; each time is recorded.
+                  Only people of this meeting&apos;s transcript are listed. Company admins can also open approved recaps; each time is recorded.
                 </Text>
                 {others.length >= SEARCH_PEOPLE_FROM && (
                   <TextInput accessibilityLabel="Find a person" placeholder="Find a person" placeholderTextColor="#6b7588" style={ui.input} value={find} onChangeText={setFind} />

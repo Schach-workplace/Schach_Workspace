@@ -687,7 +687,7 @@ export function InviteSheet({
   }
   return (
     <Sheet title="Invite people" onClose={onClose} busy={busy}>
-      <Text style={copyStyle.text}>Only members of the meeting's conversation can be invited.</Text>
+      <Text style={copyStyle.text}>Only members of the meeting&apos;s conversation can be invited.</Text>
       {meeting && candidates.length === 0 && <Text style={copyStyle.text}>Everyone in this conversation is invited.</Text>}
       <Box style={ui.row}>
         {candidates.map((m) => (

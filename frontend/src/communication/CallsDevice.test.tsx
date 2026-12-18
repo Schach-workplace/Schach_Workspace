@@ -34,7 +34,7 @@ afterEach(cleanup);
 async function joinOnce() {
   const view = render(<Calls conversation="c1" command={command() as never} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Join audio call' }));
-  await screen.findByRole('dialog', { name: 'Audio call' });
+  await screen.findByRole('dialog', { name: 'Voice call' });
   view.unmount();
 }
 

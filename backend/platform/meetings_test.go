@@ -10,12 +10,12 @@ import (
 )
 
 type meetingFixture struct {
-	t                                *testing.T
-	s                                *Server
-	cid, root                        string
-	owner, alice, bob, peer          string
-	ownerC, aliceC, bobC, peerC      *http.Cookie
-	room                             string
+	t                           *testing.T
+	s                           *Server
+	cid, root                   string
+	owner, alice, bob, peer     string
+	ownerC, aliceC, bobC, peerC *http.Cookie
+	room                        string
 }
 
 // newMeetingFixture: owner (organizer), Alice and Bob (invitees) and Peer (a

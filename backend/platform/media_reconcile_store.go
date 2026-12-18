@@ -164,9 +164,9 @@ type MediaReconcilePlan struct {
 	// store error); nothing is changed for them in this run.
 	Unverified MediaInventoryIssue `json:"unverified"`
 	Failures   int                 `json:"failures"`
-	companies       map[string]string
-	handles         map[string]string
-	sessions        map[string]CommunicationMediaUpload
+	companies  map[string]string
+	handles    map[string]string
+	sessions   map[string]CommunicationMediaUpload
 }
 
 // Changes counts the planned changes.

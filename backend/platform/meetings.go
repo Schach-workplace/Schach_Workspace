@@ -25,31 +25,31 @@ import (
 // (RSVP) only for themselves.
 
 type ConnectMeeting struct {
-	ID              string `json:"id" gorm:"primaryKey;size:80"`
-	CompanyID       string `json:"-" gorm:"size:80;not null;uniqueIndex:connect_meetings_retry,priority:1"`
-	ConversationID  string `json:"conversationId" gorm:"size:80;not null;index"`
-	OrganizerID     string `json:"organizerId" gorm:"size:80;not null;uniqueIndex:connect_meetings_retry,priority:2"`
-	RetryKey        string `json:"-" gorm:"size:100;not null;uniqueIndex:connect_meetings_retry,priority:3"`
+	ID             string `json:"id" gorm:"primaryKey;size:80"`
+	CompanyID      string `json:"-" gorm:"size:80;not null;uniqueIndex:connect_meetings_retry,priority:1"`
+	ConversationID string `json:"conversationId" gorm:"size:80;not null;index"`
+	OrganizerID    string `json:"organizerId" gorm:"size:80;not null;uniqueIndex:connect_meetings_retry,priority:2"`
+	RetryKey       string `json:"-" gorm:"size:100;not null;uniqueIndex:connect_meetings_retry,priority:3"`
 	// A "this and following" edit of a running series ends it (next_series_id)
 	// and continues it as a new series (previous_series_id), so the history
 	// and answers of past occurrences never change.
 	PreviousSeriesID string `json:"previousSeriesId,omitempty" gorm:"column:previous_series_id;size:80;not null;default:''"`
 	NextSeriesID     string `json:"nextSeriesId,omitempty" gorm:"column:next_series_id;size:80;not null;default:''"`
-	RequestHash     string `json:"-" gorm:"size:64;not null"`
-	Title           string `json:"title" gorm:"size:200;not null"`
-	Description     string `json:"description" gorm:"not null;default:''"`
-	Kind            string `json:"kind" gorm:"size:16;not null"`
-	TimeZone        string `json:"timeZone" gorm:"size:64;not null"`
-	LocalStart      string `json:"localStart" gorm:"size:16;not null"`
-	DurationMinutes int    `json:"durationMinutes" gorm:"not null"`
-	Recurrence      string `json:"-" gorm:"size:400;not null;default:''"`
-	RRule           string `json:"rrule" gorm:"column:rrule;size:200;not null;default:''"`
-	ReminderMinutes int    `json:"reminderMinutes" gorm:"not null;default:10"`
-	State           string `json:"state" gorm:"size:16;not null"`
-	Version         int64  `json:"version" gorm:"not null"`
-	Sequence        int64  `json:"sequence" gorm:"not null"`
-	CreatedAt       string `json:"createdAt" gorm:"not null"`
-	UpdatedAt       string `json:"updatedAt" gorm:"not null"`
+	RequestHash      string `json:"-" gorm:"size:64;not null"`
+	Title            string `json:"title" gorm:"size:200;not null"`
+	Description      string `json:"description" gorm:"not null;default:''"`
+	Kind             string `json:"kind" gorm:"size:16;not null"`
+	TimeZone         string `json:"timeZone" gorm:"size:64;not null"`
+	LocalStart       string `json:"localStart" gorm:"size:16;not null"`
+	DurationMinutes  int    `json:"durationMinutes" gorm:"not null"`
+	Recurrence       string `json:"-" gorm:"size:400;not null;default:''"`
+	RRule            string `json:"rrule" gorm:"column:rrule;size:200;not null;default:''"`
+	ReminderMinutes  int    `json:"reminderMinutes" gorm:"not null;default:10"`
+	State            string `json:"state" gorm:"size:16;not null"`
+	Version          int64  `json:"version" gorm:"not null"`
+	Sequence         int64  `json:"sequence" gorm:"not null"`
+	CreatedAt        string `json:"createdAt" gorm:"not null"`
+	UpdatedAt        string `json:"updatedAt" gorm:"not null"`
 }
 
 func (ConnectMeeting) TableName() string { return "connect_meetings" }
@@ -156,6 +156,7 @@ func meetingCancelledError() error {
 func meetingStartedError() error {
 	return &apiError{409, "meeting_started", "This meeting already started. Past or running meetings cannot be changed.", nil}
 }
+
 // meetingSupersededError: a "this and following" edit ended this series; it
 // continues as the series named by next_series_id.
 func meetingSupersededError() error {

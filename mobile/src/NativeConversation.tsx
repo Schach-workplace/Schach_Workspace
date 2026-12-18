@@ -587,6 +587,9 @@ function ConversationContent() {
       .catch(() => {});
     return p;
   }
+  function reloadHistory() {
+    if (current()) void history().catch(clear);
+  }
   function clear(e: Error) {
     if (!current()) return;
     const recovery = replayRecovery(e);
@@ -599,7 +602,7 @@ function ConversationContent() {
       writeReplayCheckpoint(draftScope, "", null);
       if (resnapshot.current !== room) {
         resnapshot.current = room;
-        setTimeout(() => reload(), 0);
+        setTimeout(reloadHistory, 0);
         return;
       }
     } else if (recovery === "boundary") {
@@ -613,13 +616,13 @@ function ConversationContent() {
       w.invalidatePrivateViews();
       if (resnapshot.current !== room) {
         resnapshot.current = room;
-        setTimeout(() => reload(), 0);
+        setTimeout(reloadHistory, 0);
         return;
       }
     } else resnapshot.current = "";
     setError(e.message);
   }
-  const reload = useEffectEvent(() => void history().catch(clear));
+  const reload = useEffectEvent(reloadHistory);
   const clearEvent = useEffectEvent(clear);
   // T024: a queued send the server just stored appears in the open room.
   useEffect(
