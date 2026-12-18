@@ -6,11 +6,11 @@ Connect 2.0 adds chat, calls, meetings and collaboration to Schach Workspace (Go
 
 | | Tasks |
 |---|---|
-| Merged into this branch | **52 of 57** |
-| Ongoing (code exists, not merged) | **2** |
-| Not started, or needs people | **3** (T035, T054, T057) |
+| Merged into this branch | **54 of 57** (T052, T056 merged 2026-12-18; T054 code-review fixes merged) |
+| Ongoing (code exists, not merged) | **0** |
+| Not started, or needs people | **3** (T035 devices, T054 manual accessibility and device checks, T057 product decision) |
 
-What you see checked out is the merged, tested code. The ongoing work is packed in `docs/connect-2.0/handoff/unfinished-branches.bundle`, because mixing half-finished code in would break the build.
+What you see checked out is the merged code. **T052, T056 and the T054 fixes were merged on 2026-12-18 without the full automated run, at the owner's request: the backend builds and vets, web and mobile type-check, and the new security tests pass. The team tests this build.** The ongoing work is packed in `docs/connect-2.0/handoff/unfinished-branches.bundle`, because mixing half-finished code in would break the build.
 
 ---
 
@@ -68,8 +68,8 @@ Each row is a branch in the bundle.
 
 | Task | Branch | Migration now | State | Next step |
 |---|---|---|---|---|
-| T052 External channels | `c2/t052` | 103 | Review fixes done, not re-reviewed. Off by default. The changed migration hasn't run on PostgreSQL, and five tests only run there | PostgreSQL first (including the deadlock test), full tests, re-review |
-| T056 Staged rollout | `c2/t056` | 97 | Review fixes committed; full tests not run on them | Full tests, re-review |
+| T052 External channels | merged | 101 | Three review rounds; round-3 fixes not run in the full suite | Team testing; full suite on SQLite and PostgreSQL |
+| T056 Staged rollout | merged | 102 | Two-company kill rule; full suite not rerun after the fix | Team testing, UAT, SRE sign-off |
 
 **Code from interrupted work has not been reviewed.** Read the diff before you build on it.
 
@@ -134,7 +134,7 @@ Several tasks were started before their dependency was merged, using a small sta
 
 ### Migration numbers
 
-This branch ends at **100**. Numbers must stay unbroken, so renumber when you merge, in both `backend/migrations` and `encore/api/migrations` (byte-identical), plus the tests, comments and evidence that name the number. Register every `NOT VALID` constraint in `backend/migrations/online.go`.
+This branch ends at **102**. Numbers must stay unbroken, so renumber when you merge, in both `backend/migrations` and `encore/api/migrations` (byte-identical), plus the tests, comments and evidence that name the number. Register every `NOT VALID` constraint in `backend/migrations/online.go`.
 
 ### Traps when merging
 The full list per task is in [REVIEW-MERGE-NOTES.md](handoff/reports/REVIEW-MERGE-NOTES.md). The most important:
