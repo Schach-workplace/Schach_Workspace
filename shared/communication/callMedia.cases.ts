@@ -191,6 +191,7 @@ export function registerCallMediaCases(
   it("only says connected when remote media arrived", () => {
     const base = { failed: false, reconnecting: false, ringing: false, remoteMedia: false };
     expect(callStatusLabel(base)).toBe("Connecting…");
+    expect(callStatusLabel({ ...base, activeRoom: true })).toBe("In call");
     expect(callStatusLabel({ ...base, remoteMedia: true })).toBe("Connected");
     expect(callStatusLabel({ ...base, ringing: true })).toBe("Ringing…");
     expect(callStatusLabel({ ...base, remoteMedia: true, reconnecting: true })).toBe("Reconnecting…");

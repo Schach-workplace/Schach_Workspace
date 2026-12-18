@@ -100,7 +100,7 @@ it('reports an end failure that is not about the call being gone', async () => {
 });
 
 it('stops calling it a cancel once someone has joined, even after they leave', async () => {
-  remote = [{ identity: 'alice' }];
+  remote = [{ identity: 'alice', isActive: false }];
   const props = {
     connection,
     name: 'Alice',
@@ -110,8 +110,12 @@ it('stops calling it a cancel once someone has joined, even after they leave', a
   };
   const { rerender } = render(<CallRoom {...props} />);
   await screen.findByRole('button', { name: 'End call for everyone' });
-  // T029: connected only once remote media arrives (QA-029-02).
+  // Signaling alone does not establish a connection.
   expect(screen.getByRole('status').textContent).toBe('Connecting…');
+  remote = [{ identity: 'alice', isActive: true }];
+  rerender(<CallRoom {...props} />);
+  expect(screen.getByRole('status').textContent).toBe('In call');
+  // T029: connected only once remote media arrives (QA-029-02).
   act(() => room.emit('trackSubscribed', { kind: 'audio' }, { kind: 'audio' }));
   expect(screen.getByRole('status').textContent).toBe('Connected');
   remote = [];

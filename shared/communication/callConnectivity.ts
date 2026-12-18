@@ -10,13 +10,16 @@ export interface CallStatusInput {
   ringing: boolean;
   /** Remote media reached this device (subscribed or decoded). */
   remoteMedia: boolean;
+  /** The local transport is connected and a remote participant is active. */
+  activeRoom?: boolean;
 }
 
 export function callStatusLabel(state: CallStatusInput) {
   if (state.failed) return "Could not connect";
   if (state.reconnecting) return "Reconnecting…";
   if (state.ringing) return "Ringing…";
-  return state.remoteMedia ? "Connected" : "Connecting…";
+  if (state.remoteMedia) return "Connected";
+  return state.activeRoom ? "In call" : "Connecting…";
 }
 
 /** How long a device may stay without a connected media transport before the join is a failure. */

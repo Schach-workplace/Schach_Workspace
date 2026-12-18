@@ -8,6 +8,7 @@ import {
   useRemoteParticipants,
   useMaybeRoomContext,
 } from '@livekit/components-react';
+import { RoomEvent } from 'livekit-client';
 import { Phone } from 'lucide-react';
 import {
   CALL_GONE_CODES,
@@ -222,9 +223,11 @@ function CallControlsBar({
   );
 }
 
-function RemoteCount({ onChange }: { onChange: (count: number) => void }) {
-  const count = useRemoteParticipants().length;
-  useEffect(() => onChange(count), [count, onChange]);
+function RemotePresence({ onChange }: { onChange: (count: number, active: boolean) => void }) {
+  const participants = useRemoteParticipants({ updateOnlyOn: [RoomEvent.ParticipantActive] });
+  const count = participants.length;
+  const active = participants.some((participant) => participant.isActive);
+  useEffect(() => onChange(count, active), [count, active, onChange]);
   return null;
 }
 
@@ -561,8 +564,10 @@ export default function CallRoom({
   const [error, setError] = useState('');
   // Someone else has been in the room at least once: no longer a ringing call.
   const [joined, setJoined] = useState(false);
-  const onRemote = useCallback((count: number) => {
+  const [remoteActive, setRemoteActive] = useState(false);
+  const onRemote = useCallback((count: number, active: boolean) => {
     if (count > 0) setJoined(true);
+    setRemoteActive(active);
   }, []);
   useEffect(() => holdWebCall(), []);
   const reportMedia = useRef(onMedia);
@@ -703,7 +708,7 @@ export default function CallRoom({
         <RoomAudioRenderer />
         {reporter && <LifecycleEvents reporter={reporter} />}
         <MediaIntent intent={mediaIntent} />
-        <RemoteCount onChange={onRemote} />
+        <RemotePresence onChange={onRemote} />
         {/* T039: the person's own moderation state and "Unmute me". */}
         {company && meeting && (
           <CallModerationBar company={company} userId={userId} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} />
@@ -754,6 +759,7 @@ export default function CallRoom({
                   reconnecting: mediaState.reconnecting || renewing,
                   ringing,
                   remoteMedia: mediaState.remoteMedia,
+                  activeRoom: connected && remoteActive,
                 })}
           </span>
           <CallRecordingActions state={recording} />
