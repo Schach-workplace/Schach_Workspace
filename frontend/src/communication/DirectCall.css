@@ -267,6 +267,10 @@
   z-index: 1;
 }
 
+.connect-direct-dock .connect-call-device-panel {
+  overflow-x: hidden;
+}
+
 .connect-direct-actions > .connect-call-share:not(:hover):not(:focus-within) > p[id] {
   visibility: hidden;
 }

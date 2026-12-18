@@ -20,6 +20,7 @@ vi.mock('../data/api', () => ({
 
 import { ApiError } from '../data/api';
 import { MeetingLobbyPanel } from './MeetingLobbyPanel';
+import { MeetingAdmissionPrompt } from './MeetingAdmissionPrompt';
 
 const view = (canManage: boolean, locked = false) => ({
   lobby: { occurrenceId: 'o1', locked, lobbyMode: 'guests', capacity: 4, seatsTaken: 1, version: 2, canManage },
@@ -36,6 +37,38 @@ const names = (id: string) => ({ u_alice: 'Alice', u_peer: 'Peer' })[id] ?? 'Som
 afterEach(() => {
   cleanup();
   request.mockReset();
+});
+
+it('shows the in-call prompt only for the host and submits a versioned guest decision', async () => {
+  let waiting = true;
+  request.mockImplementation(async (_path: string, options?: { method?: string }) => {
+    if (options?.method === 'POST') {
+      waiting = false;
+      return {};
+    }
+    const lobby = view(true);
+    return { ...lobby, entries: lobby.entries.filter((entry) => waiting || !entry.guest) };
+  });
+  render(<MeetingAdmissionPrompt company="c1" meetingId="m1" occurrenceId="o1" />);
+  expect(await screen.findByRole('region', { name: 'Guest admission' })).toBeTruthy();
+  expect(screen.getByText('Sam')).toBeTruthy();
+  expect(screen.queryByText('Peer')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Admit' }));
+  await waitFor(() => {
+    expect(request).toHaveBeenCalledWith(
+      '/companies/c1/meetings/m1/lobby/mgst_1/admit',
+      expect.objectContaining({ method: 'POST', body: { expectedVersion: 1 } }),
+    );
+    expect(screen.queryByRole('region', { name: 'Guest admission' })).toBeNull();
+  });
+});
+
+it('keeps the in-call admission prompt hidden when the server denies management', async () => {
+  request.mockResolvedValue(view(false));
+  render(<MeetingAdmissionPrompt company="c1" meetingId="m1" occurrenceId="o1" />);
+  await waitFor(() => expect(request).toHaveBeenCalled());
+  expect(screen.queryByRole('region', { name: 'Guest admission' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Admit' })).toBeNull();
 });
 
 it('shows members and labelled guests, read-only for someone who is not the host', async () => {
@@ -73,7 +106,7 @@ it('lets the host admit (with the version), lock, and explains a full meeting', 
     expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/lobby/lock', { method: 'POST', body: { occurrenceId: 'o1', locked: true } }),
   );
   expect(await screen.findByRole('button', { name: 'Unlock meeting' })).toBeTruthy();
-  expect(screen.getByText(/Locked: nobody new can join/)).toBeTruthy();
+  expect(screen.getByText('New participants can enter once the meeting is unlocked.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/lobby/mlbe_1/remove', { method: 'POST', body: { expectedVersion: 2 } }),

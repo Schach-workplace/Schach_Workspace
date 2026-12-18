@@ -80,7 +80,7 @@ it('lets the organizer admit, issue (shown once) and revoke', async () => {
 it('refuses an out-of-range use count before asking the server', async () => {
   request.mockImplementation((path: string) => Promise.resolve(path.includes('/guest-links') ? { links: [] } : { guests: [] }));
   render(<MeetingGuestsPanel company="c1" meetingId="m1" occurrenceId="o1" canManage />);
-  await screen.findByText('No guests yet.');
+  await screen.findByText('No guests have requested to join yet.');
   fireEvent.change(screen.getByLabelText(/Uses/), { target: { value: '99' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create guest link' }));
   expect((await screen.findByRole('alert')).textContent).toBe('A link can be used 1 to 50 times.');

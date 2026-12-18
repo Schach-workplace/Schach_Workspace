@@ -3,8 +3,14 @@
 // organizer also issues and revokes guest links and admits or removes guests
 // (the minimal admission T038 builds on). A new link's URL is shown once,
 // here, and never stored by the client.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Copy, Link2 } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { SelectOption, WorkspaceSelect } from '@/components/ui/workspace-select';
 import { ApiError, request } from '../data/api';
 import {
   GUEST_LINK_EXPIRY_CHOICES,
@@ -22,6 +28,7 @@ import {
   type IssuedGuestLink,
   type MeetingGuest,
 } from '../../../shared/communication/meetingGuests';
+import './MeetingAccess.css';
 
 const LOBBY_REFRESH_MS = 5000;
 
@@ -55,11 +62,19 @@ export function MeetingGuestsPanel({
   const [label, setLabel] = useState('');
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
+  const [copyStatus, setCopyStatus] = useState('');
+  const linkField = useRef<HTMLInputElement>(null);
+  const fieldId = useId();
 
   const load = useCallback(async () => {
     try {
-      setGuests(parseMeetingGuests(await request(guestLinkPaths.guests(company, meetingId, occurrenceId))));
-      if (canManage) setLinks(parseGuestLinks(await request(guestLinkPaths.links(company, meetingId, occurrenceId))));
+      setGuests(
+        parseMeetingGuests(await request(guestLinkPaths.guests(company, meetingId, occurrenceId))),
+      );
+      if (canManage)
+        setLinks(
+          parseGuestLinks(await request(guestLinkPaths.links(company, meetingId, occurrenceId))),
+        );
     } catch (e) {
       setNotice(errorText(e, 'Guests could not be loaded. Retry.'));
     }
@@ -99,35 +114,53 @@ export function MeetingGuestsPanel({
       if (!out) throw new Error('The link could not be read.');
       setIssued(out);
       setLabel('');
+      setCopyStatus('');
     });
   }
 
   const live = guests.filter((g) => g.state === 'waiting' || g.state === 'admitted');
+  async function copyLink() {
+    if (!issued) return;
+    try {
+      await navigator.clipboard.writeText(issued.url);
+      setCopyStatus('Link copied.');
+    } catch {
+      linkField.current?.focus();
+      linkField.current?.select();
+      setCopyStatus('Link selected. Copy it with your keyboard.');
+    }
+  }
   return (
     <div className="meeting-guests">
       {notice && (
-        <p className="notice" role="alert">
-          {notice}
-        </p>
+        <Alert variant="destructive">
+          <AlertDescription>{notice}</AlertDescription>
+        </Alert>
       )}
-      <section aria-labelledby="meeting-guests-lobby">
-        <h3 id="meeting-guests-lobby">Guests</h3>
+      <section className="meeting-access-section" aria-labelledby="meeting-guests-lobby">
+        <h3 id="meeting-guests-lobby">Guest lobby</h3>
         {guests.length === 0 ? (
-          <p>No guests yet.</p>
+          <p className="meeting-access-empty">No guests have requested to join yet.</p>
         ) : (
           <ul aria-label="Meeting guests">
             {guests.map((g) => (
-              <li key={g.id} aria-label={`${g.displayName}, guest, ${guestStateLabel(g)}`}>
-                <span>
-                  {g.displayName}
-                  <span className="meeting-guest-badge">Guest</span>
-                  <span className="meeting-meta"> · {guestStateLabel(g)}</span>
-                </span>
+              <li
+                className="meeting-access-row"
+                key={g.id}
+                aria-label={`${g.displayName}, guest, ${guestStateLabel(g)}`}
+              >
+                <div className="meeting-access-detail">
+                  <div className="meeting-access-name">
+                    <strong>{g.displayName}</strong>
+                    <Badge variant="secondary">Guest</Badge>
+                  </div>
+                  <small>{guestStateLabel(g)}</small>
+                </div>
                 {canManage && (g.state === 'waiting' || g.state === 'admitted') && (
                   <span className="meeting-guests-actions">
                     {g.state === 'waiting' && (
                       <Button
-                        className="button button-primary"
+                        variant="default"
                         disabled={!!busy}
                         onClick={() =>
                           void act('admit' + g.id, () =>
@@ -142,9 +175,7 @@ export function MeetingGuestsPanel({
                       </Button>
                     )}
                     <Button
-                      variant="secondary"
-                      size="workspace"
-                      className="button button-secondary"
+                      variant="outline"
                       disabled={!!busy}
                       onClick={() =>
                         void act('remove' + g.id, () =>
@@ -165,80 +196,111 @@ export function MeetingGuestsPanel({
         )}
         {live.length > 0 && (
           <p className="meeting-meta">
-            Guests see only this meeting and its meeting chat: no room messages, files, people or other work.
+            Guests see only this meeting and its meeting chat: no room messages, files, people or
+            other work.
           </p>
         )}
       </section>
       {canManage && (
-        <section aria-labelledby="meeting-guests-links">
+        <section className="meeting-access-section" aria-labelledby="meeting-guests-links">
           <h3 id="meeting-guests-links">Guest links</h3>
-          <div className="meeting-guests-actions">
-            <label>
-              Uses{' '}
-              <input
+          <FieldGroup
+            as="form"
+            noValidate
+            className="meeting-guest-link-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy) void issue();
+            }}
+          >
+            <Field>
+              <FieldLabel htmlFor={fieldId + '-uses'}>Uses</FieldLabel>
+              <Input
+                id={fieldId + '-uses'}
                 type="number"
                 min={1}
                 max={MAX_GUEST_LINK_USES}
                 value={uses}
                 onChange={(e) => setUses(Number(e.target.value))}
               />
-            </label>
-            <label>
-              Expires{' '}
-              <select
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={fieldId + '-expires'}>Expires</FieldLabel>
+              <WorkspaceSelect
+                id={fieldId + '-expires'}
                 value={expiry === null ? '' : String(expiry)}
-                onChange={(e) => setExpiry(e.target.value === '' ? null : Number(e.target.value))}
+                onValueChange={(value) => setExpiry(value === '' ? null : Number(value))}
               >
                 {GUEST_LINK_EXPIRY_CHOICES.map((m) => (
-                  <option key={String(m)} value={m === null ? '' : String(m)}>
+                  <SelectOption key={String(m)} value={m === null ? '' : String(m)}>
                     {expiryLabel(m)}
-                  </option>
+                  </SelectOption>
                 ))}
-              </select>
-            </label>
-            <label>
-              Label{' '}
-              <input value={label} maxLength={80} placeholder="e.g. Supplier" onChange={(e) => setLabel(e.target.value)} />
-            </label>
-            <Button className="button button-primary" disabled={!!busy} onClick={() => void issue()}>
+              </WorkspaceSelect>
+            </Field>
+            <Field className="meeting-guest-link-label">
+              <FieldLabel htmlFor={fieldId + '-label'}>Label (optional)</FieldLabel>
+              <Input
+                id={fieldId + '-label'}
+                value={label}
+                maxLength={80}
+                placeholder="e.g. Supplier"
+                onChange={(e) => setLabel(e.target.value)}
+              />
+            </Field>
+            <Button
+              type="submit"
+              className="meeting-guest-link-submit"
+              variant="default"
+              disabled={!!busy}
+            >
+              <Link2 data-icon="inline-start" aria-hidden="true" />
               Create guest link
             </Button>
-          </div>
+          </FieldGroup>
           {issued && (
-            <div className="meeting-guests-issued" role="status">
-              <p>Copy this link now: it is shown only once. Anyone with it can ask to join this meeting.</p>
-              <input readOnly aria-label="Guest link" value={issued.url} onFocus={(e) => e.target.select()} />
-              <Button
-                variant="secondary"
-                size="workspace"
-                className="button button-secondary"
-                onClick={() => void navigator.clipboard?.writeText(issued.url)}
-              >
-                Copy link
-              </Button>
+            <div className="meeting-guests-issued">
+              <p role="status">{copyStatus || 'Copy this link now. It’s shown only once.'}</p>
+              <div className="meeting-guest-copy">
+                <Input
+                  ref={linkField}
+                  readOnly
+                  aria-label="Guest link"
+                  value={issued.url}
+                  onFocus={(e) => e.target.select()}
+                />
+                <Button type="button" variant="outline" onClick={() => void copyLink()}>
+                  <Copy data-icon="inline-start" aria-hidden="true" />
+                  Copy link
+                </Button>
+              </div>
             </div>
           )}
           {links.length > 0 && (
             <ul aria-label="Guest links">
               {links.map((l) => (
-                <li key={l.id} aria-label={`${l.label || 'Guest link'}, ${guestLinkStateLabel(l.state)}`}>
-                  <span>
-                    {l.label || 'Guest link'}
-                    <span className="meeting-meta">
-                      {' '}
-                      · {guestLinkStateLabel(l.state)} · {l.useCount}/{l.maxUses} used · until{' '}
+                <li
+                  className="meeting-access-row"
+                  key={l.id}
+                  aria-label={`${l.label || 'Guest link'}, ${guestLinkStateLabel(l.state)}`}
+                >
+                  <div className="meeting-access-detail">
+                    <strong>{l.label || 'Guest link'}</strong>
+                    <small>
+                      {guestLinkStateLabel(l.state)} · {l.useCount}/{l.maxUses} used · until{' '}
                       {new Date(l.expiresAt).toLocaleString()}
-                    </span>
-                  </span>
+                    </small>
+                  </div>
                   {l.state !== 'revoked' && (
                     <Button
-                      variant="secondary"
-                      size="workspace"
-                      className="button button-secondary"
+                      variant="outline"
                       disabled={!!busy}
                       onClick={() =>
                         void act('revoke' + l.id, () =>
-                          request(guestLinkPaths.revoke(company, meetingId, l.id), { method: 'POST', body: {} }),
+                          request(guestLinkPaths.revoke(company, meetingId, l.id), {
+                            method: 'POST',
+                            body: {},
+                          }),
                         )
                       }
                     >

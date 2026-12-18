@@ -422,19 +422,19 @@ export function MeetingAgenda({
           devices={prejoinDevices} onClose={() => setJoining(null)} onJoined={onChanged} />
       )}
       {lobbyFor && (
-        <Modal open title={`Lobby · ${lobbyFor.title ?? 'Meeting'}`} onClose={() => setLobbyFor(null)}>
+        <ConnectModal wide title={`Lobby · ${lobbyFor.title ?? 'Meeting'}`} description="Review who is waiting and manage admission for this meeting." onClose={() => setLobbyFor(null)}>
           <MeetingLobbyPanel company={company} meetingId={lobbyFor.meetingId} occurrenceId={lobbyFor.id} names={names} />
-        </Modal>
+        </ConnectModal>
       )}
       {guestsFor && (
-        <Modal open title={`Guests · ${guestsFor.title ?? 'Meeting'}`} onClose={() => setGuestsFor(null)}>
+        <ConnectModal title={`Guests · ${guestsFor.title ?? 'Meeting'}`} description="Share guest links and manage who enters the meeting." onClose={() => setGuestsFor(null)}>
           <MeetingGuestsPanel
             company={company}
             meetingId={guestsFor.meetingId}
             occurrenceId={guestsFor.id}
             canManage={!!guestsFor.canManage}
           />
-        </Modal>
+        </ConnectModal>
       )}
       {controlsFor && (
         <Modal open title={`People & controls · ${controlsFor.title ?? 'Meeting'}`} onClose={() => setControlsFor(null)}>

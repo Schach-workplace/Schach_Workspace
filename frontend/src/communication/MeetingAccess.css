@@ -1,0 +1,231 @@
+.meeting-prejoin,
+.meeting-prejoin-checks,
+.meeting-access-section,
+.meeting-access-detail {
+  display: grid;
+  min-width: 0;
+  gap: 0.625rem;
+}
+
+.meeting-prejoin {
+  gap: 1rem;
+}
+
+.meeting-prejoin h3,
+.meeting-access-section h3 {
+  font-size: 0.9375rem;
+}
+
+.meeting-prejoin-devices {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.meeting-prejoin-stage {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #172d31;
+  color: #edf4f3;
+}
+
+.meeting-prejoin-stage video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.meeting-prejoin-placeholder {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+
+.meeting-prejoin-meter,
+.meeting-access-name,
+.meeting-access-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.meeting-prejoin-meter meter {
+  flex: 1;
+  min-width: 0;
+}
+
+.meeting-prejoin-checks > button {
+  justify-self: start;
+}
+
+.meeting-prejoin-lobby {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.meeting-prejoin-lobby p,
+.meeting-access-detail small,
+.meeting-access-empty {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.meeting-access-actions {
+  margin-inline-start: auto;
+}
+
+.meeting-access-actions button,
+.meeting-guest-link-submit,
+.meeting-guest-copy button {
+  min-height: 2.5rem;
+}
+
+.meeting-guest-link-form {
+  display: grid;
+  grid-template-columns: minmax(0, 0.65fr) minmax(0, 1.35fr);
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.meeting-guest-link-form [data-slot='select-trigger'] {
+  width: 100%;
+  min-height: 2.5rem;
+}
+
+.meeting-guest-link-submit {
+  justify-self: end;
+}
+
+.meeting-access-empty,
+.meeting-access-row,
+.meeting-guests-issued {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.meeting-access-detail {
+  gap: 0.125rem;
+  overflow-wrap: anywhere;
+}
+
+.meeting-guests-issued {
+  display: grid;
+  gap: 0.5rem;
+  background: var(--subtle);
+  font-size: 0.875rem;
+}
+
+.meeting-guest-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.meeting-lobby {
+  display: grid;
+  gap: 1rem;
+}
+
+.meeting-lobby-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.meeting-lobby-queues {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.meeting-lobby-queues ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meeting-lobby-queues li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.meeting-lobby-admission {
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.meeting-lobby-capacity {
+  display: grid;
+  grid-template-columns: minmax(0, 9.5rem) auto;
+  justify-content: start;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.meeting-lobby-capacity button {
+  min-height: 2.5rem;
+}
+
+.guest-meeting .guest-meeting-join,
+.guest-meeting .guest-meeting-lobby {
+  display: grid;
+  max-width: 34rem;
+  gap: 0.875rem;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.guest-meeting .guest-meeting-join > button {
+  justify-self: start;
+}
+
+.guest-meeting .guest-meeting-lobby > [role='status'] {
+  font-weight: 600;
+}
+
+@media (max-width: 560px) {
+  .meeting-prejoin-devices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .meeting-lobby-queues {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .meeting-guest-link-label,
+  .meeting-guest-link-submit {
+    grid-column: 1 / -1;
+  }
+
+  .meeting-guest-copy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .meeting-guest-copy button {
+    justify-self: end;
+  }
+}

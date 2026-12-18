@@ -20,6 +20,9 @@ import {
 } from '@livekit/components-react';
 import { Track } from 'livekit-client';
 import { Button } from '@/components/ui/button';
+import { Field, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import './MeetingAccess.css';
 import {
   GuestRequestError,
   guestDisplayLabel,
@@ -325,14 +328,16 @@ export default function GuestMeetingPage({
             void redeem();
           }}
         >
-          <label htmlFor="guest-name">Your name</label>
-          <input
-            id="guest-name"
-            value={name}
-            maxLength={60}
-            autoComplete="name"
-            onChange={(event) => setName(event.target.value)}
-          />
+          <Field>
+            <FieldLabel htmlFor="guest-name">Your name</FieldLabel>
+            <Input
+              id="guest-name"
+              value={name}
+              maxLength={60}
+              autoComplete="name"
+              onChange={(event) => setName(event.target.value)}
+            />
+          </Field>
           <Button type="submit" className="button button-primary" disabled={busy}>
             {busy ? 'Joining…' : 'Continue to the lobby'}
           </Button>

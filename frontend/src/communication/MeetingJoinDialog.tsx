@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '../components/UI';
+import { ConnectModal } from './ConnectModal';
+import './MeetingAccess.css';
 import { isCallEventKind } from '../../../shared/communication/events';
 import type { PrejoinDevices } from '../../../shared/communication/meetingLobby';
 import type { CallRecordingView } from '../../../shared/communication/callRecording';
@@ -108,11 +110,11 @@ export function MeetingJoinDialog({
           />
         </Suspense>
       ) : (
-        <Modal open title={`Join · ${title}`} onClose={onClose}>
+        <ConnectModal wide title={`Join · ${title}`} description="Check your devices and see how you’ll enter the meeting." onClose={onClose}>
           {notice && <p className="notice" role="alert">{notice}</p>}
           <MeetingPrejoin company={company} meetingId={meetingId} occurrenceId={occurrenceId}
             title={title} devices={devices} onJoined={join} onClose={onClose} />
-        </Modal>
+        </ConnectModal>
       )}
       {consentView && (
         <Modal open title={consentTitle(consentView)} onClose={() => answerConsent('dismissed')}>

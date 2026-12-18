@@ -69,6 +69,7 @@ import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
 import './DirectCall.css';
 import './MeetingCall.css';
+import { MeetingAdmissionPrompt } from './MeetingAdmissionPrompt';
 
 export interface CallSummary {
   id: string;
@@ -784,6 +785,14 @@ export default function CallRoom({
       ].filter(Boolean).join(' ')}
       showClose={false}
     >
+      {company && meetingPresentation && meeting && (
+        <MeetingAdmissionPrompt
+          key={`${company}:${meeting.meetingId}:${meeting.occurrenceId}`}
+          company={company}
+          meetingId={meeting.meetingId}
+          occurrenceId={meeting.occurrenceId}
+        />
+      )}
       {/* T044: always visible while a recording is pending or running. */}
       <CallRecordingBanner state={recording} />
       {/* T045: the captions notice, consent and the captions themselves. */}

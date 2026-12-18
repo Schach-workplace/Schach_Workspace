@@ -5,7 +5,11 @@
 // media room); everyone else waits in the lobby, which this view
 // polls until the host decides. No call token is asked for before admission.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Mic, VideoOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Field, FieldLabel } from '@/components/ui/field';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ApiError, request } from '../data/api';
 import { meetingPaths } from '../../../shared/communication/meetings';
 import {
@@ -22,7 +26,11 @@ import {
 import { webPrejoinDevices } from './prejoinDevices';
 
 function errorText(e: unknown, fallback: string) {
-  return e instanceof ApiError ? lobbyErrorText(e.code, e.message || fallback) : e instanceof Error ? e.message || fallback : fallback;
+  return e instanceof ApiError
+    ? lobbyErrorText(e.code, e.message || fallback)
+    : e instanceof Error
+      ? e.message || fallback
+      : fallback;
 }
 
 export type MeetingJoin = { callId: string; audioOnly: boolean; warning: string };
@@ -68,13 +76,21 @@ export function MeetingPrejoin({
     void devices.current.check(kind).then((result) => {
       if (!live) return;
       setCheck(result);
-      const stream = devices.current.previewStream?.();
-      if (video.current && stream && 'srcObject' in video.current) video.current.srcObject = stream as MediaStream;
     });
     return () => {
       live = false;
     };
   }, [kind, attempt]);
+  useEffect(() => {
+    const preview = video.current;
+    const stream = devices.current.previewStream?.();
+    if (camera && check?.ok && preview && stream && 'srcObject' in preview) {
+      preview.srcObject = stream as MediaStream;
+      return () => {
+        preview.srcObject = null;
+      };
+    }
+  }, [camera, check]);
   useEffect(() => () => devices.current.release(), []);
   useEffect(() => {
     if (!check?.ok || !devices.current.micLevel) return;
@@ -84,7 +100,9 @@ export function MeetingPrejoin({
 
   const load = useCallback(async () => {
     try {
-      const next = parseMeetingLobby(await request<unknown>(lobbyPaths.view(company, meetingId, occurrenceId)));
+      const next = parseMeetingLobby(
+        await request<unknown>(lobbyPaths.view(company, meetingId, occurrenceId)),
+      );
       if (next) setLobby(next);
       return next;
     } catch (e) {
@@ -109,7 +127,11 @@ export function MeetingPrejoin({
         body: { occurrenceId, callKind: check?.audioOnly ? 'audio' : kind },
       });
       if (!result.callId) throw new Error('The meeting did not return a call. Try joining again.');
-      await onJoined({ callId: result.callId, audioOnly: !camera || !!check?.audioOnly, warning: check?.warning ?? '' });
+      await onJoined({
+        callId: result.callId,
+        audioOnly: !camera || !!check?.audioOnly,
+        warning: check?.warning ?? '',
+      });
     } catch (e) {
       entering.current = false;
       setAsked(false);
@@ -136,7 +158,10 @@ export function MeetingPrejoin({
     setNotice('');
     try {
       const next = parseMeetingLobby(
-        await request<unknown>(lobbyPaths.join(company, meetingId), { method: 'POST', body: { occurrenceId } }),
+        await request<unknown>(lobbyPaths.join(company, meetingId), {
+          method: 'POST',
+          body: { occurrenceId },
+        }),
       );
       setAsked(true);
       if (next) setLobby(next);
@@ -150,7 +175,10 @@ export function MeetingPrejoin({
   async function withdraw() {
     setBusy(true);
     try {
-      await request(lobbyPaths.leave(company, meetingId), { method: 'POST', body: { occurrenceId } });
+      await request(lobbyPaths.leave(company, meetingId), {
+        method: 'POST',
+        body: { occurrenceId },
+      });
       setAsked(false);
       await load();
     } catch (e) {
@@ -166,55 +194,87 @@ export function MeetingPrejoin({
   return (
     <div className="meeting-prejoin" aria-label={`Join ${title}`}>
       {notice && (
-        <p className="notice" role="alert">
-          {notice}
-        </p>
+        <Alert variant="destructive">
+          <AlertDescription>{notice}</AlertDescription>
+        </Alert>
       )}
-      <section aria-labelledby="prejoin-devices">
-        <h3 id="prejoin-devices">Microphone and camera</h3>
-        {camera && check?.ok && !check.audioOnly ? (
-          <video ref={video} className="meeting-prejoin-preview" autoPlay muted playsInline aria-label="Camera preview" />
-        ) : (
-          <p className="meeting-meta">{camera ? 'Camera preview is off.' : 'You will join without your camera.'}</p>
-        )}
-        {check === null && <p role="status">Checking your microphone and camera…</p>}
-        {check && !check.ok && (
-          <p className="notice" role="alert">
-            {check.blocking}
-          </p>
-        )}
-        {check?.warning && <p role="status">{check.warning}</p>}
-        {check?.ok && (
-          <meter aria-label="Microphone level" min={0} max={1} value={level}>
-            {Math.round(level * 100)}%
-          </meter>
-        )}
-        <label>
-          <input type="checkbox" checked={camera} onChange={(e) => setCamera(e.target.checked)} /> Join with camera
-        </label>
-        <Button variant="secondary" size="workspace" className="button button-secondary" disabled={busy} onClick={() => setAttempt((n) => n + 1)}>
-          Test again
-        </Button>
+      <section className="meeting-prejoin-devices" aria-labelledby="prejoin-devices">
+        <div className="meeting-prejoin-stage">
+          {camera && check?.ok && !check.audioOnly ? (
+            <video
+              ref={video}
+              className="meeting-prejoin-preview"
+              autoPlay
+              muted
+              playsInline
+              aria-label="Camera preview"
+            />
+          ) : (
+            <div className="meeting-prejoin-placeholder">
+              <VideoOff size={24} aria-hidden="true" />
+              <p>{camera && check === null ? 'Checking camera…' : 'Camera preview is off'}</p>
+            </div>
+          )}
+        </div>
+        <div className="meeting-prejoin-checks">
+          <h3 id="prejoin-devices">Microphone and camera</h3>
+          {check && !check.ok && (
+            <Alert variant="destructive">
+              <AlertDescription>{check.blocking}</AlertDescription>
+            </Alert>
+          )}
+          {check?.warning && <p role="status">{check.warning}</p>}
+          {check?.ok && (
+            <div className="meeting-prejoin-meter">
+              <Mic size={16} aria-hidden="true" />
+              <meter aria-label="Microphone level" min={0} max={1} value={level}>
+                {Math.round(level * 100)}%
+              </meter>
+            </div>
+          )}
+          <Field orientation="horizontal">
+            <Checkbox
+              id="prejoin-camera"
+              checked={camera}
+              disabled={busy}
+              onCheckedChange={(checked) => setCamera(checked === true)}
+            />
+            <FieldLabel htmlFor="prejoin-camera">Join with camera</FieldLabel>
+          </Field>
+          <Button variant="outline" disabled={busy} onClick={() => setAttempt((n) => n + 1)}>
+            Test again
+          </Button>
+        </div>
       </section>
-      <section aria-labelledby="prejoin-lobby">
-        <h3 id="prejoin-lobby">Lobby</h3>
-        {you && <p role="status">{lobbyYouText(you, !!lobby?.lobby.locked)}</p>}
-        {you?.state === 'waiting' ? (
-          <Button variant="secondary" size="workspace" className="button button-secondary" disabled={busy} onClick={() => void withdraw()}>
-            Leave the lobby
+      <section className="meeting-prejoin-lobby" aria-labelledby="prejoin-lobby">
+        <div>
+          <h3 id="prejoin-lobby">Lobby</h3>
+          <p role="status">
+            {you ? lobbyYouText(you, !!lobby?.lobby.locked) : 'Checking meeting access…'}
+          </p>
+        </div>
+        <div className="meeting-access-actions">
+          <Button variant="outline" onClick={onClose}>
+            Cancel
           </Button>
-        ) : (
-          <Button
-            className="button button-primary"
-            disabled={busy || blocked || !you || !you.canRequest}
-            onClick={() => void (direct ? enter() : ask())}
-          >
-            {direct ? 'Join now' : you?.state === 'rejected' || you?.state === 'removed' ? 'Ask again' : 'Join meeting'}
-          </Button>
-        )}
-        <Button variant="secondary" size="workspace" className="button button-secondary" onClick={onClose}>
-          Cancel
-        </Button>
+          {you?.state === 'waiting' ? (
+            <Button variant="outline" disabled={busy} onClick={() => void withdraw()}>
+              Leave the lobby
+            </Button>
+          ) : (
+            <Button
+              variant="default"
+              disabled={busy || blocked || !you || !you.canRequest}
+              onClick={() => void (direct ? enter() : ask())}
+            >
+              {direct
+                ? 'Join now'
+                : you?.state === 'rejected' || you?.state === 'removed'
+                  ? 'Ask again'
+                  : 'Join meeting'}
+            </Button>
+          )}
+        </div>
       </section>
     </div>
   );
