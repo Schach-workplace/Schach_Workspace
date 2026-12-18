@@ -1,11 +1,13 @@
 import { attributedAuthor } from '../../../shared/communication/attribution';
-import { FieldGroup } from '@/components/ui/field';
-import { Label } from '@/components/ui/label';
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { useEffect, useRef, useState, useEffectEvent } from 'react';
-import { Bookmark, Pin, Search, BarChart3 } from 'lucide-react';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { useEffect, useId, useRef, useState, useEffectEvent } from 'react';
+import { BarChart3, Bookmark, ChevronDown, Pin, Search } from 'lucide-react';
 import type { Message } from './types';
 import type { WorkspaceData } from '../types';
 import {
@@ -29,9 +31,16 @@ import {
   type TextSegment,
 } from '../../../shared/communication/search';
 import { externalAuthorName } from '../../../shared/communication/externalChannels';
-import '../styles/connect-dialogs.css';
+import './DailyTools.css';
 
 type Scope = 'messages' | 'rooms' | 'people';
+
+const EMPTY_RESULT_TITLES: Record<string, string> = {
+  saved: 'No saved messages yet',
+  pins: 'No pinned messages',
+  rooms: 'No rooms match',
+  people: 'No people match',
+};
 
 /** A search as it was submitted: its text and the filter controls then. */
 interface SubmittedSearch {
@@ -88,14 +97,22 @@ export default function DailyTools({
   const [mode, setMode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loadingCollection, setLoadingCollection] = useState(!!initialMode);
   const [attention, setAttention] = useState<Record<string, number>>({});
   const request = useRef(0);
   const recentKey = recentSearchKey({ companyId: data.company?.id ?? '', userId: data.me?.id ?? '' });
   const [recent, setRecent] = useState<string[]>(() => recentSearches(recentKey));
   const people$ = data.people ?? [];
+  const fieldId = useId();
+  const savedFirst = initialMode === 'saved';
 
-  async function load(kind: string) {
-    setError('');
+  async function load(kind: string, background = false) {
+    const id = ++request.current;
+    if (!background) {
+      setBusy(false);
+      setLoadingCollection(true);
+      setError('');
+    }
     try {
       const path = kind === 'pins' ? `/conversations/${conversation}/pins` : '/communication/saved';
       const result = await command<{ messages: Message[]; reminders?: Record<string, string> }>(
@@ -103,13 +120,18 @@ export default function DailyTools({
         undefined,
         'GET',
       );
+      if (id !== request.current) return;
       setResults(result.messages);
       setReminders(result.reminders ?? {});
+      setNext('');
       setMode(kind);
     } catch (e) {
+      if (id !== request.current || background) return;
       setResults([]);
       setReminders({});
       setError((e as Error).message);
+    } finally {
+      if (id === request.current && !background) setLoadingCollection(false);
     }
   }
 
@@ -125,6 +147,7 @@ export default function DailyTools({
    */
   async function searchMessages(search: SubmittedSearch, cursor = '', background = false) {
     const id = ++request.current;
+    if (!background) setLoadingCollection(false);
     const { text, fileOnly, thisRoom, fromDay, toDay } = search;
     if (!cursor && !background) setAsked(search);
     const parsed = parseSearchQuery(text);
@@ -133,6 +156,7 @@ export default function DailyTools({
     if (fileOnly || (thisRoom && conversation) || fromDay || toDay)
       parsed.problems = parsed.problems.filter((p) => !p.startsWith('Enter words'));
     if (parsed.problems.length) {
+      if (!background) setBusy(false);
       setError(parsed.problems[0]);
       return;
     }
@@ -194,6 +218,7 @@ export default function DailyTools({
 
   async function searchDirectory(kind: 'rooms' | 'people', text: string, cursor = '') {
     const id = ++request.current;
+    setLoadingCollection(false);
     if (!cursor) setAsked(current(text));
     setError('');
     setBusy(true);
@@ -227,9 +252,10 @@ export default function DailyTools({
     if (initialMode) void load(initialMode);
   }, []);
   const refreshResults = useEffectEvent(() => {
-    if (mode === 'saved' || mode === 'pins') void load(mode);
+    if (busy || loadingCollection) return;
+    if (mode === 'saved' || mode === 'pins') void load(mode, true);
     // Only an unpaged result list is refreshed, so loaded pages never jump.
-    else if (mode === 'search' && asked && !busy && hits.length <= 20 && !next) void searchMessages(asked, '', true);
+    else if (mode === 'search' && asked && hits.length <= 20 && !next) void searchMessages(asked, '', true);
   });
   useEffect(() => {
     if (!mode) return;
@@ -254,6 +280,8 @@ export default function DailyTools({
   const personName = (id: string) => people$.find((p) => p.id === id)?.name ?? 'Company member';
   const close = () => {
     request.current++;
+    setBusy(false);
+    setLoadingCollection(false);
     setMode('');
     setResults([]);
     setHits([]);
@@ -274,20 +302,21 @@ export default function DailyTools({
   const shown =
     mode === 'search' ? hits.length : mode === 'rooms' ? roomHits.length : mode === 'people' ? people.length : results.length;
   const noun = mode === 'rooms' ? 'room' : mode === 'people' ? 'person' : 'message';
+  const savedSelected = mode === 'saved' || (savedFirst && loadingCollection && !mode);
   const placeholder =
     scope === 'messages'
       ? 'Words, from:@name, in:#room, has:file, after:2026-01-31…'
       : scope === 'rooms'
         ? 'Room name or topic…'
         : 'Name…';
-  return (
-    <section className="connect-daily" aria-label="Find and save communication">
-      <div className="connect-daily-modes" role="group" aria-label="Search for">
+  const searchControls = (
+    <div className="connect-message-search">
+      <div className="connect-message-toolbar" role="group" aria-label="Search for">
         {(['messages', 'rooms', 'people'] as const).map((s) => (
           <Button
             key={s}
             type="button"
-            className="button button-secondary button-small"
+            variant={scope === s ? 'secondary' : 'ghost'}
             aria-pressed={scope === s}
             onClick={() => {
               setScope(s);
@@ -300,75 +329,110 @@ export default function DailyTools({
       </div>
       <FieldGroup
         as="form"
-        className="connect-daily-search"
+        className="connect-message-search"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
         }}
       >
-        <Label>
-          {scope === 'messages' ? 'Search authorized messages' : scope === 'rooms' ? 'Find rooms' : 'Find people'}
-          <span className="connect-search">
-            <Search size={16} aria-hidden="true" />
-            <Input
-              value={q}
-              maxLength={400}
-              placeholder={placeholder}
-              onChange={(e) => setQ(e.target.value)}
-            />
-          </span>
-        </Label>
-        <Button
-          variant="default"
-          size="workspace"
-          className="button button-primary"
-          disabled={busy || (scope === 'messages' && !q.trim() && !fileOnly && !thisRoom && !fromDay && !toDay)}
-        >
-          Search
-        </Button>
-      </FieldGroup>
-      {scope === 'messages' && (
-        <div className="connect-search-filters" role="group" aria-label="Message filters">
-          <label>
-            <input type="checkbox" checked={fileOnly} onChange={(e) => setFileOnly(e.target.checked)} /> With
-            files
-          </label>
-          {conversation && (
-            <label>
-              <input type="checkbox" checked={thisRoom} onChange={(e) => setThisRoom(e.target.checked)} /> In
-              this conversation
-            </label>
-          )}
-          <label>
-            From <input type="date" value={fromDay} onChange={(e) => setFromDay(e.target.value)} />
-          </label>
-          <label>
-            To <input type="date" value={toDay} onChange={(e) => setToDay(e.target.value)} />
-          </label>
+        <div className="connect-message-search-row">
+          <Field>
+            <FieldLabel htmlFor={fieldId}>
+              {scope === 'messages' ? 'Search authorized messages' : scope === 'rooms' ? 'Find rooms' : 'Find people'}
+            </FieldLabel>
+            <div className="connect-message-search-input">
+              <Search size={16} aria-hidden="true" />
+              <Input
+                id={fieldId}
+                value={q}
+                maxLength={400}
+                placeholder={placeholder}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </div>
+          </Field>
+          <Button
+            type="submit"
+            variant="default"
+            className="connect-message-search-submit"
+            disabled={busy || (scope === 'messages' && !q.trim() && !fileOnly && !thisRoom && !fromDay && !toDay)}
+          >
+            Search
+          </Button>
         </div>
-      )}
+        {scope === 'messages' && (
+          <div className="connect-message-filters" role="group" aria-label="Message filters">
+            <div className="connect-message-checks">
+              <Field orientation="horizontal">
+                <Checkbox
+                  id={`${fieldId}-files`}
+                  checked={fileOnly}
+                  onCheckedChange={(value) => setFileOnly(value === true)}
+                />
+                <FieldLabel htmlFor={`${fieldId}-files`}>With files</FieldLabel>
+              </Field>
+              {conversation && (
+                <Field orientation="horizontal">
+                  <Checkbox
+                    id={`${fieldId}-room`}
+                    checked={thisRoom}
+                    onCheckedChange={(value) => setThisRoom(value === true)}
+                  />
+                  <FieldLabel htmlFor={`${fieldId}-room`}>In this conversation</FieldLabel>
+                </Field>
+              )}
+            </div>
+            <div className="connect-message-dates">
+              <Field>
+                <FieldLabel htmlFor={`${fieldId}-from`}>From</FieldLabel>
+                <Input
+                  id={`${fieldId}-from`}
+                  type="date"
+                  value={fromDay}
+                  onChange={(e) => setFromDay(e.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor={`${fieldId}-to`}>To</FieldLabel>
+                <Input
+                  id={`${fieldId}-to`}
+                  type="date"
+                  value={toDay}
+                  onChange={(e) => setToDay(e.target.value)}
+                />
+              </Field>
+            </div>
+          </div>
+        )}
+      </FieldGroup>
       {scope === 'messages' && !mode && recent.length > 0 && (
-        <div className="connect-daily-modes" role="group" aria-label="Recent searches">
+        <div className="connect-message-toolbar" role="group" aria-label="Recent searches">
+          <span className="connect-message-hint">Recent searches</span>
           {recent.map((r) => (
             <Button
               key={r}
               type="button"
-              className="button button-small connect-text-button"
+              variant="ghost"
               onClick={() => {
                 setQ(r);
                 void searchMessages(current(r));
               }}
             >
-              {r}
+              <span className="truncate">{r}</span>
             </Button>
           ))}
         </div>
       )}
-      <div className="connect-daily-modes" role="group" aria-label="Message collections">
+    </div>
+  );
+  return (
+    <section className="connect-message-tools" aria-label="Find and save communication">
+      {!savedFirst && searchControls}
+      <div className="connect-message-toolbar" role="group" aria-label="Message collections">
         <Button
           type="button"
-          className="button button-secondary button-small"
-          aria-pressed={mode === 'saved'}
+          variant={savedSelected ? 'secondary' : 'outline'}
+          aria-pressed={savedSelected}
           onClick={() => void load('saved')}
         >
           <Bookmark size={14} aria-hidden="true" />
@@ -376,7 +440,7 @@ export default function DailyTools({
         </Button>
         <Button
           type="button"
-          className="button button-secondary button-small"
+          variant={mode === 'pins' ? 'secondary' : 'outline'}
           aria-pressed={mode === 'pins'}
           disabled={!conversation}
           onClick={() => void load('pins')}
@@ -386,7 +450,7 @@ export default function DailyTools({
         </Button>
         <Button
           type="button"
-          className="button button-secondary button-small"
+          variant="outline"
           onClick={() =>
             void command<typeof briefing>('/communication/briefing', undefined, 'GET')
               .then(setBriefing)
@@ -397,16 +461,30 @@ export default function DailyTools({
           Published work briefing
         </Button>
         {conversation && unread === undefined && (
-          <Badge className="pill pill-slate">Unread count unavailable</Badge>
+          <Badge variant="outline">Unread count unavailable</Badge>
         )}
-        {conversation && unread !== undefined && (
-          <Badge className={'pill ' + (unread ? 'pill-orange' : 'pill-slate')}>
+        {conversation && !!unread && (
+          <Badge variant="secondary">
             {unread} unread here
           </Badge>
         )}
       </div>
+      {savedFirst && (
+        <Collapsible className="connect-message-disclosure">
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="ghost" className="connect-message-disclosure-trigger">
+              <Search size={16} aria-hidden="true" />
+              Search messages
+              <ChevronDown size={16} aria-hidden="true" />
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="connect-message-disclosure-content">
+            {searchControls}
+          </CollapsibleContent>
+        </Collapsible>
+      )}
       {briefing && (
-        <div className="connect-briefing">
+        <div className="connect-message-briefing">
           <dl>
             <div>
               <dt>Visible tasks</dt>
@@ -424,14 +502,20 @@ export default function DailyTools({
           <p>{briefing.notice}</p>
         </div>
       )}
+      {(busy || loadingCollection) && (
+        <p className="connect-message-hint" role="status">
+          {busy ? 'Searching…' : 'Loading messages…'}
+        </p>
+      )}
+      <FieldError>{error}</FieldError>
       {mode && (
-        <div className="connect-results">
+        <div className="connect-message-results">
           <header>
             <h3 aria-label={`${heading}: ${shown}${next ? ' shown, more available' : ''} ${shown === 1 ? noun : noun === 'person' ? 'people' : noun + 's'}`}>
               {heading}
-              <span>{next ? `${shown}+` : shown}</span>
+              <Badge variant="secondary" aria-hidden="true">{next ? `${shown}+` : shown}</Badge>
             </h3>
-            <Button type="button" className="button button-small connect-text-button" onClick={close}>
+            <Button type="button" variant="ghost" onClick={close}>
               Close results
             </Button>
           </header>
@@ -448,7 +532,7 @@ export default function DailyTools({
                       {snippet.clippedEnd && ' …'}
                       {!snippet.segments.length && (m.hasFile ? 'Attachment' : '')}
                     </p>
-                    <div className="connect-result-meta">
+                    <div className="connect-message-result-meta">
                       <span>
                         {room ? room.title : 'Conversation'} · {m.external ? externalAuthorName(m.external) : attributedAuthor(personName(m.senderId), m.automation)} ·{' '}
                         {new Date(m.createdAt).toLocaleString()}
@@ -456,7 +540,7 @@ export default function DailyTools({
                       </span>
                       <Button
                         type="button"
-                        className="button button-secondary button-small"
+                        variant="outline"
                         onClick={() => select(m.conversationId, m.id)}
                       >
                         Open message
@@ -472,7 +556,7 @@ export default function DailyTools({
                     {r.icon ? r.icon + ' ' : ''}
                     {r.title}
                   </p>
-                  <div className="connect-result-meta">
+                  <div className="connect-message-result-meta">
                     <span>
                       {r.kind === 'channel' ? (r.public ? 'Public channel' : 'Private channel') : r.kind === 'dm' ? 'Direct message' : 'Group'}
                       {r.archived ? ' · archived' : ''}
@@ -481,7 +565,7 @@ export default function DailyTools({
                     </span>
                     <Button
                       type="button"
-                      className="button button-secondary button-small"
+                      variant="outline"
                       onClick={() => select(r.id, '')}
                     >
                       Open room
@@ -493,11 +577,11 @@ export default function DailyTools({
               people.map((p) => (
                 <li key={p.id}>
                   <p>{p.name}</p>
-                  <div className="connect-result-meta">
+                  <div className="connect-message-result-meta">
                     <span>{p.title || 'Company member'}</span>
                     <Button
                       type="button"
-                      className="button button-secondary button-small"
+                      variant="outline"
                       onClick={() => {
                         const text = `from:"${p.name}"`;
                         setScope('messages');
@@ -514,16 +598,13 @@ export default function DailyTools({
               results.map((m) => (
                 <li key={m.id}>
                   <p>{m.body}</p>
-                  <div className="connect-result-meta">
+                  <div className="connect-message-result-meta">
                     <span>
                       {m.external ? externalAuthorName(m.external) : attributedAuthor(personName(m.senderId), m.automation)} · Revision {m.revision}
                     </span>
                     {reminders[m.id] && (
                       <Badge
-                        className={
-                          'pill ' +
-                          (Date.parse(reminders[m.id]) <= Date.now() ? 'pill-red' : 'pill-orange')
-                        }
+                        variant={Date.parse(reminders[m.id]) <= Date.now() ? 'destructive' : 'secondary'}
                       >
                         {Date.parse(reminders[m.id]) <= Date.now() ? 'Reminder due' : 'Remind at'}{' '}
                         {new Date(reminders[m.id]).toLocaleString()}
@@ -531,7 +612,7 @@ export default function DailyTools({
                     )}
                     <Button
                       type="button"
-                      className="button button-secondary button-small"
+                      variant="outline"
                       onClick={() => select(m.conversationId, m.id)}
                     >
                       Open conversation
@@ -543,7 +624,8 @@ export default function DailyTools({
           {next && asked && (
             <Button
               type="button"
-              className="button button-secondary button-small"
+              variant="outline"
+              className="connect-message-load-more"
               disabled={busy}
               onClick={() =>
                 mode === 'search'
@@ -554,17 +636,22 @@ export default function DailyTools({
               {busy ? 'Loading…' : 'Load more'}
             </Button>
           )}
-          {shown === 0 && !busy && (
-            <p className="connect-results-empty">
-              {mode === 'rooms' ? 'No rooms you can see match.' : mode === 'people' ? 'No people match.' : 'No accessible messages.'}
-            </p>
+          {shown === 0 && !busy && !loadingCollection && (
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  {mode === 'saved' && <Bookmark aria-hidden="true" />}
+                  {mode === 'pins' && <Pin aria-hidden="true" />}
+                  {mode !== 'saved' && mode !== 'pins' && <Search aria-hidden="true" />}
+                </EmptyMedia>
+                <EmptyTitle>{EMPTY_RESULT_TITLES[mode] ?? 'No accessible messages.'}</EmptyTitle>
+                {mode === 'saved' && (
+                  <EmptyDescription>Save a message from its conversation to find it here.</EmptyDescription>
+                )}
+              </EmptyHeader>
+            </Empty>
           )}
         </div>
-      )}
-      {error && (
-        <p role="alert" className="connect-error">
-          {error}
-        </p>
       )}
     </section>
   );

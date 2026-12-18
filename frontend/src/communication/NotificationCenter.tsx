@@ -2,7 +2,14 @@
 // reason (never message content); the room name comes from the rooms this
 // session can already list, and opening an item re-authorizes it first.
 import { useEffect, useState } from 'react';
+import { AtSign, Bell, CalendarDays, MessageSquare, Phone, Settings2 } from 'lucide-react';
+import { Alert, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   dndUntil,
   itemReason,
@@ -17,6 +24,18 @@ import {
   setDnd,
   webPushSupport,
 } from './notifications';
+
+const reasonIcons: Record<NotificationItem['reason'], typeof MessageSquare> = {
+  mention: AtSign,
+  mention_all: AtSign,
+  thread_reply: MessageSquare,
+  direct: MessageSquare,
+  message: MessageSquare,
+  call: Phone,
+  meeting_reminder: CalendarDays,
+  meeting_invitation: CalendarDays,
+  meeting_lobby: CalendarDays,
+};
 
 function when(value: string) {
   const time = Date.parse(value);
@@ -49,35 +68,35 @@ export function DndControls({
   }
   const dnd = center.dnd;
   return (
-    <section className="connect-settings-block connect-dnd" aria-labelledby="connect-dnd-heading">
-      <h3 id="connect-dnd-heading">Do not disturb</h3>
-      <p role="status">
+    <section className="grid gap-2" aria-labelledby="connect-dnd-heading">
+      <h4 className="font-semibold" id="connect-dnd-heading">Do not disturb</h4>
+      <p className="text-sm text-muted-foreground" role="status">
         {dnd.active
           ? dnd.until
             ? `Notifications are paused until ${when(dnd.until)}. Mentions still collect here.`
             : 'Notifications are paused until you resume them. Mentions still collect here.'
           : 'Notifications are on.'}
       </p>
-      <div className="connect-dnd-actions">
+      <div className="flex flex-wrap gap-2">
         {dnd.active ? (
-          <Button disabled={busy} onClick={() => void change(false)}>
+          <Button variant="outline" disabled={busy} onClick={() => void change(false)}>
             Resume notifications
           </Button>
         ) : (
           <>
-            <Button disabled={busy} onClick={() => void change(true, dndUntil(60))}>
+            <Button variant="outline" disabled={busy} onClick={() => void change(true, dndUntil(60))}>
               Pause for 1 hour
             </Button>
-            <Button disabled={busy} onClick={() => void change(true, dndUntil(8 * 60))}>
+            <Button variant="outline" disabled={busy} onClick={() => void change(true, dndUntil(8 * 60))}>
               Pause for 8 hours
             </Button>
-            <Button disabled={busy} onClick={() => void change(true)}>
+            <Button variant="outline" disabled={busy} onClick={() => void change(true)}>
               Pause until I resume
             </Button>
           </>
         )}
       </div>
-      {error && <small role="alert">{error}</small>}
+      {error && <Alert variant="destructive"><AlertTitle>{error}</AlertTitle></Alert>}
     </section>
   );
 }
@@ -109,28 +128,21 @@ export function BrowserNotifications({ userId }: { userId: string }) {
       setBusy(false);
     }
   }
+  const description = {
+    supported: 'Get browser alerts without showing message text.',
+    insecure: 'Browser alerts require the HTTPS address of Workspace.',
+    unsupported: 'This browser cannot show Workspace alerts.',
+  }[support];
   return (
-    <section className="connect-settings-block" aria-labelledby="connect-browser-push-heading">
-      <h3 id="connect-browser-push-heading">Browser notifications</h3>
-      {support === 'supported' ? (
-        <>
-          <p>
-            {on
-              ? 'This browser shows a short alert without message text. Opening it checks your access first.'
-              : 'Get an alert in this browser when something needs you. Alerts never contain message text.'}
-          </p>
-          <Button disabled={busy || on === null} onClick={() => void toggle()}>
-            {on ? 'Turn off for this browser' : 'Turn on for this browser'}
-          </Button>
-        </>
-      ) : (
-        <p>
-          {support === 'insecure'
-            ? 'Browser notifications need the secure https:// address of Workspace.'
-            : 'This browser cannot show Workspace notifications. The center below still collects them.'}
-        </p>
+    <section className="grid gap-2" aria-labelledby="connect-browser-push-heading">
+      <h4 className="font-semibold" id="connect-browser-push-heading">Browser notifications</h4>
+      <p className="text-sm text-muted-foreground">{description}</p>
+      {support === 'supported' && (
+        <Button variant="outline" className="justify-self-start" disabled={busy || on === null} onClick={() => void toggle()}>
+          {on ? 'Turn off for this browser' : 'Turn on for this browser'}
+        </Button>
       )}
-      {error && <small role="alert">{error}</small>}
+      {error && <Alert variant="destructive"><AlertTitle>{error}</AlertTitle></Alert>}
     </section>
   );
 }
@@ -167,53 +179,90 @@ export default function NotificationCenter({
     }
   }
   if (!center)
-    return (
-      <div className="connect-notification-center">
-        {error ? <p role="alert">{error}</p> : <p role="status">Loading notifications…</p>}
+    return error ? (
+      <Alert variant="destructive"><AlertTitle>{error}</AlertTitle></Alert>
+    ) : (
+      <div className="grid gap-2" role="status">
+        <span className="sr-only">Loading notifications…</span>
+        <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-14 w-full" />
       </div>
     );
   const unread = center.items.filter((item) => !item.read).length;
   return (
-    <div className="connect-notification-center">
-      <DndControls company={company} center={center} onChanged={onChanged} />
-      <BrowserNotifications userId={userId} />
-      <section aria-labelledby="connect-notification-list-heading">
-        <header className="connect-notification-list-heading">
-          <h3 id="connect-notification-list-heading">
-            Recent{unread > 0 ? ` (${unread} unread)` : ''}
-          </h3>
+    <Collapsible className="grid gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex items-center gap-2">
+          <h3 id="connect-notification-list-heading" className="font-semibold">Recent activity</h3>
+          {unread > 0 && <Badge variant="secondary">{unread} unread</Badge>}
+        </div>
+        <div className="flex items-center gap-1">
           {unread > 0 && (
-            <Button disabled={busy} onClick={() => void markAll()}>
+            <Button variant="ghost" disabled={busy} onClick={() => void markAll()}>
               Mark all as read
             </Button>
           )}
-        </header>
-        {markError && <small role="alert">{markError}</small>}
-        {error && <small role="alert">{error}</small>}
+          <CollapsibleTrigger asChild>
+            <Button variant="outline" size="lg" aria-label="Notification settings">
+              <Settings2 data-icon="inline-start" aria-hidden="true" />
+              Settings
+            </Button>
+          </CollapsibleTrigger>
+        </div>
+      </header>
+      <CollapsibleContent>
+        <div className="grid gap-3 rounded-lg border bg-muted/30 p-3">
+          <DndControls company={company} center={center} onChanged={onChanged} />
+          <Separator />
+          <BrowserNotifications userId={userId} />
+        </div>
+      </CollapsibleContent>
+      {markError && <Alert variant="destructive"><AlertTitle>{markError}</AlertTitle></Alert>}
+      {error && <Alert variant="destructive"><AlertTitle>{error}</AlertTitle></Alert>}
+      <section aria-labelledby="connect-notification-list-heading">
         {center.items.length === 0 ? (
-          <p>Nothing needs you right now.</p>
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon"><Bell aria-hidden="true" /></EmptyMedia>
+              <EmptyTitle>Nothing needs you right now.</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         ) : (
-          <ul className="connect-notification-list">
+          <ul className="grid gap-1">
             {center.items.map((item) => {
               const room = roomName(item.conversationId) ?? 'a conversation';
+              const reason = itemReason(item);
+              const Icon = reasonIcons[item.reason];
               return (
                 <li key={item.eventId}>
-                  <button
+                  <Button
                     type="button"
-                    className={'connect-notification-item' + (item.read ? '' : ' unread')}
-                    aria-label={`${itemReason(item)} in ${room}${item.read ? '' : ', unread'}`}
+                    variant="ghost"
+                    className="grid h-auto w-full grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-2.5 py-2.5 text-left whitespace-normal data-[unread=true]:bg-primary/5 data-[unread=true]:hover:bg-primary/10 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center"
+                    data-unread={!item.read}
+                    aria-label={`${reason} in ${room}${item.read ? '' : ', unread'}`}
                     onClick={() => onOpen(item)}
                   >
-                    <strong>{itemReason(item)}</strong>
-                    <span>{room}</span>
-                    <time dateTime={item.createdAt}>{when(item.createdAt)}</time>
-                  </button>
+                    <span className="flex size-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                      <Icon aria-hidden="true" />
+                    </span>
+                    <span className="grid min-w-0 gap-0.5">
+                      <span className="flex items-baseline gap-2">
+                        {!item.read && <span aria-hidden="true" className="size-1.5 shrink-0 self-center rounded-full bg-primary" />}
+                        <strong className="font-semibold break-words">{reason}</strong>
+                      </span>
+                      <span className="text-xs break-words text-muted-foreground">{room}</span>
+                    </span>
+                    <time className="col-start-2 text-xs text-muted-foreground sm:col-start-3 sm:text-right" dateTime={item.createdAt}>
+                      {when(item.createdAt)}
+                    </time>
+                  </Button>
                 </li>
               );
             })}
           </ul>
         )}
       </section>
-    </div>
+    </Collapsible>
   );
 }

@@ -117,6 +117,7 @@ import { OfflineNotices } from './QueuedMessages';
 import { readDraft, writeDraft } from './drafts';
 import NewConversation from './NewConversation';
 import DailyTools from './DailyTools';
+import { ConnectModal } from './ConnectModal';
 import ConversationSettings from './ConversationSettings';
 import NotificationCenter from './NotificationCenter';
 import { MeetingReminderDialog, viewerTimeZone } from './MeetingScheduler';
@@ -2051,54 +2052,49 @@ function ConnectView({
         </Modal>
       )}
       {(panel === 'search' || panel === 'saved') && (
-        <Modal
-          open
+        <ConnectModal
+          wide
           title={panel === 'saved' ? 'Saved messages' : 'Find messages'}
           description="Results include only messages you can currently access."
           onClose={() => setPanel(null)}
         >
-          <div className="connect-dialog-body">
-            <DailyTools
-              key={chat.changedSources?.revision ?? 0}
-              conversation={chat.selected}
-              data={data}
-              command={chat.command}
-              select={(id, messageId) => {
-                setPanel(null);
-                onTarget({ conversationId: id, messageId });
-                chat.select(id);
-              }}
-              initialMode={panel === 'saved' ? 'saved' : ''}
-            />
-          </div>
-        </Modal>
+          <DailyTools
+            key={chat.changedSources?.revision ?? 0}
+            conversation={chat.selected}
+            data={data}
+            command={chat.command}
+            select={(id, messageId) => {
+              setPanel(null);
+              onTarget({ conversationId: id, messageId });
+              chat.select(id);
+            }}
+            initialMode={panel === 'saved' ? 'saved' : ''}
+          />
+        </ConnectModal>
       )}
       {panel === 'notifications' && (
-        <Modal
-          open
+        <ConnectModal
           title="Notifications"
-          description="Only conversations you can still read appear here."
+          description="Activity from conversations you can access."
           onClose={() => setPanel(null)}
         >
-          <div className="connect-dialog-body">
-            <NotificationCenter
-              company={workspace.companyId}
-              userId={data.me.id}
-              center={notifications.center}
-              error={notifications.error}
-              roomName={(id) => {
-                const room = chat.conversations.find((c) => c.id === id);
-                return room ? label(room) : undefined;
-              }}
-              onOpen={(item) => {
-                void onOpenNotification(item).then((opened) => {
-                  if (opened) setPanel(null);
-                });
-              }}
-              onChanged={() => void notifications.refresh()}
-            />
-          </div>
-        </Modal>
+          <NotificationCenter
+            company={workspace.companyId}
+            userId={data.me.id}
+            center={notifications.center}
+            error={notifications.error}
+            roomName={(id) => {
+              const room = chat.conversations.find((c) => c.id === id);
+              return room ? label(room) : undefined;
+            }}
+            onOpen={(item) => {
+              void onOpenNotification(item).then((opened) => {
+                if (opened) setPanel(null);
+              });
+            }}
+            onChanged={() => void notifications.refresh()}
+          />
+        </ConnectModal>
       )}
       {panel === 'details' && conversation && (
         <Modal

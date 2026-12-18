@@ -91,6 +91,8 @@ it('pauses and resumes notifications with do not disturb', async () => {
       onChanged={onChanged}
     />,
   );
+  expect(screen.queryByText('Notifications are on.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Notification settings' }));
   expect(screen.getByText('Notifications are on.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Pause until I resume' }));
   await waitFor(() => expect(onChanged).toHaveBeenCalled());

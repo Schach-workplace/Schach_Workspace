@@ -1,13 +1,15 @@
 // T019.01: create and manage project, department and team spaces and their
 // categories. Every right shown here is enforced again by the server.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
-import { ArrowDown, ArrowUp, Check, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Building2, Check, FolderKanban, Trash2, Users } from 'lucide-react';
 import { Avatar, Modal } from '../components/UI';
 import type { WorkspaceData } from '../types';
+import { ConnectCreateActions, ConnectModal, ConnectPeoplePicker, toggleConnectMember } from './ConnectModal';
 import {
   SPACE_KIND_LABELS as KIND_LABELS,
   categoryDeletePath,
@@ -38,6 +40,12 @@ function useAlive() {
   return alive;
 }
 
+const SPACE_TYPES = [
+  ['team', Users],
+  ['project', FolderKanban],
+  ['department', Building2],
+] as const;
+
 export function CreateSpaceDialog({
   data,
   command,
@@ -57,6 +65,7 @@ export function CreateSpaceDialog({
   const [ids, setIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const id = useId();
   const alive = useAlive();
   const people = data.people.filter((p) => p.active && p.id !== data.me.id);
   const draft = { kind, name, icon, memberIds: ids, projectId, departmentId };
@@ -74,138 +83,107 @@ export function CreateSpaceDialog({
       if (alive.current) setBusy(false);
     }
   }
+  const linked = kind === 'project'
+    ? { label: 'Project', id: projectId, choices: data.projects, set: setProjectId }
+    : kind === 'department'
+      ? { label: 'Department', id: departmentId, choices: data.departments, set: setDepartmentId }
+      : null;
+
   return (
-    <Modal
-      open
+    <ConnectModal
       title="New space"
-      description="Group the channels of a project, a department or a team. A space organizes channels; each channel keeps its own members."
+      description="Organize channels for a team, project, or department."
       onClose={onClose}
+      wide
+      footer={
+        <ConnectCreateActions selected={ids.length} disabled={busy || !ready} busy={busy}>
+          Create space
+        </ConnectCreateActions>
+      }
     >
-      <div className="connect-dialog-body">
-        <div className="connect-kind-picker" role="group" aria-label="Space kind">
-          {(['team', 'project', 'department'] as const).map((value) => (
+      <FieldGroup
+        as="form"
+        id="connect-create-form"
+        className="connect-modal-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void create();
+        }}
+      >
+        <div className="connect-modal-options" role="group" aria-label="Space type">
+          {SPACE_TYPES.map(([value, Icon]) => (
             <Button
               type="button"
+              variant="outline"
               key={value}
               aria-pressed={kind === value}
               disabled={busy}
               onClick={() => setKind(value)}
             >
+              <Icon aria-hidden="true" />
               {KIND_LABELS[value]}
             </Button>
           ))}
         </div>
-        {kind === 'project' && (
-          <Label>
-            Project
-            <WorkspaceSelect
-              aria-label="Project"
-              value={projectId}
-              onValueChange={(value) => {
-                setProjectId(value);
-                const project = data.projects.find((p) => p.id === value);
-                if (project && !name) setName(project.name);
-              }}
-            >
-              <SelectOption value="">Choose a project</SelectOption>
-              {data.projects.map((p) => (
-                <SelectOption key={p.id} value={p.id}>
-                  {p.name}
-                </SelectOption>
-              ))}
-            </WorkspaceSelect>
-          </Label>
-        )}
-        {kind === 'department' && (
-          <Label>
-            Department
-            <WorkspaceSelect
-              aria-label="Department"
-              value={departmentId}
-              onValueChange={(value) => {
-                setDepartmentId(value);
-                const department = data.departments.find((d) => d.id === value);
-                if (department && !name) setName(department.name);
-              }}
-            >
-              <SelectOption value="">Choose a department</SelectOption>
-              {data.departments.map((d) => (
-                <SelectOption key={d.id} value={d.id}>
-                  {d.name}
-                </SelectOption>
-              ))}
-            </WorkspaceSelect>
-          </Label>
-        )}
-        <Label>
-          Space name
-          <Input
-            maxLength={80}
-            value={name}
+        <div className="connect-modal-columns">
+          <FieldGroup className="connect-modal-fields">
+            {linked && (
+              <Field key={kind}>
+                <FieldLabel htmlFor={id + '-linked'}>{linked.label}</FieldLabel>
+                <WorkspaceSelect
+                  id={id + '-linked'}
+                  value={linked.id}
+                  disabled={busy}
+                  onValueChange={(value) => {
+                    linked.set(value);
+                    const selected = linked.choices.find((choice) => choice.id === value);
+                    if (selected && !name) setName(selected.name);
+                  }}
+                >
+                  <SelectOption value="">
+                    {'Choose a ' + linked.label.toLowerCase()}
+                  </SelectOption>
+                  {linked.choices.map((choice) => (
+                    <SelectOption key={choice.id} value={choice.id}>{choice.name}</SelectOption>
+                  ))}
+                </WorkspaceSelect>
+              </Field>
+            )}
+            <Field>
+              <FieldLabel htmlFor={id + '-name'}>Space name</FieldLabel>
+              <Input
+                id={id + '-name'}
+                maxLength={80}
+                value={name}
+                disabled={busy}
+                placeholder="e.g. Apollo launch"
+                onChange={(e) => setName(e.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={id + '-icon'}>Icon (optional)</FieldLabel>
+              <Input
+                id={id + '-icon'}
+                maxLength={12}
+                value={icon}
+                disabled={busy}
+                placeholder="An emoji, e.g. 🚀"
+                onChange={(e) => setIcon(e.target.value.trim())}
+              />
+            </Field>
+          </FieldGroup>
+          <ConnectPeoplePicker
+            heading={kind === 'team' ? 'Members' : 'Additional members'}
+            hint={kind === 'team' ? 'Choose who can access this space.' : 'Existing ' + kind + ' members join automatically.'}
+            people={people}
+            selected={ids}
             disabled={busy}
-            placeholder="e.g. Apollo launch"
-            onChange={(e) => setName(e.target.value)}
+            onPick={(memberId) => setIds((old) => toggleConnectMember(old, memberId))}
           />
-        </Label>
-        <Label>
-          Icon (optional)
-          <Input
-            maxLength={12}
-            value={icon}
-            disabled={busy}
-            placeholder="An emoji, e.g. 🚀"
-            onChange={(e) => setIcon(e.target.value.trim())}
-          />
-        </Label>
-        <p className="connect-hint">
-          {kind === 'team'
-            ? 'Choose the members. You manage the space.'
-            : `People of the ${kind} join automatically. You can add others.`}
-        </p>
-        <div className="connect-people" aria-label="Space members">
-          {people.map((p) => (
-            <Button
-              type="button"
-              key={p.id}
-              aria-label={p.name}
-              aria-pressed={ids.includes(p.id)}
-              disabled={busy}
-              onClick={() =>
-                setIds((old) =>
-                  old.includes(p.id) ? old.filter((id) => id !== p.id) : [...old, p.id],
-                )
-              }
-            >
-              <Avatar name={p.name} />
-              <span className="connect-people-copy">
-                <strong>{p.name}</strong>
-                <small>{ids.includes(p.id) ? 'Selected' : 'Add to space'}</small>
-              </span>
-              {ids.includes(p.id) && <Check size={18} aria-hidden="true" />}
-            </Button>
-          ))}
         </div>
-        {error && (
-          <p role="alert" className="connect-error">
-            {error}
-          </p>
-        )}
-        <div className="connect-dialog-footer">
-          <span>
-            {ids.length} {ids.length === 1 ? 'person' : 'people'} selected
-          </span>
-          <Button
-            variant="default"
-            size="workspace"
-            className="button button-primary"
-            disabled={busy || !ready}
-            onClick={() => void create()}
-          >
-            {busy ? 'Creating…' : 'Create space'}
-          </Button>
-        </div>
-      </div>
-    </Modal>
+        <FieldError>{error}</FieldError>
+      </FieldGroup>
+    </ConnectModal>
   );
 }
 
