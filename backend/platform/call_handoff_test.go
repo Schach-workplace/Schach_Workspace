@@ -171,7 +171,7 @@ func TestRenewalIsRefusedOutsideTheGraceAndForOtherReservations(t *testing.T) {
 		t.Fatal("renewal inside the grace", st)
 	}
 	// A left device cannot renew; a revoked device is unknown.
-	f.mustReport(t, f.webC, f.web, bob, 4, "left", "user_left")
+	f.mustReport(t, f.webC, f.web, bob, 4, "left", "disconnected")
 	if st, b := f.renew(t, f.webC, f.web, bob, nil); st != 409 || errorCode(b) != "stale_reservation" {
 		t.Fatal("renewal after leaving", st, b)
 	}

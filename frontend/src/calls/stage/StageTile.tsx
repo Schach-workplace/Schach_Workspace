@@ -47,7 +47,7 @@ export function StageTile({
   quality?: CallConnectionQuality;
   badge?: ReactNode;
   actions?: ReactNode;
-  onPin: () => void;
+  onPin?: () => void;
 }) {
   const note = tileNote(person, showVideo);
   // Good links are the normal case: a tile only speaks up when one is weak.
@@ -72,19 +72,23 @@ export function StageTile({
           {weak && <QualityBars quality={quality} />}
           {badge}
         </span>
-        <span className="connect-call-tile-actions">
-          {actions}
-          <button
-            type="button"
-            className="connect-call-pin"
-            data-pin={person.key}
-            aria-pressed={pinned}
-            aria-label={pinned ? `Unpin ${person.label}` : `Pin ${person.label}`}
-            onClick={onPin}
-          >
-            {pinned ? 'Unpin' : 'Pin'}
-          </button>
-        </span>
+        {(actions || onPin) && (
+          <span className="connect-call-tile-actions">
+            {actions}
+            {onPin && (
+              <button
+                type="button"
+                className="connect-call-pin"
+                data-pin={person.key}
+                aria-pressed={pinned}
+                aria-label={pinned ? `Unpin ${person.label}` : `Pin ${person.label}`}
+                onClick={onPin}
+              >
+                {pinned ? 'Unpin' : 'Pin'}
+              </button>
+            )}
+          </span>
+        )}
       </figcaption>
     </figure>
   );

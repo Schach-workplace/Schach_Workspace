@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button';
+import { CallEndedNotice } from './CallEndedNotice';
 import {
   Suspense,
   lazy,
@@ -281,6 +282,7 @@ export default function Calls({
     return !featureUnavailableMessage(await onRecheck(), 'calls');
   }
   const [connection, setConnection] = useState<PlacedConnection | null>(null);
+  const [endedId, setEndedId] = useState('');
   const [available, setAvailable] = useState<Call[]>([]);
   const syncHistoryLayout = useEffectEvent(() => onHistoryLayout?.());
   useLayoutEffect(() => {
@@ -676,7 +678,10 @@ export default function Calls({
             request={command}
             name={name}
             userId={userId}
-            onClose={() => leave(connection.call.id)}
+            onClose={(result) => {
+              if (result === 'ended') setEndedId(connection.call.id);
+              leave(connection.call.id);
+            }}
             onDisconnected={() => void load().catch((e) => setError(e.message))}
             onRefused={(e) => {
               setError((e as Error).message);
@@ -726,6 +731,7 @@ export default function Calls({
           />
         </Suspense>
       )}
+      <CallEndedNotice callId={endedId} />
       {consentAsk && (
         <Modal
           open

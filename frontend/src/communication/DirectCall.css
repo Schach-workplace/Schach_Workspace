@@ -1,0 +1,308 @@
+.connect-call-screen.connect-direct-call {
+  --call-surface: #132428;
+  --call-panel: #20343a;
+  --call-border: #395057;
+  --call-ink: #f4f8f7;
+  --call-muted: #c3d1d2;
+  --call-accent: #9ae5cf;
+  --call-focus: #b6efdc;
+  background: #0e191c;
+  color: var(--call-ink);
+  color-scheme: dark;
+  overscroll-behavior: contain;
+}
+
+.connect-direct-call .dialog-header {
+  position: relative;
+  flex: none;
+  padding: max(12px, env(safe-area-inset-top)) clamp(16px, 3vw, 36px) 12px;
+  border-color: var(--call-border);
+  background: var(--call-surface);
+}
+
+.connect-direct-call.dialog-content .dialog-header h2 {
+  margin: 0;
+  color: var(--call-ink);
+  font-size: clamp(17px, 2vw, 21px);
+}
+
+.connect-direct-call.dialog-content .dialog-header p {
+  max-width: 100%;
+  margin: 2px 0 0;
+  color: var(--call-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.connect-direct-voice .dialog-header p {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.connect-direct-call .connect-call-room {
+  justify-content: flex-start;
+  min-height: 0;
+  background: transparent;
+}
+
+.connect-direct-stage {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: min(168px, 30dvh);
+  overflow: auto;
+}
+
+.connect-direct-stage > .connect-direct-status {
+  align-self: center;
+  margin: 8px 12px 0;
+}
+
+.connect-direct-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  max-width: min(32rem, 100% - 24px);
+  color: var(--call-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.connect-direct-status[data-active='true'] > [role='status'] {
+  color: var(--call-accent);
+}
+
+.connect-direct-duration {
+  color: var(--call-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.connect-direct-voice .connect-call-audio {
+  flex-basis: 0;
+  min-height: 0;
+  padding: 12px;
+  background: radial-gradient(ellipse at center, #203e42 0, #14272a 48%, #0e191c 85%);
+}
+
+.connect-direct-voice .connect-call-avatar {
+  width: clamp(68px, 18vw, 128px);
+  height: auto;
+  aspect-ratio: 1;
+  border: 1px solid #7aa59d;
+  background: #325960;
+  color: #e0fff5;
+  font-size: clamp(26px, 5vw, 47px);
+  font-weight: 650;
+  line-height: 1;
+}
+
+.connect-direct-peer {
+  margin: 0;
+  color: var(--call-ink);
+  font-size: clamp(20px, 4vw, 36px);
+  font-weight: 650;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.connect-direct-dock {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  padding: 10px 8px max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--call-border);
+  background: var(--call-surface);
+}
+
+.connect-direct-actions,
+.connect-direct-actions .connect-call-controls,
+.connect-direct-actions .lk-control-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: clamp(4px, 1.5vw, 12px);
+}
+
+.connect-direct-actions .lk-control-bar {
+  gap: inherit;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.connect-direct-dock .connect-direct-action,
+.connect-direct-dock .lk-control-bar .lk-button {
+  display: grid;
+  gap: 4px;
+  align-content: center;
+  justify-items: center;
+  min-width: clamp(52px, 13vw, 78px);
+  min-height: 58px;
+  padding: 4px 6px;
+  border: 1px solid var(--call-border);
+  border-radius: 14px;
+  background: var(--call-panel);
+  color: var(--call-ink);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+
+.connect-direct-dock .lk-control-bar .lk-button[aria-pressed='false'] {
+  border-color: #9d7176;
+  background: #462b34;
+  color: #ffdee0;
+}
+
+.connect-direct-dock .connect-direct-action[data-sharing] {
+  background: #254f46;
+  color: #d1ffec;
+}
+
+.connect-direct-dock .connect-direct-hangup {
+  border-color: #e06872;
+  background: #aa2636;
+  color: #fff;
+}
+
+.connect-direct-dock button:enabled:hover:not([aria-disabled='true']) {
+  filter: brightness(1.18);
+}
+
+.connect-direct-dock button:is(:disabled, [aria-disabled='true']) {
+  opacity: .62;
+  cursor: default;
+}
+
+.connect-direct-call :is(button, select):focus-visible {
+  outline: 2px solid var(--call-focus);
+  outline-offset: 2px;
+}
+
+.connect-direct-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 10px;
+  margin-top: 3px;
+  color: var(--call-muted);
+  font-size: 12px;
+}
+
+.connect-direct-options > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--call-ink);
+  font: inherit;
+}
+
+.connect-direct-options > button:hover {
+  border-color: var(--call-border);
+  background: var(--call-panel);
+}
+
+.connect-direct-notices:empty {
+  display: none;
+}
+
+.connect-direct-notices,
+.connect-direct-actions > .connect-call-share > p {
+  text-align: center;
+}
+
+.connect-direct-call .connect-hint,
+.connect-direct-call .connect-recording-terms,
+.connect-direct-share-notice {
+  color: var(--call-muted);
+}
+
+.connect-direct-call .connect-error {
+  color: #ffccd0;
+}
+
+.connect-direct-call .connect-recording-consent {
+  border-color: var(--call-border);
+  background: var(--call-panel);
+  color: var(--call-ink);
+}
+
+.connect-direct-dock .connect-call-device-panel,
+.connect-direct-options > .connect-recording-consent,
+.connect-direct-actions > .connect-call-share > p {
+  position: absolute;
+  right: 8px;
+  bottom: calc(100% + 8px);
+  left: 8px;
+  width: min(360px, 100% - 16px);
+  max-height: 36dvh;
+  margin: auto;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--call-border);
+  border-radius: 12px;
+  background: var(--call-panel);
+  color: var(--call-ink);
+}
+
+.connect-direct-dock .connect-call-device-panel,
+.connect-direct-options > .connect-recording-consent {
+  z-index: 1;
+}
+
+.connect-direct-actions > .connect-call-share:not(:hover):not(:focus-within) > p[id] {
+  visibility: hidden;
+}
+
+.connect-direct-dock .connect-call-device select {
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid #6c8186;
+  border-radius: 7px;
+  background: var(--call-surface);
+  color: var(--call-ink);
+}
+
+.connect-direct-dock .connect-call-devices > :is(.connect-hint, .connect-error) {
+  max-width: 17ch;
+  font-size: 11px;
+}
+
+.connect-call-ended-notice {
+  position: fixed;
+  inset: auto 12px max(84px, calc(env(safe-area-inset-bottom) + 74px));
+  z-index: 85;
+  width: fit-content;
+  margin: auto;
+  padding: 10px 18px;
+  border: 1px solid #42585b;
+  border-radius: 10px;
+  background: #182e32;
+  color: #f4f8f7;
+  font-weight: 600;
+  box-shadow: 0 8px 22px #10212640;
+  pointer-events: none;
+}
+
+@media (max-height: 480px) {
+  .connect-direct-voice .connect-call-avatar {
+    width: 64px;
+    font-size: 26px;
+  }
+}

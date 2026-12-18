@@ -145,6 +145,19 @@ it('falls back when the microphone in use is unplugged and explains a denied per
   expect(screen.queryByLabelText('Camera')).toBeNull();
 });
 
+it('closes direct-call settings on Escape and restores focus to the settings button', async () => {
+  render(<CallDeviceControls userId="u1" video direct />);
+  const settings = screen.getByRole('button', { name: 'Audio and video settings' });
+  fireEvent.click(settings);
+  const mic = screen.getByLabelText('Microphone') as HTMLSelectElement;
+  await waitFor(() => expect(mic.disabled).toBe(false));
+  mic.focus();
+  fireEvent.keyDown(mic, { key: 'Escape' });
+
+  expect(screen.queryByRole('group', { name: 'Call devices' })).toBeNull();
+  expect(document.activeElement).toBe(settings);
+});
+
 it('remembers only explicit picks, not LiveKit\'s own device switches, and hides LiveKit\'s own menu', async () => {
   deviceList.push(device('usb-2', 'audioinput', 'USB microphone'));
   const scope = `${location.origin}|u1`;
@@ -229,6 +242,21 @@ it('ends a share when the call disconnects or the view goes away', async () => {
   share.mockClear();
   unmount();
   await waitFor(() => expect(share).toHaveBeenCalledWith(false));
+});
+
+it('keeps keyboard focus on the direct-call share button when switching between start and stop', async () => {
+  render(<CallShareControl kind="video" connected direct />);
+  const button = screen.getByRole('button', { name: 'Share screen' });
+  button.focus();
+  fireEvent.click(button);
+
+  expect(await screen.findByRole('button', { name: 'Stop sharing' })).toBe(button);
+  expect(screen.getByRole('status').textContent).toContain('You are sharing your screen');
+  expect(document.activeElement).toBe(button);
+
+  fireEvent.click(button);
+  expect(await screen.findByRole('button', { name: 'Share screen' })).toBe(button);
+  expect(document.activeElement).toBe(button);
 });
 
 function ref(identity: string, source: 'camera' | 'screen_share', local = false, muted = false) {

@@ -39,10 +39,13 @@ export interface CallStageSlots {
 export function CallStage({
   media,
   slots = {},
+  direct = false,
 }: {
   /** T029's link state, for the degraded mode. */
   media?: Pick<CallMediaState, 'reconnecting' | 'videoCap'>;
   slots?: CallStageSlots;
+  /** In a direct call, float the self preview over the other participant's video. */
+  direct?: boolean;
 }) {
   const { layout, people, refs, video, degraded, count, view, dispatch, signals, size, ownQuality } = useCallStage({
     media,
@@ -52,6 +55,12 @@ export function CallStage({
   const fullscreen = useFullscreen(
     useCallback(() => root.current?.closest<HTMLElement>('[role="dialog"]') ?? root.current, []),
   );
+  const pair =
+    direct &&
+    count <= 2 &&
+    layout.mode === 'speaker' &&
+    !layout.pinned &&
+    !layout.order.some((key) => people.get(key)?.source === 'screen_share');
 
   // Pinning moves the tile between the strip and the stage: the focus follows
   // its button, so keyboard users are not thrown to the start of the dialog.
@@ -76,6 +85,12 @@ export function CallStage({
     const person = people.get(key);
     const ref = refs.get(key);
     if (!person || !ref) return null;
+    const pin = pair
+      ? undefined
+      : () => {
+          refocus.current = key;
+          dispatch({ type: 'pin', key });
+        };
     return (
       <StageTile
         key={key}
@@ -88,29 +103,34 @@ export function CallStage({
         quality={signals.quality.get(person.identity)}
         badge={slots.tileBadge?.(person)}
         actions={slots.tileActions?.(person)}
-        onPin={() => {
-          refocus.current = key;
-          dispatch({ type: 'pin', key });
-        }}
+        onPin={pin}
       />
     );
   };
 
   const notice = view.notice || fullscreen.problem;
   return (
-    <div ref={root} className="connect-call-video" role="group" aria-label="Call video feeds" onKeyDown={onKeyDown}>
+    <div
+      ref={root}
+      className={['connect-call-video', direct && 'connect-call-video-direct', pair && 'connect-call-video-pair'].filter(Boolean).join(' ')}
+      role="group"
+      aria-label="Call video feeds"
+      onKeyDown={onKeyDown}
+    >
       <div className="connect-call-stage-bar">
         <span className="connect-call-people">{count === 1 ? 'Only you are here' : `${count} people`}</span>
         <QualityBars quality={ownQuality} prefix="You: " />
         {slots.toolbar}
-        <div role="group" aria-label="Layout" className="connect-call-layout-switch">
-          <button type="button" aria-pressed={view.mode === 'speaker'} onClick={() => dispatch({ type: 'mode', mode: 'speaker' })}>
-            Speaker view
-          </button>
-          <button type="button" aria-pressed={view.mode === 'gallery'} onClick={() => dispatch({ type: 'mode', mode: 'gallery' })}>
-            Gallery view
-          </button>
-        </div>
+        {!pair && (
+          <div role="group" aria-label="Layout" className="connect-call-layout-switch">
+            <button type="button" aria-pressed={view.mode === 'speaker'} onClick={() => dispatch({ type: 'mode', mode: 'speaker' })}>
+              Speaker view
+            </button>
+            <button type="button" aria-pressed={view.mode === 'gallery'} onClick={() => dispatch({ type: 'mode', mode: 'gallery' })}>
+              Gallery view
+            </button>
+          </div>
+        )}
         {fullscreen.supported && (
           <button type="button" className="connect-call-stage-button" aria-pressed={fullscreen.on} onClick={() => void fullscreen.toggle()}>
             {fullscreen.on ? <Minimize size={14} aria-hidden="true" /> : <Maximize size={14} aria-hidden="true" />}

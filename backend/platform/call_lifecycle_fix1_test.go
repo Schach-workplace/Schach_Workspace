@@ -142,12 +142,12 @@ func TestProviderEventsOfStaleGrantsAndOrdering(t *testing.T) {
 // Fix round 1, review I2: reconnecting and connecting are bounded; the
 // sweeper ends participations that stopped progressing and settles the call.
 func TestParticipantExpiryEndsStalledParticipations(t *testing.T) {
-	t.Run("reconnecting past grace then the other leaves", func(t *testing.T) {
+	t.Run("reconnecting past grace then the other disconnects", func(t *testing.T) {
 		f := newLifecycleFixture(t, "dm")
 		caller, bob := f.active(t)
 		f.mustReport(t, f.webC, f.web, bob, 2, "reconnecting", "network_lost")
 		f.age(t, f.member, callReconnectGrace+time.Second)
-		f.mustReport(t, f.ownerC, f.ownerDevice, caller, 2, "left", "user_left")
+		f.mustReport(t, f.ownerC, f.ownerDevice, caller, 2, "left", "disconnected")
 		call := f.load(t)
 		if call.State != "ended" || call.Phase != callPhaseEnded || call.EndReason != "last_leave" {
 			t.Fatalf("a stalled reconnect kept the call open %+v", call)
@@ -163,9 +163,9 @@ func TestParticipantExpiryEndsStalledParticipations(t *testing.T) {
 		if n, e := f.s.RunCallParticipantExpiry(t.Context(), time.Now().UTC().Add(callReconnectGrace/2)); e != nil || n != 0 {
 			t.Fatal("expiry inside the grace", n, e)
 		}
-		f.mustReport(t, f.ownerC, f.ownerDevice, caller, 2, "left", "user_left")
+		f.mustReport(t, f.ownerC, f.ownerDevice, caller, 2, "left", "disconnected")
 		if call := f.load(t); call.State != "active" {
-			t.Fatalf("leave ended a call with a reconnecting participant inside grace %+v", call)
+			t.Fatalf("disconnect ended a call with a reconnecting participant inside grace %+v", call)
 		}
 		if p := f.participant(t, f.member); p.State != participantReconnecting {
 			t.Fatal("participant changed inside grace", p.State)

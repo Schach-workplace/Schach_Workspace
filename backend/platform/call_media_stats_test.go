@@ -190,7 +190,7 @@ func TestCallMediaSummaryFollowsTheReservation(t *testing.T) {
 	f.mustReport(t, f.ownerC, f.ownerDevice, caller["participant"].(map[string]any)["reservationId"].(string), 1, "media_active", "")
 	bob := f.connected(t)
 	f.mustReport(t, f.webC, f.web, bob, 3, "first_audio_decoded", "")
-	f.mustReport(t, f.webC, f.web, bob, 4, "left", "user_left")
+	f.mustReport(t, f.webC, f.web, bob, 4, "left", "disconnected")
 	if f.load(t).State != "active" {
 		t.Fatal("call ended while the caller is present")
 	}

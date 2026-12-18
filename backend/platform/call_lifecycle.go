@@ -895,6 +895,20 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		if !applied {
 			return nil
 		}
+		// Once both sides have a place in a private call, a deliberate hang-up
+		// ends it for both. A device loss or a leave from a shared room still
+		// follows the participant and reconnect lifecycle.
+		if input.Event == "left" && input.Reason == "user_left" && call.AnsweredAt != nil &&
+			a.Conversation.Kind == "dm" && !callSession(call) {
+			_, meeting, e := meetingCallBinding(tx, a.CompanyID, call.ID)
+			if e != nil {
+				return e
+			}
+			if !meeting {
+				_, e = finishCall(tx, a, &call, callPhaseEnded, "participant_hung_up", "client", now)
+				return e
+			}
+		}
 		// T033.04: media is back on this reservation after a renewal or handoff.
 		if e := noteCallResumed(tx, call, participant, now); e != nil {
 			return e

@@ -46,6 +46,7 @@ vi.mock('@livekit/components-react', () => ({
 }));
 
 import { ApiError } from '../data/api';
+import { CALL_DISCONNECT_REASON } from '../../../shared/communication/callReconnect';
 import CallRoom from './CallRoom';
 import { useWebCallActive } from './callPresence';
 
@@ -72,6 +73,19 @@ it('lets the caller cancel a call nobody has answered yet', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Cancel call' }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(endCall).toHaveBeenCalledWith(call);
+});
+
+it('keeps Escape from hanging up and reports when the other person ends a voice call', async () => {
+  const onClose = vi.fn();
+  const endCall = vi.fn();
+  render(<CallRoom connection={connection} name="Alice" userId="carol" onClose={onClose} endCall={endCall} />);
+  const dialog = await screen.findByRole('dialog', { name: 'Voice call' });
+  expect(screen.getByRole('group', { name: 'In-call controls' })).toBeTruthy();
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(onClose).not.toHaveBeenCalled();
+  act(() => roomProps.onDisconnected(CALL_DISCONNECT_REASON.ROOM_DELETED));
+  expect(onClose).toHaveBeenCalledExactlyOnceWith('ended');
+  expect(endCall).not.toHaveBeenCalled();
 });
 
 it.each([404, 409, 410])(

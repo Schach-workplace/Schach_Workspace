@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMaybeRoomContext } from '@livekit/components-react';
+import { MonitorUp, Square } from 'lucide-react';
 import {
   createShareController,
   parsePublishGrant,
@@ -22,14 +23,17 @@ export function CallShareControl({
   kind,
   publish,
   connected,
+  direct = false,
 }: {
   kind: string;
   /** The token answer's publish block (absent from older servers). */
   publish?: unknown;
   connected: boolean;
+  direct?: boolean;
 }) {
   const room = useMaybeRoomContext() as unknown as DeviceRoomLike | undefined;
   const [state, setState] = useState<ShareState>({ status: 'idle', notice: '' });
+  const limitId = useId();
   const capability = useMemo(
     () =>
       screenShareCapability({
@@ -79,9 +83,33 @@ export function CallShareControl({
 
   if (!room || !controller || !capability.visible) return null;
   const banner = sharerBanner(state.status, 'web');
+  const requesting = state.status === 'requesting';
+  const shareLabel = requesting ? 'Choose what to share…' : 'Share screen';
+  const disabled = !capability.supported || !connected || requesting || state.status === 'stopping';
+  const describedBy = capability.limitation ? limitId : undefined;
   return (
     <div className="connect-call-share">
-      {banner ? (
+      {direct ? (
+        <>
+          <button
+            type="button"
+            className="connect-direct-action"
+            aria-label={banner?.stopLabel ?? shareLabel}
+            aria-disabled={disabled}
+            aria-describedby={describedBy}
+            data-sharing={banner ? '' : undefined}
+            onClick={() => {
+              if (disabled) return;
+              if (banner) void controller.stop();
+              else void controller.start();
+            }}
+          >
+            {banner ? <Square size={20} aria-hidden="true" /> : <MonitorUp size={20} aria-hidden="true" />}
+            <span>{banner ? banner.stopLabel : requesting ? 'Choose' : 'Share'}</span>
+          </button>
+          {banner && <p role="status" className="connect-direct-share-notice">{banner.text}</p>}
+        </>
+      ) : banner ? (
         <div role="status" className="connect-share-banner">
           <span>{banner.text}</span>
           <button
@@ -98,14 +126,14 @@ export function CallShareControl({
           type="button"
           className="button button-secondary"
           disabled={!capability.supported || !connected || state.status !== 'idle'}
-          aria-describedby={capability.limitation ? 'connect-share-limit' : undefined}
+          aria-describedby={describedBy}
           onClick={() => void controller.start()}
         >
-          {state.status === 'requesting' ? 'Choose what to share…' : 'Share screen'}
+          {shareLabel}
         </button>
       )}
       {!!capability.limitation && (
-        <p id="connect-share-limit" className="connect-hint">
+        <p id={limitId} className="connect-hint">
           {capability.limitation}
         </p>
       )}

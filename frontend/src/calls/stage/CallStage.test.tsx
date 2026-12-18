@@ -112,6 +112,28 @@ it('follows the speaker steadily and puts a share on the stage', () => {
   expect(stage()).toBe('Person 8');
 });
 
+it('uses a floating self preview for a direct pair and restores the layout controls while sharing', () => {
+  meeting = env.meeting = syntheticMeeting(2);
+  const { rerender } = render(<CallStage direct />);
+  const feed = screen.getByRole('group', { name: 'Call video feeds' });
+  const stage = () => feed.querySelector('.connect-call-tile-stage');
+  expect(feed.classList.contains('connect-call-video-pair')).toBe(true);
+  expect(stage()?.getAttribute('aria-label')).toBe('Person 1');
+  expect(feed.querySelector('.connect-call-strip')?.contains(screen.getByRole('figure', { name: 'You' }))).toBe(true);
+  expect(within(feed).queryByRole('button', { name: /Pin|Gallery view/ })).toBeNull();
+
+  act(() => void meeting.share('p01'));
+  rerender(<CallStage direct />);
+  expect(feed.classList.contains('connect-call-video-pair')).toBe(false);
+  expect(stage()?.getAttribute('aria-label')).toBe("Person 1's screen");
+  expect(within(feed).getByRole('button', { name: 'Gallery view' })).toBeTruthy();
+
+  meeting.unshare('p01');
+  rerender(<CallStage direct />);
+  expect(feed.classList.contains('connect-call-video-pair')).toBe(true);
+  expect(stage()?.getAttribute('aria-label')).toBe('Person 1');
+});
+
 it('keeps the keyboard focus on the pin button when the tile moves', () => {
   render(<CallStage />);
   const pin = screen.getByRole('button', { name: 'Pin Person 3' });

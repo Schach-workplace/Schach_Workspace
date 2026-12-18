@@ -67,3 +67,104 @@
   .connect-call-tile figcaption { position: absolute; inset: auto 0 0; padding: 2px 6px; border-radius: 0 0 0.5rem 0.5rem; background: rgb(0 0 0 / 65%); color: #fff; }
   .connect-call-no-video .connect-call-initials { display: none; }
 }
+
+.connect-call-video.connect-call-video-direct {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  max-width: 1280px;
+  padding: 0;
+}
+.connect-call-video-direct .connect-call-stage-bar {
+  gap: 4px 12px;
+  color: #d0dede;
+}
+@media (max-width: 760px) {
+  .connect-call-video-direct .connect-call-stage-bar { padding-inline: 10px; }
+}
+.connect-call-video-direct .connect-call-stage-button,
+.connect-call-video-direct .connect-call-layout-switch button,
+.connect-call-video-direct .connect-call-pin {
+  min-height: 44px;
+  border-color: #486064;
+}
+.connect-call-video-direct .connect-call-stage-button:focus-visible,
+.connect-call-video-direct .connect-call-layout-switch button:focus-visible,
+.connect-call-video-direct .connect-call-pin:focus-visible {
+  outline-color: #a7eee0;
+}
+.connect-call-video-pair .connect-call-speaker {
+  position: relative;
+  flex-direction: column;
+  isolation: isolate;
+  min-height: 0;
+  border-radius: 16px;
+  background: #0d191e;
+  overflow: hidden;
+}
+.connect-call-video-pair .connect-call-speaker .connect-call-tile-stage {
+  min-height: 0;
+}
+.connect-call-video-pair .connect-call-tile-stage > .lk-participant-tile {
+  border-radius: 0;
+  background: #0d191e;
+}
+.connect-call-video-pair .connect-call-tile figcaption {
+  position: absolute;
+  inset-block: auto 12px;
+  inset-inline: 12px auto;
+  max-width: calc(100% - 24px);
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: #091418;
+  color: #f3faf9;
+  font-size: 13px;
+}
+.connect-call-video-pair .connect-call-speaker:has(> .connect-call-strip) .connect-call-tile-stage figcaption {
+  max-width: 56%;
+}
+.connect-call-video-pair .connect-call-speaker > .connect-call-strip {
+  position: absolute;
+  inset-block-end: 12px;
+  inset-inline-end: 12px;
+  width: min(clamp(88px, 20vw, 184px), 34%, 32dvh);
+  overflow: visible;
+}
+.connect-call-video-pair .connect-call-speaker .connect-call-strip .connect-call-tile {
+  flex: 0 0 auto;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 1px solid #566e71;
+  border-radius: 11px;
+  background: #162a2e;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 32%);
+}
+.connect-call-video-pair .connect-call-strip .lk-participant-tile {
+  aspect-ratio: auto;
+  border-radius: inherit;
+}
+.connect-call-video-pair .connect-call-strip video {
+  object-fit: cover;
+}
+.connect-call-video-pair .connect-call-strip .connect-call-no-video {
+  padding-bottom: 22px;
+  background: #162a2e;
+}
+.connect-call-video-pair .connect-call-strip .connect-call-initials {
+  display: none;
+}
+.connect-call-video-pair .connect-call-strip figcaption {
+  inset-block-end: 4px;
+  inset-inline-start: 4px;
+  max-width: calc(100% - 8px);
+  padding: 2px 5px;
+  font-size: 11px;
+}
+.connect-call-video-pair .connect-call-tile-stage .connect-call-initials {
+  display: grid;
+  width: clamp(44px, 14dvh, 96px);
+  height: auto;
+  aspect-ratio: 1;
+  background: #254448;
+  color: #b6eee1;
+}

@@ -9,12 +9,14 @@ import {
   useMaybeRoomContext,
 } from '@livekit/components-react';
 import { RoomEvent } from 'livekit-client';
-import { Phone } from 'lucide-react';
+import { Phone, PhoneOff } from 'lucide-react';
+import { initials } from '../../../shared/communication/callLayout';
 import {
   CALL_GONE_CODES,
   bindCallLifecycleRoom,
   callReporterForConnection,
   createCallReporterLifetime,
+  isTerminalCallPhase,
   type CallReportBody,
   type CallReportOptions,
   type CallReporter,
@@ -58,11 +60,14 @@ import {
   type CallRecordingSupport,
 } from './CallRecordingControls';
 import { CallCaptionsActions, CallCaptionsPanel, useCallCaptions, type CallCaptionsSupport } from './CallCaptions';
+import { communicationRequest } from './api';
+import { acquireRealtime } from './realtime';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
 import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
+import './DirectCall.css';
 
 export interface CallSummary {
   id: string;
@@ -156,11 +161,13 @@ function MediaIntent({ intent }: { intent: CallMediaIntent }) {
  */
 function CallControlsBar({
   video,
+  direct,
   userId,
   inputs,
   onPushToTalk,
 }: {
   video: boolean;
+  direct: boolean;
   userId: string;
   inputs: PushToTalkInput[];
   /** Push-to-talk was turned on or off (a renewal keeps the microphone closed, T033). */
@@ -204,7 +211,7 @@ function CallControlsBar({
       )}
       <div className="connect-call-controls">
         <ControlBar
-          variation="minimal"
+          variation={direct ? 'verbose' : 'minimal'}
           // Device choices are remembered per user by CallDeviceControls
           // (cleared at sign-out), not in LiveKit's unscoped localStorage.
           saveUserChoices={false}
@@ -217,7 +224,7 @@ function CallControlsBar({
           }}
         />
         {/* T032.01: microphone, camera and speaker choice. */}
-        <CallDeviceControls userId={userId} video={video} />
+        <CallDeviceControls userId={userId} video={video} direct={direct} />
       </div>
     </>
   );
@@ -229,6 +236,26 @@ function RemotePresence({ onChange }: { onChange: (count: number, active: boolea
   const active = participants.some((participant) => participant.isActive);
   useEffect(() => onChange(count, active), [count, active, onChange]);
   return null;
+}
+
+function CallDuration({ active }: { active: boolean }) {
+  const started = useRef<number | null>(null);
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const start = (started.current ??= Date.now());
+    const update = () => setSeconds(Math.floor((Date.now() - start) / 1000));
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+
+  if (!active) return null;
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const parts = [minutes, seconds % 60].map((value) => String(value).padStart(2, '0'));
+  if (hours) parts.unshift(String(hours));
+  return <span className="connect-direct-duration" role="timer" aria-label="Call duration">{parts.join(':')}</span>;
 }
 
 /**
@@ -263,7 +290,7 @@ export default function CallRoom({
   connection: CallConnection;
   name: string;
   userId: string;
-  onClose: () => void;
+  onClose: (result?: 'ended') => void;
   onDisconnected?: () => void;
   endCall: (call: CallSummary) => Promise<unknown>;
   report?: CallReport;
@@ -351,6 +378,8 @@ export default function CallRoom({
   // T043: a stage session (its people join muted, most as listeners).
   const onStage = !!connection.call.stage;
   const meeting = parseCallMeeting(grant.meeting ?? connection.meeting);
+  const session = isSessionCall(connection.call);
+  const direct = !session && !meeting && !stageSlots;
   const mediaIntent = useRef({ microphone: grant.microphone, camera: grant.camera }).current;
   const pushToTalkOn = useRef(false);
   const onPushToTalk = useCallback((enabled: boolean) => {
@@ -520,11 +549,56 @@ export default function CallRoom({
     return true;
   };
   const leave = (reason: 'user_left' | 'disconnected') => {
+    if (closing.current) return;
     closing.current = true;
     reconnectorRef.current?.dispose();
     void reporter?.report('left', reason);
-    onClose();
+    onClose(direct && reason === 'user_left' && !reconnectEndRef.current ? 'ended' : undefined);
   };
+  const closeEnded = () => {
+    if (closing.current) return;
+    closing.current = true;
+    reporter?.stop();
+    reconnectorRef.current?.dispose();
+    onClose('ended');
+  };
+  const onCallEnded = useRef(closeEnded);
+  onCallEnded.current = closeEnded;
+  const callId = connection.call.id;
+  useEffect(() => {
+    if (!direct || !company || !userId) return;
+    const abort = new AbortController();
+    let pending = false;
+    const check = async () => {
+      if (pending || abort.signal.aborted || closing.current) return;
+      pending = true;
+      try {
+        const { call } = await communicationRequest<{ call: CallSummary }>(
+          company, `/calls/${encodeURIComponent(callId)}`, { signal: abort.signal },
+        );
+        if (!abort.signal.aborted && (call.state === 'ended' || isTerminalCallPhase(call.phase))) onCallEnded.current();
+      } catch {
+        // Allow the next realtime hint or poll to confirm the outcome.
+      } finally {
+        pending = false;
+      }
+    };
+    const realtime = acquireRealtime(company, userId);
+    const remove = realtime?.connection.onHint((hint) => {
+      if (hint.kind === 'refetch_required' ||
+        (hint.kind === 'changed' && (hint.eventKind === 'call_ended' || hint.eventKind === 'call_missed'))) void check();
+    });
+    // Outbox hints can arrive late. The summary also covers an ended call
+    // whose media room has not yet been deleted.
+    const interval = window.setInterval(() => void check(), 4000);
+    void check();
+    return () => {
+      abort.abort();
+      window.clearInterval(interval);
+      remove?.();
+      realtime?.release();
+    };
+  }, [direct, company, userId, callId]);
   onEndRef.current = (end) => {
     setRenewing(false);
     if (end === 'handed_off') {
@@ -532,6 +606,10 @@ export default function CallRoom({
       reconnectEndRef.current = end;
       reporter?.stop();
       setReconnectEnd(end);
+      return;
+    }
+    if (direct && end === 'ended') {
+      closeEnded();
       return;
     }
     // T042: a renewal refused because the person was moved to a breakout room.
@@ -576,9 +654,8 @@ export default function CallRoom({
   const video = connection.call.kind === 'video';
   // T034: a huddle or voice room session rings nobody and belongs to the
   // room: it never shows Ringing, and only the server's canEnd offers End.
-  const session = isSessionCall(connection.call);
   const canEnd = connection.canEnd ?? (!session && !!userId && connection.call.createdBy === userId);
-  const ringing = !session && connected && !!userId && connection.call.createdBy === userId && !joined;
+  const ringing = !session && !meeting && connected && !!userId && connection.call.createdBy === userId && !joined;
   // T043: on a stage nothing is published on join. The sources are what the
   // person may publish now (none for a listener); the server enforces it.
   const [stageSources, setStageSources] = useState<string[]>([]);
@@ -590,13 +667,19 @@ export default function CallRoom({
     setError('');
     try {
       await endCall(connection.call);
-      reporter?.stop();
-      onClose();
+      if (direct) closeEnded();
+      else {
+        reporter?.stop();
+        onClose();
+      }
     } catch (e) {
       // Already ended, missed or declined elsewhere: the goal is met.
       if (e instanceof ApiError && CALL_GONE.includes(e.status)) {
-        reporter?.stop();
-        onClose();
+        if (direct) closeEnded();
+        else {
+          reporter?.stop();
+          onClose();
+        }
       }
       else setError((e as Error).message);
     } finally {
@@ -610,13 +693,83 @@ export default function CallRoom({
     : ending
       ? 'Ending call…'
       : 'End call for everyone';
+  const canHangUp = canEnd && !reconnectEnd;
+  const leaveLabel = reconnectEnd ? 'Close' : session ? 'Leave' : 'Leave call';
+  const hangUpLabel = canHangUp ? endLabel : leaveLabel;
+  const active = !reconnectEnd && !failed && !renewing && !mediaState.reconnecting &&
+    (mediaState.remoteMedia || (connected && remoteActive));
+  const status = (
+    <span role="status">
+      {reconnectEnd
+        ? callReconnectMessage(reconnectEnd)
+        : callStatusLabel({
+            failed,
+            reconnecting: mediaState.reconnecting || renewing,
+            ringing,
+            remoteMedia: mediaState.remoteMedia,
+            activeRoom: connected && remoteActive,
+          })}
+    </span>
+  );
+  const callFeatures = (
+    <>
+      <CallRecordingActions state={recording} />
+      <CallCaptionsActions state={captions} />
+    </>
+  );
+  const notices = (
+    <>
+      {!!(connection.prejoin?.warning || mediaState.notice) && !failed && (
+        <p aria-live="polite" className="connect-hint">{mediaState.notice || connection.prejoin?.warning}</p>
+      )}
+      {!!(mediaState.failure || error) && (
+        <p role="alert" className="connect-error">{mediaState.failure || error}</p>
+      )}
+    </>
+  );
+  const share = (
+    <CallShareControl
+      kind={connection.call.kind}
+      publish={onStage ? { sources: stageSources } : grant.publish}
+      connected={connected && !renewing && !reconnectEnd}
+      direct={direct}
+    />
+  );
+  const controls = (
+    <CallControlsBar video={video} direct={direct} userId={userId} inputs={pushToTalk} onPushToTalk={onPushToTalk} />
+  );
+  const directStatus = direct && (
+    <div className="connect-direct-status" data-active={active}>
+      {status}
+      <CallDuration active={active} />
+    </div>
+  );
+  const stageView = video ? (
+    <>
+      {directStatus}
+      <CallStage media={mediaState} slots={stageSlots} direct={direct} />
+    </>
+  ) : (
+    <div className="connect-call-audio">
+      <span className="connect-call-avatar" aria-hidden="true">
+        {direct ? initials(name) : <Phone size={32} />}
+      </span>
+      {direct && (
+        <>
+          <p className="connect-direct-peer">{name}</p>
+          {directStatus}
+        </>
+      )}
+    </div>
+  );
   return (
     <Modal
       open
-      title={session ? (onStage ? 'Stage' : connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : video ? 'Video call' : 'Audio call'}
+      title={session ? (onStage ? 'Stage' : connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : video ? 'Video call' : direct ? 'Voice call' : 'Audio call'}
       description={name}
       onClose={() => leave('user_left')}
-      className="connect-call-screen"
+      onEscapeKeyDown={direct ? (event) => event.preventDefault() : undefined}
+      className={`connect-call-screen${direct ? ` connect-direct-call${video ? '' : ' connect-direct-voice'}` : ''}`}
       showClose={false}
     >
       {/* T044: always visible while a recording is pending or running. */}
@@ -651,6 +804,10 @@ export default function CallRoom({
         onDisconnected={(reason) => {
           // A failed join stays on screen with its explanation until Leave.
           if (failedRef.current || reconnectEndRef.current || closing.current || awaitingRef.current) return;
+          if (direct && (reason === CALL_DISCONNECT_REASON.ROOM_DELETED || reason === CALL_DISCONNECT_REASON.ROOM_CLOSED)) {
+            closeEnded();
+            return;
+          }
           // T042: the meeting screen is moving the person to another room.
           if (following?.()) {
             setConnected(false);
@@ -714,16 +871,7 @@ export default function CallRoom({
           <CallModerationBar company={company} userId={userId} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} />
         )}
         {connected && onMedia && <LocalMedia onChange={onLocalMedia} />}
-        {video ? (
-          // T032.03/T041: speaker and gallery views, pin, pages, full screen.
-          <CallStage media={mediaState} slots={stageSlots} />
-        ) : (
-          <div className="connect-call-audio">
-            <span className="connect-call-avatar" aria-hidden="true">
-              <Phone size={32} />
-            </span>
-          </div>
-        )}
+        {direct ? <div className="connect-direct-stage">{stageView}</div> : stageView}
         {/* T032.02: the share (grant-aware) with its always-visible stop. */}
         {onStage && stage && (
           <StagePanel
@@ -737,64 +885,59 @@ export default function CallRoom({
           />
         )}
         {/* T043: a listener has nothing to publish: no share, no controls. */}
-        {!listening && (
+        {direct ? (
+          <footer className="connect-direct-dock">
+            <div className="connect-direct-notices">{notices}</div>
+            <div className="connect-direct-actions" role="group" aria-label="In-call controls">
+              {!listening && <>{controls}{share}</>}
+              <button
+                type="button"
+                className="connect-direct-action connect-direct-hangup"
+                aria-label={hangUpLabel}
+                disabled={canHangUp && ending}
+                onClick={() => canHangUp ? void end() : leave('user_left')}
+              >
+                <PhoneOff size={20} aria-hidden="true" />
+                <span>{hangUpLabel === 'End call for everyone' ? 'End call' : hangUpLabel}</span>
+              </button>
+            </div>
+            <div className="connect-direct-options">
+              {callFeatures}
+              {canHangUp && <button type="button" onClick={() => leave('user_left')}>{leaveLabel}</button>}
+            </div>
+          </footer>
+        ) : !listening && (
           <>
-            <CallShareControl
-              kind={connection.call.kind}
-              publish={onStage ? { sources: stageSources } : grant.publish}
-              connected={connected && !renewing && !reconnectEnd}
-            />
-            <CallControlsBar video={video} userId={userId} inputs={pushToTalk} onPushToTalk={onPushToTalk} />
+            {share}
+            {controls}
           </>
         )}
       </LiveKitRoom>
       {panel}
-      <footer className="connect-call-footer">
-        <div className="connect-call-status">
-          <span role="status">
-            {reconnectEnd
-              ? callReconnectMessage(reconnectEnd)
-              : callStatusLabel({
-                  failed,
-                  reconnecting: mediaState.reconnecting || renewing,
-                  ringing,
-                  remoteMedia: mediaState.remoteMedia,
-                  activeRoom: connected && remoteActive,
-                })}
-          </span>
-          <CallRecordingActions state={recording} />
-          <CallCaptionsActions state={captions} />
-          {!!(connection.prejoin?.warning || mediaState.notice) && !failed && (
-            <p aria-live="polite" className="connect-hint">
-              {mediaState.notice || connection.prejoin?.warning}
-            </p>
-          )}
-          {!!(mediaState.failure || error) && (
-            <p role="alert" className="connect-error">
-              {mediaState.failure || error}
-            </p>
-          )}
-        </div>
-        <div className="connect-call-exit">
-          <Button
-            variant="secondary"
-            size="workspace"
-            className="button button-secondary"
-            onClick={() => leave('user_left')}
-          >
-            {reconnectEnd ? 'Close' : session ? 'Leave' : 'Leave call'}
-          </Button>
-          {canEnd && !reconnectEnd && (
+      {!direct && (
+        <footer className="connect-call-footer">
+          <div className="connect-call-status">
+            {status}
+            {callFeatures}
+            {notices}
+          </div>
+          <div className="connect-call-exit">
             <Button
-              className="button button-secondary connect-danger"
-              disabled={ending}
-              onClick={() => void end()}
+              variant="secondary"
+              size="workspace"
+              className="button button-secondary"
+              onClick={() => leave('user_left')}
             >
-              {endLabel}
+              {leaveLabel}
             </Button>
-          )}
-        </div>
-      </footer>
+            {canHangUp && (
+              <Button className="button button-secondary connect-danger" disabled={ending} onClick={() => void end()}>
+                {endLabel}
+              </Button>
+            )}
+          </div>
+        </footer>
+      )}
     </Modal>
   );
 }

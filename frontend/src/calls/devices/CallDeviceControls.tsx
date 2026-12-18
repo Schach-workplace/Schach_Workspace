@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useMaybeRoomContext } from '@livekit/components-react';
+import { Settings2 } from 'lucide-react';
 import {
   callDevicePreferences,
   classifyMediaError,
@@ -35,7 +36,15 @@ const TITLES: Record<CallDeviceKind, string> = {
  * with a notice, and a remembered one that comes back is used again.
  * Permission and capture problems say where to fix them.
  */
-export function CallDeviceControls({ userId, video }: { userId: string; video: boolean }) {
+export function CallDeviceControls({
+  userId,
+  video,
+  direct = false,
+}: {
+  userId: string;
+  video: boolean;
+  direct?: boolean;
+}) {
   const room = useMaybeRoomContext() as unknown as DeviceRoomLike | undefined;
   const [open, setOpen] = useState(false);
   const [devices, setDevices] = useState<CallDeviceInfo[]>([]);
@@ -43,6 +52,7 @@ export function CallDeviceControls({ userId, video }: { userId: string; video: b
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState('');
   const panelId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
   const speakers = webSpeakerSelection();
   const kinds: CallDeviceKind[] = ['audioinput', ...(video ? (['videoinput'] as const) : []), ...(speakers ? (['audiooutput'] as const) : [])];
   const kindsKey = kinds.join(',');
@@ -127,15 +137,31 @@ export function CallDeviceControls({ userId, video }: { userId: string; video: b
 
   if (!room) return null;
   return (
-    <div className="connect-call-devices">
+    <div
+      className="connect-call-devices"
+      onKeyDown={(event) => {
+        if (!direct || !open || event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        trigger.current?.focus();
+      }}
+    >
       <button
+        ref={trigger}
         type="button"
-        className="button button-secondary"
+        className={direct ? 'connect-direct-action' : 'button button-secondary'}
+        aria-label={direct ? 'Audio and video settings' : undefined}
         aria-expanded={open}
-        aria-controls={panelId}
+        aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((value) => !value)}
       >
-        Audio and video settings
+        {direct ? (
+          <>
+            <Settings2 size={20} aria-hidden="true" />
+            <span>Settings</span>
+          </>
+        ) : 'Audio and video settings'}
       </button>
       {open && (
         <div id={panelId} role="group" aria-label="Call devices" className="connect-call-device-panel">

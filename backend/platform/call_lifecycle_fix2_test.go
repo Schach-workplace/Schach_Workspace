@@ -239,7 +239,7 @@ func TestParticipantHistoryExemptRowsAreBounded(t *testing.T) {
 		if st != 200 {
 			t.Fatal("answer", i, st)
 		}
-		f.mustReport(t, f.webC, f.web, r, 10, "left", "user_left") // above the first reservation's reports
+		f.mustReport(t, f.webC, f.web, r, 10, "left", "disconnected") // above the first reservation's reports
 	}
 	rows := f.history(t, f.member)
 	if len(rows) != callParticipantHistoryMax {

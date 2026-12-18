@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button';
 import * as Dialog from '@/components/ui/dialog';
 import { Phone, PhoneOff, Video } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { CallEndedNotice } from './CallEndedNotice';
 import { ApiError } from '../data/api';
 import { isCallEventKind } from '../../../shared/communication/events';
 import { browserCapabilities, browserPreflightMessage } from '../../../shared/communication/readiness';
@@ -67,6 +68,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ callId: string; message: string }>();
   const [announcement, setAnnouncement] = useState('');
+  const [endedId, setEndedId] = useState('');
   const [connection, setConnection] = useState<{
     value: PlacedConnection;
     name: string;
@@ -347,7 +349,10 @@ export default function IncomingCallHost({ company, userId }: { company: string;
             company={company}
             name={connection.name}
             userId={userId}
-            onClose={() => setConnection(undefined)}
+            onClose={(result) => {
+              if (result === 'ended') setEndedId(connection.value.call.id);
+              setConnection(undefined);
+            }}
             report={reportCall}
             moved={callMovedSource(company, userId)}
             // T039: a fresh token for this device when the server refuses the
@@ -382,6 +387,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
           />
         </Suspense>
       )}
+      <CallEndedNotice callId={endedId} />
       {ring && (
         <Dialog.Dialog open onOpenChange={() => {}}>
           <Dialog.DialogPortal>
