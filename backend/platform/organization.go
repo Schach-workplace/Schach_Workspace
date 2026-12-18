@@ -308,6 +308,7 @@ func (s *Server) addPerson(w http.ResponseWriter, r *http.Request) error {
 	var v struct {
 		Name          string  `json:"name"`
 		Email         string  `json:"email"`
+		EmployeeID    string  `json:"employeeId"`
 		Password      string  `json:"password"`
 		Role          string  `json:"role"`
 		DepartmentID  string  `json:"departmentId"`
@@ -319,6 +320,10 @@ func (s *Server) addPerson(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	v.Email = strings.ToLower(strings.TrimSpace(v.Email))
+	v.EmployeeID, e = normalizeEmployeeID(v.EmployeeID)
+	if e != nil {
+		return e
+	}
 	if !validEmail(v.Email) || !clean(v.Name, 120) {
 		return invalid("A name (up to 120 characters) and valid email address are required.")
 	}
@@ -341,7 +346,7 @@ func (s *Server) addPerson(w http.ResponseWriter, r *http.Request) error {
 		}
 		u = User{ID: newID("usr"), Name: strings.TrimSpace(v.Name), Email: v.Email, PasswordHash: hash}
 	}
-	m := Membership{ID: newID("mem"), CompanyID: a.Company.ID, UserID: u.ID, Role: v.Role, DepartmentID: v.DepartmentID, ManagerID: v.ManagerID, Title: v.Title, CapacityHours: v.CapacityHours, Active: true}
+	m := Membership{ID: newID("mem"), CompanyID: a.Company.ID, UserID: u.ID, EmployeeID: v.EmployeeID, Role: v.Role, DepartmentID: v.DepartmentID, ManagerID: v.ManagerID, Title: v.Title, CapacityHours: v.CapacityHours, Active: true}
 	if e = validateMember(s.db, a, m); e != nil {
 		return e
 	}
@@ -350,6 +355,12 @@ func (s *Server) addPerson(w http.ResponseWriter, r *http.Request) error {
 			return denied()
 		}
 		if e := validateMember(tx, a, m); e != nil {
+			return e
+		}
+		if e := lockEmployeeIDs(tx, m.EmployeeID); e != nil {
+			return e
+		}
+		if e := employeeIDAvailable(tx, m.EmployeeID, m.ID, ""); e != nil {
 			return e
 		}
 		before := cloneMembers(a.Members)
@@ -378,6 +389,9 @@ func (s *Server) addPerson(w http.ResponseWriter, r *http.Request) error {
 			a.Users[u.ID] = u
 		}
 		if e := tx.Create(&m).Error; e != nil {
+			if m.EmployeeID != "" && isUniqueViolation(e) {
+				return conflict()
+			}
 			return e
 		}
 		a.Members[u.ID] = m
@@ -403,7 +417,7 @@ func (s *Server) patchPerson(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	f, e := readFields(w, r, "role", "departmentId", "managerId", "title", "capacityHours", "active", "expectedVersion")
+	f, e := readFields(w, r, "role", "departmentId", "managerId", "title", "capacityHours", "active", "employeeId", "expectedVersion")
 	if e != nil {
 		return e
 	}

@@ -15,6 +15,8 @@ import { useConfirmation } from './ConfirmationDialog';
 export interface Invitation {
   id: string;
   email: string;
+  employeeId?: string;
+  employeeName?: string;
   role: string;
   departmentId: string;
   title: string;
@@ -232,7 +234,12 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
       method: 'POST',
       body: { token },
     })
-      .then((r) => live && setState(r))
+      .then((r) => {
+        if (live) {
+          setState(r);
+          if (r.invitation.employeeName) setName(r.invitation.employeeName);
+        }
+      })
       .catch((e: Error) => live && setState({ error: e.message }));
     return () => {
       live = false;
@@ -294,6 +301,9 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
       <>
         <h2>Join {i.companyName}</h2>
         <p>{summary} You already have an account: sign in with this email to accept or decline.</p>
+        {i.employeeId && (
+          <p>Employee ID: {i.employeeId}. You can use it to sign in after accepting.</p>
+        )}
         <Button type="button" className="button button-primary login-submit" onClick={back}>
           Sign in to answer
         </Button>
@@ -309,6 +319,12 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
           <span className="field-label">Email address</span>
           <Input type="email" value={i.email} readOnly autoComplete="username" />
         </Label>
+        {i.employeeId && (
+          <Label className="field">
+            <span className="field-label">Employee ID</span>
+            <Input value={i.employeeId} readOnly />
+          </Label>
+        )}
         <Label className="field">
           <span className="field-label">Your name</span>
           <Input
@@ -316,6 +332,7 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
             maxLength={120}
             autoComplete="name"
             autoFocus
+            readOnly={!!i.employeeName}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -497,7 +514,9 @@ export function InvitePeoplePanel() {
           {pending.map((i) => (
             <li key={i.id} className="invitation-card">
               <div>
-                <strong>{i.email}</strong>
+                <strong>{i.employeeName || i.email}</strong>
+                {i.employeeName && <span>{i.email}</span>}
+                {i.employeeId && <span>Employee ID: {i.employeeId}</span>}
                 <span>
                   {inviteRoleNames[i.role] ?? i.role} ·{' '}
                   {i.status === 'expired' ? 'Expired' : `Expires ${day(i.expiresAt)}`} · invited by{' '}

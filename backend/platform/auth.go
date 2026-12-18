@@ -104,26 +104,42 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	}
 	input.Email = strings.ToLower(strings.TrimSpace(input.Email))
 	if len(input.Email) > 254 || len(input.Password) > 256 {
-		return &apiError{401, "invalid_credentials", "Email or password is incorrect.", nil}
+		return invalidLoginCredentials()
 	}
 	address := s.clientAddress(r)
-	key := address + ":" + input.Email
 	if !s.loginAddresses.take(address) {
 		return tooManyAttempts()
+	}
+	var u User
+	var alias Membership
+	db := s.db.WithContext(r.Context())
+	var err error
+	if strings.Contains(input.Email, "@") {
+		err = db.Where("email = ?", input.Email).First(&u).Error
+	} else if id, e := normalizeEmployeeID(input.Email); e == nil && id != "" {
+		err = db.Where("employee_id = ? AND active = ?", id, true).First(&alias).Error
+		if err == nil {
+			err = db.First(&u, "id = ?", alias.UserID).Error
+		}
+	} else {
+		err = gorm.ErrRecordNotFound
+	}
+	// Both identifiers share the same account/address attempt budget.
+	key := address + ":" + input.Email
+	if err == nil {
+		key = address + ":" + u.Email
 	}
 	if !s.loginPairs.take(key) {
 		s.loginAddresses.refund(address)
 		return tooManyAttempts()
 	}
 	now := time.Now()
-	var u User
-	err := s.db.WithContext(r.Context()).Where("email = ?", input.Email).First(&u).Error
 	if err != nil {
 		_, _ = pbkdf2.Key(sha256.New, input.Password, []byte("unregistered-account-timing-salt"), passwordIterations, 32)
-		return &apiError{401, "invalid_credentials", "Email or password is incorrect.", nil}
+		return invalidLoginCredentials()
 	}
 	if u.Suspended || !passwordMatches(u.PasswordHash, input.Password) {
-		return &apiError{401, "invalid_credentials", "Email or password is incorrect.", nil}
+		return invalidLoginCredentials()
 	}
 	var membershipCount int64
 	if err = s.db.Model(&Membership{}).Where("user_id = ? AND active = ?", u.ID, true).Count(&membershipCount).Error; err != nil {
@@ -145,12 +161,18 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	expires := now.Add(time.Duration(s.opts.SessionHours) * time.Hour)
 	sr := SessionRecord{TokenHash: hashToken(token), UserID: u.ID, CreatedAt: now.UTC(), ExpiresAt: expires.UTC()}
 	if err = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		if alias.ID != "" {
+			var currentAlias Membership
+			if e := lockCommunicationRow(tx, "SHARE").First(&currentAlias, "id=? AND user_id=? AND employee_id=? AND active=?", alias.ID, u.ID, alias.EmployeeID, true).Error; e != nil {
+				return invalidLoginCredentials()
+			}
+		}
 		var current User
 		if e := lockCommunicationRow(tx, "UPDATE").First(&current, "id=?", u.ID).Error; e != nil {
 			return e
 		}
 		if current.Suspended || current.PasswordHash != u.PasswordHash {
-			return &apiError{401, "invalid_credentials", "Email or password is incorrect.", nil}
+			return invalidLoginCredentials()
 		}
 		var count int64
 		if e := tx.Model(&Membership{}).Where("user_id=? AND active=?", u.ID, true).Count(&count).Error; e != nil {

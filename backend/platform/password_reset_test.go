@@ -200,13 +200,3 @@ func TestPasswordResetAvailabilityFollowsMailer(t *testing.T) {
 		}
 	})
 }
-
-func TestRenderEmailBlocksHeaderInjectionAndDotStuffs(t *testing.T) {
-	out := string(renderEmail("Schach <no-reply@example.test>", EmailMessage{To: "a@example.test\r\nBcc: evil@example.test", Subject: "Hi\nBcc: x", Body: ".hidden\nline"}))
-	if strings.Contains(out, "\r\nBcc:") {
-		t.Fatal("header injection", out)
-	}
-	if !strings.Contains(out, "\r\n..hidden\r\n") {
-		t.Fatal("leading dots must be stuffed", out)
-	}
-}

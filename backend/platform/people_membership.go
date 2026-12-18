@@ -27,7 +27,7 @@ func memberScopeChanged(a, b Membership) bool {
 	return a.ID == "" || a.Role != b.Role || a.DepartmentID != b.DepartmentID || a.ManagerID != b.ManagerID || a.Active != b.Active
 }
 func memberChanged(a, b Membership) bool {
-	return memberScopeChanged(a, b) || a.Title != b.Title || a.CapacityHours != b.CapacityHours
+	return memberScopeChanged(a, b) || a.Title != b.Title || a.CapacityHours != b.CapacityHours || a.EmployeeID != b.EmployeeID
 }
 func cloneMembers(m map[string]Membership) map[string]Membership {
 	n := make(map[string]Membership, len(m))
@@ -45,7 +45,7 @@ func prepareMemberPatch(tx *gorm.DB, a *access, old Membership, patch MemberPatc
 		return m, conflict()
 	}
 	for key := range patch.Fields {
-		if !in(key, "role", "departmentId", "managerId", "title", "capacityHours", "active") {
+		if !in(key, "role", "departmentId", "managerId", "title", "capacityHours", "active", "employeeId") {
 			return m, invalid("Unknown membership field.")
 		}
 	}
@@ -54,6 +54,19 @@ func prepareMemberPatch(tx *gorm.DB, a *access, old Membership, patch MemberPatc
 	}
 	if rank(old.Role) > rank(a.Member.Role) || rank(m.Role) > rank(a.Member.Role) || (m.Role == "founder" && a.Member.Role != "founder") {
 		return m, denied()
+	}
+	if _, supplied := patch.Fields["employeeId"]; supplied {
+		id, e := normalizeEmployeeID(m.EmployeeID)
+		if e != nil {
+			return m, e
+		}
+		m.EmployeeID = id
+		if e := lockEmployeeIDs(tx, id); e != nil {
+			return m, e
+		}
+		if e := employeeIDAvailable(tx, id, m.ID, ""); e != nil {
+			return m, e
+		}
 	}
 	if m.UserID == a.User.ID && rank(m.Role) > rank(old.Role) {
 		return m, denied()
@@ -111,6 +124,9 @@ func commitMemberPatch(tx *gorm.DB, a *access, before, after Membership, reason,
 	}
 	res := tx.Model(&Membership{}).Where("id=? AND company_id=? AND version=? AND access_epoch=?", before.ID, before.CompanyID, before.Version, before.AccessEpoch).Select("*").Updates(&after)
 	if res.Error != nil {
+		if before.EmployeeID != after.EmployeeID && isUniqueViolation(res.Error) {
+			return conflict()
+		}
 		return res.Error
 	}
 	if res.RowsAffected != 1 {

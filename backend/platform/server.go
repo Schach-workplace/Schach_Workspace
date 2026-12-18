@@ -864,5 +864,5 @@ func in(v string, vals ...string) bool {
 }
 func clean(s string, max int) bool { return len(strings.TrimSpace(s)) > 0 && len(s) <= max }
 func person(u User, m Membership, companyEpoch int64) Person {
-	return Person{CompanyPermissionEpoch: companyEpoch, MembershipVersion: m.Version, MemberAccessEpoch: m.AccessEpoch, ID: u.ID, MembershipID: m.ID, Name: u.Name, Email: u.Email, Role: m.Role, DepartmentID: m.DepartmentID, ManagerID: m.ManagerID, Title: m.Title, CapacityHours: m.CapacityHours, Avatar: m.Avatar, Active: m.Active}
+	return Person{CompanyPermissionEpoch: companyEpoch, MembershipVersion: m.Version, MemberAccessEpoch: m.AccessEpoch, ID: u.ID, MembershipID: m.ID, Name: u.Name, Email: u.Email, EmployeeID: m.EmployeeID, Role: m.Role, DepartmentID: m.DepartmentID, ManagerID: m.ManagerID, Title: m.Title, CapacityHours: m.CapacityHours, Avatar: m.Avatar, Active: m.Active}
 }

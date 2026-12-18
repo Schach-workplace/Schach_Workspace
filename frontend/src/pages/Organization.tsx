@@ -32,7 +32,8 @@ import {
 import { useWorkspace } from '../store';
 import type { Department, Person, TaskFilters, View } from '../types';
 import EntityForm, { type EntityKind } from '../components/EntityForm';
-import { InvitePeoplePanel } from '../components/Invitations';
+import { grantableRoles, InvitePeoplePanel } from '../components/Invitations';
+import PersonPasswordReset from '../components/PersonPasswordReset';
 import PeopleBulkImport from '../components/PeopleBulkImport';
 import ConnectPolicyPanel from '../communication/ConnectPolicyPanel';
 import {
@@ -51,7 +52,7 @@ export default function Organization({
 }: {
   onNavigate: (view: View, filters?: Partial<TaskFilters>) => void;
 }) {
-  const { data: workspace, mode } = useWorkspace();
+  const { data: workspace, mode, authorizing } = useWorkspace();
   const data = workspace!;
   const [tab, setTab] = useState('people');
   const [inviting, setInviting] = useState(false);
@@ -66,7 +67,9 @@ export default function Organization({
   );
   const people = data.people.filter(
     (p) =>
-      `${p.name} ${p.email} ${p.title}`.toLowerCase().includes(search.toLowerCase()) &&
+      `${p.name} ${p.email} ${p.title} ${p.employeeId ?? ''}`
+        .toLowerCase()
+        .includes(search.toLowerCase()) &&
       (!department || p.departmentId === department) &&
       (active === 'all' || p.active === (active === 'active')),
   );
@@ -211,7 +214,7 @@ export default function Organization({
                 <Search size={16} />
                 <Input
                   aria-label="Search people"
-                  placeholder="Search people, roles or email…"
+                  placeholder="Search name, email or employee ID…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -264,6 +267,9 @@ export default function Organization({
                               {!p.active && <span className="inactive-label">Inactive</span>}
                             </strong>
                             <span>{p.title || p.email}</span>
+                            <span className="person-employee-id">
+                              Employee ID: {p.employeeId || 'Not assigned'}
+                            </span>
                           </div>
                         </Button>
                       </TableCell>
@@ -486,6 +492,10 @@ export default function Organization({
             </div>
             <dl className="profile-facts">
               <div>
+                <dt>Employee ID</dt>
+                <dd>{selected.employeeId || 'Not assigned'}</dd>
+              </div>
+              <div>
                 <dt>Department</dt>
                 <dd>{departmentName(data, selected.departmentId)}</dd>
               </div>
@@ -512,6 +522,16 @@ export default function Organization({
             </dl>
             {admin && (
               <div className="people-profile-access">
+                {mode === 'api' &&
+                  selected.active &&
+                  grantableRoles(data.me.role).includes(selected.role) && (
+                    <PersonPasswordReset
+                      key={`${data.company.id}:${selected.id}`}
+                      person={selected}
+                      companyId={data.company.id}
+                      disabled={authorizing}
+                    />
+                  )}
                 <div className="people-profile-departure">
                   <div>
                     <strong>Company departure</strong>

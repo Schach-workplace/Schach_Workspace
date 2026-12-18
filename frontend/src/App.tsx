@@ -199,7 +199,7 @@ function hashView(): View {
   return navigation.some((n) => n.id === value) ? (value as View) : 'overview';
 }
 
-function Login() {
+function Login({ onResetExit }: { onResetExit?: () => void } = {}) {
   const store = useWorkspace();
   const [email, setEmail] = useState(readSignInEmail);
   const [password, setPassword] = useState(DEMO_BUILD ? 'SchachDemo!2026' : '');
@@ -216,8 +216,19 @@ function Login() {
     setEmail(value);
     rememberSignInEmail(value);
   }
-  function backToSignIn() {
-    if (isResetPasswordHash()) history.replaceState(null, '', window.location.pathname);
+  async function backToSignIn() {
+    if (isResetPasswordHash()) {
+      if (store.session) {
+        try {
+          await store.logout();
+        } catch (e) {
+          setError(e instanceof Error ? e.message : 'Unable to sign out.');
+          return;
+        }
+      }
+      history.replaceState(null, '', window.location.pathname);
+      onResetExit?.();
+    }
     setScreen('signin');
   }
   function changeVerification(method: typeof verification) {
@@ -337,7 +348,10 @@ function Login() {
               }}
             />
           ) : screen === 'reset' ? (
-            <ConfirmPasswordReset onDone={backToSignIn} />
+            <>
+              <ErrorMessage error={error} />
+              <ConfirmPasswordReset onDone={backToSignIn} />
+            </>
           ) : screen === 'forgot' ? (
             <RequestPasswordReset onBack={backToSignIn} />
           ) : verification ? (
@@ -414,16 +428,18 @@ function Login() {
               <FieldGroup as="form" onSubmit={login}>
                 <ErrorMessage error={error || store.error} />
                 <Label className="field">
-                  <span className="field-label">Email address</span>
+                  <span className="field-label">Email address or employee ID</span>
                   <Input
-                    type="email"
+                    type="text"
                     autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     disabled={busy}
                     required
                     autoFocus
                     value={email}
                     onChange={(e) => changeEmail(e.target.value)}
-                    placeholder="you@company.com"
+                    placeholder="Email or employee ID"
                   />
                 </Label>
                 <div className="field">
@@ -558,6 +574,7 @@ function WorkspaceApp() {
     if (session) rememberSignInEmail('');
   }, [session]);
   const [view, setView] = useState<View>(hashView);
+  const [resetRoute, setResetRoute] = useState(() => isResetPasswordHash());
   const connectNotifications = useNotificationCenter(
     store.companyId,
     session?.user.id ?? '',
@@ -613,6 +630,7 @@ function WorkspaceApp() {
   useEffect(() => {
     const handler = () => {
       setView(hashView());
+      setResetRoute(isResetPasswordHash());
       setMobileNav(false);
     };
     window.addEventListener('hashchange', handler);
@@ -690,6 +708,7 @@ function WorkspaceApp() {
       setLocalError(e instanceof Error ? e.message : 'Unable to refresh workspace.');
     }
   }
+  if (resetRoute) return <Login key="password-reset" onResetExit={() => setResetRoute(false)} />;
   if (!session && (store.loading || store.sessionCheckError))
     return (
       <div className="app-loading">

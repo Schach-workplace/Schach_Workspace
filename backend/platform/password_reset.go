@@ -34,11 +34,37 @@ func (s *Server) passwordResetRoutes() {
 	})
 	s.route("POST /api/auth/password-reset/request", s.requestPasswordReset)
 	s.route("POST /api/auth/password-reset/confirm", s.confirmPasswordReset)
+	s.route("POST /api/companies/{cid}/people/{id}/password-reset", s.requestMemberPasswordReset)
 }
 
 func resetTokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+// The account row is locked by the caller so self-service and administrator
+// requests replace earlier links consistently, even across companies.
+func (s *Server) queuePasswordReset(tx *gorm.DB, base string, u User, introduction string) error {
+	var random [32]byte
+	if _, e := rand.Read(random[:]); e != nil {
+		return e
+	}
+	token := hex.EncodeToString(random[:])
+	now := time.Now().UTC()
+	if e := tx.Model(&PasswordResetToken{}).Where("user_id=? AND used_at IS NULL", u.ID).Update("expires_at", now).Error; e != nil {
+		return e
+	}
+	if e := tx.Create(&PasswordResetToken{TokenHash: resetTokenHash(token), UserID: u.ID, CreatedAt: now, ExpiresAt: now.Add(passwordResetTTL)}).Error; e != nil {
+		return e
+	}
+	// The token travels in the fragment so it never reaches server or proxy logs.
+	link := base + "/#/reset-password?token=" + token
+	greeting := "Hello"
+	if name := strings.TrimSpace(u.Name); name != "" {
+		greeting += " " + name
+	}
+	body := greeting + ",\n\n" + introduction + "\n\n" + resetActionPrompt + "\n\n" + link + "\n\nThe link works once. Resetting signs you out on every device; if your account uses an authenticator, you will still need it to sign in.\n\nIf you did not ask for this, ignore this email; your password stays the same.\n"
+	return s.enqueueEmail(tx, EmailMessage{To: u.Email, Subject: resetEmailSubject, Body: body}, passwordResetTTL)
 }
 
 // requestPasswordReset always answers the same way, whether or not the email
@@ -71,7 +97,7 @@ func (s *Server) requestPasswordReset(w http.ResponseWriter, r *http.Request) er
 	}
 	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		var u User
-		if e := tx.Where("email=?", email).First(&u).Error; e != nil {
+		if e := lockCommunicationRow(tx, "UPDATE").Where("email=?", email).First(&u).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
 				return nil
 			}
@@ -80,32 +106,74 @@ func (s *Server) requestPasswordReset(w http.ResponseWriter, r *http.Request) er
 		if u.Suspended {
 			return nil
 		}
-		var random [32]byte
-		if _, e := rand.Read(random[:]); e != nil {
-			return e
-		}
-		token := hex.EncodeToString(random[:])
-		now := time.Now().UTC()
-		// A new link replaces any earlier unused one.
-		if e := tx.Model(&PasswordResetToken{}).Where("user_id=? AND used_at IS NULL", u.ID).Update("expires_at", now).Error; e != nil {
-			return e
-		}
-		if e := tx.Create(&PasswordResetToken{TokenHash: resetTokenHash(token), UserID: u.ID, CreatedAt: now, ExpiresAt: now.Add(passwordResetTTL)}).Error; e != nil {
-			return e
-		}
-		// The token travels in the fragment so it never reaches server or proxy logs.
-		link := base + "/#/reset-password?token=" + token
-		greeting := "Hello"
-		if name := strings.TrimSpace(u.Name); name != "" {
-			greeting += " " + name
-		}
-		body := greeting + ",\n\nSomeone asked to reset the password for your Schach Workspace account.\n\nTo choose a new password, open this link within 30 minutes:\n\n" + link + "\n\nThe link works once. Resetting signs you out on every device; if your account uses an authenticator, you will still need it to sign in.\n\nIf you did not ask for this, ignore this email; your password stays the same.\n"
-		return s.enqueueEmail(tx, EmailMessage{To: u.Email, Subject: "Reset your Schach Workspace password", Body: body}, passwordResetTTL)
+		return s.queuePasswordReset(tx, base, u, "Someone asked to reset the password for your Schach Workspace account.")
 	})
 	if e != nil {
 		return e
 	}
 	return respond(w, 202, accepted)
+}
+
+// A company administrator may request a new link for an active member. Only
+// the employee can set the password using the link sent to their own mailbox.
+func (s *Server) requestMemberPasswordReset(w http.ResponseWriter, r *http.Request) error {
+	a, err := s.access(r)
+	if err != nil {
+		return err
+	}
+	if err := peopleAdministration(a); err != nil {
+		return err
+	}
+	if s.opts.Mailer == nil {
+		return &apiError{Status: 503, Code: "email_unavailable", Message: "Email delivery is unavailable. Configure SMTP before sending password reset links."}
+	}
+	base, err := s.emailLinkBase(r)
+	if err != nil {
+		return err
+	}
+	uid := r.PathValue("id")
+	if _, exists := a.Members[uid]; !exists {
+		return missing()
+	}
+	err = s.withPeopleAccessTransaction(r, a, []string{uid}, func(tx *gorm.DB) error {
+		if err := peopleAdministration(a); err != nil {
+			return err
+		}
+		member, exists := a.Members[uid]
+		u, known := a.Users[uid]
+		if !exists || !known {
+			return missing()
+		}
+		if !canGrantRole(a.Member, member.Role) {
+			return denied()
+		}
+		if !member.Active || u.Suspended {
+			return invalid("Password reset links can only be sent to active company members.")
+		}
+		if !validEmail(u.Email) {
+			return invalid("This employee needs a valid email address to reset their password.")
+		}
+		actorKey := "people-reset:" + a.User.ID
+		if !s.resetAddresses.take(actorKey) {
+			return tooManyAttempts()
+		}
+		if !s.resetEmails.take(strings.ToLower(u.Email)) {
+			s.resetAddresses.refund(actorKey)
+			return tooManyAttempts()
+		}
+		intro := "Your company administrator at " + a.Company.Name + " requested that you choose a new password to sign in to Schach Workspace again."
+		if member.EmployeeID != "" {
+			intro += " After changing your password, you can sign in with your employee ID " + member.EmployeeID + " or your email address."
+		}
+		if err := s.queuePasswordReset(tx, base, u, intro); err != nil {
+			return err
+		}
+		return audit(tx, a.Company.ID, "", a.User.ID, "member_password_reset_requested", "Password reset link requested for "+auditName(u)+".")
+	})
+	if err != nil {
+		return err
+	}
+	return respond(w, 202, map[string]any{"ok": true, "message": "Password reset and sign-in link queued. It expires in 30 minutes."})
 }
 
 func (s *Server) confirmPasswordReset(w http.ResponseWriter, r *http.Request) error {
@@ -134,7 +202,7 @@ func (s *Server) confirmPasswordReset(w http.ResponseWriter, r *http.Request) er
 	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC()
 		var t PasswordResetToken
-		if e := lockCommunicationRow(tx, "UPDATE").Where("token_hash=? AND used_at IS NULL AND expires_at > ?", resetTokenHash(token), now).First(&t).Error; e != nil {
+		if e := tx.Where("token_hash=? AND used_at IS NULL AND expires_at > ?", resetTokenHash(token), now).First(&t).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
 				return expired
 			}
@@ -146,6 +214,15 @@ func (s *Server) confirmPasswordReset(w http.ResponseWriter, r *http.Request) er
 		}
 		if u.Suspended {
 			return expired
+		}
+		// Acquire the account lock before the token lock, just as link requests
+		// do. Recheck expiry and replacement after waiting on an account writer.
+		now = time.Now().UTC()
+		if e := lockCommunicationRow(tx, "UPDATE").Where("token_hash=? AND user_id=? AND used_at IS NULL AND expires_at > ?", resetTokenHash(token), u.ID, now).First(&t).Error; e != nil {
+			if e == gorm.ErrRecordNotFound {
+				return expired
+			}
+			return e
 		}
 		claimed := tx.Model(&PasswordResetToken{}).Where("token_hash=? AND used_at IS NULL", t.TokenHash).Update("used_at", now)
 		if claimed.Error != nil {
