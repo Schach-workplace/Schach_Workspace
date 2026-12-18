@@ -35,12 +35,16 @@
           <p style="margin:0 0 16px;font-size:16px;line-height:25px;color:#334155;overflow-wrap:anywhere;word-wrap:break-word;">{{range $i, $line := .}}{{if $i}}<br>{{end}}{{$line}}{{end}}</p>
           {{end}}
           {{if .ActionURL}}
-          <table role="presentation" align="center" cellspacing="0" cellpadding="0" border="0" class="action-table" style="margin:24px auto 8px;">
-            <tr><td align="center" bgcolor="#b63d0c" style="background-color:#b63d0c;border-radius:8px;mso-padding-alt:14px 24px;">
-              <a class="action-link" href="{{.ActionURL}}" style="display:inline-block;padding:14px 24px;color:#ffffff;font-size:16px;line-height:22px;font-weight:bold;text-decoration:none;border-radius:8px;mso-padding-alt:0;">{{.ActionLabel}}</a>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;table-layout:fixed;">
+            <tr><td align="center" style="padding-top:8px;text-align:center;">
+              <table role="presentation" align="center" width="220" cellspacing="0" cellpadding="0" border="0" class="action-table" style="width:220px;max-width:100%;">
+                <tr><td align="center" bgcolor="#b63d0c" style="background-color:#b63d0c;border-radius:8px;mso-padding-alt:14px 24px;text-align:center;">
+                  <a class="action-link" href="{{.ActionURL}}" style="display:block;padding:14px 24px;color:#ffffff;font-size:16px;line-height:22px;font-weight:bold;text-decoration:none;border-radius:8px;text-align:center;mso-padding-alt:0;">{{.ActionLabel}}</a>
+                </td></tr>
+              </table>
             </td></tr>
+            <tr><td align="center" style="padding:8px 0 26px;text-align:center;font-size:14px;line-height:21px;color:#546176;">{{.ActionHint}}</td></tr>
           </table>
-          <p style="margin:0 0 26px;font-size:14px;line-height:21px;color:#546176;text-align:center;">{{.ActionHint}}</p>
           {{range .After}}
           <p style="margin:0 0 16px;font-size:16px;line-height:25px;color:#334155;overflow-wrap:anywhere;word-wrap:break-word;">{{range $i, $line := .}}{{if $i}}<br>{{end}}{{$line}}{{end}}</p>
           {{end}}
