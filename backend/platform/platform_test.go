@@ -2,6 +2,7 @@ package platform
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"mime/multipart"
@@ -82,7 +83,18 @@ func testDatabase(t *testing.T) *gorm.DB {
 		}
 		return db
 	}
-	db, e := gorm.Open(sqlite.Open("file:"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared&_busy_timeout=5000"), configuration)
+	dsn := "file:" + strings.ReplaceAll(t.Name(), "/", "_") + "?mode=memory&cache=shared&_busy_timeout=5000"
+	// Keep the shared in-memory database alive even if cancellation causes
+	// the application's single pooled connection to be replaced.
+	keeper, e := sql.Open("sqlite3", dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { _ = keeper.Close() })
+	if e = keeper.PingContext(t.Context()); e != nil {
+		t.Fatal(e)
+	}
+	db, e := gorm.Open(sqlite.Open(dsn), configuration)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -94,6 +106,24 @@ func testDatabase(t *testing.T) *gorm.DB {
 	}
 	return db
 }
+
+func TestSQLiteFixtureRetainsSchemaAfterConnectionReplacement(t *testing.T) {
+	if os.Getenv("TEST_DATABASE_URL") != "" {
+		t.Skip("requires an SQLite fixture")
+	}
+	db := testDatabase(t)
+	raw, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Discard the application's idle connection. The replacement must see
+	// the existing schema even if no application connection remains open.
+	raw.SetMaxIdleConns(0)
+	if !db.Migrator().HasTable(&ConnectExternalGuest{}) {
+		t.Fatal("the SQLite fixture lost its schema when its connection was replaced")
+	}
+}
+
 func testServer(t *testing.T) (*Server, *gorm.DB) {
 	t.Helper()
 	db := testDatabase(t)
