@@ -269,12 +269,18 @@ func (s *Server) planStaffWorkbook(tx *gorm.DB, a *access, encoded string, plan 
 		case row.Email != "" && seenEmails[row.Email]:
 			message = "This email is repeated in the workbook."
 		case len(matches) == 0:
+			pending := byInvitationEmail[row.Email]
+			// An existing invitation to the exact email identifies the pending
+			// employee even when a different member has the same display name.
+			matchingInvitation := pending.ID != "" && pending.effectiveStatus(time.Now().UTC()) == "pending" &&
+				(pending.EmployeeID == "" || pending.EmployeeID == id) &&
+				(pending.EmployeeName == "" || rosterName(pending.EmployeeName) == rosterName(row.Name))
 			if row.Email == "" {
 				message = "No company member matches this name. Add a valid email to invite this employee."
-			} else if len(byName[rosterName(row.Name)]) > 0 {
+			} else if len(byName[rosterName(row.Name)]) > 0 && !matchingInvitation {
 				message = "A company member has this name but a different email. Verify the employee's email before inviting."
 			} else {
-				entry, e := s.planRosterInvitation(tx, a, row, id, byInvitationEmail[row.Email], byDepartment, plannedDepartments)
+				entry, e := s.planRosterInvitation(tx, a, row, id, pending, byDepartment, plannedDepartments)
 				if e != nil {
 					if ae, ok := e.(*apiError); ok {
 						message = ae.Message
@@ -290,12 +296,15 @@ func (s *Server) planStaffWorkbook(tx *gorm.DB, a *access, encoded string, plan 
 		default:
 			m := matches[0]
 			u := a.Users[m.UserID]
+			// The confirmed email identifies an account whose display name may be
+			// shorter than the staff name. Reject a supplied name identifying a
+			// different existing account.
 			switch {
 			case seenMembers[m.ID]:
 				message = "This company member is repeated in the workbook."
 			case !canGrantRole(a.Member, m.Role):
 				message = "You do not have permission to edit this member."
-			case row.Email != "" && row.Name != "" && rosterName(row.Name) != rosterName(u.Name):
+			case row.Email != "" && row.Name != "" && rosterName(row.Name) != rosterName(u.Name) && len(byName[rosterName(row.Name)]) > 0:
 				message = "The supplied name and email refer to different records. Correct the workbook."
 			default:
 				if e := employeeIDAvailable(tx, id, m.ID, ""); e != nil {

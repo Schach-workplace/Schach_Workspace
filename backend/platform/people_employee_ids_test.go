@@ -140,6 +140,18 @@ func TestStaffWorkbookAssignsIDToCSVInvitationWithoutResending(t *testing.T) {
 	f.s.opts.PeopleBulkImportEnabled = true
 	base := "/api/companies/" + f.cid
 	const email, employeeID = "csv-staff@example.invalid", "EMP-CSV/2026/01"
+	// The CSV may contain two employees with the same name and distinct emails.
+	uid := addPerson(t, f.s, f.founder, f.cid, "same-name@example.invalid", "member")
+	var existing User
+	if err := f.s.db.First(&existing, "id=?", uid).Error; err != nil {
+		t.Fatal(err)
+	}
+	name := existing.Name
+	unknown := staffWorkbook(t, []string{"ID", "Name", "Email"}, []string{"EMP-UNKNOWN", name, "uninvited@example.invalid"})
+	unknownPreview := financeOK(t, f.s, "POST", base+"/people/import/preview", map[string]any{"staffWorkbook": unknown}, f.founder)
+	if len(unknownPreview["issues"].([]any)) != 1 || unknownPreview["previewKey"] != nil {
+		t.Fatal("unverified name collision should remain blocked", unknownPreview)
+	}
 	files := map[string]any{"departmentsCsv": "department_name\nSite\n", "employeesCsv": "email,department_name,title\n" + email + ",Site,Engineer\n"}
 	preview := financeOK(t, f.s, "POST", base+"/people/import/preview", files, f.founder)
 	files["previewKey"], files["retryKey"] = preview["previewKey"], "csv-invite"
@@ -148,7 +160,7 @@ func TestStaffWorkbookAssignsIDToCSVInvitationWithoutResending(t *testing.T) {
 	if err := f.s.db.First(&before, "company_id=? AND email=?", f.cid, email).Error; err != nil {
 		t.Fatal(err)
 	}
-	workbook := staffWorkbook(t, []string{"ID", "Name", "Email", "Department", "Designation"}, []string{employeeID, "CSV Employee", email, "Site", "Engineer"})
+	workbook := staffWorkbook(t, []string{"ID", "Name", "Email", "Department", "Designation"}, []string{employeeID, name, email, "Site", "Engineer"})
 	files = map[string]any{"staffWorkbook": workbook}
 	// Assigning the employee ID must work even while transactional mail is paused.
 	f.s.opts.Mailer = nil
@@ -167,7 +179,7 @@ func TestStaffWorkbookAssignsIDToCSVInvitationWithoutResending(t *testing.T) {
 	if err := f.s.db.First(&after, "id=?", before.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if after.EmployeeID != employeeID || after.EmployeeName != "CSV Employee" || after.TokenHash != before.TokenHash || after.Status != "pending" || after.DepartmentID != before.DepartmentID || !after.ExpiresAt.Equal(before.ExpiresAt) {
+	if after.EmployeeID != employeeID || after.EmployeeName != name || after.TokenHash != before.TokenHash || after.Status != "pending" || after.DepartmentID != before.DepartmentID || !after.ExpiresAt.Equal(before.ExpiresAt) {
 		t.Fatal(after)
 	}
 	var count int64
@@ -186,6 +198,9 @@ func TestStaffWorkbookAssignsIDToCSVInvitationWithoutResending(t *testing.T) {
 	}
 	if me(t, f.s, login(t, f.s, employeeID)) != member.UserID {
 		t.Fatal("employee ID did not resolve to invited employee")
+	}
+	if member.UserID == uid {
+		t.Fatal("distinct employees were merged by display name")
 	}
 }
 
@@ -257,5 +272,37 @@ func TestEmployeeIDWorkbookAmbiguousAndMissingMembers(t *testing.T) {
 	preview := financeOK(t, f.s, "POST", base+"/people/import/preview", files, f.founder)
 	if len(preview["issues"].([]any)) != 2 || preview["previewKey"] != nil {
 		t.Fatal(preview)
+	}
+}
+
+func TestEmployeeIDWorkbookAcceptsAlternateDisplayNameButRejectsConflictingAccount(t *testing.T) {
+	f := newInvitationFixture(t)
+	f.s.opts.PeopleBulkImportEnabled = true
+	base := "/api/companies/" + f.cid
+	const email = "display-name@example.invalid"
+	uid := addPerson(t, f.s, f.founder, f.cid, email, "member")
+	otherID := addPerson(t, f.s, f.founder, f.cid, "different-account@example.invalid", "member")
+	if err := f.s.db.Model(&User{}).Where("id=?", uid).Update("name", "Short Account Name").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.db.Model(&User{}).Where("id=?", otherID).Update("name", "Another Person").Error; err != nil {
+		t.Fatal(err)
+	}
+	workbook := staffWorkbook(t, []string{"ID", "Name", "Email"}, []string{"EMP-DISPLAY", "Full Legal Name", email})
+	files := map[string]any{"staffWorkbook": workbook}
+	preview := financeOK(t, f.s, "POST", base+"/people/import/preview", files, f.founder)
+	row := preview["employees"].([]any)[0].(map[string]any)
+	if row["action"] != "assign_id" || row["name"] != "Short Account Name" || len(preview["issues"].([]any)) != 0 {
+		t.Fatal(preview)
+	}
+	files["previewKey"], files["retryKey"] = preview["previewKey"], "alternate-display-name"
+	result := financeOK(t, f.s, "POST", base+"/people/import/apply", files, f.founder)
+	if result["employeeIdsAssigned"] != float64(1) || result["invitationsQueued"] != float64(0) || me(t, f.s, login(t, f.s, "EMP-DISPLAY")) != uid {
+		t.Fatal(result)
+	}
+	conflicting := staffWorkbook(t, []string{"ID", "Name", "Email"}, []string{"EMP-DIFFERENT", "Another Person", email})
+	preview = financeOK(t, f.s, "POST", base+"/people/import/preview", map[string]any{"staffWorkbook": conflicting}, f.founder)
+	if len(preview["issues"].([]any)) != 1 || preview["previewKey"] != nil {
+		t.Fatal("conflicting account should remain blocked", preview)
 	}
 }
