@@ -1,12 +1,47 @@
 package platform
 
 import (
+	"fmt"
 	"net/http"
 	"regexp"
 	"sort"
 	"testing"
 	"time"
 )
+
+func TestCompanyInvitationRosterIncludesAllOutstandingInvitations(t *testing.T) {
+	f := newInvitationFixture(t)
+	if status, body := f.invite(t, f.founder, "first@example.invalid", "member"); status != 201 {
+		t.Fatal(status, body)
+	}
+	var first CompanyInvitation
+	if err := f.s.db.First(&first, "company_id=? AND email=?", f.cid, "first@example.invalid").Error; err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]CompanyInvitation, 201)
+	for index := range rows {
+		row := first
+		row.ID = newID("inv")
+		row.Email = fmt.Sprintf("roster-%d@example.invalid", index)
+		row.TokenHash = hashToken(row.ID)
+		if index == 200 {
+			row.Status = "revoked"
+		}
+		rows[index] = row
+	}
+	if err := f.s.db.CreateInBatches(&rows, 50).Error; err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/companies/" + f.cid + "/invitations"
+	status, body, _ := req(t, f.s, "GET", base+"?status=pending", nil, f.founder)
+	if status != 200 || len(body["invitations"].([]any)) != 201 {
+		t.Fatal(status, "expected all 201 outstanding invitations")
+	}
+	status, body, _ = req(t, f.s, "GET", base, nil, f.founder)
+	if status != 200 || len(body["invitations"].([]any)) != 200 {
+		t.Fatal(status, "expected historical list limit")
+	}
+}
 
 var invitationLinkPattern = regexp.MustCompile(`/#/invitation\?token=([0-9a-f]{64})`)
 

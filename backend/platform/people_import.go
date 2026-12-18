@@ -17,6 +17,9 @@ import (
 const (
 	peopleImportMaxRows  = 200
 	peopleImportMaxBytes = 256 << 10
+	// Persist the operation identity separately from a newly created invitation
+	// so an idempotent replay reports the same assignment and email counts.
+	peopleImportInvitationAssignment = "assign-invitation-id:"
 )
 
 type peopleImportFiles struct {
@@ -364,7 +367,7 @@ func (s *Server) applyPeopleImport(w http.ResponseWriter, r *http.Request) error
 	for _, id := range result.IDs {
 		if strings.HasPrefix(id, "dep_") {
 			created++
-		} else if strings.HasPrefix(id, "mem_") {
+		} else if strings.HasPrefix(id, "mem_") || strings.HasPrefix(id, peopleImportInvitationAssignment) {
 			assigned++
 		} else {
 			queued++
@@ -381,7 +384,7 @@ func (s *Server) commitPeopleImport(tx *gorm.DB, r *http.Request, a *access, pla
 		if in(e.Action, "invite", "replace_invite") {
 			queued++
 		}
-		if in(e.Action, "invite", "replace_invite", "assign_id") {
+		if in(e.Action, "invite", "replace_invite", "assign_id", "assign_invitation_id") {
 			ids = append(ids, e.EmployeeID)
 		}
 	}
@@ -420,6 +423,26 @@ func (s *Server) commitPeopleImport(tx *gorm.DB, r *http.Request, a *access, pla
 				return out, err
 			}
 			out.IDs = append(out.IDs, member.ID)
+			assigned++
+			continue
+		}
+		if row.Action == "assign_invitation_id" {
+			department := row.DepartmentID
+			if department == "" {
+				department = newDepartmentIDs[strings.ToLower(row.Department)]
+			}
+			if err := employeeIDAvailable(tx, row.EmployeeID, "", row.InvitationID); err != nil {
+				return out, err
+			}
+			res := tx.Model(&CompanyInvitation{}).Where("id=? AND company_id=? AND status=? AND email=? AND employee_id='' AND expires_at>?", row.InvitationID, a.Company.ID, "pending", row.Email, now).
+				Updates(map[string]any{"employee_id": row.EmployeeID, "employee_name": row.Name, "department_id": department, "title": row.Title})
+			if res.Error != nil {
+				return out, res.Error
+			}
+			if res.RowsAffected != 1 {
+				return out, conflict()
+			}
+			out.IDs = append(out.IDs, peopleImportInvitationAssignment+row.InvitationID)
 			assigned++
 			continue
 		}

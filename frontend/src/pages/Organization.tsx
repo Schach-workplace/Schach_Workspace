@@ -32,7 +32,13 @@ import {
 import { useWorkspace } from '../store';
 import type { Department, Person, TaskFilters, View } from '../types';
 import EntityForm, { type EntityKind } from '../components/EntityForm';
-import { grantableRoles, InvitePeoplePanel } from '../components/Invitations';
+import {
+  grantableRoles,
+  inviteRoleNames,
+  InvitePeoplePanel,
+  type Invitation,
+} from '../components/Invitations';
+import { usePeopleRead } from '../data/people';
 import PersonPasswordReset from '../components/PersonPasswordReset';
 import PeopleBulkImport from '../components/PeopleBulkImport';
 import ConnectPolicyPanel from '../communication/ConnectPolicyPanel';
@@ -60,10 +66,24 @@ export default function Organization({
   const openPeople = usePeopleTools();
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
-  const [active, setActive] = useState('active');
+  const [active, setActive] = useState('all');
   const [selected, setSelected] = useState<Person | null>(null);
   const [editing, setEditing] = useState<{ kind: EntityKind; item?: Person | Department } | null>(
     null,
+  );
+  const admin = canAdmin(data);
+  const canViewInvitations = admin && mode === 'api';
+  const invitationRead = usePeopleRead<{ invitations: Invitation[] }>(
+    '/invitations?status=pending',
+    canViewInvitations,
+    undefined,
+    { keepVisibleDuringRefresh: true },
+  );
+  const memberEmails = new Set(data.people.map((p) => p.email.toLowerCase()));
+  const invitations = (invitationRead.data?.invitations ?? []).filter(
+    (i) =>
+      (i.status === 'pending' || i.status === 'expired') &&
+      !memberEmails.has(i.email.toLowerCase()),
   );
   const people = data.people.filter(
     (p) =>
@@ -71,9 +91,18 @@ export default function Organization({
         .toLowerCase()
         .includes(search.toLowerCase()) &&
       (!department || p.departmentId === department) &&
-      (active === 'all' || p.active === (active === 'active')),
+      (active === 'all' ||
+        (active === 'active' && p.active) ||
+        (active === 'inactive' && !p.active)),
   );
-  const admin = canAdmin(data);
+  const invitedPeople = invitations.filter(
+    (i) =>
+      (active === 'all' || active === 'invited') &&
+      `${i.employeeName ?? ''} ${i.email} ${i.title} ${i.employeeId ?? ''}`
+        .toLowerCase()
+        .includes(search.toLowerCase()) &&
+      (!department || i.departmentId === department),
+  );
   const canImport = admin && mode === 'api' && data.peopleBulkImportEnabled;
   return (
     <div className="page-content">
@@ -90,8 +119,12 @@ export default function Organization({
             <UsersRound size={21} />
           </span>
           <div>
-            <strong>{data.people.filter((p) => p.active).length}</strong>
-            <span>Active people</span>
+            <strong>{data.people.length + invitations.length}</strong>
+            <span>{canViewInvitations && !invitationRead.ready ? 'Members' : 'Total people'}</span>
+            <span>
+              {data.people.filter((p) => p.active).length} active
+              {canViewInvitations && invitationRead.ready ? ` · ${invitations.length} invited` : ''}
+            </span>
           </div>
         </div>
         <div>
@@ -206,6 +239,14 @@ export default function Organization({
           </div>
         )}
       </div>
+      {canViewInvitations &&
+        invitationRead.error &&
+        (tab === 'people' || tab === 'departments') && (
+          <p role="alert" className="notice">
+            Invited employees could not be loaded.{' '}
+            <Button onClick={() => void invitationRead.retry()}>Retry</Button>
+          </p>
+        )}
       {tab === 'people' && (
         <>
           <div className="filters-panel">
@@ -236,9 +277,12 @@ export default function Organization({
                 value={active}
                 onValueChange={(selectedValue) => setActive(selectedValue)}
               >
+                <SelectOption value="all">All people</SelectOption>
                 <SelectOption value="active">Active members</SelectOption>
                 <SelectOption value="inactive">Inactive members</SelectOption>
-                <SelectOption value="all">All members</SelectOption>
+                {canViewInvitations && (
+                  <SelectOption value="invited">Invited employees</SelectOption>
+                )}
               </WorkspaceSelect>
             </div>
           </div>
@@ -250,6 +294,7 @@ export default function Organization({
                     <TableHead>Person</TableHead>
                     <TableHead>Department</TableHead>
                     <TableHead>Role</TableHead>
+                    <TableHead>Status</TableHead>
                     <TableHead>Reports to</TableHead>
                     <TableHead>Weekly capacity</TableHead>
                     <TableHead />
@@ -262,10 +307,7 @@ export default function Organization({
                         <Button className="person-details-button" onClick={() => setSelected(p)}>
                           <Avatar person={p} size="md" />
                           <div>
-                            <strong>
-                              {p.name}
-                              {!p.active && <span className="inactive-label">Inactive</span>}
-                            </strong>
+                            <strong>{p.name}</strong>
                             <span>{p.title || p.email}</span>
                             <span className="person-employee-id">
                               Employee ID: {p.employeeId || 'Not assigned'}
@@ -279,6 +321,11 @@ export default function Organization({
                           className={`pill ${['founder', 'ceo', 'admin'].includes(p.role) ? 'pill-orange' : 'pill-slate'}`}
                         >
                           {roleNames[p.role]}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Badge className={`pill ${p.active ? 'pill-green' : 'pill-slate'}`}>
+                          {p.active ? 'Active' : 'Inactive'}
                         </Badge>
                       </TableCell>
                       <TableCell>{p.managerId ? personName(data, p.managerId) : '—'}</TableCell>
@@ -304,10 +351,49 @@ export default function Organization({
                       </TableCell>
                     </TableRow>
                   ))}
+                  {invitedPeople.map((i) => (
+                    <TableRow key={i.id}>
+                      <TableCell>
+                        <div className="person-details-button">
+                          <Avatar name={i.employeeName || i.email} size="md" />
+                          <div>
+                            <strong>{i.employeeName || i.email}</strong>
+                            {i.title && <span>{i.title}</span>}
+                            {i.employeeName && <span>{i.email}</span>}
+                            <span className="person-employee-id">
+                              Employee ID: {i.employeeId || 'Not assigned'}
+                            </span>
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell>{departmentName(data, i.departmentId)}</TableCell>
+                      <TableCell>
+                        <Badge className="pill pill-slate">
+                          {inviteRoleNames[i.role] ?? i.role}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Badge className="pill pill-orange">
+                          {i.status === 'expired' ? 'Invitation expired' : 'Invited'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>—</TableCell>
+                      <TableCell>{i.capacityHours}h / week</TableCell>
+                      <TableCell>
+                        <Button
+                          className="icon-button"
+                          aria-label={`Manage invitation for ${i.employeeName || i.email}`}
+                          onClick={() => setInviting(true)}
+                        >
+                          <ArrowRight size={15} />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
                 </TableBody>
               </Table>
             </div>
-            {people.length === 0 && (
+            {people.length === 0 && invitedPeople.length === 0 && !invitationRead.loading && (
               <EmptyState
                 title="No people match this view"
                 description="Change your search or department filter."
@@ -319,7 +405,8 @@ export default function Organization({
       {tab === 'departments' && (
         <div className="department-grid">
           {data.departments.map((d) => {
-            const members = data.people.filter((p) => p.active && p.departmentId === d.id);
+            const members = data.people.filter((p) => p.departmentId === d.id);
+            const invited = invitations.filter((i) => i.departmentId === d.id);
             const tasks = data.tasks.filter((t) => t.departmentId === d.id && isOpen(t));
             return (
               <Card as="section" className="panel department-card" key={d.id}>
@@ -354,9 +441,11 @@ export default function Organization({
                     onClick={() => {
                       setTab('people');
                       setDepartment(d.id);
+                      setActive('all');
+                      setSearch('');
                     }}
                   >
-                    <b>{members.length}</b>
+                    <b>{members.length + invited.length}</b>
                     <span>
                       People
                       <ArrowRight size={13} />
@@ -372,6 +461,31 @@ export default function Organization({
                     </span>
                   </Button>
                 </div>
+                {(members.length > 0 || invited.length > 0) && (
+                  <div className="department-roster">
+                    <h3>Team members ({members.length + invited.length})</h3>
+                    <ul>
+                      {members.map((p) => (
+                        <li key={p.id}>
+                          <span>
+                            {p.name}
+                            {p.employeeId && <small>{p.employeeId}</small>}
+                          </span>
+                          <small>{p.active ? 'Active' : 'Inactive'}</small>
+                        </li>
+                      ))}
+                      {invited.map((i) => (
+                        <li key={i.id}>
+                          <span>
+                            {i.employeeName || i.email}
+                            {i.employeeId && <small>{i.employeeId}</small>}
+                          </span>
+                          <small>{i.status === 'expired' ? 'Invitation expired' : 'Invited'}</small>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </Card>
             );
           })}
@@ -459,13 +573,22 @@ export default function Organization({
         </div>
       )}
       {canImport && importCompany === data.company.id && (
-        <PeopleBulkImport key={importCompany} onClose={() => setImportCompany('')} />
+        <PeopleBulkImport
+          key={importCompany}
+          onClose={() => {
+            setImportCompany('');
+            void invitationRead.retry();
+          }}
+        />
       )}
       {inviting && (
         <Modal
           open
           wide
-          onClose={() => setInviting(false)}
+          onClose={() => {
+            setInviting(false);
+            if (canViewInvitations) void invitationRead.retry();
+          }}
           title="Invite by email"
           description="Send an invitation; the person joins only after accepting it."
         >

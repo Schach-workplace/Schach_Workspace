@@ -355,6 +355,7 @@ func (s *Server) planRosterInvitation(tx *gorm.DB, a *access, row employeeRoster
 		}
 		e.Role, e.Capacity = pending.Role, pending.CapacityHours
 		e.InvitationID = pending.ID
+		e.PreviousEmployeeID = pending.EmployeeID
 		if e.Title == "" {
 			e.Title = pending.Title
 		}
@@ -389,11 +390,15 @@ func (s *Server) planRosterInvitation(tx *gorm.DB, a *access, row employeeRoster
 	if pending.ID != "" {
 		if pending.EmployeeID == id && pending.EmployeeName == e.Name && pending.DepartmentID == e.DepartmentID && !(key != "" && department.ExistingID == "") && pending.Title == e.Title && pending.effectiveStatus(time.Now().UTC()) == "pending" {
 			e.Action = "pending"
+		} else if pending.EmployeeID == "" && pending.effectiveStatus(time.Now().UTC()) == "pending" && (pending.EmployeeName == "" || rosterName(pending.EmployeeName) == rosterName(e.Name)) {
+			// A CSV invitation has no employee ID in its email. Attach the roster
+			// details to the live invitation so its original link remains usable.
+			e.Action = "assign_invitation_id"
 		} else {
 			e.Action = "replace_invite"
 		}
 	}
-	if e.Action != "pending" && s.opts.Mailer == nil {
+	if in(e.Action, "invite", "replace_invite") && s.opts.Mailer == nil {
 		return e, invalid("Email delivery is unavailable. Configure SMTP before inviting employees.")
 	}
 	if key != "" {

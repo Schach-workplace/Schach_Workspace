@@ -15,6 +15,7 @@ export const peopleImportEmployeeActions = {
   pending: "Already invited",
   expired: "Expired invitation. Resend from People.",
   assign_id: "Assign employee ID",
+  assign_invitation_id: "Assign employee ID to existing invitation",
 };
 
 export interface PeopleImportPreview {
