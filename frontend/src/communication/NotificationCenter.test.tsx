@@ -22,7 +22,10 @@ import RoomNotificationSettings from './RoomNotificationSettings';
 beforeEach(() => {
   api.calls = [];
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const center = (over: Partial<Center> = {}): Center => ({
   items: [
@@ -113,6 +116,34 @@ it('pauses and resumes notifications with do not disturb', async () => {
   expect(screen.getByText(/paused until you resume them/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Resume notifications' }));
   await waitFor(() => expect(api.calls.at(-1)).toMatchObject({ body: { enabled: false } }));
+});
+
+it('shows browser notification activation before opening settings or loading the center', async () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: { getRegistration: async () => undefined },
+  });
+  vi.stubGlobal('isSecureContext', true);
+  vi.stubGlobal('PushManager', function PushManager() {});
+  vi.stubGlobal('Notification', { permission: 'default', requestPermission: vi.fn() });
+  try {
+    const props = {
+      company: 'company-1', userId: 'user-a', error: '', roomName: () => undefined,
+      onOpen: vi.fn(), onChanged: vi.fn(),
+    };
+    const { rerender } = render(<NotificationCenter {...props} center={null} />);
+    const button = await screen.findByRole('button', { name: 'Turn on for this browser' });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    rerender(<NotificationCenter {...props} center={center()} />);
+    expect(screen.getByRole('button', { name: 'Turn on for this browser' })).toBe(button);
+    fireEvent.click(button);
+    expect(await screen.findByText(/Browser notifications are not set up on this server/)).toBeTruthy();
+    expect(api.calls.some((call) => call.path === '/communication/web-push')).toBe(true);
+  } finally {
+    if (original) Object.defineProperty(navigator, 'serviceWorker', original);
+    else Reflect.deleteProperty(navigator, 'serviceWorker');
+  }
 });
 
 it('loads and saves the room level through the room-scoped command', async () => {

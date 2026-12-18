@@ -196,7 +196,8 @@ function messageText(message: Message) {
 export default function Connect({
   onTask,
   onProject,
-}: { onTask?: (id: string) => void; onProject?: (id: string) => void } = {}) {
+  notificationState,
+}: { onTask?: (id: string) => void; onProject?: (id: string) => void; notificationState?: ReturnType<typeof useNotificationCenter> } = {}) {
   const workspace = useWorkspace();
   const chat = useCommunication(
     workspace.companyId,
@@ -232,7 +233,8 @@ export default function Connect({
     }
   }, [workspace.companyId, workspace.mode, chat, hash]);
   const userId = workspace.session?.user.id ?? '';
-  const notifications = useNotificationCenter(workspace.companyId, userId, workspace.mode === 'api');
+  const localNotifications = useNotificationCenter(workspace.companyId, userId, workspace.mode === 'api' && !notificationState);
+  const notifications = notificationState ?? localNotifications;
   const latestInvitation = notifications.center?.items.find((item) => item.reason === 'meeting_invitation')?.eventId;
   const refreshInvitationChats = useEffectEvent(() => {
     void chat.refreshList().catch(() => {});
