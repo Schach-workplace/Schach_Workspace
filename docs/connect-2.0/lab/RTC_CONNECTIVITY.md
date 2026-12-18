@@ -13,6 +13,12 @@ How a call's audio and video reach LiveKit, how to configure the relay for netwo
 
 Signalling always goes through the app over HTTPS 443 (`/api/companies/{cid}/calls/{id}/transport`); LiveKit 7880 stays private.
 
+## Local calls across a LAN
+
+When LiveKit runs in Docker, include `deploy/compose.livekit-lan.yaml` after the LiveKit Compose file and set `LIVEKIT_LAN_IP` to the host IPv4 address used by the other test device. The overlay sets LiveKit's advertised IPv4 address and keeps the Docker network candidates available for internal clients such as Egress. With the standard ports, also set `LIVEKIT_MEDIA_BIND_IP` to that same address so Docker publishes TCP 7881 and UDP 7882 on the LAN. For custom media ports, publish the ports configured in LiveKit on the LAN address.
+
+A browser can receive the invitation and see a participant while its media connection is still pending. In a two-device test, confirm the selected ICE pair uses the host's LAN address in `chrome://webrtc-internals`. Keep the call open for more than 30 seconds and verify that both browsers continue receiving media. A test that selects `127.0.0.1` only verifies the host's own browser.
+
 ## Choose one relay
 
 **Option A: LiveKit embedded TURN.** Uncomment the `turn:` block in `deploy/livekit.yaml` (from [`deploy/livekit.example.yaml`](../../../deploy/livekit.example.yaml)): its own DNS name, `tls_port: 443`, `udp_port: 3478`, certificate files outside git. LiveKit announces the relay in its join response with its own credentials. Leave every `CALL_TURN_*` variable unset, otherwise the app's list replaces LiveKit's.
