@@ -11,6 +11,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
   request.mockReset();
 });
+
+it('previews the selected file, formats its size and lets the user remove it before sending', async () => {
+  const send = vi.fn();
+  render(<MediaComposer company="a" conversation="b" disabled={false} onSend={send} />);
+  const picker = screen.getByLabelText('Attach media');
+  const file = new File([new Uint8Array(1536)], 'meeting photo.png', { type: 'image/png' });
+  fireEvent.change(picker, { target: { files: [file] } });
+  expect(screen.getByText('meeting photo.png')).toBeTruthy();
+  expect(screen.getByText('1.5 KB')).toBeTruthy();
+  expect(await screen.findByRole('img', { name: 'Selected photo preview' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove attachment' }));
+  expect(screen.queryByText('meeting photo.png')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Send selected media' })).toBeNull();
+  expect(document.activeElement).toBe(picker);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('keeps an unsent attachment out of chat when cancelling the dialog', () => {
+  const send = vi.fn();
+  const close = vi.fn();
+  render(<MediaComposer company="a" conversation="b" disabled={false} onSend={send} onClose={close} />);
+  fireEvent.change(screen.getByLabelText('Attach media'), {
+    target: { files: [new File(['draft'], 'notes.txt', { type: 'text/plain' })] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /^Cancel$/ }));
+  expect(close).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('retries a media send after response loss without re-uploading or changing its message ID', async () => {
   request.mockImplementation((_company, path) =>
     Promise.resolve(path.endsWith('/media') ? { id: 'media-original' } : {}),

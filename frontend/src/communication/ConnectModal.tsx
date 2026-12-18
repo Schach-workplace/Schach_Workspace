@@ -23,6 +23,7 @@ export function ConnectModal({
   title,
   description,
   onClose,
+  showClose = true,
   wide,
   footer,
   children,
@@ -30,6 +31,7 @@ export function ConnectModal({
   title: string;
   description: string;
   onClose: () => void;
+  showClose?: boolean;
   wide?: boolean;
   footer?: ReactNode;
   children: ReactNode;
@@ -61,11 +63,13 @@ export function ConnectModal({
               <DialogTitle>{title}</DialogTitle>
               <DialogDescription>{description}</DialogDescription>
             </div>
-            <DialogClose asChild>
-              <Button type="button" variant="ghost" size="icon" aria-label="Close dialog">
-                <X />
-              </Button>
-            </DialogClose>
+            {showClose && (
+              <DialogClose asChild>
+                <Button type="button" variant="ghost" size="icon" aria-label="Close dialog">
+                  <X />
+                </Button>
+              </DialogClose>
+            )}
           </DialogHeader>
           <div className="connect-modal-body">{children}</div>
           {footer && <DialogFooter className="connect-modal-footer">{footer}</DialogFooter>}

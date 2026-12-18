@@ -787,10 +787,6 @@
   border: 0;
   border-radius: 0;
 }
-.connect-media {
-  display: grid;
-  gap: 12px;
-}
 .connect-media-transfer {
   display: grid;
   gap: 4px;
@@ -804,53 +800,6 @@
   width: 100%;
   height: 6px;
   accent-color: var(--accent, #a73c12);
-}
-.connect-attachment-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.connect-attachment-options .connect-attach {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 8px 12px;
-  border: 1px solid var(--line, #e5e8ed);
-  border-radius: 10px;
-  color: var(--text, #25262a);
-  background: var(--surface, #fff);
-  text-align: start;
-  cursor: pointer;
-}
-.connect-attach svg { flex-shrink: 0; color: var(--accent, #a73c12); }
-.connect-attach input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.connect-attach:focus-within { outline: 2px solid var(--accent, #a73c12); }
-.connect-attach:disabled,
-.connect-attach:has(:disabled) { opacity: 0.55; cursor: default; }
-.connect-attachment-preview {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-  overflow-wrap: anywhere;
-}
-.connect-attachment-preview audio { max-width: 100%; }
-.connect-attachment-preview img { max-width: 100%; max-height: 30dvh; object-fit: contain; }
-.connect-attachment-preview video { max-width: 100%; max-height: 40dvh; }
-@media (min-width: 761px) {
-  .connect-attachment-options .connect-camera { display: none; }
-}
-@media (max-width: 760px) {
-  .connect-attachment-dialog.dialog-content {
-    inset: auto 0 0;
-    transform: none;
-    width: 100%;
-    max-width: none;
-    max-height: 84dvh;
-    border-radius: 16px 16px 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
 }
 .connect-call-screen .dialog-header {
   padding: max(16px, env(safe-area-inset-top)) clamp(16px, 4vw, 40px) 16px;

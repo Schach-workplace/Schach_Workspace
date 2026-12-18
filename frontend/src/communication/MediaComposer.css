@@ -1,0 +1,194 @@
+.connect-media {
+  display: grid;
+  gap: 1rem;
+}
+
+.connect-attachment-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+.connect-attachment-options .connect-attach {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: auto;
+  min-height: 5rem;
+  padding: 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.connect-attach input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  opacity: 0;
+}
+
+.connect-attach:has(input:focus-visible),
+.connect-attach:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.connect-attachment-options .connect-attach:not(:disabled, :has(input:disabled)):hover {
+  border-color: var(--accent);
+  background: var(--subtle);
+}
+
+.connect-attachment-options .connect-attach:is(:disabled, :has(input:disabled)) {
+  color: var(--muted);
+  cursor: default;
+}
+
+.connect-media-icon {
+  display: inline-grid;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--accent) 10%, var(--card));
+  color: var(--accent);
+}
+
+.connect-attach:is(:disabled, :has(input:disabled)) .connect-media-icon {
+  background: var(--subtle);
+  color: var(--muted);
+}
+
+.connect-attachment-preview {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--subtle);
+}
+
+.connect-media-file,
+.connect-media-recording {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.75rem;
+}
+
+.connect-media-file-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 0.125rem;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.connect-media-file-name strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.connect-media-file-name small,
+.connect-media-notice {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.connect-media-file > button {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+}
+
+.connect-attachment-preview :is(audio, video, img) {
+  display: block;
+  width: calc(100% - 1.5rem);
+  max-height: min(17rem, 34dvh);
+  margin: 0 0.75rem 0.75rem;
+  border-radius: 0.5rem;
+  object-fit: contain;
+}
+
+.connect-attachment-preview :is(img, video) {
+  background: var(--card);
+}
+
+.connect-media-recording {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.connect-media-recording [role='status']::before {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: 0.5rem;
+  border-radius: 50%;
+  background: var(--destructive);
+  content: '';
+}
+
+.connect-media-notice,
+.connect-media-error {
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--subtle);
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.connect-media-error {
+  background: color-mix(in srgb, var(--destructive) 8%, var(--card));
+  color: var(--destructive);
+}
+
+@media (min-width: 761px) {
+  .connect-attachment-options .connect-camera { display: none; }
+}
+
+@media (max-width: 760px) {
+  .dialog-content.connect-modal:has(.connect-media) {
+    inset: auto 0 0;
+    transform: none;
+    width: 100%;
+    max-width: none;
+    max-height: calc(100dvh - 0.75rem);
+    border-radius: 1rem 1rem 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .connect-attachment-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .connect-attachment-options .connect-attach {
+    min-height: 4rem;
+  }
+
+  .connect-modal:has(.connect-media) .connect-modal-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}

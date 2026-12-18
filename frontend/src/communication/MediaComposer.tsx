@@ -10,10 +10,13 @@ import {
   useSyncExternalStore,
   type ChangeEvent,
   type MouseEvent,
+  type ReactNode,
 } from 'react';
-import { Camera, FileUp, Image as ImageIcon, Mic, Square } from 'lucide-react';
+import { Camera, FileText, Image as ImageIcon, Mic, Send, Square, Video, X } from 'lucide-react';
+import { ConnectModal } from './ConnectModal';
 import { fileUploadSource, listenForUploadResume, webSha256, webUploadTransport } from './uploads';
 import { mediaUploads, UploadCancelledError } from '../../../shared/communication/resumableUpload';
+import { formatFileSize } from '../../../shared/communication/channelFiles';
 import { businessKey } from '../data/businessAttempts';
 import {
   attachmentKind,
@@ -28,6 +31,8 @@ import {
   type BrowserCapabilities,
   type CommunicationReadiness,
 } from '../../../shared/communication/readiness';
+import './MediaComposer.css';
+
 interface Pending {
   file: File;
   clientMessageId: string;
@@ -44,6 +49,8 @@ export default function MediaComposer({
   readiness,
   onRecheck,
   capabilities,
+  onClose,
+  children,
 }: {
   company: string;
   conversation: string;
@@ -53,6 +60,8 @@ export default function MediaComposer({
   readiness?: CommunicationReadiness | null;
   onRecheck?: () => Promise<CommunicationReadiness | null>;
   capabilities?: BrowserCapabilities;
+  onClose?: () => void;
+  children?: ReactNode;
 }) {
   // Preflight runs before any capture or digest: an insecure origin lacks
   // getUserMedia and crypto.subtle, and a server without a scanner keeps
@@ -85,6 +94,7 @@ export default function MediaComposer({
   const [transfer, setTransfer] = useState<AttachmentTransfer | null>(null);
   const inFlight = useRef(false);
   const [error, setError] = useState('');
+  const [startingRecording, setStartingRecording] = useState(false);
   const [recording, setRecording] = useState(false);
   const [preview, setPreview] = useState<File | null>(null);
   const [previewURL, setPreviewURL] = useState('');
@@ -95,6 +105,7 @@ export default function MediaComposer({
   const pending = useRef<Pending | null>(null);
   const alive = useRef(true);
   const discard = useRef(false);
+  const filePicker = useRef<HTMLInputElement>(null);
   // T047.03: transfers live in the shared resumable queue (progress, cancel).
   const uploads = useSyncExternalStore(mediaUploads.subscribe, mediaUploads.snapshot);
   const [uploadKey, setUploadKey] = useState('');
@@ -204,11 +215,14 @@ export default function MediaComposer({
       setError(browserRecord);
       return;
     }
-    if (!(await admitted())) {
-      if (alive.current) setError(scanning);
-      return;
-    }
+    setStartingRecording(true);
+    setError('');
     try {
+      if (!(await admitted())) {
+        if (alive.current) setError(scanning);
+        return;
+      }
+      current();
       discard.current = false;
       stream.current = await navigator.mediaDevices.getUserMedia({ audio: true });
       current();
@@ -234,6 +248,8 @@ export default function MediaComposer({
     } catch (e) {
       stream.current?.getTracks().forEach((t) => t.stop());
       if (alive.current) setError((e as Error).message);
+    } finally {
+      if (alive.current) setStartingRecording(false);
     }
   }
   function pick(event: ChangeEvent<HTMLInputElement>) {
@@ -248,25 +264,36 @@ export default function MediaComposer({
     setError('');
     setPreview(file);
   }
-  const pickerDisabled = disabled || busy || retry || recording || !!browserAttach;
+  const pickerDisabled = disabled || busy || retry || startingRecording || recording || !!browserAttach;
   const notice = attachBlocked || recordBlocked;
   const pickerDescription = attachBlocked ? noticeId : undefined;
   const previewKind = preview ? attachmentKind(preview.name, preview.type) : '';
-  return (
+  const PreviewIcon =
+    previewKind === 'image' ? ImageIcon : previewKind === 'video' ? Video : previewKind === 'audio' ? Mic : FileText;
+  function clearPreview() {
+    setPreview(null);
+    setPreviewURL('');
+    setError('');
+    filePicker.current?.focus();
+  }
+
+  const body = (
     <div className="connect-media">
+      {children}
       {!!notice && (
         <p
           id={noticeId}
           role="status"
           aria-label={attachBlocked ? 'Attachments unavailable' : 'Voice notes unavailable'}
-          className="connect-hint"
+          className="connect-media-notice"
         >
           {notice}
         </p>
       )}
       <div className="connect-attachment-options">
         <Label className="connect-attach connect-camera">
-          <Camera size={19} aria-hidden="true" /> Take photo
+          <span className="connect-media-icon"><Camera size={19} aria-hidden="true" /></span>
+          Take photo
           <Input
             type="file"
             capture="environment"
@@ -280,7 +307,8 @@ export default function MediaComposer({
           />
         </Label>
         <Label className="connect-attach">
-          <ImageIcon size={19} aria-hidden="true" /> Choose photo or video
+          <span className="connect-media-icon"><ImageIcon size={19} aria-hidden="true" /></span>
+          Choose photo or video
           <Input
             type="file"
             accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
@@ -293,8 +321,10 @@ export default function MediaComposer({
           />
         </Label>
         <Label className="connect-attach">
-          <FileUp size={19} aria-hidden="true" /> Choose file
+          <span className="connect-media-icon"><FileText size={19} aria-hidden="true" /></span>
+          Choose file
           <Input
+            ref={filePicker}
             type="file"
             aria-label="Attach media"
             aria-describedby={pickerDescription}
@@ -307,35 +337,49 @@ export default function MediaComposer({
         </Label>
         <Button
           type="button"
+          variant="outline"
           className="connect-attach"
-          disabled={disabled || busy || retry || !!preview || (!recording && !!browserRecord)}
+          disabled={disabled || busy || retry || startingRecording || !!preview || (!recording && !!browserRecord)}
           aria-disabled={recording ? undefined : recordGated}
           aria-describedby={recordBlocked ? noticeId : undefined}
           onClick={() => (recording ? recorder.current?.stop() : void record())}
         >
-          {recording ? (
-            <Square size={19} aria-hidden="true" />
-          ) : (
-            <Mic size={19} aria-hidden="true" />
-          )}
+          <span className="connect-media-icon">
+            {recording ? <Square size={19} aria-hidden="true" /> : <Mic size={19} aria-hidden="true" />}
+          </span>
           {recording ? 'Stop recording' : 'Record voice note'}
         </Button>
       </div>
+      {startingRecording && <p className="connect-media-notice" role="status">Waiting for microphone access…</p>}
       {recording && (
-        <Button
-          onClick={() => {
-            discard.current = true;
-            recorder.current?.stop();
-          }}
-        >
-          Discard recording
-        </Button>
+        <div className="connect-media-recording">
+          <span role="status">Recording voice note</span>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              discard.current = true;
+              recorder.current?.stop();
+            }}
+          >
+            Discard recording
+          </Button>
+        </div>
       )}
       {preview && (
         <div className="connect-attachment-preview">
-          <p>
-            {preview.name} · {preview.size} bytes
-          </p>
+          <div className="connect-media-file">
+            <span className="connect-media-icon"><PreviewIcon size={19} aria-hidden="true" /></span>
+            <div className="connect-media-file-name" role="status">
+              <strong title={preview.name}>{preview.name}</strong>
+              <small>{formatFileSize(preview.size)}</small>
+            </div>
+            <Button type="button" variant="ghost" size="icon" aria-label="Remove attachment"
+              disabled={busy || retry} onClick={clearPreview}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </div>
           {previewKind === 'audio' && previewURL && (
             <audio aria-label="Voice note preview" controls src={previewURL} />
           )}
@@ -345,17 +389,6 @@ export default function MediaComposer({
           {previewKind === 'image' && previewURL && (
             <img alt="Selected photo preview" src={previewURL} />
           )}
-          <Button
-            disabled={busy || disabled || !!browserAttach}
-            aria-disabled={attachGated}
-            aria-describedby={pickerDescription}
-            onClick={() => void upload(preview)}
-          >
-            {retry ? 'Retry same media message' : 'Send selected media'}
-          </Button>
-          <Button disabled={busy || retry} onClick={() => setPreview(null)}>
-            Cancel
-          </Button>
         </div>
       )}
       {transfer && (
@@ -370,13 +403,48 @@ export default function MediaComposer({
             <small>Waiting for the connection. The upload resumes automatically.</small>
           )}
           {(transfer.stage === 'uploading' || progress?.phase === 'waiting') && uploadKey && (
-            <Button type="button" onClick={() => void mediaUploads.cancel(uploadKey)}>
+            <Button type="button" variant="outline" onClick={() => void mediaUploads.cancel(uploadKey)}>
               Cancel upload
             </Button>
           )}
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p className="connect-media-error" role="alert">{error}</p>}
     </div>
   );
+
+  function close() {
+    if (!inFlight.current) onClose?.();
+  }
+
+  const actions = (
+    <div className="connect-modal-actions">
+      {onClose && <Button type="button" variant="outline" disabled={busy} onClick={close}>Cancel</Button>}
+      {preview && (
+        <Button
+          type="button"
+          variant="default"
+          disabled={busy || disabled || !!browserAttach}
+          aria-disabled={attachGated}
+          aria-describedby={pickerDescription}
+          onClick={() => void upload(preview)}
+        >
+          <Send aria-hidden="true" />
+          {busy ? 'Sending…' : retry ? 'Retry same media message' : 'Send selected media'}
+        </Button>
+      )}
+    </div>
+  );
+
+  return onClose ? (
+    <ConnectModal
+      title="Attachments & voice notes"
+      description="Share a photo, video, file, or voice note in this conversation."
+      showClose={!busy}
+      onClose={close}
+      footer={actions}
+    >
+      {body}
+    </ConnectModal>
+  ) : <>{body}{actions}</>;
 }

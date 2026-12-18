@@ -1939,37 +1939,27 @@ function ConnectView({
         )}
       </section>
       {!!attachmentConversation && attachmentConversation === chat.selected && !disabled && (
-        <Modal
-          open
-          className="connect-attachment-dialog"
-          title="Attachments & voice notes"
-          showClose={!attachmentTransfer}
-          onClose={() => {
-            if (!attachmentTransfer) setAttachmentConversation('');
+        <MediaComposer
+          key={attachmentConversation}
+          company={workspace.companyId}
+          conversation={chat.selected}
+          disabled={disabled}
+          readiness={readiness.readiness}
+          onRecheck={readiness.recheck}
+          onTransfer={setAttachmentTransfer}
+          onClose={() => setAttachmentConversation('')}
+          onSend={async (body, mediaIds, clientMessageId) => {
+            await chat.command(`/conversations/${chat.selected}/messages`, {
+              body,
+              mediaIds,
+              clientMessageId,
+            });
+            setAttachmentTransfer(null);
+            setAttachmentConversation('');
           }}
         >
-          <div className="connect-dialog-body">
-            {conversation?.externalShared && <ExternalChannelNotice />}
-            <MediaComposer
-              key={attachmentConversation}
-              company={workspace.companyId}
-              conversation={chat.selected}
-              disabled={disabled}
-              readiness={readiness.readiness}
-              onRecheck={readiness.recheck}
-              onTransfer={setAttachmentTransfer}
-              onSend={async (body, mediaIds, clientMessageId) => {
-                await chat.command(`/conversations/${chat.selected}/messages`, {
-                  body,
-                  mediaIds,
-                  clientMessageId,
-                });
-                setAttachmentTransfer(null);
-                setAttachmentConversation('');
-              }}
-            />
-          </div>
-        </Modal>
+          {conversation?.externalShared && <ExternalChannelNotice />}
+        </MediaComposer>
       )}
       {creating && (
         <NewConversation
