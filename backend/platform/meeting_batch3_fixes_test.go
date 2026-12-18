@@ -186,9 +186,9 @@ func TestEmptyMeetingCallCloses(t *testing.T) {
 	}
 }
 
-// Critical 1: in a direct room the other person's decline is only theirs: it
-// does not end the host's meeting with guests.
-func TestMeetingCallInADMSurvivesADecline(t *testing.T) {
+// A scheduled meeting in a direct room uses the lobby. A stale decline
+// request must leave the host's meeting running and the invitee able to join.
+func TestMeetingCallInADMIgnoresStaleDecline(t *testing.T) {
 	f := newGuestFixture(t)
 	dm := newConversation(t, f.s, f.ownerC, f.cid, []string{f.owner, f.alice}, "dm")
 	m := f.create(f.ownerC, map[string]any{"conversationId": dm, "retryKey": "dm-meeting", "localStart": wallIn(5*time.Minute, "UTC"), "inviteeIds": []string{f.alice}})
@@ -198,8 +198,12 @@ func TestMeetingCallInADMSurvivesADecline(t *testing.T) {
 	if row := f.loadCall(call); !meetingCallLive(row) {
 		t.Fatalf("decline ended the meeting: %s", row.EndReason)
 	}
-	if p := participantOf(t, f.s, call, f.alice); p.State != participantDeclined {
-		t.Fatalf("decliner %+v", p)
+	var declines int64
+	if err := f.s.db.Model(&CommunicationCallDecline{}).Where("call_id=? AND user_id=?", call, f.alice).Count(&declines).Error; err != nil || declines != 0 {
+		t.Fatalf("recorded %d declines, query error: %v", declines, err)
+	}
+	if st, b := f.join(f.aliceC); st != 200 || you(b)["state"] != "admitted" {
+		t.Fatalf("invitee could not enter the lobby: %d %v", st, b)
 	}
 }
 
