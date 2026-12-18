@@ -98,7 +98,7 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 		messages := map[string]Message{}
 		for start := 0; start < len(messageIDs); start += 500 {
 			var part []Message
-			if e := tx.Select("id", "conversation_id", "sender_id", "reply_to_id", "mention_ids", "mention_all", "sequence").
+			if e := tx.Select("id", "conversation_id", "sender_id", "reply_to_id", "mention_ids", "mention_all", "sequence", "format").
 				Where("company_id=? AND removed=? AND id IN ?", a.CompanyID, false, messageIDs[start:min(start+500, len(messageIDs))]).Find(&part).Error; e != nil {
 				return e
 			}

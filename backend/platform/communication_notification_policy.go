@@ -129,6 +129,8 @@ func (a *conversationScope) receivesNotifications() bool {
 // whether userID follows the thread m replies in (followedThreads).
 func classifyMessage(m Message, userID string, direct, followed bool) string {
 	switch {
+	case m.Format == meetingInvitationMessage:
+		return "" // The scheduler already delivered a personal invitation.
 	case in(userID, m.MentionIDs...):
 		return reasonMention
 	case m.MentionAll:
@@ -256,6 +258,7 @@ type unreadForBadge struct {
 	Sequence       int64
 	MentionIDs     []string `gorm:"serializer:json"`
 	MentionAll     bool
+	Format         string
 	Kind           string
 	Member         bool
 }
@@ -271,7 +274,7 @@ func notificationBadge(tx *gorm.DB, companyID, userID string) (notifySummary, er
 	var rows []unreadForBadge
 	if e := notificationInboxScope(tx, companyID, userID).
 		Joins("JOIN messages m ON m.company_id=e.company_id AND m.id=e.message_id").
-		Select("m.id, m.conversation_id, m.sender_id, m.reply_to_id, m.sequence, m.mention_ids, m.mention_all, c.kind, COALESCE(cm.active,false) AS member").
+		Select("m.id, m.conversation_id, m.sender_id, m.reply_to_id, m.sequence, m.mention_ids, m.mention_all, m.format, c.kind, COALESCE(cm.active,false) AS member").
 		Where("e.kind=? AND e.actor_id<>? AND i.read=? AND m.removed=? AND m.sender_id<>? AND e.message_sequence>COALESCE(cm.read_sequence,0)", "message_created", userID, false, false, userID).
 		Order("e.created_at DESC, e.id").Limit(notificationBadgeScan + 1).Scan(&rows).Error; e != nil {
 		return out, e
@@ -298,7 +301,7 @@ func notificationBadge(tx *gorm.DB, companyID, userID string) (notifySummary, er
 		}
 	}
 	for _, row := range rows {
-		m := Message{ID: row.ID, SenderID: row.SenderID, ReplyToID: row.ReplyToID, MentionIDs: row.MentionIDs, MentionAll: row.MentionAll}
+		m := Message{ID: row.ID, SenderID: row.SenderID, ReplyToID: row.ReplyToID, MentionIDs: row.MentionIDs, MentionAll: row.MentionAll, Format: row.Format}
 		reason := classifyMessage(m, userID, row.Kind == "dm", followedReply(followed[row.ConversationID], row.ReplyToID, row.Sequence))
 		if decideNotification(levels[row.ConversationID], reason).Badge {
 			out.Badge++

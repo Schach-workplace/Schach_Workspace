@@ -591,7 +591,7 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 	byMessage := map[string]Message{}
 	if len(messageIDs) > 0 {
 		var messages []Message
-		if e := db.Select("id", "mention_all", "mention_ids", "reply_to_id").Where("removed=false AND id IN ?", messageIDs).Find(&messages).Error; e != nil {
+		if e := db.Select("id", "mention_all", "mention_ids", "reply_to_id", "format").Where("removed=false AND id IN ?", messageIDs).Find(&messages).Error; e != nil {
 			return nil, e
 		}
 		for _, message := range messages {
@@ -628,8 +628,8 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 			keep = append(keep, job) // T036: a reminder is never collapsed away.
 			continue
 		}
-		if in(ev.Kind, eventMeetingUpdated, eventMeetingInvitation) {
-			// T036: never pushed, so it must not supersede a pushable event.
+		if in(ev.Kind, eventMeetingUpdated, eventMeetingInvitation) || byMessage[ev.MessageID].Format == meetingInvitationMessage {
+			// A meeting invitation stays in-app and must not replace a pushable event.
 			if e := finishPush(db, job, token, pushOutcomePolicy); e != nil {
 				return nil, e
 			}
