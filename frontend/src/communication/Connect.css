@@ -1,11 +1,21 @@
 /* Connect has its own scroll regions; overlays use the shared accessible dialog. */
+.main-content.main-content-connect {
+  max-width: none;
+  margin: 0;
+  padding: 12px 16px;
+}
 .connect-shell.connect-layout {
+  --chat-ink: #28313e;
+  --chat-muted: #5b6473;
+  --chat-accent: #973f16;
+  --chat-paper: #f6f1e9;
+  --chat-border: #e4ddd3;
+  --chat-own: #ffead8;
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: clamp(272px, 26%, 344px) minmax(0, 1fr);
   gap: 0;
-  height: calc(100dvh - 232px);
-  min-height: 480px;
-  max-height: 1000px;
+  height: calc(100dvh - 86px);
+  min-height: 360px;
   border: 1px solid var(--line, #e9ebef);
   border-radius: 14px;
   background: #fff;
@@ -35,24 +45,20 @@
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  background: #fcfcfd;
-  border-right: 1px solid var(--line);
+  background: #fffdfb;
+  border-right: 1px solid var(--chat-border);
 }
 .connect-rail-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 22px 18px 14px;
+  padding: 18px 16px 12px;
 }
 .connect-rail-heading h2 {
-  font-size: 15px !important;
-  letter-spacing: -0.3px;
-}
-.connect-rail-heading p {
-  font-size: 11px;
-  color: var(--muted);
-  margin: 5px 0 0;
+  margin: 0;
+  font-size: 23px !important;
+  letter-spacing: -0.025em;
 }
 .connect-icon {
   display: inline-flex;
@@ -70,18 +76,19 @@
   color: #f97316;
 }
 .connect-rail-heading .connect-icon {
-  background: #fff1e8;
-  color: #e86514;
+  border: 1px solid #f0dac6;
+  background: #fff4ea;
+  color: var(--chat-accent);
 }
 .connect-search {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0 16px;
-  color: #9298a4;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  color: var(--chat-muted);
+  background: #f7f3ee;
+  border: 1px solid #ebe2d8;
+  border-radius: 10px;
   padding: 0 10px;
 }
 .connect-search input {
@@ -93,19 +100,23 @@
   font-size: 12px;
 }
 .connect-filter {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 3px;
-  padding: 14px 16px 10px;
+  padding: 12px 11px 10px;
 }
 .connect-filter button {
-  padding: 7px 10px;
-  border-radius: 6px;
-  color: #72798a;
+  min-width: 0;
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  color: var(--chat-muted);
   font-size: 11px;
 }
 .connect-filter button[aria-pressed='true'] {
-  color: #b4490b;
-  background: #fff0e5;
+  color: var(--chat-accent);
+  background: #f9e6d6;
+  border-color: #efd5bf;
   font-weight: 600;
 }
 .connect-conversations {
@@ -118,17 +129,18 @@
   align-items: center;
   gap: 11px;
   width: 100%;
-  padding: 13px 10px !important;
+  padding: 10px !important;
   text-align: left;
   border-radius: 9px;
   margin: 2px 0;
 }
 .connect-conversation:hover {
-  background: #f1f2f5;
+  background: #f6f0ea;
 }
 .connect-conversation[aria-pressed='true'] {
-  background: #fff1e8;
-  box-shadow: inset 3px 0 #f97316;
+  background: #fae8d9;
+  outline: 1px solid #efd4bd;
+  outline-offset: -1px;
 }
 .connect-conversation-icon {
   width: 38px;
@@ -137,7 +149,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 11px;
+  border-radius: 50%;
   background: #eceef8;
   color: #737da4;
 }
@@ -153,21 +165,24 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
 }
 .connect-conversation-copy strong {
-  font-size: 12px;
+  font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #384050;
+  color: var(--chat-ink);
 }
 .connect-conversation-copy small {
-  font-size: 10px;
-  color: #818796;
+  font-size: 11px;
+  color: var(--chat-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .connect-unread {
-  background: #f97316;
+  background: #9d451f;
   color: white;
   font-size: 10px;
   min-width: 19px;
@@ -177,23 +192,31 @@
   text-align: center;
 }
 .connect-rail-tools {
-  padding: 12px 16px;
-  border-top: 1px solid var(--line);
+  padding: 5px 14px;
+  border-top: 1px solid var(--chat-border);
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 6px;
 }
 .connect-rail-tools button {
-  display: flex;
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 10px 4px;
-  text-align: left;
-  color: #727a8a;
-  font-size: 11px;
+  justify-content: center;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  color: var(--chat-muted);
 }
 .connect-rail-tools button:hover {
-  color: #dd6419;
+  color: var(--chat-accent);
+  background: #faeee4;
+}
+.connect-rail-tools .connect-notification-badge {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 0;
 }
 .connect-list-empty {
   text-align: center;
@@ -221,9 +244,16 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 17px 24px;
-  border-bottom: 1px solid var(--line);
-  min-height: 78px;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--chat-border);
+  min-height: 65px;
+  background: #fffdfb;
+}
+.connect-profile-trigger {
+  flex: none;
+}
+.connect-profile-trigger:hover {
+  outline: 1px solid #d6a580;
 }
 .connect-heading-copy {
   flex: 1;
@@ -243,14 +273,78 @@
   gap: 6px;
   color: #9096a3;
   font-size: 10px;
-  margin: 6px 0 0;
+  margin: 3px 0 0;
+}
+.connect-heading-copy:has(.connect-activity) > .connect-heading-context {
+  display: none;
 }
 .connect-online {
   color: #52826d;
 }
 .connect-header-actions {
   display: flex;
-  gap: 4px;
+  flex: none;
+  gap: 2px;
+}
+.connect-header-menu {
+  z-index: 95;
+  width: min(230px, calc(100vw - 24px));
+  display: grid;
+  gap: 2px;
+  border: 1px solid #e9ded4;
+  border-radius: 12px;
+  background: #fffdfb;
+  padding: 6px;
+  box-shadow: 0 10px 32px #31251b20;
+}
+.connect-header-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 39px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  text-align: start;
+  font-size: 13px;
+  color: #384150;
+}
+.connect-header-menu > button:is(:hover, :focus-visible) {
+  background: #f7ede4;
+  outline: 1px solid #e8c8b0;
+}
+.connect-call-drawer,
+.connect-loaded-mentions {
+  max-height: min(36dvh, 280px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 14px;
+  background: #fffdfb;
+}
+.connect-call-drawer {
+  border-bottom: 1px solid var(--chat-border);
+}
+.connect-loaded-mentions {
+  margin-bottom: 8px;
+  border: 1px solid var(--chat-border);
+  border-radius: 9px;
+}
+.connect-drawer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--chat-ink);
+  margin-bottom: 5px;
+}
+.connect-drawer-heading button,
+.connect-loaded-mentions > button {
+  padding: 6px 8px;
+  color: var(--chat-accent);
+}
+.connect-loaded-mentions > button {
+  display: block;
+  text-align: start;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .connect-header-calls {
   display: flex;
@@ -287,39 +381,6 @@
 .connect-back {
   display: none;
 }
-.connect-toolbar {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 7px 18px 7px 24px;
-  background: #fbfcfd;
-  border-bottom: 1px solid var(--line);
-  font-size: 11px;
-  color: #5d6676;
-}
-.connect-toolbar {
-  position: relative;
-  min-height: 46px;
-}
-.connect-toolbar > :first-child {
-  flex: 1;
-  min-width: 0;
-}
-.connect-toolbar-end {
-  position: absolute;
-  top: 7px;
-  right: 18px;
-  display: flex;
-  align-items: center;
-}
-.connect-shell .connect-toolbar-end .button {
-  min-height: 32px !important;
-  padding: 6px 11px;
-  font-size: 11px;
-}
-.connect-call-strip [data-slot="collapsible-trigger"],
-.connect-mention-list [data-slot="collapsible-trigger"],
 .connect-mentions [data-slot="collapsible-trigger"] {
   display: inline-flex;
   align-items: center;
@@ -329,8 +390,6 @@
   list-style: none;
   border-radius: 6px;
 }
-.connect-call-strip [data-slot="collapsible-trigger"]::after,
-.connect-mention-list [data-slot="collapsible-trigger"]::after,
 .connect-mentions [data-slot="collapsible-trigger"]::after {
   content: '';
   width: 5px;
@@ -341,36 +400,25 @@
   transform: rotate(-45deg);
   transition: transform 0.15s;
 }
-.connect-call-strip[data-state="open"] [data-slot="collapsible-trigger"]::after,
-.connect-mention-list[data-state="open"] [data-slot="collapsible-trigger"]::after,
 .connect-mentions[data-state="open"] [data-slot="collapsible-trigger"]::after {
   transform: rotate(45deg);
 }
-.connect-call-strip [data-slot="collapsible-trigger"]:hover,
-.connect-mention-list [data-slot="collapsible-trigger"]:hover,
 .connect-mentions [data-slot="collapsible-trigger"]:hover {
   color: #c65009;
 }
-.connect-call-strip [data-slot="collapsible-trigger"]:focus-visible,
-.connect-mention-list [data-slot="collapsible-trigger"]:focus-visible,
 .connect-mentions [data-slot="collapsible-trigger"]:focus-visible {
   outline: 2px solid #f97316;
   outline-offset: 2px;
-}
-.connect-call-strip section {
-  padding: 6px 0 8px;
-}
-.connect-toolbar:has(.connect-call-strip[data-state="open"]) {
-  max-height: clamp(120px, 38dvh, 320px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 .connect-history {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 14px 25px 20px;
+  padding: 14px clamp(20px, 5cqi, 60px) 12px;
+  background-color: var(--chat-paper);
+  background-image: radial-gradient(circle at 1px 1px, #a4876e40 1px, transparent 1.3px);
+  background-size: 24px 24px;
   scrollbar-width: thin;
 }
 .connect-messages {
@@ -386,17 +434,16 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  color: #969cab;
-  font-size: 10px;
+  color: #615347;
+  font-size: 11px;
   justify-content: center;
-  margin: 10px 0 22px;
+  margin: 5px 0 12px;
 }
-.connect-day:before,
-.connect-day:after {
-  content: '';
-  height: 1px;
-  flex: 1;
-  background: #f0f1f4;
+.connect-day span {
+  padding: 4px 12px;
+  border: 1px solid #eadfd4;
+  border-radius: 8px;
+  background: #fffaf3;
 }
 .connect-call-entry {
   margin-bottom: 14px;
@@ -411,13 +458,13 @@
   padding: 7px 9px;
   border: 1px solid var(--line);
   border-radius: 4px 14px 14px;
-  background: #f8fafc;
+  background: #fffdfb;
 }
 .connect-call-card-outgoing {
   margin-inline-start: auto;
   border-color: #f1dfd1;
   border-radius: 14px 4px 14px 14px;
-  background: #fff5ec;
+  background: var(--chat-own);
 }
 .connect-call-card-icon {
   display: grid;
@@ -466,7 +513,7 @@
 }
 .connect-message {
   display: flex;
-  gap: 11px;
+  gap: 10px;
   align-items: flex-start;
   margin-bottom: 19px;
 }
@@ -474,8 +521,57 @@
   flex-direction: row-reverse;
 }
 .connect-message-content {
-  max-width: 85%;
+  max-width: min(82%, 580px);
   min-width: 0;
+}
+.connect-chat[data-kind='dm'] .connect-message > .avatar {
+  display: none;
+}
+.connect-chat[data-kind='dm'] .connect-message-meta:not(:has(> :nth-child(2))) {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.connect-message-bubble {
+  width: fit-content;
+  max-width: 100%;
+  padding: 8px 11px 5px;
+  border: 1px solid #e7ded4;
+  border-radius: 4px 13px 13px;
+  background: #fffefb;
+  box-shadow: 0 1px 2px #59443210;
+}
+.connect-message-own .connect-message-bubble {
+  margin-inline-start: auto;
+  background: var(--chat-own);
+  border-color: #efd5c1;
+  border-radius: 13px 4px 13px 13px;
+}
+.connect-chat .connect-message-bubble .connect-message-body {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: 1.48;
+  color: var(--chat-ink);
+  font-size: 13px;
+}
+.connect-chat .connect-message-removed .connect-message-body {
+  color: var(--chat-muted);
+}
+#root .main-content-connect .connect-message-bubble .connect-rich p {
+  color: var(--chat-ink);
+}
+.connect-message-stamp {
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+  margin-top: 1px;
+  color: #6c6057;
+  font-size: 10px;
+  white-space: nowrap;
 }
 .connect-message-meta {
   display: flex;
@@ -544,13 +640,18 @@
   justify-content: flex-end;
 }
 .connect-message-actions button {
-  font-size: 10px;
-  color: #969dab;
-  min-height: 28px;
-  padding: 3px 0;
+  font-size: 11px;
+  color: #5d6470;
+  min-height: 23px;
+  padding: 1px 0;
 }
 .connect-message-actions button:hover {
   color: #e36920;
+}
+@media (hover: hover) and (pointer: fine) {
+  .connect-message:not(:hover, :focus-within) .connect-message-actions {
+    opacity: 0;
+  }
 }
 .connect-reply-anchor {
   color: #97775d;
@@ -581,9 +682,9 @@
   cursor: default;
 }
 .connect-compose-area {
-  border-top: 1px solid var(--line);
-  padding: 14px 22px 12px;
-  background: white;
+  border-top: 1px solid var(--chat-border);
+  padding: 9px 16px;
+  background: #fffdf9;
   flex-shrink: 0;
 }
 .connect-picture-button {
@@ -822,6 +923,55 @@
   min-height: 44px;
   padding: 8px 12px;
 }
+.connect-composer-compact {
+  gap: 0 !important;
+}
+.connect-composer-compact .connect-send-row {
+  align-items: end;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid #e9dfd6;
+  border-radius: 14px;
+  background: #fff;
+}
+.connect-composer-compact .connect-send-row:focus-within {
+  border-color: #bd8967;
+}
+.connect-composer-compact .connect-send-row > button {
+  flex: none;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 6px;
+  border-radius: 10px;
+}
+.connect-composer-compact .connect-send-row > .button-primary {
+  background: #a94d24;
+  color: #fff;
+}
+.connect-composer-compact textarea,
+.connect-composer-compact textarea:focus {
+  border: 0;
+  background: #fff;
+  box-shadow: none;
+  min-height: 40px;
+  border-radius: 6px;
+  padding: 8px 3px;
+}
+.connect-composer-compact .connect-composer-tools:not([hidden]) {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+  margin-bottom: 7px;
+  padding: 4px 9px;
+  border: 1px solid var(--chat-border);
+  border-radius: 10px;
+}
+.connect-composer-compact .connect-composer-tools .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
 .connect-mention-suggestions {
   display: grid;
   max-height: 132px;
@@ -859,38 +1009,6 @@
 .connect-check input[type='checkbox'] {
   width: auto;
   min-width: 14px;
-}
-.connect-mention-list {
-  font-size: 11px;
-  color: #667085;
-  margin: -4px 0 6px;
-}
-.connect-mention-list[data-state="open"] {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  max-height: 160px;
-  overflow: auto;
-  padding-bottom: 6px;
-}
-.connect-mention-list[data-state="open"] > [data-slot="collapsible-trigger"] {
-  margin-bottom: 2px;
-}
-.connect-mention-list > button {
-  max-width: 100%;
-  padding: 6px 9px;
-  border-radius: 6px;
-  background: #f5f6f8;
-  color: #475467;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.connect-mention-list > button:hover {
-  background: #fff1e8;
-  color: #b4490b;
 }
 .connect-compose-area > button:first-child {
   display: block;
@@ -1356,20 +1474,13 @@
     min-width: 32px;
   }
 }
-@container (max-width: 480px) {
-  .connect-chat-heading {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-  .connect-header-actions {
-    flex: 0 0 100%;
-    justify-content: flex-end;
-  }
-}
 @media (max-width: 760px) {
+  .main-content.main-content-connect {
+    padding: 8px;
+  }
   .connect-shell.connect-layout {
     display: flex;
-    height: var(--connect-available-height, calc(var(--connect-viewport-height, 100dvh) - 275px));
+    height: var(--connect-available-height, calc(var(--connect-viewport-height, 100dvh) - 120px));
     min-height: 0;
     border-radius: 10px;
     max-height: none;
@@ -1408,12 +1519,14 @@
     display: flex;
   }
   .connect-chat-heading {
-    padding: 12px 10px;
+    padding: 6px 7px;
     gap: 7px;
-    min-height: 72px;
+    min-height: 60px;
   }
   .connect-chat-heading > .connect-conversation-icon {
-    display: none;
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
   }
   .connect-heading-copy h2 {
     font-size: 14px !important;
@@ -1421,21 +1534,24 @@
   .connect-heading-copy p {
     font-size: 9px;
   }
+  .connect-heading-copy .connect-context-extra {
+    display: none;
+  }
   .connect-header-actions .connect-icon {
-    width: 32px;
-    min-width: 32px;
-    height: 40px;
+    width: 36px;
+    min-width: 36px;
+    height: 42px;
   }
   .connect-header-calls .connect-header-call {
-    width: 42px;
-    min-width: 42px;
+    width: 37px;
+    min-width: 37px;
     height: 42px;
   }
   .connect-history {
     padding: 10px 12px;
   }
   .connect-message-content {
-    max-width: calc(100% - 40px);
+    max-width: 88%;
   }
   .connect-message-actions {
     gap: 16px;
@@ -1449,18 +1565,6 @@
   }
   .connect-mentions {
     font-size: 11px;
-  }
-  .connect-toolbar {
-    padding: 4px 10px 4px 14px;
-    min-height: 48px;
-  }
-  .connect-toolbar-end {
-    top: 6px;
-    right: 10px;
-  }
-  .connect-call-strip [data-slot="collapsible-trigger"],
-  .connect-mention-list [data-slot="collapsible-trigger"] {
-    min-height: 40px;
   }
   .connect-dialog-body {
     padding: 16px;
@@ -1479,6 +1583,15 @@
     min-height: 44px;
   }
 }
+@media (max-width: 360px) {
+  .connect-chat-heading > .connect-profile-trigger {
+    display: none;
+  }
+  .connect-composer-compact .connect-send-row > button {
+    min-width: 36px;
+    width: 36px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .connect-shell button {
     transition: none;
@@ -1492,9 +1605,6 @@
   .connect-shell.connect-layout[data-keyboard='true']:not(.connect-chat-open) {
     height: var(--connect-available-height, calc(var(--connect-viewport-height, 100dvh) - 155px));
     min-height: 0;
-  }
-  .connect-shell[data-keyboard='true'] .connect-toolbar {
-    display: none;
   }
 }
 

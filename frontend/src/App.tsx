@@ -1072,28 +1072,36 @@ function WorkspaceApp() {
             </Button>
           </div>
         </header>
-        <main id="main-content" className="main-content" tabIndex={-1}>
+        <main
+          id="main-content"
+          className={view === 'connect' ? 'main-content main-content-connect' : 'main-content'}
+          tabIndex={-1}
+        >
           <InvitationsBanner />
-          <div className="page-heading">
-            <div>
-              <span className="page-eyebrow">
-                {view === 'overview'
-                  ? `WELCOME BACK, ${data.me.name.split(' ')[0].toUpperCase()}`
-                  : data.company.name.toUpperCase()}
-              </span>
-              <h1>{headings[view].title}</h1>
-              <p>{headings[view].description}</p>
+          {view === 'connect' ? (
+            <h1 className="sr-only">{headings.connect.title}</h1>
+          ) : (
+            <div className="page-heading">
+              <div>
+                <span className="page-eyebrow">
+                  {view === 'overview'
+                    ? `WELCOME BACK, ${data.me.name.split(' ')[0].toUpperCase()}`
+                    : data.company.name.toUpperCase()}
+                </span>
+                <h1>{headings[view].title}</h1>
+                <p>{headings[view].description}</p>
+              </div>
+              {['overview', 'calendar', 'my-work'].includes(view) && role !== 'viewer' && (
+                <Button
+                  className="button button-primary page-main-action"
+                  onClick={() => openTask('new')}
+                >
+                  <Plus size={16} />
+                  Create task
+                </Button>
+              )}
             </div>
-            {['overview', 'calendar', 'my-work'].includes(view) && role !== 'viewer' && (
-              <Button
-                className="button button-primary page-main-action"
-                onClick={() => openTask('new')}
-              >
-                <Plus size={16} />
-                Create task
-              </Button>
-            )}
-          </div>
+          )}
           {(store.error || localError) && (
             <div className="global-error" role="alert">
               <span>{localError || store.error}</span>
@@ -1168,14 +1176,16 @@ function WorkspaceApp() {
             <InboxPage key={`${data.company.id}:${data.me.id}:${data.readBasis ?? ''}`} onTask={openTask} onExpense={openExpense} />
           )}
           {view === 'settings' && <SettingsPage />}
-          <footer className="workspace-footer">
-            <span>Workspace</span>
-            <span>
-              {store.mode === 'demo' ? 'Fictional demo data' : 'Connected workspace'}
-              <i />
-              {data.company.timezone}
-            </span>
-          </footer>
+          {view !== 'connect' && (
+            <footer className="workspace-footer">
+              <span>Workspace</span>
+              <span>
+                {store.mode === 'demo' ? 'Fictional demo data' : 'Connected workspace'}
+                <i />
+                {data.company.timezone}
+              </span>
+            </footer>
+          )}
         </main>
       </div>
       <nav className="mobile-bottom-nav" aria-label="Quick navigation">

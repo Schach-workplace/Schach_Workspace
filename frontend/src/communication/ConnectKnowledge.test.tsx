@@ -106,6 +106,7 @@ afterEach(() => {
 
 it('opens the files and boards panel from the conversation header', async () => {
   render(<Connect />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Conversation actions' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Files and boards' }));
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByRole('tab', { name: 'Files' }).getAttribute('aria-selected')).toBe('true');

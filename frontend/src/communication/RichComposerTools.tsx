@@ -86,6 +86,7 @@ export function FormattingToolbar({
   emojiOpen,
   disabled,
   formatting = true,
+  includeEmoji = true,
   label = 'Formatting',
 }: {
   onFormat: (kind: RichFormat) => void;
@@ -94,13 +95,14 @@ export function FormattingToolbar({
   disabled?: boolean;
   /** False when the server has not advertised rich text: emoji only. */
   formatting?: boolean;
+  includeEmoji?: boolean;
   label?: string;
 }) {
   const apple = applePlatform();
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const actions = formatting ? RICH_FORMAT_ACTIONS : [];
-  const count = actions.length + 1;
+  const count = actions.length + Number(includeEmoji);
   function move(event: KeyboardEvent<HTMLDivElement>) {
     const next =
       event.key === 'ArrowRight'
@@ -140,7 +142,7 @@ export function FormattingToolbar({
           </button>
         );
       })}
-      <button
+      {includeEmoji && <button
         type="button"
         className="connect-format-button"
         aria-label="Insert emoji"
@@ -154,7 +156,7 @@ export function FormattingToolbar({
         onClick={onEmoji}
       >
         <Smile size={15} aria-hidden="true" />
-      </button>
+      </button>}
     </div>
   );
 }

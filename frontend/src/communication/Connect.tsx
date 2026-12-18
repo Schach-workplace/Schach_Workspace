@@ -1,11 +1,11 @@
 import AutomatedBadge from './AutomatedBadge';
 import { automatedLabel } from '../../../shared/communication/attribution';
 import { FieldGroup } from '@/components/ui/field';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Textarea } from '@/components/ui/textarea';
 import IntelligenceLauncher from '../components/IntelligenceLauncher';
@@ -88,8 +88,9 @@ import {
   ClipboardCheck,
   Copy,
   Hash,
-  Link2,
   Info,
+  Link2,
+  Lightbulb,
   Phone,
   ListChecks,
   LockKeyhole,
@@ -97,6 +98,7 @@ import {
   MessageSquareText,
   MessagesSquare,
   MoreHorizontal,
+  MoreVertical,
   Pencil,
   Plus,
   Reply,
@@ -375,6 +377,10 @@ function ConnectView({
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
+  const [actionRoom, setActionRoom] = useState('');
+  const [callToolsRoom, setCallToolsRoom] = useState('');
+  const [assistanceRoom, setAssistanceRoom] = useState('');
+  const [mentionsRoom, setMentionsRoom] = useState('');
   const [panel, setPanel] = useState<Panel>(null);
   // T048: the board a link asked to open in the files and boards panel.
   const [knowledgeTarget, setKnowledgeTarget] = useState<{ conversationId: string; boardId: string } | null>(
@@ -457,7 +463,20 @@ function ConnectView({
     requestedOlderFrom.current = '';
     atBottom.current = true;
     anchor.current = null;
+    setActionRoom('');
+    setCallToolsRoom('');
+    setAssistanceRoom('');
+    setMentionsRoom('');
   }, [chat.selected]);
+  useEffect(() => {
+    const history = historyRef.current;
+    if (!history || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (atBottom.current) history.scrollTop = history.scrollHeight;
+    });
+    observer.observe(history);
+    return () => observer.disconnect();
+  }, [conversation?.id]);
   function chooseReply(message: Message | null) {
     writeDraft(draftScope, { replyToId: message?.id ?? '' });
     setReply(message);
@@ -1049,9 +1068,14 @@ function ConnectView({
       label(c).toLocaleLowerCase().includes(query.toLocaleLowerCase()) &&
       (filter === 'all' ||
         (filter === 'unread' && includeInUnreadFilter(attention[c.id]?.unread)) ||
+        (filter === 'favorites' && navState.nav.favorites.includes(c.id)) ||
         (filter === 'channels' && c.kind === 'channel') ||
         (filter === 'chats' && c.kind !== 'channel')),
   );
+  const navSections = buildConnectNav(rows, navState.nav, {
+    expandAll: !!query || filter !== 'all',
+    hideEmpty: !!query || filter !== 'all',
+  });
   async function action(path: string, body: unknown, method = 'POST') {
     setError('');
     await chat.command(path, body, method);
@@ -1135,10 +1159,7 @@ function ConnectView({
           </p>
         )}
         <header className="connect-rail-heading">
-          <div>
-            <h2>Your conversations</h2>
-            <p>People, teams and company channels</p>
-          </div>
+          <h2>Chats</h2>
           {data.me.role !== 'viewer' && (
             <Button
               className="connect-icon"
@@ -1154,15 +1175,16 @@ function ConnectView({
           <Search size={17} />
           <Input
             aria-label="Filter conversations"
-            placeholder="Find a conversation…"
+            placeholder="Search chats…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </Label>
-        <div className="connect-filter" aria-label="Conversation filters">
+        <div className="connect-filter" role="group" aria-label="Conversation filters">
           {[
             ['all', 'All'],
             ['unread', 'Unread'],
+            ['favorites', 'Favorites'],
             ['chats', 'Chats'],
             ['channels', 'Channels'],
           ].map(([value, text]) => (
@@ -1195,12 +1217,9 @@ function ConnectView({
             }}
           />
         )}
-        <nav className="connect-conversations">
+        <nav className="connect-conversations" aria-label="Chat list">
           <ConnectNav
-            sections={buildConnectNav(rows, navState.nav, {
-              expandAll: !!query || filter !== 'all',
-              hideEmpty: !!query || filter !== 'all',
-            })}
+            sections={filter === 'favorites' ? navSections.filter((section) => section.kind === 'favorites') : navSections}
             onToggle={(key, collapsed) =>
               void navState.toggleSection(key, collapsed).catch((e) => setError(e.message))
             }
@@ -1262,17 +1281,16 @@ function ConnectView({
             </Button>
           )}
         </nav>
-        <footer className="connect-rail-tools">
-          <Button onClick={() => setPanel('search')}>
-            <Search size={17} />
-            Search messages
+        <footer className="connect-rail-tools" aria-label="Workspace chat tools">
+          <Button aria-label="Search messages" title="Search messages" onClick={() => setPanel('search')}>
+            <Search size={18} aria-hidden="true" />
           </Button>
-          <Button onClick={() => setPanel('saved')}>
-            <Bookmark size={17} />
-            Saved and reminders
+          <Button aria-label="Saved and reminders" title="Saved and reminders" onClick={() => setPanel('saved')}>
+            <Bookmark size={18} aria-hidden="true" />
           </Button>
           <Button
             onClick={() => setPanel('notifications')}
+            title="Notifications"
             aria-label={
               'Notifications' +
               (notifications.center?.summary.badge
@@ -1281,8 +1299,7 @@ function ConnectView({
               (notifications.center?.dnd.active ? ', do not disturb is on' : '')
             }
           >
-            <BellRing size={17} />
-            Notifications
+            <BellRing size={18} aria-hidden="true" />
             {!!notifications.center?.summary.badge && (
               <span className="connect-notification-badge" aria-hidden="true">
                 {badgeText(notifications.center.summary.badge)}
@@ -1291,18 +1308,19 @@ function ConnectView({
           </Button>
           {capabilities?.scheduledSend && (
             <Button
+              aria-label={`Scheduled messages${schedules.rows.length ? ` (${schedules.rows.length})` : ''}`}
+              title="Scheduled messages"
               onClick={() => {
                 setPanel('scheduled');
                 void schedules.reload().catch(() => {});
               }}
             >
-              <Clock size={17} />
-              Scheduled messages{schedules.rows.length ? ` (${schedules.rows.length})` : ''}
+              <Clock size={18} aria-hidden="true" />
             </Button>
           )}
         </footer>
       </aside>
-      <section className="connect-chat" aria-label="Conversation history">
+      <section className="connect-chat" aria-label="Conversation history" data-kind={conversation?.kind}>
         {conversation ? (
           <Calls
             key={`${workspace.companyId}:${data.me.id}:${chat.selected}:${disabled}`}
@@ -1346,9 +1364,14 @@ function ConnectView({
                     >
                       <ArrowLeft size={20} />
                     </Button>
-                    <span className={'connect-conversation-icon ' + conversation.kind}>
+                    <Button
+                      className={'connect-conversation-icon connect-profile-trigger ' + conversation.kind}
+                      aria-label="Conversation details"
+                      title="Conversation details"
+                      onClick={() => setPanel('details')}
+                    >
                       {conversation.icon ? <span aria-hidden="true">{conversation.icon}</span> : icon(conversation)}
-                    </span>
+                    </Button>
                     <div className="connect-heading-copy">
                       <h2>
                         {label(conversation)} {conversation.externalShared && <ExternalChannelBadge />}
@@ -1368,58 +1391,25 @@ function ConnectView({
                         />
                       )}
                       {conversation.topic && <p className="connect-topic">{conversation.topic}</p>}
-                      <p>
+                      <p className="connect-heading-context">
                         <LockKeyhole size={12} />
                         {channelType(conversation)
                           ? CHANNEL_TYPE_LABELS[channelType(conversation)!]
                           : conversation.public
                             ? 'Company channel'
                             : 'Private'}
-                        <span>·</span>
-                        {chat.members.length} {chat.members.length === 1 ? 'participant' : 'participants'}
+                        <span className="connect-context-extra">
+                          {' · '}{chat.members.length} {chat.members.length === 1 ? 'participant' : 'participants'}
+                        </span>
                         {(conversation.kind !== 'dm' || !chat.connected) && (
-                          <>
-                            <span>·</span>
-                            <span className={chat.connected ? 'connect-online' : ''}>
-                              {chat.connected ? 'Live updates' : 'Checking for updates'}
-                            </span>
-                          </>
+                          <span className={chat.connected ? 'connect-context-extra connect-online' : 'connect-context-extra'}>
+                            {' · '}{chat.connected ? 'Live updates' : 'Checking for updates'}
+                          </span>
                         )}
                       </p>
                     </div>
                     {calling?.controls}
                     <div className="connect-header-actions">
-                      <Button
-                        className="connect-icon"
-                        aria-label={
-                          navState.nav.favorites.includes(conversation.id)
-                            ? 'Remove from favorites'
-                            : 'Add to favorites'
-                        }
-                        aria-pressed={navState.nav.favorites.includes(conversation.id)}
-                        title="Favorite"
-                        onClick={() =>
-                          void navState
-                            .toggleFavorite(
-                              conversation.id,
-                              !navState.nav.favorites.includes(conversation.id),
-                            )
-                            .catch((e) => setError(e.message))
-                        }
-                      >
-                        <Star
-                          size={19}
-                          fill={navState.nav.favorites.includes(conversation.id) ? 'currentColor' : 'none'}
-                        />
-                      </Button>
-                      <Button
-                        className="connect-icon"
-                        aria-label={conversation.layout === 'forum' ? 'Forum topics' : 'Threads'}
-                        title={conversation.layout === 'forum' ? 'Forum topics' : 'Threads'}
-                        onClick={() => setPanel('threads')}
-                      >
-                        <MessageSquareText size={19} />
-                      </Button>
                       <Button
                         className="connect-icon"
                         aria-label="Search messages"
@@ -1428,33 +1418,88 @@ function ConnectView({
                       >
                         <Search size={19} />
                       </Button>
-                      <Button
-                        className="connect-icon"
-                        aria-label="Files and boards"
-                        title="Files and boards"
-                        onClick={() => {
-                          setKnowledgeTarget(null);
-                          setPanel('knowledge');
-                        }}
+                      <Popover
+                        open={actionRoom === conversation.id}
+                        onOpenChange={(open) => setActionRoom(open ? conversation.id : '')}
                       >
-                        <FolderOpen size={19} />
-                      </Button>
-                      <Button
-                        className="connect-icon"
-                        aria-label="Published work"
-                        title="Published work"
-                        onClick={() => setPanel('work')}
-                      >
-                        <Briefcase size={19} />
-                      </Button>
-                      <Button
-                        className="connect-icon"
-                        aria-label="Conversation details"
-                        title="Conversation details"
-                        onClick={() => setPanel('details')}
-                      >
-                        <Info size={19} />
-                      </Button>
+                        <PopoverTrigger asChild>
+                          <Button
+                            className="connect-icon"
+                            aria-label="Conversation actions"
+                            title="Conversation actions"
+                          >
+                            <MoreVertical size={20} aria-hidden="true" />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent
+                          align="end"
+                          sideOffset={8}
+                          className="connect-header-menu"
+                          aria-label="Conversation actions"
+                        >
+                          {[
+                            {
+                              label: navState.nav.favorites.includes(conversation.id)
+                                ? 'Remove from favorites'
+                                : 'Add to favorites',
+                              icon: Star,
+                              run: () =>
+                                void navState
+                                  .toggleFavorite(conversation.id, !navState.nav.favorites.includes(conversation.id))
+                                  .catch((e) => setError(e.message)),
+                            },
+                            {
+                              label: conversation.layout === 'forum' ? 'Forum topics' : 'Threads',
+                              icon: MessageSquareText,
+                              run: () => setPanel('threads'),
+                            },
+                            {
+                              label: 'Files and boards',
+                              icon: FolderOpen,
+                              run: () => {
+                                setKnowledgeTarget(null);
+                                setPanel('knowledge');
+                              },
+                            },
+                            { label: 'Published work', icon: Briefcase, run: () => setPanel('work') },
+                            { label: 'Details', icon: Info, run: () => setPanel('details') },
+                            ...(calling
+                              ? [
+                                  {
+                                    label: callToolsRoom === conversation.id ? 'Hide call tools' : 'Call tools',
+                                    icon: Phone,
+                                    run: () =>
+                                      setCallToolsRoom(callToolsRoom === conversation.id ? '' : conversation.id),
+                                  },
+                                ]
+                              : []),
+                            {
+                              label:
+                                mentionsRoom === conversation.id
+                                  ? 'Hide mentions in loaded history'
+                                  : 'Mentions in loaded history',
+                              icon: AtSign,
+                              run: () => setMentionsRoom(mentionsRoom === conversation.id ? '' : conversation.id),
+                            },
+                            {
+                              label: 'Local assistance',
+                              icon: Lightbulb,
+                              run: () => setAssistanceRoom(conversation.id),
+                            },
+                          ].map(({ label: text, icon: Icon, run: invoke }) => (
+                            <Button
+                              key={text}
+                              onClick={() => {
+                                setActionRoom('');
+                                invoke();
+                              }}
+                            >
+                              <Icon size={17} aria-hidden="true" />
+                              {text}
+                            </Button>
+                          ))}
+                        </PopoverContent>
+                      </Popover>
                     </div>
                   </header>
                   {conversation.layout === 'forum' && (
@@ -1481,20 +1526,17 @@ function ConnectView({
                     </p>
                   )}
                   {calling?.notices}
-                  <div className="connect-toolbar">
-                    {calling ? (
-                      <Collapsible className="connect-call-strip">
-                        <CollapsibleTrigger>
-                          <Phone size={14} aria-hidden="true" />
-                          Call tools
-                        </CollapsibleTrigger>
-                        <CollapsibleContent forceMount>
-                          {calling.details}
-                        </CollapsibleContent>
-                      </Collapsible>
-                    ) : disabled && !conversation.archived ? (
-                      // T034: readers who may not call here (an announcement
-                      // channel) still see the voice room and who is in it.
+                  {calling && callToolsRoom === conversation.id && (
+                    <section className="connect-call-drawer" aria-label="Call tools">
+                      <div className="connect-drawer-heading">
+                        <strong>Call tools</strong>
+                        <Button aria-label="Close call tools" onClick={() => setCallToolsRoom('')}>Close</Button>
+                      </div>
+                      {calling.details}
+                    </section>
+                  )}
+                  {disabled && !conversation.archived && (
+                    <section className="connect-call-drawer" aria-label="Voice room">
                       <HuddleCard
                         key={chat.selected}
                         conversation={chat.selected}
@@ -1505,39 +1547,37 @@ function ConnectView({
                         userId={data.me.id}
                         canAct={false}
                       />
-                    ) : (
-                      <span />
-                    )}
-                    <div className="connect-toolbar-end">
-                      <IntelligenceLauncher
-                        choices={chat.messages
-                          .filter((m) => !m.removed)
-                          .flatMap((m) => [
-                            {
-                              label: 'Message: ' + preview(m),
-                              source: {
-                                kind: 'message' as const,
-                                id: m.id,
-                                conversationId: chat.selected,
-                                expectedRevision: m.revision,
-                                selectedFieldSet: 'body',
-                              },
-                            },
-                            ...(m.mediaIds ?? []).map((id) => ({
-                              label: 'Attached audio from selected message',
-                              source: {
-                                kind: 'voice_media' as const,
-                                id,
-                                parentId: m.id,
-                                conversationId: chat.selected,
-                                expectedRevision: m.revision,
-                                selectedFieldSet: 'audio',
-                              },
-                            })),
-                          ])}
-                      />
-                    </div>
-                  </div>
+                    </section>
+                  )}
+                  <IntelligenceLauncher
+                    controlledOpen={assistanceRoom === conversation.id}
+                    onClose={() => setAssistanceRoom('')}
+                    choices={chat.messages
+                      .filter((m) => !m.removed)
+                      .flatMap((m) => [
+                        {
+                          label: 'Message: ' + preview(m),
+                          source: {
+                            kind: 'message' as const,
+                            id: m.id,
+                            conversationId: chat.selected,
+                            expectedRevision: m.revision,
+                            selectedFieldSet: 'body',
+                          },
+                        },
+                        ...(m.mediaIds ?? []).map((id) => ({
+                          label: 'Attached audio from selected message',
+                          source: {
+                            kind: 'voice_media' as const,
+                            id,
+                            parentId: m.id,
+                            conversationId: chat.selected,
+                            expectedRevision: m.revision,
+                            selectedFieldSet: 'audio',
+                          },
+                        })),
+                      ])}
+                  />
                   <div
                     className="connect-history"
                     ref={historyRef}
@@ -1641,13 +1681,6 @@ function ConnectView({
                                     <strong>{own ? 'You' : (m.external?.name ?? author)}</strong>
                                     {!m.removed && <AutomatedBadge automation={m.automation} />}
                                     {m.external && <ExternalAuthorBadge author={m.external} />}
-                                    <time dateTime={m.createdAt}>
-                                      {new Date(m.createdAt).toLocaleTimeString(undefined, {
-                                        hour: '2-digit',
-                                        minute: '2-digit',
-                                      })}
-                                    </time>
-                                    {m.revision > 1 && !m.removed && <small>edited</small>}
                                   </div>
                                   {m.replyToId && (
                                     <Button
@@ -1684,19 +1717,30 @@ function ConnectView({
                                       )}
                                     </p>
                                   )}
-                                  {messageText(m) &&
-                                    (m.removed ? (
-                                      <p className="connect-message-body">{messageText(m)}</p>
-                                    ) : (
-                                      <RichText
-                                        className="connect-message-body connect-rich"
-                                        body={messageText(m)}
-                                        format={m.format}
-                                        mentions={messageMentionTargets(m, names)}
-                                        onMessageLink={openMessageLink}
-                                      />
-                                    ))}
-                                  {attachments(m)}
+                                  <div className="connect-message-bubble">
+                                    {messageText(m) &&
+                                      (m.removed ? (
+                                        <p className="connect-message-body">{messageText(m)}</p>
+                                      ) : (
+                                        <RichText
+                                          className="connect-message-body connect-rich"
+                                          body={messageText(m)}
+                                          format={m.format}
+                                          mentions={messageMentionTargets(m, names)}
+                                          onMessageLink={openMessageLink}
+                                        />
+                                      ))}
+                                    {attachments(m)}
+                                    <span className="connect-message-stamp">
+                                      {m.revision > 1 && !m.removed && <small>edited</small>}
+                                      <time dateTime={m.createdAt}>
+                                        {date.toLocaleTimeString(undefined, {
+                                          hour: 'numeric',
+                                          minute: '2-digit',
+                                        })}
+                                      </time>
+                                    </span>
+                                  </div>
                                   {!m.removed && m.body && (
                                     <KnowledgeLinkCards
                                       body={m.body}
@@ -1753,12 +1797,15 @@ function ConnectView({
                         {newCount} new messages
                       </Button>
                     )}
-                    <Collapsible className="connect-mention-list">
-                      <CollapsibleTrigger>
-                        <AtSign size={13} aria-hidden="true" />
-                        Mentions in loaded history
-                      </CollapsibleTrigger>
-                      <CollapsibleContent forceMount>
+                    {mentionsRoom === conversation.id && (
+                      <section className="connect-loaded-mentions" aria-label="Mentions in loaded history">
+                        <div className="connect-drawer-heading">
+                          <strong>Mentions in loaded history</strong>
+                          <Button aria-label="Close mentions" onClick={() => setMentionsRoom('')}>Close</Button>
+                        </div>
+                        {!chat.messages.some((m) => !m.removed && (m.mentionAll || m.mentionIds?.includes(data.me.id))) && (
+                          <p className="connect-hint">No mentions in the loaded messages.</p>
+                        )}
                         {chat.messages
                           .filter(
                             (m) => !m.removed && (m.mentionAll || m.mentionIds?.includes(data.me.id)),
@@ -1777,8 +1824,8 @@ function ConnectView({
                             Load older mentions
                           </Button>
                         )}
-                      </CollapsibleContent>
-                    </Collapsible>
+                      </section>
+                    )}
                     {capabilities?.scheduledSend && (
                       <ScheduledMessages
                         storeKey={schedules.key}
@@ -1805,6 +1852,7 @@ function ConnectView({
                       <>
                         {conversation.externalShared && <ExternalChannelNotice />}
                         <Composer
+                          compact
                           onSchedule={
                             capabilities?.scheduledSend
                               ? async (input, when) => {

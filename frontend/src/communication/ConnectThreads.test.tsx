@@ -224,6 +224,7 @@ describe('Connect threads, forum and follow (T022)', () => {
       }),
     });
     render(<Connect />);
+    fireEvent.click(screen.getByRole('button', { name: 'Conversation actions' }));
     fireEvent.click(screen.getByRole('button', { name: 'Forum topics' }));
     const list = await screen.findByRole('dialog', { name: 'Forum topics' });
     await within(list).findByRole('button', { name: /Open topic by Alex Kumar.*4 unread replies/ });

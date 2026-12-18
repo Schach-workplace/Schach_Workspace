@@ -151,7 +151,7 @@ it.each([
   const header = within(heading);
   expect(header.getByText('Online')).toBeTruthy();
   expect(fixture.watchPresence).toHaveBeenCalledWith(['alex']);
-  expect(screen.getByRole('button', { name: 'Call tools' }).getAttribute('aria-expanded')).toBe(
+  expect(screen.getByRole('button', { name: 'Conversation actions' }).getAttribute('aria-expanded')).toBe(
     'false',
   );
   expect(screen.getAllByText('Online')).toHaveLength(1);

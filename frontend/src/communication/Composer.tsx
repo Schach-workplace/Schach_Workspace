@@ -10,7 +10,7 @@ import { markDraftDurable, readDraft, writeDraft, subscribeDraft, type DraftScop
 import { classifySendError, offlineStore } from '../../../shared/communication/offline';
 import { QueuedMessages, useOfflineStatus } from './QueuedMessages';
 import type { Message, Member } from './types';
-import { Clock, Paperclip } from 'lucide-react';
+import { Clock, Ellipsis, Paperclip, SendHorizontal, Smile } from 'lucide-react';
 import { ScheduleDialog, type ScheduleValue } from './ScheduledMessages';
 import {
   editedMentions,
@@ -46,7 +46,9 @@ export default function Composer({
   onEditLast,
   durable = false,
   onSchedule,
+  compact = false,
 }: {
+  compact?: boolean;
   /**
    * T027: schedule the draft instead of sending it now. Scheduling needs a
    * connection (it is never queued offline): the action is disabled offline.
@@ -117,6 +119,7 @@ export default function Composer({
   }, []);
   const [mentionQuery, setMentionQuery] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [scheduling, setScheduling] = useState<Send | null>(null);
   const editing = useRichEditing(field, draft, (body) =>
     writeDraft(scope, { body, mentionIds: editedMentions(draft, body, mentions, names) }),
@@ -211,10 +214,26 @@ export default function Composer({
       return null;
     }
   }
+  const scheduleAction = onSchedule && (
+    <Button
+      type="button"
+      className="button"
+      aria-label={offline ? 'Schedule send (needs a connection)' : 'Schedule send'}
+      title={offline ? 'Scheduling needs a connection' : 'Schedule send'}
+      disabled={disabled || busy || !!pending || !draft.trim() || offline || navigator.onLine === false}
+      onClick={() => {
+        const payload = prepare();
+        if (payload) setScheduling(payload);
+      }}
+    >
+      <Clock size={18} aria-hidden="true" />
+      {compact && 'Schedule send'}
+    </Button>
+  );
   return (
     <FieldGroup
       as="form"
-      className="connect-composer"
+      className={compact ? 'connect-composer connect-composer-compact' : 'connect-composer'}
       onSubmit={(e) => {
         e.preventDefault();
         if (!draft.trim() || busy || disabled) return;
@@ -239,52 +258,62 @@ export default function Composer({
           </Button>
         </div>
       )}
-      <Collapsible className="connect-mentions">
-        <CollapsibleTrigger>Mention participants</CollapsibleTrigger>
-        <CollapsibleContent forceMount>
-          <p>
-            Selected: {mentions.map((id) => names[id] ?? 'Company member').join(', ') || 'None'}
-          </p>
-          <Label>
-            Find participant
-            <Input value={mentionQuery} onChange={(e) => setMentionQuery(e.target.value)} />
-          </Label>
-          {members
-            .filter(
-              (m) =>
-                m.active &&
-                (names[m.userId] ?? 'Company member')
-                  .toLocaleLowerCase()
-                  .includes(mentionQuery.toLocaleLowerCase()),
-            )
-            .map((m) => (
-              <Label key={m.userId}>
+      <div id={`${composerId}-tools`} className="connect-composer-tools" hidden={compact && !toolsOpen}>
+        <Collapsible className="connect-mentions">
+          <CollapsibleTrigger>Mention participants</CollapsibleTrigger>
+          <CollapsibleContent forceMount>
+            <p>Selected: {mentions.map((id) => names[id] ?? 'Company member').join(', ') || 'None'}</p>
+            <Label>
+              Find participant
+              <Input value={mentionQuery} onChange={(e) => setMentionQuery(e.target.value)} />
+            </Label>
+            {members
+              .filter(
+                (m) =>
+                  m.active &&
+                  (names[m.userId] ?? 'Company member')
+                    .toLocaleLowerCase()
+                    .includes(mentionQuery.toLocaleLowerCase()),
+              )
+              .map((m) => (
+                <Label key={m.userId}>
+                  <Input
+                    type="checkbox"
+                    disabled={disabled || busy || !!pending}
+                    checked={mentions.includes(m.userId)}
+                    onChange={(e) =>
+                      setMentions((ids) =>
+                        e.target.checked ? [...ids, m.userId] : ids.filter((id) => id !== m.userId),
+                      )
+                    }
+                  />
+                  {names[m.userId] ?? 'Company member'}
+                </Label>
+              ))}
+            {canMentionAll && (
+              <Label>
                 <Input
                   type="checkbox"
                   disabled={disabled || busy || !!pending}
-                  checked={mentions.includes(m.userId)}
-                  onChange={(e) =>
-                    setMentions((ids) =>
-                      e.target.checked ? [...ids, m.userId] : ids.filter((id) => id !== m.userId),
-                    )
-                  }
+                  checked={all}
+                  onChange={(e) => setAll(e.target.checked)}
                 />
-                {names[m.userId] ?? 'Company member'}
+                Mention everyone (limited to once per five minutes)
               </Label>
-            ))}
-          {canMentionAll && (
-            <Label>
-              <Input
-                type="checkbox"
-                disabled={disabled || busy || !!pending}
-                checked={all}
-                onChange={(e) => setAll(e.target.checked)}
-              />
-              Mention everyone (limited to once per five minutes)
-            </Label>
-          )}
-        </CollapsibleContent>
-      </Collapsible>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
+        {compact && format && (
+          <FormattingToolbar
+            includeEmoji={false}
+            disabled={disabled || busy || !!pending}
+            emojiOpen={emojiOpen}
+            onFormat={editing.format}
+            onEmoji={() => setEmojiOpen((open) => !open)}
+          />
+        )}
+        {compact && scheduleAction}
+      </div>
       {durable && <QueuedMessages conversationId={scope.conversationId} threadRootId={scope.threadRootId ?? ''} />}
       {error && (
         <p role="alert">
@@ -316,13 +345,13 @@ export default function Composer({
         </div>
       )}
       <Label htmlFor={composerId}>Message</Label>
-      <FormattingToolbar
+      {!compact && <FormattingToolbar
         formatting={!!format}
         disabled={disabled || busy || !!pending}
         emojiOpen={emojiOpen}
         onFormat={editing.format}
         onEmoji={() => setEmojiOpen((open) => !open)}
-      />
+      />}
       {emojiOpen && (
         <EmojiPicker
           onPick={(emoji) => {
@@ -345,6 +374,21 @@ export default function Composer({
             onClick={onAttach}
           >
             <Paperclip size={18} aria-hidden="true" />
+          </Button>
+        )}
+        {compact && (
+          <Button
+            type="button"
+            className="connect-icon"
+            aria-label="Insert emoji"
+            title="Insert emoji"
+            aria-haspopup="dialog"
+            aria-expanded={emojiOpen}
+            disabled={disabled || busy || !!pending}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setEmojiOpen((open) => !open)}
+          >
+            <Smile size={19} aria-hidden="true" />
           </Button>
         )}
         <Textarea
@@ -412,28 +456,30 @@ export default function Composer({
           }}
           placeholder="Write a message…"
         />
-        {onSchedule && (
+        {compact ? (
           <Button
             type="button"
-            className="button"
-            aria-label={offline ? 'Schedule send (needs a connection)' : 'Schedule send'}
-            title={offline ? 'Scheduling needs a connection' : 'Schedule send'}
-            disabled={disabled || busy || !!pending || !draft.trim() || offline || navigator.onLine === false}
-            onClick={() => {
-              const payload = prepare();
-              if (payload) setScheduling(payload);
-            }}
+            className="connect-icon"
+            aria-label="Message tools"
+            title="Message tools"
+            aria-controls={`${composerId}-tools`}
+            aria-expanded={toolsOpen}
+            onClick={() => setToolsOpen((open) => !open)}
           >
-            <Clock size={18} aria-hidden="true" />
+            <Ellipsis size={20} aria-hidden="true" />
           </Button>
-        )}
+        ) : scheduleAction}
         <Button
           variant="default"
           size="workspace"
           className="button button-primary"
           disabled={disabled || busy || !draft.trim()}
         >
-          <span aria-hidden="true">{pending && !busy ? 'Retry' : 'Send'}</span>
+          {compact && !pending ? (
+            <SendHorizontal size={19} aria-hidden="true" />
+          ) : (
+            <span aria-hidden="true">{pending && !busy ? 'Retry' : 'Send'}</span>
+          )}
           <span className="sr-only">
             {busy ? 'Sending…' : pending ? 'Retry same message' : 'Send'}
           </span>

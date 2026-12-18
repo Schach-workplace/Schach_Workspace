@@ -130,6 +130,7 @@ describe('Connect spaces and navigation (T019)', () => {
   it('toggles a favorite through the room preferences endpoint', async () => {
     fixture.chat = { ...fixture.chat, selected: 'random', conversation: rooms[2] };
     render(<Connect />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversation actions' }));
     const star = await screen.findByRole('button', { name: 'Add to favorites' });
     fireEvent.click(star);
     await waitFor(() =>
