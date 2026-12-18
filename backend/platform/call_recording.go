@@ -1401,6 +1401,9 @@ func (s *Server) deleteRecording(w http.ResponseWriter, r *http.Request) error {
 		if current.RequestedBy != a.UserID {
 			return denied()
 		}
+		if e := refuseHeldDelete(tx, current.CompanyID, current.ConversationID, current.ID, "recording", "recordings"); e != nil {
+			return e
+		}
 		now := time.Now().UTC()
 		moved, e := s.moveRecording(tx, &current, recordingDeleted, "host_deleted", a.UserID, now)
 		if e != nil {

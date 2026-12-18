@@ -384,6 +384,11 @@ func (s *Server) deleteTranscript(w http.ResponseWriter, r *http.Request) error 
 		if session.State != captionEnded {
 			return &apiError{409, "captions_active", "Turn off captions before you delete the transcript.", nil}
 		}
+		// A hold on recordings covers the call's transcript as well, as in
+		// retention.
+		if e := refuseHeldDelete(tx, session.CompanyID, session.ConversationID, session.ID, "transcript", "transcripts", "recordings"); e != nil {
+			return e
+		}
 		if e := closeTranscript(tx, &session, captionDeleted, "host_deleted", a.UserID, time.Now().UTC()); e != nil {
 			return e
 		}
