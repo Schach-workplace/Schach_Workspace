@@ -1656,6 +1656,8 @@ small,
   width: 100%;
   text-align: left;
   min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .task-check {
   width: 12px;
@@ -1681,7 +1683,6 @@ small,
   color: #586475;
   font-weight: 500;
   line-height: 1.45;
-  max-width: 370px;
 }
 .task-open:hover strong {
   color: #d68850;
@@ -2201,6 +2202,7 @@ small,
 .task-table .task-name-cell {
   min-width: 210px;
   width: 43%;
+  white-space: normal;
 }
 .task-table td {
   color: #8895a6;
