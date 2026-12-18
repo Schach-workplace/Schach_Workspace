@@ -26,6 +26,12 @@
   flex-direction: column;
   min-height: 0;
 }
+@media (min-width: 701px) {
+  .calendar-page .calendar-grid:not(.calendar-week) .calendar-day {
+    height: auto;
+    min-height: 116px;
+  }
+}
 .calendar-page .calendar-day.is-today:not(.selected) {
   background: #fffcf9;
 }

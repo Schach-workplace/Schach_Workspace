@@ -112,3 +112,31 @@ it('does not read meetings in demo mode', async () => {
   expect(s.urls.some((u) => u.includes('/meetings'))).toBe(false);
   expect(screen.queryByRole('button', { name: 'Schedule meeting' })).toBeNull();
 });
+
+it('previews four meetings and opens the complete day agenda from the overflow', async () => {
+  const fetchCalendar = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    const response = await fetchCalendar(url, options);
+    if (!new URL(String(url), 'http://localhost').pathname.endsWith('/meetings')) return response;
+    const calendar = await response.json();
+    const [meeting] = calendar.occurrences;
+    return Response.json({
+      ...calendar,
+      occurrences: Array.from({ length: 6 }, (_, index) => ({
+        ...meeting,
+        id: `occ-${index + 1}`,
+        meetingId: `meet-${index + 1}`,
+        title: `Meeting ${index + 1}`,
+      })),
+    });
+  });
+  mount();
+  const more = await screen.findByRole('button', { name: '+2 more meetings' });
+  const day = within(more.closest('.calendar-day') as HTMLElement);
+  expect(day.getByRole('button', { name: /Sunday.*6 meetings/ })).toBeTruthy();
+  expect(day.getAllByRole('button', { name: /15:30 Meeting/ })).toHaveLength(4);
+  fireEvent.click(more);
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Sunday.*11 October/ }));
+  const agenda = await screen.findByRole('list', { name: 'Meetings' });
+  expect(within(agenda).getAllByRole('heading', { name: /^Meeting \d$/ })).toHaveLength(6);
+});

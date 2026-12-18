@@ -119,7 +119,9 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
   const taskDate = (task: CalendarTask) =>
     demo ? calendarTaskDate(task, calendarZone) : task.dueDate;
   const selectedTasks = tasks.filter((t) => taskDate(t) === selected);
+  const selectedMeetings = meetingDays.get(selected) ?? [];
   const visibleTaskCount = view === 'week' ? 8 : 2;
+  const visibleMeetingCount = view === 'week' ? 8 : 4;
   function showAgenda(day: string) {
     flushSync(() => setSelected(day));
     agendaHeading.current?.focus({ preventScroll: true });
@@ -268,6 +270,15 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
         <div className="calendar-days">
           {days.map((day) => {
             const work = tasks.filter((t) => taskDate(t) === day);
+            const appointments = meetingDays.get(day) ?? [];
+            const moreMeetings = Math.max(0, appointments.length - visibleMeetingCount);
+            const moreTasks = Math.max(0, work.length - visibleTaskCount);
+            const itemCount = appointments.length + work.length;
+            const dayLabel = [
+              dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' }),
+              complete ? `${work.length} tasks` : 'checking current calendar',
+              appointments.length > 0 && `${appointments.length} ${appointments.length === 1 ? 'meeting' : 'meetings'}`,
+            ].filter(Boolean).join(', ');
             return (
               <div
                 className={cx(
@@ -280,15 +291,15 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
               >
                 <Button
                   className="calendar-day-number"
-                  aria-label={`${dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' })}, ${complete ? work.length + ' tasks' : 'checking current calendar'}`}
+                  aria-label={dayLabel}
                   aria-controls="calendar-day-agenda"
                   onClick={() => showAgenda(day)}
                 >
                   {Number(day.slice(-2))}
-                  {work.length > 0 && <span className="mobile-task-count">{work.length}</span>}
+                  {itemCount > 0 && <span className="mobile-task-count" aria-hidden="true">{itemCount}</span>}
                 </Button>
                 <div className="calendar-day-tasks">
-                  {(meetingDays.get(day) ?? []).slice(0, visibleTaskCount).map((o) => (
+                  {appointments.slice(0, visibleMeetingCount).map((o) => (
                     <Button
                       className={cx('calendar-task', 'calendar-meeting', o.state === 'cancelled' && 'cancelled')}
                       key={o.id}
@@ -315,13 +326,13 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
                       {t.title}
                     </Button>
                   ))}
-                  {work.length > visibleTaskCount && (
+                  {moreTasks + moreMeetings > 0 && (
                     <Button
                       className="calendar-more"
                       aria-controls="calendar-day-agenda"
                       onClick={() => showAgenda(day)}
                     >
-                      +{work.length - visibleTaskCount} more
+                      +{moreTasks + moreMeetings} more{!moreTasks && ` ${moreMeetings === 1 ? 'meeting' : 'meetings'}`}
                     </Button>
                   )}
                 </div>
@@ -336,6 +347,8 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
             {dateLabel(selected, { weekday: 'long', day: 'numeric', month: 'long' })}
           </h2>
           <p>
+            {selectedMeetings.length > 0 &&
+              `${selectedMeetings.length} ${selectedMeetings.length === 1 ? 'meeting' : 'meetings'} · `}
             {complete
               ? `${selectedTasks.length} deadlines on this day`
               : 'Current day count unavailable while the complete range is checked.'}
@@ -355,7 +368,7 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
             <MeetingAgenda
               company={companyId ?? ''}
               zone={meetingZone}
-              occurrences={meetingDays.get(selected) ?? []}
+              occurrences={selectedMeetings}
               names={(id) => personName(data, id)}
               onChanged={() => void meetings.reload()}
               userId={userId}
