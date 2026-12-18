@@ -181,7 +181,7 @@ type seriesEdit struct {
 // answers are copied, also when the time of day or zone changes. Exceptions on
 // dates the new rule generates nothing on are dropped and audited. Series answers
 // start again at needs_action (the time or rule changed, as in iTIP).
-func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, history []ConnectMeetingOccurrence, edit seriesEdit, now time.Time) (ConnectMeeting, error) {
+func (s *Server) splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, history []ConnectMeetingOccurrence, edit seriesEdit, now time.Time) (ConnectMeeting, error) {
 	var next ConnectMeeting
 	if current.Kind != "recurring" {
 		return next, meetingStartedError()
@@ -375,7 +375,7 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 		"localStart": next.LocalStart, "rrule": next.RRule, "invitees": len(rows) - 1, "previousSeriesId": current.ID}); e != nil {
 		return next, e
 	}
-	return next, deliverMeetingInvitations(tx, a, next.ID, attendees)
+	return next, s.deliverMeetingInvitations(tx, a, next.ID, attendees)
 }
 
 // seriesException is a future occurrence of a series that differs from what

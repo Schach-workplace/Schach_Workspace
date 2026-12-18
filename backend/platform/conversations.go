@@ -155,29 +155,33 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 				c.CategoryID = strPtr(input.CategoryID)
 			}
 		}
-		if e := tx.Create(&c).Error; e != nil {
-			return e
-		}
 		id = c.ID
-		for _, uid := range ids {
-			role := "member"
-			if uid == a.UserID {
-				role = "owner"
-			}
-			cm := ConversationMember{CompanyID: c.CompanyID, ConversationID: c.ID, UserID: uid, Role: role, Active: true, HistoryFromSequence: 1, Epoch: 1}
-			if e := tx.Create(&cm).Error; e != nil {
-				return e
-			}
-			if e := tx.Create(&ConversationInterval{ID: newID("join"), CompanyID: c.CompanyID, ConversationID: c.ID, UserID: uid, FromSequence: 1, JoinedAt: nowString()}).Error; e != nil {
-				return e
-			}
-		}
-		return nil
+		return insertConversation(tx, c, ids)
 	})
 	if e != nil {
 		return e
 	}
 	return ok(w, id)
+}
+
+func insertConversation(tx *gorm.DB, c Conversation, ids []string) error {
+	if e := tx.Create(&c).Error; e != nil {
+		return e
+	}
+	for _, uid := range ids {
+		role := "member"
+		if uid == c.CreatedBy {
+			role = "owner"
+		}
+		cm := ConversationMember{CompanyID: c.CompanyID, ConversationID: c.ID, UserID: uid, Role: role, Active: true, HistoryFromSequence: 1, Epoch: 1}
+		if e := tx.Create(&cm).Error; e != nil {
+			return e
+		}
+		if e := tx.Create(&ConversationInterval{ID: newID("join"), CompanyID: c.CompanyID, ConversationID: c.ID, UserID: uid, FromSequence: 1, JoinedAt: nowString()}).Error; e != nil {
+			return e
+		}
+	}
+	return nil
 }
 
 type conversationListCursor struct{ Company, User, CreatedAt, ID string }

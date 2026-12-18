@@ -365,6 +365,7 @@ func validFutureStart(local string, zone *time.Location, now time.Time) (time.Ti
 }
 
 func (s *Server) meetingRoutes() {
+	s.route("GET /api/companies/{cid}/conversations/{id}/messages/{mid}/meeting-invitation", s.messageMeetingInvitation)
 	s.route("GET /api/companies/{cid}/meetings", s.listMeetings)
 	s.route("POST /api/companies/{cid}/meetings", s.createMeeting)
 	s.route("GET /api/companies/{cid}/meetings/{mid}", s.getMeeting)

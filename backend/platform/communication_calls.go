@@ -617,12 +617,16 @@ func (s *Server) listCalls(w http.ResponseWriter, r *http.Request) error {
 		CommunicationCall
 		Answered bool `json:"answered"`
 		Declined bool `json:"declined"`
+		Meeting  bool `json:"meeting,omitempty"`
 	}
 	rows := []historyEntry{}
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		query := tx.Table("communication_calls AS c").Select(`c.*,
 			EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=c.id AND g.user_id<>c.created_by AND g.joined_at IS NOT NULL) AS answered,
-			EXISTS (SELECT 1 FROM communication_call_declines d WHERE d.call_id=c.id AND (d.user_id=? OR ?='dm')) AS declined`, a.UserID, a.Conversation.Kind).
+			EXISTS (SELECT 1 FROM communication_call_declines d WHERE d.call_id=c.id AND (d.user_id=? OR ?='dm')) AS declined,
+			(EXISTS (SELECT 1 FROM connect_meeting_lobbies l WHERE l.company_id=c.company_id AND l.call_id=c.id AND l.call_id<>'')
+			OR (c.retry_key LIKE 'meeting:%' AND NOT EXISTS (SELECT 1 FROM communication_events e
+				WHERE e.company_id=c.company_id AND e.call_id=c.id AND e.call_id<>'' AND e.kind='call_started'))) AS meeting`, a.UserID, a.Conversation.Kind).
 			Where("c.company_id=? AND c.conversation_id=?", a.CompanyID, a.Conversation.ID)
 		if !a.Conversation.fullPublic() {
 			// T020: a from_join channel shows calls from the join on, like

@@ -66,6 +66,7 @@ interface Call extends CallSummary {
   endedAt?: string;
   answered?: boolean;
   declined?: boolean;
+  meeting?: boolean;
   /** T044: the call's pending or running recording (absent from older servers). */
   recording?: unknown;
 }
@@ -284,6 +285,7 @@ export default function Calls({
   const [connection, setConnection] = useState<PlacedConnection | null>(null);
   const [endedId, setEndedId] = useState('');
   const [available, setAvailable] = useState<Call[]>([]);
+  const regularCalls = available.filter((call) => !call.meeting);
   useLayoutEffect(() => {
     if (!connection || !available.some((call) => call.id === connection.call.id && call.state !== 'active')) return;
     // History can see the terminal state before the media room does.
@@ -597,7 +599,7 @@ export default function Calls({
         onJoin={joinSession}
       />
       <div className="connect-call-actions">
-        {available
+        {regularCalls
           .filter((call) => call.state === 'active' && !isSessionCall(call))
           .map((call) => (
             <Button
@@ -643,7 +645,7 @@ export default function Calls({
             controls,
             details,
             notices,
-            history: available.flatMap((call) =>
+            history: regularCalls.flatMap((call) =>
               call.createdAt && Number.isFinite(Date.parse(call.createdAt))
                 ? [{ id: call.id, createdAt: call.createdAt, card: callCard(call) }]
                 : [],
@@ -654,9 +656,9 @@ export default function Calls({
               {notices}
               {controls}
               {details}
-              {available.length > 0 && (
+              {regularCalls.length > 0 && (
                 <ul className="connect-call-history" aria-label="Recent calls">
-                  {available.slice(0, 10).map((call) => (
+                  {regularCalls.slice(0, 10).map((call) => (
                     <li key={call.id}>{callCard(call)}</li>
                   ))}
                 </ul>

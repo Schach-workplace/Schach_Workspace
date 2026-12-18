@@ -64,6 +64,7 @@ vi.mock('./realtime', () => ({
     release: () => {},
     connection: {
       status: 'open',
+      onHint: () => () => {},
       onStatus: () => () => {},
       watchPresence: fixture.watchPresence,
       typing: { onChange: () => () => {}, typists: () => [] },
@@ -167,7 +168,8 @@ it('interleaves authorized call records with messages and refreshes them in plac
   const first = message('first', 1, '2026-12-15T10:00:00Z', 'Ready to talk?');
   const second = message('second', 2, '2026-12-15T10:10:00Z', 'Thanks for calling');
   const earlier = { ...call, id: 'earlier', createdAt: '2026-12-14T10:00:00Z' };
-  let history = [{ ...call, state: 'active' }, earlier];
+  const meetingCall = { ...call, id: 'scheduled-meeting', kind: 'video', meeting: true };
+  let history = [{ ...call, state: 'active' }, earlier, meetingCall];
   fixture.chat.messages = [first, second];
   fixture.chat.hasMore = true;
   fixture.chat.command.mockImplementation(async (path: string) =>
@@ -198,13 +200,14 @@ it('interleaves authorized call records with messages and refreshes them in plac
     connectedAt: '2026-12-15T10:05:30Z',
     endedAt: '2026-12-15T10:07:00Z',
   };
-  history = [completedCall, earlier];
+  history = [completedCall, earlier, meetingCall];
   fixture.chat.callRevision++;
   rerender(<Connect />);
   const completed = await calls.findByText('Video call · Completed');
   expect(completed.closest('article')?.textContent).toContain('Outgoing');
   expect(completed.closest('article')?.textContent).toContain('1m 30s');
   expect(calls.queryByText('Voice call · In progress')).toBeNull();
+  expect(calls.queryByText('Video call · Missed')).toBeNull();
 
   fixture.chat.hasMore = false;
   rerender(<Connect />);

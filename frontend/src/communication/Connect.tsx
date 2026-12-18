@@ -172,6 +172,7 @@ import '../styles/connect-dialogs.css';
 import { callMovedSource } from './callMoved';
 import Calls from './Calls';
 import { conversationTimeline } from './conversationTimeline';
+import { MeetingInvitationCard, meetingInvitationFormat } from './MeetingInvitationCard';
 import HuddleCard from './Huddle';
 type Panel =
   | 'search'
@@ -222,6 +223,13 @@ export default function Connect({
   }, [workspace.companyId, workspace.mode, chat]);
   const userId = workspace.session?.user.id ?? '';
   const notifications = useNotificationCenter(workspace.companyId, userId, workspace.mode === 'api');
+  const latestInvitation = notifications.center?.items.find((item) => item.reason === 'meeting_invitation')?.eventId;
+  const refreshInvitationChats = useEffectEvent(() => {
+    void chat.refreshList().catch(() => {});
+  });
+  useEffect(() => {
+    if (latestInvitation) refreshInvitationChats();
+  }, [latestInvitation]);
   const [notificationNotice, setNotificationNotice] = useState('');
   // T036: an opened meeting reminder shows its occurrence with Join.
   const [meetingTarget, setMeetingTarget] = useState<{ meetingId: string; occurrenceId: string } | null>(null);
@@ -1706,7 +1714,10 @@ function ConnectView({
                                     </p>
                                   )}
                                   <div className="connect-message-bubble">
-                                    {messageText(m) &&
+                                    {!m.removed && m.format === meetingInvitationFormat ? (
+                                      <MeetingInvitationCard company={workspace.companyId} userId={data.me.id}
+                                        conversationId={m.conversationId} messageId={m.id} />
+                                    ) : messageText(m) &&
                                       (m.removed ? (
                                         <p className="connect-message-body">{messageText(m)}</p>
                                       ) : (
@@ -2491,8 +2502,7 @@ function ConnectView({
                       [
                         'Your message',
                         [
-                          // T050: a workflow's words cannot be rewritten, only removed.
-                          ...(actionSource.automation
+                          ...(actionSource.automation || actionSource.format === meetingInvitationFormat
                             ? []
                             : [['Edit', disabled, () => setEdit(actionSource), Pencil]]),
                           ['Remove', !canRemoveOwn, () => setRemove(actionSource), Trash2],

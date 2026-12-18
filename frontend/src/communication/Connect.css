@@ -614,6 +614,33 @@
 #root .main-content-connect .connect-message-bubble .connect-rich p {
   color: var(--chat-ink);
 }
+.connect-meeting-invitation {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0;
+}
+.connect-meeting-invitation-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.connect-meeting-invitation strong {
+  overflow-wrap: anywhere;
+}
+.connect-meeting-invitation time,
+.connect-meeting-invitation > span {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.connect-meeting-invitation .button {
+  min-height: 44px;
+  margin-top: 2px;
+}
 .connect-message-stamp {
   display: flex;
   justify-content: flex-end;

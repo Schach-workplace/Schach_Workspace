@@ -163,7 +163,7 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 		if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+m.ID, "connect_meeting_created", nil, map[string]any{"conversationId": m.ConversationID, "kind": m.Kind, "timeZone": m.TimeZone, "localStart": m.LocalStart, "rrule": m.RRule, "invitees": len(invitees), "callId": callID}); e != nil {
 			return e
 		}
-		if e := deliverMeetingInvitations(tx, a, m.ID, invitees); e != nil {
+		if e := s.deliverMeetingInvitations(tx, a, m.ID, invitees); e != nil {
 			return e
 		}
 		if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
@@ -295,7 +295,7 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 				if input.InviteeIDs != nil {
 					edit.invitees = &invitees
 				}
-				split, e := splitSeries(tx, a, current, history, edit, now)
+				split, e := s.splitSeries(tx, a, current, history, edit, now)
 				if e != nil {
 					return e
 				}
@@ -338,7 +338,7 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		if input.InviteeIDs != nil {
-			if e := replaceInvitees(tx, a, next, invitees, now); e != nil {
+			if e := s.replaceInvitees(tx, a, next, invitees, now); e != nil {
 				return e
 			}
 		}
@@ -432,7 +432,7 @@ func (s *Server) inviteMeeting(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Model(&ConnectMeeting{}).Where("id=? AND version=?", current.ID, input.ExpectedVersion).Updates(map[string]any{"version": current.Version, "sequence": current.Sequence, "updated_at": current.UpdatedAt}).Error; e != nil {
 			return e
 		}
-		if e := replaceInvitees(tx, a, current, all, now); e != nil {
+		if e := s.replaceInvitees(tx, a, current, all, now); e != nil {
 			return e
 		}
 		if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_invited", map[string]any{"version": input.ExpectedVersion, "invitees": len(existing)},
@@ -453,7 +453,7 @@ func (s *Server) inviteMeeting(w http.ResponseWriter, r *http.Request) error {
 
 // replaceInvitees makes ids the attendees of m (the organizer stays). Removed
 // invitees lose their per-occurrence answers; new ones need to answer.
-func replaceInvitees(tx *gorm.DB, a *conversationScope, m ConnectMeeting, ids []string, now time.Time) error {
+func (s *Server) replaceInvitees(tx *gorm.DB, a *conversationScope, m ConnectMeeting, ids []string, now time.Time) error {
 	keep := append([]string{m.OrganizerID}, ids...)
 	if e := tx.Where("company_id=? AND meeting_id=? AND user_id NOT IN ?", a.CompanyID, m.ID, keep).Delete(&ConnectMeetingInvitee{}).Error; e != nil {
 		return e
@@ -479,7 +479,7 @@ func replaceInvitees(tx *gorm.DB, a *conversationScope, m ConnectMeeting, ids []
 		}
 		added = append(added, id)
 	}
-	return deliverMeetingInvitations(tx, a, m.ID, added)
+	return s.deliverMeetingInvitations(tx, a, m.ID, added)
 }
 
 type occurrencePatchInput struct {

@@ -416,6 +416,9 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 		if !input.Removed && m.ForwardConversationID != "" {
 			return invalid("A forwarded message cannot be edited. Remove it and forward again.")
 		}
+		if !input.Removed && m.Format == meetingInvitationMessage {
+			return invalid("Edit the meeting to change its invitation.")
+		}
 		// T050: an automated message keeps the workflow's words, so nobody
 		// can put their own under its name.
 		if !input.Removed {
