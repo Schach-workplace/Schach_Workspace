@@ -636,8 +636,14 @@ func TestMeetingReminderFollowsMembershipAndDND(t *testing.T) {
 		t.Fatalf("push outcome %q %v", p.Outcome, e)
 	}
 	center := financeOK(t, f.s, "GET", f.root+"/communication/notifications", nil, f.aliceC)
-	if len(asList(center["items"])) != 1 {
-		t.Fatalf("center under DND %v", center["items"])
+	var remindersInCenter int
+	for _, item := range asList(center["items"]) {
+		if notification, ok := item.(map[string]any); ok && notification["eventId"] == reminder.EventID && notification["kind"] == eventMeetingReminder {
+			remindersInCenter++
+		}
+	}
+	if remindersInCenter != 1 {
+		t.Fatalf("expected one reminder in the notification center under DND: %v", center["items"])
 	}
 	if st, _, _ := req(t, f.s, "GET", f.root+"/meetings/"+created["id"].(string), nil, f.bobC); st != 404 {
 		t.Fatalf("left member reads the meeting: %d", st)

@@ -311,6 +311,11 @@ func TestAccessEpochWriteSitesAreReviewed(t *testing.T) {
 			if strings.Contains(code, "AccessEpoch = before.AccessEpoch") {
 				continue
 			}
+			// Scheduled messages store the epoch they were granted in their own
+			// table. Writing that snapshot does not change memberships.access_epoch.
+			if strings.Contains(code, "Model(&ConnectScheduledMessage{})") {
+				code = strings.Replace(code, `"access_epoch",`, "", 1)
+			}
 			found[name] += len(write.FindAllString(code, -1))
 		}
 	}
