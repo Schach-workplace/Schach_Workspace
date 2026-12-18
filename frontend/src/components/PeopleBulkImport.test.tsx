@@ -137,8 +137,16 @@ it('shows invited employees alongside members and in their department', async ()
     title: 'Engineer',
     capacityHours: 40,
   };
+  const unassigned = {
+    ...invitation,
+    id: 'inv_without_department',
+    email: 'unassigned@example.invalid',
+    employeeName: 'Unassigned Employee',
+    employeeId: 'SCH-002',
+    departmentId: '',
+  };
   const fetchInvitations = vi.fn(
-    async () => new Response(JSON.stringify({ invitations: [invitation] })),
+    async () => new Response(JSON.stringify({ invitations: [invitation, unassigned] })),
   );
   vi.stubGlobal('fetch', fetchInvitations);
   render(view());
@@ -161,6 +169,29 @@ it('shows invited employees alongside members and in their department', async ()
   expect(within(card).getByText('Invited Employee')).toBeTruthy();
   fireEvent.click(within(card).getByRole('button', { name: /People/ }));
   expect(screen.getByText('Invited Employee')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Reporting lines' }));
+  const reportingCard = screen.getByRole('heading', { name: department.name }).closest('section')!;
+  const invitedRow = within(reportingCard).getByRole('button', {
+    name: 'Manage invitation for Invited Employee',
+  });
+  expect(within(invitedRow).getByText('Employee ID: SCH-001')).toBeTruthy();
+  expect(within(invitedRow).getByText('Engineer · Invited')).toBeTruthy();
+  expect(within(invitedRow).getByText('Reporting manager not assigned')).toBeTruthy();
+  const activeRow = within(reportingCard).getByText('Meera Iyer').closest('button')!;
+  expect(within(activeRow).getByText('Reports to Arjun Shah')).toBeTruthy();
+  const noDepartmentCard = screen
+    .getByRole('heading', { name: 'No department' })
+    .closest('section')!;
+  expect(within(noDepartmentCard).getByText('Unassigned Employee')).toBeTruthy();
+  expect(
+    within(noDepartmentCard).getByText(inactiveMember.name, { selector: 'strong' }),
+  ).toBeTruthy();
+  expect(within(noDepartmentCard).getByText(/Inactive/)).toBeTruthy();
+  expect(
+    screen.getByText(
+      `${sample.workspaces[0].departments.length} departments · ${sample.workspaces[0].people.length + 2} people`,
+    ),
+  ).toBeTruthy();
 });
 
 it('confirms an ID-only repair of existing invitations', async () => {
