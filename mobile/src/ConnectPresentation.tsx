@@ -250,6 +250,8 @@ export const connectStyle = {
   ownMessage: { alignSelf: "flex-end" } as ViewStyle,
   messageContent: { flexShrink: 1, minWidth: 0, gap: space.xs } as ViewStyle,
   ownRow: { justifyContent: "flex-end" } as ViewStyle,
+  messageReceipt: { alignSelf: "flex-end", flexDirection: "row", alignItems: "center", gap: space.xs } as ViewStyle,
+  receiptIcon: { width: 20, height: 20, flexShrink: 0 } as const,
   messageRow: {
     flexDirection: "row",
     alignItems: "baseline",

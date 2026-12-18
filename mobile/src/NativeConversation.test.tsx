@@ -17,6 +17,9 @@ import {
 } from "./conversationDrafts";
 import NativeConversation from "./NativeConversation";
 import { client, NativeApiError } from "./client";
+import checkIcon from "../assets/tabs/check.png";
+import checkCheckIcon from "../assets/tabs/check-check.png";
+import { colors } from "./mobileTheme";
 vi.mock("./KeyboardFrame", () => ({
   default: ({ children }: any) => createElement("div", {}, children),
 }));
@@ -56,7 +59,8 @@ const state = vi.hoisted(() => ({
   metadataReads: 0,
   receiptCalls: [] as { path: string; method: string; body?: unknown }[],
   receiptView: { available: true, members: [] } as unknown,
-  share_receipts: true,
+  receiptGate: null as Promise<void> | null,
+  postingBlocked: false,
   announcement: false,
   externalShared: false,
   anchors: {} as Record<string, unknown>,
@@ -70,12 +74,9 @@ vi.mock("./client", () => ({
     requestThread: vi.fn((path: string) => state.thread(path)),
     requestReceipt: vi.fn(async (path: string, method = "GET", body?: unknown) => {
       state.receiptCalls.push({ path, method, body });
-      if (path.endsWith("/receipts/preference")) {
-        if (method === "PATCH") state.share_receipts = (body as any).shareReceipts;
-        return { shareReceipts: state.share_receipts };
-      }
       if (path.endsWith("/connect/v2/receipts"))
         return { conversationId: "chat", applied: (body as any).applied, read: 0 };
+      if (state.receiptGate) await state.receiptGate;
       return state.receiptView;
     }),
     request: vi.fn(async (_path: string, method = "GET", body?: unknown) => {
@@ -128,6 +129,7 @@ vi.mock("./client", () => ({
           kind: state.kind,
           public: false,
           archived: false,
+          postingBlocked: state.postingBlocked,
           version: 1,
           forwarding: state.exportAllowed ? "selected" : "deny",
           ...(state.externalShared ? { externalShared: true } : {}),
@@ -280,16 +282,23 @@ vi.mock("react-native", () => ({
   View: ({
     children,
     style,
+    accessibilityLabel,
+    accessibilityRole,
   }: {
     children: ReactNode;
     style?: { alignSelf?: string } | { alignSelf?: string }[];
+    accessibilityLabel?: string;
+    accessibilityRole?: string;
   }) => {
     const geometry = Array.isArray(style) ? Object.assign({}, ...style) : style;
-    return createElement("div", { "data-align-self": geometry?.alignSelf }, children);
+    return createElement("div", { "data-align-self": geometry?.alignSelf, "aria-label": accessibilityLabel, role: accessibilityRole === "image" ? "img" : accessibilityRole }, children);
   },
   Text: ({ children }: { children: ReactNode }) =>
     createElement("span", {}, children),
-  Image: () => null,
+  Image: ({ testID, source, style }: { testID?: string; source: string; style?: { tintColor?: string }[] }) =>
+    testID === "message-receipt-icon"
+      ? createElement("img", { src: source, "data-testid": testID, "data-tint": Object.assign({}, ...(style ?? [])).tintColor })
+      : null,
   Pressable: ({
     children,
     onPress,
@@ -359,7 +368,8 @@ beforeEach(() => {
   state.metadataReads = 0;
   state.receiptCalls = [];
   state.receiptView = { available: true, members: [] };
-  state.share_receipts = true;
+  state.receiptGate = null;
+  state.postingBlocked = false;
   state.rows = [];
   state.olderRows = [];
   state.anchors = {};
@@ -1321,6 +1331,7 @@ const ownRow = (id: string, sequence: number, senderId = "person") => ({
 const receiptPosts = () =>
   state.receiptCalls.filter((c) => c.method === "POST" && c.path === "/companies/company/connect/v2/receipts");
 const seenByReads = () => state.receiptCalls.filter((c) => c.path === "/companies/company/conversations/chat/receipts");
+const receiptIcon = (label: string) => container.querySelector(`[role="img"][aria-label="${label}"] [data-testid="message-receipt-icon"]`);
 
 it("reports applied messages as delivered for this device without marking them read (T017.01/.02)", async () => {
   state.w = { ...state.w, device: "phone-1" };
@@ -1362,7 +1373,7 @@ it("refetches the room when another device of this user reads, and seen-by when 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(10);
   });
-  expect(container.textContent).toContain("Delivered");
+  expect(receiptIcon("Delivered")).not.toBeNull();
   const emit = (sync: unknown) => act(async () => {
     for (const listener of lease.syncs) listener(sync);
     await vi.advanceTimersByTimeAsync(10);
@@ -1380,10 +1391,70 @@ it("refetches the room when another device of this user reads, and seen-by when 
   const before = seenByReads().length;
   await emit({ readRevision: 2, receiptRevision: 2 });
   expect(seenByReads()).toHaveLength(before + 1);
-  expect(container.textContent).toContain("Seen");
-  expect(container.textContent).not.toContain("Delivered");
+  expect(receiptIcon("Seen")).not.toBeNull();
+  expect(receiptIcon("Delivered")).toBeNull();
   await act(async () => root.render(createElement("div")));
   expect(lease.syncs.size).toBe(0);
+});
+
+it("shows per-message sent, delivered and seen ticks on eligible own messages", async () => {
+  state.kind = "dm";
+  state.rows = [ownRow("seen", 1), ownRow("delivered", 2), ownRow("sent", 3), ownRow("peer", 4, "other"), { ...ownRow("removed", 5), removed: true }];
+  state.receiptView = { available: true, members: [{ userId: "peer", read: 1, delivered: 2 }] };
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(container.querySelectorAll('[data-testid="message-receipt-icon"]')).toHaveLength(3);
+  expect(receiptIcon("Sent")?.getAttribute("src")).toBe(checkIcon);
+  expect(receiptIcon("Sent")?.getAttribute("data-tint")).toBe(colors.secondary);
+  expect(receiptIcon("Delivered")?.getAttribute("src")).toBe(checkCheckIcon);
+  expect(receiptIcon("Delivered")?.getAttribute("data-tint")).toBe(colors.secondary);
+  expect(receiptIcon("Seen")?.getAttribute("src")).toBe(checkCheckIcon);
+  expect(receiptIcon("Seen")?.getAttribute("data-tint")).toBe(colors.receiptSeen);
+});
+
+it("hides stale receipt ticks on a blocked conversation before any receipt refresh", async () => {
+  state.kind = "dm";
+  state.rows = [ownRow("mine", 1)];
+  state.receiptView = { available: true, members: [{ userId: "peer", read: 1, delivered: 1 }] };
+  const lease = fakeLease("open");
+  (lease.connection as any).sync = { readRevision: 1, receiptRevision: 1 };
+  realtime.lease = lease;
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(receiptIcon("Seen")).not.toBeNull();
+  state.postingBlocked = true;
+  const before = seenByReads().length;
+  await act(async () => {
+    for (const listener of lease.syncs) listener({ readRevision: 2, receiptRevision: 1 });
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(seenByReads()).toHaveLength(before);
+  expect(container.querySelector('[data-testid="message-receipt-icon"]')).toBeNull();
+});
+
+it("fences receipt ticks by the current viewer and privacy epoch", async () => {
+  state.kind = "dm";
+  state.rows = [ownRow("mine", 1)];
+  state.receiptView = { available: true, members: [{ userId: "peer", read: 1, delivered: 1 }] };
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(receiptIcon("Seen")).not.toBeNull();
+  let resolveReceipt!: () => void;
+  state.receiptGate = new Promise<void>((resolve) => { resolveReceipt = resolve; });
+  state.w = { ...state.w, policyEpoch: 2 };
+  await act(async () => root.render(<NativeConversation />));
+  expect(container.querySelector('[data-testid="message-receipt-icon"]')).toBeNull();
+  await act(async () => {
+    resolveReceipt();
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(receiptIcon("Seen")).not.toBeNull();
 });
 
 it("never asks for seen-by in channels or public rooms (T017.03)", async () => {
@@ -1394,8 +1465,7 @@ it("never asks for seen-by in channels or public rooms (T017.03)", async () => {
     await vi.advanceTimersByTimeAsync(10);
   });
   expect(seenByReads()).toEqual([]);
-  expect(container.textContent).not.toContain("Delivered");
-  expect(container.textContent).not.toContain("Seen");
+  expect(container.querySelector('[data-testid="message-receipt-icon"]')).toBeNull();
 });
 
 it("shows an announcement channel read-only when the server denies posting (T019.03)", async () => {
@@ -1438,8 +1508,7 @@ it("shows nothing when the server says receipts are unavailable (opt-out or bloc
     await vi.advanceTimersByTimeAsync(10);
   });
   expect(seenByReads()).toHaveLength(1);
-  expect(container.textContent).not.toContain("Delivered");
-  expect(container.textContent).not.toContain("Sent");
+  expect(container.querySelector('[data-testid="message-receipt-icon"]')).toBeNull();
 });
 
 it("opens files and boards from the conversation menu and a board link (T048)", async () => {
@@ -1459,7 +1528,7 @@ it("opens files and boards from the conversation menu and a board link (T048)", 
   expect(container.querySelector('[data-knowledge="chat:brd_1"]')).not.toBeNull();
 });
 
-it("lets the user stop sharing read receipts from conversation details (T017.03)", async () => {
+it("shows fixed receipt and last-seen policies in direct conversation details", async () => {
   state.kind = "dm";
   await act(async () => root.render(<NativeConversation />));
   await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Conversation menu"]')!.click());
@@ -1468,16 +1537,13 @@ it("lets the user stop sharing read receipts from conversation details (T017.03)
   await act(async () => {
     await vi.advanceTimersByTimeAsync(10);
   });
-  const toggle = [...container.querySelectorAll("button")].find((b) => b.textContent === "Stop sharing read receipts");
-  expect(toggle).toBeDefined();
-  await act(async () => toggle!.click());
-  expect(state.receiptCalls.at(-1)).toMatchObject({
-    path: "/companies/company/connect/v2/receipts/preference",
-    method: "PATCH",
-    body: { shareReceipts: false },
-  });
-  expect(container.textContent).toContain("you do not see their read receipts");
-  expect([...container.querySelectorAll("button")].some((b) => b.textContent === "Share read receipts")).toBe(true);
+  expect(container.textContent).toContain("Read receipts");
+  expect(container.textContent).toContain("Last seen");
+  expect(container.textContent).toContain("Always on. People in direct messages and groups of up to 8");
+  expect(container.textContent).toContain("Always on. While you are offline");
+  expect([...container.querySelectorAll("button")].some((b) => /sharing read receipts|share read receipts|sharing last seen|share last seen/i.test(b.textContent ?? ""))).toBe(false);
+  expect(state.receiptCalls.some((c) => c.path.endsWith("/receipts/preference"))).toBe(false);
+  expect(vi.mocked(client.request).mock.calls.some(([path]) => path.endsWith("/presence/preference"))).toBe(false);
 });
 
 it("reloads on the first read frame when the socket has no baseline yet (T017.04)", async () => {

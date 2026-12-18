@@ -26,7 +26,10 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Platform, FlatList } from "react-native";
-import { Pressable, Text, Box } from "./GluestackUI";
+import { Pressable, Text, Box, Image } from "./GluestackUI";
+import { colors } from "./mobileTheme";
+import checkIcon from "../assets/tabs/check.png";
+import checkCheckIcon from "../assets/tabs/check-check.png";
 import { router, useLocalSearchParams } from "expo-router";
 import { client } from "./client";
 import { acquireRealtime, type RealtimeLease } from "./realtime";
@@ -221,6 +224,7 @@ function ConversationContent() {
   const receiptDevice = useRef("");
   receiptDevice.current = w.device ?? "";
   const userId = w.session?.user.id ?? "";
+  const mine = members.find((m) => m.userId === userId);
   useEffect(() => {
     if (!w.company || !userId) return;
     const company = w.company;
@@ -241,9 +245,9 @@ function ConversationContent() {
       if (receiptReporter.current === reporter) receiptReporter.current = null;
     };
   }, [w.company, userId]);
-  // T017.03/.04: seen-by for the latest own message, refreshed when the
+  // T017.03/.04: receipt watermarks for own messages, refreshed when the
   // gateway says receipts this user may see changed.
-  const [receipts, setReceipts] = useState<{ root: string; view: ReceiptsView } | null>(null);
+  const [receipts, setReceipts] = useState<{ scope: string; view: ReceiptsView } | null>(null);
   const [receiptSync, setReceiptSync] = useState(0);
   const lastOwnSequence = messages.reduce(
     (n, m) => (m.senderId === userId && !m.removed ? Math.max(n, m.sequence) : n),
@@ -253,13 +257,15 @@ function ConversationContent() {
     conversation,
     members.filter((m) => m.active !== false).length,
   );
+  const receiptsAllowed = seenByRoom && !!userId && !!conversation && conversation.id === w.selected && !conversation.postingBlocked;
+  const receiptScope = `${callHistoryKey}:${conversation?.version}:${mine?.epoch}:${mine?.role}:${mine?.historyFromSequence}`;
   useEffect(() => {
-    if (!seenByRoom || !lastOwnSequence || !w.foreground) return;
+    if (!receiptsAllowed || !lastOwnSequence || !w.foreground) return;
     let current = true;
     client
       .requestReceipt<unknown>(root + "/receipts")
       .then((raw) => {
-        if (current) setReceipts({ root, view: parseReceipts(raw) });
+        if (current) setReceipts({ scope: receiptScope, view: parseReceipts(raw) });
       })
       .catch(() => {
         // Receipts are optional (older servers have no endpoint): none shown.
@@ -268,7 +274,7 @@ function ConversationContent() {
     return () => {
       current = false;
     };
-  }, [root, seenByRoom, lastOwnSequence, receiptSync, w.foreground]);
+  }, [root, receiptScope, receiptsAllowed, lastOwnSequence, receiptSync, w.foreground]);
   useEffect(() => {
     previousScrollTop.current = 0;
     requestedOlderFrom.current = "";
@@ -381,7 +387,6 @@ function ConversationContent() {
       );
     };
   }
-  const mine = members.find((m) => m.userId === w.session?.user.id);
   // T019: in an announcement channel the server lets only owners and
   // moderators post (messages, media, reactions, responses and calls).
   // T022.03: a forum channel lists its root messages as topics.
@@ -1012,16 +1017,9 @@ function ConversationContent() {
     thread?.root,
     ...(thread?.messages ?? []),
   ]);
-  // T017.03: "Delivered" / "Seen" / "Seen by …" under the latest own message,
-  // in DMs and small groups only (the server re-checks room size, opt-out
-  // and blocking and answers unavailable otherwise).
-  const ownReceipt = seenByRoom && receipts?.root === root
-    ? receiptLabel(
-        messageReceipt(receipts.view, lastOwnSequence),
-        conversation?.kind,
-        (id) => names[id] ?? "Company member",
-      )
-    : "";
+  // T017.03: the authorized room watermarks determine the ticks for each
+  // of the viewer's own messages. Keep seen-by names in small groups.
+  const receiptView = receiptsAllowed && w.foreground && receipts?.scope === receiptScope ? receipts.view : null;
   const picturedMessage = picture && (
     messages.find((m) => m.id === picture.messageId) ??
     thread?.messages.find((m) => m.id === picture.messageId)
@@ -1353,6 +1351,8 @@ function ConversationContent() {
               const name = names[m.senderId] ?? "Company member";
               const own = m.senderId === w.session?.user.id;
               const body = displayBody(m);
+              const receipt = own && !m.removed ? messageReceipt(receiptView, m.sequence) : null;
+              const receiptText = receiptLabel(receipt, conversation?.kind, (id) => names[id] ?? "Company member");
               return (
                 <Box key={m.id}>
                   {day}
@@ -1453,13 +1453,27 @@ function ConversationContent() {
                         />
                       )}
                       {attachments(m)}
-                      {own && !m.removed && m.sequence === lastOwnSequence && !!ownReceipt && (
-                        <Text
-                          accessibilityLiveRegion="polite"
-                          style={[ui.metadata, connectStyle.ownRow]}
+                      {receipt && (
+                        <Box
+                          accessible
+                          accessibilityRole="image"
+                          accessibilityLabel={receiptText}
+                          accessibilityLiveRegion={m.sequence === lastOwnSequence ? "polite" : "none"}
+                          style={connectStyle.messageReceipt}
                         >
-                          {ownReceipt}
-                        </Text>
+                          {conversation?.kind !== "dm" && receipt.state === "seen" && (
+                            <Text accessible={false} style={ui.metadata}>{receiptText}</Text>
+                          )}
+                          <Image
+                            accessible={false}
+                            testID="message-receipt-icon"
+                            source={receipt.state === "sent" ? checkIcon : checkCheckIcon}
+                            style={[
+                              connectStyle.receiptIcon,
+                              { tintColor: receipt.state === "seen" ? colors.receiptSeen : colors.secondary },
+                            ]}
+                          />
+                        </Box>
                       )}
                     </Box>
                   </Box>
@@ -1659,13 +1673,9 @@ function ConversationContent() {
             onClose={() => setSettings(false)}
           />
           {conversation.kind !== "channel" && !conversation.public && (
-            <ReceiptSettings
-              company={w.company}
-              limited={!seenByRoom}
-              onChange={() => setReceiptSync((n) => n + 1)}
-            />
+            <ReceiptSettings limited={!seenByRoom} />
           )}
-          {conversation.kind === "dm" && <LastSeenSettings company={w.company} />}
+          {conversation.kind === "dm" && <LastSeenSettings />}
           <RoomNotificationSettings company={w.company} conversationId={conversation.id} />
           {conversation.kind === "channel" && (
             <ExternalGuests

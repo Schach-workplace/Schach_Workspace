@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // Connect 2.0 T017 on web: read only when viewed, read sync across devices,
-// seen-by in DMs and small groups, and the receipt opt-out.
+// seen-by in DMs and small groups, and the company-wide receipt policy.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Connect from './Connect';
 import ReceiptSettings from './ReceiptSettings';
 import { clearAllDrafts } from './drafts';
@@ -130,68 +130,137 @@ describe('T017 on web', () => {
     await waitFor(() => expect(screen.queryByLabelText('1 unread messages')).toBeNull());
   });
 
-  it('shows seen-by under the latest own message in a DM and refreshes on a receipt hint', async () => {
-    let peer = { userId: 'peer', read: 1, delivered: 2 };
-    room('dm', [message(1, 'peer'), message(2, 'me')], (path) =>
+  it('shows one sent tick, two delivered ticks and two seen ticks for individual outgoing messages', async () => {
+    let peer = { userId: 'peer', read: 1, delivered: 3 };
+    room('dm', [
+      message(1, 'me'),
+      message(2, 'peer'),
+      message(3, 'me'),
+      message(4, 'me'),
+      { ...message(5, 'me'), removed: true },
+    ], (path) =>
       path === '/conversations/chat/receipts'
         ? { available: true, members: [peer] }
         : { conversations: [] },
     );
-    const { rerender } = render(<Connect />);
-    expect(await screen.findByText('Delivered')).toBeTruthy();
-    peer = { userId: 'peer', read: 2, delivered: 2 };
+    const { container, rerender } = render(<Connect />);
+    const tick = (sequence: number) => container.querySelector(`[data-message-id="m${sequence}"] [data-receipt-state]`);
+    await screen.findByRole('img', { name: 'Sent' });
+    expect(tick(1)?.getAttribute('data-receipt-state')).toBe('seen');
+    expect(tick(1)?.getAttribute('aria-label')).toBe('Seen');
+    expect(tick(1)?.querySelector('svg.lucide-check-check')).toBeTruthy();
+    expect(tick(3)?.getAttribute('data-receipt-state')).toBe('delivered');
+    expect(tick(3)?.getAttribute('title')).toBe('Delivered');
+    expect(tick(3)?.querySelector('svg.lucide-check-check')).toBeTruthy();
+    expect(tick(4)?.getAttribute('data-receipt-state')).toBe('sent');
+    expect(tick(4)?.querySelector('svg.lucide-check')).toBeTruthy();
+    expect(tick(2)).toBeNull();
+    expect(tick(5)).toBeNull();
+    peer = { userId: 'peer', read: 4, delivered: 4 };
     fixture.chat = { ...fixture.chat, receiptSync: 1 };
     rerender(<Connect />);
-    expect(await screen.findByText('Seen')).toBeTruthy();
+    await waitFor(() => expect(tick(4)?.getAttribute('data-receipt-state')).toBe('seen'));
+    expect(tick(3)?.getAttribute('data-receipt-state')).toBe('seen');
+  });
+
+  it('keeps the group seen-by detail with the check mark', async () => {
+    room('group', [message(1, 'me')], (path) => path.endsWith('/receipts')
+      ? { available: true, members: [{ userId: 'peer', read: 1, delivered: 1 }], hidden: 0 }
+      : { conversations: [] });
+    render(<Connect />);
+    expect(await screen.findByRole('img', { name: 'Seen by Alex Kumar' })).toBeTruthy();
+    expect(screen.getByText('Seen by Alex Kumar')).toBeTruthy();
+  });
+
+  it('removes prior receipt ticks immediately after a DM is blocked', async () => {
+    room('dm', [message(1, 'me')], (path) => path.endsWith('/receipts')
+      ? { available: true, members: [{ userId: 'peer', read: 1, delivered: 1 }] }
+      : { conversations: [] });
+    const { rerender } = render(<Connect />);
+    expect(await screen.findByRole('img', { name: 'Seen' })).toBeTruthy();
+    fixture.chat = {
+      ...fixture.chat,
+      conversation: { ...fixture.chat.conversation, postingBlocked: true },
+    };
+    rerender(<Connect />);
+    expect(screen.queryByRole('img', { name: 'Seen' })).toBeNull();
   });
 
   it('never asks for receipts in a channel and shows nothing when the server says unavailable', async () => {
     room('channel', [message(1, 'me')], () => ({ conversations: [] }));
-    render(<Connect />);
+    const { container } = render(<Connect />);
     await new Promise((r) => setTimeout(r, 50));
     expect(
       fixture.chat.command.mock.calls.some(([path]: string[]) => path.endsWith('/receipts')),
     ).toBe(false);
+    expect(container.querySelector('[data-receipt-state]')).toBeNull();
     cleanup();
     room('group', [message(1, 'me')], (path) =>
       path.endsWith('/receipts') ? { available: false, reason: 'opted_out', members: [] } : { conversations: [] },
     );
-    render(<Connect />);
+    const unavailable = render(<Connect />);
     await waitFor(() =>
       expect(fixture.chat.command).toHaveBeenCalledWith('/conversations/chat/receipts', undefined, 'GET'),
     );
     expect(screen.queryByText(/^Seen|^Delivered|^Sent$/)).toBeNull();
+    expect(unavailable.container.querySelector('[data-receipt-state]')).toBeNull();
   });
 
-  it('offers the receipt setting in a private group but not in a public room', async () => {
-    const answer = (path: string) =>
-      path.endsWith('/receipts/preference') ? { shareReceipts: true } : { conversations: [] };
+  it('shows no ticks for a publicly visible group or an older server missing the endpoint', async () => {
+    room('group', [message(1, 'me')], () => ({ conversations: [] }), true);
+    const publicRoom = render(<Connect />);
+    await act(async () => {});
+    expect(fixture.chat.command.mock.calls.some(([path]: string[]) => path.endsWith('/receipts'))).toBe(false);
+    expect(publicRoom.container.querySelector('[data-receipt-state]')).toBeNull();
+    cleanup();
+    room('dm', [message(1, 'me')], (path) => {
+      if (path.endsWith('/receipts')) throw new Error('Not found');
+      return { conversations: [] };
+    });
+    const oldServer = render(<Connect />);
+    await waitFor(() => expect(fixture.chat.command).toHaveBeenCalledWith('/conversations/chat/receipts', undefined, 'GET'));
+    expect(oldServer.container.querySelector('[data-receipt-state]')).toBeNull();
+  });
+
+  it('shows the read-only receipt policy in a private group but not in a public room', async () => {
+    const answer = () => ({ conversations: [] });
     room('group', [message(1, 'peer')], answer);
     render(<Connect />);
     fireEvent.click(await screen.findByRole('button', { name: 'Conversation details' }));
-    expect(await screen.findByRole('checkbox', { name: 'Share read receipts' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Read receipts' })).toBeTruthy();
+    expect(screen.getByText('Always on')).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Share read receipts' })).toBeNull();
+    expect(fixture.chat.command.mock.calls.some(([path]: string[]) => path.endsWith('/receipts/preference'))).toBe(false);
     cleanup();
     room('group', [message(1, 'peer')], answer, true);
     render(<Connect />);
     fireEvent.click(await screen.findByRole('button', { name: 'Conversation details' }));
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByRole('checkbox', { name: 'Share read receipts' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Read receipts' })).toBeNull();
     expect(
       fixture.chat.command.mock.calls.some(([path]: string[]) => path.endsWith('/receipts/preference')),
     ).toBe(false);
   });
 
-  it('lets a person turn off sharing read receipts (reciprocal)', async () => {
-    const command = vi.fn(async (_path: string, body?: unknown) =>
-      body ? { shareReceipts: (body as { shareReceipts: boolean }).shareReceipts } : { shareReceipts: true },
-    );
-    render(<ReceiptSettings command={command as never} />);
-    const box = await screen.findByRole('checkbox', { name: 'Share read receipts' });
-    expect(box.getAttribute('aria-checked')).toBe('true');
-    fireEvent.click(box);
-    await waitFor(() =>
-      expect(command).toHaveBeenCalledWith('/connect/v2/receipts/preference', { shareReceipts: false }, 'PATCH'),
-    );
-    expect(await screen.findByText(/you do not see their read receipts/)).toBeTruthy();
+  it('shows the receipt policy and the limit without interactive controls', () => {
+    render(<ReceiptSettings limited />);
+    expect(screen.getByRole('heading', { name: 'Read receipts' })).toBeTruthy();
+    expect(screen.getByText('Always on')).toBeTruthy();
+    expect(screen.getByText(/This conversation is too large to show read receipts/)).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('shows both policies as always on in direct message details', async () => {
+    room('dm', [message(1, 'peer')], () => ({ conversations: [] }));
+    render(<Connect />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversation details' }));
+    expect(screen.getByRole('heading', { name: 'Read receipts' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Last seen' })).toBeTruthy();
+    expect(screen.getAllByText('Always on')).toHaveLength(2);
+    expect(screen.queryByRole('checkbox', { name: 'Share read receipts' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Share when I was last online' })).toBeNull();
+    expect(fixture.chat.command.mock.calls.some(([path]: string[]) => path.endsWith('/preference'))).toBe(false);
   });
 });

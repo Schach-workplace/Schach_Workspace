@@ -301,7 +301,7 @@ export class ActivityMonitor {
 
 export interface PresenceEntry {
   status: PresenceStatus;
-  /** Only when both people share last seen and the person is offline. */
+  /** Last observed time, when the person is offline and visible to the viewer. */
   lastSeenAt?: string;
 }
 

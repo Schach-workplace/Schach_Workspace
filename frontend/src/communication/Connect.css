@@ -643,12 +643,22 @@
 }
 .connect-message-stamp {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 5px;
   margin-top: 1px;
   color: #6c6057;
   font-size: 10px;
   white-space: nowrap;
+}
+.connect-message-receipt {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: #6c6057;
+}
+.connect-message-receipt[data-receipt-state='seen'] {
+  color: #1769b0;
 }
 .connect-message-meta {
   display: flex;
@@ -692,7 +702,7 @@
   font-style: italic;
   background: #fafafa;
 }
-/* T017.03: seen-by / delivered under the latest own message. */
+/* T017.03: group seen-by details under the latest own message. */
 .connect-receipt {
   margin: 4px 0 0;
   margin-inline-start: auto;
@@ -1193,6 +1203,44 @@
 .connect-typing {
   font-style: italic;
 }
+.connect-typing-slot:empty {
+  display: none;
+}
+.connect-typing-slot {
+  flex-shrink: 0;
+  background-color: var(--chat-paper);
+  background-image: radial-gradient(circle at 1px 1px, #a4876e40 1px, transparent 1.3px);
+  background-size: 24px 24px;
+}
+.connect-typing-indicator {
+  display: flex;
+  padding: 4px clamp(14px, 5cqi, 60px) 10px;
+}
+.connect-typing-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 12px 13px;
+  border: 1px solid #e7ded4;
+  border-radius: 4px 13px 13px;
+  background: #fffefb;
+}
+.connect-typing-bubble > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #75675b;
+  animation: connect-typing-pulse 1.2s ease-in-out infinite;
+}
+.connect-typing-bubble > span:nth-child(2) { animation-delay: 160ms; }
+.connect-typing-bubble > span:nth-child(3) { animation-delay: 320ms; }
+@keyframes connect-typing-pulse {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.55; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .connect-typing-bubble > span { animation: none; }
+}
 .connect-readonly {
   display: flex;
   align-items: center;
@@ -1598,6 +1646,28 @@
   }
   .connect-heading-copy h2 {
     font-size: 14px !important;
+  }
+  .connect-activity {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    gap: 5px;
+  }
+  .connect-activity .connect-presence {
+    display: block;
+    flex: none;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .connect-activity .connect-presence-dot {
+    display: inline-block;
+    margin-inline-end: 4px;
+  }
+  .connect-typing {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .connect-heading-copy p {
     font-size: 9px;

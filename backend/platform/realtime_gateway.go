@@ -294,7 +294,6 @@ type gatewayConn struct {
 	device            presenceDevice
 	presenceReported  bool
 	roster            map[string]rosterEntry
-	shareLastSeen     bool
 	presencePending   map[string]bool
 	presenceSentAt    time.Time
 	presenceScheduled bool
@@ -521,16 +520,12 @@ func (g *realtimeGateway) unregister(c *gatewayConn) {
 		var device presenceDevice
 		var grace bool
 		presence, device, grace = g.presenceDisconnectedLocked(c, now)
-		var seen time.Time
-		if c.shareLastSeen {
-			seen = now
-		}
 		ttl := g.cfg.PresenceGrace
 		if !grace {
 			ttl = 0
 		}
 		// Under g.mu: ordered with heartbeats (see publishDevice).
-		g.publishDevice(c, device, ttl, true, seen)
+		g.publishDevice(c, device, ttl, true, now)
 		if len(g.conns) == 0 && g.running {
 			g.stopRun()
 			g.running = false

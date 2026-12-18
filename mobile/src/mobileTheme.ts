@@ -15,6 +15,7 @@ export const colors = {
   error: "#902e29",
   errorSurface: "#fff0ed",
   success: "#255b43",
+  receiptSeen: "#1769b0",
   successSurface: "#e9f5ec",
   warning: "#795018",
   attention: "#8e2929",

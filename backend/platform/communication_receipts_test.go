@@ -320,25 +320,28 @@ func TestReceiptSeenByOnlyInDirectMessagesAndSmallGroups(t *testing.T) {
 	}
 }
 
-// T002.04: a user who opts out does not share their receipts and does not
-// see others' receipts. The preference is private to its owner.
-func TestReceiptOptOutIsReciprocalAndPrivate(t *testing.T) {
+// Read receipts remain shared even with an existing opt-out or a request
+// from an older client to disable them.
+func TestReceiptSharingIsAlwaysEnabled(t *testing.T) {
 	s, c, cid, owner, uid, mc := conversationFixture(t)
 	dm := newConversation(t, s, c, cid, []string{owner, uid}, "dm")
 	sendMessage(t, s, c, cid, dm, "opt-1", "Hello")
 	sendMessage(t, s, mc, cid, dm, "opt-2", "Reply")
 	pref := "/api/companies/" + cid + "/connect/v2/receipts/preference"
+	if e := s.db.Exec("INSERT INTO communication_receipt_settings (company_id, user_id, share_receipts, updated_at) VALUES (?, ?, ?, ?)", cid, uid, false, nowString()).Error; e != nil {
+		t.Fatal(e)
+	}
 	st, b, _ := req(t, s, "GET", pref, nil, mc)
 	if st != 200 || b["shareReceipts"] != true {
 		t.Fatalf("default %d %v", st, b)
 	}
-	if st, b, _ := req(t, s, "PATCH", pref, map[string]any{"shareReceipts": false}, mc); st != 200 || b["shareReceipts"] != false {
-		t.Fatalf("opt out %d %v", st, b)
+	if st, b, _ := req(t, s, "PATCH", pref, map[string]any{"shareReceipts": false}, mc); st != 200 || b["shareReceipts"] != true {
+		t.Fatalf("legacy disable attempt %d %v", st, b)
 	}
 	if st, _, _ := req(t, s, "PATCH", pref, map[string]any{"shareReceipts": "no"}, mc); st == 200 {
 		t.Fatal("invalid preference accepted")
 	}
-	// The owner still shares; the member's preference is not visible to them.
+	// Every member has the same effective policy.
 	if st, b, _ := req(t, s, "GET", pref, nil, c); st != 200 || b["shareReceipts"] != true {
 		t.Fatalf("owner preference %d %v", st, b)
 	}
@@ -346,34 +349,23 @@ func TestReceiptOptOutIsReciprocalAndPrivate(t *testing.T) {
 	if st, b := postReceipt(t, s, mc, cid, map[string]any{"conversationId": dm, "read": 2}); st != 200 {
 		t.Fatalf("read %d %v", st, b)
 	}
-	// Opted-out reads still clear the reader's own unread count.
+	// Reading clears unread counts and notifies the other members.
 	if unread, _ := roomUnread(t, s, mc, cid, dm); unread != 0 {
 		t.Fatalf("unread %d", unread)
 	}
-	if after := readSync(t, s, cid, owner); after.ReceiptRevision != ownerBefore.ReceiptRevision {
-		t.Fatalf("opted-out read hinted to the peer: %v -> %v", ownerBefore, after)
+	if after := readSync(t, s, cid, owner); after.ReceiptRevision <= ownerBefore.ReceiptRevision {
+		t.Fatalf("read did not notify the peer: %v -> %v", ownerBefore, after)
 	}
 	view := seenBy(t, s, c, cid, dm)
-	if view["available"] != true || seenMember(view, uid) != nil {
-		t.Fatalf("opted-out member revealed: %v", view)
-	}
-	// Counted as hidden, so no client may claim "seen by everyone".
-	if view["hidden"] != float64(1) {
-		t.Fatalf("hidden participant not counted: %v", view)
+	if m := seenMember(view, uid); view["available"] != true || m == nil || m["read"] != float64(2) || view["hidden"] != float64(0) {
+		t.Fatalf("legacy preference hid a receipt: %v", view)
 	}
 	if st, b := postReceipt(t, s, c, cid, map[string]any{"conversationId": dm, "read": 2}); st != 200 {
 		t.Fatalf("owner read %d %v", st, b)
 	}
-	if view := seenBy(t, s, mc, cid, dm); view["available"] != false || view["reason"] != "opted_out" || len(view["members"].([]any)) != 0 {
-		t.Fatalf("opted-out viewer sees receipts: %v", view)
-	}
-	// Opting back in shares again.
-	if st, _, _ := req(t, s, "PATCH", pref, map[string]any{"shareReceipts": true}, mc); st != 200 {
-		t.Fatal(st)
-	}
-	view = seenBy(t, s, c, cid, dm)
-	if m := seenMember(view, uid); m == nil || m["read"] != float64(2) || view["hidden"] != float64(0) {
-		t.Fatalf("opt-in not visible: %v", view)
+	view = seenBy(t, s, mc, cid, dm)
+	if m := seenMember(view, owner); view["available"] != true || m == nil || m["read"] != float64(2) || view["hidden"] != float64(0) {
+		t.Fatalf("legacy opted-out viewer cannot see receipts: %v", view)
 	}
 }
 

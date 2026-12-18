@@ -72,10 +72,12 @@ it("shows presence and typing for the open DM and sends typing from the draft", 
     live.socket!.server({ type: "typing", conversationId: "room", userId: "alex", state: "start", ttlMs: 6000 });
   });
   expect(host.textContent).toBe("Away · Alex is typing…");
+  expect(host.querySelector('[data-testid="conversation-typing-indicator"]')?.children).toHaveLength(3);
   await act(async () => {
     live.socket!.server({ type: "typing", conversationId: "room", userId: "alex", state: "stop" });
   });
   expect(host.textContent).toBe("Away");
+  expect(host.querySelector('[data-testid="conversation-typing-indicator"]')).toBeNull();
   await act(async () => {
     writeDraft(scope, { body: "On my way" });
     writeDraft(scope, { body: "" });

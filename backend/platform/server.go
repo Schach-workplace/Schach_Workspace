@@ -308,7 +308,7 @@ func Migrate(db *gorm.DB) error {
 	if err := migrateGoalMeasurements(db); err != nil {
 		return err
 	}
-	// T025: opt-in last seen (migration 74).
+	// T025: last seen timestamps (migration 74).
 	if err := db.AutoMigrate(&CommunicationPresenceSetting{}); err != nil {
 		return err
 	}

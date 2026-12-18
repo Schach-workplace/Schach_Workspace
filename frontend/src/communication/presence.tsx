@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { RealtimeConnection } from '../../../shared/communication/realtime';
 import {
   TypingEmitter,
@@ -25,6 +26,7 @@ export function ConversationActivity({
   draftScope,
   names,
   peerId,
+  typingTarget,
 }: {
   company: string;
   userId: string;
@@ -32,6 +34,7 @@ export function ConversationActivity({
   draftScope: DraftScope;
   names: Record<string, string>;
   peerId?: string;
+  typingTarget?: HTMLElement | null;
 }) {
   const [connection, setConnection] = useState<RealtimeConnection | null>(null);
   const [, refresh] = useReducer((n: number) => n + 1, 0);
@@ -77,6 +80,12 @@ export function ConversationActivity({
         </span>
       )}
       {typists.length > 0 && <span className="connect-typing">{typingLabel(typists)}</span>}
+      {typingTarget && typists.length > 0 && createPortal(
+        <div className="connect-typing-indicator" aria-hidden="true" data-testid="conversation-typing-indicator">
+          <span className="connect-typing-bubble"><span /><span /><span /></span>
+        </div>,
+        typingTarget,
+      )}
     </div>
   );
 }
