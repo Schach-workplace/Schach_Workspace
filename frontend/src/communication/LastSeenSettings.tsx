@@ -72,21 +72,24 @@ export default function LastSeenSettings({
   }
   return (
     <div className="connect-settings-block connect-receipt-settings">
-      <h3>Last seen</h3>
-      <label htmlFor={id} className="connect-receipt-toggle">
+      <div className="connect-preference-row">
+        <div className="connect-preference-copy">
+          <h3><label htmlFor={id}>Last seen</label></h3>
+          <small id={id + '-description'}>
+            {share
+              ? 'On: while you are offline, people in this company who also share theirs can see when you were last online, to the minute.'
+              : 'Off: nobody sees when you were last online, and you do not see when others were. Online, away and offline still show.'}
+          </small>
+        </div>
         <Checkbox
           id={id}
+          aria-label="Share when I was last online"
+          aria-describedby={id + '-description'}
           checked={share}
           disabled={saving}
           onCheckedChange={(checked) => void change(checked === true)}
         />
-        <span>Share when I was last online</span>
-      </label>
-      <small>
-        {share
-          ? 'On: while you are offline, people in this company who also share theirs can see when you were last online, to the minute.'
-          : 'Off: nobody sees when you were last online, and you do not see when others were. Online, away and offline still show.'}
-      </small>
+      </div>
       {error && <small role="alert">{error}</small>}
     </div>
   );

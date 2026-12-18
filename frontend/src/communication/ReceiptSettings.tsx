@@ -48,22 +48,25 @@ export default function ReceiptSettings({
   }
   return (
     <div className="connect-settings-block connect-receipt-settings">
-      <h3>Read receipts</h3>
-      <label htmlFor={id} className="connect-receipt-toggle">
+      <div className="connect-preference-row">
+        <div className="connect-preference-copy">
+          <h3><label htmlFor={id}>Read receipts</label></h3>
+          <small id={id + '-description'}>
+            {share
+              ? 'People in direct messages and groups of up to 8 can see when you have read their messages.'
+              : 'Off: others cannot see when you read their messages, and you do not see their read receipts.'}
+            {limited && ' This conversation is too large to show read receipts.'}
+          </small>
+        </div>
         <Checkbox
           id={id}
+          aria-label="Share read receipts"
+          aria-describedby={id + '-description'}
           checked={share}
           disabled={saving}
           onCheckedChange={(checked) => void change(checked === true)}
         />
-        <span>Share read receipts</span>
-      </label>
-      <small>
-        {share
-          ? 'People in direct messages and groups of up to 8 can see when you have read their messages.'
-          : 'Off: others cannot see when you read their messages, and you do not see their read receipts.'}
-        {limited && ' This conversation is too large to show read receipts.'}
-      </small>
+      </div>
       {error && <small role="alert">{error}</small>}
     </div>
   );

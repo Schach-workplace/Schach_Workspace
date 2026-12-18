@@ -2110,13 +2110,12 @@ function ConnectView({
         </ConnectModal>
       )}
       {panel === 'details' && conversation && (
-        <Modal
-          open
+        <ConnectModal
           title="Conversation details"
           description={label(conversation)}
           onClose={() => setPanel(null)}
         >
-          <div className="connect-dialog-body">
+          <div className="connect-details-content">
             <ConversationSettings
               conversation={conversation}
               members={chat.members}
@@ -2194,7 +2193,7 @@ function ConnectView({
               )}
             </div>
           </div>
-        </Modal>
+        </ConnectModal>
       )}
       {(panel === 'work' || workSource) && conversation && (
         <Modal

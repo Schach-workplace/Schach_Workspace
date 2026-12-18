@@ -546,6 +546,80 @@
 }
 
 /* ---------- Conversation details ---------- */
+.connect-details-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: #344054;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.connect-details-content .connect-settings {
+  gap: 14px;
+  font-size: inherit;
+}
+.connect-details-content .connect-settings-block {
+  gap: 8px;
+}
+.connect-details-content .connect-settings-block > p {
+  margin: 0;
+}
+.connect-details-content :is(.connect-settings-block h3, .connect-settings-heading) {
+  margin: 0;
+  color: #344054;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.connect-details-content .connect-settings-block small {
+  color: #667085;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.connect-details-content .connect-settings-links .connect-settings-link {
+  min-height: 44px;
+  white-space: normal;
+}
+.connect-details-content .connect-settings-manage button {
+  min-height: 40px;
+  white-space: normal;
+}
+.connect-preference-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+}
+.connect-preference-copy {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.connect-preference-copy h3 {
+  margin: 0;
+}
+.connect-preference-copy label {
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.connect-preference-row [data-slot='checkbox'] {
+  width: 22px;
+  height: 22px;
+  margin: 10px;
+  border: 1px solid #667085;
+  background: white;
+  border-radius: 5px;
+}
+.connect-preference-row [data-slot='checkbox'][data-state='checked'] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+.connect-preference-row [data-slot='checkbox']:focus-visible {
+  outline: 2px solid #a54a1c;
+  outline-offset: 3px;
+}
 .connect-settings {
   display: flex;
   flex-direction: column;

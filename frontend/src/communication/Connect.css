@@ -700,12 +700,6 @@
   font-size: 11px;
   color: #6b7080;
 }
-.connect-receipt-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
 .connect-message-actions {
   display: flex;
   align-items: center;
