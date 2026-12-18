@@ -23,7 +23,8 @@
 }
 .connect-format-button:focus-visible,
 .connect-emoji:focus-visible,
-.connect-emoji-search:focus-visible {
+.connect-emoji-search:focus-visible,
+.connect-emoji-category:focus-visible {
   outline: 2px solid var(--ring, #2563eb);
   outline-offset: 1px;
 }
@@ -32,38 +33,54 @@
   cursor: default;
 }
 .connect-emoji-picker {
+  z-index: 108;
+  gap: 6px;
+  width: min(350px, calc(100vw - 16px));
+  max-width: var(--radix-popover-content-available-width, calc(100vw - 16px));
+  max-height: var(--radix-popover-content-available-height, 100dvh);
   border: 1px solid var(--border, #d4d4d8);
   border-radius: 10px;
   background: var(--popover, var(--background, #fff));
   padding: 8px;
-  max-width: 340px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
 }
-.connect-emoji-search {
+.connect-emoji-search,
+.connect-emoji-category {
+  flex: none;
   width: 100%;
-  margin-bottom: 6px;
   padding: 4px 8px;
   border: 1px solid var(--border, #d4d4d8);
   border-radius: 6px;
-  background: transparent;
+  background: var(--popover, #fff);
   color: inherit;
+}
+.connect-emoji-category {
+  min-height: 34px;
+  font: inherit;
+}
+.connect-emoji-scroll {
+  min-height: 0;
+  max-height: 252px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
 }
 .connect-emoji-grid {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  gap: 2px;
-  max-height: 180px;
-  overflow-y: auto;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  align-content: start;
 }
 .connect-emoji {
-  min-width: 34px;
-  min-height: 34px;
+  min-width: 0;
+  padding: 0;
   font-size: 20px;
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
   border: 0;
   border-radius: 6px;
   background: transparent;
   cursor: pointer;
 }
 .connect-emoji:hover {
-  background: var(--muted, rgba(127, 127, 127, 0.15));
+  background: var(--accent, rgba(127, 127, 127, 0.15));
 }

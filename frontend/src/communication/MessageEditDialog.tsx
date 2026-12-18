@@ -6,7 +6,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Modal } from '../components/UI';
 import { messageEdit, type MessageEdit } from '../../../shared/communication/messageEdit';
 import { messageBodyProblem } from '../../../shared/communication/richText';
-import { EmojiPicker, FormattingToolbar, useRichEditing } from './RichComposerTools';
+import { FormattingToolbar, useRichEditing } from './RichComposerTools';
 import type { Message } from './types';
 
 export { messageEdit, type MessageEdit };
@@ -28,7 +28,6 @@ export default function MessageEditDialog({
   const [value, setValue] = useState(message.body);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [emojiOpen, setEmojiOpen] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const editing = useRichEditing(field, value, setValue);
   return (
@@ -55,22 +54,10 @@ export default function MessageEditDialog({
           label="Edit formatting"
           formatting={!!format}
           disabled={busy}
-          emojiOpen={emojiOpen}
           onFormat={editing.format}
-          onEmoji={() => setEmojiOpen((open) => !open)}
+          onEmojiPick={editing.insert}
+          onEmojiEscape={() => field.current?.focus({ preventScroll: true })}
         />
-        {emojiOpen && (
-          <EmojiPicker
-            onPick={(emoji) => {
-              editing.insert(emoji);
-              setEmojiOpen(false);
-            }}
-            onClose={() => {
-              setEmojiOpen(false);
-              field.current?.focus();
-            }}
-          />
-        )}
         <Label>
           Message text
           <Textarea

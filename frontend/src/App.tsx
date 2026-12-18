@@ -891,7 +891,7 @@ function WorkspaceApp() {
     </>
   );
   return (
-    <div className={cx('app-shell', collapsed && 'sidebar-collapsed')}>
+    <div className={cx('app-shell', collapsed && 'sidebar-collapsed', view === 'connect' && 'app-shell-connect')}>
       <a
         className="skip-link"
         href="#main-content"

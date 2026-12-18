@@ -1,8 +1,33 @@
 /* Connect has its own scroll regions; overlays use the shared accessible dialog. */
+.app-shell.app-shell-connect {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-shell-connect > .app-main {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.app-shell-connect > .app-main > .topbar {
+  flex: none;
+}
+@media (max-width: 700px) {
+  .app-shell-connect > .app-main {
+    padding-block-end: calc(65px + env(safe-area-inset-bottom));
+  }
+}
 .main-content.main-content-connect {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
   max-width: none;
   margin: 0;
   padding: 12px 16px;
+  overflow: hidden;
 }
 .connect-shell.connect-layout {
   --chat-ink: #28313e;
@@ -12,10 +37,11 @@
   --chat-border: #e4ddd3;
   --chat-own: #ffead8;
   display: grid;
+  flex: 1;
   grid-template-columns: clamp(272px, 26%, 344px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 0;
-  height: calc(100dvh - 86px);
-  min-height: 360px;
+  min-height: 0;
   border: 1px solid var(--line, #e9ebef);
   border-radius: 14px;
   background: #fff;
@@ -59,6 +85,26 @@
   margin: 0;
   font-size: 23px !important;
   letter-spacing: -0.025em;
+}
+.connect-rail-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.connect-new-space {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 9px;
+  border: 1px solid #e8d7ca;
+  border-radius: 8px;
+  color: var(--chat-accent);
+  background: #fffdfb;
+  white-space: nowrap;
+}
+.connect-new-space:hover {
+  background: #fff4ea;
 }
 .connect-icon {
   display: inline-flex;
@@ -120,7 +166,9 @@
   font-weight: 600;
 }
 .connect-conversations {
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   flex: 1;
   padding: 0 9px 10px;
 }
@@ -411,6 +459,7 @@
   outline-offset: 2px;
 }
 .connect-history {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -420,6 +469,7 @@
   background-image: radial-gradient(circle at 1px 1px, #a4876e40 1px, transparent 1.3px);
   background-size: 24px 24px;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
 }
 .connect-messages {
   list-style: none !important;
@@ -1480,10 +1530,7 @@
   }
   .connect-shell.connect-layout {
     display: flex;
-    height: var(--connect-available-height, calc(var(--connect-viewport-height, 100dvh) - 120px));
-    min-height: 0;
     border-radius: 10px;
-    max-height: none;
   }
   .connect-rail {
     width: 100%;
@@ -1598,16 +1645,6 @@
   }
 }
 
-@media (max-width: 760px) {
-  .main-content:has(.connect-shell[data-keyboard='true']) .page-heading {
-    display: none;
-  }
-  .connect-shell.connect-layout[data-keyboard='true']:not(.connect-chat-open) {
-    height: var(--connect-available-height, calc(var(--connect-viewport-height, 100dvh) - 155px));
-    min-height: 0;
-  }
-}
-
 /* Mention picker: keep the search field full width and the panel bounded. */
 .connect-mentions[data-state="open"] {
   max-height: 180px;
@@ -1625,11 +1662,6 @@
 }
 
 /* T019: spaces, categories and the collapsible navigation. */
-.connect-nav-tools {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0 12px 6px;
-}
 .connect-nav-section {
   display: flex;
   flex-direction: column;

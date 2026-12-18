@@ -23,7 +23,7 @@ import {
   messagePreview,
   sanitizeRichInput,
 } from '../../../shared/communication/richText';
-import { EmojiPicker, FormattingToolbar, useRichEditing } from './RichComposerTools';
+import { EmojiControl, FormattingToolbar, useRichEditing } from './RichComposerTools';
 interface Send {
   clientMessageId: string;
   body: string;
@@ -118,7 +118,6 @@ export default function Composer({
     };
   }, []);
   const [mentionQuery, setMentionQuery] = useState('');
-  const [emojiOpen, setEmojiOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [scheduling, setScheduling] = useState<Send | null>(null);
   const editing = useRichEditing(field, draft, (body) =>
@@ -305,11 +304,8 @@ export default function Composer({
         </Collapsible>
         {compact && format && (
           <FormattingToolbar
-            includeEmoji={false}
             disabled={disabled || busy || !!pending}
-            emojiOpen={emojiOpen}
             onFormat={editing.format}
-            onEmoji={() => setEmojiOpen((open) => !open)}
           />
         )}
         {compact && scheduleAction}
@@ -348,22 +344,10 @@ export default function Composer({
       {!compact && <FormattingToolbar
         formatting={!!format}
         disabled={disabled || busy || !!pending}
-        emojiOpen={emojiOpen}
         onFormat={editing.format}
-        onEmoji={() => setEmojiOpen((open) => !open)}
+        onEmojiPick={editing.insert}
+        onEmojiEscape={() => field.current?.focus({ preventScroll: true })}
       />}
-      {emojiOpen && (
-        <EmojiPicker
-          onPick={(emoji) => {
-            editing.insert(emoji);
-            setEmojiOpen(false);
-          }}
-          onClose={() => {
-            setEmojiOpen(false);
-            field.current?.focus();
-          }}
-        />
-      )}
       <div className="connect-send-row">
         {onAttach && (
           <Button
@@ -377,19 +361,21 @@ export default function Composer({
           </Button>
         )}
         {compact && (
-          <Button
-            type="button"
-            className="connect-icon"
-            aria-label="Insert emoji"
-            title="Insert emoji"
-            aria-haspopup="dialog"
-            aria-expanded={emojiOpen}
-            disabled={disabled || busy || !!pending}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => setEmojiOpen((open) => !open)}
+          <EmojiControl
+            onPick={editing.insert}
+            onEscape={() => field.current?.focus({ preventScroll: true })}
           >
-            <Smile size={19} aria-hidden="true" />
-          </Button>
+            <Button
+              type="button"
+              className="connect-icon"
+              aria-label="Insert emoji"
+              title="Insert emoji"
+              disabled={disabled || busy || !!pending}
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              <Smile size={19} aria-hidden="true" />
+            </Button>
+          </EmojiControl>
         )}
         <Textarea
           ref={field}

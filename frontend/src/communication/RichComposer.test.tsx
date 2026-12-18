@@ -84,6 +84,20 @@ it('inserts an emoji from the keyboard-operable picker and closes on Escape', ()
   expect(picker.isConnected).toBe(false);
 });
 
+it('loads the Unicode catalog in a popover and inserts a flag into the draft', async () => {
+  render(<Composer scope={scope} send={vi.fn()} disabled={false} reply={null} onClearReply={() => {}} compact />);
+  const field = screen.getByLabelText('Message') as HTMLTextAreaElement;
+  fireEvent.click(screen.getByRole('button', { name: 'Insert emoji' }));
+  const picker = screen.getByRole('dialog', { name: 'Emoji' });
+  expect(field.form?.contains(picker)).toBe(false);
+  await screen.findByRole('option', { name: 'Flags' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Emoji category' }), { target: { value: 'Flags' } });
+  expect(screen.getByRole('group', { name: 'Flags' })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Search emoji'), { target: { value: 'Flag: India' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Insert Flag: India/ }));
+  expect(field.value).toBe(String.fromCodePoint(0x1f1ee, 0x1f1f3));
+});
+
 it('opens the last own message for editing with ArrowUp in an empty draft', () => {
   const onEditLast = vi.fn();
   render(<Composer scope={scope} send={vi.fn()} disabled={false} reply={null} onClearReply={() => {}} onEditLast={onEditLast} />);

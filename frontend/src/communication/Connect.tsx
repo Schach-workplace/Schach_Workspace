@@ -83,6 +83,7 @@ import {
   FileDown,
   FileX,
   FolderOpen,
+  FolderPlus,
   AtSign,
   BellRing,
   ClipboardCheck,
@@ -702,18 +703,6 @@ function ConnectView({
       if (!shell) return;
       shell.style.setProperty('--connect-viewport-height', viewport.height + 'px');
       shell.style.setProperty('--connect-viewport-top', viewport.offsetTop + 'px');
-      shell.dataset.keyboard = String(viewport.height < window.innerHeight * 0.8);
-      requestAnimationFrame(() => {
-        const nav = document.querySelector('.mobile-bottom-nav');
-        const bottom = Math.min(
-          viewport.offsetTop + viewport.height,
-          nav?.getBoundingClientRect().top ?? viewport.height,
-        );
-        shell.style.setProperty(
-          '--connect-available-height',
-          Math.max(160, bottom - shell.getBoundingClientRect().top - 16) + 'px',
-        );
-      });
     };
     resize();
     viewport.addEventListener('resize', resize);
@@ -1160,16 +1149,24 @@ function ConnectView({
         )}
         <header className="connect-rail-heading">
           <h2>Chats</h2>
-          {data.me.role !== 'viewer' && (
-            <Button
-              className="connect-icon"
-              aria-label="New conversation"
-              title="New conversation"
-              onClick={() => setCreating(true)}
-            >
-              <Plus size={21} />
-            </Button>
-          )}
+          <div className="connect-rail-actions">
+            {navState.nav.canCreateSpace && (
+              <Button className="connect-new-space" onClick={() => setSpaceDialog('create')}>
+                <FolderPlus size={16} aria-hidden="true" />
+                New space
+              </Button>
+            )}
+            {data.me.role !== 'viewer' && (
+              <Button
+                className="connect-icon"
+                aria-label="New conversation"
+                title="New conversation"
+                onClick={() => setCreating(true)}
+              >
+                <Plus size={21} aria-hidden="true" />
+              </Button>
+            )}
+          </div>
         </header>
         <Label className="connect-search">
           <Search size={17} />
@@ -1198,13 +1195,6 @@ function ConnectView({
             Some unread counts are unavailable.{' '}
             <Button onClick={() => setAttentionRetry((n) => n + 1)}>Retry unread counts</Button>
           </p>
-        )}
-        {navState.nav.canCreateSpace && (
-          <div className="connect-nav-tools">
-            <Button onClick={() => setSpaceDialog('create')}>
-              <Plus size={15} /> New space
-            </Button>
-          </div>
         )}
         {workspace.mode === 'api' && (
           <RoomInvitations

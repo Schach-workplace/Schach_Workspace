@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from 'react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Bold,
   Code,
@@ -20,7 +21,7 @@ import {
   shortcutLabel,
   type RichFormat,
 } from '../../../shared/communication/richText';
-import { COMPOSER_EMOJI, emojiGridMove, emojiLabel, searchEmoji } from '../../../shared/communication/emoji';
+import { COMPOSER_EMOJI, emojiGridMove, emojiLabel, type PickerGroup } from '../../../shared/communication/emoji';
 import './RichComposerTools.css';
 
 const ICONS: Record<RichFormat, typeof Bold> = {
@@ -51,7 +52,7 @@ export function useRichEditing(
 ) {
   function select(start: number, end: number) {
     requestAnimationFrame(() => {
-      field.current?.focus();
+      field.current?.focus({ preventScroll: true });
       field.current?.setSelectionRange(start, end);
     });
   }
@@ -82,28 +83,27 @@ export function useRichEditing(
 /** A labeled toolbar with roving focus (arrow keys, Home, End). */
 export function FormattingToolbar({
   onFormat,
-  onEmoji,
-  emojiOpen,
+  onEmojiPick,
+  onEmojiEscape,
   disabled,
   formatting = true,
-  includeEmoji = true,
   label = 'Formatting',
 }: {
   onFormat: (kind: RichFormat) => void;
-  onEmoji: () => void;
-  emojiOpen: boolean;
+  onEmojiPick?: (emoji: string) => void;
+  onEmojiEscape?: () => void;
   disabled?: boolean;
-  /** False when the server has not advertised rich text: emoji only. */
+  /** False when the server has not advertised rich text. */
   formatting?: boolean;
-  includeEmoji?: boolean;
   label?: string;
 }) {
   const apple = applePlatform();
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const actions = formatting ? RICH_FORMAT_ACTIONS : [];
-  const count = actions.length + Number(includeEmoji);
+  const count = actions.length + Number(!!onEmojiPick);
   function move(event: KeyboardEvent<HTMLDivElement>) {
+    if (!event.currentTarget.contains(event.target as Node) || !count) return;
     const next =
       event.key === 'ArrowRight'
         ? (active + 1) % count
@@ -142,60 +142,140 @@ export function FormattingToolbar({
           </button>
         );
       })}
-      {includeEmoji && <button
-        type="button"
-        className="connect-format-button"
-        aria-label="Insert emoji"
-        aria-haspopup="dialog"
-        aria-expanded={emojiOpen}
-        title="Insert emoji"
-        tabIndex={active === count - 1 ? 0 : -1}
-        disabled={disabled}
-        onMouseDown={(e) => e.preventDefault()}
-        onFocus={() => setActive(count - 1)}
-        onClick={onEmoji}
-      >
-        <Smile size={15} aria-hidden="true" />
-      </button>}
+      {onEmojiPick && (
+        <EmojiControl onPick={onEmojiPick} onEscape={onEmojiEscape}>
+          <button
+            type="button"
+            className="connect-format-button"
+            aria-label="Insert emoji"
+            title="Insert emoji"
+            tabIndex={active === count - 1 ? 0 : -1}
+            disabled={disabled}
+            onMouseDown={(e) => e.preventDefault()}
+            onFocus={() => setActive(count - 1)}
+          >
+            <Smile size={15} aria-hidden="true" />
+          </button>
+        </EmojiControl>
+      )}
     </div>
   );
 }
 
 const COLUMNS = 8;
+const ROW_HEIGHT = 36;
+const RENDERED_ROWS = 10;
 
-/**
- * The emoji picker: a search field and a grid with roving focus. Escape
- * closes it and returns focus to the caller; Enter or a click inserts.
- */
-export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => void; onClose: () => void }) {
+export function EmojiControl({
+  children,
+  onPick,
+  onEscape,
+}: {
+  children: ReactElement;
+  onPick: (emoji: string) => void;
+  onEscape?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      {open && (
+        <EmojiPicker
+          onPick={(emoji) => {
+            setOpen(false);
+            onPick(emoji);
+          }}
+          onEscape={() => {
+            setOpen(false);
+            onEscape?.();
+          }}
+        />
+      )}
+    </Popover>
+  );
+}
+
+function EmojiPicker({ onPick, onEscape }: { onPick: (emoji: string) => void; onEscape: () => void }) {
   const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
   const [active, setActive] = useState(0);
-  const grid = useRef<HTMLDivElement>(null);
+  const [topRow, setTopRow] = useState(0);
+  const [catalog, setCatalog] = useState<readonly PickerGroup[]>(COMPOSER_EMOJI);
+  const [loading, setLoading] = useState(true);
+  const scroller = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const id = useId();
-  const items = searchEmoji(query);
+  const selected = catalog.find((group) => group.group === category) ?? catalog[0];
+  const needle = query.trim().toLocaleLowerCase();
+  const items = needle
+    ? catalog.flatMap(({ items }) => items.filter((item) =>
+        item.name.toLocaleLowerCase().includes(needle) || item.emoji === needle,
+      ))
+    : selected.items;
+  const rowCount = Math.ceil(items.length / COLUMNS);
+  const start = Math.max(0, topRow - 1);
+  const rows = new Set(
+    Array.from({ length: Math.max(0, Math.min(RENDERED_ROWS, rowCount - start)) }, (_, index) => start + index),
+  );
+  // Keep the focused emoji mounted when someone wheels past its row.
+  if (active < items.length) rows.add(Math.floor(active / COLUMNS));
+
   useEffect(() => {
-    search.current?.focus();
+    let live = true;
+    void import('./emojiCatalog')
+      .then(({ default: data }) => {
+        if (live) setCatalog(data);
+      })
+      .catch(() => {
+        // The built-in selection is available offline.
+      })
+      .finally(() => {
+        if (live) setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
   }, []);
-  useEffect(() => {
+
+  function resetGrid() {
     setActive(0);
-  }, [query]);
+    setTopRow(0);
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }
+
   function focus(index: number) {
+    const viewport = scroller.current;
+    if (!viewport) return;
+    const row = Math.floor(index / COLUMNS);
+    const top = row * ROW_HEIGHT;
+    if (top < viewport.scrollTop) viewport.scrollTop = top;
+    else if (top + ROW_HEIGHT > viewport.scrollTop + viewport.clientHeight)
+      viewport.scrollTop = top + ROW_HEIGHT - viewport.clientHeight;
     setActive(index);
-    grid.current?.querySelectorAll<HTMLButtonElement>('button')[index]?.focus();
+    setTopRow(Math.floor(viewport.scrollTop / ROW_HEIGHT));
+    const focusButton = () =>
+      viewport.querySelector<HTMLButtonElement>(`[data-emoji-index="${index}"]`)?.focus({ preventScroll: true });
+    if (viewport.querySelector(`[data-emoji-index="${index}"]`)) focusButton();
+    else requestAnimationFrame(focusButton);
   }
   return (
-    <div
+    <PopoverContent
       className="connect-emoji-picker"
-      role="dialog"
+      side="top"
+      align="start"
+      sideOffset={10}
+      collisionPadding={8}
       aria-label="Emoji"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          onClose();
-        }
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        if (!window.matchMedia?.('(pointer: coarse)').matches)
+          search.current?.focus({ preventScroll: true });
       }}
+      onEscapeKeyDown={(event) => {
+        event.preventDefault();
+        onEscape();
+      }}
+      onCloseAutoFocus={(event) => event.preventDefault()}
     >
       <label htmlFor={id} className="sr-only">
         Search emoji
@@ -206,24 +286,39 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
         className="connect-emoji-search"
         placeholder="Search emoji"
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          resetGrid();
+        }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' && items.length) {
             e.preventDefault();
             focus(0);
           }
-          if (e.key === 'Enter' && items.length) {
+          if (e.key === 'Enter') {
             e.preventDefault();
-            onPick(items[0].emoji);
+            if (items.length) onPick(items[0].emoji);
           }
         }}
       />
-      {!query && <p className="sr-only">{COMPOSER_EMOJI.map((g) => g.group).join(', ')}</p>}
+      <select
+        className="connect-emoji-category"
+        aria-label="Emoji category"
+        value={selected.group}
+        onChange={(e) => {
+          setCategory(e.target.value);
+          setQuery('');
+          resetGrid();
+        }}
+      >
+        {catalog.map(({ group }) => <option key={group}>{group}</option>)}
+      </select>
       <div
-        ref={grid}
-        className="connect-emoji-grid"
+        ref={scroller}
+        className="connect-emoji-scroll"
         role="group"
-        aria-label={query ? `Emoji matching ${query}` : 'All emoji'}
+        aria-label={needle ? `Emoji matching ${query}` : selected.group}
+        onScroll={(e) => setTopRow(Math.floor(e.currentTarget.scrollTop / ROW_HEIGHT))}
         onKeyDown={(e) => {
           const next = emojiGridMove(active, items.length, COLUMNS, e.key);
           if (next === null) return;
@@ -231,21 +326,31 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
           focus(next);
         }}
       >
-        {items.map((item, index) => (
-          <button
-            type="button"
-            key={item.emoji}
-            className="connect-emoji"
-            aria-label={emojiLabel(item)}
-            title={item.name}
-            tabIndex={index === active ? 0 : -1}
-            onClick={() => onPick(item.emoji)}
-          >
-            <span aria-hidden="true">{item.emoji}</span>
-          </button>
-        ))}
-        {!items.length && <p role="status">No emoji match “{query}”.</p>}
+        <div className="connect-emoji-grid" style={{ height: rowCount * ROW_HEIGHT, gridAutoRows: ROW_HEIGHT }}>
+          {[...rows].sort((a, b) => a - b).map((row) =>
+            items.slice(row * COLUMNS, (row + 1) * COLUMNS).map((item, column) => {
+              const index = row * COLUMNS + column;
+              return (
+                <button
+                  type="button"
+                  key={item.emoji}
+                  className="connect-emoji"
+                  aria-label={emojiLabel(item)}
+                  title={item.name}
+                  data-emoji-index={index}
+                  style={{ gridRow: row + 1, gridColumn: column + 1 }}
+                  tabIndex={index === active ? 0 : -1}
+                  onFocus={() => setActive(index)}
+                  onClick={() => onPick(item.emoji)}
+                >
+                  <span aria-hidden="true">{item.emoji}</span>
+                </button>
+              );
+            }),
+          )}
+        </div>
+        {!items.length && <p role="status">{loading ? 'Loading emoji…' : `No emoji match “${query}”.`}</p>}
       </div>
-    </div>
+    </PopoverContent>
   );
 }

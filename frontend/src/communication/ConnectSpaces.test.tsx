@@ -176,7 +176,10 @@ describe('Connect spaces and navigation (T019)', () => {
 
   it('offers space creation and management only when the server allows it', async () => {
     const { unmount } = render(<Connect />);
-    expect(await screen.findByRole('button', { name: /New space/ })).toBeTruthy();
+    const newSpace = await screen.findByRole('button', { name: 'New space' });
+    const newConversation = screen.getByRole('button', { name: 'New conversation' });
+    expect(newSpace.closest('header')).toBeTruthy();
+    expect(newSpace.closest('header')).toBe(newConversation.closest('header'));
     expect(screen.getByRole('button', { name: 'Manage space Apollo' })).toBeTruthy();
     unmount();
     clearNavCache();
