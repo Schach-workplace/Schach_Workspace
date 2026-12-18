@@ -42,6 +42,8 @@ import {
 } from "../../shared/communication/receipts";
 import ReceiptSettings from "./ReceiptSettings";
 import LastSeenSettings from "./LastSeenSettings";
+import ExternalGuests, { ExternalChannelNotice } from "./ExternalGuests";
+import { EXTERNAL_CHANNEL_BADGE, externalBadge, withExternalNames } from "../../shared/communication/externalChannels";
 import RoomNotificationSettings from "./RoomNotificationSettings";
 import { notificationsChanged } from "./notifications";
 import {
@@ -1001,7 +1003,12 @@ function ConversationContent() {
       if (current()) setOlderRepliesBusy(false);
     }
   }
-  const names = conversationParticipantNames(conversation, w.work?.people ?? [], members);
+  // T052: external authors join the name map already labelled as external.
+  const names = withExternalNames(conversationParticipantNames(conversation, w.work?.people ?? [], members), [
+    ...messages,
+    thread?.root,
+    ...(thread?.messages ?? []),
+  ]);
   // T017.03: "Delivered" / "Seen" / "Seen by …" under the latest own message,
   // in DMs and small groups only (the server re-checks room size, opt-out
   // and blocking and answers unavailable otherwise).
@@ -1131,6 +1138,9 @@ function ConversationContent() {
                   {members.length}{" "}
                   {members.length === 1 ? "participant" : "participants"}
                 </Text>
+              )}
+              {conversation?.externalShared && (
+                <Text style={[ui.metadata, { fontWeight: "700" }]}>{EXTERNAL_CHANNEL_BADGE}</Text>
               )}
               {conversation?.kind === "channel" && !!conversation.topic && (
                 <Text style={ui.subtitle} numberOfLines={2}>
@@ -1353,11 +1363,12 @@ function ConversationContent() {
                     {!own && <PersonAvatar name={name} />}
                     <Box style={connectStyle.messageContent}>
                       <Box style={[connectStyle.messageRow, own && connectStyle.ownRow]}>
-                        <Text style={ui.name}>{own ? "You" : name}</Text>
+                        <Text style={ui.name}>{own ? "You" : m.external?.name ?? name}</Text>
                         {!!m.automation && !m.removed && (
                           <Text style={ui.metadata}>{automatedLabel(m.automation)}</Text>
                         )}
                         <Text style={ui.metadata}>
+                          {m.external ? `${externalBadge(m.external)} · ` : ""}
                           {new Date(m.createdAt).toLocaleTimeString(undefined, {
                             hour: "2-digit",
                             minute: "2-digit",
@@ -1517,6 +1528,7 @@ function ConversationContent() {
                   {scheduleNotice}
                 </Text>
               )}
+              {conversation?.externalShared && <ExternalChannelNotice />}
               <NativeComposer
                 durable
                 format={messageFormat}
@@ -1652,6 +1664,16 @@ function ConversationContent() {
           )}
           {conversation.kind === "dm" && <LastSeenSettings company={w.company} />}
           <RoomNotificationSettings company={w.company} conversationId={conversation.id} />
+          {conversation.kind === "channel" && (
+            <ExternalGuests
+              company={w.company}
+              conversationId={conversation.id}
+              onChanged={async () => {
+                await w.refresh();
+                await history();
+              }}
+            />
+          )}
         </Sheet>
       )}
       {knowledge && (
@@ -1688,6 +1710,7 @@ function ConversationContent() {
             setMedia(false);
           }}
         >
+          {conversation?.externalShared && <ExternalChannelNotice />}
           <Media
             company={w.company}
             conversation={w.selected}
@@ -1889,7 +1912,8 @@ function ConversationContent() {
                   ]}>
                     <Box style={connectStyle.messageRow}>
                       <Text style={ui.name}>
-                        {own ? "You" : names[m.senderId] ?? "Company member"}
+                        {own ? "You" : m.external?.name ?? names[m.senderId] ?? "Company member"}
+                        {m.external ? ` · ${externalBadge(m.external)}` : ""}
                       </Text>
                       {!!m.automation && !m.removed && (
                         <Text style={ui.metadata}>{automatedLabel(m.automation)}</Text>
@@ -1925,6 +1949,7 @@ function ConversationContent() {
               );
             }}
           />
+          {conversation?.externalShared && !disabled && <ExternalChannelNotice />}
           <NativeComposer
             durable
             format={messageFormat}

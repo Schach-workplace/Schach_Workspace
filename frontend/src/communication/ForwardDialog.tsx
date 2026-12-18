@@ -12,12 +12,17 @@ import { Modal } from '../components/UI';
 import { ApiError } from '../data/api';
 import { businessKey } from '../data/businessAttempts';
 import { messagePreview } from '../../../shared/communication/richText';
+import { EXTERNAL_CHANNEL_NOTICE } from '../../../shared/communication/externalChannels';
 import {
+  EXTERNAL_FORWARD_CODE,
+  EXTERNAL_FORWARD_CONFIRM,
+  forwardDestinationLabel,
   forwardDestinations,
   forwardPath,
   forwardPreviewNotes,
   forwardPreviewPath,
   forwardRefusalText,
+  forwardsOutside,
   type ForwardPreview,
 } from '../../../shared/communication/scheduling';
 import type { Conversation, Message } from './types';
@@ -49,6 +54,11 @@ export default function ForwardDialog({
   const [preview, setPreview] = useState<ForwardPreview | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // T052: the channel was shared outside after the list was read, and the
+  // sender's yes to that; both belong to one chosen destination.
+  const [refusedExternal, setRefusedExternal] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const external = forwardsOutside(destination, preview, refusedExternal);
   // One client ID per dialog: a retry after a lost answer is the same forward.
   const [clientMessageId] = useState(() => businessKey());
   // The parent's command changes identity on every render; the preview
@@ -65,6 +75,8 @@ export default function ForwardDialog({
   useEffect(() => {
     setPreview(null);
     setError('');
+    setRefusedExternal(false);
+    setConfirmed(false);
     if (!destination) return;
     let live = true;
     commandRef
@@ -84,22 +96,24 @@ export default function ForwardDialog({
           e.preventDefault();
           // A portal still bubbles through React: never submit the composer.
           e.stopPropagation();
-          if (!destination || !preview?.allowed || busy) return;
+          if (!destination || !preview?.allowed || busy || (external && !confirmed)) return;
           setBusy(true);
           setError('');
           void command(forwardPath(destination.id), {
             clientMessageId,
             sourceConversationId,
             sourceMessageId: message.id,
+            ...(external ? { confirmExternal: true } : {}),
           })
             .then(() => onForwarded(destination))
-            .catch((e: unknown) =>
+            .catch((e: unknown) => {
+              if (e instanceof ApiError && e.code === EXTERNAL_FORWARD_CODE) setRefusedExternal(true);
               setError(
                 e instanceof ApiError && e.code === 'forwarding_not_allowed'
                   ? forwardRefusalText(e.code)
                   : (e as Error).message,
-              ),
-            )
+              );
+            })
             .finally(() => setBusy(false));
         }}
       >
@@ -121,7 +135,7 @@ export default function ForwardDialog({
                 checked={destination?.id === room.id}
                 onChange={() => setDestination(room)}
               />
-              {label(room)}
+              {forwardDestinationLabel(label(room), room)}
             </Label>
           ))}
         </fieldset>
@@ -134,6 +148,15 @@ export default function ForwardDialog({
             ))}
           </ul>
         )}
+        {external && preview?.allowed && (
+          <div className="connect-external-notice" role="note">
+            <p>{EXTERNAL_CHANNEL_NOTICE}</p>
+            <Label>
+              <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+              {EXTERNAL_FORWARD_CONFIRM}
+            </Label>
+          </div>
+        )}
         {error && <p role="alert">{error}</p>}
         <div className="connect-dialog-footer">
           <Button type="button" className="button" onClick={onClose}>
@@ -143,7 +166,7 @@ export default function ForwardDialog({
             variant="default"
             size="workspace"
             className="button button-primary"
-            disabled={busy || !preview?.allowed}
+            disabled={busy || !preview?.allowed || (external && !confirmed)}
           >
             {busy ? 'Forwarding…' : destination ? `Forward to ${label(destination)}` : 'Forward'}
           </Button>

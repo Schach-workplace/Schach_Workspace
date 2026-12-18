@@ -24,6 +24,7 @@ func (s *Server) lineRetentionSources() []retentionSource {
 		transcriptRetentionSource(),
 		s.boardExportRetentionSource(),
 		workflowRunRetentionSource(),
+		externalGuestRetentionSource(), // T052
 	)
 }
 

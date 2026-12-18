@@ -151,6 +151,15 @@ func (s *Server) communicationTransactionLocked(r *http.Request, extraUsers []st
 // communicationTransactionFenced also takes fence, when given, before every
 // other lock: the optional business company lock of the lock order (T050).
 func (s *Server) communicationTransactionFenced(r *http.Request, extraUsers []string, readOnly bool, roomLock string, fence func(*gorm.DB, string) error, fn func(*gorm.DB, *conversationScope) error) error {
+	if externalRequest(r) {
+		// T052: an external guest surface. Its grant is the authority, never
+		// a member session the same browser may also hold. No fenced (T050
+		// business) route is an external route; fail closed if one ever is.
+		if fence != nil {
+			return missing()
+		}
+		return s.externalTransaction(r, readOnly, roomLock, fn)
+	}
 	u, hash, e := s.authenticate(r)
 	if e != nil {
 		return e

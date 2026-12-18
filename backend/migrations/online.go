@@ -121,6 +121,9 @@ var OnlineConstraints = []OnlineConstraint{
 	{99, "connect_audit_exports", "connect_audit_exports_company"},
 	// T046 (migration 100): the intelligence operation list with meeting_recap.
 	{100, "intelligence_jobs", "intelligence_jobs_operation_check"},
+	// T052 external channels (migration 101): the tenant flag names, widened
+	// with external_channels on T050's existing table.
+	{101, "connect_tenant_features", "connect_tenant_features_feature_check"},
 	// T056 release cohort (migration 102): new, empty tables; the link from
 	// the tenant allow/deny list to the existing companies table is added NOT
 	// VALID, so the migration holds only a brief lock on companies.

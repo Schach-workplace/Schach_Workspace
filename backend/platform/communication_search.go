@@ -489,6 +489,8 @@ type messageSearchHit struct {
 	UpdatedAt      string   `json:"updatedAt"`
 	// Automation (T050): the workflow that posted the message, if any.
 	Automation *MessageAutomation `json:"automation,omitempty"`
+	// External labels an author from outside the company (T052).
+	External *ExternalAuthor `json:"external,omitempty"`
 }
 
 // searchRoomHit describes a room in results and in room discovery. It
@@ -537,7 +539,7 @@ func (s *Server) searchMessagesV2(w http.ResponseWriter, r *http.Request) error 
 		for _, m := range rows {
 			// m is projected: replyToId only for a visible parent, files only
 			// in a state the room shows.
-			hits = append(hits, messageSearchHit{ID: m.ID, ConversationID: m.ConversationID, SenderID: m.SenderID, Sequence: m.Sequence, Revision: m.Revision, Body: m.Body, Format: m.Format, MentionIDs: m.MentionIDs, MentionAll: m.MentionAll, ReplyToID: m.ReplyToID, HasFile: m.shownMedia > 0, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, Automation: m.Automation})
+			hits = append(hits, messageSearchHit{ID: m.ID, ConversationID: m.ConversationID, SenderID: m.SenderID, Sequence: m.Sequence, Revision: m.Revision, Body: m.Body, Format: m.Format, MentionIDs: m.MentionIDs, MentionAll: m.MentionAll, ReplyToID: m.ReplyToID, HasFile: m.shownMedia > 0, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, Automation: m.Automation, External: m.External})
 			if !listed[m.ConversationID] {
 				listed[m.ConversationID] = true
 				scope := scopes[m.ConversationID]

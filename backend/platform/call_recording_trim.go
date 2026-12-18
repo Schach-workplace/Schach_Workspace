@@ -207,7 +207,10 @@ func (s *Server) tellRoom(tx *gorm.DB, rec ConnectCallRecording, kind, body stri
 	scope, e := conversationAccess(tx, rec.RequestedBy, rec.CompanyID, rec.ConversationID)
 	if e == nil {
 		notice := SendMessageInput{ClientMessageID: kind + ":" + rec.ID, Body: body}
-		_, _, e = s.postMessage(tx, scope, outgoingMessage{Input: notice, Hash: payloadHash(notice)})
+		var m Message
+		if m, _, e = s.postMessage(tx, scope, outgoingMessage{Input: notice, Hash: payloadHash(notice)}); e == nil {
+			e = markNotice(tx, rec.CompanyID, m.ID, noticeRecordingOutcome)
+		}
 	}
 	var refused *apiError
 	if errors.As(e, &refused) {

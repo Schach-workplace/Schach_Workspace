@@ -201,6 +201,12 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	var admission error
 	var moving error // T042
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+		// T052: an external guest never joins a call (so it is never recorded
+		// or captioned). Its credential is refused before this route; this
+		// holds should a call route ever serve it.
+		if isExternalGuestID(a.UserID) {
+			return missing()
+		}
 		if !a.can(roomCall) {
 			return denied()
 		}

@@ -168,6 +168,7 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"meeting guest presence", second, budget, func(c context.Context) error { return ignore(s.RunMeetingGuestPresence(c, now())) }},
 		{"meeting provider permissions", second, budget, func(c context.Context) error { return ignore(s.RunMeetingProviderOps(c)) }},
 		{"meeting breakouts", second, budget, func(c context.Context) error { return ignore(s.RunMeetingBreakouts(c, now())) }},
+		{"external guest sweep", second, budget, func(c context.Context) error { return ignore(s.RunExternalGuestSweep(c, now())) }},
 		{"communication push", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationPush(c, now())) }},
 		// T030: ring stops for native Android devices (call_cancel data messages).
 		{"call push cancels", 2 * second, budget, func(c context.Context) error { return ignore(s.RunCallPushCancels(c, now())) }},

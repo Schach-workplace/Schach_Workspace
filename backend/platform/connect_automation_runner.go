@@ -323,7 +323,9 @@ func matchTrigger(tx *gorm.DB, wf *ConnectWorkflow, v ConnectWorkflowVersion, ev
 			}
 			return nil, e
 		}
-		if m.Removed {
+		// T052: an external guest's message never starts a company's
+		// workflow; an outside person must not cause tasks or posts.
+		if m.Removed || isExternalGuestID(m.SenderID) {
 			return nil, nil
 		}
 		if kw := v.TriggerConfig.Keyword; kw != "" && !strings.Contains(strings.ToLower(m.Body), strings.ToLower(kw)) {

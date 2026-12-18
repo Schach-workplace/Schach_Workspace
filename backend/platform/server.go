@@ -23,7 +23,11 @@ import (
 )
 
 type Options struct {
-	PeopleBulkImportEnabled          bool
+	PeopleBulkImportEnabled bool
+	// ExternalChannelsApproved is the operator's consent to external shared
+	// channels (T052, CONNECT_EXTERNAL_CHANNELS_APPROVED). Without it no
+	// company can switch the pilot on. See runbooks/EXTERNAL_CHANNELS.md.
+	ExternalChannelsApproved         bool
 	ReportQuestionsEnabled           bool
 	ReportQuestionRouter             ReportQuestionRouter
 	Intelligence                     *IntelligenceConfig
@@ -219,7 +223,8 @@ type Server struct {
 	// automation holds the T050 rate limits and outgoing-request policy.
 	automation automationRuntime
 	// routeTable lists every registered pattern and whether it is a meeting
-	// guest surface (T037); the guest isolation sweep walks it.
+	// guest surface (T037) or an external guest surface (T052); both
+	// isolation sweeps walk it.
 	routeTable []routeEntry
 	// guestRedeems limits meeting link redemptions per client address (T037).
 	guestRedeems *attemptLimiter
@@ -231,11 +236,24 @@ type Server struct {
 	// smaller run bounds; both are set by tests only.
 	extraRetention  []retentionSource
 	retentionBounds *retentionBounds
+
+	// externalInvites limits external channel invitation attempts per
+	// client address (T052).
+	externalInvites *attemptLimiter
+	// external bounds what each external guest may use (T052).
+	external *externalLimits
+	// externalInviteActors and externalInviteRooms limit how many external
+	// invitations one admin and one channel create (T052).
+	externalInviteActors, externalInviteRooms *attemptLimiter
 }
 
+// routeEntry is one registered pattern. guest marks a meeting guest surface
+// (T037), external an external channel surface (T052); at most one is set,
+// and each credential is refused on every route without its own marker.
 type routeEntry struct {
-	pattern string
-	guest   bool
+	pattern  string
+	guest    bool
+	external bool
 }
 type apiError struct {
 	Status  int
@@ -403,6 +421,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectMeetingRecap{}, &ConnectMeetingRecapSource{}, &ConnectMeetingRecapItem{}, &ConnectMeetingRecapRecipient{}); err != nil {
 		return err
 	}
+	// T052: external shared channels, off by default (migration 101).
+	if err := migrateExternalChannels(db); err != nil {
+		return err
+	}
 	// T056: release cohort, tenant allow/deny list and audit (migration 102).
 	if err := db.AutoMigrate(&ConnectReleaseCohort{}, &ConnectReleaseTenant{}, &ConnectReleaseAudit{}, &ConnectReleaseSample{}, &ConnectReleaseFailure{}); err != nil {
 		return err
@@ -495,6 +517,9 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	s.meetingReactions = newMeetingReactionHub()
 	s.automation = newAutomationRuntime()
 	s.callJoins = newCallJoinGate()
+	s.externalInvites = newAttemptLimiter(externalInviteAddressLimit)
+	s.external = newExternalLimits()
+	s.externalInviteActors, s.externalInviteRooms = newAttemptLimiter(externalInviteCreateLimit), newAttemptLimiter(externalInviteCreateLimit)
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)
@@ -517,8 +542,9 @@ type endpoint func(http.ResponseWriter, *http.Request) error
 
 // route registers a member (or public) endpoint. Such an endpoint never
 // serves a request that presents a meeting guest credential (T037: guests are
-// deny-by-default; only guestRoute endpoints accept them).
-func (s *Server) route(pattern string, fn endpoint) { s.register(pattern, fn, false) }
+// deny-by-default; only guestRoute endpoints accept them) or an external
+// channel credential (T052: only the externalRoute allow-list accepts it).
+func (s *Server) route(pattern string, fn endpoint) { s.register(pattern, fn, routeMember) }
 
 // guestRoute registers a meeting guest surface (T037), always under
 // /api/meeting-guest/. Its handler authenticates the guest credential itself
@@ -527,12 +553,22 @@ func (s *Server) guestRoute(pattern string, fn endpoint) {
 	if !strings.HasPrefix(pattern[strings.IndexByte(pattern, ' ')+1:], guestRoutePrefix) {
 		panic("guest route outside " + guestRoutePrefix + ": " + pattern)
 	}
-	s.register(pattern, fn, true)
+	s.register(pattern, fn, routeMeetingGuest)
 }
 
-func (s *Server) register(pattern string, fn endpoint, guest bool) {
+// routeKind says which credential a registered route serves.
+type routeKind int
+
+const (
+	routeMember       routeKind = iota
+	routeMeetingGuest           // T037, only under /api/meeting-guest/
+	routeExternal               // T052, only the externalRoute allow-list
+)
+
+func (s *Server) register(pattern string, fn endpoint, kind routeKind) {
+	guest, external := kind == routeMeetingGuest, kind == routeExternal
 	s.routePatterns[pattern] = true
-	s.routeTable = append(s.routeTable, routeEntry{pattern: pattern, guest: guest})
+	s.routeTable = append(s.routeTable, routeEntry{pattern: pattern, guest: guest, external: external})
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		begin := time.Now()
 		queries := &queryMeasurement{}
@@ -562,6 +598,10 @@ func (s *Server) register(pattern string, fn endpoint, guest bool) {
 		w = measured
 		if !guest && presentsGuestCredential(r) {
 			s.writeError(w, guestNotAllowed())
+			return
+		}
+		if !external && presentsExternalCredential(r) {
+			s.writeError(w, externalNotAllowed())
 			return
 		}
 		if err := fn(w, r); err != nil {
@@ -602,6 +642,7 @@ func (s *Server) routes() {
 	s.meetingLobbyRoutes()
 	s.meetingModerationRoutes()
 	s.meetingBreakoutRoutes()
+	s.externalChannelRoutes()
 	// Public liveness covers the process and database only. Calling, scanning
 	// and alert readiness is reported by the authenticated readiness endpoint.
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {
