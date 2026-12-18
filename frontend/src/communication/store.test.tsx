@@ -5,6 +5,7 @@ import { ApiError } from '../data/api';
 import { useCommunication } from './store';
 import { clearAllDrafts, readDraft, writeDraft, writeHistoryPosition } from './drafts';
 import { resetRealtime } from './realtime';
+import { joinCall } from './joinCall';
 
 const request = vi.hoisted(() => vi.fn());
 // T017: the delivery reporter registers a device; keep tests off the network.
@@ -102,7 +103,7 @@ it.each(['call_missed', 'call_ended', 'call_started'])(
   },
 );
 
-it.each(['metadata', 'command'])(
+it.each(['metadata', 'command', 'breakout denial'])(
   'removes a cached private title on %s authorization denial',
   async (lane) => {
     vi.stubGlobal('WebSocket', undefined);
@@ -115,23 +116,53 @@ it.each(['metadata', 'command'])(
       if (path === '/conversations/a') return { conversation, members: [] };
       if (path.endsWith('/messages')) return { messages: [], cursor: '', hasMore: false };
       if (path.endsWith('/sync')) return { events: [], cursor: '', hasMore: false };
+      if (lane === 'breakout denial') throw new ApiError('Forbidden', 403, 'forbidden');
       throw new ApiError('Not found', 404, 'not_found');
     });
     const { result } = renderHook(() => useCommunication('c', 'u'));
     await waitFor(() => expect(result.current.conversations).toHaveLength(1));
     act(() => result.current.select('a'));
-    if (lane === 'command') {
+    if (lane !== 'metadata') {
       await waitFor(() => expect(result.current.conversation?.id).toBe('a'));
       await act(async () => {
-        await expect(result.current.command('/conversations/a/pin', {})).rejects.toMatchObject({
-          status: 404,
-        });
+        const attempt = lane === 'command'
+          ? result.current.command('/conversations/a/pin', {})
+          : joinCall(result.current.command, 'u', 'call');
+        await expect(attempt).rejects.toMatchObject({ status: lane === 'command' ? 404 : 403 });
       });
     } else await waitFor(() => expect(result.current.error).toBe('Not found'));
     expect(result.current.conversations).toEqual([]);
     expect(result.current.conversation).toBeNull();
   },
 );
+
+it('keeps the conversation open when a direct call has no breakout rooms', async () => {
+  vi.stubGlobal('WebSocket', undefined);
+  const conversation = { id: 'a', title: 'Direct conversation', version: 1 };
+  const call = { id: 'call', kind: 'video', state: 'active', version: 1 };
+  request.mockImplementation(async (_company, path) => {
+    if (path === '/conversations') return { conversations: [conversation], cursor: '', hasMore: false };
+    if (path === '/conversations/a') return { conversation, members: [] };
+    if (path.endsWith('/messages')) return { messages: [], cursor: '', hasMore: false };
+    if (path === '/calls/call/breakouts') throw new ApiError('Not found', 404, 'not_found');
+    if (path === '/calls/call/token') return { token: 'grant', url: 'wss://rtc.test', call };
+    return { events: [], cursor: '', hasMore: false };
+  });
+
+  const { result } = renderHook(() => useCommunication('c', 'u'));
+  await waitFor(() => expect(result.current.conversations).toEqual([conversation]));
+  act(() => result.current.select('a'));
+  await waitFor(() => expect(result.current.conversation).toEqual(conversation));
+  const privacyEpoch = result.current.privacyEpoch;
+
+  await act(async () => {
+    await expect(joinCall(result.current.command, 'u', call.id)).resolves.toMatchObject({ call, place: null });
+  });
+
+  expect(result.current.conversation).toEqual(conversation);
+  expect(result.current.conversations).toEqual([conversation]);
+  expect(result.current.privacyEpoch).toBe(privacyEpoch);
+});
 
 it('follows the open room on the v2 company socket and refreshes call state from its hints (T015)', async () => {
   const sockets: {

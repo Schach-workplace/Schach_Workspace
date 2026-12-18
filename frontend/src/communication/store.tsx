@@ -486,6 +486,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
   const command = async <T,>(path: string, body: unknown, method = 'POST'): Promise<T> => {
     const current = generation.current;
     const inForeground = () => document.visibilityState !== 'hidden';
+    const looksUpCallBreakouts = method === 'GET' && /^\/calls\/[^/]+\/breakouts$/.test(path);
     if (live.current !== key || !inForeground()) throw Error('Company changed or backgrounded.');
     const abort = new AbortController();
     commands.current.add(abort);
@@ -512,7 +513,8 @@ export function useCommunication(company: string, user: string, enabled = true) 
         current === generation.current &&
         live.current === key &&
         e instanceof ApiError &&
-        [401, 403, 404].includes(e.status)
+        // Direct calls have no breakout view. A missing view says nothing about chat access.
+        (e.status === 401 || e.status === 403 || (e.status === 404 && !looksUpCallBreakouts))
       ) {
         listGeneration.current++;
         setConversations((old) => old.filter((c) => c.id !== selected));
