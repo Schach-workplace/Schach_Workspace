@@ -166,12 +166,14 @@ import {
 } from '../../../shared/communication/richText';
 import { messageLink, type MessageLinkTarget } from '../../../shared/communication/messageLink';
 import { ConversationActivity } from './presence';
-import KnowledgeTabs, { KnowledgeLinkCards } from './KnowledgeTabs';
+import KnowledgeTabs, { BoardWorkspace, KnowledgeLinkCards } from './KnowledgeTabs';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
 import { callMovedSource } from './callMoved';
 import Calls from './Calls';
 import { conversationTimeline } from './conversationTimeline';
+import { useNavigateWorkspaceHash } from '../components/DialogHistory';
+import { knowledgeLink, parseKnowledgeLink } from '../../../shared/communication/channelFiles';
 import { MeetingInvitationCard, meetingInvitationFormat } from './MeetingInvitationCard';
 import HuddleCard from './Huddle';
 type Panel =
@@ -201,26 +203,32 @@ export default function Connect({
   );
   const readiness = useCommunicationReadiness(workspace.mode === 'api' ? workspace.companyId : '');
   const [target, setTarget] = useState<{ conversationId: string; messageId: string } | null>(null);
-  const [boardLink, setBoardLink] = useState<{ conversationId: string; boardId: string } | null>(null);
+  const navigateHash = useNavigateWorkspaceHash();
+  const [hash, setHash] = useState(() => window.location.hash);
+  useEffect(() => {
+    const read = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
+  const knowledge = parseKnowledgeLink(window.location.origin + '/' + hash.replace(/^#\//, '#'), window.location.origin);
+  const boardRoute = workspace.mode === 'api' && (knowledge?.kind === 'board' || knowledge?.kind === 'export') ? knowledge : null;
+  const openBoardPage = (link: { conversationId: string; boardId: string }) => {
+    const url = knowledgeLink(window.location.origin, workspace.companyId, { kind: 'board', ...link });
+    if (url) navigateHash(new URL(url).hash);
+  };
   const navigationApplied = useRef(false);
   useEffect(() => {
     if (navigationApplied.current || workspace.mode !== 'api') return;
-    const params = new URLSearchParams(window.location.hash.split('?')[1] ?? '');
+    const params = new URLSearchParams(hash.split('?')[1] ?? '');
+    if (params.has('board')) return;
     const conversation = params.get('conversation');
     if (conversation) {
       navigationApplied.current = true;
       chat.select(conversation);
       const message = params.get('message');
       if (message) setTarget({ conversationId: conversation, messageId: message });
-      // T048: a board or export link opens the room's board panel (the
-      // server decides again whether this reader may see it).
-      const board = params.get('board');
-      const company = params.get('company');
-      if (board && (!company || company === workspace.companyId)) {
-        setBoardLink({ conversationId: conversation, boardId: board });
-      }
     }
-  }, [workspace.companyId, workspace.mode, chat]);
+  }, [workspace.companyId, workspace.mode, chat, hash]);
   const userId = workspace.session?.user.id ?? '';
   const notifications = useNotificationCenter(workspace.companyId, userId, workspace.mode === 'api');
   const latestInvitation = notifications.center?.items.find((item) => item.reason === 'meeting_invitation')?.eventId;
@@ -284,6 +292,25 @@ export default function Connect({
     window.addEventListener('hashchange', apply);
     return () => window.removeEventListener('hashchange', apply);
   }, [workspace.companyId, workspace.mode, workspace.session, workspace.switchCompany, openNotification]);
+  if (boardRoute) {
+    const authorizedCompany = !boardRoute.companyId || boardRoute.companyId === workspace.companyId;
+    return (
+      <BoardWorkspace
+        key={workspace.companyId + ':' + userId + ':' + hash}
+        companyId={workspace.companyId}
+        userId={userId}
+        conversationId={boardRoute.conversationId}
+        boardId={boardRoute.boardId}
+        allowOpen={authorizedCompany}
+        showExports={boardRoute.kind === 'export'}
+        onBack={() => {
+          const room = chat.selected || (authorizedCompany ? boardRoute.conversationId : '');
+          if (room) chat.select(room);
+          navigateHash(room ? 'connect?' + new URLSearchParams({ conversation: room }) : 'connect');
+        }}
+      />
+    );
+  }
   const member = chat.members.find((m) => m.userId === workspace.session?.user.id);
   const privacyKey =
     workspace.companyId +
@@ -310,8 +337,7 @@ export default function Connect({
       notifications={notifications}
       notificationNotice={notificationNotice}
       onOpenNotification={(item) => openNotification(workspace.companyId, item.eventId)}
-      boardLink={boardLink}
-      onBoardLinkOpened={() => setBoardLink(null)}
+      onOpenBoardPage={openBoardPage}
     />
     {meetingTarget && (
       <MeetingReminderDialog
@@ -338,11 +364,9 @@ function ConnectView({
   notifications,
   notificationNotice,
   onOpenNotification,
-  boardLink = null,
-  onBoardLinkOpened,
+  onOpenBoardPage,
 }: {
-  boardLink?: { conversationId: string; boardId: string } | null;
-  onBoardLinkOpened?: () => void;
+  onOpenBoardPage: (link: { conversationId: string; boardId: string }) => void;
   readiness: ReturnType<typeof useCommunicationReadiness>;
   notifications: ReturnType<typeof useNotificationCenter>;
   notificationNotice: string;
@@ -389,17 +413,6 @@ function ConnectView({
   const [assistanceRoom, setAssistanceRoom] = useState('');
   const [mentionsRoom, setMentionsRoom] = useState('');
   const [panel, setPanel] = useState<Panel>(null);
-  // T048: the board a link asked to open in the files and boards panel.
-  const [knowledgeTarget, setKnowledgeTarget] = useState<{ conversationId: string; boardId: string } | null>(
-    null,
-  );
-  // A board link in the address opens once its room is open here.
-  useEffect(() => {
-    if (!boardLink || !conversation || conversation.id !== boardLink.conversationId) return;
-    setKnowledgeTarget(boardLink);
-    setPanel('knowledge');
-    onBoardLinkOpened?.();
-  }, [boardLink, conversation, onBoardLinkOpened]);
   const [error, setError] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
   const [conversion, setConversion] = useState<Message | null>(null);
@@ -964,14 +977,11 @@ function ConnectView({
     const text = messagePlainText(messageText(m), { format: m.format, mentions: messageMentionTargets(m, names) });
     void copy(text, 'Message text copied.');
   }
-  // T048: a linked board opens in its own room, only when the reader can open
-  // that room (it is in their list); the board panel asks the server again.
+  // The workspace rechecks room and board access when it opens a shared link.
   const canOpenConversation = (id: string) => id === chat.selected || chat.conversations.some((c) => c.id === id);
   function openKnowledgeBoard(link: { conversationId: string; boardId: string }) {
     if (!canOpenConversation(link.conversationId)) return;
-    if (link.conversationId !== chat.selected) chat.select(link.conversationId);
-    setKnowledgeTarget(link);
-    setPanel('knowledge');
+    onOpenBoardPage(link);
   }
   function copyMessageLink(m: Message) {
     const link = messageLink(window.location.origin, {
@@ -1452,10 +1462,7 @@ function ConnectView({
                             {
                               label: 'Files and boards',
                               icon: FolderOpen,
-                              run: () => {
-                                setKnowledgeTarget(null);
-                                setPanel('knowledge');
-                              },
+                              run: () => setPanel('knowledge'),
                             },
                             { label: 'Published work', icon: Briefcase, run: () => setPanel('work') },
                             { label: 'Details', icon: Info, run: () => setPanel('details') },
@@ -2020,10 +2027,7 @@ function ConnectView({
           wide
           title="Files and boards"
           description="Files, boards and notes shared in this conversation. Links open only for people who can read it."
-          onClose={() => {
-            setPanel(null);
-            setKnowledgeTarget(null);
-          }}
+          onClose={() => setPanel(null)}
         >
           <div className="connect-dialog-body">
             <KnowledgeTabs
@@ -2031,9 +2035,7 @@ function ConnectView({
               companyId={workspace.companyId}
               userId={data.me.id}
               conversationId={chat.selected}
-              initialBoardId={
-                knowledgeTarget?.conversationId === chat.selected ? knowledgeTarget.boardId : undefined
-              }
+              onOpenWhiteboard={(boardId) => onOpenBoardPage({ conversationId: chat.selected, boardId })}
             />
           </div>
         </Modal>

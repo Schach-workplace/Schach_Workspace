@@ -9,8 +9,8 @@
 // read-only when the server says the reader may not edit. Links carry IDs
 // only; opening one always goes through the reader's own access to the
 // source room (a 404 shows the neutral denied text).
-import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { ArrowLeft, Copy, FileDown, LayoutDashboard, NotebookText, Plus, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { ArrowLeft, Copy, FileDown, LayoutDashboard, Maximize, Minus, NotebookText, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -198,6 +198,7 @@ export interface KnowledgeTabsProps {
   /** Opens this board of the conversation at once (a board link). */
   initialBoardId?: string;
   initialTab?: 'files' | 'boards';
+  onOpenWhiteboard?: (boardId: string) => void;
   /** Injected in tests; defaults to fetch with the session cookie. */
   transport?: BoardTransport;
   flushDelay?: number;
@@ -210,6 +211,7 @@ export default function KnowledgeTabs({
   conversationId,
   initialBoardId = '',
   initialTab,
+  onOpenWhiteboard,
   transport,
   flushDelay = 300,
   pollInterval = 2000,
@@ -251,6 +253,7 @@ export default function KnowledgeTabs({
             origin={origin}
             transport={send}
             initialBoardId={initialBoardId}
+            onOpenWhiteboard={onOpenWhiteboard}
             flushDelay={flushDelay}
             pollInterval={pollInterval}
           />
@@ -418,12 +421,13 @@ interface BoardsTabProps {
   origin: string;
   transport: BoardTransport;
   initialBoardId: string;
+  onOpenWhiteboard?: (boardId: string) => void;
   flushDelay: number;
   pollInterval: number;
 }
 
 function BoardsTab(props: BoardsTabProps) {
-  const { companyId, conversationId, origin, transport, initialBoardId } = props;
+  const { companyId, conversationId, origin, transport, initialBoardId, onOpenWhiteboard } = props;
   const id = useId();
   const [boards, setBoards] = useState<Board[] | null>(null);
   const [permissions, setPermissions] = useState<BoardPermissions>({ edit: false, export: false });
@@ -474,10 +478,14 @@ function BoardsTab(props: BoardsTabProps) {
       createKey.current = newBoardKey();
       setTitle('');
       setBoards((prev) => [board, ...(prev ?? []).filter((b) => b.id !== board.id)]);
-      setOpenId(board.id);
+      open(board);
     } else {
       setProblem(refusal(r, 'The board could not be created. Check the connection and try again.'));
     }
+  }
+  function open(board: Board) {
+    if (board.kind === 'board' && onOpenWhiteboard) onOpenWhiteboard(board.id);
+    else setOpenId(board.id);
   }
   async function copyLink(board: Board) {
     const ok = await copyText(knowledgeLink(origin, companyId, { kind: 'board', conversationId, boardId: board.id }));
@@ -544,7 +552,7 @@ function BoardsTab(props: BoardsTabProps) {
           {boards.map((b) => (
             <li key={b.id} className="knowledge-row">
               {b.kind === 'notes' ? <NotebookText size={18} aria-hidden="true" /> : <LayoutDashboard size={18} aria-hidden="true" />}
-              <button type="button" className="knowledge-row-copy knowledge-open" onClick={() => setOpenId(b.id)} aria-label={`Open ${b.title}`}>
+              <button type="button" className="knowledge-row-copy knowledge-open" onClick={() => open(b)} aria-label={`Open ${b.title}`}>
                 <strong>{b.title}</strong>
                 <small>
                   {b.kind === 'notes' ? 'Notes' : 'Whiteboard'} · {b.elementCount} {b.elementCount === 1 ? 'item' : 'items'}
@@ -574,6 +582,52 @@ function syncText(r: BoardReplica) {
 
 type Change = (fn: () => void) => boolean;
 
+export function BoardWorkspace({
+  companyId,
+  userId,
+  conversationId,
+  boardId,
+  allowOpen = true,
+  showExports = false,
+  onBack,
+}: {
+  companyId: string;
+  userId: string;
+  conversationId: string;
+  boardId: string;
+  allowOpen?: boolean;
+  showExports?: boolean;
+  onBack: () => void;
+}) {
+  const workspace = useRef<HTMLElement>(null);
+  const transport = useMemo(() => boardTransport(companyId), [companyId]);
+  useLayoutEffect(() => workspace.current?.focus(), []);
+  return (
+    <section ref={workspace} className="board-workspace" aria-label="Board workspace" tabIndex={-1}>
+      {allowOpen ? (
+        <BoardEditor
+          companyId={companyId}
+          userId={userId}
+          conversationId={conversationId}
+          boardId={boardId}
+          origin={window.location.origin}
+          transport={transport}
+          flushDelay={300}
+          pollInterval={2000}
+          workspace
+          initialExportsOpen={showExports}
+          onBack={onBack}
+        />
+      ) : (
+        <div className="board-workspace-denied">
+          <Button type="button" onClick={onBack}>Back to chat</Button>
+          <p className="knowledge-error" role="alert">{BOARD_DENIED_TEXT}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function BoardEditor({
   companyId,
   userId,
@@ -584,7 +638,14 @@ function BoardEditor({
   flushDelay,
   pollInterval,
   onBack,
-}: BoardsTabProps & { boardId: string; onBack: () => void }) {
+  workspace = false,
+  initialExportsOpen = false,
+}: Omit<BoardsTabProps, 'initialBoardId' | 'onOpenWhiteboard'> & {
+  boardId: string;
+  onBack: () => void;
+  workspace?: boolean;
+  initialExportsOpen?: boolean;
+}) {
   const replica = useMemo(
     () => boardReplicas.get(boardReplicas.key(origin, companyId, userId, conversationId, boardId), conversationId, boardId),
     [origin, companyId, userId, conversationId, boardId],
@@ -592,6 +653,8 @@ function BoardEditor({
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [localError, setLocalError] = useState('');
   const [notice, setNotice] = useState('');
+  const [exportsOpen, setExportsOpen] = useState(initialExportsOpen);
+  const exportsId = useId();
   const flushTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
     const off = replica.subscribe(rerender);
@@ -672,16 +735,22 @@ function BoardEditor({
   return (
     <section className="knowledge-editor" aria-label={board ? board.title : 'Board'}>
       <header className="knowledge-editor-head">
-        <Button type="button" className="knowledge-icon" aria-label="All boards" onClick={onBack}>
-          <ArrowLeft size={18} />
+        <Button type="button" className="knowledge-icon" aria-label={workspace ? 'Back to chat' : 'All boards'} onClick={onBack}>
+          <ArrowLeft size={18} aria-hidden="true" />
         </Button>
         <div className="knowledge-row-copy">
-          <strong>{board?.title ?? 'Board'}</strong>
+          {workspace ? <h2>{board?.title ?? 'Board'}</h2> : <strong>{board?.title ?? 'Board'}</strong>}
           <small>{board ? (board.kind === 'notes' ? 'Notes' : 'Whiteboard') : ''}</small>
         </div>
         <span className={'knowledge-sync knowledge-sync-' + replica.state} role="status">
           {syncText(replica)}
         </span>
+        {workspace && board && !denied && (
+          <Button type="button" className="knowledge-icon" aria-label="Board exports" aria-expanded={exportsOpen}
+            aria-controls={exportsOpen ? exportsId : undefined} onClick={() => setExportsOpen((open) => !open)}>
+            <FileDown size={17} aria-hidden="true" />
+          </Button>
+        )}
         {!denied && (
           <Button type="button" className="knowledge-icon" aria-label="Copy link to this board" onClick={() => void copyLink()}>
             <Copy size={16} />
@@ -722,12 +791,18 @@ function BoardEditor({
       )}
       {replica.loaded && !denied && board && (
         <>
+          {workspace && exportsOpen && (
+            <div className="board-workspace-exports" id={exportsId}>
+              <BoardExports userId={userId} replica={replica} transport={transport} companyId={companyId}
+                conversationId={conversationId} boardId={boardId} origin={origin} />
+            </div>
+          )}
           {board.kind === 'notes' ? (
             <NotesBlocks replica={replica} editable={editable} change={change} />
           ) : (
-            <BoardCanvas replica={replica} editable={editable} change={change} />
+            <BoardCanvas replica={replica} editable={editable} change={change} workspace={workspace} />
           )}
-          <BoardExports
+          {!workspace && <BoardExports
             userId={userId}
             replica={replica}
             transport={transport}
@@ -735,7 +810,7 @@ function BoardEditor({
             conversationId={conversationId}
             boardId={boardId}
             origin={origin}
-          />
+          />}
         </>
       )}
     </section>
@@ -770,19 +845,110 @@ function elementLabel(e: BoardElement) {
   return `${BOARD_ELEMENT_LABELS[e.kind]}${text ? `: ${text.slice(0, 60)}` : ''}`;
 }
 
-function BoardCanvas({ replica, editable, change }: { replica: BoardReplica; editable: boolean; change: Change }) {
+function boardExtent(elements: BoardElement[]) {
+  let left = 0;
+  let top = 0;
+  let right = CANVAS.width;
+  let bottom = CANVAS.height;
+  function include(x: number, y: number) {
+    left = Math.min(left, x - 24);
+    top = Math.min(top, y - 24);
+    right = Math.max(right, x + 24);
+    bottom = Math.max(bottom, y + 24);
+  }
+  for (const { data, kind } of elements) {
+    const x = data.x ?? 0;
+    const y = data.y ?? 0;
+    include(x, y);
+    if (kind === 'line') {
+      const points = data.points ?? [];
+      for (let i = 0; i + 1 < points.length; i += 2) include(x + points[i], y + points[i + 1]);
+    } else {
+      include(x + (data.w ?? 120), y + (data.h ?? 80));
+    }
+  }
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+function BoardCanvas({
+  replica,
+  editable,
+  change,
+  workspace = false,
+}: {
+  replica: BoardReplica;
+  editable: boolean;
+  change: Change;
+  workspace?: boolean;
+}) {
   const elements = replica.view();
   const [selected, setSelected] = useState('');
+  const [zoom, setZoom] = useState(1);
+  const viewport = useRef<HTMLDivElement>(null);
+  const zoomPosition = useRef<{ left: number; top: number } | null>(null);
+  const bounds = workspace ? boardExtent(elements) : { ...CANVAS, left: 0, top: 0 };
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
-  const start = useRef<{ id: string; px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
+  const start = useRef<{
+    id: string;
+    px: number;
+    py: number;
+    x: number;
+    y: number;
+    moved: boolean;
+  } | null>(null);
   const current = elements.find((e) => e.id === selected);
+  useLayoutEffect(() => {
+    if (zoomPosition.current) viewport.current?.scrollTo(zoomPosition.current);
+    zoomPosition.current = null;
+  }, [zoom]);
+  function zoomBy(factor: number) {
+    const view = viewport.current;
+    if (!view) return;
+    const next = Math.min(2.5, Math.max(0.05, zoom * factor));
+    if (next === zoom) return;
+    const x = view.clientWidth / 2;
+    const y = view.clientHeight / 2;
+    zoomPosition.current = {
+      left: ((view.scrollLeft + x) * next) / zoom - x,
+      top: ((view.scrollTop + y) * next) / zoom - y,
+    };
+    setZoom(next);
+  }
+  function fitBoard() {
+    const view = viewport.current;
+    if (!view) return;
+    const next = Math.min(1, view.clientWidth / bounds.width, view.clientHeight / bounds.height);
+    if (next <= 0) return;
+    const origin = { left: 0, top: 0 };
+    if (next === zoom) view.scrollTo(origin);
+    else {
+      zoomPosition.current = origin;
+      setZoom(next);
+    }
+  }
   function add(kind: BoardElementKind) {
     const n = elements.length % 12;
     const size = NEW_SIZES[kind];
     const id = newElementId();
+    const view = viewport.current;
+    const x =
+      workspace && view
+        ? clampCoord(
+            bounds.left +
+              (view.scrollLeft + view.clientWidth / 2) / zoom -
+              size.w / 2 +
+              (n % 5) * 8,
+          )
+        : 40 + n * 24;
+    const y =
+      workspace && view
+        ? clampCoord(
+            bounds.top + (view.scrollTop + view.clientHeight / 2) / zoom - size.h / 2 + (n % 5) * 8,
+          )
+        : 40 + n * 24;
     if (
       change(() =>
-        replica.insert(id, kind, { x: 40 + n * 24, y: 40 + n * 24, w: size.w, h: size.h, text: '', color: size.color }),
+        replica.insert(id, kind, { x, y, w: size.w, h: size.h, text: '', color: size.color }),
       )
     )
       setSelected(id);
@@ -816,7 +982,14 @@ function BoardCanvas({ replica, editable, change }: { replica: BoardReplica; edi
   function onPointerDown(e: PointerEvent<HTMLDivElement>, el: BoardElement) {
     setSelected(el.id);
     if (!editable || e.button !== 0) return;
-    start.current = { id: el.id, px: e.clientX, py: e.clientY, x: el.data.x ?? 0, y: el.data.y ?? 0, moved: false };
+    start.current = {
+      id: el.id,
+      px: e.clientX,
+      py: e.clientY,
+      x: el.data.x ?? 0,
+      y: el.data.y ?? 0,
+      moved: false,
+    };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   }
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
@@ -826,7 +999,7 @@ function BoardCanvas({ replica, editable, change }: { replica: BoardReplica; edi
     const dy = e.clientY - s.py;
     if (!s.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
     s.moved = true;
-    setDrag({ id: s.id, x: s.x + dx, y: s.y + dy });
+    setDrag({ id: s.id, x: s.x + dx / zoom, y: s.y + dy / zoom });
   }
   function onPointerUp(e: PointerEvent<HTMLDivElement>) {
     const s = start.current;
@@ -835,87 +1008,156 @@ function BoardCanvas({ replica, editable, change }: { replica: BoardReplica; edi
     if (!s?.moved) return;
     const el = replica.element(s.id);
     setDrag(null);
-    if (el) move(el, s.x + e.clientX - s.px, s.y + e.clientY - s.py);
+    if (el) move(el, s.x + (e.clientX - s.px) / zoom, s.y + (e.clientY - s.py) / zoom);
   }
   return (
     <div className="knowledge-board">
-      {editable && (
-        <div className="knowledge-toolbar" role="toolbar" aria-label="Add to board">
-          {ADDABLE.map((k) => (
-            <Button key={k} type="button" onClick={() => add(k)}>
-              <Plus size={15} aria-hidden="true" /> Add {BOARD_ELEMENT_LABELS[k].toLowerCase()}
-            </Button>
-          ))}
+      {(editable || workspace) && (
+        <div className="knowledge-board-tools">
+          {editable && (
+            <div className="knowledge-toolbar" role="toolbar" aria-label="Add to board">
+              {ADDABLE.map((k) => (
+                <Button key={k} type="button" onClick={() => add(k)}>
+                  <Plus size={15} aria-hidden="true" /> Add {BOARD_ELEMENT_LABELS[k].toLowerCase()}
+                </Button>
+              ))}
+            </div>
+          )}
+          {workspace && (
+            <div className="knowledge-board-zoom" role="group" aria-label="Board zoom">
+              <Button
+                type="button"
+                aria-label="Zoom out"
+                disabled={zoom <= 0.05}
+                onClick={() => zoomBy(0.8)}
+              >
+                <Minus size={17} aria-hidden="true" />
+              </Button>
+              <output aria-label="Zoom level">{Math.max(1, Math.round(zoom * 100))}%</output>
+              <Button
+                type="button"
+                aria-label="Zoom in"
+                disabled={zoom >= 2.5}
+                onClick={() => zoomBy(1.25)}
+              >
+                <Plus size={17} aria-hidden="true" />
+              </Button>
+              <Button type="button" onClick={fitBoard}>
+                <Maximize size={16} aria-hidden="true" /> Fit board
+              </Button>
+            </div>
+          )}
         </div>
       )}
-      <div className="knowledge-canvas-scroll">
+      <div className="knowledge-board-stage">
         <div
-          className="knowledge-canvas"
-          role="group"
-          aria-label="Board canvas"
-          style={{ width: CANVAS.width, height: CANVAS.height }}
-          onPointerDown={(e) => {
-            if (e.target === e.currentTarget) setSelected('');
+          ref={viewport}
+          className="knowledge-canvas-scroll"
+          tabIndex={workspace ? 0 : undefined}
+          role={workspace ? 'region' : undefined}
+          aria-label={workspace ? 'Whiteboard viewport' : undefined}
+          onPointerDown={(event) => {
+            if (event.target === event.currentTarget) setSelected('');
           }}
         >
-          {!elements.length && <p className="knowledge-muted knowledge-canvas-empty">This board is empty.</p>}
-          {elements.map((el) => {
-            const pos = drag?.id === el.id ? drag : { x: el.data.x ?? 0, y: el.data.y ?? 0 };
-            const color = colorOf(el.data.color);
-            if (el.kind === 'line') {
-              const pts = el.data.points ?? [];
-              const pairs: string[] = [];
-              for (let i = 0; i + 1 < pts.length; i += 2) pairs.push(`${pts[i]},${pts[i + 1]}`);
-              return (
-                <svg
-                  key={el.id}
-                  className="knowledge-line"
-                  role="img"
-                  aria-label={BOARD_ELEMENT_LABELS.line}
-                  style={{ left: pos.x, top: pos.y }}
-                  width={1}
-                  height={1}
-                  onClick={() => setSelected(el.id)}
-                >
-                  <polyline points={pairs.join(' ')} fill="none" stroke={color.stroke} strokeWidth={3} />
-                </svg>
-              );
-            }
-            return (
-              <div
-                key={el.id}
-                role="button"
-                tabIndex={0}
-                aria-label={elementLabel(el)}
-                aria-pressed={selected === el.id}
-                className={`knowledge-el knowledge-el-${el.kind}` + (selected === el.id ? ' is-selected' : '') + (editable ? ' is-editable' : '')}
-                style={{
-                  left: pos.x,
-                  top: pos.y,
-                  width: el.data.w ?? 120,
-                  height: el.data.h ?? 80,
-                  background: el.kind === 'text' ? 'transparent' : color.fill,
-                  borderColor: color.stroke,
-                }}
-                onKeyDown={(e) => onKey(e, el)}
-                onPointerDown={(e) => onPointerDown(e, el)}
-                onPointerMove={onPointerMove}
-                onPointerUp={onPointerUp}
-                onPointerCancel={() => {
-                  start.current = null;
-                  setDrag(null);
-                }}
-              >
-                <span>{el.data.text}</span>
-              </div>
-            );
-          })}
+          <div
+            className="knowledge-canvas-size"
+            style={{ width: bounds.width * zoom, height: bounds.height * zoom }}
+          >
+            <div
+              className="knowledge-canvas"
+              role="group"
+              aria-label="Board canvas"
+              style={{
+                width: bounds.width,
+                height: bounds.height,
+                transform: workspace ? `scale(${zoom})` : undefined,
+              }}
+              onPointerDown={(e) => {
+                if (e.target === e.currentTarget) setSelected('');
+              }}
+            >
+              {!elements.length && (
+                <p className="knowledge-muted knowledge-canvas-empty">This board is empty.</p>
+              )}
+              {elements.map((el) => {
+                const pos = drag?.id === el.id ? drag : { x: el.data.x ?? 0, y: el.data.y ?? 0 };
+                const color = colorOf(el.data.color);
+                if (el.kind === 'line') {
+                  const pts = el.data.points ?? [];
+                  const pairs: string[] = [];
+                  for (let i = 0; i + 1 < pts.length; i += 2) pairs.push(`${pts[i]},${pts[i + 1]}`);
+                  return (
+                    <svg
+                      key={el.id}
+                      className="knowledge-line"
+                      role="img"
+                      aria-label={BOARD_ELEMENT_LABELS.line}
+                      style={{ left: pos.x - bounds.left, top: pos.y - bounds.top }}
+                      width={1}
+                      height={1}
+                      onClick={() => setSelected(el.id)}
+                    >
+                      <polyline
+                        points={pairs.join(' ')}
+                        fill="none"
+                        stroke={color.stroke}
+                        strokeWidth={3}
+                      />
+                    </svg>
+                  );
+                }
+                return (
+                  <div
+                    key={el.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={elementLabel(el)}
+                    aria-pressed={selected === el.id}
+                    className={
+                      `knowledge-el knowledge-el-${el.kind}` +
+                      (selected === el.id ? ' is-selected' : '') +
+                      (editable ? ' is-editable' : '')
+                    }
+                    style={{
+                      left: pos.x - bounds.left,
+                      top: pos.y - bounds.top,
+                      width: el.data.w ?? 120,
+                      height: el.data.h ?? 80,
+                      background: el.kind === 'text' ? 'transparent' : color.fill,
+                      borderColor: color.stroke,
+                    }}
+                    onKeyDown={(e) => onKey(e, el)}
+                    onPointerDown={(e) => onPointerDown(e, el)}
+                    onPointerMove={onPointerMove}
+                    onPointerUp={onPointerUp}
+                    onPointerCancel={() => {
+                      start.current = null;
+                      setDrag(null);
+                    }}
+                  >
+                    <span>{el.data.text}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
+        {current && editable && (
+          <ElementInspector
+            key={current.id}
+            element={current}
+            replica={replica}
+            change={change}
+            onDeleted={() => setSelected('')}
+          />
+        )}
       </div>
-      {current && editable && (
-        <ElementInspector key={current.id} element={current} replica={replica} change={change} onDeleted={() => setSelected('')} />
+      {editable && (
+        <p className="knowledge-muted">
+          Tip: select an item and use the arrow keys to move it, Delete to remove it.
+        </p>
       )}
-      {editable && <p className="knowledge-muted">Tip: select an item and use the arrow keys to move it, Delete to remove it.</p>}
     </div>
   );
 }
