@@ -36,7 +36,6 @@ import {
   callMovedAway,
   callReconnectMessage,
   createCallReconnector,
-  initialCallMediaIntent,
   trackCallMediaIntent,
   type CallMediaIntent,
   type CallMovedSource,
@@ -349,7 +348,7 @@ export default function CallRoom({
   // T043: a stage session (its people join muted, most as listeners).
   const onStage = !!connection.call.stage;
   const meeting = parseCallMeeting(grant.meeting ?? connection.meeting);
-  const mediaIntent = useRef(initialCallMediaIntent()).current;
+  const mediaIntent = useRef({ microphone: grant.microphone, camera: grant.camera }).current;
   const pushToTalkOn = useRef(false);
   const onPushToTalk = useCallback((enabled: boolean) => {
     pushToTalkOn.current = enabled;

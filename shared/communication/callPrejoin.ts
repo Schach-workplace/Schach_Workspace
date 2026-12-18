@@ -19,7 +19,7 @@ export interface PrejoinInput {
   videoInputs: number | null;
   /** false only when the device is known to be offline. */
   online: boolean | null;
-  /** The caller can enter with media off if a microphone is unavailable. */
+  /** The participant can enter with media off if a microphone is unavailable. */
   allowMutedJoin?: boolean;
 }
 
