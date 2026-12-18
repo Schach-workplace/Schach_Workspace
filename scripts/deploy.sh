@@ -27,6 +27,8 @@
 #   COMPOSE_FILES  compose files, space separated  (default compose.yaml
 #                  compose.production.yaml, plus deploy/compose.livekit.yaml
 #                  when deploy/livekit.yaml exists)
+#   COMPOSE_ENV_FILES  environment files, space separated (default .env,
+#                      plus .env.minio if the MinIO overlay is selected)
 #   SCHACH_DEPLOY_ROOT  checkout path when this script is installed outside Git
 set -euo pipefail
 
@@ -57,7 +59,19 @@ if [ -z "${COMPOSE_FILES:-}" ]; then
   COMPOSE_FILES="compose.yaml compose.production.yaml"
   [ -f deploy/livekit.yaml ] && COMPOSE_FILES="$COMPOSE_FILES deploy/compose.livekit.yaml"
 fi
+if [ -z "${COMPOSE_ENV_FILES:-}" ]; then
+  COMPOSE_ENV_FILES=.env
+  for f in $COMPOSE_FILES; do
+    case "$f" in
+      deploy/compose.minio.yaml|*/deploy/compose.minio.yaml)
+        COMPOSE_ENV_FILES="$COMPOSE_ENV_FILES .env.minio"
+        break
+        ;;
+    esac
+  done
+fi
 compose_args=()
+for f in $COMPOSE_ENV_FILES; do compose_args+=(--env-file "$f"); done
 for f in $COMPOSE_FILES; do compose_args+=(-f "$f"); done
 dc() { docker compose "${compose_args[@]}" "$@"; }
 
