@@ -1257,6 +1257,7 @@ func (s *Server) withMeetingGuestRead(r *http.Request, fn func(*gorm.DB, *guestC
 			}
 			return e
 		}
+		noteRequestGuest(r.Context(), g.CompanyID, g.ID)
 		gc, e := loadGuestContext(tx, g)
 		if e != nil {
 			return e
@@ -1300,6 +1301,7 @@ func (s *Server) withMeetingGuestWrite(r *http.Request, fn func(*gorm.DB, *guest
 			}
 			return e
 		}
+		noteRequestGuest(r.Context(), g.CompanyID, g.ID)
 		var m ConnectMeeting
 		if e := tx.First(&m, "company_id=? AND id=?", g.CompanyID, g.MeetingID).Error; e != nil {
 			return e

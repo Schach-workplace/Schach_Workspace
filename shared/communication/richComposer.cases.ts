@@ -142,4 +142,17 @@ export function registerRichComposerCases(
     expect(composerFormat(parseMessageCapabilities({ messageFormats: ["connect.rich.v1"] }))).toBe("connect.rich.v1");
     expect(parseMessageCapabilities("not json").messageFormats).toEqual([]);
   });
+
+  it("reads the release cohort decision additively (T056)", () => {
+    const { parseMessageCapabilities, composerFormat } = modules.capabilities;
+    const formats = { messageFormats: ["connect.rich.v1"] };
+    // An older server sends nothing; a malformed answer counts as nothing.
+    expect(parseMessageCapabilities(formats)).toEqual(formats);
+    for (const release of [null, true, {}, { cohort: "connect_2_0" }, { cohort: "connect_2_0", enabled: "yes" }])
+      expect(parseMessageCapabilities({ ...formats, release })).toEqual(formats);
+    const off = parseMessageCapabilities({ ...formats, release: { cohort: "connect_2_0", enabled: false, enforced: true } });
+    expect(off.release).toEqual({ cohort: "connect_2_0", enabled: false, enforced: true });
+    // Leaving the cohort does not change what the composer may send.
+    expect(composerFormat(off)).toBe("connect.rich.v1");
+  });
 }

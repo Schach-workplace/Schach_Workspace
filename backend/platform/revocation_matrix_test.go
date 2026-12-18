@@ -2474,6 +2474,8 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"GET", root + "/connect/v2/policy/audit-exports"},
 		{"POST", root + "/connect/v2/policy/audit-exports/" + f.pendingExport + "/approve"},
 		{"POST", root + "/connect/v2/policy/audit-exports/" + f.approvedExport + "/download"},
+		// T056: the release cohort decision of a tenant is not readable outside it.
+		{"GET", root + "/connect/v2/capabilities"},
 		// T052: the room's external guests, under both company paths.
 		{"GET", root + "/conversations/" + f.target + "/external-guests"},
 		{"POST", root + "/conversations/" + f.target + "/external-guests"},
@@ -2560,12 +2562,46 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 	return verdict(st != 404)
 }}
 
-func init() { matrixSurfaces = append(matrixSurfaces, crossTenantSurface) }
+// T056: the release cohort is a platform operator control. The actor (a
+// member or company admin of tenant A) and tenant B's Eve probe every operator
+// route, for both tenants. It must deny in every row, so everySurface leaves
+// it out.
+var releaseAdminSurface = matrixSurface{"release_admin", func(f *matrixFixture) string {
+	const root = "/api/platform/connect-release"
+	tenant := map[string]any{"expectedVersion": 0, "mode": "allow", "reviewRef": "matrix"}
+	probes := []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", root, nil},
+		{"PUT", root, map[string]any{"expectedVersion": 0, "percentage": 5, "reviewRef": "matrix"}},
+		{"PUT", root + "/tenants/" + f.cid, tenant},
+		{"PUT", root + "/tenants/" + f.otherCID, tenant},
+		{"PUT", root + "/min-client", map[string]any{"expectedVersion": 0, "capability": 1, "reviewRef": "matrix"}},
+		{"POST", root + "/kill-switch", map[string]any{"engaged": true, "reason": "matrix"}},
+		{"POST", root + "/expansion-freeze", map[string]any{"frozen": true, "reason": "matrix"}},
+		{"POST", root + "/evaluate", map[string]any{}},
+	}
+	for _, cookie := range []*http.Cookie{f.actorC, f.eveC} {
+		for _, p := range probes {
+			if st, _, _ := req(f.t, f.s, p.method, p.path, p.body, cookie); st == 200 {
+				return probeAllow
+			}
+		}
+	}
+	var rows int64
+	if e := f.s.db.Model(&ConnectReleaseCohort{}).Count(&rows).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	return verdict(rows != 0)
+}}
+
+func init() { matrixSurfaces = append(matrixSurfaces, crossTenantSurface, releaseAdminSurface) }
 
 var everySurface = func() []string {
 	out := []string{}
 	for _, s := range matrixSurfaces {
-		if s.name != crossTenantSurface.name {
+		if s.name != crossTenantSurface.name && s.name != releaseAdminSurface.name {
 			out = append(out, s.name)
 		}
 	}

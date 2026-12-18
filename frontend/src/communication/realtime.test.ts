@@ -16,7 +16,7 @@ describe('probeRealtime (T015 fix)', () => {
     });
     expect(await probeRealtime('c 1')).toBe('unsupported');
     for (status of [426, 401, 503]) expect(await probeRealtime('c')).toBe('retry');
-    expect(calls[0][0]).toMatch(/^https?:\/\/[^?]+\/api\/companies\/c%201\/connect\/v2\/stream$/);
+    expect(calls[0][0]).toMatch(/^https?:\/\/[^?]+\/api\/companies\/c%201\/connect\/v2\/stream\?client=web%2F[\d.]+\+cap%3D\d+$/);
     expect(calls[0][1]).toEqual({ credentials: 'include' });
   });
 });

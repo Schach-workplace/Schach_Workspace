@@ -743,8 +743,8 @@ func callDevice(tx *gorm.DB, a *conversationScope, deviceID string) (Communicati
 // answerCall takes the per-user answer reservation for one device. It is the
 // first step of answering; the join token follows on the winning device.
 func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
-	if !s.callsConfigured() {
-		return &apiError{503, "calls_unconfigured", "Calling is not configured.", nil}
+	if e := s.requireCalls(r); e != nil {
+		return e
 	}
 	call, e := s.callScope(r)
 	if e != nil {
@@ -821,8 +821,8 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 // older sequence is acknowledged without effect, and a transition the state
 // machine does not allow is ignored.
 func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) error {
-	if !s.callsConfigured() {
-		return &apiError{503, "calls_unconfigured", "Calling is not configured.", nil}
+	if e := s.requireCalls(r); e != nil {
+		return e
 	}
 	call, e := s.callScope(r)
 	if e != nil {

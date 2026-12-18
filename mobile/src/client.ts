@@ -3,6 +3,7 @@ import { capabilitiesPath } from "../../shared/communication/messageCapabilities
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { authorizedSource } from "../../shared/communication/history";
+import { nativeClientHeaders } from "./clientInfo";
 import { configuredServer, expoGoServerPinned } from "./serverConfig";
 
 /**
@@ -563,6 +564,7 @@ export class NativeClient {
           signal: abort.signal,
           headers: {
             Accept: readCsv ? "text/csv" : "application/json",
+            ...nativeClientHeaders(),
             ...(this.token ? { Authorization: "Bearer " + this.token } : {}),
             ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
           },

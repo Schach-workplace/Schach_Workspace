@@ -272,6 +272,11 @@ type gatewayConn struct {
 	cancel      context.CancelFunc
 	lastSeen    atomic.Int64
 	done        chan struct{}
+	// T056: what the client said it supports, and how the socket ended for
+	// the release guard: fault (closed by a server problem), cut (no close
+	// frame from the client).
+	capability int
+	fault, cut atomic.Bool
 
 	subs  map[string]*gatewaySub // guarded by realtimeGateway.mu
 	inbox bool                   // guarded by realtimeGateway.mu
@@ -336,6 +341,9 @@ type realtimeGateway struct {
 	passMu sync.Mutex
 	// beforeWrite is a test hook that runs before every socket write.
 	beforeWrite atomic.Pointer[func()]
+	// beforeRegister is a test hook between the access check and the
+	// registration of a socket (T056).
+	beforeRegister atomic.Pointer[func()]
 
 	// authorityFailures counts consecutive failed authority checks; it is
 	// only touched inside a pass (passMu).
@@ -598,6 +606,7 @@ func (g *realtimeGateway) enqueue(c *gatewayConn, f gatewayFrame) bool {
 		c.queue = append(c.queue[:0], gatewayFrame{data: frameRefetchAll})
 		if len(c.overflowAt) >= g.cfg.MaxOverflows {
 			c.closing, c.closeCode, c.closeReason = true, websocket.StatusTryAgainLater, "Slow consumer."
+			c.fault.Store(true)
 			g.stats.slowDisconnects.Add(1)
 		}
 	} else {
@@ -698,6 +707,7 @@ func (g *realtimeGateway) unavailableConn(c *gatewayConn) {
 		g.detach(c, room)
 	}
 	g.mu.Unlock()
+	c.fault.Store(true)
 	g.closeWith(c, websocket.StatusServiceRestart, "Realtime authority unavailable.", false)
 }
 

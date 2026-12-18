@@ -136,6 +136,9 @@ type Options struct {
 	// CalendarProvider is the optional calendar connector (T050.04); nil
 	// (the default, and without CONNECT_CALENDAR_* configuration) disables it.
 	CalendarProvider CalendarProvider
+	// Release configures the Connect 2.0 release cohort gate and its SLO
+	// guard (T056); see configureRelease.
+	Release ReleaseOptions
 }
 type Server struct {
 	credentialAdmission *credentialAdmission
@@ -146,6 +149,11 @@ type Server struct {
 	mediaCursor         mediaReconcileCursor
 	reportSnapshots     map[string]*reportSnapshot
 	questionCursorKey   [32]byte
+	// release collects this replica's counts for the release guard and
+	// routePatterns lists every registered route (T056 checks that the
+	// thresholds name real endpoints).
+	release       *releaseMonitor
+	routePatterns map[string]bool
 	// searchIndexed is set once the search backfill has found no row left
 	// to fill (T023); until then message search also matches unfilled rows
 	// on their body.
@@ -394,7 +402,7 @@ func Migrate(db *gorm.DB) error {
 			return err
 		}
 	}
-	// T042: breakout rooms (migration 97).
+	// T042: breakout rooms (migration 102).
 	if err := migrateMeetingBreakouts(db); err != nil {
 		return err
 	}
@@ -415,6 +423,10 @@ func Migrate(db *gorm.DB) error {
 	}
 	// T052: external shared channels, off by default (migration 101).
 	if err := migrateExternalChannels(db); err != nil {
+		return err
+	}
+	// T056: release cohort, tenant allow/deny list and audit (migration 102).
+	if err := db.AutoMigrate(&ConnectReleaseCohort{}, &ConnectReleaseTenant{}, &ConnectReleaseAudit{}, &ConnectReleaseSample{}, &ConnectReleaseFailure{}); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
@@ -500,6 +512,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	}
 	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit), resetAddresses: newAttemptLimiter(passwordResetAddressLimit), resetEmails: newAttemptLimiter(passwordResetEmailLimit), inviteActors: newAttemptLimiter(invitationActorLimit), inviteAddresses: newAttemptLimiter(invitationAddressLimit)}
 	s.peopleImports = newAttemptLimiter(3)
+	s.release, s.routePatterns = newReleaseMonitor(releaseThresholdConfig()), map[string]bool{}
 	s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
 	s.meetingReactions = newMeetingReactionHub()
 	s.automation = newAutomationRuntime()
@@ -554,17 +567,28 @@ const (
 
 func (s *Server) register(pattern string, fn endpoint, kind routeKind) {
 	guest, external := kind == routeMeetingGuest, kind == routeExternal
+	s.routePatterns[pattern] = true
 	s.routeTable = append(s.routeTable, routeEntry{pattern: pattern, guest: guest, external: external})
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		begin := time.Now()
 		queries := &queryMeasurement{}
 		measured := &measuredResponse{ResponseWriter: w}
-		r = r.WithContext(context.WithValue(r.Context(), measurementKey{}, queries))
+		caller := &requestCaller{}
+		r = r.WithContext(context.WithValue(context.WithValue(r.Context(), measurementKey{}, queries), requestCallerKey{}, caller))
+		expected := false
 		defer func() {
 			queries.mu.Lock()
 			count, duration, rows := queries.count, queries.duration, queries.rows
 			queries.mu.Unlock()
 			metric := RequestMetric{Endpoint: pattern, Status: measured.status, Bytes: measured.bytes, Duration: time.Since(begin), Queries: count, QueryDuration: duration, QueryRows: rows}
+			// The person left before the answer: not a server failure.
+			canceled := errors.Is(r.Context().Err(), context.Canceled)
+			if canceled && metric.Status == http.StatusInternalServerError {
+				metric.Status = statusClientClosedRequest
+			}
+			if !canceled && !expected {
+				s.release.observe(releaseObservation{Endpoint: pattern, Status: metric.Status, Duration: metric.Duration, Company: caller.companyOr(r.PathValue("cid")), User: caller.user()})
+			}
 			if s.opts.MetricSink != nil {
 				s.opts.MetricSink(metric)
 			} else {
@@ -581,6 +605,8 @@ func (s *Server) register(pattern string, fn endpoint, kind routeKind) {
 			return
 		}
 		if err := fn(w, r); err != nil {
+			var answer *apiError
+			expected = errors.As(err, &answer) && releaseExpected[answer.Code]
 			if measured.status == 0 {
 				s.writeError(w, err)
 			} else {
@@ -610,6 +636,7 @@ func (s *Server) routes() {
 	s.milestoneRoutes()
 	s.scheduleRoutes()
 	s.attentionRoutes()
+	s.releaseRoutes()
 	s.meetingGuestRoutes()
 	s.meetingLiveRoutes()
 	s.meetingLobbyRoutes()
@@ -717,8 +744,9 @@ func (s *Server) routes() {
 
 // corsAllowedHeaders lists the request headers an allowed cross-origin web
 // client may send. X-Part-SHA256 carries the checksum of a resumable media
-// part (T047); the server verifies it on every part.
-const corsAllowedHeaders = "Content-Type, X-Part-SHA256"
+// part (T047); the server verifies it on every part. X-Schach-Client names
+// the client version (T056).
+const corsAllowedHeaders = "Content-Type, X-Part-SHA256, X-Schach-Client"
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
