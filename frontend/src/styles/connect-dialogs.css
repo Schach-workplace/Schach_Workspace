@@ -1240,42 +1240,10 @@
   padding: 6px 0;
 }
 /* T037: the meeting guest page and the organizer's guest panel. */
-.guest-meeting {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 32px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.guest-meeting-meta,
-.guest-meeting-note {
-  color: var(--muted, #64748b);
-  margin: 4px 0 0;
-}
-.guest-meeting-join {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: 360px;
-}
-.guest-meeting-actions,
 .meeting-guests-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.connect-guest-tile {
-  position: relative;
-}
-.connect-guest-tile-name {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: rgb(0 0 0 / 60%);
-  color: #fff;
 }
 .meeting-guests {
   display: flex;

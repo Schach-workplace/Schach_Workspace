@@ -19,9 +19,13 @@ import {
   useTracks,
 } from '@livekit/components-react';
 import { Track } from 'livekit-client';
+import { Clock3, LogOut, MessageSquare, MicOff, UserRound, Video, X } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Field, FieldLabel } from '@/components/ui/field';
+import { Card } from '@/components/ui/card';
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import './MeetingAccess.css';
 import {
@@ -41,10 +45,13 @@ import type { MeetingLiveTransport } from '../../../shared/communication/meeting
 import { moderationPaths } from '../../../shared/communication/meetingModeration';
 import { createRejoinBudget, disconnectMayRejoin, tokenMayPublish, type RestoreAction } from '../../../shared/communication/callPermissions';
 import { OwnMediaNotices } from './CallModerationBar';
+import { initials } from '../../../shared/communication/callLayout';
 import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
+import './GuestMeeting.css';
 
 const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+const guestFetch: typeof fetch = (...args) => fetch(...args);
 
 type Phase = 'loading' | 'join' | 'lobby' | 'call' | 'unavailable' | 'ended';
 const GUEST_TARGET = { kind: 'guest' as const };
@@ -74,9 +81,14 @@ function GuestTile() {
       ? p.name || 'Guest'
       : p.name || 'Participant';
   return (
-    <div className="lk-participant-tile connect-guest-tile">
-      {isTrackReference(track) && <VideoTrack trackRef={track} />}
-      <span className="connect-guest-tile-name">{label}</span>
+    <div className="lk-participant-tile connect-guest-tile" aria-label={label} data-local={p.isLocal}>
+      {isTrackReference(track) && !track.publication.isMuted ? <VideoTrack trackRef={track} /> : (
+        <div className="guest-tile-placeholder">
+          <Avatar className="guest-tile-avatar"><AvatarFallback>{initials(label)}</AvatarFallback></Avatar>
+          <span>Camera off</span>
+        </div>
+      )}
+      <span className="connect-guest-tile-name"><span>{label}</span>{!p.isMicrophoneEnabled && <MicOff size={14} role="img" aria-label="Microphone off" />}</span>
     </div>
   );
 }
@@ -92,16 +104,15 @@ function GuestMedia({ onChange }: { onChange: (media: { audio: boolean; video: b
 
 function GuestStage({ video }: { video: boolean }) {
   const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }]);
-  if (!video) return null;
   return (
-    <GridLayout tracks={tracks} className="connect-call-video" aria-label="Meeting video">
+    <GridLayout tracks={tracks} className="guest-video-grid" data-count={tracks.length} aria-label={video ? 'Meeting video' : 'Audio meeting participants'}>
       <GuestTile />
     </GridLayout>
   );
 }
 
 export default function GuestMeetingPage({
-  fetchImpl = (...args: Parameters<typeof fetch>) => fetch(...args),
+  fetchImpl = guestFetch,
   apiBase = API_BASE,
 }: {
   fetchImpl?: typeof fetch;
@@ -120,6 +131,9 @@ export default function GuestMeetingPage({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [connection, setConnection] = useState<GuestCallConnection | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [toolsSection, setToolsSection] = useState<'chat' | 'activity'>('chat');
+  const toolsButton = useRef<HTMLButtonElement>(null);
   const call = useCallback(
     <T,>(path: string, body?: unknown) =>
       guestRequest<T>(fetchImpl, apiBase, path, body === undefined ? {} : { method: 'POST', body }),
@@ -302,7 +316,7 @@ export default function GuestMeetingPage({
 
   if (phase === 'unavailable') {
     return (
-      <main className="guest-meeting" aria-labelledby="guest-meeting-title">
+      <main className="guest-meeting guest-meeting-entry" aria-labelledby="guest-meeting-title">
         <Alert>
           <AlertTitle><h1 id="guest-meeting-title">Guest link unavailable</h1></AlertTitle>
           <AlertDescription>{error}</AlertDescription>
@@ -312,29 +326,32 @@ export default function GuestMeetingPage({
   }
 
   const state = session?.guest.state;
+  const inCall = phase === 'call' && !!connection;
+  const canUseTools = (phase === 'lobby' || phase === 'call') && state === 'admitted';
   return (
-    <main className="guest-meeting" aria-labelledby="guest-meeting-title">
+    <main className={inCall ? 'guest-meeting guest-meeting-active' : 'guest-meeting guest-meeting-entry'} aria-labelledby="guest-meeting-title">
       <header className="guest-meeting-header">
-        <h1 id="guest-meeting-title">{session?.meeting.title ?? 'Join a meeting'}</h1>
+        <div className="guest-meeting-heading">
+          <h1 id="guest-meeting-title">{session?.meeting.title ?? (phase === 'ended' ? 'Meeting ended' : 'Join a meeting')}</h1>
+          {inCall && <Badge variant="outline" className="guest-status-badge">Guest</Badge>}
+        </div>
         {session && (
           <p className="guest-meeting-meta">
-            {meetingTime(session)}
-            {session.meeting.organizerName && ` · Organizer ${session.meeting.organizerName}`}
-            {session.meeting.companyName && ` · ${session.meeting.companyName}`}
+            {inCall ? (session.meeting.companyName || session.meeting.organizerName) : [meetingTime(session), session.meeting.organizerName && `Organizer ${session.meeting.organizerName}`, session.meeting.companyName].filter(Boolean).join(' · ')}
           </p>
         )}
-        <p className="guest-meeting-note">
+        {!inCall && phase !== 'ended' && <p className="guest-meeting-note">
           You are joining as a guest. You can only see and hear this meeting and use its meeting chat.
-        </p>
+        </p>}
+        {inCall && <p className="guest-connection-state" role="status" data-connected={connected}>{connected ? 'Connected' : 'Connecting…'}</p>}
       </header>
       {error && (
-        <p role="alert" className="connect-error">
-          {error}
-        </p>
+        <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
       )}
       {phase === 'loading' && <p role="status">Loading…</p>}
       {phase === 'join' && (
-        <form
+        <FieldGroup
+          as="form"
           className="guest-meeting-join"
           onSubmit={(event) => {
             event.preventDefault();
@@ -351,13 +368,14 @@ export default function GuestMeetingPage({
               onChange={(event) => setName(event.target.value)}
             />
           </Field>
-          <Button type="submit" className="button button-primary" disabled={busy}>
+          <Button type="submit" variant="default" className="guest-entry-button" disabled={busy}>
             {busy ? 'Joining…' : 'Continue to the lobby'}
           </Button>
-        </form>
+        </FieldGroup>
       )}
       {phase === 'lobby' && session && (
-        <section className="guest-meeting-lobby" aria-label="Lobby">
+        <Card as="section" className="guest-meeting-lobby" aria-label="Lobby">
+          <div className="guest-lobby-icon" aria-hidden="true">{state === 'waiting' ? <Clock3 /> : <Video />}</div>
           <p role="status">
             {state === 'waiting'
               ? 'Waiting for the organizer to let you in…'
@@ -370,83 +388,85 @@ export default function GuestMeetingPage({
           </p>
           <div className="guest-meeting-actions">
             {state === 'admitted' && session.meeting.callActive && (
-              <Button className="button button-primary" disabled={busy} onClick={() => void join()}>
+              <Button variant="default" className="guest-entry-button" disabled={busy} onClick={() => void join()}>
                 Join call
               </Button>
             )}
             <Button
-              variant="secondary"
-              size="workspace"
-              className="button button-secondary"
+              variant="outline"
+              className="guest-entry-button"
               disabled={busy}
               onClick={() => void leave()}
             >
               Leave
             </Button>
           </div>
-        </section>
+        </Card>
       )}
-      {phase === 'call' && connection && (
-        <section className="guest-meeting-call" aria-label="Meeting call">
-          <LiveKitRoom
-            key={connection.token}
-            token={connection.token}
-            serverUrl={connection.url}
-            connect
-            audio={tokenMayPublish(connection.publishSources, 'microphone') && media.current.audio}
-            video={connection.call.kind === 'video' && tokenMayPublish(connection.publishSources, 'camera') && media.current.video}
-            data-lk-theme="default"
-            className="connect-call-room"
-            onConnected={() => setConnected(true)}
-            onDisconnected={(reason) => disconnected(connection, reason)}
-            onError={(e) => {
-              if (!joining.current) setError(e.message);
-            }}
-          >
-            <RoomAudioRenderer />
-            {connected && connection.place && <GuestMedia onChange={remember} />}
-            {session?.breakout?.open && (
-              <div className="breakout-panel">
-                <p>
-                  <strong>{session.breakout.place === 'room' ? `Breakout room: ${session.breakout.roomName}` : 'Main room'}</strong>
-                </p>
-                <BreakoutCountdown view={session.breakout} />
-                {session.breakout.announcements[0] && (
-                  <p role="status" className="breakout-note">
-                    <strong>{session.breakout.announcements[0].authorName}:</strong> {session.breakout.announcements[0].text}
-                  </p>
-                )}
-              </div>
-            )}
-            <OwnMediaNotices me={session?.moderation} busy={busy} restore={restore} />
-            <GuestStage video={connection.call.kind === 'video'} />
-            <ControlBar
-              variation="minimal"
-              controls={{
-                microphone: true,
-                camera: connection.call.kind === 'video',
-                screenShare: false,
-                chat: false,
-                leave: false,
+      <div className="guest-room-layout" data-active={inCall} data-tools-open={toolsOpen && canUseTools}>
+        {inCall && connection && (
+          <section className="guest-meeting-call" aria-label="Meeting call">
+            <LiveKitRoom
+              key={connection.token}
+              token={connection.token}
+              serverUrl={connection.url}
+              connect
+              audio={tokenMayPublish(connection.publishSources, 'microphone') && media.current.audio}
+              video={connection.call.kind === 'video' && tokenMayPublish(connection.publishSources, 'camera') && media.current.video}
+              data-lk-theme="default"
+              className="guest-call-room"
+              onConnected={() => setConnected(true)}
+              onDisconnected={(reason) => disconnected(connection, reason)}
+              onError={(e) => {
+                if (!joining.current) setError(e.message);
               }}
-            />
-          </LiveKitRoom>
-          <Button
-            variant="secondary"
-            size="workspace"
-            className="button button-secondary"
-            disabled={busy}
-            onClick={() => void leave()}
-          >
-            Leave meeting
-          </Button>
-        </section>
-      )}
-      {(phase === 'lobby' || phase === 'call') && state === 'admitted' && (
-        <section className="guest-meeting-live" aria-label="Meeting chat, hands and polls">
-          <MeetingLivePanel transport={liveTransport} target={GUEST_TARGET} />
-        </section>
-      )}
+            >
+              <RoomAudioRenderer />
+              {connected && connection.place && <GuestMedia onChange={remember} />}
+              {session?.breakout?.open && (
+                <div className="breakout-panel">
+                  <p>
+                    <strong>{session.breakout.place === 'room' ? `Breakout room: ${session.breakout.roomName}` : 'Main room'}</strong>
+                  </p>
+                  <BreakoutCountdown view={session.breakout} />
+                  {session.breakout.announcements[0] && (
+                    <p role="status" className="breakout-note">
+                      <strong>{session.breakout.announcements[0].authorName}:</strong> {session.breakout.announcements[0].text}
+                    </p>
+                  )}
+                </div>
+              )}
+              <OwnMediaNotices me={session?.moderation} busy={busy} restore={restore} />
+              <GuestStage video={connection.call.kind === 'video'} />
+              <footer className="guest-call-dock" aria-label="Call controls">
+                <ControlBar
+                  variation="minimal"
+                  controls={{ microphone: true, camera: connection.call.kind === 'video', screenShare: false, chat: false, leave: false, settings: false }}
+                />
+                {canUseTools && <Button ref={toolsButton} variant="outline" className="guest-dock-button" aria-label="Meeting tools" aria-expanded={toolsOpen} aria-controls="guest-meeting-tools" onClick={() => setToolsOpen((open) => !open)}>
+                  <MessageSquare data-icon="inline-start" aria-hidden="true" /><span>Tools</span>
+                </Button>}
+                <Button variant="destructive" className="guest-dock-button guest-leave-button" aria-label="Leave meeting" disabled={busy} onClick={() => void leave()}>
+                  <LogOut data-icon="inline-start" aria-hidden="true" /><span>Leave</span>
+                </Button>
+              </footer>
+            </LiveKitRoom>
+          </section>
+        )}
+        {canUseTools && (
+          <aside className="guest-meeting-live" id="guest-meeting-tools" aria-label="Meeting tools" hidden={inCall && !toolsOpen}>
+            <div className="guest-tools-heading">
+              <h2>Meeting tools</h2>
+              {inCall && <Button variant="ghost" size="icon" aria-label="Close meeting tools" onClick={() => { setToolsOpen(false); toolsButton.current?.focus(); }}><X /></Button>}
+            </div>
+            <div className="guest-tools-switch" role="group" aria-label="Choose meeting tools">
+              <Button variant={toolsSection === 'chat' ? 'secondary' : 'ghost'} aria-pressed={toolsSection === 'chat'} onClick={() => setToolsSection('chat')}><MessageSquare data-icon="inline-start" />Chat</Button>
+              <Button variant={toolsSection === 'activity' ? 'secondary' : 'ghost'} aria-pressed={toolsSection === 'activity'} onClick={() => setToolsSection('activity')}><UserRound data-icon="inline-start" />Activity</Button>
+            </div>
+            <MeetingLivePanel transport={liveTransport} target={GUEST_TARGET} section={toolsSection} />
+          </aside>
+        )}
+      </div>
       {phase === 'ended' && <p className="guest-meeting-ended">You can close this page.</p>}
     </main>
   );

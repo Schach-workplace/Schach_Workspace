@@ -11,6 +11,7 @@
 // guest transport (MemberMeetingLivePanel wires the member one).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import {
   MEETING_REACTIONS,
   ReactionThrottle,
@@ -72,12 +73,14 @@ export function MeetingLivePanel({
   realtime,
   viewerUserId = '',
   now = () => Date.now(),
+  section = 'all',
 }: {
   transport: MeetingLiveTransport;
   target: Target;
   realtime?: MeetingLiveRealtime | null;
   viewerUserId?: string;
   now?: () => number;
+  section?: 'all' | 'chat' | 'activity';
 }) {
   const routes = useRef(meetingLiveRoutes(target)).current;
   const occurrence = target.kind === 'member' ? target.occurrence : '';
@@ -228,8 +231,8 @@ export function MeetingLivePanel({
   const myHand = view.hands.find((h) => h.mine);
   const shown = visibleReactions(reactions, now());
   return (
-    <div className="meeting-live">
-      <p className="meeting-meta" role="status">
+    <div className="meeting-live" data-section={section}>
+      <p className={section === 'chat' ? 'sr-only' : 'meeting-meta'} role="status">
         {liveStateLabel(view)}
         {view.canHost && view.live && ` · Chat and polls are kept ${view.retentionDays} days, like the room's messages`}
       </p>
@@ -238,7 +241,7 @@ export function MeetingLivePanel({
           {notice || loadError}
         </p>
       )}
-      {canAct && (
+      {section !== 'chat' && canAct && (
         <section aria-label="Reactions" className="meeting-reactions">
           {MEETING_REACTIONS.map((r) => (
             <Button key={r.emoji} variant="secondary" size="workspace" className="button button-secondary" aria-label={`React: ${r.name}`} onClick={() => void react(r.emoji)}>
@@ -254,7 +257,7 @@ export function MeetingLivePanel({
           </ul>
         </section>
       )}
-      {view.live && (
+      {section !== 'chat' && view.live && (
         <section aria-label="Raised hands" className="meeting-hands">
           <h4>Raised hands</h4>
           {canAct && (
@@ -297,7 +300,7 @@ export function MeetingLivePanel({
           )}
         </section>
       )}
-      <section aria-label="Polls" className="meeting-polls">
+      {section !== 'chat' && <section aria-label="Polls" className="meeting-polls">
         <h4>Polls</h4>
         {view.polls.length === 0 && <p>No polls.</p>}
         {view.polls.map((p) => (
@@ -341,9 +344,9 @@ export function MeetingLivePanel({
             </Button>
           </div>
         )}
-      </section>
-      <section aria-label="Meeting chat" className="meeting-chat">
-        <h4>Meeting chat</h4>
+      </section>}
+      {section !== 'activity' && <section aria-label="Meeting chat" className="meeting-chat">
+        <h4 className={section === 'chat' ? 'sr-only' : undefined}>Meeting chat</h4>
         {chat.length === 0 ? (
           <p>No messages yet.</p>
         ) : (
@@ -396,15 +399,15 @@ export function MeetingLivePanel({
             }}
           >
             <label>
-              Message
-              <textarea value={draft} rows={2} maxLength={2000} onChange={(e) => setDraft(e.target.value)} />
+              <span className={section === 'chat' ? 'sr-only' : undefined}>Message</span>
+              <Textarea value={draft} rows={2} maxLength={2000} placeholder="Write a message…" onChange={(e) => setDraft(e.target.value)} />
             </label>
             <Button type="submit" className="button button-primary" disabled={!!busy || !draft.trim()}>
               Send
             </Button>
           </form>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

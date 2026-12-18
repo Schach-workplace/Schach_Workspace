@@ -1,0 +1,553 @@
+.guest-meeting {
+  min-width: 0;
+  font-family: 'IBM Plex Sans', sans-serif;
+}
+
+.guest-meeting h1,
+.guest-meeting h2,
+.guest-meeting h4,
+.guest-meeting p {
+  margin: 0;
+}
+
+.guest-meeting-entry {
+  width: min(100%, 36rem);
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 20px;
+  padding: 28px clamp(16px, 4vw, 28px);
+  margin-inline: auto;
+}
+
+.guest-meeting-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.guest-meeting-header {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.guest-meeting-header h1 {
+  min-width: 0;
+  font-family: var(--font-heading);
+  font-size: clamp(24px, 4vw, 32px);
+  line-height: 1.2;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.guest-meeting-meta,
+.guest-meeting-note,
+.guest-meeting-ended {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.guest-meeting-join,
+.guest-meeting-lobby,
+.guest-meeting-live {
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+  padding: clamp(16px, 4vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.guest-entry-button {
+  min-height: 44px;
+}
+
+.guest-meeting-join > .guest-entry-button {
+  width: 100%;
+}
+
+.guest-meeting-lobby > [role='status'] {
+  font-weight: 600;
+  font-size: 17px;
+}
+
+.guest-lobby-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--secondary);
+  color: var(--primary);
+}
+
+.guest-meeting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.guest-room-layout[data-active='false']:empty {
+  display: none;
+}
+
+.guest-meeting-active {
+  --guest-call-bg: #0e191c;
+  --guest-call-surface: #132428;
+  --guest-call-panel: #20343a;
+  --guest-call-border: #395057;
+  --guest-call-ink: #f4f8f7;
+  --guest-call-muted: #c3d1d2;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--guest-call-bg);
+  color: var(--guest-call-ink);
+  overflow: hidden;
+}
+
+.guest-meeting-active .guest-meeting-header {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 12px;
+  align-items: center;
+  padding: max(12px, env(safe-area-inset-top)) clamp(12px, 3vw, 28px) 12px;
+  border-bottom: 1px solid var(--guest-call-border);
+  background: var(--guest-call-surface);
+}
+
+.guest-meeting-active .guest-meeting-heading h1 {
+  font-size: clamp(17px, 2vw, 22px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guest-status-badge {
+  color: var(--guest-call-muted);
+  border-color: var(--guest-call-border);
+}
+
+.guest-meeting-active .guest-meeting-meta {
+  grid-column: 1;
+  grid-row: 2;
+  font-size: 12px;
+  color: var(--guest-call-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.guest-connection-state {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  color: var(--guest-call-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.guest-connection-state[data-connected='true'] {
+  color: #a8e7cf;
+}
+
+.guest-meeting-active > [data-slot='alert'] {
+  flex: none;
+  margin: 8px 12px;
+  background: var(--card);
+  max-height: 5rem;
+  overflow: auto;
+}
+
+.guest-room-layout[data-active='true'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.guest-room-layout[data-active='true'][data-tools-open='true'] {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+}
+
+.guest-meeting-call,
+.guest-call-room {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+
+.guest-call-room[data-lk-theme] {
+  --lk-bg: var(--guest-call-bg);
+  --lk-control-bg: var(--guest-call-panel);
+  --lk-fg: var(--guest-call-ink);
+  --lk-border-color: var(--guest-call-border);
+}
+
+.guest-call-room > :is(.breakout-panel, .call-moderation) {
+  flex: none;
+  max-height: 24%;
+  overflow: auto;
+  margin: 8px 12px 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--guest-call-panel);
+  font-size: 13px;
+}
+
+.guest-video-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  padding: clamp(8px, 2vw, 20px);
+  gap: 10px;
+}
+
+.guest-video-grid .connect-guest-tile {
+  display: flex;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--guest-call-border);
+  border-radius: 12px;
+  background: var(--guest-call-surface);
+  overflow: hidden;
+  color: var(--guest-call-ink);
+}
+
+.guest-video-grid .connect-guest-tile video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.guest-tile-placeholder {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 12px 12px 28px;
+  color: var(--guest-call-muted);
+  font-size: 12px;
+}
+
+.guest-tile-avatar {
+  width: clamp(36px, 10dvh, 80px);
+  height: clamp(36px, 10dvh, 80px);
+}
+
+.guest-tile-avatar [data-slot='avatar-fallback'] {
+  background: #254448;
+  color: #c5f4e7;
+  font-size: clamp(18px, 3dvh, 30px);
+}
+
+.connect-guest-tile-name {
+  position: absolute;
+  inset: auto auto 8px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 16px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #0e191ce8;
+  color: var(--guest-call-ink);
+  font-size: 12px;
+}
+
+.connect-guest-tile-name > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guest-call-dock {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 8px max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--guest-call-border);
+  background: var(--guest-call-surface);
+}
+
+.guest-call-dock .lk-control-bar {
+  flex: none;
+  align-items: center;
+  padding: 0;
+  gap: 8px;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+}
+
+.guest-call-dock .lk-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.guest-call-dock .guest-dock-button {
+  min-height: 44px;
+  border-color: var(--guest-call-border);
+  background: var(--guest-call-panel);
+  color: var(--guest-call-ink);
+}
+
+.guest-call-dock .guest-dock-button[aria-expanded='true'] {
+  background: #31575a;
+  border-color: #8bcbbf;
+}
+
+.guest-call-dock .guest-leave-button {
+  background: #aa2636;
+  color: #fff;
+  border-color: #ea7c86;
+}
+
+.guest-meeting-live[hidden] {
+  display: none;
+}
+
+.guest-meeting-active .guest-meeting-live {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 10px;
+  padding: 16px;
+  border: 0;
+  border-inline-start: 1px solid var(--guest-call-border);
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.guest-meeting-active .guest-meeting-live[hidden] {
+  display: none;
+}
+
+.guest-tools-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+}
+
+.guest-tools-heading h2 {
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.guest-tools-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  flex: none;
+}
+
+.guest-tools-switch button {
+  min-height: 40px;
+}
+
+.guest-tools-switch button[aria-pressed='true'] {
+  color: var(--primary);
+}
+
+.guest-meeting-live .meeting-live {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  font-size: 14px;
+}
+
+.guest-meeting-live .meeting-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.guest-meeting-live .meeting-live section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.guest-meeting-live :is(.meeting-hands, .meeting-polls) {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.guest-meeting-live .meeting-live h4 {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.guest-meeting-live .meeting-reactions {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.guest-meeting-live .meeting-reactions button {
+  padding: 4px;
+  min-width: 0;
+  min-height: 40px;
+}
+
+.guest-meeting-live .meeting-reaction-stream {
+  grid-column: 1 / -1;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.guest-meeting-live .meeting-reaction-stream li {
+  padding: 3px 7px;
+  border-radius: 8px;
+  background: var(--secondary);
+}
+
+.guest-meeting-live .meeting-chat {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.guest-meeting-live .meeting-live[data-section='chat'] {
+  overflow: hidden;
+}
+
+.guest-meeting-live .meeting-chat ol {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.guest-meeting-live .meeting-chat li {
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--subtle);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.guest-meeting-live .meeting-chat li.mine {
+  background: #fff3e8;
+}
+
+.guest-meeting-live .meeting-chat form,
+.guest-meeting-live .meeting-chat label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
+.guest-meeting-live .meeting-chat textarea {
+  width: 100%;
+  min-height: 48px;
+  max-height: 90px;
+  resize: vertical;
+}
+
+.guest-meeting-live .meeting-chat form button {
+  min-height: 44px;
+}
+
+.guest-meeting-live .meeting-chat form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.guest-meeting-live .meeting-polls fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.guest-meeting-live .meeting-polls label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 36px;
+}
+
+@media (max-width: 760px) {
+  .guest-room-layout[data-active='true'][data-tools-open='true'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, max(43%, min(240px, 60%)));
+  }
+
+  .guest-meeting-active .guest-meeting-live {
+    padding: 10px 12px;
+    border-inline-start: 0;
+    border-top: 1px solid var(--guest-call-border);
+  }
+
+  .guest-video-grid[data-count='2'][data-lk-pagination='false'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+
+  .guest-call-dock .guest-dock-button {
+    min-width: 44px;
+    flex-direction: column;
+    height: 48px;
+    gap: 2px;
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+}
+
+@media (min-width: 761px) {
+  .guest-video-grid[data-count='2'] .connect-guest-tile {
+    align-self: center;
+    width: 100%;
+    height: auto;
+    max-height: 100%;
+    aspect-ratio: 16 / 10;
+  }
+}
+
+@media (max-height: 480px) and (min-width: 560px) {
+  .guest-room-layout[data-active='true'][data-tools-open='true'] {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 36%);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .guest-video-grid[data-count='2'][data-lk-pagination='false'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+  }
+}

@@ -77,6 +77,19 @@ it('shows the occurrence chat with guests labelled and sends a message once', as
   expect(screen.queryByRole('button', { name: 'Start poll' })).toBeNull();
 });
 
+it('keeps the chat draft when a guest switches to activity and back', async () => {
+  const t = transport(view());
+  const guest = { kind: 'guest' as const };
+  const { rerender } = render(<MeetingLivePanel transport={t} target={guest} section="chat" />);
+  fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Draft message' } });
+  expect(screen.queryByRole('button', { name: 'Raise hand' })).toBeNull();
+  rerender(<MeetingLivePanel transport={t} target={guest} section="activity" />);
+  expect(screen.getByRole('button', { name: 'Raise hand' })).toBeTruthy();
+  expect(screen.queryByLabelText('Message')).toBeNull();
+  rerender(<MeetingLivePanel transport={t} target={guest} section="chat" />);
+  expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('Draft message');
+});
+
 it('raises the own hand and lets the host lower one or all', async () => {
   const t = transport(view({ canHost: true }));
   render(<MeetingLivePanel transport={t} target={target} />);

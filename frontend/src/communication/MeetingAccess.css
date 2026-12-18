@@ -188,25 +188,6 @@
   min-height: 2.5rem;
 }
 
-.guest-meeting .guest-meeting-join,
-.guest-meeting .guest-meeting-lobby {
-  display: grid;
-  max-width: 34rem;
-  gap: 0.875rem;
-  padding: clamp(1rem, 4vw, 1.5rem);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--card);
-}
-
-.guest-meeting .guest-meeting-join > button {
-  justify-self: start;
-}
-
-.guest-meeting .guest-meeting-lobby > [role='status'] {
-  font-weight: 600;
-}
-
 @media (max-width: 560px) {
   .meeting-prejoin-devices {
     grid-template-columns: minmax(0, 1fr);
