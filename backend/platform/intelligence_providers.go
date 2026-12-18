@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -97,7 +98,7 @@ func ConfigureIntelligence(o *Options) error {
 		return nil
 	}
 	address := os.Getenv("INTELLIGENCE_OLLAMA_URL")
-	ollama, e := NewLocalOllama(address)
+	ollama, e := newLocalOllama(address, strings.TrimSpace(os.Getenv("INTELLIGENCE_OLLAMA_MODEL")))
 	if e != nil {
 		return nil
 	}
@@ -113,8 +114,8 @@ func ConfigureIntelligence(o *Options) error {
 		return nil
 	}
 	config.Identity = ollama.Identity
-	config.Identity.Name = "local-whisper-tiny+" + intelligenceOllamaModel
-	config.Identity.Digest = intelligenceOllamaDigest + ":dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1"
+	config.Identity.Name = "local-whisper-tiny+" + ollama.Identity.Name
+	config.Identity.Digest = ollama.Identity.Digest + ":dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1"
 	config.Summary = ollama
 	config.Transcription = &LocalWhisper{Python: python, Script: script, Model: model, Identity: config.Identity}
 	config.FFprobe = probe

@@ -1,0 +1,21 @@
+# Include with compose.yaml to run the Connect realtime broker on this host.
+services:
+  redis:
+    image: redis:7.2.17-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335
+    environment:
+      REDISCLI_AUTH: ${SCHACH_REDIS_PASSWORD:?Set SCHACH_REDIS_PASSWORD for the local Redis service}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        config=$$(mktemp /tmp/schach-redis.XXXXXX)
+        printf 'requirepass %s\nsave ""\nappendonly no\n' "$$REDISCLI_AUTH" > "$$config"
+        chown redis:redis "$$config"
+        exec docker-entrypoint.sh redis-server "$$config"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped

@@ -263,9 +263,8 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     setFailure(undefined);
     try {
       if (answer) {
-        // T029.02: a blocked microphone or no network fails here, before the
-        // answer reservation stops the person's other devices ringing.
-        const check = await webPrejoin(invitation.kind);
+        // Accepting can join muted if microphone capture is unavailable.
+        const check = await webPrejoin(invitation.kind, undefined, undefined, true);
         if (!check.ok) throw new Error(check.blocking);
         const deviceId = await registerWebDevice(userId);
         // T028: take the answer reservation first, so the person's other
@@ -288,7 +287,11 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         handled.current.add(invitation.id);
         setInvitations((current) => current.filter((call) => call.id !== invitation.id));
         setConnection({
-          value: { ...value, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } },
+          value: {
+            ...value,
+            deviceId,
+            prejoin: { audioOnly: check.audioOnly, warning: check.warning, startMuted: check.startMuted },
+          },
           name: invitation.conversationName || invitation.callerName,
           conversationId: invitation.conversationId,
         });

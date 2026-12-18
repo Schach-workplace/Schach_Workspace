@@ -94,7 +94,7 @@ export interface CallConnection {
   /** T029.01: ICE routes of the join grant (absent from older servers). */
   rtc?: unknown;
   /** T029.02: the prejoin decision (set by the client). */
-  prejoin?: { audioOnly: boolean; warning: string };
+  prejoin?: { audioOnly: boolean; warning: string; startMuted?: boolean };
   /** T032: the sources the grant may publish (absent from older servers). */
   publish?: unknown;
   /** T039: the call's meeting and what the token may publish (parseCallMeeting). */
@@ -338,7 +338,11 @@ export default function CallRoom({
   const [renewed, setRenewed] = useState<{ of: CallConnection; token: string; url: string; rtc?: unknown; publish?: unknown; meeting?: unknown; grantId?: string; microphone: boolean; camera: boolean } | null>(null);
   // T042: after a move the person starts with the microphone and camera as
   // they had them (a move never unmutes anyone).
-  const grant = renewed?.of === connection ? renewed : { ...connection, microphone: startMedia?.audio ?? true, camera: startMedia?.video ?? false };
+  const grant = renewed?.of === connection ? renewed : {
+    ...connection,
+    microphone: startMedia?.audio ?? !connection.prejoin?.startMuted,
+    camera: startMedia?.video ?? false,
+  };
   // T039: one moderated list (the server narrows both the same way): what the
   // grant may publish now, and the meeting the call belongs to.
   const sources = grantPublishSources(grant);

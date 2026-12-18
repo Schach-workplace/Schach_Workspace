@@ -47,6 +47,7 @@ export async function webPrejoin(
   scope: PrejoinScope = globalThis as PrejoinScope,
   // The page's own capability preflight (T005), when it has one.
   known?: BrowserCapabilities,
+  allowMutedJoin = false,
 ): Promise<PrejoinResult> {
   const capabilities = known ?? browserCapabilities(scope as never);
   const [microphone, camera, devices] = await Promise.all([
@@ -63,6 +64,7 @@ export async function webPrejoin(
     camera,
     ...devices,
     online: scope.navigator?.onLine === false ? false : null,
+    allowMutedJoin,
   });
 }
 

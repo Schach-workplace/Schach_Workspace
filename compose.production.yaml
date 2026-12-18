@@ -1,5 +1,5 @@
 # Production additions. Use with: docker compose -f compose.yaml -f compose.production.yaml up -d --build
-# Supplies settings compose.yaml omits: People onboarding keyring and private finance-intake/report storage.
+# Requires the production onboarding keyring and configures private storage and proxy settings.
 services:
   app:
     environment:

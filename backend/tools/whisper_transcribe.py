@@ -16,7 +16,7 @@ PINS = {
     'tokenizer.json': 'fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab',
     'vocabulary.txt': '34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913',
 }
-VERSIONS = {'faster-whisper': '1.2.1', 'av': '18.1.0', 'ctranslate2': '4.8.2', 'huggingface_hub': '2.2.0'}
+VERSIONS = {'faster-whisper': '1.2.1', 'av': '18.1.1', 'ctranslate2': '4.8.2', 'huggingface_hub': '2.2.0'}
 
 def main():
     p = argparse.ArgumentParser()

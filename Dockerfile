@@ -14,7 +14,7 @@ RUN go mod download
 COPY backend/ ./
 RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/workspace ./cmd/server && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/migrate ./cmd/migrate && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/media-inventory ./cmd/media-inventory
 
-FROM alpine:3
+FROM alpine:3 AS runtime
 # ffmpeg and ffprobe cut a call recording at a consent withdrawal (T044).
 RUN apk add --no-cache ca-certificates tzdata ffmpeg && addgroup -S workspace && adduser -S -G workspace workspace
 RUN mkdir -p /app/media /app/intakes /app/reports /app/recording-staging && chown -R workspace:workspace /app && chmod 700 /app/media /app/intakes /app/reports
@@ -29,3 +29,21 @@ USER workspace
 EXPOSE 8080
 ENTRYPOINT ["/app/workspace"]
 CMD ["--addr", ":8080", "--frontend", "/app/web"]
+
+FROM python:3.14.7-slim-trixie@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d AS intelligence
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg libgomp1 socat tzdata wget && rm -rf /var/lib/apt/lists/*
+RUN pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: \
+    faster-whisper==1.2.1 av==18.1.1 ctranslate2==4.8.2 huggingface-hub==2.2.0
+# Keep the existing musl-linked Go binary and the application's volume UID/GID.
+COPY --from=runtime /lib/ld-musl-*.so.1 /lib/
+COPY --from=runtime /app /app
+COPY backend/tools/whisper_transcribe.py /app/tools/whisper_transcribe.py
+RUN install -d -m 0700 -o 100 -g 101 /app/intelligence-scratch /home/workspace && chmod 0777 /app/recording-staging
+ENV HOME=/home/workspace
+WORKDIR /app
+USER 100:101
+EXPOSE 8080
+ENTRYPOINT ["/app/workspace"]
+CMD ["--addr", ":8080", "--frontend", "/app/web"]
+
+FROM runtime AS standard

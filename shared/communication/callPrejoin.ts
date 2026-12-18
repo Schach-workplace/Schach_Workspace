@@ -19,6 +19,8 @@ export interface PrejoinInput {
   videoInputs: number | null;
   /** false only when the device is known to be offline. */
   online: boolean | null;
+  /** The caller can enter with media off if a microphone is unavailable. */
+  allowMutedJoin?: boolean;
 }
 
 export interface PrejoinResult {
@@ -28,6 +30,7 @@ export interface PrejoinResult {
   /** Joins, but with audio only, and says why ("" for none). */
   audioOnly: boolean;
   warning: string;
+  startMuted?: boolean;
 }
 
 function settingsPlace(platform: CallPlatform) {
@@ -42,10 +45,21 @@ export function evaluatePrejoin(input: PrejoinInput): PrejoinResult {
     return block("This browser cannot use your microphone or camera. Update it or use another browser.");
   if (input.online === false)
     return block("You are offline. Connect to Wi-Fi or mobile data, then join the call.");
-  if (input.microphone === "denied")
+  if (input.microphone === "denied") {
+    if (input.allowMutedJoin) return {
+      ok: true, blocking: "", audioOnly: true, startMuted: true,
+      warning: `You joined muted. Allow microphone access in ${settingsPlace(input.platform)} to speak.`,
+    };
     return block(`Microphone access is off for Workspace. Allow it in ${settingsPlace(input.platform)} to join calls.`);
+  }
   // Browsers may list no microphone until permission is granted.
-  if (input.audioInputs === 0 && input.microphone === "granted") return block("No microphone was found. Connect a microphone or headset to join the call.");
+  if (input.audioInputs === 0 && input.microphone === "granted") {
+    if (input.allowMutedJoin) return {
+      ok: true, blocking: "", audioOnly: true, startMuted: true,
+      warning: "You joined muted. Connect a microphone or headset to speak.",
+    };
+    return block("No microphone was found. Connect a microphone or headset to join the call.");
+  }
   if (input.kind !== "video") return { ok: true, blocking: "", audioOnly: false, warning: "" };
   if (input.camera === "denied")
     return {

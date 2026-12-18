@@ -8,7 +8,9 @@ vi.mock('../data/api', async (importOriginal) => ({
   request: (...args: unknown[]) => request(...args),
 }));
 vi.mock('@livekit/components-react', () => ({
-  LiveKitRoom: ({ children }: { children: unknown }) => children,
+  LiveKitRoom: ({ children, audio }: { children: React.ReactNode; audio: boolean }) => (
+    <div data-microphone={String(audio)}>{children}</div>
+  ),
   GridLayout: () => null,
   ParticipantTile: () => null,
   useTracks: () => [],
@@ -645,9 +647,7 @@ it('releases the company socket when it stops (T015)', async () => {
   expect(realtime.released).toBe(1);
 });
 
-// T029.02: a blocked microphone is explained before the answer reservation,
-// so the person's other devices keep ringing.
-it('does not answer when the prejoin check finds the microphone blocked', async () => {
+it('opens the answered call muted when the microphone is blocked', async () => {
   Object.defineProperty(navigator, 'permissions', {
     configurable: true,
     value: { query: async () => ({ state: 'denied' }) },
@@ -657,9 +657,12 @@ it('does not answer when the prejoin check finds the microphone blocked', async 
     renderOnTasks();
     await ringing();
     fireEvent.click(screen.getByRole('button', { name: /Answer/ }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/Microphone access is off/);
-    expect(calls('/answer')).toHaveLength(0);
-    expect(calls('/token')).toHaveLength(0);
+    const room = await screen.findByRole('dialog', { name: 'Audio call' }, ROOM_LOAD);
+    expect(room.textContent).toMatch(/You joined muted/);
+    expect(room.querySelector('[data-microphone="false"]')).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(calls('/answer')).toHaveLength(1);
+    expect(calls('/token')).toHaveLength(1);
   } finally {
     delete (navigator as { permissions?: unknown }).permissions;
   }
