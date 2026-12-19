@@ -140,9 +140,23 @@ export type CallRenew = (callId: string, body: CallRenewalBody) => Promise<CallC
 const isGone = (e: unknown) => e instanceof ApiError && CALL_GONE_CODES.includes(e.code);
 
 /** Binds the LiveKit room of this call to the shared lifecycle reporter. */
-function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
+function LifecycleEvents({ reporter, terminate }: { reporter?: CallReporter; terminate: () => void }) {
   const room = useMaybeRoomContext();
-  useEffect(() => (room ? bindCallLifecycleRoom(room, reporter) : undefined), [room, reporter]);
+  const termination = useRef(terminate);
+  termination.current = terminate;
+  useEffect(() => (room && reporter ? bindCallLifecycleRoom(room, reporter) : undefined), [room, reporter]);
+  useEffect(() => {
+    // A persisted page is frozen for possible reuse, not terminated. Keep its
+    // reservation recoverable; the provider can still observe a disconnect.
+    const gone = (event: PageTransitionEvent) => {
+      if (event.persisted) return;
+      termination.current();
+      void reporter?.report('left', 'app_closed', { immediate: true });
+      void room?.disconnect?.().catch(() => undefined);
+    };
+    window.addEventListener('pagehide', gone);
+    return () => window.removeEventListener('pagehide', gone);
+  }, [room, reporter]);
   return null;
 }
 
@@ -404,6 +418,27 @@ export default function CallRoom({
   const reconnectEndRef = useRef<CallReconnectEnd | null>(null);
   const everConnected = useRef(false);
   const closing = useRef(false);
+  const freezeObserved = useRef(false);
+  const frozenDrop = useRef(false);
+  const resumeFrozenCall = useRef<() => void>(() => {});
+  useEffect(() => {
+    // LiveKit installs an unconditional freeze listener that calls disconnect.
+    // Observe the event during capture, before its normal listener runs.
+    const freeze = () => {
+      if (document.visibilityState === 'hidden') freezeObserved.current = true;
+    };
+    const resume = () => resumeFrozenCall.current();
+    window.addEventListener('freeze', freeze, true);
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('pageshow', resume);
+    window.addEventListener('online', resume);
+    return () => {
+      window.removeEventListener('freeze', freeze, true);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('pageshow', resume);
+      window.removeEventListener('online', resume);
+    };
+  }, []);
   const renewRef = useRef(renew);
   renewRef.current = renew;
   const onEndRef = useRef<(end: CallReconnectEnd) => void>(() => {});
@@ -484,15 +519,6 @@ export default function CallRoom({
     // Deferred in the shared lifetime so a StrictMode remount is not a leave.
     return () => lifetime.unmount(reporter);
   }, [lifetime, reporter]);
-  useEffect(() => {
-    if (!reporter) return;
-    // Closing the tab: the leave goes out at once with fetch keepalive, so
-    // it is not lost with the page (the server would otherwise wait for the
-    // reconnect grace or the provider).
-    const gone = () => void reporter.report('left', 'app_closed', { immediate: true });
-    window.addEventListener('pagehide', gone);
-    return () => window.removeEventListener('pagehide', gone);
-  }, [reporter]);
   // T039: joining again with a fresh token when the server no longer accepts
   // the one in use. One mechanism with the T033 renewal: the fresh grant
   // replaces the current one (same reservation, reporter and sequence); a few
@@ -560,18 +586,20 @@ export default function CallRoom({
     void reporter?.report('left', reason);
     onClose(direct && reason === 'user_left' && !reconnectEndRef.current ? 'ended' : undefined);
   };
-  const closeEnded = () => {
+  const closeConfirmed = (result?: 'ended') => {
     if (closing.current) return;
     closing.current = true;
     reporter?.stop();
     reconnectorRef.current?.dispose();
-    onClose('ended');
+    if (result) onClose(result);
+    else onClose();
   };
-  const onCallEnded = useRef(closeEnded);
-  onCallEnded.current = closeEnded;
+  const closeEnded = () => closeConfirmed('ended');
+  const onCallConfirmed = useRef(closeConfirmed);
+  onCallConfirmed.current = closeConfirmed;
   const callId = connection.call.id;
   useEffect(() => {
-    if (!direct || !company || !userId) return;
+    if (!company || !userId) return;
     const abort = new AbortController();
     let pending = false;
     const check = async () => {
@@ -581,9 +609,17 @@ export default function CallRoom({
         const { call } = await communicationRequest<{ call: CallSummary }>(
           company, `/calls/${encodeURIComponent(callId)}`, { signal: abort.signal },
         );
-        if (!abort.signal.aborted && (call.state === 'ended' || isTerminalCallPhase(call.phase))) onCallEnded.current();
-      } catch {
-        // Allow the next realtime hint or poll to confirm the outcome.
+        if (!abort.signal.aborted && call && (isTerminalCallPhase(call.state) || isTerminalCallPhase(call.phase))) {
+          onCallConfirmed.current('ended');
+        }
+      } catch (error) {
+        if (!abort.signal.aborted && error instanceof ApiError) {
+          // The canonical call read checks current conversation membership and
+          // call permission, including for meetings and breakout rooms. Only
+          // a definite access denial/end closes media here; retry otherwise.
+          if ([401, 403, 404].includes(error.status)) onCallConfirmed.current();
+          else if (error.status === 410) onCallConfirmed.current('ended');
+        }
       } finally {
         pending = false;
       }
@@ -594,12 +630,20 @@ export default function CallRoom({
         (hint.kind === 'changed' && (hint.eventKind === 'call_ended' || hint.eventKind === 'call_missed'))) void check();
     });
     // Outbox hints can arrive late. The summary also covers an ended call
-    // whose media room has not yet been deleted.
-    const interval = window.setInterval(() => void check(), 4000);
+    // whose media room has not yet been deleted. Also check immediately on
+    // return to a foregrounded/restored page, where timers may be throttled.
+    const interval = window.setInterval(() => void check(), direct ? 4000 : 15000);
+    const visible = () => {
+      if (document.visibilityState === 'visible') void check();
+    };
+    document.addEventListener('visibilitychange', visible);
+    window.addEventListener('pageshow', visible);
     void check();
     return () => {
       abort.abort();
       window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', visible);
+      window.removeEventListener('pageshow', visible);
       remove?.();
       realtime?.release();
     };
@@ -626,6 +670,21 @@ export default function CallRoom({
     onDisconnected?.();
   };
   const [connected, setConnected] = useState(false);
+  resumeFrozenCall.current = () => {
+    if (!frozenDrop.current || closing.current || document.visibilityState !== 'visible' || navigator.onLine === false) return;
+    frozenDrop.current = false;
+    if (onStage && tryRejoin(undefined)) {
+      setRenewing(false);
+      return;
+    }
+    if (reconnectorRef.current?.dropped(CALL_DISCONNECT_REASON.SIGNAL_CLOSE) === 'renew') return;
+    // A breakout room has its own grant rather than a main-call reservation.
+    setRenewing(false);
+    if (tryRejoin(undefined)) return;
+    awaitGrant(false);
+    leave('disconnected');
+    onDisconnected?.();
+  };
   // T029: media supervision; "Connected" needs remote media, and a media
   // path that never connects is an actionable failure (QA-029-02). The
   // connect options follow a renewed grant (fresh relay credentials); the
@@ -824,6 +883,8 @@ export default function CallRoom({
         data-lk-theme="default"
         className="connect-call-room"
         onConnected={() => {
+          freezeObserved.current = false;
+          frozenDrop.current = false;
           setConnected(true);
           rejoiningRef.current = false;
           everConnected.current = true;
@@ -840,6 +901,19 @@ export default function CallRoom({
           // T042: the meeting screen is moving the person to another room.
           if (following?.()) {
             setConnected(false);
+            return;
+          }
+          const frozen = freezeObserved.current && reason === CALL_DISCONNECT_REASON.CLIENT_INITIATED;
+          freezeObserved.current = false;
+          if (frozen && everConnected.current) {
+            // This disconnect was requested by the SDK on a browser freeze,
+            // rather than by the person. Do not churn grants while suspended.
+            frozenDrop.current = true;
+            setConnected(false);
+            setRenewing(true);
+            awaitGrant(true);
+            void reporter?.report('reconnecting', 'network_lost');
+            resumeFrozenCall.current();
             return;
           }
           // T043: on a stage the token path comes first: it re-admits a
@@ -892,7 +966,13 @@ export default function CallRoom({
           control={mediaControl}
         />
         <RoomAudioRenderer />
-        {reporter && <LifecycleEvents reporter={reporter} />}
+        <LifecycleEvents
+          reporter={reporter}
+          terminate={() => {
+            closing.current = true;
+            reconnectorRef.current?.dispose();
+          }}
+        />
         <MediaIntent intent={mediaIntent} />
         <RemotePresence onChange={onRemote} />
         {/* T039: the person's own moderation state and "Unmute me". */}

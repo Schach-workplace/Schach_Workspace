@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Connect from './Connect';
+import { WorkspaceCallHostProvider } from './WorkspaceCallHost';
 import type { Conversation, Message } from './types';
 
 const fixture = vi.hoisted(() => {
@@ -55,8 +56,29 @@ vi.mock('./webDevice', () => ({
   registerWebDevice: async () => 'test-device',
 }));
 vi.mock('./MeetingCallRoom', () => ({
-  default: ({ connection }: { connection: { call: { kind: string } } }) => (
-    <div role="dialog" aria-label={`${connection.call.kind} room`} />
+  default: ({
+    connection,
+    onClose,
+    renew,
+  }: {
+    connection: { call: { id: string; kind: string } };
+    onClose: (result?: 'ended') => void;
+    renew: (id: string, body: unknown) => Promise<unknown>;
+  }) => (
+    <div role="dialog" aria-label={`${connection.call.kind} room`}>
+      <button onClick={() => onClose('ended')}>End test call</button>
+      <button
+        onClick={() =>
+          void renew(connection.call.id, {
+            deviceId: 'test-device',
+            reservationId: 'rsv',
+            cause: 'network_lost',
+          })
+        }
+      >
+        Renew test call
+      </button>
+    </div>
   ),
 }));
 vi.mock('./realtime', () => ({
@@ -152,9 +174,9 @@ it.each([
   const header = within(heading);
   expect(header.getByText('Online')).toBeTruthy();
   expect(fixture.watchPresence).toHaveBeenCalledWith(['alex']);
-  expect(screen.getByRole('button', { name: 'Conversation actions' }).getAttribute('aria-expanded')).toBe(
-    'false',
-  );
+  expect(
+    screen.getByRole('button', { name: 'Conversation actions' }).getAttribute('aria-expanded'),
+  ).toBe('false');
   expect(screen.getAllByText('Online')).toHaveLength(1);
   fireEvent.click(header.getByRole('button', { name: label }));
   await screen.findByRole('dialog', { name: `${kind} room` });
@@ -163,6 +185,65 @@ it.each([
     retryKey: expect.any(String),
   });
 });
+
+it.each(['Voice call', 'Video call'])(
+  'keeps the live %s mounted when private chat reads are cleared in the background',
+  async (label) => {
+    const tree = (epoch = 1, connect = true) => (
+      <WorkspaceCallHostProvider company="company" userId="me" accessEpoch={epoch}>
+        {connect ? <Connect /> : <div>Another workspace view</div>}
+      </WorkspaceCallHostProvider>
+    );
+    const { rerender } = render(tree());
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    const room = await screen.findByRole('dialog', {
+      name: label === 'Voice call' ? 'audio room' : 'video room',
+    });
+    const originalConversation = fixture.chat.conversation;
+    const originalMembers = fixture.chat.members;
+    // This is what useCommunication does on visibilitychange: its private
+    // snapshot is discarded and ConnectView's privacy key changes.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    try {
+      fixture.chat.conversation = null as unknown as Conversation;
+      fixture.chat.conversations = [];
+      fixture.chat.members = [];
+      act(() => document.dispatchEvent(new Event('visibilitychange')));
+      rerender(tree());
+      expect(screen.queryByRole('heading', { name: 'Alex Rao' })).toBeNull();
+      expect(screen.getByRole('dialog')).toBe(room);
+      fireEvent.click(within(room).getByRole('button', { name: 'Renew test call' }));
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/calls/new-'),
+        expect.objectContaining({ method: 'POST', credentials: 'include' }),
+      );
+      expect(fixture.chat.command.mock.calls.some(([path]) => path.endsWith('/renew'))).toBe(false);
+
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      fixture.chat.conversation = originalConversation;
+      fixture.chat.conversations = [originalConversation];
+      fixture.chat.members = originalMembers;
+      act(() => document.dispatchEvent(new Event('visibilitychange')));
+      rerender(tree());
+      expect(screen.getByRole('dialog')).toBe(room);
+      expect(
+        (screen.getByRole('button', { name: 'Video call' }) as HTMLButtonElement).disabled,
+      ).toBe(true);
+
+      // Opening another workspace route is independent of the media session.
+      rerender(tree(1, false));
+      expect(screen.getByRole('dialog')).toBe(room);
+      // A real authority change must still retire the call.
+      rerender(tree(2, false));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    } finally {
+      fixture.chat.conversation = originalConversation;
+      fixture.chat.conversations = [originalConversation];
+      fixture.chat.members = originalMembers;
+      delete (document as { visibilityState?: string }).visibilityState;
+    }
+  },
+);
 
 it('interleaves authorized call records with messages and refreshes them in place', async () => {
   const first = message('first', 1, '2026-12-15T10:00:00Z', 'Ready to talk?');

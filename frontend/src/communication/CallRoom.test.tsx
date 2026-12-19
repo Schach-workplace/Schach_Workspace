@@ -9,7 +9,9 @@ let roomProps: Record<string, any> = {};
 // A minimal room event emitter for the T028 lifecycle reporter.
 const room = vi.hoisted(() => {
   const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
+  const disconnect = vi.fn().mockResolvedValue(undefined);
   return {
+    disconnect,
     on(event: string, fn: (...args: unknown[]) => void) {
       if (!listeners.has(event)) listeners.set(event, new Set());
       listeners.get(event)!.add(fn);
@@ -24,6 +26,7 @@ const room = vi.hoisted(() => {
     },
     reset() {
       listeners.clear();
+      disconnect.mockClear();
     },
   };
 });
@@ -38,6 +41,8 @@ vi.mock('@livekit/components-react', () => ({
   useTracks: () => [],
   RoomAudioRenderer: () => null,
   ControlBar: () => null,
+  useLocalParticipant: () => ({ localParticipant: {} }),
+  useLocalParticipantPermissions: () => undefined,
   useRemoteParticipants: () => remote,
   useIsMuted: () => false,
   useTrackRefContext: () => ({}),
@@ -54,6 +59,8 @@ afterEach(() => {
   cleanup();
   remote = [];
   room.reset();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const call = { id: 'call', kind: 'audio', version: 3, state: 'active', createdBy: 'bob' };
@@ -288,12 +295,175 @@ it('reports the leave with keepalive when the tab closes', async () => {
     window.dispatchEvent(new Event('pagehide'));
   });
   expect(report).toHaveBeenCalledTimes(2);
+  expect(room.disconnect).toHaveBeenCalledTimes(1);
   const [, body, options] = report.mock.calls[1] as unknown as [string, { seq: number; event: string; reason: string }, { keepalive?: boolean }];
   expect([body.seq, body.event, body.reason, options.keepalive]).toEqual([2, 'left', 'app_closed', true]);
   release({});
   cleanup();
   await new Promise((resolve) => setTimeout(resolve, 5));
   expect(report).toHaveBeenCalledTimes(2);
+});
+
+it.each([false, true])('keeps video media and the reservation on background and cached page events (meeting=%s)', async (meeting) => {
+  const report = vi.fn().mockResolvedValue({});
+  const onClose = vi.fn();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get');
+  render(
+    <CallRoom
+      connection={{
+        ...connection,
+        call: { ...call, kind: 'video' },
+        canEnd: false,
+        deviceId: 'dev-1',
+        participant: { reservationId: 'rsv-1' },
+        ...(meeting ? { meeting: { meetingId: 'meeting', occurrenceId: 'occurrence' } } : {}),
+      }}
+      name="Alice"
+      userId="carol"
+      onClose={onClose}
+      endCall={vi.fn()}
+      report={report}
+    />,
+  );
+  await screen.findByRole('dialog', { name: 'Video call' });
+  act(() => room.emit('localTrackPublished'));
+  await waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+  act(() => {
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+    visibility.mockReturnValue('visible');
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(roomProps.connect).toBe(true);
+  expect(roomProps.options.disconnectOnPageLeave).toBe(false);
+  expect(room.disconnect).not.toHaveBeenCalled();
+  expect(report).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+  act(() => {
+    room.emit('reconnecting');
+    room.emit('reconnected');
+  });
+  fireEvent.click(screen.getByRole('button', { name: meeting ? 'Leave meeting' : 'Leave call' }));
+  await waitFor(() => expect(report).toHaveBeenCalledTimes(4));
+  expect(report.mock.calls.map(([, body]) => `${body.seq}:${body.event}:${body.reason}`)).toEqual([
+    '1:media_active:',
+    '2:reconnecting:network_lost',
+    '3:media_active:',
+    '4:left:user_left',
+  ]);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it.each([false, true])('recovers an SDK freeze disconnect only after foreground and network return (meeting=%s)', async (meeting) => {
+  const report = vi.fn().mockResolvedValue({});
+  const onClose = vi.fn();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  const initial = {
+    ...connection,
+    call: { ...call, kind: 'video' },
+    canEnd: false,
+    ...(meeting ? { meeting: { meetingId: 'meeting', occurrenceId: 'occurrence' } } : {
+      deviceId: 'dev-1', participant: { reservationId: 'rsv-1' },
+    }),
+  };
+  const join = vi.fn().mockResolvedValue({ ...initial, token: 'fresh' });
+  render(
+    <CallRoom
+      connection={initial}
+      name="Alice"
+      userId="carol"
+      onClose={onClose}
+      endCall={vi.fn()}
+      report={report}
+      {...(meeting ? { rejoin: join } : { renew: join })}
+    />,
+  );
+  await screen.findByRole('dialog', { name: 'Video call' });
+  act(() => {
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('freeze'));
+    roomProps.onDisconnected(CALL_DISCONNECT_REASON.CLIENT_INITIATED);
+  });
+  expect(roomProps.connect).toBe(false);
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
+  expect(join).not.toHaveBeenCalled();
+  act(() => {
+    network.mockReturnValue(false);
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(join).not.toHaveBeenCalled();
+  act(() => {
+    network.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+  });
+  await waitFor(() => expect(roomProps.token).toBe('fresh'));
+  expect(roomProps.connect).toBe(true);
+  expect(join).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(report.mock.calls.filter(([, body]) => body.event === 'left')).toHaveLength(0);
+});
+
+it.each([401, 403, 404, 410, 200])('rechecks active meeting access on foreground return, survives a transient server failure and closes on a terminal HTTP %i response', async (status) => {
+  const report = vi.fn().mockResolvedValue({});
+  const onClose = vi.fn();
+  const read = vi.fn<() => Promise<Response>>().mockResolvedValueOnce(Response.json({ call })).mockResolvedValueOnce(
+    new Response('{}', { status: 503 }),
+  ).mockResolvedValueOnce(status === 200 ? Response.json({ call: { ...call, phase: 'ended' } }) : new Response('{}', { status }));
+  vi.stubGlobal('fetch', vi.fn(async (url: unknown) => String(url).endsWith('/calls/call') ? read() : Response.json({})));
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const { unmount } = render(
+    <CallRoom
+      company="co"
+      connection={{
+        ...connection,
+        call: { ...call, kind: 'video' },
+        canEnd: false,
+        deviceId: 'dev-1',
+        participant: { reservationId: 'rsv-1' },
+        meeting: { meetingId: 'meeting', occurrenceId: 'occurrence' },
+      }}
+      name="Planning review"
+      userId="carol"
+      onClose={onClose}
+      endCall={vi.fn()}
+      report={report}
+    />,
+  );
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  await act(async () => room.emit('localTrackPublished'));
+  const hide = () => {
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const show = () => {
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  await act(async () => hide());
+  expect(read).toHaveBeenCalledTimes(1);
+  await act(async () => show());
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(roomProps.connect).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => {
+    hide();
+    visibility.mockReturnValue('visible');
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  });
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  if (status === 410 || status === 200) expect(onClose).toHaveBeenCalledWith('ended');
+  else expect(onClose).toHaveBeenCalledWith();
+  unmount();
+  await act(async () => {});
+  expect(report.mock.calls.filter(([, body]) => body.event === 'left')).toHaveLength(0);
 });
 
 // T029.01/.03: the grant's ICE routes and the adaptive, audio-first room setup.
@@ -370,7 +540,7 @@ it('turns a connection failure into an actionable message and keeps it on screen
   act(() =>
     roomProps.onError(Object.assign(new Error('could not establish pc connection'), { name: 'ConnectionError' })),
   );
-  expect((await screen.findByRole('alert')).textContent).toMatch(/network seems to block calls/);
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/network seems to block calls/));
   expect(screen.getByRole('status').textContent).toBe('Could not connect');
   // The failed room is disconnected (no half-open media while the message shows).
   expect(roomProps.connect).toBe(false);

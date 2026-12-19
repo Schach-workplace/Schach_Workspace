@@ -16,6 +16,7 @@ import {
 } from './components/DialogHistory';
 const Connect = lazy(() => import('./communication/Connect'));
 import IncomingCallHost from './communication/IncomingCallHost';
+import { WorkspaceCallHostProvider } from './communication/WorkspaceCallHost';
 import { useNotificationCenter } from './communication/notifications';
 import { badgeText } from '../../shared/communication/notifications';
 import { lazy, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -554,12 +555,19 @@ function Login({ onResetExit }: { onResetExit?: () => void } = {}) {
 }
 
 export default function App() {
-  const { companyId, session } = useWorkspace();
+  const { companyId, session, data, mode } = useWorkspace();
   return (
     <DialogHistoryProvider>
       <ConfirmationProvider scope={`${session?.user.id ?? ''}:${companyId}`}>
         <PeopleTools>
-          <WorkspaceApp />
+          <WorkspaceCallHostProvider
+            company={mode === 'api' && data?.company.id === companyId ? companyId : ''}
+            userId={session?.user.id ?? ''}
+            accessEpoch={data?.me.memberAccessEpoch}
+            people={data?.people}
+          >
+            <WorkspaceApp />
+          </WorkspaceCallHostProvider>
         </PeopleTools>
       </ConfirmationProvider>
     </DialogHistoryProvider>

@@ -22,7 +22,12 @@ function browserVideoCodecs(): string[] | undefined {
  * because of them.
  */
 export function useCallRoomSetup(kind: string, rawRtc: unknown) {
-  return useMemo(() => callRoomSetup(kind, rawRtc, 'web', browserVideoCodecs()), [kind, rawRtc]);
+  return useMemo(() => {
+    const setup = callRoomSetup(kind, rawRtc, 'web', browserVideoCodecs());
+    // The SDK treats every beforeunload/pagehide as a local hang-up. The
+    // workspace owns that decision because a persisted page can be restored.
+    return { ...setup, options: { ...setup.options, disconnectOnPageLeave: false } };
+  }, [kind, rawRtc]);
 }
 
 /**

@@ -12,6 +12,7 @@ import { joinWithRecordingConsent, recordingApi, type ConsentAnswer } from './ca
 import { joinCall, type CompanyRequest, type PlacedConnection } from './joinCall';
 import { MeetingPrejoin, type MeetingJoin } from './MeetingPrejoin';
 import { acquireRealtime } from './realtime';
+import { useWorkspaceCallHost } from './WorkspaceCallHost';
 
 const MeetingCallRoom = lazy(() => import('./MeetingCallRoom'));
 const lifecycleReports = { lifecycleReports: true };
@@ -35,12 +36,19 @@ export function MeetingJoinDialog({
   );
   const recording = useMemo(() => recordingApi(company), [company]);
   const moved = useMemo(() => callMovedSource(company, userId), [company, userId]);
+  const callHost = useWorkspaceCallHost();
+  const hostRef = useRef(callHost);
+  hostRef.current = callHost;
+  const hostActive = !!callHost?.active;
   const [connection, setConnection] = useState<PlacedConnection | null>(null);
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState('');
   const [consentView, setConsentView] = useState<CallRecordingView | null>(null);
   const consentReply = useRef<((answer: ConsentAnswer) => void) | null>(null);
   const live = useRef(true);
+  const scope = `${company}:${userId}:${meetingId}:${occurrenceId}`;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   useEffect(() => {
     live.current = true;
     return () => {
@@ -48,6 +56,13 @@ export function MeetingJoinDialog({
       consentReply.current?.('dismissed');
     };
   }, []);
+  useEffect(() => {
+    if (hostActive && consentReply.current) {
+      consentReply.current('dismissed');
+      consentReply.current = null;
+      setConsentView(null);
+    }
+  }, [hostActive]);
 
   useEffect(() => {
     if (!connection) return;
@@ -63,7 +78,7 @@ export function MeetingJoinDialog({
 
   function consent<T>(callId: string, join: () => Promise<T>) {
     return joinWithRecordingConsent(join, recording, callId, (view) => {
-      if (!live.current) return Promise.resolve('dismissed');
+      if (!live.current || scopeRef.current !== scope) return Promise.resolve('dismissed');
       return new Promise<ConsentAnswer>((resolve) => {
         consentReply.current = resolve;
         setConsentView(view);
@@ -76,9 +91,28 @@ export function MeetingJoinDialog({
     setConsentView(null);
   }
   async function join({ callId, audioOnly, warning }: MeetingJoin) {
-    const granted = await consent(callId, () => joinCall(request, userId, callId, () => live.current, lifecycleReports));
-    if (!live.current) return;
-    setConnection({ ...granted, prejoin: { audioOnly, warning } });
+    const current = () => live.current && scopeRef.current === scope;
+    if (!current()) return;
+    if (hostRef.current?.active) throw new Error('Leave your current call before joining another meeting.');
+    const granted = await consent(callId, () => {
+      if (!current()) throw new Error('The meeting is no longer open in this workspace.');
+      if (hostRef.current?.active) throw new Error('Leave your current call before joining another meeting.');
+      return joinCall(request, userId, callId, current, lifecycleReports);
+    });
+    if (!current()) return;
+    const next = { ...granted, prejoin: { audioOnly, warning } };
+    // The lobby belongs to a private view that is cleared when backgrounded.
+    // The workspace owns the admitted call instead, including its media room.
+    const host = hostRef.current;
+    if (host) {
+      if (!host.open({ company, userId, conversationId, connection: next, name: title })) {
+        throw new Error('The workspace could not open this meeting. Leave any current call and try again.');
+      }
+      onJoined?.();
+      onClose();
+      return;
+    }
+    setConnection(next);
     onJoined?.();
   }
 
@@ -112,8 +146,12 @@ export function MeetingJoinDialog({
       ) : (
         <ConnectModal wide title={`Join · ${title}`} description="Check your devices and see how you’ll enter the meeting." onClose={onClose}>
           {notice && <p className="notice" role="alert">{notice}</p>}
-          <MeetingPrejoin company={company} meetingId={meetingId} occurrenceId={occurrenceId}
-            title={title} devices={devices} onJoined={join} onClose={onClose} />
+          {hostActive ? (
+            <p role="status">Leave your current call before joining another meeting.</p>
+          ) : (
+            <MeetingPrejoin company={company} meetingId={meetingId} occurrenceId={occurrenceId}
+              title={title} devices={devices} onJoined={join} onClose={onClose} />
+          )}
         </ConnectModal>
       )}
       {consentView && (

@@ -12,6 +12,7 @@ import { callMovedSource } from './callMoved';
 import type { CallConnection, CallReport, CallSummary } from './CallRoom';
 import { joinCall, type CompanyRequest, type PlacedConnection } from './joinCall';
 import { useWebCallActive } from './callPresence';
+import { useWorkspaceCallHost } from './WorkspaceCallHost';
 import { startRingtone } from './ringtone';
 import { registerWebDevice } from './webDevice';
 import { webPrejoin } from './callPrejoin';
@@ -84,15 +85,23 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     resolve: (answer: ConsentAnswer) => void;
   } | null>(null);
   const [recordingRevision, setRecordingRevision] = useState(0);
-  const inCall = useWebCallActive();
+  const inMediaRoom = useWebCallActive();
+  const callHost = useWorkspaceCallHost();
+  const hostRef = useRef(callHost);
+  hostRef.current = callHost;
+  const hostActive = !!callHost?.active;
+  const inCall = inMediaRoom || hostActive;
   const handled = useRef(new Set<string>());
   const acting = useRef(false);
   const alive = useRef(true);
+  const scope = `${company}:${userId}`;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   const answerButton = useRef<HTMLButtonElement>(null);
   const declineButton = useRef<HTMLButtonElement>(null);
   // The call whose consent sheet is open stays on screen, also while the tab
   // is hidden: its answer is under way and waits for this decision.
-  const ring = consentAsk ? consentAsk.invitation : foreground && !inCall && !connection ? invitations[0] : undefined;
+  const ring = hostActive ? undefined : consentAsk ? consentAsk.invitation : foreground && !inCall && !connection ? invitations[0] : undefined;
   const shown = useRef<Invitation | undefined>(undefined);
   const restoreFocus = useRef<HTMLElement | null>(null);
   const roomOpen = useRef(false);
@@ -105,12 +114,17 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     shown.current = ring;
   }, [ring]);
   useEffect(() => {
-    roomOpen.current = !!connection;
-  }, [connection]);
+    roomOpen.current = !!connection || hostActive;
+  }, [connection, hostActive]);
   const openAsk = useRef(consentAsk);
   useEffect(() => {
     openAsk.current = consentAsk;
   }, [consentAsk]);
+  useEffect(() => {
+    // A competing join can win while this answer waits at the recording gate.
+    // Close that gate rather than leaving its promise waiting out of sight.
+    if (hostActive) openAsk.current?.resolve('dismissed');
+  }, [hostActive]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -259,7 +273,8 @@ export default function IncomingCallHost({ company, userId }: { company: string;
   }
 
   async function respond(invitation: Invitation, answer: boolean) {
-    if (acting.current) return;
+    const current = () => alive.current && scopeRef.current === scope;
+    if (!current() || acting.current || hostRef.current?.active) return;
     acting.current = true;
     setBusy(true);
     setFailure(undefined);
@@ -268,7 +283,9 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         // Accepting can join muted if microphone capture is unavailable.
         const check = await webPrejoin(invitation.kind, undefined, undefined, true);
         if (!check.ok) throw new Error(check.blocking);
+        if (!current() || hostRef.current?.active) return;
         const deviceId = await registerWebDevice(userId);
+        if (!current() || hostRef.current?.active) return;
         // T028: take the answer reservation first, so the person's other
         // devices stop ringing at once; then the join token on this device.
         await communicationRequest(company, `/calls/${encodeURIComponent(invitation.id)}/answer`, {
@@ -279,33 +296,44 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         // or a breakout room). T044: a recording waiting for this person's
         // consent is answered on the sheet first; declining keeps them out.
         const value = await joinWithRecordingConsent(
-          () => joinCall(request, userId, invitation.id, () => alive.current, { lifecycleReports: true }),
+          () => {
+            if (!current()) throw new Error('The call is no longer open in this workspace.');
+            if (hostRef.current?.active) throw new Error('Leave your current call before answering another call.');
+            return joinCall(request, userId, invitation.id, current, { lifecycleReports: true });
+          },
           recordings,
           invitation.id,
           (view) =>
             new Promise<ConsentAnswer>((resolve) => setConsentAsk({ callId: invitation.id, invitation, view, resolve })),
         );
-        if (!alive.current) return;
+        if (!current()) return;
         handled.current.add(invitation.id);
         setInvitations((current) => current.filter((call) => call.id !== invitation.id));
-        setConnection({
-          value: {
-            ...value,
-            deviceId,
-            prejoin: { audioOnly: check.audioOnly, warning: check.warning, startMuted: check.startMuted },
-          },
-          name: invitation.conversationName || invitation.callerName,
-          conversationId: invitation.conversationId,
-        });
+        const next = {
+          ...value,
+          deviceId,
+          prejoin: { audioOnly: check.audioOnly, warning: check.warning, startMuted: check.startMuted },
+        };
+        const name = invitation.conversationName || invitation.callerName;
+        const host = hostRef.current;
+        if (host) {
+          if (host.open({ company, userId, conversationId: invitation.conversationId, connection: next, name })) {
+            roomOpen.current = true;
+          } else {
+            setAnnouncement('The workspace could not open this call. Leave any current call and try again.');
+          }
+        } else {
+          setConnection({ value: next, name, conversationId: invitation.conversationId });
+        }
       } else {
         await communicationRequest(company, `/calls/${encodeURIComponent(invitation.id)}/decline`, {
           method: 'POST',
         });
-        if (!alive.current) return;
+        if (!current()) return;
         settle(invitation, `Declined ${kindWord(invitation)} call from ${invitation.callerName}.`);
       }
     } catch (e) {
-      if (!alive.current) return;
+      if (!current()) return;
       if (e instanceof RecordingDeclinedError) {
         settle(invitation, e.message);
       } else if (e instanceof ApiError && e.code === 'answered_elsewhere') {
@@ -323,9 +351,9 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         });
       }
     } finally {
-      setConsentAsk(null);
+      if (current()) setConsentAsk(null);
       acting.current = false;
-      if (alive.current) setBusy(false);
+      if (current()) setBusy(false);
     }
   }
 

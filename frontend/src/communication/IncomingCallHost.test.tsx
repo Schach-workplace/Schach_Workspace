@@ -3,6 +3,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const request = vi.fn();
+const host = vi.hoisted(() => ({
+  value: null as null | { active: boolean; open: (input: unknown) => boolean },
+  open: vi.fn(() => true),
+}));
+vi.mock('./WorkspaceCallHost', () => ({ useWorkspaceCallHost: () => host.value }));
 vi.mock('../data/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/api')>()),
   request: (...args: unknown[]) => request(...args),
@@ -91,6 +96,8 @@ const calls = (suffix: string) =>
 
 beforeEach(() => {
   realtime.reset();
+  host.value = null;
+  host.open.mockReset().mockReturnValue(true);
   incoming = [];
   token = async () => ({
     token: 'jwt',
@@ -195,6 +202,38 @@ it('keeps polling for invitations while the user works elsewhere', async () => {
     vi.advanceTimersByTime(3000);
   });
   await ringing();
+});
+
+it('hands an answered call to the workspace and does not mount a second media room', async () => {
+  host.value = { active: false, open: host.open };
+  incoming = [invitation];
+  renderOnTasks();
+  await ringing();
+  fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
+  await waitFor(() => expect(host.open).toHaveBeenCalledTimes(1));
+  expect(host.open).toHaveBeenCalledWith({
+    company: 'c1',
+    userId: 'bob',
+    conversationId: 'dm',
+    name: 'Alice Example',
+    connection: expect.objectContaining({
+      token: 'jwt',
+      deviceId: 'device-1',
+      call: expect.objectContaining({ id: 'call-1' }),
+      participant: expect.objectContaining({ reservationId: 'rsv-1' }),
+    }),
+  });
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(screen.queryByRole('dialog', { name: 'Voice call' })).toBeNull();
+});
+
+it('does not poll or ring over an active workspace call even before media connects', async () => {
+  host.value = { active: true, open: host.open };
+  incoming = [invitation];
+  renderOnTasks();
+  await settle();
+  expect(calls('/calls/incoming')).toHaveLength(0);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
 });
 
 it('exposes an accessible alert dialog and moves focus to Answer, then restores it', async () => {

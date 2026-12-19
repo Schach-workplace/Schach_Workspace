@@ -55,6 +55,7 @@ import CallTranscripts from './CallTranscripts';
 import { webCaptionApi } from './callCaptionsClient';
 import '../styles/connect-dialogs.css';
 import type { RecapPerson } from './MeetingRecap';
+import { useWorkspaceCallHost } from './WorkspaceCallHost';
 
 // T046: loaded only when someone opens a recap.
 const MeetingRecap = lazy(() => import('./MeetingRecap'));
@@ -264,6 +265,15 @@ export default function Calls({
     setConsentAsk(null);
   };
   const userId = useSignedInUserId();
+  const host = useWorkspaceCallHost();
+  const hostRef = useRef(host);
+  hostRef.current = host;
+  const pendingConsent = useRef(consentAsk);
+  pendingConsent.current = consentAsk;
+  useEffect(() => () => pendingConsent.current?.resolve('dismissed'), []);
+  useEffect(() => {
+    if (host?.active) pendingConsent.current?.resolve('dismissed');
+  }, [host?.active]);
   const noticeId = useId();
   // Checked before any capture or token request so an insecure origin or a
   // server without calling explains itself instead of failing obscurely.
@@ -283,11 +293,30 @@ export default function Calls({
     return !featureUnavailableMessage(await onRecheck(), 'calls');
   }
   const [connection, setConnection] = useState<PlacedConnection | null>(null);
+  const present = (next: PlacedConnection) => {
+    const current = hostRef.current;
+    if (current && companyId) {
+      if (
+        !current.open({
+          company: companyId,
+          userId,
+          conversationId: conversation,
+          connection: next,
+          name,
+        })
+      )
+        throw new Error('A call is already open or the workspace changed.');
+    } else setConnection(next);
+  };
   const [endedId, setEndedId] = useState('');
   const [available, setAvailable] = useState<Call[]>([]);
   const regularCalls = available.filter((call) => !call.meeting);
   useLayoutEffect(() => {
-    if (!connection || !available.some((call) => call.id === connection.call.id && call.state !== 'active')) return;
+    if (
+      !connection ||
+      !available.some((call) => call.id === connection.call.id && call.state !== 'active')
+    )
+      return;
     // History can see the terminal state before the media room does.
     if (!connection.place && !isSessionCall(connection.call)) setEndedId(connection.call.id);
     setConnection(null);
@@ -328,7 +357,7 @@ export default function Calls({
     return () => {
       loadSequence.current++;
     };
-  }, [conversation, revision, enabled]);
+  }, [conversation, revision, enabled, host?.active]);
   async function checkPrejoin(kind: string) {
     if (browserBlocked) throw new Error(browserBlocked);
     const check = await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(kind);
@@ -352,12 +381,12 @@ export default function Calls({
       known,
     );
     if (alive.current)
-      setConnection({ ...result, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
+      present({ ...result, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
   }
   // T034: join the room's huddle or voice room (created for the first
   // joiner), then the T028 token for this device. Nobody is rung.
   async function joinSession(options: HuddleJoinOptions & { kind: 'audio' | 'video' }) {
-    if (busy) return;
+    if (busy || hostRef.current?.active) return;
     setBusy(true);
     setError('');
     setHandoff(null);
@@ -401,7 +430,7 @@ export default function Calls({
       const audioOnly =
         check.audioOnly || (result.call.kind === 'video' && options.kind !== 'video');
       if (alive.current)
-        setConnection({ ...result, deviceId, prejoin: { audioOnly, warning: check.warning } });
+        present({ ...result, deviceId, prejoin: { audioOnly, warning: check.warning } });
     } catch (e) {
       // T033: the person is in this session on another device: offer to move it.
       if (!session || !canOfferHandoff((e as { code?: string } | null)?.code)) throw e;
@@ -411,7 +440,7 @@ export default function Calls({
     }
   }
   async function joinAdmitted(id: string, kind: string) {
-    if (busy) return;
+    if (busy || hostRef.current?.active) return;
     setBusy(true);
     setError('');
     setHandoff(null);
@@ -431,7 +460,7 @@ export default function Calls({
   // T033.03: explicit transfer of the person's live call to this browser.
   const [handoff, setHandoff] = useState<{ id: string; kind: string } | null>(null);
   async function moveHere(id: string, kind: string) {
-    if (busy) return;
+    if (busy || hostRef.current?.active) return;
     setBusy(true);
     setError('');
     try {
@@ -452,7 +481,7 @@ export default function Calls({
       );
       if (alive.current) {
         setHandoff(null);
-        setConnection({
+        present({
           ...result,
           deviceId,
           prejoin: { audioOnly: check.audioOnly, warning: check.warning },
@@ -465,7 +494,7 @@ export default function Calls({
     }
   }
   async function start(kind: string) {
-    if (busy) return;
+    if (busy || hostRef.current?.active) return;
     setBusy(true);
     setError('');
     try {
@@ -495,7 +524,7 @@ export default function Calls({
   if (!enabled) return children?.() ?? null;
 
   const pendingKind = attempt.current?.kind;
-  const actionDisabled = busy || !!browserBlocked || !!connection;
+  const actionDisabled = busy || !!browserBlocked || !!connection || !!host?.active;
   const joinActiveCall = (call: Call) =>
     void joinAdmitted(call.id, call.kind).catch((e) => setError(e.message));
   const controls = (
