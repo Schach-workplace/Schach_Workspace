@@ -404,18 +404,32 @@ export default function CallRoom({
   const compact = direct || meetingPresentation;
   const meetingInvite = useMeetingInvitation(meetingPresentation ? company : undefined, meeting?.meetingId);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const inviteTrigger = useRef<HTMLElement | null>(null);
+  function openInvite() {
+    if (!meetingInvite) return;
+    inviteTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setInviteOpen(true);
+  }
+  const closeInvite = useCallback(() => {
+    setInviteOpen(false);
+    requestAnimationFrame(() => inviteTrigger.current?.focus({ preventScroll: true }));
+  }, []);
+  useEffect(() => {
+    if (inviteOpen && !meetingInvite) closeInvite();
+  }, [inviteOpen, meetingInvite, closeInvite]);
   const [meetingTab, setMeetingTab] = useState<MeetingRoomTab | null>(null);
   const meetingPanelId = useId();
   const panelTrigger = useRef<HTMLElement | null>(null);
   function closeMeetingPanel() {
     setMeetingTab(null);
-    requestAnimationFrame(() => panelTrigger.current?.focus());
+    requestAnimationFrame(() => panelTrigger.current?.focus({ preventScroll: true }));
   }
   function toggleMeetingPanel(tab: MeetingRoomTab) {
     if (meetingTab === tab) closeMeetingPanel();
     else {
       panelTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setMeetingTab(tab);
+      requestAnimationFrame(() => document.getElementById(meetingPanelId)?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true }));
     }
   }
   const mediaIntent = useRef({ microphone: grant.microphone, camera: grant.camera }).current;
@@ -838,7 +852,7 @@ export default function CallRoom({
   const share = (
     <CallShareControl
       kind={connection.call.kind}
-      publish={onStage ? { sources: stageSources } : grant.publish}
+      publish={onStage ? { sources: stageSources } : sources ? { sources } : grant.publish}
       connected={connected && !renewing && !reconnectEnd}
       direct={compact}
     />
@@ -853,12 +867,12 @@ export default function CallRoom({
     </div>
   );
   const waitingAction = meetingInvite && (
-    <Button className="meeting-invite-action" onClick={() => setInviteOpen(true)}>Invite people</Button>
+    <Button className="meeting-invite-action" onClick={openInvite}>Invite people</Button>
   );
   const stageView = video ? (
     <>
-      {compactStatus}
-      <CallStage media={mediaState} slots={stageSlots} direct={direct} meeting={meetingPresentation} waiting={waitingForOthers} waitingAction={waitingAction} />
+      {!meetingPresentation && compactStatus}
+      <CallStage media={mediaState} slots={stageSlots} direct={direct} meeting={meetingPresentation} waiting={waitingForOthers} waitingAction={waitingAction} meetingStatus={meetingPresentation ? compactStatus : undefined} />
     </>
   ) : (
     <div className="connect-call-audio">
@@ -1033,7 +1047,7 @@ export default function CallRoom({
             <div className="connect-direct-stage meeting-room-main">{stageView}{panel}</div>
             <MeetingRoomPanel id={meetingPanelId} company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId}
               userId={userId} name={name} tab={meetingTab} onTab={setMeetingTab} onClose={closeMeetingPanel}
-              canInvite={!!meetingInvite} onInvite={() => setInviteOpen(true)} breakoutTools={breakoutTools} />
+              canInvite={!!meetingInvite} onInvite={openInvite} breakoutTools={breakoutTools} />
           </div>
         ) : compact ? (
           <div className="connect-direct-stage">
@@ -1066,7 +1080,7 @@ export default function CallRoom({
                     { tab: 'chat', label: 'Meeting chat', text: 'Chat', Icon: MessageSquare },
                     { tab: 'people', label: 'Meeting participants', text: 'People', Icon: Users },
                     { tab: 'notes', label: 'More meeting tools', text: 'More', Icon: Ellipsis }] as const).map(({ tab, label, text, Icon }) => (
-                    <button key={tab} type="button" className="connect-direct-action meeting-tool-action" aria-label={label}
+                    <button key={tab} type="button" className="connect-direct-action meeting-tool-action" data-meeting-tool={tab} aria-label={label}
                       aria-expanded={meetingTab === tab} aria-controls={meetingPanelId} onClick={() => toggleMeetingPanel(tab)}>
                       <Icon size={20} aria-hidden="true" /><span>{text}</span>
                     </button>
@@ -1127,7 +1141,7 @@ export default function CallRoom({
         </footer>
       )}
     </Modal>
-    {company && meetingInvite && inviteOpen && <MeetingRoomInvite company={company} meeting={meetingInvite} onClose={() => setInviteOpen(false)} />}
+    {company && meetingInvite && inviteOpen && <MeetingRoomInvite company={company} meeting={meetingInvite} onClose={closeInvite} />}
     {exitAction && (
       <Modal open layer={120} title={exitAction === 'end' ? 'End meeting for everyone?' : 'Leave meeting?'}
         description={exitAction === 'end' ? 'Everyone will be disconnected and this meeting occurrence will end.' : 'You will disconnect from the meeting. Others can stay in the room.'}

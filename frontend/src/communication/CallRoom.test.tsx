@@ -101,7 +101,7 @@ it('puts Leave in the meeting controls and keeps End meeting as a separate host 
   const meetingConnection = {
     ...connection,
     call: { ...call, kind: 'video' },
-    meeting: { meetingId: 'meeting', occurrenceId: 'occurrence' },
+    meeting: { meetingId: 'meeting', occurrenceId: 'occurrence', publishSources: ['microphone', 'camera'] },
     canEnd: true,
   };
   render(
@@ -111,6 +111,7 @@ it('puts Leave in the meeting controls and keeps End meeting as a separate host 
   expect(dialog.classList.contains('connect-meeting-call')).toBe(true);
   expect(screen.getByText('Waiting for others')).toBeTruthy();
   expect(screen.getByText('You’re the first one here.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Share screen' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Gallery view' })).toBeTruthy();
   const controls = screen.getByRole('group', { name: 'In-call controls' });
   const leave = screen.getByRole('button', { name: 'Leave meeting' });

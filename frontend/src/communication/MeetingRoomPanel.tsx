@@ -1,4 +1,12 @@
-import { lazy, Suspense, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { useLocalParticipant, useRemoteParticipants } from '@livekit/components-react';
 import { Download, Hand, MessageSquare, NotebookPen, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -9,7 +17,9 @@ import { MemberMeetingLivePanel } from './MemberMeetingLivePanel';
 import { MeetingModerationPanel } from './MeetingModerationPanel';
 import { MeetingGuestsPanel } from './MeetingGuestsPanel';
 
-const InviteDialog = lazy(() => import('./MeetingScheduler').then((module) => ({ default: module.InviteDialog })));
+const InviteDialog = lazy(() =>
+  import('./MeetingScheduler').then((module) => ({ default: module.InviteDialog })),
+);
 
 export type MeetingRoomTab = 'chat' | 'people' | 'activity' | 'notes' | 'breakouts';
 
@@ -19,33 +29,81 @@ export function useMeetingInvitation(company?: string, meetingId?: string) {
   useEffect(() => {
     if (!company || !meetingId) return;
     let active = true;
+    let reading = false;
     const read = async () => {
+      if (!active || reading) return;
+      reading = true;
       try {
         const meeting = parseMeeting(await request<unknown>(meetingPaths.one(company, meetingId)));
         if (active) setDetail(meeting ? { company, meeting } : null);
       } catch {
         if (active) setDetail(null);
+      } finally {
+        reading = false;
       }
     };
     void read();
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void read();
     }, 15_000);
-    return () => { active = false; window.clearInterval(timer); };
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [company, meetingId]);
-  return detail && detail.company === company && detail.meeting.id === meetingId && detail.meeting.state === 'scheduled' && detail.meeting.canManage ? detail.meeting : null;
+  return detail &&
+    detail.company === company &&
+    detail.meeting.id === meetingId &&
+    detail.meeting.state === 'scheduled' &&
+    detail.meeting.canManage
+    ? detail.meeting
+    : null;
 }
 
-export function MeetingRoomInvite({ company, meeting, onClose }: { company: string; meeting: Meeting; onClose: () => void }) {
+export function MeetingRoomInvite({
+  company,
+  meeting,
+  onClose,
+}: {
+  company: string;
+  meeting: Meeting;
+  onClose: () => void;
+}) {
   return (
-    <Suspense fallback={<Modal open layer={120} title="Invite people" onClose={onClose}><p role="status">Loading invitation tools…</p></Modal>}>
-      <InviteDialog company={company} meetingId={meeting.id} conversationId={meeting.conversationId} names={() => ''} onSaved={onClose} onClose={onClose} layer={120} />
+    <Suspense
+      fallback={
+        <Modal open layer={120} title="Invite people" onClose={onClose}>
+          <p role="status">Loading invitation tools…</p>
+        </Modal>
+      }
+    >
+      <InviteDialog
+        company={company}
+        meetingId={meeting.id}
+        conversationId={meeting.conversationId}
+        names={() => ''}
+        onSaved={onClose}
+        onClose={onClose}
+        layer={120}
+      />
     </Suspense>
   );
 }
 
-function People({ company, meetingId, occurrenceId, userId, canInvite, onInvite }: {
-  company: string; meetingId: string; occurrenceId: string; userId: string; canInvite: boolean; onInvite: () => void;
+function People({
+  company,
+  meetingId,
+  occurrenceId,
+  userId,
+  canInvite,
+  onInvite,
+}: {
+  company: string;
+  meetingId: string;
+  occurrenceId: string;
+  userId: string;
+  canInvite: boolean;
+  onInvite: () => void;
 }) {
   const { localParticipant } = useLocalParticipant();
   const remote = useRemoteParticipants();
@@ -53,31 +111,71 @@ function People({ company, meetingId, occurrenceId, userId, canInvite, onInvite 
   const [moderationOpen, setModerationOpen] = useState(false);
   const [guestsOpen, setGuestsOpen] = useState(false);
   const people = [localParticipant, ...remote].filter((person) => !!person?.identity);
-  const visible = people.filter((person) => (person.name || 'Participant').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const visible = people.filter((person) =>
+    (person.name || 'Participant').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+  );
   return (
     <div className="meeting-room-people">
       <label className="meeting-panel-search">
         <span className="sr-only">Search people in this room</span>
-        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search people…" />
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search people…"
+        />
       </label>
-      {canInvite && <Button className="meeting-invite-action" onClick={onInvite}>Invite people</Button>}
+      {canInvite && (
+        <Button className="meeting-invite-action" onClick={onInvite}>
+          Invite people
+        </Button>
+      )}
       <ul aria-label="People in this room">
         {visible.map((person) => (
           <li key={person.identity}>
-            <span className="meeting-person-avatar" aria-hidden="true">{(person.name || 'P').trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join('')}</span>
-            <span>{person.name || 'Participant'}{person.identity === localParticipant.identity && <small> (You)</small>}</span>
+            <span className="meeting-person-avatar" aria-hidden="true">
+              {(person.name || 'P')
+                .trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((part) => part.charAt(0).toUpperCase())
+                .join('')}
+            </span>
+            <span>
+              {person.name || 'Participant'}
+              {person.identity === localParticipant.identity && <small> (You)</small>}
+            </span>
           </li>
         ))}
       </ul>
-      {visible.length === 0 && <p>{search.trim() ? 'No matching participants.' : 'Waiting for participants.'}</p>}
+      {visible.length === 0 && (
+        <p>{search.trim() ? 'No matching participants.' : 'Waiting for participants.'}</p>
+      )}
       <details onToggle={(event) => setModerationOpen(event.currentTarget.open)}>
         <summary>People &amp; controls</summary>
-        {moderationOpen && <MeetingModerationPanel company={company} meetingId={meetingId} occurrenceId={occurrenceId} userId={userId} roomIdentities={people.map((person) => person.identity)} />}
+        {moderationOpen && (
+          <MeetingModerationPanel
+            company={company}
+            meetingId={meetingId}
+            occurrenceId={occurrenceId}
+            userId={userId}
+            roomIdentities={people.map((person) => person.identity)}
+          />
+        )}
       </details>
-      {canInvite && <details onToggle={(event) => setGuestsOpen(event.currentTarget.open)}>
-        <summary>Guest links</summary>
-        {guestsOpen && <MeetingGuestsPanel company={company} meetingId={meetingId} occurrenceId={occurrenceId} canManage />}
-      </details>}
+      {canInvite && (
+        <details onToggle={(event) => setGuestsOpen(event.currentTarget.open)}>
+          <summary>Guest links</summary>
+          {guestsOpen && (
+            <MeetingGuestsPanel
+              company={company}
+              meetingId={meetingId}
+              occurrenceId={occurrenceId}
+              canManage
+            />
+          )}
+        </details>
+      )}
     </div>
   );
 }
@@ -86,7 +184,9 @@ function MeetingNotes({ name }: { name: string }) {
   const [notes, setNotes] = useState('');
   function download() {
     const link = document.createElement('a');
-    const url = URL.createObjectURL(new Blob([`${name}\n\n${notes}\n`], { type: 'text/plain;charset=utf-8' }));
+    const url = URL.createObjectURL(
+      new Blob([`${name}\n\n${notes}\n`], { type: 'text/plain;charset=utf-8' }),
+    );
     link.href = url;
     link.download = 'meeting-notes.txt';
     link.click();
@@ -94,11 +194,19 @@ function MeetingNotes({ name }: { name: string }) {
   }
   return (
     <div className="meeting-room-notes">
-      <p>Private notes for this room. Download a copy before leaving.</p>
-      <label>Your meeting notes
-        <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={10} placeholder="Decisions, actions and next steps…" />
+      <p>Private notes stay in this open room and are cleared when you leave. Download a copy to keep them.</p>
+      <label>
+        Your meeting notes
+        <textarea
+          value={notes}
+          onChange={(event) => setNotes(event.target.value)}
+          rows={10}
+          placeholder="Decisions, actions and next steps…"
+        />
       </label>
-      <Button variant="outline" disabled={!notes.trim()} onClick={download}><Download size={16} aria-hidden="true" /> Download notes</Button>
+      <Button variant="outline" disabled={!notes.trim()} onClick={download}>
+        <Download size={16} aria-hidden="true" /> Download notes
+      </Button>
     </div>
   );
 }
@@ -111,10 +219,32 @@ const tabs = [
   { key: 'breakouts', label: 'Rooms', icon: Users },
 ] as const;
 
-export function MeetingRoomPanel({ id, company, meetingId, occurrenceId, userId, name, tab, onTab, onClose, canInvite, onInvite, breakoutTools }: {
-  id: string; company: string; meetingId: string; occurrenceId: string; userId: string; name: string;
-  tab: MeetingRoomTab | null; onTab: (tab: MeetingRoomTab) => void; onClose: () => void;
-  canInvite: boolean; onInvite: () => void; breakoutTools?: ReactNode;
+export function MeetingRoomPanel({
+  id,
+  company,
+  meetingId,
+  occurrenceId,
+  userId,
+  name,
+  tab,
+  onTab,
+  onClose,
+  canInvite,
+  onInvite,
+  breakoutTools,
+}: {
+  id: string;
+  company: string;
+  meetingId: string;
+  occurrenceId: string;
+  userId: string;
+  name: string;
+  tab: MeetingRoomTab | null;
+  onTab: (tab: MeetingRoomTab) => void;
+  onClose: () => void;
+  canInvite: boolean;
+  onInvite: () => void;
+  breakoutTools?: ReactNode;
 }) {
   const tabId = useId();
   const [hasLive, setHasLive] = useState(false);
@@ -132,30 +262,92 @@ export function MeetingRoomPanel({ id, company, meetingId, occurrenceId, userId,
     const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (!by && event.key !== 'Home' && event.key !== 'End') return;
     event.preventDefault();
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? available.length - 1 : (index + by + available.length) % available.length;
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? available.length - 1
+          : (index + by + available.length) % available.length;
     const key = available[next].key;
     onTab(key);
     document.getElementById(`${tabId}-${key}`)?.focus();
   }
   return (
-    <aside id={id} className="meeting-room-panel" aria-label="Meeting tools" hidden={!tab} onKeyDown={(event) => {
-      if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); onClose(); }
-    }}>
-      <header><h2>Meeting tools</h2><button type="button" aria-label="Close meeting tools" className="meeting-panel-close" onClick={onClose}><X size={20} aria-hidden="true" /></button></header>
+    <aside
+      id={id}
+      className="meeting-room-panel"
+      aria-label="Meeting tools"
+      hidden={!tab}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          event.preventDefault();
+          onClose();
+        }
+      }}
+    >
+      <header>
+        <h2>Meeting tools</h2>
+        <button
+          type="button"
+          aria-label="Close meeting tools"
+          className="meeting-panel-close"
+          onClick={onClose}
+        >
+          <X size={20} aria-hidden="true" />
+        </button>
+      </header>
       <div role="tablist" aria-label="Meeting tools" className="meeting-room-tabs">
         {available.map(({ key, label, icon: Icon }, index) => (
-          <button key={key} type="button" id={`${tabId}-${key}`} role="tab" aria-selected={activeTab === key} aria-controls={`${tabId}-panel`} tabIndex={activeTab === key ? 0 : -1} onClick={() => onTab(key)} onKeyDown={(event) => navigate(event, index)}>
-            <Icon size={16} aria-hidden="true" />{label}
+          <button
+            key={key}
+            type="button"
+            id={`${tabId}-${key}`}
+            role="tab"
+            aria-selected={activeTab === key}
+            aria-controls={`${tabId}-panel`}
+            tabIndex={activeTab === key ? 0 : -1}
+            onClick={() => onTab(key)}
+            onKeyDown={(event) => navigate(event, index)}
+          >
+            <Icon size={16} aria-hidden="true" />
+            {label}
           </button>
         ))}
       </div>
-      <div id={`${tabId}-panel`} role="tabpanel" aria-labelledby={activeTab ? `${tabId}-${activeTab}` : undefined} className="meeting-room-tab-content">
-        {(hasLive || liveActive) && <div hidden={!liveActive} className="meeting-room-live">
-          <MemberMeetingLivePanel company={company} meetingId={meetingId} occurrenceId={occurrenceId} userId={userId} section={liveActive ? tab : liveSection} />
-        </div>}
-        <div hidden={activeTab !== 'people'}><People company={company} meetingId={meetingId} occurrenceId={occurrenceId} userId={userId} canInvite={canInvite} onInvite={onInvite} /></div>
-        <div hidden={activeTab !== 'notes'} className="meeting-room-notes-content"><MeetingNotes name={name} /></div>
-        <div hidden={activeTab !== 'breakouts'} className="meeting-room-breakout-content">{breakoutTools}</div>
+      <div
+        id={`${tabId}-panel`}
+        role="tabpanel"
+        aria-labelledby={activeTab ? `${tabId}-${activeTab}` : undefined}
+        className="meeting-room-tab-content"
+      >
+        {(hasLive || liveActive) && (
+          <div hidden={!liveActive} className="meeting-room-live">
+            <MemberMeetingLivePanel
+              company={company}
+              meetingId={meetingId}
+              occurrenceId={occurrenceId}
+              userId={userId}
+              section={liveActive ? tab : liveSection}
+            />
+          </div>
+        )}
+        <div hidden={activeTab !== 'people'}>
+          <People
+            company={company}
+            meetingId={meetingId}
+            occurrenceId={occurrenceId}
+            userId={userId}
+            canInvite={canInvite}
+            onInvite={onInvite}
+          />
+        </div>
+        <div hidden={activeTab !== 'notes'} className="meeting-room-notes-content">
+          <MeetingNotes name={name} />
+        </div>
+        <div hidden={activeTab !== 'breakouts'} className="meeting-room-breakout-content">
+          {breakoutTools}
+        </div>
       </div>
     </aside>
   );

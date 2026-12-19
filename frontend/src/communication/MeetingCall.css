@@ -103,6 +103,26 @@
   color: var(--call-muted);
 }
 
+.meeting-stage-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-inline-end: auto;
+}
+.meeting-stage-meta .connect-direct-status { max-width: 100%; justify-content: flex-start; }
+.meeting-stage-meta .connect-direct-status > [role='status']::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+}
+.meeting-stage-meta .connect-call-people { border-inline-start: 1px solid var(--call-border); padding-inline-start: 12px; }
+
 .connect-call-video-meeting :is(.connect-call-stage-button, .connect-call-pin, .connect-call-layout-switch button) {
   min-height: 44px;
   padding-inline: 10px;
@@ -299,7 +319,7 @@
   --muted-foreground: var(--call-muted);
 }
 
-.meeting-room-panel[hidden], .meeting-room-panel [hidden] { display: none; }
+.meeting-room-panel[hidden], .meeting-room-panel [hidden] { display: none !important; }
 
 .meeting-room-panel > header {
   display: flex;
@@ -391,6 +411,25 @@
 .meeting-room-panel .meeting-chat li strong { display: block; margin-bottom: 4px; font-size: 12px; }
 .meeting-room-panel .meeting-chat form { display: grid; gap: 8px; }
 .meeting-room-panel .meeting-chat form button { justify-self: end; }
+.meeting-room-live:has(.meeting-live[data-section='chat']),
+.meeting-room-live .meeting-live[data-section='chat'] {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.meeting-room-panel .meeting-live[data-section='chat'] .meeting-chat {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  margin-bottom: 0;
+  min-height: 0;
+}
+.meeting-room-panel .meeting-live[data-section='chat'] .meeting-chat > :is(ol, p) {
+  flex: 1 1 0;
+  overflow-y: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
 .meeting-room-panel .meeting-chat textarea,
 .meeting-room-panel input[type='search'],
 .meeting-room-notes textarea {
@@ -420,6 +459,10 @@
   color: #242725;
   border-color: #b75d08;
   min-height: 44px;
+  border-radius: 8px;
+  padding-inline: 16px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .connect-meeting-call .meeting-tool-action[aria-expanded='true'] {
@@ -452,6 +495,10 @@
 }
 
 @media (max-width: 600px) {
+  .connect-meeting-call .meeting-tool-action:is([data-meeting-tool='activity'], [data-meeting-tool='people']) {
+    display: none;
+  }
+
   .connect-meeting-call.dialog-content .dialog-header {
     min-height: 72px;
     gap: 10px;

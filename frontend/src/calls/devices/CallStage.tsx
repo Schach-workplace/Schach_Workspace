@@ -43,6 +43,7 @@ export function CallStage({
   meeting = false,
   waiting = false,
   waitingAction,
+  meetingStatus,
 }: {
   /** T029's link state, for the degraded mode. */
   media?: Pick<CallMediaState, 'reconnecting' | 'videoCap'>;
@@ -52,6 +53,7 @@ export function CallStage({
   meeting?: boolean;
   waiting?: boolean;
   waitingAction?: ReactNode;
+  meetingStatus?: ReactNode;
 }) {
   const { layout, people, refs, video, degraded, count, view, dispatch, signals, size, ownQuality } = useCallStage({
     media,
@@ -131,7 +133,12 @@ export function CallStage({
       onKeyDown={onKeyDown}
     >
       <div className="connect-call-stage-bar">
-        <span className="connect-call-people">{count === 1 ? 'Only you are here' : `${count} people`}</span>
+        {meetingStatus ? (
+          <div className="meeting-stage-meta">
+            {meetingStatus}
+            <span className="connect-call-people">{count === 1 ? '1 participant' : `${count} people`}</span>
+          </div>
+        ) : <span className="connect-call-people">{count === 1 ? 'Only you are here' : `${count} people`}</span>}
         <QualityBars quality={ownQuality} prefix="You: " />
         {slots.toolbar}
         {!pair && (
