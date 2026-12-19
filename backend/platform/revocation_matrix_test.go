@@ -524,7 +524,7 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		t.Fatal(e)
 	}
 	f.openStage()
-	// T044: the poster records the call, the actor consents, the recording
+	// The poster records the call with a visible notice, then the recording
 	// is stopped and stored (fake egress, real media pipeline).
 	egress := newFakeRecordingEgress()
 	s.opts.RecordingEgress, s.opts.RecordingCompanies = egress, []string{f.cid}
@@ -543,8 +543,11 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	if e := s.db.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", f.call, f.actor).Updates(map[string]any{"state": participantMediaActive, "media_active_at": time.Now().UTC()}).Error; e != nil {
 		t.Fatal(e)
 	}
-	f.recordingID = financeOK(t, s, "POST", root+"/calls/"+f.call+"/recording", map[string]any{"retryKey": "matrix-recording"}, f.posterC)["recording"].(map[string]any)["id"].(string)
-	financeOK(t, s, "POST", root+"/calls/"+f.call+"/recording/consent", map[string]any{"recordingId": f.recordingID, "decision": "granted"}, f.actorC)
+	recording := financeOK(t, s, "POST", root+"/calls/"+f.call+"/recording", map[string]any{"retryKey": "matrix-recording"}, f.posterC)["recording"].(map[string]any)
+	if recording["noticeOnly"] != true || recording["state"] != recordingRequested || recording["myConsent"] != "not_required" {
+		t.Fatalf("matrix recording did not start with notice-only policy: %v", recording)
+	}
+	f.recordingID = recording["id"].(string)
 	if _, e := s.RunRecordingJobs(t.Context()); e != nil {
 		t.Fatal(e)
 	}
@@ -557,6 +560,10 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	var stored ConnectCallRecording
 	if e := s.db.First(&stored, "id=?", f.recordingID).Error; e != nil || stored.State != recordingReady {
 		t.Fatalf("matrix recording not stored: %+v %v", stored, e)
+	}
+	var participation ConnectCallRecordingParticipant
+	if e := s.db.First(&participation, "recording_id=? AND user_id=?", f.recordingID, f.actor).Error; e != nil {
+		t.Fatalf("matrix recording has no participant playback evidence: %v", e)
 	}
 	if e := s.db.Save(&before).Error; e != nil {
 		t.Fatal(e)
@@ -1999,7 +2006,7 @@ var recordingSurfaces = []matrixSurface{
 	{"recording_start", func(f *matrixFixture) string {
 		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.actorCall+"/recording", map[string]any{"retryKey": "matrix-start"}, f.actorC)
 		rec, _ := b["recording"].(map[string]any)
-		if st == 200 && (rec == nil || rec["requestedBy"] != f.actor) {
+		if st == 200 && (rec == nil || rec["requestedBy"] != f.actor || rec["noticeOnly"] != true || rec["state"] != recordingRequested) {
 			f.t.Errorf("recording_start: 200 without the actor's recording: %s", w.Body.String())
 		}
 		return verdict(st == 200 && rec != nil)
@@ -2025,7 +2032,7 @@ var recordingSurfaces = []matrixSurface{
 		f.s.db.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=? AND state IN ?", f.call, f.actor, liveParticipantStates).Updates(map[string]any{"state": participantMediaActive, "media_active_at": time.Now().UTC()})
 		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/recording", map[string]any{"retryKey": "matrix-admin-start"}, f.actorC)
 		rec, _ := b["recording"].(map[string]any)
-		if st == 200 && (rec == nil || rec["requestedBy"] != f.actor) {
+		if st == 200 && (rec == nil || rec["requestedBy"] != f.actor || rec["noticeOnly"] != true || rec["state"] != recordingRequested) {
 			f.t.Errorf("recording_admin_start: 200 without the actor's recording: %s", w.Body.String())
 		}
 		return verdict(st == 200 && rec != nil)
@@ -2055,10 +2062,10 @@ var recordingSurfaces = []matrixSurface{
 		}
 		return verdict(played)
 	}},
-	// Review fix: agreeing to a pending recording of the call (one the
-	// actor's admin probe left, or one the poster asks for).
+	// The legacy consent endpoint still enforces room and call permissions
+	// for recordings created before the notice-only policy.
 	{"recording_consent", func(f *matrixFixture) string {
-		id := matrixActiveRecording(f, f.call, "")
+		id := matrixActiveRecording(f, f.call, "", true)
 		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/recording/consent", map[string]any{"recordingId": id, "decision": "granted"}, f.actorC)
 		rec, _ := b["recording"].(map[string]any)
 		if st == 200 && (rec == nil || rec["id"] != id) {
@@ -2069,7 +2076,7 @@ var recordingSurfaces = []matrixSurface{
 	// Stopping the pending recording of the call the actor hosts (the one
 	// the start probe made, or one written for the probe).
 	{"recording_stop", func(f *matrixFixture) string {
-		id := matrixActiveRecording(f, f.actorCall, f.actor)
+		id := matrixActiveRecording(f, f.actorCall, f.actor, false)
 		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.actorCall+"/recording/stop", map[string]any{"recordingId": id}, f.actorC)
 		rec, _ := b["recording"].(map[string]any)
 		if st == 200 && (rec == nil || rec["id"] != id) {
@@ -2109,14 +2116,34 @@ var recordingSurfaces = []matrixSurface{
 // matrixActiveRecording returns the pending or running recording of a call,
 // writing a pending one (requested by requester, or by the stored
 // recording's host) when there is none.
-func matrixActiveRecording(f *matrixFixture, callID, requester string) string {
+func matrixActiveRecording(f *matrixFixture, callID, requester string, legacyConsent bool) string {
 	f.t.Helper()
 	current, e := activeRecording(f.s.db, f.cid, callID, false)
 	if e != nil {
 		f.t.Fatal(e)
 	}
-	if current != nil {
+	if current != nil && (!legacyConsent || !current.NoticeOnly) {
 		return current.ID
+	}
+	if current != nil {
+		// The preceding admin-start probe created a queued notice-only
+		// request. Retire that unexecuted fixture request so this independent
+		// probe can exercise a persisted legacy recording without sharing state.
+		if e := f.s.withRecordingLocked(f.t.Context(), current.ID, func(tx *gorm.DB, scope *conversationScope, _ *CommunicationCall, rec *ConnectCallRecording) error {
+			if rec.State != recordingRequested || rec.EgressRequestedAt != nil || rec.EgressID != "" {
+				return fmt.Errorf("unexpected recording state before legacy consent probe: %s", rec.State)
+			}
+			moved, e := f.s.moveRecording(tx, rec, recordingFailed, "host_cancelled", "system", time.Now().UTC())
+			if e != nil {
+				return e
+			}
+			if !moved {
+				return fmt.Errorf("could not retire queued notice-only recording")
+			}
+			return recordingChanged(tx, scope, *rec)
+		}); e != nil {
+			f.t.Fatal(e)
+		}
 	}
 	var stored ConnectCallRecording
 	if e := f.s.db.First(&stored, "id=?", f.recordingID).Error; e != nil {
@@ -3027,7 +3054,7 @@ func TestRevocationMatrix(t *testing.T) {
 				// call's recording state need the right to join the call;
 				// playing a stored recording is a read of the room's content
 				// within the reader's history window, like a media download
-				// (the actor consented, so the participant rule holds).
+				// (the actor was recorded, so the participant rule holds).
 				allowed["recording_start"] = allowed["call_join"]
 				allowed["recording_state"] = allowed["call_join"]
 				// A company admin plays every recording of the company while
@@ -3037,7 +3064,7 @@ func TestRevocationMatrix(t *testing.T) {
 				stillAdmin := role == "admin" && !in(transition.name, "role_change", "role_change_relogin", "logout", "dm_logout", "company_departure", "account_suspension")
 				allowed["recording_play"] = allowed["media"] || stillAdmin
 				allowed["recording_admin_start"] = allowed["call_join"] && stillAdmin
-				// Review fix: agreeing to a recording and stopping one the
+				// Agreeing to a legacy recording and stopping one the
 				// actor hosts need the right to take part in the call, like
 				// starting. The room's list shows what the reader may play
 				// there: the participant rule within the history window
