@@ -894,7 +894,12 @@ export default function CallRoom({
       title={session ? (onStage ? 'Stage' : connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : video ? 'Video call' : direct ? 'Voice call' : 'Audio call'}
       description={name}
       onClose={requestLeave}
-      headerLeading={meetingPresentation ? <img className="meeting-brand-mark" src="/schach-logo.webp" alt="Schach Engineers" /> : undefined}
+      headerLeading={meetingPresentation ? (
+        <span className="meeting-brand">
+          <img className="meeting-brand-mark" src="/meeting-brand.webp" alt="Schach Engineers" />
+          <span aria-hidden="true" className="meeting-brand-wordmark">SCHACH<small>ENGINEERS</small></span>
+        </span>
+      ) : undefined}
       headerTrailing={meetingPresentation ? (
         <button className="meeting-theme-toggle" type="button" aria-label="Dark meeting theme" aria-pressed={meetingDark} onClick={() => setMeetingDark((dark) => !dark)}>
           {meetingDark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}

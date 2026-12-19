@@ -42,13 +42,33 @@
   gap: 18px;
 }
 
+.meeting-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding-inline-end: 18px;
+  border-inline-end: 1px solid var(--call-border);
+}
+
 .meeting-brand-mark {
-  width: 48px;
-  height: 48px;
+  width: 50px;
+  height: 56px;
   object-fit: contain;
   flex: none;
-  background: #fff;
-  border-radius: 6px;
+}
+
+.meeting-brand-wordmark {
+  font-weight: 750;
+  font-size: 19px;
+  letter-spacing: 0.065em;
+  line-height: 1.15;
+}
+
+.meeting-brand-wordmark small {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0.22em;
 }
 
 .connect-meeting-call.dialog-content .dialog-header > div {
@@ -505,9 +525,12 @@
   }
 
   .meeting-brand-mark {
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 44px;
   }
+
+  .meeting-brand { padding-inline-end: 0; border-inline-end: 0; }
+  .meeting-brand-wordmark { display: none; }
 
   .connect-meeting-call .connect-call-stage-main {
     padding: 8px;

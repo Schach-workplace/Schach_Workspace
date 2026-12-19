@@ -109,6 +109,7 @@ it('puts Leave in the meeting controls and keeps End meeting as a separate host 
   );
   const dialog = await screen.findByRole('dialog', { name: 'Video call' });
   expect(dialog.classList.contains('connect-meeting-call')).toBe(true);
+  expect(screen.getByRole('img', { name: 'Schach Engineers' }).getAttribute('src')).toBe('/meeting-brand.webp');
   expect(screen.getByText('Waiting for others')).toBeTruthy();
   expect(screen.getByText('You’re the first one here.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Share screen' })).toBeNull();
