@@ -25,14 +25,11 @@ func enableRecording(t *testing.T, s *Server, cid string) *fakeRecordingEgress {
 	return egress
 }
 
-// T037: until guest consent exists, a guest and a recording exclude each
-// other through T037's real paths: a recording is refused while a guest is in
-// the call or left less than 30 s ago (the leave stamps the grant's end), and
-// guest tokens and guest transport upgrades are refused while a recording is
-// pending or running.
-func TestRecordingGuestsAreRefusedOnTheMergedLine(t *testing.T) {
+// New meeting recordings show the recording to guests and allow them to
+// join. A persisted legacy consent-based recording keeps its original gate.
+func TestRecordingMeetingGuestsSeeNoticeAndCanJoin(t *testing.T) {
 	f := newGuestFixture(t)
-	enableRecording(t, f.s, f.cid)
+	egress := enableRecording(t, f.s, f.cid)
 	tokenA, _ := f.issue(map[string]any{"maxUses": 2})
 	gA, bodyA := f.redeem(tokenA, "Guest A")
 	gB, bodyB := f.redeem(tokenA, "Guest B")
@@ -46,17 +43,7 @@ func TestRecordingGuestsAreRefusedOnTheMergedLine(t *testing.T) {
 		t.Fatalf("guest token before any recording: %d %s", st, w.Body.String())
 	}
 	guestToken := joined["token"].(string)
-	start := func() (int, string) {
-		t.Helper()
-		st, b, _ := req(t, f.s, "POST", f.root+"/calls/"+callID+"/recording", map[string]any{"retryKey": newID("rk")}, f.ownerC)
-		return st, errorCode(b)
-	}
-	if st, code := start(); st != 409 || code != "recording_guests_present" {
-		t.Fatalf("start with a guest in the call: %d %s", st, code)
-	}
-
-	// A recording that is pending (written directly: the start above is
-	// refused on purpose) refuses the guest's transport and new guest tokens.
+	// A legacy recording that was pending at upgrade still refuses guests.
 	now := time.Now().UTC()
 	var room string
 	f.s.db.Model(&CommunicationCall{}).Where("id=?", callID).Pluck("conversation_id", &room)
@@ -75,25 +62,24 @@ func TestRecordingGuestsAreRefusedOnTheMergedLine(t *testing.T) {
 		t.Fatal(e)
 	}
 
-	// Guest A leaves. Its grant was made long ago, so only the end stamp of
-	// endGuestGrantLocked keeps the call unrecordable for the grace.
-	old := time.Now().UTC().Add(-time.Hour)
-	f.s.db.Model(&ConnectMeetingGuestGrant{}).Where("call_id=?", callID).Updates(map[string]any{"created_at": old, "checked_at": old})
-	if st, _, w := guestReq(t, f.s, "POST", "/api/meeting-guest/leave", map[string]any{}, gA); st != 200 {
-		t.Fatalf("guest leave: %d %s", st, w.Body.String())
+	recording := financeOK(t, f.s, "POST", f.root+"/calls/"+callID+"/recording", map[string]any{"retryKey": "notice-guest"}, f.ownerC)["recording"].(map[string]any)
+	if recording["state"] != recordingRequested || recording["noticeOnly"] != true || recording["myConsent"] != "not_required" {
+		t.Fatalf("meeting start: %v", recording)
 	}
-	if st, code := start(); st != 409 || code != "recording_guests_present" {
-		t.Fatalf("start right after a guest left: %d %s", st, code)
+	if _, e := f.s.RunRecordingJobs(t.Context()); e != nil {
+		t.Fatal(e)
 	}
-	f.s.db.Model(&ConnectMeetingGuestGrant{}).Where("call_id=?", callID).Update("checked_at", time.Now().UTC().Add(-time.Minute))
-	// Review fix: past the grace the guest still counts while the provider
-	// removal endGuestGrantLocked queued is not done.
-	if st, code := start(); st != 409 || code != "recording_guests_present" {
-		t.Fatalf("start while the guest's provider removal is pending: %d %s", st, code)
+	if started, _ := egress.counts(); started != 1 {
+		t.Fatalf("egress starts: %d", started)
 	}
-	f.s.db.Model(&CommunicationCallJob{}).Where("call_id=? AND operation=?", callID, "RemoveParticipant").Update("done", true)
-	if st, code := start(); st != 200 {
-		t.Fatalf("start a minute after the guest left: %d %s", st, code)
+	for _, cookie := range []*http.Cookie{gA, gB} {
+		st, b, _ := guestReq(t, f.s, "GET", "/api/meeting-guest/session", nil, cookie)
+		if st != 200 || b["meeting"].(map[string]any)["recording"] != recordingRecording {
+			t.Fatalf("guest notice: %d %v", st, b)
+		}
+		if st, b, _ := guestReq(t, f.s, "POST", "/api/meeting-guest/call/token", map[string]any{}, cookie); st != 200 {
+			t.Fatalf("guest join with recording: %d %v", st, b)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@
 // call screen. The server decides who may record, consent and play; this
 // renders its view and sends the person's own actions.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Animated, Platform } from "react-native";
 import * as Crypto from "expo-crypto";
 import { Box, Text } from "./GluestackUI";
 import { Action } from "./ConnectUI";
@@ -31,6 +32,37 @@ import { colors, metrics, space, typeScale } from "./mobileTheme";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+function RecordingDot() {
+  const [progress] = useState(() => new Animated.Value(0));
+  const [motion, setMotion] = useState(false);
+  useEffect(() => {
+    let live = true;
+    let changed = false;
+    const listener = AccessibilityInfo.addEventListener("reduceMotionChanged", (reduce) => {
+      changed = true;
+      setMotion(!reduce);
+    });
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (live && !changed) setMotion(!reduce);
+    }).catch(() => {});
+    return () => { live = false; listener.remove(); };
+  }, []);
+  useEffect(() => {
+    if (!motion) return;
+    const animation = Animated.loop(Animated.timing(progress, {
+      toValue: 1,
+      duration: 1600,
+      useNativeDriver: Platform.OS !== "web",
+      isInteraction: false,
+    }));
+    animation.start();
+    return () => { animation.stop(); progress.setValue(0); };
+  }, [motion, progress]);
+  return <Animated.View accessible={false} style={[style.dot, motion && {
+    opacity: progress.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.45, 1] }),
+  }]} />;
+}
+
 /** The prominent in-call banner; nothing while no recording is pending or running. */
 export function RecordingBannerView({ view, onWithdraw, busy }: {
   view: CallRecordingView | null;
@@ -53,7 +85,7 @@ export function RecordingBannerView({ view, onWithdraw, busy }: {
         style={style.bannerText}
       >
         <Box style={style.bannerHead}>
-          {live && <Box accessible={false} style={style.dot} />}
+          {live && (view?.noticeOnly ? <RecordingDot /> : <Box accessible={false} style={style.dot} />)}
           <Text style={style.bannerTitle}>{banner.title}</Text>
         </Box>
         <Text style={style.bannerDetail}>{banner.detail}</Text>

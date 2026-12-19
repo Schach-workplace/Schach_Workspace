@@ -84,6 +84,14 @@ export function registerCallRecordingCases(it: any, expect: any, implementation:
     expect(recordingLengthText({})).toBe("");
   });
 
+  it("does not ask for consent or allow withdrawal on a notice-only recording", () => {
+    const view = { ...base, state: "recording" as const, noticeOnly: true, myConsent: "pending" as const, canWithdraw: true };
+    expect(recordingNeedsConsent(view)).toBe(false);
+    expect(recordingBlocksJoin(view)).toBe(false);
+    expect(recordingCanWithdraw(view)).toBe(false);
+    expect(recordingBanner(view)).toMatchObject({ tone: "live", title: "Recording", detail: "This call is being recorded." });
+  });
+
   it("recognizes the join refusal in either error shape", () => {
     expect(isRecordingConsentRequired({ code: "recording_consent_required" })).toBe(true);
     expect(isRecordingConsentRequired({ body: { code: "recording_consent_required" } })).toBe(true);

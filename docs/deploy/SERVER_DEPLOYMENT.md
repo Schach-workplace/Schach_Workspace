@@ -312,6 +312,8 @@ That message means `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` are empty. Call signal
 
 Recording needs the recorder service (LiveKit Egress), which is in the `recording` profile of `deploy/compose.livekit.yaml` and does not start on its own.
 
+New regular voice and video calls and scheduled or instant meetings use host-controlled recording. Clients show the recording indicator while the recorder starts, captures and stops. Current participants and late joiners can take part without a separate recording-consent action. Meeting guests see the indicator in their lobby and call. Recordings started under the previous consent policy retain that policy and playback eligibility. Stage recording retains its speaker-consent workflow. Migration 110 adds the persisted policy and separate participation evidence for authorized replay.
+
 1. In `deploy/livekit.yaml`, uncomment the `redis:` section.
 2. In `.env`, set `RECORDING_EGRESS=livekit` and `RECORDING_COMPANY_IDS` (the companies approved for recording, comma separated, or `*` for all).
 3. Start with the profile: add `--profile recording` to the `docker compose ... up -d` command above.

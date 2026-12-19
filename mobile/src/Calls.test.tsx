@@ -185,6 +185,8 @@ vi.mock("@livekit/react-native", async () => ({
 }));
 vi.mock("react-native", () => ({
   Platform: { get OS() { return env.platform; } },
+  AccessibilityInfo: { addEventListener: () => ({ remove() {} }), isReduceMotionEnabled: async () => true },
+  Animated: { Value: class {}, View: () => createElement("span", { "data-testid": "recording-dot" }) },
   NativeModules: {},
   AppState: { addEventListener: () => ({ remove() {} }) },
   StyleSheet: { create: (style: unknown) => style },
@@ -1970,6 +1972,18 @@ it("hides recording for people who cannot record and when the server is not conf
   const reads = recordingRequests().length;
   await act(async () => realtime.hint("call_recording_changed", "other-room"));
   expect(recordingRequests()).toHaveLength(reads);
+});
+
+it("shows a notice-only recording to a participant without a consent sheet", async () => {
+  const current = recordingView({ state: "recording", noticeOnly: true, myConsent: "not_required", capturing: true, requestedBy: "v" });
+  env.respond = (path) => path.endsWith("/recording") ? { recording: current, canRecord: false, available: true } : {};
+  workspace({ call: recordingCall(current) });
+  await render(createElement(ActiveCall));
+  expect(container.textContent).toContain("This call is being recorded.");
+  expect(container.querySelector('[data-testid="recording-dot"]')).toBeTruthy();
+  expect(container.textContent).not.toContain("Consent to recording");
+  expect(container.textContent).not.toContain("Withdraw consent");
+  expect(recordingRequests().every((request) => !request.includes("/consent"))).toBe(true);
 });
 
 it("asks for consent in the call and lets a consenting person withdraw (T044)", async () => {

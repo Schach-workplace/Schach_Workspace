@@ -70,6 +70,7 @@ export interface GuestSession {
     endAt: string;
     callActive: boolean;
     callKind?: "audio" | "video";
+    recording?: "requested" | "recording" | "stopping";
   };
   pollAfterMs: number;
   /** T039: the guest's own moderation state (absent from older servers). */
@@ -306,6 +307,7 @@ export function parseGuestSession(raw: unknown): GuestSession | null {
       endAt: m.endAt,
       callActive: m.callActive === true,
       ...(m.callKind === "audio" || m.callKind === "video" ? { callKind: m.callKind } : {}),
+      ...(m.recording === "requested" || m.recording === "recording" || m.recording === "stopping" ? { recording: m.recording } : {}),
     },
     pollAfterMs: poll >= 1000 && poll <= 60000 ? poll : GUEST_LOBBY_POLL_MS,
     ...(v.moderation && typeof v.moderation === "object" ? { moderation: parseGuestModeration(v.moderation) } : {}),

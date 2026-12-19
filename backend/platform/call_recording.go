@@ -14,13 +14,16 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// T044: call recording with per-participant consent and private artifacts.
+// Call recording with a visible notice and private artifacts. Stage and
+// pre-upgrade recordings retain the original participant-consent workflow.
 //
 // Policy (T002.03 and the product owner's binding decisions):
 //   - recording is off by default. The host (meetingCanRecord, the T039
 //     check in meeting_moderation.go) or a company admin who is in the call may start or stop it
 //     (recordingMayControl);
-//   - nothing is captured until every person in the call has consented. The
+//   - regular calls and meetings record on host request and display a live
+//     notice. For consent-based recordings, nothing is captured until every
+//     subject has consented. The
 //     consent subjects are the host and every participant whose device is
 //     connected to media (connecting, media_active, reconnecting). Declining
 //     while the request waits fails it for everyone; declining later (a
@@ -101,16 +104,19 @@ const (
 const eventCallRecordingChanged = "call_recording_changed"
 
 type ConnectCallRecording struct {
-	ID              string     `gorm:"primaryKey;size:80"`
-	CompanyID       string     `gorm:"size:80;not null;uniqueIndex:connect_call_recordings_retry,priority:1;index:connect_call_recordings_room,priority:1"`
-	ConversationID  string     `gorm:"size:80;not null;index:connect_call_recordings_room,priority:2"`
-	CallID          string     `gorm:"size:80;not null"`
-	RequestedBy     string     `gorm:"size:80;not null;uniqueIndex:connect_call_recordings_retry,priority:2"`
-	RetryKey        string     `gorm:"size:100;not null;uniqueIndex:connect_call_recordings_retry,priority:3"`
-	State           string     `gorm:"size:20;not null"`
-	Reason          string     `gorm:"size:40;not null;default:''"`
-	Version         int64      `gorm:"not null;default:1"`
-	AudioOnly       bool       `gorm:"not null;default:false"`
+	ID             string `gorm:"primaryKey;size:80"`
+	CompanyID      string `gorm:"size:80;not null;uniqueIndex:connect_call_recordings_retry,priority:1;index:connect_call_recordings_room,priority:1"`
+	ConversationID string `gorm:"size:80;not null;index:connect_call_recordings_room,priority:2"`
+	CallID         string `gorm:"size:80;not null"`
+	RequestedBy    string `gorm:"size:80;not null;uniqueIndex:connect_call_recordings_retry,priority:2"`
+	RetryKey       string `gorm:"size:100;not null;uniqueIndex:connect_call_recordings_retry,priority:3"`
+	State          string `gorm:"size:20;not null"`
+	Reason         string `gorm:"size:40;not null;default:''"`
+	Version        int64  `gorm:"not null;default:1"`
+	AudioOnly      bool   `gorm:"not null;default:false"`
+	// NoticeOnly is set at creation for meetings and regular calls. Historical
+	// recordings retain their original participant-consent policy.
+	NoticeOnly      bool       `gorm:"not null;default:false"`
 	HistorySequence int64      `gorm:"not null;default:0"`
 	NoticeMessageID string     `gorm:"size:80;not null;default:''"`
 	EgressID        string     `gorm:"size:120;not null;default:''"`
@@ -162,6 +168,19 @@ type ConnectCallRecordingConsent struct {
 }
 
 func (ConnectCallRecordingConsent) TableName() string { return "connect_call_recording_consents" }
+
+// Attendance is distinct from a consent decision. It records the subjects
+// of a notice-only recording for the existing private playback checks.
+type ConnectCallRecordingParticipant struct {
+	RecordingID string    `gorm:"primaryKey;size:80"`
+	UserID      string    `gorm:"primaryKey;size:80"`
+	CompanyID   string    `gorm:"size:80;not null"`
+	CapturedAt  time.Time `gorm:"not null"`
+}
+
+func (ConnectCallRecordingParticipant) TableName() string {
+	return "connect_call_recording_participants"
+}
 
 type ConnectCallRecordingTransition struct {
 	ID          string    `gorm:"primaryKey;size:80"`
@@ -541,6 +560,9 @@ func recordingMediaRefusal(tx *gorm.DB, companyID, callID, userID string, speaki
 	if e != nil || rec == nil {
 		return e
 	}
+	if rec.NoticeOnly {
+		return nil
+	}
 	if !speaking {
 		if listener, e := recordingStageListener(tx, companyID, callID, userID); e != nil || listener {
 			return e
@@ -667,6 +689,7 @@ type callRecordingView struct {
 	PendingUserIDs  []string   `json:"pendingUserIds"`
 	ConsentRequired int        `json:"consentRequired"`
 	ConsentGranted  int        `json:"consentGranted"`
+	NoticeOnly      bool       `json:"noticeOnly"`
 	Capturing       bool       `json:"capturing"`
 	CanStop         bool       `json:"canStop"`
 	CanPlay         bool       `json:"canPlay"`
@@ -695,9 +718,17 @@ func recordingView(tx *gorm.DB, rec ConnectCallRecording, a *conversationScope, 
 	}
 	view := &callRecordingView{ID: rec.ID, CallID: rec.CallID, ConversationID: rec.ConversationID, State: rec.State, Reason: rec.Reason, RequestedBy: rec.RequestedBy, RequestedAt: rec.RequestedAt,
 		StartedAt: rec.StartedAt, StoppedAt: rec.StoppedAt, ReadyAt: rec.ReadyAt, ExpiresAt: rec.ExpiresAt, Version: rec.Version, PendingUserIDs: []string{},
-		Capturing: in(rec.State, recordingCaptureStates...)}
+		Capturing: in(rec.State, recordingCaptureStates...), NoticeOnly: rec.NoticeOnly}
 	if rec.State == recordingReady {
 		view.Size, view.MimeType, view.DurationMs, view.KeptUntil = rec.ArtifactSize, rec.ArtifactMime, rec.ArtifactDurationMs, rec.KeptUntil
+	}
+	view.CanStop = control && in(rec.State, recordingConsentPending, recordingRequested, recordingRecording)
+	view.CanPlay = access != "" && recordingPlayable(rec, now)
+	view.CanDelete = access != "" && rec.RequestedBy == viewer && in(rec.State, recordingReady, recordingFailed)
+	view.Access = access
+	if rec.NoticeOnly {
+		view.MyConsent = "not_required"
+		return view, nil
 	}
 	decisions, e := recordingDecisions(tx, rec.ID)
 	if e != nil {
@@ -748,11 +779,7 @@ func recordingView(tx *gorm.DB, rec ConnectCallRecording, a *conversationScope, 
 			view.PendingUserIDs = pending
 		}
 	}
-	view.CanStop = control && in(rec.State, recordingConsentPending, recordingRequested, recordingRecording)
 	view.CanWithdraw = active && rec.RequestedBy != viewer && decisions[viewer] == "granted"
-	view.CanPlay = access != "" && recordingPlayable(rec, now)
-	view.CanDelete = access != "" && rec.RequestedBy == viewer && in(rec.State, recordingReady, recordingFailed)
-	view.Access = access
 	return view, nil
 }
 
@@ -792,6 +819,8 @@ func callRecordingSummary(tx *gorm.DB, a *conversationScope, call CommunicationC
 
 // recordingNoticeBody is the plain notice older clients read in the room.
 const recordingNoticeBody = "Recording requested for this call. Nothing is recorded until everyone in the call consents in the app; anyone who has not consented cannot join while it runs. If someone withdraws consent, the recording stops and only the part before that is kept, or nothing. Recordings can be played by the host, the people who were in the call and company admins, and are deleted after 90 days."
+const callRecordingNoticeBody = "The host started recording this call. A recording indicator stays visible while it is being recorded. Recordings can be played by the host, the people who participated in the recording and company admins, and are deleted after 90 days."
+const meetingRecordingNoticeBody = "The host started recording this meeting. A recording indicator stays visible while the main meeting room is being recorded. Recordings can be played by the host, the people who participated in the recording and company admins, and are deleted after 90 days."
 
 func (s *Server) startRecording(w http.ResponseWriter, r *http.Request) error {
 	call, e := s.callScope(r)
@@ -853,49 +882,73 @@ func (s *Server) startRecording(w http.ResponseWriter, r *http.Request) error {
 		if e := strayEgressRefusal(tx, a.CompanyID, call.ID); e != nil {
 			return e
 		}
-		if guest, e := recordingGuestInCall(tx, a.CompanyID, call.ID); e != nil {
-			return e
-		} else if guest {
-			return recordingGuestsPresent()
-		}
-		rec := ConnectCallRecording{ID: newID("rec"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, RequestedBy: a.UserID, RetryKey: input.RetryKey,
-			State: recordingConsentPending, Reason: "requested", Version: 1, AudioOnly: call.Kind == "audio", ConsentDeadlineAt: now.Add(s.recordingConsentWindow()), RequestedAt: now, UpdatedAt: now}
-		// The room notice anchors the recording in the room history and tells
-		// clients that predate T044 (they see an ordinary message).
-		notice := SendMessageInput{ClientMessageID: "recording:" + rec.ID, Body: recordingNoticeBody}
-		message, _, e := s.postMessage(tx, a, outgoingMessage{Input: notice, Hash: payloadHash(notice)})
+		_, meeting, e := meetingCallBinding(tx, a.CompanyID, call.ID)
 		if e != nil {
 			return e
 		}
-		rec.HistorySequence, rec.NoticeMessageID = message.Sequence, message.ID
-		if e := markNotice(tx, a.CompanyID, message.ID, noticeRecording); e != nil {
-			return e
+		if !meeting {
+			if guest, e := recordingGuestInCall(tx, a.CompanyID, call.ID); e != nil {
+				return e
+			} else if guest {
+				return recordingGuestsPresent()
+			}
 		}
-		if e := tx.Create(&rec).Error; e != nil {
-			return e
-		}
-		if e := recordingTransitionAudit(tx, rec, "", a.UserID, now); e != nil {
-			return e
-		}
-		if e := tx.Create(&ConnectCallRecordingConsent{RecordingID: rec.ID, UserID: a.UserID, CompanyID: a.CompanyID, Decision: "granted", Source: "requester", Version: 1, DecidedAt: now, GrantedAt: &now}).Error; e != nil {
-			return e
-		}
-		if e := connectAudit(tx, a.CompanyID, a.UserID, "call:"+call.ID, "connect_call_recording_consent", map[string]any{"recordingId": rec.ID, "decision": ""}, map[string]any{"recordingId": rec.ID, "decision": "granted", "source": "requester"}); e != nil {
-			return e
-		}
-		if _, e := advanceRecordingConsent(tx, &rec, a.UserID, now); e != nil {
-			return e
-		}
-		if e := appendCommunicationEventWithCall(tx, a, eventCallRecordingChanged, "", 0, call.ID); e != nil {
-			return e
-		}
-		view, e = recordingView(tx, rec, a, true, "", now)
+		view, e = s.createRecordingLocked(tx, a, call, input.RetryKey, now, meeting || !call.Stage, meeting)
 		return e
 	})
 	if e != nil {
 		return e
 	}
 	return respond(w, 200, map[string]any{"recording": view})
+}
+
+// createRecordingLocked creates the notice, durable state and first job in the same room transaction.
+func (s *Server) createRecordingLocked(tx *gorm.DB, a *conversationScope, call CommunicationCall, retryKey string, now time.Time, noticeOnly, meeting bool) (*callRecordingView, error) {
+	rec := ConnectCallRecording{ID: newID("rec"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, RequestedBy: a.UserID, RetryKey: retryKey,
+		State: recordingConsentPending, Reason: "requested", Version: 1, AudioOnly: call.Kind == "audio", NoticeOnly: noticeOnly, ConsentDeadlineAt: now.Add(s.recordingConsentWindow()), RequestedAt: now, UpdatedAt: now}
+	// The room notice anchors the recording in the room history and tells
+	// clients that predate T044 (they see an ordinary message).
+	notice := SendMessageInput{ClientMessageID: "recording:" + rec.ID, Body: recordingNoticeBody}
+	if noticeOnly {
+		rec.State = recordingRequested
+		notice.Body = callRecordingNoticeBody
+		if meeting {
+			notice.Body = meetingRecordingNoticeBody
+		}
+	}
+	message, _, e := s.postMessage(tx, a, outgoingMessage{Input: notice, Hash: payloadHash(notice)})
+	if e != nil {
+		return nil, e
+	}
+	rec.HistorySequence, rec.NoticeMessageID = message.Sequence, message.ID
+	if e := markNotice(tx, a.CompanyID, message.ID, noticeRecording); e != nil {
+		return nil, e
+	}
+	if e := tx.Create(&rec).Error; e != nil {
+		return nil, e
+	}
+	if e := recordingTransitionAudit(tx, rec, "", a.UserID, now); e != nil {
+		return nil, e
+	}
+	if noticeOnly {
+		if e := enqueueRecordingJob(tx, rec, "start"); e != nil {
+			return nil, e
+		}
+	} else {
+		if e := tx.Create(&ConnectCallRecordingConsent{RecordingID: rec.ID, UserID: a.UserID, CompanyID: a.CompanyID, Decision: "granted", Source: "requester", Version: 1, DecidedAt: now, GrantedAt: &now}).Error; e != nil {
+			return nil, e
+		}
+		if e := connectAudit(tx, a.CompanyID, a.UserID, "call:"+call.ID, "connect_call_recording_consent", map[string]any{"recordingId": rec.ID, "decision": ""}, map[string]any{"recordingId": rec.ID, "decision": "granted", "source": "requester"}); e != nil {
+			return nil, e
+		}
+		if _, e := advanceRecordingConsent(tx, &rec, a.UserID, now); e != nil {
+			return nil, e
+		}
+	}
+	if e := appendCommunicationEventWithCall(tx, a, eventCallRecordingChanged, "", 0, call.ID); e != nil {
+		return nil, e
+	}
+	return recordingView(tx, rec, a, true, "", now)
 }
 
 func (s *Server) recordingInCall(tx *gorm.DB, a *conversationScope, call *CommunicationCall, recordingID string) (*ConnectCallRecording, error) {
@@ -938,6 +991,9 @@ func (s *Server) consentRecording(w http.ResponseWriter, r *http.Request) error 
 		rec, e := s.recordingInCall(tx, a, &call, input.RecordingID)
 		if e != nil {
 			return e
+		}
+		if rec.NoticeOnly {
+			return &apiError{409, "recording_notice_only", "This recording does not require individual consent.", nil}
 		}
 		now := time.Now().UTC()
 		if !in(rec.State, recordingActiveStates...) {

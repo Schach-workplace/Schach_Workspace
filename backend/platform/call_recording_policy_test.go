@@ -381,15 +381,14 @@ func TestRecordingByACompanyAdmin(t *testing.T) {
 		}
 		st, b := start(f, c)
 		view, _ := b["recording"].(map[string]any)
-		if st != 200 || view["state"] != recordingConsentPending || view["requestedBy"] != admin || view["canStop"] != true {
+		if st != 200 || view["state"] != recordingRequested || view["noticeOnly"] != true || view["requestedBy"] != admin || view["canStop"] != true {
 			t.Fatalf("%d %v", st, b)
 		}
 		id := view["id"].(string)
 		f.jobs()
-		if started, _ := f.egress.counts(); started != 0 {
-			t.Fatal("captured before the others consented")
+		if started, _ := f.egress.counts(); started != 1 {
+			t.Fatal("host-controlled recording did not start")
 		}
-		f.consent(f.memberC, id, "granted")
 		f.due()
 		f.jobs()
 		if rec := f.rec(id); rec.State != recordingRecording {

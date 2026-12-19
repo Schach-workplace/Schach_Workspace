@@ -498,6 +498,7 @@ type guestSessionView struct {
 		EndAt         time.Time `json:"endAt"`
 		CallActive    bool      `json:"callActive"`
 		CallKind      string    `json:"callKind,omitempty"`
+		Recording     string    `json:"recording,omitempty"`
 	} `json:"meeting"`
 	PollAfterMs int `json:"pollAfterMs"`
 	// Moderation is the guest's own moderation state (T039, additive).
@@ -522,6 +523,13 @@ func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, erro
 	m.TimeZone, m.LocalStart, m.StartAt, m.EndAt = gc.Occurrence.TimeZone, gc.Occurrence.LocalStart, gc.Occurrence.StartAt, gc.Occurrence.EndAt
 	if call, e := meetingCallForGuest(tx, gc.Occurrence); e == nil {
 		m.CallActive, m.CallKind = true, call.Kind
+		rec, e := activeRecording(tx, call.CompanyID, call.ID, false)
+		if e != nil {
+			return v, e
+		}
+		if rec != nil && rec.NoticeOnly {
+			m.Recording = rec.State
+		}
 	} else {
 		var refused *apiError
 		if !errors.As(e, &refused) {

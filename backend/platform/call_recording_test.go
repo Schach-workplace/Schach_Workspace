@@ -183,7 +183,7 @@ type recordingFixture struct {
 // newRecordingFixture: the owner starts a group call (the host), the member
 // joins and its device is media active; the peer is a room member outside
 // the call; Eve belongs to another company.
-func newRecordingFixture(t *testing.T) *recordingFixture {
+func newRecordingFixture(t *testing.T, kinds ...string) *recordingFixture {
 	t.Helper()
 	s, c, cid, owner, uid, mc := conversationFixture(t)
 	configureTestLiveKit(s, "http://127.0.0.1:1")
@@ -205,7 +205,11 @@ func newRecordingFixture(t *testing.T) *recordingFixture {
 	addPerson(t, s, c, f.otherCID, "eve@example.com", "member")
 	f.eveC = login(t, s, "eve@example.com")
 	f.room = newConversation(t, s, c, cid, []string{owner, uid, f.peer}, "group")
-	f.call = financeOK(t, s, "POST", f.root+"/conversations/"+f.room+"/calls", map[string]any{"kind": "video", "retryKey": "rec"}, c)["id"].(string)
+	kind := "video"
+	if len(kinds) > 0 {
+		kind = kinds[0]
+	}
+	f.call = financeOK(t, s, "POST", f.root+"/conversations/"+f.room+"/calls", map[string]any{"kind": kind, "retryKey": "rec"}, c)["id"].(string)
 	f.memberDevice = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "web", "name": "Member"}, mc)["id"].(string)
 	f.peerDevice = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "web", "name": "Peer"}, f.peerC)["id"].(string)
 	token := financeOK(t, s, "POST", f.root+"/calls/"+f.call+"/token", map[string]any{"deviceId": f.memberDevice, "lifecycleReports": true}, mc)
@@ -225,7 +229,98 @@ func (f *recordingFixture) connected(user string) {
 
 func (f *recordingFixture) start() map[string]any {
 	f.t.Helper()
-	return financeOK(f.t, f.s, "POST", f.root+"/calls/"+f.call+"/recording", map[string]any{"retryKey": newID("rk")}, f.ownerC)["recording"].(map[string]any)
+	// Seed a recording from the previous consent-based policy to exercise
+	// compatibility with recordings that were already active at upgrade.
+	var view *callRecordingView
+	if e := f.s.db.Transaction(func(tx *gorm.DB) error {
+		a, e := conversationAccess(tx, f.owner, f.cid, f.room)
+		if e != nil {
+			return e
+		}
+		var call CommunicationCall
+		if e := tx.First(&call, "id=?", f.call).Error; e != nil {
+			return e
+		}
+		view, e = f.s.createRecordingLocked(tx, a, call, newID("rk"), time.Now().UTC(), false, false)
+		return e
+	}); e != nil {
+		f.t.Fatal(e)
+	}
+	data, e := json.Marshal(view)
+	if e != nil {
+		f.t.Fatal(e)
+	}
+	var out map[string]any
+	if e := json.Unmarshal(data, &out); e != nil {
+		f.t.Fatal(e)
+	}
+	return out
+}
+
+func TestRecordingVoiceAndVideoStartWithoutConsent(t *testing.T) {
+	for _, kind := range []string{"audio", "video"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newRecordingFixture(t, kind)
+			path := f.root + "/calls/" + f.call + "/recording"
+			start := func() map[string]any {
+				return financeOK(t, f.s, "POST", path, map[string]any{"retryKey": "notice-start"}, f.ownerC)["recording"].(map[string]any)
+			}
+			view := start()
+			id := view["id"].(string)
+			if view["state"] != recordingRequested || view["noticeOnly"] != true || view["myConsent"] != "not_required" || view["canWithdraw"] != false || view["consentRequired"] != float64(0) {
+				t.Fatalf("unexpected recording state: %v", view)
+			}
+			if start()["id"] != id {
+				t.Fatal("retry created a second recording")
+			}
+			var decisions int64
+			f.s.db.Model(&ConnectCallRecordingConsent{}).Where("recording_id=?", id).Count(&decisions)
+			if decisions != 0 {
+				t.Fatal("notice-only recording fabricated consent")
+			}
+			f.jobs()
+			if rec := f.rec(id); rec.State != recordingRecording {
+				t.Fatalf("not recording: %+v", rec)
+			}
+			if st, b := f.consent(f.memberC, id, "declined"); st != 409 || errorCode(b) != "recording_notice_only" {
+				t.Fatalf("legacy withdrawal: %d %v", st, b)
+			}
+			if kind == "video" {
+				joined := financeOK(t, f.s, "POST", f.root+"/calls/"+f.call+"/token", map[string]any{"deviceId": f.peerDevice}, f.peerC)
+				if rec, _ := joined["recording"].(map[string]any); rec["noticeOnly"] != true || rec["myConsent"] != "not_required" {
+					t.Fatalf("late join notice: %v", joined)
+				}
+				f.connected(f.peer)
+				if e := markRecordingJoined(f.s.db, f.cid, f.call, f.peer, false); e != nil {
+					t.Fatal(e)
+				}
+			}
+			f.stage(id, fakeMP4("host controlled "+kind))
+			if st, _, _ := req(t, f.s, "POST", path+"/stop", map[string]any{"recordingId": id}, f.memberC); st != 403 {
+				t.Fatalf("participant stopped recording: %d", st)
+			}
+			financeOK(t, f.s, "POST", path+"/stop", map[string]any{"recordingId": id}, f.ownerC)
+			f.settle()
+			if rec := f.rec(id); rec.State != recordingReady || rec.AudioOnly != (kind == "audio") {
+				t.Fatalf("not ready: %+v", rec)
+			}
+			for _, c := range []*http.Cookie{f.ownerC, f.memberC} {
+				if st := playStatus(t, f.s, f.root, id, c); st != 200 {
+					t.Fatalf("attendee playback: %d", st)
+				}
+			}
+			want := 404
+			if kind == "video" {
+				want = 200
+			}
+			if st := playStatus(t, f.s, f.root, id, f.peerC); st != want {
+				t.Fatalf("late/absent attendee playback: %d != %d", st, want)
+			}
+			if st := playStatus(t, f.s, f.root, id, f.eveC); st != 404 {
+				t.Fatalf("outsider playback: %d", st)
+			}
+		})
+	}
 }
 
 func (f *recordingFixture) consent(c *http.Cookie, id, decision string) (int, map[string]any) {
@@ -813,7 +908,11 @@ func TestMigration96MirrorsAndCoversModels(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, name := range []string{"96_call_recordings.up.sql", "96_call_recordings.down.sql"} {
+	noticeUp, e := os.ReadFile("../migrations/110_meeting_recording_notice.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, name := range []string{"96_call_recordings.up.sql", "96_call_recordings.down.sql", "110_meeting_recording_notice.up.sql", "110_meeting_recording_notice.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
 		if e1 != nil || e2 != nil || !bytes.Equal(a, b) {
@@ -821,16 +920,26 @@ func TestMigration96MirrorsAndCoversModels(t *testing.T) {
 		}
 	}
 	s, _ := testServer(t)
-	for _, model := range []any{&ConnectCallRecording{}, &ConnectCallRecordingConsent{}, &ConnectCallRecordingTransition{}, &ConnectCallRecordingJob{}, &ConnectCallStrayEgress{}} {
+	for _, model := range []any{&ConnectCallRecording{}, &ConnectCallRecordingConsent{}, &ConnectCallRecordingParticipant{}, &ConnectCallRecordingTransition{}, &ConnectCallRecordingJob{}, &ConnectCallStrayEgress{}} {
 		statement := &gorm.Statement{DB: s.db}
 		if e := statement.Parse(model); e != nil {
 			t.Fatal(e)
 		}
-		if !bytes.Contains(up, []byte("CREATE TABLE "+statement.Schema.Table+" (")) {
+		modelSQL := up
+		if statement.Schema.Table == "connect_call_recording_participants" {
+			modelSQL = noticeUp
+		}
+		if !bytes.Contains(modelSQL, []byte("CREATE TABLE "+statement.Schema.Table+" (")) {
 			t.Fatalf("table %s missing", statement.Schema.Table)
 		}
 		for _, field := range statement.Schema.Fields {
-			if field.DBName != "" && !bytes.Contains(up, []byte("\n "+field.DBName+" ")) {
+			if field.DBName == "notice_only" && statement.Schema.Table == "connect_call_recordings" {
+				if !bytes.Contains(noticeUp, []byte("ADD COLUMN notice_only ")) {
+					t.Fatal("missing recording policy column")
+				}
+				continue
+			}
+			if field.DBName != "" && !bytes.Contains(modelSQL, []byte("\n "+field.DBName+" ")) {
 				t.Errorf("%s.%s is not created by migration 96", statement.Schema.Table, field.DBName)
 			}
 		}
@@ -1094,7 +1203,9 @@ func TestMigration96ConstraintsAndDownUp(t *testing.T) {
 		VALUES('rec_second',?,?,?,?,'other','recording',now(),now(),now())`, f.cid, f.room, f.call, f.owner)
 	down, _ := os.ReadFile("../migrations/96_call_recordings.down.sql")
 	up, _ := os.ReadFile("../migrations/96_call_recordings.up.sql")
-	for _, sql := range [][]byte{down, up, down, up} {
+	noticeDown, _ := os.ReadFile("../migrations/110_meeting_recording_notice.down.sql")
+	noticeUp, _ := os.ReadFile("../migrations/110_meeting_recording_notice.up.sql")
+	for _, sql := range [][]byte{noticeDown, down, up, down, up, noticeUp} {
 		if e := f.s.db.Exec(string(sql)).Error; e != nil {
 			t.Fatal(e)
 		}

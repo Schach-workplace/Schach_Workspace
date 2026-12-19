@@ -133,6 +133,20 @@ it('hides the record button when recording is not configured or the viewer is no
   expect(screen.queryByRole('button', { name: 'Record call' })).toBeNull();
 });
 
+it('shows the live recording indicator to existing and late participants without a consent prompt', async () => {
+  const current = view({ state: 'recording', noticeOnly: true, myConsent: 'not_required', capturing: true });
+  routes[STATUS] = () => ({ recording: current, canRecord: false, available: true });
+  const { rerender } = render(room(0, current));
+  const banner = await screen.findByRole('status', { name: /This call is being recorded/ });
+  expect(banner.querySelector('.connect-recording-dot')).toBeTruthy();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Withdraw consent' })).toBeNull();
+  expect(sent(`${STATUS}/consent`)).toHaveLength(0);
+  routes[STATUS] = () => ({ recording: null, canRecord: false, available: true });
+  rerender(room(1));
+  await waitFor(() => expect(screen.queryByText('This call is being recorded.')).toBeNull());
+});
+
 it('asks a participant for consent in the call, then lets them withdraw from the banner', async () => {
   let current = view();
   routes[STATUS] = () => ({ recording: current, canRecord: false, available: true });

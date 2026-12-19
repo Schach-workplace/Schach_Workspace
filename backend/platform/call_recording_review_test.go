@@ -90,7 +90,7 @@ func TestRecordingRemovedMeetingMemberGetsNoPlayback(t *testing.T) {
 		st, b, _ := req(t, f.s, "POST", f.root+"/calls/"+f.call+"/recording/consent", map[string]any{"recordingId": id, "decision": decision}, c)
 		return st, b
 	}
-	if st, b := consent(f.bobC, "granted"); st != 200 {
+	if st, b := consent(f.bobC, "granted"); st != 409 || errorCode(b) != "recording_notice_only" {
 		t.Fatal(st, b)
 	}
 	if _, e := f.s.RunRecordingJobs(t.Context()); e != nil {
@@ -101,14 +101,13 @@ func TestRecordingRemovedMeetingMemberGetsNoPlayback(t *testing.T) {
 	if rec.State != recordingRecording {
 		t.Fatalf("not recording: %+v", rec)
 	}
-	if st, b := consent(f.aliceC, "granted"); st != 403 {
+	if st, b := consent(f.aliceC, "granted"); st != 409 || errorCode(b) != "recording_notice_only" {
 		t.Fatalf("removed member consented: %d %v", st, b)
 	}
-	// Withdrawing stays open.
-	if st, b := consent(f.aliceC, "declined"); st != 200 {
-		t.Fatalf("removed member cannot decline: %d %v", st, b)
+	// A legacy client cannot stop a notice-only recording by declining.
+	if st, b := consent(f.aliceC, "declined"); st != 409 || errorCode(b) != "recording_notice_only" {
+		t.Fatalf("unexpected withdrawal result: %d %v", st, b)
 	}
-	f.s.db.Where("recording_id=? AND user_id=?", id, f.alice).Delete(&ConnectCallRecordingConsent{})
 
 	egress.mu.Lock()
 	egress.outputs[id+".mp4"] = fakeMP4("after the removal")

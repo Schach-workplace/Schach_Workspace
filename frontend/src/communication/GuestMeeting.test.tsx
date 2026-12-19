@@ -75,6 +75,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('shows a recording notice in the lobby and during the guest call without asking for consent', async () => {
+  const session = sessionBody('admitted', true);
+  answer = (url) => {
+    if (url.endsWith('/redeem') || url.endsWith('/session')) return json({ ...session, meeting: { ...session.meeting, recording: 'recording' } });
+    if (url.endsWith('/call/token')) return json({ token: 'guest-jwt', url: 'wss://x/api/meeting-guest/calls/c/transport', expiresAt: '', call: { id: 'c', kind: 'video', state: 'active', version: 1 } });
+    return json({}, 404);
+  };
+  render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to the lobby' }));
+  expect(await screen.findByText('This meeting is being recorded.')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Join call' }));
+  expect(await screen.findByTestId('livekit')).toBeTruthy();
+  expect(screen.getByText('This meeting is being recorded.')).toBeTruthy();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(calls.some(call => call.url.includes('/consent'))).toBe(false);
+});
+
 it('removes the invite from the address bar and redeems it into the lobby', async () => {
   let state = 'waiting';
   answer = (url) => {

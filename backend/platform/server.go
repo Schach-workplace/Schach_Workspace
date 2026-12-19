@@ -391,7 +391,7 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 	// T044: call recordings, consent decisions, transition audit and jobs (migration 96).
-	if err := db.AutoMigrate(&ConnectCallRecording{}, &ConnectCallRecordingConsent{}, &ConnectCallRecordingTransition{}, &ConnectCallRecordingJob{}, &ConnectCallStrayEgress{}); err != nil {
+	if err := db.AutoMigrate(&ConnectCallRecording{}, &ConnectCallRecordingConsent{}, &ConnectCallRecordingParticipant{}, &ConnectCallRecordingTransition{}, &ConnectCallRecordingJob{}, &ConnectCallStrayEgress{}); err != nil {
 		return err
 	}
 	for _, index := range []string{

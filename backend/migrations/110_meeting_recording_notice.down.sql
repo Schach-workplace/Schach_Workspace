@@ -1,0 +1,2 @@
+DROP TABLE connect_call_recording_participants;
+ALTER TABLE connect_call_recordings DROP COLUMN notice_only;

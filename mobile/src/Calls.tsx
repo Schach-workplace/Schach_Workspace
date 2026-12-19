@@ -1740,7 +1740,7 @@ export default function Calls({
         </Surface>
       )}
       <Text style={mobileUI.secondary}>
-        Calls are recorded only when the host starts a recording and everyone in the call consents.
+        When a host starts recording, a recording indicator stays visible to everyone in the call.
       </Text>
       {focused && w.foreground && pickerScope === scope && (
         <CallConversationPicker

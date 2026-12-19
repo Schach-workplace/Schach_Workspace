@@ -1,5 +1,9 @@
 # Test report
 
+## Host-controlled call and meeting recording · 19 Dec 2026
+
+The desktop Chrome and 390-pixel guest-browser workflow used the production frontend build, isolated PostgreSQL and a simulated recorder. The pulsing indicator appeared in the guest lobby, the guest received a join grant without consent, and Calendar displayed the ready recording with an authorized byte-range response. The 57 recording-related backend tests, 40 web tests and 108 native component tests passed. Both type checks and the frontend build passed. Expo lint reported 120 warnings and zero errors. No local physical mobile device or emulator was available. Live audio/video capture and media decoding were outside the simulated recorder verification.
+
 ## Mobile task form parity and dropdowns · 14 Dec 2026
 
 On a Moto Edge 70 Fusion running Android 17 and Expo Go 58.0.6, Status, Project, Reviewer, and Commitment timezone opened inside the New task form. Android Back closed the Project dropdown and kept the form open. Owner search showed an empty result for an unmatched query, and the Collaborators dropdown accepted a selection and showed the updated count. Created fictional task `WOR-0003` against the isolated QA backend and reopened it to verify Backlog, High priority, the timed deadline in Asia/Kolkata, and the checklist item.

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // The product decisions about recordings, each in one place (T002.03,
@@ -187,9 +188,10 @@ func recordingAdminReader(a *conversationScope) bool {
 // access, nor does having been in the call before or after the recording.
 func recordingReaderSQL(a *conversationScope) (string, []any) {
 	return `(connect_call_recordings.requested_by=? OR ` + recordingHostSQL + ` OR (
-		EXISTS (SELECT 1 FROM connect_call_recording_consents c WHERE c.recording_id=connect_call_recordings.id AND c.user_id=? AND c.decision='granted' AND c.captured_at IS NOT NULL)
+		((NOT connect_call_recordings.notice_only AND EXISTS (SELECT 1 FROM connect_call_recording_consents c WHERE c.recording_id=connect_call_recordings.id AND c.user_id=? AND c.decision='granted' AND c.captured_at IS NOT NULL))
+		OR (connect_call_recordings.notice_only AND EXISTS (SELECT 1 FROM connect_call_recording_participants p WHERE p.recording_id=connect_call_recordings.id AND p.user_id=?)))
 		AND EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.company_id=connect_call_recordings.company_id AND g.call_id=connect_call_recordings.call_id AND g.user_id=? AND g.joined_at IS NOT NULL)))`,
-		[]any{a.UserID, a.UserID, a.UserID, a.UserID}
+		[]any{a.UserID, a.UserID, a.UserID, a.UserID, a.UserID}
 }
 
 // recordingReader reports how a reader may see a recording ("" for not at
@@ -218,10 +220,11 @@ func recordingReader(tx *gorm.DB, a *conversationScope, rec ConnectCallRecording
 	return "", nil
 }
 
-// --- Meeting guests: the safe default ----------------------------------------
+// --- Meeting guests ----------------------------------------------------------
 
-// Guest consent is not built yet (see the T044 report). Until it is, a guest
-// and a recording exclude each other, fail closed:
+// A consent-based recording and a guest exclude each other. A new
+// notice-only meeting recording permits guests, with the guest session
+// reporting recording state. For consent-based recordings:
 //   - a recording is not started, and a pending one never starts capturing,
 //     while a guest holds a call grant or held one less than
 //     callReconnectGrace ago (recordingGuestInCall);
@@ -268,7 +271,7 @@ func recordingGuestRefusal(tx *gorm.DB, companyID, callID string) error {
 	if e != nil {
 		return e
 	}
-	if rec != nil {
+	if rec != nil && !rec.NoticeOnly {
 		return &apiError{409, "recording_no_guests", "This call is being recorded. Guests cannot join a recorded call.", nil}
 	}
 	// T045: the same exclusion for live captions (guests cannot consent).
@@ -290,6 +293,13 @@ func recordingGuestsPresent() error {
 // blocker, the reconciler, a stop), so it also records the subjects who
 // agreed as captured (markRecordingCaptured).
 func recordingConsentBroken(tx *gorm.DB, rec ConnectCallRecording) (bool, error) {
+	if rec.NoticeOnly {
+		subjects, e := recordingSubjects(tx, rec)
+		if e != nil {
+			return false, e
+		}
+		return false, markRecordingCaptured(tx, rec, subjects)
+	}
 	subjects, pending, e := recordingConsentGaps(tx, rec)
 	if e != nil {
 		return false, e
@@ -323,6 +333,15 @@ func recordingConsentBroken(tx *gorm.DB, rec ConnectCallRecording) (bool, error)
 func markRecordingCaptured(tx *gorm.DB, rec ConnectCallRecording, users []string) error {
 	if len(users) == 0 || !in(rec.State, recordingCaptureStates...) {
 		return nil
+	}
+	if rec.NoticeOnly {
+		// Store participation evidence without inventing consent decisions.
+		now := time.Now().UTC()
+		rows := make([]ConnectCallRecordingParticipant, 0, len(users))
+		for _, user := range users {
+			rows = append(rows, ConnectCallRecordingParticipant{RecordingID: rec.ID, CompanyID: rec.CompanyID, UserID: user, CapturedAt: now})
+		}
+		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error
 	}
 	return tx.Model(&ConnectCallRecordingConsent{}).
 		Where("recording_id=? AND user_id IN ? AND decision=? AND granted_at IS NOT NULL AND captured_at IS NULL", rec.ID, users, "granted").

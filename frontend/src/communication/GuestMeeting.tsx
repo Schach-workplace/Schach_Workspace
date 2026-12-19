@@ -345,6 +345,13 @@ export default function GuestMeetingPage({
         </p>}
         {inCall && <p className="guest-connection-state" role="status" data-connected={connected}>{connected ? 'Connected' : 'Connecting…'}</p>}
       </header>
+      {session?.meeting.recording && (
+        <div role="status" className="connect-recording-banner connect-recording-live">
+          <span className="connect-recording-dot" aria-hidden="true" />
+          <strong>{session.meeting.recording === 'stopping' ? 'Recording is stopping' : 'Recording'}</strong>
+          <span>{session.breakout?.place === 'room' ? 'The main meeting room is being recorded.' : 'This meeting is being recorded.'}</span>
+        </div>
+      )}
       {error && (
         <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
       )}

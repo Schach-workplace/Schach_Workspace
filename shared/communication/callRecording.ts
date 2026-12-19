@@ -1,14 +1,15 @@
-// T044: call recording with per-participant consent, shared by web and mobile.
+// Call recording, shared by web and mobile. Notice-only recordings start on
+// host request. The stage and legacy consent workflows remain supported.
 //
 // The server is the authority for every recording decision. Clients only
 // render its view (CallRecordingView) and send the host's start/stop and each
 // person's consent decision:
 //   - the host, or a company admin who is in the call, may start or stop;
-//   - nothing is captured until every person in the call has consented
+//   - for recordings that require consent, nothing is captured until every subject has consented
 //     (consent_pending). A decline by a person in the call fails the request,
 //     and a later decline (withdrawal) stops the recording at once: only the
 //     part that provably ends before it is kept, otherwise nothing;
-//   - a person joining while a recording is pending or running must consent
+//   - a person joining a consent-based recording must consent
 //     before the server issues a join token (409 recording_consent_required);
 //   - finished recordings are private: the host, the people who consented
 //     and were in the call, and company admins may play them, the bytes are
@@ -54,6 +55,8 @@ export interface CallRecordingView {
   pendingUserIds: string[];
   consentRequired: number;
   consentGranted: number;
+  /** Host-controlled recordings require a visible notice, without consent. */
+  noticeOnly?: boolean;
   /** Media may be captured right now (requested, recording, stopping). */
   capturing: boolean;
   canStop: boolean;
@@ -105,7 +108,7 @@ export function recordingPollMs(view: CallRecordingView | null | undefined): num
 
 /** The viewer may take back their consent now (older servers: derived). */
 export function recordingCanWithdraw(view: CallRecordingView | null | undefined): view is CallRecordingView {
-  if (!recordingActive(view)) return false;
+  if (!recordingActive(view) || view.noticeOnly) return false;
   return view.canWithdraw ?? (view.state !== "stopping" && view.myConsent === "granted" && !view.canStop);
 }
 
@@ -117,7 +120,7 @@ export const RECORDING_WITHDRAW_TEXT =
 
 /** The viewer must answer before taking part (or before joining). */
 export function recordingNeedsConsent(view: CallRecordingView | null | undefined): view is CallRecordingView {
-  return recordingActive(view) && view.state !== "stopping" && view.myConsent === "pending";
+  return recordingActive(view) && !view.noticeOnly && view.state !== "stopping" && view.myConsent === "pending";
 }
 
 /**
@@ -126,7 +129,7 @@ export function recordingNeedsConsent(view: CallRecordingView | null | undefined
  * again at the next join lets them change their mind.
  */
 export function recordingBlocksJoin(view: CallRecordingView | null | undefined): view is CallRecordingView {
-  return recordingActive(view) && (view.myConsent === "pending" || view.myConsent === "declined");
+  return recordingActive(view) && !view.noticeOnly && (view.myConsent === "pending" || view.myConsent === "declined");
 }
 
 export function isRecordingConsentRequired(error: unknown): boolean {
@@ -186,7 +189,7 @@ export function recordingBanner(view: CallRecordingView | null | undefined): Rec
     }
     case "requested":
     case "recording":
-      return { tone: "live", title: "Recording", detail: "This call is being recorded. Everyone in it consented." };
+      return { tone: "live", title: "Recording", detail: view.noticeOnly ? "This call is being recorded." : "This call is being recorded. Everyone in it consented." };
     case "stopping":
       return {
         tone: "live",

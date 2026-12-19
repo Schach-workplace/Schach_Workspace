@@ -247,7 +247,9 @@ func TestBreakoutRoomsAreOutsideTheMainRecording(t *testing.T) {
 	}
 	rec := financeOK(t, f.s, "POST", f.root+"/calls/"+f.call+"/recording", map[string]any{"retryKey": "breakout-rec"}, f.ownerC)["recording"].(map[string]any)
 	id := rec["id"].(string)
-	financeOK(t, f.s, "POST", f.root+"/calls/"+f.call+"/recording/consent", map[string]any{"recordingId": id, "decision": "granted"}, f.ownerC)
+	if rec["noticeOnly"] != true || rec["state"] != recordingRequested {
+		t.Fatalf("meeting recording did not start immediately: %v", rec)
+	}
 	if _, e := f.s.RunRecordingJobs(t.Context()); e != nil {
 		t.Fatal(e)
 	}
@@ -273,26 +275,19 @@ func TestBreakoutRoomsAreOutsideTheMainRecording(t *testing.T) {
 	again := f.joinRoom(f.aliceC)
 	_ = again
 	var captured int64
-	f.s.db.Model(&ConnectCallRecordingConsent{}).Where("recording_id=? AND user_id=? AND captured_at IS NOT NULL", id, f.alice).Count(&captured)
+	f.s.db.Model(&ConnectCallRecordingParticipant{}).Where("recording_id=? AND user_id=?", id, f.alice).Count(&captured)
 	if captured != 0 {
 		t.Fatal("a person in a breakout room was stamped as captured")
 	}
-	// Back to the main room (the host moves her): the recorded room asks
-	// for consent first, and no main grant is issued before it.
+	// Back to the main room (the host moves her): the recorded meeting
+	// accepts the new grant immediately and returns the recording notice.
 	_, _, generation := f.place(f.aliceC)
 	f.ok(f.ownerC, "move", map[string]any{"kind": "member", "id": f.alice, "roomId": "", "generation": generation})
 	f.jobs(time.Now())
-	if st, b := f.mainToken(f.aliceC, true); st != 409 || errorCode(b) != "recording_consent_required" {
-		t.Fatalf("back in the recorded main room without consent: %d %v", st, b)
-	}
-	var mains int64
-	f.s.db.Model(&CommunicationCallGrant{}).Where("call_id=? AND user_id=? AND active=?", f.call, f.alice, true).Count(&mains)
-	if mains != 0 {
-		t.Fatalf("%d main grants before consent", mains)
-	}
-	financeOK(t, f.s, "POST", f.root+"/calls/"+f.call+"/recording/consent", map[string]any{"recordingId": id, "decision": "granted"}, f.aliceC)
 	if st, b := f.mainToken(f.aliceC, true); st != 200 {
-		t.Fatalf("after consent: %d %v", st, b)
+		t.Fatalf("return to recorded meeting: %d %v", st, b)
+	} else if notice, _ := b["recording"].(map[string]any); notice["noticeOnly"] != true || notice["myConsent"] != "not_required" {
+		t.Fatalf("missing recording indicator: %v", b)
 	}
 }
 
@@ -324,23 +319,15 @@ func TestBreakoutGuestsAndRecording(t *testing.T) {
 		t.Fatalf("guest breakout token %d %v", st, body)
 	}
 	inB := f.connect(body)
-	// The main room has no guest; the room has one: no recording.
+	// The breakout guest has no effect on a main-room-only recording.
 	f.s.db.Model(&CommunicationCallGrant{}).Where("call_id=? AND user_id=? AND active=?", f.call, f.owner, true).Update("joined_at", time.Now().UTC())
-	if st, b, _ := req(t, f.s, "POST", f.root+"/calls/"+f.call+"/recording", map[string]any{"retryKey": "g1"}, f.ownerC); st != 409 || errorCode(b) != "recording_guests_present" {
+	if st, b, _ := req(t, f.s, "POST", f.root+"/calls/"+f.call+"/recording", map[string]any{"retryKey": "g1"}, f.ownerC); st != 200 || b["recording"].(map[string]any)["noticeOnly"] != true {
 		t.Fatalf("recording with a guest in a breakout room: %d %v", st, b)
 	}
-	// A recording that is pending anyway (written directly): the guest's
-	// grant fails its next check and no new token is issued.
-	var room string
-	f.s.db.Model(&CommunicationCall{}).Where("id=?", f.call).Pluck("conversation_id", &room)
-	now := time.Now().UTC()
-	if e := f.s.db.Create(&ConnectCallRecording{ID: newID("rec"), CompanyID: f.cid, ConversationID: room, CallID: f.call, RequestedBy: f.owner, RetryKey: "g2", State: recordingConsentPending, ConsentDeadlineAt: now.Add(time.Minute), RequestedAt: now, UpdatedAt: now}).Error; e != nil {
-		t.Fatal(e)
+	if e := f.s.withAuthorizedBreakoutGrant(t.Context(), inB.claims, "", b, false, nil); e != nil {
+		t.Fatalf("guest breakout grant refused during notice-only recording: %v", e)
 	}
-	if e := f.s.withAuthorizedBreakoutGrant(t.Context(), inB.claims, f.cid, b, false, nil); e == nil {
-		t.Fatal("guest breakout grant holds while the call's recording is pending")
-	}
-	if st, body, _ := guestReq(t, f.s, "POST", "/api/meeting-guest/breakouts/token", map[string]any{"roomId": b, "generation": generation}, guestC); st != 409 || errorCode(body) != "recording_no_guests" {
+	if st, body, _ := guestReq(t, f.s, "POST", "/api/meeting-guest/breakouts/token", map[string]any{"roomId": b, "generation": generation}, guestC); st != 200 {
 		t.Fatalf("guest breakout token during a recording: %d %v", st, body)
 	}
 }
