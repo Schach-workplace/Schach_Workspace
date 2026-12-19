@@ -1,7 +1,62 @@
+.connect-call-screen.connect-meeting-call.dialog-content,
+.connect-call-screen.connect-meeting-call:fullscreen {
+  --meeting-brand: #f88918;
+  --meeting-brand-ink: #8c4100;
+  --meeting-brand-soft: #fff0df;
+  --meeting-canvas: #f5f5f2;
+  --meeting-stage: #1d211e;
+  --meeting-stage-raised: #292e29;
+  --meeting-stage-ink: #f3f5ee;
+  --meeting-stage-muted: #b0b7ab;
+  --meeting-danger: #b53630;
+  --call-surface: #fff;
+  --call-panel: #f1f1ed;
+  --call-border: #e2e4de;
+  --call-ink: #242725;
+  --call-muted: #666c66;
+  --call-accent: #3f7552;
+  --call-focus: #965000;
+  background: var(--meeting-canvas);
+  color: var(--call-ink);
+  color-scheme: light;
+}
+
+.connect-call-screen.connect-meeting-call.meeting-theme-dark {
+  --meeting-brand-ink: #ffb56d;
+  --meeting-brand-soft: #432e1d;
+  --meeting-canvas: #191d1a;
+  --call-surface: #252a26;
+  --call-panel: #303630;
+  --call-border: #3c443b;
+  --call-ink: #f0f2eb;
+  --call-muted: #b6bdb0;
+  --call-accent: #a6d3ad;
+  --call-focus: #f88918;
+  color-scheme: dark;
+}
+
+.connect-meeting-call.dialog-content .dialog-header {
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 88px;
+  gap: 18px;
+}
+
+.meeting-brand-mark {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  flex: none;
+  background: #fff;
+  border-radius: 6px;
+}
+
 .connect-meeting-call.dialog-content .dialog-header > div {
   display: flex;
   flex-direction: column-reverse;
   gap: 2px;
+  flex: 1;
+  min-width: 0;
 }
 
 .connect-meeting-call.dialog-content .dialog-header h2 {
@@ -18,10 +73,28 @@
   line-height: 1.2;
 }
 
-.connect-call-video-meeting {
+.meeting-theme-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--call-border);
+  border-radius: 8px;
+  color: var(--call-ink);
+  background: var(--call-surface);
+  cursor: pointer;
+}
+
+.connect-meeting-call .connect-direct-stage > .connect-direct-status {
+  align-self: flex-start;
+  margin: 12px clamp(12px, 2vw, 24px) 0;
+}
+
+.connect-meeting-call .connect-call-video-meeting {
   flex-basis: 0;
-  min-height: min(340px, 50dvh);
-  width: min(100%, 1280px);
+  min-height: min(340px, 45dvh);
+  width: 100%;
   padding: 8px clamp(12px, 2vw, 24px) 12px;
 }
 
@@ -37,14 +110,75 @@
 }
 
 .connect-call-video-meeting :is(.connect-call-layout-switch, .connect-call-tile-actions) button[aria-pressed='true'] {
-  border-color: #71a69b;
-  background: #284740;
-  color: var(--call-ink);
+  border-color: var(--meeting-brand, #f88918);
+  background: var(--meeting-brand-soft, #432e1d);
+  color: var(--meeting-brand-ink, #ffb56d);
+}
+
+.connect-meeting-call .connect-call-stage-main {
+  background: var(--meeting-stage);
+  color: var(--meeting-stage-ink);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.connect-meeting-call .connect-call-stage-main :is(.connect-call-pin, .connect-call-stage-button) {
+  color: var(--meeting-stage-ink);
+  border-color: #657064;
+}
+
+.connect-meeting-call .connect-call-tile[data-source='screen_share'] video {
+  object-fit: contain;
+}
+
+.connect-meeting-call .connect-call-speaker.meeting-stage-waiting {
+  align-items: center;
+  justify-content: center;
+  gap: clamp(20px, 5vw, 72px);
+  padding: clamp(16px, 4vw, 60px);
+}
+
+.meeting-waiting-copy {
+  flex: 1 1 0;
+  max-width: 410px;
+  min-width: 0;
+}
+
+.meeting-waiting-copy h2 {
+  margin: 0 0 14px;
+  font-size: clamp(25px, 3.1vw, 42px);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+  color: var(--meeting-stage-ink);
+}
+
+.meeting-waiting-copy p {
+  margin: 0 0 18px;
+  color: var(--meeting-stage-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.connect-meeting-call .meeting-stage-waiting > .connect-call-tile-stage {
+  flex: 0 1 360px;
+  width: 100%;
+  max-width: 360px;
+  height: min(250px, 100%);
+  min-height: 150px;
+  border: 1px solid #4b554a;
+  border-radius: 10px;
+}
+
+.connect-meeting-call .meeting-stage-waiting .connect-call-initials {
+  width: 64px;
+  height: 64px;
+  font-size: 24px;
 }
 
 .connect-call-video-meeting .connect-call-tile .lk-participant-tile {
   border-radius: 12px;
-  background: #15282d;
+  background: var(--meeting-stage-raised, #292e29);
 }
 
 .connect-call-video-meeting :is(.connect-call-tile-stage, .connect-call-gallery .connect-call-tile) figcaption {
@@ -52,8 +186,8 @@
   inset: auto 6px 6px;
   padding: 2px 6px;
   border-radius: 8px;
-  background: #0e1c20e8;
-  color: var(--call-ink);
+  background: #171b18e8;
+  color: var(--meeting-stage-ink, #f3f5ee);
 }
 
 .connect-call-video-meeting .connect-call-strip .connect-call-tile {
@@ -81,8 +215,90 @@
 }
 
 .connect-meeting-call .connect-direct-options > .connect-meeting-end {
-  border-color: #965a63;
-  color: #ffe1e3;
+  border-color: var(--meeting-danger);
+  color: var(--meeting-danger);
+}
+
+.connect-meeting-call.meeting-theme-dark .connect-direct-options > .connect-meeting-end {
+  color: #ffb4b0;
+}
+
+.connect-meeting-call .connect-direct-dock {
+  padding: 12px 12px max(12px, env(safe-area-inset-bottom));
+}
+
+.connect-meeting-call .connect-direct-dock .connect-direct-action,
+.connect-meeting-call .connect-direct-dock .lk-control-bar .lk-button {
+  border-radius: 8px;
+}
+
+.connect-meeting-call .connect-direct-dock .lk-control-bar .lk-button[aria-pressed='false'] {
+  background: var(--meeting-brand-soft);
+  color: var(--meeting-brand-ink);
+  border-color: var(--meeting-brand-ink);
+}
+
+.connect-meeting-call .connect-direct-dock .connect-call-share .connect-direct-action {
+  background: var(--meeting-brand);
+  border-color: #b75d08;
+  color: #242725;
+}
+
+.connect-meeting-call .connect-direct-dock .connect-call-share .connect-direct-action[data-sharing] {
+  background: var(--meeting-brand-soft);
+  color: var(--meeting-brand-ink);
+}
+
+.connect-meeting-call .connect-direct-dock .connect-direct-hangup {
+  background: var(--meeting-danger);
+  color: white;
+  border-color: var(--meeting-danger);
+}
+
+.connect-meeting-call:not(.meeting-theme-dark) .connect-error {
+  color: #992923;
+}
+
+.meeting-exit-dialog .meeting-exit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 20px;
+}
+
+@media (max-width: 600px) {
+  .connect-meeting-call.dialog-content .dialog-header {
+    min-height: 72px;
+    gap: 10px;
+  }
+
+  .meeting-brand-mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .connect-meeting-call .connect-call-stage-main {
+    padding: 8px;
+  }
+
+  .connect-meeting-call .connect-call-speaker.meeting-stage-waiting {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 16px;
+    gap: 12px;
+    overflow-y: auto;
+  }
+
+  .meeting-waiting-copy {
+    flex: 0 0 auto;
+  }
+
+  .connect-meeting-call .meeting-stage-waiting > .connect-call-tile-stage {
+    flex: 1 1 auto;
+    align-self: center;
+    min-height: 120px;
+  }
 }
 
 @media (min-width: 900px) and (min-height: 481px) {

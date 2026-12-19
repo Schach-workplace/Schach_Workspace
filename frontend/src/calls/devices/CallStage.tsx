@@ -41,6 +41,8 @@ export function CallStage({
   slots = {},
   direct = false,
   meeting = false,
+  waiting = false,
+  waitingAction,
 }: {
   /** T029's link state, for the degraded mode. */
   media?: Pick<CallMediaState, 'reconnecting' | 'videoCap'>;
@@ -48,6 +50,8 @@ export function CallStage({
   /** In a direct call, float the self preview over the other participant's video. */
   direct?: boolean;
   meeting?: boolean;
+  waiting?: boolean;
+  waitingAction?: ReactNode;
 }) {
   const { layout, people, refs, video, degraded, count, view, dispatch, signals, size, ownQuality } = useCallStage({
     media,
@@ -111,6 +115,8 @@ export function CallStage({
   };
 
   const notice = view.notice || fullscreen.problem;
+  const waitingView = meeting && waiting && count <= 1 && layout.mode === 'speaker' &&
+    !layout.order.some((key) => people.get(key)?.source === 'screen_share');
   return (
     <div
       ref={root}
@@ -154,7 +160,14 @@ export function CallStage({
       <div className="connect-call-stage-body">
         <div className="connect-call-stage-main">
           {layout.mode === 'speaker' ? (
-            <div className="connect-call-speaker">
+            <div className={`connect-call-speaker${waitingView ? ' meeting-stage-waiting' : ''}`}>
+              {waitingView && (
+                <div className="meeting-waiting-copy">
+                  <h2>You’re the first one here.</h2>
+                  <p>Others will appear here when they join. Check your microphone and camera while you wait.</p>
+                  {waitingAction}
+                </div>
+              )}
               {layout.stage && tile(layout.stage, true)}
               {layout.strip.length > 0 && <div className="connect-call-strip">{layout.strip.map((key) => tile(key, false))}</div>}
             </div>

@@ -290,6 +290,8 @@ export function Modal({
   onEscapeKeyDown,
   title,
   description,
+  headerLeading,
+  headerTrailing,
   children,
   wide = false,
   showClose = true,
@@ -302,6 +304,8 @@ export function Modal({
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
   title: string;
   description?: string;
+  headerLeading?: ReactNode;
+  headerTrailing?: ReactNode;
   children: ReactNode;
   wide?: boolean;
   showClose?: boolean;
@@ -327,12 +331,14 @@ export function Modal({
           className={cx('dialog-content', wide && 'dialog-wide', className)}
         >
           <div className="dialog-header">
+            {headerLeading}
             <div>
               <Dialog.DialogTitle>{title}</Dialog.DialogTitle>
               <Dialog.DialogDescription>
                 {description || 'Complete the details below.'}
               </Dialog.DialogDescription>
             </div>
+            {headerTrailing}
             {showClose && (
               <Dialog.DialogClose className="icon-button" aria-label="Close dialog">
                 <X size={19} />

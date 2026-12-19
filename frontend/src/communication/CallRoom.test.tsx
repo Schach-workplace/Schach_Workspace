@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { useEffect } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 let remote: unknown[] = [];
@@ -110,6 +110,7 @@ it('puts Leave in the meeting controls and keeps End meeting as a separate host 
   const dialog = await screen.findByRole('dialog', { name: 'Video call' });
   expect(dialog.classList.contains('connect-meeting-call')).toBe(true);
   expect(screen.getByText('Waiting for others')).toBeTruthy();
+  expect(screen.getByText('You’re the first one here.')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Gallery view' })).toBeTruthy();
   const controls = screen.getByRole('group', { name: 'In-call controls' });
   const leave = screen.getByRole('button', { name: 'Leave meeting' });
@@ -118,7 +119,19 @@ it('puts Leave in the meeting controls and keeps End meeting as a separate host 
   expect(controls.contains(end)).toBe(false);
   fireEvent.keyDown(dialog, { key: 'Escape' });
   expect(onClose).not.toHaveBeenCalled();
+  const theme = screen.getByRole('button', { name: 'Dark meeting theme' });
+  fireEvent.click(theme);
+  expect(theme.getAttribute('aria-pressed')).toBe('true');
+  expect(dialog.classList.contains('meeting-theme-dark')).toBe(true);
+  expect(roomProps.connect).toBe(true);
+  fireEvent.click(end);
+  const endDialog = await screen.findByRole('dialog', { name: 'End meeting for everyone?' });
+  fireEvent.click(within(endDialog).getByRole('button', { name: 'Cancel' }));
+  expect(endCall).not.toHaveBeenCalled();
   fireEvent.click(leave);
+  const leaveDialog = await screen.findByRole('dialog', { name: 'Leave meeting?' });
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(within(leaveDialog).getByRole('button', { name: 'Leave meeting' }));
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(endCall).not.toHaveBeenCalled();
 });
@@ -348,6 +361,7 @@ it.each([false, true])('keeps video media and the reservation on background and 
     room.emit('reconnected');
   });
   fireEvent.click(screen.getByRole('button', { name: meeting ? 'Leave meeting' : 'Leave call' }));
+  if (meeting) fireEvent.click(within(screen.getByRole('dialog', { name: 'Leave meeting?' })).getByRole('button', { name: 'Leave meeting' }));
   await waitFor(() => expect(report).toHaveBeenCalledTimes(4));
   expect(report.mock.calls.map(([, body]) => `${body.seq}:${body.event}:${body.reason}`)).toEqual([
     '1:media_active:',

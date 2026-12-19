@@ -9,7 +9,7 @@ import {
   useMaybeRoomContext,
 } from '@livekit/components-react';
 import { RoomEvent } from 'livekit-client';
-import { Phone, PhoneOff } from 'lucide-react';
+import { Moon, Phone, PhoneOff, Sun } from 'lucide-react';
 import { initials } from '../../../shared/communication/callLayout';
 import {
   CALL_GONE_CODES,
@@ -704,6 +704,9 @@ export default function CallRoom({
   failedRef.current = failed;
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState('');
+  const [meetingDark, setMeetingDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
+  const [exitAction, setExitAction] = useState<'leave' | 'end' | null>(null);
+  const exitTrigger = useRef<HTMLElement | null>(null);
   // Someone else has been in the room at least once: no longer a ringing call.
   const [joined, setJoined] = useState(false);
   const [remoteActive, setRemoteActive] = useState(false);
@@ -772,6 +775,18 @@ export default function CallRoom({
     (mediaState.remoteMedia || (connected && remoteActive));
   const waitingForOthers = meetingPresentation && connected && !joined && !active &&
     !failed && !renewing && !mediaState.reconnecting;
+  function confirmExit(action: 'leave' | 'end') {
+    exitTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setExitAction(action);
+  }
+  function dismissExit() {
+    setExitAction(null);
+    requestAnimationFrame(() => exitTrigger.current?.focus());
+  }
+  function requestLeave() {
+    if (meetingPresentation && !reconnectEnd && !failed) confirmExit('leave');
+    else leave('user_left');
+  }
   const status = (
     <span role="status">
       {reconnectEnd
@@ -821,7 +836,7 @@ export default function CallRoom({
   const stageView = video ? (
     <>
       {compactStatus}
-      <CallStage media={mediaState} slots={stageSlots} direct={direct} meeting={meetingPresentation} />
+      <CallStage media={mediaState} slots={stageSlots} direct={direct} meeting={meetingPresentation} waiting={waitingForOthers} />
     </>
   ) : (
     <div className="connect-call-audio">
@@ -837,11 +852,17 @@ export default function CallRoom({
     </div>
   );
   return (
-    <Modal
+    <><Modal
       open
       title={session ? (onStage ? 'Stage' : connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : video ? 'Video call' : direct ? 'Voice call' : 'Audio call'}
       description={name}
-      onClose={() => leave('user_left')}
+      onClose={requestLeave}
+      headerLeading={meetingPresentation ? <img className="meeting-brand-mark" src="/schach-logo.webp" alt="Schach Engineers" /> : undefined}
+      headerTrailing={meetingPresentation ? (
+        <button className="meeting-theme-toggle" type="button" aria-label="Dark meeting theme" aria-pressed={meetingDark} onClick={() => setMeetingDark((dark) => !dark)}>
+          {meetingDark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
+        </button>
+      ) : undefined}
       onEscapeKeyDown={compact ? (event) => event.preventDefault() : undefined}
       className={[
         'connect-call-screen',
@@ -849,6 +870,7 @@ export default function CallRoom({
         direct && 'connect-direct-call',
         direct && !video && 'connect-direct-voice',
         meetingPresentation && 'connect-meeting-call',
+        meetingPresentation && meetingDark && 'meeting-theme-dark',
       ].filter(Boolean).join(' ')}
       showClose={false}
     >
@@ -1009,7 +1031,7 @@ export default function CallRoom({
                 className="connect-direct-action connect-direct-hangup"
                 aria-label={hangUpLabel}
                 disabled={endsForEveryone && ending}
-                onClick={() => endsForEveryone ? void end() : leave('user_left')}
+                onClick={() => endsForEveryone ? void end() : requestLeave()}
               >
                 <PhoneOff size={20} aria-hidden="true" />
                 <span>{hangUpLabel === 'End call for everyone' ? 'End call' : hangUpLabel}</span>
@@ -1019,7 +1041,7 @@ export default function CallRoom({
               {callFeatures}
               {endsForEveryone && <button type="button" onClick={() => leave('user_left')}>{leaveLabel}</button>}
               {meetingPresentation && canHangUp && (
-                <button type="button" className="connect-meeting-end" disabled={ending} onClick={() => void end()}>
+                <button type="button" className="connect-meeting-end" disabled={ending} onClick={() => confirmExit('end')}>
                   {endLabel}
                 </button>
               )}
@@ -1058,6 +1080,22 @@ export default function CallRoom({
         </footer>
       )}
     </Modal>
+    {exitAction && (
+      <Modal open layer={120} title={exitAction === 'end' ? 'End meeting for everyone?' : 'Leave meeting?'}
+        description={exitAction === 'end' ? 'Everyone will be disconnected and this meeting occurrence will end.' : 'You will disconnect from the meeting. Others can stay in the room.'}
+        onClose={dismissExit} className="meeting-exit-dialog">
+        <div className="meeting-exit-actions">
+          <Button variant="secondary" onClick={dismissExit}>Cancel</Button>
+          <Button variant="destructive" disabled={exitAction === 'end' && !canHangUp} onClick={() => {
+            const action = exitAction;
+            dismissExit();
+            if (action === 'end') void end();
+            else leave('user_left');
+          }}>{exitAction === 'end' ? 'End for everyone' : 'Leave meeting'}</Button>
+        </div>
+      </Modal>
+    )}
+    </>
   );
 }
 

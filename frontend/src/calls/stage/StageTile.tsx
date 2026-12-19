@@ -54,7 +54,7 @@ export function StageTile({
   const weak = person.source === 'camera' && !person.local && qualityIndicator(quality)?.weak;
   const classes = ['connect-call-tile', big && 'connect-call-tile-stage', active && 'connect-call-tile-active'];
   return (
-    <figure className={classes.filter(Boolean).join(' ')} aria-label={person.label}>
+    <figure className={classes.filter(Boolean).join(' ')} aria-label={person.label} data-source={person.source}>
       {note ? (
         <div className="lk-participant-tile connect-call-no-video">
           <span className="connect-call-initials" aria-hidden="true">

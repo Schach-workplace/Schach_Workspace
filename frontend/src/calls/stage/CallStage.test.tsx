@@ -35,6 +35,20 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('keeps the actual self preview in the waiting layout and prioritizes a live share', () => {
+  meeting = env.meeting = syntheticMeeting(1);
+  const { rerender } = render(<CallStage meeting waiting />);
+  expect(screen.getByText('You’re the first one here.')).toBeTruthy();
+  const camera = document.querySelector('[data-track="p00:camera"]');
+  expect(camera).not.toBeNull();
+  rerender(<CallStage meeting waiting waitingAction={<button>Invite people</button>} />);
+  expect(document.querySelector('[data-track="p00:camera"]')).toBe(camera);
+  act(() => void meeting.share('p00'));
+  rerender(<CallStage meeting waiting />);
+  expect(screen.queryByText('You’re the first one here.')).toBeNull();
+  expect(document.querySelector('[data-source="screen_share"]')).not.toBeNull();
+});
+
 it('keeps a 50-person meeting to one page of tiles and video', () => {
   meeting = env.meeting = syntheticMeeting(50);
   render(<CallStage />);
