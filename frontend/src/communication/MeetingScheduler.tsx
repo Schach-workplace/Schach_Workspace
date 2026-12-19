@@ -7,7 +7,7 @@
 // a meeting ("this and following" for a running series), moves or cancels one
 // occurrence and invites people; a refusal because the meeting changed
 // meanwhile (409) offers a refresh.
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -15,6 +15,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { DialogClose } from '@/components/ui/dialog';
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { SelectOption, WorkspaceSelect } from '@/components/ui/workspace-select';
 import { CalendarPlus, ChevronDown, Clock3, DoorOpen, MessageSquare, SlidersHorizontal, Users, Video } from 'lucide-react';
 import { ApiError, request } from '../data/api';
@@ -29,11 +30,13 @@ import { acquireRealtime } from './realtime';
 import type { PrejoinDevices } from '../../../shared/communication/meetingLobby';
 import { MeetingBreakouts } from './BreakoutManager';
 import { MeetingModerationPanel } from './MeetingModerationPanel';
+import { moderationPaths } from '../../../shared/communication/meetingModeration';
+import type { RecapPerson } from './MeetingRecap';
 import {
-  MEETING_JOIN_LEAD_MS,
   MEETING_REMINDER_CHOICES,
   MEETING_WEEKDAYS,
   canJoinNow,
+  canRespondToOccurrence,
   editScopeNote,
   emptyMeetingForm,
   forgetMeetingDraft,
@@ -44,12 +47,16 @@ import {
   meetingFormProblem,
   meetingNeedsRefresh,
   meetingPaths,
+  meetingRecurrencePreview,
   meetingRequest,
   meetingRetryKey,
   occurrenceDays,
   occurrenceLabel,
+  editRecurrencePreview,
+  occurrenceStatus,
   occurrenceMoveRequest,
-  parseCalendar,
+  loadMeetingCalendar,
+  nextMeetingBoundary,
   parseMeeting,
   reminderLabel,
   resolutionNote,
@@ -62,6 +69,8 @@ import {
   type MeetingOccurrence,
   type MeetingResponse,
 } from '../../../shared/communication/meetings';
+
+const MeetingRecap = lazy(() => import('./MeetingRecap'));
 
 /** The viewer's own IANA zone (an attendee abroad sees their local times). */
 export function viewerTimeZone(fallback: string) {
@@ -102,17 +111,23 @@ export function useMeetingCalendar(company: string, from: string, to: string, zo
   const [calendar, setCalendar] = useState<MeetingCalendar | null>(null);
   const [error, setError] = useState('');
   const generation = useRef(0);
+  const rangeBlocked = useRef(false);
   const reload = useCallback(async () => {
     if (!enabled || !company) return;
+    rangeBlocked.current = false;
     const mine = ++generation.current;
     try {
-      const next = parseCalendar(await request<unknown>(meetingPaths.list(company, from, to, zone)));
+      const next = await loadMeetingCalendar(company, from, to, zone, (path) => request<unknown>(path));
       if (mine === generation.current) {
         setCalendar(next);
-        setError('');
+        setError(next.complete ? '' : 'Some meetings could not be loaded. The visible list may be incomplete.');
       }
     } catch (e) {
-      if (mine === generation.current) setError(problemOf(e, 'Meetings could not be loaded. Retry.').text);
+      if (mine === generation.current) {
+        rangeBlocked.current = e instanceof ApiError && e.code === 'range_too_large';
+        setError(rangeBlocked.current ? 'This calendar has too many meetings for the current range. Retry the range to refresh. Previously loaded meetings may be out of date.'
+          : problemOf(e, 'Meetings could not be loaded. Retry.').text + ' Previously loaded meetings may be out of date.');
+      }
     }
   }, [company, from, to, zone, enabled]);
   useEffect(() => {
@@ -120,8 +135,8 @@ export function useMeetingCalendar(company: string, from: string, to: string, zo
     void reload();
     if (!enabled) return;
     // Answers given on another device appear within a minute, or on focus.
-    const timer = window.setInterval(() => void reload(), 60_000);
-    const focus = () => void reload();
+    const focus = () => { if (!rangeBlocked.current) void reload(); };
+    const timer = window.setInterval(focus, 60_000);
     window.addEventListener('focus', focus);
     const lease = userId ? acquireRealtime(company, userId) : null;
     const off = lease?.connection.onHint((hint) => {
@@ -150,16 +165,14 @@ export function meetingsByDay(calendar: MeetingCalendar | null, zone: string) {
 
 const responses: MeetingResponse[] = ['accepted', 'tentative', 'declined'];
 
-type Editing = { kind: 'edit' | 'move' | 'invite'; occurrence: MeetingOccurrence } | null;
+type Editing = { kind: 'edit' | 'move' | 'invite' | 'roster' | 'transfer' | 'cancelDate' | 'cancelSeries' | 'seriesRsvp'; occurrence: MeetingOccurrence } | null;
 
 function agendaMeetings(occurrences: MeetingOccurrence[], now: number) {
   return occurrences.map((occurrence) => {
     const start = Date.parse(occurrence.startAt);
     const scheduledEnd = Date.parse(occurrence.endAt);
     const end = occurrence.endedAt ? Math.min(Date.parse(occurrence.endedAt), scheduledEnd) : scheduledEnd;
-    const cancelled = occurrence.state === 'cancelled' || occurrence.meetingState === 'cancelled';
-    const ended = !!occurrence.endedAt || scheduledEnd <= now;
-    return { occurrence, start, end, status: cancelled ? 'cancelled' : ended ? 'ended' : 'scheduled' } as const;
+    return { occurrence, start, end, status: occurrenceStatus(occurrence, now) };
   }).sort((a, b) => {
     if (a.status !== b.status) {
       const order = { scheduled: 0, ended: 1, cancelled: 2 };
@@ -178,6 +191,7 @@ export function MeetingAgenda({
   userId = '',
   now = Date.now,
   prejoinDevices,
+  people = [],
 }: {
   company: string;
   zone: string;
@@ -190,6 +204,7 @@ export function MeetingAgenda({
   now?: () => number;
   /** T038: the prejoin device seam (web getUserMedia by default; tests inject one). */
   prejoinDevices?: PrejoinDevices;
+  people?: readonly RecapPerson[];
 }) {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<Problem | null>(null);
@@ -204,18 +219,29 @@ export function MeetingAgenda({
   const [lobbyFor, setLobbyFor] = useState<MeetingOccurrence | null>(null);
   // T039: the occurrence whose host controls are open.
   const [controlsFor, setControlsFor] = useState<MeetingOccurrence | null>(null);
+  const [recapCall, setRecapCall] = useState('');
   const [, refreshClock] = useState(0);
   const currentTime = now();
   const ordered = agendaMeetings(occurrences, currentTime);
-  const nextChange = Math.min(...ordered.flatMap(({ status, start, end }) => status === 'scheduled'
-    ? [start - MEETING_JOIN_LEAD_MS, end].filter((time) => time > currentTime)
-    : []));
+  const nextChange = Math.min(...occurrences.map((o) => nextMeetingBoundary(o, currentTime) ?? Infinity));
   useEffect(() => {
     if (!Number.isFinite(nextChange)) return;
     const delay = Math.min(Math.max(0, nextChange - now()), 2_147_483_647);
-    const timer = window.setTimeout(() => refreshClock((tick) => tick + 1), delay);
+    const timer = window.setTimeout(() => {
+      refreshClock((tick) => tick + 1);
+      onChanged();
+    }, delay);
     return () => window.clearTimeout(timer);
-  }, [currentTime, nextChange, now]);
+  }, [currentTime, nextChange, now, onChanged]);
+  useEffect(() => {
+    const refresh = () => refreshClock((tick) => tick + 1);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
   async function act(key: string, run: () => Promise<unknown>, after?: (result: unknown) => void) {
     setBusy(key);
     setNotice(null);
@@ -248,7 +274,12 @@ export function MeetingAgenda({
         {ordered.map(({ occurrence: o, start, status }) => {
           const cancelled = status === 'cancelled';
           const started = start <= currentTime || !!o.callId;
-          const joinable = status === 'scheduled' && canJoinNow(o, currentTime);
+          const scheduled = status === 'scheduled';
+          const canRespond = o.canRsvp !== false && canRespondToOccurrence(o, currentTime);
+          const canManage = scheduled && !!o.canManage;
+          const canManageOccurrence = scheduled && !!(o.canManageOccurrence ?? o.canManage);
+          const callIds = [...new Set([...(o.callIds ?? []), ...(o.callId ? [o.callId] : [])])];
+          const joinable = status === 'scheduled' && o.canJoin !== false && canJoinNow(o, currentTime);
           const title = o.title ?? 'Meeting';
           const time = occurrenceLabel(o, zone);
           const organizer = o.organizerId ? names(o.organizerId) : '';
@@ -295,9 +326,10 @@ export function MeetingAgenda({
                 </div>
                 <CollapsibleContent className="meeting-details">
                   <div className="meeting-attendee-options">
-                    {!cancelled && (
+                    {canRespond && (
                       <div className="meeting-detail-group">
                         <h5>Your response</h5>
+                        {o.recurring && <span className="meeting-meta">This date</span>}
                         <div
                           className="meeting-responses"
                           role="group"
@@ -325,6 +357,9 @@ export function MeetingAgenda({
                             </Button>
                           ))}
                         </div>
+                        {o.recurring && o.meetingVersion !== undefined && o.meetingState !== 'cancelled' && (
+                          <Button {...secondary} onClick={() => setEditing({ kind: 'seriesRsvp', occurrence: o })}>Respond to series</Button>
+                        )}
                       </div>
                     )}
                     <a
@@ -334,6 +369,7 @@ export function MeetingAgenda({
                     >
                       <CalendarPlus size={16} aria-hidden="true" /> Add to calendar (.ics)
                     </a>
+                    <p className="meeting-meta">Calendar file is a snapshot. Invitations and changes are delivered in Connect.</p>
                   </div>
                   {!cancelled && (
                     <div className="meeting-tool-groups">
@@ -345,22 +381,27 @@ export function MeetingAgenda({
                               <DoorOpen size={16} aria-hidden="true" /> Lobby
                             </Button>
                           )}
-                          <Button {...secondary} onClick={() => setGuestsFor(o)}>
+                          {scheduled && <Button {...secondary} onClick={() => setGuestsFor(o)}>
                             <Users size={16} aria-hidden="true" /> Guests
-                          </Button>
+                          </Button>}
                           <Button {...secondary} onClick={() => setLiveFor(o)}>
                             <MessageSquare size={16} aria-hidden="true" /> Meeting chat
                           </Button>
-                          <Button {...secondary} onClick={() => setControlsFor(o)}>
+                          {scheduled && <Button {...secondary} onClick={() => setControlsFor(o)}>
                             <SlidersHorizontal size={16} aria-hidden="true" /> People &amp; controls
-                          </Button>
+                          </Button>}
+                          {status === 'ended' && callIds.map((callId, index) => (
+                            <Button key={callId} {...secondary} onClick={() => setRecapCall(callId)}>
+                              {callIds.length > 1 ? `Meeting recap · session ${index + 1}` : 'Meeting recap'}
+                            </Button>
+                          ))}
                         </div>
                       </div>
-                      {(o.canManage || (o.recurring && o.canManageOccurrence)) && (
+                      {(canManage || (o.recurring && canManageOccurrence)) && (
                         <div className="meeting-detail-group">
                           <h5>Organizer tools</h5>
                           <div className="meeting-details-actions">
-                            {o.canManage && (
+                            {canManage && (!started || o.recurring) && (
                               <Button
                                 {...secondary}
                                 onClick={() => setEditing({ kind: 'edit', occurrence: o })}
@@ -368,7 +409,7 @@ export function MeetingAgenda({
                                 {o.recurring ? 'Edit series' : 'Edit meeting'}
                               </Button>
                             )}
-                            {o.recurring && !started && (
+                            {o.recurring && canManageOccurrence && !started && (
                               <Button
                                 {...secondary}
                                 onClick={() => setEditing({ kind: 'move', occurrence: o })}
@@ -376,7 +417,7 @@ export function MeetingAgenda({
                                 Move this one
                               </Button>
                             )}
-                            {o.canManage && (
+                            {canManage && (
                               <Button
                                 {...secondary}
                                 onClick={() => setEditing({ kind: 'invite', occurrence: o })}
@@ -384,32 +425,24 @@ export function MeetingAgenda({
                                 Invite
                               </Button>
                             )}
-                            {o.recurring && (
+                            {canManage && (
+                              <Button {...secondary} onClick={() => setEditing({ kind: 'roster', occurrence: o })}>Manage invitees</Button>
+                            )}
+                            {canManage && (!userId || userId === o.organizerId) && (
+                              <Button {...secondary} onClick={() => setEditing({ kind: 'transfer', occurrence: o })}>Transfer organizer</Button>
+                            )}
+                            {o.recurring && canManageOccurrence && (
                               <Button
                                 {...secondary}
-                                onClick={() =>
-                                  void act(o.id + 'cancel1', () =>
-                                    request(meetingPaths.cancel(company, o.meetingId), {
-                                      method: 'POST',
-                                      body: { occurrenceId: o.id, expectedVersion: o.version },
-                                    }),
-                                  )
-                                }
+                                onClick={() => setEditing({ kind: 'cancelDate', occurrence: o })}
                               >
                                 Cancel this one
                               </Button>
                             )}
-                            {o.canManage && (
+                            {canManage && (
                               <Button
                                 {...secondary}
-                                onClick={() =>
-                                  void act(o.id + 'cancel', () =>
-                                    request(meetingPaths.cancel(company, o.meetingId), {
-                                      method: 'POST',
-                                      body: { expectedVersion: o.meetingVersion ?? 0 },
-                                    }),
-                                  )
-                                }
+                                onClick={() => setEditing({ kind: 'cancelSeries', occurrence: o })}
                               >
                                 {o.recurring ? 'Cancel series' : 'Cancel meeting'}
                               </Button>
@@ -441,6 +474,10 @@ export function MeetingAgenda({
           onSaved={done}
         />
       )}
+      {editing && (editing.kind === 'roster' || editing.kind === 'transfer' || editing.kind === 'cancelDate' || editing.kind === 'cancelSeries' || editing.kind === 'seriesRsvp') && (
+        <MeetingChangeDialog company={company} occurrence={editing.occurrence} kind={editing.kind} zone={zone} names={names}
+          now={now} onClose={() => setEditing(null)} onSaved={done} />
+      )}
       {liveFor && (
         <Modal open title={`Meeting chat · ${liveFor.title ?? 'Meeting'}`} onClose={() => setLiveFor(null)}>
           <MemberMeetingLivePanel company={company} meetingId={liveFor.meetingId} occurrenceId={liveFor.id} userId={userId} />
@@ -449,7 +486,7 @@ export function MeetingAgenda({
       {joining && (
         <MeetingJoinDialog company={company} userId={userId} meetingId={joining.meetingId}
           occurrenceId={joining.id} conversationId={joining.conversationId} title={joining.title ?? 'Meeting'}
-          devices={prejoinDevices} onClose={() => setJoining(null)} onJoined={onChanged} />
+          roomKind={joining.callKind} devices={prejoinDevices} onClose={() => setJoining(null)} onJoined={onChanged} />
       )}
       {lobbyFor && (
         <ConnectModal wide title={`Lobby · ${lobbyFor.title ?? 'Meeting'}`} description="Review who is waiting and manage admission for this meeting." onClose={() => setLobbyFor(null)}>
@@ -471,6 +508,11 @@ export function MeetingAgenda({
           <MeetingModerationPanel company={company} meetingId={controlsFor.meetingId} occurrenceId={controlsFor.id} userId={userId} />
           <MeetingBreakouts company={company} meetingId={controlsFor.meetingId} occurrenceId={controlsFor.id} />
         </Modal>
+      )}
+      {recapCall && (
+        <Suspense fallback={<p role="status">Loading meeting recap…</p>}>
+          <MeetingRecap key={recapCall} company={company} call={recapCall} people={people} onClose={() => setRecapCall('')} />
+        </Suspense>
       )}
     </div>
   );
@@ -498,9 +540,10 @@ function useRoomMembers(company: string, conversationId: string, exclude: string
     void request<{ members?: Member[] }>(path, { signal: controller.signal })
       .then(({ members }) => {
         if (controller.signal.aborted) return;
+        if (!Array.isArray(members)) throw new Error('Invalid conversation roster');
         setResult({
           key,
-          members: (members ?? []).filter((member) => member.userId !== exclude && member.active !== false),
+          members: members.filter((member) => member.userId !== exclude && member.active !== false),
           failed: false,
         });
       })
@@ -512,7 +555,126 @@ function useRoomMembers(company: string, conversationId: string, exclude: string
   return result?.key === key ? result : undefined;
 }
 
+/** Versioned organizer, invitee, cancellation and whole-series response actions. */
+function MeetingChangeDialog({ company, occurrence, kind, zone, names, now, onClose, onSaved }: {
+  company: string;
+  occurrence: MeetingOccurrence;
+  kind: 'roster' | 'transfer' | 'cancelDate' | 'cancelSeries' | 'seriesRsvp';
+  zone: string;
+  names: (id: string) => string;
+  now: () => number;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [meeting, setMeeting] = useState<Meeting | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [recipient, setRecipient] = useState('');
+  const [response, setResponse] = useState<MeetingResponse>('accepted');
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [memberRetry, setMemberRetry] = useState(0);
+  const useMembers = kind === 'roster' || kind === 'transfer';
+  const memberResult = useRoomMembers(company, useMembers && meeting ? meeting.conversationId : '', meeting?.organizerId ?? '', memberRetry);
+  const load = useCallback(async () => {
+    setProblem(null);
+    setMeeting(null);
+    try {
+      const next = parseMeeting(await request<unknown>(meetingPaths.one(company, occurrence.meetingId)));
+      if (!next) throw new Error('Missing meeting');
+      setMeeting(next);
+      setChosen(next.invitees.filter((person) => person.role === 'attendee').map((person) => person.userId));
+      setRecipient('');
+      setResponse(next.myResponse && next.myResponse !== 'needs_action' ? next.myResponse : 'accepted');
+    } catch (e) {
+      setProblem({ ...problemOf(e, 'The meeting could not be loaded.'), refresh: true });
+    }
+  }, [company, occurrence.meetingId]);
+  useEffect(() => { void load(); }, [load]);
+  const current = meeting?.occurrences.find((o) => o.id === occurrence.id);
+  const eligible = meeting?.occurrences.filter((o) => occurrenceStatus({ ...o, meetingState: meeting.state }, now()) === 'scheduled') ?? [];
+  const active = current && eligible.some((o) => o.id === current.id);
+  const valid = !!meeting && (kind === 'seriesRsvp' ? meeting.invited && !meeting.nextSeriesId && eligible.length > 0
+    : kind === 'cancelDate' ? !!active && !!(current?.canManageOccurrence ?? occurrence.canManageOccurrence ?? occurrence.canManage)
+      : meeting.canManage && eligible.length > 0);
+  const members = memberResult?.members ?? [];
+  const candidates = kind === 'roster' && meeting ? [...members, ...meeting.invitees.filter((p) => p.role === 'attendee' && !members.some((m) => m.userId === p.userId)).map((p) => ({ userId: p.userId, displayName: names(p.userId), active: false }))] : members;
+  const ready = valid && (!useMembers || (!!memberResult && !memberResult.failed)) && (kind !== 'transfer' || !!recipient) && (kind !== 'roster' || chosen.length <= 100);
+  const title = { roster: 'Manage invitees', transfer: 'Transfer organizer', cancelDate: 'Cancel this date', cancelSeries: occurrence.recurring ? 'Cancel series' : 'Cancel meeting', seriesRsvp: 'Respond to series' }[kind];
+  async function submit() {
+    if (!meeting || !ready || busy) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const expectedVersion = meeting.version;
+      if (kind === 'roster') {
+        await request(meetingPaths.one(company, meeting.id), { method: 'PATCH', body: { expectedVersion, inviteeIds: chosen } });
+      } else if (kind === 'transfer') {
+        await request(moderationPaths.organizer(company, meeting.id), { method: 'POST', body: { expectedVersion, userId: recipient } });
+      } else if (kind === 'seriesRsvp') {
+        await request(meetingPaths.rsvp(company, meeting.id), { method: 'POST', body: { expectedVersion, response } });
+      } else {
+        await request(meetingPaths.cancel(company, meeting.id), { method: 'POST', body: kind === 'cancelDate' && current ? { occurrenceId: current.id, expectedVersion: current.version } : { expectedVersion } });
+      }
+      onSaved();
+    } catch (e) {
+      setProblem(problemOf(e, 'The meeting could not be updated. Retry.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal open title={title} onClose={onClose}>
+      <form className="meeting-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        {!meeting && !problem && <p role="status">Loading meeting details…</p>}
+        {meeting && !valid && <p role="status">This action is no longer available for the meeting.</p>}
+        {valid && kind === 'roster' && <>
+          <p>Choose attendees for this meeting. The organizer stays on the roster. Removing an invitee changes meeting access. Conversation membership and live participant removal are managed separately.</p>
+          <fieldset><legend>Invitees</legend>
+            {candidates.map((person) => <label key={person.userId} className="check-field">
+              <input type="checkbox" checked={chosen.includes(person.userId)} disabled={busy || (person.active === false && !chosen.includes(person.userId))}
+                onChange={(e) => setChosen((ids) => e.target.checked ? [...ids, person.userId] : ids.filter((id) => id !== person.userId))} />
+              {person.displayName || names(person.userId) || 'Member'}{person.active === false ? ' (no longer in conversation)' : ''}
+            </label>)}
+          </fieldset>
+          <CapacityNote invitees={chosen.length} capacity={meeting?.capacity} />
+        </>}
+        {valid && kind === 'transfer' && <>
+          <p>The new organizer will manage the meeting and its future dates. Current session host controls are separate.</p>
+          <label>New organizer
+            <WorkspaceSelect aria-label="New organizer" value={recipient} disabled={busy} onValueChange={setRecipient}>
+              <SelectOption value="">Choose a member</SelectOption>
+              {members.map((person) => <SelectOption key={person.userId} value={person.userId}>{person.displayName || names(person.userId) || 'Member'}</SelectOption>)}
+            </WorkspaceSelect>
+          </label>
+        </>}
+        {valid && kind === 'seriesRsvp' && <>
+          <p>Set your response for the series. Answers already saved for individual dates take precedence.</p>
+          <fieldset><legend>Series response</legend>
+            {responses.map((r) => <label key={r} className="check-field"><input type="radio" name="series-response" value={r} checked={response === r} onChange={() => setResponse(r)} />{responseLabels[r]}</label>)}
+          </fieldset>
+        </>}
+        {valid && kind === 'cancelDate' && current && <p>Cancel only {occurrenceLabel(current, zone)}? Other dates remain scheduled.</p>}
+        {valid && kind === 'cancelSeries' && <p>Cancel {eligible.length} remaining {eligible.length === 1 ? 'date' : 'dates'}? Completed meetings stay in history.</p>}
+        {useMembers && !memberResult && <p role="status">Loading conversation members…</p>}
+        {useMembers && memberResult?.failed && <div role="alert">Conversation members could not be loaded. <Button type="button" variant="outline" onClick={() => setMemberRetry((retry) => retry + 1)}>Retry</Button></div>}
+        <ProblemNotice problem={problem} onRefresh={() => void load()} />
+        <div className="meeting-actions">
+          <Button type="button" className="button button-secondary" onClick={onClose} disabled={busy}>Back</Button>
+          <Button type="submit" className="button button-primary" disabled={!ready || busy}>{kind === 'transfer' ? 'Confirm transfer' : kind === 'roster' ? 'Save invitees' : kind === 'seriesRsvp' ? 'Save series response' : 'Confirm cancellation'}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+function CapacityNote({ invitees, capacity }: { invitees: number; capacity?: number }) {
+  return <>
+    <FieldDescription>{invitees} of 100 invitees selected. {capacity ? `The room has ${capacity} ${capacity === 1 ? 'seat' : 'seats'}, shared by members, guests and the host.` : 'The room has a separate live participant limit.'}</FieldDescription>
+    {!!capacity && invitees + 1 > capacity && <Alert><AlertDescription>There are more invitees than room seats. Some attendees may have to wait until a seat opens.</AlertDescription></Alert>}
+  </>;
+}
 
 /** Time, zone, duration, repeat and reminder fields shared by schedule and edit. */
 function MeetingTimeFields({
@@ -521,18 +683,21 @@ function MeetingTimeFields({
   zone,
   repeat,
   disabled,
+  repeatPreview,
 }: {
   form: MeetingForm;
   set: (patch: Partial<MeetingForm>) => void;
   zone: string;
   repeat: boolean;
   disabled?: boolean;
+  repeatPreview?: string;
 }) {
   const id = useId();
   const preview = useMemo(
     () => (form.kind === 'instant' ? null : resolveWallTime(`${form.date}T${form.time}`, form.timeZone)),
     [form.kind, form.date, form.time, form.timeZone],
   );
+  const recurrencePreview = repeat ? (repeatPreview ?? meetingRecurrencePreview(form)) : '';
   return (
     <>
       {form.kind !== 'instant' && (
@@ -592,10 +757,23 @@ function MeetingTimeFields({
               <Input id={id + '-interval'} type="number" min={1} max={30} disabled={disabled} value={form.interval} onChange={(e) => set({ interval: Number(e.target.value) })} />
             </Field>
             <Field>
-              <FieldLabel htmlFor={id + '-count'}>Number of meetings</FieldLabel>
-              <Input id={id + '-count'} type="number" min={1} max={200} disabled={disabled} value={form.count} onChange={(e) => set({ end: 'count', count: Number(e.target.value), until: '' })} />
+              <FieldLabel htmlFor={id + '-end'}>Series ends</FieldLabel>
+              <WorkspaceSelect id={id + '-end'} value={form.end} disabled={disabled} onValueChange={(value) => set({ end: value as MeetingForm['end'], until: form.until || form.date })}>
+                <SelectOption value="count">After a number of meetings</SelectOption>
+                <SelectOption value="until">On a date</SelectOption>
+              </WorkspaceSelect>
+            </Field>
+            <Field>
+              {form.end === 'count' ? <>
+                <FieldLabel htmlFor={id + '-count'}>Number of meetings</FieldLabel>
+                <Input id={id + '-count'} type="number" min={1} max={200} disabled={disabled} value={form.count} onChange={(e) => set({ count: Number(e.target.value) })} />
+              </> : <>
+                <FieldLabel htmlFor={id + '-until'}>Until</FieldLabel>
+                <Input id={id + '-until'} type="date" min={form.date} disabled={disabled} value={form.until} onChange={(e) => set({ until: e.target.value })} />
+              </>}
             </Field>
           </FieldGroup>
+          {!!recurrencePreview && <FieldDescription role="status">{recurrencePreview}</FieldDescription>}
           {form.frequency === 'weekly' && (
             <FieldSet className="meeting-fieldset">
               <FieldLegend variant="label">Weekdays</FieldLegend>
@@ -701,7 +879,9 @@ export function EditMeetingDialog({
               Title
               <input value={form.title} maxLength={200} onChange={(e) => set({ title: e.target.value })} />
             </label>
-            <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === 'recurring'} disabled={busy} />
+            <label>Description<Textarea maxLength={2000} rows={3} disabled={busy} value={form.description} onChange={(e) => set({ description: e.target.value })} /></label>
+            <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === 'recurring'} disabled={busy}
+              repeatPreview={meeting && initial ? editRecurrencePreview(meeting, initial, form, now()) : undefined} />
           </>
         )}
         <ProblemNotice problem={problem} onRefresh={() => void load()} />
@@ -822,8 +1002,9 @@ export function InviteDialog({
   }, [load]);
   const invited = new Set(meeting?.invitees.map((i) => i.userId) ?? []);
   const candidates = (memberResult?.members ?? []).filter((m) => !invited.has(m.userId));
+  const plannedInvitees = (meeting?.invitees.filter((person) => person.role === 'attendee').length ?? 0) + chosen.length;
   async function submit() {
-    if (!meeting || chosen.length === 0) return;
+    if (!meeting || chosen.length === 0 || plannedInvitees > 100) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -861,8 +1042,9 @@ export function InviteDialog({
             </label>
           ))}
         </fieldset>
+        <CapacityNote invitees={plannedInvitees} capacity={meeting?.capacity} />
         <ProblemNotice problem={problem} onRefresh={() => void load()} />
-        <Button type="submit" className="button button-primary" disabled={busy || chosen.length === 0}>
+        <Button type="submit" className="button button-primary" disabled={busy || chosen.length === 0 || plannedInvitees > 100}>
           Invite
         </Button>
       </form>
@@ -881,9 +1063,11 @@ export function MeetingReminderDialog({
   meetingId,
   occurrenceId,
   zone,
-  now = () => Date.now(),
+  now = Date.now,
   onClose,
   devices,
+  lobbyNotice = false,
+  names = () => 'Member',
 }: {
   company: string;
   userId: string;
@@ -893,24 +1077,58 @@ export function MeetingReminderDialog({
   now?: () => number;
   onClose: () => void;
   devices?: PrejoinDevices;
+  lobbyNotice?: boolean;
+  names?: (id: string) => string;
 }) {
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
   const [joining, setJoining] = useState(false);
+  const readGeneration = useRef(0);
   const load = useCallback(async () => {
+    const generation = ++readGeneration.current;
     setProblem(null);
     try {
-      setMeeting(parseMeeting(await request<unknown>(`${meetingPaths.one(company, meetingId)}?${new URLSearchParams({ timeZone: zone })}`)));
+      const next = parseMeeting(await request<unknown>(`${meetingPaths.one(company, meetingId)}?${new URLSearchParams({ timeZone: zone })}`));
+      if (generation !== readGeneration.current) return;
+      if (!next) throw new Error('Missing meeting');
+      setMeeting(next);
     } catch (e) {
-      setProblem(problemOf(e, 'This meeting is no longer available.'));
+      if (generation !== readGeneration.current) return;
+      setMeeting(null);
+      setProblem({ ...problemOf(e, 'This meeting is no longer available.'), refresh: true });
     }
   }, [company, meetingId, zone]);
   useEffect(() => {
     void load();
+    const reload = () => void load();
+    window.addEventListener('focus', reload);
+    document.addEventListener('visibilitychange', reload);
+    return () => {
+      ++readGeneration.current;
+      window.removeEventListener('focus', reload);
+      document.removeEventListener('visibilitychange', reload);
+    };
   }, [load]);
-  const occurrence = meeting?.occurrences.find((o) => o.id === occurrenceId);
-  const cancelled = !occurrence || occurrence.state !== 'scheduled' || meeting?.state !== 'scheduled';
+  const sourceRoom = meeting?.conversationId;
+  useEffect(() => {
+    if (!sourceRoom) return;
+    const lease = acquireRealtime(company, userId);
+    const stop = lease?.connection.subscribe(sourceRoom, (hint) => {
+      if (hint.kind === 'refetch_required' || (hint.kind === 'changed' && hint.eventKind === 'meeting_updated')) void load();
+    });
+    return () => { stop?.(); lease?.release(); };
+  }, [company, userId, sourceRoom, load]);
+  const entry = meeting?.occurrences.find((o) => o.id === occurrenceId);
+  const occurrence = entry && meeting ? { ...entry, meetingState: meeting.state } : undefined;
+  const status = occurrence ? occurrenceStatus(occurrence, now()) : undefined;
+  const joinable = !!occurrence && !!meeting && (occurrence.canJoin ?? meeting.canJoin) && canJoinNow(occurrence, now());
+  const nextChange = occurrence ? nextMeetingBoundary(occurrence, now()) : undefined;
+  useEffect(() => {
+    if (nextChange == null || !Number.isFinite(nextChange)) return;
+    const timer = window.setTimeout(() => void load(), Math.min(Math.max(1, nextChange - now() + 1), 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [nextChange, now, load]);
   async function respond(response: MeetingResponse) {
     if (!meeting || !occurrence) return;
     setBusy(true);
@@ -926,25 +1144,29 @@ export function MeetingReminderDialog({
       setBusy(false);
     }
   }
-  if (joining && meeting && occurrence && !cancelled) {
+  if (joining && meeting && occurrence && joinable) {
     return <MeetingJoinDialog company={company} userId={userId} meetingId={meeting.id} occurrenceId={occurrence.id}
-      conversationId={meeting.conversationId} title={meeting.title} devices={devices} onClose={onClose} />;
+      conversationId={meeting.conversationId} title={meeting.title} roomKind={occurrence.callKind ?? meeting.callKind} devices={devices} onClose={onClose} />;
   }
   return (
-    <Modal open onClose={onClose} title={meeting?.title ?? 'Meeting'} description="Meeting details">
+    <Modal open onClose={onClose} title={meeting?.title ?? 'Meeting'} description={lobbyNotice ? 'Meeting lobby' : 'Meeting details'}>
       <div className="meeting-form">
         {meeting && occurrence && (
           <p>
             {occurrenceLabel(occurrence, zone)} · {zone}
           </p>
         )}
-        {meeting && cancelled && (
+        {meeting && (!occurrence || status === 'cancelled') && (
           <p className="notice" role="status">
             This meeting was cancelled or moved.
           </p>
         )}
+        {status === 'ended' && <p role="status">Meeting ended.</p>}
         <ProblemNotice problem={problem} onRefresh={() => void load()} />
-        {meeting?.invited && occurrence && !cancelled && (
+        {lobbyNotice && occurrence && status === 'scheduled' && (
+          <MeetingLobbyPanel company={company} meetingId={meeting!.id} occurrenceId={occurrence.id} names={names} />
+        )}
+        {meeting?.invited && occurrence && occurrence.canRsvp !== false && canRespondToOccurrence(occurrence, now()) && !lobbyNotice && (
           <div className="meeting-actions" role="group" aria-label="Your response">
             {responses.map((response) => (
               <Button key={response} className="button button-secondary" disabled={busy}
@@ -954,12 +1176,12 @@ export function MeetingReminderDialog({
             ))}
           </div>
         )}
-        {meeting && occurrence && !cancelled && meeting.canJoin && canJoinNow(occurrence, now()) && (
+        {meeting && occurrence && status === 'scheduled' && joinable && !lobbyNotice && (
           <Button className="button button-primary" disabled={busy} onClick={() => setJoining(true)}>
             Join meeting
           </Button>
         )}
-        {meeting && occurrence && !cancelled && !canJoinNow(occurrence, now()) && (
+        {meeting && occurrence && status === 'scheduled' && !canJoinNow(occurrence, now()) && !lobbyNotice && (
           <p className="meeting-meta">You can join from 15 minutes before the start until the end.</p>
         )}
       </div>
@@ -974,6 +1196,7 @@ export function ScheduleMeetingDialog({
   date,
   onClose,
   onScheduled,
+  capacity,
 }: {
   company: string;
   userId: string;
@@ -981,6 +1204,7 @@ export function ScheduleMeetingDialog({
   date: string;
   onClose: () => void;
   onScheduled: (meeting: Meeting) => void;
+  capacity?: number;
 }) {
   const draftKey = meetingDraftKey({ companyId: company, userId });
   const [form, setForm] = useState<MeetingForm>(() => emptyMeetingForm(zone, date));
@@ -1014,7 +1238,7 @@ export function ScheduleMeetingDialog({
   }, [problem]);
   async function submit() {
     if (busy) return;
-    const issue = meetingFormProblem(form);
+    const issue = meetingFormProblem(form) || (!memberResult || memberResult.failed ? 'Load conversation members before scheduling.' : '');
     if (issue) {
       setProblem(issue);
       return;
@@ -1040,14 +1264,14 @@ export function ScheduleMeetingDialog({
     <ConnectModal
       wide
       title="Schedule meeting"
-      description="Selected invitees receive an invitation in Connect."
+      description="Invitations and meeting changes are delivered in Connect."
       onClose={() => { if (!busy) onClose(); }}
       footer={
         <div className="connect-modal-actions">
           <DialogClose asChild>
             <Button type="button" variant="outline" disabled={busy}>Cancel</Button>
           </DialogClose>
-          <Button type="submit" form={formId} variant="default" disabled={busy || !roomList?.rooms.length}>
+          <Button type="submit" form={formId} variant="default" disabled={busy || !roomList?.rooms.length || !memberResult || memberResult.failed}>
             {busy ? 'Saving…' : form.kind === 'instant' ? 'Start meeting' : 'Schedule'}
           </Button>
         </div>
@@ -1097,6 +1321,10 @@ export function ScheduleMeetingDialog({
             />
           </Field>
         </FieldGroup>
+        <Field>
+          <FieldLabel htmlFor={formId + '-description'}>Description (optional)</FieldLabel>
+          <Textarea id={formId + '-description'} maxLength={2000} rows={2} disabled={busy} value={form.description} onChange={(e) => set({ description: e.target.value })} />
+        </Field>
         {roomList?.failed && (
           <Alert variant="destructive" className="meeting-load-message">
             <AlertDescription>Conversations could not be loaded.</AlertDescription>
@@ -1126,6 +1354,13 @@ export function ScheduleMeetingDialog({
             ))}
           </FieldGroup>
         </FieldSet>
+        <Field>
+          <FieldLabel htmlFor={formId + '-room-kind'}>Meeting type</FieldLabel>
+          <WorkspaceSelect id={formId + '-room-kind'} value={form.callKind} disabled={busy} onValueChange={(value) => set({ callKind: value as MeetingForm['callKind'] })}>
+            <SelectOption value="video">Video meeting</SelectOption>
+            <SelectOption value="audio">Voice meeting</SelectOption>
+          </WorkspaceSelect>
+        </Field>
         <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === 'recurring'} disabled={busy} />
         {form.conversationId && !memberResult && <FieldDescription role="status">Loading conversation members…</FieldDescription>}
         {memberResult?.failed && (
@@ -1152,6 +1387,7 @@ export function ScheduleMeetingDialog({
             </WorkspaceSelect>
           </Field>
         )}
+        <CapacityNote invitees={form.inviteeIds.length} capacity={capacity} />
       </FieldGroup>
     </ConnectModal>
   );

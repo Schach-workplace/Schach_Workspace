@@ -121,10 +121,11 @@ func (s *Server) messageMeetingInvitation(w http.ResponseWriter, r *http.Request
 		}
 		var meeting ConnectMeeting
 		result := tx.Table("connect_meetings m").Select("m.*").
-			Joins("JOIN connect_meeting_invitees mi ON mi.company_id=m.company_id AND mi.meeting_id=m.id AND mi.role=?", "attendee").
+			Joins("JOIN connect_meeting_invitees mi ON mi.company_id=m.company_id AND mi.meeting_id=m.id").
+			Joins("JOIN communication_events e ON e.company_id=m.company_id AND e.conversation_id=m.conversation_id AND e.id=mi.invitation_event_id AND e.kind=? AND e.actor_id=?", eventMeetingInvitation, message.SenderID).
 			Joins("JOIN conversation_members dm ON dm.company_id=m.company_id AND dm.conversation_id=? AND dm.user_id=mi.user_id AND dm.active=?", a.Conversation.ID, true).
-			Where("m.company_id=? AND m.organizer_id=? AND mi.invitation_event_id=? AND (?=m.organizer_id OR ?=mi.user_id)",
-				a.CompanyID, message.SenderID, message.ClientMessageID, a.UserID, a.UserID).
+			Where("m.company_id=? AND mi.invitation_event_id=? AND (?=e.actor_id OR ?=mi.user_id)",
+				a.CompanyID, message.ClientMessageID, a.UserID, a.UserID).
 			Limit(1).Scan(&meeting)
 		if result.Error != nil {
 			return result.Error
@@ -145,7 +146,8 @@ func (s *Server) messageMeetingInvitation(w http.ResponseWriter, r *http.Request
 		}
 		var occurrence ConnectMeetingOccurrence
 		rows := tx.Where("company_id=? AND meeting_id=?", a.CompanyID, meeting.ID)
-		result = rows.Session(&gorm.Session{}).Where("state=? AND end_at>?", meetingScheduled, s.meetingNow()).
+		now := s.meetingNow()
+		result = rows.Session(&gorm.Session{}).Where("state=? AND end_at>? AND NOT EXISTS (SELECT 1 FROM connect_meeting_controls c WHERE c.company_id=connect_meeting_occurrences.company_id AND c.occurrence_id=connect_meeting_occurrences.id AND c.ended_at IS NOT NULL)", meetingScheduled, now).
 			Order("start_at,id").Limit(1).Find(&occurrence)
 		if result.Error != nil {
 			return result.Error
@@ -160,7 +162,32 @@ func (s *Server) messageMeetingInvitation(w http.ResponseWriter, r *http.Request
 			}
 		}
 		out = occurrenceView(occurrence, nil)
+		calls, e := meetingCallHistories(tx, a.CompanyID, []string{occurrence.ID}, map[string]*conversationScope{source.Conversation.ID: source})
+		if e != nil {
+			return e
+		}
+		out.CallIDs = calls[occurrence.ID]
 		out.Title, out.OrganizerID, out.MeetingState = meeting.Title, meeting.OrganizerID, meeting.State
+		out.Kind, out.Recurring, out.MeetingVersion = meeting.Kind, meeting.RRule != "", meeting.Version
+		control, e := readMeetingControl(tx, meeting, occurrence)
+		if e != nil {
+			return e
+		}
+		lobby, e := loadMeetingLobby(tx, meeting, occurrence)
+		if e != nil {
+			return e
+		}
+		out.Capacity = min(s.callCapacity(), lobby.Capacity)
+		var invitee ConnectMeetingInvitee
+		if e := tx.Where("company_id=? AND meeting_id=? AND user_id=?", meeting.CompanyID, meeting.ID, a.UserID).Limit(1).Find(&invitee).Error; e != nil {
+			return e
+		}
+		if invitee.UserID == "" {
+			return missing()
+		}
+		organizer := meeting.OrganizerID == a.UserID && source.can(roomCall)
+		applyOccurrenceLifecycle(&out, occurrence, control.EndedAt, now, meeting, invitee.UserID != "" && source.can(roomCall), organizer)
+		out.CanManage = organizer && meeting.NextSeriesID == "" && meeting.State == meetingScheduled && occurrenceActive(occurrence, control.EndedAt, now)
 		return nil
 	})
 	if e != nil {
@@ -176,6 +203,8 @@ func currentMeetingInvitations(tx *gorm.DB, now time.Time) *gorm.DB {
 	return tx.Table("connect_meeting_invitees mi").
 		Joins("JOIN connect_meetings m ON m.company_id=mi.company_id AND m.id=mi.meeting_id AND m.state=?", meetingScheduled).
 		Joins("JOIN connect_meeting_occurrences o ON o.company_id=m.company_id AND o.meeting_id=m.id AND o.state=? AND o.end_at>?", meetingScheduled, now).
+		Joins("LEFT JOIN connect_meeting_controls c ON c.company_id=o.company_id AND c.occurrence_id=o.id").
+		Where("c.ended_at IS NULL").
 		Where("mi.role=?", "attendee")
 }
 

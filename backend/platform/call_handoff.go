@@ -186,8 +186,31 @@ func assignCallReservation(p *CommunicationCallParticipant, device Communication
 // callMayEnd: who may end the call for everyone. A ringing call: its caller
 // and the room's owners and moderators. A huddle or voice room (T034): only
 // the latter; its first joiner does not own it.
-func callMayEnd(a *conversationScope, call CommunicationCall) bool {
-	return a.canManage() || (call.CreatedBy == a.UserID && !callSession(call))
+func callMayEnd(tx *gorm.DB, a *conversationScope, call CommunicationCall) (bool, error) {
+	bound, meeting, e := meetingCallBinding(tx, a.CompanyID, call.ID)
+	if e != nil {
+		return false, e
+	}
+	if !meeting {
+		return a.canManage() || (call.CreatedBy == a.UserID && !callSession(call)), nil
+	}
+	var m ConnectMeeting
+	if e := tx.First(&m, "company_id=? AND id=?", a.CompanyID, bound.MeetingID).Error; e != nil {
+		return false, e
+	}
+	var o ConnectMeetingOccurrence
+	if e := tx.First(&o, "company_id=? AND meeting_id=? AND id=?", a.CompanyID, m.ID, bound.OccurrenceID).Error; e != nil {
+		return false, e
+	}
+	control, e := readMeetingControl(tx, m, o)
+	if e != nil || control.EndedAt != nil {
+		return false, e
+	}
+	self, e := readParticipant(tx, a.CompanyID, o.ID, a.UserID, false)
+	if e != nil {
+		return false, e
+	}
+	return meetingRoleOf(a, m, control, self) == meetingRoleHost, nil
 }
 
 // callGrantIssue is a freshly minted join grant with what its client needs.
@@ -449,7 +472,11 @@ func (s *Server) renewReservationLocked(r *http.Request, tx *gorm.DB, a *convers
 		map[string]any{"state": p.State, "grant": issued.grant.ID, "cause": cause, "generation": call.ProviderGeneration}); e != nil {
 		return nil, e
 	}
-	answer := callJoinAnswer(r, s.opts.SecureCookies, *call, issued, callMayEnd(a, *call), *p)
+	canEnd, e := callMayEnd(tx, a, *call)
+	if e != nil {
+		return nil, e
+	}
+	answer := callJoinAnswer(r, s.opts.SecureCookies, *call, issued, canEnd, *p)
 	answer["renewed"] = true
 	return answer, nil
 }
@@ -593,7 +620,11 @@ func (s *Server) handoffCall(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		answer = callJoinAnswer(r, s.opts.SecureCookies, call, issued, callMayEnd(a, call), p)
+		canEnd, e := callMayEnd(tx, a, call)
+		if e != nil {
+			return e
+		}
+		answer = callJoinAnswer(r, s.opts.SecureCookies, call, issued, canEnd, p)
 		answer["handedOff"] = true
 		moved = p
 		return nil

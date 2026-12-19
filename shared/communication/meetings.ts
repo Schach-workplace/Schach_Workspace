@@ -42,7 +42,7 @@ export interface MeetingOccurrence {
   timeZone: string;
   startAt: string;
   endAt: string;
-  /** Time the host ended this occurrence for everyone, when available in Calendar. */
+  /** Time the host ended this occurrence for everyone. */
   endedAt?: string;
   resolution: WallResolution;
   state: "scheduled" | "cancelled";
@@ -51,6 +51,12 @@ export interface MeetingOccurrence {
   sequence: number;
   response?: MeetingResponse;
   callId?: string;
+  callIds?: string[];
+  callKind?: CallKind;
+  status?: "scheduled" | "ongoing" | "ended" | "cancelled";
+  canJoin?: boolean;
+  canRsvp?: boolean;
+  capacity?: number;
   viewerLocalStart?: string;
   viewerLocalEnd?: string;
   title?: string;
@@ -93,6 +99,8 @@ export interface Meeting {
   canManage: boolean;
   canJoin: boolean;
   callId?: string;
+  callKind?: CallKind;
+  capacity?: number;
   /** A "this and following" edit split the series: the one it continues. */
   previousSeriesId?: string;
   /** This series ended at an edit and continues as this series. */
@@ -103,6 +111,8 @@ export interface MeetingCalendar {
   occurrences: MeetingOccurrence[];
   timeZone: string;
   complete: boolean;
+  nextCursor?: string;
+  capacity?: number;
 }
 
 // --- Time -----------------------------------------------------------------
@@ -250,19 +260,69 @@ function shiftCivilDate(date: string, by: number): string {
   return new Date(at + by * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** Join is offered from 15 minutes before the start until the end. */
-export function canJoinNow(o: Pick<MeetingOccurrence, "startAt" | "endAt" | "state">, now = Date.now()): boolean {
+type OccurrenceTiming = Pick<MeetingOccurrence, "startAt" | "endAt" | "state" | "endedAt" | "meetingState" | "canRsvp">;
+
+/** A recorded end or elapsed date remains history if its series is later cancelled. */
+export function occurrenceStatus(o: OccurrenceTiming, now = Date.now()): "scheduled" | "ended" | "cancelled" {
+  if (o.state === "cancelled") return "cancelled";
+  if (o.endedAt || Date.parse(o.endAt) <= now) return "ended";
+  return o.meetingState === "cancelled" ? "cancelled" : "scheduled";
+}
+
+export function canRespondToOccurrence(o: OccurrenceTiming, now = Date.now()): boolean {
+  return o.canRsvp !== false && occurrenceStatus(o, now) === "scheduled" && Number.isFinite(Date.parse(o.endAt));
+}
+
+/** Join is offered from 15 minutes before the start until the effective end. */
+export function canJoinNow(o: OccurrenceTiming, now = Date.now()): boolean {
   const start = Date.parse(o.startAt);
   const end = Date.parse(o.endAt);
-  return o.state === "scheduled" && Number.isFinite(start) && now >= start - MEETING_JOIN_LEAD_MS && now < end;
+  return canRespondToOccurrence(o, now) && Number.isFinite(start) && now >= start - MEETING_JOIN_LEAD_MS && now < end;
+}
+
+/** Next timestamp at which join eligibility changes, for open reminder views. */
+export function nextMeetingBoundary(o: OccurrenceTiming, now = Date.now()): number | null {
+  if (occurrenceStatus(o, now) !== "scheduled") return null;
+  const lead = Date.parse(o.startAt) - MEETING_JOIN_LEAD_MS;
+  const end = Date.parse(o.endAt);
+  return [lead, end].filter((at) => Number.isFinite(at) && at > now).sort((a, b) => a - b)[0] ?? null;
+}
+
+/** Match the server's civil-date recurrence expansion (including skipped month dates). */
+export function meetingRecurrencePreview(form: MeetingForm): string {
+  if (form.kind !== "recurring" || meetingFormProblem(form)) return "";
+  const start = Date.parse(form.date + "T00:00:00Z");
+  if (!Number.isFinite(start)) return "";
+  const first = new Date(start), firstWeekday = (first.getUTCDay() + 6) % 7;
+  const weekdays = form.byDay.length ? form.byDay : [MEETING_WEEKDAYS[firstWeekday]];
+  const until = form.end === "until" ? Date.parse(form.until + "T00:00:00Z") : Infinity;
+  let count = 0;
+  let last = "";
+  for (let day = 0; day <= 731; day++) {
+    const instant = start + day * DAY_MS;
+    if (instant > until) break;
+    const date = new Date(instant);
+    const months = (date.getUTCFullYear() - first.getUTCFullYear()) * 12 + date.getUTCMonth() - first.getUTCMonth();
+    const matches = form.frequency === "daily" ? day % form.interval === 0
+      : form.frequency === "weekly" ? Math.floor((day + firstWeekday) / 7) % form.interval === 0 &&
+        weekdays.includes(MEETING_WEEKDAYS[(date.getUTCDay() + 6) % 7])
+      : months % form.interval === 0 && date.getUTCDate() === first.getUTCDate();
+    if (!matches) continue;
+    last = date.toISOString().slice(0, 10);
+    count++;
+    if (count > MAX_MEETING_OCCURRENCES) return "A series can have at most 200 meetings.";
+    if (form.end === "count" && count === form.count) break;
+  }
+  if (form.end === "count" && count !== form.count) return "These meetings do not fit within the two-year limit.";
+  return last ? `${count} meeting${count === 1 ? "" : "s"} · Last date ${last}` : "";
 }
 
 // --- Requests --------------------------------------------------------------
 
 const enc = encodeURIComponent;
 export const meetingPaths = {
-  list: (company: string, from: string, to: string, zone: string) =>
-    `/companies/${enc(company)}/meetings?${new URLSearchParams({ from, to, timeZone: zone })}`,
+  list: (company: string, from: string, to: string, zone: string, cursor?: string) =>
+    `/companies/${enc(company)}/meetings?${new URLSearchParams({ from, to, timeZone: zone, ...(cursor ? { cursor } : {}) })}`,
   create: (company: string) => `/companies/${enc(company)}/meetings`,
   one: (company: string, meeting: string) => `/companies/${enc(company)}/meetings/${enc(meeting)}`,
   occurrence: (company: string, meeting: string, occurrence: string) =>
@@ -272,6 +332,8 @@ export const meetingPaths = {
   start: (company: string, meeting: string) => `/companies/${enc(company)}/meetings/${enc(meeting)}/start`,
   ics: (company: string, meeting: string) => `/companies/${enc(company)}/meetings/${enc(meeting)}/ics`,
   invite: (company: string, meeting: string) => `/companies/${enc(company)}/meetings/${enc(meeting)}/invite`,
+  invitation: (company: string, conversation: string, message: string) =>
+    `/companies/${enc(company)}/conversations/${enc(conversation)}/messages/${enc(message)}/meeting-invitation`,
 };
 
 export interface MeetingForm {
@@ -332,7 +394,12 @@ export function meetingFormProblem(form: MeetingForm): string {
     if (form.interval < 1 || form.interval > 30) return "Choose a repeat interval from 1 to 30.";
     if (form.end === "count" && (form.count < 1 || form.count > MAX_MEETING_OCCURRENCES))
       return `A series can have at most ${MAX_MEETING_OCCURRENCES} meetings.`;
-    if (form.end === "until" && !(form.until >= form.date)) return "Choose a last date on or after the first meeting.";
+    if (form.end === "until") {
+      const last = parseWallTime(`${form.until}T00:00`);
+      const first = parseWallTime(`${form.date}T00:00`);
+      if (last === null || first === null || last < first) return "Choose a last date on or after the first meeting.";
+      if (last - first > 731 * DAY_MS) return "Choose a last date within two years.";
+    }
     if (form.frequency === "weekly" && form.byDay.length > 0) {
       const day = MEETING_WEEKDAYS[(new Date(`${form.date}T12:00:00Z`).getUTCDay() + 6) % 7];
       if (!form.byDay.includes(day)) return "The first date must fall on one of the chosen weekdays.";
@@ -351,9 +418,9 @@ export function meetingRequest(form: MeetingForm): Record<string, unknown> {
     timeZone: form.timeZone,
     durationMinutes: form.durationMinutes,
     inviteeIds: [...form.inviteeIds],
+    ...(form.kind === "instant" || form.callKind === "audio" ? { callKind: form.callKind } : {}),
   };
   if (form.kind === "instant") {
-    body.callKind = form.callKind;
     return body;
   }
   body.localStart = `${form.date}T${form.time}`;
@@ -372,8 +439,8 @@ export function meetingRequest(form: MeetingForm): Record<string, unknown> {
 // --- Editing ---------------------------------------------------------------
 
 /** An occurrence that started (or has a call) is history and never changes. */
-export function occurrenceIsHistory(o: Pick<MeetingOccurrence, "startAt" | "callId">, now: number): boolean {
-  return Date.parse(o.startAt) <= now || !!o.callId;
+export function occurrenceIsHistory(o: Pick<MeetingOccurrence, "startAt" | "callId" | "endedAt">, now: number): boolean {
+  return Date.parse(o.startAt) <= now || !!o.callId || !!o.endedAt;
 }
 
 /** The next occurrence that has not started (null when none). */
@@ -415,7 +482,7 @@ export function meetingEditForm(m: Meeting, now: number): MeetingForm {
     end: r?.until ? "until" : "count",
     count: r?.count ?? 10,
     until: r?.until ?? "",
-    callKind: "video",
+    callKind: m.callKind ?? "video",
   };
 }
 
@@ -432,11 +499,35 @@ export function meetingEditRequest(m: Pick<Meeting, "version">, initial: Meeting
   if (form.kind !== "instant" && (form.date !== initial.date || form.time !== initial.time)) body.localStart = `${form.date}T${form.time}`;
   if (form.durationMinutes !== initial.durationMinutes) body.durationMinutes = form.durationMinutes;
   if (form.reminderMinutes !== initial.reminderMinutes) body.reminderMinutes = form.reminderMinutes;
+  if (JSON.stringify([...form.inviteeIds].sort()) !== JSON.stringify([...initial.inviteeIds].sort())) body.inviteeIds = [...form.inviteeIds];
   if (form.kind === "recurring") {
     const rule = (f: MeetingForm) => JSON.stringify(meetingRequest(f).recurrence ?? null);
     if (rule(form) !== rule(initial)) body.recurrence = meetingRequest(form).recurrence;
   }
   return body;
+}
+
+/** Use the known dates for an unchanged series and account for dates retained by a split. */
+export function editRecurrencePreview(meeting: Meeting, initial: MeetingForm, form: MeetingForm, now: number): string {
+  const history = meeting.occurrences.filter((o) => occurrenceIsHistory(o, now));
+  if (form.kind !== "recurring" || !history.length) return meetingRecurrencePreview(form);
+  const patch = meetingEditRequest(meeting, initial, form);
+  if (!patch.localStart && !patch.timeZone && !patch.recurrence && !patch.durationMinutes) {
+    const dates = meeting.occurrences.map((o) => o.recurrenceLocal.slice(0, 10)).filter(Boolean).sort();
+    return dates.length ? `${dates.length} dates · Last date ${dates.at(-1)}` : "";
+  }
+  const cutoff = Math.max(now, ...history.map((o) => Math.max(Date.parse(o.startAt), resolveWallTime(o.recurrenceLocal, meeting.timeZone)?.ms ?? -Infinity)));
+  const held = new Set(history.map((o) => o.id));
+  const kept = meeting.occurrences.filter((o) => !held.has(o.id) && (resolveWallTime(o.recurrenceLocal, meeting.timeZone)?.ms ?? Infinity) <= cutoff);
+  const remaining = form.count - history.length - kept.length;
+  if (form.end === "count" && remaining < 1) return `This series already has ${history.length + kept.length} retained dates. Choose a greater number of meetings.`;
+  const patternChanged = initial.frequency !== form.frequency || initial.interval !== form.interval ||
+    [...initial.byDay].sort().join() !== [...form.byDay].sort().join();
+  if (!patch.localStart && (patternChanged || patch.timeZone)) {
+    return "The next date follows the revised repeat rule and the original series start. Choose a new first date to preview the changed series.";
+  }
+  const next = !patch.localStart ? meeting.occurrences.map((o) => o.recurrenceLocal).filter((slot) => (resolveWallTime(slot, meeting.timeZone)?.ms ?? -Infinity) > cutoff).sort()[0] : undefined;
+  return meetingRecurrencePreview({ ...form, count: remaining, ...(next ? { date: next.slice(0, 10), time: next.slice(11, 16) } : {}) });
 }
 
 /** The PATCH body that moves one occurrence (wall time in its own zone). */
@@ -485,6 +576,12 @@ export function parseOccurrence(raw: unknown): MeetingOccurrence | null {
   if (RESPONSES.includes(v.response as string)) o.response = v.response as MeetingResponse;
   if (str(v.endedAt, 40) && Number.isFinite(Date.parse(v.endedAt))) o.endedAt = v.endedAt;
   if (str(v.callId, 80)) o.callId = v.callId;
+  if (Array.isArray(v.callIds)) o.callIds = v.callIds.filter((id): id is string => str(id, 80));
+  if (v.callKind === "video" || v.callKind === "audio") o.callKind = v.callKind;
+  if (v.status === "scheduled" || v.status === "ongoing" || v.status === "ended" || v.status === "cancelled") o.status = v.status;
+  if (typeof v.canJoin === "boolean") o.canJoin = v.canJoin;
+  if (typeof v.canRsvp === "boolean") o.canRsvp = v.canRsvp;
+  if (int(v.capacity) > 0) o.capacity = int(v.capacity);
   if (str(v.viewerLocalStart, 16)) o.viewerLocalStart = v.viewerLocalStart;
   if (str(v.viewerLocalEnd, 16)) o.viewerLocalEnd = v.viewerLocalEnd;
   if (str(v.title)) o.title = v.title;
@@ -495,7 +592,8 @@ export function parseOccurrence(raw: unknown): MeetingOccurrence | null {
   if (v.meetingState === "scheduled" || v.meetingState === "cancelled") o.meetingState = v.meetingState;
   if (v.canManage === true) o.canManage = true;
   // A server without the field: canManage implies managing one occurrence.
-  if (typeof v.canManageOccurrence === "boolean" ? v.canManageOccurrence : v.canManage === true) o.canManageOccurrence = true;
+  if (typeof v.canManageOccurrence === "boolean") o.canManageOccurrence = v.canManageOccurrence;
+  else if (v.canManage === true) o.canManageOccurrence = true;
   return o;
 }
 
@@ -504,7 +602,44 @@ export function parseCalendar(raw: unknown): MeetingCalendar {
   const occurrences = (Array.isArray(v.occurrences) ? v.occurrences : [])
     .map(parseOccurrence)
     .filter((o): o is MeetingOccurrence => o !== null);
-  return { occurrences, timeZone: str(v.timeZone, 64) ? v.timeZone : "UTC", complete: v.complete === true };
+  return { occurrences, timeZone: str(v.timeZone, 64) ? v.timeZone : "UTC", complete: v.complete === true,
+    ...(str(v.nextCursor, 2048) ? { nextCursor: v.nextCursor } : {}),
+    ...(int(v.capacity) > 0 ? { capacity: int(v.capacity) } : {}) };
+}
+
+/** Read all pages of a date range, including older servers with a bounded-list response. */
+export async function loadMeetingCalendar(company: string, from: string, to: string, zone: string, read: (path: string) => Promise<unknown>): Promise<MeetingCalendar> {
+  const rows = new Map<string, MeetingOccurrence>();
+  let capacity: number | undefined;
+  let complete = true;
+  async function range(first: string, last: string): Promise<void> {
+    let cursor: string | undefined;
+    const seen = new Set<string>();
+    do {
+      let page: MeetingCalendar;
+      try {
+        page = parseCalendar(await read(meetingPaths.list(company, first, last, zone, cursor)));
+      } catch (error) {
+        if (cursor || first >= last || (error as { code?: string })?.code !== "range_too_large") throw error;
+        const days = Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS);
+        const middle = shiftCivilDate(first, Math.floor(days / 2));
+        await range(first, middle);
+        await range(shiftCivilDate(middle, 1), last);
+        return;
+      }
+      capacity = page.capacity ?? capacity;
+      for (const row of page.occurrences) rows.set(row.id, row);
+      if (!page.nextCursor) {
+        complete = complete && page.complete;
+        return;
+      }
+      if (seen.has(page.nextCursor)) throw new Error("The calendar could not finish loading. Retry.");
+      seen.add(page.nextCursor);
+      cursor = page.nextCursor;
+    } while (cursor);
+  }
+  await range(from, to);
+  return { occurrences: [...rows.values()].sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt) || a.id.localeCompare(b.id)), timeZone: zone, complete, capacity };
 }
 
 export function parseMeeting(raw: unknown): Meeting | null {
@@ -554,6 +689,8 @@ export function parseMeeting(raw: unknown): Meeting | null {
   };
   if (RESPONSES.includes(v.myResponse as string)) m.myResponse = v.myResponse as MeetingResponse;
   if (str(v.callId, 80)) m.callId = v.callId;
+  if (v.callKind === "video" || v.callKind === "audio") m.callKind = v.callKind;
+  if (int(v.capacity) > 0) m.capacity = int(v.capacity);
   if (str(v.previousSeriesId, 80)) m.previousSeriesId = v.previousSeriesId;
   if (str(v.nextSeriesId, 80)) m.nextSeriesId = v.nextSeriesId;
   return m;
@@ -589,6 +726,8 @@ export function meetingErrorText(code: string | undefined, fallback: string): st
   switch (code) {
     case "version_conflict":
       return "This meeting changed since you opened it. Reload it and try again.";
+    case "meeting_ended":
+      return "This meeting has ended.";
     case "meeting_cancelled":
       return "This meeting was cancelled.";
     case "meeting_started":

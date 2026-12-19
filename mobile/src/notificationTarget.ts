@@ -16,7 +16,7 @@ interface Session {
  * that occurrence with Join.
  */
 export type NotificationDestination =
-  | { companyId: string; conversationId: string; messageId?: string; meetingId?: string; occurrenceId?: string }
+  | { companyId: string; conversationId: string; messageId?: string; meetingId?: string; occurrenceId?: string; panel?: "lobby" }
   | { companyId: string; taskId: string }
   | { companyId: string; expenseId: string }
   | { companyId: string; route: AttentionRoute }
@@ -110,7 +110,7 @@ export class AuthorizedNotificationTarget {
           conversationId: target.conversationId,
           ...(messageId ? { messageId } : {}),
           ...(target.meetingId && target.occurrenceId
-            ? { meetingId: target.meetingId, occurrenceId: target.occurrenceId }
+            ? { meetingId: target.meetingId, occurrenceId: target.occurrenceId, ...(target.kind === "meeting_lobby" ? { panel: "lobby" as const } : {}) }
             : {}),
         });
       } else if (valid(hint.conversationId)) {

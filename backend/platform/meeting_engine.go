@@ -60,6 +60,10 @@ func scheduleOccurrences(tx *gorm.DB, m *ConnectMeeting, now time.Time) error {
 	if e := tx.Where("company_id=? AND meeting_id=?", m.CompanyID, m.ID).Find(&existing).Error; e != nil {
 		return e
 	}
+	ended, e := endedMeetingOccurrences(tx, *m)
+	if e != nil {
+		return e
+	}
 	byLocal := map[string]*ConnectMeetingOccurrence{}
 	for i := range existing {
 		byLocal[existing[i].RecurrenceLocal] = &existing[i]
@@ -83,7 +87,7 @@ func scheduleOccurrences(tx *gorm.DB, m *ConnectMeeting, now time.Time) error {
 			}
 			continue
 		}
-		if occurrenceIsHistory(*o, now) {
+		if occurrenceIsHistory(*o, now) || ended[o.ID] != nil {
 			continue
 		}
 		if !o.Overridden && p.start.Before(now.Add(-time.Minute)) {
@@ -115,7 +119,7 @@ func scheduleOccurrences(tx *gorm.DB, m *ConnectMeeting, now time.Time) error {
 		}
 	}
 	for _, o := range existing {
-		if kept[o.RecurrenceLocal] || o.State == meetingRemoved || occurrenceIsHistory(o, now) {
+		if kept[o.RecurrenceLocal] || o.State == meetingRemoved || occurrenceIsHistory(o, now) || ended[o.ID] != nil {
 			continue
 		}
 		if e := tx.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(map[string]any{"state": meetingRemoved, "version": o.Version + 1, "sequence": m.Sequence,
@@ -143,9 +147,13 @@ func seriesHistory(tx *gorm.DB, m ConnectMeeting, now time.Time) ([]ConnectMeeti
 	if e := tx.Where("company_id=? AND meeting_id=? AND state<>?", m.CompanyID, m.ID, meetingRemoved).Order("recurrence_local, id").Find(&rows).Error; e != nil {
 		return nil, e
 	}
+	ended, e := endedMeetingOccurrences(tx, m)
+	if e != nil {
+		return nil, e
+	}
 	out := []ConnectMeetingOccurrence{}
 	for _, o := range rows {
-		if occurrenceIsHistory(o, now) {
+		if occurrenceIsHistory(o, now) || ended[o.ID] != nil {
 			out = append(out, o)
 		}
 	}
@@ -296,7 +304,7 @@ func (s *Server) splitSeries(tx *gorm.DB, a *conversationScope, current ConnectM
 	endedRaw, _ := json.Marshal(ended)
 	stamp := now.Format(time.RFC3339Nano)
 	next = ConnectMeeting{ID: newID("mtg"), CompanyID: current.CompanyID, ConversationID: current.ConversationID, OrganizerID: current.OrganizerID, PreviousSeriesID: current.ID,
-		Title: edit.next.Title, Description: edit.next.Description, Kind: "recurring", TimeZone: edit.next.TimeZone, LocalStart: anchor.String(), DurationMinutes: edit.next.DurationMinutes,
+		Title: edit.next.Title, Description: edit.next.Description, Kind: "recurring", CallKind: current.CallKind, TimeZone: edit.next.TimeZone, LocalStart: anchor.String(), DurationMinutes: edit.next.DurationMinutes,
 		ReminderMinutes: edit.next.ReminderMinutes, State: meetingScheduled, Version: 1, Sequence: 0, CreatedAt: stamp, UpdatedAt: stamp}
 	next.RetryKey, next.RequestHash = "series:"+next.ID, "series"
 	raw, _ := json.Marshal(rec)

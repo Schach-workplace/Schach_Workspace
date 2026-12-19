@@ -5,6 +5,7 @@ import { randomUUID } from "expo-crypto";
 import { startChatCall, supportsNativeCalls } from "./CallRuntime";
 import { useRecordingConsentPrompt } from "./RecordingConsent";
 import ChatCallHistory, { chatEntries, isChatCall, type ChatCall, type ChatEntry } from "./ChatCallHistory";
+import NativeMeetingInvitationCard from "./NativeMeetingInvitationCard";
 import { conversationParticipantNames } from "../../shared/communication/identity";
 import {
   attachmentUnavailable,
@@ -1384,7 +1385,7 @@ function ConversationContent() {
                           </Pressable>
                         )}
                       </Box>
-                      {(body || m.replyToId) && <Pressable
+                      {!m.removed && m.format === "meeting-invitation" ? <NativeMeetingInvitationCard company={w.company} conversation={w.selected} message={m.id} foreground={w.foreground} /> : (body || m.replyToId) && <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={
                           m.removed

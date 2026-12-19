@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // roomCallBusyError: the room's running call belongs to another meeting
@@ -335,6 +336,13 @@ func bindMeetingLobbyCall(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurre
 	if callSession(call) {
 		return conflict()
 	}
+	// Record the durable session identity inside the same transaction as
+	// the lobby binding. Repeated starts and return to the same call never
+	// create a duplicate or change the original association.
+	boundAt := time.Now().UTC()
+	if e := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&ConnectMeetingOccurrenceCall{OccurrenceID: o.ID, CallID: callID, CompanyID: o.CompanyID, ConversationID: o.ConversationID, BoundAt: boundAt}).Error; e != nil {
+		return e
+	}
 	if bound, ok, e := meetingCallBinding(tx, o.CompanyID, callID); e != nil {
 		return e
 	} else if ok && bound.OccurrenceID == o.ID {
@@ -351,12 +359,11 @@ func bindMeetingLobbyCall(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurre
 	}
 	// T039: "away" (meetingHostAway) counts from the bind, never from the
 	// creation of an older call the meeting adopted.
-	bound := time.Now().UTC()
-	l.CallID, l.BoundAt = callID, &bound
+	l.CallID, l.BoundAt = callID, &boundAt
 	if e := saveMeetingLobby(tx, &l, now); e != nil {
 		return e
 	}
-	return seedMeetingParticipants(tx, m, o, call, bound)
+	return seedMeetingParticipants(tx, m, o, call, boundAt)
 }
 
 // meetingCallAdmission is the ONLY place where the member call path asks the

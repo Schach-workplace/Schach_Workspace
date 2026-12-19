@@ -78,6 +78,7 @@ export interface NotificationTarget {
   threadRootId?: string;
   meetingId?: string;
   occurrenceId?: string;
+  kind?: string;
 }
 
 const enc = encodeURIComponent;
@@ -199,5 +200,6 @@ export function parseTarget(raw: unknown): NotificationTarget | null {
   if (text(v.threadRootId)) out.threadRootId = v.threadRootId;
   if (text(v.meetingId, 80)) out.meetingId = v.meetingId;
   if (text(v.occurrenceId, 80)) out.occurrenceId = v.occurrenceId;
+  if (v.kind === "meeting_lobby") out.kind = v.kind;
   return out;
 }

@@ -48,8 +48,9 @@ export default function MeetingLobbySheet({
   const load = useCallback(async () => {
     try {
       const next = parseMeetingLobby(await client.request<unknown>(lobbyPaths.view(company, meetingId, occurrenceId)));
-      if (next) setLobby(next);
+      setLobby(next);
     } catch (e) {
+      setLobby(null);
       setNotice(errorText(e, "The lobby could not be loaded. Retry."));
     }
   }, [company, meetingId, occurrenceId]);

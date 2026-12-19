@@ -827,7 +827,7 @@ func TestBreakoutCloseIsDurable(t *testing.T) {
 		name, reason string
 		end          func(f *breakoutFixture)
 	}{
-		{"call_end", "call_ended", func(f *breakoutFixture) {
+		{"call_end", "meeting_ended", func(f *breakoutFixture) {
 			var call CommunicationCall
 			f.s.db.First(&call, "id=?", f.call)
 			financeOK(f.t, f.s, "POST", f.root+"/calls/"+f.call+"/end", map[string]any{"expectedVersion": call.Version}, f.ownerC)

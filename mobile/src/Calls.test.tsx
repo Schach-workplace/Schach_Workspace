@@ -14,6 +14,7 @@ import { CallOutlet } from "./calls/stage/callOutlet";
 import { FeedbackContext } from "./feedback";
 const env = vi.hoisted(() => ({
   w: {} as any,
+  confirmMeeting: vi.fn(async () => false),
   // T029: the props LiveKitRoom was last rendered with.
   roomProps: {} as any,
   // The fake room reports connected on every render unless a test holds it back.
@@ -109,6 +110,7 @@ vi.mock("./realtime", () => ({
   }),
 }));
 vi.mock("./Workspace", () => ({ useWorkspace: () => env.w }));
+vi.mock("./confirmAction", () => ({ confirmAction: env.confirmMeeting }));
 // T033: the realtime call_moved frames, driven by the test.
 const moved = vi.hoisted(() => {
   const listeners = new Set<(m: { callId: string; deviceId: string; deviceEpoch: number }) => void>();
@@ -626,6 +628,30 @@ it("joins a meeting call again with a fresh token when its token is refused (T03
   await act(async () => env.roomProps.onDisconnected(undefined));
   expect(env.w.setCall).toHaveBeenCalledWith(null);
   expect(tokens()).toEqual([]);
+});
+
+it("uses current meeting host rights and confirms the occurrence end, even for a transferred host", async () => {
+  workspace({ call: { token: "t", url: "wss://rtc", canEnd: true, call: { id: "meet-call", kind: "audio", version: 1 }, meeting: { meetingId: "m", occurrenceId: "o", publishSources: ["microphone"] } } });
+  let host = false;
+  env.respond = (path, method) => path.endsWith("/moderation") ? {
+    meetingId: "m", occurrenceId: "o", ended: method === "POST", me: { role: host ? "host" : "participant", canEndForAll: host },
+  } : {};
+  await render(createElement(ActiveCall));
+  expect(container.querySelector('[aria-label="End meeting for all"], [aria-label="End call for everyone"]')).toBeNull();
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  host = true;
+  env.w.call.canEnd = false;
+  await render(createElement(ActiveCall));
+  expect(button("End meeting for all")).toBeTruthy();
+  env.confirmMeeting.mockResolvedValueOnce(false);
+  await press("End meeting for all");
+  expect(env.requests.some((request) => request.method === "POST" && request.path.endsWith("/moderation"))).toBe(false);
+  env.confirmMeeting.mockResolvedValueOnce(true);
+  await press("End meeting for all");
+  expect(env.requests).toContainEqual({ path: "/companies/c/meetings/m/occurrences/o/moderation", method: "POST", body: { action: "end_for_all" } });
+  expect(env.requests.some((request) => request.path === "/companies/c/calls/meet-call/end")).toBe(false);
+  expect(env.w.setCall).toHaveBeenCalledWith(null);
 });
 
 it("fills the video stage with the remote feed and layers the local preview above it", async () => {

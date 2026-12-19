@@ -790,9 +790,25 @@ func loadMeetingLobbyView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o
 	if e := tx.Where("company_id=? AND occurrence_id=?", m.CompanyID, o.ID).Order("created_at, id").Limit(200).Find(&entries).Error; e != nil {
 		return v, e
 	}
+	names := map[string]string{}
+	if host && len(entries) > 0 {
+		ids := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			ids = append(ids, entry.UserID)
+		}
+		var people []struct{ ID, Name string }
+		if e := tx.Model(&User{}).Select("id, name").Where("id IN ?", ids).Find(&people).Error; e != nil {
+			return v, e
+		}
+		for _, person := range people {
+			names[person.ID] = person.Name
+		}
+	}
 	v.You.State = "none"
 	for _, entry := range entries {
-		v.Entries = append(v.Entries, viewMemberEntry(entry))
+		view := viewMemberEntry(entry)
+		view.DisplayName = names[entry.UserID]
+		v.Entries = append(v.Entries, view)
 		if entry.UserID == a.UserID {
 			v.You.State, v.You.EntryID, v.You.Version = entry.State, entry.ID, entry.Version
 			if entry.DecidedAt != nil && (entry.State == lobbyRejected || entry.State == lobbyRemoved) {
@@ -804,6 +820,14 @@ func loadMeetingLobbyView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o
 	}
 	if host {
 		v.You = lobbyYouView{State: "host", CanRequest: true}
+	}
+	control, e := readMeetingControl(tx, m, o)
+	if e != nil {
+		return v, e
+	}
+	if m.State != meetingScheduled || !occurrenceActive(o, control.EndedAt, now) {
+		v.Lobby.CanManage, v.You.CanRequest = false, false
+		v.PollAfterMs = 0
 	}
 	guests, e := meetingGuestViews(tx, a, m, o.ID, now)
 	if e != nil {

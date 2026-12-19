@@ -44,6 +44,15 @@ it("places a reconciled call once in the timeline", () => {
   expect(entries.map((entry) => (entry as { id: string }).id)).toEqual(["m1", "call", "m2"]);
 });
 
+it("labels a meeting call as meeting history and never offers ordinary redial", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => root!.render(createElement(ChatCallHistory, { call: { ...base, meeting: true, kind: "video", state: "ended" }, user: "alice", onCall: () => {} })));
+  expect(host.textContent).toContain("Meeting · Ended");
+  expect(host.querySelector("[role=button]")).toBeNull();
+});
+
 // T034: a huddle or voice room session rang nobody: it is never "Missed" or
 // "No answer", and its row never re-dials a ringing call.
 it.each([

@@ -652,7 +652,7 @@ export default function Calls({
         <CallRecordings conversation={conversation} api={recordings} revision={revision} />
       )}
       {transcripts && (
-        <CallTranscripts conversation={conversation} api={transcripts} revision={revision} />
+        <CallTranscripts conversation={conversation} api={transcripts} revision={revision} company={companyId} people={people} />
       )}
     </section>
   );

@@ -298,7 +298,7 @@ export function meetingLivePollDelay(
 export function meetingLiveAccessEnded(e: unknown): boolean {
   const status = e && typeof e === "object" && "status" in e ? Number((e as { status: unknown }).status) : 0;
   const code = e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "";
-  return status === 401 || status === 404 || code === "not_found" || code === "guest_session_ended" || code === "guest_unauthenticated";
+  return status === 401 || status === 403 || status === 404 || status === 410 || code === "not_found" || code === "guest_session_ended" || code === "guest_unauthenticated";
 }
 
 /** Reactions still on screen at now (newest last), deduplicated by seq. */

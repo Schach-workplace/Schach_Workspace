@@ -95,7 +95,7 @@ it('joins audio only when the camera is unavailable, and is blocked without a mi
   await waitFor(() => expect((join as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(join);
   await waitFor(() => expect(onJoined).toHaveBeenCalled());
-  expect(request.mock.calls.find(([p]) => String(p).endsWith('/start'))?.[1]).toMatchObject({ body: { callKind: 'audio' } });
+  expect(request.mock.calls.find(([p]) => String(p).endsWith('/start'))?.[1]).toMatchObject({ body: { callKind: 'video' } });
   cleanup();
   request.mockReset();
   request.mockImplementation(async () => view('none'));

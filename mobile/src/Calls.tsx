@@ -16,6 +16,9 @@ import { nativePrejoin } from "./callPrejoin";
 import { NativeCallMediaMonitor, useNativeCallRoomSetup } from "./CallMedia";
 import { createRejoinBudget, disconnectMayRejoin, parseCallMeeting, tokenMayPublish } from "../../shared/communication/callPermissions";
 import { CallModerationBar } from "./CallModerationBar";
+import MeetingCallTools from "./MeetingCallTools";
+import { useMeetingModeration } from "./useMeetingModeration";
+import { confirmAction } from "./confirmAction";
 import { NativeCallStage } from "./calls/devices/NativeCallStage";
 import { NativeShareControl } from "./calls/devices/NativeShareControl";
 import { NativeAudioRoutes } from "./calls/devices/NativeAudioRoutes";
@@ -291,10 +294,10 @@ export async function connectNativeCall(
     return { ...connection, deviceId, prejoin: { audioOnly: prejoin.audioOnly, warning: prejoin.warning } };
   } catch (e) {
     stopNativeCall();
-    // T033: /handoff already moved the call here and ended the other device.
+    // A token or handoff may have reserved a seat before audio setup failed.
     // Release this reservation instead of holding the call for nobody.
     const reservationId = moved?.participant?.reservationId;
-    if (via === "handoff" && reservationId)
+    if (reservationId)
       void client
         .request(`/companies/${company}/calls/${id}/participant`, "POST", { deviceId, reservationId, seq: 1, event: "left", reason: "error" })
         .catch(() => {});
@@ -321,7 +324,7 @@ function message(e: unknown) {
 
 type CameraFacing = "user" | "environment";
 
-function CallControls({ listening = false, video, callId, kind, publish, scope, onNotice, onUserChanged, pushToTalk = false, onPushToTalk, connected, canEnd, ending, facing, onFacingChange, leave, end }: {
+function CallControls({ listening = false, video, callId, kind, publish, scope, onNotice, onUserChanged, pushToTalk = false, onPushToTalk, connected, canEnd, ending, facing, onFacingChange, leave, end, meeting }: {
   /** T043: a stage listener publishes nothing and gets no capture controls. */
   listening?: boolean;
   video: boolean;
@@ -340,6 +343,7 @@ function CallControls({ listening = false, video, callId, kind, publish, scope, 
   onPushToTalk?: (enabled: boolean) => void;
   connected: boolean;
   canEnd: boolean;
+  meeting?: boolean;
   ending: boolean;
   facing: CameraFacing;
   onFacingChange: (facing: CameraFacing) => void;
@@ -496,7 +500,7 @@ function CallControls({ listening = false, video, callId, kind, publish, scope, 
         />
         {canEnd && (
           <CallIconButton
-            label={ending ? "Ending call…" : "End call for everyone"}
+            label={ending ? "Ending…" : meeting ? "End meeting for all" : "End call for everyone"}
             icon={endIcon}
             tone="danger"
             disabled={ending}
@@ -814,6 +818,16 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
   }, [company, current]);
   const renewed = grant && grant.reservation === (current?.participant?.reservationId ?? "") ? grant : null;
   const renewedMedia = useNativeCallRoomSetup(current?.call.kind ?? "audio", renewed?.rtc ?? current?.rtc);
+  const meeting = parseCallMeeting(renewed?.meeting ?? current?.meeting);
+  const moderation = useMeetingModeration(meeting ? company : "", meeting?.meetingId ?? "", meeting?.occurrenceId ?? "");
+  const occurrenceId = meeting?.occurrenceId;
+  const setWorkspaceCall = w.setCall;
+  useEffect(() => {
+    if (!occurrenceId || !moderation.state?.ended || closing.current) return;
+    closing.current = true;
+    reporter?.stop();
+    setWorkspaceCall(null);
+  }, [occurrenceId, moderation.state?.ended, reporter, setWorkspaceCall]);
   // T041.01: full screen or mini-player, and the stage view, for this call.
   const callWindow = useCallWindow(activeID);
   // T043: what the stage panel says this person may publish now.
@@ -826,7 +840,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
   const session = isSessionCall(connection.call);
   // T034: only managers end a session for everyone (the server says so in
   // canEnd); its first joiner does not own it.
-  const canEnd = connection.canEnd ?? (!session && !!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
+  const canEnd = meeting ? !!moderation.state?.me.canEndForAll : (connection.canEnd ?? (!session && !!connection.call.createdBy && connection.call.createdBy === w.session?.user.id));
   const onStage = !!connection.call.stage;
   const stageSources = stageRights.call === connection.call.id ? stageRights.sources : [];
   const listening = onStage && !stageSources.includes("microphone");
@@ -841,7 +855,6 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
   // T039: one moderated list (the server narrows both the same way): what the
   // grant may publish now, and the meeting the call belongs to.
   const sources = grantPublishSources(renewed ?? connection);
-  const meeting = parseCallMeeting(renewed?.meeting ?? connection.meeting);
   // T039: a token the server no longer accepts: a fresh one for this device
   // (the same reservation), in place like a T033 renewal.
   // T043: the same mechanism for a stage, whose role change ends a
@@ -933,6 +946,19 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
     setEnding(true);
     setError("");
     try {
+      if (meeting) {
+        const confirmed = await confirmAction({
+          title: "End meeting for all",
+          description: "End this meeting for everyone?",
+          confirmLabel: "End meeting",
+        });
+        if (!confirmed || closing.current) return;
+        if (await moderation.run("end-for-all", "end_for_all")) {
+          reporter?.stop();
+          leave();
+        }
+        return;
+      }
       await client.request(`/companies/${callCompany}/calls/${connection.call.id}/end`, "POST", {
         expectedVersion: connection.call.version,
       });
@@ -940,6 +966,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
       leave();
     } catch (e) {
       setError(message(e));
+    } finally {
       setEnding(false);
     }
   }
@@ -1090,7 +1117,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
           <Box style={callStyles.activeHeader}>
             <MinimizeCallButton onPress={() => callWindow.setMinimized(true)} />
             <Text style={callStyles.callTitle} accessibilityRole="header">
-              {onStage ? "Stage" : session ? (connection.call.mode === "voice_room" ? "Voice room" : "Huddle") : video ? "Video call" : "Audio call"}
+              {onStage ? "Stage" : session ? (connection.call.mode === "voice_room" ? "Voice room" : "Huddle") : meeting ? (video ? "Video meeting" : "Audio meeting") : video ? "Video call" : "Audio call"}
             </Text>
             <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
           </Box>
@@ -1131,11 +1158,15 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
             </Text>
             {/* T039: the person's own moderation state and "Unmute me". */}
             {meeting && company && (
-              <CallModerationBar company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} textStyle={callStyles.callMeta} />
+              <>
+                <CallModerationBar company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} textStyle={callStyles.callMeta} />
+                <MeetingCallTools company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} title={name} userId={w.session?.user.id ?? ""} names={(id) => w.work?.people?.find((person) => person.id === id)?.name ?? "Company member"} />
+                {!!moderation.notice && <Text accessibilityRole="alert" style={callStyles.callError}>{moderation.notice}</Text>}
+              </>
             )}
             {recording.controls}
             {captions.controls}
-            <CallControls listening={listening} video={video} callId={connection.call.id} kind={connection.call.kind} publish={onStage ? { sources: stageSources } : renewed ? renewed.publish : connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected && !renewing && !reconnectEnd} canEnd={canEnd && !reconnectEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
+            <CallControls listening={listening} video={video} callId={connection.call.id} kind={connection.call.kind} meeting={!!meeting} publish={onStage ? { sources: stageSources } : renewed ? renewed.publish : connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected && !renewing && !reconnectEnd} canEnd={canEnd && !reconnectEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </NativeCallSurface>
       </LiveKitRoom>

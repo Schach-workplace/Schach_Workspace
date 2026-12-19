@@ -3,7 +3,7 @@ import { Modal } from '../components/UI';
 import { ConnectModal } from './ConnectModal';
 import './MeetingAccess.css';
 import { isCallEventKind } from '../../../shared/communication/events';
-import type { PrejoinDevices } from '../../../shared/communication/meetingLobby';
+import type { MeetingCallKind, PrejoinDevices } from '../../../shared/communication/meetingLobby';
 import type { CallRecordingView } from '../../../shared/communication/callRecording';
 import { communicationRequest } from './api';
 import { consentTitle, RecordingConsentContent } from './CallRecordingControls';
@@ -18,7 +18,7 @@ const MeetingCallRoom = lazy(() => import('./MeetingCallRoom'));
 const lifecycleReports = { lifecycleReports: true };
 
 export function MeetingJoinDialog({
-  company, userId, conversationId, meetingId, occurrenceId, title, devices, onClose, onJoined,
+  company, userId, conversationId, meetingId, occurrenceId, title, devices, onClose, onJoined, roomKind,
 }: {
   company: string;
   userId: string;
@@ -27,6 +27,7 @@ export function MeetingJoinDialog({
   occurrenceId: string;
   title: string;
   devices?: PrejoinDevices;
+  roomKind?: MeetingCallKind;
   onClose: () => void;
   onJoined?: () => void;
 }) {
@@ -150,7 +151,7 @@ export function MeetingJoinDialog({
             <p role="status">Leave your current call before joining another meeting.</p>
           ) : (
             <MeetingPrejoin company={company} meetingId={meetingId} occurrenceId={occurrenceId}
-              title={title} devices={devices} onJoined={join} onClose={onClose} />
+              title={title} devices={devices} roomKind={roomKind} onJoined={join} onClose={onClose} />
           )}
         </ConnectModal>
       )}

@@ -44,6 +44,7 @@ export function MeetingPrejoin({
   onClose,
   devices: given,
   pollMs,
+  roomKind = 'video',
 }: {
   company: string;
   meetingId: string;
@@ -53,10 +54,11 @@ export function MeetingPrejoin({
   onClose: () => void;
   devices?: PrejoinDevices;
   pollMs?: number;
+  roomKind?: MeetingCallKind;
 }) {
   const devices = useRef<PrejoinDevices>(given ?? webPrejoinDevices());
   const video = useRef<HTMLVideoElement | null>(null);
-  const [camera, setCamera] = useState(true);
+  const [camera, setCamera] = useState(roomKind === 'video');
   const [check, setCheck] = useState<PrejoinResult | null>(null);
   const [level, setLevel] = useState(0);
   const [lobby, setLobby] = useState<MeetingLobby | null>(null);
@@ -65,6 +67,9 @@ export function MeetingPrejoin({
   const [asked, setAsked] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const entering = useRef(false);
+  const asking = useRef(false);
+  const active = useRef(true);
+  const readSequence = useRef(0);
   const kind: MeetingCallKind = camera ? 'video' : 'audio';
 
   // Device test: re-run whenever the camera choice changes. A newer check (or
@@ -91,7 +96,14 @@ export function MeetingPrejoin({
       };
     }
   }, [camera, check]);
-  useEffect(() => () => devices.current.release(), []);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      readSequence.current++;
+      devices.current.release();
+    };
+  }, []);
   useEffect(() => {
     if (!check?.ok || !devices.current.micLevel) return;
     const timer = window.setInterval(() => setLevel(devices.current.micLevel?.() ?? 0), 150);
@@ -99,14 +111,15 @@ export function MeetingPrejoin({
   }, [check]);
 
   const load = useCallback(async () => {
+    const sequence = ++readSequence.current;
     try {
       const next = parseMeetingLobby(
         await request<unknown>(lobbyPaths.view(company, meetingId, occurrenceId)),
       );
-      if (next) setLobby(next);
+      if (active.current && sequence === readSequence.current && next) setLobby(next);
       return next;
     } catch (e) {
-      setNotice(errorText(e, 'The lobby could not be loaded. Retry.'));
+      if (active.current && sequence === readSequence.current) setNotice(errorText(e, 'The lobby could not be loaded. Retry.'));
       return null;
     }
   }, [company, meetingId, occurrenceId]);
@@ -115,7 +128,7 @@ export function MeetingPrejoin({
   }, [load]);
 
   const enter = useCallback(async () => {
-    if (entering.current) return;
+    if (entering.current || !active.current || !check?.ok) return;
     entering.current = true;
     setBusy(true);
     setNotice('');
@@ -124,36 +137,41 @@ export function MeetingPrejoin({
       devices.current.release();
       const result = await request<{ callId?: string }>(meetingPaths.start(company, meetingId), {
         method: 'POST',
-        body: { occurrenceId, callKind: check?.audioOnly ? 'audio' : kind },
+        body: { occurrenceId, callKind: roomKind },
       });
+      if (!active.current) return;
       if (!result.callId) throw new Error('The meeting did not return a call. Try joining again.');
       await onJoined({
         callId: result.callId,
-        audioOnly: !camera || !!check?.audioOnly,
+        audioOnly: roomKind === 'audio' || !camera || !!check?.audioOnly,
         warning: check?.warning ?? '',
       });
     } catch (e) {
       entering.current = false;
+      if (!active.current) return;
       setAsked(false);
       setNotice(errorText(e, 'The meeting could not be joined. Retry.'));
       void load();
     } finally {
-      setBusy(false);
+      if (active.current) setBusy(false);
     }
-  }, [company, meetingId, occurrenceId, camera, kind, check, onJoined, load]);
+  }, [company, meetingId, occurrenceId, camera, roomKind, check, onJoined, load]);
 
   // While waiting, follow the host's decision.
   const waiting = lobby?.you.state === 'waiting';
   useEffect(() => {
-    if (!waiting) return;
+    if (!waiting || !lobby?.you.canRequest || lobby.pollAfterMs === 0) return;
     const timer = window.setInterval(() => void load(), pollMs ?? lobby?.pollAfterMs ?? 3000);
     return () => window.clearInterval(timer);
-  }, [waiting, load, pollMs, lobby?.pollAfterMs]);
+  }, [waiting, load, pollMs, lobby?.pollAfterMs, lobby?.you.canRequest]);
   useEffect(() => {
-    if (asked && lobby && canEnterNow(lobby.you)) void enter();
+    if (asked && lobby?.you.canRequest && canEnterNow(lobby.you)) void enter();
   }, [asked, lobby, enter]);
 
   async function ask() {
+    if (asking.current || entering.current || !active.current) return;
+    asking.current = true;
+    readSequence.current++;
     setBusy(true);
     setNotice('');
     try {
@@ -163,16 +181,22 @@ export function MeetingPrejoin({
           body: { occurrenceId },
         }),
       );
-      setAsked(true);
-      if (next) setLobby(next);
+      if (!active.current) return;
+      if (next) {
+        setAsked(true);
+        setLobby(next);
+      } else setNotice('Could not confirm admission. Try again.');
     } catch (e) {
-      setNotice(errorText(e, 'You could not ask to join. Retry.'));
+      if (active.current) setNotice(errorText(e, 'You could not ask to join. Retry.'));
     } finally {
-      setBusy(false);
+      asking.current = false;
+      if (active.current) setBusy(false);
     }
   }
 
   async function withdraw() {
+    setAsked(false);
+    readSequence.current++;
     setBusy(true);
     try {
       await request(lobbyPaths.leave(company, meetingId), {
@@ -236,7 +260,7 @@ export function MeetingPrejoin({
             <Checkbox
               id="prejoin-camera"
               checked={camera}
-              disabled={busy}
+              disabled={roomKind === 'audio' || busy || waiting}
               onCheckedChange={(checked) => setCamera(checked === true)}
             />
             <FieldLabel htmlFor="prejoin-camera">Join with camera</FieldLabel>
@@ -257,7 +281,7 @@ export function MeetingPrejoin({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          {you?.state === 'waiting' ? (
+          {you?.state === 'waiting' && you.canRequest ? (
             <Button variant="outline" disabled={busy} onClick={() => void withdraw()}>
               Leave the lobby
             </Button>

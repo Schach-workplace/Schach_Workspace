@@ -1799,6 +1799,15 @@ func (x *moderation) endForAll() error {
 	if e := x.touchControls(map[string]any{"ended_at": x.now, "ended_by": x.a.UserID}); e != nil {
 		return e
 	}
+	// Obsolete reminders are retired atomically, including work leased before
+	// this transaction. Reminder delivery also rechecks the terminal control.
+	if e := x.tx.Model(&ConnectMeetingOccurrence{}).Where("company_id=? AND id=?", x.a.CompanyID, x.o.ID).
+		Updates(map[string]any{"reminder_at": nil, "reminder_lease_token": "", "reminder_lease_until": nil, "reminder_attempts": 0}).Error; e != nil {
+		return e
+	}
+	if e := endOccurrenceGuests(x.tx, x.o.ID, "meeting_ended"); e != nil {
+		return e
+	}
 	return x.audit("ended_for_all", nil, map[string]any{"callId": callID})
 }
 
@@ -2002,7 +2011,7 @@ func (s *Server) transferMeetingOrganizer(w http.ResponseWriter, r *http.Request
 		if e := tx.First(&current, "id=?", current.ID).Error; e != nil {
 			return e
 		}
-		out, e = loadMeetingView(tx, a, current, nil)
+		out, e = s.loadMeetingView(tx, a, current, nil)
 		return e
 	})
 	if e != nil {

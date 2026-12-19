@@ -214,7 +214,10 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		if e := lockCommunicationRow(tx, "UPDATE").First(&call, "company_id=? AND id=? AND state=?", a.CompanyID, call.ID, "active").Error; e != nil {
 			return missing()
 		}
-		canEnd = callMayEnd(a, call)
+		canEnd, e = callMayEnd(tx, a, call)
+		if e != nil {
+			return e
+		}
 		// T044: no media before consent to a pending or running recording.
 		if e := recordingJoinRefusal(tx, a.CompanyID, call.ID, a.UserID); e != nil {
 			return e
@@ -553,12 +556,51 @@ func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
+	ctx, frames := withMeetingHandFrames(r.Context())
+	r = r.WithContext(ctx)
+	var meetingEnd *moderation
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if a.UserID != call.CreatedBy && !a.canManage() {
-			return denied()
-		}
 		if e := lockCommunicationRow(tx, "UPDATE").First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
 			return missing()
+		}
+		bound, meeting, e := meetingCallBinding(tx, a.CompanyID, call.ID)
+		if e != nil {
+			return e
+		}
+		if meeting {
+			m, o, lobby, e := lockAdmission(tx, a, bound.MeetingID, bound.OccurrenceID)
+			if e != nil {
+				return e
+			}
+			control, e := lockMeetingControl(tx, m, o)
+			if e != nil {
+				return e
+			}
+			self, e := readParticipant(tx, a.CompanyID, o.ID, a.UserID, true)
+			if e != nil {
+				return e
+			}
+			role := meetingRoleOf(a, m, control, self)
+			if role != meetingRoleHost {
+				return moderationDenied("host_only", "Only the host can end this meeting for everyone.")
+			}
+			if control.EndedAt != nil {
+				return nil
+			}
+			if call.Version != input.ExpectedVersion || call.State != "active" || lobby.CallID != call.ID {
+				return conflict()
+			}
+			meetingEnd = &moderation{tx: tx, a: a, m: m, o: o, c: control, l: lobby, role: role, call: call, now: time.Now().UTC()}
+			if e := meetingEnd.endForAll(); e != nil {
+				return e
+			}
+			if meetingEnd.event {
+				return appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0)
+			}
+			return nil
+		}
+		if a.UserID != call.CreatedBy && !a.canManage() {
+			return denied()
 		}
 		// T034: a huddle or voice room session belongs to the room; only its
 		// owners and moderators end it for everyone (others leave it).
@@ -572,11 +614,7 @@ func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 		// End ends it for everyone.
 		phase, reason, action := callPhaseEnded, "ended_for_everyone", "connect_call_ended"
 		before := callPhase(call)
-		_, meeting, e := meetingCallBinding(tx, a.CompanyID, call.ID)
-		if e != nil {
-			return e
-		}
-		if before == callPhaseRinging && call.CreatedBy == a.UserID && !meeting {
+		if before == callPhaseRinging && call.CreatedBy == a.UserID {
 			phase, reason, action = callPhaseCancelled, "caller_cancelled", "connect_call_cancelled"
 		}
 		// T042: its breakout rooms close first, closed by this person.
@@ -590,6 +628,12 @@ func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 	})
 	if e != nil {
 		return e
+	}
+	s.sendMeetingHandFrames(frames)
+	if meetingEnd != nil {
+		for _, user := range meetingEnd.notified {
+			s.realtime.publishUser(call.CompanyID, user)
+		}
 	}
 	// Local state revokes gateway joins immediately. Provider cleanup is a separate
 	// retryable operation; no successful provider cleanup is inferred here.
@@ -625,6 +669,7 @@ func (s *Server) listCalls(w http.ResponseWriter, r *http.Request) error {
 			EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=c.id AND g.user_id<>c.created_by AND g.joined_at IS NOT NULL) AS answered,
 			EXISTS (SELECT 1 FROM communication_call_declines d WHERE d.call_id=c.id AND (d.user_id=? OR ?='dm')) AS declined,
 			(EXISTS (SELECT 1 FROM connect_meeting_lobbies l WHERE l.company_id=c.company_id AND l.call_id=c.id AND l.call_id<>'')
+			OR EXISTS (SELECT 1 FROM connect_meeting_occurrence_calls h WHERE h.company_id=c.company_id AND h.conversation_id=c.conversation_id AND h.call_id=c.id)
 			OR (c.retry_key LIKE 'meeting:%' AND NOT EXISTS (SELECT 1 FROM communication_events e
 				WHERE e.company_id=c.company_id AND e.call_id=c.id AND e.call_id<>'' AND e.kind='call_started'))) AS meeting`, a.UserID, a.Conversation.Kind).
 			Where("c.company_id=? AND c.conversation_id=?", a.CompanyID, a.Conversation.ID)

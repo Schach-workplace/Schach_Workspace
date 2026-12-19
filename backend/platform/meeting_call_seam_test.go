@@ -31,7 +31,9 @@ func TestMeetingCallStartsThroughCallLifecycle(t *testing.T) {
 
 	// A new call enters the T028 state machine with the starter as initiator.
 	first := f.create(f.ownerC, map[string]any{"localStart": wallIn(5*time.Minute, "UTC")})
-	st, b := start(first, "video", f.aliceC)
+	// The attendee can join with their camera off, but cannot choose the
+	// meeting's capabilities. A scheduled room defaults to video.
+	st, b := start(first, "audio", f.aliceC)
 	if st != 200 {
 		t.Fatalf("start %d %v", st, b)
 	}
@@ -81,22 +83,31 @@ func TestMeetingCallStartsThroughCallLifecycle(t *testing.T) {
 		t.Fatalf("calls in the room %d", calls)
 	}
 
-	// Ending the call through the lifecycle makes the next start a new call
-	// of the requested kind.
-	if st, b, _ := req(t, f.s, "POST", f.root+"/calls/"+callID+"/end", map[string]any{"expectedVersion": load(callID).Version}, f.aliceC); st != 200 {
-		t.Fatalf("end %d %v", st, b)
+	// Starting the media call does not make the attendee the meeting host.
+	if st, b, _ := req(t, f.s, "POST", f.root+"/calls/"+callID+"/end", map[string]any{"expectedVersion": load(callID).Version}, f.aliceC); st != 403 || errorCode(b) != "host_only" {
+		t.Fatalf("attendee ended meeting %d %v", st, b)
+	}
+	version := load(callID).Version
+	if st, b, _ := req(t, f.s, "POST", f.root+"/calls/"+callID+"/end", map[string]any{"expectedVersion": version}, f.ownerC); st != 200 {
+		t.Fatalf("host end %d %v", st, b)
 	}
 	if !callPhaseTerminal(callPhase(load(callID))) {
 		t.Fatal("ended call still live")
 	}
-	st, renewed := start(first, "audio", f.ownerC)
-	if st != 200 || renewed["callId"] == callID {
-		t.Fatalf("start after end %d %v", st, renewed)
+	if st, ended := start(first, "audio", f.ownerC); st != 409 || errorCode(ended) != "meeting_ended" {
+		t.Fatalf("meeting started after explicit host end %d %v", st, ended)
 	}
-	next := load(renewed["callId"].(string))
-	if next.Kind != "audio" || next.Phase != callPhaseRinging || next.CreatedBy != f.owner {
-		t.Fatalf("new call %+v", next)
+	if st, b, _ := req(t, f.s, "POST", f.root+"/calls/"+callID+"/end", map[string]any{"expectedVersion": version}, f.ownerC); st != 200 {
+		t.Fatalf("repeat host end %d %v", st, b)
 	}
+	// An organizer can explicitly configure an audio-only scheduled room,
+	// and a video request by an attendee cannot upgrade it.
+	audio := f.create(f.ownerC, map[string]any{"localStart": wallIn(5*time.Minute, "UTC"), "callKind": "audio"})
+	st, opened := start(audio, "video", f.aliceC)
+	if st != 200 || load(opened["callId"].(string)).Kind != "audio" {
+		t.Fatalf("explicit audio room %d %v", st, opened)
+	}
+	next := load(opened["callId"].(string))
 	if st, b, _ := req(t, f.s, "POST", f.root+"/calls/"+next.ID+"/end", map[string]any{"expectedVersion": next.Version}, f.ownerC); st != 200 {
 		t.Fatalf("end %d %v", st, b)
 	}

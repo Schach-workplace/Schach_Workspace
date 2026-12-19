@@ -69,11 +69,11 @@ func TestBreakoutMainCallSurvivesAnEmptyMainRoom(t *testing.T) {
 	var call CommunicationCall
 	f.s.db.First(&call, "id=?", f.call)
 	financeOK(t, f.s, "POST", f.root+"/calls/"+f.call+"/end", map[string]any{"expectedVersion": call.Version}, f.ownerC)
-	if v := f.view(f.ownerC); v["state"] != "closed" || v["closeReason"] != "call_ended" {
+	if v := f.view(f.ownerC); v["state"] != "closed" || v["closeReason"] != "meeting_ended" {
 		t.Fatalf("rooms after the call ended: %v %v", v["state"], v["closeReason"])
 	}
 	closed := connectAudits(t, f.s, f.cid, "connect_meeting_breakouts_closed")
-	if len(closed) != 1 || closed[0]["actor"] != f.owner || closed[0]["after"].(map[string]any)["reason"] != "call_ended" {
+	if len(closed) != 1 || closed[0]["actor"] != f.owner || closed[0]["after"].(map[string]any)["reason"] != "meeting_ended" {
 		t.Fatalf("close audit %v", closed)
 	}
 }

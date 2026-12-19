@@ -37,7 +37,7 @@ export function MeetingAdmissionPrompt({
       if (!controller.signal.aborted) {
         setWaiting(
           view?.lobby.canManage
-            ? view.entries.filter((entry) => entry.guest && entry.state === 'waiting')
+            ? view.entries.filter((entry) => entry.state === 'waiting')
             : [],
         );
       }
@@ -101,17 +101,17 @@ export function MeetingAdmissionPrompt({
 
   if (!waiting.length) return null;
   return (
-    <section className="meeting-admission-prompt" aria-label="Guest admission">
+    <section className="meeting-admission-prompt" aria-label="Meeting admission">
       <h3 role="status">
         <BellRing size={17} aria-hidden="true" />
         {waiting.length === 1
-          ? 'A guest is waiting in the lobby'
-          : `${waiting.length} guests are waiting in the lobby`}
+          ? 'A participant is waiting in the lobby'
+          : `${waiting.length} participants are waiting in the lobby`}
       </h3>
       <ul>
         {waiting.map((entry) => (
           <li key={entry.id}>
-            <strong>{entry.displayName || 'Guest'}</strong>
+            <strong>{entry.displayName || (entry.guest ? 'Guest' : 'Member')} <small>({entry.guest ? 'Guest' : 'Member'})</small></strong>
             <div>
               <Button
                 type="button"

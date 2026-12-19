@@ -43,21 +43,27 @@ function errorText(e: unknown, fallback: string) {
   return (e as Error)?.message || fallback;
 }
 
-export default function MeetingLiveSheet({
-  company,
-  meetingId,
-  occurrenceId,
-  title,
-  onClose,
-  now = () => Date.now(),
-}: {
+interface MeetingLiveSheetProps {
   company: string;
   meetingId: string;
   occurrenceId: string;
   title: string;
   onClose: () => void;
   now?: () => number;
-}) {
+}
+
+export default function MeetingLiveSheet(props: MeetingLiveSheetProps) {
+  return <MeetingLiveContent key={JSON.stringify([props.company, props.meetingId, props.occurrenceId])} {...props} />;
+}
+
+function MeetingLiveContent({
+  company,
+  meetingId,
+  occurrenceId,
+  title,
+  onClose,
+  now = () => Date.now(),
+}: MeetingLiveSheetProps) {
   const [view, setView] = useState<MeetingLiveView | null>(null);
   const [chat, setChat] = useState<MeetingChatLine[]>([]);
   const [reactions, setReactions] = useState<MeetingReaction[]>([]);
@@ -70,34 +76,60 @@ export default function MeetingLiveSheet({
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
   const [stopped, setStopped] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [reads, setReads] = useState(0);
   const [background, setBackground] = useState(AppState.currentState === "background" || AppState.currentState === "inactive");
   const cursors = useRef({ chat: 0, reaction: 0 });
   const throttle = useRef(new ReactionThrottle()).current;
   const pending = useRef<{ id: string; body: string } | null>(null);
+  const readInFlight = useRef<number | null>(null);
+  const readGeneration = useRef(0);
+  const accessEnded = useRef(false);
 
   const load = useCallback(async () => {
+    if (accessEnded.current || readInFlight.current !== null) return;
+    const generation = readGeneration.current;
+    readInFlight.current = generation;
+    setLoading(true);
     try {
+      const previous = cursors.current;
       const next = parseMeetingLiveView(
-        await client.request<unknown>(meetingLivePaths.live(company, meetingId, occurrenceId, cursors.current.chat, cursors.current.reaction)),
+        await client.request<unknown>(meetingLivePaths.live(company, meetingId, occurrenceId, previous.chat, previous.reaction)),
       );
+      if (generation !== readGeneration.current) return;
       if (!next) throw new Error("The meeting could not be read.");
-      cursors.current = { chat: next.chatCursor, reaction: next.reactionCursor };
+      if (next.chatMore && next.chatCursor <= previous.chat) throw new Error("Chat history could not advance. Retry.");
+      cursors.current = { chat: Math.max(previous.chat, next.chatCursor), reaction: Math.max(previous.reaction, next.reactionCursor) };
       setView(next);
       setChat((current) => mergeChat(current, next.chat, next.removed));
       if (next.reactions.length) setReactions((current) => [...current, ...next.reactions].slice(-50));
       setLoadError("");
     } catch (e) {
+      if (generation !== readGeneration.current) return;
       // 401/404: access ended: stop polling.
-      if (meetingLiveAccessEnded(e)) setStopped(true);
+      if (meetingLiveAccessEnded(e)) {
+        accessEnded.current = true;
+        setStopped(true);
+        setChat([]);
+        setView(null);
+        setReactions([]);
+      }
       setLoadError(errorText(e, "The meeting could not be read. Retry."));
     } finally {
-      setReads((n) => n + 1);
+      if (generation === readGeneration.current) {
+        readInFlight.current = null;
+        setLoading(false);
+        setReads((n) => n + 1);
+      }
     }
   }, [company, meetingId, occurrenceId]);
 
   useEffect(() => {
     void load();
+    return () => {
+      readGeneration.current++;
+      readInFlight.current = null;
+    };
   }, [load]);
 
   // No polling while the app is in the background; read at once on return.
@@ -176,6 +208,7 @@ export default function MeetingLiveSheet({
   return (
     <Sheet title={`Meeting chat · ${title}`} onClose={onClose} busy={!!busy}>
       {!!(notice || loadError) && <StatusNotice tone="error">{notice || loadError}</StatusNotice>}
+      {!view && !!loadError && !stopped && <Action title="Retry" disabled={loading} onPress={() => void load()} />}
       {!view ? (
         <Text style={copyStyle.text}>Loading the meeting…</Text>
       ) : (
@@ -285,6 +318,7 @@ export default function MeetingLiveSheet({
               </Box>
             );
           })}
+          {view.chatMore && !stopped && <Action title={loading ? "Loading history…" : "Load more messages"} disabled={loading} onPress={() => void load()} />}
           {canAct && (
             <Box style={copyStyle.stack}>
               <TextInput accessibilityLabel="Message" value={draft} maxLength={2000} multiline onChangeText={setDraft} />

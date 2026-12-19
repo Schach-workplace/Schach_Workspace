@@ -244,7 +244,7 @@ export default function Connect({
   }, [latestInvitation]);
   const [notificationNotice, setNotificationNotice] = useState('');
   // T036: an opened meeting reminder shows its occurrence with Join.
-  const [meetingTarget, setMeetingTarget] = useState<{ meetingId: string; occurrenceId: string } | null>(null);
+  const [meetingTarget, setMeetingTarget] = useState<{ meetingId: string; occurrenceId: string; lobbyNotice?: boolean } | null>(null);
   useEffect(() => setMeetingTarget(null), [workspace.companyId, userId]);
   // T026.03: a notification opens only after the server re-authorizes it for
   // this session; a removed, offboarded or rotated-out person gets a neutral
@@ -262,7 +262,7 @@ export default function Connect({
       if (messageId) setTarget({ conversationId: resolved.conversationId, messageId });
       chat.select(resolved.conversationId);
       if (resolved.meetingId && resolved.occurrenceId)
-        setMeetingTarget({ meetingId: resolved.meetingId, occurrenceId: resolved.occurrenceId });
+        setMeetingTarget({ meetingId: resolved.meetingId, occurrenceId: resolved.occurrenceId, lobbyNotice: resolved.kind === 'meeting_lobby' });
       return true;
     },
     [chat],
@@ -350,6 +350,8 @@ export default function Connect({
         userId={userId}
         meetingId={meetingTarget.meetingId}
         occurrenceId={meetingTarget.occurrenceId}
+        lobbyNotice={meetingTarget.lobbyNotice}
+        names={(id) => workspace.data?.people.find((person) => person.id === id)?.name ?? 'Member'}
         zone={viewerTimeZone('UTC')}
         onClose={() => setMeetingTarget(null)}
       />

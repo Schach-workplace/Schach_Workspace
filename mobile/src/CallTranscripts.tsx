@@ -1,6 +1,6 @@
 // T045: the room's caption transcripts this person may read (the host,
 // the people who agreed and joined, and company admins), with corrections and deletion. Nothing is cached: the server re-checks access on every read.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TextInput } from "react-native";
 import { Box, Text } from "./GluestackUI";
 import { Action } from "./ConnectUI";
@@ -17,6 +17,7 @@ import {
   type TranscriptView,
 } from "../../shared/communication/callCaptions";
 import { nativeCaptionApi } from "./callCaptionsClient";
+const MeetingRecap = lazy(() => import("./MeetingRecap"));
 import { colors, metrics, space, typeScale } from "./mobileTheme";
 
 const when = (view: TranscriptView) => {
@@ -211,6 +212,7 @@ function CompanyCaptions({ api, revision }: { api: CaptionApi; revision: number 
 
 function TranscriptRows({ rows, api, revision, onGone }: { rows: TranscriptView[]; api: CaptionApi; revision: number; onGone: () => void }) {
   const [open, setOpen] = useState("");
+  const [recapCall, setRecapCall] = useState("");
   return (
     <>
       {rows.map((view) => {
@@ -223,6 +225,7 @@ function TranscriptRows({ rows, api, revision, onGone }: { rows: TranscriptView[
               accessibilityLabel={`${open === view.id ? "Close" : "Open"} transcript${place ? ` of ${place}` : ""} from ${when(view)}`}
               onPress={() => setOpen(open === view.id ? "" : view.id)}
             />
+            {!!view.callId && <Action title="Recap" accessibilityLabel={`Recap for ${place || "this call"}`} onPress={() => setRecapCall(view.callId)} />}
             {open === view.id && (
               <Transcript
                 view={view}
@@ -237,6 +240,7 @@ function TranscriptRows({ rows, api, revision, onGone }: { rows: TranscriptView[
           </Box>
         );
       })}
+      {recapCall && <Suspense fallback={<Text style={style.meta}>Loading recap…</Text>}><MeetingRecap call={recapCall} onClose={() => setRecapCall("")} /></Suspense>}
     </>
   );
 }

@@ -5,7 +5,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ request: vi.fn(), prejoin: vi.fn() }));
+const h = vi.hoisted(() => ({ request: vi.fn(), prejoin: vi.fn(), answer: vi.fn(), setCall: vi.fn(), consent: vi.fn() }));
 vi.mock("./client", () => {
   class NativeApiError extends Error {
     constructor(
@@ -18,7 +18,9 @@ vi.mock("./client", () => {
   }
   return { NativeApiError, client: { request: h.request } };
 });
-vi.mock("./CallRuntime", () => ({ prejoinNativeCall: h.prejoin }));
+vi.mock("./CallRuntime", () => ({ prejoinNativeCall: h.prejoin, supportsNativeCalls: () => true, answerNativeCall: h.answer }));
+vi.mock("./Workspace", () => ({ useWorkspace: () => ({ company: "co", device: "phone", session: { user: { id: "me" } }, setCall: h.setCall }) }));
+vi.mock("./RecordingConsent", () => ({ useRecordingConsentPrompt: () => ({ ask: h.consent, sheet: null }) }));
 vi.mock("./GluestackUI", () => ({
   Text: ({ children }: any) => createElement("span", {}, children),
   Box: ({ children, accessibilityLabel }: any) => createElement("div", { "aria-label": accessibilityLabel }, children),
@@ -53,6 +55,8 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   h.request.mockReset();
+  h.answer.mockReset().mockResolvedValue({ call: { id: "c1" } });
+  h.setCall.mockReset();
   node = document.createElement("div");
   root = createRoot(node);
 });
@@ -89,7 +93,50 @@ it("waits in the lobby and starts only once admitted", async () => {
   state = "admitted";
   await act(async () => new Promise((r) => setTimeout(r, 80)));
   expect(onJoined).toHaveBeenCalledWith("room-1");
+  expect(h.setCall).toHaveBeenCalledWith({ call: { id: "c1" } });
   expect(devices.release).toHaveBeenCalled();
+});
+
+it("a camera-off participant still starts a video room and joins with only their camera off", async () => {
+  h.request.mockImplementation(async (path: string) => path.endsWith("/start") ? { callId: "c1" } : view("admitted"));
+  const onJoined = vi.fn();
+  await act(async () => root.render(<MeetingPrejoinSheet company="co" meetingId="m1" occurrenceId="o1" conversationId="r" title="W" onJoined={onJoined} onClose={vi.fn()} devices={okDevices()} />));
+  await act(async () => button("Join without camera")!.click());
+  await act(async () => button("Join now")!.click());
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/start", "POST", { occurrenceId: "o1", callKind: "video" });
+  expect(h.answer).toHaveBeenCalledWith("co", "phone", "c1", "video", expect.objectContaining({ audioOnly: true }), expect.any(Function), h.consent, "token");
+});
+
+it("preserves an organizer's explicit audio meeting and offers no camera toggle", async () => {
+  h.request.mockImplementation(async (path: string) => path.endsWith("/start") ? { callId: "c1" } : view("admitted"));
+  const devices = okDevices();
+  await act(async () => root.render(<MeetingPrejoinSheet company="co" meetingId="m1" occurrenceId="o1" conversationId="r" roomKind="audio" title="W" onJoined={vi.fn()} onClose={vi.fn()} devices={devices} />));
+  expect(devices.check).toHaveBeenCalledWith("audio");
+  expect(button("Join with camera")).toBeUndefined();
+  await act(async () => button("Join now")!.click());
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/start", "POST", { occurrenceId: "o1", callKind: "audio" });
+});
+
+it("consumes one admission intent, and requires Retry after a refused start", async () => {
+  let requests = 0;
+  let state = "none";
+  h.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/lobby/join")) { state = "waiting"; return view(state); }
+    if (path.endsWith("/start")) {
+      if (++requests === 1) throw new NativeApiError(409, "room_call_busy", "Busy");
+      return { callId: "c1" };
+    }
+    return view(state);
+  });
+  await act(async () => root.render(<MeetingPrejoinSheet company="co" meetingId="m1" occurrenceId="o1" conversationId="r" title="W" onJoined={vi.fn()} onClose={vi.fn()} devices={okDevices()} pollMs={10} />));
+  await act(async () => button("Join meeting")!.click());
+  state = "admitted";
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 130)));
+  expect(requests).toBe(1);
+  expect(h.answer).not.toHaveBeenCalled();
+  await act(async () => button("Join now")!.click());
+  expect(requests).toBe(2);
+  expect(h.setCall).toHaveBeenCalledTimes(1);
 });
 
 it("blocks without a microphone and explains a locked meeting", async () => {

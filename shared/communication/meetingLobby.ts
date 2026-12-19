@@ -87,6 +87,8 @@ export function lobbyErrorText(code: string | undefined, fallback: string): stri
       return "This meeting can be joined from 15 minutes before it starts until it ends.";
     case "meeting_cancelled":
       return "This meeting was cancelled.";
+    case "meeting_ended":
+      return "This meeting has ended.";
     case "lobby_not_waiting":
     case "guest_not_waiting":
       return "This person is no longer waiting.";
@@ -137,7 +139,7 @@ export function lobbyQueue(entries: LobbyEntry[]): { waiting: LobbyEntry[]; inMe
 
 export function lobbyEntryName(e: LobbyEntry, names: (userId: string) => string): string {
   if (e.kind === "guest") return `${e.displayName ?? "Guest"} (guest)`;
-  return e.userId ? names(e.userId) : "Member";
+  return e.displayName || (e.userId ? names(e.userId) : "Member");
 }
 
 export function seatsText(l: LobbySettings): string {

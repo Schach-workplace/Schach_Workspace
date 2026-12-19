@@ -10,6 +10,9 @@ const h = vi.hoisted(() => ({
   share: vi.fn(),
   push: vi.fn(),
   select: vi.fn(),
+  setCall: vi.fn(),
+  answer: vi.fn(),
+  consent: vi.fn(),
   occurrences: [] as unknown[],
   detail: [] as unknown[],
   meetingState: "scheduled",
@@ -29,11 +32,19 @@ vi.mock("./client", () => {
 vi.mock("./shareDocument", () => ({ shareDocument: h.share }));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid-1" }));
+vi.mock("./CallRuntime", () => ({
+  supportsNativeCalls: () => true,
+  prejoinNativeCall: async () => ({ ok: true, blocking: "", audioOnly: false, warning: "" }),
+  answerNativeCall: h.answer,
+}));
+vi.mock("./RecordingConsent", () => ({ useRecordingConsentPrompt: () => ({ ask: h.consent, sheet: null }) }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
     company: "co",
     session: { user: { id: "me" } },
     select: h.select,
+    device: "phone",
+    setCall: h.setCall,
     work: { people: [{ id: "owner", name: "Owner" }] },
   }),
 }));
@@ -119,7 +130,8 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   h.occurrences = [occurrence()];
-  for (const f of [h.request, h.ics, h.share, h.push, h.select]) f.mockReset();
+  for (const f of [h.request, h.ics, h.share, h.push, h.select, h.setCall, h.answer]) f.mockReset();
+  h.answer.mockResolvedValue({ call: { id: "call-1" } });
   h.request.mockImplementation(async (path: string, method?: string) => {
     if (path.includes("/meetings?")) return { timeZone: "UTC", complete: true, occurrences: h.occurrences };
     if (path.endsWith("/start")) return { callId: "call-1", occurrenceId: "occ-1" };
@@ -189,7 +201,8 @@ it("joins through the prejoin, the lobby and start inside the window and never o
   expect(paths.indexOf("/companies/co/meetings/meet-1/lobby/join")).toBeLessThan(paths.indexOf("/companies/co/meetings/meet-1/start"));
   expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/meet-1/start", "POST", { occurrenceId: "occ-1", callKind: "video" });
   expect(devices.release).toHaveBeenCalled();
-  expect(h.push).toHaveBeenCalledWith({ pathname: "/chat/[id]", params: { id: "room-1", company: "co" } });
+  expect(h.setCall).toHaveBeenCalledWith({ call: { id: "call-1" } });
+  expect(h.push).not.toHaveBeenCalled();
   h.occurrences = [occurrence({ state: "cancelled" })];
   await act(async () => root.render(<MeetingsSection from="2027-03-02" to="2027-03-31" fallbackZone="UTC" now={now} />));
   expect(button("Join")).toBeUndefined();
@@ -204,6 +217,7 @@ it("shows a stale-version conflict instead of overwriting", async () => {
     throw new NativeApiError(409, "version_conflict", "stale");
   });
   await act(async () => button("Cancel this one")!.click());
+  await act(async () => button("Confirm cancellation")!.click());
   expect(node.querySelector('[role="alert"]')?.textContent).toMatch(/changed since you opened it/);
 });
 
@@ -212,7 +226,7 @@ it("schedules with a retry key from the scoped draft store", async () => {
     if (path.includes("/meetings?")) return { timeZone: "UTC", complete: true, occurrences: [] };
     if (path === "/companies/co/conversations") return { conversations: [{ id: "room-1", title: "Design", kind: "group" }] };
     if (path === "/companies/co/conversations/room-1") return { members: [{ userId: "me" }, { userId: "bob", displayName: "Bob" }] };
-    if (path === "/companies/co/meetings" && method === "POST") return { id: "meet-2", conversationId: "room-1" };
+    if (path === "/companies/co/meetings" && method === "POST") return { ...meetingDetail(), id: "meet-2", conversationId: "room-1", title: "Planning" };
     return {};
   });
   await act(async () => root.render(<MeetingsSection from="2027-03-01" to="2027-03-31" fallbackZone="UTC" />));
@@ -312,6 +326,7 @@ it("manages one occurrence kept by a series a split ended, but not the series", 
   for (const title of ["Edit series", "Invite", "Cancel series"]) expect(button(title)).toBeUndefined();
   expect(button("Move this one")).toBeDefined();
   await act(async () => button("Cancel this one")!.click());
+  await act(async () => button("Confirm cancellation")!.click());
   expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/meet-1/cancel", "POST", { occurrenceId: "occ-k", expectedVersion: 5 });
 });
 
@@ -321,8 +336,10 @@ it("an opened reminder shows its occurrence with Join, and says so when it was c
   await flush();
   expect(h.request.mock.calls[0][0]).toMatch(/^\/companies\/co\/meetings\/meet-1\?timeZone=/);
   await act(async () => button("Join")!.click());
+  await act(async () => button("Join meeting")!.click());
   expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/meet-1/start", "POST", { occurrenceId: "occ-2", callKind: "video" });
-  expect(h.push).toHaveBeenCalledWith({ pathname: "/chat/[id]", params: { id: "room-1", company: "co" } });
+  expect(h.setCall).toHaveBeenCalledWith({ call: { id: "call-1" } });
+  expect(h.push).not.toHaveBeenCalled();
   await act(async () => root.unmount());
   root = createRoot(node);
   h.meetingState = "cancelled";
@@ -330,4 +347,21 @@ it("an opened reminder shows its occurrence with Join, and says so when it was c
   await flush();
   expect(node.textContent).toContain("This meeting was cancelled or moved.");
   expect(button("Join")).toBeUndefined();
+});
+
+it("refreshes an open reminder as it crosses the join window and later ends", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date("2027-03-17T13:44:59Z"));
+    await act(async () => root.render(<MeetingOccurrenceScreen meetingId="meet-1" occurrenceId="occ-2" fallbackZone="UTC" />));
+    expect(button("Join")).toBeUndefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(button("Join")).toBeDefined();
+    h.detail = h.detail.map((item) => (item as { id: string }).id === "occ-2" ? { ...(item as object), endedAt: "2027-03-17T13:45:00Z" } : item);
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(button("Join")).toBeUndefined();
+    expect(node.textContent).toContain("This meeting has ended.");
+  } finally {
+    vi.useRealTimers();
+  }
 });

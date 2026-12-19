@@ -18,6 +18,7 @@ import AttentionPreferences from "./AttentionPreferences";
 import NotificationCenterPanel from "./NotificationCenterPanel";
 import { markNotificationsRead, resolveNotificationTarget } from "./notifications";
 import { router } from "expo-router";
+import { openActiveMeetingLobby } from "./meetingLobbyNotice";
 import { conversationDisplayName } from "../../shared/communication/identity";
 import PasswordInput from "./PasswordInput";
 import { confirmAction } from "./confirmAction";
@@ -172,10 +173,11 @@ export default function AccountScreen() {
                 const messageId = target.threadRootId ?? target.messageId;
                 w.select(target.conversationId);
                 if (target.meetingId && target.occurrenceId) {
+                  if (target.kind === "meeting_lobby" && openActiveMeetingLobby({ company: target.companyId, meetingId: target.meetingId, occurrenceId: target.occurrenceId })) return;
                   // T036: a meeting reminder opens its occurrence with Join.
                   router.push({
                     pathname: "/meeting/[id]",
-                    params: { id: target.meetingId, occurrence: target.occurrenceId, company: target.companyId },
+                    params: { id: target.meetingId, occurrence: target.occurrenceId, company: target.companyId, ...(target.kind === "meeting_lobby" ? { panel: "lobby" } : {}) },
                   });
                   return;
                 }

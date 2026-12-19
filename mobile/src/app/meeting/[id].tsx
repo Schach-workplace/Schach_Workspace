@@ -17,7 +17,7 @@ export default function MeetingRoute() {
       return () => setFocused(false);
     }, []),
   );
-  const p = useLocalSearchParams<{ id: string; occurrence: string; company: string }>();
+  const p = useLocalSearchParams<{ id: string; occurrence: string; company: string; panel?: "join" | "lobby" }>();
   if (!focused) return null;
   if (w.restoring) return <Text style={copyStyle.text}>Checking session…</Text>;
   if (!w.session) return <Redirect href="/login" />;
@@ -26,9 +26,10 @@ export default function MeetingRoute() {
   return (
     <ScrollView contentContainerStyle={copyStyle.stack}>
       <MeetingOccurrenceScreen
-        key={w.company + ":" + w.session.user.id + ":" + w.policyEpoch + ":" + p.id + ":" + p.occurrence}
+        key={w.company + ":" + w.session.user.id + ":" + w.policyEpoch + ":" + p.id + ":" + p.occurrence + ":" + (p.panel ?? "")}
         meetingId={p.id}
         occurrenceId={p.occurrence}
+        initialPanel={p.panel === "join" || p.panel === "lobby" ? p.panel : undefined}
       />
     </ScrollView>
   );

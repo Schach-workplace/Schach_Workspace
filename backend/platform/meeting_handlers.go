@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // T036: meeting write handlers (create, update, invite, reschedule, cancel,
@@ -49,8 +50,8 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 		none := -1
 		input.ReminderMinutes = &none
 	case "one_time", "recurring":
-		if input.CallKind != "" {
-			return invalid("Only an instant meeting starts a call when it is created.")
+		if input.CallKind != "" && !in(input.CallKind, "audio", "video") {
+			return invalid("Choose an audio or video meeting.")
 		}
 		if (input.Kind == "recurring") != (input.Recurrence != nil) {
 			return invalid("A recurring meeting needs a repeat rule, and only a recurring meeting has one.")
@@ -108,7 +109,7 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 			if prior.RequestHash != requestHash || prior.ConversationID != a.Conversation.ID {
 				return conflict()
 			}
-			out, e = loadMeetingView(tx, a, prior, zone)
+			out, e = s.loadMeetingView(tx, a, prior, zone)
 			if e == nil && len(out.Occurrences) > 0 {
 				out.CallID = out.Occurrences[0].CallID
 			}
@@ -121,8 +122,12 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		stamp := now.Format(time.RFC3339Nano)
+		kind := input.CallKind
+		if kind == "" {
+			kind = "video"
+		}
 		m := ConnectMeeting{ID: newID("mtg"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, OrganizerID: a.UserID, RetryKey: input.RetryKey, RequestHash: requestHash,
-			Title: input.Title, Description: input.Description, Kind: input.Kind, TimeZone: input.TimeZone, LocalStart: input.LocalStart, DurationMinutes: input.DurationMinutes,
+			Title: input.Title, Description: input.Description, Kind: input.Kind, CallKind: kind, TimeZone: input.TimeZone, LocalStart: input.LocalStart, DurationMinutes: input.DurationMinutes,
 			ReminderMinutes: *input.ReminderMinutes, State: meetingScheduled, Version: 1, Sequence: 0, CreatedAt: stamp, UpdatedAt: stamp}
 		if input.Recurrence != nil {
 			raw, _ := json.Marshal(input.Recurrence)
@@ -150,7 +155,7 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 			if e := tx.First(&occurrence, "company_id=? AND meeting_id=?", m.CompanyID, m.ID).Error; e != nil {
 				return e
 			}
-			if callID, e = startMeetingCall(tx, a, m, &occurrence, input.CallKind, now); e != nil {
+			if callID, e = startMeetingCall(tx, a, m, &occurrence, m.CallKind, now); e != nil {
 				return e
 			}
 			if e := bindMeetingLobbyCall(tx, m, occurrence, callID, now); e != nil {
@@ -169,7 +174,7 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 		if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
 			return e
 		}
-		out, e = loadMeetingView(tx, a, m, zone)
+		out, e = s.loadMeetingView(tx, a, m, zone)
 		out.CallID = callID
 		return e
 	})
@@ -229,6 +234,13 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 		}
 		if input.ExpectedVersion != current.Version {
 			return conflict()
+		}
+		var active int64
+		if e := meetingActiveOccurrences(tx, current, now).Count(&active).Error; e != nil {
+			return e
+		}
+		if active == 0 {
+			return meetingStartedError()
 		}
 		before := map[string]any{"version": current.Version, "timeZone": current.TimeZone, "localStart": current.LocalStart, "durationMinutes": current.DurationMinutes, "rrule": current.RRule, "reminderMinutes": current.ReminderMinutes}
 		next := current
@@ -302,7 +314,7 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 				if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
 					return e
 				}
-				out, e = loadMeetingView(tx, a, split, nil)
+				out, e = s.loadMeetingView(tx, a, split, nil)
 				return e
 			}
 		}
@@ -348,7 +360,7 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 		if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
 			return e
 		}
-		out, e = loadMeetingView(tx, a, next, nil)
+		out, e = s.loadMeetingView(tx, a, next, nil)
 		return e
 	})
 	if e != nil {
@@ -417,6 +429,13 @@ func (s *Server) inviteMeeting(w http.ResponseWriter, r *http.Request) error {
 		if input.ExpectedVersion != current.Version {
 			return conflict()
 		}
+		var active int64
+		if e := meetingActiveOccurrences(tx, current, now).Count(&active).Error; e != nil {
+			return e
+		}
+		if active == 0 {
+			return meetingStartedError()
+		}
 		if e := checkInvitees(tx, a, added); e != nil {
 			return e
 		}
@@ -442,7 +461,7 @@ func (s *Server) inviteMeeting(w http.ResponseWriter, r *http.Request) error {
 		if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
 			return e
 		}
-		out, e = loadMeetingView(tx, a, current, nil)
+		out, e = s.loadMeetingView(tx, a, current, nil)
 		return e
 	})
 	if e != nil {
@@ -529,6 +548,9 @@ func (s *Server) patchOccurrence(w http.ResponseWriter, r *http.Request) error {
 		if o.State != meetingScheduled {
 			return meetingCancelledError()
 		}
+		if e := meetingOccurrenceEndedForAll(tx, a.CompanyID, o.ID); e != nil {
+			return e
+		}
 		if !o.StartAt.After(now) || o.CallID != "" {
 			return meetingStartedError()
 		}
@@ -565,7 +587,7 @@ func (s *Server) patchOccurrence(w http.ResponseWriter, r *http.Request) error {
 		if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
 			return e
 		}
-		out, e = loadMeetingView(tx, a, current, nil)
+		out, e = s.loadMeetingView(tx, a, current, nil)
 		return e
 	})
 	if e != nil {
@@ -620,6 +642,9 @@ func (s *Server) cancelMeeting(w http.ResponseWriter, r *http.Request) error {
 			if o.State != meetingScheduled {
 				return meetingCancelledError()
 			}
+			if e := meetingOccurrenceEndedForAll(tx, a.CompanyID, o.ID); e != nil {
+				return e
+			}
 			if !o.EndAt.After(now) {
 				return meetingStartedError()
 			}
@@ -644,11 +669,16 @@ func (s *Server) cancelMeeting(w http.ResponseWriter, r *http.Request) error {
 			if input.ExpectedVersion != current.Version {
 				return conflict()
 			}
-			if e := tx.Model(&ConnectMeetingOccurrence{}).Where("company_id=? AND meeting_id=? AND state=? AND end_at>?", a.CompanyID, current.ID, meetingScheduled, now).
-				Updates(map[string]any{"state": meetingCancelled, "sequence": sequence, "version": gorm.Expr("version+1"), "reminder_at": nil, "reminder_lease_token": "", "reminder_lease_until": nil}).Error; e != nil {
+			var eligible []ConnectMeetingOccurrence
+			if e := meetingActiveOccurrences(tx, current, now).Find(&eligible).Error; e != nil {
 				return e
 			}
-			// T037: a cancelled meeting's guests and links end for good.
+			if len(eligible) == 0 {
+				return meetingStartedError()
+			}
+			if e := meetingActiveOccurrences(tx, current, now).Updates(map[string]any{"state": meetingCancelled, "sequence": sequence, "version": gorm.Expr("version+1"), "reminder_at": nil, "reminder_lease_token": "", "reminder_lease_until": nil}).Error; e != nil {
+				return e
+			}
 			if e := endMeetingGuests(tx, current.ID, "meeting_cancelled"); e != nil {
 				return e
 			}
@@ -665,7 +695,7 @@ func (s *Server) cancelMeeting(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.First(&current, "id=?", current.ID).Error; e != nil {
 			return e
 		}
-		out, e = loadMeetingView(tx, a, current, nil)
+		out, e = s.loadMeetingView(tx, a, current, nil)
 		return e
 	})
 	if e != nil {
@@ -729,6 +759,28 @@ func (s *Server) rsvpMeeting(w http.ResponseWriter, r *http.Request) error {
 			if input.ExpectedVersion != current.Version {
 				return conflict()
 			}
+			var eligible []ConnectMeetingOccurrence
+			if e := meetingActiveOccurrences(tx, current, now).Find(&eligible).Error; e != nil {
+				return e
+			}
+			if len(eligible) == 0 {
+				return meetingStartedError()
+			}
+			// Preserve responses shown for completed/cancelled dates when the
+			// attendee changes their series answer for remaining occurrences.
+			ids := make([]string, 0, len(eligible))
+			for _, o := range eligible {
+				ids = append(ids, o.ID)
+			}
+			var history []ConnectMeetingOccurrence
+			if e := tx.Where("company_id=? AND meeting_id=? AND state<>? AND id NOT IN ?", a.CompanyID, current.ID, meetingRemoved, ids).Find(&history).Error; e != nil {
+				return e
+			}
+			for _, o := range history {
+				if e := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&ConnectMeetingResponse{OccurrenceID: o.ID, UserID: a.UserID, CompanyID: a.CompanyID, MeetingID: current.ID, Response: invitee.Response, UpdatedAt: stamp}).Error; e != nil {
+					return e
+				}
+			}
 			if e := tx.Model(&ConnectMeetingInvitee{}).Where("meeting_id=? AND user_id=?", current.ID, a.UserID).Updates(map[string]any{"response": input.Response, "version": invitee.Version + 1, "updated_at": stamp}).Error; e != nil {
 				return e
 			}
@@ -742,6 +794,9 @@ func (s *Server) rsvpMeeting(w http.ResponseWriter, r *http.Request) error {
 			}
 			if o.State != meetingScheduled {
 				return meetingCancelledError()
+			}
+			if e := meetingOccurrenceEndedForAll(tx, a.CompanyID, o.ID); e != nil {
+				return e
 			}
 			if !o.EndAt.After(now) {
 				return meetingStartedError()
@@ -765,7 +820,7 @@ func (s *Server) rsvpMeeting(w http.ResponseWriter, r *http.Request) error {
 		if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
 			return e
 		}
-		out, e = loadMeetingView(tx, a, current, nil)
+		out, e = s.loadMeetingView(tx, a, current, nil)
 		return e
 	})
 	if e != nil {
@@ -793,8 +848,8 @@ func (s *Server) startMeeting(w http.ResponseWriter, r *http.Request) error {
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	if !in(input.CallKind, "audio", "video") || !clean(input.OccurrenceID, 80) {
-		return invalid("Choose an occurrence and an audio or video call.")
+	if (input.CallKind != "" && !in(input.CallKind, "audio", "video")) || !clean(input.OccurrenceID, 80) {
+		return invalid("Choose a meeting occurrence.")
 	}
 	if !s.callsConfigured() {
 		return &apiError{503, "calls_unconfigured", "Calling is not configured.", nil}
@@ -842,7 +897,7 @@ func (s *Server) startMeeting(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		previous := o.CallID
-		if callID, e = startMeetingCall(tx, a, current, &o, input.CallKind, now); e != nil {
+		if callID, e = startMeetingCall(tx, a, current, &o, current.CallKind, now); e != nil {
 			return e
 		}
 		if e := bindMeetingLobbyCall(tx, current, o, callID, now); e != nil {

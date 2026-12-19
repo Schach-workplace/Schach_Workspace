@@ -96,6 +96,21 @@ async function flush() {
 const button = (label: string) => container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement | null;
 const posts = () => h.request.mock.calls.filter((c) => c[1] === "POST");
 
+it("loads further ended chat history and retries a failed page", async () => {
+  const ended = { state: "ended", live: false, admitted: false, chatMore: true, pollAfterMs: 0 };
+  h.request.mockResolvedValue(view(ended));
+  act(() => root.render(createElement(MeetingLiveSheet, { company: "c1", meetingId: "m1", occurrenceId: "o1", title: "Review", onClose: () => {} })));
+  await flush();
+  h.request.mockRejectedValueOnce(new Error("Page unavailable"));
+  await act(async () => button("Load more messages")!.click());
+  expect(container.textContent).toContain("Page unavailable");
+  h.request.mockResolvedValue(view({ ...ended, chat: [{ id: "c2", seq: 2, authorKind: "member", authorName: "Alice", body: "Last page", createdAt: "x" }], chatCursor: 2, chatMore: false }));
+  await act(async () => button("Load more messages")!.click());
+  expect(container.textContent).toContain("Alice: Last page");
+  expect(container.textContent).toContain("Sam (guest): Hello");
+  expect(button("Load more messages")).toBeNull();
+});
+
 it("shows the chat with guests labelled, raises a hand and lets the host lower one or all", async () => {
   h.request.mockImplementation(async (_path: string, method?: string) => (method === "POST" ? {} : view()));
   act(() => root.render(createElement(MeetingLiveSheet, { company: "c1", meetingId: "m1", occurrenceId: "o1", title: "Review", onClose: () => {} })));

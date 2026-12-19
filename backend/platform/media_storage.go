@@ -75,15 +75,10 @@ func (s *FileMediaStore) Put(ctx context.Context, key string, reader io.Reader) 
 	if e = file.Close(); e != nil {
 		return e
 	}
-	if e := os.Rename(file.Name(), target); e != nil {
+	if e = ctx.Err(); e != nil {
 		return e
 	}
-	directory, e := os.Open(s.root)
-	if e != nil {
-		return e
-	}
-	defer directory.Close()
-	return directory.Sync()
+	return commitMediaFile(file.Name(), target)
 }
 func (s *FileMediaStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	path, e := s.path(key)

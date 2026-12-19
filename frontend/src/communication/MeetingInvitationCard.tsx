@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '../data/api';
-import { canJoinNow, MEETING_JOIN_LEAD_MS, type MeetingOccurrence } from '../../../shared/communication/meetings';
+import { canJoinNow, nextMeetingBoundary, occurrenceStatus, parseOccurrence, type MeetingOccurrence } from '../../../shared/communication/meetings';
 import { communicationRequest } from './api';
 import { MeetingJoinDialog } from './MeetingJoinDialog';
 import { MeetingReminderDialog, viewerTimeZone } from './MeetingScheduler';
@@ -30,24 +30,27 @@ export function MeetingInvitationCard({
     null,
   );
   const zone = viewerTimeZone('UTC');
-  const cancelled = meeting?.meetingState === 'cancelled' || meeting?.state === 'cancelled';
-  const ended = !!meeting && Date.parse(meeting.endAt) <= Date.now();
-  const label = meeting && !cancelled && canJoinNow(meeting) ? 'Join meeting' : 'View meeting';
+  const status = meeting ? occurrenceStatus(meeting) : undefined;
+  const cancelled = status === 'cancelled';
+  const ended = status === 'ended';
+  const label = meeting && meeting.canJoin !== false && canJoinNow(meeting) ? 'Join meeting' : 'View meeting';
   const sourceRoom = meeting?.conversationId;
   const refresh = useEffectEvent(() => setReload((version) => version + 1));
 
   useEffect(() => {
     const pending = new AbortController();
-    communicationRequest<MeetingOccurrence>(company, path, { signal: pending.signal })
-      .then((current) => {
+    communicationRequest<unknown>(company, path, { signal: pending.signal })
+      .then((raw) => {
         if (pending.signal.aborted) return;
+        const current = parseOccurrence(raw);
+        if (!current) throw new Error('Invalid meeting invitation');
         setMeeting(current);
         setProblem('');
       })
       .catch((error) => {
         if (pending.signal.aborted) return;
         setProblem(invitationError(error));
-        if (error instanceof ApiError && error.status === 404) setMeeting(null);
+        setMeeting(null);
       });
     return () => pending.abort();
   }, [company, path, reload]);
@@ -70,25 +73,34 @@ export function MeetingInvitationCard({
 
   useEffect(() => {
     if (!meeting || cancelled || ended) return;
-    const boundary = canJoinNow(meeting)
-      ? Date.parse(meeting.endAt)
-      : Date.parse(meeting.startAt) - MEETING_JOIN_LEAD_MS;
+    const boundary = nextMeetingBoundary(meeting);
+    if (boundary == null) return;
     const timer = window.setTimeout(() => refresh(), Math.min(Math.max(1, boundary - Date.now() + 1), 2_147_483_647));
     return () => window.clearTimeout(timer);
   }, [meeting, cancelled, ended]);
+  useEffect(() => {
+    const reloadDetails = () => refresh();
+    window.addEventListener('focus', reloadDetails);
+    document.addEventListener('visibilitychange', reloadDetails);
+    return () => {
+      window.removeEventListener('focus', reloadDetails);
+      document.removeEventListener('visibilitychange', reloadDetails);
+    };
+  }, []);
 
   async function open() {
     setBusy(true);
     setProblem('');
     try {
-      const current = await communicationRequest<MeetingOccurrence>(company, path);
+      const current = parseOccurrence(await communicationRequest<unknown>(company, path));
+      if (!current) throw new Error('Invalid meeting invitation');
       setMeeting(current);
-      if (current.meetingState !== 'cancelled' && current.state === 'scheduled') {
-        setOpening({ meeting: current, join: canJoinNow(current) });
+      if (occurrenceStatus(current) === 'scheduled') {
+        setOpening({ meeting: current, join: current.canJoin !== false && canJoinNow(current) });
       }
     } catch (error) {
       setProblem(invitationError(error));
-      if (error instanceof ApiError && error.status === 404) setMeeting(null);
+      setMeeting(null);
     } finally {
       setBusy(false);
     }
@@ -141,6 +153,7 @@ export function MeetingInvitationCard({
             occurrenceId={opening.meeting.id}
             conversationId={opening.meeting.conversationId}
             title={opening.meeting.title || 'Meeting'}
+            roomKind={opening.meeting.callKind}
             onClose={() => setOpening(null)}
           />
         ) : (

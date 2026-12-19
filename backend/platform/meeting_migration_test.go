@@ -21,7 +21,15 @@ func TestMeetingMigration83MirrorsCoversModelsAndDownUp(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, name := range []string{"83_connect_meetings.up.sql", "83_connect_meetings.down.sql", "103_connect_meeting_invitations.up.sql", "103_connect_meeting_invitations.down.sql"} {
+	callKindUp, e := os.ReadFile("../migrations/108_meeting_call_kind.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	callHistoryUp, e := os.ReadFile("../migrations/109_meeting_occurrence_calls.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, name := range []string{"83_connect_meetings.up.sql", "83_connect_meetings.down.sql", "103_connect_meeting_invitations.up.sql", "103_connect_meeting_invitations.down.sql", "108_meeting_call_kind.up.sql", "108_meeting_call_kind.down.sql", "109_meeting_occurrence_calls.up.sql", "109_meeting_occurrence_calls.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
 		if e1 != nil || e2 != nil || !bytes.Equal(a, b) {
@@ -29,6 +37,18 @@ func TestMeetingMigration83MirrorsCoversModelsAndDownUp(t *testing.T) {
 		}
 	}
 	f := newMeetingFixture(t)
+	history := &gorm.Statement{DB: f.s.db}
+	if e := history.Parse(&ConnectMeetingOccurrenceCall{}); e != nil {
+		t.Fatal(e)
+	}
+	if !bytes.Contains(callHistoryUp, []byte("CREATE TABLE "+history.Schema.Table+" (")) {
+		t.Fatalf("table %s missing", history.Schema.Table)
+	}
+	for _, field := range history.Schema.Fields {
+		if field.DBName != "" && !bytes.Contains(callHistoryUp, []byte("\n "+field.DBName+" ")) {
+			t.Errorf("%s.%s is not created by migration 109", history.Schema.Table, field.DBName)
+		}
+	}
 	for _, model := range []any{&ConnectMeeting{}, &ConnectMeetingOccurrence{}, &ConnectMeetingInvitee{}, &ConnectMeetingResponse{}, &ConnectMeetingReminder{}} {
 		statement := &gorm.Statement{DB: f.s.db}
 		if e := statement.Parse(model); e != nil {
@@ -38,6 +58,12 @@ func TestMeetingMigration83MirrorsCoversModelsAndDownUp(t *testing.T) {
 			t.Fatalf("table %s missing", statement.Schema.Table)
 		}
 		for _, field := range statement.Schema.Fields {
+			if statement.Schema.Table == "connect_meetings" && field.DBName == "call_kind" {
+				if !bytes.Contains(callKindUp, []byte("ALTER TABLE connect_meetings ADD COLUMN call_kind ")) {
+					t.Error("call_kind is missing from migration 108")
+				}
+				continue
+			}
 			if statement.Schema.Table == "connect_meeting_invitees" && field.DBName == "invitation_event_id" {
 				if !bytes.Contains(invitationUp, []byte("ALTER TABLE connect_meeting_invitees ADD COLUMN invitation_event_id ")) {
 					t.Error("invitation_event_id is missing from migration 103")

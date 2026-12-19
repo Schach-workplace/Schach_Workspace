@@ -333,7 +333,7 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 	// T036: meeting series, occurrences, invitees, answers and reminders (migration 83).
-	if err := db.AutoMigrate(&ConnectMeeting{}, &ConnectMeetingOccurrence{}, &ConnectMeetingInvitee{}, &ConnectMeetingResponse{}, &ConnectMeetingReminder{}); err != nil {
+	if err := db.AutoMigrate(&ConnectMeeting{}, &ConnectMeetingOccurrence{}, &ConnectMeetingOccurrenceCall{}, &ConnectMeetingInvitee{}, &ConnectMeetingResponse{}, &ConnectMeetingReminder{}); err != nil {
 		return err
 	}
 	// T030: native call delivery ring stops (migration 84).

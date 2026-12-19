@@ -1,6 +1,11 @@
 import vectors from "./meetingTime.vectors.json";
 import {
   canJoinNow,
+  canRespondToOccurrence,
+  occurrenceStatus,
+  nextMeetingBoundary,
+  loadMeetingCalendar,
+  meetingRecurrencePreview,
   editScopeNote,
   emptyMeetingForm,
   forgetMeetingDraft,
@@ -32,6 +37,36 @@ import {
 
 /** Shared T036 cases, run by the web and the mobile test suites. */
 export function registerMeetingCases(it: any, expect: any) {
+  it("treats a recorded meeting end as terminal and preserves completed series history", () => {
+    const base = { state: "scheduled" as const, startAt: "2027-03-08T10:00:00Z", endAt: "2027-03-08T10:30:00Z" };
+    const now = Date.parse("2027-03-08T10:10:00Z");
+    expect(canJoinNow(base, now)).toBe(true);
+    const ended = { ...base, endedAt: "2027-03-08T10:05:00Z" };
+    expect(canJoinNow(ended, now)).toBe(false);
+    expect(canRespondToOccurrence(ended, now)).toBe(false);
+    expect(nextMeetingBoundary(ended, now)).toBeNull();
+    expect(occurrenceStatus({ ...base, meetingState: "cancelled" }, Date.parse("2027-03-08T11:00:00Z"))).toBe("ended");
+    expect(nextMeetingBoundary(base, Date.parse("2027-03-08T09:44:59Z"))).toBe(Date.parse("2027-03-08T09:45:00Z"));
+  });
+  it("follows paginated calendars and deduplicates overlapping occurrences", async () => {
+    const base = { meetingId: "meeting", conversationId: "room", startAt: "2027-03-08T10:00:00Z", endAt: "2027-03-08T11:00:00Z", state: "scheduled" };
+    const reads: string[] = [];
+    const calendar = await loadMeetingCalendar("co", "2027-03-08", "2027-03-09", "UTC", async (path) => {
+      reads.push(path);
+      return path.includes("cursor=")
+        ? { occurrences: [{...base,id:"one"}, {...base,id:"two"}], complete: true, capacity: 50 }
+        : { occurrences: [{...base,id:"one"}], complete: false, nextCursor: "next", capacity: 50 };
+    });
+    expect(reads).toHaveLength(2);
+    expect(calendar.occurrences.map((o) => o.id)).toEqual(["one", "two"]);
+    expect(calendar.complete).toBe(true);
+    expect(calendar.capacity).toBe(50);
+  });
+  it("previews date-limited recurrence without converting it into a count rule", () => {
+    const form = { ...emptyMeetingForm("UTC", "2027-03-01"), title: "Monthly", conversationId: "room", kind: "recurring" as const, frequency: "weekly" as const, end: "until" as const, until: "2027-03-24" };
+    expect(meetingRecurrencePreview(form)).toContain("2027-03-22");
+    expect(meetingEditRequest({ version: 2 }, form, { ...form, title: "Updated" })).toEqual({ expectedVersion: 2, title: "Updated" });
+  });
   it("resolves every shared wall-time vector exactly like the server", () => {
     for (const row of vectors.resolve) {
       const got = resolveWallTime(row.local, row.zone);
@@ -264,7 +299,7 @@ export function registerMeetingCases(it: any, expect: any) {
     }).occurrences;
     // A held row of the current series: the series is manageable, the row is not.
     const held = parseCalendar({ occurrences: [{ ...base, id: "o4", canManage: true, canManageOccurrence: false }] }).occurrences[0];
-    expect([held.canManage, held.canManageOccurrence]).toEqual([true, undefined]);
+    expect([held.canManage, held.canManageOccurrence]).toEqual([true, false]);
     expect([kept.canManage, kept.canManageOccurrence]).toEqual([undefined, true]);
     // A server without the field: canManage implies managing one occurrence.
     expect([current.canManage, current.canManageOccurrence]).toEqual([true, true]);

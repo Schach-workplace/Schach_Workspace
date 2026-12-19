@@ -268,14 +268,14 @@ func TestMeetingStartRefusesAnotherMeetingsCall(t *testing.T) {
 	base := time.Now().UTC().Truncate(time.Minute)
 	clock := base
 	f.at(&clock)
-	first := f.create(f.ownerC, map[string]any{"localStart": base.Add(5 * time.Minute).Format(wallTimeLayout)})
+	first := f.create(f.ownerC, map[string]any{"localStart": base.Add(5 * time.Minute).Format(wallTimeLayout), "callKind": "audio"})
 	second := f.create(f.ownerC, map[string]any{"localStart": base.Add(20 * time.Minute).Format(wallTimeLayout)})
 	firstOcc := occurrencesOf(first)[0]["id"].(string)
 	secondID, secondOcc := second["id"].(string), occurrencesOf(second)[0]["id"].(string)
 	callID := financeOK(t, f.s, "POST", f.root+"/meetings/"+first["id"].(string)+"/start", map[string]any{"occurrenceId": firstOcc, "callKind": "audio"}, f.aliceC)["callId"].(string)
 	var call CommunicationCall
 	if f.s.db.First(&call, "id=?", callID); call.Kind != "audio" {
-		t.Fatalf("requested kind not used: %q", call.Kind)
+		t.Fatalf("configured meeting kind not used: %q", call.Kind)
 	}
 	clock = base.Add(10 * time.Minute)
 	st, b, _ := req(t, f.s, "POST", f.root+"/meetings/"+secondID+"/start", map[string]any{"occurrenceId": secondOcc, "callKind": "video"}, f.bobC)

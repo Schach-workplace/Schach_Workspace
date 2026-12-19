@@ -12,6 +12,7 @@ import {
   type BusinessActorBasis,
 } from "../../shared/business/attempts";
 import { router } from "expo-router";
+import { openActiveMeetingLobby } from "./meetingLobbyNotice";
 import {
   AuthorizedNotificationTarget,
   type AttentionTarget,
@@ -829,10 +830,11 @@ function useController() {
               }
               setSelected(target.conversationId);
               if (target.meetingId && target.occurrenceId) {
+                if (target.panel === "lobby" && openActiveMeetingLobby({ company: target.companyId, meetingId: target.meetingId, occurrenceId: target.occurrenceId })) return;
                 // T036: a meeting reminder opens its occurrence with Join.
                 router.push({
                   pathname: "/meeting/[id]",
-                  params: { id: target.meetingId, occurrence: target.occurrenceId, company: target.companyId },
+                  params: { id: target.meetingId, occurrence: target.occurrenceId, company: target.companyId, ...(target.panel ? { panel: target.panel } : {}) },
                 });
                 return;
               }

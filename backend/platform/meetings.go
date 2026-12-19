@@ -39,12 +39,13 @@ type ConnectMeeting struct {
 	Title            string `json:"title" gorm:"size:200;not null"`
 	Description      string `json:"description" gorm:"not null;default:''"`
 	Kind             string `json:"kind" gorm:"size:16;not null"`
+	CallKind         string `json:"callKind" gorm:"size:16;not null;default:video"`
 	TimeZone         string `json:"timeZone" gorm:"size:64;not null"`
 	LocalStart       string `json:"localStart" gorm:"size:16;not null"`
 	DurationMinutes  int    `json:"durationMinutes" gorm:"not null"`
 	Recurrence       string `json:"-" gorm:"size:400;not null;default:''"`
 	RRule            string `json:"rrule" gorm:"column:rrule;size:200;not null;default:''"`
-	ReminderMinutes  int    `json:"reminderMinutes" gorm:"not null;default:10"`
+	ReminderMinutes  int    `json:"reminderMinutes" gorm:"not null"`
 	State            string `json:"state" gorm:"size:16;not null"`
 	Version          int64  `json:"version" gorm:"not null"`
 	Sequence         int64  `json:"sequence" gorm:"not null"`
@@ -85,6 +86,20 @@ type ConnectMeetingOccurrence struct {
 }
 
 func (ConnectMeetingOccurrence) TableName() string { return "connect_meeting_occurrences" }
+
+// ConnectMeetingOccurrenceCall retains every media session used by an
+// occurrence. The lobby's call_id remains the sole current media binding.
+// A call can move to another occurrence, and an occurrence can restart its
+// media after the last participant leaves; both histories remain available.
+type ConnectMeetingOccurrenceCall struct {
+	OccurrenceID   string    `gorm:"primaryKey;size:80;index:connect_meeting_occurrence_calls_order,priority:2"`
+	CallID         string    `gorm:"primaryKey;size:80;index:connect_meeting_occurrence_calls_call,priority:2"`
+	CompanyID      string    `gorm:"size:80;not null;index:connect_meeting_occurrence_calls_order,priority:1;index:connect_meeting_occurrence_calls_call,priority:1"`
+	ConversationID string    `gorm:"size:80;not null"`
+	BoundAt        time.Time `gorm:"not null;index:connect_meeting_occurrence_calls_order,priority:3"`
+}
+
+func (ConnectMeetingOccurrenceCall) TableName() string { return "connect_meeting_occurrence_calls" }
 
 type ConnectMeetingInvitee struct {
 	MeetingID string `gorm:"primaryKey;size:80"`

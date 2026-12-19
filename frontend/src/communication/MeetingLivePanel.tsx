@@ -67,21 +67,29 @@ function errorText(e: unknown, fallback: string) {
   return meetingLiveErrorText(codeOf(e), message);
 }
 
-export function MeetingLivePanel({
-  transport,
-  target,
-  realtime,
-  viewerUserId = '',
-  now = () => Date.now(),
-  section = 'all',
-}: {
+interface MeetingLivePanelProps {
   transport: MeetingLiveTransport;
   target: Target;
   realtime?: MeetingLiveRealtime | null;
   viewerUserId?: string;
   now?: () => number;
   section?: 'all' | 'chat' | 'activity';
-}) {
+}
+
+export function MeetingLivePanel(props: MeetingLivePanelProps) {
+  const { target, viewerUserId } = props;
+  const scope = target.kind === 'member' ? JSON.stringify([target.company, target.meeting, target.occurrence, viewerUserId]) : 'guest';
+  return <MeetingLiveContent key={scope} {...props} />;
+}
+
+function MeetingLiveContent({
+  transport,
+  target,
+  realtime,
+  viewerUserId = '',
+  now = () => Date.now(),
+  section = 'all',
+}: MeetingLivePanelProps) {
   const routes = useRef(meetingLiveRoutes(target)).current;
   const occurrence = target.kind === 'member' ? target.occurrence : '';
   const [view, setView] = useState<MeetingLiveView | null>(null);
@@ -96,6 +104,7 @@ export function MeetingLivePanel({
   // The line a host asked to remove: removal waits for a second, explicit step.
   const [confirmRemove, setConfirmRemove] = useState('');
   const [stopped, setStopped] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [reads, setReads] = useState(0);
   const [socketOpen, setSocketOpen] = useState(false);
   const hidden = useDocumentHidden();
@@ -103,27 +112,52 @@ export function MeetingLivePanel({
   const cursors = useRef({ chat: 0, reaction: 0 });
   const throttle = useRef(new ReactionThrottle()).current;
   const pending = useRef<{ id: string; body: string } | null>(null);
+  const readInFlight = useRef<number | null>(null);
+  const readGeneration = useRef(0);
+  const accessEnded = useRef(false);
 
   const load = useCallback(async () => {
+    if (accessEnded.current || readInFlight.current !== null) return;
+    const generation = readGeneration.current;
+    readInFlight.current = generation;
+    setLoading(true);
     try {
-      const next = parseMeetingLiveView(await transport.get(routes.live(cursors.current.chat, cursors.current.reaction)));
+      const previous = cursors.current;
+      const next = parseMeetingLiveView(await transport.get(routes.live(previous.chat, previous.reaction)));
+      if (generation !== readGeneration.current) return;
       if (!next) throw new Error('The meeting could not be read.');
-      cursors.current = { chat: next.chatCursor, reaction: next.reactionCursor };
+      if (next.chatMore && next.chatCursor <= previous.chat) throw new Error('Chat history could not advance. Retry.');
+      cursors.current = { chat: Math.max(previous.chat, next.chatCursor), reaction: Math.max(previous.reaction, next.reactionCursor) };
       setView(next);
       setChat((current) => mergeChat(current, next.chat, next.removed));
       if (next.reactions.length) setReactions((current) => [...current, ...next.reactions].slice(-50));
       setLoadError('');
     } catch (e) {
+      if (generation !== readGeneration.current) return;
       // 401/404: access ended (left, removed, meeting over): stop polling.
-      if (meetingLiveAccessEnded(e)) setStopped(true);
+      if (meetingLiveAccessEnded(e)) {
+        accessEnded.current = true;
+        setStopped(true);
+        setChat([]);
+        setView(null);
+        setReactions([]);
+      }
       setLoadError(errorText(e, 'The meeting could not be read. Retry.'));
     } finally {
-      setReads((n) => n + 1);
+      if (generation === readGeneration.current) {
+        readInFlight.current = null;
+        setLoading(false);
+        setReads((n) => n + 1);
+      }
     }
   }, [transport, routes]);
 
   useEffect(() => {
     void load();
+    return () => {
+      readGeneration.current++;
+      readInFlight.current = null;
+    };
   }, [load]);
 
   // The socket's state: while it is open, frames trigger reads and polling
@@ -218,9 +252,9 @@ export function MeetingLivePanel({
     return (
       <div className="meeting-live" aria-busy="true">
         {loadError ? (
-          <p className="notice" role="alert">
-            {loadError}
-          </p>
+          <><p className="notice" role="alert">{loadError}</p>
+            {!stopped && <Button disabled={loading} onClick={() => void load()}>Retry</Button>}
+          </>
         ) : (
           <p>Loading the meeting…</p>
         )}
@@ -390,6 +424,9 @@ export function MeetingLivePanel({
               </li>
             ))}
           </ol>
+        )}
+        {view.chatMore && !stopped && (
+          <Button variant="outline" disabled={loading} onClick={() => void load()}>{loading ? 'Loading history…' : 'Load more messages'}</Button>
         )}
         {canAct && (
           <form

@@ -138,7 +138,11 @@ func (s *Server) deliverMeetingReminder(ctx context.Context, claimed ConnectMeet
 		}
 		// Already reminded for this version (one reminder per occurrence
 		// version): nothing to send again.
-		if o.State != meetingScheduled || m.State != meetingScheduled || !o.EndAt.After(now) || o.RemindedVersion == o.Version {
+		control, e := readMeetingControl(tx, m, o)
+		if e != nil {
+			return e
+		}
+		if m.State != meetingScheduled || !occurrenceActive(o, control.EndedAt, now) || o.RemindedVersion == o.Version {
 			return tx.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(finish).Error
 		}
 		recipients, e := meetingReminderRecipients(tx, o)
@@ -234,17 +238,19 @@ func meetingReminderCurrent(tx *gorm.DB, event CommunicationEvent, userID string
 		OccurrenceState    *string
 		CurrentVersion     *int64
 		EndAt              *time.Time
+		EndedAt            *time.Time
 		MeetingState       *string
 		SeriesResponse     *string
 		OccurrenceResponse *string
 	}
-	e := tx.Raw(`SELECT r.meeting_id, r.occurrence_id, r.occurrence_version, o.state AS occurrence_state, o.version AS current_version, o.end_at,
+	e := tx.Raw(`SELECT r.meeting_id, r.occurrence_id, r.occurrence_version, o.state AS occurrence_state, o.version AS current_version, o.end_at, c.ended_at,
  m.state AS meeting_state, i.response AS series_response, x.response AS occurrence_response
  FROM connect_meeting_reminders r
  LEFT JOIN connect_meeting_occurrences o ON o.id=r.occurrence_id AND o.company_id=r.company_id
  LEFT JOIN connect_meetings m ON m.id=r.meeting_id AND m.company_id=r.company_id
  LEFT JOIN connect_meeting_invitees i ON i.meeting_id=r.meeting_id AND i.company_id=r.company_id AND i.user_id=?
  LEFT JOIN connect_meeting_responses x ON x.occurrence_id=r.occurrence_id AND x.user_id=?
+ LEFT JOIN connect_meeting_controls c ON c.company_id=r.company_id AND c.occurrence_id=r.occurrence_id
  WHERE r.company_id=? AND r.event_id=? LIMIT 1`, userID, userID, event.CompanyID, event.ID).Scan(&rows).Error
 	if e != nil {
 		return meetingReminderTarget{}, false, e
@@ -257,7 +263,7 @@ func meetingReminderCurrent(tx *gorm.DB, event CommunicationEvent, userID string
 	if row.OccurrenceState == nil || row.MeetingState == nil || row.CurrentVersion == nil || row.EndAt == nil || row.SeriesResponse == nil {
 		return target, false, nil
 	}
-	if *row.OccurrenceState != meetingScheduled || *row.MeetingState != meetingScheduled || *row.CurrentVersion != row.OccurrenceVersion || !row.EndAt.After(now) {
+	if *row.OccurrenceState != meetingScheduled || *row.MeetingState != meetingScheduled || *row.CurrentVersion != row.OccurrenceVersion || !row.EndAt.After(now) || row.EndedAt != nil {
 		return target, false, nil
 	}
 	response := *row.SeriesResponse

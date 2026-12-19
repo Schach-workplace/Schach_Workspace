@@ -331,6 +331,15 @@ func TestMeetingCallMovesToOneOccurrence(t *testing.T) {
 	if len(bound) != 1 || bound[0].OccurrenceID != nextID {
 		t.Fatalf("bound occurrences %+v", bound)
 	}
+	// The live binding is singular, but both occurrences retain this session
+	// in their recap history after the call moves.
+	for _, meetingID := range []string{f.meeting, next["id"].(string)} {
+		view := financeOK(t, f.s, "GET", f.root+"/meetings/"+meetingID, nil, f.aliceC)
+		ids := asList(occurrencesOf(view)[0]["callIds"])
+		if len(ids) != 1 || ids[0] != call {
+			t.Fatalf("occurrence lost moved call history: %v", view)
+		}
+	}
 	// Members admitted to the first occurrence and in the call come along
 	// (product owner, 2026-12-17): the move cuts nobody.
 	if e := f.s.authorizeCallGrant(t.Context(), claims, f.cid, call, false); e != nil {

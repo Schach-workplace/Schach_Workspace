@@ -96,3 +96,16 @@ it("T036: a meeting reminder opens its meeting occurrence (re-resolved, never fr
     { companyId: "c", conversationId: "room" },
   ]);
 });
+
+it("routes an authorized waiting-room notice to the occurrence lobby", async () => {
+  const opened: unknown[] = [];
+  const n = new AuthorizedNotificationTarget(
+    async () => ({ user: { id: "u" }, companies: [{ id: "c" }] }),
+    async () => {},
+    (target) => opened.push(target),
+    () => 0, undefined,
+    async () => ({ companyId: "c", conversationId: "room", eventId: "r", meetingId: "m", occurrenceId: "o", kind: "meeting_lobby" }),
+  );
+  await n.open({ eventId: "r", companyId: "c", conversationId: "room" });
+  expect(opened).toEqual([{ companyId: "c", conversationId: "room", meetingId: "m", occurrenceId: "o", panel: "lobby" }]);
+});

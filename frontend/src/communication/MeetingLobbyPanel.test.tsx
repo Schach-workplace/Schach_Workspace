@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // T038 on web: one lobby for members and guests; the host admits, turns away,
 // removes, locks and sets seats; others only see it.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 const request = vi.fn();
@@ -27,7 +27,7 @@ const view = (canManage: boolean, locked = false) => ({
   you: { state: canManage ? 'host' : 'admitted', canRequest: true },
   entries: [
     { id: 'mlbe_1', kind: 'member', userId: 'u_alice', guest: false, state: 'admitted', version: 2 },
-    { id: 'mlbe_2', kind: 'member', userId: 'u_peer', guest: false, state: 'waiting', version: 1 },
+    { id: 'mlbe_2', kind: 'member', userId: 'u_peer', displayName: 'Peer', guest: false, state: 'waiting', version: 1 },
     { id: 'mgst_1', kind: 'guest', displayName: 'Sam', guest: true, state: 'waiting', version: 1 },
   ],
   pollAfterMs: 3000,
@@ -39,35 +39,41 @@ afterEach(() => {
   request.mockReset();
 });
 
-it('shows the in-call prompt only for the host and submits a versioned guest decision', async () => {
-  let waiting = true;
-  request.mockImplementation(async (_path: string, options?: { method?: string }) => {
+it('shows waiting guests and members in the active call and submits versioned decisions', async () => {
+  const admitted = new Set<string>();
+  request.mockImplementation(async (path: string, options?: { method?: string }) => {
     if (options?.method === 'POST') {
-      waiting = false;
+      admitted.add(path.split('/').at(-2)!);
       return {};
     }
     const lobby = view(true);
-    return { ...lobby, entries: lobby.entries.filter((entry) => waiting || !entry.guest) };
+    return { ...lobby, entries: lobby.entries.filter((entry) => !admitted.has(entry.id)) };
   });
   render(<MeetingAdmissionPrompt company="c1" meetingId="m1" occurrenceId="o1" />);
-  expect(await screen.findByRole('region', { name: 'Guest admission' })).toBeTruthy();
+  const prompt = await screen.findByRole('region', { name: 'Meeting admission' });
   expect(screen.getByText('Sam')).toBeTruthy();
-  expect(screen.queryByText('Peer')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Admit' }));
+  expect(screen.getByText('Peer')).toBeTruthy();
+  fireEvent.click(within(screen.getByText('Sam').closest('li')!).getByRole('button', { name: 'Admit' }));
   await waitFor(() => {
     expect(request).toHaveBeenCalledWith(
       '/companies/c1/meetings/m1/lobby/mgst_1/admit',
       expect.objectContaining({ method: 'POST', body: { expectedVersion: 1 } }),
     );
-    expect(screen.queryByRole('region', { name: 'Guest admission' })).toBeNull();
+    expect(screen.queryByText('Sam')).toBeNull();
+    expect(screen.getByText('Peer')).toBeTruthy();
   });
+  fireEvent.click(within(prompt).getByRole('button', { name: 'Admit' }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(
+    '/companies/c1/meetings/m1/lobby/mlbe_2/admit',
+    expect.objectContaining({ method: 'POST', body: { expectedVersion: 1 } }),
+  ));
 });
 
 it('keeps the in-call admission prompt hidden when the server denies management', async () => {
   request.mockResolvedValue(view(false));
   render(<MeetingAdmissionPrompt company="c1" meetingId="m1" occurrenceId="o1" />);
   await waitFor(() => expect(request).toHaveBeenCalled());
-  expect(screen.queryByRole('region', { name: 'Guest admission' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Meeting admission' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Admit' })).toBeNull();
 });
 

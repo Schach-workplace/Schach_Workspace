@@ -59,6 +59,23 @@ function transport(initial: Record<string, unknown>) {
 
 afterEach(() => cleanup());
 
+it('loads ended chat through advancing pages and allows retry at a stalled cursor', async () => {
+  const ended = { state: 'ended', live: false, admitted: false, chatMore: true, pollAfterMs: 0 };
+  const t = transport(view(ended));
+  render(<MeetingLivePanel transport={t} target={target} />);
+  await screen.findByText('Agenda first');
+  const more = await screen.findByRole('button', { name: 'Load more messages' });
+  fireEvent.click(more);
+  await screen.findByText(/Chat history could not advance/);
+  const page = { id: 'c3', seq: 3, authorKind: 'member', authorName: 'Alice', body: 'Last page', createdAt: 'x' };
+  t.set(view({ ...ended, chat: [page], chatCursor: 3, chatMore: false, removed: [1] }));
+  fireEvent.click(screen.getByRole('button', { name: 'Load more messages' }));
+  expect(await screen.findByText('Last page')).toBeTruthy();
+  expect(screen.queryByText('Agenda first')).toBeNull();
+  expect(screen.getAllByText('Last page')).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'Load more messages' })).toBeNull();
+});
+
 it('shows the occurrence chat with guests labelled and sends a message once', async () => {
   const t = transport(view());
   render(<MeetingLivePanel transport={t} target={target} />);

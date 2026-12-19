@@ -82,10 +82,11 @@ export async function answerNativeCall(
   isCurrent?: () => boolean,
   /** T044: asks for recording consent when the token waits for it. */
   consent?: RecordingConsentAsk,
+  via: "token" | "handoff" = "token",
 ) {
   const { connectNativeCall } = await loadNativeCalls();
   if (!connectNativeCall) throw new Error("This build could not start the call runtime.");
-  return connectNativeCall(company, device, id, kind, checked ?? false, isCurrent, "token", false, consent);
+  return connectNativeCall(company, device, id, kind, checked ?? false, isCurrent, via, false, consent);
 }
 
 export async function startChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean, consent?: RecordingConsentAsk) {

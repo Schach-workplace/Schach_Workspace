@@ -2,8 +2,9 @@
 // the people who agreed and joined, and company admins), with corrections and deletion.
 // Nothing is cached: the server re-checks access on every read.
 import { Button } from '@/components/ui/button';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Modal } from '../components/UI';
+import type { RecapPerson } from './MeetingRecap';
 import { recordingDaysLeft } from '../../../shared/communication/callRecording';
 import {
   captionErrorText,
@@ -13,6 +14,8 @@ import {
   type TranscriptLine,
   type TranscriptView,
 } from '../../../shared/communication/callCaptions';
+
+const MeetingRecap = lazy(() => import('./MeetingRecap'));
 
 const when = (view: TranscriptView) => {
   const at = new Date(view.startedAt);
@@ -212,7 +215,7 @@ function Transcript({ id, api, revision, onClose, onChanged }: { id: string; api
 }
 
 /** The company administrator's captions switch and list; nobody else sees them (403). */
-function CompanyCaptions({ api, revision }: { api: CaptionApi; revision: number }) {
+function CompanyCaptions({ api, revision, onRecap }: { api: CaptionApi; revision: number; onRecap?: (callId: string) => void }) {
   const [all, setAll] = useState<TranscriptView[] | null>(null);
   const [open, setOpen] = useState('');
   const [settings, setSettings] = useState<CaptionSettings | null>(null);
@@ -262,7 +265,7 @@ function CompanyCaptions({ api, revision }: { api: CaptionApi; revision: number 
         All company transcripts
       </Button>
       {all && !all.length && <p className="connect-hint">There are no transcripts.</p>}
-      {!!all?.length && <TranscriptRows label="All company transcripts" rows={all} onOpen={setOpen} />}
+      {!!all?.length && <TranscriptRows label="All company transcripts" rows={all} onOpen={setOpen} onRecap={onRecap} />}
       {!!error && (
         <p role="alert" className="connect-error">
           {error}
@@ -275,7 +278,7 @@ function CompanyCaptions({ api, revision }: { api: CaptionApi; revision: number 
   );
 }
 
-function TranscriptRows({ label, rows, onOpen }: { label: string; rows: TranscriptView[]; onOpen: (id: string) => void }) {
+function TranscriptRows({ label, rows, onOpen, onRecap }: { label: string; rows: TranscriptView[]; onOpen: (id: string) => void; onRecap?: (callId: string) => void }) {
   return (
     <ul aria-label={label} className="connect-call-history">
       {rows.map((view) => {
@@ -287,13 +290,12 @@ function TranscriptRows({ label, rows, onOpen }: { label: string; rows: Transcri
               {name[0].toUpperCase() + name.slice(1)}
               <span className="connect-hint"> · {expiryText(view)}</span>
             </span>
-            <Button
-              className="button button-secondary button-small"
-              aria-label={`Open ${name}`}
-              onClick={() => onOpen(view.id)}
-            >
-              Open
-            </Button>
+            <div className="connect-recording-actions">
+              <Button className="button button-secondary button-small" aria-label={`Open ${name}`} onClick={() => onOpen(view.id)}>Open</Button>
+              {onRecap && view.callId && view.occurrenceId && view.state !== 'expired' && view.state !== 'deleted' && (
+                <Button className="button button-secondary button-small" aria-label={`Meeting recap: ${name}`} onClick={() => onRecap(view.callId)}>Recap</Button>
+              )}
+            </div>
           </li>
         );
       })}
@@ -301,9 +303,10 @@ function TranscriptRows({ label, rows, onOpen }: { label: string; rows: Transcri
   );
 }
 
-export default function CallTranscripts({ conversation, api, revision = 0 }: { conversation: string; api: CaptionApi; revision?: number }) {
+export default function CallTranscripts({ conversation, api, revision = 0, company, people = [] }: { conversation: string; api: CaptionApi; revision?: number; company?: string; people?: readonly RecapPerson[] }) {
   const [rows, setRows] = useState<TranscriptView[]>([]);
   const [open, setOpen] = useState('');
+  const [recapCall, setRecapCall] = useState('');
   const sequence = useRef(0);
   const load = useCallback(async () => {
     const current = ++sequence.current;
@@ -315,11 +318,17 @@ export default function CallTranscripts({ conversation, api, revision = 0 }: { c
     void load();
     return () => void sequence.current++;
   }, [load, revision]);
+  useEffect(() => { setRecapCall(''); setOpen(''); }, [conversation, company]);
   return (
     <div className="connect-call-recordings">
-      <CompanyCaptions api={api} revision={revision} />
-      {!!rows.length && <TranscriptRows label="Call transcripts" rows={rows} onOpen={setOpen} />}
+      <CompanyCaptions api={api} revision={revision} onRecap={company ? setRecapCall : undefined} />
+      {!!rows.length && <TranscriptRows label="Call transcripts" rows={rows} onOpen={setOpen} onRecap={company ? setRecapCall : undefined} />}
       {!!open && <Transcript id={open} api={api} revision={revision} onClose={() => setOpen('')} onChanged={() => void load()} />}
+      {company && recapCall && (
+        <Suspense fallback={<p role="status">Loading meeting recap…</p>}>
+          <MeetingRecap key={recapCall} company={company} call={recapCall} people={people} onClose={() => setRecapCall('')} />
+        </Suspense>
+      )}
     </div>
   );
 }

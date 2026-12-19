@@ -82,7 +82,7 @@
   },
   "src/MeetingPrejoinSheet.tsx": {
     "react-hooks/set-state-in-effect": {
-      "count": 3
+      "count": 2
     }
   },
   "src/MeetingsSection.tsx": {

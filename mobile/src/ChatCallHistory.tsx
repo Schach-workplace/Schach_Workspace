@@ -20,6 +20,9 @@ export interface ChatCall {
   declined?: boolean;
   /** T034: "huddle" or "voice_room" for a session that rang nobody. */
   mode?: string;
+  meeting?: boolean;
+  meetingId?: string;
+  occurrenceId?: string;
 }
 
 export type ChatEntry = Message | ChatCall;
@@ -53,10 +56,11 @@ export default function ChatCallHistory({ call, user, onCall, onRecap }: {
   // T034: a session rang nobody, so it is never missed or unanswered, and its
   // row never re-dials a ringing call (it is joined from the Calls screen).
   const session = isSessionCall(call);
-  const kind = session ? (call.mode === "voice_room" ? "Voice room" : "Huddle") : callKindLabel(call.kind);
-  const status = session ? (call.state === "active" ? "In progress" : "Ended") : callHistoryStatus(call, user);
+  const meeting = !!(call.meeting || call.meetingId || call.occurrenceId);
+  const kind = meeting ? "Meeting" : session ? (call.mode === "voice_room" ? "Voice room" : "Huddle") : callKindLabel(call.kind);
+  const status = meeting || session ? (call.state === "active" ? "In progress" : "Ended") : callHistoryStatus(call, user);
   const highlight = status === "Missed" || status === "Declined";
-  if (session) onCall = undefined;
+  if (session || meeting) onCall = undefined;
   const time = new Date(call.createdAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   const direction = outgoing ? "Outgoing" : "Incoming";
   const content = (

@@ -360,9 +360,10 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
         <Card as="section" className="panel calendar-meetings" aria-labelledby="calendar-meetings-heading">
           <h3 id="calendar-meetings-heading" className="calendar-meetings-heading">Meetings</h3>
           {meetings.error && (
-            <p className="notice" role="status">
+            <div className="notice" role="status">
               {meetings.error}
-            </p>
+              <Button className="button button-secondary" onClick={() => void meetings.reload()}>Retry meetings</Button>
+            </div>
           )}
           {meetings.calendar && (
             <MeetingAgenda
@@ -372,6 +373,7 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
               names={(id) => personName(data, id)}
               onChanged={() => void meetings.reload()}
               userId={userId}
+              people={data.people}
             />
           )}
         </Card>
@@ -385,6 +387,7 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
           userId={userId}
           zone={meetingZone}
           date={selected}
+          capacity={meetings.calendar?.capacity}
           onClose={() => setScheduling(false)}
           onScheduled={(meeting) => {
             void meetings.reload();
@@ -397,7 +400,7 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
       {!demo && instantMeeting && (
         <MeetingJoinDialog company={companyId ?? ''} userId={userId} meetingId={instantMeeting.meetingId}
           occurrenceId={instantMeeting.id} conversationId={instantMeeting.conversationId}
-          title={instantMeeting.title ?? 'Meeting'} onClose={() => setInstantMeeting(null)} />
+          roomKind={instantMeeting.callKind} title={instantMeeting.title ?? 'Meeting'} onClose={() => setInstantMeeting(null)} />
       )}
       <Card className="panel">
         {complete && <TaskTable tasks={selectedTasks} data={data} onTask={onTask} compact />}

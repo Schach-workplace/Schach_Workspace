@@ -2,11 +2,13 @@
 // Connect 2.0 T036 on web: the meetings agenda in the Calendar view.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { chooseOption } from '../test/select';
 import type { MeetingOccurrence } from '../../../shared/communication/meetings';
 
 const api = vi.hoisted(() => ({
   calls: [] as { path: string; method?: string; body?: unknown }[],
   fail: '' as string,
+  invitation: null as unknown,
 }));
 vi.mock('./webDevice', () => ({ registerWebDevice: async () => 'test-device' }));
 vi.mock('./realtime', () => ({ acquireRealtime: () => null }));
@@ -30,12 +32,15 @@ vi.mock('../data/api', () => {
     request: vi.fn(async (path: string, options: { method?: string; body?: unknown } = {}) => {
       api.calls.push({ path, method: options.method, body: options.body });
       if (api.fail && path.endsWith(api.fail)) throw new ApiError('stale', 409, 'version_conflict');
+      if (path.endsWith('/meeting-invitation')) return api.invitation;
+      if (path.endsWith('/conversations')) return { conversations: [{ id: 'room-1', kind: 'group', title: 'Team' }] };
       if (path.includes('/meetings?'))
         return {
           from: '2027-03-01',
           to: '2027-03-31',
           timeZone: 'America/New_York',
           occurrences: [occurrence()],
+          complete: true,
         };
       if (path.endsWith('/start')) return { callId: 'call-1', occurrenceId: 'occ-1' };
       if (path.endsWith('/token')) return { token: 'grant', url: 'wss://rtc.test', call: { id: 'call-1', kind: 'video' } };
@@ -55,7 +60,8 @@ vi.mock('../data/api', () => {
   };
 });
 
-import { MeetingAgenda, MeetingReminderDialog, meetingsByDay, useMeetingCalendar } from './MeetingScheduler';
+import { MeetingAgenda, MeetingReminderDialog, ScheduleMeetingDialog, meetingsByDay, useMeetingCalendar } from './MeetingScheduler';
+import { MeetingInvitationCard } from './MeetingInvitationCard';
 
 const detail = vi.hoisted(() => ({ occurrences: [] as unknown[], extra: {} as Record<string, unknown> }));
 function meetingDetail() {
@@ -119,6 +125,7 @@ function occurrence(over: Partial<MeetingOccurrence> = {}): MeetingOccurrence {
 beforeEach(() => {
   api.calls = [];
   api.fail = '';
+  api.invitation = null;
   detail.extra = {};
   detail.occurrences = ['2027-03-03', '2027-03-10', '2027-03-17', '2027-03-24'].map((day, i) =>
     occurrence({ id: `occ-${i}`, recurrenceLocal: `${day}T19:30`, localStart: `${day}T19:30`, startAt: `${day}T14:00:00Z`, endAt: `${day}T14:30:00Z` }),
@@ -145,7 +152,7 @@ it('moves finished meetings below the current schedule as their end time passes'
     const current = occurrence({ id: 'current', title: 'Current meeting', callId: 'active-call', response: 'accepted' });
     const next = occurrence({ id: 'next', title: 'Next meeting', startAt: '2027-03-17T14:45:00Z', endAt: '2027-03-17T15:15:00Z' });
     const closed = occurrence({ id: 'closed', title: 'Ended early', endedAt: '2027-03-17T14:20:00Z', callId: 'ended-call' });
-    const cancelled = occurrence({ id: 'cancelled', title: 'Cancelled meeting', meetingState: 'cancelled' });
+    const cancelled = occurrence({ id: 'cancelled', title: 'Cancelled meeting', state: 'cancelled', meetingState: 'cancelled' });
     render(
       <MeetingAgenda
         company="company-1"
@@ -198,8 +205,10 @@ it('shows local and organizer times, answers for one occurrence with its version
     body: { response: 'accepted', occurrenceId: 'occ-1', expectedVersion: 3 },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Cancel this one' }));
-  await waitFor(() => expect(api.calls).toHaveLength(2));
-  expect(api.calls[1].body).toEqual({ occurrenceId: 'occ-1', expectedVersion: 3 });
+  await screen.findByText(/Cancel only/);
+  expect(api.calls.some((c) => c.path.endsWith('/cancel'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+  await waitFor(() => expect(api.calls.find((c) => c.path.endsWith('/cancel'))?.body).toEqual({ occurrenceId: 'occ-1', expectedVersion: 3 }));
   const ics = screen.getByRole('link', { name: 'Add to calendar (.ics)' });
   expect(ics.getAttribute('href')).toContain('/api/companies/company-1/meetings/meet-1/ics');
 });
@@ -300,6 +309,7 @@ it('edits a running series as this and following, sending only the changed rule'
     'Changes to the time or repeat apply to this and following meetings from 2027-03-17. Earlier meetings stay as they were.',
   );
   expect((screen.getByLabelText('Date') as HTMLInputElement).value).toBe('2027-03-17');
+  expect(screen.getByText(/Last date 2027-03-24/)).toBeTruthy();
   fireEvent.click(screen.getByLabelText('Fri'));
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
@@ -355,11 +365,14 @@ it('moves one occurrence in its own zone and invites people through /invite', as
 
 it('manages one occurrence kept by a series a split ended, but not the series', async () => {
   const onChanged = vi.fn();
+  const retained = occurrence({ id: 'occ-k', version: 5, overridden: true, canManage: false, canManageOccurrence: true });
+  detail.occurrences = [retained];
+  detail.extra.canManage = false;
   render(
     <MeetingAgenda
       company="company-1"
       zone="America/New_York"
-      occurrences={[occurrence({ id: 'occ-k', version: 5, overridden: true, canManage: false, canManageOccurrence: true })]}
+      occurrences={[retained]}
       names={(id) => ({ owner: 'Owner' })[id] ?? ''}
       onChanged={onChanged}
       now={() => Date.parse('2027-03-01T00:00:00Z')}
@@ -369,12 +382,93 @@ it('manages one occurrence kept by a series a split ended, but not the series', 
   for (const name of ['Edit series', 'Invite', 'Cancel series']) expect(screen.queryByRole('button', { name })).toBeNull();
   expect(screen.getByRole('button', { name: 'Move this one' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Cancel this one' }));
+  await screen.findByText(/Cancel only/);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
   expect(api.calls.find((c) => c.path.endsWith('/cancel'))).toEqual({
     path: '/companies/company-1/meetings/meet-1/cancel',
     method: 'POST',
     body: { occurrenceId: 'occ-k', expectedVersion: 5 },
   });
+});
+
+it('keeps ended dates in history and removes response and management actions', () => {
+  const ended = occurrence({ endedAt: '2027-03-17T14:01:00Z', meetingState: 'cancelled', callIds: ['first', 'second'] });
+  render(<MeetingAgenda company="company-1" zone="UTC" occurrences={[ended]} names={() => 'Owner'} onChanged={vi.fn()} now={() => Date.parse('2027-03-17T14:10:00Z')} />);
+  openOptions();
+  expect(screen.getByText('Meeting is over')).toBeTruthy();
+  for (const name of ['Going', 'Lobby', 'Guests', 'Cancel series', 'Edit series', 'Transfer organizer']) expect(screen.queryByRole('button', { name })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Meeting recap · session 1' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Meeting recap · session 2' })).toBeTruthy();
+});
+
+it('rechecks an open reminder at the join boundary and the effective end', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2027-03-17T13:44:59Z'));
+    render(<MeetingReminderDialog company="company-1" userId="alice" meetingId="meet-1" occurrenceId="occ-2" zone="UTC" onClose={vi.fn()} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('button', { name: 'Join meeting' })).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(screen.getByRole('button', { name: 'Join meeting' })).toBeTruthy();
+    detail.occurrences = detail.occurrences.map((raw) => (raw as MeetingOccurrence).id === 'occ-2' ? { ...(raw as MeetingOccurrence), endedAt: '2027-03-17T13:45:03Z' } : raw);
+    await act(async () => { window.dispatchEvent(new Event('focus')); await Promise.resolve(); });
+    expect(screen.getByText('Meeting ended.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Join meeting' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Going' })).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+it('shows the early-ended invitation as ended without a join action', async () => {
+  api.invitation = occurrence({ endedAt: '2027-03-17T14:01:00Z' });
+  render(<MeetingInvitationCard company="company-1" userId="alice" conversationId="invite-room" messageId="message-1" />);
+  expect(await screen.findByText('Meeting ended')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Join meeting' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'View meeting' })).toBeNull();
+});
+
+it('replaces the invitee roster, transfers organizer, and records a whole-series response with its version', async () => {
+  const onChanged = agenda(Date.parse('2027-03-01T00:00:00Z'));
+  fireEvent.click(screen.getByRole('button', { name: 'Manage invitees' }));
+  const alice = await screen.findByLabelText('Alice');
+  expect((alice as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(alice);
+  fireEvent.click(screen.getByRole('button', { name: 'Save invitees' }));
+  await waitFor(() => expect(api.calls.find((c) => c.method === 'PATCH')?.body).toEqual({ expectedVersion: 4, inviteeIds: [] }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Transfer organizer' }));
+  const transfer = await screen.findByRole('combobox', { name: 'New organizer' });
+  await waitFor(() => expect(api.calls.some((c) => c.path.endsWith('/conversations/room-1'))).toBeTruthy());
+  chooseOption(transfer, 'peer');
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm transfer' }));
+  await waitFor(() => expect(api.calls.find((c) => c.path.endsWith('/organizer'))?.body).toEqual({ expectedVersion: 4, userId: 'peer' }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole('button', { name: 'Respond to series' }));
+  fireEvent.click(await screen.findByRole('radio', { name: 'Maybe' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save series response' }));
+  await waitFor(() => expect(api.calls.find((c) => c.path.endsWith('/rsvp'))?.body).toEqual({ expectedVersion: 4, response: 'tentative' }));
+});
+
+it('preserves an until-date rule and allows saving the description', async () => {
+  detail.extra = { recurrence: { frequency: 'weekly', interval: 1, byDay: ['WE'], until: '2027-03-24' }, description: 'Existing description' };
+  agenda(Date.parse('2027-03-01T00:00:00Z'));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit series' }));
+  expect((await screen.findByLabelText('Until') as HTMLInputElement).value).toBe('2027-03-24');
+  expect(screen.queryByLabelText('Number of meetings')).toBeNull();
+  expect(screen.getByText(/Last date 2027-03-24/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Updated description' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.calls.find((c) => c.method === 'PATCH')?.body).toEqual({ expectedVersion: 4, description: 'Updated description' }));
+});
+
+it('shows meeting capacity and in-app invitation policy while planning', async () => {
+  render(<ScheduleMeetingDialog company="company-1" userId="owner" zone="UTC" date="2027-03-01" capacity={1} onClose={vi.fn()} onScheduled={vi.fn()} />);
+  expect(screen.getByText('Invitations and meeting changes are delivered in Connect.')).toBeTruthy();
+  const room = screen.getByRole('combobox', { name: 'Conversation' });
+  await waitFor(() => expect((room as HTMLButtonElement).disabled).toBe(false));
+  chooseOption(room, 'room-1');
+  expect(await screen.findByText(/The room has 1 seat/)).toBeTruthy();
+  expect(await screen.findByLabelText('Meeting type')).toBeTruthy();
 });
 
 it('opens a reminder at its occurrence with Join, and says so when it was cancelled', async () => {
