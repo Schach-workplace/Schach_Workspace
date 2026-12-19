@@ -1,0 +1,308 @@
+.connect-call-panel {
+  --panel-brand: var(--connect-brand, var(--meeting-brand, #f88918));
+  --panel-brand-ink: var(--connect-brand-ink, var(--meeting-brand-ink, #8c4100));
+  --panel-brand-soft: var(--connect-brand-soft, var(--meeting-brand-soft, #fff0df));
+  display: flex;
+  flex: 0 0 326px;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--call-surface, #ffffff);
+  color: var(--call-ink, #242725);
+  border-inline-start: 1px solid var(--call-border, #e2e4de);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.connect-call-panel[hidden],
+.connect-call-panel [hidden] {
+  display: none !important;
+}
+.connect-call-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px 8px;
+}
+.connect-call-panel > header h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+}
+.connect-call-panel button {
+  color: inherit;
+  cursor: pointer;
+}
+.connect-call-panel button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.connect-call-panel :is(button, input, textarea):focus-visible {
+  outline: 2px solid var(--call-focus, #965000);
+  outline-offset: 2px;
+}
+
+.connect-call-panel .connect-panel-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+}
+
+.connect-call-panel .connect-panel-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-inline: 8px;
+  border-bottom: 1px solid var(--call-border);
+}
+.connect-call-panel .connect-panel-tabs button {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 4px;
+  min-height: 50px;
+  padding: 4px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--call-muted);
+  font: inherit;
+}
+.connect-call-panel .connect-panel-tabs button[aria-selected='true'] {
+  border-color: var(--panel-brand);
+  color: var(--call-ink);
+  font-weight: 650;
+}
+.connect-call-panel :is(.connect-panel-close, .connect-panel-tabs button):hover {
+  background: var(--call-panel);
+}
+.connect-call-panel .connect-panel-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.connect-call-panel .connect-panel-hint {
+  margin: 0;
+  color: var(--call-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.connect-call-panel .connect-panel-error {
+  margin: 0;
+  color: var(--call-ink);
+  font-size: 12px;
+  padding: 8px;
+  border: 1px solid #b53630;
+  border-radius: 6px;
+}
+.connect-call-panel .connect-call-chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px;
+}
+.connect-call-panel .connect-call-history {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+}
+.connect-call-panel .connect-panel-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.connect-call-panel .connect-panel-messages li {
+  align-self: flex-start;
+  max-width: 95%;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--call-panel);
+}
+.connect-call-panel .connect-panel-messages li.mine {
+  align-self: flex-end;
+  background: var(--panel-brand-soft);
+}
+.connect-call-panel .connect-panel-message-author {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--call-muted);
+  font-size: 11px;
+}
+.connect-call-panel .connect-panel-message-author strong {
+  color: var(--call-ink);
+  font-weight: 650;
+}
+.connect-call-panel .connect-panel-messages p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+}
+.connect-call-panel .connect-panel-messages small {
+  color: var(--call-muted);
+  margin-top: 4px;
+}
+.connect-call-panel .connect-panel-composer {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--call-border);
+}
+.connect-call-panel .connect-panel-send-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.connect-call-panel :is(input, textarea) {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 10px;
+  color: var(--call-ink);
+  background: var(--call-surface);
+  border: 1px solid var(--call-input-rule, #898f85);
+  border-radius: 8px;
+  font: inherit;
+}
+.connect-call-panel textarea {
+  resize: vertical;
+}
+.connect-call-panel :is(input, textarea)::placeholder {
+  color: var(--call-muted);
+  opacity: 1;
+}
+.connect-call-panel .connect-panel-send {
+  display: grid;
+  flex: 0 0 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--panel-brand);
+  color: #242725;
+  border: 1px solid #b75d08;
+}
+.connect-call-panel .connect-panel-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 9px 12px;
+  background: var(--call-surface);
+  border: 1px solid var(--call-input-rule, #898f85);
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+}
+.connect-call-panel :is(.connect-call-people, .connect-call-notes) {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  align-content: start;
+}
+.connect-call-panel .connect-panel-search {
+  display: flex;
+  position: relative;
+  align-items: center;
+}
+.connect-call-panel .connect-panel-search svg {
+  position: absolute;
+  left: 10px;
+  color: var(--call-muted);
+  pointer-events: none;
+}
+.connect-call-panel .connect-panel-search input {
+  padding-inline-start: 34px;
+}
+.connect-call-panel .connect-call-people h3 {
+  margin: 4px 0 0;
+  color: var(--call-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.connect-call-panel .connect-call-people h3 span {
+  margin-inline-start: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.connect-call-panel .connect-call-people ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.connect-call-panel .connect-call-people li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--call-border);
+}
+.connect-call-panel .connect-call-people li:last-child {
+  border-bottom: 0;
+}
+.connect-call-panel .connect-call-people li > div {
+  min-width: 0;
+  flex: 1;
+}
+.connect-call-panel .connect-call-people li small {
+  display: block;
+  margin-top: 2px;
+  color: var(--call-muted);
+}
+.connect-call-panel .connect-call-people li[data-speaking='true'] small {
+  color: var(--panel-brand-ink);
+}
+.connect-call-panel .connect-call-people li > svg {
+  flex: 0 0 auto;
+  color: var(--call-muted);
+}
+.connect-call-panel .connect-panel-person-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--panel-brand-soft);
+  color: var(--panel-brand-ink);
+  font-weight: 650;
+}
+.connect-call-panel .connect-call-notes label {
+  display: grid;
+  gap: 8px;
+  font-weight: 650;
+}
+.connect-call-panel .connect-call-notes textarea {
+  min-height: 180px;
+  font-weight: 400;
+}
+
+@media (max-width: 1000px) {
+  .connect-call-panel {
+    position: absolute;
+    z-index: 3;
+    inset: 0 0 0 auto;
+    width: min(100%, 360px);
+    box-shadow: -10px 0 24px rgb(0 0 0 / 12%);
+  }
+}
+@media (max-width: 600px) {
+  .connect-call-panel {
+    width: 100%;
+    border-inline-start: 0;
+    box-shadow: none;
+  }
+}

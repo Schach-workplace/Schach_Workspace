@@ -23,8 +23,10 @@ import {
   writeHistoryPosition,
   writeReplayCheckpoint,
 } from './drafts';
-export function useCommunication(company: string, user: string, enabled = true) {
-  const key = company + ':' + user;
+export function useCommunication(company: string, user: string, enabled = true, fixedConversationId?: string) {
+  // Call chat follows one room independently of the workspace navigation.
+  const fixed = fixedConversationId !== undefined;
+  const key = JSON.stringify([company, user, fixedConversationId]);
   const navigationScope = {
     serverOrigin: import.meta.env.VITE_API_URL || window.location.origin,
     companyId: company,
@@ -36,10 +38,12 @@ export function useCommunication(company: string, user: string, enabled = true) 
   const generation = useRef(0);
   const listGeneration = useRef(0);
   const engine = useRef<ConversationHistory<Message> | null>(null);
+  const fixedPolicy = useRef<{ key: string; policy: string } | null>(null);
   const metaRef = useRef<{ conversation: Conversation; members: Member[] } | null>(null);
   const [scope, setScope] = useState(key);
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [selected, setSelected] = useState('');
+  const [navigationSelected, setSelected] = useState('');
+  const selected = fixedConversationId ?? navigationSelected;
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -48,6 +52,8 @@ export function useCommunication(company: string, user: string, enabled = true) 
   const [connected, setConnected] = useState(false);
   const [callRevision, setCallRevision] = useState(0);
   const [privacyEpoch, setPrivacyEpoch] = useState(0);
+  const privacyRevision = useRef(0);
+  const advancePrivacy = () => setPrivacyEpoch(++privacyRevision.current);
   const [listCursor, setListCursor] = useState('');
   const [listHasMore, setListHasMore] = useState(false);
   const [olderBusy, setOlderBusy] = useState(false);
@@ -141,7 +147,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
     generation.current++;
     listGeneration.current++;
     setScope(key);
-    setSelected(readHistoryPosition(navigationScope)?.anchorId ?? '');
+    if (!fixed) setSelected(readHistoryPosition(navigationScope)?.anchorId ?? '');
     setConversations([]);
     setMessages([]);
     setConversation(null);
@@ -150,7 +156,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
     setListHasMore(false);
     const current = listGeneration.current;
     const abort = new AbortController();
-    if (enabled && foreground && company && user)
+    if (!fixed && enabled && foreground && company && user)
       communicationRequest<{ conversations: Conversation[]; cursor: string; hasMore: boolean }>(
         company,
         '/conversations',
@@ -171,7 +177,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
       generation.current++;
       listGeneration.current++;
     };
-  }, [key, enabled, company, user, foreground]);
+  }, [key, enabled, company, user, foreground, fixed]);
   useEffect(() => {
     const current = ++generation.current;
     let disposed = false;
@@ -226,7 +232,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
       metaRef.current = null;
       engine.current?.dispose();
       engine.current = null;
-      setPrivacyEpoch((p) => p + 1);
+      advancePrivacy();
     };
     const create = () => {
       const h = new ConversationHistory<Message>(
@@ -243,7 +249,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
               },
             }));
             clearDraftSources(company, user, selected, ids);
-            setPrivacyEpoch((p) => p + 1);
+            advancePrivacy();
           }
           setMessages([...h.messages]);
           setHasMore(h.hasMore);
@@ -281,9 +287,12 @@ export function useCommunication(company: string, user: string, enabled = true) 
         b?.role,
         b?.historyFromSequence,
       ]);
-      const saved = readHistoryPosition(draftScope);
-      if (saved?.policyKey && saved.policyKey !== policyKey) boundary();
-      writeHistoryPosition(draftScope, { policyKey });
+      const previousPolicy = fixed
+        ? (fixedPolicy.current?.key === key ? fixedPolicy.current.policy : undefined)
+        : readHistoryPosition(draftScope)?.policyKey;
+      if (previousPolicy && previousPolicy !== policyKey) boundary();
+      if (fixed) fixedPolicy.current = { key, policy: policyKey };
+      else writeHistoryPosition(draftScope, { policyKey });
       policy = policyKey;
       metaRef.current = meta;
       return meta;
@@ -296,7 +305,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
         let h = engine.current;
         if (!h) {
           h = create();
-          const saved = readReplayCheckpoint<HistoryCheckpoint<Message>>(draftScope, policy);
+          const saved = fixed ? null : readReplayCheckpoint<HistoryCheckpoint<Message>>(draftScope, policy);
           if (saved) await h.resume(saved);
           else await h.bootstrap();
         } else {
@@ -307,7 +316,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
           await h.sync();
         }
         if (!active()) return;
-        writeReplayCheckpoint(draftScope, policy, h.checkpoint());
+        if (!fixed) writeReplayCheckpoint(draftScope, policy, h.checkpoint());
         resnapshot = false;
         const applied = h.messages.reduce((top, m) => Math.max(top, m.sequence), 0);
         if (applied > 0) receipts.current?.note(selected, { applied });
@@ -333,7 +342,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
           // Drop the engine and checkpoint and load a fresh snapshot once.
           engine.current?.dispose();
           engine.current = null;
-          writeReplayCheckpoint(draftScope, policy, null);
+          if (!fixed) writeReplayCheckpoint(draftScope, policy, null);
           if (!resnapshot) {
             resnapshot = true;
             setTimeout(() => void schedule(), 0);
@@ -392,7 +401,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
         if (!Number.isSafeInteger(hint.eventSequence) || hint.eventSequence! <= seen.last) return;
         seen.last = hint.eventSequence!;
       }
-      window.dispatchEvent(
+      if (!fixed) window.dispatchEvent(
         new CustomEvent('schach-work-event', {
           detail: { company, user, kind: hint.eventKind ?? hint.kind },
         }),
@@ -483,15 +492,16 @@ export function useCommunication(company: string, user: string, enabled = true) 
       // The one immediate re-snapshot belongs to this room and run only.
       resnapshot = false;
     };
-  }, [company, user, selected, enabled, key, foreground]);
+  }, [company, user, selected, enabled, key, foreground, fixed]);
   const command = async <T,>(path: string, body: unknown, method = 'POST'): Promise<T> => {
     const current = generation.current;
     const inForeground = () => document.visibilityState !== 'hidden';
     // The navigation snapshot belongs to the company, even as the selected room initializes.
     const companyNavigation = method === 'GET' && path === NAV_PATH;
-    const stillCurrent = () => live.current === key && (companyNavigation || current === generation.current);
+    const stillCurrent = () => live.current === key && (companyNavigation || current === generation.current) &&
+      (!fixed || privacyRevision.current === privacyEpoch);
     const looksUpCallBreakouts = method === 'GET' && /^\/calls\/[^/]+\/breakouts$/.test(path);
-    if (live.current !== key || !inForeground()) throw Error('Company changed or backgrounded.');
+    if (!stillCurrent() || !inForeground()) throw Error('Company changed or backgrounded.');
     const abort = new AbortController();
     commands.current.add(abort);
     try {
@@ -528,7 +538,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
         setMembers([]);
         engine.current?.dispose();
         engine.current = null;
-        setPrivacyEpoch((p) => p + 1);
+        advancePrivacy();
       }
       throw e;
     } finally {
@@ -547,6 +557,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
     }
   };
   const refreshList = async () => {
+    if (fixed) return;
     const current = listGeneration.current;
     const v = await communicationRequest<{
       conversations: Conversation[];
@@ -559,6 +570,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
     setListHasMore(v.hasMore);
   };
   const loadMoreConversations = async () => {
+    if (fixed) return;
     const current = listGeneration.current;
     const v = await communicationRequest<{
       conversations: Conversation[];
@@ -576,7 +588,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
     conversations: scope === key ? conversations : [],
     selected: scope === key ? selected : '',
     select: (id: string) => {
-      if (live.current === key) {
+      if (!fixed && live.current === key) {
         writeHistoryPosition(navigationScope, { anchorId: id });
         setSelected(id);
       }
