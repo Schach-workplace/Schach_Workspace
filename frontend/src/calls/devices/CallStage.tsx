@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
-import { Maximize, Minimize } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Eye, EyeOff, Maximize, Minimize } from 'lucide-react';
 import { galleryColumns, pageLabel, type StagePerson } from '../../../../shared/communication/callLayout';
 import type { CallMediaState } from '../../../../shared/communication/callMediaSession';
 import { degradedLabel } from '../../../../shared/communication/callVideo';
@@ -40,6 +40,10 @@ export function CallStage({
   media,
   slots = {},
   direct = false,
+  connect = false,
+  peerName,
+  hideSelfPreview,
+  onHideSelfPreviewChange,
   meeting = false,
   waiting = false,
   waitingAction,
@@ -50,6 +54,11 @@ export function CallStage({
   slots?: CallStageSlots;
   /** In a direct call, float the self preview over the other participant's video. */
   direct?: boolean;
+  /** Regular Connect calls use the call-specific presentation. */
+  connect?: boolean;
+  peerName?: string;
+  hideSelfPreview?: boolean;
+  onHideSelfPreviewChange?: (hidden: boolean) => void;
   meeting?: boolean;
   waiting?: boolean;
   waitingAction?: ReactNode;
@@ -58,7 +67,15 @@ export function CallStage({
   const { layout, people, refs, video, degraded, count, view, dispatch, signals, size, ownQuality } = useCallStage({
     media,
     priority: slots.priority,
+    initialMode: connect && !direct ? 'gallery' : 'speaker',
   });
+  const [localPreviewHidden, setLocalPreviewHidden] = useState(false);
+  const previewHidden = hideSelfPreview ?? localPreviewHidden;
+  function changeSelfPreview() {
+    const next = !previewHidden;
+    setLocalPreviewHidden(next);
+    onHideSelfPreviewChange?.(next);
+  }
   const root = useRef<HTMLDivElement>(null);
   const fullscreen = useFullscreen(
     useCallback(() => root.current?.closest<HTMLElement>('[role="dialog"]') ?? root.current, []),
@@ -90,9 +107,13 @@ export function CallStage({
   };
 
   const tile = (key: string, big: boolean) => {
-    const person = people.get(key);
+    const original = people.get(key);
     const ref = refs.get(key);
-    if (!person || !ref) return null;
+    if (!original || !ref) return null;
+    const fallback = direct ? peerName?.trim() || 'Participant' : 'Participant';
+    const person = connect && !original.local && !ref.participant.name?.trim()
+      ? { ...original, name: fallback, label: original.source === 'screen_share' ? `${fallback}'s screen` : fallback }
+      : original;
     const pin = pair
       ? undefined
       : () => {
@@ -107,6 +128,8 @@ export function CallStage({
         big={big}
         showVideo={video.show.has(key)}
         active={person.source === 'camera' && person.identity === signals.active}
+        connect={connect}
+        hidden={connect && pair && previewHidden && person.local && !big}
         pinned={layout.pinned === key}
         quality={signals.quality.get(person.identity)}
         badge={slots.tileBadge?.(person)}
@@ -124,8 +147,10 @@ export function CallStage({
       ref={root}
       className={[
         'connect-call-video',
+        connect && 'connect-call-video-connect',
         direct && 'connect-call-video-direct',
         pair && 'connect-call-video-pair',
+        pair && previewHidden && 'connect-call-preview-hidden',
         meeting && 'connect-call-video-meeting',
       ].filter(Boolean).join(' ')}
       role="group"
@@ -141,6 +166,12 @@ export function CallStage({
         ) : <span className="connect-call-people">{count === 1 ? 'Only you are here' : `${count} people`}</span>}
         <QualityBars quality={ownQuality} prefix="You: " />
         {slots.toolbar}
+        {connect && pair && count === 2 && (
+          <button type="button" className="connect-call-stage-button" aria-pressed={previewHidden} onClick={changeSelfPreview}>
+            {previewHidden ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
+            {previewHidden ? 'Show self preview' : 'Hide self preview'}
+          </button>
+        )}
         {!pair && (
           <div role="group" aria-label="Layout" className="connect-call-layout-switch">
             <button type="button" aria-pressed={view.mode === 'speaker'} onClick={() => dispatch({ type: 'mode', mode: 'speaker' })}>

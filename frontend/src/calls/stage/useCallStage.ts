@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { useMaybeRoomContext, useTracks } from '@livekit/components-react';
 import { Track } from 'livekit-client';
-import { initialStageView, stageSizes, stageViewReducer, type CallLayout } from '../../../../shared/communication/callLayout';
+import { initialStageView, stageSizes, stageViewReducer, type CallLayout, type LayoutMode } from '../../../../shared/communication/callLayout';
 import { noStageSignals, stageModel, startStageSession, type StageInput } from '../../../../shared/communication/callStage';
 import type { VideoSubscriptions } from '../../../../shared/communication/callVideo';
 
@@ -25,11 +25,11 @@ function useWindowSize() {
 }
 
 /** The web stage's state around the shared model (T041). */
-export function useCallStage({ media, priority }: Pick<StageInput<never>, 'media' | 'priority'>) {
+export function useCallStage({ media, priority, initialMode = 'speaker' }: Pick<StageInput<never>, 'media' | 'priority'> & { initialMode?: LayoutMode }) {
   const room = useMaybeRoomContext();
   const refs = useTracks(SOURCES, TRACK_OPTIONS);
   const size = useWindowSize();
-  const [view, dispatch] = useReducer(stageViewReducer, initialStageView);
+  const [view, dispatch] = useReducer(stageViewReducer, { ...initialStageView, mode: initialMode });
   const [signals, setSignals] = useState(noStageSignals);
   const session = useRef<VideoSubscriptions | undefined>(undefined);
   const previous = useRef<CallLayout | undefined>(undefined);

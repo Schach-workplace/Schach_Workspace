@@ -11,7 +11,7 @@ vi.mock('@livekit/components-react', () => ({
     env.trackOptions = options;
     return env.meeting.refs();
   },
-  ParticipantTile: ({ trackRef }: any) => <div data-track={`${trackRef.participant.identity}:${trackRef.source}`} />,
+  ParticipantTile: ({ trackRef }: any) => <video data-track={`${trackRef.participant.identity}:${trackRef.source}`} />,
 }));
 
 import { CallStage } from '../devices/CallStage';
@@ -146,6 +146,47 @@ it('uses a floating self preview for a direct pair and restores the layout contr
   rerender(<CallStage direct />);
   expect(feed.classList.contains('connect-call-video-pair')).toBe(true);
   expect(stage()?.getAttribute('aria-label')).toBe('Person 1');
+});
+
+it('distinguishes a published video waiting for media from a camera that is off', () => {
+  meeting = env.meeting = syntheticMeeting(6);
+  const { rerender } = render(<CallStage connect />);
+  expect(screen.getByRole('button', { name: 'Gallery view' }).getAttribute('aria-pressed')).toBe('true');
+  const remote = screen.getByRole('figure', { name: 'Person 1' });
+  const cameraOff = screen.getByRole('figure', { name: 'Person 5' });
+  const camera = remote.querySelector('video')!;
+  expect(within(remote).getByText('Waiting for video')).toBeTruthy();
+  expect(within(cameraOff).getByText('Their camera is off')).toBeTruthy();
+  fireEvent.loadedData(camera);
+  expect(within(remote).queryByText('Waiting for video')).toBeNull();
+
+  const publication = meeting.people[1].trackPublications.get('p01-camera')!;
+  Object.assign(publication.track!, { streamState: 'paused' });
+  rerender(<CallStage connect />);
+  expect(within(remote).getByText('Video temporarily unavailable')).toBeTruthy();
+  expect(remote.querySelector('video')).toBe(camera);
+  Object.assign(publication.track!, { streamState: 'active' });
+  rerender(<CallStage connect />);
+  expect(within(remote).queryByText('Video temporarily unavailable')).toBeNull();
+});
+
+it('hides a direct self preview without detaching it or the remote camera', () => {
+  meeting = env.meeting = syntheticMeeting(2);
+  const { rerender } = render(<CallStage connect direct />);
+  const remote = document.querySelector('[data-track="p01:camera"]')!;
+  const self = document.querySelector('[data-track="p00:camera"]')!;
+  act(() => fireEvent.loadedData(remote));
+  click('Hide self preview');
+  expect(self.closest('figure')?.hidden).toBe(true);
+  expect(meeting.people[0].trackPublications.get('p00-camera')?.isMuted).toBe(false);
+  meeting.people[1].isMicrophoneEnabled = false;
+  rerender(<CallStage connect direct slots={{ panel: <input aria-label="Message" /> }} />);
+  expect(document.querySelector('[data-track="p01:camera"]')).toBe(remote);
+  expect(document.querySelector('[data-track="p00:camera"]')).toBe(self);
+  expect(within(remote.closest('figure')!).getByLabelText('Microphone off')).toBeTruthy();
+  click('Show self preview');
+  expect(self.closest('figure')?.hidden).toBe(false);
+  expect(document.querySelector('[data-track="p00:camera"]')).toBe(self);
 });
 
 it('keeps the keyboard focus on the pin button when the tile moves', () => {

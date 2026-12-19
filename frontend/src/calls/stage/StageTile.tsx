@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { ParticipantTile, type TrackReferenceOrPlaceholder } from '@livekit/components-react';
+import { RemoteTrackPublication, Track, TrackEvent, TrackPublication } from 'livekit-client';
 import { MicOff } from 'lucide-react';
 import type { CallConnectionQuality } from '../../../../shared/communication/callAdaptive';
 import { initials, type StagePerson } from '../../../../shared/communication/callLayout';
@@ -32,6 +33,8 @@ export function StageTile({
   big,
   showVideo,
   active,
+  connect = false,
+  hidden = false,
   pinned,
   quality,
   badge,
@@ -43,6 +46,8 @@ export function StageTile({
   big: boolean;
   showVideo: boolean;
   active: boolean;
+  connect?: boolean;
+  hidden?: boolean;
   pinned: boolean;
   quality?: CallConnectionQuality;
   badge?: ReactNode;
@@ -50,11 +55,51 @@ export function StageTile({
   onPin?: () => void;
 }) {
   const note = tileNote(person, showVideo);
+  const publication = trackRef.publication;
+  const track = publication?.track;
+  const [readyTrack, setReadyTrack] = useState<Track>();
+  const [failedTrack, setFailedTrack] = useState<Track>();
+  const [failedPublication, setFailedPublication] = useState<TrackPublication>();
+  useEffect(() => {
+    if (!connect || !(publication instanceof RemoteTrackPublication)) return;
+    const failed = () => setFailedPublication(publication);
+    const recovered = () => setFailedPublication(undefined);
+    publication.on(TrackEvent.SubscriptionFailed, failed);
+    publication.on(TrackEvent.Subscribed, recovered);
+    return () => {
+      publication.off(TrackEvent.SubscriptionFailed, failed);
+      publication.off(TrackEvent.Subscribed, recovered);
+    };
+  }, [connect, publication]);
+  const videoReady = (event: SyntheticEvent) => {
+    if (event.target instanceof HTMLVideoElement) {
+      setReadyTrack(track);
+      setFailedTrack(undefined);
+    }
+  };
+  const videoWaiting = (event: SyntheticEvent) => {
+    if (event.target instanceof HTMLVideoElement) setReadyTrack(undefined);
+  };
+  const videoFailed = (event: SyntheticEvent) => {
+    if (event.target instanceof HTMLVideoElement) setFailedTrack(track);
+  };
+
+  // An unmuted camera publication is independent of its received video. The
+  // overlay remains until video data arrives, and a stalled/failed subscription
+  // has its own state, even while the audio call continues.
+  const unavailable = (publication instanceof RemoteTrackPublication &&
+    publication.permissionStatus === TrackPublication.PermissionStatus.NotAllowed) ||
+    (!!publication && failedPublication === publication && !publication.isSubscribed) ||
+    (!!track && (failedTrack === track || track.streamState === Track.StreamState.Paused));
+  const receptionNote = connect && !note && (unavailable ? 'Video temporarily unavailable' :
+    !publication?.isSubscribed || !track || readyTrack !== track ? 'Waiting for video' : '');
   // Good links are the normal case: a tile only speaks up when one is weak.
   const weak = person.source === 'camera' && !person.local && qualityIndicator(quality)?.weak;
   const classes = ['connect-call-tile', big && 'connect-call-tile-stage', active && 'connect-call-tile-active'];
   return (
-    <figure className={classes.filter(Boolean).join(' ')} aria-label={person.label} data-source={person.source}>
+    <figure className={classes.filter(Boolean).join(' ')} aria-label={person.label} data-source={person.source} hidden={hidden}
+      onLoadedDataCapture={connect ? videoReady : undefined} onPlayingCapture={connect ? videoReady : undefined}
+      onWaitingCapture={connect ? videoWaiting : undefined} onErrorCapture={connect ? videoFailed : undefined}>
       {note ? (
         <div className="lk-participant-tile connect-call-no-video">
           <span className="connect-call-initials" aria-hidden="true">
@@ -64,6 +109,12 @@ export function StageTile({
         </div>
       ) : (
         <ParticipantTile trackRef={trackRef} />
+      )}
+      {receptionNote && (
+        <div className="connect-call-reception-note connect-call-no-video" role="status">
+          <span className="connect-call-initials" aria-hidden="true">{initials(person.name)}</span>
+          <span>{receptionNote}</span>
+        </div>
       )}
       <figcaption>
         <span className="connect-call-tile-name">

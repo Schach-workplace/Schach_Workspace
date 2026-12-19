@@ -168,3 +168,112 @@
   background: #254448;
   color: #b6eee1;
 }
+
+/* Connect's regular call stage shares the video model and subscription budget
+   with meetings, but uses its own canvas and in-tile labels. */
+.connect-call-video.connect-call-video-connect {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  color: var(--call-ink, #242725);
+}
+.connect-call-video-connect .connect-call-stage-main {
+  padding: 12px;
+  border-radius: 12px;
+  background: #1d211e;
+  color: #f3f5ee;
+  color-scheme: dark;
+}
+.connect-call-video-connect .connect-call-stage-bar { gap: 6px 10px; color: var(--call-muted, #666c66); }
+.connect-call-video-connect .meeting-stage-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-inline-end: auto;
+}
+.connect-call-video-connect .meeting-stage-meta .connect-direct-status { max-width: 100%; color: var(--call-muted, #666c66); }
+.connect-call-video-connect .connect-direct-status[data-active='true'] > [role='status'] { color: var(--call-accent, #3f7552); }
+.connect-call-video-connect .connect-direct-duration { color: var(--call-ink, #242725); }
+.connect-call-video-connect .connect-call-stage-bar .connect-call-quality-weak { color: #a6372c; }
+.meeting-theme-dark .connect-call-video-connect .connect-call-stage-bar .connect-call-quality-weak { color: #ffb3a8; }
+.connect-call-video-connect .connect-call-stage-button,
+.connect-call-video-connect .connect-call-layout-switch button,
+.connect-call-video-connect .connect-call-pin { min-height: 32px; border-color: #737d72; border-radius: 6px; }
+.connect-call-video-connect .connect-call-layout-switch button[aria-pressed='true'] { color: var(--connect-brand-ink, #8c4100); background: var(--connect-brand-soft, #fff0df); border-color: var(--connect-brand-ink, #8c4100); }
+.connect-call-video-connect .connect-call-pin[aria-pressed='true'] { color: #27221c; background: #f88918; border-color: #f88918; }
+.connect-call-video-connect button:focus-visible { outline: 2px solid #f88918; outline-offset: 2px; }
+.connect-call-video-connect .connect-call-gallery { gap: 10px; grid-auto-rows: minmax(116px, 1fr); }
+.connect-call-video-connect .connect-call-tile { border-radius: 8px; overflow: hidden; background: #292e29; }
+.connect-call-video-connect .connect-call-tile[hidden] { display: none; }
+.connect-call-video-connect .connect-call-tile .lk-participant-tile { border-radius: inherit; background: #292e29; }
+.connect-call-video-connect .connect-call-tile:not([data-source='screen_share']) video { object-fit: cover; }
+.connect-call-video-connect .connect-call-tile[data-source='screen_share'] video { object-fit: contain; }
+.connect-call-video-connect .connect-call-tile figcaption {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  gap: 6px;
+  max-width: 100%;
+  padding: 7px 9px;
+  border-radius: 0;
+  background: rgb(15 18 15 / 90%);
+  color: #f3f5ee;
+  font-size: 12px;
+}
+.connect-call-video-connect .connect-call-no-video {
+  align-content: center;
+  padding: 18px 6px 42px;
+  gap: 8px;
+  background: #292e29;
+  color: #d5d9d1;
+  font-size: 12px;
+}
+.connect-call-video-connect .connect-call-reception-note { position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
+.connect-call-video-connect .connect-call-initials { background: #eae3d5; color: #5e4d35; }
+.connect-call-video-connect .connect-call-gallery .connect-call-initials {
+  width: clamp(42px, 8dvh, 80px);
+  height: auto;
+  aspect-ratio: 1;
+  font-size: clamp(16px, 3dvh, 28px);
+}
+.connect-call-video-connect .connect-call-tile-active { box-shadow: inset 0 0 0 2px #f88918; }
+.connect-call-video-connect .connect-call-tile-active .lk-participant-tile::after,
+.connect-call-video-connect .connect-call-tile-active .connect-call-reception-note::after {
+  position: absolute;
+  content: '';
+  inset: 0;
+  border: 2px solid #f88918;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.connect-call-video-connect.connect-call-video-pair .connect-call-speaker { border-radius: 8px; background: #292e29; }
+.connect-call-video-connect.connect-call-video-pair .connect-call-tile-stage figcaption { max-width: none; }
+.connect-call-video-connect.connect-call-video-pair .connect-call-speaker > .connect-call-strip {
+  inset: auto 12px 47px auto;
+  width: min(clamp(100px, 20vw, 220px), 40%);
+  z-index: 3;
+}
+.connect-call-video-connect.connect-call-video-pair .connect-call-strip .connect-call-tile { border-color: #737d72; }
+.connect-call-video-connect.connect-call-video-pair .connect-call-strip .connect-call-tile figcaption { inset: auto 0 0; padding: 4px 6px; font-size: 11px; }
+.connect-call-video-connect.connect-call-video-pair .connect-call-strip .connect-call-no-video { padding: 7px 6px 30px; font-size: 10px; }
+.connect-call-video-connect.connect-call-video-pair .connect-call-strip .connect-call-initials { display: grid; width: 32px; height: 32px; font-size: 12px; }
+.connect-call-video-connect.connect-call-preview-hidden .connect-call-speaker > .connect-call-strip { display: none; }
+
+@media (pointer: coarse) {
+  .connect-call-video-connect .connect-call-stage-button,
+  .connect-call-video-connect .connect-call-layout-switch button,
+  .connect-call-video-connect .connect-call-pin { min-height: 44px; }
+}
+@media (max-width: 540px) {
+  .connect-call-video-connect .connect-call-stage-main { padding: 8px; }
+  .connect-call-video-connect .connect-call-stage-bar { padding: 0; font-size: 11px; gap: 6px; }
+  .connect-call-video-connect .connect-call-gallery { gap: 8px; }
+  .connect-call-video-connect .connect-call-tile figcaption { padding: 5px 6px; font-size: 11px; }
+  .connect-call-video-connect .connect-call-tile-name { gap: 3px; }
+  .connect-call-video-connect .connect-call-pin { padding-inline: 6px; }
+  .connect-call-video-connect .connect-call-no-video { font-size: 11px; }
+}
