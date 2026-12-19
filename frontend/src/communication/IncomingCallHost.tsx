@@ -1,7 +1,8 @@
 import { Button } from '@/components/ui/button';
 import * as Dialog from '@/components/ui/dialog';
-import { Phone, PhoneOff, Video } from 'lucide-react';
+import { Info, Phone, PhoneOff, Video } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { initials } from '@/components/UI';
 import { CallEndedNotice } from './CallEndedNotice';
 import { ApiError } from '../data/api';
 import { isCallEventKind } from '../../../shared/communication/events';
@@ -26,6 +27,7 @@ import {
 } from './callRecordingClient';
 import { consentTitle, RecordingConsentContent } from './CallRecordingControls';
 import '../styles/connect-dialogs.css';
+import './IncomingCall.css';
 
 // The host is part of the shell; the media stack loads only once answered.
 const CallRoom = lazy(() => import('./MeetingCallRoom'));
@@ -74,6 +76,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     value: PlacedConnection;
     name: string;
     conversationId?: string;
+    groupCall: boolean;
   }>();
   // T044: recording routes, the consent sheet of an answer, and a refetch
   // counter for the open call's recording status.
@@ -272,16 +275,18 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     setAnnouncement(message);
   }
 
-  async function respond(invitation: Invitation, answer: boolean) {
+  async function respond(invitation: Invitation, response: 'answer' | 'voice' | 'decline') {
     const current = () => alive.current && scopeRef.current === scope;
     if (!current() || acting.current || hostRef.current?.active) return;
     acting.current = true;
     setBusy(true);
     setFailure(undefined);
     try {
-      if (answer) {
+      if (response !== 'decline') {
+        const voiceOnly = response === 'voice';
         // Accepting can join muted if microphone capture is unavailable.
-        const check = await webPrejoin(invitation.kind, undefined, undefined, true);
+        // A voice-only answer still joins the original call, but never needs camera permission.
+        const check = await webPrejoin(voiceOnly ? 'audio' : invitation.kind, undefined, undefined, true);
         if (!check.ok) throw new Error(check.blocking);
         if (!current() || hostRef.current?.active) return;
         const deviceId = await registerWebDevice(userId);
@@ -312,18 +317,19 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         const next = {
           ...value,
           deviceId,
-          prejoin: { audioOnly: check.audioOnly, warning: check.warning, startMuted: check.startMuted },
+          prejoin: { audioOnly: voiceOnly || check.audioOnly, warning: check.warning, startMuted: check.startMuted },
         };
         const name = invitation.conversationName || invitation.callerName;
+        const groupCall = !!invitation.conversationName;
         const host = hostRef.current;
         if (host) {
-          if (host.open({ company, userId, conversationId: invitation.conversationId, connection: next, name })) {
+          if (host.open({ company, userId, conversationId: invitation.conversationId, connection: next, name, groupCall })) {
             roomOpen.current = true;
           } else {
             setAnnouncement('The workspace could not open this call. Leave any current call and try again.');
           }
         } else {
-          setConnection({ value: next, name, conversationId: invitation.conversationId });
+          setConnection({ value: next, name, conversationId: invitation.conversationId, groupCall });
         }
       } else {
         await communicationRequest(company, `/calls/${encodeURIComponent(invitation.id)}/decline`, {
@@ -377,6 +383,8 @@ export default function IncomingCallHost({ company, userId }: { company: string;
             company={company}
             name={connection.name}
             userId={userId}
+            conversationId={connection.conversationId}
+            groupCall={connection.groupCall}
             onClose={(result) => {
               if (result === 'ended') setEndedId(connection.value.call.id);
               setConnection(undefined);
@@ -415,11 +423,11 @@ export default function IncomingCallHost({ company, userId }: { company: string;
           />
         </Suspense>
       )}
-      <CallEndedNotice callId={endedId} />
+      <CallEndedNotice callId={endedId} company={company} userId={userId} />
       {ring && (
         <Dialog.Dialog open onOpenChange={() => {}}>
           <Dialog.DialogPortal>
-            <Dialog.DialogOverlay className="dialog-overlay" style={{ zIndex: 200 }} />
+            <Dialog.DialogOverlay className="dialog-overlay connect-incoming-overlay" style={{ zIndex: 200 }} />
             <Dialog.DialogSurface
               role="alertdialog"
               className="dialog-content connect-incoming-call"
@@ -443,57 +451,87 @@ export default function IncomingCallHost({ company, userId }: { company: string;
               }}
               onInteractOutside={(event) => event.preventDefault()}
             >
-              <div className="dialog-header">
-                <div>
-                  <Dialog.DialogTitle>Incoming {kindWord(ring)} call</Dialog.DialogTitle>
-                  <Dialog.DialogDescription>
-                    {ring.callerName} is calling
-                    {ring.conversationName ? ` · ${ring.conversationName}` : ''}
-                  </Dialog.DialogDescription>
+              <header className="connect-incoming-header">
+                <div className="connect-incoming-brand">
+                  <img src="/meeting-brand.webp" alt="Schach Engineers" />
+                  <span aria-hidden="true">SCHACH<small>ENGINEERS</small></span>
                 </div>
+                <span className="connect-incoming-context">Workspace / Connect</span>
+              </header>
+              <div className="connect-incoming-stage">
+                <Dialog.DialogTitle className="connect-incoming-title">
+                  {video ? <Video size={16} aria-hidden="true" /> : <Phone size={16} aria-hidden="true" />}
+                  Incoming {kindWord(ring)} call
+                </Dialog.DialogTitle>
+                <div className="connect-incoming-avatar" aria-hidden="true">
+                  {initials(ring.callerName) || <Phone size={34} />}
+                </div>
+                <h3 className="connect-incoming-name">{ring.callerName}</h3>
+                <Dialog.DialogDescription className="connect-incoming-description">
+                  {ring.callerName} is calling
+                  {ring.conversationName ? ` · ${ring.conversationName}` : ''}
+                </Dialog.DialogDescription>
+                {!microphone && (
+                  <p className="connect-incoming-warning">
+                    This browser can’t use the microphone here, so the call can’t be answered on this page.
+                  </p>
+                )}
+                {failure?.callId === ring.id && (
+                  <p role="alert" className="connect-incoming-warning">
+                    {failure.message}
+                  </p>
+                )}
+                {consentAsk?.callId === ring.id ? (
+                  <section aria-labelledby="connect-incoming-recording" className="connect-recording-consent">
+                    <h3 id="connect-incoming-recording">{consentTitle(consentAsk.view)}</h3>
+                    <RecordingConsentContent joining onDecide={(decision) => consentAsk.resolve(decision)} />
+                  </section>
+                ) : (
+                  <>
+                    {video && microphone && (
+                      <p className="connect-incoming-privacy">
+                        <Info size={14} aria-hidden="true" />
+                        Answer with voice only to keep your camera off.
+                      </p>
+                    )}
+                    <div className="connect-incoming-actions">
+                      <Button
+                        ref={declineButton}
+                        className="connect-incoming-button connect-incoming-decline"
+                        disabled={busy}
+                        onClick={() => void respond(ring, 'decline')}
+                      >
+                        <PhoneOff size={17} aria-hidden="true" />
+                        Decline call
+                      </Button>
+                      <Button
+                        ref={answerButton}
+                        className="connect-incoming-button connect-incoming-answer"
+                        disabled={busy || !microphone}
+                        onClick={() => void respond(ring, 'answer')}
+                      >
+                        {video ? (
+                          <Video size={17} aria-hidden="true" />
+                        ) : (
+                          <Phone size={17} aria-hidden="true" />
+                        )}
+                        {`Answer ${kindWord(ring)} call`}
+                      </Button>
+                      {video && (
+                        <Button
+                          className="connect-incoming-button connect-incoming-voice"
+                          disabled={busy || !microphone}
+                          onClick={() => void respond(ring, 'voice')}
+                        >
+                          <Phone size={17} aria-hidden="true" />
+                          Answer with voice only
+                        </Button>
+                      )}
+                    </div>
+                    {busy && <p role="status" className="connect-incoming-privacy">Responding to call…</p>}
+                  </>
+                )}
               </div>
-              {!microphone && (
-                <p className="connect-hint">
-                  This browser can’t use the microphone here, so the call can’t be answered on this
-                  page.
-                </p>
-              )}
-              {failure?.callId === ring.id && (
-                <p role="alert" className="connect-error">
-                  {failure.message}
-                </p>
-              )}
-              {consentAsk?.callId === ring.id ? (
-                <section aria-labelledby="connect-incoming-recording" className="connect-recording-consent">
-                  <h3 id="connect-incoming-recording">{consentTitle(consentAsk.view)}</h3>
-                  <RecordingConsentContent joining onDecide={(decision) => consentAsk.resolve(decision)} />
-                </section>
-              ) : (
-              <div className="connect-incoming-actions">
-                <Button
-                  ref={declineButton}
-                  className="button button-secondary connect-danger"
-                  disabled={busy}
-                  onClick={() => void respond(ring, false)}
-                >
-                  <PhoneOff size={16} aria-hidden="true" />
-                  Decline call
-                </Button>
-                <Button
-                  ref={answerButton}
-                  className="button button-primary"
-                  disabled={busy || !microphone}
-                  onClick={() => void respond(ring, true)}
-                >
-                  {video ? (
-                    <Video size={16} aria-hidden="true" />
-                  ) : (
-                    <Phone size={16} aria-hidden="true" />
-                  )}
-                  {`Answer ${kindWord(ring)} call`}
-                </Button>
-              </div>
-              )}
             </Dialog.DialogSurface>
           </Dialog.DialogPortal>
         </Dialog.Dialog>

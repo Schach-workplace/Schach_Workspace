@@ -17,6 +17,7 @@ vi.mock('@livekit/components-react', () => ({
   RoomAudioRenderer: () => null,
   ControlBar: () => null,
   useRemoteParticipants: () => [],
+  useLocalParticipant: () => ({ localParticipant: {}, isMicrophoneEnabled: false }),
   useIsMuted: () => false,
   useMaybeRoomContext: () => undefined,
   useTrackRefContext: () => ({}),

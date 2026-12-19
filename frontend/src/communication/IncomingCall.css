@@ -1,0 +1,313 @@
+.dialog-overlay.connect-incoming-overlay {
+  background: #1d211e80;
+}
+
+.dialog-content.connect-incoming-call {
+  --incoming-brand: #f88918;
+  --incoming-brand-ink: #8c4100;
+  --incoming-brand-soft: #fff0df;
+  --incoming-canvas: #f5f5f2;
+  --incoming-surface: #fff;
+  --incoming-ink: #242725;
+  --incoming-muted: #666c66;
+  --incoming-border: #dedfd7;
+  --incoming-danger: #b53630;
+  --incoming-danger-soft: #fff0ed;
+  --incoming-avatar: #e9e1d1;
+  --incoming-avatar-ink: #5c4a31;
+  width: min(720px, calc(100vw - 32px));
+  max-width: 720px;
+  max-height: calc(100dvh - 32px);
+  background: var(--incoming-canvas);
+  border-color: var(--incoming-border);
+  color: var(--incoming-ink);
+  font-family: Aptos, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  color-scheme: light;
+}
+
+.connect-incoming-header {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 76px;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--incoming-border);
+  background: var(--incoming-surface);
+}
+
+.connect-incoming-brand {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 7px;
+  padding-inline-end: 18px;
+  border-inline-end: 1px solid var(--incoming-border);
+  font-size: 18px;
+  line-height: 1.1;
+  font-weight: 750;
+  letter-spacing: 0.065em;
+}
+
+.connect-incoming-brand img {
+  width: 36px;
+  height: 48px;
+  object-fit: contain;
+}
+
+.connect-incoming-brand small {
+  display: block;
+  margin-top: 3px;
+  font-size: 9px;
+  letter-spacing: 0.22em;
+}
+
+.connect-incoming-context {
+  color: var(--incoming-muted);
+  font-size: 12px;
+}
+
+.connect-incoming-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 16px;
+  padding: 40px 20px 36px;
+  border: 1px solid var(--incoming-border);
+  border-radius: 12px;
+  background: var(--incoming-surface);
+  text-align: center;
+  gap: 12px;
+}
+
+.connect-incoming-title[data-slot='dialog-title'] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  color: var(--incoming-muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.connect-incoming-avatar {
+  display: grid;
+  place-items: center;
+  width: 100px;
+  height: 100px;
+  margin: 4px 0;
+  border-radius: 50%;
+  outline: 1px solid var(--incoming-brand-ink);
+  outline-offset: 6px;
+  background: var(--incoming-avatar);
+  color: var(--incoming-avatar-ink);
+  font-size: 32px;
+  font-weight: 650;
+}
+
+.connect-incoming-name {
+  max-width: 100%;
+  margin: 8px 0 0;
+  color: var(--incoming-ink);
+  font-size: clamp(24px, 4vw, 32px);
+  line-height: 1.22;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.connect-incoming-description[data-slot='dialog-description'],
+.connect-incoming-privacy {
+  max-width: 100%;
+  margin: 0;
+  color: var(--incoming-muted);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.connect-incoming-privacy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.connect-incoming-privacy svg {
+  flex: none;
+}
+
+.connect-incoming-warning {
+  width: min(100%, 460px);
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--incoming-danger);
+  border-radius: 7px;
+  background: var(--incoming-danger-soft);
+  color: var(--incoming-danger);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.connect-incoming-call .connect-incoming-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: stretch;
+  width: 100%;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.connect-incoming-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--incoming-border);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.connect-incoming-button svg {
+  flex: none;
+}
+
+.connect-incoming-button:focus-visible {
+  outline: 2px solid var(--incoming-brand-ink);
+  outline-offset: 3px;
+}
+
+.connect-incoming-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.connect-incoming-answer {
+  background: var(--incoming-brand);
+  border-color: #a7560d;
+  color: #241c12;
+}
+
+.connect-incoming-answer:hover:not(:disabled) {
+  background: #ff9c3d;
+}
+
+.connect-incoming-decline {
+  background: var(--incoming-danger-soft);
+  border-color: var(--incoming-danger);
+  color: var(--incoming-danger);
+}
+
+.connect-incoming-decline:hover:not(:disabled) {
+  background: var(--incoming-surface);
+}
+
+.connect-incoming-voice {
+  border-color: transparent;
+  background: transparent;
+  color: var(--incoming-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.connect-incoming-voice:hover:not(:disabled) {
+  background: var(--incoming-brand-soft);
+  color: var(--incoming-brand-ink);
+}
+
+.connect-incoming-call .connect-recording-consent {
+  width: min(100%, 460px);
+  margin-top: 10px;
+  background: var(--incoming-canvas);
+  border-color: var(--incoming-border);
+  color: var(--incoming-ink);
+  text-align: start;
+}
+
+.connect-incoming-call .connect-recording-terms {
+  color: var(--incoming-muted);
+}
+
+@media (prefers-color-scheme: dark) {
+  .dialog-content.connect-incoming-call {
+    --incoming-brand-ink: #ffb56d;
+    --incoming-brand-soft: #432e1d;
+    --incoming-canvas: #1d211e;
+    --incoming-surface: #252a26;
+    --incoming-ink: #f0f2eb;
+    --incoming-muted: #b6bdb0;
+    --incoming-border: #3d473e;
+    --incoming-danger: #ffb0a6;
+    --incoming-danger-soft: #472825;
+    --incoming-avatar: #484032;
+    --incoming-avatar-ink: #f1dcc0;
+    color-scheme: dark;
+  }
+}
+
+@media (max-width: 540px) {
+  .dialog-content.connect-incoming-call {
+    width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+
+  .connect-incoming-header {
+    min-height: 64px;
+    gap: 10px;
+    padding: 8px 12px;
+  }
+
+  .connect-incoming-brand {
+    padding-inline-end: 10px;
+    font-size: 15px;
+  }
+
+  .connect-incoming-brand img {
+    width: 30px;
+    height: 38px;
+  }
+
+  .connect-incoming-brand small {
+    font-size: 7px;
+  }
+
+  .connect-incoming-context {
+    font-size: 11px;
+  }
+
+  .connect-incoming-stage {
+    margin: 10px;
+    padding: 24px 14px;
+    gap: 10px;
+  }
+
+  .connect-incoming-avatar {
+    width: 84px;
+    height: 84px;
+    font-size: 27px;
+  }
+
+  .connect-incoming-call .connect-incoming-button {
+    flex: 1 1 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog-overlay.connect-incoming-overlay {
+    animation: none;
+  }
+}

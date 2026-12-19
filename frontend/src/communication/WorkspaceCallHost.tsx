@@ -32,6 +32,7 @@ export interface WorkspaceCallLaunch {
   company: string;
   userId: string;
   conversationId: string;
+  groupCall?: boolean;
   connection: PlacedConnection;
   name: string;
 }
@@ -155,7 +156,7 @@ export function WorkspaceCallHostProvider({
           }}
         />
       )}
-      {ended?.scope === scope && <CallEndedNotice callId={ended.id} />}
+      {ended?.scope === scope && <CallEndedNotice callId={ended.id} company={company} userId={userId} />}
       {notice?.scope === scope && (
         <p className="connect-call-ended-notice" role="alert">
           {notice.message}
@@ -176,7 +177,7 @@ function HostedCall({
   onClose: (result?: 'ended') => void;
   onRefused: (error: unknown) => void;
 }) {
-  const { company, userId, conversationId, name } = session;
+  const { company, userId, conversationId, groupCall, name } = session;
   const [connection, setConnection] = useState(session.connection);
   const [revision, setRevision] = useState(0);
   const [consentView, setConsentView] = useState<CallRecordingView | null>(null);
@@ -252,6 +253,8 @@ function HostedCall({
           connection={connection}
           request={request}
           company={company}
+          conversationId={conversationId}
+          groupCall={groupCall}
           name={name}
           userId={userId}
           onClose={onClose}

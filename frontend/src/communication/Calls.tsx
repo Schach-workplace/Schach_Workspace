@@ -203,6 +203,7 @@ function CallHistoryCard({
 
 export default function Calls({
   conversation,
+  groupCall = false,
   name = 'Conversation',
   revision = 0,
   command,
@@ -221,6 +222,8 @@ export default function Calls({
   onHistoryLayout,
 }: {
   conversation: string;
+  /** Derived from the authorized conversation kind, even before others join. */
+  groupCall?: boolean;
   /** For the voice room's notes-thread link (T034). */
   companyId?: string;
   /** Display names for the huddle roster (T034). */
@@ -301,6 +304,7 @@ export default function Calls({
           company: companyId,
           userId,
           conversationId: conversation,
+          groupCall,
           connection: next,
           name,
         })
@@ -706,6 +710,8 @@ export default function Calls({
             key={connection.call.id}
             connection={connection}
             request={command}
+            conversationId={conversation}
+            groupCall={groupCall}
             name={name}
             userId={userId}
             onClose={(result) => {
@@ -761,7 +767,7 @@ export default function Calls({
           />
         </Suspense>
       )}
-      <CallEndedNotice callId={endedId} />
+      <CallEndedNotice callId={endedId} company={companyId} userId={userId} />
       {consentAsk && (
         <Modal
           open

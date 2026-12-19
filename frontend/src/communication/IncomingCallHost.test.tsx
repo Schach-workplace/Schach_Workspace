@@ -22,6 +22,7 @@ vi.mock('@livekit/components-react', () => ({
   RoomAudioRenderer: () => null,
   ControlBar: () => null,
   useRemoteParticipants: () => [],
+  useLocalParticipant: () => ({ localParticipant: { identity: 'local', name: 'Bob' }, isMicrophoneEnabled: true, isCameraEnabled: false }),
   useIsMuted: () => false,
   useMaybeRoomContext: () => undefined,
   useTrackRefContext: () => ({}),
@@ -216,6 +217,7 @@ it('hands an answered call to the workspace and does not mount a second media ro
     userId: 'bob',
     conversationId: 'dm',
     name: 'Alice Example',
+    groupCall: false,
     connection: expect.objectContaining({
       token: 'jwt',
       deviceId: 'device-1',
@@ -247,10 +249,41 @@ it('exposes an accessible alert dialog and moves focus to Answer, then restores 
   expect(described?.textContent).toBe('Alice Example is calling · Site coordination');
   const answer = screen.getByRole('button', { name: 'Answer video call' });
   await waitFor(() => expect(document.activeElement).toBe(answer));
+  expect(screen.getByRole('img', { name: 'Schach Engineers' }).getAttribute('src')).toBe('/meeting-brand.webp');
+  expect(screen.getByRole('button', { name: 'Answer with voice only' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Decline call' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Decline call' }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(before));
+});
+
+it('answers the original video call with the local camera off without requesting camera permission', async () => {
+  host.value = { active: false, open: host.open };
+  const videoInvitation = { ...invitation, kind: 'video', conversationName: 'Site coordination' };
+  incoming = [videoInvitation];
+  token = async () => ({ token: 'jwt', url: 'wss://rtc.test', call: videoInvitation, canEnd: false });
+  const query = vi.fn(async () => ({ state: 'granted' }));
+  Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query } });
+  try {
+    renderOnTasks();
+    await screen.findByRole('alertdialog', { name: 'Incoming video call' });
+    fireEvent.click(screen.getByRole('button', { name: 'Answer with voice only' }));
+    await waitFor(() => expect(host.open).toHaveBeenCalledTimes(1));
+    expect(query).toHaveBeenCalledExactlyOnceWith({ name: 'microphone' });
+    expect(host.open).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Site coordination',
+      groupCall: true,
+      connection: expect.objectContaining({
+        call: expect.objectContaining({ id: videoInvitation.id, kind: 'video' }),
+        prejoin: expect.objectContaining({ audioOnly: true, warning: '' }),
+      }),
+    }));
+    expect(calls('/answer')).toHaveLength(1);
+    expect(calls('/token')).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  } finally {
+    delete (navigator as { permissions?: unknown }).permissions;
+  }
 });
 
 it('declines through the existing route, announces it and stays dismissed', async () => {

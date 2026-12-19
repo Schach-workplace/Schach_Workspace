@@ -95,6 +95,53 @@ it('keeps Escape from hanging up and reports when the other person ends a voice 
   expect(endCall).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['audio', false, 'Voice call'],
+  ['video', false, 'Video call'],
+  ['audio', true, 'Group voice call'],
+  ['video', true, 'Group video call'],
+] as const)('uses the Connect %s layout (group=%s)', async (kind, groupCall, title) => {
+  remote = [{ identity: 'remote-device', name: 'Alice', isActive: true, isMicrophoneEnabled: true }];
+  render(<CallRoom connection={{ ...connection, call: { ...call, kind } }} groupCall={groupCall}
+    name={groupCall ? 'Team coordination' : 'Alice'} userId="bob" onClose={vi.fn()} endCall={vi.fn()} />);
+  const dialog = await screen.findByRole('dialog', { name: title });
+  expect(dialog.classList.contains('connect-conversation-call')).toBe(true);
+  expect(dialog.classList.contains('connect-group-call')).toBe(groupCall);
+  if (kind === 'audio') expect(screen.getByRole('region', { name: 'Voice call participants' })).toBeTruthy();
+  else expect(screen.getByRole('group', { name: 'Call video feeds' })).toBeTruthy();
+  const theme = screen.getByRole('button', { name: 'Dark call theme' });
+  fireEvent.click(theme);
+  expect(theme.getAttribute('aria-pressed')).toBe('true');
+  expect(roomProps.connect).toBe(true);
+  expect(room.disconnect).not.toHaveBeenCalled();
+});
+
+it('lets a group host leave personally or confirm ending for everyone', async () => {
+  remote = [{ identity: 'alice', name: 'Alice', isActive: true }];
+  const endCall = vi.fn(), onClose = vi.fn();
+  render(<CallRoom connection={connection} groupCall name="Team" userId="bob" onClose={onClose} endCall={endCall} />);
+  await screen.findByRole('dialog', { name: 'Group voice call' });
+  const end = screen.getByRole('button', { name: 'End call for everyone' });
+  fireEvent.click(end);
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'End call for everyone?' })).getByRole('button', { name: 'Cancel' }));
+  expect(endCall).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Leave call?' })).getByRole('button', { name: 'Leave call' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(endCall).not.toHaveBeenCalled();
+});
+
+it('offers a group member only personal leave and an unanswered group caller only cancel', async () => {
+  const { rerender } = render(<CallRoom connection={{ ...connection, canEnd: false }} groupCall name="Team" userId="carol" onClose={vi.fn()} endCall={vi.fn()} />);
+  await screen.findByRole('dialog', { name: 'Group voice call' });
+  expect(screen.getByRole('button', { name: 'Leave call' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'End call for everyone' })).toBeNull();
+  rerender(<CallRoom connection={connection} groupCall name="Team" userId="bob" onClose={vi.fn()} endCall={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Cancel call' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Leave call' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'End call for everyone' })).toBeNull();
+});
+
 it('puts Leave in the meeting controls and keeps End meeting as a separate host action', async () => {
   const onClose = vi.fn();
   const endCall = vi.fn().mockResolvedValue({});
@@ -189,19 +236,26 @@ it('stops calling it a cancel once someone has joined, even after they leave', a
 });
 
 it('never shows ringing to someone who joined another person’s call', async () => {
+  const endCall = vi.fn();
+  const onClose = vi.fn();
   render(
     <CallRoom
       connection={{ ...connection, canEnd: false }}
       name="Alice"
       userId="carol"
-      onClose={() => {}}
-      endCall={async () => ({})}
+      onClose={onClose}
+      endCall={endCall}
     />,
   );
   await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Connecting…'));
   act(() => room.emit('trackSubscribed', { kind: 'audio' }, { kind: 'audio' }));
   expect(screen.getByRole('status').textContent).toBe('Connected');
-  expect(screen.queryByRole('button', { name: /Cancel call|End call/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Cancel call|End call for everyone/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'End call' }));
+  const confirm = screen.getByRole('dialog', { name: 'End call?' });
+  fireEvent.click(within(confirm).getByRole('button', { name: 'End call' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(endCall).not.toHaveBeenCalled();
 });
 
 it('marks this tab as in a call while the room is open', async () => {
@@ -223,9 +277,9 @@ it('reports the participant lifecycle of this device', async () => {
   const onClose = vi.fn();
   render(
     <CallRoom
-      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      connection={{ ...connection, canEnd: false, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
       name="Alice"
-      userId="bob"
+      userId="carol"
       onClose={onClose}
       endCall={vi.fn()}
       report={report}
@@ -240,7 +294,8 @@ it('reports the participant lifecycle of this device', async () => {
     room.emit('reconnecting');
     room.emit('reconnected');
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
+  fireEvent.click(screen.getByRole('button', { name: 'End call' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'End call?' })).getByRole('button', { name: 'End call' }));
   await waitFor(() => expect(report).toHaveBeenCalledTimes(6));
   expect(report.mock.calls.map(([id, body]) => `${id}:${body.seq}:${body.event}:${body.reason}`)).toEqual([
     'call:1:media_active:',
@@ -257,7 +312,7 @@ it('reports the participant lifecycle of this device', async () => {
 it('does not report without a reservation (older server)', async () => {
   const report = vi.fn().mockResolvedValue({});
   render(
-    <CallRoom connection={connection} name="Alice" userId="bob" onClose={vi.fn()} endCall={vi.fn()} report={report} />,
+    <CallRoom connection={{ ...connection, canEnd: false }} name="Alice" userId="carol" onClose={vi.fn()} endCall={vi.fn()} report={report} />,
   );
   await screen.findByRole('status');
   act(() => room.emit('localTrackPublished'));

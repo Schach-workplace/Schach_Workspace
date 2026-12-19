@@ -30,6 +30,7 @@ import { CallMediaMonitor, useCallRoomSetup } from './CallMedia';
 import { CallDeviceControls } from '../calls/devices/CallDeviceControls';
 import { CallShareControl } from '../calls/devices/CallShareControl';
 import { CallStage, type CallStageSlots } from '../calls/devices/CallStage';
+import { VoiceCallStage } from '../calls/stage/VoiceCallStage';
 import { isSessionCall, type PushToTalkInput } from '../../../shared/communication/huddles';
 import { usePushToTalk, usePushToTalkKeyboard, usePushToTalkState, webPushToTalkInputs } from './pushToTalk';
 import { deviceMicrophoneSwitch, type MicrophoneRoomLike } from '../calls/devices/microphoneSwitch';
@@ -70,15 +71,19 @@ import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
 import './DirectCall.css';
 import './MeetingCall.css';
+import './ConnectCall.css';
 import { MeetingAdmissionPrompt } from './MeetingAdmissionPrompt';
 import { MeetingRoomInvite, MeetingRoomPanel, useMeetingInvitation, type MeetingRoomTab } from './MeetingRoomPanel';
+import { ConnectCallPanel, type ConnectCallTab } from './ConnectCallPanel';
 
 export interface CallSummary {
   id: string;
+  conversationId?: string;
   kind: string;
   version: number;
   state: string;
   createdBy?: string;
+  connectedAt?: string;
   /** T028 canonical phase and end reason (absent from older servers). */
   phase?: string;
   endReason?: string;
@@ -256,17 +261,18 @@ function RemotePresence({ onChange }: { onChange: (count: number, active: boolea
   return null;
 }
 
-function CallDuration({ active }: { active: boolean }) {
+function CallDuration({ active, connectedAt }: { active: boolean; connectedAt?: string }) {
   const started = useRef<number | null>(null);
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     if (!active) return;
-    const start = (started.current ??= Date.now());
+    const serverStart = Date.parse(connectedAt ?? '');
+    const start = (started.current ??= Number.isFinite(serverStart) && serverStart <= Date.now() ? serverStart : Date.now());
     const update = () => setSeconds(Math.floor((Date.now() - start) / 1000));
     update();
     const timer = window.setInterval(update, 1000);
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, [active, connectedAt]);
 
   if (!active) return null;
   const hours = Math.floor(seconds / 3600);
@@ -293,6 +299,8 @@ export default function CallRoom({
   bridge,
   moved,
   company,
+  conversationId,
+  groupCall = false,
   rejoin,
   onReplaced,
   stageSlots,
@@ -321,6 +329,10 @@ export default function CallRoom({
   moved?: CallMovedSource;
   /** T039: the company, for the in-call moderation bar of a meeting call. */
   company?: string;
+  /** The authorized conversation behind an ordinary Connect call. */
+  conversationId?: string;
+  /** From the conversation kind, never the current participant count. */
+  groupCall?: boolean;
   /**
    * T039/T043: a fresh token for this call when the server no longer accepts
    * the one in use (a host restricted the person, or a stage role changed,
@@ -399,9 +411,39 @@ export default function CallRoom({
   const onStage = !!connection.call.stage;
   const meeting = parseCallMeeting(grant.meeting ?? connection.meeting);
   const session = isSessionCall(connection.call);
-  const direct = !session && !meeting && !stageSlots;
+  const connectPresentation = !session && !meeting && !stageSlots;
+  const direct = connectPresentation && !groupCall;
   const meetingPresentation = !!meeting && !session;
-  const compact = direct || meetingPresentation;
+  const compact = connectPresentation || meetingPresentation;
+  const scopedConversation = conversationId ?? connection.call.conversationId;
+  const [connectTab, setConnectTab] = useState<ConnectCallTab | null>(null);
+  const connectPanelId = useId();
+  const connectPanelTrigger = useRef<HTMLElement | null>(null);
+  const [narrowConnect, setNarrowConnect] = useState(() => window.matchMedia?.('(max-width: 760px)').matches ?? false);
+  useEffect(() => {
+    if (!connectPresentation || !window.matchMedia) return;
+    const query = window.matchMedia('(max-width: 760px)');
+    const update = () => setNarrowConnect(query.matches);
+    update();
+    query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, [connectPresentation]);
+  function closeConnectPanel() {
+    setConnectTab(null);
+    requestAnimationFrame(() => {
+      const trigger = connectPanelTrigger.current;
+      if (trigger?.getClientRects().length) trigger.focus({ preventScroll: true });
+      else document.querySelector<HTMLElement>(`[aria-controls="${connectPanelId}"]`)?.focus({ preventScroll: true });
+    });
+  }
+  function toggleConnectPanel(tab: ConnectCallTab) {
+    if (connectTab === tab) closeConnectPanel();
+    else {
+      connectPanelTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setConnectTab(tab);
+      requestAnimationFrame(() => document.getElementById(connectPanelId)?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true }));
+    }
+  }
   const meetingInvite = useMeetingInvitation(meetingPresentation ? company : undefined, meeting?.meetingId);
   const [inviteOpen, setInviteOpen] = useState(false);
   const inviteTrigger = useRef<HTMLElement | null>(null);
@@ -665,7 +707,7 @@ export default function CallRoom({
     // Outbox hints can arrive late. The summary also covers an ended call
     // whose media room has not yet been deleted. Also check immediately on
     // return to a foregrounded/restored page, where timers may be throttled.
-    const interval = window.setInterval(() => void check(), direct ? 4000 : 15000);
+    const interval = window.setInterval(() => void check(), connectPresentation ? 4000 : 15000);
     const visible = () => {
       if (document.visibilityState === 'visible') void check();
     };
@@ -680,7 +722,7 @@ export default function CallRoom({
       remove?.();
       realtime?.release();
     };
-  }, [direct, company, userId, callId]);
+  }, [connectPresentation, company, userId, callId]);
   onEndRef.current = (end) => {
     setRenewing(false);
     if (end === 'handed_off') {
@@ -690,7 +732,7 @@ export default function CallRoom({
       setReconnectEnd(end);
       return;
     }
-    if (direct && end === 'ended') {
+    if (connectPresentation && end === 'ended') {
       closeEnded();
       return;
     }
@@ -758,7 +800,14 @@ export default function CallRoom({
   const canEnd = company && meetingPresentation
     ? canEndMeeting
     : connection.canEnd ?? (!session && !!userId && connection.call.createdBy === userId);
-  const ringing = !session && !meeting && connected && !!userId && connection.call.createdBy === userId && !joined;
+  const active = !reconnectEnd && !failed && !renewing && !mediaState.reconnecting &&
+    (mediaState.remoteMedia || (connected && remoteActive));
+  // The call's server phase prevents an unanswered-looking room being treated
+  // as a fresh outgoing call after someone already accepted or rejoined.
+  const cancelOutgoing = connectPresentation && !!userId && connection.call.createdBy === userId &&
+    !joined && !active && !failed && !reconnectEnd && !renewing && !mediaState.reconnecting &&
+    (!connection.call.phase || connection.call.phase === 'ringing');
+  const ringing = connected && cancelOutgoing;
   // T043: on a stage nothing is published on join. The sources are what the
   // person may publish now (none for a listener); the server enforces it.
   const [stageSources, setStageSources] = useState<string[]>([]);
@@ -774,7 +823,7 @@ export default function CallRoom({
           method: 'POST', body: moderationRequest('end_for_all'),
         });
       } else await endCall(connection.call);
-      if (direct) closeEnded();
+      if (connectPresentation) closeEnded();
       else {
         reporter?.stop();
         onClose();
@@ -782,7 +831,7 @@ export default function CallRoom({
     } catch (e) {
       // Already ended, missed or declined elsewhere: the goal is met.
       if (e instanceof ApiError && CALL_GONE.includes(e.status)) {
-        if (direct) closeEnded();
+        if (connectPresentation) closeEnded();
         else {
           reporter?.stop();
           onClose();
@@ -793,21 +842,21 @@ export default function CallRoom({
       setEnding(false);
     }
   }
-  const endLabel = ringing
+  const endLabel = cancelOutgoing
     ? ending
       ? 'Cancelling call…'
       : 'Cancel call'
     : meetingPresentation
       ? ending ? 'Ending meeting…' : 'End meeting for everyone'
       : ending ? 'Ending call…' : 'End call for everyone';
-  const canHangUp = canEnd && !reconnectEnd;
-  const leaveLabel = reconnectEnd ? 'Close' : meetingPresentation ? 'Leave meeting' : session ? 'Leave' : 'Leave call';
-  const endsForEveryone = direct && canHangUp;
+  const canHangUp = canEnd && !reconnectEnd && (!connectPresentation || !failed);
+  const leaveLabel = reconnectEnd ? 'Close' : meetingPresentation ? 'Leave meeting' : session ? 'Leave'
+    : direct && (active || joined) && !failed ? 'End call' : 'Leave call';
+  const endsForEveryone = connectPresentation && canHangUp && (direct || cancelOutgoing);
   const hangUpLabel = endsForEveryone ? endLabel : leaveLabel;
-  const active = !reconnectEnd && !failed && !renewing && !mediaState.reconnecting &&
-    (mediaState.remoteMedia || (connected && remoteActive));
   const waitingForOthers = meetingPresentation && connected && !joined && !active &&
     !failed && !renewing && !mediaState.reconnecting;
+  const connectTools = connectPresentation && !!company && !!scopedConversation;
   function confirmExit(action: 'leave' | 'end') {
     exitTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setExitAction(action);
@@ -818,6 +867,11 @@ export default function CallRoom({
   }
   function requestLeave() {
     if (meetingPresentation && !reconnectEnd && !failed) confirmExit('leave');
+    else if (connectPresentation && endsForEveryone) {
+      if (cancelOutgoing || failed) void end();
+      else confirmExit('end');
+    }
+    else if (connectPresentation && !reconnectEnd && !failed && (active || joined)) confirmExit('leave');
     else leave('user_left');
   }
   const status = (
@@ -863,17 +917,16 @@ export default function CallRoom({
   const compactStatus = compact && (
     <div className="connect-direct-status" data-active={active}>
       {status}
-      <CallDuration active={active} />
+      <CallDuration active={active} connectedAt={connection.call.connectedAt} />
     </div>
   );
   const waitingAction = meetingInvite && (
     <Button className="meeting-invite-action" onClick={openInvite}>Invite people</Button>
   );
   const stageView = video ? (
-    <>
-      {!meetingPresentation && compactStatus}
-      <CallStage media={mediaState} slots={stageSlots} direct={direct} meeting={meetingPresentation} waiting={waitingForOthers} waitingAction={waitingAction} meetingStatus={meetingPresentation ? compactStatus : undefined} />
-    </>
+    <CallStage media={mediaState} slots={stageSlots} direct={direct} meeting={meetingPresentation} connect={connectPresentation} peerName={name} waiting={waitingForOthers} waitingAction={waitingAction} meetingStatus={compact ? compactStatus : undefined} />
+  ) : connectPresentation ? (
+    <VoiceCallStage direct={direct} peerName={name} status={compactStatus} />
   ) : (
     <div className="connect-call-audio">
       <span className="connect-call-avatar" aria-hidden="true">
@@ -891,23 +944,24 @@ export default function CallRoom({
   return (
     <><Modal
       open
-      title={session ? (onStage ? 'Stage' : connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : video ? 'Video call' : direct ? 'Voice call' : 'Audio call'}
+      title={session ? (onStage ? 'Stage' : connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : connectPresentation && groupCall ? (video ? 'Group video call' : 'Group voice call') : video ? 'Video call' : direct ? 'Voice call' : 'Audio call'}
       description={name}
       onClose={requestLeave}
-      headerLeading={meetingPresentation ? (
+      headerLeading={compact ? (
         <span className="meeting-brand">
           <img className="meeting-brand-mark" src="/meeting-brand.webp" alt="Schach Engineers" />
           <span aria-hidden="true" className="meeting-brand-wordmark">SCHACH<small>ENGINEERS</small></span>
         </span>
       ) : undefined}
-      headerTrailing={meetingPresentation ? (
-        <button className="meeting-theme-toggle" type="button" aria-label="Dark meeting theme" aria-pressed={meetingDark} onClick={() => setMeetingDark((dark) => !dark)}>
+      headerTrailing={compact ? (
+        <button className="meeting-theme-toggle" type="button" aria-label={meetingPresentation ? 'Dark meeting theme' : 'Dark call theme'} aria-pressed={meetingDark} onClick={() => setMeetingDark((dark) => !dark)}>
           {meetingDark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
         </button>
       ) : undefined}
       onEscapeKeyDown={compact ? (event) => {
         event.preventDefault();
         if (meetingTab) closeMeetingPanel();
+        if (connectTab) closeConnectPanel();
       } : undefined}
       className={[
         'connect-call-screen',
@@ -915,7 +969,9 @@ export default function CallRoom({
         direct && 'connect-direct-call',
         direct && !video && 'connect-direct-voice',
         meetingPresentation && 'connect-meeting-call',
-        meetingPresentation && meetingDark && 'meeting-theme-dark',
+        connectPresentation && 'connect-conversation-call',
+        connectPresentation && groupCall && 'connect-group-call',
+        compact && meetingDark && 'meeting-theme-dark',
       ].filter(Boolean).join(' ')}
       showClose={false}
     >
@@ -961,7 +1017,7 @@ export default function CallRoom({
         onDisconnected={(reason) => {
           // A failed join stays on screen with its explanation until Leave.
           if (failedRef.current || reconnectEndRef.current || closing.current || awaitingRef.current) return;
-          if (direct && (reason === CALL_DISCONNECT_REASON.ROOM_DELETED || reason === CALL_DISCONNECT_REASON.ROOM_CLOSED)) {
+          if (connectPresentation && (reason === CALL_DISCONNECT_REASON.ROOM_DELETED || reason === CALL_DISCONNECT_REASON.ROOM_CLOSED)) {
             closeEnded();
             return;
           }
@@ -1054,6 +1110,14 @@ export default function CallRoom({
               userId={userId} name={name} tab={meetingTab} onTab={setMeetingTab} onClose={closeMeetingPanel}
               canInvite={!!meetingInvite} onInvite={openInvite} breakoutTools={breakoutTools} />
           </div>
+        ) : connectTools && company && scopedConversation ? (
+          <div className="connect-call-workspace">
+            <div className="connect-direct-stage connect-call-main" inert={narrowConnect && connectTab !== null}>
+              {stageView}{panel}
+            </div>
+            <ConnectCallPanel id={connectPanelId} company={company} conversationId={scopedConversation} userId={userId}
+              callId={connection.call.id} name={name} tab={connectTab} onTab={setConnectTab} onClose={closeConnectPanel} />
+          </div>
         ) : compact ? (
           <div className="connect-direct-stage">
             {stageView}
@@ -1092,12 +1156,24 @@ export default function CallRoom({
                   ))}
                 </>
               )}
+              {connectTools && (
+                <>
+                  {([{ tab: 'chat', label: 'Call chat', text: 'Chat', Icon: MessageSquare },
+                    { tab: 'people', label: 'Call participants', text: 'People', Icon: Users },
+                    { tab: 'notes', label: 'More call tools', text: 'More', Icon: Ellipsis }] as const).map(({ tab, label, text, Icon }) => (
+                    <button key={tab} type="button" className="connect-direct-action connect-call-tool-action" data-call-tool={tab} aria-label={label}
+                      aria-expanded={connectTab === tab} aria-controls={connectPanelId} onClick={() => toggleConnectPanel(tab)}>
+                      <Icon size={20} aria-hidden="true" /><span>{text}</span>
+                    </button>
+                  ))}
+                </>
+              )}
               <button
                 type="button"
                 className="connect-direct-action connect-direct-hangup"
                 aria-label={hangUpLabel}
                 disabled={endsForEveryone && ending}
-                onClick={() => endsForEveryone ? void end() : requestLeave()}
+                onClick={requestLeave}
               >
                 <PhoneOff size={20} aria-hidden="true" />
                 <span>{hangUpLabel === 'End call for everyone' ? 'End call' : hangUpLabel}</span>
@@ -1105,8 +1181,7 @@ export default function CallRoom({
             </div>
             <div className="connect-direct-options">
               {callFeatures}
-              {endsForEveryone && <button type="button" onClick={() => leave('user_left')}>{leaveLabel}</button>}
-              {meetingPresentation && canHangUp && (
+              {(meetingPresentation || (connectPresentation && groupCall && !cancelOutgoing)) && canHangUp && (
                 <button type="button" className="connect-meeting-end" disabled={ending} onClick={() => confirmExit('end')}>
                   {endLabel}
                 </button>
@@ -1148,8 +1223,12 @@ export default function CallRoom({
     </Modal>
     {company && meetingInvite && inviteOpen && <MeetingRoomInvite company={company} meeting={meetingInvite} onClose={closeInvite} />}
     {exitAction && (
-      <Modal open layer={120} title={exitAction === 'end' ? 'End meeting for everyone?' : 'Leave meeting?'}
-        description={exitAction === 'end' ? 'Everyone will be disconnected and this meeting occurrence will end.' : 'You will disconnect from the meeting. Others can stay in the room.'}
+      <Modal open layer={120} title={meetingPresentation
+        ? exitAction === 'end' ? 'End meeting for everyone?' : 'Leave meeting?'
+        : direct ? 'End call?' : exitAction === 'end' ? 'End call for everyone?' : 'Leave call?'}
+        description={exitAction === 'end'
+          ? meetingPresentation ? 'Everyone will be disconnected and this meeting occurrence will end.' : 'Everyone will be disconnected from this call.'
+          : direct ? 'You will disconnect from this call.' : 'You will disconnect. Others can stay in the room.'}
         onClose={dismissExit} className="meeting-exit-dialog">
         <div className="meeting-exit-actions">
           <Button variant="secondary" onClick={dismissExit}>Cancel</Button>
@@ -1158,7 +1237,8 @@ export default function CallRoom({
             dismissExit();
             if (action === 'end') void end();
             else leave('user_left');
-          }}>{exitAction === 'end' ? 'End for everyone' : 'Leave meeting'}</Button>
+          }}>{meetingPresentation ? (exitAction === 'end' ? 'End for everyone' : 'Leave meeting')
+            : direct ? 'End call' : exitAction === 'end' ? 'End for everyone' : 'Leave call'}</Button>
         </div>
       </Modal>
     )}

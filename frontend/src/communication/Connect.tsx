@@ -1338,6 +1338,7 @@ function ConnectView({
             key={`${workspace.companyId}:${data.me.id}:${chat.selected}:${disabled}`}
             enabled={!disabled}
             conversation={chat.selected}
+            groupCall={conversation.kind !== 'dm'}
             name={label(conversation)}
             revision={chat.callRevision}
             command={chat.command}

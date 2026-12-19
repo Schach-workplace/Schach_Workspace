@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // T039: a token refused because a host changed the person's permissions: the
 // call screen gets a fresh one and joins again, muted, without asking.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 type RoomProps = { token: string; audio: boolean; video: boolean; onDisconnected: (reason?: number) => void; onError: (e: Error) => void };
@@ -17,6 +17,7 @@ vi.mock('@livekit/components-react', () => ({
   RoomAudioRenderer: () => null,
   ControlBar: () => null,
   useRemoteParticipants: () => [],
+  useLocalParticipant: () => ({ localParticipant: {}, isMicrophoneEnabled: false }),
   useMaybeRoomContext: () => undefined,
 }));
 // The in-call moderation bar is tested on its own (CallModerationBar.test.tsx).
@@ -119,6 +120,7 @@ it('does not reopen a call the person left while joining again', async () => {
   act(() => last().onDisconnected(USER_REJECTED));
   await waitFor(() => expect(asked()).toBe(2));
   fireEvent.click(screen.getByRole('button', { name: 'Leave meeting' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Leave meeting?' })).getByRole('button', { name: 'Leave meeting' }));
   await act(async () => release(token('late', { meeting: meeting(ALL) })()));
   expect(screen.queryByTestId('room')).toBeNull();
 });

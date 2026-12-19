@@ -1,0 +1,78 @@
+/* Ordinary Connect calls share the meeting palette and dock. The layouts
+   stay scoped to regular calls; huddles, stages and meetings keep their own. */
+.connect-conversation-call.dialog-content .dialog-header {
+  min-height: 82px;
+}
+
+.connect-conversation-call.dialog-content .dialog-header p {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: hidden;
+  clip-path: none;
+  overflow-wrap: anywhere;
+}
+
+.connect-call-workspace {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.connect-call-main.connect-direct-stage {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.connect-conversation-call .connect-direct-stage {
+  padding: 12px clamp(12px, 2vw, 24px);
+}
+
+.connect-conversation-call .connect-call-tool-action[aria-expanded='true'] {
+  background: var(--connect-brand-soft);
+  border-color: var(--connect-brand-ink);
+  color: var(--connect-brand-ink);
+}
+
+@media (min-width: 900px) and (min-height: 481px) {
+  .connect-group-call .connect-call-speaker {
+    flex-direction: row;
+  }
+
+  .connect-group-call .connect-call-speaker > .connect-call-strip {
+    flex: 0 0 clamp(112px, 16vw, 180px);
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .connect-group-call .connect-call-strip .connect-call-tile {
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .connect-conversation-call .connect-direct-stage {
+    padding: 8px;
+  }
+
+  .connect-call-workspace > .connect-call-panel:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    z-index: 3;
+  }
+
+  .connect-conversation-call .connect-call-tool-action[data-call-tool='people'] {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .connect-conversation-call.dialog-content .dialog-header {
+    min-height: 72px;
+  }
+}

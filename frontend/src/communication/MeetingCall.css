@@ -1,5 +1,5 @@
-.connect-call-screen.connect-meeting-call.dialog-content,
-.connect-call-screen.connect-meeting-call:fullscreen {
+.connect-call-screen:is(.connect-meeting-call, .connect-conversation-call).dialog-content,
+.connect-call-screen:is(.connect-meeting-call, .connect-conversation-call):fullscreen {
   --meeting-brand: #f88918;
   --meeting-brand-ink: #8c4100;
   --meeting-brand-soft: #fff0df;
@@ -9,6 +9,9 @@
   --meeting-stage-ink: #f3f5ee;
   --meeting-stage-muted: #b0b7ab;
   --meeting-danger: #b53630;
+  --connect-brand: var(--meeting-brand);
+  --connect-brand-ink: var(--meeting-brand-ink);
+  --connect-brand-soft: var(--meeting-brand-soft);
   --call-surface: #fff;
   --call-panel: #f1f1ed;
   --call-border: #e2e4de;
@@ -21,7 +24,7 @@
   color-scheme: light;
 }
 
-.connect-call-screen.connect-meeting-call.meeting-theme-dark {
+.connect-call-screen:is(.connect-meeting-call, .connect-conversation-call).meeting-theme-dark {
   --meeting-brand-ink: #ffb56d;
   --meeting-brand-soft: #432e1d;
   --meeting-canvas: #191d1a;
@@ -35,7 +38,7 @@
   color-scheme: dark;
 }
 
-.connect-meeting-call.dialog-content .dialog-header {
+:is(.connect-meeting-call, .connect-conversation-call).dialog-content .dialog-header {
   align-items: center;
   justify-content: flex-start;
   min-height: 88px;
@@ -71,7 +74,7 @@
   letter-spacing: 0.22em;
 }
 
-.connect-meeting-call.dialog-content .dialog-header > div {
+:is(.connect-meeting-call, .connect-conversation-call).dialog-content .dialog-header > div {
   display: flex;
   flex-direction: column-reverse;
   gap: 2px;
@@ -79,13 +82,13 @@
   min-width: 0;
 }
 
-.connect-meeting-call.dialog-content .dialog-header h2 {
+:is(.connect-meeting-call, .connect-conversation-call).dialog-content .dialog-header h2 {
   color: var(--call-muted);
   font-size: 13px;
   font-weight: 500;
 }
 
-.connect-meeting-call.dialog-content .dialog-header p {
+:is(.connect-meeting-call, .connect-conversation-call).dialog-content .dialog-header p {
   margin: 0;
   color: var(--call-ink);
   font-size: clamp(18px, 2.5vw, 23px);
@@ -254,48 +257,48 @@
   cursor: pointer;
 }
 
-.connect-meeting-call .connect-direct-options > .connect-meeting-end {
+:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-options > .connect-meeting-end {
   border-color: var(--meeting-danger);
   color: var(--meeting-danger);
 }
 
-.connect-meeting-call.meeting-theme-dark .connect-direct-options > .connect-meeting-end {
+:is(.connect-meeting-call, .connect-conversation-call).meeting-theme-dark .connect-direct-options > .connect-meeting-end {
   color: #ffb4b0;
 }
 
-.connect-meeting-call .connect-direct-dock {
+:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock {
   padding: 12px 12px max(12px, env(safe-area-inset-bottom));
 }
 
-.connect-meeting-call .connect-direct-dock .connect-direct-action,
-.connect-meeting-call .connect-direct-dock .lk-control-bar .lk-button {
+:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock .connect-direct-action,
+:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock .lk-control-bar .lk-button {
   border-radius: 8px;
 }
 
-.connect-meeting-call .connect-direct-dock .lk-control-bar .lk-button[aria-pressed='false'] {
+:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock .lk-control-bar .lk-button[aria-pressed='false'] {
   background: var(--meeting-brand-soft);
   color: var(--meeting-brand-ink);
   border-color: var(--meeting-brand-ink);
 }
 
-.connect-meeting-call .connect-direct-dock .connect-call-share .connect-direct-action {
+:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock .connect-call-share .connect-direct-action {
   background: var(--meeting-brand);
   border-color: #b75d08;
   color: #242725;
 }
 
-.connect-meeting-call .connect-direct-dock .connect-call-share .connect-direct-action[data-sharing] {
+:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock .connect-call-share .connect-direct-action[data-sharing] {
   background: var(--meeting-brand-soft);
   color: var(--meeting-brand-ink);
 }
 
-.connect-meeting-call .connect-direct-dock .connect-direct-hangup {
+:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock .connect-direct-hangup {
   background: var(--meeting-danger);
   color: white;
   border-color: var(--meeting-danger);
 }
 
-.connect-meeting-call:not(.meeting-theme-dark) .connect-error {
+:is(.connect-meeting-call, .connect-conversation-call):not(.meeting-theme-dark) .connect-error {
   color: #992923;
 }
 
@@ -519,7 +522,7 @@
     display: none;
   }
 
-  .connect-meeting-call.dialog-content .dialog-header {
+  :is(.connect-meeting-call, .connect-conversation-call).dialog-content .dialog-header {
     min-height: 72px;
     gap: 10px;
   }
