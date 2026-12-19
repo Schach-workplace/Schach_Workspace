@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   LiveKitRoom,
   RoomAudioRenderer,
@@ -9,7 +9,7 @@ import {
   useMaybeRoomContext,
 } from '@livekit/components-react';
 import { RoomEvent } from 'livekit-client';
-import { Moon, Phone, PhoneOff, Sun } from 'lucide-react';
+import { Ellipsis, Hand, MessageSquare, Moon, Phone, PhoneOff, Sun, Users } from 'lucide-react';
 import { initials } from '../../../shared/communication/callLayout';
 import {
   CALL_GONE_CODES,
@@ -71,6 +71,7 @@ import '../styles/connect-dialogs.css';
 import './DirectCall.css';
 import './MeetingCall.css';
 import { MeetingAdmissionPrompt } from './MeetingAdmissionPrompt';
+import { MeetingRoomInvite, MeetingRoomPanel, useMeetingInvitation, type MeetingRoomTab } from './MeetingRoomPanel';
 
 export interface CallSummary {
   id: string;
@@ -299,6 +300,7 @@ export default function CallRoom({
   startMedia,
   onMedia,
   panel,
+  breakoutTools,
   following,
   onRoomEnd,
   recording: recordingSupport,
@@ -342,6 +344,7 @@ export default function CallRoom({
   onMedia?: (media: CallMedia) => void;
   /** T042: the breakout panel, under the call. */
   panel?: ReactNode;
+  breakoutTools?: ReactNode;
   /** T042: a move to another room of the meeting is under way: a disconnect is no news. */
   following?: () => boolean;
   /**
@@ -399,6 +402,22 @@ export default function CallRoom({
   const direct = !session && !meeting && !stageSlots;
   const meetingPresentation = !!meeting && !session;
   const compact = direct || meetingPresentation;
+  const meetingInvite = useMeetingInvitation(meetingPresentation ? company : undefined, meeting?.meetingId);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [meetingTab, setMeetingTab] = useState<MeetingRoomTab | null>(null);
+  const meetingPanelId = useId();
+  const panelTrigger = useRef<HTMLElement | null>(null);
+  function closeMeetingPanel() {
+    setMeetingTab(null);
+    requestAnimationFrame(() => panelTrigger.current?.focus());
+  }
+  function toggleMeetingPanel(tab: MeetingRoomTab) {
+    if (meetingTab === tab) closeMeetingPanel();
+    else {
+      panelTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setMeetingTab(tab);
+    }
+  }
   const mediaIntent = useRef({ microphone: grant.microphone, camera: grant.camera }).current;
   const pushToTalkOn = useRef(false);
   const onPushToTalk = useCallback((enabled: boolean) => {
@@ -833,16 +852,20 @@ export default function CallRoom({
       <CallDuration active={active} />
     </div>
   );
+  const waitingAction = meetingInvite && (
+    <Button className="meeting-invite-action" onClick={() => setInviteOpen(true)}>Invite people</Button>
+  );
   const stageView = video ? (
     <>
       {compactStatus}
-      <CallStage media={mediaState} slots={stageSlots} direct={direct} meeting={meetingPresentation} waiting={waitingForOthers} />
+      <CallStage media={mediaState} slots={stageSlots} direct={direct} meeting={meetingPresentation} waiting={waitingForOthers} waitingAction={waitingAction} />
     </>
   ) : (
     <div className="connect-call-audio">
       <span className="connect-call-avatar" aria-hidden="true">
         {compact ? initials(name) : <Phone size={32} />}
       </span>
+      {waitingForOthers && <div className="meeting-audio-waiting"><h2>You’re the first one here.</h2><p>Others will appear here when they join.</p>{waitingAction}</div>}
       {compact && (
         <>
           {direct && <p className="connect-direct-peer">{name}</p>}
@@ -863,7 +886,10 @@ export default function CallRoom({
           {meetingDark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
         </button>
       ) : undefined}
-      onEscapeKeyDown={compact ? (event) => event.preventDefault() : undefined}
+      onEscapeKeyDown={compact ? (event) => {
+        event.preventDefault();
+        if (meetingTab) closeMeetingPanel();
+      } : undefined}
       className={[
         'connect-call-screen',
         compact && 'connect-call-compact',
@@ -1002,10 +1028,18 @@ export default function CallRoom({
           <CallModerationBar company={company} userId={userId} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} onEndPermission={setCanEndMeeting} />
         )}
         {connected && onMedia && <LocalMedia onChange={onLocalMedia} />}
-        {compact ? (
+        {company && meeting && meetingPresentation ? (
+          <div className="meeting-room-workspace">
+            <div className="connect-direct-stage meeting-room-main">{stageView}{panel}</div>
+            <MeetingRoomPanel id={meetingPanelId} company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId}
+              userId={userId} name={name} tab={meetingTab} onTab={setMeetingTab} onClose={closeMeetingPanel}
+              canInvite={!!meetingInvite} onInvite={() => setInviteOpen(true)} breakoutTools={breakoutTools} />
+          </div>
+        ) : compact ? (
           <div className="connect-direct-stage">
             {stageView}
             {panel}
+            {breakoutTools && <details><summary>Breakout rooms</summary>{breakoutTools}</details>}
           </div>
         ) : stageView}
         {/* T032.02: the share (grant-aware) with its always-visible stop. */}
@@ -1026,6 +1060,19 @@ export default function CallRoom({
             <div className="connect-direct-notices">{notices}</div>
             <div className="connect-direct-actions" role="group" aria-label="In-call controls">
               {!listening && <>{controls}{share}</>}
+              {company && meetingPresentation && (
+                <>
+                  {([{ tab: 'activity', label: 'Hands, reactions and polls', text: 'Activity', Icon: Hand },
+                    { tab: 'chat', label: 'Meeting chat', text: 'Chat', Icon: MessageSquare },
+                    { tab: 'people', label: 'Meeting participants', text: 'People', Icon: Users },
+                    { tab: 'notes', label: 'More meeting tools', text: 'More', Icon: Ellipsis }] as const).map(({ tab, label, text, Icon }) => (
+                    <button key={tab} type="button" className="connect-direct-action meeting-tool-action" aria-label={label}
+                      aria-expanded={meetingTab === tab} aria-controls={meetingPanelId} onClick={() => toggleMeetingPanel(tab)}>
+                      <Icon size={20} aria-hidden="true" /><span>{text}</span>
+                    </button>
+                  ))}
+                </>
+              )}
               <button
                 type="button"
                 className="connect-direct-action connect-direct-hangup"
@@ -1080,6 +1127,7 @@ export default function CallRoom({
         </footer>
       )}
     </Modal>
+    {company && meetingInvite && inviteOpen && <MeetingRoomInvite company={company} meeting={meetingInvite} onClose={() => setInviteOpen(false)} />}
     {exitAction && (
       <Modal open layer={120} title={exitAction === 'end' ? 'End meeting for everyone?' : 'Leave meeting?'}
         description={exitAction === 'end' ? 'Everyone will be disconnected and this meeting occurrence will end.' : 'You will disconnect from the meeting. Others can stay in the room.'}

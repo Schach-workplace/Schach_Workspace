@@ -32,7 +32,7 @@ import {
 
 const OVER = [404, 410];
 
-type RoomProps = Omit<ComponentProps<typeof CallRoom>, 'connection' | 'startMedia' | 'onMedia' | 'panel' | 'following' | 'onRoomEnd'>;
+type RoomProps = Omit<ComponentProps<typeof CallRoom>, 'connection' | 'startMedia' | 'onMedia' | 'panel' | 'breakoutTools' | 'following' | 'onRoomEnd'>;
 
 export default function MeetingCallRoom({
   connection: first,
@@ -221,12 +221,6 @@ export default function MeetingCallRoom({
           )}
         </>
       )}
-      {view.canManage && (
-        <details>
-          <summary>Breakout rooms</summary>
-          <BreakoutManager view={view} request={request} onView={show} />
-        </details>
-      )}
     </div>
   );
   return (
@@ -244,6 +238,7 @@ export default function MeetingCallRoom({
       following={() => movingNow.current}
       onRoomEnd={roomEnd}
       panel={panel || undefined}
+      breakoutTools={meeting && view?.canManage ? <BreakoutManager view={view} request={request} onView={show} /> : undefined}
     />
   );
 }

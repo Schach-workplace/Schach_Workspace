@@ -33,12 +33,15 @@ export function MeetingModerationPanel({
   occurrenceId,
   userId = '',
   confirm = (text: string) => window.confirm(text),
+  roomIdentities,
 }: {
   company: string;
   meetingId: string;
   occurrenceId: string;
   userId?: string;
   confirm?: (text: string) => boolean;
+  /** In-call tools show only the current media room; the dock owns end/restore. */
+  roomIdentities?: readonly string[];
 }) {
   const { state, busy, notice, told, run } = useMeetingModeration(company, meetingId, occurrenceId, userId);
 
@@ -58,6 +61,8 @@ export function MeetingModerationPanel({
   }
   const me = state.me;
   const host = state.participants.find((p) => p.id === state.hostId);
+  const participants = roomIdentities ? state.participants.filter((p) => p.inCall && p.identities.some((id) => roomIdentities.includes(id))) : state.participants;
+  const actions = meetingActions(state).filter((o) => !roomIdentities || o.action !== 'end_for_all');
   return (
     <div className="meeting-moderation">
       {notice && (
@@ -79,7 +84,7 @@ export function MeetingModerationPanel({
       </p>
       {me.removed ? (
         <p role="status">A host removed you from this meeting. You can join again only if a host lets you back in.</p>
-      ) : (
+      ) : !roomIdentities && (
         <section aria-label="My media">
           {me.audioMuted && (
             <p role="status">
@@ -110,9 +115,9 @@ export function MeetingModerationPanel({
           {me.shareStopped && <p role="status">A host stopped your screen share.</p>}
         </section>
       )}
-      {meetingActions(state).length > 0 && (
+      {actions.length > 0 && (
         <div className="meeting-guests-actions" aria-label="Meeting controls">
-          {meetingActions(state).map((o) => (
+          {actions.map((o) => (
             <Button
               key={o.action}
               variant={o.action === 'end_for_all' ? 'destructive' : 'secondary'}
@@ -134,11 +139,11 @@ export function MeetingModerationPanel({
       )}
       <section aria-labelledby="meeting-moderation-people">
         <h3 id="meeting-moderation-people">People</h3>
-        {state.participants.length === 0 ? (
+        {participants.length === 0 ? (
           <p>Nobody has joined yet.</p>
         ) : (
           <ul aria-label="Meeting participants">
-            {state.participants.map((p) => {
+            {participants.map((p) => {
               const role = roleLabel(p.role);
               const status = chips(p);
               const offered = participantActions(me, p, userId);

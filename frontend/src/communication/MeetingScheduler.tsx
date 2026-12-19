@@ -793,6 +793,7 @@ export function InviteDialog({
   names,
   onClose,
   onSaved,
+  layer,
 }: {
   company: string;
   meetingId: string;
@@ -800,6 +801,7 @@ export function InviteDialog({
   names: (id: string) => string;
   onClose: () => void;
   onSaved: () => void;
+  layer?: number;
 }) {
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -834,7 +836,7 @@ export function InviteDialog({
     }
   }
   return (
-    <Modal open onClose={onClose} title="Invite people" description="Only members of the meeting's conversation can be invited.">
+    <Modal open layer={layer} onClose={onClose} title="Invite people" description="Only members of the meeting's conversation can be invited.">
       <form
         className="meeting-form"
         onSubmit={(e) => {
