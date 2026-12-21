@@ -148,6 +148,16 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     await mount(false, 'tasks');
     fireEvent.click(screen.getByRole('button', { name: 'New task' }));
     const dialog = await screen.findByRole('dialog');
+    const outcome = within(dialog).getByLabelText(/^Outcome & context/);
+    const checklistHeading = within(dialog).getByRole('heading', { name: 'Add checklist' });
+    expect(outcome.closest('label')?.nextElementSibling?.contains(checklistHeading)).toBe(true);
+    const requiredIndicator = (label: string | RegExp) =>
+      within(dialog).getByLabelText(label).closest('label')?.querySelector('[data-slot="required-indicator"]');
+    for (const label of ['Task title', 'Accountable owner', 'Deadline']) {
+      expect(requiredIndicator(label)?.getAttribute('aria-hidden')).toBe('true');
+    }
+    expect(requiredIndicator(/^Outcome & context/)).toBeNull();
+    expect(requiredIndicator('Reviewer')).toBeNull();
     const title = 'UI integration delivery commitment';
     changeField(within(dialog).getByLabelText('Task title'), {
       target: { value: title },
@@ -155,6 +165,7 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     chooseOption(within(dialog).getByLabelText('Accountable owner'), 'u-member');
     expect((within(dialog).getByLabelText('Department') as HTMLSelectElement).value).toBe('d-eng');
     expect((within(dialog).getByLabelText('Reviewer') as HTMLSelectElement).value).toBe('u-head');
+    expect(requiredIndicator('Reviewer')).toBeTruthy();
     expect(within(dialog).queryByLabelText('Progress estimate')).toBeNull();
     const statuses = openSelect(within(dialog).getByLabelText('Status'));
     expect(
@@ -166,7 +177,7 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     const { todayInTimezone, addDays } = await import('./data/metrics');
     const deadline = addDays(todayInTimezone('Asia/Kolkata'), 7);
     changeField(within(dialog).getByLabelText('Deadline'), { target: { value: deadline } });
-    changeField(within(dialog).getByLabelText(/^Outcome & context/), {
+    changeField(outcome, {
       target: { value: 'The signed engineering pack is available for review.' },
     });
     changeField(within(dialog).getByLabelText('New checklist item'), {

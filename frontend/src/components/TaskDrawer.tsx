@@ -377,6 +377,7 @@ function TaskDrawerBody({
   const fieldsLocked =
     !writable || store.saving || task?.status === 'done' || (!task && !!business.attempt);
   const canSave = writable && task?.status !== 'done' && (!task || dirty);
+  const reviewerRequired = draft.requiresApproval || draft.status === 'in_review';
   const checklistCompletion = checklistProgress(draft.checklist);
   const canAddChecklistItem = !!checkText.trim() && draft.checklist.length < 100;
   const structural = !task || canStructureTask(data, task);
@@ -785,7 +786,7 @@ function TaskDrawerBody({
                     The title, outcome and start date are read-only for the assignee.
                   </p>
                 )}
-                <Field label="Task title">
+                <Field label="Task title" required>
                   <Input
                     required
                     maxLength={240}
@@ -809,8 +810,106 @@ function TaskDrawerBody({
                     placeholder="Give the owner the context they need…"
                   />
                 </Field>
+                <div className="form-section-heading">
+                  <CheckCheck size={17} />
+                  <h3>Add checklist</h3>
+                  <span aria-live="polite">
+                    {checklistCompletion
+                      ? `${checklistCompletion.completed}/${draft.checklist.length} complete · ${checklistCompletion.percent}%`
+                      : '0/0'}
+                  </span>
+                </div>
+                <div className="checklist">
+                  {draft.checklist.map((c, index) => (
+                    <div className="checklist-item" key={c.id}>
+                      <Label className={fieldsLocked ? undefined : 'checklist-toggle'}>
+                        <Input
+                          type="checkbox"
+                          aria-label={fieldsLocked ? undefined : `Complete criterion ${index + 1}`}
+                          checked={c.done}
+                          onChange={(e) =>
+                            set(
+                              'checklist',
+                              draft.checklist.map((v) =>
+                                v.id === c.id ? { ...v, done: e.target.checked } : v,
+                              ),
+                            )
+                          }
+                        />
+                        {fieldsLocked && <span className={c.done ? 'checked' : ''}>{c.text}</span>}
+                      </Label>
+                      {!fieldsLocked && (
+                        <Input
+                          className={`checklist-text${c.done ? ' checked' : ''}`}
+                          aria-label={`Acceptance criterion ${index + 1}`}
+                          placeholder="Acceptance criterion"
+                          required
+                          pattern={String.raw`.*\S.*`}
+                          value={c.text}
+                          onChange={(e) =>
+                            set(
+                              'checklist',
+                              draft.checklist.map((item) =>
+                                item.id === c.id ? { ...item, text: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault();
+                          }}
+                        />
+                      )}
+                      <Button
+                        type="button"
+                        className="icon-button"
+                        aria-label={`Remove ${c.text}`}
+                        onClick={async () => {
+                          if (
+                            !(await confirm({
+                              title: 'Remove this checklist item?',
+                              description: `“${c.text}” will be removed when you save the task.`,
+                              confirmLabel: 'Remove checklist item',
+                            }))
+                          )
+                            return;
+                          set(
+                            'checklist',
+                            draft.checklist.filter((v) => v.id !== c.id),
+                          );
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+                <div className="inline-input">
+                  <Input
+                    aria-label="New checklist item"
+                    placeholder="Add a checklist item"
+                    value={checkText}
+                    onChange={(e) => setCheckText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        addChecklistItem();
+                      }
+                    }}
+                  />
+                  <Button
+                    variant="secondary"
+                    size="workspace"
+                    type="button"
+                    className="button button-secondary"
+                    disabled={!canAddChecklistItem}
+                    onClick={addChecklistItem}
+                  >
+                    <Plus size={15} />
+                    Add
+                  </Button>
+                </div>
                 <div className="form-grid">
-                  <Field label="Accountable owner">
+                  <Field label="Accountable owner" required>
                     <WorkspaceSelect
                       required
                       disabled={!structural}
@@ -916,7 +1015,7 @@ function TaskDrawerBody({
                     </WorkspaceSelect>
                   </Field>
                   {task && !checklistCompletion && (
-                    <Field label="Progress estimate">
+                    <Field label="Progress estimate" required>
                       <div className="input-suffix">
                         <Input
                           type="number"
@@ -938,7 +1037,7 @@ function TaskDrawerBody({
                       onChange={(e) => set('startDate', e.target.value)}
                     />
                   </Field>
-                  <Field label="Deadline">
+                  <Field label="Deadline" required>
                     <Input
                       required
                       type="date"
@@ -965,7 +1064,7 @@ function TaskDrawerBody({
                   </Field>
                   {draft.deadlineMode === 'timed' && (
                     <>
-                      <Field label="Commitment time">
+                      <Field label="Commitment time" required>
                         <Input
                           type="time"
                           required
@@ -977,7 +1076,7 @@ function TaskDrawerBody({
                           }}
                         />
                       </Field>
-                      <Field label="Commitment timezone">
+                      <Field label="Commitment timezone" required>
                         <CommitmentTimezoneSelect
                           value={draft.dueTimezone ?? ''}
                           workspaceTimezone={data.company.timezone}
@@ -988,7 +1087,7 @@ function TaskDrawerBody({
                         />
                       </Field>
                       {candidates.length > 1 && (
-                        <Field label="Repeated time — choose offset">
+                        <Field label="Repeated time — choose offset" required>
                           <WorkspaceSelect
                             required
                             value={foldChoice}
@@ -1038,6 +1137,7 @@ function TaskDrawerBody({
                     <Field
                       label="Why is the deadline changing?"
                       hint="The original commitment stays in the audit history."
+                      required
                     >
                       <Textarea
                         required
@@ -1049,7 +1149,7 @@ function TaskDrawerBody({
                     </Field>
                   )}
                 {draft.status === 'blocked' && (
-                  <Field label="What is blocking this task?">
+                  <Field label="What is blocking this task?" required>
                     <Textarea
                       required
                       rows={2}
@@ -1064,8 +1164,9 @@ function TaskDrawerBody({
                   <h3>Review & delivery</h3>
                 </div>
                 <div className="form-grid">
-                  <Field label="Reviewer">
+                  <Field label="Reviewer" required={reviewerRequired}>
                     <WorkspaceSelect
+                      aria-required={reviewerRequired}
                       disabled={!structural || (!!task && task.ownerId === data.me.id)}
                       value={draft.reviewerId}
                       onValueChange={(selectedValue) => {
@@ -1112,104 +1213,6 @@ function TaskDrawerBody({
                     the result. The owner cannot approve their own work.
                   </p>
                 )}
-                <div className="form-section-heading">
-                  <CheckCheck size={17} />
-                  <h3>Acceptance checklist</h3>
-                  <span aria-live="polite">
-                    {checklistCompletion
-                      ? `${checklistCompletion.completed}/${draft.checklist.length} complete · ${checklistCompletion.percent}%`
-                      : '0/0'}
-                  </span>
-                </div>
-                <div className="checklist">
-                  {draft.checklist.map((c, index) => (
-                    <div className="checklist-item" key={c.id}>
-                      <Label className={fieldsLocked ? undefined : 'checklist-toggle'}>
-                        <Input
-                          type="checkbox"
-                          aria-label={fieldsLocked ? undefined : `Complete criterion ${index + 1}`}
-                          checked={c.done}
-                          onChange={(e) =>
-                            set(
-                              'checklist',
-                              draft.checklist.map((v) =>
-                                v.id === c.id ? { ...v, done: e.target.checked } : v,
-                              ),
-                            )
-                          }
-                        />
-                        {fieldsLocked && <span className={c.done ? 'checked' : ''}>{c.text}</span>}
-                      </Label>
-                      {!fieldsLocked && (
-                        <Input
-                          className={`checklist-text${c.done ? ' checked' : ''}`}
-                          aria-label={`Acceptance criterion ${index + 1}`}
-                          placeholder="Acceptance criterion"
-                          required
-                          pattern={String.raw`.*\S.*`}
-                          value={c.text}
-                          onChange={(e) =>
-                            set(
-                              'checklist',
-                              draft.checklist.map((item) =>
-                                item.id === c.id ? { ...item, text: e.target.value } : item,
-                              ),
-                            )
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault();
-                          }}
-                        />
-                      )}
-                      <Button
-                        type="button"
-                        className="icon-button"
-                        aria-label={`Remove ${c.text}`}
-                        onClick={async () => {
-                          if (
-                            !(await confirm({
-                              title: 'Remove this checklist item?',
-                              description: `“${c.text}” will be removed when you save the task.`,
-                              confirmLabel: 'Remove checklist item',
-                            }))
-                          )
-                            return;
-                          set(
-                            'checklist',
-                            draft.checklist.filter((v) => v.id !== c.id),
-                          );
-                        }}
-                      >
-                        <Trash2 size={14} />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-                <div className="inline-input">
-                  <Input
-                    aria-label="New checklist item"
-                    placeholder="Add an acceptance criterion"
-                    value={checkText}
-                    onChange={(e) => setCheckText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        addChecklistItem();
-                      }
-                    }}
-                  />
-                  <Button
-                    variant="secondary"
-                    size="workspace"
-                    type="button"
-                    className="button button-secondary"
-                    disabled={!canAddChecklistItem}
-                    onClick={addChecklistItem}
-                  >
-                    <Plus size={15} />
-                    Add
-                  </Button>
-                </div>
                 <Collapsible className="advanced-fields">
                   <CollapsibleTrigger>
                     Dependencies, collaborators & recurring work

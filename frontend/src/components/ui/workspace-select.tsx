@@ -66,7 +66,7 @@ function collectOptions(children: ReactNode, group?: string): Choice[] {
 
 type TriggerProps = Pick<
   ComponentProps<'button'>,
-  'id' | 'className' | 'disabled' | 'aria-label' | 'aria-disabled' | 'aria-describedby'
+  'id' | 'className' | 'disabled' | 'aria-label' | 'aria-disabled' | 'aria-describedby' | 'aria-required'
 >;
 type SingleProps = TriggerProps & {
   multiple?: false;

@@ -267,16 +267,27 @@ export function Field({
   label,
   children,
   hint,
+  required = false,
   className = '',
 }: {
   label: string;
   children: ReactNode;
   hint?: string;
+  required?: boolean;
   className?: string;
 }) {
   return (
     <Label className={`field ${className}`}>
-      <span className="field-label">{label}</span>
+      <span className="field-label">
+        {label}
+        {required && (
+          <span
+            aria-hidden="true"
+            data-slot="required-indicator"
+            className="ms-1 text-destructive before:content-['*']"
+          />
+        )}
+      </span>
       {children}
       {hint && <small>{hint}</small>}
     </Label>
