@@ -7,7 +7,9 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/mail"
 	"strconv"
@@ -63,6 +65,17 @@ func validEmail(s string) bool {
 	return e == nil && a.Address == s && len(s) <= 254
 }
 func hashToken(t string) string { v := sha256.Sum256([]byte(t)); return hex.EncodeToString(v[:]) }
+
+// A failed storage read cannot establish that a session is absent or revoked.
+// Fail closed without asking clients to discard a possibly valid credential.
+func sessionLookupFailure(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return unauthenticated()
+	}
+	slog.Warn("session verification unavailable", "error_class", workerErrorClass(err, "database"))
+	return &apiError{http.StatusServiceUnavailable, "session_unavailable", "The server could not verify your session. Please retry when the connection recovers.", nil}
+}
+
 func (s *Server) authenticate(r *http.Request) (User, string, error) {
 	var u User
 	if externalRequest(r) {
@@ -76,10 +89,10 @@ func (s *Server) authenticate(r *http.Request) (User, string, error) {
 	hash := hashToken(token)
 	var sr SessionRecord
 	if e = s.db.WithContext(r.Context()).Where("token_hash = ? AND expires_at > ?", hash, time.Now().UTC()).First(&sr).Error; e != nil {
-		return u, "", &apiError{401, "unauthenticated", "Your session has expired. Please sign in again.", nil}
+		return u, "", sessionLookupFailure(e)
 	}
 	if e = s.db.WithContext(r.Context()).First(&u, "id = ?", sr.UserID).Error; e != nil {
-		return u, "", e
+		return u, "", sessionLookupFailure(e)
 	}
 	if u.Suspended || u.SessionEpoch < 1 || sr.SessionEpoch != u.SessionEpoch {
 		return u, "", &apiError{401, "unauthenticated", "Please sign in again.", nil}
@@ -136,6 +149,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	} else {
 		err = gorm.ErrRecordNotFound
 	}
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		s.loginAddresses.refund(address)
+		return sessionLookupFailure(err)
+	}
 	// Both identifiers share the same account/address attempt budget.
 	key := address + ":" + input.Email
 	if err == nil {
@@ -176,7 +193,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		if alias.ID != "" {
 			var currentAlias Membership
 			if e := lockCommunicationRow(tx, "SHARE").First(&currentAlias, "id=? AND user_id=? AND employee_id=? AND active=?", alias.ID, u.ID, alias.EmployeeID, true).Error; e != nil {
-				return invalidLoginCredentials()
+				if errors.Is(e, gorm.ErrRecordNotFound) {
+					return invalidLoginCredentials()
+				}
+				return sessionLookupFailure(e)
 			}
 		}
 		var current User
@@ -236,7 +256,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) error {
 	return s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		var session SessionRecord
 		if e := lockCommunicationRow(tx, "SHARE").First(&session, "token_hash=?", hash).Error; e != nil {
-			return unauthenticated()
+			return sessionLookupFailure(e)
 		}
 		var members []Membership
 		if e := lockCommunicationRow(tx, "SHARE").Where("user_id=?", session.UserID).Order("company_id,user_id").Find(&members).Error; e != nil {

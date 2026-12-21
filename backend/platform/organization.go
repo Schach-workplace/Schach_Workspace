@@ -93,7 +93,7 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) error {
 		}
 		var session SessionRecord
 		if e := lockCommunicationRow(tx, "SHARE").First(&session, "token_hash=?", hashToken(raw)).Error; e != nil {
-			return unauthenticated()
+			return sessionLookupFailure(e)
 		}
 		current, e := fenceSessionUser(tx, session, "SHARE")
 		if e != nil {

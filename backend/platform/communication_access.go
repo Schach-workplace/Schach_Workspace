@@ -184,7 +184,7 @@ func (s *Server) communicationTransactionFenced(r *http.Request, extraUsers []st
 		}
 		var session SessionRecord
 		if e := lock(tx, "SHARE").Where("token_hash = ? AND user_id = ? AND expires_at > ?", hash, u.ID, time.Now().UTC()).First(&session).Error; e != nil {
-			return &apiError{401, "unauthenticated", "Please sign in again.", nil}
+			return sessionLookupFailure(e)
 		}
 		ids := append([]string{u.ID}, extraUsers...)
 		sort.Strings(ids)

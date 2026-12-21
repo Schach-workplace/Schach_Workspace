@@ -89,7 +89,7 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) error {
 	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		var session SessionRecord
 		if e := lockCommunicationRow(tx, "SHARE").First(&session, "token_hash=? AND expires_at>?", hash, time.Now().UTC()).Error; e != nil {
-			return &apiError{401, "unauthenticated", "Please sign in again.", nil}
+			return sessionLookupFailure(e)
 		}
 		if _, e := fenceSessionUser(tx, session, "SHARE"); e != nil {
 			return e
@@ -273,7 +273,7 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) error {
 	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		var session SessionRecord
 		if e := lockCommunicationRow(tx, "SHARE").First(&session, "token_hash=? AND expires_at>?", hash, time.Now().UTC()).Error; e != nil {
-			return &apiError{401, "unauthenticated", "Please sign in again.", nil}
+			return sessionLookupFailure(e)
 		}
 		if _, e := fenceSessionUser(tx, session, "SHARE"); e != nil {
 			return e
@@ -307,8 +307,13 @@ func (s *Server) revokeDevice(w http.ResponseWriter, r *http.Request) error {
 			}
 			var session SessionRecord
 			e := lockCommunicationRow(tx, "UPDATE").First(&session, "token_hash=?", key).Error
-			if key == hash && (e != nil || session.UserID != u.ID || !session.ExpiresAt.After(time.Now().UTC())) {
-				return &apiError{401, "unauthenticated", "Please sign in again.", nil}
+			if key == hash {
+				if e != nil {
+					return sessionLookupFailure(e)
+				}
+				if session.UserID != u.ID || !session.ExpiresAt.After(time.Now().UTC()) {
+					return unauthenticated()
+				}
 			}
 			if e != nil && e != gorm.ErrRecordNotFound {
 				return e

@@ -129,7 +129,7 @@ func (s *Server) insertIntelligenceJob(tx *gorm.DB, a *access, input Intelligenc
 	expiry := earlierIntelligenceExpiry(now.Add(24*time.Hour), manifest.ExpiresAt)
 	var session SessionRecord
 	if e := tx.First(&session, "token_hash=? AND user_id=?", ref, a.User.ID).Error; e != nil {
-		return job, unauthenticated()
+		return job, sessionLookupFailure(e)
 	}
 	expiry = earlierIntelligenceExpiry(expiry, session.ExpiresAt)
 	selection, e := normalizedIntelligenceSelection(input.IntelligenceSelection)

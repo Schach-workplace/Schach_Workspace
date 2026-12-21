@@ -181,7 +181,7 @@ func voipDevice(tx *gorm.DB, userID, hash, deviceID string) (CommunicationDevice
 	var device CommunicationDevice
 	var session SessionRecord
 	if e := lockCommunicationRow(tx, "SHARE").First(&session, "token_hash=? AND expires_at>?", hash, time.Now().UTC()).Error; e != nil {
-		return device, &apiError{401, "unauthenticated", "Please sign in again.", nil}
+		return device, sessionLookupFailure(e)
 	}
 	if _, e := fenceSessionUser(tx, session, "SHARE"); e != nil {
 		return device, e

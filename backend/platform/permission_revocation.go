@@ -150,7 +150,7 @@ func lockAccountWriter(tx *gorm.DB, uid, currentHash string) (User, []SessionRec
 func fenceSessionUser(tx *gorm.DB, session SessionRecord, strength string) (User, error) {
 	var u User
 	if e := lockCommunicationRow(tx, strength).First(&u, "id=?", session.UserID).Error; e != nil {
-		return u, unauthenticated()
+		return u, sessionLookupFailure(e)
 	}
 	if !validCurrentSession(session, u) {
 		return u, unauthenticated()

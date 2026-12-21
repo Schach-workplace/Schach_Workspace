@@ -406,7 +406,7 @@ func (s *Server) releaseOperator(r *http.Request, fn func(tx *gorm.DB, u User) e
 		}
 		var session SessionRecord
 		if e := lockCommunicationRow(tx, "SHARE").First(&session, "token_hash=?", hashToken(raw)).Error; e != nil {
-			return unauthenticated()
+			return sessionLookupFailure(e)
 		}
 		current, e := fenceSessionUser(tx, session, "SHARE")
 		if e != nil {

@@ -15,6 +15,7 @@ vi.mock('./communication/realtime', async (original) => ({
 }));
 
 import { WorkspaceProvider, useWorkspace } from './store';
+import { request } from './data/api';
 import { readDraft, writeDraft } from './communication/drafts';
 import {
   recallExportRetryKey,
@@ -170,3 +171,104 @@ it('clears export retry keys and drafts but keeps sockets when the access basis 
   expect(readDraft(draftScope).body).toBe('');
   expect(realtime.resets).toBe(before);
 });
+
+it('quarantines workspace reads during an interrupted session check, recovers automatically, and still signs out a revoked session', async () => {
+  const data = structuredClone(sample.workspaces[0]) as WorkspaceData;
+  data.company = {
+    ...data.company,
+    id: 'deployment-recovery-company',
+    name: 'Deployment recovery',
+  };
+  data.me.id = 'deployment-actor';
+  data.readBasis = 'stable-deployment-basis';
+  const actor = {
+    user: { id: data.me.id, name: data.me.name, email: data.me.email },
+    companies: [data.company],
+  };
+  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  const unauthorized = () =>
+    reply({ error: { code: 'unauthenticated', message: 'Sign in again.' } }, 401);
+  let mode: 'normal' | 'interrupted' | 'revoked' = 'normal';
+  let finishCheck: ((response: Response) => void) | undefined;
+  let sessionChecks = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const path = String(input);
+      if (path.endsWith('/auth/session')) {
+        sessionChecks++;
+        if (mode === 'revoked') return unauthorized();
+        if (mode === 'interrupted')
+          return new Promise<Response>((resolve) => {
+            finishCheck = resolve;
+          });
+        return reply(actor);
+      }
+      if (path.endsWith('/interrupted-request')) return unauthorized();
+      if (path.endsWith('/bootstrap')) return reply(data);
+      if (path.includes('/tasks?')) return reply({ tasks: data.tasks, cursor: '', hasMore: false });
+      if (path.includes('/expenses?')) return reply({ expenses: [], cursor: '', hasMore: false });
+      return reply({ financeEvents: [] });
+    }),
+  );
+  function Probe() {
+    const w = useWorkspace();
+    return (
+      <>
+        <p>{w.session ? 'Signed in' : 'Signed out'}</p>
+        <p>{w.data?.company.name ?? 'Workspace hidden'}</p>
+      </>
+    );
+  }
+  render(
+    <WorkspaceProvider>
+      <Probe />
+    </WorkspaceProvider>,
+  );
+  await screen.findByText('Deployment recovery');
+  const draft = {
+    serverOrigin: 'https://one.test',
+    companyId: data.company.id,
+    userId: data.me.id,
+    conversationId: 'deployment-room',
+    threadRootId: '',
+  };
+  writeDraft(draft, { body: 'Unsent work before deployment' });
+  const initialResets = realtime.resets;
+
+  mode = 'interrupted';
+  await act(async () => {
+    await expect(
+      request('/companies/' + data.company.id + '/interrupted-request'),
+    ).rejects.toMatchObject({ status: 401 });
+  });
+  await waitFor(() => expect(finishCheck).toBeDefined());
+  expect(screen.getByText('Signed in')).toBeTruthy();
+  expect(screen.getByText('Workspace hidden')).toBeTruthy();
+  expect(readDraft(draft).body).toBe('Unsent work before deployment');
+  expect(realtime.resets).toBe(initialResets);
+
+  // During the restart, the authoritative session check may also be unavailable.
+  mode = 'normal';
+  await act(async () =>
+    finishCheck!(
+      reply({ error: { code: 'session_unavailable', message: 'Server restarting.' } }, 503),
+    ),
+  );
+  expect(screen.getByText('Signed in')).toBeTruthy();
+  expect(screen.getByText('Workspace hidden')).toBeTruthy();
+  await screen.findByText('Deployment recovery', {}, { timeout: 6500 });
+  expect(sessionChecks).toBeGreaterThanOrEqual(3);
+  expect(readDraft(draft).body).toBe('Unsent work before deployment');
+  expect(realtime.resets).toBe(initialResets);
+
+  mode = 'revoked';
+  await act(async () => {
+    await expect(
+      request('/companies/' + data.company.id + '/interrupted-request'),
+    ).rejects.toMatchObject({ status: 401 });
+  });
+  await screen.findByText('Signed out');
+  expect(readDraft(draft).body).toBe('');
+  expect(realtime.resets).toBeGreaterThan(initialResets);
+}, 15000);

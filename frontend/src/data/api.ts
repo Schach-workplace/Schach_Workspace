@@ -82,7 +82,7 @@ export async function request<T>(
       (response.status === 401 || (response.status === 403 && path.startsWith('/companies/')))
     )
       window.dispatchEvent(
-        new CustomEvent('schach-api-hard-denial', { detail: { status: response.status, path } }),
+        new CustomEvent('schach-api-hard-denial', { detail: { status: response.status, path, code } }),
       );
     throw new ApiError(message, response.status, code, reason, effect);
   }

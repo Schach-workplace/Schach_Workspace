@@ -69,12 +69,32 @@ function Store({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   useEffect(() => {
     const denied = (event: Event) => {
-      const { status, path } = (event as CustomEvent<{ status: number; path: string }>).detail;
+      const { status, path, code } = (
+        event as CustomEvent<{ status: number; path: string; code?: string }>
+      ).detail;
       const deniedCompany = path.match(/^\/companies\/([^/]+)/)?.[1];
       if (status !== 401 && deniedCompany !== encodeURIComponent(companyId)) return;
+      // A request interrupted during a rollout may claim the session is gone.
+      // Hide company data while the session endpoint checks the same cookie.
+      if (
+        status === 401 &&
+        session &&
+        path !== '/auth/session' &&
+        (code === 'unauthenticated' || code === 'request_failed')
+      ) {
+        if (!verificationOwner.current) {
+          verificationOwner.current = session.user.id;
+          setSessionVerificationPending(true);
+          void checkSession();
+        }
+        return;
+      }
       resetConnectScope(status === 401 ? 'logout' : 'denied');
       if (status === 401) {
         authGeneration.current++;
+        verificationOwner.current = null;
+        setSessionVerificationPending(false);
+        setRetrySession(false);
         applySession(null);
         setAuthLoading(false);
         setSessionCheckError('');
@@ -125,6 +145,9 @@ function Store({ children }: { children: ReactNode }) {
   const [companyId, setCompanyId] = useState(() => readPreference());
   const [authLoading, setAuthLoading] = useState(MODE === 'api');
   const [sessionCheckError, setSessionCheckError] = useState('');
+  const [sessionVerificationPending, setSessionVerificationPending] = useState(false);
+  const [retrySession, setRetrySession] = useState(false);
+  const verificationOwner = useRef<string | null>(null);
   const [pending, setPending] = useState(0);
   const [deniedCompanies, setDeniedCompanies] = useState<string[]>([]);
   const [error, setError] = useState('');
@@ -139,24 +162,56 @@ function Store({ children }: { children: ReactNode }) {
   const checkSession = useCallback(async (signal?: AbortSignal) => {
     setAuthLoading(true);
     setSessionCheckError('');
+    setRetrySession(false);
+    const expectedUser = verificationOwner.current;
     const generation = authGeneration.current;
     const current = () => !signal?.aborted && authGeneration.current === generation;
     try {
       const next = await request<Session>('/auth/session', { signal });
-      if (current()) applySession(next);
+      if (current()) {
+        if (expectedUser && next.user.id === expectedUser) {
+          // Revalidate workspace permissions from a fresh read before exposing
+          // company data again. Drafts and retry intents belong to the same
+          // confirmed account and remain available.
+          const queryKey = ['workspace', MODE, expectedUser];
+          await client.cancelQueries({ queryKey });
+          if (!current()) return;
+          client.removeQueries({ queryKey });
+        }
+        verificationOwner.current = null;
+        setSessionVerificationPending(false);
+        if (expectedUser && next.user.id !== expectedUser) {
+          // The browser now has a different account's cookie. Clear the
+          // previous actor's context before accepting this confirmed session.
+          resetConnectScope('logout');
+          client.clear();
+          setDeniedCompanies([]);
+        }
+        applySession(next);
+        if (expectedUser) setError('');
+      }
     } catch (e) {
-      if (current() && !(e instanceof ApiError && e.status === 401))
-        setSessionCheckError(e instanceof Error ? e.message : 'Unable to verify your session.');
+      if (current() && !(e instanceof ApiError && e.status === 401)) {
+        const message = e instanceof Error ? e.message : 'Unable to verify your session.';
+        setSessionCheckError(message);
+        if (expectedUser) setError(message);
+        if (e instanceof ApiError && (e.status === 0 || e.status >= 500)) setRetrySession(true);
+      }
     } finally {
       if (current()) setAuthLoading(false);
     }
-  }, [applySession]);
+  }, [applySession, client]);
   useEffect(() => {
     if (MODE !== 'api') return;
     const abort = new AbortController();
     void checkSession(abort.signal);
     return () => abort.abort();
   }, [checkSession]);
+  useEffect(() => {
+    if (!retrySession || authLoading) return;
+    const timer = window.setTimeout(() => void checkSession(), 3000);
+    return () => window.clearTimeout(timer);
+  }, [retrySession, authLoading, checkSession]);
   useEffect(() => {
     if (session && !session.companies.some((c) => c.id === companyId))
       setCompanyId(session.companies[0]?.id ?? '');
@@ -196,7 +251,11 @@ function Store({ children }: { children: ReactNode }) {
   const key = ['workspace', MODE, session?.user.id ?? '', companyId];
   const bootstrapKey = [...key, 'bootstrap'];
   const scopeEnabled =
-    !!session && !session.passwordChangeRequired && !!companyId && !deniedCompanies.includes(companyId);
+    !!session &&
+    !session.passwordChangeRequired &&
+    !sessionVerificationPending &&
+    !!companyId &&
+    !deniedCompanies.includes(companyId);
   const workspace = useQuery({
     queryKey: bootstrapKey,
     enabled: scopeEnabled,
@@ -291,9 +350,10 @@ function Store({ children }: { children: ReactNode }) {
   const readError = tasks.error ?? finance.error;
   useEffect(() => {
     if (readError) {
-      if (readError instanceof ApiError && readError.code === 'password_change_required') return;
+      if (readError instanceof ApiError && (readError.status === 401 || readError.code === 'password_change_required'))
+        return;
       setError(readError.message);
-      if (readError instanceof ApiError && [401, 403].includes(readError.status)) {
+      if (readError instanceof ApiError && readError.status === 403) {
         setDeniedCompanies((old) => (old.includes(companyId) ? old : [...old, companyId]));
         client.removeQueries({ queryKey: key });
       }
@@ -347,14 +407,11 @@ function Store({ children }: { children: ReactNode }) {
       [401, 403].includes(workspace.error.status));
   useEffect(() => {
     if (!workspace.error) return;
-    if (workspace.error instanceof ApiError && workspace.error.code === 'password_change_required') return;
+    if (workspace.error instanceof ApiError && (workspace.error.status === 401 || workspace.error.code === 'password_change_required'))
+      return;
     setError(workspace.error.message);
     if (!(workspace.error instanceof ApiError)) return;
-    if (workspace.error.status === 401) {
-      authGeneration.current++;
-      applySession(null);
-      client.clear();
-    } else if (workspace.error.status === 403 && session && !deniedCompanies.includes(companyId)) {
+    if (workspace.error.status === 403 && session && !deniedCompanies.includes(companyId)) {
       const denied = companyId;
       const userId = session.user.id;
       const generation = authGeneration.current;
@@ -410,11 +467,11 @@ function Store({ children }: { children: ReactNode }) {
   const clearError = useCallback(() => setError(''), []);
   const refresh = useCallback(async () => {
     setError('');
-    if (MODE === 'api' && !session) return checkSession();
+    if (MODE === 'api' && (!session || sessionVerificationPending)) return checkSession();
     await client.invalidateQueries({
       queryKey: ['workspace', MODE, session?.user.id ?? '', companyId],
     });
-  }, [checkSession, client, session, companyId]);
+  }, [checkSession, client, session, companyId, sessionVerificationPending]);
   const refreshSession = useCallback(async () => {
     const userId = session?.user.id;
     if (!userId) return null;
@@ -439,6 +496,9 @@ function Store({ children }: { children: ReactNode }) {
               });
         client.clear();
         setDeniedCompanies([]);
+        verificationOwner.current = null;
+        setSessionVerificationPending(false);
+        setRetrySession(false);
         applySession(next);
         notify(`Welcome, ${next.user.name.split(' ')[0]}.`);
       } catch (e) {
@@ -457,6 +517,9 @@ function Store({ children }: { children: ReactNode }) {
       else await request('/auth/logout', { method: 'POST' });
       resetConnectScope('logout');
       authGeneration.current++;
+      verificationOwner.current = null;
+      setSessionVerificationPending(false);
+      setRetrySession(false);
       applySession(null);
       client.clear();
       setError('');
