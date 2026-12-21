@@ -44,7 +44,7 @@ func resetTokenHash(token string) string {
 
 // The account row is locked by the caller so self-service and administrator
 // requests replace earlier links consistently, even across companies.
-func (s *Server) queuePasswordReset(tx *gorm.DB, base string, u User, introduction string) error {
+func (s *Server) queuePasswordReset(tx *gorm.DB, base string, u User, companyName, introduction string) error {
 	var random [32]byte
 	if _, e := rand.Read(random[:]); e != nil {
 		return e
@@ -64,7 +64,7 @@ func (s *Server) queuePasswordReset(tx *gorm.DB, base string, u User, introducti
 		greeting += " " + name
 	}
 	body := greeting + ",\n\n" + introduction + "\n\n" + resetActionPrompt + "\n\n" + link + "\n\nThe link works once. Resetting signs you out on every device; if your account uses an authenticator, you will still need it to sign in.\n\nIf you did not ask for this, ignore this email; your password stays the same.\n"
-	return s.enqueueEmail(tx, EmailMessage{To: u.Email, Subject: resetEmailSubject, Body: body}, passwordResetTTL)
+	return s.enqueueEmail(tx, EmailMessage{To: u.Email, Subject: emailSubject(emailKindPasswordReset, workspaceEmailName(companyName)), Body: body, CompanyName: companyName, Kind: emailKindPasswordReset}, passwordResetTTL)
 }
 
 // requestPasswordReset always answers the same way, whether or not the email
@@ -106,7 +106,11 @@ func (s *Server) requestPasswordReset(w http.ResponseWriter, r *http.Request) er
 		if u.Suspended {
 			return nil
 		}
-		return s.queuePasswordReset(tx, base, u, "Someone asked to reset the password for your Schach Workspace account.")
+		companyName, e := s.accountEmailCompany(tx, u, "")
+		if e != nil {
+			return e
+		}
+		return s.queuePasswordReset(tx, base, u, companyName, "Someone asked to reset the password for your "+workspaceEmailName(companyName)+" account.")
 	})
 	if e != nil {
 		return e
@@ -161,11 +165,11 @@ func (s *Server) requestMemberPasswordReset(w http.ResponseWriter, r *http.Reque
 			s.resetAddresses.refund(actorKey)
 			return tooManyAttempts()
 		}
-		intro := "Your company administrator at " + a.Company.Name + " requested that you choose a new password to sign in to Schach Workspace again."
+		intro := "Your company administrator at " + a.Company.Name + " requested that you choose a new password to sign in to " + workspaceEmailName(a.Company.Name) + " again."
 		if member.EmployeeID != "" {
 			intro += " After changing your password, you can sign in with your employee ID " + member.EmployeeID + " or your email address."
 		}
-		if err := s.queuePasswordReset(tx, base, u, intro); err != nil {
+		if err := s.queuePasswordReset(tx, base, u, a.Company.Name, intro); err != nil {
 			return err
 		}
 		return audit(tx, a.Company.ID, "", a.User.ID, "member_password_reset_requested", "Password reset link requested for "+auditName(u)+".")

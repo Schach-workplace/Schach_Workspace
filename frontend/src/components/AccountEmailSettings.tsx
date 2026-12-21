@@ -64,7 +64,7 @@ export default function AccountEmailSettings() {
     try {
       const result = await request<{ pendingEmail: string }>('/auth/email/request', {
         method: 'POST',
-        body: { email, currentPassword: password, expectedUserId: userId },
+        body: { email, currentPassword: password, expectedUserId: userId, companyId: store.companyId },
       });
       setStatus((previous) => previous && { ...previous, pendingEmail: result.pendingEmail });
       setPassword('');

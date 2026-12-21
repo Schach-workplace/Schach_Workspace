@@ -23,9 +23,11 @@ import (
 // renders an HTML alternative. Bodies may carry single-use links and are never
 // logged by the SMTP sender.
 type EmailMessage struct {
-	To      string
-	Subject string
-	Body    string
+	To          string
+	Subject     string
+	Body        string
+	CompanyName string
+	Kind        string
 }
 
 // Mailer delivers one email. Implementations must be safe for concurrent use.
@@ -37,9 +39,13 @@ type Mailer interface {
 // server encryption key when one is configured, scrubbed after delivery, and
 // dropped unsent once they expire (reset links are useless after expiry).
 type EmailOutbox struct {
-	ID            string    `gorm:"primaryKey;size:80"`
-	ToAddress     string    `gorm:"not null"`
-	Subject       string    `gorm:"not null"`
+	ID        string `gorm:"primaryKey;size:80"`
+	ToAddress string `gorm:"not null"`
+	Subject   string `gorm:"not null"`
+	// Snapshot the initiating company's name and template at queue time, so
+	// delivery retries cannot pick up another company's branding.
+	CompanyName   string    `gorm:"not null;default:''"`
+	Kind          string    `gorm:"not null;default:''"`
 	Body          []byte    `gorm:"not null"`
 	Sealed        bool      `gorm:"not null"`
 	Attempts      int       `gorm:"not null;default:0"`
@@ -58,11 +64,33 @@ func (EmailOutbox) TableName() string { return "email_outbox" }
 
 const emailMaxAttempts = 8
 
+// Account operations are global. A signed-in client can name its current
+// company, verified against active memberships. Without that context, only
+// a sole active membership identifies a company unambiguously.
+func (s *Server) accountEmailCompany(tx *gorm.DB, user User, companyID string) (string, error) {
+	session, err := s.sessionFor(tx, user)
+	if err != nil {
+		return "", err
+	}
+	if companyID != "" {
+		for _, company := range session.Companies {
+			if company.ID == companyID {
+				return company.Name, nil
+			}
+		}
+		return "", denied()
+	}
+	if len(session.Companies) == 1 {
+		return session.Companies[0].Name, nil
+	}
+	return "", nil
+}
+
 // enqueueEmail stores an email inside the caller's transaction, so it is only
 // sent if the business change that produced it commits.
 func (s *Server) enqueueEmail(tx *gorm.DB, m EmailMessage, ttl time.Duration) error {
 	now := time.Now().UTC()
-	row := EmailOutbox{ID: newID("mail"), ToAddress: m.To, Subject: m.Subject, NextAttemptAt: now, ExpiresAt: now.Add(ttl), CreatedAt: now}
+	row := EmailOutbox{ID: newID("mail"), ToAddress: m.To, Subject: m.Subject, CompanyName: m.CompanyName, Kind: m.Kind, NextAttemptAt: now, ExpiresAt: now.Add(ttl), CreatedAt: now}
 	body := []byte(m.Body)
 	if len(s.opts.MFAEncryptionKey) == 32 {
 		a, e := s.mfaCipher()
@@ -171,7 +199,7 @@ func (s *Server) RunEmailOutbox(ctx context.Context, limit int) (int, error) {
 		body, e := s.openEmailBody(row)
 		if e == nil {
 			send, cancel := context.WithTimeout(ctx, 20*time.Second)
-			e = s.opts.Mailer.Send(send, EmailMessage{To: row.ToAddress, Subject: row.Subject, Body: body})
+			e = s.opts.Mailer.Send(send, prepareEmail(EmailMessage{To: row.ToAddress, Subject: row.Subject, Body: body, CompanyName: row.CompanyName, Kind: row.Kind}))
 			cancel()
 		}
 		if e != nil && ctx.Err() != nil {
@@ -345,7 +373,7 @@ func ConfigureEmail(options *Options, production bool) error {
 	}
 	from := strings.TrimSpace(os.Getenv("SMTP_FROM"))
 	if !validEmail(strings.ToLower(envelopeAddress(from))) {
-		return invalid("SMTP_FROM must be a sender address such as \"Schach Workspace <no-reply@example.com>\"")
+		return invalid("SMTP_FROM must be a sender address such as \"Workspace <no-reply@example.com>\"")
 	}
 	if options.PublicBaseURL == "" {
 		return invalid("PUBLIC_BASE_URL is required when SMTP_HOST is set, so emailed links point at this workspace")

@@ -156,6 +156,26 @@ func TestEmailVerificationOTPMigrationExpiresLegacyChallenges(t *testing.T) {
 	}
 }
 
+func TestCompanyEmailBrandingMigrationPreservesPendingMessages(t *testing.T) {
+	db := ownedSchema(t)
+	if e := ApplyFS(t.Context(), db, Scripts(), 0, 113); e != nil {
+		t.Fatal(e)
+	}
+	if e := db.Exec(`INSERT INTO email_outbox (id,to_address,subject,body,sealed,next_attempt_at,expires_at,created_at)
+		VALUES ('pending','recipient@example.invalid','Reset your Schach Workspace password',decode('010203','hex'),true,NOW(),NOW()+INTERVAL '30 minutes',NOW())`).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := Apply(t.Context(), db, 0); e != nil {
+		t.Fatal(e)
+	}
+	var preserved bool
+	if e := db.Raw(`SELECT (company_name='' AND kind='' AND subject='Reset your Schach Workspace password'
+		AND body=decode('010203','hex') AND sealed AND sent_at IS NULL AND expires_at>NOW())
+		FROM email_outbox WHERE id='pending'`).Scan(&preserved).Error; e != nil || !preserved {
+		t.Fatal("migration changed a pending legacy email", e)
+	}
+}
+
 func TestApplyFSRefusesFailingAndRewrittenMigrations(t *testing.T) {
 	db := ownedSchema(t)
 	head := embeddedHead(t)

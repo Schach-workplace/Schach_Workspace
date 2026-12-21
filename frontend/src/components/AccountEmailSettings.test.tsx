@@ -17,6 +17,7 @@ vi.mock('../data/api', async (importOriginal) => ({
 vi.mock('../store', () => ({
   useWorkspace: () => ({
     mode: 'api',
+    companyId: 'karotrip-company',
     session: { user: { id: 'employee-1' } },
     refreshSession: mocks.refreshSession,
     refresh: mocks.refresh,
@@ -66,6 +67,7 @@ it('requests a code, verifies it, and refreshes the current user and workspace',
       email: 'updated@example.test',
       currentPassword: 'fictional-password',
       expectedUserId: 'employee-1',
+      companyId: 'karotrip-company',
     },
   });
   expect(verify.queryByLabelText('Current password')).toBeNull();

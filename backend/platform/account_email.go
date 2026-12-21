@@ -30,8 +30,6 @@ type AccountEmailChange struct {
 const (
 	emailChangeTTL         = 15 * time.Minute
 	emailChangeMaxAttempts = 5
-	emailChangeSubject     = "Verify your new Schach Workspace email"
-	emailChangePrompt      = "Enter this six-digit verification code in Settings → My account to change your Schach Workspace email:"
 )
 
 func validEmailChangeCode(code string) bool {
@@ -119,6 +117,7 @@ func (s *Server) requestEmailChange(w http.ResponseWriter, r *http.Request) erro
 		Email           string `json:"email"`
 		CurrentPassword string `json:"currentPassword"`
 		ExpectedUserID  string `json:"expectedUserId"`
+		CompanyID       string `json:"companyId"`
 	}
 	if e = decode(w, r, &input); e != nil {
 		return e
@@ -148,6 +147,11 @@ func (s *Server) requestEmailChange(w http.ResponseWriter, r *http.Request) erro
 		if e = checkEmailChangeAddress(tx, current, email); e != nil {
 			return e
 		}
+		companyName, e := s.accountEmailCompany(tx, current, input.CompanyID)
+		if e != nil {
+			return e
+		}
+		workspace := workspaceEmailName(companyName)
 		// Use the existing mail rate limits with separate account and recipient keys.
 		actorKey := "email-change:" + u.ID
 		if !s.resetAddresses.take(actorKey) {
@@ -169,8 +173,8 @@ func (s *Server) requestEmailChange(w http.ResponseWriter, r *http.Request) erro
 		if e = tx.Save(&pending).Error; e != nil {
 			return e
 		}
-		body := emailChangePrompt + "\n\n" + code + "\n\nThe code expires in 15 minutes and works once. If you did not request this change, ignore this email."
-		return s.enqueueEmail(tx, EmailMessage{To: email, Subject: emailChangeSubject, Body: body}, emailChangeTTL)
+		body := emailChangePrompt(workspace) + "\n\n" + code + "\n\nThe code expires in 15 minutes and works once. If you did not request this change, ignore this email."
+		return s.enqueueEmail(tx, EmailMessage{To: email, Subject: emailSubject(emailKindVerification, workspace), Body: body, CompanyName: companyName, Kind: emailKindVerification}, emailChangeTTL)
 	})
 	if e != nil {
 		return e

@@ -114,11 +114,12 @@ func (s *Server) queueInvitationEmail(tx *gorm.DB, r *http.Request, inv CompanyI
 	if name := strings.TrimSpace(inv.EmployeeName); name != "" {
 		greeting += " " + name
 	}
-	body := greeting + ",\n\n" + who + " invited you to join " + company.Name + " on Schach Workspace as " + roleLabel(inv.Role) + ".\n\n" + invitationActionPrompt + "\n\n" + link + "\n\nIf you already have a Schach Workspace account, sign in with this email address to accept. Otherwise the link lets you create your account.\n\nThe invitation expires on " + inv.ExpiresAt.UTC().Format("2 January 2006") + ". If you did not expect it, you can ignore this email.\n"
+	workspace := workspaceEmailName(company.Name)
+	body := greeting + ",\n\n" + who + " invited you to join " + workspace + " as " + roleLabel(inv.Role) + ".\n\n" + invitationActionPrompt + "\n\n" + link + "\n\nIf you already have an account, sign in with this email address to accept. Otherwise the link lets you create your account.\n\nThe invitation expires on " + inv.ExpiresAt.UTC().Format("2 January 2006") + ". If you did not expect it, you can ignore this email.\n"
 	if inv.EmployeeID != "" {
 		body += "\nYour employee ID is " + inv.EmployeeID + ". After accepting, you can sign in using this ID or your email.\n"
 	}
-	return s.enqueueEmail(tx, EmailMessage{To: inv.Email, Subject: invitationSubjectPrefix + company.Name + invitationSubjectSuffix, Body: body}, invitationTTL)
+	return s.enqueueEmail(tx, EmailMessage{To: inv.Email, Subject: emailSubject(emailKindInvitation, workspace), Body: body, CompanyName: company.Name, Kind: emailKindInvitation}, invitationTTL)
 }
 
 func (s *Server) persistCompanyInvitation(tx *gorm.DB, r *http.Request, a *access, member Membership, email, employeeName string, now time.Time) (CompanyInvitation, error) {
