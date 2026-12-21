@@ -476,7 +476,9 @@ export default function WorkflowTools({
           {e.title} · {e.status} · {e.currency} {e.amountMinor / 100}
         </p>
       ))}
-      {source && conversation?.forwarding === 'selected' && (
+      {source && !source.removed && conversation && !conversation.archived &&
+        !conversation.postingBlocked && conversation.permissions?.post !== false &&
+        data.me.role !== 'viewer' && (
         <div className="connect-workflow-form">
           <Label>
             Publish as

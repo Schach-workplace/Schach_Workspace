@@ -69,7 +69,7 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 		input.Forwarding = "deny"
 	}
 	if !in(input.Forwarding, "deny", "selected") {
-		return invalid("Choose deny or selected publication.")
+		return invalid("Choose deny or selected message sharing.")
 	}
 	if input.Public && input.Kind != "channel" {
 		return invalid("Only channels may be public.")
@@ -489,7 +489,7 @@ func (s *Server) patchConversation(w http.ResponseWriter, r *http.Request) error
 				return denied()
 			}
 			if *in.Forwarding != "deny" && *in.Forwarding != "selected" {
-				return invalid("Choose deny or selected publication.")
+				return invalid("Choose deny or selected message sharing.")
 			}
 			c.Forwarding = *in.Forwarding
 		}

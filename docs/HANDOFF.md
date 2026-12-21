@@ -88,7 +88,7 @@ Demo logins (fictional; QA/demo only): `founder@`, `ceo@`, `finance@`, `head@`, 
 | Distribution | **Private:** Apple Business Manager **Custom App**; **Managed Google Play** private app (testing tracks as interim) |
 | Mobile server | Built in via `EXPO_PUBLIC_SERVER_URL` in the `preview`/`production` EAS profiles; field hidden; `__DEV__` builds can change it |
 | Icon | Neutral placeholder (orange stacked panels + check), `mobile/assets/source/*.svg` → `render.sh`. Owner may supply a final one. |
-| Message-to-task | Requires conversation **Publication policy = "Explicit selected publication allowed"** (default is private/deny; only the conversation owner can change it). This is by design. |
+| Message-to-task | Work publication is always available to conversation participants with posting rights, with a required audience review. Conversation owners can separately manage message forwarding and exports. |
 
 ---
 

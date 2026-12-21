@@ -360,12 +360,14 @@ export default function ChatControls({
               }
             />
           )}
+          <Text accessibilityRole="header" style={ui.title}>Work publication</Text>
+          <Text style={ui.subtitle}>Always enabled for participants who can post.</Text>
           {mine?.role === "owner" && w.work?.me.role !== "viewer" && (
             <Button
               title={
                 conversation.forwarding === "deny"
-                  ? "Allow explicit selected publication"
-                  : "Deny work publication"
+                  ? "Allow selected forwarding and export"
+                  : "Restrict message forwarding and export"
               }
               onPress={() =>
                 void act(

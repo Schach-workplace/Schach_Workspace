@@ -54,9 +54,6 @@ func (s *Server) previewCommunicationRequest(w http.ResponseWriter, r *http.Requ
 	audience := []string{}
 	reviewHash := ""
 	e := s.conversionTransaction(r, input.IntelligenceBasis, func(tx *gorm.DB, a *access, scope *conversationScope) error {
-		if scope.Conversation.Forwarding != "selected" {
-			return denied()
-		}
 		if scope.Version != input.ExpectedPolicyVersion {
 			return conflict()
 		}
@@ -109,9 +106,6 @@ func (s *Server) createCommunicationRequest(w http.ResponseWriter, r *http.Reque
 	}
 	id := ""
 	e := s.conversionTransaction(r, input.IntelligenceBasis, func(tx *gorm.DB, a *access, scope *conversationScope) error {
-		if scope.Conversation.Forwarding != "selected" {
-			return denied()
-		}
 		if input.ExpectedPolicyVersion != scope.Version {
 			return conflict()
 		}

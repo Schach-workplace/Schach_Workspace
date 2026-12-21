@@ -354,7 +354,7 @@ export default function Publication({
         audience before committing.
       </Text>
       {w.foreground && w.work && w.work.me.role !== "viewer" && !conversation.postingBlocked &&
-        !conversation.archived && conversation.forwarding === "selected" && !source.removed && !locked && (
+        !conversation.archived && conversation.permissions?.post !== false && !source.removed && !locked && (
         <WorkActionDeclaration key={ownerKey} conversation={conversation} source={source}
           onDeclared={() => refreshActionList((old) => old + 1)} />
       )}

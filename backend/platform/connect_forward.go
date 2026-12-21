@@ -20,7 +20,7 @@ import (
 //     posting policy, T020 left/ban state, archive, viewer, blocks);
 //   - the source room must allow selected content to leave it: a full-history
 //     public channel (every company member already reads it), or a room whose
-//     owner set the existing publication policy `forwarding` to "selected".
+//     owner set the message-sharing policy `forwarding` to "selected".
 //     The default "deny" blocks forwards. A forward never changes any room's
 //     policy, membership or history visibility (T027.04);
 //   - only the selected message's current text and format are copied: never

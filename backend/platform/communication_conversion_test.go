@@ -15,15 +15,34 @@ func allowPublication(t *testing.T, s *Server, c *http.Cookie, cid, id string) {
 		t.Fatalf("policy %d %s", st, w.Body.String())
 	}
 }
-func TestPrivateConversionPublicationDenied(t *testing.T) {
+func TestWorkPublicationEnabledByDefaultInEveryConversationKind(t *testing.T) {
 	s, c, cid, owner, uid, mc := conversationFixture(t)
-	id := newConversation(t, s, c, cid, []string{owner, uid}, "group")
-	m := sendMessage(t, s, mc, cid, id, "source", "Private instruction")
-	input := conversionInput(m, taskBody(uid), "retry")
-	input["expectedPolicyVersion"] = 1
-	st, _, _ := req(t, s, "POST", "/api/companies/"+cid+"/conversations/"+id+"/task-conversions", input, mc)
-	if st != 403 {
-		t.Fatal(st)
+	for _, kind := range []string{"dm", "group", "channel"} {
+		t.Run(kind, func(t *testing.T) {
+			id := newConversation(t, s, c, cid, []string{owner, uid}, kind)
+			root := "/api/companies/" + cid + "/conversations/" + id
+			var room Conversation
+			if err := s.db.First(&room, "id=?", id).Error; err != nil || room.Forwarding != "deny" {
+				t.Fatal("new conversation should retain its private sharing default", err, room.Forwarding)
+			}
+			m := sendMessage(t, s, mc, cid, id, "source-"+kind, "Private instruction")
+			input := conversionInput(m, taskBody(uid), "retry-"+kind)
+			input["expectedPolicyVersion"] = room.Version
+			financeOK(t, s, "POST", root+"/task-conversions/preview", input, mc)
+			created := financeOK(t, s, "POST", root+"/task-conversions", input, mc)
+			if created["id"] == nil || created["outcome"] != "created" {
+				t.Fatal("task was not created from default-private room", created)
+			}
+			if st, _, _ := req(t, s, "PATCH", root, map[string]any{"expectedVersion": room.Version, "forwarding": "deny"}, c); st != 200 {
+				t.Fatal("owner could not retain private message sharing", st)
+			}
+			m = sendMessage(t, s, mc, cid, id, "second-"+kind, "Another instruction")
+			input = conversionInput(m, taskBody(uid), "second-"+kind)
+			input["expectedPolicyVersion"] = room.Version + 1
+			if created := financeOK(t, s, "POST", root+"/task-conversions", input, mc); created["outcome"] != "created" {
+				t.Fatal("message sharing policy disabled task publication", created)
+			}
+		})
 	}
 }
 func TestConversionRetriesAndPrimaryAnchor(t *testing.T) {

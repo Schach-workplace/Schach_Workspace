@@ -7,6 +7,26 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
+it('previews and publishes a request from a private conversation by default', async () => {
+  const command = vi.fn(async (path: string): Promise<any> => {
+    if (path.endsWith('/requests/preview')) return { audienceUserIds: ['u'], notice: 'Review audience' };
+    if (path.endsWith('/requests') && path.startsWith('/conversations/')) return { id: 'published' };
+    return { requests: [], expenses: [], tasks: [], tabs: [], links: [] };
+  });
+  render(<WorkflowTools
+    conversation={{ id: 'c', forwarding: 'deny', version: 1 } as any}
+    source={{ id: 'm', body: 'Material request', revision: 1 } as any}
+    data={{ me: { id: 'u', role: 'member', departmentId: 'dept' }, departments: [{ id: 'dept', name: 'Engineering' }], people: [{ id: 'u', name: 'Requester' }], projects: [], company: { currency: 'INR' }, expenseCategories: [] } as any}
+    command={command}
+    onClose={() => {}}
+  />);
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Preview publication' })));
+  expect(screen.getByText('Review audience')).toBeTruthy();
+  expect((screen.getByRole('button', { name: 'Publish selected record' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'I reviewed the selected publication and work audience' }));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Publish selected record' })));
+  expect(command).toHaveBeenCalledWith('/conversations/c/requests', expect.objectContaining({ anchorMessageId: 'm', expectedPolicyVersion: 1, departmentId: 'dept' }));
+});
 it('refreshes current linked task status and removes denied links during an open panel', async () => {
   vi.useFakeTimers();
   let title = 'Original linked work',

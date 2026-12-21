@@ -848,6 +848,22 @@ const dependencyScope = {
   userId: "person",
   conversationId: "chat",
 };
+it("enables task and expense/request actions in a private direct message", async () => {
+  state.kind = "dm";
+  state.exportAllowed = false;
+  state.rows = [dependencyRoot];
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("button[aria-label]")]
+      .find((button) => button.getAttribute("aria-label")?.startsWith("You: "))!
+      .click(),
+  );
+  const menu = container.querySelector('[aria-label="Message actions"]')!;
+  const buttons = [...menu.querySelectorAll<HTMLButtonElement>("button")];
+  expect(buttons.find((b) => b.textContent === "Create task")?.disabled).toBe(false);
+  expect(buttons.find((b) => b.textContent === "Publish request / expense draft")?.disabled).toBe(false);
+  expect(menu.textContent).not.toContain("This conversation does not allow work publication.");
+});
 async function openReplyThread() {
   await act(async () =>
     [...container.querySelectorAll<HTMLButtonElement>("button[aria-label]")]

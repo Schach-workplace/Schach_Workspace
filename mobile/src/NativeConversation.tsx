@@ -2090,7 +2090,7 @@ function ConversationContent() {
             />
             <Action
               title="Create task"
-              disabled={disabled || conversation?.forwarding !== "selected"}
+              disabled={disabled || actions.removed}
               onPress={() => {
                 setConversion(actions);
                 setActions(null);
@@ -2098,17 +2098,12 @@ function ConversationContent() {
             />
             <Action
               title="Publish request / expense draft"
-              disabled={disabled || conversation?.forwarding !== "selected"}
+              disabled={disabled || actions.removed}
               onPress={() => {
                 setPublication(actions);
                 setActions(null);
               }}
             />
-            {conversation?.forwarding === "deny" && (
-              <Text style={ui.subtitle}>
-                This conversation does not allow work publication.
-              </Text>
-            )}
           </Box>
         </Sheet>
       )}

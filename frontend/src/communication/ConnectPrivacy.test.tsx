@@ -92,6 +92,33 @@ function revoke() {
   };
 }
 describe('derived conversation privacy', () => {
+  it('offers both work actions to a member of a private conversation', () => {
+    fixture();
+    render(<Connect />);
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for message from Company member' }));
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Create task' }).disabled).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Publish request / expense draft' }).disabled).toBe(false);
+    expect(screen.queryByText('Work publication is disabled by this conversation’s privacy policy.')).toBeNull();
+  });
+
+  it('shows the permanent work publication setting without an editable policy for members', () => {
+    fixture();
+    render(<Connect />);
+    fireEvent.click(screen.getByRole('button', { name: 'Conversation details' }));
+    expect(screen.getByText('Always enabled for participants who can post.')).toBeTruthy();
+    expect(screen.queryByText('Publication policy')).toBeNull();
+    expect(screen.queryByText('Message sharing policy')).toBeNull();
+  });
+
+  it('keeps work actions disabled when a conversation is archived', () => {
+    fixture();
+    scope.chat.conversation.archived = true;
+    render(<Connect />);
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for message from Company member' }));
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Create task' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Publish request / expense draft' }).disabled).toBe(true);
+  });
+
   it('clears an open thread and its unsent reply when access is lost', async () => {
     fixture();
     const v = render(<Connect />);

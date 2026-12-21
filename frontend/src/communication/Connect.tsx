@@ -2160,9 +2160,13 @@ function ConnectView({
                 }}
               />
             )}
+            <div className="connect-settings-block">
+              <h3>Work publication</h3>
+              <p>Always enabled for participants who can post.</p>
+            </div>
             {me?.role === 'owner' && data.me.role !== 'viewer' && (
               <Label className="connect-settings-block connect-policy">
-                <span className="connect-settings-heading">Publication policy</span>
+                <span className="connect-settings-heading">Message sharing policy</span>
                 <WorkspaceSelect
                   value={conversation.forwarding}
                   onValueChange={(selectedValue) =>
@@ -2173,13 +2177,13 @@ function ConnectView({
                     )
                   }
                 >
-                  <SelectOption value="deny">Private — no work publication</SelectOption>
+                  <SelectOption value="deny">Private — restrict forwarding and export</SelectOption>
                   <SelectOption value="selected">
-                    Explicit selected publication allowed
+                    Allow selected forwarding and export
                   </SelectOption>
                 </WorkspaceSelect>
                 <small>
-                  Task and finance audiences are previewed before any selected content is published.
+                  Task, request and expense publication has its own audience review.
                 </small>
               </Label>
             )}
@@ -2493,13 +2497,13 @@ function ConnectView({
                   [
                     [
                       'Create task',
-                      disabled || conversation.forwarding !== 'selected',
+                      disabled || actionSource.removed,
                       () => setConversion(actionSource),
                       ListChecks,
                     ],
                     [
                       'Publish request / expense draft',
-                      disabled || conversation.forwarding !== 'selected',
+                      disabled || actionSource.removed,
                       () => setWorkSource(actionSource),
                       Briefcase,
                     ],
@@ -2543,12 +2547,6 @@ function ConnectView({
                     <ChevronRight size={16} aria-hidden="true" />
                   </Button>
                 ))}
-                {group === 'Turn into work' && conversation.forwarding === 'deny' && (
-                  <p>
-                    <LockKeyhole size={13} aria-hidden="true" />
-                    Work publication is disabled by this conversation’s privacy policy.
-                  </p>
-                )}
               </div>
             ))}
           </div>

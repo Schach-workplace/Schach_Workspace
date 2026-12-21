@@ -95,7 +95,7 @@ func TestT049RegressionTaskConversionPreviewRetryStableIDs(t *testing.T) {
 }
 
 // Exact revision: a stale source revision is a conflict, a removed source is
-// not found, a room without selected publication is denied, and after an edit
+// not found, a room with private message sharing still permits work, and after an edit
 // the linked task stays linked with its source flagged out of date.
 func TestT049RegressionExactRevisionAndSelectedPublication(t *testing.T) {
 	w := newWorkRegression(t)
@@ -123,7 +123,7 @@ func TestT049RegressionExactRevisionAndSelectedPublication(t *testing.T) {
 	if st, _, _ := req(t, s, "POST", w.root+"/task-conversions", removed, w.requesterC); st != 404 {
 		t.Fatal("removed source accepted", st)
 	}
-	// A room that does not allow selected publication.
+	// New rooms retain private message sharing while permitting work publication.
 	closed := newConversation(t, s, f.cookie, f.cid, []string{f.uid, w.requester}, "group")
 	cm := sendMessage(t, s, w.requesterC, f.cid, closed, "closed-src", "Private")
 	in := conversionInput(cm, taskBody(w.requester), "closed")
@@ -133,9 +133,17 @@ func TestT049RegressionExactRevisionAndSelectedPublication(t *testing.T) {
 	expenseIn["expectedPolicyVersion"] = 1
 	expenseIn["expense"] = f.expense(100)
 	intakeIn := map[string]any{"retryKey": "closed-intake", "anchorMessageId": cm["id"], "sourceRevision": 1, "expectedPolicyVersion": 1, "departmentId": f.department, "title": "Closed", "summary": "Closed"}
-	for suffix, body := range map[string]any{"/task-conversions/preview": in, "/task-conversions": in, "/expense-conversions/preview": expenseIn, "/expense-conversions": expenseIn, "/requests/preview": intakeIn, "/requests": intakeIn, "/work-actions": map[string]any{"retryKey": "closed-split", "anchorMessageId": cm["id"], "sourceRevision": 1, "expectedPolicyVersion": 1, "titles": []string{"A", "B"}}} {
-		if st, _, rw := req(t, s, "POST", f.base()+"/conversations/"+closed+suffix, body, w.requesterC); st != 403 {
-			t.Fatalf("%s in a closed room: %d %s", suffix, st, rw.Body.String())
+	for _, action := range []struct {
+		suffix string
+		body   any
+	}{
+		{"/task-conversions/preview", in}, {"/task-conversions", in},
+		{"/expense-conversions/preview", expenseIn}, {"/expense-conversions", expenseIn},
+		{"/requests/preview", intakeIn}, {"/requests", intakeIn},
+		{"/work-actions", map[string]any{"retryKey": "closed-split", "anchorMessageId": cm["id"], "sourceRevision": 1, "expectedPolicyVersion": 1, "titles": []string{"A", "B"}}},
+	} {
+		if st, _, rw := req(t, s, "POST", f.base()+"/conversations/"+closed+action.suffix, action.body, w.requesterC); st != 200 {
+			t.Fatalf("%s with default-private sharing: %d %s", action.suffix, st, rw.Body.String())
 		}
 	}
 	// Policy version must match the reviewed one.

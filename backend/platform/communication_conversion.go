@@ -79,9 +79,8 @@ func (s *Server) conversionTransaction(r *http.Request, basis *IntelligenceBasis
 	})
 }
 func verifyConversionSources(tx *gorm.DB, a *conversationScope, input ConversionInput, revisions bool) error {
-	if a.Conversation.Forwarding != "selected" {
-		return denied()
-	}
+	// Work publication is available to participants who can post. The
+	// conversation's message-sharing policy applies to forwarding and exports.
 	if input.ExpectedPolicyVersion != a.Version {
 		return conflict()
 	}

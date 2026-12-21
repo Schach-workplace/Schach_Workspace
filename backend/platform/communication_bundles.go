@@ -47,7 +47,7 @@ func (s *Server) createCommunicationBundle(w http.ResponseWriter, r *http.Reques
 	}
 	ids := []string{}
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if !a.canPost() || a.Conversation.Forwarding != "selected" {
+		if !a.canPost() {
 			return denied()
 		}
 		if a.Version != input.ExpectedPolicyVersion {
