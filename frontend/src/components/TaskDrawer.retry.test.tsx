@@ -28,6 +28,23 @@ beforeEach(() => {
     notify: vi.fn(),
   };
 });
+it.each([['', 0], ['3.25', 3.25]] as const)(
+  'allows clearing the default estimate and saves %s as %s hours',
+  async (value, expected) => {
+    state.store.mutate.mockReset().mockResolvedValue({ id: 'created' });
+    render(<TaskDrawer taskId="new" onClose={() => {}} />);
+    changeField(screen.getByLabelText('Task title'), { target: { value: 'Estimate test task' } });
+    const estimate = screen.getByRole<HTMLInputElement>('spinbutton', { name: /Estimated effort/ });
+    expect(estimate.value).toBe('0');
+    changeField(estimate, { target: { value: '' } });
+    expect(estimate.value).toBe('');
+    if (value) changeField(estimate, { target: { value } });
+    expect(estimate.value).toBe(value);
+    fireEvent.submit(document.querySelector('form')!);
+    await waitFor(() => expect(state.store.mutate).toHaveBeenCalledTimes(1));
+    expect(state.store.mutate.mock.calls[0][1].estimatedHours).toBe(expected);
+  },
+);
 it('retries frozen task intent after losing the response and remounting', async () => {
   const close = vi.fn();
   const view = render(<TaskDrawer taskId="new" onClose={() => {}} />);

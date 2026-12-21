@@ -81,7 +81,8 @@ import {
   today,
 } from './UI';
 
-type Draft = CreateTaskInput & {
+type Draft = Omit<CreateTaskInput, 'estimatedHours'> & {
+  estimatedHours: number | string;
   progress: number;
   blockerReason: string;
   deadlineChangeReason: string;
@@ -432,6 +433,7 @@ function TaskDrawerBody({
         throw new Error('Each acceptance criterion needs text and must fit within 500 UTF-8 bytes.');
       const cleaned = {
         ...draft,
+        estimatedHours: Number(draft.estimatedHours),
         ...(lockedDefinition
           ? {
               title: lockedDefinition.title,
@@ -1009,7 +1011,9 @@ function TaskDrawerBody({
                 {task &&
                   deadlineChanged(
                     {
-                      ...draft,
+                      dueDate: draft.dueDate,
+                      deadlineMode: draft.deadlineMode,
+                      dueTimezone: draft.dueTimezone,
                       dueAt:
                         draft.deadlineMode === 'timed'
                           ? candidates.length === 1
@@ -1075,7 +1079,7 @@ function TaskDrawerBody({
                         max={100000}
                         step="0.25"
                         value={draft.estimatedHours}
-                        onChange={(e) => set('estimatedHours', Number(e.target.value))}
+                        onChange={(e) => set('estimatedHours', e.target.value)}
                       />
                       <span>hours</span>
                     </div>
