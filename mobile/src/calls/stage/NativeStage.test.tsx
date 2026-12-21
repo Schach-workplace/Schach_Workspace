@@ -120,11 +120,13 @@ it.each([
   await render(createElement(StrictMode, {}, createElement(NativeCallStage, { facing: "user" })));
   expect(env.trackOptions).toEqual({ onlySubscribed: false });
   expect(container.textContent).toContain(`${size} people`);
+  expect(container.querySelector('[data-video]')?.getAttribute("data-fit")).toBe("contain");
   await press("Gallery view");
   expect(pins()).toBe(4);
   expect(container.textContent).toContain(`Page 1 of ${pages}`);
   await wait(2_000);
   expect(meeting.receiving()).toEqual(videos().filter((v) => v !== "p00:camera").sort());
+  expect([...container.querySelectorAll('[data-video]')].every((tile) => tile.getAttribute("data-fit") === "contain")).toBe(true);
   await press("Next page");
   expect(container.textContent).toContain(`Page 2 of ${pages}`);
   await wait(2_000);
@@ -134,6 +136,7 @@ it.each([
   env.window = { width: 844, height: 390 };
   await render(createElement(StrictMode, {}, createElement(NativeCallStage, { facing: "user" })));
   expect(pins()).toBe(6);
+  expect([...container.querySelectorAll('[data-video]')].every((tile) => tile.getAttribute("data-fit") === "contain")).toBe(true);
 });
 
 it("follows the speaker steadily, shows a share fitted and pins", async () => {
@@ -216,6 +219,7 @@ it("shows only the stage in the mini-player, mutes, returns, leaves and moves", 
   await act(async () => meeting.speak("p07"));
   await wait(2_000);
   expect(videos()).toEqual(["p07:camera"]);
+  expect(container.querySelector('[data-video="p07:camera"]')?.getAttribute("data-fit")).toBe("contain");
   expect(meeting.receiving()).toEqual(["p07:camera"]);
   expect(meeting.hearing()).toBe(24);
   // The pin made on the full stage holds here too.

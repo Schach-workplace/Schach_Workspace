@@ -143,9 +143,6 @@
   aspect-ratio: auto;
   border-radius: inherit;
 }
-.connect-call-video-pair .connect-call-strip video {
-  object-fit: cover;
-}
 .connect-call-video-pair .connect-call-strip .connect-call-no-video {
   padding-bottom: 22px;
   background: #162a2e;
@@ -210,8 +207,6 @@
 .connect-call-video-connect .connect-call-tile { border-radius: 8px; overflow: hidden; background: #292e29; }
 .connect-call-video-connect .connect-call-tile[hidden] { display: none; }
 .connect-call-video-connect .connect-call-tile .lk-participant-tile { border-radius: inherit; background: #292e29; }
-.connect-call-video-connect .connect-call-tile:not([data-source='screen_share']) video { object-fit: cover; }
-.connect-call-video-connect .connect-call-tile[data-source='screen_share'] video { object-fit: contain; }
 .connect-call-video-connect .connect-call-tile figcaption {
   position: absolute;
   inset: auto 0 0;
@@ -223,6 +218,12 @@
   background: rgb(15 18 15 / 90%);
   color: #f3f5ee;
   font-size: 12px;
+}
+/* Meeting, gallery and share tiles have their own caption space. Keep names
+   and pin/host controls from covering the bottom of the camera or shared screen. */
+.connect-call-video-connect:not(.connect-call-video-pair) .connect-call-tile figcaption {
+  position: static;
+  flex: none;
 }
 .connect-call-video-connect .connect-call-no-video {
   align-content: center;
@@ -251,7 +252,14 @@
   pointer-events: none;
 }
 .connect-call-video-connect.connect-call-video-pair .connect-call-speaker { border-radius: 8px; background: #292e29; }
-.connect-call-video-connect.connect-call-video-pair .connect-call-tile-stage figcaption { max-width: none; }
+.connect-call-video-connect.connect-call-video-pair .connect-call-tile-stage figcaption {
+  inset: auto auto 8px 8px;
+  border-radius: 6px;
+  max-width: calc(100% - 16px);
+}
+.connect-call-video-connect.connect-call-video-pair .connect-call-speaker:has(> .connect-call-strip) .connect-call-tile-stage figcaption {
+  max-width: 56%;
+}
 .connect-call-video-connect.connect-call-video-pair .connect-call-speaker > .connect-call-strip {
   inset: auto 12px 47px auto;
   width: min(clamp(100px, 20vw, 220px), 40%);
@@ -262,6 +270,17 @@
 .connect-call-video-connect.connect-call-video-pair .connect-call-strip .connect-call-no-video { padding: 7px 6px 30px; font-size: 10px; }
 .connect-call-video-connect.connect-call-video-pair .connect-call-strip .connect-call-initials { display: grid; width: 32px; height: 32px; font-size: 12px; }
 .connect-call-video-connect.connect-call-preview-hidden .connect-call-speaker > .connect-call-strip { display: none; }
+
+/* Keep the floating preview inside a short landscape stage. */
+@media (max-height: 480px) {
+  .connect-call-video-connect .connect-call-stage-main { padding: 6px; }
+  .connect-call-video-connect.connect-call-video-pair .connect-call-speaker > .connect-call-strip {
+    inset: auto 8px 8px auto;
+    height: min(96px, calc(100% - 16px));
+    width: auto;
+    aspect-ratio: 4 / 3;
+  }
+}
 
 @media (pointer: coarse) {
   .connect-call-video-connect .connect-call-stage-button,

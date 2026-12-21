@@ -9,7 +9,13 @@
 .connect-call-tile { margin: 0; position: relative; display: flex; flex-direction: column; min-width: 0; }
 .connect-call-tile figcaption { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.8rem; padding-top: 0.25rem; }
 .connect-call-tile-stage { flex: 1 1 auto; min-height: 14rem; }
-.connect-call-tile-stage .lk-participant-tile video { object-fit: contain; }
+/* Camera orientation is independent of the receiving screen. Preserve the
+   entire frame in the stage, gallery and previews, including shared screens. */
+.connect-call-video .connect-call-tile .lk-participant-tile video {
+  object-fit: contain;
+  object-position: center;
+  background: #101411;
+}
 .connect-call-strip { display: flex; gap: 0.5rem; overflow-x: auto; }
 .connect-call-strip .connect-call-tile { flex: 0 0 10rem; }
 .connect-call-gallery { display: grid; gap: 0.5rem; }

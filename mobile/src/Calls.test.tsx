@@ -656,7 +656,7 @@ it("uses current meeting host rights and confirms the occurrence end, even for a
   expect(env.w.setCall).toHaveBeenCalledWith(null);
 });
 
-it("fills the video stage with the remote feed and layers the local preview above it", async () => {
+it("preserves the full remote and local camera frames and layers the local preview above the stage", async () => {
   env.tracks = [
     { source: "camera", participant: { isLocal: true }, publication: { trackSid: "local", track: {} } },
     { source: "camera", participant: { isLocal: false }, publication: { trackSid: "remote", track: {} } },
@@ -664,7 +664,8 @@ it("fills the video stage with the remote feed and layers the local preview abov
   workspace({ call: { call: { id: "1", kind: "video" } } });
   await render(createElement(ActiveCall));
   const stage = container.querySelector('[aria-label="Call video feeds"]');
-  expect(stage?.querySelector('[data-track="remote"]')?.getAttribute("data-fit")).toBe("cover");
+  expect(stage?.querySelector('[data-track="remote"]')?.getAttribute("data-fit")).toBe("contain");
+  expect(stage?.querySelector('[data-track="local"]')?.getAttribute("data-fit")).toBe("contain");
   expect(stage?.querySelector('[data-track="local"]')?.getAttribute("data-z-order")).toBe("1");
   env.tracks[1].publication.isMuted = true;
   env.remoteParticipants = [{ identity: "remote" }];

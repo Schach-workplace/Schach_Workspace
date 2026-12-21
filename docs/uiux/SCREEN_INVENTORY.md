@@ -139,6 +139,8 @@ The matching native voice-message card displayed the waveform and duration of a 
 
 ## Native call shortcuts and controls
 
+The shared native video stage uses aspect-preserving framing for cameras and screen shares in direct calls, meeting speaker and gallery views, floating previews and the mini player. The native camera mirror and preview layering continue to follow the selected camera and tile. See the [test report](TEST_REPORT.md) for current automated framing evidence and device coverage.
+
 On 14 December 2026, the Moto Edge 70 Fusion running Android 17 started both call types from the chat header. Separate QA accounts on the Moto and Edge exchanged audio in both directions and video in both directions during the video call. The video filled the stage with the remote feed and displayed the local preview above the icon toolbar. Microphone mute and unmute, camera off and on, ending both calls, and Android Back to the original chat passed. Physical iOS calling remains unverified.
 
 The direct-call retest started both call types with a single tap and reached the full-screen call. The Moto presented an incoming video call with the caller's name and connected after answering. A separate incoming voice call was declined on the Moto, and the caller's history recorded the decision. The Moto also showed completed outgoing calls in the conversation. Edge continued decoding video after the Moto switched to its rear lens and back to its front lens. Both clients displayed and cleared the camera-off message when the other participant toggled video.

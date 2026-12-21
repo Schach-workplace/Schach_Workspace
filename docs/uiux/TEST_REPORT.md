@@ -1,5 +1,11 @@
 # Test report
 
+## Cross-device video framing · 21 Dec 2026
+
+Microsoft Edge 159 on Windows ran against an isolated SQLite demo and real LiveKit provider. All four ordered caller/recipient combinations passed (mobile–desktop, desktop–mobile, desktop–desktop and mobile–mobile). The phone viewport was 390 × 844 px, rotated to 844 × 390 px during the same session, and the desktop viewport was 1440 × 900 px. Controlled 360 × 640 portrait and 640 × 360 landscape camera tracks were transmitted and decoded over WebRTC in both directions. The baseline reproduced `object-fit: cover` cropping a landscape track on the phone. The corrected build preserved the intrinsic aspect ratio in direct calls, self previews, meeting speaker and gallery views, and 640 × 480 screen shares. The checks also verified tile bounds, unobstructed meeting/share captions, backgrounding, returning, stopping sharing and explicit hang-up. Browser screenshots were visually reviewed, including the portrait feed displayed on a desktop stage.
+
+All 77 focused web tests and 93 native call/stage/device tests passed. Frontend build and mobile TypeScript passed. Expo lint reported zero errors and 120 existing warnings. Native component coverage includes aspect-preserving camera and screen-share fitting, local preview layering, speaker/gallery rotation and the mini player. No local Android or iOS device or emulator was connected, so the phone browser viewports and native component tests do not establish physical-device media rendering.
+
 ## Task checklist progress · 21 Dec 2026
 
 On Windows with Expo SDK 58, all 43 focused mobile component tests passed. The task details test checked two of four items, verified an immediate 50% preview, and confirmed that Save changes submitted the updated checklist. The manual progress test passed for a task with an empty checklist. Mobile type checking passed, and Expo lint reported 120 warnings and zero errors. No local Android or iOS device, simulator, or emulator was available for the native workflow.

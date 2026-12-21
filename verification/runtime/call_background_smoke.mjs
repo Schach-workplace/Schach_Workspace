@@ -1,7 +1,7 @@
 // Owned fictional demo only. Two browser contexts join real LiveKit media via the web UI.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,6 +11,17 @@ assert(process.argv.includes('--allow-demo-mutations'));
 const browserPath = process.env.SCHACH_CHROMIUM || 'chromium';
 const expectedDrop = process.argv.includes('--expect-drop');
 const syntheticDisplay = process.argv.includes('--synthetic-display');
+// Optional framing matrix: exercise the real call/meeting UI with differently
+// shaped live cameras and independent desktop/phone browser viewports.
+const framing = process.argv.includes('--framing');
+const framingCaptures = process.env.SCHACH_FRAMING_CAPTURE_DIR;
+const callerDevice = process.env.SCHACH_CALLER_DEVICE || 'desktop';
+const recipientDevice = process.env.SCHACH_RECIPIENT_DEVICE || 'mobile';
+const devices = {
+  desktop: { width: 1440, height: 900, cameraWidth: 640, cameraHeight: 360 },
+  mobile: { width: 390, height: 844, cameraWidth: 360, cameraHeight: 640 },
+};
+if (framing) assert(devices[callerDevice] && devices[recipientDevice]);
 const profile = await mkdtemp(join(tmpdir(), 'schach-call-background-'));
 const browser = spawn(browserPath, [
   '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--remote-debugging-port=0',
@@ -85,18 +96,106 @@ try {
     return { targetId, call, evaluate, api, click, has };
   }
 
-  async function identity(email) {
+  async function setViewport(tab, device, rotated = false) {
+    const { width, height } = devices[device];
+    await tab.call('Emulation.setDeviceMetricsOverride', {
+      width: rotated ? height : width, height: rotated ? width : height,
+      deviceScaleFactor: 1, mobile: device === 'mobile',
+    });
+  }
+
+  async function prepareCamera(tab, device) {
+    const { cameraWidth, cameraHeight } = devices[device];
+    // The browser's fake camera is commonly landscape-only. Publish a real
+    // canvas capture instead so WebRTC transports the requested orientation.
+    const source = `(() => {
+      if (window.__framingCameraInstalled) return;
+      window.__framingCameraInstalled = true;
+      const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async constraints => {
+        if (!constraints.video) return original(constraints);
+        const stream = constraints.audio ? await original({audio: constraints.audio}) : new MediaStream();
+        const canvas = document.createElement('canvas');
+        canvas.width = ${cameraWidth}; canvas.height = ${cameraHeight};
+        const ctx = canvas.getContext('2d'); let frame = 0;
+        const draw = () => {
+          ctx.fillStyle = '#087fa0'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.strokeStyle = 'white'; ctx.lineWidth = 12; ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
+          ctx.fillStyle = '#ffd54f'; ctx.font = '24px sans-serif'; ctx.fillText('Camera ' + frame++, 20, 50);
+        };
+        draw(); const timer = setInterval(draw, 66);
+        const track = canvas.captureStream(15).getVideoTracks()[0];
+        const stop = track.stop.bind(track); track.stop = () => { clearInterval(timer); stop(); };
+        stream.addTrack(track); return stream;
+      };
+    })()`;
+    await tab.call('Page.enable');
+    await tab.call('Page.addScriptToEvaluateOnNewDocument', { source });
+    await tab.evaluate(source);
+  }
+
+  async function identity(email, device) {
     const { browserContextId } = await root('Target.createBrowserContext');
     const tab = await page(browserContextId, base + '/#connect');
     await until('application document', () => tab.evaluate('!!document.querySelector("input[type=password]")'));
+    if (framing) {
+      await setViewport(tab, device);
+      await prepareCamera(tab, device);
+    }
     const session = await tab.api('/auth/login', 'POST', { email, password: 'SchachDemo!2026' });
     await tab.call('Page.reload', { ignoreCache: true });
     await until('signed-in Connect', () => tab.evaluate('!!document.querySelector(".connect-layout")'));
+    if (framing) await prepareCamera(tab, device);
     return { ...tab, session, context: browserContextId };
   }
 
-  const caller = await identity('founder@schach.demo');
-  const recipient = await identity('member@schach.demo');
+  const caller = await identity('founder@schach.demo', callerDevice);
+  const recipient = await identity('member@schach.demo', recipientDevice);
+
+  async function verifyFraming(tab, ownDevice, otherDevice, label, source = 'camera') {
+    const tiles = () => tab.evaluate(`Array.from(document.querySelectorAll('.connect-call-tile[data-source=${source}] video')).filter(v=>v.videoWidth>0 && v.getBoundingClientRect().width>0).map(v=>{
+      const figure=v.closest('figure'); const rect=v.getBoundingClientRect(); const tile=figure.getBoundingClientRect();
+      const stage=figure.closest('.connect-call-speaker, .connect-call-gallery').getBoundingClientRect();
+      const caption=figure.querySelector('figcaption').getBoundingClientRect();
+      return {name:figure.getAttribute('aria-label'),w:v.videoWidth,h:v.videoHeight,fit:getComputedStyle(v).objectFit,
+        width:rect.width,height:rect.height,inside:rect.left>=tile.left-1&&rect.right<=tile.right+1&&rect.top>=tile.top-1&&rect.bottom<=tile.bottom+1,
+        withinStage:rect.left>=stage.left-1&&rect.right<=stage.right+1&&rect.top>=stage.top-1&&rect.bottom<=stage.bottom+1,
+        captionFits:!!figure.closest('.connect-call-video-pair')||caption.top>=rect.bottom-1,
+        onScreen:rect.left>=-1&&rect.right<=innerWidth+1&&rect.top>=-1&&rect.bottom<=innerHeight+1};
+    })`);
+    await until(`${label}: decoded ${source} video`, async () => {
+      const result = await tiles();
+      return source === 'camera' ? result.length >= 2 && result.some(t => t.name === 'You') : result.length > 0;
+    });
+    const result = await tiles();
+    if (framingCaptures) {
+      await mkdir(framingCaptures, { recursive: true });
+      const name = `${callerDevice}-${recipientDevice}-${label}-${ownDevice}`.replace(/[^a-z0-9-]+/gi, '-');
+      const screenshot = await tab.call('Page.captureScreenshot', { format: 'png' });
+      await writeFile(join(framingCaptures, `${name}.png`), Buffer.from(screenshot.data, 'base64'));
+    }
+    for (const tile of result) {
+      assert.equal(tile.fit, 'contain', `${label}: ${tile.name} must display the complete frame (${JSON.stringify(tile)})`);
+      assert(tile.inside && tile.withinStage && tile.onScreen && tile.height > 0, `${label}: tile fits viewport ${JSON.stringify(tile)}`);
+      assert(tile.captionFits, `${label}: caption covers video ${JSON.stringify(tile)}`);
+      if (source === 'camera') {
+        const device = devices[tile.name === 'You' ? ownDevice : otherDevice];
+        const expected = device.cameraWidth / device.cameraHeight;
+        assert(Math.abs(tile.w / tile.h - expected) < 0.08, `${label}: camera orientation ${JSON.stringify(tile)}`);
+      }
+    }
+    console.log(`PASS ${label}: ${result.map(t => `${t.name} ${t.w}x${t.h} in ${Math.round(t.width)}x${Math.round(t.height)} (${t.fit})`).join('; ')}`);
+  }
+
+  async function verifyPair(label, source = 'camera') {
+    await verifyFraming(caller, callerDevice, recipientDevice, `${label}: caller (${callerDevice})`, source);
+    await verifyFraming(recipient, recipientDevice, callerDevice, `${label}: recipient (${recipientDevice})`, source);
+  }
+
+  async function confirmExit(tab, label) {
+    await until('exit confirmation dialog', () => tab.evaluate('!!document.querySelector(".meeting-exit-dialog")'));
+    await tab.evaluate(`Array.from(document.querySelectorAll('.meeting-exit-dialog button')).find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`, true);
+  }
   for (const tab of [caller, recipient]) {
     await tab.evaluate(`Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});document.dispatchEvent(new Event('visibilitychange'));`);
   }
@@ -111,12 +210,14 @@ try {
   await root('Target.activateTarget', { targetId: caller.targetId });
   await caller.evaluate(`Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});document.dispatchEvent(new Event('visibilitychange'));`);
   await until('video call control in direct conversation', () => caller.has('Video call'));
+  if (framing) await prepareCamera(caller, callerDevice);
   await caller.click('Video call');
   await until('caller opens media room', () => caller.evaluate('!!document.querySelector(".connect-call-screen")'));
   console.log('Caller opened media room');
   await root('Target.activateTarget', { targetId: recipient.targetId });
   await recipient.evaluate(`document.dispatchEvent(new Event('visibilitychange'));`);
   await until('incoming video invitation', () => recipient.evaluate('!!document.querySelector(".connect-incoming-call")'));
+  if (framing) await prepareCamera(recipient, recipientDevice);
   await recipient.evaluate(`(()=>{const b=[...document.querySelectorAll('.connect-incoming-call button')].find(x=>/answer/i.test(x.getAttribute('aria-label')||x.textContent));if(!b)throw Error('Answer unavailable');b.click()})()`);
   const calls = await caller.api(`${rootPath}/conversations/${room.id}/calls`);
   const active = calls.calls.find((item) => item.state === 'active');
@@ -129,6 +230,15 @@ try {
   await until('both WebRTC participants reach media_active', mediaActive);
   await until('caller receives remote video', () => caller.evaluate('[...document.querySelectorAll(".connect-call-screen video")].some(v=>!v.muted&&v.videoWidth>0) || [...document.querySelectorAll(".connect-call-screen video")].filter(v=>v.videoWidth>0).length>=2'));
   console.log('PASS direct video call: real provider media and remote video');
+  if (framing) {
+    await verifyPair('Direct call');
+    for (const [tab, device, other] of [[caller, callerDevice, recipientDevice], [recipient, recipientDevice, callerDevice]]) {
+      if (device !== 'mobile') continue;
+      await setViewport(tab, device, true);
+      await verifyFraming(tab, device, other, `Direct call: ${tab === caller ? 'caller' : 'recipient'} phone rotated`);
+      await setViewport(tab, device);
+    }
+  }
 
   const presentation = await page(caller.context);
   await presentation.evaluate(`document.title='Background regression presentation';document.body.innerHTML='<h1>Fictional presentation</h1>'`);
@@ -175,6 +285,7 @@ try {
     await caller.click('Share screen');
     await until('screen share published', () => caller.has('Stop sharing'));
     await until('recipient sees screen video', () => recipient.evaluate(`[...document.querySelectorAll('.connect-call-screen figure[aria-label$="screen"] video')].some(v=>v.videoWidth>0)`));
+    if (framing) await verifyPair('Direct call screen share', 'screen_share');
     await visibility(caller, true);
     await sleep(2500);
     assert.equal(await mediaActive(), true, 'Presenting another app must not terminate the call');
@@ -184,6 +295,7 @@ try {
     await until('share stops without ending call', async () => (await caller.has('Share screen')) && mediaActive());
     console.log(`PASS screen sharing, background switch and stop (${syntheticDisplay ? 'controlled display track' : 'browser display picker'})`);
     await caller.click('End call for everyone');
+    await confirmExit(caller, 'End call');
     await until('explicit hang-up terminates call', async () => (await snapshot()).call.state !== 'active');
 
     if (process.argv.includes('--meeting')) {
@@ -198,6 +310,7 @@ try {
         await tab.call('Page.navigate', { url: `${base}/#connect?conversation=${encodeURIComponent(room.id)}` });
         await tab.evaluate(`Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});document.dispatchEvent(new Event('visibilitychange'));`);
         await until('meeting invitation in chat', () => tab.evaluate(`Array.from(document.querySelectorAll('.connect-meeting-invitation')).some(e=>e.querySelector('strong')?.textContent===${JSON.stringify(title)}&&!!Array.from(e.querySelectorAll('button')).find(b=>b.textContent.trim()==='Join meeting'&&!b.disabled))`));
+        if (framing) await prepareCamera(tab, tab === caller ? callerDevice : recipientDevice);
         await tab.evaluate(`(()=>{const card=Array.from(document.querySelectorAll('.connect-meeting-invitation')).find(e=>e.querySelector('strong')?.textContent===${JSON.stringify(title)});Array.from(card.querySelectorAll('button')).find(b=>b.textContent.trim()==='Join meeting').click()})()`, true);
         await until('meeting prejoin ready', () => tab.evaluate(`Array.from(document.querySelectorAll('.meeting-prejoin button')).some(b=>['Join now','Join meeting'].includes(b.textContent.trim())&&!b.disabled)`));
         await tab.evaluate(`Array.from(document.querySelectorAll('.meeting-prejoin button')).find(b=>['Join now','Join meeting'].includes(b.textContent.trim())&&!b.disabled).click()`, true);
@@ -209,6 +322,24 @@ try {
         return result.call.state === 'active' && result.participants.filter((p) => p.state === 'media_active').length === 2;
       };
       await until('two real meeting participants', meetingMediaActive);
+      if (framing) {
+        await verifyPair('Meeting speaker view');
+        for (const [tab, device, other] of [[caller, callerDevice, recipientDevice], [recipient, recipientDevice, callerDevice]]) {
+          if (device !== 'mobile') continue;
+          await setViewport(tab, device, true);
+          await verifyFraming(tab, device, other, `Meeting speaker: ${tab === caller ? 'caller' : 'recipient'} phone rotated`);
+          await setViewport(tab, device);
+        }
+        for (const tab of [caller, recipient]) await tab.click('Gallery view');
+        await verifyPair('Meeting gallery view');
+        for (const [tab, device, other] of [[caller, callerDevice, recipientDevice], [recipient, recipientDevice, callerDevice]]) {
+          if (device !== 'mobile') continue;
+          await setViewport(tab, device, true);
+          await verifyFraming(tab, device, other, `Meeting gallery: ${tab === caller ? 'caller' : 'recipient'} phone rotated`);
+          await setViewport(tab, device);
+        }
+        for (const tab of [caller, recipient]) await tab.click('Speaker view');
+      }
       await visibility(caller, true);
       await sleep(2500);
       assert.equal(await meetingMediaActive(), true, 'Meeting remains active while app clears hidden chat');
@@ -217,6 +348,7 @@ try {
       await caller.click('Share screen');
       await until('meeting screen published', () => caller.has('Stop sharing'));
       await until('remote meeting screen received', () => recipient.evaluate(`[...document.querySelectorAll('.connect-call-screen figure[aria-label$="screen"] video')].some(v=>v.videoWidth>0)`));
+      if (framing) await verifyPair('Meeting screen share', 'screen_share');
       await visibility(caller, true);
       await sleep(2500);
       assert.equal(await meetingMediaActive(), true, 'Meeting media survives background sharing');
@@ -225,6 +357,7 @@ try {
       await caller.click('Stop sharing');
       await until('meeting share ends without disconnection', async () => (await caller.has('Share screen')) && meetingMediaActive());
       await caller.click('End meeting for everyone');
+      await confirmExit(caller, 'End for everyone');
       await until('meeting explicit end', async () => (await meetingSnapshot()).call.state !== 'active');
       console.log(`PASS meeting via chat invitation: background, share, background while presenting and explicit end (${syntheticDisplay ? 'controlled display track' : 'browser display picker'})`);
     }

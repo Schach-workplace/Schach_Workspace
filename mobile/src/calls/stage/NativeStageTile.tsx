@@ -32,7 +32,7 @@ export function NativeStageVideo({
         trackRef={trackRef}
         style={StyleSheet.absoluteFill}
         zOrder={layered ? 1 : undefined}
-        objectFit={person.source === "screen_share" ? "contain" : "cover"}
+        objectFit="contain"
         mirror={person.local && person.source === "camera" && facing === "user"}
       />
     );
