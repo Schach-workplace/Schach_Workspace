@@ -3,6 +3,7 @@ package platform
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"reflect"
 	"strings"
@@ -226,6 +227,15 @@ func completionReady(tx *gorm.DB, t Task) error {
 	return nil
 }
 func setWorkflow(tx *gorm.DB, t *Task, oldStatus string, review bool) error {
+	if len(t.Checklist) > 0 {
+		completed := 0
+		for _, item := range t.Checklist {
+			if item.Done {
+				completed++
+			}
+		}
+		t.Progress = math.Round(100 * float64(completed) / float64(len(t.Checklist)))
+	}
 	if t.Status == "in_review" {
 		if t.ReviewerID == "" {
 			return invalid("Assign a reviewer before submitting for review.")
@@ -551,7 +561,7 @@ func (s *Server) reviewTask(w http.ResponseWriter, r *http.Request) error {
 		} else {
 			t.Status = "in_progress"
 			t.CompletedAt = ""
-			if t.Progress == 100 {
+			if len(t.Checklist) == 0 && t.Progress == 100 {
 				t.Progress = 90
 			}
 		}

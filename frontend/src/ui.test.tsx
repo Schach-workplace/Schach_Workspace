@@ -144,13 +144,13 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     );
   });
 
-  it('creates a task with selected-owner defaults and persists the result', async () => {
-    await mount();
-    const actor = user();
-    await actor.click(screen.getByRole('button', { name: 'Create task' }));
+  it('creates a task with selected-owner defaults and persists checklist progress', async () => {
+    await mount(false, 'tasks');
+    fireEvent.click(screen.getByRole('button', { name: 'New task' }));
     const dialog = await screen.findByRole('dialog');
+    const title = 'UI integration delivery commitment';
     changeField(within(dialog).getByLabelText('Task title'), {
-      target: { value: 'UI integration delivery commitment' },
+      target: { value: title },
     });
     chooseOption(within(dialog).getByLabelText('Accountable owner'), 'u-member');
     expect((within(dialog).getByLabelText('Department') as HTMLSelectElement).value).toBe('d-eng');
@@ -172,20 +172,24 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     changeField(within(dialog).getByLabelText('New checklist item'), {
       target: { value: 'Attach the signed pack' },
     });
-    await actor.click(within(dialog).getByRole('button', { name: 'Add' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
     const criterion = within(dialog).getByRole<HTMLInputElement>('textbox', {
       name: 'Acceptance criterion 1',
     });
     expect(criterion.value).toBe('Attach the signed pack');
-    await actor.click(within(dialog).getByRole('checkbox', { name: 'Complete criterion 1' }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Complete criterion 1' }));
     changeField(criterion, { target: { value: 'Attach the signed engineering pack' } });
     fireEvent.keyDown(criterion, { key: 'Enter' });
     expect(dialog.isConnected).toBe(true);
-    await actor.click(within(dialog).getByRole('button', { name: 'Create task' }));
+    const remainingCriteria = ['Review measurements', 'Verify sign-off', 'Notify the team'];
+    for (const text of remainingCriteria) {
+      changeField(within(dialog).getByLabelText('New checklist item'), { target: { value: text } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    }
+    expect(within(dialog).getByText('1/4 complete · 25%')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create task' }));
     await waitFor(() => expect(dialog.isConnected).toBe(false));
-    const created = (await current()).tasks.find(
-      (t) => t.title === 'UI integration delivery commitment',
-    );
+    const created = (await current()).tasks.find((task) => task.title === title);
     expect(created).toMatchObject({
       ownerId: 'u-member',
       reviewerId: 'u-head',
@@ -193,13 +197,28 @@ describe('rendered workspace workflows (DOM simulation)', () => {
       dueDate: deadline,
       originalDueDate: deadline,
       status: 'todo',
-      progress: 0,
+      progress: 25,
       requiresApproval: true,
       version: 1,
     });
     expect(created?.checklist).toEqual([
       { id: expect.any(String), text: 'Attach the signed engineering pack', done: true },
+      ...remainingCriteria.map((text) => ({ id: expect.any(String), text, done: false })),
     ]);
+
+    fireEvent.click(screen.getByText(title, { exact: true }));
+    const editing = await screen.findByRole('dialog');
+    fireEvent.click(within(editing).getByRole('checkbox', { name: 'Complete criterion 2' }));
+    expect(within(editing).getByText('2/4 complete · 50%')).toBeTruthy();
+    expect(within(editing).queryByLabelText('Progress estimate')).toBeNull();
+    fireEvent.click(within(editing).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(editing.isConnected).toBe(false));
+    const saved = (await current()).tasks.find((task) => task.id === created?.id);
+    expect(saved).toMatchObject({ progress: 50, status: 'todo', version: 2 });
+    expect(saved?.checklist.map((item) => item.done)).toEqual([true, true, false, false]);
+    fireEvent.click(screen.getByText(title, { exact: true }));
+    const reopened = await screen.findByRole('dialog');
+    expect(within(reopened).getByText('2/4 complete · 50%')).toBeTruthy();
   });
 
   it('requires an explicit reopen before changing an accepted task', async () => {

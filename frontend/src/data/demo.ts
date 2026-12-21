@@ -7,6 +7,7 @@ import {
 import { ApiError } from './api';
 import { newPasswordProblem } from '../../../shared/auth/password';
 import { canEditTaskDefinition } from '../../../shared/taskDefinition';
+import { checklistProgress } from '../../../shared/checklistProgress';
 import {
   defaultAttentionPreference,
   attentionIntent,
@@ -573,6 +574,7 @@ function createTask(w: WorkspaceData, me: Person, body: Record<string, unknown>)
   };
   if (!['todo', 'backlog'].includes(t.status)) fail('New tasks begin in To do or Backlog.');
   validateTask(w, me, t);
+  t.progress = checklistProgress(t.checklist)?.percent ?? t.progress;
   w.tasks.push(t);
   audit(w, me.id, t.id, 'task_created', `${t.code} · ${t.title}`);
   ping(w, t.ownerId, t.id, 'A new task is assigned to you', t.title, 'assignment');
@@ -843,6 +845,7 @@ export async function demoMutate(
         fail('Submit this task for review. The reviewer must accept it.');
       if (next.status === 'in_review' || next.status === 'done') readyForCompletion(w, next);
       validateTask(w, me, next, t);
+      next.progress = checklistProgress(next.checklist)?.percent ?? next.progress;
       if (next.status === 'in_review') {
         next.progress = 100;
         ping(w, next.reviewerId, t.id, 'Work is ready for your review', next.title, 'review');
@@ -905,7 +908,7 @@ export async function demoMutate(
       } else {
         if (!String(b.comment ?? '').trim()) fail('Explain the changes required.');
         t.status = 'in_progress';
-        t.progress = 90;
+        if (!t.checklist.length) t.progress = 90;
       }
       t.version++;
       t.updatedAt = stamp();

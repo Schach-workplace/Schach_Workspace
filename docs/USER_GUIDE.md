@@ -37,9 +37,9 @@ Use **Reporting lines** to check department and manager relationships. In **Proj
 
 Choose **Create task** from the overview or **New task** in **All tasks**. Write a specific title and use **Outcome & context** to explain what a successful result looks like. Choose one **Accountable owner**, the department/project, priority and deadline. Selecting another eligible owner fills their department and reporting reviewer; check those details before saving.
 
-Use the **Acceptance checklist** for concrete completion criteria. Expand **Dependencies, collaborators & recurring work** when a task relies on other work, belongs under a parent task, needs collaborators or should repeat. Choose **Create task** to save it.
+Under **Acceptance checklist**, enter each criterion and choose **Add** or press **Enter**. Expand **Dependencies, collaborators & recurring work** when a task relies on other work, belongs under a parent task, needs collaborators or should repeat. Choose **Create task** to save it.
 
-For daily updates, open a task from **My work**, choose **In progress**, adjust its progress estimate and **Save changes**. Progress is an estimate; 100% does not mean the work has been accepted.
+For daily updates, open a task from **My work**, check completed items and choose **Save changes**. Two completed items out of four give 50% progress. Tasks with an empty checklist use a manual progress estimate. Use **Status** to move the task through completion and review.
 
 If work stops, select **Blocked** and complete **What is blocking this task?** Explain the obstacle and the help needed. If the deadline changes, record why when prompted. The original commitment remains available for reporting and history.
 

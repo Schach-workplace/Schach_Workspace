@@ -256,6 +256,26 @@ it("shows assigned task details read-only and lets the assignee save progress", 
     version: 1, progress: 45,
   });
 });
+it("shows 50% progress after checking two of four items and saves the checklist", async () => {
+  const task = state.w.work.tasks[0];
+  task.checklist = [1, 2, 3, 4].map((index) => ({
+    id: `check-${index}`, text: `Check ${index}`, done: false,
+  }));
+  await act(async () => root.render(<TaskDetailScreen id="open" />));
+  await click("Edit status and priority");
+  expect(container.querySelector('input[aria-label="Progress estimate"]')).toBeNull();
+  await click("Check 1");
+  await click("Check 2");
+  expect(container.querySelector('[aria-label="Checklist progress, 50 percent"]')).not.toBeNull();
+  expect(container.textContent).toContain("2 of 4 complete");
+  await click("Save changes");
+  expect(state.request).toHaveBeenCalledWith("/companies/company/tasks/open", "PATCH", {
+    version: 1,
+    checklist: task.checklist.map((item: { id: string }, index: number) => ({
+      ...item, done: index < 2,
+    })),
+  });
+});
 it("only opens the requested task form in the current writable company", async () => {
   const handled = vi.fn();
   const request = (company: string) => (

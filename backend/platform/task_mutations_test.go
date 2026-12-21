@@ -42,6 +42,70 @@ func TestAssignedTaskDefinition(t *testing.T) {
 	}
 }
 
+func TestChecklistControlsTaskProgress(t *testing.T) {
+	s, _ := testServer(t)
+	founder := login(t, s, "founder@example.com")
+	cid := firstCompany(t, s, founder)
+	ownerID := addPerson(t, s, founder, cid, "checklist-owner@example.com", "member")
+	owner := login(t, s, "checklist-owner@example.com")
+	items := []ChecklistItem{
+		{ID: "check-1", Text: "Check 1"},
+		{ID: "check-2", Text: "Check 2"},
+		{ID: "check-3", Text: "Check 3"},
+		{ID: "check-4", Text: "Check 4"},
+	}
+	body := taskBody(ownerID)
+	body["checklist"] = items
+	body["reviewerId"] = me(t, s, founder)
+	body["requiresApproval"] = true
+	id := createTask(t, s, founder, cid, body)
+	path := "/api/companies/" + cid + "/tasks/" + id
+	patch := func(fields map[string]any, want int) {
+		t.Helper()
+		if status, _, w := req(t, s, "PATCH", path, fields, owner); status != want {
+			t.Fatalf("patch returned %d, want %d: %s", status, want, w.Body.String())
+		}
+	}
+	assertState := func(version, progress float64, status string) {
+		t.Helper()
+		state := taskState(t, s, owner, cid, id)
+		if state["version"] != version || state["progress"] != progress || state["status"] != status {
+			t.Fatalf("task state at version %.0f: got version %v, progress %v, status %v; want %.0f%% and %s",
+				version, state["version"], state["progress"], state["status"], progress, status)
+		}
+	}
+
+	assertState(1, 0, "todo")
+	items[0].Done, items[1].Done = true, true
+	patch(map[string]any{"version": 1, "checklist": items, "progress": 10}, 200)
+	assertState(2, 50, "todo")
+	patch(map[string]any{"version": 2, "status": "in_review"}, 422)
+	items[1].Done = false
+	patch(map[string]any{"version": 1, "checklist": items}, 409)
+	assertState(2, 50, "todo")
+	patch(map[string]any{"version": 2, "checklist": items}, 200)
+	assertState(3, 25, "todo")
+	items[1].Done, items[2].Done, items[3].Done = true, true, true
+	patch(map[string]any{"version": 3, "checklist": items}, 200)
+	assertState(4, 100, "todo")
+	patch(map[string]any{"version": 4, "status": "done"}, 422)
+	patch(map[string]any{"version": 4, "status": "in_review"}, 200)
+	assertState(5, 100, "in_review")
+	if status, _, w := req(t, s, "POST", path+"/review", map[string]any{"version": 5, "decision": "approve"}, founder); status != 200 {
+		t.Fatalf("review returned %d: %s", status, w.Body.String())
+	}
+	assertState(6, 100, "done")
+
+	manualID := createTask(t, s, founder, cid, taskBody(ownerID))
+	manualPath := "/api/companies/" + cid + "/tasks/" + manualID
+	if status, _, w := req(t, s, "PATCH", manualPath, map[string]any{"version": 1, "progress": 37}, owner); status != 200 {
+		t.Fatalf("manual progress returned %d: %s", status, w.Body.String())
+	}
+	if state := taskState(t, s, owner, cid, manualID); state["progress"] != float64(37) {
+		t.Fatalf("manual progress = %v, want 37", state["progress"])
+	}
+}
+
 func TestTaskPatchHelperParity(t *testing.T) {
 	cases := []struct {
 		name   string

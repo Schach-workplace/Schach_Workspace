@@ -6,6 +6,7 @@ import { copy } from "./copy";
 import { colors, metrics, space } from "./mobileTheme";
 import { taskPriorityLabel } from "./taskPresentation";
 import { formatWorkDate } from "./workDates";
+import { checklistProgress } from "../../shared/checklistProgress";
 import type { WorkData, WorkTask } from "./Workspace";
 
 export type TaskPerson = { id: string; name: string };
@@ -24,6 +25,8 @@ export function TaskFacts({ task, work }: { task: WorkTask; work: WorkData }) {
   const project = work.projects?.find(
     (entry) => entry.id === task.projectId,
   )?.name;
+  const checklistCompletion = checklistProgress(task.checklist ?? []);
+  const progress = checklistCompletion?.percent ?? task.progress;
   const facts = [
     ["Department", department],
     ["Project", project],
@@ -36,8 +39,8 @@ export function TaskFacts({ task, work }: { task: WorkTask; work: WorkData }) {
     ["Independent review", task.requiresApproval ? "Required" : "Optional"],
     ["Priority", taskPriorityLabel(task.priority)],
     [
-      "Progress estimate",
-      task.progress === undefined ? undefined : `${task.progress}%`,
+      checklistCompletion ? "Checklist progress" : "Progress estimate",
+      progress === undefined ? undefined : `${progress}%`,
     ],
     [
       "Estimated effort",

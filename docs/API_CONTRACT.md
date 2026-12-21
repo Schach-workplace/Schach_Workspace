@@ -32,6 +32,7 @@ All below are relative to `/companies/:cid` and require a verified membership.
 
 - POST `/tasks` → accepts CreateTaskInput, backend adds immutable id/code/companyId/createdBy/originalDueDate/timestamps/version.
 - PATCH `/tasks/:id` → accepts Partial<CreateTaskInput> plus `version` (required), `progress`, `status`, `blockerReason`, `deadlineChangeReason`. Changing dueDate requires a reason; originalDueDate does not change. Backend validates state/owner/reviewer/references/dependencies and performs compare-and-swap on version. 409 means refresh and retry intentionally.
+- Task creation and updates calculate `progress` from the completed share of a non-empty `checklist`, rounded to a whole percent. For an empty checklist, progress can be entered manually. Status transitions and review require their own actions.
 - POST `/tasks/import` `{rows:CreateTaskInput[]}` → atomic validation+creation, max200 rows. All failing rows have an actionable error. No partial import.
 - POST `/tasks/:id/comments` `{body}`; appends Comment and audit event.
 - POST `/tasks/:id/time` `{hours,date,note}`; hours >0 and <=24; adds TimeEntry and increments actualHours/version.

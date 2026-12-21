@@ -14,6 +14,7 @@ import ExecutionRecovery from './ExecutionRecovery';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { ApiError } from '../data/api';
 import { describeActivity } from '../../../shared/taskActivity';
+import { checklistProgress } from '../../../shared/checklistProgress';
 import { canEditTaskDefinition } from '../../../shared/taskDefinition';
 import { taskSections } from '../../../shared/workspaceNavigation';
 import TaskTemplates from './TaskTemplates';
@@ -376,6 +377,8 @@ function TaskDrawerBody({
   const fieldsLocked =
     !writable || store.saving || task?.status === 'done' || (!task && !!business.attempt);
   const canSave = writable && task?.status !== 'done' && (!task || dirty);
+  const checklistCompletion = checklistProgress(draft.checklist);
+  const canAddChecklistItem = !!checkText.trim() && draft.checklist.length < 100;
   const structural = !task || canStructureTask(data, task);
   const canComment = data.me.role !== 'viewer';
   const canNudge = data.me.role !== 'viewer' && (writable || task?.reviewerId === data.me.id);
@@ -400,6 +403,14 @@ function TaskDrawerBody({
     setDraft((d) => ({ ...d, [key]: value }));
     setDirty(true);
   };
+  function addChecklistItem() {
+    if (!canAddChecklistItem) return;
+    set('checklist', [
+      ...draft.checklist,
+      { id: crypto.randomUUID(), text: checkText.trim(), done: false },
+    ]);
+    setCheckText('');
+  }
   async function perform(fn: () => Promise<unknown>) {
     setError('');
     try {
@@ -455,11 +466,12 @@ function TaskDrawerBody({
         ],
       };
       if (task) {
-        const { deadlineChangeReason, ...patch } = cleaned;
+        const { deadlineChangeReason, progress, ...patch } = cleaned;
         await store.mutate(
           `/tasks/${task.id}`,
           {
             ...patch,
+            ...(!checklistCompletion ? { progress } : {}),
             ...(deadlineChanged(cleaned, task) ? { deadlineChangeReason } : {}),
             version,
           },
@@ -903,7 +915,7 @@ function TaskDrawerBody({
                       ))}
                     </WorkspaceSelect>
                   </Field>
-                  {task && (
+                  {task && !checklistCompletion && (
                     <Field label="Progress estimate">
                       <div className="input-suffix">
                         <Input
@@ -1103,8 +1115,10 @@ function TaskDrawerBody({
                 <div className="form-section-heading">
                   <CheckCheck size={17} />
                   <h3>Acceptance checklist</h3>
-                  <span>
-                    {draft.checklist.filter((c) => c.done).length}/{draft.checklist.length}
+                  <span aria-live="polite">
+                    {checklistCompletion
+                      ? `${checklistCompletion.completed}/${draft.checklist.length} complete · ${checklistCompletion.percent}%`
+                      : '0/0'}
                   </span>
                 </div>
                 <div className="checklist">
@@ -1178,15 +1192,9 @@ function TaskDrawerBody({
                     value={checkText}
                     onChange={(e) => setCheckText(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                         e.preventDefault();
-                        if (checkText.trim()) {
-                          set('checklist', [
-                            ...draft.checklist,
-                            { id: crypto.randomUUID(), text: checkText.trim(), done: false },
-                          ]);
-                          setCheckText('');
-                        }
+                        addChecklistItem();
                       }
                     }}
                   />
@@ -1195,14 +1203,8 @@ function TaskDrawerBody({
                     size="workspace"
                     type="button"
                     className="button button-secondary"
-                    disabled={!checkText.trim()}
-                    onClick={() => {
-                      set('checklist', [
-                        ...draft.checklist,
-                        { id: crypto.randomUUID(), text: checkText.trim(), done: false },
-                      ]);
-                      setCheckText('');
-                    }}
+                    disabled={!canAddChecklistItem}
+                    onClick={addChecklistItem}
                   >
                     <Plus size={15} />
                     Add

@@ -1,5 +1,9 @@
 # Test report
 
+## Task checklist progress · 21 Dec 2026
+
+On Windows with Expo SDK 58, all 43 focused mobile component tests passed. The task details test checked two of four items, verified an immediate 50% preview, and confirmed that Save changes submitted the updated checklist. The manual progress test passed for a task with an empty checklist. Mobile type checking passed, and Expo lint reported 120 warnings and zero errors. No local Android or iOS device, simulator, or emulator was available for the native workflow.
+
 ## Host-controlled call and meeting recording · 19 Dec 2026
 
 The desktop Chrome and 390-pixel guest-browser workflow used the production frontend build, isolated PostgreSQL and a simulated recorder. The pulsing indicator appeared in the guest lobby, the guest received a join grant without consent, and Calendar displayed the ready recording with an authorized byte-range response. The 57 recording-related backend tests, 40 web tests and 108 native component tests passed. Both type checks and the frontend build passed. Expo lint reported 120 warnings and zero errors. No local physical mobile device or emulator was available. Live audio/video capture and media decoding were outside the simulated recorder verification.
