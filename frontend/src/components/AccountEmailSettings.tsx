@@ -78,6 +78,10 @@ export default function AccountEmailSettings() {
 
   async function verify(event: FormEvent) {
     event.preventDefault();
+    if (!/^[0-9]{6}$/.test(code)) {
+      setError('Enter the six-digit verification code.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -129,8 +133,8 @@ export default function AccountEmailSettings() {
         title={pendingEmail ? 'Verify new email' : 'Change email address'}
         description={
           pendingEmail
-            ? `Enter the verification code sent to ${pendingEmail}. It expires in 15 minutes.`
-            : 'Confirm your current password to receive a verification code at your new email address.'
+            ? `Enter the six-digit verification code sent to ${pendingEmail}. It expires in 15 minutes.`
+            : 'Confirm your current password to receive a six-digit verification code at your new email address.'
         }
       >
         <FieldGroup as="form" className="entity-form" onSubmit={pendingEmail ? verify : sendCode}>
@@ -141,12 +145,23 @@ export default function AccountEmailSettings() {
                 <span className="field-label">Verification code</span>
                 <Input
                   autoComplete="one-time-code"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
                   autoCapitalize="none"
                   spellCheck={false}
                   required
-                  maxLength={32}
+                  maxLength={6}
                   value={code}
-                  onChange={(event) => setCode(event.target.value)}
+                  onChange={(event) =>
+                    setCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))
+                  }
+                  onPaste={(event) => {
+                    const pasted = event.clipboardData.getData('text').trim();
+                    if (/^[0-9]{6}$/.test(pasted)) {
+                      event.preventDefault();
+                      setCode(pasted);
+                    }
+                  }}
                   disabled={busy}
                 />
               </Label>

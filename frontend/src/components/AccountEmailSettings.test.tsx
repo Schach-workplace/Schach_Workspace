@@ -70,8 +70,12 @@ it('requests a code, verifies it, and refreshes the current user and workspace',
   });
   expect(verify.queryByLabelText('Current password')).toBeNull();
   expect(mocks.refreshSession).not.toHaveBeenCalled();
-  const code = '0123456789abcdef0123456789abcdef';
-  fireEvent.change(verify.getByLabelText('Verification code'), { target: { value: code } });
+  const code = '012345';
+  const codeInput = verify.getByLabelText<HTMLInputElement>('Verification code');
+  expect(codeInput.inputMode).toBe('numeric');
+  expect(codeInput.maxLength).toBe(6);
+  fireEvent.paste(codeInput, { clipboardData: { getData: () => ` ${code}\n` } });
+  expect(codeInput.value).toBe(code);
   fireEvent.click(verify.getByRole('button', { name: 'Verify and update email' }));
   await waitFor(() => expect(mocks.refreshSession).toHaveBeenCalledTimes(1));
   expect(mocks.refresh).toHaveBeenCalledTimes(1);
@@ -97,7 +101,7 @@ it('resumes pending verification and handles the feature being turned off', asyn
   render(<AccountEmailSettings />);
   fireEvent.click(await screen.findByRole('button', { name: 'Verify new email' }));
   fireEvent.change(await screen.findByLabelText('Verification code'), {
-    target: { value: '0123456789abcdef0123456789abcdef' },
+    target: { value: '012345' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Verify and update email' }));
   await waitFor(() =>

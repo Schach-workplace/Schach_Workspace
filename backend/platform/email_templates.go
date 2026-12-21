@@ -28,14 +28,15 @@ const (
 )
 
 type emailPresentation struct {
-	Category    string
-	Title       string
-	Preheader   string
-	Before      [][]string
-	After       [][]string
-	ActionURL   string
-	ActionLabel string
-	ActionHint  string
+	Category         string
+	Title            string
+	Preheader        string
+	Before           [][]string
+	After            [][]string
+	VerificationCode string
+	ActionURL        string
+	ActionLabel      string
+	ActionHint       string
 }
 
 func emailParagraphs(body string) [][]string {
@@ -77,6 +78,16 @@ func presentEmail(msg EmailMessage, publicBaseURL string) emailPresentation {
 	}
 	var prompt, route string
 	switch {
+	case msg.Subject == emailChangeSubject:
+		view.Category = "Account security"
+		view.Preheader = "Use your six-digit verification code within 15 minutes."
+		parts := strings.Split(body, "\n\n")
+		if len(parts) == 3 && parts[0] == emailChangePrompt && validEmailChangeCode(parts[1]) {
+			view.Before = emailParagraphs(parts[0])
+			view.VerificationCode = parts[1]
+			view.After = emailParagraphs(parts[2])
+		}
+		return view
 	case msg.Subject == resetEmailSubject:
 		view.Category = "Account security"
 		view.Title = "Reset your password"

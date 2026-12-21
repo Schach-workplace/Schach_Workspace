@@ -316,6 +316,28 @@ func TestOutboundEmailTemplatesThroughSMTP(t *testing.T) {
 	}
 	verify(adminReset, "Reset password", adminToken[1], "Hello Asha Rao", "company administrator at Schach Engineering", "EMP-0248", "authenticator")
 	preview("administrator-reset", adminReset, adminToken[1])
+	// Deliver the actual six-digit email-change code through SMTP and redeem
+	// the same digits, including any leading zero, through the normal endpoint.
+	s.opts.SelfServiceEmailChangeEnabled = true
+	staffSession := login(t, s, "EMP-0248")
+	const updatedAddress = "asha.updated@example.invalid"
+	if st, _, _ := req(t, s, "POST", selfEmailRequestPath, map[string]any{"email": updatedAddress, "currentPassword": strongPassword}, staffSession); st != 202 {
+		t.Fatal("email verification request failed", st)
+	}
+	otp := flush()
+	code := verificationCodeLine.FindStringSubmatch(strings.ReplaceAll(otp.text, "\r\n", "\n"))
+	if len(code) != 2 || otp.header.Get("To") != updatedAddress || !strings.Contains(otp.html, ">"+code[1]+"</td>") || !strings.Contains(otp.html, "15 minutes") {
+		t.Fatal("SMTP email must contain the same six-digit code in plain text and HTML, addressed to the new email")
+	}
+	if dir := os.Getenv("SCHACH_EMAIL_PREVIEW_DIR"); dir != "" {
+		html := strings.ReplaceAll(otp.html, code[1], "012345")
+		if err := os.WriteFile(filepath.Join(dir, "email-verification.html"), []byte(html), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st, body, _ := req(t, s, "POST", selfEmailConfirmPath, map[string]any{"code": code[1]}, staffSession); st != 200 || body["email"] != updatedAddress {
+		t.Fatal("SMTP-delivered OTP could not update the email", st, body)
+	}
 	// Check the generic message path and actual SMTP dot handling as well.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

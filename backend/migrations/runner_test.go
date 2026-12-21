@@ -124,6 +124,38 @@ func TestApplyFSThroughBaselineThenHead(t *testing.T) {
 	}
 }
 
+func TestEmailVerificationOTPMigrationExpiresLegacyChallenges(t *testing.T) {
+	db := ownedSchema(t)
+	if e := ApplyFS(t.Context(), db, Scripts(), 0, 112); e != nil {
+		t.Fatal(e)
+	}
+	if e := db.Exec(`INSERT INTO users (id,name,email,password_hash) VALUES ('otp-user','OTP fixture','old@example.invalid','fixture')`).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := db.Exec(`INSERT INTO account_email_changes (user_id,email,previous_email,session_hash,session_epoch,code_hash,expires_at)
+		VALUES ('otp-user','new@example.invalid','old@example.invalid',repeat('a',64),1,repeat('b',64),NOW()+INTERVAL '15 minutes')`).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := db.Exec(`INSERT INTO email_outbox (id,to_address,subject,body,sealed,next_attempt_at,expires_at,created_at) VALUES
+		('legacy-code','new@example.invalid','Verify your new Schach Workspace email',decode('00','hex'),false,NOW(),NOW()+INTERVAL '15 minutes',NOW()),
+		('other-mail','new@example.invalid','Reset your Schach Workspace password',decode('00','hex'),false,NOW(),NOW()+INTERVAL '15 minutes',NOW())`).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := Apply(t.Context(), db, 0); e != nil {
+		t.Fatal(e)
+	}
+	var valid bool
+	if e := db.Raw(`SELECT (expires_at<=NOW() AND failed_attempts=0) FROM account_email_changes WHERE user_id='otp-user'`).Scan(&valid).Error; e != nil || !valid {
+		t.Fatal("legacy verification challenge remains usable", e)
+	}
+	if e := db.Raw(`SELECT (expires_at<=NOW()) FROM email_outbox WHERE id='legacy-code'`).Scan(&valid).Error; e != nil || !valid {
+		t.Fatal("legacy verification email is still queued for delivery", e)
+	}
+	if e := db.Raw(`SELECT (expires_at>NOW()) FROM email_outbox WHERE id='other-mail'`).Scan(&valid).Error; e != nil || !valid {
+		t.Fatal("OTP upgrade expired unrelated mail", e)
+	}
+}
+
 func TestApplyFSRefusesFailingAndRewrittenMigrations(t *testing.T) {
 	db := ownedSchema(t)
 	head := embeddedHead(t)

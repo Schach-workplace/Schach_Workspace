@@ -28,7 +28,7 @@ func expectEmailChangeResponse(t *testing.T, s *Server, method, path string, bod
 	return result
 }
 
-var verificationCodeLine = regexp.MustCompile(`(?m)^([a-f0-9]{32})$`)
+var verificationCodeLine = regexp.MustCompile(`(?m)^([0-9]{6})$`)
 
 func deliveredEmailChangeCode(t *testing.T, s *Server, mailer *captureMailer, address string) string {
 	t.Helper()
@@ -86,7 +86,7 @@ func TestSelfServiceEmailChangePreservesAccountAndEmployeeLogin(t *testing.T) {
 	if err := s.db.First(&change, "user_id=?", uid).Error; err != nil {
 		t.Fatal(err)
 	}
-	if change.CodeHash != hashToken(code) || change.CodeHash == code || change.SessionHash != hashToken(current.Value) {
+	if change.CodeHash != emailChangeCodeHash(current.Value, code) || change.CodeHash == hashToken(code) || change.CodeHash == code || change.SessionHash != hashToken(current.Value) {
 		t.Fatal("verification must be stored as a hash and tied to the requesting session")
 	}
 	status = expectEmailChangeResponse(t, s, "GET", selfEmailStatusPath, nil, current, 200, "")
@@ -108,7 +108,7 @@ func TestSelfServiceEmailChangePreservesAccountAndEmployeeLogin(t *testing.T) {
 	expectEmailChangeResponse(t, s, "POST", selfEmailConfirmPath, map[string]any{"code": wrongCode}, current, 400, "email_code_invalid")
 	expectEmailChangeResponse(t, s, "POST", selfEmailConfirmPath, map[string]any{"code": code}, otherSession, 400, "email_code_invalid")
 	expectEmailChangeResponse(t, s, "POST", selfEmailConfirmPath, map[string]any{"code": code}, founder, 400, "email_code_invalid")
-	result = expectEmailChangeResponse(t, s, "POST", selfEmailConfirmPath, map[string]any{"code": strings.ToUpper(code), "expectedUserId": uid}, current, 200, "")
+	result = expectEmailChangeResponse(t, s, "POST", selfEmailConfirmPath, map[string]any{"code": " " + code + "\n", "expectedUserId": uid}, current, 200, "")
 	if result["email"] != newAddress {
 		t.Fatal(result)
 	}
@@ -163,11 +163,11 @@ func TestSelfServiceEmailChangeFlagAndVerificationGuards(t *testing.T) {
 		t.Fatal("self-service email changes must default to disabled", status)
 	}
 	expectEmailChangeResponse(t, s, "POST", selfEmailRequestPath, input, current, 403, "email_change_disabled")
-	expectEmailChangeResponse(t, s, "POST", selfEmailConfirmPath, map[string]any{"code": strings.Repeat("a", 32)}, current, 403, "email_change_disabled")
+	expectEmailChangeResponse(t, s, "POST", selfEmailConfirmPath, map[string]any{"code": "012345"}, current, 403, "email_change_disabled")
 	s.opts.SelfServiceEmailChangeEnabled = true
 	expectEmailChangeResponse(t, s, "GET", selfEmailStatusPath, nil, nil, 401, "")
 	expectEmailChangeResponse(t, s, "POST", selfEmailRequestPath, input, nil, 401, "")
-	expectEmailChangeResponse(t, s, "POST", selfEmailConfirmPath, map[string]any{"code": strings.Repeat("a", 32)}, nil, 401, "")
+	expectEmailChangeResponse(t, s, "POST", selfEmailConfirmPath, map[string]any{"code": "012345"}, nil, 401, "")
 	for _, test := range []struct {
 		email, password, expectedUserID string
 		status                          int
@@ -227,4 +227,56 @@ func TestSelfServiceEmailChangeFlagAndVerificationGuards(t *testing.T) {
 	if session["user"].(map[string]any)["email"] != oldAddress {
 		t.Fatal("invalid or incomplete verification modified the account")
 	}
+}
+
+func TestSelfServiceEmailChangeOTPLimitsPersistAcrossRestart(t *testing.T) {
+	s, mailer := resetServer(t, false)
+	s.opts.SelfServiceEmailChangeEnabled = true
+	cookie := login(t, s, "founder@example.com")
+	uid := me(t, s, cookie)
+	address := "otp@example.invalid"
+	input := map[string]any{"email": address, "currentPassword": strongPassword}
+	expectEmailChangeResponse(t, s, "POST", selfEmailRequestPath, input, cookie, 202, "")
+	code := deliveredEmailChangeCode(t, s, mailer, address)
+	wrong := "000000"
+	if code == wrong {
+		wrong = "000001"
+	}
+	for _, malformed := range []string{"12345", "1234567", "12a456", strings.Repeat("a", 32)} {
+		expectEmailChangeResponse(t, s, "POST", selfEmailConfirmPath, map[string]any{"code": malformed}, cookie, 400, "email_code_invalid")
+	}
+	for i := 0; i < 2; i++ {
+		expectEmailChangeResponse(t, s, "POST", selfEmailConfirmPath, map[string]any{"code": wrong}, cookie, 400, "email_code_invalid")
+	}
+	var pending AccountEmailChange
+	if err := s.db.First(&pending, "user_id=?", uid).Error; err != nil || pending.FailedAttempts != 2 {
+		t.Fatalf("failed attempts were not persisted: %v %d", err, pending.FailedAttempts)
+	}
+	restarted, err := New(s.db, s.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 2; i < emailChangeMaxAttempts; i++ {
+		status, code := 400, "email_code_invalid"
+		if i == emailChangeMaxAttempts-1 {
+			status, code = 429, "email_code_attempts_exceeded"
+		}
+		expectEmailChangeResponse(t, restarted, "POST", selfEmailConfirmPath, map[string]any{"code": wrong}, cookie, status, code)
+	}
+	expectEmailChangeResponse(t, restarted, "POST", selfEmailConfirmPath, map[string]any{"code": code}, cookie, 429, "email_code_attempts_exceeded")
+	status := expectEmailChangeResponse(t, restarted, "GET", selfEmailStatusPath, nil, cookie, 200, "")
+	if status["pendingEmail"] != nil {
+		t.Fatal("exhausted code remains active", status)
+	}
+	expectEmailChangeResponse(t, restarted, "POST", selfEmailRequestPath, input, cookie, 202, "")
+	newCode := deliveredEmailChangeCode(t, restarted, mailer, address)
+	if newCode == code {
+		t.Fatal("replacement code is identical to the previous code")
+	}
+	if err := s.db.First(&pending, "user_id=?", uid).Error; err != nil || pending.FailedAttempts != 0 {
+		t.Fatalf("replacement did not reset the attempt budget: %v %d", err, pending.FailedAttempts)
+	}
+	expectEmailChangeResponse(t, restarted, "POST", selfEmailConfirmPath, map[string]any{"code": code}, cookie, 400, "email_code_invalid")
+	expectEmailChangeResponse(t, restarted, "POST", selfEmailConfirmPath, map[string]any{"code": newCode}, cookie, 200, "")
+	expectEmailChangeResponse(t, restarted, "POST", selfEmailConfirmPath, map[string]any{"code": newCode}, cookie, 400, "email_code_invalid")
 }
