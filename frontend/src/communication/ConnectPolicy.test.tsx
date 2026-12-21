@@ -352,12 +352,20 @@ it('reloads a room policy that changed meanwhile', async () => {
     return { status: 409, body: { error: { code: 'version_conflict', message: 'changed' } } };
   };
   render(<RoomRetentionPanel companyId="c1" conversationId="r1" />);
-  fireEvent.change(await screen.findByLabelText('Messages (days)'), { target: { value: '60' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Review and save' }));
+  const messages = await screen.findByLabelText<HTMLInputElement>('Messages (days)');
+  fireEvent.change(messages, { target: { value: '60' } });
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Review and save' });
+  expect(messages.value).toBe('60');
+  expect(save.disabled).toBe(false);
+  fireEvent.click(save);
   expect(await screen.findByText(/Someone else changed this policy/)).toBeTruthy();
   await waitFor(() =>
     expect((screen.getByLabelText('Messages (days)') as HTMLInputElement).value).toBe('14'),
   );
+  expect(called('PATCH /conversations/r1/retention')[0]?.body).toMatchObject({
+    messageRetentionDays: 60,
+    expectedVersion: roomRetention().version,
+  });
   expect(asked).toHaveLength(0);
 });
 

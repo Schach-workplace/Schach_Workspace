@@ -1,7 +1,7 @@
 // Connect 2.0 T051.02: the retention fields of the company policy and of one
 // room. Saving always shows the server's count of what would be deleted and
 // asks for confirmation before anything shorter is applied.
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -97,8 +97,9 @@ export function RetentionEditor<T>({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
-  // A new version (saved here, or reloaded after a conflict) is the new start.
-  useEffect(() => {
+  // Synchronize a new policy version before the form becomes interactive.
+  // A delayed passive effect can overwrite the user's first edit.
+  useLayoutEffect(() => {
     setTexts(textsOf(values));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, path]);
