@@ -41,6 +41,12 @@ Leadership (founder, CEO, admin) can invite by email from People → Invite by e
 
 Acceptance takes the People lock order (Company, sessions, memberships, users) and re-checks that the inviter is still an active leader able to grant the role; otherwise it returns 409 `invitation_authority_changed`. Links expire after 14 days and store only the token's SHA-256. Acceptance, declines, withdrawals and sends are recorded in company activity.
 
+## Account email corrections
+
+In **Settings → My account**, employees can change their own email when `SELF_SERVICE_EMAIL_CHANGE_ENABLED=true` is set in the app environment. The flag defaults to `false`. Recreate the app container after changing `.env`, using the running deployment's Compose files. Configured SMTP delivers the verification code to the new address. The employee confirms their current password and the code to complete the change.
+
+Founders can correct another employee's email in **People → Edit person** with their own current password, independently of that flag. Shared accounts belonging to another company, suspended accounts, platform administrators and addresses reserved by another account or pending invitation require a different resolution. Corrections preserve the employee ID and existing membership, invalidate old password-reset links, and sign out the affected account's other sessions (all employee sessions for a founder correction).
+
 ## Bulk CSV import
 
 Set `PEOPLE_BULK_IMPORT_ENABLED=true` in the backend environment to show **People → Bulk import** for company leadership. The flag defaults to `false`. Docker Compose passes it from the project `.env` file into the app container. Recreate the app container after changing it, using the same Compose files as the running deployment. A standalone or Encore process needs a restart with the updated environment. No database migration is required.

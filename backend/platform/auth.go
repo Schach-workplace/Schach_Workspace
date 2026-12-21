@@ -203,7 +203,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		if e := lockCommunicationRow(tx, "UPDATE").First(&current, "id=?", u.ID).Error; e != nil {
 			return e
 		}
-		if current.Suspended || current.PasswordHash != u.PasswordHash {
+		if current.Suspended || current.PasswordHash != u.PasswordHash || (alias.ID == "" && current.Email != u.Email) {
 			return invalidLoginCredentials()
 		}
 		var count int64

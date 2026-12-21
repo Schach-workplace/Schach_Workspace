@@ -41,7 +41,7 @@ function GenericEntityForm({
   pendingHeadInvitations?: Invitation[];
   onClose: () => void;
 }) {
-  const { data: workspace, mutate, saving } = useWorkspace();
+  const { data: workspace, mode, mutate, saving } = useWorkspace();
   const confirm = useConfirmation();
   const projectTeamHelp = useId();
   const data = workspace!;
@@ -83,8 +83,18 @@ function GenericEntityForm({
     ...initial,
   });
   const [error, setError] = useState('');
+  const [actorPassword, setActorPassword] = useState('');
   const get = (key: string) => String(values[key] ?? '');
   const set = (key: string, value: unknown) => setValues((v) => ({ ...v, [key]: value }));
+  const editableEmail =
+    kind === 'person' &&
+    !!item &&
+    mode === 'api' &&
+    data.me.role === 'founder' &&
+    item.id !== data.me.id;
+  const originalEmail = kind === 'person' && item ? (item as Person).email : '';
+  const nextEmail = get('email').trim().toLowerCase();
+  const emailChanged = editableEmail && nextEmail !== originalEmail.trim().toLowerCase();
   const names: Record<EntityKind, string> = {
     project: 'project',
     goal: 'goal',
@@ -101,6 +111,10 @@ function GenericEntityForm({
   };
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (emailChanged && !actorPassword) {
+      setError('Enter your current password to change this employee’s email.');
+      return;
+    }
     if (kind === 'person' && !item) {
       const problem = newPasswordProblem(get('password'));
       if (problem) {
@@ -176,6 +190,11 @@ function GenericEntityForm({
     const body = Object.fromEntries(fields[kind].map((k) => [k, values[k]]));
     if (kind === 'project' && item) body.version = values.version;
     if (kind === 'person' && item) body.expectedVersion = values.membershipVersion;
+    if (emailChanged) {
+      body.email = nextEmail;
+      body.expectedEmail = originalEmail;
+      body.actorPassword = actorPassword;
+    }
     if (kind === 'department' && item) body.expectedVersion = values.version;
     if (kind === 'department' && pendingHeadInvitations !== undefined) {
       body.plannedHeadEmployeeId = values.plannedHeadEmployeeId;
@@ -190,6 +209,8 @@ function GenericEntityForm({
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to save changes.');
+    } finally {
+      setActorPassword('');
     }
   }
   const department = (
@@ -460,11 +481,25 @@ function GenericEntityForm({
               <Input
                 required
                 type="email"
-                disabled={!!item}
+                maxLength={254}
+                disabled={!!item && !editableEmail}
                 value={get('email')}
-                onChange={(e) => set('email', e.target.value)}
+                onChange={(e) => {
+                  set('email', e.target.value);
+                  setActorPassword('');
+                }}
               />
             </Field>
+            {emailChanged && (
+              <PasswordField
+                label="Your current password"
+                hint="Changing this employee’s email will sign them out of their existing sessions."
+                required
+                autoComplete="current-password"
+                value={actorPassword}
+                onChange={(e) => setActorPassword(e.target.value)}
+              />
+            )}
             <Field label="Employee ID" hint="Optional. This ID can also be used to sign in.">
               <Input
                 value={get('employeeId')}

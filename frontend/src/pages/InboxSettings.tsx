@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { useEffect, useState, type FormEvent } from 'react';
 import { fiscalMonthLabel } from '../../../shared/companySettings';
 import AttentionPreferences from '../components/AttentionPreferences';
+import AccountEmailSettings from '../components/AccountEmailSettings';
 import AttentionInbox from '../components/AttentionInbox';
 import ChatMentions from '../components/ChatMentions';
 import AuthenticatorSettings from '../components/AuthenticatorSettings';
@@ -484,12 +485,13 @@ export function SettingsPage() {
                 <h2>Your profile</h2>
                 <p>Your identity is shared; your role belongs to this company.</p>
               </div>
+              {store.mode === 'api' && <AccountEmailSettings key={store.session?.user.id} />}
             </div>
             <div className="account-profile">
               <Avatar person={data.me} size="lg" />
               <div>
                 <h2>{data.me.name}</h2>
-                <p>{data.me.email}</p>
+                <p>{store.session?.user.email ?? data.me.email}</p>
                 <Badge className="pill pill-slate">{roleNames[data.me.role]}</Badge>
               </div>
             </div>

@@ -456,7 +456,7 @@ func (s *Server) patchPerson(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	f, e := readFields(w, r, "role", "departmentId", "managerId", "title", "capacityHours", "active", "employeeId", "expectedVersion")
+	f, e := readFields(w, r, "role", "departmentId", "managerId", "title", "capacityHours", "active", "employeeId", "expectedVersion", "email", "expectedEmail", "actorPassword")
 	if e != nil {
 		return e
 	}
@@ -467,6 +467,10 @@ func (s *Server) patchPerson(w http.ResponseWriter, r *http.Request) error {
 		}
 		delete(f, "expectedVersion")
 	}
+	emailPatch, e := readPersonEmailPatch(f)
+	if e != nil {
+		return e
+	}
 	uid := r.PathValue("id")
 	var consequences MembershipConsequences
 	e = s.withPeopleAccessTransaction(r, a, []string{uid}, func(tx *gorm.DB) error {
@@ -476,6 +480,10 @@ func (s *Server) patchPerson(w http.ResponseWriter, r *http.Request) error {
 		}
 		before := cloneMembers(a.Members)
 		next, e := prepareMemberPatch(tx, a, old, MemberPatch{ExpectedVersion: expected, Fields: f}, before)
+		if e != nil {
+			return e
+		}
+		emailChanged, e := s.changePersonEmail(tx, a, uid, emailPatch)
 		if e != nil {
 			return e
 		}
@@ -490,7 +498,18 @@ func (s *Server) patchPerson(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		consequences, e = finalizeMembershipConsequences(tx, a, before, a.Members, reason, "membership_updated")
-		return e
+		if e != nil {
+			return e
+		}
+		// A changed membership scope already revokes this person's sessions.
+		// An email-only correction must also revoke them, exactly once.
+		if emailChanged && !memberScopeChanged(old, next) {
+			if e := revokePrincipalSessionsLocked(tx, uid, a.Users[uid].SessionEpoch, SessionRevocationScope{Sessions: a.LockedSessions}); e != nil {
+				return e
+			}
+			consequences.SessionEffect = peopleSessionEffect()
+		}
+		return nil
 	})
 	if e != nil {
 		return e

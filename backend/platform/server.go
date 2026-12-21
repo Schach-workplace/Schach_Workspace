@@ -23,7 +23,8 @@ import (
 )
 
 type Options struct {
-	PeopleBulkImportEnabled bool
+	PeopleBulkImportEnabled       bool
+	SelfServiceEmailChangeEnabled bool
 	// ExternalChannelsApproved is the operator's consent to external shared
 	// channels (T052, CONNECT_EXTERNAL_CHANNELS_APPROVED). Without it no
 	// company can switch the pilot on. See runbooks/EXTERNAL_CHANNELS.md.
@@ -289,7 +290,7 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&KnowledgeArticle{}, &KnowledgeReview{}, &DevelopmentPlan{}, &DevelopmentReview{}, &IntelligenceJob{}, &IntelligenceSource{}, &IntelligencePublication{}, &CompanyDeparture{}, &DepartureTransfer{}, &AccessReview{}, &AccessReviewDecision{}, &OnboardingPreset{}, &PeoplePreview{}, &OnboardingApplication{}, &GoalReminderPreference{}, &GoalMeasurement{}, &GoalRevision{}, &GoalAudit{}, &FinanceReconciliationAttentionWork{}, &FinanceAssistanceHistory{}, &FinanceReconciliationAllocation{}, &FinanceReconciliationDecision{}, &FinanceStatementPreview{}, &FinanceStatementImport{}, &FinanceStatementRow{}, &FinanceStatementAudit{}, &FinanceDuplicateCandidate{}, &FinanceDuplicateDecision{}, &FinanceExtractionAcceptance{}, &ReceiptExtractionResult{}, &FinanceAssistanceIntake{}, &ReceiptEvidenceFingerprint{}, &FinanceAssistanceJob{}, &ReportScheduleFailure{}, &SavedReportDefinition{}, &SavedReportRevision{}, &ReportSchedule{}, &ReportExportJob{}, &ReportArtifact{}, &ReportDeliveryIntent{}, &HistoricalReportSnapshot{}, &HistoricalReportRow{}, &ReportSnapshotSource{}, &TaskFact{}, &TaskHistoryCoverage{}, &TaskHistoryGap{}, &TaskAcceptanceFact{}, &TaskTimeFact{}, &TaskScheduleProposal{}, &ProjectMilestone{}, &MilestoneAcceptance{}, &MilestoneEvent{}, &TaskTemplate{}, &TaskTemplateApplication{}, &BusinessMutationRetry{}, &Company{}, &User{}, &Membership{}, &Department{}, &Project{}, &Task{}, &Comment{}, &TimeEntry{}, &Attachment{}, &Goal{}, &Activity{}, &Notification{}, &SessionRecord{}, &AutomationRecord{}, &ExpenseCategory{}, &Budget{}, &Expense{}, &ExpenseReceipt{}, &FinanceEvent{}, &Conversation{}, &ConversationMember{}, &ConversationInterval{}, &Message{}, &MessageRevision{}, &CommunicationEvent{}, &CommunicationAudience{}, &CommunicationOutbox{}, &CommunicationInbox{}, &CommunicationAction{}, &CommunicationRetry{}, &CommunicationWorkSource{}, &CommunicationBookmark{}, &CommunicationReaction{}, &CommunicationMedia{}, &CommunicationDevice{}, &CommunicationPreference{}, &CommunicationCall{}, &CommunicationCallGrant{}, &CommunicationRecord{}, &CommunicationRecipient{}, &CommunicationRequest{}, &CommunicationRecordRevision{}, &CommunicationExportAudit{}, &CommunicationCallJob{}, &CommunicationExpenseLink{}, &CommunicationExpenseRetry{}, &CommunicationBlock{}, &CommunicationPin{}, &CommunicationBundle{}, &CommunicationBundleAction{}, &UserMFA{}, &MFARecovery{}, &CommunicationPush{}, &AttentionItem{}, &AttentionRetry{}, &AttentionPreference{}, &AttentionReminder{}, &AttentionDelivery{}, &AttentionPush{}, &EmailOutbox{}, &PasswordResetToken{}, &CompanyInvitation{}, &WorkRequest{}); err != nil {
 		return err
 	}
-	if err := db.AutoMigrate(&CompanyLogo{}, &CommunicationCallDecline{}, &CommunicationProviderEvent{}, &CommunicationJobFailure{}, &DeviceRoomReceipt{}, &CommunicationReceiptSetting{}, &CommunicationReadSync{}); err != nil {
+	if err := db.AutoMigrate(&CompanyLogo{}, &CommunicationCallDecline{}, &CommunicationProviderEvent{}, &CommunicationJobFailure{}, &DeviceRoomReceipt{}, &CommunicationReceiptSetting{}, &CommunicationReadSync{}, &AccountEmailChange{}); err != nil {
 		return err
 	}
 	if err := db.AutoMigrate(&ConnectSpace{}, &ConnectSpaceMember{}, &ConnectCategory{}, &ConnectRoomPreference{}, &ConnectNavSection{}); err != nil {
@@ -659,6 +660,9 @@ func (s *Server) routes() {
 	s.route("GET /api/auth/session", s.session)
 	s.route("POST /api/auth/logout", s.logout)
 	s.route("POST /api/auth/password", s.changePassword)
+	s.route("GET /api/auth/email", s.emailChangeStatus)
+	s.route("POST /api/auth/email/request", s.requestEmailChange)
+	s.route("POST /api/auth/email/confirm", s.confirmEmailChange)
 	s.passwordResetRoutes()
 	s.invitationRoutes()
 	s.workRequestRoutes()
