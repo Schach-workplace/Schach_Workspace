@@ -107,6 +107,9 @@ func TestStaffWorkbookInvitesNewEmployeeWithDepartmentAndID(t *testing.T) {
 	for _, identifier := range []string{email, id} {
 		c := login(t, f.s, identifier)
 		_, session, _ := req(t, f.s, "GET", "/api/auth/session", nil, c)
+		if session["passwordChangeRequired"] == true {
+			t.Fatal("an employee who chose their own password must not see temporary-password setup")
+		}
 		user := session["user"].(map[string]any)
 		if user["id"] != member.UserID || user["name"] != "New Staff" {
 			t.Fatal(user)

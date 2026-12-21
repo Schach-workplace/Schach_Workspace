@@ -77,6 +77,9 @@ func TestPasswordResetByEmailChangesPasswordOnceAndSignsOut(t *testing.T) {
 		t.Run(map[bool]string{false: "plain", true: "sealed"}[sealed], func(t *testing.T) {
 			s, mailer := resetServer(t, sealed)
 			old := login(t, s, "founder@example.com")
+			if e := s.db.Model(&User{}).Where("email=?", "founder@example.com").Update("password_change_required", true).Error; e != nil {
+				t.Fatal(e)
+			}
 			known := requestReset(t, s, "Founder@Example.com ")
 			token := deliveredToken(t, s, mailer)
 			if mailer.sent[0].To != "founder@example.com" {
@@ -107,6 +110,10 @@ func TestPasswordResetByEmailChangesPasswordOnceAndSignsOut(t *testing.T) {
 			}
 			if st, _ := loginFrom(t, s, "192.0.2.1:1", "", "founder@example.com", "Reset123"); st != 200 {
 				t.Fatalf("new password must work: %d", st)
+			}
+			var recovered User
+			if e := s.db.First(&recovered, "email=?", "founder@example.com").Error; e != nil || recovered.PasswordChangeRequired {
+				t.Fatal("email password reset must complete initial password setup", e)
 			}
 			st, b, _ = req(t, s, "POST", "/api/auth/password-reset/confirm", map[string]any{"token": token, "password": "Third-strong-pass!2026"}, nil)
 			if st != 400 || b["error"].(map[string]any)["code"] != "reset_link_invalid" {

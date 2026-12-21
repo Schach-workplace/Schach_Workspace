@@ -110,6 +110,18 @@ function Store({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(() =>
     MODE === 'demo' ? initialDemoSession() : null,
   );
+  useEffect(() => {
+    const requirePasswordChange = () => {
+      resetConnectScope('denied');
+      setSession((previous) =>
+        previous && !previous.passwordChangeRequired
+          ? { ...previous, passwordChangeRequired: true }
+          : previous,
+      );
+    };
+    window.addEventListener('schach-password-change-required', requirePasswordChange);
+    return () => window.removeEventListener('schach-password-change-required', requirePasswordChange);
+  }, []);
   const [companyId, setCompanyId] = useState(() => readPreference());
   const [authLoading, setAuthLoading] = useState(MODE === 'api');
   const [sessionCheckError, setSessionCheckError] = useState('');
@@ -183,7 +195,8 @@ function Store({ children }: { children: ReactNode }) {
   }, [nextConnectOwner]);
   const key = ['workspace', MODE, session?.user.id ?? '', companyId];
   const bootstrapKey = [...key, 'bootstrap'];
-  const scopeEnabled = !!session && !!companyId && !deniedCompanies.includes(companyId);
+  const scopeEnabled =
+    !!session && !session.passwordChangeRequired && !!companyId && !deniedCompanies.includes(companyId);
   const workspace = useQuery({
     queryKey: bootstrapKey,
     enabled: scopeEnabled,
@@ -278,6 +291,7 @@ function Store({ children }: { children: ReactNode }) {
   const readError = tasks.error ?? finance.error;
   useEffect(() => {
     if (readError) {
+      if (readError instanceof ApiError && readError.code === 'password_change_required') return;
       setError(readError.message);
       if (readError instanceof ApiError && [401, 403].includes(readError.status)) {
         setDeniedCompanies((old) => (old.includes(companyId) ? old : [...old, companyId]));
@@ -328,9 +342,12 @@ function Store({ children }: { children: ReactNode }) {
   );
   const accessDenied =
     deniedCompanies.includes(companyId) ||
-    (workspace.error instanceof ApiError && [401, 403].includes(workspace.error.status));
+    (workspace.error instanceof ApiError &&
+      workspace.error.code !== 'password_change_required' &&
+      [401, 403].includes(workspace.error.status));
   useEffect(() => {
     if (!workspace.error) return;
+    if (workspace.error instanceof ApiError && workspace.error.code === 'password_change_required') return;
     setError(workspace.error.message);
     if (!(workspace.error instanceof ApiError)) return;
     if (workspace.error.status === 401) {

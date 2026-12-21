@@ -18,13 +18,14 @@ type Company struct {
 	NextExpenseNumber    int64  `json:"-" gorm:"default:0"`
 }
 type User struct {
-	SessionEpoch    int64  `json:"-" gorm:"not null;default:1;check:session_epoch > 0"`
-	Suspended       bool   `json:"-"`
-	ID              string `json:"id" gorm:"primaryKey;size:80"`
-	Name            string `json:"name"`
-	Email           string `json:"email" gorm:"uniqueIndex"`
-	IsPlatformAdmin bool   `json:"isPlatformAdmin"`
-	PasswordHash    string `json:"-"`
+	SessionEpoch           int64  `json:"-" gorm:"not null;default:1;check:session_epoch > 0"`
+	Suspended              bool   `json:"-"`
+	PasswordChangeRequired bool   `json:"-" gorm:"not null;default:false"`
+	ID                     string `json:"id" gorm:"primaryKey;size:80"`
+	Name                   string `json:"name"`
+	Email                  string `json:"email" gorm:"uniqueIndex"`
+	IsPlatformAdmin        bool   `json:"isPlatformAdmin"`
+	PasswordHash           string `json:"-"`
 }
 type Membership struct {
 	Version       int64   `json:"membershipVersion" gorm:"not null;default:1;check:version > 0"`
@@ -218,8 +219,9 @@ type AutomationRecord struct {
 	CreatedAt string
 }
 type Session struct {
-	User      User      `json:"user"`
-	Companies []Company `json:"companies"`
+	User                   User      `json:"user"`
+	Companies              []Company `json:"companies"`
+	PasswordChangeRequired bool      `json:"passwordChangeRequired,omitempty"`
 }
 type WorkspaceData struct {
 	ReadBasis          string            `json:"readBasis"`

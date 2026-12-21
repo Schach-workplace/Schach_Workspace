@@ -85,6 +85,7 @@ import './styles/branding.css';
 import type { TaskFilters, View } from './types';
 import { Avatar, cx, ErrorMessage } from './components/UI';
 import { CompanyMark } from './components/CompanyLogo';
+import InitialPasswordDialog from './components/InitialPasswordDialog';
 import TaskDrawer from './components/TaskDrawer';
 import Overview from './pages/Overview';
 import TasksPage, { emptyFilters } from './pages/Tasks';
@@ -556,6 +557,9 @@ function Login({ onResetExit }: { onResetExit?: () => void } = {}) {
 
 export default function App() {
   const { companyId, session, data, mode } = useWorkspace();
+  if (session?.passwordChangeRequired) {
+    return <InitialPasswordDialog key={session.user.id} userId={session.user.id} />;
+  }
   return (
     <DialogHistoryProvider>
       <ConfirmationProvider scope={`${session?.user.id ?? ''}:${companyId}`}>

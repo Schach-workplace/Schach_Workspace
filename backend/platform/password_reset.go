@@ -234,7 +234,7 @@ func (s *Server) confirmPasswordReset(w http.ResponseWriter, r *http.Request) er
 		if e := tx.Model(&PasswordResetToken{}).Where("user_id=? AND used_at IS NULL", u.ID).Update("expires_at", now).Error; e != nil {
 			return e
 		}
-		if e := tx.Model(&User{}).Where("id=?", u.ID).Update("password_hash", hash).Error; e != nil {
+		if e := tx.Model(&User{}).Where("id=?", u.ID).Updates(map[string]any{"password_hash": hash, "password_change_required": false}).Error; e != nil {
 			return e
 		}
 		if e := revokePrincipalSessionsLocked(tx, u.ID, u.SessionEpoch, SessionRevocationScope{Sessions: sessions}); e != nil {

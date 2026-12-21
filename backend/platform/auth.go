@@ -85,12 +85,24 @@ func (s *Server) authenticate(r *http.Request) (User, string, error) {
 		return u, "", &apiError{401, "unauthenticated", "Please sign in again.", nil}
 	}
 	noteRequestUser(r.Context(), u.ID)
+	if u.PasswordChangeRequired && !initialPasswordRoute(r) {
+		return u, "", &apiError{403, "password_change_required", "Set a new password to continue to your workspace.", nil}
+	}
 	return u, hash, nil
 }
+
+// Temporary-password accounts can recover their session, set a personal password,
+// or complete their pending invitation (including operator-run bulk activation).
+func initialPasswordRoute(r *http.Request) bool {
+	return (r.Method == http.MethodGet && r.URL.Path == "/api/auth/session") ||
+		(r.Method == http.MethodPost && r.URL.Path == "/api/auth/password") ||
+		(r.Method == http.MethodPost && r.Pattern == "POST /api/invitations/{id}/accept")
+}
+
 func (s *Server) sessionFor(db *gorm.DB, u User) (Session, error) {
 	companies := []Company{}
 	err := db.Joins("JOIN memberships ON memberships.company_id = companies.id").Where("memberships.user_id = ? AND memberships.active = ?", u.ID, true).Order("companies.created_at ASC, companies.name ASC").Find(&companies).Error
-	return Session{User: u, Companies: companies}, err
+	return Session{User: u, Companies: companies, PasswordChangeRequired: u.PasswordChangeRequired}, err
 }
 func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
@@ -200,6 +212,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		} else if e != gorm.ErrRecordNotFound {
 			return e
 		}
+		u = current
 		sr.SessionEpoch = current.SessionEpoch
 		return tx.Create(&sr).Error
 	}); err != nil {
@@ -276,11 +289,15 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	var v struct {
-		Current string `json:"currentPassword"`
-		New     string `json:"newPassword"`
+		Current        string `json:"currentPassword"`
+		New            string `json:"newPassword"`
+		ExpectedUserID string `json:"expectedUserId"`
 	}
 	if e = decode(w, r, &v); e != nil {
 		return e
+	}
+	if v.ExpectedUserID != "" && v.ExpectedUserID != u.ID {
+		return conflict()
 	}
 	if !s.passwordRechecks.take(u.ID) {
 		return tooManyAttempts()
@@ -304,7 +321,10 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
 		if current.PasswordHash != u.PasswordHash {
 			return conflict()
 		}
-		result := tx.Model(&User{}).Where("id = ? AND password_hash = ?", u.ID, u.PasswordHash).Update("password_hash", hash)
+		if current.PasswordChangeRequired && v.Current == v.New {
+			return invalid("Choose a password different from your temporary password.")
+		}
+		result := tx.Model(&User{}).Where("id = ? AND password_hash = ?", u.ID, u.PasswordHash).Updates(map[string]any{"password_hash": hash, "password_change_required": false})
 		if result.Error != nil {
 			return result.Error
 		}

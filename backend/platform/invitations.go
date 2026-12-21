@@ -611,6 +611,21 @@ func (s *Server) acceptInvitation(ctx context.Context, invitationID, inviteeID, 
 		if e := validateMember(tx, a, m); e != nil {
 			return e
 		}
+		// Bulk employee activation can provision a login before accepting its
+		// invitation. A first membership for such an account still needs a
+		// personal password. People who create their own password on the invite
+		// link, or already have a membership, retain their existing credentials.
+		if newUser == nil && inv.EmployeeID != "" && !invitee.PasswordChangeRequired {
+			var memberships int64
+			if e := tx.Model(&Membership{}).Where("user_id=?", inviteeID).Count(&memberships).Error; e != nil {
+				return e
+			}
+			if memberships == 0 {
+				if e := tx.Model(&User{}).Where("id=?", inviteeID).Update("password_change_required", true).Error; e != nil {
+					return e
+				}
+			}
+		}
 		before := cloneMembers(a.Members)
 		if e := tx.Create(&m).Error; e != nil {
 			return e

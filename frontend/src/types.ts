@@ -190,6 +190,7 @@ export interface Notification {
 export interface Session {
   user: User;
   companies: Company[];
+  passwordChangeRequired?: boolean;
 }
 export interface WorkspaceData {
   peopleBulkImportEnabled?: boolean;

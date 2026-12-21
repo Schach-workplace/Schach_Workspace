@@ -73,7 +73,9 @@ export async function request<T>(
     } catch {
       /* A proxy may return a non-JSON error. */
     }
-    if (
+    if (capturedGeneration === businessAttemptGeneration() && code === 'password_change_required') {
+      window.dispatchEvent(new Event('schach-password-change-required'));
+    } else if (
       capturedGeneration === businessAttemptGeneration() &&
       path !== '/auth/login' &&
       !isIntelligenceRawExpiry(path, method, response.status, code) &&
