@@ -349,7 +349,8 @@ func TestMediaStreamFenceCutsAfterRepeatedDatabaseFailures(t *testing.T) {
 	probe := installDBProbe(t, s.db)
 	server := httptest.NewServer(s)
 	defer server.Close()
-	download := func(failures int64) (int, error) {
+	download := func(t *testing.T, table string, failures int64) (int, error) {
+		t.Helper()
 		r, _ := http.NewRequest("GET", server.URL+"/api/companies/"+cid+"/conversations/"+room+"/media/"+media+"/download", nil)
 		r.AddCookie(mc)
 		response, e := http.DefaultClient.Do(r)
@@ -357,24 +358,27 @@ func TestMediaStreamFenceCutsAfterRepeatedDatabaseFailures(t *testing.T) {
 			t.Fatal(e, response)
 		}
 		defer response.Body.Close()
-		// Failures start once the response is streaming. The account read
-		// returns the raw database error (a failed session lookup is already
-		// answered as 401, which ends the stream at once).
+		// Failures start once the response is streaming. Both account and
+		// session lookup errors indicate temporary verification unavailability.
 		if failures != 0 {
 			probe.failNext.Store(max(failures, 0))
-			probe.failReads.Store("users")
+			probe.failReads.Store(table)
 		}
 		n, e := io.Copy(io.Discard, response.Body)
 		probe.failReads.Store("")
 		probe.failNext.Store(0)
 		return int(n), e
 	}
-	// Fewer failures than the limit: the transfer completes.
-	if n, e := download(mediaStreamFailureLimit - 1); n != len(content) || e != nil {
-		t.Fatalf("download with %d transient failures: %d of %d bytes, %v", mediaStreamFailureLimit-1, n, len(content), e)
-	}
-	// Persistent failure: the transfer is cut and never completes.
-	if n, e := download(-1); n >= len(content) || e == nil {
-		t.Fatalf("download completed although access could not be confirmed: %d bytes, %v", n, e)
+	for _, table := range []string{"users", "sessions"} {
+		t.Run(table, func(t *testing.T) {
+			// Fewer failures than the limit: the transfer completes.
+			if n, e := download(t, table, mediaStreamFailureLimit-1); n != len(content) || e != nil {
+				t.Fatalf("download with %d transient failures: %d of %d bytes, %v", mediaStreamFailureLimit-1, n, len(content), e)
+			}
+			// Persistent failure: the transfer is cut and never completes.
+			if n, e := download(t, table, -1); n >= len(content) || e == nil {
+				t.Fatalf("download completed although access could not be confirmed: %d bytes, %v", n, e)
+			}
+		})
 	}
 }

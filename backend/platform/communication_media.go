@@ -683,10 +683,10 @@ func (s *Server) fenceStreamChecked(w http.ResponseWriter, r *http.Request, medi
 				failures = 0
 				continue
 			}
-			// A database error is not a revocation, so it is retried, but
-			// access that cannot be confirmed for mediaStreamFailureLimit
-			// checks in a row ends the stream (fail closed).
-			if !errors.As(e, &api) {
+			// Temporary database errors, including the 503 returned by
+			// session verification, get the same bounded retry allowance.
+			// Confirmed authorization denials end the stream immediately.
+			if !errors.As(e, &api) || api.Status == http.StatusServiceUnavailable && api.Code == "session_unavailable" {
 				if failures++; failures < mediaStreamFailureLimit {
 					continue
 				}
