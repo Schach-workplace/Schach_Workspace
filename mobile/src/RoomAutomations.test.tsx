@@ -144,7 +144,7 @@ it("links to the configured room without forwarding a token or accepting another
 
 it("publishes against the displayed version and can pause and read runs independently", async () => {
   const base = "/companies/c/conversations/room-1/automation/workflows/wf";
-  const definition = { name: "Notes", serviceAccountId: "service", trigger: "message.posted",
+  const definition = { name: "Notes", serviceAccountId: "service", trigger: "message.posted", triggerConfig: { keyword: "Minutes" },
     actions: [{ type: "message.post", body: "Remember the agenda" }] };
   env.request.mockImplementation(async (path: string) => {
     if (path.endsWith("/features")) return { features: { workflowAutomation: true } };
@@ -162,8 +162,10 @@ it("publishes against the displayed version and can pause and read runs independ
   await click("Pause");
   expect(env.request).toHaveBeenCalledWith(base, "PATCH", { status: "paused" });
   await click("Publish a new version");
+  await click("Message posted");
+  await act(async () => [...host.querySelectorAll("button")].filter(b => b.textContent === "Message posted").at(-1)!.click());
   await click("Publish version");
   expect(env.request).toHaveBeenCalledWith(base + "/versions", "POST",
-    { ...definition, triggerConfig: {}, expectedVersion: 4 });
+    { ...definition, expectedVersion: 4 });
   act(() => root.unmount());
 });

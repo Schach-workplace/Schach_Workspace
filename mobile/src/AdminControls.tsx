@@ -39,7 +39,7 @@ export function AdminChoice<T extends string>({ label, value, onChange, options,
       {options.length > 10 && <AdminField label={"Search " + label.toLowerCase()} value={filter} onChange={setFilter} disabled={disabled} />}
       {!matches.length && <Text style={ui.subtitle}>No available choices.</Text>}
       {matches.map(item => <Action key={item.value} title={item.label} selected={item.value === value}
-        disabled={disabled} onPress={() => { onChange(item.value); setOpen(false); }} />)}
+        disabled={disabled} onPress={() => { if (item.value !== value) onChange(item.value); setOpen(false); }} />)}
     </>}
   </Box>;
 }
