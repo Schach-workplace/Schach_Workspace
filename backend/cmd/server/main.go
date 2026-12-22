@@ -48,6 +48,10 @@ func run() error {
 	frontend := flag.String("frontend", "../frontend/dist", "Built React frontend directory (SPA fallback)")
 	migrate := flag.Bool("migrate", false, "Run GORM development migrations (PostgreSQL production uses versioned SQL)")
 	flag.Parse()
+	mux := http.NewServeMux()
+	if err := accessAssociations(mux, os.Getenv("WORKSPACE_APPLE_APP_ID_PREFIX"), os.Getenv("WORKSPACE_PLAY_SIGNING_SHA256")); err != nil {
+		return err
+	}
 	production := strings.EqualFold(strings.TrimSpace(os.Getenv("ENVIRONMENT")), "production")
 	secure := envBool("SECURE_COOKIES")
 	origins := []string{}
@@ -176,7 +180,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	mux := http.NewServeMux()
 	mux.Handle("/api/", app)
 	absFrontend, err := filepath.Abs(*frontend)
 	if err != nil {
