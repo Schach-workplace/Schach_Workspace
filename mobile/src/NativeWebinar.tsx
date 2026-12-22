@@ -6,6 +6,7 @@ import { Action, ui } from "./ConnectUI";
 import { Box, Text, TextInput } from "./GluestackUI";
 import { StatusNotice, Surface, mobileUI } from "./MobileUI";
 import { colors, space } from "./mobileTheme";
+import { canAskWebinar } from "./sessionAccess";
 import { WebinarManager } from "./WebinarManager";
 import { isCallEventKind } from "../../shared/communication/events";
 import {
@@ -163,7 +164,7 @@ export function NativeWebinar({ company, conversation, userId, foreground, nameO
         </Box>
       ))}
       {!questions.rows.length && <Text style={mobileUI.secondary}>No questions yet.</Text>}
-      {open && webinar.questionsOpen && (
+      {open && webinar.questionsOpen && canAskWebinar(state, webinar.registrationRequired) && (
         <>
           <TextInput
             accessibilityLabel="Ask a question"
