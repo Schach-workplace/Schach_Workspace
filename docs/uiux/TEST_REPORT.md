@@ -1,5 +1,9 @@
 # Test report
 
+## Web, Android and iOS parity · 22 Dec 2026
+
+See the [verification record](WEB_MOBILE_PARITY_VERIFICATION_2026-12-22.md) for the changes since `5e05fed6`, browser journeys against the isolated API, native regression tests, export checks and pending signed-device work.
+
 ## Meeting presentations and guest admission · 22 Dec 2026
 
 Three isolated Edge sessions used the production build, a disposable SQLite demo and a real LiveKit server. The guest stayed in the lobby until the host admitted them, then entered without another click and joined with their microphone and camera off. The host, signed-in attendee and guest each published an animated test screen over WebRTC. Receivers decoded 640 × 480 frames on the main stage, including a guest viewport at 390 × 844 px. The host's pinned camera and Gallery view returned after the attendee stopped sharing. The host stopped and restored guest sharing, and the guest presented again. The direct-call smoke also passed.
