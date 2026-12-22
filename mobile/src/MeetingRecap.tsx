@@ -355,7 +355,6 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
                     <TextInput
                       accessibilityLabel={`Due date of action item ${i + 1}, optional, year-month-day`}
                       placeholder="Due date (optional): YYYY-MM-DD"
-                      placeholderTextColor="#6b7588"
                       style={ui.input}
                       maxLength={10}
                       value={action.dueDate}
@@ -375,7 +374,7 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
                   Only people of this meeting&apos;s transcript are listed. Company admins can also open approved recaps; each time is recorded.
                 </Text>
                 {others.length >= SEARCH_PEOPLE_FROM && (
-                  <TextInput accessibilityLabel="Find a person" placeholder="Find a person" placeholderTextColor="#6b7588" style={ui.input} value={find} onChangeText={setFind} />
+                  <TextInput accessibilityLabel="Find a person" placeholder="Find a person" style={ui.input} value={find} onChangeText={setFind} />
                 )}
                 {others.length > 0 && found.length === 0 && <Text style={ui.subtitle}>No matching person.</Text>}
                 {found.map((p) => (

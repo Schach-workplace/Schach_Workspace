@@ -130,7 +130,7 @@ export default function DeadlineAgenda() {
         onRefresh={() => { agenda.retry(); void meetings.load(); }}
         ListHeaderComponent={
           <Box style={copyStyle.stack}>
-            <ScreenHeading title="Deadline agenda" />
+            <ScreenHeading title="Calendar" eyebrow="Deadline agenda" />
             <Surface>
               <Box style={ui.row}>
                 <Action title="Agenda" selected={mode === "agenda"}
@@ -159,7 +159,7 @@ export default function DeadlineAgenda() {
               <DeadlinePicker calendarOnly pickerFirst label="Jump to date" dateLabel="Jump to date"
                 date={jumpDate} time="" timezone={zone} onChange={({ date }) => goTo(date)} />
               {jumpDate !== start && <Text style={ui.error}>Enter a valid date in YYYY-MM-DD format.</Text>}
-              <Action title={filters.departmentId || filters.ownerId || !filters.openOnly ? "Deadline filters applied" : "Deadline filters"}
+              <Action variant="tertiary" title={filters.departmentId || filters.ownerId || !filters.openOnly ? "Deadline filters applied" : "Deadline filters"}
                 expanded={filtering} onPress={() => setFiltering(!filtering)} />
               {filtering && <DeadlineFilters filters={filters} onChange={setFilters} />}
               {mode === "month" && (
@@ -190,6 +190,7 @@ export default function DeadlineAgenda() {
               />
             </Surface>
             {!!dayFilter && <SectionHeading title={formatWorkDate(dayFilter)} />}
+            <Text style={ui.subtitle}>Deadlines use company time. Meetings use your device time.</Text>
             <CalendarMeetings view={meetings} selectedDay={dayFilter} />
             {/* T044: company admins may play every recording of the company. */}
             {/* T046: an admin outside a room reads the call's approved recaps from here (audited by the server). */}
