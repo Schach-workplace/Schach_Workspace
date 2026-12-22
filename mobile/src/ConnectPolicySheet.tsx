@@ -23,15 +23,18 @@ const tabs = [...areas.slice(0, 3), { value: "editors", label: "Who can edit" }]
 export function ConnectPolicySheet({ company, nameOf, onClose }: { company: string; nameOf?: (id: string) => string | undefined; onClose: () => void }) {
   const path = "/companies/" + encodeURIComponent(company) + policyPath;
   const [policy, setPolicy] = useState<ConnectPolicy>();
-  const [version, reload] = useState(0);
+  const [version, setVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<typeof tabs[number]["value"]>("retention");
   const { busy, error, setError, run } = useAdminAction();
-  useEffect(() => {
-    let alive = true;
+  function reload() {
     setPolicy(undefined);
     setLoading(true);
     setError("");
+    setVersion(n => n + 1);
+  }
+  useEffect(() => {
+    let alive = true;
     void client.request<ConnectPolicy>(path).then(value => {
       if (alive) setPolicy(value);
     }).catch(() => { if (alive) setError("Could not load company policy. Check your access and retry."); })
@@ -95,10 +98,10 @@ export function ConnectPolicySheet({ company, nameOf, onClose }: { company: stri
           : <Text key={field} style={ui.subtitle}>{label} · {editorLabel[role]}</Text>;
       })}
       {tab === "exports" && policy.can.exports && <AuditExports company={company} nameOf={nameOf} />}
-      {tab === "holds" && <Holds path={path} policy={policy} saved={() => reload(n => n + 1)} />}
+      {tab === "holds" && <Holds path={path} policy={policy} saved={reload} />}
     </>}
     <AdminError message={error} />
-    {!loading && <Action variant="tertiary" title="Reload policy" disabled={busy} onPress={() => reload(n => n + 1)} />}
+    {!loading && <Action variant="tertiary" title="Reload policy" disabled={busy} onPress={reload} />}
   </Sheet>;
 }
 
@@ -123,7 +126,8 @@ function Holds({ path, policy, saved }: { path: string; policy: ConnectPolicy; s
   function place() {
     void run(async current => {
       const ok = await confirmAction({ title: "Pause automatic deletion?",
-        description: "For the whole company · " + options.find(o => o.value === kind)?.label + " · " + reason.trim(),
+        description: "For the whole company · " + options.find(o => o.value === kind)?.label +
+          (kind === "messages" && includeFiles ? " and files (two holds)" : "") + " · " + reason.trim(),
         confirmLabel: "Place hold" });
       if (!ok || !current()) return;
       await client.request(path + "/holds", "POST", { kind, reason: reason.trim(), ...(kind === "messages" ? { includeFiles } : {}) });
@@ -140,7 +144,10 @@ function Holds({ path, policy, saved }: { path: string; policy: ConnectPolicy; s
     </Box>)}
     {policy.can.holds && <>
       <AdminChoice label="Keep for the whole company" value={kind} onChange={setKind} options={options} disabled={busy} />
-      {kind === "messages" && <Action title="Keep attached files" selected={includeFiles} disabled={busy} onPress={() => setIncludeFiles(!includeFiles)} />}
+      {kind === "messages" && <>
+        <Action title="Keep attached files" selected={includeFiles} disabled={busy} onPress={() => setIncludeFiles(!includeFiles)} />
+        {includeFiles && <Text style={ui.subtitle}>Messages and files have separate holds. Review and release each one individually.</Text>}
+      </>}
       <AdminField label="Reason for hold" value={reason} onChange={setReason} multiline disabled={busy} />
       <Action title="Place hold" primary disabled={busy || !reason.trim() || reason.trim().length > 500} onPress={place} />
     </>}

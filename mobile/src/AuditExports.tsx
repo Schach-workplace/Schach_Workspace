@@ -20,14 +20,17 @@ export function AuditExports({ company, nameOf }: { company: string; nameOf?: (i
   const [to, setTo] = useState(today);
   const [prefix, setPrefix] = useState("");
   const [rows, setRows] = useState<AuditExport[]>();
-  const [revision, reload] = useState(0);
+  const [revision, setRevision] = useState(0);
   const [loadError, setLoadError] = useState("");
   const attempt = useRef<{ payload: string; retryKey: string } | null>(null);
   const { busy, error, run } = useAdminAction();
-  useEffect(() => {
-    let alive = true;
+  function reload() {
     setRows(undefined);
     setLoadError("");
+    setRevision(n => n + 1);
+  }
+  useEffect(() => {
+    let alive = true;
     void client.request<{ exports: AuditExport[] }>(path).then(data => {
       if (alive) setRows(data.exports);
     }).catch(() => { if (alive) setLoadError("Could not load audit requests. Check access and reload."); });
@@ -51,7 +54,7 @@ export function AuditExports({ company, nameOf }: { company: string; nameOf?: (i
       if (!current()) return;
       attempt.current = null;
       setPurpose("");
-      reload(n => n + 1);
+      reload();
     });
   }
   function action(row: AuditExport, verb: "approve" | "reject" | "cancel" | "download", label: string) {
@@ -71,11 +74,11 @@ export function AuditExports({ company, nameOf }: { company: string; nameOf?: (i
             mimeType: "text/csv", UTI: "public.comma-separated-values-text", dialogTitle: "Share redacted audit log",
           });
         } finally {
-          if (current()) reload(n => n + 1);
+          if (current()) reload();
         }
       } else {
         await client.request(path + "/" + encodeURIComponent(row.id) + "/" + verb, "POST", {});
-        if (current()) reload(n => n + 1);
+        if (current()) reload();
       }
     });
   }
@@ -87,7 +90,7 @@ export function AuditExports({ company, nameOf }: { company: string; nameOf?: (i
     <AdminField label="Export purpose" value={purpose} onChange={setPurpose} disabled={busy} multiline />
     <AdminError message={problem || error || loadError} />
     <Action primary title="Request audit export" disabled={busy || !!problem || !purpose.trim() || !rows} onPress={submit} />
-    <Action title="Reload requests" disabled={busy} onPress={() => reload(n => n + 1)} />
+    <Action title="Reload requests" disabled={busy} onPress={reload} />
     {rows?.length === 0 && <Text style={ui.subtitle}>No requests yet.</Text>}
     {rows?.map(row => <Box key={row.id} style={{ gap: space.xs }}>
       <Text style={ui.name}>{row.purpose}</Text>
