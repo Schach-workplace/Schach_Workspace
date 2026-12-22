@@ -32,7 +32,7 @@ import { Action, Sheet, ui } from "./ConnectUI";
 import NativeMedia from "./Media";
 import TaskCollaboration from "./TaskCollaborationPanel";
 import { useFeedback } from "./feedback";
-import { canAdmin, canEditTask, canStructureTask, ownsScope } from "./taskCollaboration";
+import { canAdmin, canEditTask, canStructureTask, ownsScope, taskCollaborationRights } from "./taskCollaboration";
 import { canEditTaskDefinition } from "../../shared/taskDefinition";
 import { checklistProgress } from "../../shared/checklistProgress";
 import {
@@ -223,6 +223,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [showTools, setShowTools] = useState(false);
   const [showFacts, setShowFacts] = useState(false);
+  const [timeRequest, setTimeRequest] = useState(0);
   const [section, setSection] = useState<TaskSection>("details");
   const [showProgress, setShowProgress] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -552,10 +553,16 @@ export default function TaskDetailScreen({ id }: { id: string }) {
             {!!task.description && (
               <Text style={ui.body}>{task.description}</Text>
             )}
-            {canReview && (
-              <Text style={ui.subtitle}>
-                This task is ready for your review.
-              </Text>
+            {section === "details" && w.work && (
+              <Box style={ui.row}>
+                {editable && <Action title="Add evidence" variant="tertiary" onPress={() => setSection("evidence")} />}
+                {taskCollaborationRights(w.work, task).logTime && (
+                  <Action title="Log time" variant="tertiary" onPress={() => {
+                    setTimeRequest(n => n + 1);
+                    setSection("evidence");
+                  }} />
+                )}
+              </Box>
             )}
           </Box>
           {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
@@ -573,6 +580,78 @@ export default function TaskDetailScreen({ id }: { id: string }) {
           />
           {section === "details" && (
             <>
+              {editable && open && (
+                <Box style={copyStyle.stack}>
+                  <Action
+                    title="Mark in progress"
+                    disabled={
+                      busy ||
+                      !!draft || !!pendingError ||
+                      task.status === "in_progress" ||
+                      task.status === "in_review"
+                    }
+                    onPress={() => actOnTask(task, { status: "in_progress" })}
+                  />
+                  <Action
+                    title={
+                      approvalRequired ? "Submit for review" : "Complete task"
+                    }
+                    primary
+                    disabled={
+                      busy ||
+                      staleDraft ||
+                      !!draftError ||
+                      task.status === "in_review" ||
+                      !(draft?.title ?? task.title).trim()
+                    }
+                    onPress={() =>
+                      actOnTask(task, {
+                        ...authoredChange(),
+                        status: approvalRequired ? "in_review" : "done",
+                      })
+                    }
+                  />
+                </Box>
+              )}
+              {canReview && (
+                <Surface>
+                  <SectionHeading title="Your review is needed" />
+                  <Text style={copyStyle.text}>Review feedback</Text>
+                  <TextInput
+                    placeholderTextColor={colors.secondary}
+                    accessibilityLabel="Review feedback"
+                    placeholder="Describe the outcome or the changes needed"
+                    value={reason}
+                    onChangeText={setReason}
+                    editable={!busy}
+                    maxLength={10000}
+                    multiline
+                    textAlignVertical="top"
+                    style={ui.input}
+                  />
+                  <Action
+                    title="Request changes"
+                    disabled={busy || !reason.trim()}
+                    onPress={() =>
+                      actOnTask(task, {
+                        decision: "request_changes",
+                        comment: reason.trim(),
+                      })
+                    }
+                  />
+                  <Action
+                    title="Accept work"
+                    primary
+                    disabled={busy}
+                    onPress={() =>
+                      actOnTask(task, {
+                        decision: "approve",
+                        comment: reason.trim(),
+                      })
+                    }
+                  />
+                </Surface>
+              )}
               {w.work && (
                 <>
                   <Action
@@ -800,6 +879,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                   />
                   <Action
                     title="Discard draft"
+                    variant="destructive"
                     disabled={busy}
                     onPress={() => { retireDraft(); retireCriterion(); }}
                   />
@@ -837,78 +917,6 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                     />
                   )}
                 </Sheet>
-              )}
-              {editable && open && (
-                <Box style={copyStyle.stack}>
-                  <Action
-                    title="Mark in progress"
-                    disabled={
-                      busy ||
-                      !!draft || !!pendingError ||
-                      task.status === "in_progress" ||
-                      task.status === "in_review"
-                    }
-                    onPress={() => actOnTask(task, { status: "in_progress" })}
-                  />
-                  <Action
-                    title={
-                      approvalRequired ? "Submit for review" : "Complete task"
-                    }
-                    primary
-                    disabled={
-                      busy ||
-                      staleDraft ||
-                      !!draftError ||
-                      task.status === "in_review" ||
-                      !(draft?.title ?? task.title).trim()
-                    }
-                    onPress={() =>
-                      actOnTask(task, {
-                        ...authoredChange(),
-                        status: approvalRequired ? "in_review" : "done",
-                      })
-                    }
-                  />
-                </Box>
-              )}
-              {canReview && (
-                <Surface>
-                  <SectionHeading title="Your review is needed" />
-                  <Text style={copyStyle.text}>Review feedback</Text>
-                  <TextInput
-                    placeholderTextColor={colors.secondary}
-                    accessibilityLabel="Review feedback"
-                    placeholder="Describe the outcome or the changes needed"
-                    value={reason}
-                    onChangeText={setReason}
-                    editable={!busy}
-                    maxLength={10000}
-                    multiline
-                    textAlignVertical="top"
-                    style={ui.input}
-                  />
-                  <Action
-                    title="Request changes"
-                    disabled={busy || !reason.trim()}
-                    onPress={() =>
-                      actOnTask(task, {
-                        decision: "request_changes",
-                        comment: reason.trim(),
-                      })
-                    }
-                  />
-                  <Action
-                    title="Accept work"
-                    primary
-                    disabled={busy}
-                    onPress={() =>
-                      actOnTask(task, {
-                        decision: "approve",
-                        comment: reason.trim(),
-                      })
-                    }
-                  />
-                </Surface>
               )}
               <Action
                 title={showTools ? "Hide task tools" : "Show task tools"}
@@ -1040,6 +1048,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
           <TaskCollaboration
             task={task}
             section={section}
+            timeRequest={timeRequest}
             evidencePeople={evidencePeople}
             onChanged={async () => {
               await w.refresh("tasks");

@@ -39,11 +39,13 @@ export default function TaskCollaboration({
   task,
   evidencePeople = [],
   section = "all",
+  timeRequest = 0,
   onChanged,
 }: {
   task: CollaborationDetail;
   evidencePeople?: TaskPerson[];
   section?: TaskSection | "all";
+  timeRequest?: number;
   onChanged: () => Promise<void>;
 }) {
   const w = useWorkspace();
@@ -61,6 +63,11 @@ export default function TaskCollaboration({
   const [notice, setNotice] = useActionNotice();
   const feedback = useFeedback();
   const [expanded, setExpanded] = useState<"update" | "time" | null>(null);
+  const [handledRequest, setHandledRequest] = useState(0);
+  if (timeRequest !== handledRequest) {
+    setHandledRequest(timeRequest);
+    if (section === "evidence") setExpanded("time");
+  }
   const [showTimeEntries, setShowTimeEntries] = useState(false);
   const pending = useRef(false);
   const alive = useRef(true);

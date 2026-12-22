@@ -310,6 +310,7 @@ it("validates Unicode and pending checks before creation and announces the same 
   expect(container.textContent).toContain("240 characters");
   const title = "क".repeat(81) + "😀".repeat(159);
   await fill("Task title · Required", title);
+  await click("Outcome & checklist");
   await fill("Outcome & context", "a".repeat(20001));
   expect(container.textContent).toContain("exceeds the 20,000 UTF-8 byte limit");
   const description = "a".repeat(20000);
@@ -390,6 +391,7 @@ it("sorts matching tasks by the same priority order as the website", async () =>
 
 it("shows the selected board lane and moves a writable task with its version", async () => {
   await act(async () => root.render(<WorkScreen />));
+  await click("Work tools");
   await click("Board");
   expect(container.textContent).toContain("Prepare handover");
   expect(container.textContent).not.toContain("Finished work");
@@ -479,6 +481,7 @@ it("creates with a company-time shortcut and human local time", async () => {
   await act(async () => root.render(createElement(WorkScreen)));
   await click("New task");
   await fill("Task title · Required", "Phone commitment");
+  await click("Outcome & checklist");
   await fill("Outcome & context", "Verify the supplier totals and record the checks.");
   await click("Tomorrow");
   expect(container.querySelector('input[aria-label="Commitment time · Required"]')).toBeNull();
@@ -654,6 +657,7 @@ it("saves the website's review, schedule, checklist and advanced options from mo
   await fill("Estimated effort", "2.5");
   await click("Reviewer: No reviewer");
   await click("Reviewer");
+  await click("Outcome & checklist");
   await fill("New checklist item", "Confirm the checks passed");
   await click("Add");
   await click("Dependencies, collaborators & recurring work");
@@ -1033,6 +1037,7 @@ it("retries a lost create response with the same frozen key after dismissal and 
   await act(async () => root.render(<WorkScreen />));
   await click("New task");
   await fill("Task title · Required", "Canonical mobile task");
+  await click("Outcome & checklist");
   await fill("Outcome & context", "Keep these details when retrying.");
   await click("Today");
   await click("Create task");
@@ -1102,6 +1107,7 @@ it("keeps task content and filters in the virtualized scroll, with tools behind 
 });
 it("explains Focus from recorded facts without granting a review or exposing completed work", async () => {
   await act(async () => root.render(<WorkScreen />));
+  await click("Work tools");
   await click("Focus");
   expect(container.textContent).toContain("Your open work");
   expect(container.textContent).toContain("blocked, awaiting review, due today or overdue");
@@ -1142,4 +1148,14 @@ it("shows saved task facts and prioritizes readable, newest-first audit entries"
   expect(contents).toContain("12 Oct 2026");
   expect(contents).not.toContain("Added a comment.");
   expect(contents.indexOf("Current member updated the task")).toBeLessThan(contents.indexOf("Current member added a comment"));
+});
+
+it("opens the time form from details without posting and keeps the draft through a section change", async () => {
+  await act(async () => root.render(<TaskDetailScreen id="open" />));
+  await click("Log time");
+  await fill("Hours", "2.5");
+  await click("Details");
+  await click("Log time");
+  expect(container.querySelector<HTMLInputElement>('[aria-label="Hours"]')?.value).toBe("2.5");
+  expect(state.request.mock.calls.some(([, method]) => method === "POST")).toBe(false);
 });

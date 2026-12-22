@@ -62,7 +62,6 @@ export function ExecutionField({
     <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>{label}</Text>
       <TextInput
-        placeholderTextColor="#6b7588"
         accessibilityLabel={label}
         value={value}
         onChangeText={onChange}

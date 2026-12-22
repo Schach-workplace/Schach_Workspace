@@ -131,24 +131,34 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
     if (requested && accessReady) openRequestedForm();
   }, [requested, accessReady]);
   const actorId = w.session?.user.id ?? "";
-  const allTasks = w.work?.tasks ?? [];
-  const isMyTask = (task: (typeof allTasks)[number]) =>
-    task.ownerId === actorId || task.reviewerId === actorId;
-  const tasks = personal ? allTasks.filter(isMyTask) : allTasks;
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (!w.foreground) return;
+    let active = true;
+    void Promise.resolve().then(() => { if (active) setNow(new Date()); });
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [w.foreground]);
   const filterCount = Object.values(listFilters).filter(Boolean).length;
-  const matches = filterTaskList(tasks, { ...listFilters, search: query }, companyDate(new Date(), zone))
-    .sort((a, b) => compareTasks(sort, a, b));
-  const openTasks = matches.filter((task) => !["done", "cancelled"].includes(task.status));
-  const awaitingReview = matches.filter((task) => task.status === "in_review");
-  const views = [
-    { value: "all", label: personal ? "All" : "All tasks", count: matches.length },
-    { value: "open", label: "Open", count: openTasks.length },
-    { value: "review", label: "Awaiting review", count: awaitingReview.length },
-  ];
-  const rows = filter === "all" ? matches : filter === "open" ? openTasks : filter === "review" ? awaitingReview : matches.filter(
-    (t) =>
-      filter === "focus" ? workFocusReasons(t, actorId, zone).length > 0 : isMyTask(t),
-  );
+  const people = useMemo(() => new Map(w.work?.people.map(p => [p.id, p.name])), [w.work?.people]);
+  const { tasks, views, rows } = useMemo(() => {
+    const allTasks = w.work?.tasks ?? [];
+    const isMyTask = (task: WorkTask) => task.ownerId === actorId || task.reviewerId === actorId;
+    const tasks = personal ? allTasks.filter(isMyTask) : allTasks;
+    const matches = filterTaskList(tasks, { ...listFilters, search: query }, companyDate(now, zone), now.getTime())
+      .sort((a, b) => compareTasks(sort, a, b));
+    const open = matches.filter(task => task.status !== "done" && task.status !== "cancelled");
+    const review = matches.filter(task => task.status === "in_review");
+    const views = [
+      { value: "all", label: personal ? "All" : "All tasks", count: matches.length },
+      { value: "open", label: "Open", count: open.length },
+      { value: "review", label: "Awaiting review", count: review.length },
+    ];
+    const rows = filter === "all" ? matches : filter === "open" ? open : filter === "review" ? review
+      : filter === "focus" ? open.filter(t => workFocusReasons(t, actorId, zone, now).length > 0)
+      : matches.filter(isMyTask);
+    return { tasks, views, rows };
+  }, [w.work?.tasks, actorId, personal, listFilters, query, now, zone, sort, filter]);
   const displayed = board ? rows.filter((task) => task.status === lane) : rows;
   const canMove = (task: WorkTask) => w.foreground && !!w.work && canEditTask(w.work, task);
   function openTask(task: WorkTask) {
@@ -334,13 +344,16 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
           <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} />
         }
         ListHeaderComponent={
-          <Box style={copyStyle.stack}>
+          <Box style={workStyles.formGroup}>
             <ScreenHeading
               title={personal ? "My work" : "All tasks"}
               action={
-                editable ? (
-                  <Action title="New task" primary onPress={openCreate} />
-                ) : undefined
+                <Box style={workStyles.filters}>
+                  <Action title="Projects" variant="tertiary" onPress={() => router.push({
+                    pathname: "/(tabs)/project-list", params: { company: w.company },
+                  })} />
+                  {editable && <Action title="New task" primary onPress={openCreate} />}
+                </Box>
               }
             />
             {headerSupplement}
@@ -349,7 +362,7 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
               <TextInput
                 placeholderTextColor={colors.secondary}
                 accessibilityLabel="Search tasks"
-                placeholder="Search by title, code or tag"
+                placeholder="Title, code or tag"
                 returnKeyType="search"
                 autoCorrect={false}
                 value={query}
@@ -369,12 +382,10 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
               ))}
             </Box>
             <Box style={workStyles.filters}>
-              <Action title="List" selected={!board} onPress={() => setBoard(false)} />
-              <Action title="Board" selected={board} onPress={() => setBoard(true)} />
               {!personal && <Action title="My work" selected={filter === "mine"} onPress={() => setFilter("mine")} />}
-              <Action title="Focus" selected={filter === "focus"} onPress={() => setFilter("focus")} />
+              {filter === "focus" && <Action title="Focus" selected onPress={() => setFilter("all")} />}
               <Action title={filterCount ? `Filters (${filterCount})` : "Filters"} onPress={() => setFilterSheet(true)} />
-              <Action title="Work tools" onPress={() => setTools(true)} />
+              <Action title="Work tools" expanded={tools} variant="tertiary" onPress={() => setTools(true)} />
             </Box>
             {filter === "focus" && (
               <Text style={ui.subtitle}>
@@ -430,12 +441,13 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
         renderItem={({ item: t }) => {
           const status = taskStatus(t.status);
           const deadline = taskDueLabel(t, zone);
-          const reasons = workFocusReasons(t, actorId, zone);
+          const reasons = workFocusReasons(t, actorId, zone, now);
           const due = reasons.find((reason) => reason === "Overdue" || reason === "Deadline passed" || reason === "Due today");
           const priority = t.priority === "critical" || t.priority === "high" ? `${taskPriorityLabel(t.priority)} priority` : undefined;
           const details = [
             deadline === "No deadline" ? deadline : `${due ? `${due} · ` : "Due "}${deadline}`,
             priority,
+            t.ownerId === actorId ? "You" : people.get(t.ownerId),
             ...(filter === "focus"
               ? reasons.filter((reason) => reason !== due && reason !== status.label)
               : []),
@@ -489,6 +501,16 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
       )}
       {tools && (
         <Sheet title="Work tools" onClose={() => setTools(false)}>
+          <Text style={mobileUI.filterLabel}>Task view</Text>
+          <Box style={workStyles.filters}>
+            <Action title="List" selected={!board} onPress={() => { setBoard(false); setTools(false); }} />
+            <Action title="Board" selected={board} onPress={() => { setBoard(true); setTools(false); }} />
+            <Action title="Focus" selected={filter === "focus"} onPress={() => {
+              setFilter("focus");
+              setBoard(false);
+              setTools(false);
+            }} />
+          </Box>
           <Action
             title="Planning"
             onPress={() => {
@@ -637,8 +659,9 @@ function TaskViewCard({ label, count, selected, onPress }: {
         focused && workStyles.focusedView,
       ]}
     >
-      <Text style={[workStyles.viewCount, selected && workStyles.selectedCount]}>{count}</Text>
-      <Text style={workStyles.viewLabel}>{label}</Text>
+      <Text style={[workStyles.viewLabel, selected && workStyles.selectedCount]}>
+        {label === "Awaiting review" ? "Review" : label === "All tasks" ? "All" : label} {count}
+      </Text>
     </Pressable>
   );
 }
@@ -647,21 +670,21 @@ const workStyles = StyleSheet.create({
   formGroup: { gap: space.sm },
   views: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   viewCard: {
-    flexBasis: 84,
+    minWidth: metrics.touch,
     flexGrow: 1,
     maxWidth: "100%",
     minHeight: metrics.touch,
-    gap: space.xs,
-    padding: space.md,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: space.sm,
     backgroundColor: colors.surface,
-    borderRadius: metrics.panelRadius,
+    borderRadius: metrics.radius,
     borderWidth: 1,
     borderColor: colors.controlBorder,
   },
   selectedView: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
   selectedCount: { color: colors.accent },
   focusedView: { outlineWidth: 2, outlineStyle: "solid", outlineColor: colors.focus, outlineOffset: 1 },
-  viewCount: { fontSize: typeScale.heading, fontWeight: "700", color: colors.text, fontVariant: ["tabular-nums"] },
   viewLabel: { color: colors.text, fontSize: typeScale.meta, lineHeight: leading.meta, fontWeight: "700" },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
 });

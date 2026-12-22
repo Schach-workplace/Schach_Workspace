@@ -4,7 +4,7 @@ import { Action, ui } from "./ConnectUI";
 import { checklistProgress } from "../../shared/checklistProgress";
 import { canAddChecklistItem, outcomeHint, pendingChecklistError } from "../../shared/taskValidation";
 import { Choice, DropdownOptions, type Option } from "./InlinePicker";
-import { Box, Checkbox, Pressable, Text, TextInput } from "./GluestackUI";
+import { Box, Checkbox, Text, TextInput } from "./GluestackUI";
 import { SectionHeading, StatusNotice, Surface, mobileUI } from "./MobileUI";
 import DeadlinePicker from "./DeadlinePicker";
 import { NativeTemplates } from "./ExecutionControls";
@@ -77,6 +77,7 @@ export default function TaskCreateFields({
   onTemplateCreated: () => void;
   onProject: (id: string) => void;
 }) {
+  const [details, setDetails] = useState(!!(draft.description || draft.checklist.length || draft.criterion));
   const [advanced, setAdvanced] = useState(false);
   const [showTemplate, setShowTemplate] = useState(false);
   const { width, fontScale } = useWindowDimensions();
@@ -195,32 +196,10 @@ export default function TaskCreateFields({
   }
   return (
     <>
-      <SectionHeading title="Make the next step clear." />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Start from a template"
-        disabled={disabled}
-        accessibilityState={{ disabled, expanded: showTemplate }}
-        onPress={() => {
-          onDropdownChange("");
-          setShowTemplate(!showTemplate);
-        }}
-        style={({ pressed }) => [styles.template, pressed && mobileUI.pressed, disabled && styles.disabled]}
-      >
-        <Box style={styles.field}>
-          <Text style={styles.label}>Start from a template</Text>
-          <Text style={mobileUI.secondary}>Prefill a reviewed task from an authorized template.</Text>
-        </Box>
-      </Pressable>
-      {showTemplate && (
-        <Surface>
-          <NativeTemplates onDone={onTemplateCreated} />
-        </Surface>
-      )}
       <Field label="Task title · Required">
         <TextInput
           accessibilityLabel="Task title · Required"
-          placeholder="What needs to get done?"
+          placeholder="Describe the task"
           placeholderTextColor={colors.secondary}
           editable={!disabled}
           value={draft.title}
@@ -228,144 +207,25 @@ export default function TaskCreateFields({
           style={ui.input}
         />
       </Field>
-      <Field label="Outcome & context" hint={`Describe what a successful result looks like. ${outcomeHint(draft.description)}`}>
-        <TextInput
-          accessibilityLabel="Outcome & context"
-          placeholder="Give the owner the context they need…"
-          placeholderTextColor={colors.secondary}
-          editable={!disabled}
-          multiline
-          value={draft.description}
-          onChangeText={(description) => onChange({ description })}
-          style={[ui.input, styles.description]}
-        />
-      </Field>
-      <Box style={styles.section}>
-        <SectionHeading title="Add checklist" />
-        <Text accessibilityLiveRegion="polite" style={mobileUI.secondary}>
-          {completion ? `${completion.completed}/${draft.checklist.length} complete · ${completion.percent}%` : "0/0"}
-        </Text>
-        {draft.checklist.map((item) => (
-          <Box key={item.id} style={styles.item}>
-            <Checkbox
-              value={item.id}
-              accessibilityLabel={item.text}
-              aria-label={item.text}
-              isChecked={item.done}
-              isDisabled={disabled}
-              onChange={(done) =>
-                onChange({
-                  checklist: draft.checklist.map((entry) =>
-                    entry.id === item.id ? { ...entry, done } : entry,
-                  ),
-                })
-              }
-              style={styles.check}
-            >
-              <Text accessible={false} style={styles.label}>
-                {item.done ? "☑" : "☐"}
-              </Text>
-              <Checkbox.Label style={styles.choiceText}>{item.text}</Checkbox.Label>
-            </Checkbox>
-            <Action
-              title="Remove"
-              accessibilityLabel={`Remove ${item.text}`}
-              quiet
-              disabled={disabled}
-              onPress={async () => {
-                if (
-                  await confirmAction({
-                    title: "Remove checklist item?",
-                    description: item.text,
-                    confirmLabel: "Remove item",
-                  })
-                )
-                  onChange({ checklist: draft.checklist.filter((entry) => entry.id !== item.id) });
-              }}
-            />
-          </Box>
-        ))}
-        <Box style={styles.inline}>
-          <TextInput
-            accessibilityLabel="New checklist item"
-            placeholder="Add an acceptance criterion"
-            placeholderTextColor={colors.secondary}
-            value={draft.criterion}
-            editable={!disabled && draft.checklist.length < 100}
-            onChangeText={(criterion) => onChange({ criterion })}
-            onSubmitEditing={addCriterion}
-            submitBehavior="submit"
-            returnKeyType="next"
-            style={[ui.input, styles.criterion]}
-          />
-          <Action title="Add" disabled={!canAddCriterion} onPress={addCriterion} />
-        </Box>
-        {!!criterion && !disabled && (
-          <Text style={mobileUI.secondary}>{pendingChecklistError(criterion, draft.checklist.length)}</Text>
-        )}
-      </Box>
-      <Box style={pairStyle}>
-        <Box style={columnStyle}>
-          {choose(
-            "Accountable owner · Required",
-            personOptions(owners),
-            draft.ownerId,
-            (id) => {
-              const person = owners.find((entry) => entry.id === id);
-              if (person && person.id !== draft.ownerId) {
-                const defaults = taskOwnerDefaults(person, work);
-                const manual = { ...draft.manual, ownerId: id };
-                onChange({
-                  ...defaults,
-                  ...manual,
-                  manual,
-                  beforeProject: draft.projectId ? defaults : undefined,
-                });
-              }
-            },
-            true,
-          )}
-        </Box>
-        <Box style={columnStyle}>
-          {choose("Status", statuses, draft.status, (status) => onChange({ status }))}
-        </Box>
-      </Box>
-      <Box style={pairStyle}>
-        <Box style={columnStyle}>
-          {choose("Department", departmentOptions, draft.departmentId, (departmentId) =>
-            assign({ departmentId }),
-          )}
-        </Box>
-        <Box style={columnStyle}>{choose("Project", projects, draft.projectId, onProject, true)}</Box>
-      </Box>
-      <Box style={pairStyle}>
-        <Box style={columnStyle}>
-          {choose("Priority", priorities, draft.priority, (priority) => onChange({ priority }))}
-        </Box>
-        <Box style={columnStyle}>
-          <Field label="Start date">
-            <DeadlinePicker
-              label=""
-              dateLabel="Start date"
-              date={draft.startDate}
-              time=""
-              timezone={zone}
-              calendarOnly
-              pickerFirst
-              disabled={disabled}
-              onChange={({ date }) => onChange({ startDate: date })}
-            />
-            {!!draft.startDate && (
-              <Action
-                title="Clear start date"
-                quiet
-                disabled={disabled}
-                onPress={() => onChange({ startDate: "" })}
-              />
-            )}
-          </Field>
-        </Box>
-      </Box>
+      {choose(
+        "Accountable owner · Required",
+        personOptions(owners),
+        draft.ownerId,
+        (id) => {
+          const person = owners.find((entry) => entry.id === id);
+          if (person && person.id !== draft.ownerId) {
+            const defaults = taskOwnerDefaults(person, work);
+            const manual = { ...draft.manual, ownerId: id };
+            onChange({
+              ...defaults,
+              ...manual,
+              manual,
+              beforeProject: draft.projectId ? defaults : undefined,
+            });
+          }
+        },
+        true,
+      )}
       <Field label="Deadline · Required">
         <DeadlinePicker
           label=""
@@ -451,6 +311,14 @@ export default function TaskCreateFields({
             )}
         </>
       )}
+      <Box style={pairStyle}>
+        <Box style={columnStyle}>
+          {choose("Department", departmentOptions, draft.departmentId, (departmentId) =>
+            assign({ departmentId }),
+          )}
+        </Box>
+        <Box style={columnStyle}>{choose("Project", projects, draft.projectId, onProject, true)}</Box>
+      </Box>
       {projectChanges.length > 0 && (
         <Text accessibilityLiveRegion="polite" style={mobileUI.secondary}>
           This project changed the {projectChanges.join(", ")}. Clearing the project restores earlier values and keeps your changes.
@@ -501,6 +369,134 @@ export default function TaskCreateFields({
           <Text style={mobileUI.secondary}>Assign a reviewer other than the owner to approve the work.</Text>
         )}
       </Box>
+      <Action title="Outcome & checklist" expanded={details}
+        onPress={() => {
+          onDropdownChange("");
+          setDetails(!details);
+        }} />
+      {details ? (
+        <>
+          <Field label="Outcome & context" hint={`Describe what a successful result looks like. ${outcomeHint(draft.description)}`}>
+            <TextInput
+              accessibilityLabel="Outcome & context"
+              placeholder="Give the owner the context they need…"
+              placeholderTextColor={colors.secondary}
+              editable={!disabled}
+              multiline
+              value={draft.description}
+              onChangeText={(description) => onChange({ description })}
+              style={[ui.input, styles.description]}
+            />
+          </Field>
+          <Box style={styles.section}>
+            <SectionHeading title="Add checklist" />
+            <Text accessibilityLiveRegion="polite" style={mobileUI.secondary}>
+              {completion ? `${completion.completed}/${draft.checklist.length} complete · ${completion.percent}%` : "0/0"}
+            </Text>
+            {draft.checklist.map((item) => (
+              <Box key={item.id} style={styles.item}>
+                <Checkbox
+                  value={item.id}
+                  accessibilityLabel={item.text}
+                  aria-label={item.text}
+                  isChecked={item.done}
+                  isDisabled={disabled}
+                  onChange={(done) =>
+                    onChange({
+                      checklist: draft.checklist.map((entry) =>
+                        entry.id === item.id ? { ...entry, done } : entry,
+                      ),
+                    })
+                  }
+                  style={styles.check}
+                >
+                  <Text accessible={false} style={styles.label}>
+                    {item.done ? "☑" : "☐"}
+                  </Text>
+                  <Checkbox.Label style={styles.choiceText}>{item.text}</Checkbox.Label>
+                </Checkbox>
+                <Action
+                  title="Remove"
+                  accessibilityLabel={`Remove ${item.text}`}
+                  quiet
+                  disabled={disabled}
+                  onPress={async () => {
+                    if (
+                      await confirmAction({
+                        title: "Remove checklist item?",
+                        description: item.text,
+                        confirmLabel: "Remove item",
+                      })
+                    )
+                      onChange({ checklist: draft.checklist.filter((entry) => entry.id !== item.id) });
+                  }}
+                />
+              </Box>
+            ))}
+            <Box style={styles.inline}>
+              <TextInput
+                accessibilityLabel="New checklist item"
+                placeholder="Add an acceptance criterion"
+                placeholderTextColor={colors.secondary}
+                value={draft.criterion}
+                editable={!disabled && draft.checklist.length < 100}
+                onChangeText={(criterion) => onChange({ criterion })}
+                onSubmitEditing={addCriterion}
+                submitBehavior="submit"
+                returnKeyType="next"
+                style={[ui.input, styles.criterion]}
+              />
+              <Action title="Add" disabled={!canAddCriterion} onPress={addCriterion} />
+            </Box>
+            {!!criterion && !disabled && (
+              <Text style={mobileUI.secondary}>{pendingChecklistError(criterion, draft.checklist.length)}</Text>
+            )}
+          </Box>
+        </>
+      ) : (draft.description || draft.checklist.length || criterion) ? (
+        <Text style={mobileUI.secondary}>
+          {[draft.description && "Outcome added", completion && `${completion.completed}/${draft.checklist.length} complete`, criterion && "Unfinished checklist item"].filter(Boolean).join(" · ")}
+        </Text>
+      ) : null}
+      <Box style={pairStyle}>
+        <Box style={columnStyle}>
+          {choose("Priority", priorities, draft.priority, (priority) => onChange({ priority }))}
+        </Box>
+        <Box style={columnStyle}>
+          {choose("Status", statuses, draft.status, (status) => onChange({ status }))}
+        </Box>
+      </Box>
+      <Field label="Start date">
+        <DeadlinePicker
+          label=""
+          dateLabel="Start date"
+          date={draft.startDate}
+          time=""
+          timezone={zone}
+          calendarOnly
+          pickerFirst
+          disabled={disabled}
+          onChange={({ date }) => onChange({ startDate: date })}
+        />
+        {!!draft.startDate && (
+          <Action
+            title="Clear start date"
+            quiet
+            disabled={disabled}
+            onPress={() => onChange({ startDate: "" })}
+          />
+        )}
+      </Field>
+      <Action title="Start from a template" disabled={disabled} expanded={showTemplate}
+        onPress={() => {
+          onDropdownChange("");
+          setShowTemplate(!showTemplate);
+        }} />
+      {showTemplate && (
+        <Surface>
+          <NativeTemplates onDone={onTemplateCreated} />
+        </Surface>
+      )}
       <Surface>
         <Action
           title="Dependencies, collaborators & recurring work"
@@ -549,14 +545,6 @@ const styles = StyleSheet.create({
   field: { gap: space.xs },
   label: { ...mobileUI.secondary, color: colors.text, fontWeight: "600" },
   choiceText: { ...mobileUI.secondary, color: colors.text, flex: 1 },
-  disabled: { opacity: 0.65 },
-  template: {
-    gap: space.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: metrics.radius,
-    padding: space.md,
-  },
   pair: { flexDirection: "row", alignItems: "flex-start", gap: space.md },
   stack: { gap: space.lg },
   column: { flexGrow: 1, flexBasis: 0, minWidth: 0 },

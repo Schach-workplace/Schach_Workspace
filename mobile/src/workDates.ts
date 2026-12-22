@@ -1,12 +1,19 @@
+// A single active company is common. Keep the cache bounded across scope changes.
+let lastZone: { name: string; format: Intl.DateTimeFormat; at: number; date: string } | undefined;
+
 export function companyDate(now: Date, timezone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  if (lastZone?.name === timezone && lastZone.at === now.getTime()) return lastZone.date;
+  const format = lastZone?.name === timezone ? lastZone.format : new Intl.DateTimeFormat("en-CA", {
     timeZone: timezone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(now);
+  });
+  const parts = format.formatToParts(now);
   const get = (type: string) => parts.find((p) => p.type === type)!.value;
-  return `${get("year")}-${get("month")}-${get("day")}`;
+  const date = `${get("year")}-${get("month")}-${get("day")}`;
+  lastZone = { name: timezone, format, at: now.getTime(), date };
+  return date;
 }
 function validDate(date: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
