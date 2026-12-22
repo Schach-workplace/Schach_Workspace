@@ -189,6 +189,7 @@ it("combines invited and active reports, de-duplicates accepted invitations, sea
   expect(c.textContent).toContain("Fictional Report");
   expect(c.textContent).toContain("48 hours per week");
   expect(c.textContent).toContain("1 of 4 people");
+  await press("People filters");
   await press("Inactive members");
   await enter("Search people", "");
   expect(c.textContent).toContain("No people match your filters");
@@ -199,9 +200,12 @@ it("reports incomplete invitation reads and drops invitation controls if leaders
   state.request.mockRejectedValue(new Error("Offline"));
   await render(<PeopleScreen />);
   expect(c.textContent).toContain("Directory incomplete");
+  await press("Manage people");
+  expect(c.textContent).toContain("Invite by email");
   state.w.work.me = people[1];
   await render(<PeopleScreen />);
   expect(c.textContent).not.toContain("Invited");
+  expect(c.textContent).not.toContain("Manage people");
   expect(c.textContent).not.toContain("Directory incomplete");
   expect(state.request).toHaveBeenCalledTimes(1);
 });

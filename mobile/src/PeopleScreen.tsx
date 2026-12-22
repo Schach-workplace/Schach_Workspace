@@ -35,6 +35,8 @@ function PeopleView({ userId }: { userId?: string }) {
   const w = useWorkspace();
   const [search, setSearch] = useState("");
   const [department, setDepartment] = useState("");
+  const [filters, setFilters] = useState(false);
+  const [actions, setActions] = useState(false);
   const [membership, setMembership] = useState("");
   const [editing, setEditing] = useState(false);
   const [inviting, setInviting] = useState<string | null>(null);
@@ -139,12 +141,12 @@ function PeopleView({ userId }: { userId?: string }) {
           <Box style={copyStyle.stack}>
             <ScreenHeading
               title="People"
-              description="Find a teammate or manage company access."
+              action={admin && <Action title="Manage people" expanded={actions} onPress={() => setActions(!actions)} />}
             />
             {current && (
               <Box style={ui.row}>
-                <Action title="Departments" onPress={() => setOrganization("departments")} />
-                <Action title="Reporting lines" onPress={() => setOrganization("reporting")} />
+                <Action variant="tertiary" title="Departments" onPress={() => setOrganization("departments")} />
+                <Action variant="tertiary" title="Reporting lines" onPress={() => setOrganization("reporting")} />
               </Box>
             )}
             {current && (
@@ -157,17 +159,23 @@ function PeopleView({ userId }: { userId?: string }) {
             )}
             {current && (
               <>
-                {!!w.work?.departments?.length && (
-                  <FilterBar label="People department" value={department} onChange={setDepartment}
-                    options={[{ value: "", label: "All departments" }, ...w.work.departments.map(({ id, name }) => ({
-                      value: id, label: name,
-                    }))]} />
+                <Action title={department || membership ? "People filters applied" : "People filters"}
+                  expanded={filters} onPress={() => setFilters(!filters)} />
+                {filters && (
+                  <>
+                    {!!w.work?.departments?.length && (
+                      <FilterBar label="People department" value={department} onChange={setDepartment}
+                        options={[{ value: "", label: "All departments" }, ...w.work.departments.map(({ id, name }) => ({
+                          value: id, label: name,
+                        }))]} />
+                    )}
+                    <FilterBar label="Membership status" value={membership} onChange={setMembership}
+                      options={[{ value: "", label: "All people" }, { value: "active", label: "Active members" },
+                        { value: "inactive", label: "Inactive members" }, ...(admin ? [
+                          { value: "invited", label: "Invited" }, { value: "expired", label: "Expired" },
+                        ] : [])]} />
+                  </>
                 )}
-                <FilterBar label="Membership status" value={membership} onChange={setMembership}
-                  options={[{ value: "", label: "All people" }, { value: "active", label: "Active members" },
-                    { value: "inactive", label: "Inactive members" }, ...(admin ? [
-                      { value: "invited", label: "Invited" }, { value: "expired", label: "Expired" },
-                    ] : [])]} />
                 {filtered && <Action title="Reset filters" onPress={() => {
                   setDepartment("");
                   setMembership("");
@@ -176,7 +184,7 @@ function PeopleView({ userId }: { userId?: string }) {
                 {invitationStatus}
               </>
             )}
-            {admin && (
+            {admin && actions && (
               <Surface>
                 <SectionHeading title="Membership actions" />
                 <Box style={ui.row}>
