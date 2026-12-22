@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1146,7 +1147,10 @@ func TestBreakoutMuteSurvivesMovesAndOldTokens(t *testing.T) {
 		t.Fatalf("guest token from before the mute: %d %s", st, code)
 	}
 	fresh := ask()
-	if st, code := f.transport(fresh); st != 200 || mayPublish(fresh, "microphone") || len(asList(fresh["publishSources"])) != 1 {
+	want := []any{"camera", "screen_share", "screen_share_audio"}
+	if st, code := f.transport(fresh); st != 200 || mayPublish(fresh, "microphone") ||
+		!mayPublish(fresh, "camera") || !mayPublish(fresh, "screen_share") || !mayPublish(fresh, "screen_share_audio") ||
+		!slices.Equal(asList(fresh["publishSources"]), want) {
 		t.Fatalf("guest's fresh token: %d %s %v", st, code, fresh["publishSources"])
 	}
 }
