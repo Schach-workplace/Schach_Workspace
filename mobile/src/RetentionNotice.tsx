@@ -1,53 +1,37 @@
-// T051: what retention applies to this conversation, read-only on mobile.
-// Changing it deletes content and needs the reviewed count of what goes, and
-// audit exports need a second administrator and a file download, so those
-// controls stay on the web (T051_ADMIN_POLICY_RETENTION.md).
 import { useEffect, useState } from "react";
 import { Text, Box } from "./GluestackUI";
-import { ui } from "./ConnectUI";
-import { WorkspaceWebAction } from "./WorkspaceWebAction";
+import { Action, ui } from "./ConnectUI";
 import { client } from "./client";
 import { connectStyle } from "./ConnectPresentation";
-import {
-  retentionNotice,
-  roomRetentionPath,
-  type RoomRetention,
-} from "../../shared/communication/policy";
+import { RetentionEditor } from "./RetentionEditor";
+import { retentionNotice, roomRetentionPath, type RoomRetention } from "../../shared/communication/policy";
 
-export function RetentionNotice({
-  company,
-  conversationId,
-}: {
-  company: string;
-  conversationId: string;
-}) {
-  const [view, setView] = useState<RoomRetention | null>(null);
+export function RetentionNotice({ company, conversationId }: { company: string; conversationId: string }) {
+  if (!company || !conversationId) return null;
+  const path = "/companies/" + encodeURIComponent(company) + roomRetentionPath(conversationId);
+  return <RoomPolicy key={path} path={path} />;
+}
+
+function RoomPolicy({ path }: { path: string }) {
+  const [view, setView] = useState<RoomRetention>();
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
     let alive = true;
-    setView(null);
-    if (company)
-      client
-        .request<RoomRetention>(`/companies/${company}${roomRetentionPath(conversationId)}`)
-        .then((v) => alive && setView(v))
-        // An older server, or a room that just closed: show nothing.
-        .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [company, conversationId]);
+    void client.request<RoomRetention>(path).then(value => {
+      if (alive) setView(value);
+    }).catch(() => { if (alive) setView(undefined); });
+    return () => { alive = false; };
+  }, [path, revision]);
   if (!view?.retention) return null;
-  return (
-    <Box style={connectStyle.field}>
-      <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Retention</Text>
-      <Text style={ui.subtitle}>{retentionNotice(view)}</Text>
-      {view.canEdit && (
-        <>
-          <Text style={ui.subtitle}>You can change this in Schach Workspace on the web, in the conversation&apos;s settings.</Text>
-          <WorkspaceWebAction page="connect" company={company} conversation={conversationId} label="Open this conversation on the web" />
-          <Text style={ui.subtitle}>Authorized administrators can review holds and audit exports in People → Connect policy.</Text>
-          <WorkspaceWebAction page="people" label="Open People on the web" />
-        </>
-      )}
-    </Box>
-  );
+  return <Box style={connectStyle.field}>
+    <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Retention</Text>
+    <Text style={ui.subtitle}>{retentionNotice(view)}</Text>
+    {view.canEdit && <>
+      <RetentionEditor<RoomRetention> key={view.version} path={path} view={view} onSaved={setView} />
+      <Action title="Reload retention" variant="tertiary" onPress={() => {
+        setView(undefined);
+        setRevision(value => value + 1);
+      }} />
+    </>}
+  </Box>;
 }
