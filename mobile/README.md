@@ -45,6 +45,8 @@ See the [cross-platform verification record](../docs/uiux/WEB_MOBILE_PARITY_VERI
 
 ## Private distribution
 
+Run `npm run check:store` from this directory before requesting store builds. See the [release checks and test instructions](../docs/uiux/STORE_READINESS_2026-12-22.md) for scope, prerequisites and the remaining signed-device checks.
+
 The app ships as the neutral **Workspace** app (`com.schachengineers.workspace`, scheme `workspace`) for every company on one server, `https://work.schachengineers.com`. Config lives in `app.config.ts`; build profiles in `eas.json`.
 
 Accounts and files the owner must provide:
