@@ -62,6 +62,8 @@ export interface StageInput<Ref extends StageRefLike> {
   priority?: readonly string[];
   /** Only the stage tile is drawn (the mini-player): nothing else is received. */
   stageOnly?: boolean;
+  /** Keep the presentation visible in meeting layouts. */
+  prioritizeShare?: boolean;
   /** The layout drawn last, to keep tiles in place. */
   previous?: Pick<CallLayout, "stage" | "order">;
 }
@@ -72,6 +74,7 @@ export function stageModel<Ref extends StageRefLike>(input: StageInput<Ref>) {
   const layout = callLayout({
     tiles,
     mode: input.view.mode,
+    prioritizeShare: input.prioritizeShare,
     pinned: input.view.pinned,
     page: input.view.page,
     maxGallery: input.sizes.gallery,

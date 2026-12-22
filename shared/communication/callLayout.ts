@@ -30,6 +30,8 @@ export function tileKey(participant: string, source: string) {
 export interface LayoutInput {
   tiles: readonly LayoutTile[];
   mode: LayoutMode;
+  /** In meetings, focus the remote presentation until sharing stops. */
+  prioritizeShare?: boolean;
   /** The key the person pinned, if any. */
   pinned?: string;
   /** Participant identities currently speaking, loudest first (steady them with callSpeakers.ts). */
@@ -71,6 +73,8 @@ export interface CallLayout {
   pinLost: boolean;
   /** A remote screen share is on (the viewer is shown it). */
   remoteShare?: string;
+  /** The presentation temporarily taking over the stage. */
+  presentation?: string;
 }
 
 const DEFAULT_GALLERY = 12;
@@ -95,6 +99,9 @@ export function callLayout(input: LayoutInput): CallLayout {
   const remote = tiles.filter((tile) => !tile.local);
   const remoteShares = remote.filter((tile) => tile.source === "screen_share" && tile.hasVideo);
   const remoteShare = remoteShares[remoteShares.length - 1]?.key;
+  const presentation = input.prioritizeShare && remoteShare
+    ? remoteShares.find((tile) => tile.key === pinned)?.key ?? remoteShare
+    : undefined;
   const speakers = (input.speakers ?? []).filter((identity) => remote.some((tile) => tile.participant === identity));
   const speakerTile = speakers
     .map((identity) => remote.find((tile) => tile.participant === identity && tile.source === "camera"))
@@ -104,6 +111,7 @@ export function callLayout(input: LayoutInput): CallLayout {
   const localShare = tiles.find((tile) => tile.local && tile.source === "screen_share");
   const localCamera = tiles.find((tile) => tile.local && tile.source === "camera");
   const stage =
+    presentation ??
     pinned ??
     remoteShare ??
     speakerTile?.key ??
@@ -113,7 +121,7 @@ export function callLayout(input: LayoutInput): CallLayout {
     localCamera?.key ??
     tiles[0]?.key;
 
-  const speakerMode = input.mode === "speaker";
+  const speakerMode = !!presentation || input.mode === "speaker";
   const max = Math.max(1, speakerMode ? (input.maxStrip ?? Infinity) : (input.maxGallery ?? DEFAULT_GALLERY));
   const ordered = new Set<string>();
   const push = (key: string | undefined) => {
@@ -133,7 +141,7 @@ export function callLayout(input: LayoutInput): CallLayout {
   const order = [...ordered];
   const paged = () => (speakerMode ? order.filter((key) => key !== stage) : order);
   const pages = Math.max(1, Math.ceil(paged().length / max));
-  const page = Math.min(pages - 1, Math.max(0, Math.floor(input.page ?? 0)));
+  const page = presentation ? 0 : Math.min(pages - 1, Math.max(0, Math.floor(input.page ?? 0)));
   // Nothing moves under a person who is looking at a later page.
   if (page === 0 && pages > 1) {
     for (const identity of speakers) {
@@ -154,7 +162,7 @@ export function callLayout(input: LayoutInput): CallLayout {
   const all = paged();
   const shown = pages > 1 ? all.slice(page * max, (page + 1) * max) : [...all];
   return {
-    mode: input.mode,
+    mode: speakerMode ? "speaker" : "gallery",
     stage,
     strip: speakerMode ? shown : order.filter((key) => key !== stage),
     gallery: speakerMode ? order.slice(0, input.maxGallery ?? DEFAULT_GALLERY) : shown,
@@ -166,6 +174,7 @@ export function callLayout(input: LayoutInput): CallLayout {
     pinned,
     pinLost,
     remoteShare,
+    presentation,
   };
 }
 

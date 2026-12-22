@@ -112,7 +112,7 @@ export function registerMeetingModerationCases(it: any, expect: any) {
     // Nobody can unmute someone else, so the lock never says hosts can.
     expect(audioLockText({ audioLocked: true })).toBe("Participants cannot unmute themselves");
     expect(audioLockText({ audioLocked: false })).toBe("");
-    expect(parseGuestModeration(undefined)).toEqual({ audioMuted: false, canUnmute: true, videoStopped: false, unmuteRequested: false, locked: false, ended: false });
-    expect(parseGuestModeration({ audioMuted: true, canUnmute: false }).canUnmute).toBe(false);
+    expect(parseGuestModeration(undefined)).toEqual({ audioMuted: false, canUnmute: true, videoStopped: false, shareStopped: false, unmuteRequested: false, locked: false, ended: false });
+    expect(parseGuestModeration({ audioMuted: true, canUnmute: false, shareStopped: true })).toMatchObject({ canUnmute: false, shareStopped: true });
   });
 }

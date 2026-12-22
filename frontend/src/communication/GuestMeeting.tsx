@@ -11,10 +11,12 @@ import {
   LiveKitRoom,
   GridLayout,
   RoomAudioRenderer,
+  StartAudio,
   ControlBar,
   VideoTrack,
   isTrackReference,
   useLocalParticipant,
+  useLocalParticipantPermissions,
   useTrackRefContext,
   useTracks,
 } from '@livekit/components-react';
@@ -43,8 +45,9 @@ import {
 import { MeetingLivePanel } from './MeetingLivePanel';
 import type { MeetingLiveTransport } from '../../../shared/communication/meetingLive';
 import { moderationPaths } from '../../../shared/communication/meetingModeration';
-import { createRejoinBudget, disconnectMayRejoin, tokenMayPublish, type RestoreAction } from '../../../shared/communication/callPermissions';
+import { createRejoinBudget, disconnectMayRejoin, mayPublishNow, tokenMayPublish, type RestoreAction } from '../../../shared/communication/callPermissions';
 import { OwnMediaNotices } from './CallModerationBar';
+import { CallShareControl } from '../calls/devices/CallShareControl';
 import { initials } from '../../../shared/communication/callLayout';
 import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
@@ -75,20 +78,22 @@ function meetingTime(session: GuestSession) {
 function GuestTile() {
   const track = useTrackRefContext();
   const p = track.participant;
-  const label = p.isLocal
+  const name = p.isLocal
     ? 'You'
     : isGuestIdentity(p.identity)
       ? p.name || 'Guest'
       : p.name || 'Participant';
+  const screen = track.source === Track.Source.ScreenShare;
+  const label = screen ? (p.isLocal ? 'Your screen' : `${name}'s screen`) : name;
   return (
-    <div className="lk-participant-tile connect-guest-tile" aria-label={label} data-local={p.isLocal}>
+    <div className="lk-participant-tile connect-guest-tile" aria-label={label} data-local={p.isLocal} data-source={track.source}>
       {isTrackReference(track) && !track.publication.isMuted ? <VideoTrack trackRef={track} /> : (
         <div className="guest-tile-placeholder">
           <Avatar className="guest-tile-avatar"><AvatarFallback>{initials(label)}</AvatarFallback></Avatar>
           <span>Camera off</span>
         </div>
       )}
-      <span className="connect-guest-tile-name"><span>{label}</span>{!p.isMicrophoneEnabled && <MicOff size={14} role="img" aria-label="Microphone off" />}</span>
+      <span className="connect-guest-tile-name"><span>{label}</span>{!screen && !p.isMicrophoneEnabled && <MicOff size={14} role="img" aria-label="Microphone off" />}</span>
     </div>
   );
 }
@@ -103,12 +108,33 @@ function GuestMedia({ onChange }: { onChange: (media: { audio: boolean; video: b
 }
 
 function GuestStage({ video }: { video: boolean }) {
-  const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }]);
+  const tracks = useTracks([
+    { source: Track.Source.Camera, withPlaceholder: true },
+    { source: Track.Source.ScreenShare, withPlaceholder: false },
+  ]);
+  const screens = tracks.filter((track) => track.source === Track.Source.ScreenShare && isTrackReference(track) && !track.publication.isMuted);
+  const presented = screens.filter((track) => !track.participant.isLocal).at(-1) ?? screens.at(-1);
+  const otherTiles = [...tracks.filter((track) => track.source === Track.Source.Camera), ...screens.filter((track) => track !== presented)];
   return (
-    <GridLayout tracks={tracks} className="guest-video-grid" data-count={tracks.length} aria-label={video ? 'Meeting video' : 'Audio meeting participants'}>
-      <GuestTile />
-    </GridLayout>
+    <div className="guest-meeting-media">
+      {presented && (
+        <GridLayout tracks={[presented]} className="guest-video-grid guest-share-stage" aria-label="Shared screen">
+          <GuestTile />
+        </GridLayout>
+      )}
+      <GridLayout tracks={otherTiles} className={`guest-video-grid${presented ? ' guest-video-previews' : ''}`} data-count={otherTiles.length} aria-label={video ? 'Meeting video' : 'Audio meeting participants'}>
+        <GuestTile />
+      </GridLayout>
+    </div>
   );
+}
+
+function GuestShareControl({ connection, connected, stopped }: { connection: GuestCallConnection; connected: boolean; stopped?: boolean }) {
+  const permissions = useLocalParticipantPermissions();
+  const allowed = connection.call.kind === 'video' && !stopped && (permissions
+    ? mayPublishNow(permissions, 'screen_share')
+    : connection.publishSources?.includes('screen_share'));
+  return <CallShareControl kind={connection.call.kind} publish={{ sources: allowed ? ['screen_share'] : [] }} connected={connected} direct />;
 }
 
 export default function GuestMeetingPage({
@@ -130,6 +156,8 @@ export default function GuestMeetingPage({
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [joinFailed, setJoinFailed] = useState(false);
+  const [waitingForRoom, setWaitingForRoom] = useState(false);
   const [connection, setConnection] = useState<GuestCallConnection | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [toolsSection, setToolsSection] = useState<'chat' | 'activity'>('chat');
@@ -214,18 +242,19 @@ export default function GuestMeetingPage({
 
   // T042: the guest goes where the host has it: the main room, or one
   // breakout room. Its microphone and camera stay as they were.
-  const media = useRef({ audio: true, video: true });
+  const media = useRef({ audio: false, video: false });
   const [connected, setConnected] = useState(false);
   const remember = useCallback((next: { audio: boolean; video: boolean }) => {
     media.current = next;
   }, []);
   const joining = useRef(false);
   const token = useRef('');
-  /** again: the connection in use is dead, so a failure goes back to the lobby. */
-  async function join(again = false) {
+  const join = useCallback(async (mode: 'initial' | 'move' | 'reconnect' = 'initial') => {
     if (joining.current) return;
     joining.current = true;
     setBusy(true);
+    setJoinFailed(false);
+    setWaitingForRoom(false);
     setError('');
     try {
       const joined = await joinCallPlace<GuestCallConnection>({
@@ -243,26 +272,36 @@ export default function GuestMeetingPage({
       setPhase('call');
     } catch (e) {
       if (e instanceof GuestRequestError && e.status === 401) ended(e.message);
+      else if (mode === 'initial' && e instanceof GuestRequestError && ['meeting_host_absent', 'meeting_not_started'].includes(e.code)) {
+        setWaitingForRoom(true);
+      }
       else {
-        if (again) {
+        if (mode === 'reconnect') {
           setConnection(null);
           setPhase('lobby');
         }
-        setError(errorText(e, again ? 'The call could not be joined again. Retry.' : 'The call could not be joined. Retry.'));
+        setJoinFailed(mode !== 'move');
+        setError(errorText(e, mode === 'reconnect' ? 'The call could not be joined again. Retry.' : 'The call could not be joined. Retry.'));
       }
     } finally {
       joining.current = false;
       setBusy(false);
     }
-  }
+  }, [call, ended, refresh]);
+
+  const readyToJoin = phase === 'lobby' && session?.guest.state === 'admitted' && session.meeting.callActive;
+  useEffect(() => {
+    if (!readyToJoin || busy || joinFailed) return;
+    // A meeting can be marked active before the host reaches the media room.
+    const timer = window.setTimeout(() => void join(), waitingForRoom ? poll : 0);
+    return () => window.clearTimeout(timer);
+  }, [readyToJoin, busy, joinFailed, waitingForRoom, poll, join]);
   // Every poll says where the guest is. A failed move is tried again with
   // the next one.
-  const follow = useRef(() => join());
-  follow.current = () => join();
   const here = connection?.place;
   useEffect(() => {
-    if (phase === 'call' && here && session?.breakout && placeChanged(here, session.breakout)) void follow.current();
-  }, [phase, here, session]);
+    if (phase === 'call' && here && session?.breakout && placeChanged(here, session.breakout)) void join('move');
+  }, [phase, here, session, join]);
 
   // T039: a refused token (a host changed what the guest may publish) gets a
   // fresh one, for wherever the guest is now.
@@ -270,19 +309,22 @@ export default function GuestMeetingPage({
   function disconnected(from: GuestCallConnection, reason?: number) {
     if (token.current !== from.token || joining.current) return; // Moved: the old room's news.
     if (disconnectMayRejoin(reason) && budget.take()) {
-      void join(true);
+      void join('reconnect');
       return;
     }
     void refresh()
       .then((s) => {
         if (!s || (from.place && s.breakout && placeChanged(from.place, s.breakout))) return;
-        setConnection(null);
-        setPhase('lobby');
+        returnToLobby();
       })
-      .catch(() => {
-        setConnection(null);
-        setPhase('lobby');
-      });
+      .catch(returnToLobby);
+  }
+
+  function returnToLobby() {
+    setConnection(null);
+    setJoinFailed(true);
+    setError('The connection ended. Retry if the meeting is still running.');
+    setPhase('lobby');
   }
 
   // T039: the guest lifts a host's restriction on itself (consent); the
@@ -341,7 +383,7 @@ export default function GuestMeetingPage({
           </p>
         )}
         {!inCall && phase !== 'ended' && <p className="guest-meeting-note">
-          You are joining as a guest. You can only see and hear this meeting and use its meeting chat.
+          You are joining as a guest. You can participate in this meeting and use its meeting chat.
         </p>}
         {inCall && <p className="guest-connection-state" role="status" data-connected={connected}>{connected ? 'Connected' : 'Connecting…'}</p>}
       </header>
@@ -386,17 +428,18 @@ export default function GuestMeetingPage({
           <p role="status">
             {state === 'waiting'
               ? 'Waiting for the organizer to let you in…'
-              : session.meeting.callActive
-                ? 'You are in. Join the call when you are ready.'
-                : 'You are in. Waiting for the organizer to start the meeting…'}
+              : !session.meeting.callActive || waitingForRoom
+                ? 'You are in. Waiting for the organizer to start the meeting…'
+                : joinFailed ? 'You can retry joining the call.' : 'Joining the meeting…'}
           </p>
+          <p>You’ll join with your microphone and camera off.</p>
           <p>
             Shown to others as <strong>{guestDisplayLabel(session.guest.displayName)}</strong>
           </p>
           <div className="guest-meeting-actions">
-            {state === 'admitted' && session.meeting.callActive && (
+            {readyToJoin && joinFailed && (
               <Button variant="default" className="guest-entry-button" disabled={busy} onClick={() => void join()}>
-                Join call
+                Retry join
               </Button>
             )}
             <Button
@@ -429,7 +472,7 @@ export default function GuestMeetingPage({
               }}
             >
               <RoomAudioRenderer />
-              {connected && connection.place && <GuestMedia onChange={remember} />}
+              {connected && <GuestMedia onChange={remember} />}
               {session?.breakout?.open && (
                 <div className="breakout-panel">
                   <p>
@@ -450,6 +493,8 @@ export default function GuestMeetingPage({
                   variation="minimal"
                   controls={{ microphone: true, camera: connection.call.kind === 'video', screenShare: false, chat: false, leave: false, settings: false }}
                 />
+                <GuestShareControl connection={connection} connected={connected} stopped={session?.moderation?.shareStopped} />
+                <StartAudio label="Enable meeting audio" className="lk-button guest-dock-button" />
                 {canUseTools && <Button ref={toolsButton} variant="outline" className="guest-dock-button" aria-label="Meeting tools" aria-expanded={toolsOpen} aria-controls="guest-meeting-tools" onClick={() => setToolsOpen((open) => !open)}>
                   <MessageSquare data-icon="inline-start" aria-hidden="true" /><span>Tools</span>
                 </Button>}

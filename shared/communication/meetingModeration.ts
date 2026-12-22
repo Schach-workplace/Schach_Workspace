@@ -84,6 +84,7 @@ export interface GuestModeration {
   audioMuted: boolean;
   canUnmute: boolean;
   videoStopped: boolean;
+  shareStopped: boolean;
   unmuteRequested: boolean;
   locked: boolean;
   ended: boolean;
@@ -199,6 +200,7 @@ export function parseGuestModeration(raw: unknown): GuestModeration {
     audioMuted: bool(v.audioMuted),
     canUnmute: v.canUnmute !== false,
     videoStopped: bool(v.videoStopped),
+    shareStopped: bool(v.shareStopped),
     unmuteRequested: bool(v.unmuteRequested),
     locked: bool(v.locked),
     ended: bool(v.ended),

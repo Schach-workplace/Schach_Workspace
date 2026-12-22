@@ -413,13 +413,13 @@ func moderatedSources(base []string, p ConnectMeetingParticipant) []string {
 	return out
 }
 
-// guestCallSources: what a guest may publish in a call of this kind before
-// moderation (the T037 grant). A member's base is callPublishSources (T032).
+// Admitted guests in video meetings may present, subject to the same
+// occurrence-level moderation as other participants.
 func guestCallSources(kind string) []string {
 	if kind == "video" {
-		return []string{"microphone", "camera"}
+		return []string{callSourceMicrophone, callSourceCamera, callSourceScreenShare, callSourceScreenShareAudio}
 	}
-	return []string{"microphone"}
+	return []string{callSourceMicrophone}
 }
 
 // meetingMemberCallSources is the T039 gate on a member's call grant, with
@@ -2046,6 +2046,7 @@ type guestModerationView struct {
 	AudioMuted      bool `json:"audioMuted"`
 	CanUnmute       bool `json:"canUnmute"`
 	VideoStopped    bool `json:"videoStopped"`
+	ShareStopped    bool `json:"shareStopped"`
 	UnmuteRequested bool `json:"unmuteRequested"`
 	Locked          bool `json:"locked"`
 	Ended           bool `json:"ended"`
@@ -2064,7 +2065,7 @@ func loadGuestModerationView(tx *gorm.DB, gc *guestContext) (guestModerationView
 	if e != nil {
 		return guestModerationView{}, e
 	}
-	return guestModerationView{AudioMuted: p.AudioMuted, CanUnmute: canSelfUnmute(meetingRoleParticipant, c, p), VideoStopped: p.VideoStopped, UnmuteRequested: p.AudioMuted && p.UnmuteRequestedAt != nil,
+	return guestModerationView{AudioMuted: p.AudioMuted, CanUnmute: canSelfUnmute(meetingRoleParticipant, c, p), VideoStopped: p.VideoStopped, ShareStopped: p.ShareStopped, UnmuteRequested: p.AudioMuted && p.UnmuteRequestedAt != nil,
 		Locked: l.Locked, Ended: c.EndedAt != nil}, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -240,10 +241,12 @@ func TestMeetingGuestRedeemLobbyAndAdmission(t *testing.T) {
 		claims.Video["room"] != call.Room || claims.Video["canPublishData"] != false || claims.Video["canUpdateOwnMetadata"] != false {
 		t.Fatalf("guest claims %+v", claims)
 	}
-	for _, src := range claims.Video["canPublishSources"].([]any) {
-		if src != "microphone" && src != "camera" {
-			t.Fatalf("guest may publish %v", src)
-		}
+	wantSources := []string{"microphone", "camera", "screen_share", "screen_share_audio"}
+	if got := sourcesOf(claims); !slices.Equal(got, wantSources) {
+		t.Fatalf("guest publish grant = %v, want %v", got, wantSources)
+	}
+	if got := asList(joined["publishSources"]); !slices.Equal(got, []any{"microphone", "camera", "screen_share", "screen_share_audio"}) {
+		t.Fatalf("guest client publish sources = %v", got)
 	}
 	if e := f.s.authorizeMeetingGuestGrant(t.Context(), claims, callID, true); e != nil {
 		t.Fatalf("admitted guest transport: %v", e)

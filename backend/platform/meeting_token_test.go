@@ -84,17 +84,10 @@ func TestMeetingTokenIssuedBeforeARestrictionIsRefused(t *testing.T) {
 		}
 		return b["token"].(string), claims
 	}
-	for _, c := range []struct{ action, source string }{{"mute", "microphone"}, {"stop_video", "camera"}} {
+	for _, c := range []struct{ action, source string }{{"mute", "microphone"}, {"stop_video", "camera"}, {"stop_share", "screen_share"}} {
 		old, _ := guest()
 		f.must(f.ownerC, c.action, guestTarget(gid))
 		f.refusedThenRejoins(t, "guest "+c.action, true, old, guest, c.source)
-	}
-	// Stopping a guest's screen share takes nothing from its token (guests
-	// never share), so the token stays good.
-	kept, _ := guest()
-	f.must(f.ownerC, "stop_share", guestTarget(gid))
-	if st, code, reached := f.gate(true, kept); !reached {
-		t.Errorf("guest stop_share refused a token that never could share: %d %s", st, code)
 	}
 	// A token without a source list may publish everything: refused while
 	// the person is restricted.

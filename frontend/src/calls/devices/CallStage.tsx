@@ -67,6 +67,7 @@ export function CallStage({
   const { layout, people, refs, video, degraded, count, view, dispatch, signals, size, ownQuality } = useCallStage({
     media,
     priority: slots.priority,
+    prioritizeShare: meeting,
     initialMode: connect && !direct ? 'gallery' : 'speaker',
   });
   const [localPreviewHidden, setLocalPreviewHidden] = useState(false);
@@ -99,7 +100,7 @@ export function CallStage({
 
   const turn = (by: number) => dispatch({ type: 'page', page: Math.min(layout.pages - 1, Math.max(0, layout.page + by)) });
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (layout.pages < 2 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (layout.presentation || layout.pages < 2 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if ((event.target as HTMLElement).closest('input, select, textarea, [contenteditable="true"], aside')) return;
     if (event.key !== 'PageDown' && event.key !== 'PageUp') return;
     event.preventDefault();
@@ -172,7 +173,7 @@ export function CallStage({
             {previewHidden ? 'Show self preview' : 'Hide self preview'}
           </button>
         )}
-        {!pair && (
+        {!pair && !layout.presentation && (
           <div role="group" aria-label="Layout" className="connect-call-layout-switch">
             <button type="button" aria-pressed={view.mode === 'speaker'} onClick={() => dispatch({ type: 'mode', mode: 'speaker' })}>
               Speaker view
@@ -217,7 +218,7 @@ export function CallStage({
               {layout.gallery.map((key) => tile(key, false))}
             </div>
           )}
-          {layout.pages > 1 && (
+          {layout.pages > 1 && !layout.presentation && (
             <div role="group" aria-label="Video pages" className="connect-call-pages">
               <button type="button" className="connect-call-stage-button" disabled={layout.page === 0} onClick={() => turn(-1)}>
                 Previous

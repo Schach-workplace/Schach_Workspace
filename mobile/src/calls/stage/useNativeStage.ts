@@ -64,6 +64,7 @@ export interface NativeStageState {
   memory?: LayoutMemory;
   /** T029's link state. */
   media?: StageInput<never>["media"];
+  prioritizeShare?: boolean;
 }
 
 /** The native stage's state around the shared model; also the mini-player's. */
@@ -74,6 +75,7 @@ export function useNativeStage({
   media,
   priority,
   stageOnly,
+  prioritizeShare,
 }: NativeStageState & Pick<StageInput<never>, "priority" | "stageOnly">) {
   const room = useRoomContext();
   const refs = useTracks(SOURCES, TRACK_OPTIONS);
@@ -101,6 +103,7 @@ export function useNativeStage({
     media,
     priority,
     stageOnly,
+    prioritizeShare,
     sizes: stageSizes(width, height),
     previous: previous.current,
   });

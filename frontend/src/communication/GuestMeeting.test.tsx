@@ -9,6 +9,7 @@ const room = vi.hoisted(() => ({
   props: undefined as unknown as GuestRoomProps,
   permissions: { canPublish: true, canPublishSources: [1, 2] },
   microphone: vi.fn(async () => {}),
+  mediaRoom: { on: vi.fn(), off: vi.fn() },
 }));
 vi.mock('@livekit/components-react', () => ({
   LiveKitRoom: (props: GuestRoomProps) => {
@@ -20,11 +21,13 @@ vi.mock('@livekit/components-react', () => ({
     );
   },
   useLocalParticipantPermissions: () => room.permissions,
+  useMaybeRoomContext: () => room.mediaRoom,
   useLocalParticipant: () => ({ isMicrophoneEnabled: false, isCameraEnabled: true, localParticipant: { setMicrophoneEnabled: room.microphone, setCameraEnabled: async () => {} } }),
   GridLayout: () => null,
   VideoTrack: () => null,
   useTracks: () => [],
   RoomAudioRenderer: () => null,
+  StartAudio: () => null,
   ControlBar: ({ controls }: { controls: Record<string, boolean> }) => (
     <p data-testid="controls">{JSON.stringify(controls)}</p>
   ),
@@ -68,6 +71,7 @@ const fakeFetch = (async (url: string, init: RequestInit = {}) => {
 
 beforeEach(() => {
   calls = [];
+  room.permissions.canPublishSources = [1, 2];
   window.history.replaceState(null, '', `/#/meet?invite=${INVITE}`);
 });
 afterEach(() => {
@@ -86,7 +90,6 @@ it('shows a recording notice in the lobby and during the guest call without aski
   fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
   fireEvent.click(screen.getByRole('button', { name: 'Continue to the lobby' }));
   expect(await screen.findByText('This meeting is being recorded.')).toBeTruthy();
-  fireEvent.click(await screen.findByRole('button', { name: 'Join call' }));
   expect(await screen.findByTestId('livekit')).toBeTruthy();
   expect(screen.getByText('This meeting is being recorded.')).toBeTruthy();
   expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -116,14 +119,33 @@ it('removes the invite from the address bar and redeems it into the lobby', asyn
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1100);
   });
-  fireEvent.click(await screen.findByRole('button', { name: 'Join call' }));
   const room = await screen.findByTestId('livekit');
   expect(room.getAttribute('data-token')).toBe('guest-jwt');
-  // Guests never get a screen-share or chat control.
+  expect(room.getAttribute('data-audio')).toBe('false');
+  expect(screen.queryByRole('button', { name: 'Join call' })).toBeNull();
+  // The raw LiveKit buttons stay off. Workspace gates its own share control.
   expect(JSON.parse(screen.getByTestId('controls').textContent ?? '{}')).toMatchObject({ screenShare: false, chat: false });
+  expect(screen.queryByRole('button', { name: 'Share screen' })).toBeNull();
   // Every request went to a guest surface only.
   for (const c of calls) expect(c.url.startsWith('/api/meeting-guest/')).toBe(true);
   expect(calls.filter((c) => c.url.endsWith('/call/token'))).toHaveLength(1);
+});
+
+it('offers sharing only while the live guest permissions allow it', async () => {
+  const session = sessionBody('admitted', true);
+  room.permissions.canPublishSources = [1, 2, 3, 4];
+  answer = (url) => {
+    if (url.endsWith('/redeem') || url.endsWith('/session')) return json(session);
+    if (url.endsWith('/call/token')) return json({ token: 'guest-jwt', url: 'wss://x/t', expiresAt: '', publishSources: ['camera', 'microphone', 'screen_share', 'screen_share_audio'], call: { id: 'c', kind: 'video', state: 'active', version: 1 } });
+    return json({}, 404);
+  };
+  const { rerender } = render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to the lobby' }));
+  expect(await screen.findByRole('button', { name: 'Share screen' })).toBeTruthy();
+  room.permissions.canPublishSources = [1, 2];
+  rerender(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
+  expect(screen.queryByRole('button', { name: 'Share screen' })).toBeNull();
 });
 
 it('ends the page when the guest is removed or the link is revoked', async () => {
@@ -179,6 +201,28 @@ it('continues an existing guest session after a reload without an invite', async
   expect(calls[0].url).toBe('/api/meeting-guest/session');
 });
 
+it('joins automatically when a member reaches the media room after admission', async () => {
+  window.history.replaceState(null, '', '/#/meet');
+  let hostPresent = false;
+  answer = (url) => {
+    if (url.endsWith('/session')) return json(sessionBody('admitted', true));
+    if (url.endsWith('/call/token')) {
+      if (!hostPresent) return json({ error: { code: 'meeting_host_absent', message: 'Wait for the host.' } }, 409);
+      return json({ token: 'admitted-guest', url: 'wss://x/t', expiresAt: '', call: { id: 'c', kind: 'video', state: 'active', version: 1 } });
+    }
+    return json({}, 404);
+  };
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
+  expect(await screen.findByText('You are in. Waiting for the organizer to start the meeting…')).toBeTruthy();
+  expect(calls.filter((call) => call.url.endsWith('/call/token'))).toHaveLength(1);
+  hostPresent = true;
+  await act(async () => void (await vi.advanceTimersByTimeAsync(1100)));
+  expect(await screen.findByTestId('livekit')).toBeTruthy();
+  expect(room.props).toMatchObject({ token: 'admitted-guest', audio: false, video: false });
+  expect(calls.filter((call) => call.url.endsWith('/call/token'))).toHaveLength(2);
+});
+
 it('T039: a muted guest unmutes only by its own click, through the guest media route', async () => {
   window.history.replaceState(null, '', '/#/meet');
   let muted = true;
@@ -197,7 +241,6 @@ it('T039: a muted guest unmutes only by its own click, through the guest media r
     return json({}, 404);
   };
   render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Join call' }));
   await screen.findByTestId('livekit');
   expect(await screen.findByText(/The host asks you to unmute\./)).toBeTruthy();
   // Nothing was sent on the guest's behalf before it chose to unmute.
@@ -229,15 +272,14 @@ it('T039: joins again by itself when a host muted the guest after the token was 
     return json({}, 404);
   };
   render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Join call' }));
   await screen.findByTestId('livekit');
-  expect(room.props).toMatchObject({ token: 'old', audio: true, video: true });
+  expect(room.props).toMatchObject({ token: 'old', audio: false, video: false });
   act(() => {
     room.props.onDisconnected(12);
     room.props.onError(new Error('{"error":{"code":"call_token_outdated"}}'));
   });
   await waitFor(() => expect(room.props.token).toBe('fresh'));
-  expect(room.props).toMatchObject({ audio: false, video: true });
+  expect(room.props).toMatchObject({ audio: false, video: false });
   // No failed-join message for the refused token (the T040 live panel's own
   // request is not answered by this fake server).
   expect(screen.queryByText(/call_token_outdated/)).toBeNull();
@@ -268,10 +310,9 @@ it('follows the host into a breakout room and back', async () => {
   render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
   fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
   fireEvent.click(screen.getByRole('button', { name: 'Continue to the lobby' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Join call' }));
   expect((await screen.findByTestId('livekit')).getAttribute('data-token')).toBe('main-jwt');
   expect(calls.find((c) => c.url.endsWith('/call/token'))?.body).toEqual({ breakouts: true });
-  expect(screen.getByTestId('livekit').getAttribute('data-audio')).toBe('true');
+  expect(screen.getByTestId('livekit').getAttribute('data-audio')).toBe('false');
   act(() => room.props.onConnected()); // Reports the muted microphone.
   breakout = { ...MAIN, open: true, place: 'room', roomId: 'r1', roomName: 'Suppliers', generation: 3, announcements: [{ id: 'n', text: 'Two minutes left', authorName: 'Hana' }] };
   for (let i = 0; i < 4; i++)

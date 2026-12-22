@@ -159,6 +159,28 @@ it("follows the speaker steadily, shows a share fitted and pins", async () => {
   expect(button("Unpin Person 8").getAttribute("aria-pressed")).toBe("true");
 });
 
+it("focuses a meeting screen over a pinned camera and restores the gallery page", async () => {
+  const stage = () => createElement(NativeCallStage, { facing: "user", prioritizeShare: true });
+  await render(stage());
+  await press("Gallery view");
+  await press("Pin Person 1");
+  await press("Next page");
+  expect(container.textContent).toContain("Page 2 of 7");
+
+  meeting.share("p23");
+  await render(stage());
+  await render(stage());
+  expect(videos()[0]).toBe("p23:screen_share");
+  expect(meeting.receiving()).toContain("p23:screen_share");
+
+  meeting.unshare("p23");
+  await render(stage());
+  expect(button("Gallery view").getAttribute("aria-pressed")).toBe("true");
+  expect(container.textContent).toContain("Page 2 of 7");
+  await press("Previous page");
+  expect(button("Unpin Person 1")).toBeTruthy();
+});
+
 it("keeps the audio and drops video on a weak link", async () => {
   const stage = (videoCap: "high" | "low" | "off") =>
     createElement(NativeCallStage, { facing: "user", media: { reconnecting: false, videoCap } });

@@ -25,7 +25,7 @@ function useWindowSize() {
 }
 
 /** The web stage's state around the shared model (T041). */
-export function useCallStage({ media, priority, initialMode = 'speaker' }: Pick<StageInput<never>, 'media' | 'priority'> & { initialMode?: LayoutMode }) {
+export function useCallStage({ media, priority, prioritizeShare, initialMode = 'speaker' }: Pick<StageInput<never>, 'media' | 'priority' | 'prioritizeShare'> & { initialMode?: LayoutMode }) {
   const room = useMaybeRoomContext();
   const refs = useTracks(SOURCES, TRACK_OPTIONS);
   const size = useWindowSize();
@@ -50,6 +50,7 @@ export function useCallStage({ media, priority, initialMode = 'speaker' }: Pick<
     signals,
     media,
     priority,
+    prioritizeShare,
     sizes: stageSizes(size.width, size.height),
     previous: previous.current,
   });

@@ -16,6 +16,8 @@ Current additional gates from repository root:
 
 For video framing, start a disposable fictional loopback demo with a configured LiveKit provider. Use `call_background_smoke.mjs --allow-demo-mutations --framing --meeting --synthetic-display`, with `SCHACH_SMOKE_URL` set to the demo URL. Run all four combinations of `SCHACH_CALLER_DEVICE` and `SCHACH_RECIPIENT_DEVICE` (`desktop` or `mobile`). `SCHACH_CHROMIUM` can point to the installed Chromium or Edge executable. The framing checks use actual WebRTC camera and display tracks captured from controlled canvases, with desktop and phone viewport sizes. The optional `SCHACH_FRAMING_CAPTURE_DIR` saves browser screenshots.
 
+Add `--guest-sharing` to `--allow-demo-mutations --meeting --synthetic-display` for the three-browser meeting check. It verifies automatic entry after host admission, decoded presentations from the host, attendee and guest, restoration of a camera pin and Gallery view, and host moderation of guest sharing.
+
 For a running, fresh disposable fictional loopback demo, Chromium verifies the rendered sign-in, finance, nameless DM reuse, history/composer, thread, saved messages, task disclosure gate, phone navigation and voice-preview flows. Set SCHACH_SMOKE_URL to its loopback address (the default is port 8080):
 
 ```sh

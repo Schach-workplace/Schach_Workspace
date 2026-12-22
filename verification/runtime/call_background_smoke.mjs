@@ -11,6 +11,8 @@ assert(process.argv.includes('--allow-demo-mutations'));
 const browserPath = process.env.SCHACH_CHROMIUM || 'chromium';
 const expectedDrop = process.argv.includes('--expect-drop');
 const syntheticDisplay = process.argv.includes('--synthetic-display');
+const guestSharing = process.argv.includes('--guest-sharing');
+if (guestSharing) assert(syntheticDisplay && process.argv.includes('--meeting'));
 // Optional framing matrix: exercise the real call/meeting UI with differently
 // shaped live cameras and independent desktop/phone browser viewports.
 const framing = process.argv.includes('--framing');
@@ -196,6 +198,57 @@ try {
     await until('exit confirmation dialog', () => tab.evaluate('!!document.querySelector(".meeting-exit-dialog")'));
     await tab.evaluate(`Array.from(document.querySelectorAll('.meeting-exit-dialog button')).find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`, true);
   }
+
+  async function prepareDisplay(tab, label) {
+    // The picker is simulated, and LiveKit publishes and decodes the resulting
+    // animated screen track over WebRTC on every receiver.
+    await tab.evaluate(`navigator.mediaDevices.getDisplayMedia=async()=>{
+      const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;
+      const ctx=canvas.getContext('2d');let frame=0;
+      const draw=()=>{ctx.fillStyle='blue';ctx.fillRect(0,0,640,480);ctx.fillStyle='white';ctx.font='32px sans-serif';ctx.fillText(${JSON.stringify(label)}+' '+frame++,20,50);};
+      draw();const timer=setInterval(draw,40);const stream=canvas.captureStream(25);
+      const track=stream.getVideoTracks()[0];const stop=track.stop.bind(track);track.stop=()=>{clearInterval(timer);stop()};return stream;}`);
+  }
+
+  async function openGuest(meetingPath, occurrenceId) {
+    const invite = await caller.api(`${meetingPath}/guest-links`, 'POST', { occurrenceId, maxUses: 1 });
+    const { browserContextId } = await root('Target.createBrowserContext');
+    const guest = await page(browserContextId, `${base}/#/meet?invite=${encodeURIComponent(invite.token)}`);
+    await until('guest entry form', () => guest.evaluate('!!document.querySelector("#guest-name")'));
+    await guest.evaluate(`const input=document.querySelector('#guest-name');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Screen share guest');
+      input.dispatchEvent(new Event('input',{bubbles:true}));`);
+    await guest.click('Continue to the lobby');
+    await until('guest waiting in lobby', () => guest.evaluate('!!document.querySelector(".guest-meeting-lobby")'));
+    const session = await guest.api('/meeting-guest/session');
+    const { id, version } = session.guest;
+    assert.equal(session.guest.state, 'waiting');
+    assert.equal(await guest.evaluate('!!document.querySelector(".guest-meeting-call")'), false);
+    await caller.api(`${meetingPath}/guests/${id}/admit`, 'POST', { expectedVersion: version });
+    await until('guest connects automatically after admission', () => guest.evaluate('!!document.querySelector(".guest-connection-state[data-connected=true]")'));
+    assert.equal(await guest.evaluate('!!document.querySelector(\'.connect-guest-tile[data-local="true"][data-source="camera"] video\')'), false);
+    console.log('PASS admitted guest enters the media room automatically with camera off');
+    return { guest, id };
+  }
+
+  const memberDisplay = '.connect-call-tile-stage[data-source="screen_share"] video';
+  const guestDisplay = '.guest-share-stage [data-source="screen_share"] video';
+  async function verifyMovingShare(viewer, selector, label) {
+    await until(`${label}: moving screen frames on stage`, () => viewer.evaluate(`(() => {
+      const video = document.querySelector(${JSON.stringify(selector)});
+      if (!video || video.videoWidth !== 640 || video.videoHeight !== 480 || video.currentTime <= 0 || video.paused) return false;
+      const rect = video.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && getComputedStyle(video).objectFit === 'contain'
+        && rect.left >= -1 && rect.right <= innerWidth + 1 && rect.top >= -1 && rect.bottom <= innerHeight + 1
+        && !video.closest('figure')?.querySelector('.connect-call-reception-note');
+    })()`));
+    if (framingCaptures) {
+      await mkdir(framingCaptures, { recursive: true });
+      const screenshot = await viewer.call('Page.captureScreenshot', { format: 'png' });
+      await writeFile(join(framingCaptures, `${label.replace(/[^a-z0-9-]+/gi, '-')}.png`), Buffer.from(screenshot.data, 'base64'));
+    }
+    console.log(`PASS ${label}`);
+  }
   for (const tab of [caller, recipient]) {
     await tab.evaluate(`Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});document.dispatchEvent(new Event('visibilitychange'));`);
   }
@@ -272,16 +325,7 @@ try {
     await until('room still active after foreground return', mediaActive);
     console.log(`PASS active media survives background and return (${backgroundMethod})`);
 
-    if (syntheticDisplay) {
-      // Use a controlled display track when headless Chromium cannot present a
-      // real picker. LiveKit still transmits the screen-share source over WebRTC.
-      await caller.evaluate(`navigator.mediaDevices.getDisplayMedia=async()=>{
-        const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;
-        const ctx=canvas.getContext('2d');let frame=0;
-        const draw=()=>{ctx.fillStyle='blue';ctx.fillRect(0,0,640,480);ctx.fillStyle='white';ctx.font='32px sans-serif';ctx.fillText('Fictional share '+frame++,20,50);};
-        draw();const timer=setInterval(draw,40);const stream=canvas.captureStream(25);
-        const track=stream.getVideoTracks()[0];const stop=track.stop.bind(track);track.stop=()=>{clearInterval(timer);stop()};return stream;}`);
-    }
+    if (syntheticDisplay) await prepareDisplay(caller, 'Fictional share');
     await caller.click('Share screen');
     await until('screen share published', () => caller.has('Stop sharing'));
     await until('recipient sees screen video', () => recipient.evaluate(`[...document.querySelectorAll('.connect-call-screen figure[aria-label$="screen"] video')].some(v=>v.videoWidth>0)`));
@@ -345,10 +389,19 @@ try {
       assert.equal(await meetingMediaActive(), true, 'Meeting remains active while app clears hidden chat');
       assert.equal(await caller.evaluate('!!document.querySelector(".connect-call-screen") && !document.querySelector(".connect-composer")'), true, 'Meeting room survives private view cleanup');
       await visibility(caller, false);
+      const meetingPath = `${rootPath}/meetings/${meeting.id}`;
+      const occurrenceId = meeting.occurrences[0].id;
+      const guestEntry = guestSharing ? await openGuest(meetingPath, occurrenceId) : undefined;
+      if (syntheticDisplay) await prepareDisplay(caller, 'Host screen');
       await caller.click('Share screen');
       await until('meeting screen published', () => caller.has('Stop sharing'));
       await until('remote meeting screen received', () => recipient.evaluate(`[...document.querySelectorAll('.connect-call-screen figure[aria-label$="screen"] video')].some(v=>v.videoWidth>0)`));
       if (framing) await verifyPair('Meeting screen share', 'screen_share');
+      if (guestEntry) {
+        await setViewport(guestEntry.guest, 'mobile');
+        await verifyMovingShare(guestEntry.guest, guestDisplay, 'Guest receives host screen on a narrow viewport');
+        await setViewport(guestEntry.guest, 'desktop');
+      }
       await visibility(caller, true);
       await sleep(2500);
       assert.equal(await meetingMediaActive(), true, 'Meeting media survives background sharing');
@@ -356,6 +409,33 @@ try {
       await visibility(caller, false);
       await caller.click('Stop sharing');
       await until('meeting share ends without disconnection', async () => (await caller.has('Share screen')) && meetingMediaActive());
+      if (guestEntry) {
+        const { guest, id } = guestEntry;
+        await until('guest returns to camera gallery after host share', () => guest.evaluate('!!document.querySelector(".guest-video-grid video") && !document.querySelector(".guest-share-stage")'));
+        await caller.click('Gallery view');
+        await caller.click('Pin You');
+        const verifyPublisher = async (publisher, label, viewers) => {
+          await prepareDisplay(publisher, label);
+          await publisher.click('Share screen');
+          await until(`${label} is publishing`, () => publisher.has('Stop sharing'));
+          for (const [viewer, selector, name] of viewers) await verifyMovingShare(viewer, selector, `${name} receives ${label}`);
+        };
+        await verifyPublisher(recipient, 'Attendee screen', [[caller, memberDisplay, 'Host'], [guest, guestDisplay, 'Guest']]);
+        await recipient.click('Stop sharing');
+        await until('attendee screen disappears from the guest stage', () => guest.evaluate('!document.querySelector(".guest-share-stage")'));
+        await until('host gallery and camera pin return', () => caller.evaluate(`!![...document.querySelectorAll('button[aria-pressed=true]')].find(b=>b.textContent.trim()==='Gallery view') && !!document.querySelector('button[aria-label="Unpin You"]')`));
+        const guestViewers = [[caller, memberDisplay, 'Host'], [recipient, memberDisplay, 'Attendee']];
+        await verifyPublisher(guest, 'Guest screen', guestViewers);
+        const moderate = (action) => caller.api(`${meetingPath}/occurrences/${occurrenceId}/moderation`, 'POST', { action, targetKind: 'guest', targetId: id });
+        await moderate('stop_share');
+        await until('moderator restriction stops guest sharing', async () => !(await guest.has('Share screen')) && !(await guest.has('Stop sharing')) && await caller.evaluate(`!document.querySelector(${JSON.stringify(memberDisplay)})`));
+        await moderate('allow_share');
+        await until('guest can share again after moderator restores permission', () => guest.has('Share screen'));
+        await verifyPublisher(guest, 'Restored guest screen', guestViewers);
+        await guest.click('Stop sharing');
+        await until('guest stops sharing and member media stays connected', async () => (await guest.has('Share screen')) && (await meetingMediaActive()));
+        console.log('PASS host, attendee and admitted guest screen sharing and moderation over real WebRTC');
+      }
       await caller.click('End meeting for everyone');
       await confirmExit(caller, 'End for everyone');
       await until('meeting explicit end', async () => (await meetingSnapshot()).call.state !== 'active');

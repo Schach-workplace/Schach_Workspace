@@ -42,12 +42,14 @@ export function NativeCallStage({
   window: callWindow,
   media,
   slots = {},
+  prioritizeShare,
 }: {
   facing: "user" | "environment";
   /** The view kept by the call (it survives minimizing); own state without it. */
   window?: Pick<NativeStageState, "view" | "dispatch" | "memory">;
   media?: NativeStageState["media"];
   slots?: NativeStageSlots;
+  prioritizeShare?: boolean;
 }) {
   const [ownView, ownDispatch] = useReducer(stageViewReducer, initialStageView);
   const { view, dispatch } = callWindow ?? { view: ownView, dispatch: ownDispatch };
@@ -58,6 +60,7 @@ export function NativeCallStage({
     memory,
     media,
     priority: slots.priority,
+    prioritizeShare,
   });
 
   const content = (key: string, preview: boolean) => (
@@ -102,7 +105,7 @@ export function NativeCallStage({
           {[count > 1 && `${count} people`, own?.weak && `You: ${own.label}`].filter(Boolean).join(" · ")}
         </Text>
         {slots.toolbar}
-        {(["speaker", "gallery"] as const).map((value) => (
+        {!layout.presentation && (["speaker", "gallery"] as const).map((value) => (
           <StageButton
             key={value}
             label={value === "speaker" ? "Speaker view" : "Gallery view"}
@@ -155,7 +158,7 @@ export function NativeCallStage({
           )}
         </>
       )}
-      {layout.pages > 1 && (
+      {layout.pages > 1 && !layout.presentation && (
         <Box style={styles.pages} accessibilityLabel="Video pages">
           <StageButton
             label="Previous page"

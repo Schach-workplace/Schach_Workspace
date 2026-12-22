@@ -1102,7 +1102,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
               status={mediaState.reconnecting || renewing || reconnectEnd ? (reconnectEnd ? callReconnectMessage(reconnectEnd) : status) : interruption.notice || error || deviceNotice || mediaState.notice || status}
               video={video && w.foreground}
               facing={facing}
-              stage={{ view: callWindow.view, dispatch: callWindow.dispatch, memory: callWindow.memory, media: mediaState }}
+              stage={{ view: callWindow.view, dispatch: callWindow.dispatch, memory: callWindow.memory, media: mediaState, prioritizeShare: !!meeting }}
               hasCamera={video}
               cameraPaused={interruption.cameraPaused}
               corner={callWindow.corner}
@@ -1125,7 +1125,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
           {captions.panel}
           {video && w.foreground ? (
             // T032.03/T041: speaker and gallery views, pin, pages.
-            <NativeCallStage facing={facing} window={callWindow} media={mediaState} />
+            <NativeCallStage facing={facing} window={callWindow} media={mediaState} prioritizeShare={!!meeting} />
           ) : onStage ? null : (
             <Box style={callStyles.audioStage} accessible={false}>
               <PersonAvatar name={name} />

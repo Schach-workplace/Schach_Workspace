@@ -1,5 +1,11 @@
 # Test report
 
+## Meeting presentations and guest admission · 22 Dec 2026
+
+Three isolated Edge sessions used the production build, a disposable SQLite demo and a real LiveKit server. The guest stayed in the lobby until the host admitted them, then entered without another click and joined with their microphone and camera off. The host, signed-in attendee and guest each published an animated test screen over WebRTC. Receivers decoded 640 × 480 frames on the main stage, including a guest viewport at 390 × 844 px. The host's pinned camera and Gallery view returned after the attendee stopped sharing. The host stopped and restored guest sharing, and the guest presented again. The direct-call smoke also passed.
+
+The targeted Go meeting and media-grant tests passed, along with 108 web and 45 native tests. The web build and native type check passed. Expo lint reported zero errors and 120 existing warnings. Physical phone and OS screen-picker testing remain unverified.
+
 ## Cross-device video framing · 21 Dec 2026
 
 Microsoft Edge 159 on Windows ran against an isolated SQLite demo and real LiveKit provider. All four ordered caller/recipient combinations passed (mobile–desktop, desktop–mobile, desktop–desktop and mobile–mobile). The phone viewport was 390 × 844 px, rotated to 844 × 390 px during the same session, and the desktop viewport was 1440 × 900 px. Controlled 360 × 640 portrait and 640 × 360 landscape camera tracks were transmitted and decoded over WebRTC in both directions. The baseline reproduced `object-fit: cover` cropping a landscape track on the phone. The corrected build preserved the intrinsic aspect ratio in direct calls, self previews, meeting speaker and gallery views, and 640 × 480 screen shares. The checks also verified tile bounds, unobstructed meeting/share captions, backgrounding, returning, stopping sharing and explicit hang-up. Browser screenshots were visually reviewed, including the portrait feed displayed on a desktop stage.

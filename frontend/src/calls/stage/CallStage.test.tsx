@@ -126,6 +126,27 @@ it('follows the speaker steadily and puts a share on the stage', () => {
   expect(stage()).toBe('Person 8');
 });
 
+it('focuses a meeting presentation over a later gallery page and a pinned camera', () => {
+  const { rerender } = render(<CallStage meeting />);
+  click('Gallery view');
+  click('Pin Person 1');
+  click('Next');
+  expect(screen.getByText('Page 2 of 3')).toBeTruthy();
+
+  act(() => void meeting.share('p23'));
+  rerender(<CallStage meeting />);
+  expect(document.querySelector('.connect-call-tile-stage')?.getAttribute('aria-label')).toBe("Person 23's screen");
+  expect(meeting.receiving()).toContain('p23:screen_share');
+  expect(screen.queryByRole('button', { name: 'Gallery view' })).toBeNull();
+
+  meeting.unshare('p23');
+  rerender(<CallStage meeting />);
+  expect(screen.getByRole('button', { name: 'Gallery view' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByText('Page 2 of 3')).toBeTruthy();
+  click('Previous');
+  expect(screen.getByRole('button', { name: 'Unpin Person 1' })).toBeTruthy();
+});
+
 it('uses a floating self preview for a direct pair and restores the layout controls while sharing', () => {
   meeting = env.meeting = syntheticMeeting(2);
   const { rerender } = render(<CallStage direct />);
