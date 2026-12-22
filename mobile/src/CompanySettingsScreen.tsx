@@ -367,10 +367,15 @@ function CompanyDetails({
             key={company.id}
             title={company.name}
             selected={company.id === w.company}
-            disabled={busy}
-            onPress={() => {
-              if (company.id !== w.company) w.switchCompany(company.id);
-            }}
+            disabled={busy || company.id === w.company}
+            onPress={() => void run(async stillCurrent => {
+              const confirmed = await confirmAction({
+                title: "Switch company?",
+                description: `Open ${company.name}? Switching clears unsaved forms${w.call ? " and ends your call" : ""}.`,
+                confirmLabel: "Switch company",
+              });
+              if (confirmed && stillCurrent()) w.switchCompany(company.id);
+            })}
           />
         ))}
         {w.session?.user.isPlatformAdmin && (
