@@ -88,11 +88,6 @@
       "count": 2
     }
   },
-  "src/RetentionNotice.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/RoomMembership.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
