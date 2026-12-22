@@ -8,6 +8,7 @@ Every entry flow clears app state, starts with device permissions denied and che
 
 | Flow | What it checks |
 | --- | --- |
+| `connect-policy.yaml` | Requires an isolated founder with retention and export rights. Open the editor, cancel and verify an empty export request cannot be submitted. |
 | `auth-invalid.yaml` | Password visibility, a rejected sign-in and the email the user entered |
 | `auth-reset-validation.yaml` | Reset entry and client rejection of a malformed pasted link |
 | `navigation-search.yaml` | Sign-in, conversation search recovery, Inbox views and module discovery |

@@ -189,7 +189,7 @@ function PeopleView({ userId }: { userId?: string }) {
             {admin && actions && (
               <Surface>
                 <SectionHeading title="Membership actions" />
-            <Action title="Connect policy" onPress={() => setPolicyOpen(true)} />
+                <Action title="Connect policy" onPress={() => setPolicyOpen(true)} />
                 <Box style={ui.row}>
                   <Action
                     title="Add person"

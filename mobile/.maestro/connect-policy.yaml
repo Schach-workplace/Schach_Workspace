@@ -1,0 +1,34 @@
+appId: ${QA_APP_ID}
+name: Company controls and audit request validation
+tags: [smoke, policy]
+---
+- runFlow: subflows/sign-in.yaml
+- runFlow:
+    file: subflows/open-module.yaml
+    env:
+      QA_MODULE: People
+- tapOn: Manage people
+- scrollUntilVisible:
+    element: Connect policy
+    direction: DOWN
+- tapOn: Connect policy
+- assertVisible: 'Company settings, Retention'
+- tapOn: Edit retention
+- assertVisible: 'Messages \(days\)'
+- scrollUntilVisible:
+    element: Cancel
+    direction: DOWN
+- tapOn: Cancel
+- scrollUntilVisible:
+    element: 'Company settings, Retention'
+    direction: UP
+- tapOn: 'Company settings, Retention'
+- tapOn: Audit exports
+- scrollUntilVisible:
+    element: Request audit export
+    direction: DOWN
+- assertVisible:
+    text: Request audit export
+    enabled: false
+- tapOn: Close
+- assertVisible: Manage people
