@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Schach Workspace · Mobile design review</title>
+  <style>
+    * { box-sizing:border-box }
+    :root { color-scheme:light; font-family:system-ui,sans-serif; background:#f7f6f2; color:#19251f; --accent:#a73c12; --fg:#19251f; --secondary:#4b5851; --surface:#fff; --line:#d7dbd4; --selected:#fff0e5; --focus:#155789 }
+    @media (prefers-color-scheme:dark) {
+      :root { color-scheme:dark; background:#121715; color:#f4f5f4; --fg:#f4f5f4; --secondary:#c0cac4; --line:#3c4742; --surface:#1b2220; --selected:#382819; --accent:#ffa95f; --focus:#9bcfff }
+    }
+    body { margin:0; min-height:100vh; display:grid; align-content:center; }
+    main { width:min(1140px,100%); margin:auto; padding:32px; display:grid; grid-template-columns:minmax(300px,440px) minmax(0,1fr); gap:clamp(32px,8vw,108px); align-items:center }
+    .brand { display:flex; align-items:center; gap:12px; font-size:15px; font-weight:700 }
+    .brand::before { content:""; width:28px; height:6px; border-radius:8px; background:#f88918 }
+    h1 { margin:32px 0 12px; font-size:clamp(32px,4.5vw,58px); line-height:1.04; letter-spacing:-.045em }
+    p { margin:0; color:var(--secondary); line-height:1.6; max-width:50ch }
+    label { display:block; font-size:14px; font-weight:650; margin:24px 0 6px }
+    button, select { cursor:pointer; color:var(--fg); font:inherit; background:var(--surface); border:1px solid var(--line); padding:10px 14px; min-height:48px; border-radius:12px }
+    button:focus-visible, select:focus-visible, a:focus-visible { outline:3px solid var(--focus); outline-offset:3px }
+    select { width:100% }
+    nav { display:grid; margin-top:24px; gap:6px }
+    nav button { display:flex; text-align:left; align-items:center; font-weight:650; gap:16px; background:none; border-color:transparent }
+    nav small { color:var(--secondary); font-variant-numeric:tabular-nums }
+    button[aria-current] { background:var(--selected); border-color:var(--accent); color:var(--accent) }
+    button[aria-current] small, a { color:var(--accent) }
+    .actions { margin:16px 0 24px; display:flex; flex-wrap:wrap; gap:8px }
+    .actions button { flex:1 }
+    #note { min-height:5em }
+    .caption { font-size:14px; border-top:1px solid var(--line); padding-top:16px }
+    figure { margin:0; display:grid; justify-items:center; gap:14px; padding:18px 0 }
+    figure a { display:block; max-width:100% }
+    img { display:block; max-width:100%; max-height:78vh; object-fit:contain; border-radius:14px; box-shadow:0 0 0 1px var(--line), 0 12px 32px #19251f12 }
+    figcaption { color:var(--secondary); font-size:14px; text-align:center }
+    @media(max-width:760px) {
+      main { padding:24px 16px; display:block }
+      h1 { margin-top:20px }
+      nav { grid-template-columns:1fr 1fr }
+      nav button { gap:6px; padding:8px }
+      #note { min-height:0 }
+      img { max-height:none }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section>
+      <div class="brand">Schach Workspace</div>
+      <h1>From Today<br>to a new task</h1>
+      <p>Explore four mobile screens with fictional workspace data. Open a capture to see it at full size.</p>
+      <label for="appearance">Capture set</label>
+      <select id="appearance">
+        <option value="light">Light · 320 × 720</option>
+        <option value="dark">Dark · 390 × 844</option>
+      </select>
+      <nav aria-label="Screen captures">
+        <button aria-current="step"><small>01</small>Today</button>
+        <button><small>02</small>Tasks</button>
+        <button><small>03</small>New task</button>
+        <button><small>04</small>More</button>
+      </nav>
+      <div class="actions"><button id="back">Previous</button><button id="next">Next</button></div>
+      <p id="note" aria-live="polite"></p>
+      <p class="caption">React Native Web previews with mocked services. These captures omit the operating system and tab bar. Also inspect <a href="large-create.png">enlarged form text</a> and the <a href="wide-work.png">wide task list</a>.</p>
+    </section>
+    <figure>
+      <a id="full" href="light-today.png"><img id="capture" src="light-today.png" alt="Today with a task awaiting review"></a>
+      <figcaption id="caption"></figcaption>
+    </figure>
+  </main>
+  <script>
+    const screens = [
+      ['today','Today','A review assigned to the signed-in member appears above their own deadlines. Projects and Calendar are one tap away.'],
+      ['work','Tasks','The list shows matching counts, priority and due dates. Work tools opens the board, Focus and additional actions.'],
+      ['create','New task','Start with a title, owner and deadline. The footer explains what is missing. Optional details and the checklist expand farther down.'],
+      ['more','More','Search by activity or team vocabulary. For example, “department” finds People and “Connect” finds Chat.']
+    ];
+    const tabs = [...document.querySelectorAll('nav button')];
+    const chooser = document.getElementById('appearance');
+    const capture = document.getElementById('capture');
+    let index = 0;
+    function show(i) {
+      index = (i + screens.length) % screens.length;
+      const [key,title,description] = screens[index];
+      const file = chooser.value + '-' + key + '.png';
+      tabs.forEach((tab,j) => j === index ? tab.setAttribute('aria-current','step') : tab.removeAttribute('aria-current'));
+      document.getElementById('full').href = file;
+      document.getElementById('note').textContent = description;
+      document.getElementById('caption').textContent = title + ' · ' + chooser.selectedOptions[0].textContent;
+      capture.alt = title + '. ' + description;
+      capture.src = file;
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches && capture.animate) {
+        capture.animate([{opacity:.72,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:160,easing:'ease-out'});
+      }
+    }
+    tabs.forEach((tab,i) => tab.onclick = () => show(i));
+    document.getElementById('back').onclick = () => show(index-1);
+    document.getElementById('next').onclick = () => show(index+1);
+    chooser.onchange = () => show(index);
+    show(0);
+  </script>
+</body>
+</html>

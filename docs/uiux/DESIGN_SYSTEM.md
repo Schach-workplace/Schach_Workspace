@@ -1,6 +1,6 @@
 # Workspace native design system
 
-The visual direction is a quiet operations workspace. A warm canvas separates centered content from the system chrome, ink colors support dense work and finance data, and Workspace orange identifies the primary action and current selection. Native system fonts provide consistent script coverage and respect the platform text scale.
+The system follows device appearance. [Review the screen captures](redesign-preview/index.html) alongside the [verification ledger](NATIVE_REDESIGN_2026-12-22.md). A warm canvas separates centered content from the system chrome, ink colors support dense work and finance data, and Workspace orange identifies the primary action and current selection. Native system fonts provide consistent script coverage and respect the platform text scale.
 
 Use a specific title and one clear next action. Beneath the title, show the records or decisions people came to resolve. Group supporting information with flat separators and reserve bordered panels for related form fields, review summaries and grouped tools. Fit inputs and actions at narrow widths before optimizing the tablet arrangement.
 
