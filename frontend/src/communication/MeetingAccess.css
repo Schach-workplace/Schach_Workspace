@@ -51,6 +51,10 @@
   gap: 1rem;
 }
 
+.meeting-prejoin-devices[data-kind='audio'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .meeting-prejoin-stage {
   display: grid;
   place-items: center;

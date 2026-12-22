@@ -78,7 +78,7 @@ export function useRecordingConsentPrompt() {
     [],
   );
   const sheet = view ? <RecordingConsentSheet view={view} joining onAnswer={answer} /> : null;
-  return { ask, sheet };
+  return { ask, sheet, dismiss: () => answer("dismissed") };
 }
 
 /**

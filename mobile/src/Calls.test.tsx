@@ -1307,6 +1307,15 @@ it("never re-runs prejoin after /answer when the caller passed its check", async
   expect(connection.prejoin).toMatchObject({ audioOnly: true });
 });
 
+it("honors an explicit muted meeting prejoin when publishing native media", async () => {
+  env.respond = (path) => (path.endsWith("/token") ? { token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 } } : {});
+  const connection = await connectNativeCall("c", "device-7", "call-1", "audio", { ok: true, blocking: "", audioOnly: true, warning: "", startMuted: true });
+  expect(connection.prejoin).toMatchObject({ startMuted: true });
+  Object.assign(env.w, { call: connection });
+  await render(createElement(ActiveCall));
+  expect(env.roomProps.audio).toBe(false);
+});
+
 // T034: huddles and voice rooms.
 const voiceRoomState = (overrides: Record<string, unknown> = {}) => ({
   voiceRoom: { id: "vr", conversationId: "a", name: "Team voice", kind: "audio", state: "open", threadRootId: "m", generation: 1, version: 1, createdBy: "u" },

@@ -24,6 +24,7 @@ import MeetingLobbySheet from "./MeetingLobbySheet";
 import MeetingPrejoinSheet from "./MeetingPrejoinSheet";
 import type { PrejoinDevices } from "../../shared/communication/meetingLobby";
 import MeetingModerationSheet from "./MeetingModerationSheet";
+import CallRecordings from "./CallRecordings";
 import { moderationPaths } from "../../shared/communication/meetingModeration";
 import { copy as copyStyle } from "./copy";
 import {
@@ -40,6 +41,8 @@ import {
   meetingEditRequest,
   meetingErrorText,
   meetingFormProblem,
+  meetingScheduleProblem,
+  meetingPersonLabels,
   meetingNeedsRefresh,
   meetingRecurrencePreview,
   loadMeetingCalendar,
@@ -50,8 +53,10 @@ import {
   meetingRetryKey,
   occurrenceDays,
   occurrenceLabel,
+  organizerTimeLabel,
   occurrenceMoveRequest,
   parseMeeting,
+  recallMeetingDraft,
   reminderLabel,
   resolutionNote,
   resolveWallTime,
@@ -124,6 +129,8 @@ export default function MeetingsSection({
   const [scheduling, setScheduling] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [recapCall, setRecapCall] = useState("");
+  const [recordingsFor, setRecordingsFor] = useState<MeetingOccurrence | null>(null);
+  const [takeoverFor, setTakeoverFor] = useState<MeetingOccurrence | null>(null);
   const [cancelFor, setCancelFor] = useState<{ occurrence: MeetingOccurrence; series: boolean } | null>(null);
   const [seriesResponse, setSeriesResponse] = useState<string | null>(null);
   // T037: the occurrence whose guests (lobby and links) are open.
@@ -227,15 +234,16 @@ export default function MeetingsSection({
             const ended = status === "ended";
             const canRespond = canRespondToOccurrence(o, now()) && o.canRsvp !== false;
             const started = Date.parse(o.startAt) <= now() || !!o.callId;
+            const organizerTime = organizerTimeLabel(o, zone);
             return (
               <Box key={o.id} accessibilityLabel={`${o.title ?? "Meeting"}, ${occurrenceLabel(o, zone)}${cancelled ? ", cancelled" : ""}`}>
                 <Text style={ui.title}>{o.title ?? "Meeting"}</Text>
                 <Text style={copyStyle.text}>
                   {occurrenceLabel(o, zone)}
-                  {o.timeZone !== zone ? ` (${o.localStart.slice(11)} ${o.timeZone})` : ""}
+                  {organizerTime ? ` (${organizerTime})` : ""}
                 </Text>
                 <Text style={ui.subtitle}>
-                  {cancelled ? "Cancelled" : ended ? "Meeting ended" : responseLabels[o.response ?? "needs_action"]}
+                  {cancelled ? "Cancelled" : ended ? "Meeting ended" : o.canTakeOver ? "Organizer recovery available" : responseLabels[o.response ?? "needs_action"]}
                   {o.recurring ? " · Repeats" : ""}
                   {o.overridden ? " · Moved" : ""}
                   {o.organizerId ? ` · Organizer ${name(o.organizerId)}` : ""}
@@ -259,12 +267,14 @@ export default function MeetingsSection({
                         }
                       />
                     ))}
-                    {canJoinNow(o, now()) && <Action primary title="Join" disabled={!!busy} onPress={() => setJoining(o)} />}
+                    {canJoinNow(o, now()) && <Action primary title={o.callKind === "audio" ? "Join voice meeting" : "Join"} disabled={!!busy} onPress={() => setJoining(o)} />}
                     {canJoinNow(o, now()) && <Action title="Lobby" disabled={!!busy} onPress={() => setLobbyFor(o)} />}
                     {!ended && <Action title="Guests" disabled={!!busy} onPress={() => setGuestsFor(o)} />}
                     {!ended && <Action title="People & controls" disabled={!!busy} onPress={() => setControlsFor(o)} />}
                     <Action title="Meeting chat" disabled={!!busy} onPress={() => setLiveFor(o)} />
                     {ended && (o.callIds ?? (o.callId ? [o.callId] : [])).map((id, index, ids) => <Action key={id} title={ids.length > 1 ? `Recap · session ${index + 1}` : "Recap"} onPress={() => setRecapCall(id)} />)}
+                    {ended && (o.callIds?.length || o.callId) ? <Action title="Meeting recordings" onPress={() => setRecordingsFor(o)} /> : null}
+                    {!ended && o.canTakeOver && <Action title="Take over meeting" disabled={!!busy} onPress={() => setTakeoverFor(o)} />}
                     {!ended && o.canManage && (
                       <Action
                         title={o.recurring ? "Edit series" : "Edit meeting"}
@@ -320,10 +330,25 @@ export default function MeetingsSection({
           meetingId={liveFor.meetingId}
           occurrenceId={liveFor.id}
           title={liveFor.title ?? "Meeting"}
+          initialSection="chat"
           onClose={() => setLiveFor(null)}
         />
       )}
       {recapCall && <Suspense fallback={<Text style={copyStyle.text}>Loading recap…</Text>}><MeetingRecap call={recapCall} onClose={() => setRecapCall("")} /></Suspense>}
+      {recordingsFor && <Sheet title="Meeting recordings" onClose={() => setRecordingsFor(null)}>
+        <CallRecordings company={company} conversationId={recordingsFor.conversationId} occurrenceId={recordingsFor.id} onRecap={(id) => { setRecordingsFor(null); setRecapCall(id); }} />
+      </Sheet>}
+      {takeoverFor && <Sheet title="Take over meeting" onClose={() => setTakeoverFor(null)} busy={!!busy}>
+        <Text style={copyStyle.text}>{`Take over ${takeoverFor.title || "this meeting"}? You will become its organizer and manage future meeting dates and invitations.`}</Text>
+        <ProblemNotice problem={notice} onRefresh={() => { setTakeoverFor(null); setNotice(null); void load(); }} />
+        <Action title="Confirm takeover" primary disabled={!!busy || !takeoverFor.canTakeOver} onPress={() => {
+          const target = takeoverFor;
+          void act(target.id + "takeover", () => client.request(moderationPaths.organizer(company, target.meetingId), "POST", {
+            expectedVersion: target.meetingVersion ?? 0, userId: w.session?.user.id ?? "",
+          }), () => setTakeoverFor(null));
+        }} />
+        <Action title="Cancel" onPress={() => setTakeoverFor(null)} disabled={!!busy} />
+      </Sheet>}
       {cancelFor && (
         <Sheet title={cancelFor.series && cancelFor.occurrence.recurring ? "Cancel remaining series?" : "Cancel meeting?"} onClose={() => setCancelFor(null)} busy={!!busy}>
           <Text style={copyStyle.text}>{cancelFor.series && cancelFor.occurrence.recurring ? "This cancels the upcoming and active dates of the series. Completed meetings remain in history." : occurrenceLabel(cancelFor.occurrence, zone)}</Text>
@@ -621,6 +646,17 @@ export function EditMeetingSheet({
     } finally { setBusy(false); }
   }
   const scope = meeting ? editScopeNote(meeting, now()) : "";
+  const former = meeting?.invitees.filter((i) => i.role === "attendee" && !roster.loading && !roster.error && !roster.members.some((member) => member.userId === i.userId)) ?? [];
+  const labels = meetingPersonLabels([
+    ...roster.members.map((member) => {
+      const person = w.work?.people.find((p) => p.id === member.userId);
+      return { id: member.userId, name: member.displayName || person?.name || "Member", employeeId: person?.employeeId };
+    }),
+    ...former.map((member) => {
+      const person = w.work?.people.find((p) => p.id === member.userId);
+      return { id: member.userId, name: person?.name ?? "Former room member", employeeId: person?.employeeId };
+    }),
+  ]);
   return (
     <Sheet title={meeting?.kind === "recurring" ? "Edit series" : "Edit meeting"} onClose={onClose} busy={busy}>
       <Text style={copyStyle.text}>Invitees see the change in their calendar.</Text>
@@ -638,12 +674,12 @@ export function EditMeetingSheet({
             <Text style={ui.subtitle}>Manage invitees</Text>
             {roster.loading && <Text style={copyStyle.text}>Loading conversation members…</Text>}
             {!!roster.error && <StatusNotice tone="error" action={<Action title="Retry members" onPress={roster.retry} />}>{roster.error}</StatusNotice>}
-            {roster.members.map((member) => <Action key={member.userId} title={member.displayName || w.work?.people.find((p) => p.id === member.userId)?.name || "Member"} selected={form.inviteeIds.includes(member.userId)} onPress={() => set({ inviteeIds: form.inviteeIds.includes(member.userId) ? form.inviteeIds.filter((id) => id !== member.userId) : [...form.inviteeIds, member.userId] })} />)}
-            {meeting.invitees.filter((i) => i.role === "attendee" && !roster.loading && !roster.error && !roster.members.some((member) => member.userId === i.userId)).map((i) => <Action key={i.userId} title={w.work?.people.find((p) => p.id === i.userId)?.name ?? "Former room member"} selected={form.inviteeIds.includes(i.userId)} onPress={() => set({ inviteeIds: form.inviteeIds.includes(i.userId) ? form.inviteeIds.filter((id) => id !== i.userId) : [...form.inviteeIds, i.userId] })} />)}
+            {roster.members.map((member) => <Action key={member.userId} title={labels.get(member.userId) ?? "Member"} selected={form.inviteeIds.includes(member.userId)} onPress={() => set({ inviteeIds: form.inviteeIds.includes(member.userId) ? form.inviteeIds.filter((id) => id !== member.userId) : [...form.inviteeIds, member.userId] })} />)}
+            {former.map((i) => <Action key={i.userId} title={labels.get(i.userId) ?? "Former room member"} selected={form.inviteeIds.includes(i.userId)} onPress={() => set({ inviteeIds: form.inviteeIds.filter((id) => id !== i.userId) })} />)}
             <Text style={copyStyle.text}>Changing invitations affects scheduled meeting access. Conversation membership is managed separately.</Text>
             <Text style={ui.subtitle}>Transfer organizer</Text>
-            {roster.members.filter((member) => meeting.invitees.some((i) => i.role === "attendee" && i.userId === member.userId)).map((member) => <Action key={member.userId} title={`Transfer to ${member.displayName || w.work?.people.find((p) => p.id === member.userId)?.name || "member"}`} disabled={busy} onPress={() => setTransferTo(member.userId)} />)}
-            {!!transferTo && <><Text style={copyStyle.text}>Transfer ownership of this meeting or series? The new organizer will manage future invitations.</Text><Action title="Confirm organizer transfer" disabled={busy} onPress={() => void transferOrganizer()} /><Action title="Keep current organizer" onPress={() => setTransferTo("")} /></>}
+            {roster.members.filter((member) => meeting.invitees.some((i) => i.role === "attendee" && i.userId === member.userId)).map((member) => <Action key={member.userId} title={`Transfer to ${labels.get(member.userId) ?? "member"}`} disabled={busy} onPress={() => setTransferTo(member.userId)} />)}
+            {!!transferTo && <><Text style={copyStyle.text}>{`Transfer ownership to ${labels.get(transferTo) ?? "the selected member"}? The new organizer will manage future invitations.`}</Text><Action title="Confirm organizer transfer" disabled={busy} onPress={() => void transferOrganizer()} /><Action title="Keep current organizer" onPress={() => setTransferTo("")} /></>}
           </>}
         </>
       )}
@@ -910,7 +946,9 @@ export function ScheduleMeetingSheet({
   const company = w.company;
   const userId = w.session?.user.id ?? "";
   const draftKey = meetingDraftKey({ companyId: company, userId });
-  const [form, setForm] = useState<MeetingForm>(() => emptyMeetingForm(zone, date));
+  const [form, setForm] = useState<MeetingForm>(() => recallMeetingDraft(draftKey) ?? emptyMeetingForm(zone, date));
+  const [restored, setRestored] = useState(() => !!recallMeetingDraft(draftKey));
+  const initial = useRef(form);
   const [rooms, setRooms] = useState<Room[]>([]);
   const roster = useRoomMembers(company, form.conversationId, userId);
   const [problem, setProblem] = useState("");
@@ -923,7 +961,7 @@ export function ScheduleMeetingSheet({
       .catch(() => setProblem("Conversations could not be loaded. Retry."));
   }, [company]);
   async function submit() {
-    const issue = meetingFormProblem(form);
+    const issue = meetingScheduleProblem(form);
     if (issue) {
       setProblem(issue);
       return;
@@ -946,7 +984,19 @@ export function ScheduleMeetingSheet({
     }
   }
   return (
-    <Sheet title="Schedule meeting" onClose={onClose} busy={busy}>
+    <Sheet title="Schedule meeting" onClose={() => {
+      if (busy) return;
+      if (restored || JSON.stringify(form) !== JSON.stringify(initial.current)) meetingRetryKey(draftKey, form, randomUUID);
+      onClose();
+    }} busy={busy}>
+      {restored && <StatusNotice action={<Action title="Discard draft" onPress={() => {
+        forgetMeetingDraft(draftKey);
+        const fresh = emptyMeetingForm(zone, date);
+        initial.current = fresh;
+        setForm(fresh);
+        setRestored(false);
+        setProblem("");
+      }} />}>Your saved meeting draft has been restored.</StatusNotice>}
       <Text style={ui.subtitle}>Conversation</Text>
       <Box style={ui.row}>
         {rooms.map((r) => (

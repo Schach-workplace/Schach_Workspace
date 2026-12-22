@@ -21,6 +21,8 @@ vi.mock("./client", () => {
 vi.mock("./GluestackUI", () => ({
   Text: ({ children }: any) => createElement("span", {}, children),
   Box: ({ children, accessibilityLabel }: any) => createElement("div", { "aria-label": accessibilityLabel }, children),
+  TextInput: ({ accessibilityLabel, value, onChangeText }: any) =>
+    createElement("input", { "aria-label": accessibilityLabel, value, onChange: (e: any) => onChangeText(e.target.value) }),
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
@@ -96,6 +98,26 @@ it("explains a full meeting and keeps the list", async () => {
   const alert = node.querySelector('[role="alert"]');
   expect(alert?.textContent).toMatch(/full/i);
   expect(node.textContent).toContain("Waiting (2)");
+});
+
+it("shows the installation ceiling and saves only a valid capacity", async () => {
+  const lobby = view(true);
+  h.request.mockResolvedValue({ ...lobby, lobby: { ...lobby.lobby, capacity: 10, maxCapacity: 10 } });
+  await render();
+  const seats = node.querySelector<HTMLInputElement>('input[aria-label="Seats"]')!;
+  expect(seats.value).toBe("10");
+  const editSeats = async (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(seats, value);
+    seats.dispatchEvent(new Event("input", { bubbles: true }));
+    seats.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await editSeats("11");
+  await act(async () => buttons("Save seats")[0]!.click());
+  expect(node.textContent).toContain("2 to 10");
+  expect(h.request.mock.calls.some((c) => c[0].endsWith("/settings"))).toBe(false);
+  await editSeats("8");
+  await act(async () => buttons("Save seats")[0]!.click());
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/lobby/settings", "POST", { occurrenceId: "o1", capacity: 8 });
 });
 
 it("polls the lobby while open", async () => {

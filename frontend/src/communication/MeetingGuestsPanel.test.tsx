@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // T037: the members' guest panel: labelled guests, organizer-only link and
 // admission controls, the issued link shown once.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 const request = vi.fn();
@@ -27,10 +27,11 @@ const guests = {
     { id: 'g2', occurrenceId: 'o1', displayName: 'Ann', guest: true, state: 'admitted', version: 2 },
   ],
 };
-const link = { id: 'l1', occurrenceId: 'o1', label: 'Supplier', state: 'active', maxUses: 2, useCount: 1, expiresAt: '2027-01-01T11:00:00Z', createdAt: '2027-01-01T09:00:00Z' };
+const link = { id: 'l1', occurrenceId: 'o1', label: 'Supplier', state: 'active', maxUses: 2, useCount: 1, expiresAt: new Date(Date.now() + 3_600_000).toISOString(), createdAt: new Date().toISOString() };
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   request.mockReset();
 });
 
@@ -73,8 +74,57 @@ it('lets the organizer admit, issue (shown once) and revoke', async () => {
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/guest-links/l1/revoke', { method: 'POST', body: {} }),
   );
+  await waitFor(() => expect(screen.queryByLabelText('Guest link')).toBeNull());
+  expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Turn away' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
+});
+
+it.each(['revoked', 'expired', 'used_up'] as const)('retires a URL after refreshing its %s state even if another link remains active', async (state) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(link.createdAt));
+  let updated = link;
+  request.mockImplementation(async (path: string, options?: { method?: string }) => {
+    if (options?.method === 'POST') return { link, token: INVITE, url: `https://app.example/#/meet?invite=${INVITE}` };
+    return path.includes('/guest-links') ? { links: [updated, { ...link, id: 'l2' }] } : guests;
+  });
+  await act(async () => { render(<MeetingGuestsPanel company="c1" meetingId="m1" occurrenceId="o1" canManage />); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create guest link' })); });
+  expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy();
+  updated = { ...link, state };
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+});
+
+it('retires the issued link at its expiry even before the next poll', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(link.createdAt));
+  const shortLink = { ...link, expiresAt: new Date(Date.now() + 500).toISOString() };
+  request.mockImplementation(async (path: string, options?: { method?: string }) => {
+    if (options?.method === 'POST') return { link: shortLink, token: INVITE, url: `https://app.example/#/meet?invite=${INVITE}` };
+    return path.includes('/guest-links') ? { links: [shortLink] } : guests;
+  });
+  await act(async () => { render(<MeetingGuestsPanel company="c1" meetingId="m1" occurrenceId="o1" canManage />); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create guest link' })); });
+  expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy();
+  await act(async () => { await vi.advanceTimersByTimeAsync(501); });
+  expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+});
+
+it('keeps newly issued links visible when unrelated history changes and can page earlier guests', async () => {
+  request.mockImplementation(async (path: string, options?: { method?: string }) => {
+    if (options?.method === 'POST') return { link, token: INVITE, url: `https://app.example/#/meet?invite=${INVITE}` };
+    if (path.includes('/guest-links')) return { links: [link, { ...link, id: 'l2', state: 'revoked' }] };
+    if (path.endsWith('historyCursor=old')) return { guests: [{ id: 'g3', occurrenceId: 'o1', guest: true, displayName: 'Earlier guest', state: 'left' }], nextHistoryCursor: '' };
+    return { ...guests, nextHistoryCursor: 'old' };
+  });
+  render(<MeetingGuestsPanel company="c1" meetingId="m1" occurrenceId="o1" canManage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Create guest link' }));
+  expect(await screen.findByRole('button', { name: 'Copy link' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Load earlier guests' }));
+  expect(await screen.findByText('Earlier guest')).toBeTruthy();
+  expect(screen.getByText('Sam')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy();
 });
 
 it('refuses an out-of-range use count before asking the server', async () => {

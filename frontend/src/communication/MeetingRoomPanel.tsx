@@ -183,8 +183,10 @@ function People({
   );
 }
 
-function MeetingNotes({ name }: { name: string }) {
-  const [notes, setNotes] = useState('');
+function MeetingNotes({ name, draft }: { name: string; draft?: { value: string; onChange: (value: string) => void } }) {
+  const [localNotes, setLocalNotes] = useState('');
+  const notes = draft?.value ?? localNotes;
+  const setNotes = draft?.onChange ?? setLocalNotes;
   function download() {
     const link = document.createElement('a');
     const url = URL.createObjectURL(
@@ -197,7 +199,7 @@ function MeetingNotes({ name }: { name: string }) {
   }
   return (
     <div className="meeting-room-notes">
-      <p>Private notes stay in this open room and are cleared when you leave. Download a copy to keep them.</p>
+      <p>Private notes stay in this meeting and are cleared when you leave. Download a copy to keep them.</p>
       <label>
         Your meeting notes
         <textarea
@@ -235,6 +237,7 @@ export function MeetingRoomPanel({
   canInvite,
   onInvite,
   breakoutTools,
+  meetingNotes,
 }: {
   id: string;
   company: string;
@@ -248,6 +251,7 @@ export function MeetingRoomPanel({
   canInvite: boolean;
   onInvite: () => void;
   breakoutTools?: ReactNode;
+  meetingNotes?: { value: string; onChange: (value: string) => void };
 }) {
   const tabId = useId();
   const [hasLive, setHasLive] = useState(false);
@@ -346,7 +350,7 @@ export function MeetingRoomPanel({
           />
         </div>
         <div hidden={activeTab !== 'notes'} className="meeting-room-notes-content">
-          <MeetingNotes name={name} />
+          <MeetingNotes name={name} draft={meetingNotes} />
         </div>
         <div hidden={activeTab !== 'breakouts'} className="meeting-room-breakout-content">
           {breakoutTools}

@@ -95,6 +95,7 @@ export function MeetingLobbyPanel({
     );
   }
   const host = lobby.lobby.canManage;
+  const maxCapacity = lobby.lobby.maxCapacity ?? MEETING_CAPACITY_MAX;
   const { waiting, inMeeting } = lobbyQueue(lobby.entries);
   const row = (e: LobbyEntry, actions: ReactNode) => (
     <li
@@ -227,7 +228,7 @@ export function MeetingLobbyPanel({
               event.preventDefault();
               if (busy || capacity === null) return;
               const value = Number(capacity);
-              const problem = capacityProblem(value);
+              const problem = capacityProblem(value, maxCapacity);
               if (problem) {
                 setNotice(problem);
                 return;
@@ -243,13 +244,13 @@ export function MeetingLobbyPanel({
           >
             <Field>
               <FieldLabel htmlFor={id + '-seats'}>
-                Seats ({MEETING_CAPACITY_MIN}–{MEETING_CAPACITY_MAX})
+                Seats ({MEETING_CAPACITY_MIN}–{maxCapacity})
               </FieldLabel>
               <Input
                 id={id + '-seats'}
                 type="number"
                 min={MEETING_CAPACITY_MIN}
-                max={MEETING_CAPACITY_MAX}
+                max={maxCapacity}
                 value={capacity ?? String(lobby.lobby.capacity)}
                 onChange={(ev) => setCapacity(ev.target.value)}
               />

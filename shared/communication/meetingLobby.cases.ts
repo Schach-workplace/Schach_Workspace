@@ -37,6 +37,20 @@ export function registerMeetingLobbyCases(it: any, expect: any) {
     expect(parseMeetingLobby(null)).toBeNull();
   });
 
+  it("preserves an explicit terminal reason and the installation capacity", () => {
+    const lobby = parseMeetingLobby({
+      ...VIEW,
+      lobby: { ...VIEW.lobby, capacity: 10, maxCapacity: 10 },
+      you: { state: "waiting", canRequest: false, endReason: "ended" },
+      pollAfterMs: 0,
+    })!;
+    expect(lobby.pollAfterMs).toBe(0);
+    expect(lobbyYouText(lobby.you, false)).toContain("ended");
+    expect(lobby.lobby.maxCapacity).toBe(10);
+    expect(capacityProblem(11, lobby.lobby.maxCapacity)).toContain("2 to 10");
+    expect(capacityProblem(10, lobby.lobby.maxCapacity)).toBe("");
+  });
+
   it("orders the host's queue and labels guests", () => {
     const lobby = parseMeetingLobby(VIEW)!;
     const { waiting, inMeeting } = lobbyQueue(lobby.entries);
@@ -50,6 +64,7 @@ export function registerMeetingLobbyCases(it: any, expect: any) {
   it("enters only when the server says host or admitted", () => {
     expect(canEnterNow({ state: "host", canRequest: true })).toBe(true);
     expect(canEnterNow({ state: "admitted", canRequest: true })).toBe(true);
+    expect(canEnterNow({ state: "admitted", canRequest: false, endReason: "ended" })).toBe(false);
     for (const state of ["none", "waiting", "rejected", "removed", "left"] as const)
       expect(canEnterNow({ state, canRequest: true })).toBe(false);
     expect(lobbyYouText({ state: "none", canRequest: true }, true)).toMatch(/locked/);

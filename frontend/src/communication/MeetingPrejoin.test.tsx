@@ -37,7 +37,7 @@ function devices(result: PrejoinResult = { ok: true, blocking: '', audioOnly: fa
   return Object.assign(d, { release });
 }
 
-function mount(d: PrejoinDevices, onJoined = vi.fn()) {
+function mount(d: PrejoinDevices, onJoined = vi.fn(), onClose = vi.fn(), roomKind: 'video' | 'audio' = 'video') {
   render(
     <MeetingPrejoin
       company="c1"
@@ -45,9 +45,10 @@ function mount(d: PrejoinDevices, onJoined = vi.fn()) {
       occurrenceId="o1"
       title="Weekly"
       onJoined={onJoined}
-      onClose={vi.fn()}
+      onClose={onClose}
       devices={d}
       pollMs={20}
+      roomKind={roomKind}
     />,
   );
   return onJoined;
@@ -82,7 +83,7 @@ it('waits in the lobby, polls, and starts only once the host admitted', async ()
   expect(screen.getByRole('button', { name: 'Leave the lobby' })).toBeTruthy();
   expect(request.mock.calls.some(([p]) => String(p).endsWith('/start'))).toBe(false);
   state = 'admitted';
-  await waitFor(() => expect(onJoined).toHaveBeenCalledWith({ callId: 'call-1', audioOnly: false, warning: '' }));
+  await waitFor(() => expect(onJoined).toHaveBeenCalledWith({ callId: 'call-1', audioOnly: false, warning: '' }, expect.any(Function)));
   expect(d.release).toHaveBeenCalled();
   expect(request.mock.calls.find(([p]) => String(p).endsWith('/start'))?.[1]).toMatchObject({ body: { occurrenceId: 'o1', callKind: 'video' } });
 });
@@ -115,6 +116,210 @@ it('explains a locked or full meeting', async () => {
   await waitFor(() => expect((join as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(join);
   expect((await screen.findByRole('alert')).textContent).toMatch(/Nobody new can join/);
+});
+
+it('releases a waiting preview on a terminal response and never starts the ended meeting', async () => {
+  let ended = false;
+  let state = 'none';
+  const d = devices();
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/lobby/join')) { state = 'waiting'; return view(state); }
+    if (ended) return { ...view('waiting'), you: { state: 'waiting', canRequest: false, endReason: 'ended' }, pollAfterMs: 0 };
+    return view(state);
+  });
+  const joined = mount(d);
+  const button = await screen.findByRole('button', { name: 'Join meeting' });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  await screen.findByText(/The host will let you in/);
+  ended = true;
+  await screen.findByText('This meeting has ended.');
+  expect(d.release).toHaveBeenCalled();
+  expect(screen.queryByLabelText('Camera preview')).toBeNull();
+  expect(screen.queryByLabelText('Microphone level')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Test again' })).toBeNull();
+  expect(joined).not.toHaveBeenCalled();
+});
+
+it('withdraws a committed request when Cancel is pressed before its response is received', async () => {
+  let receive: (value: unknown) => void = () => undefined;
+  const pending = new Promise((resolve) => { receive = resolve; });
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/lobby/join')) return pending;
+    if (path.endsWith('/lobby/leave')) return view('left');
+    return view('none');
+  });
+  const close = vi.fn();
+  const d = devices();
+  mount(d, vi.fn(), close);
+  const join = await screen.findByRole('button', { name: 'Join meeting' });
+  await waitFor(() => expect((join as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(join);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(d.release).toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  receive(view('waiting'));
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/lobby/leave', expect.objectContaining({ method: 'POST', body: { occurrenceId: 'o1' } }));
+  expect(request.mock.calls.some(([p]) => String(p).endsWith('/start'))).toBe(false);
+});
+
+it('withdraws an in-flight waiting request even when navigation unmounts the prejoin', async () => {
+  let receive: (value: unknown) => void = () => undefined;
+  const pending = new Promise((resolve) => { receive = resolve; });
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/lobby/join')) return pending;
+    if (path.endsWith('/lobby/leave')) return view('left');
+    return view('none');
+  });
+  const d = devices();
+  mount(d);
+  const join = await screen.findByRole('button', { name: 'Join meeting' });
+  await waitFor(() => expect((join as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(join);
+  cleanup();
+  expect(d.release).toHaveBeenCalled();
+  receive(view('waiting'));
+  await waitFor(() => expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/lobby/leave', expect.objectContaining({ method: 'POST' })));
+  expect(request.mock.calls.some(([p]) => String(p).endsWith('/start'))).toBe(false);
+});
+
+it('keeps closing retryable when the withdrawal request fails temporarily', async () => {
+  let leaves = 0;
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/lobby/leave')) {
+      if (++leaves === 1) throw new ApiError('Cannot leave now', 503, 'unavailable');
+      return view('left');
+    }
+    return view('waiting');
+  });
+  const close = vi.fn();
+  mount(devices(), vi.fn(), close);
+  await screen.findByText(/The host will let you in/);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await screen.findByText('Cannot leave now');
+  expect(close).not.toHaveBeenCalled();
+  const cancel = screen.getByRole('button', { name: 'Cancel' });
+  await waitFor(() => expect((cancel as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(cancel);
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+});
+
+it('recovers from a failed initial access check on Test again and clears stale error', async () => {
+  let reads = 0;
+  request.mockImplementation(async () => {
+    if (++reads === 1) throw new ApiError('Temporary failure', 503, 'unavailable');
+    if (reads === 2) return {};
+    return view('admitted');
+  });
+  mount(devices());
+  await screen.findByText('Temporary failure');
+  fireEvent.click(screen.getByRole('button', { name: 'Test again' }));
+  await screen.findByText('The lobby response could not be read. Retry.');
+  fireEvent.click(screen.getByRole('button', { name: 'Retry access' }));
+  const button = await screen.findByRole('button', { name: 'Join now' });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.queryByText('The lobby response could not be read. Retry.')).toBeNull();
+});
+
+it('releases devices and clears join actions after a final access denial', async () => {
+  request.mockRejectedValue(new ApiError('Denied', 403, 'forbidden'));
+  const d = devices();
+  mount(d);
+  await screen.findByText('Joining is no longer available for this meeting.');
+  expect(d.release).toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Retry access' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Join meeting' })).toBeNull();
+});
+
+it('closes a waiting lobby when the server has revoked access to both read and leave', async () => {
+  let denied = false;
+  request.mockImplementation(async (path: string) => {
+    if (denied || path.endsWith('/lobby/leave')) throw new ApiError('Denied', 403, 'forbidden');
+    return view('waiting');
+  });
+  const close = vi.fn();
+  const d = devices();
+  mount(d, vi.fn(), close);
+  await screen.findByText(/The host will let you in/);
+  denied = true;
+  await screen.findByText('Joining is no longer available for this meeting.');
+  expect(d.release).toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText('Denied')).toBeNull();
+});
+
+it('retries a failed access check when the browser comes back online', async () => {
+  let online = false;
+  request.mockImplementation(async () => {
+    if (!online) throw new ApiError('Offline', 0, 'network');
+    return view('admitted');
+  });
+  mount(devices());
+  await screen.findByText('Offline');
+  online = true;
+  window.dispatchEvent(new Event('online'));
+  const button = await screen.findByRole('button', { name: 'Join now' });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.queryByText('Offline')).toBeNull();
+});
+
+it('does not replace a slow waiting-room poll before its admission decision arrives', async () => {
+  let reads = 0;
+  let admit: (value: unknown) => void = () => undefined;
+  const pending = new Promise((resolve) => { admit = resolve; });
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/start')) return { callId: 'call-1' };
+    if (++reads === 1) return view('waiting');
+    return pending;
+  });
+  const joined = mount(devices());
+  await screen.findByText(/The host will let you in/);
+  await waitFor(() => expect(reads).toBe(2));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  expect(reads).toBe(2);
+  admit(view('admitted'));
+  await waitFor(() => expect(joined).toHaveBeenCalledTimes(1));
+});
+
+it('invalidates a released preview after a failed start and retests before retrying', async () => {
+  let starts = 0;
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/start')) {
+      if (++starts === 1) throw new ApiError('Temporary failure', 503, 'unavailable');
+      return { callId: 'call-1' };
+    }
+    return view('host');
+  });
+  const d = devices();
+  const joined = mount(d);
+  const button = await screen.findByRole('button', { name: 'Join now' });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  await screen.findByText('Temporary failure');
+  expect(screen.queryByLabelText('Microphone level')).toBeNull();
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(d.release).toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Test again' }));
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  expect(d.check).toHaveBeenCalledTimes(2);
+  fireEvent.click(button);
+  await waitFor(() => expect(joined).toHaveBeenCalledTimes(1));
+});
+
+it('uses an audio-only prejoin and carries muted entry into the call', async () => {
+  request.mockImplementation(async (path: string) => path.endsWith('/start') ? { callId: 'call-1' } : view('host'));
+  const d = devices();
+  const joined = mount(d, vi.fn(), vi.fn(), 'audio');
+  const button = await screen.findByRole('button', { name: 'Join now' });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  expect(d.check).toHaveBeenCalledWith('audio');
+  expect(screen.queryByLabelText('Join with camera')).toBeNull();
+  expect(screen.queryByText('Camera preview is off')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Join muted'));
+  fireEvent.click(button);
+  await waitFor(() => expect(joined).toHaveBeenCalledWith({ callId: 'call-1', audioOnly: true, warning: '', startMuted: true }, expect.any(Function)));
 });
 
 it('web devices: a denied camera falls back to the microphone; a denied microphone blocks', async () => {

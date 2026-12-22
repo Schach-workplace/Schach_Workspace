@@ -7,6 +7,7 @@ import {
   guestLinkPaths,
   guestLinkProblem,
   guestLinkRequest,
+  guestLinkShareable,
   guestNameProblem,
   guestPaths,
   guestRequest,
@@ -69,6 +70,16 @@ export function registerMeetingGuestCases(it: any, expect: any) {
     expect(parseIssuedGuestLink({ link, token: INVITE, url: `https://x/#/meet?invite=${INVITE}` })?.token).toBe(INVITE);
     expect(parseIssuedGuestLink({ link, token: "cmg_short", url: "https://x" })).toBe(null);
     expect(parseIssuedGuestLink({ link: { ...link, state: "weird" }, token: INVITE, url: "https://x" })).toBe(null);
+  });
+
+  it("only allows sharing an issued active link with unspent uses and unexpired access", () => {
+    const now = Date.parse("2026-12-22T09:00:00Z");
+    const link = parseIssuedGuestLink({ link: { id: "mgl_1", occurrenceId: "o1", state: "active", maxUses: 2, useCount: 1, expiresAt: "2026-12-22T09:01:00Z" }, token: INVITE, url: `https://x/#/meet?invite=${INVITE}` })!.link;
+    expect(guestLinkShareable(link, [], now)).toBe(true);
+    expect(guestLinkShareable(link, [{ ...link, id: "other", state: "revoked" }], now)).toBe(true);
+    expect(guestLinkShareable(link, [{ ...link, state: "revoked" }], now)).toBe(false);
+    expect(guestLinkShareable(link, [{ ...link, useCount: 2 }], now)).toBe(false);
+    expect(guestLinkShareable(link, [], now + 60_000)).toBe(false);
   });
 
   it("shows guests only when the server labelled them as guests", () => {

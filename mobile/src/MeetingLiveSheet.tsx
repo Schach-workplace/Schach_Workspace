@@ -18,6 +18,7 @@ import { copy as copyStyle } from "./copy";
 import {
   MEETING_REACTIONS,
   ReactionThrottle,
+  MeetingDraftAttempt,
   handLabel,
   liveStateLabel,
   meetingChatProblem,
@@ -28,9 +29,9 @@ import {
   meetingPollProblem,
   meetingPollRequest,
   mergeChat,
-  newMeetingClientId,
   parseMeetingChatLine,
   parseMeetingLiveView,
+  parseMeetingPoll,
   pollPercent,
   visibleReactions,
   type MeetingChatLine,
@@ -50,10 +51,11 @@ interface MeetingLiveSheetProps {
   title: string;
   onClose: () => void;
   now?: () => number;
+  initialSection?: "chat" | "activity";
 }
 
 export default function MeetingLiveSheet(props: MeetingLiveSheetProps) {
-  return <MeetingLiveContent key={JSON.stringify([props.company, props.meetingId, props.occurrenceId])} {...props} />;
+  return <MeetingLiveContent key={JSON.stringify([client.generation, props.company, props.meetingId, props.occurrenceId])} {...props} />;
 }
 
 function MeetingLiveContent({
@@ -63,6 +65,7 @@ function MeetingLiveContent({
   title,
   onClose,
   now = () => Date.now(),
+  initialSection,
 }: MeetingLiveSheetProps) {
   const [view, setView] = useState<MeetingLiveView | null>(null);
   const [chat, setChat] = useState<MeetingChatLine[]>([]);
@@ -70,6 +73,7 @@ function MeetingLiveContent({
   const [draft, setDraft] = useState("");
   const [question, setQuestion] = useState("");
   const [options, setOptions] = useState("");
+  const [section, setSection] = useState<"all" | "chat" | "activity">(initialSection ?? "all");
   const [busy, setBusy] = useState("");
   // The line a host asked to remove: removal waits for a second, explicit step.
   const [confirmRemove, setConfirmRemove] = useState("");
@@ -81,7 +85,9 @@ function MeetingLiveContent({
   const [background, setBackground] = useState(AppState.currentState === "background" || AppState.currentState === "inactive");
   const cursors = useRef({ chat: 0, reaction: 0 });
   const throttle = useRef(new ReactionThrottle()).current;
-  const pending = useRef<{ id: string; body: string } | null>(null);
+  const chatAttempt = useRef(new MeetingDraftAttempt()).current;
+  const pollAttempt = useRef(new MeetingDraftAttempt()).current;
+  const operationInFlight = useRef(false);
   const readInFlight = useRef<number | null>(null);
   const readGeneration = useRef(0);
   const accessEnded = useRef(false);
@@ -153,6 +159,8 @@ function MeetingLiveContent({
   }, [reads, stopped, background, load]);
 
   async function act(key: string, run: () => Promise<unknown>) {
+    if (operationInFlight.current || accessEnded.current) return;
+    operationInFlight.current = true;
     setBusy(key);
     setNotice("");
     try {
@@ -161,6 +169,7 @@ function MeetingLiveContent({
     } catch (e) {
       setNotice(errorText(e, "The change could not be saved. Retry."));
     } finally {
+      operationInFlight.current = false;
       setBusy("");
     }
   }
@@ -170,14 +179,14 @@ function MeetingLiveContent({
   async function send() {
     const problem = meetingChatProblem(draft);
     if (problem) return setNotice(problem);
-    if (!pending.current || pending.current.body !== draft) pending.current = { id: newMeetingClientId(), body: draft };
-    const { id, body } = pending.current;
     await act("send", async () => {
-      const out = (await post(meetingLivePaths.chat(company, meetingId, occurrenceId), { clientMessageId: id, body })) as { message?: unknown };
+      const attempt = chatAttempt.begin(draft);
+      const out = (await post(meetingLivePaths.chat(company, meetingId, occurrenceId), { clientMessageId: attempt.id, body: draft })) as { message?: unknown };
       const line = parseMeetingChatLine(out?.message);
-      if (line) setChat((current) => mergeChat(current, [line]));
-      pending.current = null;
-      setDraft("");
+      if (!line) throw new Error("The sent message could not be read.");
+      if (accessEnded.current) return;
+      setChat((current) => mergeChat(current, [line]));
+      if (chatAttempt.complete(attempt)) setDraft("");
     });
   }
 
@@ -196,9 +205,14 @@ function MeetingLiveContent({
     const problem = meetingPollProblem(question, list);
     if (problem) return setNotice(problem);
     await act("poll", async () => {
-      await post(meetingLivePaths.polls(company, meetingId, occurrenceId), meetingPollRequest(newMeetingClientId(), question, list));
-      setQuestion("");
-      setOptions("");
+      const body = meetingPollRequest("", question, list);
+      const attempt = pollAttempt.begin(JSON.stringify(body));
+      const out = (await post(meetingLivePaths.polls(company, meetingId, occurrenceId), { ...body, retryKey: attempt.id })) as { poll?: unknown };
+      if (!parseMeetingPoll(out?.poll)) throw new Error("The poll could not be read.");
+      if (pollAttempt.complete(attempt)) {
+        setQuestion("");
+        setOptions("");
+      }
     });
   }
 
@@ -217,6 +231,11 @@ function MeetingLiveContent({
             {liveStateLabel(view)}
             {view.canHost && view.live ? ` · Chat and polls are kept ${view.retentionDays} days, like the room's messages` : ""}
           </Text>
+          {section !== "all" && <Box style={ui.row}>
+            <Action title="Messages" selected={section === "chat"} onPress={() => setSection("chat")} />
+            <Action title="Activity" selected={section === "activity"} onPress={() => setSection("activity")} />
+          </Box>}
+          {section !== "chat" && <>
           {canAct && (
             <Box style={ui.row}>
               {MEETING_REACTIONS.map((r) => (
@@ -284,13 +303,15 @@ function MeetingLiveContent({
               )}
             </Box>
           ))}
-          {view.canHost && (
+          {canAct && view.canHost && (
             <Box style={copyStyle.stack}>
-              <TextInput accessibilityLabel="Question" value={question} maxLength={240} onChangeText={setQuestion} />
-              <TextInput accessibilityLabel="Options, one per line" value={options} multiline onChangeText={setOptions} />
+              <TextInput accessibilityLabel="Question" value={question} maxLength={240} onChangeText={(value) => { pollAttempt.edit(); setQuestion(value); }} />
+              <TextInput accessibilityLabel="Options, one per line" value={options} multiline onChangeText={(value) => { pollAttempt.edit(); setOptions(value); }} />
               <Action primary title="Start poll" disabled={!!busy} onPress={() => void createPoll()} />
             </Box>
           )}
+          </>}
+          {section !== "activity" && <>
           <Text style={ui.subtitle}>Meeting chat</Text>
           {chat.length === 0 && <Text style={copyStyle.text}>No messages yet.</Text>}
           {chat.map((l) => {
@@ -321,10 +342,11 @@ function MeetingLiveContent({
           {view.chatMore && !stopped && <Action title={loading ? "Loading history…" : "Load more messages"} disabled={loading} onPress={() => void load()} />}
           {canAct && (
             <Box style={copyStyle.stack}>
-              <TextInput accessibilityLabel="Message" value={draft} maxLength={2000} multiline onChangeText={setDraft} />
+              <TextInput accessibilityLabel="Message" value={draft} maxLength={2000} multiline onChangeText={(value) => { chatAttempt.edit(); setDraft(value); }} />
               <Action primary title="Send" disabled={!!busy || !draft.trim()} onPress={() => void send()} />
             </Box>
           )}
+          </>}
         </Box>
       )}
     </Sheet>

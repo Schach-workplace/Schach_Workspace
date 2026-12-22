@@ -16,6 +16,7 @@ import { BarChart3, MessageSquare } from 'lucide-react';
 import {
   MEETING_REACTIONS,
   ReactionThrottle,
+  MeetingDraftAttempt,
   handLabel,
   liveStateLabel,
   meetingChatProblem,
@@ -25,7 +26,6 @@ import {
   meetingLiveAccessEnded,
   meetingLivePollDelay,
   mergeChat,
-  newMeetingClientId,
   parseMeetingChatLine,
   parseMeetingLiveView,
   parseMeetingPoll,
@@ -75,6 +75,7 @@ interface MeetingLivePanelProps {
   viewerUserId?: string;
   now?: () => number;
   section?: 'all' | 'chat' | 'activity';
+  showStatus?: boolean;
 }
 
 export function MeetingLivePanel(props: MeetingLivePanelProps) {
@@ -90,6 +91,7 @@ function MeetingLiveContent({
   viewerUserId = '',
   now = () => Date.now(),
   section = 'all',
+  showStatus = false,
 }: MeetingLivePanelProps) {
   const routes = useRef(meetingLiveRoutes(target)).current;
   const occurrence = target.kind === 'member' ? target.occurrence : '';
@@ -112,7 +114,9 @@ function MeetingLiveContent({
   const [, setTick] = useState(0);
   const cursors = useRef({ chat: 0, reaction: 0 });
   const throttle = useRef(new ReactionThrottle()).current;
-  const pending = useRef<{ id: string; body: string } | null>(null);
+  const chatAttempt = useRef(new MeetingDraftAttempt()).current;
+  const pollAttempt = useRef(new MeetingDraftAttempt()).current;
+  const operationInFlight = useRef(false);
   const readInFlight = useRef<number | null>(null);
   const readGeneration = useRef(0);
   const accessEnded = useRef(false);
@@ -200,6 +204,8 @@ function MeetingLiveContent({
   });
 
   async function act(key: string, run: () => Promise<unknown>) {
+    if (operationInFlight.current || accessEnded.current) return;
+    operationInFlight.current = true;
     setBusy(key);
     setNotice('');
     try {
@@ -208,6 +214,7 @@ function MeetingLiveContent({
     } catch (e) {
       setNotice(errorText(e, 'The change could not be saved. Retry.'));
     } finally {
+      operationInFlight.current = false;
       setBusy('');
     }
   }
@@ -215,15 +222,14 @@ function MeetingLiveContent({
   async function send() {
     const problem = meetingChatProblem(draft);
     if (problem) return setNotice(problem);
-    // One client ID per message, kept across retries of the same text.
-    if (!pending.current || pending.current.body !== draft) pending.current = { id: newMeetingClientId(), body: draft };
-    const { id, body } = pending.current;
     await act('send', async () => {
-      const out = (await transport.post(routes.chat, { clientMessageId: id, body })) as { message?: unknown };
+      const attempt = chatAttempt.begin(draft);
+      const out = (await transport.post(routes.chat, { clientMessageId: attempt.id, body: draft })) as { message?: unknown };
       const line = parseMeetingChatLine(out?.message);
-      if (line) setChat((current) => mergeChat(current, [line]));
-      pending.current = null;
-      setDraft('');
+      if (!line) throw new Error('The sent message could not be read.');
+      if (accessEnded.current) return;
+      setChat((current) => mergeChat(current, [line]));
+      if (chatAttempt.complete(attempt)) setDraft('');
     });
   }
 
@@ -242,10 +248,14 @@ function MeetingLiveContent({
     const problem = meetingPollProblem(question, list);
     if (problem) return setNotice(problem);
     await act('poll', async () => {
-      const out = (await transport.post(routes.polls, meetingPollRequest(newMeetingClientId(), question, list))) as { poll?: unknown };
+      const body = meetingPollRequest('', question, list);
+      const attempt = pollAttempt.begin(JSON.stringify(body));
+      const out = (await transport.post(routes.polls, { ...body, retryKey: attempt.id })) as { poll?: unknown };
       if (!parseMeetingPoll(out?.poll)) throw new Error('The poll could not be read.');
-      setQuestion('');
-      setOptions('');
+      if (pollAttempt.complete(attempt)) {
+        setQuestion('');
+        setOptions('');
+      }
     });
   }
 
@@ -267,7 +277,7 @@ function MeetingLiveContent({
   const shown = visibleReactions(reactions, now());
   return (
     <div className="meeting-live" data-section={section}>
-      <p className={section === 'chat' ? 'sr-only' : 'meeting-meta'} role="status">
+      <p className={section === 'chat' && !showStatus ? 'sr-only' : 'meeting-meta'} role="status">
         {liveStateLabel(view)}
         {view.canHost && view.live && ` · Chat and polls are kept ${view.retentionDays} days, like the room's messages`}
       </p>
@@ -368,11 +378,11 @@ function MeetingLiveContent({
           <div className="meeting-poll-form">
             <label>
               Question
-              <input value={question} maxLength={240} onChange={(e) => setQuestion(e.target.value)} />
+              <input value={question} maxLength={240} onChange={(e) => { pollAttempt.edit(); setQuestion(e.target.value); }} />
             </label>
             <label>
               Options (one per line)
-              <textarea value={options} rows={3} onChange={(e) => setOptions(e.target.value)} />
+              <textarea value={options} rows={3} onChange={(e) => { pollAttempt.edit(); setOptions(e.target.value); }} />
             </label>
             <Button className="button button-primary" disabled={!!busy} onClick={() => void createPoll()}>
               Start poll
@@ -438,7 +448,7 @@ function MeetingLiveContent({
           >
             <label>
               <span className={section === 'chat' ? 'sr-only' : undefined}>Message</span>
-              <Textarea value={draft} rows={2} maxLength={2000} placeholder="Write a message…" onChange={(e) => setDraft(e.target.value)} />
+              <Textarea value={draft} rows={2} maxLength={2000} placeholder="Write a message…" onChange={(e) => { chatAttempt.edit(); setDraft(e.target.value); }} />
             </label>
             <Button type="submit" className="button button-primary" disabled={!!busy || !draft.trim()}>
               Send

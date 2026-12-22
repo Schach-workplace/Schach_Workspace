@@ -12,12 +12,14 @@ export function MemberMeetingLivePanel({
   occurrenceId,
   userId = '',
   section = 'all',
+  showStatus = false,
 }: {
   company: string;
   meetingId: string;
   occurrenceId: string;
   userId?: string;
   section?: 'all' | 'chat' | 'activity';
+  showStatus?: boolean;
 }) {
   const transport = useMemo<MeetingLiveTransport>(
     () => ({ get: (path) => request<unknown>(path), post: (path, body) => request<unknown>(path, { method: 'POST', body }) }),
@@ -30,6 +32,6 @@ export function MemberMeetingLivePanel({
     setRealtime(lease?.connection ?? null);
     return () => lease?.release();
   }, [company, userId]);
-  return <MeetingLivePanel key={occurrenceId} transport={transport} target={target} realtime={realtime} viewerUserId={userId} section={section} />;
+  return <MeetingLivePanel key={occurrenceId} transport={transport} target={target} realtime={realtime} viewerUserId={userId} section={section} showStatus={showStatus} />;
 }
 

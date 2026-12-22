@@ -27,7 +27,7 @@ vi.mock('@livekit/components-react', () => ({
 import { ApiError } from '../data/api';
 import CallRoom from './CallRoom';
 import Calls from './Calls';
-import CallRecordings, { CompanyCallRecordings } from './CallRecordings';
+import CallRecordings, { CompanyCallRecordings, OccurrenceCallRecordings } from './CallRecordings';
 import { recordingApi } from './callRecordingClient';
 import type { CallRecordingView } from '../../../shared/communication/callRecording';
 
@@ -319,6 +319,38 @@ it('shows nothing when the server has no recordings route', async () => {
   const { container } = render(<CallRecordings conversation="room" api={recordingApi('c1')} />);
   await waitFor(() => expect(request).toHaveBeenCalled());
   expect(container.textContent).toBe('');
+});
+
+it('recovers from a failed company recording list, paginates and clears revoked results', async () => {
+  const api = recordingApi('c1');
+  routes['/companies/c1/recordings'] = () => { throw new ApiError('Unavailable', 503, 'unavailable'); };
+  const { rerender } = render(<CallRecordings conversation={null} api={api} />);
+  expect(await screen.findByText(/Could not load recordings/)).toBeTruthy();
+  routes['/companies/c1/recordings'] = () => ({ recordings: [view({ state: 'ready', meetingTitle: 'Newer recording', canPlay: true })], nextCursor: 'page-2' });
+  routes['/companies/c1/recordings?cursor=page-2'] = () => ({ recordings: [view({ id: 'rec_2', state: 'ready', meetingTitle: 'Older recording', canPlay: true })] });
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText(/Newer recording/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Load more recordings' }));
+  expect(await screen.findByText(/Older recording/)).toBeTruthy();
+  routes['/companies/c1/recordings'] = () => { throw new ApiError('Unavailable', 503, 'unavailable'); };
+  rerender(<CallRecordings conversation={null} api={api} revision={1} />);
+  expect(await screen.findByText(/Showing the last loaded results/)).toBeTruthy();
+  expect(screen.getByText(/Older recording/)).toBeTruthy();
+  routes['/companies/c1/recordings'] = () => { throw new ApiError('Forbidden', 403, 'forbidden'); };
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText(/access has ended/)).toBeTruthy();
+  expect(screen.queryByText(/Older recording/)).toBeNull();
+  expect(screen.queryByText(/Newer recording/)).toBeNull();
+});
+
+it('opens only recordings of the chosen occurrence through its authorized room route', async () => {
+  routes['/companies/c1/conversations/room/recordings?occurrenceId=occ1'] = () => ({ recordings: [view({ state: 'ready', meetingTitle: 'Earlier meeting', canPlay: true })] });
+  routes['/companies/c1/conversations/room/recordings?occurrenceId=occ2'] = () => ({ recordings: [] });
+  const { rerender } = render(<OccurrenceCallRecordings company="c1" conversationId="room" occurrenceId="occ1" />);
+  expect(await screen.findByText(/Earlier meeting/)).toBeTruthy();
+  rerender(<OccurrenceCallRecordings company="c1" conversationId="room" occurrenceId="occ2" />);
+  expect(screen.queryByText(/Earlier meeting/)).toBeNull();
+  expect(await screen.findByText('No recordings are available.')).toBeTruthy();
 });
 
 // Fix round 1 (I2): a missed hint must not leave a stale banner on screen.

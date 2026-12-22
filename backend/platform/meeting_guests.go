@@ -943,35 +943,72 @@ func (s *Server) listMeetingGuests(w http.ResponseWriter, r *http.Request) error
 		return e
 	}
 	out := []meetingGuestView{}
+	nextHistoryCursor := ""
 	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		var current ConnectMeeting
 		if a.previewOnly() || tx.First(&current, "company_id=? AND id=? AND conversation_id=?", a.CompanyID, m.ID, a.Conversation.ID).Error != nil {
 			return missing()
 		}
 		var e error
-		out, e = meetingGuestViews(tx, a, current, r.URL.Query().Get("occurrenceId"), time.Now().UTC())
+		out, nextHistoryCursor, e = meetingGuestViews(tx, a, current, r.URL.Query().Get("occurrenceId"), time.Now().UTC(), r.URL.Query().Get("historyCursor"), false)
 		return e
 	})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"guests": out})
+	return respond(w, 200, map[string]any{"guests": out, "nextHistoryCursor": nextHistoryCursor})
 }
 
 // meetingGuestViews lists the meeting's guests (of one occurrence when
 // occurrenceID is set) as members see them; shared with the T038 lobby view.
-func meetingGuestViews(tx *gorm.DB, a *conversationScope, current ConnectMeeting, occurrenceID string, now time.Time) ([]meetingGuestView, error) {
+func meetingGuestViews(tx *gorm.DB, a *conversationScope, current ConnectMeeting, occurrenceID string, now time.Time, historyCursor string, activeOnly bool) ([]meetingGuestView, string, error) {
 	out := []meetingGuestView{}
-	q := tx.Where("company_id=? AND meeting_id=?", a.CompanyID, current.ID)
-	if occurrenceID != "" {
-		q = q.Where("occurrence_id=?", occurrenceID)
+	query := func() *gorm.DB {
+		q := tx.Where("company_id=? AND meeting_id=?", a.CompanyID, current.ID)
+		if occurrenceID != "" {
+			q = q.Where("occurrence_id=?", occurrenceID)
+		}
+		return q
 	}
+	// The first page always includes all waiting and admitted guests. Only
+	// terminal guest history is paginated, so a late arrival cannot vanish
+	// behind hundreds of older records.
+	active := []string{guestWaiting, guestAdmitted}
 	var guests []ConnectMeetingGuest
-	if e := q.Order("created_at, id").Limit(200).Find(&guests).Error; e != nil {
-		return out, e
+	if historyCursor == "" {
+		if e := query().Where("state IN ?", active).Order("created_at, id").Find(&guests).Error; e != nil {
+			return out, "", e
+		}
+	}
+	nextHistoryCursor := ""
+	if !activeOnly {
+		q := query().Where("state NOT IN ?", active)
+		if historyCursor != "" {
+			var cursor ConnectMeetingGuest
+			if !clean(historyCursor, 80) {
+				return out, "", invalid("Invalid guest history cursor.")
+			}
+			if e := query().Where("id=?", historyCursor).Limit(1).Find(&cursor).Error; e != nil {
+				return out, "", e
+			}
+			if cursor.ID == "" {
+				return out, "", invalid("Invalid guest history cursor.")
+			}
+			q = q.Where("(created_at < ? OR (created_at = ? AND id < ?))", cursor.CreatedAt, cursor.CreatedAt, cursor.ID)
+		}
+		var history []ConnectMeetingGuest
+		const historyPageSize = 200
+		if e := q.Order("created_at DESC, id DESC").Limit(historyPageSize + 1).Find(&history).Error; e != nil {
+			return out, "", e
+		}
+		if len(history) > historyPageSize {
+			history = history[:historyPageSize]
+			nextHistoryCursor = history[len(history)-1].ID
+		}
+		guests = append(guests, history...)
 	}
 	if len(guests) == 0 {
-		return out, nil
+		return out, nextHistoryCursor, nil
 	}
 	// One host check per occurrence (T039: its host may differ from the
 	// organizer) and two batched reads for the whole page (no N+1).
@@ -982,7 +1019,7 @@ func meetingGuestViews(tx *gorm.DB, a *conversationScope, current ConnectMeeting
 		}
 		ok, e := meetingOccurrenceHostAvailable(tx, current, g.OccurrenceID)
 		if e != nil {
-			return out, e
+			return out, "", e
 		}
 		hostOK[g.OccurrenceID] = ok
 	}
@@ -992,11 +1029,11 @@ func meetingGuestViews(tx *gorm.DB, a *conversationScope, current ConnectMeeting
 	}
 	var occurrences []ConnectMeetingOccurrence
 	if e := tx.Where("company_id=? AND meeting_id=? AND id IN ?", a.CompanyID, current.ID, occurrenceIDs).Find(&occurrences).Error; e != nil {
-		return out, e
+		return out, "", e
 	}
 	var links []ConnectMeetingGuestLink
 	if e := tx.Where("company_id=? AND meeting_id=? AND id IN ?", a.CompanyID, current.ID, linkIDs).Find(&links).Error; e != nil {
-		return out, e
+		return out, "", e
 	}
 	occurrenceByID := map[string]ConnectMeetingOccurrence{}
 	for _, o := range occurrences {
@@ -1018,7 +1055,7 @@ func meetingGuestViews(tx *gorm.DB, a *conversationScope, current ConnectMeeting
 		}
 		out = append(out, viewMeetingGuest(g, denial))
 	}
-	return out, nil
+	return out, nextHistoryCursor, nil
 }
 
 // admitMeetingGuest: POST /meetings/{mid}/guests/{gid}/admit {expectedVersion}.

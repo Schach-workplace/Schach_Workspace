@@ -12,6 +12,7 @@ import {
   type CallRecordingView,
 } from '../../../shared/communication/callRecording';
 import { recordingApi, recordingErrorText, type RecordingApi } from './callRecordingClient';
+import { businessAttemptGeneration } from '../../../shared/business/attempts';
 import type { RecapPerson } from './MeetingRecap';
 
 const MeetingRecap = lazy(() => import('./MeetingRecap'));
@@ -31,22 +32,33 @@ function expiry(view: CallRecordingView) {
   return `Deleted automatically in ${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
-export default function CallRecordings({
-  conversation,
-  api,
-  revision = 0,
-  onRecap,
-}: {
+interface RecordingListProps {
   /** The room, or null for every recording of the company (admins). */
   conversation: string | null;
   api: RecordingApi;
-  /** Bumped on call events: refetch. */
+  occurrenceId?: string;
   revision?: number;
-  /** T046: open the meeting recaps of a recording's call (the server decides
-   * whether there are any the viewer may read). */
   onRecap?: (callId: string) => void;
-}) {
+}
+
+export default function CallRecordings(props: RecordingListProps) {
+  const key = JSON.stringify([businessAttemptGeneration(), props.api.company, props.conversation, props.occurrenceId]);
+  return <RecordingList key={key} {...props} />;
+}
+
+function RecordingList({
+  conversation,
+  api,
+  occurrenceId,
+  revision = 0,
+  onRecap,
+}: RecordingListProps) {
   const [rows, setRows] = useState<CallRecordingView[]>([]);
+  const [nextCursor, setNextCursor] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [unavailable, setUnavailable] = useState(false);
+  const [retryCursor, setRetryCursor] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -56,16 +68,35 @@ export default function CallRecordings({
     alive.current = true;
     return () => {
       alive.current = false;
+      sequence.current++;
     };
   }, []);
-  async function load() {
+  async function load(cursor = '') {
     const current = ++sequence.current;
+    const generation = businessAttemptGeneration();
+    const valid = () => alive.current && current === sequence.current && generation === businessAttemptGeneration();
+    setLoading(true);
+    setLoadError('');
+    setUnavailable(false);
     try {
-      const next = await (conversation === null ? api.listCompany() : api.list(conversation));
-      if (alive.current && current === sequence.current) setRows(next);
-    } catch {
-      // A server without recordings (404) or a transient failure: show
-      // nothing new rather than an error in the call strip.
+      const next = await api.listPage(conversation, cursor, occurrenceId);
+      if (!valid()) return;
+      setRows((previous) => cursor ? [...previous, ...next.recordings.filter((row) => !previous.some((old) => old.id === row.id))] : next.recordings);
+      setNextCursor(next.nextCursor);
+    } catch (e) {
+      if (!valid()) return;
+      const status = (e as { status?: number } | null)?.status;
+      if (status === 401 || status === 403 || status === 404) {
+        setRows([]);
+        setNextCursor('');
+        setConfirm('');
+        setUnavailable(true);
+      } else {
+        setLoadError(`Could not load recordings: ${recordingErrorText(e)}`);
+        setRetryCursor(cursor);
+      }
+    } finally {
+      if (valid()) setLoading(false);
     }
   }
   useEffect(() => {
@@ -75,25 +106,37 @@ export default function CallRecordings({
     if (busy) return;
     setBusy(true);
     setError('');
+    const generation = businessAttemptGeneration();
+    const valid = () => alive.current && generation === businessAttemptGeneration();
     try {
       await api.remove(view.id);
-      if (alive.current) setConfirm('');
+      if (valid()) setConfirm('');
     } catch (e) {
-      if (alive.current) setError(recordingErrorText(e));
+      if (valid()) setError(recordingErrorText(e));
     } finally {
-      if (alive.current) setBusy(false);
-      await load();
+      if (valid()) {
+        setBusy(false);
+        await load();
+      }
     }
   }
-  if (!rows.length && !error) return null;
+  const explicit = conversation === null || !!occurrenceId;
+  if (!explicit && !rows.length && !error && !loadError) return null;
   const company = conversation === null;
-  const Container = company ? 'section' : 'div';
+  const Container = explicit ? 'section' : 'div';
   return (
     <Container
-      className={company ? 'panel calendar-recordings connect-call-recordings' : 'connect-call-recordings'}
-      aria-label={company ? 'Recordings and recaps' : undefined}
+      className={explicit ? 'panel calendar-recordings connect-call-recordings' : 'connect-call-recordings'}
+      aria-label={explicit ? 'Recordings and recaps' : undefined}
     >
-      {company && <h3>Recordings and recaps</h3>}
+      {explicit && <h3>Recordings and recaps</h3>}
+      {loading && <p role="status" className="connect-hint">Loading recordings…</p>}
+      {!loading && unavailable && <p role="status">Recordings are unavailable or your access has ended.</p>}
+      {!loading && !unavailable && !loadError && !rows.length && <p role="status" className="connect-hint">No recordings are available.</p>}
+      {loadError && <div role="alert" className="connect-error">
+        <p>{loadError}{rows.length ? ' Showing the last loaded results.' : ''}</p>
+        <Button variant="outline" disabled={loading} onClick={() => void load(retryCursor)}>Retry</Button>
+      </div>}
       {!!rows.length && <p className="connect-hint">{RECORDING_AUDIENCE_TEXT}</p>}
       {!!rows.length && (
         <ul aria-label={conversation === null ? 'All call recordings' : 'Call recordings'} className="connect-call-history">
@@ -172,6 +215,7 @@ export default function CallRecordings({
           })}
         </ul>
       )}
+      {!!nextCursor && <Button variant="outline" disabled={loading || busy} onClick={() => void load(nextCursor)}>Load more recordings</Button>}
       {!!error && (
         <p role="alert" className="connect-error">
           {error}
@@ -184,12 +228,21 @@ export default function CallRecordings({
 /** Every recording of the company, for its admins (the server decides).
  * T046: an admin outside a room opens the call's approved recaps from here
  * (read only; every read is audited by the server). */
-export function CompanyCallRecordings({ company, people = [] }: { company: string; people?: readonly RecapPerson[] }) {
+export function CompanyCallRecordings({ company, people = [], occurrenceId }: { company: string; people?: readonly RecapPerson[]; occurrenceId?: string }) {
+  return <RecordingRecaps company={company} conversation={null} occurrenceId={occurrenceId} people={people} />;
+}
+
+/** Replay for a particular occurrence, subject to the room and recording ACLs. */
+export function OccurrenceCallRecordings({ company, conversationId, occurrenceId, people = [] }: { company: string; conversationId: string; occurrenceId: string; people?: readonly RecapPerson[] }) {
+  return <RecordingRecaps company={company} conversation={conversationId} occurrenceId={occurrenceId} people={people} />;
+}
+
+function RecordingRecaps({ company, conversation, occurrenceId, people }: { company: string; conversation: string | null; occurrenceId?: string; people: readonly RecapPerson[] }) {
   const api = useMemo(() => recordingApi(company), [company]);
   const [recapCall, setRecapCall] = useState('');
   return (
     <>
-      <CallRecordings conversation={null} api={api} onRecap={setRecapCall} />
+      <CallRecordings conversation={conversation} occurrenceId={occurrenceId} api={api} onRecap={setRecapCall} />
       {recapCall && (
         <Suspense fallback={null}>
           <MeetingRecap key={recapCall} company={company} call={recapCall} people={people} onClose={() => setRecapCall('')} />

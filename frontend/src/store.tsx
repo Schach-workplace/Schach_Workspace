@@ -818,6 +818,14 @@ export function useWorkspace(): WorkspaceStore {
   return value;
 }
 
+/** Calls may outlive a page or be mounted in an isolated media test. */
+export function useWorkspaceCompany(companyId?: string) {
+  const workspace = useContext(Ctx);
+  if (!companyId || !workspace) return undefined;
+  if (workspace.data?.company.id === companyId) return workspace.data.company;
+  return workspace.session?.companies.find((company) => company.id === companyId);
+}
+
 // Details are independent read scopes. Mounting must reauthorize before a cached
 // record can be displayed, including when returning to the same company/role.
 export function useTaskDetail(id: string, editing = false) {

@@ -3,12 +3,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { chooseOption } from '../test/select';
-import type { MeetingOccurrence } from '../../../shared/communication/meetings';
+import { clearMeetingDrafts, type MeetingOccurrence } from '../../../shared/communication/meetings';
 
 const api = vi.hoisted(() => ({
   calls: [] as { path: string; method?: string; body?: unknown }[],
   fail: '' as string,
   invitation: null as unknown,
+  duplicateNames: false,
 }));
 vi.mock('./webDevice', () => ({ registerWebDevice: async () => 'test-device' }));
 vi.mock('./realtime', () => ({ acquireRealtime: () => null }));
@@ -45,18 +46,18 @@ vi.mock('../data/api', () => {
       if (path.endsWith('/start')) return { callId: 'call-1', occurrenceId: 'occ-1' };
       if (path.endsWith('/token')) return { token: 'grant', url: 'wss://rtc.test', call: { id: 'call-1', kind: 'video' } };
       if (path.endsWith('/guest-links') && options.method === 'POST') return {
-        link: { id: 'link-1', occurrenceId: 'occ-2', label: '', state: 'active', maxUses: 1, useCount: 0, expiresAt: '2027-03-17T14:30:00Z', createdAt: '2027-03-17T14:00:00Z' },
+        link: { id: 'link-1', occurrenceId: 'occ-2', label: '', state: 'active', maxUses: 1, useCount: 0, expiresAt: new Date(Date.now() + 3_600_000).toISOString(), createdAt: new Date().toISOString() },
         token: 'cmg_' + 'ab'.repeat(32),
         url: 'https://app.example/#/meet?invite=cmg_' + 'ab'.repeat(32),
       };
       if (path.includes('/guest-links')) return { links: [] };
       if (/\/meetings\/meet-1(\?|$)/.test(path) && !options.method) return meetingDetail();
       if (path === '/companies/company-1/conversations/room-1')
-        return { members: [{ userId: 'owner', active: true }, { userId: 'alice', displayName: 'Alice', active: true }, { userId: 'peer', displayName: 'Peer', active: true }, { userId: 'gone', displayName: 'Gone', active: false }] };
+        return { members: [{ userId: 'owner', active: true }, { userId: 'alice', displayName: api.duplicateNames ? 'Sam' : 'Alice', active: true }, { userId: 'peer', displayName: api.duplicateNames ? 'Sam' : 'Peer', active: true }, { userId: 'gone', displayName: 'Gone', active: false }] };
       // T038: the lobby view and the join request (an invitee enters directly).
       if (path.includes('/lobby'))
         return {
-          lobby: { occurrenceId: 'occ-1', locked: false, lobbyMode: 'guests', capacity: 100, seatsTaken: 0, version: 0, canManage: false },
+          lobby: { occurrenceId: new URL(path, 'https://local.test').searchParams.get('occurrenceId') ?? (options.body as { occurrenceId?: string } | undefined)?.occurrenceId ?? 'occ-1', locked: false, lobbyMode: 'guests', capacity: 100, seatsTaken: 0, version: 0, canManage: false },
           you: { state: path.endsWith('/lobby/join') ? 'admitted' : 'none', canRequest: true },
           entries: [],
           pollAfterMs: 3000,
@@ -129,6 +130,8 @@ function occurrence(over: Partial<MeetingOccurrence> = {}): MeetingOccurrence {
 }
 
 beforeEach(() => {
+  clearMeetingDrafts();
+  api.duplicateNames = false;
   api.calls = [];
   api.fail = '';
   api.invitation = null;
@@ -200,7 +203,7 @@ it('shows local and organizer times, answers for one occurrence with its version
     />,
   );
   expect(screen.getByText(/10:00/)).toBeTruthy();
-  expect(screen.getByText(/19:30 Asia\/Kolkata/)).toBeTruthy();
+  expect(screen.getByText(/19:30–20:00 Asia\/Kolkata/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^(Join|Start) meeting$/ })).toBeNull();
   openOptions();
   fireEvent.click(screen.getByRole('button', { name: 'Going' }));
@@ -367,6 +370,50 @@ it('moves one occurrence in its own zone and invites people through /invite', as
     method: 'POST',
     body: { expectedVersion: 4, inviteeIds: ['peer'] },
   });
+});
+
+it('offers confirmed series takeover only when the API reports eligibility', async () => {
+  detail.extra = { canManage: false, canTakeOver: true };
+  const onChanged = vi.fn();
+  render(<MeetingAgenda company="company-1" userId="alice" zone="UTC" occurrences={[occurrence({ id: 'occ-2', canManage: false, canTakeOver: true })]}
+    names={() => 'Member'} onChanged={onChanged} now={() => Date.parse('2027-03-01T00:00:00Z')} />);
+  openOptions();
+  expect(screen.queryByRole('button', { name: 'Transfer organizer' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Take over meeting' }));
+  const confirm = await screen.findByRole('button', { name: 'Confirm takeover' }) as HTMLButtonElement;
+  await waitFor(() => expect(confirm.disabled).toBe(false));
+  fireEvent.click(confirm);
+  await waitFor(() => expect(api.calls.find((c) => c.path.endsWith('/organizer'))?.body).toEqual({ expectedVersion: 4, userId: 'alice' }));
+});
+
+it('labels duplicate names distinctly in the roster and repeats the transfer target', async () => {
+  api.duplicateNames = true;
+  render(<MeetingAgenda company="company-1" userId="owner" zone="UTC" occurrences={[occurrence({ id: 'occ-2' })]}
+    names={() => 'Member'} people={[{ id: 'alice', name: 'Sam', employeeId: 'SCH-A' }, { id: 'peer', name: 'Sam', employeeId: 'SCH-B' }]}
+    onChanged={vi.fn()} now={() => Date.parse('2027-03-01T00:00:00Z')} />);
+  openOptions();
+  fireEvent.click(screen.getByRole('button', { name: 'Manage invitees' }));
+  expect(await screen.findByLabelText('Sam · SCH-A')).toBeTruthy();
+  expect(screen.getByLabelText('Sam · SCH-B')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Transfer organizer' }));
+  const selector = await screen.findByRole('combobox', { name: 'New organizer' });
+  await waitFor(() => expect(api.calls.filter((c) => c.path.endsWith('/conversations/room-1')).length).toBeGreaterThan(1));
+  chooseOption(selector, 'peer');
+  expect(await screen.findByText('Transfer ownership to Sam · SCH-B?')).toBeTruthy();
+});
+
+it('restores an unsent scheduling draft after closing the dialog', async () => {
+  const props = { company: 'company-1', userId: 'owner', zone: 'UTC', date: '2027-03-01', onClose: vi.fn(), onScheduled: vi.fn() };
+  const first = render(<ScheduleMeetingDialog {...props} />);
+  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Unsent meeting title' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(props.onClose).toHaveBeenCalled();
+  first.unmount();
+  render(<ScheduleMeetingDialog {...props} />);
+  expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Unsent meeting title');
+  fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
+  expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('');
 });
 
 it('creates a guest link for the selected recurring occurrence and preserves it while switching invitation methods', async () => {

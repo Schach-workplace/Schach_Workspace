@@ -148,7 +148,7 @@ beforeEach(() => {
     // T038: the lobby view and the join request (an invitee enters directly).
     if (path.includes("/lobby"))
       return {
-        lobby: { occurrenceId: "occ-1", locked: false, lobbyMode: "guests", capacity: 100, seatsTaken: 0, version: 0, canManage: false },
+        lobby: { occurrenceId: new URL(path, "https://local.test").searchParams.get("occurrenceId") ?? "occ-1", locked: false, lobbyMode: "guests", capacity: 100, seatsTaken: 0, version: 0, canManage: false },
         you: { state: path.endsWith("/lobby/join") ? "admitted" : "none", canRequest: true },
         entries: [],
         pollAfterMs: 3000,
@@ -174,7 +174,8 @@ it("lists the device-zone calendar, answers one occurrence with its version and 
   );
   expect(h.request.mock.calls[0][0]).toMatch(/^\/companies\/co\/meetings\?from=2027-03-01&to=2027-03-31&timeZone=/);
   expect(node.textContent).toContain("Weekly sync");
-  expect(node.textContent).toContain("19:30 Asia/Kolkata");
+  expect(node.textContent).toContain("19:30–20:00");
+  expect(node.textContent).not.toContain("19:30 Asia/Kolkata");
   expect(node.textContent).toContain("Organizer Owner");
   expect(button("Join")).toBeUndefined();
   await act(async () => button("Going")!.click());

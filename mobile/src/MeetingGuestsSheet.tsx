@@ -16,11 +16,13 @@ import {
   guestLinkPaths,
   guestLinkProblem,
   guestLinkRequest,
+  guestLinkShareable,
   guestLinkStateLabel,
   guestStateLabel,
   parseGuestLinks,
   parseIssuedGuestLink,
-  parseMeetingGuests,
+  parseGuestHistoryPage,
+  mergeMeetingGuestPages,
   type GuestLink,
   type MeetingGuest,
 } from "../../shared/communication/meetingGuests";
@@ -39,43 +41,67 @@ function expiryLabel(minutes: number | null) {
   return `${Math.round(minutes / (24 * 60))} days`;
 }
 
-export default function MeetingGuestsSheet({
-  company,
-  meetingId,
-  occurrenceId,
-  title,
-  canManage,
-  onClose,
-}: {
+type MeetingGuestsSheetProps = {
   company: string;
   meetingId: string;
   occurrenceId: string;
   title: string;
   canManage: boolean;
   onClose: () => void;
-}) {
-  const [guests, setGuests] = useState<MeetingGuest[]>([]);
+};
+
+export default function MeetingGuestsSheet(props: MeetingGuestsSheetProps) {
+  return <MeetingGuestsSheetContent key={JSON.stringify([props.company, props.meetingId, props.occurrenceId, props.canManage])} {...props} />;
+}
+
+function MeetingGuestsSheetContent({
+  company,
+  meetingId,
+  occurrenceId,
+  title,
+  canManage,
+  onClose,
+}: MeetingGuestsSheetProps) {
+  const [guestPage, setGuestPage] = useState({ guests: [] as MeetingGuest[], nextHistoryCursor: "" });
+  const [olderGuests, setOlderGuests] = useState<MeetingGuest[]>([]);
+  const [olderCursor, setOlderCursor] = useState<string | null>(null);
+  const guests = mergeMeetingGuestPages(guestPage.guests, olderGuests);
+  const nextHistoryCursor = olderCursor ?? guestPage.nextHistoryCursor;
   const [links, setLinks] = useState<GuestLink[]>([]);
   const [uses, setUses] = useState("1");
   const [expiry, setExpiry] = useState<number | null>(null);
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
-  const [issued, setIssued] = useState("");
+  const [issued, setIssued] = useState<GuestLink | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setGuests(parseMeetingGuests(await client.request<unknown>(guestLinkPaths.guests(company, meetingId, occurrenceId))));
-      if (canManage) setLinks(parseGuestLinks(await client.request<unknown>(guestLinkPaths.links(company, meetingId, occurrenceId))));
-    } catch (e) {
-      setNotice(errorText(e, "Guests could not be loaded. Retry."));
-    }
-  }, [company, meetingId, occurrenceId, canManage]);
+  const load = useCallback(() =>
+    Promise.resolve()
+      .then(() => client.request<unknown>(guestLinkPaths.guests(company, meetingId, occurrenceId)))
+      .then(async (raw) => {
+        setGuestPage(parseGuestHistoryPage(raw));
+        if (canManage) {
+          const currentLinks = parseGuestLinks(await client.request<unknown>(guestLinkPaths.links(company, meetingId, occurrenceId)));
+          setLinks(currentLinks);
+          setIssued((current) => current && !guestLinkShareable(current, currentLinks) ? null : current);
+        }
+      })
+      .catch((e) => setNotice(errorText(e, "Guests could not be loaded. Retry."))),
+    [company, meetingId, occurrenceId, canManage, setIssued],
+  );
   useEffect(() => {
     void load();
     const timer = setInterval(() => void load(), LOBBY_REFRESH_MS);
     return () => clearInterval(timer);
   }, [load]);
+
+  useEffect(() => {
+    if (!issued || !guestLinkShareable(issued, links)) return;
+    const remaining = Date.parse(links.find((link) => link.id === issued.id)?.expiresAt ?? issued.expiresAt) - Date.now();
+    if (remaining > 2_147_483_647) return;
+    const timer = setTimeout(() => setIssued(null), Math.max(0, remaining));
+    return () => clearTimeout(timer);
+  }, [issued, links]);
 
   async function act(key: string, run: () => Promise<unknown>) {
     setBusy(key);
@@ -107,15 +133,24 @@ export default function MeetingGuestsSheet({
       );
       if (!out) throw new Error("The link could not be read.");
       setLabel("");
-      setIssued("Link created. Share it now: it is shown only once.");
+      setIssued(out.link);
       await Share.share({ message: out.url });
+    });
+  }
+
+  async function moreHistory() {
+    if (!nextHistoryCursor) return;
+    await act("history", async () => {
+      const page = parseGuestHistoryPage(await client.request<unknown>(guestLinkPaths.guests(company, meetingId, occurrenceId, nextHistoryCursor)));
+      setOlderGuests((previous) => mergeMeetingGuestPages(previous, page.guests));
+      setOlderCursor(page.nextHistoryCursor);
     });
   }
 
   return (
     <Sheet title={`Guests · ${title}`} onClose={onClose} busy={!!busy}>
       {!!notice && <StatusNotice tone="error">{notice}</StatusNotice>}
-      {!!issued && <StatusNotice tone="success">{issued}</StatusNotice>}
+      {issued && guestLinkShareable(issued, links) && <StatusNotice tone="success">Link created and offered to the share sheet. The link is shown only once.</StatusNotice>}
       <Text style={ui.subtitle}>Guests</Text>
       {guests.length === 0 && <Text style={copyStyle.text}>No guests yet.</Text>}
       {guests.map((g) => (
@@ -149,6 +184,7 @@ export default function MeetingGuestsSheet({
           )}
         </Box>
       ))}
+      {!!nextHistoryCursor && <Action title="Load earlier guests" disabled={!!busy} onPress={() => void moreHistory()} />}
       <Text style={copyStyle.text}>Guests see only this meeting and its meeting chat: no room messages, files, people or other work.</Text>
       {canManage && (
         <Box style={copyStyle.stack}>
@@ -170,7 +206,10 @@ export default function MeetingGuestsSheet({
                 <Action
                   title="Revoke"
                   disabled={!!busy}
-                  onPress={() => void act("revoke" + l.id, () => client.request(guestLinkPaths.revoke(company, meetingId, l.id), "POST", {}))}
+                  onPress={() => void act("revoke" + l.id, async () => {
+                    await client.request(guestLinkPaths.revoke(company, meetingId, l.id), "POST", {});
+                    setIssued((current) => current?.id === l.id ? null : current);
+                  })}
                 />
               )}
             </Box>

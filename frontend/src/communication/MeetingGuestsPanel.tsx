@@ -19,11 +19,13 @@ import {
   guestLinkPaths,
   guestLinkProblem,
   guestLinkRequest,
+  guestLinkShareable,
   guestLinkStateLabel,
   guestStateLabel,
   parseGuestLinks,
   parseIssuedGuestLink,
-  parseMeetingGuests,
+  parseGuestHistoryPage,
+  mergeMeetingGuestPages,
   type GuestLink,
   type IssuedGuestLink,
   type MeetingGuest,
@@ -43,22 +45,33 @@ function expiryLabel(minutes: number | null) {
   return `${Math.round(minutes / (24 * 60))} days`;
 }
 
-export function MeetingGuestsPanel({
-  company,
-  meetingId,
-  occurrenceId,
-  canManage,
-  linksOnly = false,
-}: {
+type MeetingGuestsPanelProps = {
   company: string;
   meetingId: string;
   occurrenceId: string;
   canManage: boolean;
   linksOnly?: boolean;
-}) {
-  const [guests, setGuests] = useState<MeetingGuest[]>([]);
+};
+
+export function MeetingGuestsPanel(props: MeetingGuestsPanelProps) {
+  return <MeetingGuestsPanelContent key={JSON.stringify([props.company, props.meetingId, props.occurrenceId, props.canManage, props.linksOnly])} {...props} />;
+}
+
+function MeetingGuestsPanelContent({
+  company,
+  meetingId,
+  occurrenceId,
+  canManage,
+  linksOnly = false,
+}: MeetingGuestsPanelProps) {
+  const [guestPage, setGuestPage] = useState({ guests: [] as MeetingGuest[], nextHistoryCursor: '' });
+  const [olderGuests, setOlderGuests] = useState<MeetingGuest[]>([]);
+  const [olderCursor, setOlderCursor] = useState<string | null>(null);
+  const guests = mergeMeetingGuestPages(guestPage.guests, olderGuests);
+  const nextHistoryCursor = olderCursor ?? guestPage.nextHistoryCursor;
   const [links, setLinks] = useState<GuestLink[]>([]);
   const [issued, setIssued] = useState<IssuedGuestLink | null>(null);
+  const issuedDetails = issued && (links.find((link) => link.id === issued.link.id) ?? issued.link);
   const [uses, setUses] = useState(1);
   const [expiry, setExpiry] = useState<number | null>(null);
   const [label, setLabel] = useState('');
@@ -71,8 +84,8 @@ export function MeetingGuestsPanel({
 
   const load = useCallback(async () => {
     try {
-      if (!linksOnly) setGuests(
-        parseMeetingGuests(await request(guestLinkPaths.guests(company, meetingId, occurrenceId))),
+      if (!linksOnly) setGuestPage(
+        parseGuestHistoryPage(await request(guestLinkPaths.guests(company, meetingId, occurrenceId))),
       );
       if (canManage)
         setLinks(
@@ -91,6 +104,24 @@ export function MeetingGuestsPanel({
   useEffect(() => {
     if (issued) issuedBox.current?.scrollIntoView?.({ block: 'nearest' });
   }, [issued]);
+
+  useEffect(() => {
+    if (!issued) return;
+    const clear = () => {
+      setIssued(null);
+      setCopyStatus('');
+    };
+    if (!guestLinkShareable(issued.link, links)) {
+      clear();
+      return;
+    }
+    const remaining = Date.parse(links.find((link) => link.id === issued.link.id)?.expiresAt ?? issued.link.expiresAt) - Date.now();
+    // Long scheduled meetings may expire beyond a browser timer's range.
+    // The normal list refresh will re-evaluate the deadline as it approaches.
+    if (remaining > 2_147_483_647) return;
+    const timer = window.setTimeout(clear, Math.max(0, remaining));
+    return () => window.clearTimeout(timer);
+  }, [issued, links]);
 
   async function act(key: string, run: () => Promise<unknown>) {
     setBusy(key);
@@ -125,9 +156,18 @@ export function MeetingGuestsPanel({
     });
   }
 
+  async function moreHistory() {
+    if (!nextHistoryCursor) return;
+    await act('history', async () => {
+      const page = parseGuestHistoryPage(await request(guestLinkPaths.guests(company, meetingId, occurrenceId, nextHistoryCursor)));
+      setOlderGuests((previous) => mergeMeetingGuestPages(previous, page.guests));
+      setOlderCursor(page.nextHistoryCursor);
+    });
+  }
+
   const live = guests.filter((g) => g.state === 'waiting' || g.state === 'admitted');
   async function copyLink() {
-    if (!issued) return;
+    if (!issued || !guestLinkShareable(issued.link, links)) return;
     try {
       await navigator.clipboard.writeText(issued.url);
       setCopyStatus('Link copied.');
@@ -138,7 +178,7 @@ export function MeetingGuestsPanel({
     }
   }
   async function shareLink() {
-    if (!issued) return;
+    if (!issued || !guestLinkShareable(issued.link, links)) return;
     try {
       await navigator.share({ title: 'Join a Workspace meeting', url: issued.url });
       setCopyStatus('Link shared.');
@@ -211,6 +251,7 @@ export function MeetingGuestsPanel({
             ))}
           </ul>
         )}
+        {nextHistoryCursor && <Button variant="outline" disabled={!!busy} onClick={() => void moreHistory()}>Load earlier guests</Button>}
         {live.length > 0 && (
           <p className="meeting-meta">
             Guests see only this meeting and its meeting chat: no room messages, files, people or
@@ -275,10 +316,10 @@ export function MeetingGuestsPanel({
               Create guest link
             </Button>
           </FieldGroup>
-          {issued && (
+          {issued && issuedDetails && guestLinkShareable(issued.link, links) && (
             <div ref={issuedBox} className="meeting-guests-issued">
               <p role="status">{copyStatus || 'Copy this link now. It’s shown only once.'}</p>
-              <p>Expires {new Date(issued.link.expiresAt).toLocaleString()} · {issued.link.maxUses} {issued.link.maxUses === 1 ? 'guest can' : 'guests can'} use this link.</p>
+              <p>Expires {new Date(issuedDetails.expiresAt).toLocaleString()} · {issuedDetails.maxUses - issuedDetails.useCount} {issuedDetails.maxUses - issuedDetails.useCount === 1 ? 'guest can' : 'guests can'} still use this link.</p>
               <div className="meeting-guest-copy">
                 <Input
                   ref={linkField}
@@ -325,7 +366,10 @@ export function MeetingGuestsPanel({
                             method: 'POST',
                             body: {},
                           });
-                          if (issued?.link.id === l.id) setIssued(null);
+                          if (issued?.link.id === l.id) {
+                            setIssued(null);
+                            setCopyStatus('');
+                          }
                         })
                       }
                     >

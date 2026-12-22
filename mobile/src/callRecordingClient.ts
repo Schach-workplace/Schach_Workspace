@@ -5,6 +5,7 @@ import { client } from "./client";
 import {
   isRecordingConsentRequired,
   readRecording,
+  readRecordingPage,
   recordingBlocksJoin,
   recordingPaths,
   RECORDING_CONSENT_REQUIRED,
@@ -49,9 +50,11 @@ export async function stopRecording(company: string, callId: string, recordingId
 
 /** conversationId null: every recording of the company (company admins). */
 export async function listRecordings(company: string, conversationId: string | null): Promise<CallRecordingView[]> {
-  const value = await client.request<{ recordings?: unknown } | null>(apiPath(conversationId === null ? recordingPaths.companyList(company) : recordingPaths.list(company, conversationId)));
-  const rows = Array.isArray(value?.recordings) ? value.recordings : [];
-  return rows.map(readRecording).filter((row): row is CallRecordingView => !!row);
+  return (await listRecordingPage(company, conversationId)).recordings;
+}
+
+export async function listRecordingPage(company: string, conversationId: string | null, cursor?: string, occurrenceId?: string) {
+  return readRecordingPage(await client.request<unknown>(apiPath(conversationId === null ? recordingPaths.companyList(company, cursor, occurrenceId) : recordingPaths.list(company, conversationId, cursor, occurrenceId))));
 }
 
 export async function deleteRecording(company: string, recordingId: string) {

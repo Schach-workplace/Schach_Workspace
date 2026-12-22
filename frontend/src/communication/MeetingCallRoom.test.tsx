@@ -149,6 +149,27 @@ it('closes when the call is over or ends without a move', async () => {
   await waitFor(() => expect(again).toHaveBeenCalledTimes(1));
 });
 
+it('keeps private notes through breakout moves and clears them on genuine departure', async () => {
+  await start();
+  const notes = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'More meeting tools' }));
+    return screen.getByRole('textbox', { name: 'Your meeting notes' }) as HTMLTextAreaElement;
+  };
+  fireEvent.change(notes(), { target: { value: 'My private decisions' } });
+  state = view({ me: ROOM });
+  await frame('breakout_moved');
+  await waitFor(() => expect(token()).toBe('room-jwt'));
+  expect(notes().value).toBe('My private decisions');
+  state = view();
+  await frame('breakout_closed');
+  await waitFor(() => expect(token()).toBe('main-jwt'));
+  expect(notes().value).toBe('My private decisions');
+  expect((screen.getByRole('button', { name: 'Download notes' }) as HTMLButtonElement).disabled).toBe(false);
+  cleanup();
+  await start();
+  expect(notes().value).toBe('');
+});
+
 it('gets a fresh token for the same room when the old one is refused, muted if the host muted', async () => {
   state = view({ me: ROOM });
   const onClose = await start();

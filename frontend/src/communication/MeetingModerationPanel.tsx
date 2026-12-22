@@ -121,8 +121,8 @@ export function MeetingModerationPanel({
             <Button
               key={o.action}
               variant={o.action === 'end_for_all' ? 'destructive' : 'secondary'}
-              size="workspace"
-              className="button button-secondary"
+              size={o.action === 'end_for_all' ? 'default' : 'workspace'}
+              className={o.action === 'end_for_all' ? 'meeting-end-action' : 'button button-secondary'}
               disabled={!!busy}
               onClick={() =>
                 offer(o, o.action, {

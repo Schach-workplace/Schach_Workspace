@@ -98,8 +98,9 @@ export const guestLinkPaths = {
     (occurrence ? `?occurrenceId=${enc(occurrence)}` : ""),
   revoke: (company: string, meeting: string, link: string) =>
     `/companies/${enc(company)}/meetings/${enc(meeting)}/guest-links/${enc(link)}/revoke`,
-  guests: (company: string, meeting: string, occurrence: string) =>
-    `/companies/${enc(company)}/meetings/${enc(meeting)}/guests?occurrenceId=${enc(occurrence)}`,
+  guests: (company: string, meeting: string, occurrence: string, historyCursor?: string) =>
+    `/companies/${enc(company)}/meetings/${enc(meeting)}/guests?occurrenceId=${enc(occurrence)}` +
+    (historyCursor ? `&historyCursor=${enc(historyCursor)}` : ""),
   admit: (company: string, meeting: string, guest: string) =>
     `/companies/${enc(company)}/meetings/${enc(meeting)}/guests/${enc(guest)}/admit`,
   remove: (company: string, meeting: string, guest: string) =>
@@ -187,6 +188,12 @@ export function guestStateLabel(g: Pick<MeetingGuest, "state" | "endReason">): s
 
 export function guestLinkStateLabel(state: GuestLinkState): string {
   return { active: "Active", revoked: "Revoked", expired: "Expired", used_up: "Used up" }[state];
+}
+
+/** The issuance response carries the URL once; a later list may retire it. */
+export function guestLinkShareable(link: GuestLink, current: readonly GuestLink[] = [], now = Date.now()): boolean {
+  const latest = current.find((item) => item.id === link.id) ?? link;
+  return latest.state === "active" && !latest.revokedAt && latest.useCount < latest.maxUses && new Date(latest.expiresAt).getTime() > now;
 }
 
 /** Explains a guest-surface refusal in plain words. */
@@ -286,6 +293,17 @@ export function parseMeetingGuest(raw: unknown): MeetingGuest | null {
 export function parseMeetingGuests(raw: unknown): MeetingGuest[] {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   return (Array.isArray(v.guests) ? v.guests : []).map(parseMeetingGuest).filter((g): g is MeetingGuest => g !== null);
+}
+
+export function parseGuestHistoryPage(raw: unknown): { guests: MeetingGuest[]; nextHistoryCursor: string } {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return { guests: parseMeetingGuests(raw), nextHistoryCursor: str(v.nextHistoryCursor, 80) ? v.nextHistoryCursor : "" };
+}
+
+/** Re-read guests take precedence over older pages, including re-admissions. */
+export function mergeMeetingGuestPages(current: MeetingGuest[], older: MeetingGuest[]): MeetingGuest[] {
+  const seen = new Set(current.map((guest) => guest.id));
+  return [...current, ...older.filter((guest) => !seen.has(guest.id))];
 }
 
 export function parseGuestSession(raw: unknown): GuestSession | null {

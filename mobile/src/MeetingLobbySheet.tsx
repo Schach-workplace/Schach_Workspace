@@ -3,12 +3,15 @@
 // the meeting sees who waits and who is in; the host admits, turns away or
 // removes people, locks the meeting and sets who waits.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Text, Box } from "./GluestackUI";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { StatusNotice } from "./MobileUI";
 import { client, NativeApiError } from "./client";
 import { copy as copyStyle } from "./copy";
 import {
+  MEETING_CAPACITY_MAX,
+  MEETING_CAPACITY_MIN,
+  capacityProblem,
   lobbyEntryName,
   lobbyErrorText,
   lobbyPaths,
@@ -44,6 +47,7 @@ export default function MeetingLobbySheet({
   const [lobby, setLobby] = useState<MeetingLobby | null>(null);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
+  const [capacity, setCapacity] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -76,6 +80,7 @@ export default function MeetingLobbySheet({
     act(action + e.id, () => client.request(lobbyPaths.decide(company, meetingId, e.id, action), "POST", { expectedVersion: e.version }));
 
   const host = !!lobby?.lobby.canManage;
+  const maxCapacity = lobby?.lobby.maxCapacity ?? MEETING_CAPACITY_MAX;
   const { waiting, inMeeting } = lobbyQueue(lobby?.entries ?? []);
   const row = (e: LobbyEntry, actions: ReactNode) => (
     <Box key={e.id} accessibilityLabel={`${lobbyEntryName(e, names)}, ${e.state}`} style={copyStyle.stack}>
@@ -105,25 +110,53 @@ export default function MeetingLobbySheet({
       <Text style={ui.subtitle}>{`In the meeting (${inMeeting.length})`}</Text>
       {inMeeting.map((e) => row(e, <Action title="Remove" disabled={!!busy} onPress={() => void decide(e, "remove")} />))}
       {host && lobby && (
-        <Box style={ui.row}>
-          <Action
-            title={lobby.lobby.locked ? "Unlock meeting" : "Lock meeting"}
-            disabled={!!busy}
-            onPress={() =>
-              void act("lock", () => client.request(lobbyPaths.lock(company, meetingId), "POST", { occurrenceId, locked: !lobby.lobby.locked }))
-            }
+        <Box style={copyStyle.stack}>
+          <Text style={ui.subtitle}>Admission settings</Text>
+          <Box style={ui.row}>
+            <Action
+              title={lobby.lobby.locked ? "Unlock meeting" : "Lock meeting"}
+              disabled={!!busy}
+              onPress={() =>
+                void act("lock", () => client.request(lobbyPaths.lock(company, meetingId), "POST", { occurrenceId, locked: !lobby.lobby.locked }))
+              }
+            />
+            <Action
+              title={lobby.lobby.lobbyMode === "everyone" ? "Only guests wait" : "Everyone waits"}
+              disabled={!!busy}
+              onPress={() =>
+                void act("mode", () =>
+                  client.request(lobbyPaths.settings(company, meetingId), "POST", {
+                    occurrenceId,
+                    lobbyMode: lobby.lobby.lobbyMode === "everyone" ? "guests" : "everyone",
+                  }),
+                )
+              }
+            />
+          </Box>
+          <Text style={copyStyle.text}>{`Seats (${MEETING_CAPACITY_MIN}–${maxCapacity})`}</Text>
+          <TextInput
+            accessibilityLabel="Seats"
+            keyboardType="number-pad"
+            value={capacity ?? String(lobby.lobby.capacity)}
+            editable={!busy}
+            onChangeText={setCapacity}
           />
           <Action
-            title={lobby.lobby.lobbyMode === "everyone" ? "Only guests wait" : "Everyone waits"}
-            disabled={!!busy}
-            onPress={() =>
-              void act("mode", () =>
-                client.request(lobbyPaths.settings(company, meetingId), "POST", {
-                  occurrenceId,
-                  lobbyMode: lobby.lobby.lobbyMode === "everyone" ? "guests" : "everyone",
-                }),
-              )
-            }
+            primary
+            title="Save seats"
+            disabled={!!busy || capacity === null}
+            onPress={() => {
+              const value = Number(capacity);
+              const problem = capacityProblem(value, maxCapacity);
+              if (problem) {
+                setNotice(problem);
+                return;
+              }
+              void act("capacity", async () => {
+                await client.request(lobbyPaths.settings(company, meetingId), "POST", { occurrenceId, capacity: value });
+                setCapacity(null);
+              });
+            }}
           />
         </Box>
       )}

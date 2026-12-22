@@ -62,10 +62,24 @@
 }
 
 .meeting-brand-wordmark {
-  font-weight: 750;
-  font-size: 19px;
-  letter-spacing: 0.065em;
+  max-width: 10rem;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+  font-size: 15px;
   line-height: 1.15;
+}
+
+.meeting-brand-fallback {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 1px solid var(--call-border);
+  border-radius: 10px;
+  background: var(--call-panel);
+  color: var(--meeting-brand-ink);
+  font-size: 17px;
+  font-weight: 650;
 }
 
 .meeting-brand-wordmark small {

@@ -70,9 +70,23 @@ export interface CallRecordingView {
   keptUntil?: string | null;
   /** Why the viewer may see it. */
   access?: "host" | "participant" | "admin";
-  /** Company list only. */
+  /** Location metadata on authorized list rows. */
   roomTitle?: string;
   meetingTitle?: string;
+  occurrenceId?: string;
+}
+
+export interface CallRecordingPage {
+  recordings: CallRecordingView[];
+  nextCursor: string;
+}
+
+export function readRecordingPage(value: unknown): CallRecordingPage {
+  const page = (value ?? {}) as Partial<Record<keyof CallRecordingPage, unknown>>;
+  return {
+    recordings: Array.isArray(page.recordings) ? page.recordings.map(readRecording).filter((row): row is CallRecordingView => !!row) : [],
+    nextCursor: typeof page.nextCursor === "string" ? page.nextCursor : "",
+  };
 }
 
 export interface CallRecordingStatus {
@@ -251,13 +265,20 @@ export function recordingKeptText(view: Pick<CallRecordingView, "keptUntil">): s
 
 const segment = (value: string) => encodeURIComponent(value);
 
+function recordingListQuery(cursor?: string, occurrenceId?: string) {
+  const params = [];
+  if (cursor) params.push(`cursor=${segment(cursor)}`);
+  if (occurrenceId) params.push(`occurrenceId=${segment(occurrenceId)}`);
+  return params.length ? `?${params.join("&")}` : "";
+}
+
 export const recordingPaths = {
   status: (cid: string, callId: string) => `/api/companies/${segment(cid)}/calls/${segment(callId)}/recording`,
   start: (cid: string, callId: string) => `/api/companies/${segment(cid)}/calls/${segment(callId)}/recording`,
   consent: (cid: string, callId: string) => `/api/companies/${segment(cid)}/calls/${segment(callId)}/recording/consent`,
   stop: (cid: string, callId: string) => `/api/companies/${segment(cid)}/calls/${segment(callId)}/recording/stop`,
-  list: (cid: string, conversationId: string) => `/api/companies/${segment(cid)}/conversations/${segment(conversationId)}/recordings`,
-  companyList: (cid: string) => `/api/companies/${segment(cid)}/recordings`,
+  list: (cid: string, conversationId: string, cursor?: string, occurrenceId?: string) => `/api/companies/${segment(cid)}/conversations/${segment(conversationId)}/recordings${recordingListQuery(cursor, occurrenceId)}`,
+  companyList: (cid: string, cursor?: string, occurrenceId?: string) => `/api/companies/${segment(cid)}/recordings${recordingListQuery(cursor, occurrenceId)}`,
   play: (cid: string, recordingId: string) => `/api/companies/${segment(cid)}/recordings/${segment(recordingId)}/play`,
   remove: (cid: string, recordingId: string) => `/api/companies/${segment(cid)}/recordings/${segment(recordingId)}`,
 };

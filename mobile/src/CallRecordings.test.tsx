@@ -174,6 +174,27 @@ it("shows nothing on an older server and explains other failures", async () => {
   expect(container.textContent).toContain("Video recording");
 });
 
+it("loads older recordings, retains labelled stale results, and removes them on denied access", async () => {
+  env.respond = (path) => path.includes("cursor=older")
+    ? { recordings: [row({ id: "rec-2", meetingTitle: "Older title" })] }
+    : { recordings: [row({ meetingTitle: "Recent title" })], nextCursor: "older" };
+  await render();
+  await press("Load more recordings");
+  expect(container.textContent).toContain("Recent title");
+  expect(container.textContent).toContain("Older title");
+  env.respond = () => { throw Object.assign(new Error("Offline"), { status: 503 }); };
+  await act(async () => {
+    for (const listener of [...env.hints]) listener({ kind: "refetch_required", conversationId: "room" });
+  });
+  await flush();
+  expect(container.textContent).toContain("Showing the last loaded results");
+  expect(container.textContent).toContain("Older title");
+  env.respond = () => { throw Object.assign(new Error("Forbidden"), { status: 403 }); };
+  await press("Retry");
+  expect(container.textContent).not.toContain("Recent title");
+  expect(container.textContent).not.toContain("Older title");
+});
+
 // Fix round 1: company admins see every recording of the company.
 it("lists the company's recordings for an admin and says what was kept (T044)", async () => {
   env.respond = (path) =>

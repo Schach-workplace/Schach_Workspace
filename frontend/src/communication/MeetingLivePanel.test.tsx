@@ -155,6 +155,56 @@ it('votes and lets the host start a poll', async () => {
   await waitFor(() => expect(t.posts.some((p) => p.path.endsWith('/polls'))).toBe(true));
 });
 
+it('preserves edits during a delayed chat response and retries a lost response with its original ID', async () => {
+  const t = transport(view());
+  const send = t.post;
+  let resolve!: (value: unknown) => void;
+  let reject!: (error: Error) => void;
+  t.post = vi.fn().mockImplementationOnce(() => new Promise((yes, no) => { resolve = yes; reject = no; })).mockImplementation(send);
+  render(<MeetingLivePanel transport={t} target={target} />);
+  const message = await screen.findByLabelText('Message') as HTMLTextAreaElement;
+  fireEvent.change(message, { target: { value: 'First message' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await act(async () => reject(new Error('Lost response')));
+  expect(message.value).toBe('First message');
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await screen.findByText('First message');
+  expect(vi.mocked(t.post).mock.calls[0][1]).toEqual(vi.mocked(t.post).mock.calls[1][1]);
+  await waitFor(() => expect(message.value).toBe(''));
+  vi.mocked(t.post).mockImplementationOnce(() => new Promise((yes) => { resolve = yes; }));
+  fireEvent.change(message, { target: { value: 'Second message' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  fireEvent.change(message, { target: { value: 'Next draft' } });
+  await act(async () => resolve({ message: { id: 'c4', seq: 4, authorKind: 'member', authorName: 'Me', mine: true, body: 'Second message', createdAt: 'x' } }));
+  expect(await screen.findByText('Second message')).toBeTruthy();
+  expect(message.value).toBe('Next draft');
+});
+
+it('reuses a poll key after a lost response and keeps a newer poll draft intact', async () => {
+  const t = transport(view({ canHost: true }));
+  let resolve!: (value: unknown) => void;
+  const post = t.post;
+  t.post = vi.fn().mockRejectedValueOnce(new Error('Lost response')).mockImplementationOnce(() => new Promise((yes) => { resolve = yes; })).mockImplementation(post);
+  render(<MeetingLivePanel transport={t} target={target} />);
+  const question = await screen.findByLabelText('Question') as HTMLInputElement;
+  const options = screen.getByLabelText('Options (one per line)') as HTMLTextAreaElement;
+  const start = () => fireEvent.click(screen.getByRole('button', { name: 'Start poll' }));
+  fireEvent.change(question, { target: { value: 'Original?' } });
+  fireEvent.change(options, { target: { value: 'A\nB' } });
+  start();
+  await screen.findByText('Lost response');
+  start();
+  fireEvent.change(question, { target: { value: 'Next question?' } });
+  fireEvent.change(options, { target: { value: 'C\nD' } });
+  await act(async () => resolve({ poll: { id: 'p2', question: 'Original?', options: ['A', 'B'], state: 'open', counts: [0, 0], votes: 0, audience: 3, myChoice: -1, version: 1, createdAt: 'x' } }));
+  expect(vi.mocked(t.post).mock.calls[0][1]).toEqual(vi.mocked(t.post).mock.calls[1][1]);
+  expect(question.value).toBe('Next question?');
+  expect(options.value).toBe('C\nD');
+  start();
+  await waitFor(() => expect(vi.mocked(t.post)).toHaveBeenCalledTimes(3));
+  expect((vi.mocked(t.post).mock.calls[2][1] as { retryKey: string }).retryKey).not.toBe((vi.mocked(t.post).mock.calls[1][1] as { retryKey: string }).retryKey);
+});
+
 it('is read-only after the meeting', async () => {
   const t = transport(view({ state: 'ended', live: false, admitted: false, hands: [] }));
   render(<MeetingLivePanel transport={t} target={target} />);

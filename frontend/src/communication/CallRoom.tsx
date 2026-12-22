@@ -9,7 +9,7 @@ import {
   useMaybeRoomContext,
 } from '@livekit/components-react';
 import { RoomEvent } from 'livekit-client';
-import { Ellipsis, Hand, MessageSquare, Moon, Phone, PhoneOff, Sun, Users } from 'lucide-react';
+import { Building2, Ellipsis, Hand, MessageSquare, Moon, Phone, PhoneOff, Sun, Users } from 'lucide-react';
 import { initials } from '../../../shared/communication/callLayout';
 import {
   CALL_GONE_CODES,
@@ -22,6 +22,8 @@ import {
   type CallReporter,
 } from '../../../shared/communication/callLifecycle';
 import { Modal } from '../components/UI';
+import { CompanyMark } from '../components/CompanyLogo';
+import { useWorkspaceCompany } from '../store';
 import { ApiError, request } from '../data/api';
 import { holdWebCall } from './callPresence';
 import { callStatusLabel, isLocalMediaError } from '../../../shared/communication/callMedia';
@@ -309,6 +311,7 @@ export default function CallRoom({
   onMedia,
   panel,
   breakoutTools,
+  meetingNotes,
   following,
   onRoomEnd,
   recording: recordingSupport,
@@ -357,6 +360,7 @@ export default function CallRoom({
   /** T042: the breakout panel, under the call. */
   panel?: ReactNode;
   breakoutTools?: ReactNode;
+  meetingNotes?: { value: string; onChange: (value: string) => void };
   /** T042: a move to another room of the meeting is under way: a disconnect is no news. */
   following?: () => boolean;
   /**
@@ -370,6 +374,7 @@ export default function CallRoom({
   /** T045: live captions, their consent and controls (absent: as before). */
   captions?: CallCaptionsSupport;
 }) {
+  const callCompany = useWorkspaceCompany(company);
   const captions = useCallCaptions(connection.call.id, userId, captionsSupport);
   const recording = useCallRecording(connection.call.id, recordingSupport, readRecording(connection.recording));
   // T028: one reporter per reservation; leaving (any way) is reported once.
@@ -944,13 +949,17 @@ export default function CallRoom({
   return (
     <><Modal
       open
-      title={session ? (onStage ? 'Stage' : connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : connectPresentation && groupCall ? (video ? 'Group video call' : 'Group voice call') : video ? 'Video call' : direct ? 'Voice call' : 'Audio call'}
+      title={meetingPresentation ? (video ? 'Video meeting' : 'Voice meeting') : session ? (onStage ? 'Stage' : connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : connectPresentation && groupCall ? (video ? 'Group video call' : 'Group voice call') : video ? 'Video call' : direct ? 'Voice call' : 'Audio call'}
       description={name}
       onClose={requestLeave}
       headerLeading={compact ? (
         <span className="meeting-brand">
-          <img className="meeting-brand-mark" src="/meeting-brand.webp" alt="Schach Engineers" />
-          <span aria-hidden="true" className="meeting-brand-wordmark">SCHACH<small>ENGINEERS</small></span>
+          {callCompany ? (
+            <CompanyMark company={callCompany} className="meeting-brand-mark meeting-brand-fallback">
+              {initials(callCompany.name)}
+            </CompanyMark>
+          ) : <span className="meeting-brand-mark meeting-brand-fallback" aria-hidden="true"><Building2 size={24} /></span>}
+          <span className="meeting-brand-wordmark">{callCompany?.name || 'Workspace'}</span>
         </span>
       ) : undefined}
       headerTrailing={compact ? (
@@ -1106,7 +1115,7 @@ export default function CallRoom({
         {company && meeting && meetingPresentation ? (
           <div className="meeting-room-workspace">
             <div className="connect-direct-stage meeting-room-main">{stageView}{panel}</div>
-            <MeetingRoomPanel id={meetingPanelId} company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId}
+            <MeetingRoomPanel id={meetingPanelId} company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} meetingNotes={meetingNotes}
               userId={userId} name={name} tab={meetingTab} onTab={setMeetingTab} onClose={closeMeetingPanel}
               canInvite={!!meetingInvite} onInvite={openInvite} breakoutTools={breakoutTools} />
           </div>

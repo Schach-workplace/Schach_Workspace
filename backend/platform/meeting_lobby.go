@@ -726,6 +726,7 @@ type lobbySettingsView struct {
 	LockedAt     *time.Time `json:"lockedAt,omitempty"`
 	LobbyMode    string     `json:"lobbyMode"`
 	Capacity     int        `json:"capacity"`
+	MaxCapacity  int        `json:"maxCapacity"`
 	SeatsTaken   int64      `json:"seatsTaken"`
 	Version      int64      `json:"version"`
 	CanManage    bool       `json:"canManage"`
@@ -750,6 +751,7 @@ type lobbyYouView struct {
 	Version    int64      `json:"version,omitempty"`
 	RetryAt    *time.Time `json:"retryAt,omitempty"`
 	CanRequest bool       `json:"canRequest"`
+	EndReason  string     `json:"endReason,omitempty"`
 }
 
 type meetingLobbyView struct {
@@ -770,7 +772,7 @@ func viewGuestEntry(g meetingGuestView) lobbyEntryView {
 
 // loadMeetingLobbyView: the occurrence's lobby as a, a reader of the meeting,
 // sees it (the same audience as the T037 guest list).
-func loadMeetingLobbyView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, now time.Time) (meetingLobbyView, error) {
+func loadMeetingLobbyView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, callSeats int, now time.Time) (meetingLobbyView, error) {
 	v := meetingLobbyView{Entries: []lobbyEntryView{}, PollAfterMs: meetingLobbyPollMs}
 	l, e := loadMeetingLobby(tx, m, o)
 	if e != nil {
@@ -784,10 +786,17 @@ func loadMeetingLobbyView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o
 	if e != nil {
 		return v, e
 	}
-	v.Lobby = lobbySettingsView{OccurrenceID: o.ID, Locked: l.Locked, LockedAt: l.LockedAt, LobbyMode: l.LobbyMode, Capacity: l.Capacity, SeatsTaken: taken, Version: l.Version, CanManage: host}
+	v.Lobby = lobbySettingsView{OccurrenceID: o.ID, Locked: l.Locked, LockedAt: l.LockedAt, LobbyMode: l.LobbyMode, Capacity: min(l.Capacity, callSeats), MaxCapacity: callSeats, SeatsTaken: taken, Version: l.Version, CanManage: host}
 	v.You.CanRequest = a.can(roomCall) && !a.previewOnly()
+	// The waiting and admitted queue is complete; old withdrawals and removals
+	// must never take the place of someone the host needs to act on.
 	var entries []ConnectMeetingLobbyEntry
-	if e := tx.Where("company_id=? AND occurrence_id=?", m.CompanyID, o.ID).Order("created_at, id").Limit(200).Find(&entries).Error; e != nil {
+	if e := tx.Where("company_id=? AND occurrence_id=? AND state IN ?", m.CompanyID, o.ID, []string{lobbyWaiting, lobbyAdmitted}).Order("created_at, id").Find(&entries).Error; e != nil {
+		return v, e
+	}
+	// Read the viewer's own state independently of any list or history limit.
+	var self ConnectMeetingLobbyEntry
+	if e := tx.Where("company_id=? AND occurrence_id=? AND user_id=?", m.CompanyID, o.ID, a.UserID).Limit(1).Find(&self).Error; e != nil {
 		return v, e
 	}
 	names := map[string]string{}
@@ -805,18 +814,18 @@ func loadMeetingLobbyView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o
 		}
 	}
 	v.You.State = "none"
+	if self.ID != "" {
+		v.You.State, v.You.EntryID, v.You.Version, v.You.EndReason = self.State, self.ID, self.Version, self.EndReason
+		if self.DecidedAt != nil && (self.State == lobbyRejected || self.State == lobbyRemoved) {
+			if retry := self.DecidedAt.Add(meetingLobbyRequestGap); now.Before(retry) {
+				v.You.RetryAt = &retry
+			}
+		}
+	}
 	for _, entry := range entries {
 		view := viewMemberEntry(entry)
 		view.DisplayName = names[entry.UserID]
 		v.Entries = append(v.Entries, view)
-		if entry.UserID == a.UserID {
-			v.You.State, v.You.EntryID, v.You.Version = entry.State, entry.ID, entry.Version
-			if entry.DecidedAt != nil && (entry.State == lobbyRejected || entry.State == lobbyRemoved) {
-				if retry := entry.DecidedAt.Add(meetingLobbyRequestGap); now.Before(retry) {
-					v.You.RetryAt = &retry
-				}
-			}
-		}
 	}
 	if host {
 		v.You = lobbyYouView{State: "host", CanRequest: true}
@@ -828,8 +837,16 @@ func loadMeetingLobbyView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o
 	if m.State != meetingScheduled || !occurrenceActive(o, control.EndedAt, now) {
 		v.Lobby.CanManage, v.You.CanRequest = false, false
 		v.PollAfterMs = 0
+		if m.State != meetingScheduled || o.State != meetingScheduled {
+			v.You.EndReason = "cancelled"
+		} else {
+			v.You.EndReason = "ended"
+		}
+	} else if !v.You.CanRequest {
+		v.You.EndReason = "unavailable"
+		v.PollAfterMs = 0
 	}
-	guests, e := meetingGuestViews(tx, a, m, o.ID, now)
+	guests, _, e := meetingGuestViews(tx, a, m, o.ID, now, "", true)
 	if e != nil {
 		return v, e
 	}
@@ -874,7 +891,7 @@ func (s *Server) getMeetingLobby(w http.ResponseWriter, r *http.Request) error {
 			return missing()
 		}
 		var e error
-		out, e = loadMeetingLobbyView(tx, a, current, o, s.meetingNow())
+		out, e = loadMeetingLobbyView(tx, a, current, o, s.callCapacity(), s.meetingNow())
 		return e
 	})
 	if e != nil {
@@ -914,7 +931,7 @@ func (s *Server) joinMeetingLobby(w http.ResponseWriter, r *http.Request) error 
 				return e
 			}
 		}
-		out, e = loadMeetingLobbyView(tx, a, current, o, now)
+		out, e = loadMeetingLobbyView(tx, a, current, o, s.callCapacity(), now)
 		return e
 	})
 	if e != nil {
@@ -976,7 +993,7 @@ func (s *Server) leaveMeetingLobby(w http.ResponseWriter, r *http.Request) error
 		if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
 			return e
 		}
-		out, e = loadMeetingLobbyView(tx, a, current, o, now)
+		out, e = loadMeetingLobbyView(tx, a, current, o, s.callCapacity(), now)
 		return e
 	})
 	if e != nil {
@@ -1022,7 +1039,7 @@ func (s *Server) lockMeetingLobby(w http.ResponseWriter, r *http.Request) error 
 				return e
 			}
 		}
-		out, e = loadMeetingLobbyView(tx, a, current, o, now)
+		out, e = loadMeetingLobbyView(tx, a, current, o, s.callCapacity(), now)
 		return e
 	})
 	if e != nil {
@@ -1066,8 +1083,9 @@ func (s *Server) meetingLobbySettings(w http.ResponseWriter, r *http.Request) er
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	if !clean(input.OccurrenceID, 80) || input.Capacity != nil && (*input.Capacity < meetingCapacityMin || *input.Capacity > meetingCapacityMax) || input.LobbyMode != "" && !in(input.LobbyMode, lobbyModeGuests, lobbyModeEveryone) {
-		return invalid("Choose an occurrence, a capacity from 2 to 150 and who waits in the lobby.")
+	maxCapacity := s.callCapacity()
+	if !clean(input.OccurrenceID, 80) || input.Capacity != nil && (*input.Capacity < meetingCapacityMin || *input.Capacity > maxCapacity) || input.LobbyMode != "" && !in(input.LobbyMode, lobbyModeGuests, lobbyModeEveryone) {
+		return invalid(fmt.Sprintf("Choose an occurrence, a capacity from %d to %d and who waits in the lobby.", meetingCapacityMin, maxCapacity))
 	}
 	now := s.meetingNow()
 	var out meetingLobbyView
@@ -1100,7 +1118,7 @@ func (s *Server) meetingLobbySettings(w http.ResponseWriter, r *http.Request) er
 		if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
 			return e
 		}
-		out, e = loadMeetingLobbyView(tx, a, current, o, now)
+		out, e = loadMeetingLobbyView(tx, a, current, o, s.callCapacity(), now)
 		return e
 	})
 	if e != nil {

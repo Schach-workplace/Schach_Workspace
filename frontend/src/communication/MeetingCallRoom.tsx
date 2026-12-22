@@ -32,17 +32,9 @@ import {
 
 const OVER = [404, 410];
 
-type RoomProps = Omit<ComponentProps<typeof CallRoom>, 'connection' | 'startMedia' | 'onMedia' | 'panel' | 'breakoutTools' | 'following' | 'onRoomEnd'>;
+type RoomProps = Omit<ComponentProps<typeof CallRoom>, 'connection' | 'startMedia' | 'onMedia' | 'panel' | 'breakoutTools' | 'following' | 'onRoomEnd' | 'meetingNotes'>;
 
-export default function MeetingCallRoom({
-  connection: first,
-  request,
-  company,
-  onRefused,
-  joinBody,
-  consent,
-  ...room
-}: RoomProps & {
+type MeetingCallRoomProps = RoomProps & {
   connection: PlacedConnection;
   request: CompanyRequest;
   company?: string;
@@ -50,13 +42,26 @@ export default function MeetingCallRoom({
   joinBody?: Record<string, unknown>;
   /** The server refused to let the person join again: the screen closed. */
   onRefused?: (error: unknown) => void;
-  /**
-   * T044: answers a recording waiting for this person's consent around a
-   * join (back into the main room; a breakout room is never recorded).
-   * Absent: a refusal for consent ends the join like any other refusal.
-   */
+  /** T044: answers a recording waiting for consent on main-room reentry. */
   consent?: <T>(callId: string, join: () => Promise<T>) => Promise<T>;
-}) {
+};
+
+export default function MeetingCallRoom(props: MeetingCallRoomProps) {
+  // A call identifies one occurrence's session; user/company changes must
+  // retire the old in-memory notes and all pending room work.
+  const scope = JSON.stringify([props.company, props.userId, props.connection.call.id]);
+  return <MeetingCallSession key={scope} {...props} />;
+}
+
+function MeetingCallSession({
+  connection: first,
+  request,
+  company,
+  onRefused,
+  joinBody,
+  consent,
+  ...room
+}: MeetingCallRoomProps) {
   const { userId, onClose, onDisconnected, rejoin: mainRejoin, onReplaced: mainReplaced } = room;
   const callId = first.call.id;
   const meeting = !!first.place;
@@ -65,6 +70,7 @@ export default function MeetingCallRoom({
   const [moving, setMoving] = useState(false);
   const [told, setTold] = useState('');
   const [error, setError] = useState('');
+  const [notes, setNotes] = useState('');
   const alive = useRef(true);
   const movingNow = useRef(false);
   const place = useRef<BreakoutPlace | undefined>(first.place ?? undefined);
@@ -239,6 +245,7 @@ export default function MeetingCallRoom({
       onRoomEnd={roomEnd}
       panel={panel || undefined}
       breakoutTools={meeting && view?.canManage ? <BreakoutManager view={view} request={request} onView={show} /> : undefined}
+      meetingNotes={meeting ? { value: notes, onChange: setNotes } : undefined}
     />
   );
 }

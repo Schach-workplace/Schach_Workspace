@@ -43,7 +43,7 @@ const guests = {
     { id: "g2", occurrenceId: "o1", displayName: "Ann", guest: true, state: "removed", endReason: "link_revoked", version: 3 },
   ],
 };
-const link = { id: "l1", occurrenceId: "o1", label: "Supplier", state: "active", maxUses: 1, useCount: 0, expiresAt: "2027-01-01T11:00:00Z", createdAt: "2027-01-01T09:00:00Z" };
+const link = { id: "l1", occurrenceId: "o1", label: "Supplier", state: "active", maxUses: 1, useCount: 0, expiresAt: new Date(Date.now() + 3_600_000).toISOString(), createdAt: new Date().toISOString() };
 
 let container: HTMLElement;
 let root: ReturnType<typeof createRoot>;
@@ -58,6 +58,7 @@ afterEach(() => {
   container.remove();
   h.request.mockReset();
   h.share.mockClear();
+  vi.useRealTimers();
 });
 
 async function flush() {
@@ -103,4 +104,21 @@ it("lets the organizer admit, create and share a link once, and revoke", async (
   act(() => button("Revoke")!.click());
   await flush();
   expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/guest-links/l1/revoke", "POST", {});
+  expect(container.textContent).not.toContain("shown only once");
+});
+
+it("removes stale share feedback when another host revokes the issued link", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(link.createdAt));
+  let current = link;
+  h.request.mockImplementation(async (path: string, method?: string) => {
+    if (method === "POST") return { link, token: INVITE, url: `https://app.example/#/meet?invite=${INVITE}` };
+    return path.includes("/guest-links") ? { links: [current] } : guests;
+  });
+  await act(async () => root.render(createElement(MeetingGuestsSheet, { company: "co", meetingId: "m1", occurrenceId: "o1", title: "Review", canManage: true, onClose: () => {} })));
+  await act(async () => button("Create and share guest link")!.click());
+  expect(container.textContent).toContain("shown only once");
+  current = { ...link, state: "revoked" };
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(container.textContent).not.toContain("shown only once");
 });

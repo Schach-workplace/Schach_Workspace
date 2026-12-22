@@ -33,8 +33,8 @@ vi.mock("./client", () => {
 vi.mock("./GluestackUI", () => ({
   Text: ({ children, accessibilityLabel }: any) => createElement("span", { "aria-label": accessibilityLabel }, children),
   Box: ({ children, accessibilityLabel }: any) => createElement("div", { "aria-label": accessibilityLabel }, children),
-  TextInput: ({ accessibilityLabel, value, onChangeText }: any) =>
-    createElement("input", { "aria-label": accessibilityLabel, value, onChange: (e: any) => onChangeText(e.target.value) }),
+  TextInput: ({ accessibilityLabel, value, multiline, onChangeText }: any) =>
+    createElement(multiline ? "textarea" : "input", { "aria-label": accessibilityLabel, value, onChange: (e: any) => onChangeText(e.target.value) }),
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
@@ -95,6 +95,68 @@ async function flush() {
 }
 const button = (label: string) => container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement | null;
 const posts = () => h.request.mock.calls.filter((c) => c[1] === "POST");
+
+function write(label: string, value: string) {
+  const input = container.querySelector(`[aria-label="${label}"]`) as HTMLInputElement | HTMLTextAreaElement;
+  act(() => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  return input;
+}
+
+it("retains a newer message draft while sending and the same ID on retry", async () => {
+  let resolve!: (value: unknown) => void;
+  let reject!: (error: Error) => void;
+  h.request.mockImplementation((path: string, method?: string) => method === "POST" && path.endsWith("/chat") ? new Promise((yes, no) => { resolve = yes; reject = no; }) : Promise.resolve(view()));
+  act(() => root.render(createElement(MeetingLiveSheet, { company: "c1", meetingId: "m1", occurrenceId: "o1", title: "Review", onClose: () => {} })));
+  await flush();
+  const input = write("Message", "First message");
+  act(() => button("Send")!.click());
+  await act(async () => reject(new Error("Lost response")));
+  expect(input.value).toBe("First message");
+  act(() => button("Send")!.click());
+  write("Message", "Next draft");
+  await act(async () => resolve({ message: { id: "msg", seq: 2, authorKind: "member", authorName: "Me", mine: true, body: "First message", createdAt: "x" } }));
+  await flush();
+  expect(posts()[0][2]).toEqual(posts()[1][2]);
+  expect(input.value).toBe("Next draft");
+});
+
+it("opens Calendar chat at the composer and preserves the draft when visiting Activity", async () => {
+  h.request.mockResolvedValue(view());
+  act(() => root.render(createElement(MeetingLiveSheet, { company: "c1", meetingId: "m1", occurrenceId: "o1", title: "Review", onClose: () => {}, initialSection: "chat" })));
+  await flush();
+  expect(button("Send")).toBeTruthy();
+  expect(button("Start poll")).toBeNull();
+  write("Message", "Keep this draft");
+  await act(async () => button("Activity")!.click());
+  expect(button("Start poll")).toBeTruthy();
+  expect(button("Send")).toBeNull();
+  await act(async () => button("Messages")!.click());
+  expect((container.querySelector('[aria-label="Message"]') as HTMLTextAreaElement).value).toBe("Keep this draft");
+});
+
+it("reuses the original poll key and preserves edits while the retry is outstanding", async () => {
+  let resolve!: (value: unknown) => void;
+  let reject!: (error: Error) => void;
+  h.request.mockImplementation((path: string, method?: string) => method === "POST" && path.endsWith("/polls") ? new Promise((yes, no) => { resolve = yes; reject = no; }) : Promise.resolve(view()));
+  act(() => root.render(createElement(MeetingLiveSheet, { company: "c1", meetingId: "m1", occurrenceId: "o1", title: "Review", onClose: () => {} })));
+  await flush();
+  const question = write("Question", "Original?");
+  const options = write("Options, one per line", "A\nB");
+  act(() => button("Start poll")!.click());
+  await act(async () => reject(new Error("Lost response")));
+  expect(question.value).toBe("Original?");
+  act(() => button("Start poll")!.click());
+  write("Question", "Next question?");
+  write("Options, one per line", "C\nD");
+  await act(async () => resolve({ poll: { id: "p2", question: "Original?", options: ["A", "B"], state: "open", counts: [0, 0], votes: 0, audience: 3, myChoice: -1, version: 1, createdAt: "x" } }));
+  await flush();
+  expect(posts()[0][2]).toEqual(posts()[1][2]);
+  expect(question.value).toBe("Next question?");
+  expect(options.value).toBe("C\nD");
+});
 
 it("loads further ended chat history and retries a failed page", async () => {
   const ended = { state: "ended", live: false, admitted: false, chatMore: true, pollAfterMs: 0 };

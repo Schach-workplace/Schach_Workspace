@@ -46,6 +46,7 @@ export function MeetingJoinDialog({
   const [notice, setNotice] = useState('');
   const [consentView, setConsentView] = useState<CallRecordingView | null>(null);
   const consentReply = useRef<((answer: ConsentAnswer) => void) | null>(null);
+  const prejoinDismiss = useRef<(() => void) | null>(null);
   const live = useRef(true);
   const scope = `${company}:${userId}:${meetingId}:${occurrenceId}`;
   const scopeRef = useRef(scope);
@@ -77,9 +78,9 @@ export function MeetingJoinDialog({
     return () => { off?.(); lease?.release(); };
   }, [company, userId, conversationId, connection]);
 
-  function consent<T>(callId: string, join: () => Promise<T>) {
+  function consent<T>(callId: string, join: () => Promise<T>, current?: () => boolean) {
     return joinWithRecordingConsent(join, recording, callId, (view) => {
-      if (!live.current || scopeRef.current !== scope) return Promise.resolve('dismissed');
+      if (!live.current || scopeRef.current !== scope || (current && !current())) return Promise.resolve('dismissed');
       return new Promise<ConsentAnswer>((resolve) => {
         consentReply.current = resolve;
         setConsentView(view);
@@ -91,17 +92,22 @@ export function MeetingJoinDialog({
     consentReply.current = null;
     setConsentView(null);
   }
-  async function join({ callId, audioOnly, warning }: MeetingJoin) {
-    const current = () => live.current && scopeRef.current === scope;
-    if (!current()) return;
+  function dismissPrejoin() {
+    answerConsent('dismissed');
+    if (prejoinDismiss.current) prejoinDismiss.current();
+    else onClose();
+  }
+  async function join({ callId, audioOnly, warning, startMuted }: MeetingJoin, prejoinCurrent: () => boolean) {
+    const current = () => live.current && scopeRef.current === scope && prejoinCurrent();
+    if (!current()) return false;
     if (hostRef.current?.active) throw new Error('Leave your current call before joining another meeting.');
     const granted = await consent(callId, () => {
       if (!current()) throw new Error('The meeting is no longer open in this workspace.');
       if (hostRef.current?.active) throw new Error('Leave your current call before joining another meeting.');
       return joinCall(request, userId, callId, current, lifecycleReports);
-    });
-    if (!current()) return;
-    const next = { ...granted, prejoin: { audioOnly, warning } };
+    }, current);
+    if (!current()) return false;
+    const next = { ...granted, prejoin: { audioOnly, warning, ...(startMuted ? { startMuted: true } : {}) } };
     // The lobby belongs to a private view that is cleared when backgrounded.
     // The workspace owns the admitted call instead, including its media room.
     const host = hostRef.current;
@@ -111,10 +117,11 @@ export function MeetingJoinDialog({
       }
       onJoined?.();
       onClose();
-      return;
+      return true;
     }
     setConnection(next);
     onJoined?.();
+    return true;
   }
 
   return (
@@ -145,13 +152,13 @@ export function MeetingJoinDialog({
           />
         </Suspense>
       ) : (
-        <ConnectModal wide title={`Join · ${title}`} description="Check your devices and see how you’ll enter the meeting." onClose={onClose}>
+        <ConnectModal wide title={`Join · ${title}`} description="Check your devices and see how you’ll enter the meeting." onClose={dismissPrejoin}>
           {notice && <p className="notice" role="alert">{notice}</p>}
           {hostActive ? (
             <p role="status">Leave your current call before joining another meeting.</p>
           ) : (
-            <MeetingPrejoin company={company} meetingId={meetingId} occurrenceId={occurrenceId}
-              title={title} devices={devices} roomKind={roomKind} onJoined={join} onClose={onClose} />
+            <MeetingPrejoin company={company} userId={userId} meetingId={meetingId} occurrenceId={occurrenceId}
+              title={title} devices={devices} roomKind={roomKind} onJoined={join} onClose={onClose} dismissRef={prejoinDismiss} />
           )}
         </ConnectModal>
       )}

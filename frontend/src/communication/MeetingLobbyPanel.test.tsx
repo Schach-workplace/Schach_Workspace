@@ -88,6 +88,21 @@ it('shows members and labelled guests, read-only for someone who is not the host
   expect(screen.queryByRole('button', { name: 'Lock meeting' })).toBeNull();
 });
 
+it('labels and validates the installation cap rather than allowing impossible seats', async () => {
+  const initial = view(true);
+  request.mockResolvedValue({ ...initial, lobby: { ...initial.lobby, capacity: 10, maxCapacity: 10 } });
+  render(<MeetingLobbyPanel company="c1" meetingId="m1" occurrenceId="o1" names={names} />);
+  const input = await screen.findByLabelText('Seats (2–10)') as HTMLInputElement;
+  expect(input.max).toBe('10');
+  fireEvent.change(input, { target: { value: '11' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save seats' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('2 to 10');
+  expect(request.mock.calls.some((call) => call[0].endsWith('/settings'))).toBe(false);
+  fireEvent.change(input, { target: { value: '8' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save seats' }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/lobby/settings', { method: 'POST', body: { occurrenceId: 'o1', capacity: 8 } }));
+});
+
 it('lets the host admit (with the version), lock, and explains a full meeting', async () => {
   let locked = false;
   request.mockImplementation(async (path: string, options?: { method?: string; body?: Record<string, unknown> }) => {

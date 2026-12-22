@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"encoding/base64"
 	"errors"
 	"io"
 	"io/fs"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -705,6 +707,7 @@ type callRecordingView struct {
 	// RoomTitle and MeetingTitle name the call in the company list.
 	RoomTitle    string `json:"roomTitle,omitempty"`
 	MeetingTitle string `json:"meetingTitle,omitempty"`
+	OccurrenceID string `json:"occurrenceId,omitempty"`
 }
 
 // recordingView renders a recording for one viewer; control is the viewer's
@@ -1206,84 +1209,178 @@ func (s *Server) recordingStatus(w http.ResponseWriter, r *http.Request) error {
 // recordingListLimit bounds both lists; the access filter applies before it.
 const recordingListLimit = 50
 
+// Newest-first keyset paging, with the ID as a stable tie-breaker when several
+// recordings share a request timestamp. Every page re-applies authorization.
+func recordingListQuery(r *http.Request, q *gorm.DB) (*gorm.DB, error) {
+	if raw := r.URL.Query().Get("cursor"); raw != "" {
+		if len(raw) > 256 {
+			return nil, invalid("Invalid recording cursor.")
+		}
+		decoded, e := base64.RawURLEncoding.DecodeString(raw)
+		at, id, ok := strings.Cut(string(decoded), "|")
+		when, parseErr := time.Parse(time.RFC3339Nano, at)
+		if e != nil || !ok || parseErr != nil || id == "" || !clean(id, 80) {
+			return nil, invalid("Invalid recording cursor.")
+		}
+		q = q.Where("(requested_at<? OR (requested_at=? AND id>?))", when, when, id)
+	}
+	if occurrence := r.URL.Query().Get("occurrenceId"); occurrence != "" {
+		if !clean(occurrence, 80) {
+			return nil, invalid("Invalid meeting occurrence.")
+		}
+		// Bind the recording to the occurrence hosting its call at request
+		// time, including earlier sessions of an occurrence. The current
+		// binding is a fallback for records without historical associations.
+		q = q.Where(`(EXISTS (SELECT 1 FROM connect_meeting_occurrence_calls h
+ JOIN connect_meeting_occurrences o ON o.company_id=h.company_id AND o.conversation_id=h.conversation_id AND o.id=h.occurrence_id
+ WHERE h.company_id=connect_call_recordings.company_id AND h.conversation_id=connect_call_recordings.conversation_id AND h.call_id=connect_call_recordings.call_id
+ AND h.occurrence_id=? AND h.bound_at<=connect_call_recordings.requested_at
+ AND NOT EXISTS (SELECT 1 FROM connect_meeting_occurrence_calls n WHERE n.company_id=h.company_id AND n.conversation_id=h.conversation_id AND n.call_id=h.call_id AND n.bound_at<=connect_call_recordings.requested_at AND (n.bound_at>h.bound_at OR (n.bound_at=h.bound_at AND n.occurrence_id<h.occurrence_id))))
+ OR (NOT EXISTS (SELECT 1 FROM connect_meeting_occurrence_calls h WHERE h.company_id=connect_call_recordings.company_id AND h.conversation_id=connect_call_recordings.conversation_id AND h.call_id=connect_call_recordings.call_id)
+ AND EXISTS (SELECT 1 FROM connect_meeting_occurrences o WHERE o.company_id=connect_call_recordings.company_id AND o.conversation_id=connect_call_recordings.conversation_id AND o.call_id=connect_call_recordings.call_id AND o.id=?)))`, occurrence, occurrence)
+	}
+	return q, nil
+}
+
 // listRecordings is GET /conversations/{id}/recordings: the recordings of
 // the room the reader may see, newest first. A company admin sees all of
 // them; everyone is told that admins have access (adminsCanPlay).
 func (s *Server) listRecordings(w http.ResponseWriter, r *http.Request) error {
 	out := []*callRecordingView{}
+	next := ""
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		q := tx.Where("company_id=? AND conversation_id=? AND state<>?", a.CompanyID, a.Conversation.ID, recordingDeleted)
 		if !recordingAdminReader(a) {
 			filter, args := recordingReaderSQL(a)
 			q = q.Where("history_sequence>=?", a.HistoryFromSequence).Where(filter, args...)
 		}
-		var e error
-		out, e = recordingListViews(tx, a, q)
+		q, e := recordingListQuery(r, q)
+		if e != nil {
+			return e
+		}
+		out, next, e = recordingListViews(tx, a, q)
 		return e
 	})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"recordings": out, "adminsCanPlay": companyAdminsMayPlayRecordings})
+	return respond(w, 200, map[string]any{"recordings": out, "nextCursor": next, "adminsCanPlay": companyAdminsMayPlayRecordings})
 }
 
 // listCompanyRecordings is GET /companies/{cid}/recordings: every recording
 // of the company for its admins, also of rooms and calls they were not in.
 func (s *Server) listCompanyRecordings(w http.ResponseWriter, r *http.Request) error {
 	out := []*callRecordingView{}
+	next := ""
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		if !recordingAdminReader(a) {
 			return denied()
 		}
-		var e error
-		if out, e = recordingListViews(tx, a, tx.Where("company_id=? AND state<>?", a.CompanyID, recordingDeleted)); e != nil {
+		q, e := recordingListQuery(r, tx.Where("company_id=? AND state<>?", a.CompanyID, recordingDeleted))
+		if e != nil {
 			return e
 		}
-		for _, view := range out {
-			var room Conversation
-			if e := tx.Select("title").First(&room, "company_id=? AND id=?", a.CompanyID, view.ConversationID).Error; e != nil {
-				return e
-			}
-			view.RoomTitle = room.Title
-			var titles []string
-			if e := tx.Model(&ConnectMeeting{}).Joins("JOIN connect_meeting_occurrences o ON o.company_id=connect_meetings.company_id AND o.meeting_id=connect_meetings.id").
-				Where("o.company_id=? AND o.call_id=?", a.CompanyID, view.CallID).Order("o.start_at DESC, o.id").Limit(1).Pluck("connect_meetings.title", &titles).Error; e != nil {
-				return e
-			}
-			if len(titles) > 0 {
-				view.MeetingTitle = titles[0]
-			}
-		}
-		return nil
+		out, next, e = recordingListViews(tx, a, q)
+		return e
 	})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"recordings": out, "adminsCanPlay": companyAdminsMayPlayRecordings})
+	return respond(w, 200, map[string]any{"recordings": out, "nextCursor": next, "adminsCanPlay": companyAdminsMayPlayRecordings})
 }
 
-func recordingListViews(tx *gorm.DB, a *conversationScope, q *gorm.DB) ([]*callRecordingView, error) {
+func recordingListViews(tx *gorm.DB, a *conversationScope, q *gorm.DB) ([]*callRecordingView, string, error) {
 	var rows []ConnectCallRecording
-	if e := q.Order("requested_at DESC, id").Limit(recordingListLimit).Find(&rows).Error; e != nil {
-		return nil, e
+	if e := q.Order("requested_at DESC, id").Limit(recordingListLimit + 1).Find(&rows).Error; e != nil {
+		return nil, "", e
+	}
+	next := ""
+	if len(rows) > recordingListLimit {
+		rows = rows[:recordingListLimit]
+		last := rows[len(rows)-1]
+		next = base64.RawURLEncoding.EncodeToString([]byte(last.RequestedAt.UTC().Format(time.RFC3339Nano) + "|" + last.ID))
 	}
 	out := []*callRecordingView{}
 	now := time.Now().UTC()
 	for _, rec := range rows {
 		access, e := recordingReader(tx, a, rec)
 		if e != nil {
-			return nil, e
+			return nil, "", e
 		}
 		if access == "" {
 			continue
 		}
 		view, e := recordingView(tx, rec, a, false, access, now)
 		if e != nil {
-			return nil, e
+			return nil, "", e
 		}
 		out = append(out, view)
 	}
-	return out, nil
+	if e := recordingListTitles(tx, a.CompanyID, out); e != nil {
+		return nil, "", e
+	}
+	return out, next, nil
+}
+
+// Resolve recording location metadata in batches from already authorized rows.
+// A historical call can have been replaced, or reused by a later occurrence.
+func recordingListTitles(tx *gorm.DB, company string, views []*callRecordingView) error {
+	if len(views) == 0 {
+		return nil
+	}
+	var roomIDs, callIDs []string
+	for _, view := range views {
+		roomIDs = append(roomIDs, view.ConversationID)
+		callIDs = append(callIDs, view.CallID)
+	}
+	var rooms []Conversation
+	if e := tx.Select("id", "title").Where("company_id=? AND id IN ?", company, roomIDs).Find(&rooms).Error; e != nil {
+		return e
+	}
+	roomTitles := map[string]string{}
+	for _, room := range rooms {
+		roomTitles[room.ID] = room.Title
+	}
+	type binding struct {
+		CallID, ConversationID, OccurrenceID, Title string
+		BoundAt                                     time.Time
+	}
+	var history, current []binding
+	if e := tx.Raw(`SELECT h.call_id,h.conversation_id,h.occurrence_id,h.bound_at,m.title
+ FROM connect_meeting_occurrence_calls h
+ JOIN connect_meeting_occurrences o ON o.company_id=h.company_id AND o.conversation_id=h.conversation_id AND o.id=h.occurrence_id
+ JOIN connect_meetings m ON m.company_id=o.company_id AND m.conversation_id=o.conversation_id AND m.id=o.meeting_id
+ WHERE h.company_id=? AND h.call_id IN ? ORDER BY h.bound_at DESC,h.occurrence_id`, company, callIDs).Scan(&history).Error; e != nil {
+		return e
+	}
+	if e := tx.Raw(`SELECT o.call_id,o.conversation_id,o.id AS occurrence_id,o.start_at AS bound_at,m.title
+ FROM connect_meeting_occurrences o
+ JOIN connect_meetings m ON m.company_id=o.company_id AND m.conversation_id=o.conversation_id AND m.id=o.meeting_id
+ WHERE o.company_id=? AND o.call_id IN ? ORDER BY o.start_at DESC,o.id`, company, callIDs).Scan(&current).Error; e != nil {
+		return e
+	}
+	for _, view := range views {
+		view.RoomTitle = roomTitles[view.ConversationID]
+		hasHistory := false
+		for _, h := range history {
+			if h.CallID == view.CallID && h.ConversationID == view.ConversationID {
+				hasHistory = true
+				if !h.BoundAt.After(view.RequestedAt) {
+					view.MeetingTitle, view.OccurrenceID = h.Title, h.OccurrenceID
+					break
+				}
+			}
+		}
+		if !hasHistory {
+			for _, h := range current {
+				if h.CallID == view.CallID && h.ConversationID == view.ConversationID {
+					view.MeetingTitle, view.OccurrenceID = h.Title, h.OccurrenceID
+					break
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // recordingRoomScope resolves the room of /recordings/{rid} routes so the

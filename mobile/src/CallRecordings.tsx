@@ -17,7 +17,7 @@ import {
   recordingStateLabel,
   type CallRecordingView,
 } from "../../shared/communication/callRecording";
-import { deleteRecording, listRecordings, recordingPlayUri } from "./callRecordingClient";
+import { deleteRecording, listRecordingPage, recordingPlayUri } from "./callRecordingClient";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -43,38 +43,66 @@ function when(view: CallRecordingView) {
     : "";
 }
 
-export default function CallRecordings({ company, conversationId, onRecap }: {
+interface RecordingListProps {
   company: string;
   /** The room, or null for every recording of the company (company admins). */
   conversationId: string | null;
+  occurrenceId?: string;
   /** T046: open the meeting recaps of a recording's call (the server decides
    * whether there are any the viewer may read). */
   onRecap?: (callId: string) => void;
-}) {
+}
+
+export default function CallRecordings(props: RecordingListProps) {
+  const key = JSON.stringify([client.generation, props.company, props.conversationId, props.occurrenceId]);
+  return <RecordingList key={key} {...props} />;
+}
+
+function RecordingList({ company, conversationId, occurrenceId, onRecap }: RecordingListProps) {
   const [rows, setRows] = useState<CallRecordingView[]>([]);
+  const [nextCursor, setNextCursor] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [unavailable, setUnavailable] = useState(false);
+  const [retryCursor, setRetryCursor] = useState("");
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState("");
   const [confirming, setConfirming] = useState("");
   const [busy, setBusy] = useState("");
   const sequence = useRef(0);
-  const load = useCallback(async () => {
+  const load = useCallback(async (cursor = "") => {
     if (!company || conversationId === "") return;
     const mine = ++sequence.current;
     const generation = client.generation;
+    const valid = () => mine === sequence.current && generation === client.generation;
+    setLoading(true);
+    setLoadError("");
+    setUnavailable(false);
     try {
-      const next = await listRecordings(company, conversationId);
-      if (mine !== sequence.current || generation !== client.generation) return;
-      setRows(next);
-      setError("");
+      const next = await listRecordingPage(company, conversationId, cursor, occurrenceId);
+      if (!valid()) return;
+      setRows((previous) => cursor ? [...previous, ...next.recordings.filter((row) => !previous.some((old) => old.id === row.id))] : next.recordings);
+      setNextCursor(next.nextCursor);
+      if (!cursor) {
+        setPlaying((id) => next.recordings.some((row) => row.id === id && row.canPlay) ? id : "");
+        setConfirming("");
+      }
     } catch (e) {
-      if (mine !== sequence.current || generation !== client.generation) return;
-      // An older server has no recordings route: show nothing.
-      if (status(e) === 404) {
+      if (!valid()) return;
+      if ([401, 403, 404].includes(Number(status(e)))) {
         setRows([]);
-        setError("");
-      } else setError(`Could not load recordings: ${message(e)}`);
+        setNextCursor("");
+        setPlaying("");
+        setConfirming("");
+        setUnavailable(true);
+      } else {
+        setLoadError(`Could not load recordings: ${message(e)}`);
+        setRetryCursor(cursor);
+      }
+    } finally {
+      if (valid()) setLoading(false);
     }
-  }, [company, conversationId]);
+  }, [company, conversationId, occurrenceId]);
   useEffect(() => {
     void load();
     let lease: RealtimeLease | null = null;
@@ -112,11 +140,21 @@ export default function CallRecordings({ company, conversationId, onRecap }: {
     await load();
   }
 
-  if (!rows.length && !error) return null;
+  const explicit = conversationId === null || !!occurrenceId;
+  if (!explicit && !rows.length && !error && !loadError) return null;
   return (
     <Box style={style.section}>
       <Text accessibilityRole="header" style={style.heading}>{conversationId === null ? "All call recordings" : "Call recordings"}</Text>
       <Text style={style.meta}>{RECORDING_AUDIENCE_TEXT} Deleted automatically after 90 days.</Text>
+      {loading && <Text style={style.meta}>Loading recordings…</Text>}
+      {!loading && unavailable && <Text style={style.meta}>Recordings are unavailable or your access has ended.</Text>}
+      {!loading && !unavailable && !loadError && !rows.length && <Text style={style.meta}>No recordings are available.</Text>}
+      {!!loadError && (
+        <Box style={style.row}>
+          <Text accessibilityRole="alert" style={style.error}>{loadError}{rows.length ? " Showing the last loaded results." : ""}</Text>
+          <Action title="Retry" disabled={loading} onPress={() => void load(retryCursor)} />
+        </Box>
+      )}
       {!!error && (
         <Box style={style.row}>
           <Text accessibilityRole="alert" style={style.error}>{error}</Text>
@@ -165,6 +203,7 @@ export default function CallRecordings({ company, conversationId, onRecap }: {
           </Box>
         );
       })}
+      {!!nextCursor && <Action title="Load more recordings" disabled={loading || !!busy} onPress={() => void load(nextCursor)} />}
     </Box>
   );
 }

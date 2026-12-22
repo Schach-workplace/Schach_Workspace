@@ -66,6 +66,7 @@ export interface MeetingOccurrence {
   meetingVersion?: number;
   meetingState?: MeetingState;
   canManage?: boolean;
+  canTakeOver?: boolean;
   /** The organizer may move, cancel or answer this one occurrence, also in a series a split ended. */
   canManageOccurrence?: boolean;
 }
@@ -74,6 +75,22 @@ export interface MeetingInvitee {
   userId: string;
   role: "organizer" | "attendee";
   response: MeetingResponse;
+}
+
+/** Disambiguate equal names using identifiers already available to the viewer. */
+export function meetingPersonLabels(people: readonly { id: string; name: string; employeeId?: string }[]): Map<string, string> {
+  const byName = new Map<string, number>();
+  for (const person of people) {
+    const key = person.name.trim().toLocaleLowerCase();
+    byName.set(key, (byName.get(key) ?? 0) + 1);
+  }
+  const labels = new Map<string, string>();
+  for (const person of people) {
+    const duplicate = (byName.get(person.name.trim().toLocaleLowerCase()) ?? 0) > 1;
+    const identifier = person.employeeId?.trim() || person.id;
+    labels.set(person.id, duplicate ? `${person.name} · ${identifier}` : person.name);
+  }
+  return labels;
 }
 
 export interface Meeting {
@@ -97,6 +114,7 @@ export interface Meeting {
   myResponse?: MeetingResponse;
   invited: boolean;
   canManage: boolean;
+  canTakeOver?: boolean;
   canJoin: boolean;
   callId?: string;
   callKind?: CallKind;
@@ -226,8 +244,20 @@ export function occurrenceLabel(o: Pick<MeetingOccurrence, "startAt" | "endAt">,
   const start = Date.parse(o.startAt);
   const end = Date.parse(o.endAt);
   if (!Number.isFinite(start) || !Number.isFinite(end) || !isValidTimeZone(zone)) return "";
-  const day = new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", day: "numeric", month: "short" }).format(start);
-  return `${day}, ${wallTimeIn(start, zone).slice(11)}–${wallTimeIn(end, zone).slice(11)}`;
+  const formatDay = new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", day: "numeric", month: "short" });
+  const startLocal = wallTimeIn(start, zone);
+  const endLocal = wallTimeIn(end, zone);
+  const endDay = startLocal.slice(0, 10) !== endLocal.slice(0, 10) ? `${formatDay.format(end)}, ` : "";
+  return `${formatDay.format(start)}, ${startLocal.slice(11)}–${endDay}${endLocal.slice(11)}`;
+}
+
+/** Show the organizer's local time only if the civil dates or times differ. */
+export function organizerTimeLabel(o: Pick<MeetingOccurrence, "startAt" | "endAt" | "timeZone">, viewerZone: string): string {
+  const start = Date.parse(o.startAt);
+  const end = Date.parse(o.endAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !isValidTimeZone(o.timeZone) || !isValidTimeZone(viewerZone)) return "";
+  if (wallTimeIn(start, o.timeZone) === wallTimeIn(start, viewerZone) && wallTimeIn(end, o.timeZone) === wallTimeIn(end, viewerZone)) return "";
+  return `${occurrenceLabel(o, o.timeZone)} ${o.timeZone}`;
 }
 
 /** The viewer's civil date of an occurrence (YYYY-MM-DD). */
@@ -357,7 +387,24 @@ export interface MeetingForm {
   callKind: CallKind;
 }
 
-export function emptyMeetingForm(zone: string, date: string): MeetingForm {
+export function emptyMeetingForm(zone: string, date: string, now = Date.now()): MeetingForm {
+  let time = "09:00";
+  if (isValidTimeZone(zone) && date <= wallTimeIn(now, zone).slice(0, 10)) {
+    // Round in the chosen civil zone. Skip ambiguous times whose first
+    // occurrence is already past, so the preview agrees with the server.
+    const local = parseWallTime(wallTimeIn(now, zone))!;
+    const quarter = 15 * 60_000;
+    let next = (Math.floor(local / quarter) + 1) * quarter;
+    while (true) {
+      const wall = new Date(next).toISOString().slice(0, 16);
+      if (resolveWallTime(wall, zone)!.ms > now) {
+        date = wall.slice(0, 10);
+        time = wall.slice(11);
+        break;
+      }
+      next += quarter;
+    }
+  }
   return {
     conversationId: "",
     title: "",
@@ -365,7 +412,7 @@ export function emptyMeetingForm(zone: string, date: string): MeetingForm {
     kind: "one_time",
     timeZone: zone,
     date,
-    time: "09:00",
+    time,
     durationMinutes: 30,
     reminderMinutes: 10,
     inviteeIds: [],
@@ -406,6 +453,15 @@ export function meetingFormProblem(form: MeetingForm): string {
     }
   }
   return "";
+}
+
+/** Creating is distinct from editing an existing series, whose first date may be historical. */
+export function meetingScheduleProblem(form: MeetingForm, now = Date.now()): string {
+  const problem = meetingFormProblem(form);
+  if (problem || form.kind === "instant") return problem;
+  return resolveWallTime(`${form.date}T${form.time}`, form.timeZone)!.ms <= now
+    ? "Choose a start time in the future."
+    : "";
 }
 
 /** The create request body for form (the retry key is added by the caller). */
@@ -591,6 +647,7 @@ export function parseOccurrence(raw: unknown): MeetingOccurrence | null {
   if (typeof v.meetingVersion === "number") o.meetingVersion = int(v.meetingVersion);
   if (v.meetingState === "scheduled" || v.meetingState === "cancelled") o.meetingState = v.meetingState;
   if (v.canManage === true) o.canManage = true;
+  if (v.canTakeOver === true) o.canTakeOver = true;
   // A server without the field: canManage implies managing one occurrence.
   if (typeof v.canManageOccurrence === "boolean") o.canManageOccurrence = v.canManageOccurrence;
   else if (v.canManage === true) o.canManageOccurrence = true;
@@ -685,6 +742,7 @@ export function parseMeeting(raw: unknown): Meeting | null {
       .filter((o): o is MeetingOccurrence => o !== null),
     invited: v.invited === true,
     canManage: v.canManage === true,
+    canTakeOver: v.canTakeOver === true,
     canJoin: v.canJoin === true,
   };
   if (RESPONSES.includes(v.myResponse as string)) m.myResponse = v.myResponse as MeetingResponse;
@@ -767,8 +825,7 @@ export function meetingDraftKey(scope: { companyId: string; userId: string }): s
 export function meetingRetryKey(key: string, form: MeetingForm, fresh: () => string): string {
   const fingerprint = JSON.stringify(meetingRequest(form));
   const prior = drafts.get(key);
-  if (prior && prior.fingerprint === fingerprint) return prior.retryKey;
-  const retryKey = fresh();
+  const retryKey = prior?.fingerprint === fingerprint ? prior.retryKey : fresh();
   drafts.set(key, { form: { ...form, inviteeIds: [...form.inviteeIds], byDay: [...form.byDay] }, retryKey, fingerprint });
   return retryKey;
 }

@@ -291,7 +291,7 @@ export async function connectNativeCall(
     }
     check();
     // The token took this device's answer reservation (T028); reports name it.
-    return { ...connection, deviceId, prejoin: { audioOnly: prejoin.audioOnly, warning: prejoin.warning } };
+    return { ...connection, deviceId, prejoin: { audioOnly: prejoin.audioOnly, warning: prejoin.warning, ...(prejoin.startMuted ? { startMuted: true } : {}) } };
   } catch (e) {
     stopNativeCall();
     // A token or handoff may have reserved a seat before audio setup failed.
@@ -726,7 +726,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
     microphone: boolean;
     camera: boolean;
   } | null>(null);
-  const mediaIntent = useRef(initialCallMediaIntent()).current;
+  const mediaIntent = useRef({ ...initialCallMediaIntent(), microphone: breakouts.startWith?.audio ?? !w.call?.prejoin?.startMuted }).current;
   const pushToTalkRef = useRef(false);
   pushToTalkRef.current = pushToTalkOn;
   const [renewing, setRenewing] = useState(false);
@@ -992,7 +992,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
         // joins muted).
         // T043: on a stage nothing is published until the person turns it on.
         // T042: after a move, the microphone as it was.
-        audio={!onStage && (renewed ? renewed.microphone : (breakouts.startWith?.audio ?? true)) && tokenMayPublish(sources, "microphone")}
+        audio={!onStage && (renewed ? renewed.microphone : (breakouts.startWith?.audio ?? !connection.prejoin?.startMuted)) && tokenMayPublish(sources, "microphone")}
         // Audio first (T029.03): the camera follows the microphone. A renewal
         // restores a camera that was on, with the same facing.
         video={!onStage && (renewed ? renewed.camera : breakouts.startWith?.video) && tokenMayPublish(sources, "camera") ? { facingMode: facing } : false}

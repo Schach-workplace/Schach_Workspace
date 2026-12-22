@@ -6,6 +6,7 @@ import { businessKey } from '../data/businessAttempts';
 import {
   isRecordingConsentRequired,
   readRecording,
+  readRecordingPage,
   recordingBlocksJoin,
   recordingPaths,
   type CallRecordingStatus,
@@ -37,6 +38,7 @@ const readResult = (value: unknown) => readRecording((value as { recording?: unk
  */
 export function recordingApi(company: string) {
   return {
+    company,
     status: async (callId: string) => readStatus(await request(route(recordingPaths.status(company, callId)))),
     start: async (callId: string) =>
       readResult(
@@ -57,16 +59,14 @@ export function recordingApi(company: string) {
         await request(route(recordingPaths.stop(company, callId)), { method: 'POST', body: { recordingId } }),
       ),
     list: async (conversationId: string) => {
-      const value = await request<{ recordings?: unknown }>(route(recordingPaths.list(company, conversationId)));
-      const rows = Array.isArray(value?.recordings) ? value.recordings : [];
-      return rows.map(readRecording).filter((row): row is CallRecordingView => !!row);
+      return readRecordingPage(await request(route(recordingPaths.list(company, conversationId)))).recordings;
     },
     /** Company admins: every recording of the company. */
     listCompany: async () => {
-      const value = await request<{ recordings?: unknown }>(route(recordingPaths.companyList(company)));
-      const rows = Array.isArray(value?.recordings) ? value.recordings : [];
-      return rows.map(readRecording).filter((row): row is CallRecordingView => !!row);
+      return readRecordingPage(await request(route(recordingPaths.companyList(company)))).recordings;
     },
+    listPage: async (conversationId: string | null, cursor?: string, occurrenceId?: string) =>
+      readRecordingPage(await request(route(conversationId === null ? recordingPaths.companyList(company, cursor, occurrenceId) : recordingPaths.list(company, conversationId, cursor, occurrenceId)))),
     remove: async (recordingId: string) =>
       readResult(await request(route(recordingPaths.remove(company, recordingId)), { method: 'DELETE' })),
     /** Same-origin, cookie-authorized media source; never a public URL. */

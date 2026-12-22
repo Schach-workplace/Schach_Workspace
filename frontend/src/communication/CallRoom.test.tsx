@@ -53,6 +53,7 @@ vi.mock('@livekit/components-react', () => ({
 import { ApiError } from '../data/api';
 import { CALL_DISCONNECT_REASON } from '../../../shared/communication/callReconnect';
 import CallRoom from './CallRoom';
+import * as workspaceStore from '../store';
 import { useWebCallActive } from './callPresence';
 
 afterEach(() => {
@@ -154,9 +155,9 @@ it('puts Leave in the meeting controls and keeps End meeting as a separate host 
   render(
     <CallRoom connection={meetingConnection} name="Planning review" userId="bob" onClose={onClose} endCall={endCall} />,
   );
-  const dialog = await screen.findByRole('dialog', { name: 'Video call' });
+  const dialog = await screen.findByRole('dialog', { name: 'Video meeting' });
   expect(dialog.classList.contains('connect-meeting-call')).toBe(true);
-  expect(screen.getByRole('img', { name: 'Schach Engineers' }).getAttribute('src')).toBe('/meeting-brand.webp');
+  expect(screen.getByText('Workspace', { exact: true })).toBeTruthy();
   expect(screen.getByText('Waiting for others')).toBeTruthy();
   expect(screen.getByText('You’re the first one here.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Share screen' })).toBeNull();
@@ -183,6 +184,21 @@ it('puts Leave in the meeting controls and keeps End meeting as a separate host 
   fireEvent.click(within(leaveDialog).getByRole('button', { name: 'Leave meeting' }));
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(endCall).not.toHaveBeenCalled();
+});
+
+it('uses the scoped company name and its approved logo in the meeting header', async () => {
+  const company = { id: 'karo', name: 'KaroTrip', slug: 'karo', industry: '', timezone: 'UTC', color: '#000000', logoId: 'logo-karo', createdAt: '', currency: 'INR', fiscalYearStartMonth: 1, companyPermissionEpoch: 1 };
+  const useCompany = vi.spyOn(workspaceStore, 'useWorkspaceCompany').mockReturnValue(company);
+  try {
+    render(<CallRoom company="karo" connection={{ ...connection, call: { ...call, kind: 'video' }, meeting: { meetingId: 'meeting', occurrenceId: 'occurrence' } }}
+      name="Planning review" userId="bob" onClose={vi.fn()} endCall={vi.fn()} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Video meeting' });
+    expect(screen.getByText('KaroTrip')).toBeTruthy();
+    expect(dialog.querySelector('.meeting-brand img')?.getAttribute('src')).toContain('logo-karo');
+    expect(useCompany).toHaveBeenCalledWith('karo');
+  } finally {
+    useCompany.mockRestore();
+  }
 });
 
 it.each([404, 409, 410])(
@@ -395,7 +411,7 @@ it.each([false, true])('keeps video media and the reservation on background and 
       report={report}
     />,
   );
-  await screen.findByRole('dialog', { name: 'Video call' });
+  await screen.findByRole('dialog', { name: meeting ? 'Video meeting' : 'Video call' });
   act(() => room.emit('localTrackPublished'));
   await waitFor(() => expect(report).toHaveBeenCalledTimes(1));
   act(() => {
@@ -454,7 +470,7 @@ it.each([false, true])('recovers an SDK freeze disconnect only after foreground 
       {...(meeting ? { rejoin: join } : { renew: join })}
     />,
   );
-  await screen.findByRole('dialog', { name: 'Video call' });
+  await screen.findByRole('dialog', { name: meeting ? 'Video meeting' : 'Video call' });
   act(() => {
     visibility.mockReturnValue('hidden');
     document.dispatchEvent(new Event('visibilitychange'));

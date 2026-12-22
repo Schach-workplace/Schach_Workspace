@@ -70,11 +70,6 @@
       "count": 1
     }
   },
-  "src/MeetingGuestsSheet.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/MeetingLobbySheet.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
@@ -82,7 +77,7 @@
   },
   "src/MeetingPrejoinSheet.tsx": {
     "react-hooks/set-state-in-effect": {
-      "count": 2
+      "count": 1
     }
   },
   "src/MeetingsSection.tsx": {

@@ -25,6 +25,7 @@ export interface LobbySettings {
   locked: boolean;
   lobbyMode: LobbyMode;
   capacity: number;
+  maxCapacity?: number;
   seatsTaken: number;
   version: number;
   canManage: boolean;
@@ -48,6 +49,7 @@ export interface LobbyYou {
   version?: number;
   retryAt?: string;
   canRequest: boolean;
+  endReason?: string;
 }
 
 export interface MeetingLobby {
@@ -76,7 +78,7 @@ export const LOBBY_ANSWER_CODES: readonly string[] = ["meeting_lobby_waiting", "
 export function lobbyErrorText(code: string | undefined, fallback: string): string {
   switch (code) {
     case "meeting_full":
-      return "This meeting is full. The host can make room or raise the limit.";
+      return "This meeting is full. You can join when the host makes room.";
     case "meeting_locked":
       return "The host locked this meeting. Nobody new can join.";
     case "meeting_lobby_waiting":
@@ -108,6 +110,11 @@ export function lobbyErrorText(code: string | undefined, fallback: string): stri
 
 /** What the person sees about their own place, before and while waiting. */
 export function lobbyYouText(you: LobbyYou, locked: boolean): string {
+  if (!you.canRequest) {
+    if (you.endReason === "cancelled") return "This meeting was cancelled.";
+    if (you.endReason === "ended") return "This meeting has ended.";
+    return "Joining is no longer available for this meeting.";
+  }
   switch (you.state) {
     case "host":
       return "You are the host. You join directly.";
@@ -126,7 +133,7 @@ export function lobbyYouText(you: LobbyYou, locked: boolean): string {
 
 /** Members can be admitted directly; everyone else asks the host first. */
 export function canEnterNow(you: LobbyYou): boolean {
-  return you.state === "host" || you.state === "admitted";
+  return you.canRequest && (you.state === "host" || you.state === "admitted");
 }
 
 /** Host list: people waiting first, then those in the meeting. */
@@ -146,10 +153,10 @@ export function seatsText(l: LobbySettings): string {
   return `${l.seatsTaken} of ${Math.max(0, l.capacity - 1)} seats taken (one is held for the host)`;
 }
 
-export function capacityProblem(value: number): string {
-  return Number.isInteger(value) && value >= MEETING_CAPACITY_MIN && value <= MEETING_CAPACITY_MAX
+export function capacityProblem(value: number, maxCapacity = MEETING_CAPACITY_MAX): string {
+  return Number.isInteger(value) && value >= MEETING_CAPACITY_MIN && value <= maxCapacity
     ? ""
-    : `Choose a capacity from ${MEETING_CAPACITY_MIN} to ${MEETING_CAPACITY_MAX}.`;
+    : `Choose a capacity from ${MEETING_CAPACITY_MIN} to ${maxCapacity}.`;
 }
 
 // --- Parsing (defensive: unknown or malformed rows are dropped) -------------
@@ -181,19 +188,22 @@ export function parseMeetingLobby(raw: unknown): MeetingLobby | null {
   if (str(y.entryId, 80)) you.entryId = y.entryId;
   if (typeof y.version === "number") you.version = int(y.version);
   if (str(y.retryAt, 64)) you.retryAt = y.retryAt;
+  if (str(y.endReason, 32)) you.endReason = y.endReason;
   return {
     lobby: {
       occurrenceId: l.occurrenceId,
       locked: l.locked === true,
       lobbyMode: l.lobbyMode === "everyone" ? "everyone" : "guests",
       capacity: int(l.capacity) || MEETING_CAPACITY_DEFAULT,
+      ...(typeof l.maxCapacity === "number" && l.maxCapacity >= MEETING_CAPACITY_MIN && l.maxCapacity <= MEETING_CAPACITY_MAX
+        ? { maxCapacity: int(l.maxCapacity) } : {}),
       seatsTaken: int(l.seatsTaken),
       version: int(l.version),
       canManage: l.canManage === true,
     },
     you,
     entries: (Array.isArray(v.entries) ? v.entries : []).map(parseLobbyEntry).filter((e): e is LobbyEntry => e !== null),
-    pollAfterMs: Math.max(1000, int(v.pollAfterMs) || MEETING_LOBBY_POLL_MS),
+    pollAfterMs: v.pollAfterMs === 0 ? 0 : Math.max(1000, int(v.pollAfterMs) || MEETING_LOBBY_POLL_MS),
   };
 }
 

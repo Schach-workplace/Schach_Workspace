@@ -689,6 +689,25 @@ func TestMeetingHostTransferTakeoverAndEndForAll(t *testing.T) {
 	}
 }
 
+func TestMeetingCallHistoriesSkipsDeniedRecoveryScopes(t *testing.T) {
+	f := newModerationFixture(t)
+	scope, err := conversationAccess(f.s.db, f.owner, f.cid, f.room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Calendar recovery caches denied room scopes alongside readable ones.
+	history, err := meetingCallHistories(f.s.db, f.cid, []string{f.occurrence}, map[string]*conversationScope{
+		f.room:        scope,
+		"denied-room": nil,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsString(history[f.occurrence], f.call) {
+		t.Fatalf("missing authorized call history: %v", history)
+	}
+}
+
 // The T036 gap: the organizer leaves the room; a co-host takes over the
 // series, so the meeting can be managed again and its guests keep a host.
 func TestMeetingOrganizerTakeover(t *testing.T) {
@@ -697,6 +716,9 @@ func TestMeetingOrganizerTakeover(t *testing.T) {
 	f.s.db.First(&m, "id=?", f.meeting)
 	organizer := f.root + "/meetings/" + f.meeting + "/organizer"
 	// While the organizer is here only they hand over.
+	if v := financeOK(t, f.s, "GET", f.root+"/meetings/"+f.meeting, nil, f.aliceC); v["canTakeOver"] == true {
+		t.Fatal("takeover offered while organizer still authorized")
+	}
 	if st, b, _ := req(t, f.s, "POST", organizer, map[string]any{"userId": f.alice, "expectedVersion": m.Version}, f.aliceC); st != 403 || errorCode(b) != "organizer_only" {
 		t.Fatalf("takeover with organizer present %d %v", st, b)
 	}
@@ -715,6 +737,27 @@ func TestMeetingOrganizerTakeover(t *testing.T) {
 		t.Fatalf("nobody could manage before the takeover, got %d %v", st, b)
 	}
 	// Bob is neither co-host nor admin; Alice (co-host) takes over for herself.
+	if v := financeOK(t, f.s, "GET", f.root+"/meetings/"+f.meeting, nil, f.aliceC); v["canTakeOver"] != true {
+		t.Fatalf("eligible co-host could not discover recovery: %v", v)
+	}
+	if v := financeOK(t, f.s, "GET", f.root+"/meetings/"+f.meeting, nil, f.bobC); v["canTakeOver"] == true {
+		t.Fatal("ordinary attendee was offered recovery")
+	}
+	var occurrence ConnectMeetingOccurrence
+	if e := f.s.db.First(&occurrence, "id=?", f.occurrence).Error; e != nil {
+		t.Fatal(e)
+	}
+	day := occurrence.StartAt.UTC().Format("2006-01-02")
+	list := financeOK(t, f.s, "GET", f.root+"/meetings?from="+day+"&to="+day+"&timeZone=UTC", nil, f.peerC)
+	recovered := false
+	for _, row := range occurrencesOf(list) {
+		if row["id"] == f.occurrence {
+			recovered = row["canTakeOver"] == true && row["canJoin"] == false
+		}
+	}
+	if !recovered {
+		t.Fatalf("new room owner could not discover orphaned meeting without joining it: %v", list)
+	}
 	if st, b, _ := req(t, f.s, "POST", organizer, map[string]any{"userId": f.bob, "expectedVersion": m.Version}, f.bobC); st != 403 || errorCode(b) != "takeover_not_allowed" {
 		t.Fatalf("participant takeover %d %v", st, b)
 	}

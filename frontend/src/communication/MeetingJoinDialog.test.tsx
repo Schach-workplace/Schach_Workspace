@@ -76,3 +76,17 @@ it('never opens the prejoin or requests a second meeting while the workspace has
   expect(devices.release).not.toHaveBeenCalled();
   expect(request).not.toHaveBeenCalled();
 });
+
+it('routes closing the dialog through waiting-lobby withdrawal', async () => {
+  request.mockImplementation(async (path: string) => ({
+    lobby: { occurrenceId: 'o1', locked: false, lobbyMode: 'everyone', capacity: 10, seatsTaken: 1, version: 1, canManage: false },
+    you: { state: path.endsWith('/lobby/leave') ? 'left' : 'waiting', canRequest: true },
+    entries: [],
+    pollAfterMs: 3000,
+  }));
+  const { onClose } = mount();
+  await screen.findByText(/The host will let you in/);
+  fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/lobby/leave', expect.objectContaining({ method: 'POST', body: { occurrenceId: 'o1' } }));
+});

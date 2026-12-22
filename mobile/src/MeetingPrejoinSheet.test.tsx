@@ -24,14 +24,15 @@ vi.mock("./RecordingConsent", () => ({ useRecordingConsentPrompt: () => ({ ask: 
 vi.mock("./GluestackUI", () => ({
   Text: ({ children }: any) => createElement("span", {}, children),
   Box: ({ children, accessibilityLabel }: any) => createElement("div", { "aria-label": accessibilityLabel }, children),
+  TextInput: ({ accessibilityLabel, value, onChangeText }: any) => createElement("input", { "aria-label": accessibilityLabel, value, onChange: (event: any) => onChangeText?.(event.target.value) }),
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
-  Sheet: ({ children, title }: any) => createElement("section", { "aria-label": title }, children),
+  Sheet: ({ children, title, onClose, busy }: any) => createElement("section", { "aria-label": title }, createElement("button", { onClick: onClose, disabled: busy }, "Close"), children),
   Action: ({ title, onPress, disabled }: any) => createElement("button", { onClick: onPress, disabled }, title),
 }));
 vi.mock("./MobileUI", () => ({
-  StatusNotice: ({ children }: any) => createElement("p", { role: "alert" }, children),
+  StatusNotice: ({ children, action }: any) => createElement("div", { role: "alert" }, children, action),
 }));
 vi.mock("./copy", () => ({ copy: {} }));
 
@@ -104,7 +105,7 @@ it("a camera-off participant still starts a video room and joins with only their
   await act(async () => button("Join without camera")!.click());
   await act(async () => button("Join now")!.click());
   expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/start", "POST", { occurrenceId: "o1", callKind: "video" });
-  expect(h.answer).toHaveBeenCalledWith("co", "phone", "c1", "video", expect.objectContaining({ audioOnly: true }), expect.any(Function), h.consent, "token");
+  expect(h.answer).toHaveBeenCalledWith("co", "phone", "c1", "video", expect.objectContaining({ audioOnly: true }), expect.any(Function), expect.any(Function), "token");
 });
 
 it("preserves an organizer's explicit audio meeting and offers no camera toggle", async () => {
@@ -113,8 +114,10 @@ it("preserves an organizer's explicit audio meeting and offers no camera toggle"
   await act(async () => root.render(<MeetingPrejoinSheet company="co" meetingId="m1" occurrenceId="o1" conversationId="r" roomKind="audio" title="W" onJoined={vi.fn()} onClose={vi.fn()} devices={devices} />));
   expect(devices.check).toHaveBeenCalledWith("audio");
   expect(button("Join with camera")).toBeUndefined();
+  await act(async () => button("Join muted")!.click());
   await act(async () => button("Join now")!.click());
   expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/start", "POST", { occurrenceId: "o1", callKind: "audio" });
+  expect(h.answer).toHaveBeenCalledWith("co", "phone", "c1", "audio", expect.objectContaining({ startMuted: true }), expect.any(Function), expect.any(Function), "token");
 });
 
 it("consumes one admission intent, and requires Retry after a refused start", async () => {
@@ -134,6 +137,8 @@ it("consumes one admission intent, and requires Retry after a refused start", as
   await act(async () => new Promise((resolve) => setTimeout(resolve, 130)));
   expect(requests).toBe(1);
   expect(h.answer).not.toHaveBeenCalled();
+  expect(button("Join now")!.disabled).toBe(true);
+  await act(async () => button("Test again")!.click());
   await act(async () => button("Join now")!.click());
   expect(requests).toBe(2);
   expect(h.setCall).toHaveBeenCalledTimes(1);
@@ -155,6 +160,58 @@ it("blocks without a microphone and explains a locked meeting", async () => {
   );
   await act(async () => button("Join meeting")!.click());
   expect(node.textContent).toContain("Nobody new can join");
+});
+
+it("releases devices and stops waiting when the server ends the occurrence", async () => {
+  let state = "none";
+  let ended = false;
+  h.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/lobby/join")) state = "waiting";
+    return ended ? { ...view(state), you: { state, canRequest: false, endReason: "ended" }, pollAfterMs: 0 } : view(state);
+  });
+  const devices = okDevices();
+  await act(async () => root.render(<MeetingPrejoinSheet company="co" meetingId="m1" occurrenceId="o1" conversationId="r" title="W" onJoined={vi.fn()} onClose={vi.fn()} devices={devices} pollMs={10} />));
+  await act(async () => button("Join meeting")!.click());
+  ended = true;
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 60)));
+  expect(node.textContent).toContain("This meeting has ended.");
+  expect(devices.release).toHaveBeenCalled();
+  expect(button("Test again")).toBeUndefined();
+  expect(h.answer).not.toHaveBeenCalled();
+});
+
+it("waits for an in-flight admission request before withdrawing and closing", async () => {
+  let receive: (value: unknown) => void = () => undefined;
+  const pending = new Promise((resolve) => { receive = resolve; });
+  h.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/lobby/join")) return pending;
+    return view(path.endsWith("/lobby/leave") ? "left" : "none");
+  });
+  const close = vi.fn();
+  await act(async () => root.render(<MeetingPrejoinSheet company="co" meetingId="m1" occurrenceId="o1" conversationId="r" title="W" onJoined={vi.fn()} onClose={close} devices={okDevices()} />));
+  await act(async () => button("Join meeting")!.click());
+  await act(async () => button("Close")!.click());
+  expect(close).not.toHaveBeenCalled();
+  await act(async () => receive(view("waiting")));
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/lobby/leave", "POST", { occurrenceId: "o1" });
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(h.answer).not.toHaveBeenCalled();
+});
+
+it("rechecks access after a transient initial access failure and clears stale errors", async () => {
+  let count = 0;
+  h.request.mockImplementation(async () => {
+    if (++count === 1) throw new NativeApiError(503, "unavailable", "Temporary failure");
+    if (count === 2) return {};
+    return view("admitted");
+  });
+  await act(async () => root.render(<MeetingPrejoinSheet company="co" meetingId="m1" occurrenceId="o1" conversationId="r" title="W" onJoined={vi.fn()} onClose={vi.fn()} devices={okDevices()} />));
+  expect(node.textContent).toContain("Temporary failure");
+  await act(async () => button("Test again")!.click());
+  expect(node.textContent).toContain("The lobby response could not be read. Retry.");
+  await act(async () => button("Retry lobby")!.click());
+  expect(button("Join now")!.disabled).toBe(false);
+  expect(node.textContent).not.toContain("The lobby response could not be read.");
 });
 
 it("maps the permission check: microphone blocks, camera degrades to audio", async () => {

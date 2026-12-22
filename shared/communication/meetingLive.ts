@@ -521,3 +521,29 @@ export function reactionFromFrame(frame: MeetingLiveFrame, viewerUserId: string,
 export function newMeetingClientId(random: () => number = Math.random): string {
   return `mc-${Date.now().toString(36)}-${Math.floor(random() * 1e9).toString(36)}`;
 }
+
+/** One editable submission, scoped by its owning meeting component. A failed
+ * request can have committed on the server, so retry the same payload with its
+ * original key. Track edits independently of the payload to preserve anything
+ * typed while the request was outstanding, even if the text becomes identical. */
+export class MeetingDraftAttempt {
+  private revision = 0;
+  private pending: { id: string; payload: string } | null = null;
+
+  edit() {
+    this.revision++;
+  }
+
+  begin(payload: string) {
+    if (!this.pending || this.pending.payload !== payload) {
+      this.pending = { id: newMeetingClientId(), payload };
+    }
+    return { id: this.pending.id, revision: this.revision };
+  }
+
+  complete(attempt: { id: string; revision: number }): boolean {
+    if (this.pending?.id !== attempt.id) return false;
+    this.pending = null;
+    return this.revision === attempt.revision;
+  }
+}

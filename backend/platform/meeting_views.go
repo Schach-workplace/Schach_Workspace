@@ -51,6 +51,7 @@ type meetingOccurrenceView struct {
 	MeetingVersion int64      `json:"meetingVersion,omitempty"`
 	MeetingState   string     `json:"meetingState,omitempty"`
 	CanManage      bool       `json:"canManage,omitempty"`
+	CanTakeOver    bool       `json:"canTakeOver,omitempty"`
 	// CanManageOccurrence: the organizer may still move, cancel or answer this
 	// one occurrence, also in a series that a split ended (an occurrence whose
 	// slot is before the split stays with the old series). Additive: older
@@ -67,6 +68,7 @@ type meetingView struct {
 	MyResponse  string                  `json:"myResponse,omitempty"`
 	Invited     bool                    `json:"invited"`
 	CanManage   bool                    `json:"canManage"`
+	CanTakeOver bool                    `json:"canTakeOver,omitempty"`
 	CanJoin     bool                    `json:"canJoin"`
 	Capacity    int                     `json:"capacity"`
 	CallID      string                  `json:"callId,omitempty"`
@@ -90,6 +92,22 @@ func occurrenceLifecycle(o ConnectMeetingOccurrence, endedAt *time.Time, now tim
 
 func occurrenceActive(o ConnectMeetingOccurrence, endedAt *time.Time, now time.Time) bool {
 	return o.State == meetingScheduled && endedAt == nil && o.EndAt.After(now)
+}
+
+// A recovery action is offered only to a person who could take ownership
+// themselves through transferMeetingOrganizer. The write rechecks authority.
+func meetingCanTakeOver(tx *gorm.DB, a *conversationScope, m ConnectMeeting) (bool, error) {
+	if m.State != meetingScheduled || m.NextSeriesID != "" || m.OrganizerID == a.UserID || a.previewOnly() || !a.can(roomCall) {
+		return false, nil
+	}
+	if !a.canManage() && !in(a.CompanyRole, "owner", "admin") {
+		cohost, e := meetingCohostAnywhere(tx, a, m)
+		if e != nil || !cohost {
+			return false, e
+		}
+	}
+	authorized, e := meetingHostAuthorized(tx, m)
+	return !authorized && e == nil, e
 }
 
 // meetingActiveOccurrences is the write-side predicate matching occurrenceActive.
@@ -169,7 +187,7 @@ func meetingCallHistories(tx *gorm.DB, companyID string, occurrences []string, s
 	rooms := []string{}
 	userID := ""
 	for _, scope := range scopes {
-		if scope.can(roomCall) && scope.Joined && !scope.Conversation.fullPublic() {
+		if scope != nil && scope.can(roomCall) && scope.Joined && !scope.Conversation.fullPublic() {
 			rooms = append(rooms, scope.Conversation.ID)
 			userID = scope.UserID
 		}
@@ -242,6 +260,10 @@ func (s *Server) loadMeetingView(tx *gorm.DB, a *conversationScope, m ConnectMee
 		}
 	}
 	organizer := m.OrganizerID == a.UserID && a.can(roomCall)
+	canTakeOver, e := meetingCanTakeOver(tx, a, m)
+	if e != nil {
+		return v, e
+	}
 	var calls map[string][]string
 	if a.can(roomCall) {
 		ids := make([]string, 0, len(occurrences))
@@ -262,6 +284,8 @@ func (s *Server) loadMeetingView(tx *gorm.DB, a *conversationScope, m ConnectMee
 		applyOccurrenceLifecycle(&ov, o, ended[o.ID], now, m, v.Invited && a.can(roomCall), organizer)
 		v.CanJoin = v.CanJoin || ov.CanJoin
 		v.CanManage = v.CanManage || (organizer && m.State == meetingScheduled && m.NextSeriesID == "" && occurrenceActive(o, ended[o.ID], now))
+		ov.CanTakeOver = canTakeOver && occurrenceActive(o, ended[o.ID], now)
+		v.CanTakeOver = v.CanTakeOver || ov.CanTakeOver
 		if v.Invited {
 			ov.Response = effectiveResponse(series, mine, o.ID)
 		}
@@ -358,16 +382,53 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 		// First the rooms the caller can read right now (current epochs, T020),
 		// then only their occurrences, so the 500-row bound counts only what
 		// the caller would see.
+		// Recoverable orphaned meetings also belong in an eligible organizer's
+		// calendar, even if they were not previously invited. Check the full
+		// room authority before returning any details.
+		var candidates []ConnectMeeting
+		if e := tx.Where("company_id=? AND state=? AND next_series_id='' AND organizer_id<>? AND EXISTS (SELECT 1 FROM connect_meeting_occurrences o WHERE o.company_id=connect_meetings.company_id AND o.meeting_id=connect_meetings.id AND o.state=? AND o.start_at<? AND o.end_at>? AND o.end_at>? AND NOT EXISTS (SELECT 1 FROM connect_meeting_controls c WHERE c.company_id=o.company_id AND c.occurrence_id=o.id AND c.ended_at IS NOT NULL))",
+			a.CompanyID, meetingScheduled, a.UserID, meetingScheduled, windowEnd, windowStart, now).Find(&candidates).Error; e != nil {
+			return e
+		}
+		recoverable := map[string]bool{}
+		var recoveryIDs []string
+		scopes := map[string]*conversationScope{}
+		for _, m := range candidates {
+			scope, known := scopes[m.ConversationID]
+			if !known {
+				var e error
+				scope, e = conversationAccess(tx, a.UserID, a.CompanyID, m.ConversationID)
+				if e != nil {
+					var api *apiError
+					if !errors.As(e, &api) {
+						return e
+					}
+					scope = nil
+				}
+				scopes[m.ConversationID] = scope
+			}
+			if scope == nil {
+				continue
+			}
+			ok, e := meetingCanTakeOver(tx, scope, m)
+			if e != nil {
+				return e
+			}
+			if ok {
+				recoverable[m.ID] = true
+				recoveryIDs = append(recoveryIDs, m.ID)
+			}
+		}
 		invited := func() *gorm.DB {
 			return tx.Table("connect_meeting_occurrences AS o").
-				Joins("JOIN connect_meeting_invitees i ON i.meeting_id=o.meeting_id AND i.company_id=o.company_id AND i.user_id=?", a.UserID).
+				Joins("LEFT JOIN connect_meeting_invitees i ON i.meeting_id=o.meeting_id AND i.company_id=o.company_id AND i.user_id=?", a.UserID).
+				Where("(i.user_id IS NOT NULL OR (o.meeting_id IN ? AND o.state=? AND o.end_at>? AND NOT EXISTS (SELECT 1 FROM connect_meeting_controls c WHERE c.company_id=o.company_id AND c.occurrence_id=o.id AND c.ended_at IS NOT NULL)))", recoveryIDs, meetingScheduled, now).
 				Where("o.company_id=? AND o.state<>? AND o.start_at<? AND o.end_at>?", a.CompanyID, meetingRemoved, windowEnd, windowStart)
 		}
 		var rooms []string
 		if e := invited().Distinct("o.conversation_id").Order("o.conversation_id").Pluck("o.conversation_id", &rooms).Error; e != nil {
 			return e
 		}
-		scopes := map[string]*conversationScope{}
 		readable := []string{}
 		for _, room := range rooms {
 			scope, e := conversationAccess(tx, a.UserID, a.CompanyID, room)
@@ -387,7 +448,7 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 		var rows []calendarRow
 		if len(readable) > 0 {
 			query := invited().
-				Select("o.*, m.title, m.organizer_id, m.kind, m.call_kind, m.rrule, m.state AS meeting_state, m.version AS m_version, m.next_series_id, i.response, c.ended_at, COALESCE(l.capacity, ?) AS lobby_capacity", meetingCapacityDefault).
+				Select("o.*, m.title, m.organizer_id, m.kind, m.call_kind, m.rrule, m.state AS meeting_state, m.version AS m_version, m.next_series_id, COALESCE(i.response, '') AS response, c.ended_at, COALESCE(l.capacity, ?) AS lobby_capacity", meetingCapacityDefault).
 				Joins("JOIN connect_meetings m ON m.id=o.meeting_id AND m.company_id=o.company_id").
 				Joins("LEFT JOIN connect_meeting_controls c ON c.occurrence_id=o.id AND c.company_id=o.company_id").
 				Joins("LEFT JOIN connect_meeting_lobbies l ON l.occurrence_id=o.id AND l.company_id=o.company_id").
@@ -445,7 +506,8 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 			v.Title, v.OrganizerID, v.Kind, v.Recurring, v.MeetingVersion, v.MeetingState = row.Title, row.OrganizerID, row.Kind, row.Rrule != "", row.MVersion, row.MeetingState
 			organizer := row.OrganizerID == a.UserID && scope.can(roomCall) && row.MeetingState == meetingScheduled
 			v.CanManage = organizer && row.NextSeriesID == "" && occurrenceActive(row.ConnectMeetingOccurrence, row.EndedAt, now)
-			applyOccurrenceLifecycle(&v, row.ConnectMeetingOccurrence, row.EndedAt, now, ConnectMeeting{State: row.MeetingState, CallKind: row.CallKind}, scope.can(roomCall), organizer)
+			v.CanTakeOver = recoverable[row.MeetingID] && occurrenceActive(row.ConnectMeetingOccurrence, row.EndedAt, now)
+			applyOccurrenceLifecycle(&v, row.ConnectMeetingOccurrence, row.EndedAt, now, ConnectMeeting{State: row.MeetingState, CallKind: row.CallKind}, row.Response != "" && scope.can(roomCall), organizer)
 			out = append(out, v)
 		}
 		return nil

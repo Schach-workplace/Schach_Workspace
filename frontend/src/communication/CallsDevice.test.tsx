@@ -14,7 +14,7 @@ vi.mock('@livekit/components-react', () => ({
 }));
 const request = vi.fn();
 vi.mock('../data/api', () => ({ request: (...args: unknown[]) => request(...args) }));
-vi.mock('../store', () => ({ useWorkspace: () => ({ session: { user: { id: 'user-1' } } }) }));
+vi.mock('../store', () => ({ useWorkspace: () => ({ session: { user: { id: 'user-1' } } }), useWorkspaceCompany: () => undefined }));
 import Calls from './Calls';
 // happy-dom has no media devices; these tests model a secure, capable browser.
 Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({}) } });

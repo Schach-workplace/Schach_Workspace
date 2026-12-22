@@ -115,6 +115,7 @@ export interface Message {
 }
 export interface Person {
   membershipId: string;
+  employeeId?: string;
   email: string;
   title: string;
   capacityHours: number;
@@ -301,7 +302,7 @@ export interface CallConnection {
   /** T029.01: ICE routes of the join grant (absent from older servers). */
   rtc?: unknown;
   /** T029.02: the prejoin decision (set by the client). */
-  prejoin?: { audioOnly: boolean; warning: string };
+  prejoin?: { audioOnly: boolean; warning: string; startMuted?: boolean };
   /** T032: the sources the grant may publish (absent from older servers). */
   publish?: unknown;
   /** T039: the call's meeting and what the token may publish (parseCallMeeting). */

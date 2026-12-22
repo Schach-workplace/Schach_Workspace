@@ -15,6 +15,8 @@ import {
   meetingEditRequest,
   meetingErrorText,
   meetingFormProblem,
+  meetingScheduleProblem,
+  meetingPersonLabels,
   meetingNeedsRefresh,
   meetingPaths,
   meetingRequest,
@@ -22,6 +24,7 @@ import {
   occurrenceDate,
   occurrenceDays,
   occurrenceLabel,
+  organizerTimeLabel,
   occurrenceMoveRequest,
   parseCalendar,
   parseMeeting,
@@ -122,6 +125,31 @@ export function registerMeetingCases(it: any, expect: any) {
     expect(instant.callKind).toBe("audio");
     expect(meetingRequest({ ...form, kind: "one_time" }).recurrence).toBeUndefined();
     expect(meetingRequest({ ...form, end: "until", until: "2027-04-01" }).recurrence).toEqual({ frequency: "weekly", interval: 1, byDay: ["WE"], until: "2027-04-01" });
+  });
+
+  it("defaults to a future local quarter hour and rolls over midnight and repeated clock hours", () => {
+    const now = Date.parse("2026-12-22T18:23:00Z");
+    const form = emptyMeetingForm("Asia/Kolkata", "2026-12-22", now);
+    expect(form.date).toBe("2026-12-23");
+    expect(form.time).toBe("00:00");
+    const today = emptyMeetingForm("Asia/Kolkata", "2026-12-22", Date.parse("2026-12-22T05:12:00Z"));
+    expect(today.time).toBe("10:45");
+    const fold = emptyMeetingForm("America/New_York", "2027-11-07", Date.parse("2027-11-07T06:30:00Z"));
+    expect(fold.time).toBe("02:00");
+    expect(meetingScheduleProblem({ ...form, title: "Sync", conversationId: "room" }, now)).toBe("");
+    expect(meetingScheduleProblem({ ...form, date: "2026-12-22", time: "09:00", title: "Sync", conversationId: "room" }, now)).toContain("future");
+  });
+
+  it("includes the end day for overnight meetings and suppresses equivalent time zones", () => {
+    const meeting = { startAt: "2026-12-22T18:00:00Z", endAt: "2026-12-22T19:30:00Z", timeZone: "Asia/Kolkata" };
+    expect(occurrenceLabel(meeting, "Asia/Calcutta")).toBe("Tue 22 Dec, 23:30–Wed 23 Dec, 01:00");
+    expect(organizerTimeLabel(meeting, "Asia/Calcutta")).toBe("");
+    expect(organizerTimeLabel(meeting, "UTC")).toContain("Wed 23 Dec");
+  });
+
+  it("disambiguates identical meeting participants using authorized identifiers", () => {
+    const labels = meetingPersonLabels([{ id: "u1", name: "Sam", employeeId: "SCH-001" }, { id: "u2", name: "Sam" }, { id: "u3", name: "Priya" }]);
+    expect([...labels.values()]).toEqual(["Sam · SCH-001", "Sam · u2", "Priya"]);
   });
 
   it("reuses one retry key while the same form is retried and forgets it after success", () => {

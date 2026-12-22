@@ -26,6 +26,8 @@ export function ConnectModal({
   showClose = true,
   wide,
   layer,
+  fallbackFocus,
+  closeFocus,
   footer,
   children,
 }: {
@@ -35,6 +37,8 @@ export function ConnectModal({
   showClose?: boolean;
   wide?: boolean;
   layer?: number;
+  fallbackFocus?: () => HTMLElement | null;
+  closeFocus?: () => HTMLElement | null;
   footer?: ReactNode;
   children: ReactNode;
 }) {
@@ -58,7 +62,9 @@ export function ConnectModal({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+            const target = closeFocus?.() ?? opener.current;
+            if (target?.isConnected) target.focus({ preventScroll: true });
+            if (document.activeElement !== target) fallbackFocus?.()?.focus({ preventScroll: true });
           }}
         >
           <DialogHeader className="connect-modal-header">
