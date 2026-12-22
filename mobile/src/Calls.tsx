@@ -71,6 +71,7 @@ import {
   type HuddleState,
 } from "../../shared/communication/huddles";
 import { joinNativeHuddle, useHuddle } from "./huddle";
+import { VoiceRoomManager } from "./VoiceRoomManager";
 import { NativeStagePanel, NativeWebinar } from "./StagePanel";
 import { joinedInAnotherTab } from "../../shared/communication/stage";
 import { usePushToTalk } from "./pushToTalk";
@@ -1696,6 +1697,12 @@ export default function Calls({
           disabled={busy || !!w.call || !w.device || callingBlocked}
           onJoin={() => void joinSession()}
         />
+      )}
+      {focused && w.foreground && selected && !w.call && huddle.state?.canManage && (
+        <Surface>
+          <VoiceRoomManager key={JSON.stringify([scope, selected.id, huddle.state.voiceRoom?.id, huddle.state.voiceRoom?.version])}
+            company={w.company} conversation={selected.id} state={huddle.state} onChanged={huddle.reload} />
+        </Surface>
       )}
       {selected && !w.call && !!huddle.state?.voiceRoom?.stage && (
         <NativeWebinar
