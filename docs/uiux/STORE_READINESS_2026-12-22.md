@@ -4,7 +4,7 @@
 
 ## Browser end-to-end checks
 
-Run from the repository root with a **fresh fictional demo database**. Use the [isolated Docker setup](WEB_MOBILE_PARITY_VERIFICATION_2026-12-22.md#reproduce) on loopback port 19364. Do not forward the port to an existing service. The tests create records, including a direct message to a fictional account, and sign out. They never submit an expense for approval.
+For the expanded 23 December suite build the current API and set `REPORT_QUESTIONS_ENABLED=true` on the isolated container. Run from the repository root with a **fresh fictional demo database**. Use the [isolated Docker setup](WEB_MOBILE_PARITY_VERIFICATION_2026-12-22.md#reproduce) on loopback port 19364. Do not forward the port to an existing service. The tests create records, including a direct message to a fictional account, and sign out. The expanded suite creates a room, enables workflow automation, creates a scoped service account, edits a workflow, changes stage settings, creates and closes a webinar and requests and cancels an audit export. It leaves expense drafts unsubmitted. The optional `QA_SECOND_FIXTURE=1` selects a second dedicated demo database at loopback port 19365.
 
 Use a fresh shell for this test export. Keep its origin separate from all native exports. Playwright must be available locally. Set `QA_PLAYWRIGHT` to the module directory if needed and `QA_CHROMIUM` or `QA_WEBKIT` to a matching browser executable. With `QA_WEBKIT` unset the runner uses Chromium.
 
@@ -18,7 +18,7 @@ Pop-Location
 node scripts/qa-mobile-redesign.cjs
 ```
 
-The runner serves Metro's exported Expo Router app in memory. It accepts requests only at the fictional origin, forwards API calls to the demo server and supplies session storage and a confirm dialog for two empty browser implementations. It disables WebSockets to exercise polling. No adapters are written to the app or native build. Changes to Metro output may require updating the test adapters. Stop the disposable container after testing.
+The runner serves Metro's exported Expo Router app in memory. It accepts requests only at the fictional origin, forwards API calls to the demo server and supplies session storage and a confirm dialog for two empty browser implementations. It disables WebSockets to exercise polling. A browser print spy inspects the isolated print frame without sending a job to a printer. No adapters are written to the app or native build. Changes to Metro output may require updating the test adapters. Stop the disposable container after testing.
 
 | Test | Observed result |
 | --- | --- |

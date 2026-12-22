@@ -39,11 +39,15 @@ See the current [milestone 3 device acceptance script](../verification/mobile-mi
 
 Use the `staging` profile for an internal build against synthetic data. Set `EXPO_PUBLIC_STAGING_SERVER_URL` to a dedicated HTTPS origin in the preview environment. Staging uses `com.schachengineers.workspace.staging` and the `workspace-staging` scheme. Use matching Apple signing, broadcast extension, App Group and push settings. Android can use a separate `STAGING_GOOGLE_SERVICES_JSON` file. The existing preview and production profiles point to the live server.
 
+The Go server supports the production package `com.schachengineers.workspace`. To publish both associations, configure `WORKSPACE_APPLE_APP_ID_PREFIX` with the ten-character prefix of the signed Apple application identifier and `WORKSPACE_PLAY_SIGNING_SHA256` with the Play app signing certificate fingerprint. Use colon-separated SHA-256 bytes and commas between certificates during rotation. Use only the public identifiers from the final signed artifacts. Leave both unset to return 404 for both files. Incomplete values fail startup. The reverse proxy must pass both paths to the server without redirects or authentication. Keep the production association off staging hosts. See [Android website associations](https://developer.android.com/training/app-links/configure-assetlinks) and [Expo universal links](https://docs.expo.dev/linking/ios-universal-links/).
+
 Invitation and password recovery links continue to work in the browser or by pasting the link at sign-in. To offer **Continue in the Workspace app**, publish the Android `/.well-known/assetlinks.json` and Apple `/.well-known/apple-app-site-association` files for the signed app on its configured server. Associate only the `/access-link` path with the app and serve the web entry point there for browser fallback. Set `EXPO_PUBLIC_ACCESS_LINKS=1` when building the native client. Verify the signed associations on both devices before enabling `VITE_ACCESS_LINKS=1` in the web build. Test expired and wrong-server links as well as a fresh link. Meeting guest links stay in the browser.
 
 See the [cross-platform verification record](../docs/uiux/WEB_MOBILE_PARITY_VERIFICATION_2026-12-22.md) for the local test scope and outstanding device checks.
 
 ## Private distribution
+
+The [latest mobile verification](../docs/uiux/MOBILE_PARITY_2026-12-23.md) covers company policy, workflow management, webinars, voice rooms and print. Rebuild the native client to include Expo Print.
 
 Run `npm run check:store` from this directory before requesting store builds. See the [release checks and test instructions](../docs/uiux/STORE_READINESS_2026-12-22.md) for scope, prerequisites and the remaining signed-device checks.
 
