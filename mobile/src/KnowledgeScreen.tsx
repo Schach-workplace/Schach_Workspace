@@ -118,6 +118,7 @@ function Home() {
                   value={search}
                   onChangeText={setSearch}
                   placeholder="Title or keyword"
+                  autoCorrect={false}
                   returnKeyType="search"
                   onSubmitEditing={applySearch}
                   style={ui.input}
@@ -220,6 +221,7 @@ function Home() {
                 title={a.title}
                 label={"Open guidance: " + a.title}
                 status={guidanceStates[a.state]}
+                statusTone={a.state === "published" ? "success" : "neutral"}
                 detail={
                   a.pilot +
                   " · v" +
