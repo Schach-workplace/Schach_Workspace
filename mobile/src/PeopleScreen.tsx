@@ -24,6 +24,7 @@ import { usePeopleRead } from "./people";
 import { peopleDirectory } from "./peopleDirectory";
 import EmployeePasswordReset from "./EmployeePasswordReset";
 import { workspaceRoleLabels } from "../../shared/workspaceNavigation";
+import { ConnectPolicySheet } from "./ConnectPolicySheet";
 import PeopleOrganization from "./PeopleOrganization";
 
 export default function PeopleScreen({ userId }: { userId?: string }) {
@@ -36,6 +37,7 @@ function PeopleView({ userId }: { userId?: string }) {
   const [search, setSearch] = useState("");
   const [department, setDepartment] = useState("");
   const [filters, setFilters] = useState(false);
+  const [policyOpen, setPolicyOpen] = useState(false);
   const [actions, setActions] = useState(false);
   const [membership, setMembership] = useState("");
   const [editing, setEditing] = useState(false);
@@ -187,6 +189,7 @@ function PeopleView({ userId }: { userId?: string }) {
             {admin && actions && (
               <Surface>
                 <SectionHeading title="Membership actions" />
+            <Action title="Connect policy" onPress={() => setPolicyOpen(true)} />
                 <Box style={ui.row}>
                   <Action
                     title="Add person"
@@ -274,6 +277,7 @@ function PeopleView({ userId }: { userId?: string }) {
       />
       {current && organization && <PeopleOrganization mode={organization} directory={directory}
         invitationStatus={invitationStatus} onClose={() => setOrganization(null)} />}
+      {admin && policyOpen && <ConnectPolicySheet company={w.company} onClose={() => setPolicyOpen(false)} />}
       {admin && inviting !== null && <InviteSheet invitationId={inviting}
         onClose={() => { setInviting(null); read.retry(); }} />}
     </Page>
