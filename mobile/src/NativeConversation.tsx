@@ -105,6 +105,7 @@ import { captureOwner, chatCaptureScope } from "./capture";
 import ChatPicture from "./ChatPicture";
 import Publication from "./PublicationSheet";
 import LinkedWork from "./LinkedWork";
+import { ConversationSessions } from "./ConversationSessions";
 import RoomAutomations from "./RoomAutomations";
 import MeetingRecap from "./MeetingRecap";
 import Structured from "./Structured";
@@ -1651,6 +1652,10 @@ function ConversationContent() {
               openOther(w.selected, id);
             }}
           />
+          {w.foreground && !w.call && !conversation.archived && conversation.kind === "channel" && (
+            <ConversationSessions company={w.company} conversation={conversation.id} userId={userId}
+              foreground={w.foreground} nameOf={id => names[id] ?? "Company member"} />
+          )}
           {conversation.kind !== "dm" && <RoomAutomations conversation={w.selected} />}
           <ChannelDetails
             conversation={conversation}

@@ -26,8 +26,8 @@ export function VoiceRoomManager({ company, conversation, state, onChanged }: {
       if (confirmation) {
         const confirmed = await confirmAction({
           title: confirmation + "?",
-          description: remove ? "This disconnects participants and removes the voice room. Conversation notes stay available." :
-            "Archiving ends the active session. You can restore the room later.",
+          description: remove ? "This disconnects participants, closes any webinar and removes the voice room. Conversation notes stay available." :
+            "Archiving ends the active session and closes any webinar. You can restore the room later.",
           confirmLabel: confirmation,
         });
         if (!confirmed || !current()) return;
@@ -42,11 +42,13 @@ export function VoiceRoomManager({ company, conversation, state, onChanged }: {
     <Action title={room ? "Manage voice room" : "Set up voice room"} expanded={expanded}
       disabled={busy} onPress={() => setExpanded(!expanded)} />
     {expanded && <>
+      {!archived && <>
       <AdminField label="Voice room name" value={name} onChange={setName} disabled={busy} />
       {name.trim().length > 80 && <AdminError message="Use a name of up to 80 characters." />}
       <Action primary title={room ? "Rename voice room" : "Create voice room"}
         disabled={busy || !name.trim() || name.trim().length > 80 || name.trim() === room?.name}
         onPress={() => change({ name: name.trim() })} />
+      </>}
       {room && <>
         {!archived && <>
           <Text style={ui.subtitle}>{state.session ? "Stage mode can change after the session ends." :

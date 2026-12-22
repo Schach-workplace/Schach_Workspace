@@ -72,7 +72,8 @@ import {
 } from "../../shared/communication/huddles";
 import { joinNativeHuddle, useHuddle } from "./huddle";
 import { VoiceRoomManager } from "./VoiceRoomManager";
-import { NativeStagePanel, NativeWebinar } from "./StagePanel";
+import { NativeStagePanel } from "./StagePanel";
+import { NativeWebinar } from "./NativeWebinar";
 import { joinedInAnotherTab } from "../../shared/communication/stage";
 import { usePushToTalk } from "./pushToTalk";
 import { nativeMicrophoneSwitch } from "./calls/devices/microphoneSwitch";
