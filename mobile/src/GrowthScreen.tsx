@@ -138,6 +138,7 @@ function GrowthHome() {
               title={p.title}
               label={"Open development plan: " + p.title}
               status={p.state === "archived" ? "Archived" : "Active"}
+              statusTone={p.state === "archived" ? "neutral" : "success"}
               detail={p.careerRole + " · " + p.careerLevel}
               onPress={() => setSelected(p.id)}
             />
