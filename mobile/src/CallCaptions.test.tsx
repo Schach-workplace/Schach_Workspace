@@ -40,10 +40,10 @@ const flat = (style: any): any => (Array.isArray(style) ? Object.assign({}, ...s
 vi.mock("react-native", () => ({
   ScrollView: ({ children, accessibilityLabel, accessibilityRole, style }: any) =>
     createElement("div", { "aria-label": accessibilityLabel, role: accessibilityRole, "data-background": flat(style).backgroundColor }, children),
-  TextInput: ({ value, onChangeText, accessibilityLabel }: any) =>
-    createElement("textarea", { value, "aria-label": accessibilityLabel, onChange: (e: any) => onChangeText(e.target.value) }),
 }));
 vi.mock("./GluestackUI", () => ({
+  TextInput: ({ value, onChangeText, accessibilityLabel }: any) =>
+    createElement("textarea", { value, "aria-label": accessibilityLabel, onChange: (e: any) => onChangeText(e.target.value) }),
   Box: ({ children }: any) => createElement("div", {}, children),
   Text: ({ children, accessibilityLabel, accessibilityLiveRegion, accessibilityLanguage, style }: any) =>
     createElement("span", { "aria-label": accessibilityLabel, "data-live": accessibilityLiveRegion, lang: accessibilityLanguage, "data-size": flat(style).fontSize }, children),

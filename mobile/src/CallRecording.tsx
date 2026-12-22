@@ -26,7 +26,7 @@ import {
   stopRecording,
 } from "./callRecordingClient";
 import { RecordingConsentSheet } from "./RecordingConsent";
-import { colors, metrics, space, typeScale } from "./mobileTheme";
+import { mediaColors, metrics, space, typeScale } from "./mobileTheme";
 
 /** Re-read while the company socket is not open (it hints changes otherwise). */
 
@@ -222,7 +222,7 @@ const style = {
   bannerText: { gap: space.xs },
   bannerHead: { flexDirection: "row", alignItems: "center", gap: space.sm },
   dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: "#FF5449" },
-  bannerTitle: { color: colors.onAccent, fontSize: typeScale.body, fontWeight: "700" },
+  bannerTitle: { color: mediaColors.label, fontSize: typeScale.body, fontWeight: "700" },
   bannerDetail: { color: "#F1F3F0", fontSize: typeScale.support },
   callError: { color: "#FFDAD3", textAlign: "center" },
 } as const;

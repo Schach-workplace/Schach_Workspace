@@ -86,7 +86,6 @@ vi.mock("./ConnectUI", () => ({
   Action: ({ title, onPress, disabled }: { title: string; onPress: () => void; disabled?: boolean }) =>
     createElement("button", { "aria-label": title, onClick: onPress, disabled }, title),
 }));
-vi.mock("./mobileTheme", () => ({ colors: {}, space: {}, typeScale: {} }));
 vi.mock("../assets/tabs/phone.png", () => ({ default: 1 }));
 vi.mock("../assets/tabs/video.png", () => ({ default: 2 }));
 vi.mock("../assets/tabs/phone-off.png", () => ({ default: 3 }));

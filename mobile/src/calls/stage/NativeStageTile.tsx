@@ -6,7 +6,7 @@ import type { CallConnectionQuality } from "../../../../shared/communication/cal
 import { initials, type StagePerson } from "../../../../shared/communication/callLayout";
 import { tileNote } from "../../../../shared/communication/callStage";
 import { qualityIndicator } from "../../../../shared/communication/callVideo";
-import { colors, metrics, space } from "../../mobileTheme";
+import { colors, mediaColors, metrics, space } from "../../mobileTheme";
 
 /** A person's video (or shared screen), or their initials and why there is no video. */
 export function NativeStageVideo({
@@ -92,7 +92,7 @@ const styles = {
   noVideo: { flex: 1, width: "100%", alignItems: "center", justifyContent: "center", gap: space.xs, backgroundColor: "#19251f" },
   initials: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: colors.accentSoft },
   initialsText: { color: colors.accent, fontSize: 18, fontWeight: "600" },
-  note: { color: "#D7DFD9", fontSize: 12, textAlign: "center" },
+  note: { color: mediaColors.muted, fontSize: 12, textAlign: "center" },
   caption: {
     position: "absolute",
     left: 0,
@@ -107,8 +107,8 @@ const styles = {
     backgroundColor: "rgba(0,0,0,0.6)",
   },
   captionText: { flex: 1, minWidth: 0 },
-  name: { color: colors.onAccent, fontSize: 12 },
-  state: { color: "#D7DFD9", fontSize: 11 },
+  name: { color: mediaColors.label, fontSize: 12 },
+  state: { color: mediaColors.muted, fontSize: 11 },
   weak: { color: "#FFB4A6", fontSize: 11 },
   pin: { paddingHorizontal: space.sm, paddingVertical: space.xs, borderRadius: metrics.radius, backgroundColor: "rgba(0,0,0,0.45)" },
 } as const;

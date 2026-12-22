@@ -1,8 +1,7 @@
 // T045: the room's caption transcripts this person may read (the host,
 // the people who agreed and joined, and company admins), with corrections and deletion. Nothing is cached: the server re-checks access on every read.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { TextInput } from "react-native";
-import { Box, Text } from "./GluestackUI";
+import { Box, Text, TextInput } from "./GluestackUI";
 import { Action } from "./ConnectUI";
 import { client } from "./client";
 import { acquireRealtime, type RealtimeLease } from "./realtime";
@@ -302,6 +301,6 @@ const style = {
   text: { color: colors.text, fontSize: typeScale.body },
   meta: { color: colors.secondary, fontSize: typeScale.meta },
   error: { color: colors.error, fontSize: typeScale.support },
-  input: { color: colors.text, fontSize: typeScale.body, minHeight: 88, padding: space.sm, borderWidth: 1, borderColor: colors.border, borderRadius: metrics.radius, textAlignVertical: "top" },
+  input: { color: colors.text, fontSize: typeScale.body, minHeight: 88, padding: space.sm, borderWidth: 1, borderColor: colors.controlBorder, borderRadius: metrics.radius, textAlignVertical: "top" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
 } as const;

@@ -5,7 +5,7 @@ import { RoomContext, useLocalParticipant, useRoomContext } from "@livekit/react
 import { Box, Pressable, Text } from "../../GluestackUI";
 import { CallIconButton } from "../../ConnectPresentation";
 import { PersonAvatar } from "../../ConnectUI";
-import { colors, metrics, space } from "../../mobileTheme";
+import { mediaColors, metrics, space } from "../../mobileTheme";
 import { NativeShareBanner, NativeShareSession, ShareSession, type ShareProps } from "../devices/NativeShareControl";
 import { CallOutletContent } from "./callOutlet";
 import { NativeStageVideo } from "./NativeStageTile";
@@ -215,13 +215,13 @@ const styles = {
     gap: space.xs,
     padding: space.sm,
     borderRadius: metrics.panelRadius,
-    backgroundColor: colors.text,
+    backgroundColor: mediaColors.stage,
   },
-  video: { width: "100%", aspectRatio: 4 / 3, borderRadius: metrics.radius, overflow: "hidden", backgroundColor: "#111914" },
+  video: { width: "100%", aspectRatio: 4 / 3, borderRadius: metrics.radius, overflow: "hidden", backgroundColor: mediaColors.stage },
   avatar: { alignItems: "center", paddingVertical: space.sm },
-  text: { color: colors.onAccent, fontSize: 13 },
-  status: { color: "#D7DFD9", fontSize: 12 },
+  text: { color: mediaColors.label, fontSize: 13 },
+  status: { color: mediaColors.muted, fontSize: 12 },
   live: { color: "#FFB4A6", fontWeight: "600" },
   controls: { flexDirection: "row", justifyContent: "space-between" },
-  minimize: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start", paddingHorizontal: space.sm },
+  minimize: { minHeight: metrics.touch, minWidth: metrics.touch, justifyContent: "center", alignSelf: "flex-start", paddingHorizontal: space.sm },
 } as const;

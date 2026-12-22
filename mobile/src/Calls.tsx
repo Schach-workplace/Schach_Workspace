@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { resolveStyle, usePalette } from "./design/theme";
 import { FlatList, NativeModules, Platform, Pressable as NativePressable } from "react-native";
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import * as Crypto from "expo-crypto";
@@ -99,7 +100,7 @@ import {
   Surface,
   mobileUI,
 } from "./MobileUI";
-import { colors, metrics, space } from "./mobileTheme";
+import { colors, mediaColors, metrics, space } from "./mobileTheme";
 import micIcon from "../assets/tabs/mic.png";
 import micOffIcon from "../assets/tabs/mic-off.png";
 import videoIcon from "../assets/tabs/video.png";
@@ -351,6 +352,7 @@ function CallControls({ listening = false, video, callId, kind, publish, scope, 
   leave: () => void;
   end: () => void;
 }) {
+  const palette = usePalette();
   const w = useWorkspace();
   const {
     localParticipant,
@@ -439,9 +441,9 @@ function CallControls({ listening = false, video, callId, kind, publish, scope, 
                 testID="call-hold-to-talk"
                 onPressIn={() => void ptt.press()}
                 onPressOut={() => void ptt.release()}
-                style={[callStyles.holdToTalk, ptt.talking && callStyles.holdToTalkActive]}
+                style={resolveStyle([callStyles.holdToTalk, ptt.talking && callStyles.holdToTalkActive], palette)}
               >
-                <Text style={callStyles.holdToTalkText}>{ptt.talking ? "Talking…" : "Hold to talk"}</Text>
+                <Text style={[callStyles.holdToTalkText, ptt.talking && { color: colors.onAccent }]}>{ptt.talking ? "Talking…" : "Hold to talk"}</Text>
               </NativePressable>
             ) : (
               <CallIconButton
@@ -1813,7 +1815,7 @@ const callStyles = {
   },
   active: {
     flex: 1,
-    backgroundColor: colors.text,
+    backgroundColor: mediaColors.stage,
   },
   activeHeader: {
     paddingHorizontal: space.lg,
@@ -1821,14 +1823,14 @@ const callStyles = {
     gap: space.xs,
     alignItems: "center",
   },
-  callTitle: { ...mobileUI.sectionTitle, color: colors.onAccent, textAlign: "center" },
-  callMeta: { ...mobileUI.secondary, color: "#D7DFD9", textAlign: "center" },
+  callTitle: { ...mobileUI.sectionTitle, color: mediaColors.label, textAlign: "center" },
+  callMeta: { ...mobileUI.secondary, color: mediaColors.muted, textAlign: "center" },
   callError: { ...mobileUI.secondary, color: "#FFDAD3", textAlign: "center" },
   audioStage: { flex: 1, alignItems: "center", justifyContent: "center" },
-  videoStage: { flex: 1, backgroundColor: "#111914", alignItems: "center", justifyContent: "center" },
+  videoStage: { flex: 1, backgroundColor: mediaColors.stage, alignItems: "center", justifyContent: "center" },
   previewTray: { position: "absolute", bottom: space.md, right: space.md, left: space.md },
   previews: { flexGrow: 1, justifyContent: "flex-end", gap: space.sm },
-  secondaryVideo: { width: 100, aspectRatio: 3 / 4, backgroundColor: colors.text, borderRadius: metrics.radius },
+  secondaryVideo: { width: 100, aspectRatio: 3 / 4, backgroundColor: mediaColors.stage, borderRadius: metrics.radius },
   callTools: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.sm },
   activeFooter: {
     padding: space.lg,

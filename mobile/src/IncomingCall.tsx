@@ -12,7 +12,7 @@ import { CALL_GONE_CODES } from "../../shared/communication/callLifecycle";
 import { LOBBY_ANSWER_CODES, lobbyErrorText } from "../../shared/communication/meetingLobby";
 import { CallIconButton } from "./ConnectPresentation";
 import { PersonAvatar } from "./ConnectUI";
-import { colors, space, typeScale } from "./mobileTheme";
+import { mediaColors, space, typeScale } from "./mobileTheme";
 import { useWorkspace } from "./Workspace";
 import { nativelyRinging } from "./callsNative/inApp";
 import { useIosCallKitPresentsCalls } from "./callsNative/iosCallKitState";
@@ -200,11 +200,11 @@ function IncomingCallHost() {
 }
 
 const style = {
-  screen: { flex: 1, backgroundColor: colors.text, paddingHorizontal: space.xl, paddingBottom: space.xl },
+  screen: { flex: 1, backgroundColor: mediaColors.stage, paddingHorizontal: space.xl, paddingBottom: space.xl },
   caller: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.lg },
   controls: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-evenly", gap: space.lg, paddingVertical: space.lg },
   choice: { alignItems: "center", gap: space.sm },
-  name: { color: colors.onAccent, textAlign: "center", fontSize: typeScale.heading, fontWeight: "700" },
-  meta: { color: "#D7DFD9", fontSize: typeScale.body, textAlign: "center" },
+  name: { color: mediaColors.label, textAlign: "center", fontSize: typeScale.heading, fontWeight: "700" },
+  meta: { color: mediaColors.muted, fontSize: typeScale.body, textAlign: "center" },
   error: { color: "#FFDAD3", textAlign: "center" },
 } as const;

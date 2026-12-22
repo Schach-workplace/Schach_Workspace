@@ -11,7 +11,7 @@ import {
 import { degradedLabel, qualityIndicator } from "../../../../shared/communication/callVideo";
 import { NativeStageVideo, NativeTileCaption } from "../stage/NativeStageTile";
 import { useNativeStage, type NativeStageState } from "../stage/useNativeStage";
-import { colors, metrics, space } from "../../mobileTheme";
+import { mediaColors, metrics, space } from "../../mobileTheme";
 
 /**
  * What a meeting adds to the stage (T041 seam for host controls, hands and
@@ -210,30 +210,30 @@ function StageButton({
 }
 
 const styles = {
-  root: { flex: 1, backgroundColor: "#111914" },
+  root: { flex: 1, backgroundColor: mediaColors.stage },
   bar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: space.xs, padding: space.xs },
-  count: { color: "#D7DFD9", fontSize: 13, flexGrow: 1 },
-  degraded: { color: colors.onAccent, backgroundColor: "#7A2E0E", textAlign: "center", paddingVertical: space.xs, fontSize: 13 },
-  meta: { color: "#D7DFD9", textAlign: "center" },
+  count: { color: mediaColors.muted, fontSize: 13, flexGrow: 1 },
+  degraded: { color: mediaColors.label, backgroundColor: "#7A2E0E", textAlign: "center", paddingVertical: space.xs, fontSize: 13 },
+  meta: { color: mediaColors.muted, textAlign: "center" },
   stage: { flex: 1, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   talking: { borderWidth: 3, borderColor: "#F08A5D" },
   strip: { flexGrow: 0, paddingVertical: space.xs },
   previews: { flexGrow: 1, justifyContent: "flex-end", gap: space.sm, paddingHorizontal: space.sm },
-  preview: { width: 112, height: 112, backgroundColor: colors.text, borderRadius: metrics.radius, overflow: "hidden" },
+  preview: { width: 112, height: 112, backgroundColor: mediaColors.stage, borderRadius: metrics.radius, overflow: "hidden" },
   gallery: { flex: 1, width: "100%", flexDirection: "row", flexWrap: "wrap" },
   galleryTile: { padding: 2 },
-  galleryFrame: { flex: 1, borderRadius: metrics.radius, overflow: "hidden", backgroundColor: colors.text },
+  galleryFrame: { flex: 1, borderRadius: metrics.radius, overflow: "hidden", backgroundColor: mediaColors.stage },
   pages: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.md, padding: space.xs },
   button: {
-    minHeight: 36,
-    minWidth: 44,
+    minHeight: metrics.touch,
+    minWidth: metrics.touch,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: space.sm,
     borderRadius: metrics.radius,
     backgroundColor: "rgba(255,255,255,0.14)",
   },
-  buttonOn: { backgroundColor: colors.accent },
+  buttonOn: { backgroundColor: "#A73C12" },
   buttonOff: { opacity: 0.4 },
-  buttonText: { color: colors.onAccent, fontSize: 13 },
+  buttonText: { color: mediaColors.label, fontSize: 13 },
 } as const;
