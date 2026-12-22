@@ -7,6 +7,34 @@
   gap: 0.625rem;
 }
 
+.meeting-guests {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.meeting-access-section > ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meeting-access-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.625rem;
+}
+
+.meeting-guests-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .meeting-prejoin {
   gap: 1rem;
 }
@@ -129,10 +157,15 @@
 }
 
 .meeting-guest-copy {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.meeting-guest-copy input {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
 .meeting-lobby {
@@ -203,10 +236,16 @@
   }
 
   .meeting-guest-copy {
-    grid-template-columns: minmax(0, 1fr);
+    justify-content: flex-end;
   }
 
-  .meeting-guest-copy button {
-    justify-self: end;
+  .meeting-guest-copy input {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 360px) {
+  .meeting-guest-link-form {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

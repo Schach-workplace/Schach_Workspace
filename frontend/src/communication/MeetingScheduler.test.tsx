@@ -44,6 +44,12 @@ vi.mock('../data/api', () => {
         };
       if (path.endsWith('/start')) return { callId: 'call-1', occurrenceId: 'occ-1' };
       if (path.endsWith('/token')) return { token: 'grant', url: 'wss://rtc.test', call: { id: 'call-1', kind: 'video' } };
+      if (path.endsWith('/guest-links') && options.method === 'POST') return {
+        link: { id: 'link-1', occurrenceId: 'occ-2', label: '', state: 'active', maxUses: 1, useCount: 0, expiresAt: '2027-03-17T14:30:00Z', createdAt: '2027-03-17T14:00:00Z' },
+        token: 'cmg_' + 'ab'.repeat(32),
+        url: 'https://app.example/#/meet?invite=cmg_' + 'ab'.repeat(32),
+      };
+      if (path.includes('/guest-links')) return { links: [] };
       if (/\/meetings\/meet-1(\?|$)/.test(path) && !options.method) return meetingDetail();
       if (path === '/companies/company-1/conversations/room-1')
         return { members: [{ userId: 'owner', active: true }, { userId: 'alice', displayName: 'Alice', active: true }, { userId: 'peer', displayName: 'Peer', active: true }, { userId: 'gone', displayName: 'Gone', active: false }] };
@@ -361,6 +367,26 @@ it('moves one occurrence in its own zone and invites people through /invite', as
     method: 'POST',
     body: { expectedVersion: 4, inviteeIds: ['peer'] },
   });
+});
+
+it('creates a guest link for the selected recurring occurrence and preserves it while switching invitation methods', async () => {
+  agenda(Date.parse('2027-03-01T00:00:00Z'));
+  fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Peer' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Guest link' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Create guest link' }));
+  const link = await screen.findByRole('textbox', { name: 'Guest link' }) as HTMLInputElement;
+  expect(link.value).toContain('https://app.example/#/meet?invite=');
+  expect(api.calls.find((c) => c.path.endsWith('/guest-links') && c.method === 'POST')).toEqual({
+    path: '/companies/company-1/meetings/meet-1/guest-links',
+    method: 'POST',
+    body: { occurrenceId: 'occ-2', maxUses: 1 },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Members' }));
+  expect(screen.getByRole('button', { name: 'Peer' }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Guest link' }));
+  expect(screen.getByRole('textbox', { name: 'Guest link' })).toBe(link);
+  expect(api.calls.filter((c) => c.path.endsWith('/guest-links') && c.method === 'POST')).toHaveLength(1);
 });
 
 it('manages one occurrence kept by a series a split ended, but not the series', async () => {

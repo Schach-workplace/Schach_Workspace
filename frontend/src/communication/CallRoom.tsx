@@ -1221,7 +1221,7 @@ export default function CallRoom({
         </footer>
       )}
     </Modal>
-    {company && meetingInvite && inviteOpen && <MeetingRoomInvite company={company} meeting={meetingInvite} onClose={closeInvite} />}
+    {company && meeting && meetingInvite && inviteOpen && <MeetingRoomInvite company={company} meeting={meetingInvite} occurrenceId={meeting.occurrenceId} onClose={closeInvite} />}
     {exitAction && (
       <Modal open layer={120} title={meetingPresentation
         ? exitAction === 'end' ? 'End meeting for everyone?' : 'Leave meeting?'

@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { BarChart3, MessageSquare } from 'lucide-react';
 import {
   MEETING_REACTIONS,
   ReactionThrottle,
@@ -336,7 +337,7 @@ function MeetingLiveContent({
       )}
       {section !== 'chat' && <section aria-label="Polls" className="meeting-polls">
         <h4>Polls</h4>
-        {view.polls.length === 0 && <p>No polls.</p>}
+        {view.polls.length === 0 && <p className="meeting-history-empty"><BarChart3 size={16} aria-hidden="true" /> No polls.</p>}
         {view.polls.map((p) => (
           <fieldset key={p.id} disabled={!canAct || p.state !== 'open' || !!busy}>
             <legend>
@@ -363,7 +364,7 @@ function MeetingLiveContent({
             )}
           </fieldset>
         ))}
-        {view.canHost && routes.polls && (
+        {canAct && view.canHost && routes.polls && (
           <div className="meeting-poll-form">
             <label>
               Question
@@ -382,12 +383,12 @@ function MeetingLiveContent({
       {section !== 'activity' && <section aria-label="Meeting chat" className="meeting-chat">
         <h4 className={section === 'chat' ? 'sr-only' : undefined}>Meeting chat</h4>
         {chat.length === 0 ? (
-          <p>No messages yet.</p>
+          <p className="meeting-history-empty"><MessageSquare size={16} aria-hidden="true" /> No messages yet.</p>
         ) : (
           <ol aria-live="polite">
             {chat.map((l) => (
               <li key={l.id} className={l.mine ? 'mine' : undefined}>
-                <strong>{l.mine ? 'You' : l.guest ? `${l.authorName} (guest)` : l.authorName || 'Member'}</strong>: <span>{l.body}</span>
+                <strong>{l.mine ? 'You' : l.guest ? `${l.authorName} (guest)` : l.authorName || 'Member'}</strong>{' '}<span>{l.body}</span>
                 {view.canHost && view.live && routes.removeLine(l.id) && confirmRemove !== l.id && (
                   <Button
                     variant="secondary"

@@ -11,7 +11,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { SelectOption, WorkspaceSelect } from '@/components/ui/workspace-select';
-import { Modal } from '../components/UI';
+import { FileText, NotebookPen } from 'lucide-react';
+import { ConnectModal } from './ConnectModal';
+import './MeetingDialogs.css';
 import { ApiError } from '../data/api';
 import { businessKey } from '../data/businessAttempts';
 import { communicationRequest } from './api';
@@ -242,14 +244,18 @@ export default function MeetingRecap({
   const others = recap?.eligibleUserIds.filter((person) => person !== recap.createdBy) ?? [];
   const found = others.filter((person) => name(person).toLocaleLowerCase().includes(find.trim().toLocaleLowerCase()));
   return (
-    <Modal open wide title="Meeting recap" description="Drafted on this server from the transcript segments you choose." onClose={onClose}>
-      <div className="connect-dialog-body connect-recap" aria-busy={busy}>
+    <ConnectModal wide title="Meeting recap" description="Review summaries and action items drafted from selected transcript segments." onClose={onClose}>
+      <div className="meeting-recap-content connect-recap" aria-busy={busy}>
         {!loaded && <p role="status">Loading…</p>}
         {error && <p role="alert">{error}</p>}
 
         {loaded && !recap && !selecting && sources && (
           <>
-            {recaps.length === 0 && <p>No recap of this call yet.</p>}
+            {recaps.length === 0 && <div className="meeting-recap-empty">
+              <span className="meeting-recap-icon"><NotebookPen aria-hidden="true" /></span>
+              <h3>No recap of this call yet.</h3>
+              {sources.canCreate && sources.complete && selectable.length > 0 && <p>Select transcript segments to draft a recap.</p>}
+            </div>}
             <ul className="connect-recap-list">
               {recaps.map((r) => (
                 <li key={r.id}>
@@ -263,9 +269,9 @@ export default function MeetingRecap({
                 </li>
               ))}
             </ul>
-            {unavailable && <p role="status">{unavailable}</p>}
+            {unavailable && <p role="status" className="meeting-recap-notice"><FileText aria-hidden="true" />{unavailable}</p>}
             {!unavailable && !sources.transcripts.some((t) => t.complete) && (
-              <p role="status">A recap needs a finished transcript. This call has none that you can read.</p>
+              <p role="status" className="meeting-recap-notice"><FileText aria-hidden="true" />A recap needs a finished transcript. This call has none that you can read.</p>
             )}
             {!unavailable && sources.canCreate && sources.complete && selectable.length > 0 && (
               <Button type="button" className="button button-primary" onClick={() => setSelecting(true)}>
@@ -579,6 +585,6 @@ export default function MeetingRecap({
           </section>
         )}
       </div>
-    </Modal>
+    </ConnectModal>
   );
 }

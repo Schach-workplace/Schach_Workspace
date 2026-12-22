@@ -4,7 +4,7 @@
 // (the minimal admission T038 builds on). A new link's URL is shown once,
 // here, and never stored by the client.
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Copy, Link2 } from 'lucide-react';
+import { Copy, Link2, Share2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -48,11 +48,13 @@ export function MeetingGuestsPanel({
   meetingId,
   occurrenceId,
   canManage,
+  linksOnly = false,
 }: {
   company: string;
   meetingId: string;
   occurrenceId: string;
   canManage: boolean;
+  linksOnly?: boolean;
 }) {
   const [guests, setGuests] = useState<MeetingGuest[]>([]);
   const [links, setLinks] = useState<GuestLink[]>([]);
@@ -64,11 +66,12 @@ export function MeetingGuestsPanel({
   const [notice, setNotice] = useState('');
   const [copyStatus, setCopyStatus] = useState('');
   const linkField = useRef<HTMLInputElement>(null);
+  const issuedBox = useRef<HTMLDivElement>(null);
   const fieldId = useId();
 
   const load = useCallback(async () => {
     try {
-      setGuests(
+      if (!linksOnly) setGuests(
         parseMeetingGuests(await request(guestLinkPaths.guests(company, meetingId, occurrenceId))),
       );
       if (canManage)
@@ -78,12 +81,16 @@ export function MeetingGuestsPanel({
     } catch (e) {
       setNotice(errorText(e, 'Guests could not be loaded. Retry.'));
     }
-  }, [company, meetingId, occurrenceId, canManage]);
+  }, [company, meetingId, occurrenceId, canManage, linksOnly]);
   useEffect(() => {
     void load();
     const timer = window.setInterval(() => void load(), LOBBY_REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [load]);
+
+  useEffect(() => {
+    if (issued) issuedBox.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [issued]);
 
   async function act(key: string, run: () => Promise<unknown>) {
     setBusy(key);
@@ -130,6 +137,16 @@ export function MeetingGuestsPanel({
       setCopyStatus('Link selected. Copy it with your keyboard.');
     }
   }
+  async function shareLink() {
+    if (!issued) return;
+    try {
+      await navigator.share({ title: 'Join a Workspace meeting', url: issued.url });
+      setCopyStatus('Link shared.');
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      await copyLink();
+    }
+  }
   return (
     <div className="meeting-guests">
       {notice && (
@@ -137,8 +154,8 @@ export function MeetingGuestsPanel({
           <AlertDescription>{notice}</AlertDescription>
         </Alert>
       )}
-      <section className="meeting-access-section" aria-labelledby="meeting-guests-lobby">
-        <h3 id="meeting-guests-lobby">Guest lobby</h3>
+      {!linksOnly && <section className="meeting-access-section" aria-labelledby={fieldId + '-lobby'}>
+        <h3 id={fieldId + '-lobby'}>Guest lobby</h3>
         {guests.length === 0 ? (
           <p className="meeting-access-empty">No guests have requested to join yet.</p>
         ) : (
@@ -200,10 +217,10 @@ export function MeetingGuestsPanel({
             other work.
           </p>
         )}
-      </section>
+      </section>}
       {canManage && (
-        <section className="meeting-access-section" aria-labelledby="meeting-guests-links">
-          <h3 id="meeting-guests-links">Guest links</h3>
+        <section className="meeting-access-section" aria-labelledby={fieldId + '-links'}>
+          <h3 id={fieldId + '-links'}>Guest links</h3>
           <FieldGroup
             as="form"
             noValidate
@@ -259,7 +276,7 @@ export function MeetingGuestsPanel({
             </Button>
           </FieldGroup>
           {issued && (
-            <div className="meeting-guests-issued">
+            <div ref={issuedBox} className="meeting-guests-issued">
               <p role="status">{copyStatus || 'Copy this link now. It’s shown only once.'}</p>
               <p>Expires {new Date(issued.link.expiresAt).toLocaleString()} · {issued.link.maxUses} {issued.link.maxUses === 1 ? 'guest can' : 'guests can'} use this link.</p>
               <div className="meeting-guest-copy">
@@ -274,6 +291,12 @@ export function MeetingGuestsPanel({
                   <Copy data-icon="inline-start" aria-hidden="true" />
                   Copy link
                 </Button>
+                {typeof navigator.share === 'function' && (
+                  <Button type="button" variant="default" onClick={() => void shareLink()}>
+                    <Share2 data-icon="inline-start" aria-hidden="true" />
+                    Share link
+                  </Button>
+                )}
               </div>
             </div>
           )}
@@ -297,12 +320,13 @@ export function MeetingGuestsPanel({
                       variant="outline"
                       disabled={!!busy}
                       onClick={() =>
-                        void act('revoke' + l.id, () =>
-                          request(guestLinkPaths.revoke(company, meetingId, l.id), {
+                        void act('revoke' + l.id, async () => {
+                          await request(guestLinkPaths.revoke(company, meetingId, l.id), {
                             method: 'POST',
                             body: {},
-                          }),
-                        )
+                          });
+                          if (issued?.link.id === l.id) setIssued(null);
+                        })
                       }
                     >
                       Revoke

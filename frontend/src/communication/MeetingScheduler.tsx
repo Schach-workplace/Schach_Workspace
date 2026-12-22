@@ -17,10 +17,10 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet 
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { SelectOption, WorkspaceSelect } from '@/components/ui/workspace-select';
-import { CalendarPlus, ChevronDown, Clock3, DoorOpen, MessageSquare, SlidersHorizontal, Users, Video } from 'lucide-react';
+import { CalendarPlus, ChevronDown, Clock3, DoorOpen, Link2, MessageSquare, SlidersHorizontal, UserPlus, Users, Video } from 'lucide-react';
 import { ApiError, request } from '../data/api';
 import { Modal } from '../components/UI';
-import { ConnectModal } from './ConnectModal';
+import { ConnectModal, ConnectPeoplePicker, toggleConnectMember } from './ConnectModal';
 import { conversationDisplayName } from '../../../shared/communication/identity';
 import { MeetingGuestsPanel } from './MeetingGuestsPanel';
 import { MemberMeetingLivePanel } from './MemberMeetingLivePanel';
@@ -32,6 +32,7 @@ import { MeetingBreakouts } from './BreakoutManager';
 import { MeetingModerationPanel } from './MeetingModerationPanel';
 import { moderationPaths } from '../../../shared/communication/meetingModeration';
 import type { RecapPerson } from './MeetingRecap';
+import './MeetingDialogs.css';
 import {
   MEETING_REMINDER_CHOICES,
   MEETING_WEEKDAYS,
@@ -468,6 +469,7 @@ export function MeetingAgenda({
         <InviteDialog
           company={company}
           meetingId={editing.occurrence.meetingId}
+          occurrenceId={editing.occurrence.id}
           conversationId={editing.occurrence.conversationId}
           names={names}
           onClose={() => setEditing(null)}
@@ -479,9 +481,11 @@ export function MeetingAgenda({
           now={now} onClose={() => setEditing(null)} onSaved={done} />
       )}
       {liveFor && (
-        <Modal open title={`Meeting chat · ${liveFor.title ?? 'Meeting'}`} onClose={() => setLiveFor(null)}>
-          <MemberMeetingLivePanel company={company} meetingId={liveFor.meetingId} occurrenceId={liveFor.id} userId={userId} />
-        </Modal>
+        <ConnectModal title={`Meeting chat · ${liveFor.title ?? 'Meeting'}`} description="Review meeting messages and polls." onClose={() => setLiveFor(null)}>
+          <div className="meeting-history">
+            <MemberMeetingLivePanel company={company} meetingId={liveFor.meetingId} occurrenceId={liveFor.id} userId={userId} />
+          </div>
+        </ConnectModal>
       )}
       {joining && (
         <MeetingJoinDialog company={company} userId={userId} meetingId={joining.meetingId}
@@ -969,6 +973,7 @@ export function MoveOccurrenceDialog({
 export function InviteDialog({
   company,
   meetingId,
+  occurrenceId,
   conversationId,
   names,
   onClose,
@@ -977,6 +982,7 @@ export function InviteDialog({
 }: {
   company: string;
   meetingId: string;
+  occurrenceId: string;
   conversationId: string;
   names: (id: string) => string;
   onClose: () => void;
@@ -987,6 +993,9 @@ export function InviteDialog({
   const [chosen, setChosen] = useState<string[]>([]);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
+  const [destination, setDestination] = useState<'members' | 'guests'>('members');
+  const [guestLinksOpened, setGuestLinksOpened] = useState(false);
+  const formId = useId();
   const memberResult = useRoomMembers(company, conversationId, '');
   const load = useCallback(async () => {
     setProblem(null);
@@ -1002,9 +1011,10 @@ export function InviteDialog({
   }, [load]);
   const invited = new Set(meeting?.invitees.map((i) => i.userId) ?? []);
   const candidates = (memberResult?.members ?? []).filter((m) => !invited.has(m.userId));
-  const plannedInvitees = (meeting?.invitees.filter((person) => person.role === 'attendee').length ?? 0) + chosen.length;
+  const alreadyInvited = meeting?.invitees.filter((person) => person.role === 'attendee').length ?? 0;
+  const plannedInvitees = alreadyInvited + chosen.length;
   async function submit() {
-    if (!meeting || chosen.length === 0 || plannedInvitees > 100) return;
+    if (!meeting?.canManage || busy || chosen.length === 0 || plannedInvitees > 100) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -1017,38 +1027,49 @@ export function InviteDialog({
     }
   }
   return (
-    <Modal open layer={layer} onClose={onClose} title="Invite people" description="Only members of the meeting's conversation can be invited.">
-      <form
-        className="meeting-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        {memberResult?.failed && <p role="alert" className="meeting-meta">Conversation members could not be loaded.</p>}
-        {meeting && memberResult && !memberResult.failed && candidates.length === 0 && (
-          <p className="meeting-empty">Everyone in this conversation is invited.</p>
-        )}
-        <fieldset>
-          <legend>Invite</legend>
-          {candidates.map((m) => (
-            <label key={m.userId} className="check-field">
-              <input
-                type="checkbox"
-                checked={chosen.includes(m.userId)}
-                onChange={(e) => setChosen(e.target.checked ? [...chosen, m.userId] : chosen.filter((x) => x !== m.userId))}
-              />
-              {m.displayName || names(m.userId) || 'Member'}
-            </label>
-          ))}
-        </fieldset>
-        <CapacityNote invitees={plannedInvitees} capacity={meeting?.capacity} />
+    <ConnectModal layer={layer} onClose={onClose} title="Invite people" description={meeting?.title || 'Add participants to this meeting.'}
+      footer={
+        <>
+          {destination === 'members' && <span className="connect-modal-selection" role="status">{chosen.length} selected</span>}
+          <div className="connect-modal-actions">
+            <Button variant="outline" onClick={onClose}>{destination === 'guests' ? 'Done' : 'Cancel'}</Button>
+            {destination === 'members' && <Button type="submit" variant="default" form={formId} disabled={!meeting?.canManage || busy || chosen.length === 0 || plannedInvitees > 100}>
+              <UserPlus aria-hidden="true" data-icon="inline-start" />{busy ? 'Inviting…' : 'Invite'}
+            </Button>}
+          </div>
+        </>
+      }>
+      <div className="meeting-invite-dialog">
         <ProblemNotice problem={problem} onRefresh={() => void load()} />
-        <Button type="submit" className="button button-primary" disabled={busy || chosen.length === 0 || plannedInvitees > 100}>
-          Invite
-        </Button>
-      </form>
-    </Modal>
+        {!meeting && !problem && <p role="status" className="connect-modal-hint">Loading invitation tools…</p>}
+        {meeting && !meeting.canManage && <p role="status" className="connect-modal-empty">Only the meeting organizer can invite people.</p>}
+        {meeting?.canManage && <>
+          <div className="connect-modal-options meeting-invite-switch" role="group" aria-label="Invitation method">
+            <Button type="button" variant="ghost" aria-pressed={destination === 'members'} disabled={busy} onClick={() => setDestination('members')}>
+              <Users aria-hidden="true" /> Members
+            </Button>
+            <Button type="button" variant="ghost" aria-pressed={destination === 'guests'} disabled={busy} onClick={() => { setDestination('guests'); setGuestLinksOpened(true); }}>
+              <Link2 aria-hidden="true" /> Guest link
+            </Button>
+          </div>
+          <form id={formId} className="meeting-invite-form" hidden={destination !== 'members'} onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); void submit(); }}>
+            {!memberResult && <p role="status" className="connect-modal-hint">Loading conversation members…</p>}
+            {memberResult?.failed && <p role="alert" className="meeting-meta">Conversation members could not be loaded.</p>}
+            {memberResult && !memberResult.failed && (candidates.length > 0 ? (
+              <ConnectPeoplePicker heading="Conversation members" hint="Choose people from this meeting's conversation."
+                people={candidates.map((m) => ({ id: m.userId, name: m.displayName || names(m.userId) || 'Member' }))}
+                selected={chosen} onPick={(id) => setChosen((current) => current.includes(id) || alreadyInvited + current.length < 100 ? toggleConnectMember(current, id) : current)}
+                disabled={busy} />
+            ) : <p className="connect-modal-empty" role="status">Everyone in this conversation is invited.</p>)}
+            <div className="meeting-invite-capacity"><CapacityNote invitees={plannedInvitees} capacity={meeting.capacity} /></div>
+          </form>
+          {guestLinksOpened && <div hidden={destination !== 'guests'}>
+            <p className="connect-modal-hint meeting-guest-intro">Share a link with someone outside Workspace. They can request to join this meeting without an account.</p>
+            <MeetingGuestsPanel company={company} meetingId={meetingId} occurrenceId={occurrenceId} canManage linksOnly />
+          </div>}
+        </>}
+      </div>
+    </ConnectModal>
   );
 }
 

@@ -21,8 +21,8 @@ import {
   useTracks,
 } from '@livekit/components-react';
 import { Track } from 'livekit-client';
-import { Clock3, LogOut, MessageSquare, MicOff, UserRound, Video, X } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { ArrowRight, CalendarDays, Clock3, LogOut, MessageSquare, MicOff, ShieldCheck, UserRound, Video, VideoOff, X } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -70,8 +70,40 @@ function meetingTime(session: GuestSession) {
     timeStyle: 'short',
     timeZone: zone,
   });
-  const end = new Intl.DateTimeFormat(undefined, { timeStyle: 'short', timeZone: zone });
-  return `${format.format(new Date(session.meeting.startAt))} – ${end.format(new Date(session.meeting.endAt))}`;
+  return format.formatRange(new Date(session.meeting.startAt), new Date(session.meeting.endAt));
+}
+
+function GuestMeetingBrand() {
+  return (
+    <div className="guest-entry-brand">
+      <img src="/meeting-brand.webp" width={36} height={36} alt="" />
+      <span>Schach <strong>Workspace</strong></span>
+      <span className="guest-entry-brand-service">Meetings</span>
+    </div>
+  );
+}
+
+function GuestMeetingDetails({ session }: { session: GuestSession }) {
+  return (
+    <dl className="guest-entry-details" aria-label="Meeting details">
+      <div>
+        <CalendarDays aria-hidden="true" />
+        <div><dt>Meeting time (your local time)</dt><dd>{meetingTime(session)}</dd></div>
+      </div>
+      {session.meeting.organizerName && (
+        <div>
+          <UserRound aria-hidden="true" />
+          <div><dt>Organizer</dt><dd>{session.meeting.organizerName}</dd></div>
+        </div>
+      )}
+      {session.meeting.companyName && (
+        <div>
+          <ShieldCheck aria-hidden="true" />
+          <div><dt>Workspace</dt><dd>{session.meeting.companyName}</dd></div>
+        </div>
+      )}
+    </dl>
+  );
 }
 
 /** A tile that shows a display name only: never a provider identity. */
@@ -356,37 +388,30 @@ export default function GuestMeetingPage({
     }
   }
 
-  if (phase === 'unavailable') {
-    return (
-      <main className="guest-meeting guest-meeting-entry" aria-labelledby="guest-meeting-title">
-        <Alert>
-          <AlertTitle><h1 id="guest-meeting-title">Guest link unavailable</h1></AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      </main>
-    );
-  }
-
   const state = session?.guest.state;
   const inCall = phase === 'call' && !!connection;
   const canUseTools = (phase === 'lobby' || phase === 'call') && state === 'admitted';
   return (
     <main className={inCall ? 'guest-meeting guest-meeting-active' : 'guest-meeting guest-meeting-entry'} aria-labelledby="guest-meeting-title">
+      {!inCall && <GuestMeetingBrand />}
       <header className="guest-meeting-header">
         <div className="guest-meeting-heading">
-          <h1 id="guest-meeting-title">{session?.meeting.title ?? (phase === 'ended' ? 'Meeting ended' : 'Join a meeting')}</h1>
+          <h1 id="guest-meeting-title">{session?.meeting.title ?? (phase === 'ended' ? 'Meeting ended' : phase === 'unavailable' ? 'Guest link unavailable' : 'Join a meeting')}</h1>
           {inCall && <Badge variant="outline" className="guest-status-badge">Guest</Badge>}
         </div>
-        {session && (
+        {session && inCall && (
           <p className="guest-meeting-meta">
-            {inCall ? (session.meeting.companyName || session.meeting.organizerName) : [meetingTime(session), session.meeting.organizerName && `Organizer ${session.meeting.organizerName}`, session.meeting.companyName].filter(Boolean).join(' · ')}
+            {session.meeting.companyName || session.meeting.organizerName}
           </p>
         )}
-        {!inCall && phase !== 'ended' && <p className="guest-meeting-note">
-          You are joining as a guest. You can participate in this meeting and use its meeting chat.
+        {session && !inCall && <GuestMeetingDetails session={session} />}
+        {!inCall && phase !== 'ended' && phase !== 'unavailable' && <p className="guest-meeting-note">
+          <ShieldCheck size={18} aria-hidden="true" />
+          Guests can participate in this meeting and use its meeting chat without a Workspace account.
         </p>}
         {inCall && <p className="guest-connection-state" role="status" data-connected={connected}>{connected ? 'Connected' : 'Connecting…'}</p>}
       </header>
+      <div className={inCall ? 'guest-call-notices' : 'guest-entry-controls'}>
       {session?.meeting.recording && (
         <div role="status" className="connect-recording-banner connect-recording-live">
           <span className="connect-recording-dot" aria-hidden="true" />
@@ -397,7 +422,7 @@ export default function GuestMeetingPage({
       {error && (
         <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
       )}
-      {phase === 'loading' && <p role="status">Loading…</p>}
+      {phase === 'loading' && <Card className="guest-meeting-status"><p role="status">Loading meeting…</p></Card>}
       {phase === 'join' && (
         <FieldGroup
           as="form"
@@ -407,6 +432,11 @@ export default function GuestMeetingPage({
             void redeem();
           }}
         >
+          <div className="guest-entry-card-heading">
+            <span className="guest-lobby-icon" aria-hidden="true"><Video /></span>
+            <h2>Enter your name</h2>
+            <p>The organizer will see your request to join under this name.</p>
+          </div>
           <Field>
             <FieldLabel htmlFor="guest-name">Your name</FieldLabel>
             <Input
@@ -414,28 +444,38 @@ export default function GuestMeetingPage({
               value={name}
               maxLength={60}
               autoComplete="name"
+              placeholder="Enter your full name"
               onChange={(event) => setName(event.target.value)}
             />
           </Field>
           <Button type="submit" variant="default" className="guest-entry-button" disabled={busy}>
             {busy ? 'Joining…' : 'Continue to the lobby'}
+            {!busy && <ArrowRight size={18} aria-hidden="true" />}
           </Button>
         </FieldGroup>
       )}
       {phase === 'lobby' && session && (
         <Card as="section" className="guest-meeting-lobby" aria-label="Lobby">
-          <div className="guest-lobby-icon" aria-hidden="true">{state === 'waiting' ? <Clock3 /> : <Video />}</div>
-          <p role="status">
-            {state === 'waiting'
-              ? 'Waiting for the organizer to let you in…'
-              : !session.meeting.callActive || waitingForRoom
-                ? 'You are in. Waiting for the organizer to start the meeting…'
-                : joinFailed ? 'You can retry joining the call.' : 'Joining the meeting…'}
-          </p>
-          <p>You’ll join with your microphone and camera off.</p>
-          <p>
-            Shown to others as <strong>{guestDisplayLabel(session.guest.displayName)}</strong>
-          </p>
+          <div className="guest-entry-card-heading">
+            <span className="guest-lobby-icon" aria-hidden="true">{state === 'waiting' ? <Clock3 /> : <Video />}</span>
+            <h2 role="status">
+              {state === 'waiting'
+                ? 'Waiting for the organizer to let you in…'
+                : !session.meeting.callActive || waitingForRoom
+                  ? 'You are in. Waiting for the organizer to start the meeting…'
+                  : joinFailed ? 'You can retry joining the call.' : 'Joining the meeting…'}
+            </h2>
+            <p>{joinFailed ? 'Use Retry join when you are ready.' : 'Keep this page open. You’ll enter automatically once you’re admitted and the meeting is ready.'}</p>
+          </div>
+          <div className="guest-entry-person">
+            <Avatar className="guest-entry-avatar"><AvatarFallback>{initials(session.guest.displayName)}</AvatarFallback></Avatar>
+            <div><p>Shown to others as</p><strong>{guestDisplayLabel(session.guest.displayName)}</strong></div>
+          </div>
+          <div className="guest-entry-media">
+            {!media.current.audio && <MicOff size={17} aria-hidden="true" />}
+            {!media.current.video && <VideoOff size={17} aria-hidden="true" />}
+            <p>{media.current.audio || media.current.video ? 'Your media preferences will be restored where allowed.' : 'You’ll join with your microphone and camera off.'}</p>
+          </div>
           <div className="guest-meeting-actions">
             {readyToJoin && joinFailed && (
               <Button variant="default" className="guest-entry-button" disabled={busy} onClick={() => void join()}>
@@ -448,11 +488,14 @@ export default function GuestMeetingPage({
               disabled={busy}
               onClick={() => void leave()}
             >
+              <LogOut size={17} aria-hidden="true" />
               Leave
             </Button>
           </div>
         </Card>
       )}
+      {phase === 'ended' && <Card className="guest-meeting-status"><p className="guest-meeting-ended">You can close this page.</p></Card>}
+      </div>
       <div className="guest-room-layout" data-active={inCall} data-tools-open={toolsOpen && canUseTools}>
         {inCall && connection && (
           <section className="guest-meeting-call" aria-label="Meeting call">
@@ -519,7 +562,6 @@ export default function GuestMeetingPage({
           </aside>
         )}
       </div>
-      {phase === 'ended' && <p className="guest-meeting-ended">You can close this page.</p>}
     </main>
   );
 }

@@ -25,6 +25,7 @@ export function ConnectModal({
   onClose,
   showClose = true,
   wide,
+  layer,
   footer,
   children,
 }: {
@@ -33,6 +34,7 @@ export function ConnectModal({
   onClose: () => void;
   showClose?: boolean;
   wide?: boolean;
+  layer?: number;
   footer?: ReactNode;
   children: ReactNode;
 }) {
@@ -46,9 +48,10 @@ export function ConnectModal({
       }}
     >
       <DialogPortal>
-        <DialogOverlay className="dialog-overlay" />
+        <DialogOverlay className="dialog-overlay" style={layer === undefined ? undefined : { zIndex: layer }} />
         <DialogSurface
           className={`dialog-content connect-modal${wide ? ' connect-modal-wide' : ''}`}
+          style={layer === undefined ? undefined : { zIndex: layer + 1 }}
           onOpenAutoFocus={() => {
             const activeElement = document.activeElement;
             opener.current = activeElement instanceof HTMLElement ? activeElement : null;

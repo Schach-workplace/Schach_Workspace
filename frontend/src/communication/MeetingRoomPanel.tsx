@@ -10,7 +10,7 @@ import {
 import { useLocalParticipant, useRemoteParticipants } from '@livekit/components-react';
 import { Download, Hand, MessageSquare, NotebookPen, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Modal } from '../components/UI';
+import { ConnectModal } from './ConnectModal';
 import { request } from '../data/api';
 import { meetingPaths, parseMeeting, type Meeting } from '../../../shared/communication/meetings';
 import { MemberMeetingLivePanel } from './MemberMeetingLivePanel';
@@ -63,23 +63,26 @@ export function useMeetingInvitation(company?: string, meetingId?: string) {
 export function MeetingRoomInvite({
   company,
   meeting,
+  occurrenceId,
   onClose,
 }: {
   company: string;
   meeting: Meeting;
+  occurrenceId: string;
   onClose: () => void;
 }) {
   return (
     <Suspense
       fallback={
-        <Modal open layer={120} title="Invite people" onClose={onClose}>
+        <ConnectModal layer={120} title="Invite people" description={meeting.title} onClose={onClose}>
           <p role="status">Loading invitation tools…</p>
-        </Modal>
+        </ConnectModal>
       }
     >
       <InviteDialog
         company={company}
         meetingId={meeting.id}
+        occurrenceId={occurrenceId}
         conversationId={meeting.conversationId}
         names={() => ''}
         onSaved={onClose}

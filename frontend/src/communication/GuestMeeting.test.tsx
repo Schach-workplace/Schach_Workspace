@@ -108,9 +108,19 @@ it('removes the invite from the address bar and redeems it into the lobby', asyn
   render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
   expect(window.location.hash).toBe('#/meet');
   expect(window.location.href).not.toContain(INVITE);
+  expect(screen.getByRole('heading', { name: 'Join a meeting' })).toBeTruthy();
+  expect(screen.getByText('Meetings', { exact: true })).toBeTruthy();
+  expect(screen.queryByText('Supplier review')).toBeNull();
+  expect(calls).toHaveLength(0);
   fireEvent.change(screen.getByLabelText('Your name'), { target: { value: '  Sam ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Continue to the lobby' }));
   expect(await screen.findByText('Waiting for the organizer to let you in…')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Supplier review' })).toBeTruthy();
+  expect(screen.getByText('Meeting time (your local time)')).toBeTruthy();
+  expect(screen.getByText('Founder', { exact: true })).toBeTruthy();
+  expect(screen.getByText('Acme', { exact: true })).toBeTruthy();
+  expect(screen.getByText('Keep this page open. You’ll enter automatically once you’re admitted and the meeting is ready.')).toBeTruthy();
+  expect(screen.getByText('You’ll join with your microphone and camera off.')).toBeTruthy();
   expect(calls[0]).toEqual({ url: '/api/meeting-guest/redeem', method: 'POST', body: { token: INVITE, displayName: 'Sam' } });
   expect(screen.getByText('Sam (guest)')).toBeTruthy();
   // No grant before admission: no join button, and no token request.
@@ -129,6 +139,23 @@ it('removes the invite from the address bar and redeems it into the lobby', asyn
   // Every request went to a guest surface only.
   for (const c of calls) expect(c.url.startsWith('/api/meeting-guest/')).toBe(true);
   expect(calls.filter((c) => c.url.endsWith('/call/token'))).toHaveLength(1);
+});
+
+it('lets a waiting guest leave directly from the lobby', async () => {
+  answer = (url) => {
+    if (url.endsWith('/redeem') || url.endsWith('/session')) return json(sessionBody('waiting', true));
+    if (url.endsWith('/leave')) return json({ ok: true });
+    return json({}, 404);
+  };
+  render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to the lobby' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Leave' }));
+  expect(await screen.findByRole('heading', { name: 'Meeting ended' })).toBeTruthy();
+  expect(screen.getByText('You left the meeting.')).toBeTruthy();
+  expect(screen.queryByText('Supplier review')).toBeNull();
+  expect(calls.filter((call) => call.url.endsWith('/leave'))).toHaveLength(1);
+  expect(calls.some((call) => call.url.endsWith('/call/token'))).toBe(false);
 });
 
 it('offers sharing only while the live guest permissions allow it', async () => {
