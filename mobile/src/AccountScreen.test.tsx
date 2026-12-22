@@ -65,7 +65,7 @@ vi.mock("react-native", () => ({
   // T056 clientInfo reads Platform.OS through the API client.
   Platform: { OS: "web" },
   StyleSheet: { create: (value: unknown) => value },
-  View: ({ children }: any) => createElement("div", {}, children),
+  View: ({ children, accessibilityElementsHidden }: any) => createElement("div", { "aria-hidden": accessibilityElementsHidden }, children),
   Pressable: ({ accessibilityLabel, onPress, children }: any) =>
     createElement("button", { "aria-label": accessibilityLabel, onClick: onPress }, children),
   Text: ({ children }: any) => createElement("span", {}, children),
@@ -159,6 +159,12 @@ it("preserves privacy, quiet-hours, devices, authenticator and sign-out controls
   const c = document.createElement("div");
   const r = createRoot(c);
   await act(async () => r.render(createElement(AccountScreen)));
+  const visible = () => c.querySelector('[aria-hidden="false"]')?.textContent;
+  expect(visible()).toContain("Profile");
+  for (const [tab, heading] of [["Devices", "Privacy and devices"], ["Security", "Authenticator protection"], ["Notifications", "Quiet hours"]]) {
+    await act(async () => c.querySelector<HTMLButtonElement>(`[aria-label="${tab}"]`)!.click());
+    expect(visible()).toContain(heading);
+  }
   const text = c.textContent;
   for (const expected of [
     "Enable private notification hints",
