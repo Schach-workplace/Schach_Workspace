@@ -528,8 +528,8 @@ export default function WorkRequestsScreen() {
   return (
     <Box style={copyStyle.stack}>
       <ScreenHeading
-        title="Requests"
-        description="Ask another team for work or schedule requests sent to your team."
+        title="Team requests"
+        description="Request work from another team or schedule incoming work."
         action={
           !viewer && w.work ? (
             <Action
