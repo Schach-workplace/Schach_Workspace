@@ -6,6 +6,8 @@ import Layout from "./app/(tabs)/_layout";
 
 const workspace = vi.hoisted(() => ({
   company: "fixture",
+  foreground: true,
+  work: { company: { id: "fixture" }, notificationUnread: 8 },
   policyEpoch: 1,
   fontScale: 1,
   session: { user: { id: "member" }, companies: [{ id: "fixture" }] },
@@ -76,12 +78,12 @@ it("keeps Connect in the five-tab navigation with distinct icons and scalable la
     expect(buttons.map((button) => button.dataset.testid)).toEqual([
       "workspace-tab-home",
       "workspace-tab-work",
-      "workspace-tab-projects",
       "workspace-tab-connect",
+      "workspace-tab-inbox",
       "workspace-tab-more",
     ]);
     expect(buttons.map((button) => button.childNodes[1]?.textContent)).toEqual([
-      "Home", "Tasks", "Projects", "Connect", "More",
+      "Home", "Tasks", "Chat", "Inbox", "More",
     ]);
     const images = [...container.querySelectorAll("img")];
     expect(new Set(images.map((image) => image.src)).size).toBe(5);
@@ -93,7 +95,7 @@ it("keeps Connect in the five-tab navigation with distinct icons and scalable la
       expect(image.parentElement?.style.justifyContent).toBe("center");
     }
     expect(images[1]?.parentElement?.style.backgroundColor).not.toBe("");
-    expect(buttons[3]?.getAttribute("aria-label")).toBe("Connect");
+    expect(buttons[3]?.getAttribute("aria-label")).toContain("8");
     workspace.fontScale = 2;
     await act(async () => root.render(<Layout />));
     expect(container.querySelector("nav")?.dataset.height).toBe("94");

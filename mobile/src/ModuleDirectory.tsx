@@ -36,7 +36,7 @@ interface Entry {
 const groups = ["Workspace", "Organisation", "Tools", "Personal"] as const;
 const workEntries: Entry[] = [
   {
-    title: "Connect",
+    title: "Chat",
     description: "Direct messages, groups and company channels",
     path: "/(tabs)/chats",
     group: "Workspace",
@@ -48,7 +48,7 @@ const workEntries: Entry[] = [
     group: "Workspace",
   },
   {
-    title: "My work",
+    title: "My tasks",
     description: "Tasks you own or review",
     path: "/(tabs)/my-work",
     group: "Workspace",
@@ -66,7 +66,7 @@ const workEntries: Entry[] = [
     group: "Workspace",
   },
   {
-    title: "Requests",
+    title: "Team requests",
     description: "Request work from another team or review requests to yours",
     path: "/team-requests",
     group: "Workspace",
@@ -114,7 +114,7 @@ const workEntries: Entry[] = [
     group: "Tools",
   },
   {
-    title: "Settings",
+    title: "Company settings",
     description: "Company details, branding, financial year and workflow",
     path: "/company-settings",
     group: "Tools",
@@ -144,7 +144,7 @@ const workEntries: Entry[] = [
     group: "Tools",
   },
   {
-    title: "Request intake",
+    title: "Requests to review",
     description: "Review incoming work and expense requests",
     path: "/requests",
     group: "Tools",
@@ -164,6 +164,19 @@ const personalEntries: Entry[] = [
     group: "Personal",
   },
 ];
+const aliases: Partial<Record<Entry["path"], string>> = {
+  "/(tabs)/chats": "connect conversations messaging",
+  "/(tabs)/my-work": "my work assignments",
+  "/people": "department directory invite employee staff",
+  "/calendar": "meeting schedule",
+  "/requests": "request intake",
+  "/growth": "growth training",
+  "/account": "profile password notifications security preferences",
+  "/finance": "receipt claim reimbursement",
+  "/intelligence/[id]": "AI assistant history",
+};
+const primaryTabs = new Set(["/(tabs)/chats", "/(tabs)/work", "/(tabs)/inbox"]);
+
 export default function ModuleDirectory({
   workReady,
   role,
@@ -177,6 +190,7 @@ export default function ModuleDirectory({
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<Entry["group"] | "All">("All");
+  const [categories, setCategories] = useState(false);
   const [focused, setFocused] = useState(false);
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const activeCategory = workReady ? category : "All";
@@ -191,15 +205,19 @@ export default function ModuleDirectory({
     ...personalEntries,
   ];
   const entries = available.filter((e) => {
-    const text = `${e.title} ${e.description} ${e.group}`.toLocaleLowerCase();
+    if (!terms.length && activeCategory === "All" && primaryTabs.has(e.path)) return false;
+    const text = `${e.title} ${e.description} ${e.group} ${aliases[e.path] ?? ""}`.toLocaleLowerCase();
     return (activeCategory === "All" || activeCategory === e.group) &&
       terms.every((term) => text.includes(term));
   });
   return (
     <Box style={s.directory}>
-      <ScreenHeading title="Explore your workspace" />
+      <ScreenHeading title="More" action={workReady && (
+        <Action title={activeCategory === "All" ? "Categories" : activeCategory}
+          expanded={categories} variant="tertiary" onPress={() => setCategories(!categories)} />
+      )} />
       <Box style={s.searchBlock}>
-        <Text style={s.groupTitle}>Find a module</Text>
+        <Text style={s.groupTitle}>Search modules</Text>
         <Box style={s.searchRow}>
           <TextInput
             testID="more-module-search"
@@ -219,7 +237,7 @@ export default function ModuleDirectory({
           )}
         </Box>
       </Box>
-      {workReady && (
+      {workReady && categories && (
         <FilterBar
           tabs
           label="Module categories"
@@ -266,6 +284,7 @@ export default function ModuleDirectory({
                   .map((entry, index) => (
                     <Pressable
                       key={entry.path}
+                      testID={`module-${entry.path.split("/").pop()}`}
                       accessibilityRole="button"
                       accessibilityLabel={entry.title}
                       accessibilityHint={entry.description}
@@ -297,7 +316,7 @@ export default function ModuleDirectory({
   );
 }
 const s = StyleSheet.create({
-  directory: { gap: space.lg },
+  directory: { gap: space.md },
   searchBlock: { gap: space.sm },
   searchRow: {
     flexDirection: "row",

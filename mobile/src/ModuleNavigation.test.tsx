@@ -76,7 +76,7 @@ async function render() {
   return { c, update, press, search };
 }
 it("retains every existing destination and makes calendar/workload findable with company-qualified routes", async () => {
-  const { c, press } = await render();
+  const { c, press, search } = await render();
   for (const [title, path] of [
     ["Finance", "/finance"],
     ["People", "/people"],
@@ -84,19 +84,20 @@ it("retains every existing destination and makes calendar/workload findable with
     ["Goals", "/goals"],
     ["Development", "/growth"],
     ["Knowledge", "/knowledge"],
-    ["Connect", "/(tabs)/chats"],
-    ["My work", "/(tabs)/my-work"],
+    ["Chat", "/(tabs)/chats"],
+    ["My tasks", "/(tabs)/my-work"],
     ["All tasks", "/(tabs)/work"],
     ["Projects", "/(tabs)/project-list"],
     ["Inbox", "/(tabs)/inbox"],
     ["Calls", "/calls"],
-    ["Settings", "/company-settings"],
+    ["Company settings", "/company-settings"],
     ["Reports", "/reports"],
-    ["Requests", "/team-requests"],
-    ["Request intake", "/requests"],
+    ["Team requests", "/team-requests"],
+    ["Requests to review", "/requests"],
     ["Calendar", "/calendar"],
     ["Workload", "/workload"],
   ]) {
+    await search(title === "Chat" ? "Connect" : title === "People" ? "department" : title);
     expect(c.querySelector(`[aria-label="${title}"]`)).not.toBeNull();
     await press(title);
     expect(h.push).toHaveBeenLastCalledWith({
@@ -104,6 +105,7 @@ it("retains every existing destination and makes calendar/workload findable with
       params: { company: "company" },
     });
   }
+  await search("");
   await press("Local assistance history");
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/intelligence/[id]",
@@ -126,6 +128,7 @@ it("finds modules by purpose or group and recovers from an empty search", async 
 });
 it("combines category selection with search and can clear both filters", async () => {
   const { c, press, search } = await render();
+  await press("Categories");
   await press("Personal");
   expect(c.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Personal");
   expect(c.querySelector('[aria-label="Account"]')).not.toBeNull();

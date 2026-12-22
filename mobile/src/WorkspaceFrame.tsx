@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Platform, ScrollView, StyleSheet, useWindowDimensions, type ImageURISource, type ImageSourcePropType } from "react-native";
 import { Image, Pressable, Text, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Action } from "./ConnectUI";
+import { usePalette } from "./design/theme";
+import { Action, Sheet } from "./ConnectUI";
 import { StatusNotice } from "./MobileUI";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 import { inboxIndicator } from "../../shared/workspaceNavigation";
@@ -12,11 +13,14 @@ import aiChatIcon from "../assets/tabs/sparkles.png";
 export interface WorkspaceFrameProps {
   children: ReactNode;
   roleName?: string;
+  activeCall?: boolean;
   companies: { id: string; name: string }[];
   company: string;
   companyLogo?: ImageURISource;
   scopeKey: string;
   foreground: boolean;
+  appActive?: boolean;
+  onRetry?: () => Promise<void>;
   preserveMounted?: boolean;
   scroll?: boolean;
   showsHorizontalScrollIndicator?: boolean;
@@ -36,11 +40,14 @@ export interface WorkspaceFrameProps {
 export default function WorkspaceFrame({
   children,
   roleName,
+  activeCall,
   companies,
   company,
   companyLogo,
   scopeKey,
   foreground,
+  appActive = foreground,
+  onRetry,
   preserveMounted = false,
   scroll = true,
   showsHorizontalScrollIndicator = false,
@@ -56,7 +63,14 @@ export default function WorkspaceFrame({
   onSwitchCompany,
   onDismissError,
 }: WorkspaceFrameProps) {
+  const palette = usePalette();
+  const [selector, setSelector] = useState<{ scope: string; pending?: string } | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  if (selector && (!appActive || !showCompanyHeader || scopeKey !== selector.scope)) setSelector(null);
+  const pending = companies.find(c => c.id === selector?.pending);
+  const switchable = appActive && companies.length > 1;
   const { width, fontScale } = useWindowDimensions();
+  const gutter = width < 360 ? space.lg : metrics.gutter;
   const showChatLabel = width >= (onOpenTaskSearch ? 460 : 390) && fontScale <= 1.25;
   const inbox = inboxIndicator(unreadNotifications);
   const [failedLogo, setFailedLogo] = useState("");
@@ -105,49 +119,60 @@ export default function WorkspaceFrame({
           ? ["top", "left", "right", "bottom"]
           : ["top", "left", "right"]
       }
-      style={s.root}
+      style={[s.root, { backgroundColor: palette.surface }]}
     >
       <Box style={showCompanyHeader ? s.header : s.hidden}>
         <Box style={s.identity}>
-          <Box
-            style={s.companyMark}
-            accessible={false}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
+          <Pressable
+            style={s.selector}
+            disabled={!switchable}
+            accessible={switchable}
+            accessibilityRole={switchable ? "button" : undefined}
+            accessibilityLabel={[companyName, roleName, switchable && "Switch company"].filter(Boolean).join(", ")}
+            accessibilityState={{ expanded: !!selector }}
+            testID="workspace-company-selector"
+            onPress={() => setSelector({ scope: scopeKey })}
           >
-            {logo?.uri && logo.uri !== failedLogo ? (
-              <Image
-                accessibilityIgnoresInvertColors
-                source={logo}
-                style={s.companyLogo}
-                resizeMode="contain"
-                onError={() => setFailedLogo(logo.uri!)}
-              />
-            ) : (
-              <Text style={s.companyMarkText} maxFontSizeMultiplier={1.4}>
-                {companyName.trim().slice(0, 1).toLocaleUpperCase() || "W"}
-              </Text>
-            )}
-          </Box>
-          <Box style={s.identityText}>
-            <Text
-              style={s.brand}
-              accessibilityRole="header"
-              accessibilityLabel={companyName}
-              numberOfLines={1}
+            <Box
+              style={s.companyMark}
+              accessible={false}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
             >
-              {companyName}
-            </Text>
-            {!!roleName && (
+              {logo?.uri && logo.uri !== failedLogo ? (
+                <Image
+                  accessibilityIgnoresInvertColors
+                  source={logo}
+                  style={s.companyLogo}
+                  resizeMode="contain"
+                  onError={() => setFailedLogo(logo.uri!)}
+                />
+              ) : (
+                <Text style={s.companyMarkText} maxFontSizeMultiplier={1.4}>
+                  {companyName.trim().slice(0, 1).toLocaleUpperCase() || "W"}
+                </Text>
+              )}
+            </Box>
+            <Box style={s.identityText}>
               <Text
-                style={s.role}
-                accessibilityLabel={roleName}
-                numberOfLines={1}
+                style={s.brand}
+                accessibilityRole="header"
+                accessibilityLabel={companyName}
+                numberOfLines={2}
               >
-                {roleName}
+                {companyName}
               </Text>
-            )}
-          </Box>
+              {!!roleName && (
+                <Text
+                  style={s.role}
+                  accessibilityLabel={roleName}
+                >
+                  {roleName}
+                </Text>
+              )}
+            </Box>
+            {switchable && <Text accessible={false} style={s.activeText}>⌄</Text>}
+          </Pressable>
           {foreground && (onOpenAiChat || onOpenInbox || onOpenTaskSearch) && (
             <Box style={s.headerActions}>
               {onOpenTaskSearch && (
@@ -176,36 +201,26 @@ export default function WorkspaceFrame({
             </Box>
           )}
         </Box>
-        {companies.length > 1 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={s.companies}
-          >
-            {companies.map((c) => (
-              <Pressable
-                key={c.id}
-                accessibilityRole="button"
-                accessibilityLabel={c.name}
-                accessibilityHint="Switch company workspace"
-                accessibilityState={{ selected: company === c.id }}
-                onPress={() => onSwitchCompany(c.id)}
-                style={({ pressed }) => [
-                  s.company,
-                  company === c.id && s.activeCompany,
-                  pressed && s.pressed,
-                ]}
-              >
-                <Text
-                  style={[s.companyText, company === c.id && s.activeText]}
-                  numberOfLines={2}
-                >
-                  {company === c.id ? "✓ " : ""}
-                  {c.name}
+        {switchable && selector?.scope === scopeKey && (
+          <Sheet title="Switch company" onClose={() => setSelector(null)}
+            onBack={() => setSelector(pending ? { scope: scopeKey } : null)}>
+            {pending ? (
+              <>
+                <Text style={s.brand}>{pending.name}</Text>
+                <Text style={s.companyText}>
+                  {activeCall ? "Switching ends your current call and clears unsaved forms." : "Switching clears unsaved forms in the current company."}
                 </Text>
-              </Pressable>
+                <Action title="Switch company" variant="primary" onPress={() => {
+                  setSelector(null);
+                  onSwitchCompany(pending.id);
+                }} />
+                <Action title="Cancel" onPress={() => setSelector({ scope: scopeKey })} />
+              </>
+            ) : companies.map(c => (
+              <Action key={c.id} title={c.name} selected={company === c.id}
+                onPress={() => setSelector(company === c.id ? null : { scope: scopeKey, pending: c.id })} />
             ))}
-          </ScrollView>
+          </Sheet>
         )}
       </Box>
       {!!error && (
@@ -218,7 +233,7 @@ export default function WorkspaceFrame({
           </StatusNotice>
         </Box>
       )}
-      {foreground || preserveMounted ? (
+      {(foreground || preserveMounted) && (
         <Box
           key={scopeKey}
           style={[s.content, { opacity: foreground ? 1 : 0 }]}
@@ -235,18 +250,27 @@ export default function WorkspaceFrame({
               showsVerticalScrollIndicator={showsVerticalScrollIndicator}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
-              contentContainerStyle={s.body}
+              contentContainerStyle={[s.body, { paddingHorizontal: gutter }]}
             >
               {children}
             </ScrollView>
           ) : (
-            <Box style={fill ? s.fillBody : s.flexBody}>{children}</Box>
+            <Box style={fill ? s.fillBody : [s.flexBody, { paddingHorizontal: gutter }]}>{children}</Box>
           )}
         </Box>
-      ) : (
+      )}
+      {!foreground && (
         <Box style={s.notice}>
-          <StatusNotice>
-            Return to the app to check current company access.
+          <StatusNotice action={appActive && onRetry && (
+            <Action title="Retry company access" busy={retrying} onPress={async () => {
+              if (retrying) return;
+              setRetrying(true);
+              try { await onRetry(); } finally { setRetrying(false); }
+            }} />
+          )}>
+            {appActive
+              ? error ? "Company access could not be verified." : "Checking current company access…"
+              : "Return to the app to check current company access."}
           </StatusNotice>
         </Box>
       )}
@@ -325,6 +349,7 @@ const s = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   identity: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  selector: { flex: 1, minHeight: metrics.touch, flexDirection: "row", alignItems: "center", gap: space.sm },
   identityText: { flex: 1, minWidth: 0 },
   companyMark: {
     height: 38,
@@ -394,23 +419,6 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   inboxBadgeText: { color: colors.onAccent, fontSize: 10, lineHeight: 13, fontWeight: "700" },
-  companies: { gap: space.sm, paddingTop: space.xs, alignItems: "center" },
-  company: {
-    minHeight: metrics.touch,
-    minWidth: metrics.touch,
-    maxWidth: 240,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: metrics.radius,
-    backgroundColor: colors.canvas,
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: colors.controlBorder,
-  },
-  activeCompany: {
-    backgroundColor: colors.accentSoft,
-    borderColor: colors.accent,
-  },
   companyText: {
     fontSize: typeScale.support,
     color: colors.secondary,

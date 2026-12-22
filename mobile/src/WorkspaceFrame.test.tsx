@@ -115,6 +115,9 @@ async function render(overrides: Record<string, unknown> = {}) {
 
 it("announces company selection and dispatches the original company id", async () => {
   const { c, props } = await render({ error: "Fictional connection error" });
+  const toggle = c.querySelector<HTMLButtonElement>('[data-testid="workspace-company-selector"]')!;
+  expect(c.querySelector('[aria-label="Fictional South"]')).toBeNull();
+  await act(async () => toggle.click());
   expect(
     c
       .querySelector('[aria-label="Fictional North"]')
@@ -123,6 +126,9 @@ it("announces company selection and dispatches the original company id", async (
   await act(async () =>
     (c.querySelector('[aria-label="Fictional South"]') as HTMLElement).click(),
   );
+  expect(props.onSwitchCompany).not.toHaveBeenCalled();
+  expect(c.textContent).toContain("unsaved forms");
+  await act(async () => c.querySelector<HTMLButtonElement>('[aria-label="Switch company"]')!.click());
   expect(props.onSwitchCompany).toHaveBeenCalledWith("b");
   expect(c.querySelector('[role="alert"]')?.textContent).toContain(
     "Fictional connection error",
@@ -284,4 +290,28 @@ it("announces busy and expanded actions and prevents changes to disabled filters
   option.click();
   expect(press).not.toHaveBeenCalled();
   expect(filter).not.toHaveBeenCalled();
+});
+
+it("cancels a pending company switch when the active call is backgrounded", async () => {
+  const { c, props, update } = await render({ activeCall: true });
+  await act(async () => c.querySelector<HTMLButtonElement>('[data-testid="workspace-company-selector"]')!.click());
+  await act(async () => c.querySelector<HTMLButtonElement>('[aria-label="Fictional South"]')!.click());
+  expect(c.textContent).toContain("ends your current call");
+  await update({ foreground: false });
+  await update({ foreground: true });
+  expect(c.querySelector('[aria-label="Switch company"]')).toBeNull();
+  expect(props.onSwitchCompany).not.toHaveBeenCalled();
+});
+
+it("offers recovery after an initial read fails without revealing private company content", async () => {
+  const onRetry = vi.fn(async () => {});
+  const { c, update } = await render({ foreground: false, appActive: true, error: "Offline", onRetry });
+  expect(c.textContent).not.toContain("Private child");
+  await act(async () => c.querySelector<HTMLButtonElement>('[aria-label="Retry company access"]')!.click());
+  expect(onRetry).toHaveBeenCalledOnce();
+  await act(async () => c.querySelector<HTMLButtonElement>('[data-testid="workspace-company-selector"]')!.click());
+  expect(c.querySelector('[aria-label="Fictional South"]')).not.toBeNull();
+  await update({ appActive: false });
+  expect(c.querySelector('[aria-label="Fictional South"]')).toBeNull();
+  expect(c.querySelector('[aria-label="Retry company access"]')).toBeNull();
 });

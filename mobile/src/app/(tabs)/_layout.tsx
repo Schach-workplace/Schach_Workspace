@@ -5,10 +5,12 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { useWorkspace } from "../../Workspace";
 import { colors, leading, metrics, typeScale } from "../../mobileTheme";
 import { NoCompanyScreen } from "../../Invitations";
-import { mobileQuickNavigation } from "../../../../shared/workspaceNavigation";
+import { usePalette } from "../../design/theme";
+import { unreadNotificationCount } from "../../tabBadges";
+import { inboxIndicator } from "../../../../shared/workspaceNavigation";
 import homeIcon from "../../../assets/tabs/layout-dashboard.png";
 import workIcon from "../../../assets/tabs/clipboard-list.png";
-import projectsIcon from "../../../assets/tabs/folder-kanban.png";
+import inboxIcon from "../../../assets/tabs/bell.png";
 import connectIcon from "../../../assets/tabs/message-circle.png";
 import moreIcon from "../../../assets/tabs/menu.png";
 
@@ -39,13 +41,13 @@ function tabIcon(source: ImageSourcePropType) {
     );
   };
 }
-const quickTabs = {
-  home: { name: "home", icon: tabIcon(homeIcon), testID: "workspace-tab-home" },
-  tasks: { name: "work", icon: tabIcon(workIcon), testID: "workspace-tab-work" },
-  projects: { name: "project-list", icon: tabIcon(projectsIcon), testID: "workspace-tab-projects" },
-  connect: { name: "chats", icon: tabIcon(connectIcon), testID: "workspace-tab-connect" },
-  more: { name: "more", icon: tabIcon(moreIcon), testID: "workspace-tab-more" },
-};
+const quickTabs = [
+  { name: "home", label: "Home", icon: tabIcon(homeIcon), testID: "workspace-tab-home" },
+  { name: "work", label: "Tasks", icon: tabIcon(workIcon), testID: "workspace-tab-work" },
+  { name: "chats", label: "Chat", icon: tabIcon(connectIcon), testID: "workspace-tab-connect" },
+  { name: "inbox", label: "Inbox", icon: tabIcon(inboxIcon), testID: "workspace-tab-inbox" },
+  { name: "more", label: "More", icon: tabIcon(moreIcon), testID: "workspace-tab-more" },
+] as const;
 // Keep these routes openable from More and deep links. On SDK 58, href: null
 // redirects away from an active hidden tab.
 const directoryTabOptions = {
@@ -64,6 +66,10 @@ function tabLabel({ children, color }: { children: string; color: ColorValue }) 
 
 export default function Layout() {
   const w = useWorkspace();
+  const palette = usePalette();
+  const inbox = inboxIndicator(unreadNotificationCount(
+    w.foreground && w.work?.company.id === w.company ? w.work : null,
+  ));
   const { fontScale } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
   if (w.restoring)
@@ -74,17 +80,17 @@ export default function Layout() {
           alignItems: "center",
           justifyContent: "center",
           gap: 12,
-          backgroundColor: colors.canvas,
+          backgroundColor: palette.canvas,
         }}
       >
         <Spinner
           size="large"
-          color={colors.accent}
+          color={palette.accent}
           accessible={false}
         />
         <Text
           accessibilityRole="progressbar"
-          style={{ color: colors.text, fontSize: typeScale.body }}
+          style={{ color: palette.text, fontSize: typeScale.body }}
         >
           Checking your session…
         </Text>
@@ -103,33 +109,35 @@ export default function Layout() {
         headerShown: false,
         tabBarHideOnKeyboard: true,
         tabBarLabelPosition: "below-icon",
-        tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors.secondary,
+        tabBarActiveTintColor: palette.accent,
+        tabBarInactiveTintColor: palette.secondary,
         tabBarStyle: {
-          backgroundColor: colors.surface,
-          borderTopColor: colors.border,
+          backgroundColor: palette.surface,
+          borderTopColor: palette.border,
           height,
         },
         tabBarLabel: tabLabel,
         tabBarItemStyle: s.item,
       }}
     >
-      {mobileQuickNavigation.map(({ id, label }) => {
-        const tab = quickTabs[id];
+      {quickTabs.map((tab) => {
+        const isInbox = tab.name === "inbox";
         return (
           <Tabs.Screen
-            key={id}
+            key={tab.name}
             name={tab.name}
             options={{
-              title: label,
+              title: tab.label,
               tabBarIcon: tab.icon,
               tabBarButtonTestID: tab.testID,
-              tabBarAccessibilityLabel: label,
+              tabBarAccessibilityLabel: isInbox ? inbox.label : tab.label,
+              tabBarBadge: isInbox ? inbox.badge : undefined,
+              tabBarBadgeStyle: { backgroundColor: palette.attention, color: palette.onAccent },
             }}
           />
         );
       })}
-      <Tabs.Screen name="inbox" options={directoryTabOptions} />
+      <Tabs.Screen name="project-list" options={directoryTabOptions} />
       <Tabs.Screen name="my-work" options={directoryTabOptions} />
     </Tabs>
   );

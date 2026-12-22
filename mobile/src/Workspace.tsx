@@ -823,7 +823,7 @@ function useController() {
                 enterCompanyEvent(target.companyId);
               }
               if ("inbox" in target) {
-                router.push("/(tabs)/inbox");
+                router.push({ pathname: "/(tabs)/inbox", params: { view: "notifications" } });
                 return;
               }
               if ("route" in target) {
@@ -1019,8 +1019,16 @@ function useController() {
     client.clearGeneration();
     setSelected(id);
   }
+  async function retryCompanyAccess() {
+    if (!currentScope.current.foreground || !session) return;
+    if (!sessionAuthorized.current) await restore();
+    // refresh checks that the captured actor and company are still current.
+    await refresh();
+  }
   function switchCompany(id: string) {
-    if (session?.passwordChangeRequired || !session?.companies.some((c) => c.id === id)) {
+    if (id === company || company !== currentScope.current.company ||
+        session?.user.id !== currentScope.current.sessionId || !currentScope.current.foreground) return;
+    if (!sessionAuthorized.current || session?.passwordChangeRequired || !session?.companies.some((c) => c.id === id)) {
       setError("Company unavailable.");
       return;
     }
@@ -1056,6 +1064,8 @@ function useController() {
     selected,
     work,
     inbox,
+    // Only session navigation can use appActive. Company data stays behind foreground.
+    appActive: foreground && !!session && !session.passwordChangeRequired,
     foreground: foreground && authorized,
     restoring,
     error,
@@ -1065,6 +1075,7 @@ function useController() {
     signOut,
     select,
     switchCompany,
+    retryCompanyAccess,
     reloadSession,
     registerDevice,
     call,
@@ -1116,6 +1127,9 @@ export function Page({
     <>
     <WorkspaceFrame
       roleName={headerWork ? workspaceRoleLabels[headerWork.me.role] : undefined}
+      appActive={w.appActive}
+      onRetry={() => w.retryCompanyAccess().catch(e => w.setError(e.message))}
+      activeCall={!!w.call}
       companies={w.session?.companies ?? []}
       company={w.company}
       companyLogo={showCompanyHeader && w.foreground && logoId && client.token ? {
@@ -1141,7 +1155,7 @@ export function Page({
             })
           : undefined
       }
-      onOpenInbox={headerWork ? () => router.push("/(tabs)/inbox") : undefined}
+      onOpenInbox={safeBottom && headerWork ? () => router.push({ pathname: "/(tabs)/inbox", params: { view: "notifications" } }) : undefined}
       onOpenTaskSearch={headerWork ? () => setTaskSearchScope(scope) : undefined}
       error={w.error}
       onSwitchCompany={w.switchCompany}

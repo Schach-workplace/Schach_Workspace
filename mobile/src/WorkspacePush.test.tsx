@@ -440,7 +440,7 @@ it("opens Inbox for unknown notification payloads", async () => {
       notification: { request: { identifier: "n1", content: { data: {} } } },
     }),
   );
-  expect(env.push).toEqual(["/(tabs)/inbox"]);
+  expect(env.push).toEqual([{ pathname: "/(tabs)/inbox", params: { view: "notifications" } }]);
   await act(async () => root.unmount());
 });
 it("error banner is dismissible, clears on company switch and after a recovered poll", async () => {
@@ -450,8 +450,8 @@ it("error banner is dismissible, clears on company switch and after a recovered 
   const alert = () => container.querySelector('[role="alert"]');
   const selected = () =>
     container
-      .querySelector('[aria-selected="true"]')
-      ?.getAttribute("aria-label");
+      .querySelector('[aria-label$="Switch company"]')
+      ?.getAttribute("aria-label")?.split(", ")[0];
   expect(selected()).toBe("Alpha");
   await act(async () => w.setError("Upload failed"));
   expect(alert()?.textContent).toBe("Upload failed");
