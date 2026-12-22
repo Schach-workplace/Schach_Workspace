@@ -142,7 +142,7 @@ export default function PlanningScreen() {
           >
             <ScreenHeading
               title="Planning"
-              description="Inspect capacity, then review a selected schedule."
+              description="Check capacity and conflicts before changing dates."
             />
             <Surface>
               <SectionHeading

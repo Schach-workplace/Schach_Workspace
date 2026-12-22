@@ -184,7 +184,7 @@ export default function WorkloadScreen() {
       >
         <ScreenHeading
           title="Workload"
-          description="Compare recorded capacity with currently visible work."
+          description="Compare available hours with assigned work."
         />
         <Surface>
           <SectionHeading
@@ -212,11 +212,13 @@ export default function WorkloadScreen() {
           <Box style={ui.row}>
             <Action
               title={"Owner: " + (owner?.name ?? "Everyone")}
+              selected={!!owner}
               expanded={choosing === "owner"}
               onPress={() => setChoosing(choosing === "owner" ? "" : "owner")}
             />
             <Action
               title={"Department: " + (department?.name ?? "All departments")}
+              selected={!!department}
               expanded={choosing === "department"}
               onPress={() =>
                 setChoosing(choosing === "department" ? "" : "department")
