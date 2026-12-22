@@ -361,10 +361,10 @@ export default function NativeComposer({
         <TextInput
           placeholderTextColor={colors.secondary}
           accessibilityLabel="Message"
-          placeholder={disabled ? "Read-only conversation" : "Write a message…"}
+          placeholder={disabled ? "Read-only conversation" : "Message…"}
           multiline
           maxLength={20000}
-          style={[ui.input, connectStyle.composerInput]}
+          style={[ui.input, connectStyle.composerInput, focused && { borderColor: colors.focus }]}
           editable={!disabled && !pending && !busy}
           selection={insertion === undefined ? undefined : { start: insertion, end: insertion }}
           value={draft}
@@ -390,7 +390,7 @@ export default function NativeComposer({
           onPress={() => void send()}
         />
       </Box>
-      {onSchedule && (
+      {onSchedule && !!draft.trim() && (
         <Action
           quiet
           title="Schedule"

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ScrollView, Text, TextInput, View, Pressable } from "react-native";
+import { ScrollView } from "react-native";
+import { Text, TextInput, Box as View, Pressable } from "./GluestackUI";
 import { RICH_FORMAT_ACTIONS, type RichFormat } from "../../shared/communication/richText";
 import { emojiLabel, searchEmoji } from "../../shared/communication/emoji";
 import { colors, metrics, space } from "./mobileTheme";

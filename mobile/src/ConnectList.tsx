@@ -27,7 +27,7 @@ import type { RealtimeSync } from "../../shared/communication/realtime";
 import { Page, useWorkspace, type Conversation } from "./Workspace";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
-import { colors, space } from "./mobileTheme";
+import { colors, metrics, space } from "./mobileTheme";
 import { useConnectNav } from "./navStore";
 import { CreateSpaceSheet, ManageSpaceSheet } from "./SpaceSheets";
 import {
@@ -74,9 +74,9 @@ const navStyle = {
     justifyContent: "space-between",
     gap: space.sm,
     paddingVertical: space.sm,
-    minHeight: 44,
+    minHeight: metrics.touch,
   } as ViewStyle,
-  sectionRow: { flexDirection: "row", alignItems: "center", gap: space.sm } as ViewStyle,
+  sectionRow: { minHeight: metrics.touch, minWidth: metrics.touch, flexDirection: "row", alignItems: "center", gap: space.sm } as ViewStyle,
   nested: { marginLeft: space.lg } as ViewStyle,
   nestedTwice: { marginLeft: space.lg * 2 } as ViewStyle,
 };
@@ -334,7 +334,7 @@ function List() {
         ListHeaderComponent={
           <Box style={connectStyle.directoryHeader}>
             <ScreenHeading
-              title="Connect"
+              title="Chat"
               action={canStartConversation && (
                 <Action primary title="New conversation" onPress={() => setCreating(true)} />
               )}
@@ -358,7 +358,9 @@ function List() {
                 style={[ui.input, connectStyle.search]}
                 testID="connect-conversation-filter"
                 accessibilityLabel="Filter conversations"
-                placeholder="Search by name"
+                placeholder="Name or channel"
+                returnKeyType="search"
+                autoCorrect={false}
                 value={q}
                 onChangeText={setQ}
               />
@@ -372,7 +374,7 @@ function List() {
             />
             <Box style={connectStyle.summary}>
               <Box style={connectStyle.field}>
-                <Text accessibilityRole="header" style={connectStyle.sectionTitle}>
+                <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={connectStyle.sectionTitle}>
                   {filter === "unread"
                     ? "Unread conversations"
                     : query

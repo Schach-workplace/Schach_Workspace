@@ -271,7 +271,6 @@ export default function Structured({
             />
           ))}
           <TextInput
-            placeholderTextColor="#6b7588"
             style={styles.input}
             placeholder="Record title"
             accessibilityLabel="Record title"
@@ -280,7 +279,6 @@ export default function Structured({
             onChangeText={setTitle}
           />
           <TextInput
-            placeholderTextColor="#6b7588"
             style={styles.input}
             placeholder="Selected record content"
             accessibilityLabel="Selected record content"
@@ -291,7 +289,6 @@ export default function Structured({
           />
           {kind === "poll" && (
             <TextInput
-              placeholderTextColor="#6b7588"
               style={styles.input}
               placeholder="One poll option per line"
               accessibilityLabel="Poll options"
@@ -345,7 +342,6 @@ export default function Structured({
             <Text style={copyStyle.text}>Checking current source access…</Text>
           )}
           <TextInput
-            placeholderTextColor="#6b7588"
             accessibilityLabel="Search eligible people"
             placeholder="Search eligible people"
             value={search}
@@ -474,7 +470,6 @@ export default function Structured({
       {editing && (
         <>
           <TextInput
-            placeholderTextColor="#6b7588"
             accessibilityLabel="New revision content"
             multiline
             style={styles.input}
@@ -482,7 +477,6 @@ export default function Structured({
             onChangeText={setRevisionBody}
           />
           <TextInput
-            placeholderTextColor="#6b7588"
             accessibilityLabel="Revision reason"
             placeholder="Reason for new revision"
             style={styles.input}

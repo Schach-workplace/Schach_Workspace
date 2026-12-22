@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Linking, Platform, Text, View, type StyleProp, type TextStyle } from "react-native";
+import { Linking, Platform, type StyleProp, type TextStyle } from "react-native";
+import { Text, Box as View } from "./GluestackUI";
 import {
   parseMessage,
   safeHref,

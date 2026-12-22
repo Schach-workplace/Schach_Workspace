@@ -3,7 +3,7 @@ import { Modal, Platform, ScrollView, useWindowDimensions, type ImageSourcePropT
 import { Image, Pressable, Box } from "./GluestackUI";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Action } from "./ConnectUI";
-import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
+import { colors, mediaColors, leading, metrics, space, typeScale } from "./mobileTheme";
 import type { Conversation } from "./Workspace";
 import type { CallKind } from "./Calls";
 import phoneIcon from "../assets/tabs/phone.png";
@@ -35,7 +35,8 @@ export function CallIconButton({ label, icon, disabled, testID, tone, onPress }:
   onPress: () => void;
 }) {
   const [focused, setFocused] = useState(false);
-  const tintColor = tone === "danger" || tone === "inCall" || tone === "answer"
+  const tintColor = tone === "inCall" ? mediaColors.label
+    : tone === "danger" || tone === "answer"
     ? colors.onAccent
     : disabled ? colors.disabled : colors.accent;
   return (
@@ -173,7 +174,7 @@ export const connectStyle = {
     paddingBottom: space.sm,
   } as ViewStyle,
   inCallButton: { borderRadius: metrics.touch / 2, backgroundColor: "#34433b", borderColor: "#58675e" } as ViewStyle,
-  inCallButtonFocused: { borderColor: colors.onAccent, borderWidth: 2 } as ViewStyle,
+  inCallButtonFocused: { borderColor: mediaColors.label, borderWidth: 2 } as ViewStyle,
   search: {
     backgroundColor: colors.surface,
     marginVertical: space.xs,
@@ -234,7 +235,7 @@ export const connectStyle = {
   callButtonFocused: { borderColor: colors.text, borderWidth: 2 } as ViewStyle,
   menuOverlay: { flex: 1 } as ViewStyle,
   menuBackdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as ViewStyle,
-  menu: { position: "absolute", right: space.lg, padding: space.xs, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: metrics.radius, elevation: 8, shadowColor: colors.text, shadowOpacity: 0.16, shadowRadius: 12 } as ViewStyle,
+  menu: { position: "absolute", right: space.lg, padding: space.xs, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: metrics.radius, elevation: 8, shadowColor: colors.ink, shadowOpacity: 0.16, shadowRadius: 12 } as ViewStyle,
   menuItem: { alignItems: "flex-start" } as ViewStyle,
   mediaMenu: { minWidth: metrics.touch, minHeight: metrics.touch, alignItems: "center", justifyContent: "center" } as ViewStyle,
   history: {
@@ -243,7 +244,7 @@ export const connectStyle = {
   } as ViewStyle,
   message: {
     alignSelf: "flex-start",
-    maxWidth: "90%",
+    maxWidth: "94%",
     paddingVertical: space.xs,
     gap: space.sm,
   } as ViewStyle,
@@ -270,12 +271,13 @@ export const connectStyle = {
   bubbleBody: { flexShrink: 1, minWidth: 0 } as TextStyle,
   composerGroup: {
     gap: space.sm,
+    paddingTop: space.sm,
     paddingHorizontal: space.sm,
     paddingBottom: space.sm,
     backgroundColor: colors.surface,
   } as ViewStyle,
   composerRow: { flexDirection: "row", alignItems: "flex-end", gap: space.xs } as ViewStyle,
-  composerInput: { flex: 1, minWidth: 0, marginVertical: 0, maxHeight: 120, textAlignVertical: "center" } as TextStyle,
+  composerInput: { flex: 1, minWidth: 0, marginVertical: 0, backgroundColor: colors.canvas, borderRadius: metrics.panelRadius, maxHeight: 120, textAlignVertical: "center" } as TextStyle,
   attachButton: { paddingHorizontal: space.sm } as ViewStyle,
   attachIcon: { width: 24, height: 24, tintColor: colors.accent } as const,
   attachIconDisabled: { tintColor: colors.disabled } as const,

@@ -327,7 +327,6 @@ export default function Publication({
     "\u201d and confirming opens it; the fields above are not applied.";
   const field = (label: string, value: string, set: (v: string) => void) => (
     <TextInput
-      placeholderTextColor="#6b7588"
       key={label}
       accessibilityLabel={label}
       placeholder={label}

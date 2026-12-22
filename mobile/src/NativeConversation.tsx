@@ -2036,6 +2036,7 @@ function ConversationContent() {
             <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Conversation</Text>
             <Action
               title="Reply"
+              variant="tertiary"
               quiet={false}
               disabled={disabled}
               onPress={() => {
