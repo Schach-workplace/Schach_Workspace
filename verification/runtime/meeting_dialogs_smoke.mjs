@@ -58,9 +58,25 @@ async function capture(page, locator, name) {
 }
 
 async function responsive(page, locator, name) {
-  for (const [label, viewport] of [['desktop', desktop], ['mobile', mobile], ['narrow', narrow]]) {
+  const viewports = [['desktop', desktop], ['mobile', mobile], ['narrow', narrow]];
+  if (name === 'guest-lobby') {
+    viewports.push(['small', { width: 360, height: 640 }], ['landscape', { width: 844, height: 390 }], ['small-landscape', { width: 667, height: 375 }]);
+  }
+  for (const [label, viewport] of viewports) {
     await page.setViewportSize(viewport);
     await capture(page, locator, `${name}-${label}`);
+    if (name === 'guest-lobby' && label !== 'desktop') {
+      const layout = await locator.evaluate((element) => {
+        const leave = element.querySelector('.guest-meeting-actions button');
+        const actions = element.querySelector('.guest-meeting-actions');
+        const status = element.querySelector('[role="status"]');
+        const button = leave.getBoundingClientRect();
+        return { top: status.getBoundingClientRect().top, bottom: button.bottom, height: button.height, width: button.width, availableWidth: actions.getBoundingClientRect().width, viewportHeight: innerHeight };
+      });
+      assert(layout.top < layout.viewportHeight * 0.6, `${label}: guest waiting status sits too low`);
+      assert(layout.bottom <= layout.viewportHeight + 1 && layout.height >= 44 && Math.abs(layout.width - layout.availableWidth) <= 2,
+        `${label}: Leave button must fit on screen at full width: ${JSON.stringify(layout)}`);
+    }
   }
   await page.setViewportSize(desktop);
 }
