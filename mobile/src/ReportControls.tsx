@@ -54,7 +54,6 @@ export function ReportField({
     <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>{label}</Text>
       <TextInput
-        placeholderTextColor="#6b7588"
         accessibilityLabel={label}
         keyboardType={keyboardType}
         value={value}

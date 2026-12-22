@@ -48,6 +48,7 @@ export default function ReportScreen({
       <ScreenHeading title="Reports" />
       <FilterBar
         label="Report basis"
+        tabs
         value={activeBasis}
         options={[
           { value: "current", label: "Current state" },
