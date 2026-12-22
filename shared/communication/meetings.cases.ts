@@ -17,6 +17,7 @@ import {
   meetingFormProblem,
   meetingScheduleProblem,
   meetingPersonLabels,
+  meetingRoomLabels,
   meetingNeedsRefresh,
   meetingPaths,
   meetingRequest,
@@ -40,6 +41,42 @@ import {
 
 /** Shared T036 cases, run by the web and the mobile test suites. */
 export function registerMeetingCases(it: any, expect: any) {
+  it("validates literal numeric drafts and serializes only integer request values", () => {
+    const form = { ...emptyMeetingForm("UTC", "2032-03-18"), conversationId: "room", title: "Sync",
+      kind: "recurring" as const, durationMinutes: "5", interval: "2", count: "3" };
+    for (const field of ["durationMinutes", "interval", "count"]) {
+      for (const input of ["", "1.5", "-30", "1e1", " 5"]) {
+        expect(meetingFormProblem({ ...form, [field]: input })).not.toBe("");
+      }
+    }
+    expect(meetingFormProblem(form)).toBe("");
+    expect(meetingFormProblem({ ...form, durationMinutes: "1440" })).toBe("");
+    expect(meetingFormProblem({ ...form, durationMinutes: "1441" })).toContain("duration");
+    expect(meetingFormProblem({ ...form, durationMinutes: "4" })).toContain("duration");
+    expect(meetingRecurrencePreview(form)).toContain("3 meetings");
+    expect(meetingRequest(form)).toMatchObject({ durationMinutes: 5, recurrence: { interval: 2, count: 3 } });
+    expect(meetingEditRequest({ version: 1 }, form, { ...form, durationMinutes: 5, count: 3, interval: 2 })).toEqual({ expectedVersion: 1 });
+  });
+
+  it("matches the server's UTF-8 limits on trimmed titles and untrimmed descriptions", () => {
+    const form = { ...emptyMeetingForm("UTC", "2032-03-18"), conversationId: "room",
+      title: " " + "क".repeat(66) + "ab ", description: "क".repeat(666) + "ab" };
+    expect(meetingFormProblem(form)).toBe("");
+    expect(meetingFormProblem({ ...form, title: "क".repeat(67) })).toContain("title");
+    expect(meetingFormProblem({ ...form, description: "क".repeat(667) })).toContain("description");
+    expect(meetingFormProblem({ ...form, title: "📅".repeat(50) })).toBe("");
+    expect(meetingFormProblem({ ...form, title: "📅".repeat(51) })).toContain("title");
+  });
+
+  it("identifies direct chats with permitted peer information or distinct fallback labels", () => {
+    const dm = { kind: "dm", title: "" };
+    const labels = meetingRoomLabels([
+      { ...dm, id: "a", peerId: "one" }, { ...dm, id: "b", peerId: "two", peerName: "Alex" },
+      { ...dm, id: "c" }, { ...dm, id: "d" },
+    ], [{ id: "one", name: "Alex", employeeId: "E1" }]);
+    expect([...labels.values()]).toEqual(["Alex · E1", "Alex · two", "Direct message · c", "Direct message · d"]);
+  });
+
   it("treats a recorded meeting end as terminal and preserves completed series history", () => {
     const base = { state: "scheduled" as const, startAt: "2027-03-08T10:00:00Z", endAt: "2027-03-08T10:30:00Z" };
     const now = Date.parse("2027-03-08T10:10:00Z");

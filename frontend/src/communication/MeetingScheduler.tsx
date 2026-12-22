@@ -21,7 +21,6 @@ import { CalendarPlus, ChevronDown, Clock3, DoorOpen, Link2, MessageSquare, Phon
 import { ApiError, request } from '../data/api';
 import { Modal } from '../components/UI';
 import { ConnectModal, ConnectPeoplePicker, toggleConnectMember } from './ConnectModal';
-import { conversationDisplayName } from '../../../shared/communication/identity';
 import { MeetingGuestsPanel } from './MeetingGuestsPanel';
 import { MemberMeetingLivePanel } from './MemberMeetingLivePanel';
 import { MeetingLobbyPanel } from './MeetingLobbyPanel';
@@ -43,12 +42,14 @@ import {
   emptyMeetingForm,
   forgetMeetingDraft,
   meetingDraftKey,
+  meetingDurationProblem,
   meetingEditForm,
   meetingEditRequest,
   meetingErrorText,
   meetingFormProblem,
   meetingScheduleProblem,
   meetingPersonLabels,
+  meetingRoomLabels,
   meetingNeedsRefresh,
   meetingPaths,
   meetingRecurrencePreview,
@@ -74,6 +75,7 @@ import {
   type MeetingForm,
   type MeetingOccurrence,
   type MeetingResponse,
+  type MeetingRoom,
 } from '../../../shared/communication/meetings';
 
 const MeetingRecap = lazy(() => import('./MeetingRecap'));
@@ -556,12 +558,6 @@ function MeetingHistoryDialog({ company, occurrence, userId, onClose, fallbackFo
   );
 }
 
-interface Room {
-  id: string;
-  title: string;
-  kind: string;
-  peerName?: string;
-}
 interface Member {
   userId: string;
   displayName?: string;
@@ -772,7 +768,7 @@ function MeetingTimeFields({
         </Field>
         <Field>
           <FieldLabel htmlFor={id + '-duration'}>Duration (minutes)</FieldLabel>
-          <Input id={id + '-duration'} type="number" min={5} max={1440} disabled={disabled} value={form.durationMinutes} onChange={(e) => set({ durationMinutes: Number(e.target.value) })} />
+          <Input id={id + '-duration'} inputMode="numeric" disabled={disabled} value={form.durationMinutes} onChange={(e) => set({ durationMinutes: e.target.value })} />
         </Field>
         {form.kind !== 'instant' && (
           <Field>
@@ -805,7 +801,7 @@ function MeetingTimeFields({
             </Field>
             <Field>
               <FieldLabel htmlFor={id + '-interval'}>Repeat interval</FieldLabel>
-              <Input id={id + '-interval'} type="number" min={1} max={30} disabled={disabled} value={form.interval} onChange={(e) => set({ interval: Number(e.target.value) })} />
+              <Input id={id + '-interval'} inputMode="numeric" disabled={disabled} value={form.interval} onChange={(e) => set({ interval: e.target.value })} />
             </Field>
             <Field>
               <FieldLabel htmlFor={id + '-end'}>Series ends</FieldLabel>
@@ -817,7 +813,7 @@ function MeetingTimeFields({
             <Field>
               {form.end === 'count' ? <>
                 <FieldLabel htmlFor={id + '-count'}>Number of meetings</FieldLabel>
-                <Input id={id + '-count'} type="number" min={1} max={200} disabled={disabled} value={form.count} onChange={(e) => set({ count: Number(e.target.value) })} />
+                <Input id={id + '-count'} inputMode="numeric" disabled={disabled} value={form.count} onChange={(e) => set({ count: e.target.value })} />
               </> : <>
                 <FieldLabel htmlFor={id + '-until'}>Until</FieldLabel>
                 <Input id={id + '-until'} type="date" min={form.date} disabled={disabled} value={form.until} onChange={(e) => set({ until: e.target.value })} />
@@ -928,9 +924,9 @@ export function EditMeetingDialog({
           <>
             <label>
               Title
-              <input value={form.title} maxLength={200} onChange={(e) => set({ title: e.target.value })} />
+              <input value={form.title} onChange={(e) => set({ title: e.target.value })} />
             </label>
-            <label>Description<Textarea maxLength={2000} rows={3} disabled={busy} value={form.description} onChange={(e) => set({ description: e.target.value })} /></label>
+            <label>Description<Textarea rows={3} disabled={busy} value={form.description} onChange={(e) => set({ description: e.target.value })} /></label>
             <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === 'recurring'} disabled={busy}
               repeatPreview={meeting && initial ? editRecurrencePreview(meeting, initial, form, now()) : undefined} />
           </>
@@ -958,13 +954,14 @@ export function MoveOccurrenceDialog({
 }) {
   const [date, setDate] = useState(occurrence.localStart.slice(0, 10));
   const [time, setTime] = useState(occurrence.localStart.slice(11, 16));
-  const [duration, setDuration] = useState(Math.round((Date.parse(occurrence.endAt) - Date.parse(occurrence.startAt)) / 60000));
+  const [duration, setDuration] = useState(String(Math.round((Date.parse(occurrence.endAt) - Date.parse(occurrence.startAt)) / 60000)));
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
   const preview = resolveWallTime(`${date}T${time}`, occurrence.timeZone);
   async function submit() {
-    if (!preview) {
-      setProblem({ text: 'Choose a valid date and time.', refresh: false });
+    const issue = !preview ? 'Choose a valid date and time.' : meetingDurationProblem(duration);
+    if (issue) {
+      setProblem({ text: issue, refresh: false });
       return;
     }
     setBusy(true);
@@ -972,7 +969,7 @@ export function MoveOccurrenceDialog({
     try {
       await request(meetingPaths.occurrence(company, occurrence.meetingId, occurrence.id), {
         method: 'PATCH',
-        body: occurrenceMoveRequest(occurrence, date, time, duration),
+        body: occurrenceMoveRequest(occurrence, date, time, Number(duration)),
       });
       onSaved();
     } catch (e) {
@@ -1000,7 +997,7 @@ export function MoveOccurrenceDialog({
         </label>
         <label>
           Duration (minutes)
-          <input type="number" min={5} max={1440} value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
+          <input inputMode="numeric" value={duration} onChange={(e) => setDuration(e.target.value)} />
         </label>
         {preview && preview.resolution !== 'exact' && (
           <p className="timezone-note" role="status">
@@ -1279,7 +1276,8 @@ export function ScheduleMeetingDialog({
   const [form, setForm] = useState<MeetingForm>(() => recallMeetingDraft(draftKey) ?? emptyMeetingForm(zone, date));
   const [restored, setRestored] = useState(() => !!recallMeetingDraft(draftKey));
   const initial = useRef(form);
-  const [roomList, setRoomList] = useState<{ rooms: Room[]; failed: boolean }>();
+  const [roomList, setRoomList] = useState<{ rooms: MeetingRoom[]; failed: boolean }>();
+  const [pendingRoom, setPendingRoom] = useState<string | null>(null);
   const [roomRetry, setRoomRetry] = useState(0);
   const [memberRetry, setMemberRetry] = useState(0);
   const [problem, setProblem] = useState('');
@@ -1289,9 +1287,12 @@ export function ScheduleMeetingDialog({
   const set = (patch: Partial<MeetingForm>) => setForm((f) => ({ ...f, ...patch }));
   const memberResult = useRoomMembers(company, form.conversationId, userId, memberRetry);
   const members = memberResult?.members ?? [];
+  const labels = meetingPersonLabels(members.map((member) => ({ id: member.userId, name: member.displayName || 'Member' })));
+  const rooms = meetingRoomLabels(roomList?.rooms ?? []);
+  const unavailable = memberResult && !memberResult.failed && form.inviteeIds.some((id) => !labels.has(id));
   useEffect(() => {
     const controller = new AbortController();
-    void request<{ conversations?: Room[] }>(`/companies/${encodeURIComponent(company)}/conversations`, {
+    void request<{ conversations?: MeetingRoom[] }>(`/companies/${encodeURIComponent(company)}/conversations`, {
       signal: controller.signal,
     }).then(({ conversations }) => {
       if (controller.signal.aborted) return;
@@ -1309,6 +1310,7 @@ export function ScheduleMeetingDialog({
   }, [problem]);
   async function submit() {
     if (busy) return;
+    if (pendingRoom !== null || unavailable || !rooms.has(form.conversationId)) return;
     const issue = meetingScheduleProblem(form) || (!memberResult || memberResult.failed ? 'Load conversation members before scheduling.' : '');
     if (issue) {
       setProblem(issue);
@@ -1346,7 +1348,7 @@ export function ScheduleMeetingDialog({
           <DialogClose asChild>
             <Button type="button" variant="outline" disabled={busy}>Cancel</Button>
           </DialogClose>
-          <Button type="submit" form={formId} variant="default" disabled={busy || !roomList?.rooms.length || !memberResult || memberResult.failed}>
+          <Button type="submit" form={formId} variant="default" disabled={busy || pendingRoom !== null || unavailable || !rooms.has(form.conversationId) || !memberResult || memberResult.failed}>
             {busy ? 'Saving…' : form.kind === 'instant' ? 'Start meeting' : 'Schedule'}
           </Button>
         </div>
@@ -1369,6 +1371,7 @@ export function ScheduleMeetingDialog({
             const fresh = emptyMeetingForm(zone, date);
             initial.current = fresh;
             setForm(fresh);
+            setPendingRoom(null);
             setRestored(false);
             setProblem('');
           }}>Discard draft</Button>
@@ -1385,22 +1388,31 @@ export function ScheduleMeetingDialog({
               id={formId + '-room'}
               disabled={busy || !roomList?.rooms.length}
               value={form.conversationId}
-              onValueChange={(conversationId) => set({ conversationId, inviteeIds: [] })}
+              onValueChange={(conversationId) => {
+                setPendingRoom(null);
+                if (conversationId === form.conversationId) return;
+                if (form.inviteeIds.length) setPendingRoom(conversationId);
+                else set({ conversationId });
+              }}
             >
               <SelectOption value="">{roomList ? 'Choose a conversation' : 'Loading conversations…'}</SelectOption>
               {(roomList?.rooms ?? []).map((room) => (
                 <SelectOption key={room.id} value={room.id}>
-                  {conversationDisplayName(room, []) || 'Conversation'}
+                  {rooms.get(room.id)}
                 </SelectOption>
               ))}
             </WorkspaceSelect>
+            {pendingRoom !== null && <Alert>
+              <AlertDescription>Changing to {rooms.get(pendingRoom) || 'no conversation'} will clear {form.inviteeIds.length} selected invitees.</AlertDescription>
+              <Button type="button" variant="outline" onClick={() => { set({ conversationId: pendingRoom, inviteeIds: [] }); setPendingRoom(null); }}>Change conversation</Button>
+              <Button type="button" variant="outline" onClick={() => setPendingRoom(null)}>Keep current conversation</Button>
+            </Alert>}
           </Field>
           <Field>
             <FieldLabel htmlFor={formId + '-title'}>Title</FieldLabel>
             <Input
               id={formId + '-title'}
               placeholder="e.g. Weekly project sync"
-              maxLength={200}
               disabled={busy}
               value={form.title}
               onChange={(e) => set({ title: e.target.value })}
@@ -1409,7 +1421,7 @@ export function ScheduleMeetingDialog({
         </FieldGroup>
         <Field>
           <FieldLabel htmlFor={formId + '-description'}>Description (optional)</FieldLabel>
-          <Textarea id={formId + '-description'} maxLength={2000} rows={2} disabled={busy} value={form.description} onChange={(e) => set({ description: e.target.value })} />
+          <Textarea id={formId + '-description'} rows={2} disabled={busy} value={form.description} onChange={(e) => set({ description: e.target.value })} />
         </Field>
         {roomList?.failed && (
           <Alert variant="destructive" className="meeting-load-message">
@@ -1468,11 +1480,15 @@ export function ScheduleMeetingDialog({
               onValueChange={(inviteeIds) => set({ inviteeIds })}
             >
               {members.map((member) => (
-                <SelectOption key={member.userId} value={member.userId}>{member.displayName || 'Member'}</SelectOption>
+                <SelectOption key={member.userId} value={member.userId}>{labels.get(member.userId)}</SelectOption>
               ))}
             </WorkspaceSelect>
           </Field>
         )}
+        {unavailable && <Alert>
+          <AlertDescription>Some selected invitees are no longer members of this conversation.</AlertDescription>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => set({ inviteeIds: form.inviteeIds.filter((id) => labels.has(id)) })}>Remove unavailable invitees</Button>
+        </Alert>}
         <CapacityNote invitees={form.inviteeIds.length} capacity={capacity} />
       </FieldGroup>
     </ConnectModal>

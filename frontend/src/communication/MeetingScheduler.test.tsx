@@ -330,6 +330,50 @@ it('edits a running series as this and following, sending only the changed rule'
   });
 });
 
+it('keeps blank and invalid numeric drafts and full multibyte text for correction before editing', async () => {
+  const onChanged = agenda(Date.parse('2027-03-01T00:00:00Z'));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit series' }));
+  const title = await screen.findByLabelText('Title') as HTMLInputElement;
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  for (const [name, value] of [['Duration (minutes)', '1440'], ['Repeat interval', '2'], ['Number of meetings', '5']]) {
+    const field = screen.getByLabelText(name) as HTMLInputElement;
+    for (const invalid of ['', '1.5', '-30']) {
+      fireEvent.change(field, { target: { value: invalid } });
+      save();
+      expect(field.value).toBe(invalid);
+      expect(api.calls.some((call) => call.method === 'PATCH')).toBe(false);
+    }
+    fireEvent.change(field, { target: { value } });
+  }
+  fireEvent.change(title, { target: { value: 'क'.repeat(67) } });
+  save();
+  expect(screen.getByRole('alert').textContent).toContain('200 UTF-8 bytes');
+  expect(title.value).toBe('क'.repeat(67));
+  fireEvent.change(title, { target: { value: 'क'.repeat(66) } });
+  save();
+  await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  expect(api.calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({
+    durationMinutes: 1440, recurrence: { interval: 2, count: 5 }, title: 'क'.repeat(66),
+  });
+});
+
+it('accepts a corrected five minute move without reinterpreting a pasted duration', async () => {
+  const onChanged = agenda(Date.parse('2027-03-01T00:00:00Z'));
+  fireEvent.click(screen.getByRole('button', { name: 'Move this one' }));
+  const duration = screen.getByLabelText('Duration (minutes)') as HTMLInputElement;
+  for (const value of ['', '-30', '1.5']) {
+    fireEvent.change(duration, { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+    expect(duration.value).toBe(value);
+    expect(screen.getByRole('alert').textContent).toContain('whole minutes');
+    expect(api.calls.some((call) => call.method === 'PATCH')).toBe(false);
+  }
+  fireEvent.change(duration, { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  expect(api.calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({ durationMinutes: 5 });
+});
+
 it('offers a refresh when the meeting changed meanwhile', async () => {
   agenda(Date.parse('2027-03-01T00:00:00Z'));
   fireEvent.click(screen.getByRole('button', { name: 'Edit series' }));

@@ -9,6 +9,7 @@
 //     forward by the gap ("gap_shifted");
 //   - inside a DST fold: the first, earlier instant ("fold_first").
 // This is RFC 5545 section 3.3.5, which importing calendars also follow.
+import { conversationDisplayName } from "./identity";
 
 export type WallResolution = "exact" | "gap_shifted" | "fold_first";
 export type MeetingKind = "instant" | "one_time" | "recurring";
@@ -91,6 +92,24 @@ export function meetingPersonLabels(people: readonly { id: string; name: string;
     labels.set(person.id, duplicate ? `${person.name} · ${identifier}` : person.name);
   }
   return labels;
+}
+
+export interface MeetingRoom {
+  id: string;
+  title: string;
+  kind: string;
+  peerId?: string;
+  peerName?: string;
+}
+
+export function meetingRoomLabels(rooms: readonly MeetingRoom[], people: readonly { id: string; name: string; employeeId?: string }[] = []) {
+  return meetingPersonLabels(rooms.map((room) => {
+    const peer = people.find((person) => person.id === room.peerId);
+    const name = conversationDisplayName(room, people) || "Conversation";
+    const identifier = peer?.employeeId || room.peerId || room.id;
+    const unknown = room.kind === "dm" && !room.peerName && !peer?.name;
+    return { id: room.id, name: unknown ? `${name} · ${identifier}` : name, employeeId: identifier };
+  }));
 }
 
 export interface Meeting {
@@ -321,6 +340,7 @@ export function nextMeetingBoundary(o: OccurrenceTiming, now = Date.now()): numb
 /** Match the server's civil-date recurrence expansion (including skipped month dates). */
 export function meetingRecurrencePreview(form: MeetingForm): string {
   if (form.kind !== "recurring" || meetingFormProblem(form)) return "";
+  const interval = Number(form.interval), requested = Number(form.count);
   const start = Date.parse(form.date + "T00:00:00Z");
   if (!Number.isFinite(start)) return "";
   const first = new Date(start), firstWeekday = (first.getUTCDay() + 6) % 7;
@@ -333,17 +353,17 @@ export function meetingRecurrencePreview(form: MeetingForm): string {
     if (instant > until) break;
     const date = new Date(instant);
     const months = (date.getUTCFullYear() - first.getUTCFullYear()) * 12 + date.getUTCMonth() - first.getUTCMonth();
-    const matches = form.frequency === "daily" ? day % form.interval === 0
-      : form.frequency === "weekly" ? Math.floor((day + firstWeekday) / 7) % form.interval === 0 &&
+    const matches = form.frequency === "daily" ? day % interval === 0
+      : form.frequency === "weekly" ? Math.floor((day + firstWeekday) / 7) % interval === 0 &&
         weekdays.includes(MEETING_WEEKDAYS[(date.getUTCDay() + 6) % 7])
-      : months % form.interval === 0 && date.getUTCDate() === first.getUTCDate();
+      : months % interval === 0 && date.getUTCDate() === first.getUTCDate();
     if (!matches) continue;
     last = date.toISOString().slice(0, 10);
     count++;
     if (count > MAX_MEETING_OCCURRENCES) return "A series can have at most 200 meetings.";
-    if (form.end === "count" && count === form.count) break;
+    if (form.end === "count" && count === requested) break;
   }
-  if (form.end === "count" && count !== form.count) return "These meetings do not fit within the two-year limit.";
+  if (form.end === "count" && count !== requested) return "These meetings do not fit within the two-year limit.";
   return last ? `${count} meeting${count === 1 ? "" : "s"} · Last date ${last}` : "";
 }
 
@@ -375,14 +395,15 @@ export interface MeetingForm {
   /** YYYY-MM-DD and HH:MM (not used by an instant meeting). */
   date: string;
   time: string;
-  durationMinutes: number;
+  /** Keep the literal input (including blank and invalid pastes) until submission. */
+  durationMinutes: number | string;
   reminderMinutes: number;
   inviteeIds: string[];
   frequency: MeetingFrequency;
-  interval: number;
+  interval: number | string;
   byDay: MeetingWeekday[];
   end: "count" | "until";
-  count: number;
+  count: number | string;
   until: string;
   callKind: CallKind;
 }
@@ -426,21 +447,31 @@ export function emptyMeetingForm(zone: string, date: string, now = Date.now()): 
   };
 }
 
+function wholeNumberInRange(value: number | string, min: number, max: number) {
+  return /^\d+$/.test(String(value)) && Number(value) >= min && Number(value) <= max;
+}
+
+export function meetingDurationProblem(value: number | string): string {
+  return wholeNumberInRange(value, 5, 1440) ? "" : "Enter a duration of 5 to 1440 whole minutes.";
+}
+
 /** Client-side checks that mirror the server's; the server stays authoritative. */
 export function meetingFormProblem(form: MeetingForm): string {
   if (!form.conversationId) return "Choose the conversation the meeting belongs to.";
-  if (!form.title.trim() || form.title.length > 200 || /[\r\n]/.test(form.title))
-    return "Give the meeting a title of at most 200 characters on one line.";
-  if (form.description.length > 2000) return "Keep the description to at most 2000 characters.";
+  const encoder = new TextEncoder();
+  if (!form.title.trim() || /[\r\n]/.test(form.title)) return "Give the meeting a title on one line.";
+  if (encoder.encode(form.title.trim()).length > 200) return "Shorten the title to 200 UTF-8 bytes or fewer.";
+  if (encoder.encode(form.description).length > 2000) return "Shorten the description to 2000 UTF-8 bytes or fewer.";
   if (!isValidTimeZone(form.timeZone)) return "Choose a valid time zone.";
-  if (form.durationMinutes < 5 || form.durationMinutes > 1440) return "Choose a duration from 5 minutes to 24 hours.";
+  const durationProblem = meetingDurationProblem(form.durationMinutes);
+  if (durationProblem) return durationProblem;
   if (form.inviteeIds.length > 100) return "A meeting can have at most 100 invitees.";
   if (form.kind === "instant") return "";
   if (!resolveWallTime(`${form.date}T${form.time}`, form.timeZone)) return "Choose a valid date and time.";
   if (form.kind === "recurring") {
-    if (form.interval < 1 || form.interval > 30) return "Choose a repeat interval from 1 to 30.";
-    if (form.end === "count" && (form.count < 1 || form.count > MAX_MEETING_OCCURRENCES))
-      return `A series can have at most ${MAX_MEETING_OCCURRENCES} meetings.`;
+    if (!wholeNumberInRange(form.interval, 1, 30)) return "Enter a whole repeat interval from 1 to 30.";
+    if (form.end === "count" && !wholeNumberInRange(form.count, 1, MAX_MEETING_OCCURRENCES))
+      return `Enter a whole number of meetings from 1 to ${MAX_MEETING_OCCURRENCES}.`;
     if (form.end === "until") {
       const last = parseWallTime(`${form.until}T00:00`);
       const first = parseWallTime(`${form.date}T00:00`);
@@ -472,7 +503,7 @@ export function meetingRequest(form: MeetingForm): Record<string, unknown> {
     description: form.description,
     kind: form.kind,
     timeZone: form.timeZone,
-    durationMinutes: form.durationMinutes,
+    durationMinutes: Number(form.durationMinutes),
     inviteeIds: [...form.inviteeIds],
     ...(form.kind === "instant" || form.callKind === "audio" ? { callKind: form.callKind } : {}),
   };
@@ -482,10 +513,10 @@ export function meetingRequest(form: MeetingForm): Record<string, unknown> {
   body.localStart = `${form.date}T${form.time}`;
   body.reminderMinutes = form.reminderMinutes;
   if (form.kind === "recurring") {
-    const recurrence: MeetingRecurrence = { frequency: form.frequency, interval: form.interval };
+    const recurrence: MeetingRecurrence = { frequency: form.frequency, interval: Number(form.interval) };
     if (form.frequency === "weekly" && form.byDay.length > 0)
       recurrence.byDay = MEETING_WEEKDAYS.filter((d) => form.byDay.includes(d));
-    if (form.end === "count") recurrence.count = form.count;
+    if (form.end === "count") recurrence.count = Number(form.count);
     else recurrence.until = form.until;
     body.recurrence = recurrence;
   }
@@ -553,7 +584,7 @@ export function meetingEditRequest(m: Pick<Meeting, "version">, initial: Meeting
   if (form.description !== initial.description) body.description = form.description;
   if (form.timeZone !== initial.timeZone) body.timeZone = form.timeZone;
   if (form.kind !== "instant" && (form.date !== initial.date || form.time !== initial.time)) body.localStart = `${form.date}T${form.time}`;
-  if (form.durationMinutes !== initial.durationMinutes) body.durationMinutes = form.durationMinutes;
+  if (Number(form.durationMinutes) !== Number(initial.durationMinutes)) body.durationMinutes = Number(form.durationMinutes);
   if (form.reminderMinutes !== initial.reminderMinutes) body.reminderMinutes = form.reminderMinutes;
   if (JSON.stringify([...form.inviteeIds].sort()) !== JSON.stringify([...initial.inviteeIds].sort())) body.inviteeIds = [...form.inviteeIds];
   if (form.kind === "recurring") {
@@ -567,6 +598,7 @@ export function meetingEditRequest(m: Pick<Meeting, "version">, initial: Meeting
 export function editRecurrencePreview(meeting: Meeting, initial: MeetingForm, form: MeetingForm, now: number): string {
   const history = meeting.occurrences.filter((o) => occurrenceIsHistory(o, now));
   if (form.kind !== "recurring" || !history.length) return meetingRecurrencePreview(form);
+  if (meetingFormProblem(form)) return "";
   const patch = meetingEditRequest(meeting, initial, form);
   if (!patch.localStart && !patch.timeZone && !patch.recurrence && !patch.durationMinutes) {
     const dates = meeting.occurrences.map((o) => o.recurrenceLocal.slice(0, 10)).filter(Boolean).sort();
@@ -575,9 +607,9 @@ export function editRecurrencePreview(meeting: Meeting, initial: MeetingForm, fo
   const cutoff = Math.max(now, ...history.map((o) => Math.max(Date.parse(o.startAt), resolveWallTime(o.recurrenceLocal, meeting.timeZone)?.ms ?? -Infinity)));
   const held = new Set(history.map((o) => o.id));
   const kept = meeting.occurrences.filter((o) => !held.has(o.id) && (resolveWallTime(o.recurrenceLocal, meeting.timeZone)?.ms ?? Infinity) <= cutoff);
-  const remaining = form.count - history.length - kept.length;
+  const remaining = Number(form.count) - history.length - kept.length;
   if (form.end === "count" && remaining < 1) return `This series already has ${history.length + kept.length} retained dates. Choose a greater number of meetings.`;
-  const patternChanged = initial.frequency !== form.frequency || initial.interval !== form.interval ||
+  const patternChanged = initial.frequency !== form.frequency || Number(initial.interval) !== Number(form.interval) ||
     [...initial.byDay].sort().join() !== [...form.byDay].sort().join();
   if (!patch.localStart && (patternChanged || patch.timeZone)) {
     return "The next date follows the revised repeat rule and the original series start. Choose a new first date to preview the changed series.";

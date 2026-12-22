@@ -8,12 +8,15 @@
 // for this and following meetings), move or cancel one occurrence and invite
 // room members through /invite; a refusal because the meeting changed
 // meanwhile offers Refresh.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { AccessibilityInfo } from "react-native";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { SectionHeading, StatusNotice, Surface } from "./MobileUI";
+import DeadlinePicker from "./DeadlinePicker";
+import { DropdownOptions } from "./InlinePicker";
 import { useWorkspace } from "./Workspace";
 import { client, NativeApiError } from "./client";
 import { acquireRealtime } from "./realtime";
@@ -37,12 +40,14 @@ import {
   emptyMeetingForm,
   forgetMeetingDraft,
   meetingDraftKey,
+  meetingDurationProblem,
   meetingEditForm,
   meetingEditRequest,
   meetingErrorText,
   meetingFormProblem,
   meetingScheduleProblem,
   meetingPersonLabels,
+  meetingRoomLabels,
   meetingNeedsRefresh,
   meetingRecurrencePreview,
   loadMeetingCalendar,
@@ -67,6 +72,7 @@ import {
   type MeetingForm,
   type MeetingOccurrence,
   type MeetingResponse,
+  type MeetingRoom,
 } from "../../shared/communication/meetings";
 const MeetingRecap = lazy(() => import("./MeetingRecap"));
 
@@ -105,6 +111,73 @@ const responses: MeetingResponse[] = ["accepted", "tentative", "declined"];
 
 type Editing = { kind: "edit" | "move" | "invite"; occurrence: MeetingOccurrence };
 
+/** The month grid and meeting list use the same read, including partial and stale results. */
+export function useMeetingCalendar(from: string, to: string, fallbackZone: string, now = Date.now) {
+  const { company } = useWorkspace();
+  const zone = deviceTimeZone(fallbackZone);
+  const [calendar, setCalendar] = useState<MeetingCalendar | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const pending = useRef<Promise<MeetingCalendar> | null>(null);
+  const rangeBlocked = useRef(false);
+  const load = useCallback(async (background = false) => {
+    if (!company) return;
+    if (!background) setLoading(true);
+    rangeBlocked.current = false;
+    const request = loadMeetingCalendar(company, from, to, zone, (path) => client.request<unknown>(path));
+    pending.current = request;
+    try {
+      const next = await request;
+      if (pending.current === request) {
+        setCalendar(next);
+        setError("");
+      }
+    } catch (e) {
+      if (pending.current === request) {
+        rangeBlocked.current = e instanceof NativeApiError && e.code === "range_too_large";
+        if (e instanceof NativeApiError && (e.status === 401 || e.status === 403)) {
+          setCalendar(null);
+          setError("Meeting access could not be verified.");
+        } else {
+          setError(errorText(e, "Meetings could not be loaded. Retry.") + " Previously loaded meetings may be out of date.");
+        }
+      }
+    } finally {
+      if (pending.current === request) setLoading(false);
+    }
+  }, [company, from, to, zone]);
+  useEffect(() => {
+    setCalendar(null);
+    setError("");
+    void load();
+    // Answers given on another device appear within a minute.
+    const timer = setInterval(() => { if (!rangeBlocked.current) void load(true); }, 60_000);
+    return () => { pending.current = null; clearInterval(timer); };
+  }, [load]);
+  useEffect(() => {
+    const current = now();
+    const boundaries = (calendar?.occurrences ?? []).map((o) => nextMeetingBoundary(o, current)).filter((n): n is number => n !== null);
+    if (!boundaries.length) return;
+    const next = boundaries.reduce((earliest, boundary) => Math.min(earliest, boundary), Infinity);
+    const timer = setTimeout(() => { if (!rangeBlocked.current) void load(true); }, Math.max(1, Math.min(2_147_483_647, next - current + 1)));
+    return () => clearTimeout(timer);
+  }, [calendar, load, now]);
+  const days = useMemo(() => {
+    const out = new Map<string, MeetingOccurrence[]>();
+    for (const o of calendar?.occurrences ?? []) {
+      // A meeting over midnight is listed on every day it spans.
+      for (const day of occurrenceDays(o, zone)) {
+        if (day < from || day > to) continue;
+        const rows = out.get(day);
+        if (rows) rows.push(o);
+        else out.set(day, [o]);
+      }
+    }
+    return out;
+  }, [calendar, zone, from, to]);
+  return { from, zone, days, calendar, error, loading, load, now };
+}
+
 export default function MeetingsSection({
   from,
   to,
@@ -119,11 +192,22 @@ export default function MeetingsSection({
   /** T038: the prejoin device seam (permission check by default; tests inject one). */
   prejoinDevices?: PrejoinDevices;
 }) {
+  const view = useMeetingCalendar(from, to, fallbackZone, now);
+  return <CalendarMeetings view={view} prejoinDevices={prejoinDevices} />;
+}
+
+export function CalendarMeetings({
+  view,
+  selectedDay = "",
+  prejoinDevices,
+}: {
+  view: ReturnType<typeof useMeetingCalendar>;
+  selectedDay?: string;
+  prejoinDevices?: PrejoinDevices;
+}) {
   const w = useWorkspace();
   const company = w.company;
-  const zone = deviceTimeZone(fallbackZone);
-  const [calendar, setCalendar] = useState<MeetingCalendar | null>(null);
-  const [error, setError] = useState("");
+  const { from, zone, calendar, error, loading, load, now } = view;
   const [notice, setNotice] = useState<Problem | null>(null);
   const [busy, setBusy] = useState("");
   const [scheduling, setScheduling] = useState(false);
@@ -144,40 +228,6 @@ export default function MeetingsSection({
   const [lobbyFor, setLobbyFor] = useState<MeetingOccurrence | null>(null);
   // T039: the occurrence whose people and host controls are open.
   const [controlsFor, setControlsFor] = useState<MeetingOccurrence | null>(null);
-  const generation = useRef(0);
-  const rangeBlocked = useRef(false);
-  const load = useCallback(async () => {
-    if (!company) return;
-    rangeBlocked.current = false;
-    const mine = ++generation.current;
-    try {
-      const next = await loadMeetingCalendar(company, from, to, zone, (path) => client.request<unknown>(path));
-      if (mine === generation.current) {
-        setCalendar(next);
-        setError("");
-      }
-    } catch (e) {
-      if (mine === generation.current) {
-        rangeBlocked.current = e instanceof NativeApiError && e.code === "range_too_large";
-        setError(errorText(e, "Meetings could not be loaded. Retry.") + " Previously loaded meetings may be out of date.");
-      }
-    }
-  }, [company, from, to, zone]);
-  useEffect(() => {
-    setCalendar(null);
-    void load();
-    // Answers given on another device appear within a minute.
-    const timer = setInterval(() => { if (!rangeBlocked.current) void load(); }, 60_000);
-    return () => { generation.current++; clearInterval(timer); };
-  }, [load]);
-  useEffect(() => {
-    const current = now();
-    const boundaries = (calendar?.occurrences ?? []).map((o) => nextMeetingBoundary(o, current)).filter((n): n is number => n !== null);
-    if (!boundaries.length) return;
-    const next = boundaries.reduce((earliest, boundary) => Math.min(earliest, boundary), Infinity);
-    const timer = setTimeout(() => { if (!rangeBlocked.current) void load(); }, Math.max(1, Math.min(2_147_483_647, next - current + 1)));
-    return () => clearTimeout(timer);
-  }, [calendar, load, now]);
   async function act(key: string, run: () => Promise<unknown>, after?: () => void) {
     setBusy(key);
     setNotice(null);
@@ -191,17 +241,9 @@ export default function MeetingsSection({
       void load();
     }
   }
-  const days = useMemo(() => {
-    const out = new Map<string, MeetingOccurrence[]>();
-    for (const o of calendar?.occurrences ?? []) {
-      // A meeting over midnight is listed on every day it spans.
-      for (const day of occurrenceDays(o, zone)) {
-        if (day < from || day > to) continue;
-        out.set(day, [...(out.get(day) ?? []), o]);
-      }
-    }
-    return [...out.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [calendar, zone, from, to]);
+  const days = [...view.days.entries()]
+    .filter(([day]) => !selectedDay || day === selectedDay)
+    .sort(([a], [b]) => a.localeCompare(b));
   const name = (id: string) => w.work?.people.find((p) => p.id === id)?.name || "Organizer";
   const done = () => {
     setEditing(null);
@@ -211,7 +253,8 @@ export default function MeetingsSection({
     <Surface>
       <SectionHeading title="Meetings" description={`Your times · ${zone}`} />
       <Action title="Schedule meeting" onPress={() => setScheduling(true)} />
-      {calendar && !calendar.complete && <StatusNotice tone="error" action={<Action title="Retry meetings" onPress={() => void load()} />}>Some meetings could not be loaded.</StatusNotice>}
+      {loading && <Text style={ui.subtitle} accessibilityRole="progressbar">Loading meetings…</Text>}
+      {calendar && !calendar.complete && !error && <StatusNotice tone="error" action={<Action title="Retry meetings" onPress={() => void load()} />}>Some meetings could not be loaded.</StatusNotice>}
       {!!error && (
         <StatusNotice tone="error" action={<Action title="Retry meetings" onPress={() => void load()} />}>
           {error}
@@ -224,7 +267,9 @@ export default function MeetingsSection({
           void load();
         }}
       />
-      {calendar && days.length === 0 && <Text style={copyStyle.text}>No meetings in this range.</Text>}
+      {calendar?.complete && !error && !loading && days.length === 0 && (
+        <Text style={copyStyle.text}>{selectedDay ? "No meetings on this date." : "No meetings in this range."}</Text>
+      )}
       {days.map(([day, rows]) => (
         <Box key={day} style={copyStyle.stack}>
           <Text style={ui.subtitle}>{day}</Text>
@@ -414,7 +459,7 @@ export default function MeetingsSection({
       {scheduling && (
         <ScheduleMeetingSheet
           zone={zone}
-          date={from}
+          date={selectedDay || from}
           capacity={calendar?.capacity}
           onClose={() => setScheduling(false)}
           onScheduled={(conversation, callId, meeting) => {
@@ -438,6 +483,7 @@ export default function MeetingsSection({
         <InviteSheet
           meetingId={editing.occurrence.meetingId}
           conversationId={editing.occurrence.conversationId}
+          capacity={editing.occurrence.capacity ?? calendar?.capacity}
           onClose={() => setEditing(null)}
           onSaved={done}
         />
@@ -446,11 +492,6 @@ export default function MeetingsSection({
   );
 }
 
-interface Room {
-  id: string;
-  title: string;
-  kind: string;
-}
 interface Member {
   userId: string;
   displayName?: string;
@@ -470,7 +511,7 @@ function useRoomMembers(company: string, conversationId: string, exclude: string
       .request<{ members?: Member[] }>(`/companies/${encodeURIComponent(company)}/conversations/${encodeURIComponent(conversationId)}`)
       .then((b) => {
         if (!Array.isArray(b.members)) throw new Error("The conversation members could not be read.");
-        if (live) setResult({ key, members: b.members.filter((m) => m && m.userId !== exclude && m.active !== false), error: "" });
+        if (live) setResult({ key, members: b.members.filter((m) => m && !!m.userId && m.userId !== exclude && m.active !== false), error: "" });
       })
       .catch(() => { if (live) setResult({ key, members: [], error: "Conversation members could not be loaded. Retry." }); });
     return () => {
@@ -481,7 +522,58 @@ function useRoomMembers(company: string, conversationId: string, exclude: string
   return { members: current?.members ?? [], error: current?.error ?? "", loading: !!conversationId && !current, retry: () => setRetry((n) => n + 1) };
 }
 
-const number = (value: string) => Number(value.replace(/[^0-9]/g, "")) || 0;
+function MeetingNumber({ label, value, onChange }: {
+  label: string;
+  value: string | number;
+  onChange: (text: string) => void;
+}) {
+  return (
+    <>
+      <Text style={ui.subtitle}>{label}</Text>
+      <TextInput style={ui.input} accessibilityLabel={label} keyboardType="number-pad"
+        value={String(value)} onChangeText={onChange} />
+    </>
+  );
+}
+
+function MeetingStart({ date, time, timeZone, onChange }: {
+  date: string;
+  time: string;
+  timeZone: string;
+  onChange: (value: { date: string; time: string }) => void;
+}) {
+  return <DeadlinePicker pickerFirst requireTime label="Meeting start" dateLabel="Date (YYYY-MM-DD)"
+    timeLabel="Time (HH:MM)" date={date} time={time} timezone={timeZone} onChange={onChange} />;
+}
+
+function MeetingPreview({ local, timeZone, zone }: { local: string; timeZone: string; zone: string }) {
+  const preview = resolveWallTime(local, timeZone);
+  if (!preview) return null;
+  const note = resolutionNote(local, timeZone, preview.resolution);
+  return (
+    <Text style={copyStyle.text} accessibilityLiveRegion="polite">
+      {note && `${note} `}
+      {`Starts ${wallTimeIn(preview.ms, zone).replace("T", " ")} your time (${zone}).`}
+    </Text>
+  );
+}
+
+function MeetingZone({ value, zone, onChange }: { value: string; zone: string; onChange: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const options = useMemo(() => Array.from(new Set([
+    zone, "UTC", "Asia/Kolkata", "America/New_York", "Europe/London", ...(Intl.supportedValuesOf?.("timeZone") ?? []),
+  ]), (id) => ({ id, label: id })), [zone]);
+  return (
+    <>
+      <Text style={ui.subtitle}>Time zone</Text>
+      <TextInput style={ui.input} accessibilityLabel="Time zone" value={value} autoCapitalize="none" autoCorrect={false}
+        onChangeText={(text) => onChange(text.trim())} />
+      <Action title="Choose time zone" expanded={open} onPress={() => setOpen(!open)} />
+      {open && <DropdownOptions label="Time zones" options={options} initial={[value]}
+        searchable multiple={false} disabled={false} onSelect={([id]) => { onChange(id); setOpen(false); }} />}
+    </>
+  );
+}
 
 /** Date, time, zone, duration, repeat rule and reminder (schedule and edit). */
 function MeetingTimeFields({
@@ -497,29 +589,17 @@ function MeetingTimeFields({
   repeat: boolean;
   repeatPreview?: string;
 }) {
-  const preview = form.kind === "instant" ? null : resolveWallTime(`${form.date}T${form.time}`, form.timeZone);
   const recurrencePreview = repeat ? (repeatPreview ?? meetingRecurrencePreview(form)) : "";
   return (
     <>
       {form.kind !== "instant" && (
-        <>
-          <TextInput accessibilityLabel="Date (YYYY-MM-DD)" placeholder="YYYY-MM-DD" value={form.date} onChangeText={(v: string) => set({ date: v.trim() })} />
-          <TextInput accessibilityLabel="Time (HH:MM)" placeholder="HH:MM" value={form.time} onChangeText={(v: string) => set({ time: v.trim() })} />
-        </>
+        <MeetingStart date={form.date} time={form.time} timeZone={form.timeZone} onChange={set} />
       )}
-      <TextInput accessibilityLabel="Time zone" value={form.timeZone} onChangeText={(v: string) => set({ timeZone: v.trim() })} />
-      {preview && (
-        <Text style={copyStyle.text} accessibilityRole="text">
-          {resolutionNote(`${form.date}T${form.time}`, form.timeZone, preview.resolution) ||
-            `Starts ${wallTimeIn(preview.ms, zone).replace("T", " ")} your time (${zone}).`}
-        </Text>
+      <MeetingZone value={form.timeZone} zone={zone} onChange={(timeZone) => set({ timeZone })} />
+      {form.kind !== "instant" && (
+        <MeetingPreview local={`${form.date}T${form.time}`} timeZone={form.timeZone} zone={zone} />
       )}
-      <TextInput
-        accessibilityLabel="Duration (minutes)"
-        keyboardType="number-pad"
-        value={String(form.durationMinutes)}
-        onChangeText={(v: string) => set({ durationMinutes: number(v) })}
-      />
+      <MeetingNumber label="Duration (minutes)" value={form.durationMinutes} onChange={(durationMinutes) => set({ durationMinutes })} />
       {repeat && (
         <>
           <Box style={ui.row}>
@@ -532,12 +612,7 @@ function MeetingTimeFields({
               />
             ))}
           </Box>
-          <TextInput
-            accessibilityLabel="Every (interval)"
-            keyboardType="number-pad"
-            value={String(form.interval)}
-            onChangeText={(v: string) => set({ interval: number(v) })}
-          />
+          <MeetingNumber label="Every (interval)" value={form.interval} onChange={(interval) => set({ interval })} />
           {form.frequency === "weekly" && (
             <Box style={ui.row}>
               {MEETING_WEEKDAYS.map((d) => (
@@ -554,12 +629,10 @@ function MeetingTimeFields({
             <Action title="Number of meetings" selected={form.end === "count"} onPress={() => set({ end: "count" })} />
             <Action title="Until date" selected={form.end === "until"} onPress={() => set({ end: "until", until: form.until || form.date })} />
           </Box>
-          {form.end === "count" ? <TextInput
-            accessibilityLabel="Number of meetings"
-            keyboardType="number-pad"
-            value={String(form.count)}
-            onChangeText={(v: string) => set({ count: number(v) })}
-          /> : <TextInput accessibilityLabel="Last date (YYYY-MM-DD)" value={form.until} onChangeText={(v: string) => set({ until: v.trim() })} />}
+          {form.end === "count"
+            ? <MeetingNumber label="Number of meetings" value={form.count} onChange={(count) => set({ count })} />
+            : <DeadlinePicker pickerFirst calendarOnly label="Last date" dateLabel="Last date (YYYY-MM-DD)"
+                date={form.until} time="" timezone={form.timeZone} onChange={({ date }) => set({ until: date })} />}
           {!!recurrencePreview && <Text style={copyStyle.text}>{recurrencePreview}</Text>}
         </>
       )}
@@ -667,8 +740,10 @@ export function EditMeetingSheet({
       )}
       {form && (
         <>
-          <TextInput accessibilityLabel="Title" placeholder="Title" value={form.title} maxLength={200} onChangeText={(title: string) => set({ title })} />
-          <TextInput accessibilityLabel="Description" placeholder="Meeting description" value={form.description} multiline maxLength={2000} onChangeText={(description: string) => set({ description })} />
+          <Text style={ui.subtitle}>Title</Text>
+          <TextInput style={ui.input} accessibilityLabel="Title" placeholder="Title" value={form.title} onChangeText={(title: string) => set({ title })} />
+          <Text style={ui.subtitle}>Description (optional)</Text>
+          <TextInput style={ui.input} accessibilityLabel="Description" placeholder="Meeting description" value={form.description} multiline onChangeText={(description: string) => set({ description })} />
           <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === "recurring"} repeatPreview={meeting && initial ? editRecurrencePreview(meeting, initial, form, now()) : undefined} />
           {meeting?.canManage && <>
             <Text style={ui.subtitle}>Manage invitees</Text>
@@ -703,13 +778,14 @@ export function MoveOccurrenceSheet({
   const company = w.company;
   const [date, setDate] = useState(occurrence.localStart.slice(0, 10));
   const [time, setTime] = useState(occurrence.localStart.slice(11, 16));
-  const [duration, setDuration] = useState(Math.round((Date.parse(occurrence.endAt) - Date.parse(occurrence.startAt)) / 60000));
+  const [duration, setDuration] = useState(String(Math.round((Date.parse(occurrence.endAt) - Date.parse(occurrence.startAt)) / 60000)));
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
   const preview = resolveWallTime(`${date}T${time}`, occurrence.timeZone);
   async function submit() {
-    if (!preview) {
-      setProblem({ text: "Choose a valid date and time.", refresh: false });
+    const issue = !preview ? "Choose a valid date and time." : meetingDurationProblem(duration);
+    if (issue) {
+      setProblem({ text: issue, refresh: false });
       return;
     }
     setBusy(true);
@@ -718,7 +794,7 @@ export function MoveOccurrenceSheet({
       await client.request(
         meetingPaths.occurrence(company, occurrence.meetingId, occurrence.id),
         "PATCH",
-        occurrenceMoveRequest(occurrence, date, time, duration),
+        occurrenceMoveRequest(occurrence, date, time, Number(duration)),
       );
       onSaved();
     } catch (e) {
@@ -730,90 +806,174 @@ export function MoveOccurrenceSheet({
   return (
     <Sheet title="Move this meeting" onClose={onClose} busy={busy}>
       <Text style={copyStyle.text}>{`Only this meeting moves. Time in ${occurrence.timeZone}.`}</Text>
-      <TextInput accessibilityLabel="Date (YYYY-MM-DD)" placeholder="YYYY-MM-DD" value={date} onChangeText={(v: string) => setDate(v.trim())} />
-      <TextInput accessibilityLabel="Time (HH:MM)" placeholder="HH:MM" value={time} onChangeText={(v: string) => setTime(v.trim())} />
-      <TextInput
-        accessibilityLabel="Duration (minutes)"
-        keyboardType="number-pad"
-        value={String(duration)}
-        onChangeText={(v: string) => setDuration(number(v))}
-      />
-      {preview && preview.resolution !== "exact" && (
-        <Text style={copyStyle.text} accessibilityRole="text">
-          {resolutionNote(`${date}T${time}`, occurrence.timeZone, preview.resolution)}
-        </Text>
-      )}
+      <MeetingStart date={date} time={time} timeZone={occurrence.timeZone}
+        onChange={(value) => { setDate(value.date); setTime(value.time); }} />
+      <MeetingNumber label="Duration (minutes)" value={duration} onChange={setDuration} />
+      <MeetingPreview local={`${date}T${time}`} timeZone={occurrence.timeZone} zone={deviceTimeZone(occurrence.timeZone)} />
       <ProblemNotice problem={problem} onRefresh={onSaved} />
       <Action primary busy={busy} disabled={busy} title="Move" onPress={() => void submit()} />
     </Sheet>
   );
 }
 
-/** Invites room members who are not invited yet (POST /invite). */
-export function InviteSheet({
-  meetingId,
-  conversationId,
-  onClose,
-  onSaved,
-}: {
+function InviteePicker({ members, selected, onChange, disabled, invited, existing = 0, capacity, ready = true }: {
+  members: Member[];
+  invited?: ReadonlySet<string>;
+  selected: string[];
+  onChange: (ids: string[]) => void;
+  disabled: boolean;
+  existing?: number;
+  capacity?: number;
+  ready?: boolean;
+}) {
+  const { work } = useWorkspace();
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const labels = useMemo(() => {
+    const people = new Map((work?.people ?? []).map((p) => [p.id, p]));
+    return meetingPersonLabels(members.map(({ userId, displayName }) => {
+      const person = people.get(userId);
+      return { id: userId, name: displayName || person?.name || "Member", employeeId: person?.employeeId };
+    }));
+  }, [members, work?.people]);
+  const query = search.trim().toLocaleLowerCase();
+  // Keep a person's distinguishing ID even if their namesake was already invited.
+  const candidates = Array.from(labels).filter(([id]) => !invited?.has(id));
+  const results = candidates.filter(([, label]) => label.toLocaleLowerCase().includes(query));
+  const pageSize = 10;
+  const current = Math.min(page, Math.max(0, Math.ceil(results.length / pageSize) - 1));
+  const start = current * pageSize;
+  const remaining = Math.max(0, 100 - existing - selected.length);
+  return (
+    <>
+      {ready && <>
+        <Text style={copyStyle.text} accessibilityLiveRegion="polite">
+          {`${selected.length} selected · ${remaining} of 100 invitations remaining`}
+        </Text>
+        <Text style={copyStyle.text}>
+          {capacity ? `${capacity} meeting seats, including the organizer and guests.${existing + selected.length + 1 > capacity ? " Some invited people may need to wait for a seat." : ""}`
+            : "The live room has a separate seat limit that includes the organizer and guests."}
+        </Text>
+      </>}
+      {candidates.length > 0 && <>
+        <Text style={ui.subtitle}>Search conversation members</Text>
+        <TextInput style={ui.input} accessibilityLabel="Search conversation members" value={search} editable={!disabled}
+          autoCorrect={false} onChangeText={(text) => { setSearch(text); setPage(0); }} />
+        {!results.length && <Text style={copyStyle.text}>No matching members.</Text>}
+        {results.slice(start, start + pageSize).map(([id, label]) => {
+          const checked = selected.includes(id);
+          return <Action key={id} title={label} selected={checked} disabled={disabled || (!checked && !remaining)}
+            onPress={() => onChange(checked ? selected.filter((x) => x !== id) : [...selected, id])} />;
+        })}
+        {results.length > pageSize && <Box style={ui.row}>
+          <Action title="Previous members" disabled={disabled || current === 0} onPress={() => setPage(current - 1)} />
+          <Action title="More members" disabled={disabled || start + pageSize >= results.length} onPress={() => setPage(current + 1)} />
+        </Box>}
+      </>}
+    </>
+  );
+}
+
+interface InviteProps {
   meetingId: string;
   conversationId: string;
+  capacity?: number;
   onClose: () => void;
   onSaved: () => void;
-}) {
+}
+
+/** Never carry a selection across companies, accounts or meetings. */
+export function InviteSheet(props: InviteProps) {
   const w = useWorkspace();
-  const company = w.company;
+  const scope = [w.company, w.session?.user.id, props.meetingId, props.conversationId];
+  return <InviteEditor key={JSON.stringify(scope)} {...props} company={w.company} />;
+}
+
+function InviteEditor({ company, meetingId, conversationId, capacity, onClose, onSaved }: InviteProps & { company: string }) {
   const [meeting, setMeeting] = useState<Meeting | null>(null);
+  const [retry, setRetry] = useState(0);
   const [chosen, setChosen] = useState<string[]>([]);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const errorRef = useRef<ComponentRef<typeof Box>>(null);
   const roster = useRoomMembers(company, conversationId, "");
-  const load = useCallback(async () => {
-    setProblem(null);
-    try {
-      setMeeting(parseMeeting(await client.request<unknown>(meetingPaths.one(company, meetingId))));
-      setChosen([]);
-    } catch (e) {
-      setProblem(problemOf(e, "The meeting could not be loaded. Retry."));
-    }
-  }, [company, meetingId]);
   useEffect(() => {
-    void load();
-  }, [load]);
-  const invited = new Set(meeting?.invitees.map((i) => i.userId) ?? []);
+    let current = true;
+    void client.request<unknown>(meetingPaths.one(company, meetingId)).then((raw) => {
+      const next = parseMeeting(raw);
+      if (!next || next.id !== meetingId || next.conversationId !== conversationId)
+        throw new Error("This meeting is no longer available.");
+      if (current) setMeeting(next);
+    }).catch((e) => {
+      if (current) setProblem(problemOf(e, "The meeting could not be loaded."));
+    });
+    return () => { current = false; };
+  }, [company, meetingId, conversationId, retry]);
+  useEffect(() => {
+    if (!problem || !errorRef.current) return;
+    errorRef.current.focus();
+    AccessibilityInfo.sendAccessibilityEvent?.(errorRef.current, "focus");
+  }, [problem]);
+
+  function refresh() {
+    if (meeting) roster.retry();
+    setMeeting(null);
+    setProblem(null);
+    setRetry((n) => n + 1);
+  }
+  const invited = new Set(meeting?.invitees.map((i) => i.userId));
+  if (meeting?.organizerId) invited.add(meeting.organizerId);
+  const existing = meeting?.invitees.filter((i) => i.role === "attendee").length ?? 0;
   const candidates = roster.members.filter((m) => !invited.has(m.userId));
-  const name = (m: Member) => m.displayName || w.work?.people.find((p) => p.id === m.userId)?.name || "Member";
+  const ready = !!meeting && !roster.loading && !roster.error;
+  const allowed = meeting?.canManage && meeting.state === "scheduled";
+  const eligible = chosen.filter((id) => candidates.some((member) => member.userId === id));
+  const outdated = ready && eligible.length !== chosen.length;
+  const disabled = busy || !ready || !allowed || !!problem?.refresh;
+  const canSend = !disabled && !outdated && chosen.length > 0 && existing + chosen.length <= 100;
+
   async function submit() {
-    if (!meeting || chosen.length === 0) return;
+    if (!meeting || !canSend || pending.current) return;
+    pending.current = true;
     setBusy(true);
     setProblem(null);
     try {
       await client.request(meetingPaths.invite(company, meeting.id), "POST", { expectedVersion: meeting.version, inviteeIds: chosen });
       onSaved();
     } catch (e) {
-      setProblem(problemOf(e, "People could not be invited. Retry."));
+      const issue = problemOf(e, "People could not be invited. Retry.");
+      if (e instanceof NativeApiError && e.status === 403) issue.refresh = true;
+      setProblem(issue);
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   }
   return (
     <Sheet title="Invite people" onClose={onClose} busy={busy}>
       <Text style={copyStyle.text}>Only members of the meeting&apos;s conversation can be invited.</Text>
-      {roster.loading && <Text style={copyStyle.text}>Loading conversation members…</Text>}
-      {!!roster.error && <StatusNotice tone="error" action={<Action title="Retry members" onPress={roster.retry} />}>{roster.error}</StatusNotice>}
-      {meeting && !roster.loading && !roster.error && candidates.length === 0 && <Text style={copyStyle.text}>Everyone in this conversation is invited.</Text>}
-      <Box style={ui.row}>
-        {candidates.map((m) => (
-          <Action
-            key={m.userId}
-            title={name(m)}
-            selected={chosen.includes(m.userId)}
-            onPress={() => setChosen(chosen.includes(m.userId) ? chosen.filter((x) => x !== m.userId) : [...chosen, m.userId])}
-          />
-        ))}
-      </Box>
-      <ProblemNotice problem={problem} onRefresh={() => void load()} />
-      <Action primary busy={busy} disabled={busy || chosen.length === 0} title="Send invitations" onPress={() => void submit()} />
+      {!meeting && !problem && <Text style={ui.subtitle} accessibilityRole="progressbar">Loading meeting details…</Text>}
+      {meeting && !allowed && <StatusNotice tone="error">{meeting.state === "cancelled"
+        ? "This meeting was cancelled." : "Only the current organizer can invite people."}</StatusNotice>}
+      {(!meeting || allowed) && <>
+        {roster.loading && <Text style={copyStyle.text}>Loading conversation members…</Text>}
+        {!!roster.error && <StatusNotice tone="error" action={<Action title="Retry members" onPress={roster.retry} />}>{roster.error}</StatusNotice>}
+        {ready && !candidates.length && <Text style={copyStyle.text}>Everyone in this conversation is invited.</Text>}
+        <InviteePicker members={roster.members} invited={invited} selected={chosen} onChange={setChosen} ready={ready}
+          disabled={disabled} existing={existing} capacity={capacity ?? meeting?.capacity} />
+        {outdated && <StatusNotice tone="error" action={<Action title="Remove unavailable selections" onPress={() => setChosen(eligible)} />}>
+          Some selections are already invited or no longer in the conversation.
+        </StatusNotice>}
+        {existing + chosen.length > 100 && <StatusNotice tone="error">Deselect people to stay within the 100-invitee limit.</StatusNotice>}
+      </>}
+      {problem && <>
+        <Box ref={errorRef} accessible focusable accessibilityRole="alert" accessibilityLiveRegion="assertive">
+          <Text style={ui.error}>{problem.text}</Text>
+        </Box>
+        {(!meeting || problem.refresh) && <Action title={meeting ? "Refresh" : "Retry meeting"} onPress={refresh} />}
+      </>}
+      <Action primary busy={busy} disabled={!canSend} title="Send invitations" onPress={() => void submit()} />
     </Sheet>
   );
 }
@@ -949,18 +1109,36 @@ export function ScheduleMeetingSheet({
   const [form, setForm] = useState<MeetingForm>(() => recallMeetingDraft(draftKey) ?? emptyMeetingForm(zone, date));
   const [restored, setRestored] = useState(() => !!recallMeetingDraft(draftKey));
   const initial = useRef(form);
-  const [rooms, setRooms] = useState<Room[]>([]);
+  const [rooms, setRooms] = useState<MeetingRoom[] | null>(null);
+  const [roomError, setRoomError] = useState(false);
+  const [roomRetry, setRoomRetry] = useState(0);
+  const [pendingRoom, setPendingRoom] = useState("");
+  const labels = useMemo(() => meetingRoomLabels(rooms ?? [], w.work?.people), [rooms, w.work?.people]);
   const roster = useRoomMembers(company, form.conversationId, userId);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<MeetingForm>) => setForm((f) => ({ ...f, ...patch }));
   useEffect(() => {
-    client
-      .request<{ conversations?: Room[] }>(`/companies/${encodeURIComponent(company)}/conversations`)
-      .then((b) => setRooms((b.conversations ?? []).filter((r) => r && typeof r.id === "string")))
-      .catch(() => setProblem("Conversations could not be loaded. Retry."));
-  }, [company]);
+    let current = true;
+    setRoomError(false);
+    setRooms(null);
+    void client.request<{ conversations?: MeetingRoom[] }>(`/companies/${encodeURIComponent(company)}/conversations`)
+      .then(({ conversations }) => {
+        if (!Array.isArray(conversations)) throw new Error("Invalid conversation list.");
+        if (current) setRooms(conversations.filter((r) => r && typeof r.id === "string" && r.id));
+      })
+      .catch(() => { if (current) setRoomError(true); });
+    return () => { current = false; };
+  }, [company, roomRetry]);
+  function switchRoom(id: string) {
+    setPendingRoom("");
+    set({ conversationId: id, inviteeIds: [] });
+  }
+  const eligible = form.inviteeIds.filter((id) => roster.members.some((m) => m.userId === id));
+  const unavailable = !roster.error && !roster.loading && eligible.length !== form.inviteeIds.length;
+  const disabled = busy || !!pendingRoom || !labels.has(form.conversationId) || roster.loading || !!roster.error || unavailable;
   async function submit() {
+    if (disabled) return;
     const issue = meetingScheduleProblem(form);
     if (issue) {
       setProblem(issue);
@@ -995,21 +1173,35 @@ export function ScheduleMeetingSheet({
         initial.current = fresh;
         setForm(fresh);
         setRestored(false);
+        setPendingRoom("");
         setProblem("");
       }} />}>Your saved meeting draft has been restored.</StatusNotice>}
       <Text style={ui.subtitle}>Conversation</Text>
+      {roomError ? <StatusNotice tone="error" action={<Action title="Retry conversations" onPress={() => setRoomRetry((n) => n + 1)} />}>
+        Conversations could not be loaded.
+      </StatusNotice> : !rooms ? <Text style={copyStyle.text} accessibilityRole="progressbar">Loading conversations…</Text>
+        : rooms.length === 0 ? <Text style={copyStyle.text}>Start a conversation in Connect to schedule a meeting.</Text>
+        : form.conversationId && !labels.has(form.conversationId) && <StatusNotice tone="error">This conversation is no longer available. Choose another.</StatusNotice>}
       <Box style={ui.row}>
-        {rooms.map((r) => (
-          <Action
-            key={r.id}
-            title={r.title || (r.kind === "dm" ? "Direct message" : "Conversation")}
-            selected={form.conversationId === r.id}
-            onPress={() => set({ conversationId: r.id, inviteeIds: [] })}
-          />
+        {Array.from(labels, ([id, label]) => (
+          <Action key={id} title={label} selected={form.conversationId === id} disabled={busy}
+            onPress={() => {
+              if (form.conversationId === id) return;
+              if (form.inviteeIds.length) setPendingRoom(id);
+              else switchRoom(id);
+            }} />
         ))}
       </Box>
-      <TextInput accessibilityLabel="Title" placeholder="Title" value={form.title} maxLength={200} onChangeText={(title: string) => set({ title })} />
-      <TextInput accessibilityLabel="Description" placeholder="Meeting description" value={form.description} multiline maxLength={2000} onChangeText={(description: string) => set({ description })} />
+      {!!pendingRoom && <StatusNotice action={<Box style={ui.row}>
+        <Action title="Change conversation" onPress={() => switchRoom(pendingRoom)} />
+        <Action title="Keep current conversation" onPress={() => setPendingRoom("")} />
+      </Box>}>
+        {`Changing to ${labels.get(pendingRoom)} will clear ${form.inviteeIds.length} selected invitee${form.inviteeIds.length === 1 ? "" : "s"}.`}
+      </StatusNotice>}
+      <Text style={ui.subtitle}>Title</Text>
+      <TextInput style={ui.input} accessibilityLabel="Title" placeholder="Title" value={form.title} onChangeText={(title: string) => set({ title })} />
+      <Text style={ui.subtitle}>Description (optional)</Text>
+      <TextInput style={ui.input} accessibilityLabel="Description" placeholder="Meeting description" value={form.description} multiline onChangeText={(description: string) => set({ description })} />
       <Box style={ui.row}><Action title="Video meeting" selected={form.callKind === "video"} onPress={() => set({ callKind: "video" })} /><Action title="Audio meeting" selected={form.callKind === "audio"} onPress={() => set({ callKind: "audio" })} /></Box>
       <Box style={ui.row}>
         {(["one_time", "recurring", "instant"] as const).map((kind) => (
@@ -1024,31 +1216,17 @@ export function ScheduleMeetingSheet({
       <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === "recurring"} />
       {roster.loading && <Text style={copyStyle.text}>Loading conversation members…</Text>}
       {!!roster.error && <StatusNotice tone="error" action={<Action title="Retry members" onPress={roster.retry} />}>{roster.error}</StatusNotice>}
-      {roster.members.length > 0 && (
-        <>
-          <Text style={ui.subtitle}>Invite</Text>
-          <Box style={ui.row}>
-            {roster.members.map((m) => (
-              <Action
-                key={m.userId}
-                title={m.displayName || "Member"}
-                selected={form.inviteeIds.includes(m.userId)}
-                onPress={() =>
-                  set({
-                    inviteeIds: form.inviteeIds.includes(m.userId)
-                      ? form.inviteeIds.filter((x) => x !== m.userId)
-                      : [...form.inviteeIds, m.userId],
-                  })
-                }
-              />
-            ))}
-          </Box>
-        </>
-      )}
-      {!!capacity && <Text style={copyStyle.text}>{capacity} meeting seats, including the organizer and guests.{form.inviteeIds.length + 1 > capacity ? " Some invited people may need to wait for a seat." : ""}</Text>}
+      {unavailable && <StatusNotice tone="error" action={<Action title="Remove unavailable invitees" onPress={() => set({ inviteeIds: eligible })} />}>
+        Some selected invitees are no longer members of this conversation.
+      </StatusNotice>}
+      {labels.has(form.conversationId) && !roster.error && !roster.loading && <>
+        <Text style={ui.subtitle}>Invite</Text>
+        <InviteePicker key={form.conversationId} members={roster.members} selected={form.inviteeIds}
+          onChange={(inviteeIds) => set({ inviteeIds })} disabled={busy || !!pendingRoom} capacity={capacity} />
+      </>}
       <Text style={copyStyle.text}>Invitations and updates appear in Workspace. Calendar files are snapshots.</Text>
       {!!problem && <StatusNotice tone="error">{problem}</StatusNotice>}
-      <Action primary busy={busy} disabled={busy || roster.loading || !!roster.error} title={form.kind === "instant" ? "Start meeting" : "Schedule"} onPress={() => void submit()} />
+      <Action primary busy={busy} disabled={disabled} title={form.kind === "instant" ? "Start meeting" : "Schedule"} onPress={() => void submit()} />
     </Sheet>
   );
 }

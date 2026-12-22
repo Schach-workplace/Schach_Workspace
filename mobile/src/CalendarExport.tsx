@@ -3,7 +3,7 @@ import { Text, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useWorkspace } from "./Workspace";
 import { useExecutionGuard, useExecutionRead } from "./execution";
-import { agendaPath, type AgendaView } from "./deadlineAgenda";
+import { agendaPath, defaultAgendaFilters, type AgendaFilters, type AgendaView } from "./deadlineAgenda";
 import { client } from "./client";
 import { calendarExport } from "../../shared/integrations/calendar";
 import { shareDocument } from "./shareDocument";
@@ -11,14 +11,16 @@ import { copy as copyStyle } from "./copy";
 export default function CalendarExport({
   from,
   to,
+  filters = defaultAgendaFilters,
   onClose,
 }: {
   from: string;
   to: string;
+  filters?: AgendaFilters;
   onClose: () => void;
 }) {
   const w = useWorkspace(),
-    path = agendaPath(from, to);
+    path = agendaPath(from, to, filters);
   const q = useExecutionRead<AgendaView>(path),
     guard = useExecutionGuard(path);
   const [confirmed, setConfirmed] = useState(false),
@@ -65,7 +67,7 @@ export default function CalendarExport({
         {from} – {to}
       </Text>
       <Text style={ui.body}>
-        Export titles and deadlines for currently authorized open work. Calendar
+        Export titles and deadlines for currently authorized {filters.openOnly ? "open work" : "work including completed tasks"} in this range. Calendar
         copies can be shared outside Workspace and cannot be revoked after
         export. No messages, evidence, attendees or financial details are
         included.

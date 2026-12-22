@@ -3,6 +3,8 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import MeetingsSection, { CalendarMeetings, InviteSheet, MeetingOccurrenceScreen, ScheduleMeetingSheet, useMeetingCalendar } from "./MeetingsSection";
+import { clearMeetingDrafts, emptyMeetingForm, meetingRetryKey } from "../../shared/communication/meetings";
 
 const h = vi.hoisted(() => ({
   request: vi.fn(),
@@ -30,6 +32,7 @@ vi.mock("./client", () => {
   return { NativeApiError, client: { request: h.request, requestMeetingIcs: h.ics } };
 });
 vi.mock("./shareDocument", () => ({ shareDocument: h.share }));
+vi.mock("@react-native-community/datetimepicker", () => ({ default: () => null }));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid-1" }));
 vi.mock("./CallRuntime", () => ({
@@ -50,7 +53,8 @@ vi.mock("./Workspace", () => ({
 }));
 vi.mock("./GluestackUI", () => ({
   Text: ({ children }: any) => createElement("span", {}, children),
-  Box: ({ children, accessibilityLabel }: any) => createElement("div", { "aria-label": accessibilityLabel }, children),
+  Box: ({ children, ref, focusable, accessibilityRole, accessibilityLabel }: any) =>
+    createElement("div", { ref, tabIndex: focusable ? -1 : undefined, role: accessibilityRole, "aria-label": accessibilityLabel }, children),
   TextInput: ({ accessibilityLabel, value, onChangeText }: any) =>
     createElement("input", { "aria-label": accessibilityLabel, value, onChange: (e: any) => onChangeText(e.target.value) }),
 }));
@@ -60,13 +64,12 @@ vi.mock("./ConnectUI", () => ({
   Action: ({ title, onPress, disabled }: any) => createElement("button", { onClick: onPress, disabled }, title),
 }));
 vi.mock("./MobileUI", () => ({
+  mobileUI: {},
   Surface: ({ children }: any) => createElement("div", {}, children),
   SectionHeading: ({ title, description }: any) => createElement("h2", {}, `${title} ${description ?? ""}`),
   StatusNotice: ({ children, action }: any) => createElement("p", { role: "alert" }, children, action),
 }));
 vi.mock("./copy", () => ({ copy: {} }));
-
-import MeetingsSection, { MeetingOccurrenceScreen } from "./MeetingsSection";
 
 function meetingDetail() {
   return {
@@ -128,6 +131,7 @@ function occurrence(over: Record<string, unknown> = {}) {
 let node: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
+  clearMeetingDrafts();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   h.occurrences = [occurrence()];
   for (const f of [h.request, h.ics, h.share, h.push, h.select, h.setCall, h.answer]) f.mockReset();
@@ -160,10 +164,13 @@ beforeEach(() => {
     occurrence({ id: `occ-${i}`, recurrenceLocal: `${day}T19:30`, localStart: `${day}T19:30`, startAt: `${day}T14:00:00Z`, endAt: `${day}T14:30:00Z` }),
   );
   node = document.createElement("div");
+  document.body.appendChild(node);
   root = createRoot(node);
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  node.remove();
+  clearMeetingDrafts();
 });
 
 const button = (title: string) => [...node.querySelectorAll("button")].find((b) => b.textContent === title);
@@ -254,6 +261,212 @@ async function type(label: string, value: string) {
   });
 }
 const flush = () => act(async () => {});
+const click = (name: string) => act(async () => button(name)!.click());
+const field = (label: string) => node.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+const posts = () => h.request.mock.calls.filter(([, method]) => method === "POST");
+
+function Month({ selected }: { selected: string }) {
+  const view = useMeetingCalendar("2032-03-01", "2032-03-31", "UTC");
+  return <CalendarMeetings view={view} selectedDay={selected} />;
+}
+
+it("filters meetings on the selected viewer day and distinguishes a restored draft from the fresh date", async () => {
+  h.occurrences = [
+    occurrence({ viewerLocalStart: "2032-03-17T23:30", viewerLocalEnd: "2032-03-18T00:30" }),
+    occurrence({ id: "other", title: "Other meeting", viewerLocalStart: "2032-03-19T09:00", viewerLocalEnd: "2032-03-19T10:00" }),
+  ];
+  await act(async () => root.render(<Month selected="2032-03-18" />));
+  expect(node.textContent!.split("Weekly sync")).toHaveLength(2);
+  expect(node.textContent).not.toContain("Other meeting");
+  await act(async () => root.render(<Month selected="" />));
+  expect(node.textContent!.split("Weekly sync")).toHaveLength(3);
+  expect(node.textContent).toContain("Other meeting");
+  await act(async () => root.render(<Month selected="2032-03-18" />));
+  expect(h.request.mock.calls.filter(([path]) => path.includes("/meetings?"))).toHaveLength(1);
+  meetingRetryKey("co:me", emptyMeetingForm("UTC", "2032-03-21"), () => "draft");
+  await click("Schedule meeting");
+  expect(node.textContent).toContain("saved meeting draft");
+  expect(field("Date (YYYY-MM-DD)").value).toBe("2032-03-21");
+  await click("Discard draft");
+  expect(field("Date (YYYY-MM-DD)").value).toBe("2032-03-18");
+});
+
+const renderInvite = (onSaved = vi.fn()) => act(async () => root.render(
+  <InviteSheet meetingId="meet-1" conversationId="room-1" onClose={vi.fn()} onSaved={onSaved} />,
+));
+
+it("waits for meeting details, retries in place, and blocks a role change", async () => {
+  let reject!: (error: Error) => void;
+  const detail = new Promise((_, fail) => { reject = fail; });
+  h.request.mockImplementation(async (path: string) => path.endsWith("/room-1")
+    ? { members: [{ userId: "peer", displayName: "Peer" }] } : detail);
+  await renderInvite();
+  expect(button("Peer")!.disabled).toBe(true);
+  expect(button("Send invitations")!.disabled).toBe(true);
+  await act(async () => reject(new Error("Offline")));
+  expect(button("Peer")!.disabled).toBe(true);
+  expect(document.activeElement?.textContent).toBe("Offline");
+  h.request.mockResolvedValueOnce({ ...meetingDetail(), canManage: false });
+  await click("Retry meeting");
+  expect(node.textContent).toContain("Only the current organizer");
+  expect(button("Send invitations")!.disabled).toBe(true);
+  expect(h.request.mock.calls.filter(([path]) => path.endsWith("/room-1"))).toHaveLength(1);
+  expect(posts()).toHaveLength(0);
+});
+
+it("keeps distinct choices across search, freezes them during send and retries once with the same ID", async () => {
+  let resolve!: (result: unknown) => void;
+  const detail = new Promise((done) => { resolve = done; });
+  const members = [
+    ...Array.from({ length: 20 }, (_, i) => ({ userId: `p${i}`, displayName: `Person ${i}` })),
+    { userId: "A", displayName: "Sam" }, { userId: "B", displayName: "Sam" },
+  ];
+  h.request.mockImplementation(async (path: string) => path.endsWith("/room-1") ? { members } : detail);
+  const saved = vi.fn();
+  await renderInvite(saved);
+  await act(async () => resolve(meetingDetail()));
+  expect(button("More members")).toBeDefined();
+  await type("Search conversation members", "Sam");
+  await click("Sam · B");
+  await type("Search conversation members", "Person");
+  expect(node.textContent).toContain("1 selected");
+  await type("Search conversation members", "Sam");
+  let fail!: (error: Error) => void;
+  h.request.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+  await act(async () => { button("Send invitations")!.click(); button("Send invitations")!.click(); });
+  expect(button("Sam · A")!.disabled).toBe(true);
+  expect(button("Sam · B")!.disabled).toBe(true);
+  expect(posts()).toHaveLength(1);
+  await act(async () => fail(new Error("Network interrupted")));
+  expect(document.activeElement?.textContent).toBe("Network interrupted");
+  await click("Send invitations");
+  expect(saved).toHaveBeenCalledTimes(1);
+  expect(posts().map(([, , body]) => body.inviteeIds)).toEqual([["B"], ["B"]]);
+});
+
+it.each([99, 100])("enforces 100 invitations starting with %i attendees, excluding host and guests", async (existing) => {
+  const detail = meetingDetail();
+  const attendees = Array.from({ length: existing }, (_, i) => ({ ...detail.invitees[1], userId: `guest-${i}` }));
+  h.request.mockImplementation(async (path: string) => path.endsWith("/room-1")
+    ? { members: [{ userId: "a", displayName: "Ada" }, { userId: "b", displayName: "Bob" }] }
+    : { ...detail, invitees: [detail.invitees[0], ...attendees], capacity: 10 });
+  await renderInvite();
+  expect(node.textContent).toContain(`${100 - existing} of 100 invitations remaining`);
+  expect(node.textContent).toContain("10 meeting seats");
+  await click("Ada");
+  expect(button("Bob")!.disabled).toBe(true);
+  await click("Bob");
+  await click("Send invitations");
+  expect(posts().map(([, , body]) => body.inviteeIds)).toEqual(existing === 99 ? [["a"]] : []);
+});
+
+it("retries conversations, keeps same-room invitees, asks before changing and posts a validated local date", async () => {
+  h.request.mockRejectedValueOnce(new Error("Offline")).mockImplementation(async (path: string) => {
+    if (path.endsWith("/conversations")) return { conversations: [
+      { id: "room-1", kind: "group", title: "Design" },
+      { id: "r2", kind: "dm", peerName: "Jo", peerId: "two" },
+      { id: "r3", kind: "dm", peerName: "Jo", peerId: "three" },
+    ] };
+    if (path.endsWith("/room-1")) return { members: [{ userId: "a", displayName: "Sam" }, { userId: "b", displayName: "Sam" }] };
+    return meetingDetail();
+  });
+  await act(async () => root.render(<ScheduleMeetingSheet zone="UTC" date="2032-03-18" onClose={vi.fn()} onScheduled={vi.fn()} />));
+  await type("Title", "Planning");
+  await click("Repeats");
+  await type("Time (HH:MM)", "10:30");
+  await click("Retry conversations");
+  await click("Design");
+  await click("Sam · b");
+  await click("Design");
+  expect(node.textContent).toContain("1 selected");
+  await click("Jo · two");
+  expect(node.textContent).toContain("will clear 1 selected invitee");
+  expect(button("Schedule")!.disabled).toBe(true);
+  await click("Keep current conversation");
+  for (const [label, value] of [["Duration (minutes)", "5"], ["Every (interval)", "2"], ["Number of meetings", "5"]]) {
+    for (const invalid of ["", "-30", "1.5"]) {
+      await type(label, invalid);
+      await click("Schedule");
+      expect(field(label).value).toBe(invalid);
+      expect(posts()).toHaveLength(0);
+    }
+    await type(label, value);
+  }
+  await type("Title", "क".repeat(67));
+  await click("Schedule");
+  expect(node.textContent).toContain("200 UTF-8 bytes");
+  expect(field("Title").value).toBe("क".repeat(67));
+  await type("Title", "क".repeat(66));
+  await type("Description", "क".repeat(667));
+  await click("Schedule");
+  expect(node.textContent).toContain("2000 UTF-8 bytes");
+  expect(posts()).toHaveLength(0);
+  await type("Description", "क".repeat(666));
+  await click("Schedule");
+  expect(posts()[0][2]).toMatchObject({
+    conversationId: "room-1", inviteeIds: ["b"], timeZone: "UTC", localStart: "2032-03-18T10:30",
+    durationMinutes: 5, recurrence: { interval: 2, count: 5 },
+  });
+});
+
+it("distinguishes an empty room list and previews both clock transitions after changing zone", async () => {
+  h.request.mockResolvedValue({ conversations: [] });
+  await act(async () => root.render(<ScheduleMeetingSheet zone="UTC" date="2032-03-18" onClose={vi.fn()} onScheduled={vi.fn()} />));
+  expect(node.textContent).toContain("Start a conversation");
+  await type("Time zone", "America/New_York");
+  await type("Date (YYYY-MM-DD)", "2027-03-14");
+  await type("Time (HH:MM)", "02:30");
+  expect(node.textContent).toContain("does not exist");
+  expect(node.textContent).toContain("07:30 your time (UTC)");
+  await type("Date (YYYY-MM-DD)", "2027-11-07");
+  await type("Time (HH:MM)", "01:30");
+  expect(node.textContent).toContain("happens twice");
+  expect(node.textContent).toContain("05:30 your time (UTC)");
+});
+
+it("confirms a room change, waits for the new roster and drops only the old selection", async () => {
+  let resolve!: (result: unknown) => void;
+  const roomTwo = new Promise((done) => { resolve = done; });
+  h.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/conversations")) return { conversations: [
+      { id: "room-1", kind: "group", title: "Design" },
+      { id: "room-2", kind: "group", title: "Finance" },
+    ] };
+    if (path.endsWith("/room-1")) return { members: [{ userId: "a", displayName: "Ada" }] };
+    if (path.endsWith("/room-2")) return roomTwo;
+    return meetingDetail();
+  });
+  await act(async () => root.render(<ScheduleMeetingSheet zone="UTC" date="2032-03-18" onClose={vi.fn()} onScheduled={vi.fn()} />));
+  await type("Title", "Review");
+  await click("Design");
+  await click("Ada");
+  await click("Finance");
+  await click("Change conversation");
+  expect(button("Schedule")!.disabled).toBe(true);
+  expect(button("Ada")).toBeUndefined();
+  await act(async () => resolve({ members: [{ userId: "b", displayName: "Bob" }] }));
+  expect(node.textContent).toContain("0 selected");
+  await click("Bob");
+  await click("Schedule");
+  expect(posts()[0][2]).toMatchObject({ conversationId: "room-2", title: "Review", inviteeIds: ["b"] });
+});
+
+it("flags stale meetings after a failed refresh and replaces them on retry", async () => {
+  const { NativeApiError } = await import("./client");
+  await act(async () => root.render(<MeetingsSection from="2027-03-01" to="2027-03-31" fallbackZone="UTC" now={() => Date.parse("2027-03-01T00:00:00Z")} />));
+  h.request.mockResolvedValueOnce({}).mockRejectedValueOnce(new NativeApiError(503, "offline", "Offline"));
+  await click("Going");
+  expect(node.textContent).toContain("Previously loaded meetings may be out of date");
+  expect(node.textContent).toContain("Weekly sync");
+  h.occurrences = [occurrence({ title: "Rescheduled" })];
+  await click("Retry meetings");
+  expect(node.textContent).toContain("Rescheduled");
+  expect(node.textContent).not.toContain("Previously loaded meetings");
+  h.request.mockResolvedValueOnce({}).mockRejectedValueOnce(new NativeApiError(403, "forbidden", "Denied"));
+  await click("Going");
+  expect(node.textContent).toContain("Meeting access could not be verified");
+  expect(node.textContent).not.toContain("Rescheduled");
+});
 
 it("lists a meeting over midnight on both device days", async () => {
   h.occurrences = [occurrence({ viewerLocalStart: "2027-03-16T23:30", viewerLocalEnd: "2027-03-17T00:30" })];
@@ -306,10 +519,19 @@ it("moves one occurrence in its own zone and invites people through /invite", as
   await act(async () => button("Move this one")!.click());
   expect(node.textContent).toContain("Only this meeting moves. Time in Asia/Kolkata.");
   await type("Time (HH:MM)", "20:00");
+  for (const invalid of ["", "-30", "1.5"]) {
+    await type("Duration (minutes)", invalid);
+    await click("Move");
+    expect(field("Duration (minutes)").value).toBe(invalid);
+    expect(node.textContent).toContain("whole minutes");
+    expect(h.request.mock.calls.some(([, method]) => method === "PATCH")).toBe(false);
+  }
+  await type("Duration (minutes)", "1440");
   await act(async () => button("Move")!.click());
   expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/meet-1/occurrences/occ-2", "PATCH", {
     expectedVersion: 3,
     localStart: "2027-03-17T20:00",
+    durationMinutes: 1440,
   });
   await act(async () => button("Invite")!.click());
   await flush();

@@ -30,14 +30,17 @@ export function calendarMonth(date: string, move = 0) {
   });
   return { from, to, days };
 }
+export const defaultAgendaFilters = { departmentId: "", ownerId: "", openOnly: true };
+export type AgendaFilters = typeof defaultAgendaFilters;
+
 /** Same query the web CalendarWorkload page sends (server caps at 84 days). */
-export function agendaPath(from: string, to: string) {
+export function agendaPath(from: string, to: string, filters = defaultAgendaFilters) {
   const query = new URLSearchParams({
     from,
     to,
-    departmentId: "",
-    ownerId: "",
-    openOnly: "true",
+    departmentId: filters.departmentId,
+    ownerId: filters.ownerId,
+    openOnly: String(filters.openOnly),
   });
   return "/planning/calendar?" + query;
 }
