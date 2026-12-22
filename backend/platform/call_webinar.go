@@ -334,6 +334,7 @@ func (s *Server) createWebinar(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) patchWebinar(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
+		ExpectedWebinarID    string     `json:"expectedWebinarId"`
 		ExpectedVersion      int64      `json:"expectedVersion"`
 		Title                *string    `json:"title"`
 		Description          *string    `json:"description"`
@@ -357,7 +358,7 @@ func (s *Server) patchWebinar(w http.ResponseWriter, r *http.Request) error {
 		if webinar, e = requireOpenWebinar(tx, a, "UPDATE"); e != nil {
 			return e
 		}
-		if webinar.Version != input.ExpectedVersion {
+		if webinar.Version != input.ExpectedVersion || (input.ExpectedWebinarID != "" && webinar.ID != input.ExpectedWebinarID) {
 			return conflict()
 		}
 		now := time.Now().UTC()

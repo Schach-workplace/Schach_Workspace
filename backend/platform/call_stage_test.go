@@ -71,6 +71,66 @@ func newStageFixture(t *testing.T, audienceCap int) *stageFixture {
 	return f
 }
 
+// Check a fresh read, not just the in-memory PATCH response.
+func TestStageSettingsPersistWithoutRename(t *testing.T) {
+	f := newStageFixture(t, 10)
+	read := func() map[string]any {
+		_, b, _ := f.view(t, f.aliceC)
+		return b["voiceRoom"].(map[string]any)
+	}
+	version := read()["version"].(float64)
+	patch := func(key string, value any) map[string]any {
+		financeOK(t, f.s, "PATCH", f.roomPath(), map[string]any{"expectedVersion": version, key: value}, f.aliceC)
+		return read()
+	}
+	if room := patch("audienceCap", 9); room["audienceCap"] != float64(9) || room["version"] != version+1 {
+		t.Fatalf("lost capacity change: %v", room)
+	}
+	version++
+	if room := patch("audienceCap", 9); room["version"] != version {
+		t.Fatal("identical capacity bumped the version")
+	}
+	if room := patch("stage", false); room["stage"] == true || room["version"] != version+1 {
+		t.Fatalf("lost stage removal: %v", room)
+	}
+	version++
+	if room := patch("stage", true); room["stage"] != true || room["version"] != version+1 {
+		t.Fatalf("lost stage activation: %v", room)
+	}
+	version++
+	patch("archived", true)
+	if st, _, _ := req(t, f.s, "PATCH", f.roomPath(), map[string]any{"expectedVersion": version + 1, "audienceCap": 3}, f.aliceC); st < 400 || st >= 500 {
+		t.Fatalf("unexpected archived stage status %d", st)
+	}
+}
+
+func TestStageStaleCommandsDoNotTargetReplacements(t *testing.T) {
+	f := newStageFixture(t, 10)
+	_, view, _ := f.view(t, f.aliceC)
+	original := view["voiceRoom"].(map[string]any)
+	old := map[string]any{"expectedVersion": original["version"], "expectedRoomId": original["id"]}
+	financeOK(t, f.s, "DELETE", f.roomPath(), old, f.aliceC)
+	financeOK(t, f.s, "POST", f.roomPath(), map[string]any{"name": "New stage", "stage": true}, f.aliceC)
+	if st, _, _ := req(t, f.s, "DELETE", f.roomPath(), old, f.aliceC); st != 409 {
+		t.Fatalf("stale delete returned %d", st)
+	}
+	old["name"] = "Stale rename"
+	if st, _, _ := req(t, f.s, "PATCH", f.roomPath(), old, f.aliceC); st != 409 {
+		t.Fatalf("stale update returned %d", st)
+	}
+	first := f.webinar(t, true)
+	closeFirst := map[string]any{"expectedVersion": first["version"], "expectedWebinarId": first["id"], "state": "closed"}
+	financeOK(t, f.s, "PATCH", f.webinarPath(), closeFirst, f.aliceC)
+	second := f.webinar(t, true)
+	if st, _, _ := req(t, f.s, "PATCH", f.webinarPath(), closeFirst, f.aliceC); st != 409 {
+		t.Fatalf("stale close returned %d", st)
+	}
+	result := financeOK(t, f.s, "GET", f.webinarPath(), nil, f.aliceC)["webinar"].(map[string]any)
+	if result["id"] != second["id"] || result["state"] != "open" {
+		t.Fatal("replacement webinar was changed")
+	}
+}
+
 // open starts the session as Alice.
 func (f *stageFixture) open(t *testing.T) string {
 	t.Helper()

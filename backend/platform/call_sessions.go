@@ -470,6 +470,7 @@ func endVoiceRoomSession(tx *gorm.DB, a *conversationScope, room CommunicationVo
 
 func (s *Server) patchVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
+		ExpectedRoomID  string  `json:"expectedRoomId"`
 		ExpectedVersion int64   `json:"expectedVersion"`
 		Name            *string `json:"name"`
 		Archived        *bool   `json:"archived"`
@@ -499,14 +500,16 @@ func (s *Server) patchVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 		if room == nil {
 			return missing()
 		}
-		if room.Version != input.ExpectedVersion {
+		if room.Version != input.ExpectedVersion || (input.ExpectedRoomID != "" && room.ID != input.ExpectedRoomID) {
 			return conflict()
 		}
 		before := map[string]any{"name": room.Name, "state": room.State, "stage": room.Stage, "audienceCap": room.AudienceCap}
 		now := time.Now().UTC()
+		oldStage, oldCap := room.Stage, room.AudienceCap
 		if e := changeStageSettings(tx, a, room, input.Stage, input.AudienceCap); e != nil {
 			return e
 		}
+		stageChanged := room.Stage != oldStage || room.AudienceCap != oldCap
 		action := "connect_voice_room_updated"
 		name := room.Name
 		if input.Name != nil {
@@ -515,13 +518,13 @@ func (s *Server) patchVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 		restore := input.Archived != nil && !*input.Archived && room.State == voiceRoomArchived
 		// An archived voice room is read-only: the only change it accepts is
 		// being restored (a rename may come with the restore).
-		if room.State == voiceRoomArchived && !restore && name != room.Name {
+		if room.State == voiceRoomArchived && !restore && (name != room.Name || stageChanged) {
 			return voiceRoomArchivedError()
 		}
 		archive := input.Archived != nil && *input.Archived && room.State == voiceRoomOpen
 		// A request that changes nothing writes nothing: no version bump, no
 		// audit row, no event.
-		if name == room.Name && !restore && !archive {
+		if name == room.Name && !restore && !archive && !stageChanged {
 			return nil
 		}
 		room.Name = name
@@ -557,7 +560,8 @@ func (s *Server) patchVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) deleteVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
-		ExpectedVersion int64 `json:"expectedVersion"`
+		ExpectedRoomID  string `json:"expectedRoomId"`
+		ExpectedVersion int64  `json:"expectedVersion"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -574,7 +578,7 @@ func (s *Server) deleteVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 		if room == nil {
 			return missing()
 		}
-		if room.Version != input.ExpectedVersion {
+		if room.Version != input.ExpectedVersion || (input.ExpectedRoomID != "" && room.ID != input.ExpectedRoomID) {
 			return conflict()
 		}
 		now := time.Now().UTC()
