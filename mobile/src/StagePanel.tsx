@@ -4,7 +4,7 @@
 // button and turns it on themselves. Scheduling and closing a webinar, and the
 // host's registration list, are on the web, like voice room management.
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { WorkspaceWebAction } from "./WorkspaceWebAction";
+import { WebinarManager } from "./WebinarManager";
 import { ScrollView } from "react-native";
 import * as Crypto from "expo-crypto";
 import { useLocalParticipant } from "@livekit/react-native";
@@ -160,7 +160,7 @@ export function NativeStagePanel({
           ))}
         </Box>
         {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
-        {view.me.moderator && <WorkspaceWebAction page="connect" company={company} conversation={conversation} label="Open this room on the web for stage and voice room settings" />}
+        {view.me.moderator && <Text style={mobileUI.secondary}>Voice room settings are in Calls after you leave the stage.</Text>}
         <Text style={mobileUI.filterLabel} accessibilityRole="header">On stage</Text>
         {view.speakers.map((person) =>
           row(person, view.me.moderator && person.userId !== userId ? [{ action: "demote", label: "Move to audience" }] : []),
@@ -276,7 +276,8 @@ export function NativeWebinar({ company, conversation, userId, foreground, nameO
   const sequence = useRef(0);
   // The same question keeps its key, so a retry never asks twice.
   const attempt = useRef<{ body: string; key: string } | null>(null);
-  const path = `/companies/${company}${webinarPath(conversation)}`;
+  const path = "/companies/" + encodeURIComponent(company) + webinarPath(encodeURIComponent(conversation));
+  const currentWebinar = useRef<string | undefined>(undefined);
   async function load() {
     const mine = ++sequence.current;
     const generation = client.generation;
@@ -284,6 +285,13 @@ export function NativeWebinar({ company, conversation, userId, foreground, nameO
     try {
       const next = normalizeWebinar(await client.request<unknown>(path));
       if (!current()) return;
+      if (currentWebinar.current !== next?.webinar?.id) {
+        currentWebinar.current = next?.webinar?.id;
+        setQuestions({ rows: [], moderate: false });
+        setBody("");
+        setNote("");
+        attempt.current = null;
+      }
       setState(next);
       if (!next?.webinar) return;
       const answer = await client.request<{ questions: WebinarQuestion[]; canModerate: boolean }>(`${path}/questions`);
@@ -309,10 +317,12 @@ export function NativeWebinar({ company, conversation, userId, foreground, nameO
     }
   }
   const webinar = state?.webinar;
-  if (!state) return null;
-  if (!webinar) return !inCall && state.canManage ? (
-    <WorkspaceWebAction page="connect" company={company} conversation={conversation} label="Schedule a webinar on the web" />
+  if (!state || !foreground) return null;
+  const manager = state.canManage && (!inCall || webinar) ? (
+    <WebinarManager key={JSON.stringify([path, userId, webinar?.id, webinar?.version, state.registrations])}
+      state={state} path={path} onChanged={load} userId={userId} nameOf={nameOf} inCall={inCall} />
   ) : null;
+  if (!webinar) return manager ? <Surface>{manager}</Surface> : null;
   const open = webinar.state === "open";
   const registration = webinarRegistration(state);
   const starts = new Date(webinar.startsAt);
@@ -328,7 +338,7 @@ export function NativeWebinar({ company, conversation, userId, foreground, nameO
     <Surface>
       <Text style={mobileUI.sectionTitle} accessibilityRole="header">{webinar.title}</Text>
       {!Number.isNaN(starts.getTime()) && <Text style={mobileUI.secondary}>{starts.toLocaleString()}</Text>}
-      {state.canManage && <WorkspaceWebAction page="connect" company={company} conversation={conversation} label="Manage webinars and registrations on the web" />}
+      {manager}
       {!inCall && !!webinar.description && <Text style={mobileUI.secondary}>{webinar.description}</Text>}
       {!inCall && <Text style={mobileUI.secondary}>{registration.text}</Text>}
       {!inCall && registration.action === "register" && (
