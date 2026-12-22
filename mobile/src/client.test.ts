@@ -61,6 +61,9 @@ describe("native authorization boundary", () => {
     const csv = "time,actor,action,subject,detail\n2026,system,export_notice,audit_export,Redacted\n";
     const headers = { "Content-Type": "text/csv; charset=utf-8", "X-Export-Rows": "0" };
     const fetch = vi.fn().mockResolvedValueOnce(new Response(csv, { headers }))
+      .mockResolvedValueOnce(new Response(csv.split("\n")[0] + "\n", { headers }))
+      .mockResolvedValueOnce(new Response(csv, { headers: { ...headers, "X-Export-Rows": "1" } }))
+      .mockResolvedValueOnce(new Response(csv + 'now,system,edit,subject,"multi\nline"\n', { headers: { ...headers, "X-Export-Rows": "1" } }))
       .mockResolvedValueOnce(new Response(csv.slice(0, -1), { headers }))
       .mockResolvedValueOnce(new Response("error", { headers: { "Content-Type": "text/html" } }));
     vi.stubGlobal("fetch", fetch);
@@ -68,6 +71,9 @@ describe("native authorization boundary", () => {
     expect(new TextDecoder().decode(await c.requestAuditCsv("co", "a"))).toBe(csv);
     expect(fetch.mock.calls[0][0]).toBe("https://fixture.invalid/api/companies/co/connect/v2/policy/audit-exports/a/download");
     expect(fetch.mock.calls[0][1]).toMatchObject({ method: "POST", headers: { Accept: "text/csv", Authorization: "Bearer test-bearer" } });
+    await expect(c.requestAuditCsv("co", "a")).rejects.toThrow("incomplete");
+    await expect(c.requestAuditCsv("co", "a")).rejects.toThrow("incomplete");
+    await expect(c.requestAuditCsv("co", "a")).resolves.toBeInstanceOf(Uint8Array);
     await expect(c.requestAuditCsv("co", "a")).rejects.toThrow("incomplete");
     await expect(c.requestAuditCsv("co", "a")).rejects.toThrow("invalid");
   });

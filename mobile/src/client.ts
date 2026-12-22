@@ -73,6 +73,30 @@ const endpointKey = "schach.endpoint";
 const callKitPath =
   /^\/(devices\/[A-Za-z0-9_-]{1,100}\/voip|companies\/[A-Za-z0-9_-]{1,100}\/calls\/call_[A-Za-z0-9_-]{1,95}(\/(answer|decline|token|participant))?)$/;
 export const callKitRequestMs = 20000;
+// The server streams a header, one redaction notice and X-Export-Rows
+// records. Count only unquoted line endings (Go encoding/csv uses LF).
+function completeAuditCsv(bytes: Uint8Array, rows: number) {
+  const header = "time,actor,action,subject,detail\n";
+  if (!header.split("").every((c, i) => bytes[i] === c.charCodeAt(0)) || bytes.at(-1) !== 10) return false;
+  let quoted = false;
+  let records = 0;
+  let columns = 1;
+  for (let i = header.length; i < bytes.length; i++) {
+    if (bytes[i] === 34) quoted = !quoted;
+    if (quoted) continue;
+    if (bytes[i] === 44) columns++;
+    if (bytes[i] !== 10) continue;
+    if (columns !== 5) return false;
+    if (records === 0) {
+      const notice = String.fromCharCode(...bytes.subarray(header.length, Math.min(i, header.length + 128)));
+      if (!/^[^,]+,system,export_notice,audit_export,/.test(notice)) return false;
+    }
+    records++;
+    columns = 1;
+  }
+  return !quoted && records === rows + 1;
+}
+
 export class NativeClient {
   endpoint = "";
   token = "";
@@ -406,9 +430,8 @@ export class NativeClient {
         (size !== null && (!Number.isSafeInteger(Number(size)) || Number(size) < 1 || Number(size) > limit)))
         throw Error("The server returned an invalid or oversized audit file.");
       const bytes = new Uint8Array(await response.arrayBuffer());
-      const header = "time,actor,action,subject,detail\n";
       if (bytes.length > limit || (size !== null && bytes.length !== Number(size)) ||
-        !header.split("").every((c, i) => bytes[i] === c.charCodeAt(0)) || bytes.at(-1) !== 10)
+        !completeAuditCsv(bytes, Number(response.headers.get("X-Export-Rows"))))
         throw Error("The audit download was incomplete or invalid.");
       return bytes;
     });
