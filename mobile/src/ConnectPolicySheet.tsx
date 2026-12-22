@@ -107,10 +107,13 @@ function Holds({ path, policy, saved }: { path: string; policy: ConnectPolicy; s
   const [kind, setKind] = useState("");
   const [includeFiles, setIncludeFiles] = useState(true);
   const { busy, error, run } = useAdminAction();
+  function identify(hold: RetentionHold) {
+    return hold.label + " · " + holdScopeText(hold) + " · " + new Date(hold.placedAt).toLocaleString() + " · Reference " + hold.id;
+  }
   function release(hold: RetentionHold) {
     void run(async current => {
       const url = path + "/holds/" + encodeURIComponent(hold.id) + "/release";
-      const confirmation = await reviewRetention(url, {}, current, true);
+      const confirmation = await reviewRetention(url, {}, current, identify(hold));
       if (!confirmation || !current()) return;
       await client.request(url, "POST", { confirmation });
       if (current()) saved();
@@ -131,9 +134,9 @@ function Holds({ path, policy, saved }: { path: string; policy: ConnectPolicy; s
     <Text style={ui.subtitle}>A hold pauses automatic deletion without granting access to the content.</Text>
     {!policy.holds.length && <Text style={ui.name}>No active holds</Text>}
     {policy.holds.map(hold => <Box key={hold.id}>
-      <Text style={ui.name}>{hold.label} · {holdScopeText(hold)}</Text>
-      <Text style={ui.subtitle}>{hold.reason}</Text>
-      {policy.can.holds && <Action title="Release hold" disabled={busy} onPress={() => release(hold)} />}
+      <Text style={ui.name}>{identify(hold)}</Text>
+      {!hold.hidden && <Text style={ui.subtitle}>{hold.reason}</Text>}
+      {policy.can.holds && <Action title="Release hold" accessibilityLabel={"Release hold · " + identify(hold)} disabled={busy} onPress={() => release(hold)} />}
     </Box>)}
     {policy.can.holds && <>
       <AdminChoice label="Keep for the whole company" value={kind} onChange={setKind} options={options} disabled={busy} />

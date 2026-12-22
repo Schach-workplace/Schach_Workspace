@@ -81,7 +81,7 @@ it("confirms guest changes and includes the policy version", async () => {
 
 it("requires a reason to pause deletion and a fresh preview to release", async () => {
   request.mockResolvedValueOnce(policy).mockResolvedValueOnce({}).mockResolvedValueOnce({
-    ...policy, holds: [{ id: "h", scope: "room", hidden: true, title: "Private name", label: "Files", reason: "Review" }],
+    ...policy, holds: [{ id: "h", scope: "room", hidden: true, title: "Private name", label: "Files", reason: "Private reason", placedAt: "2026-03-04T16:30:00Z" }],
   }).mockResolvedValueOnce(retentionEffect()).mockResolvedValueOnce({}).mockResolvedValue(policy);
   vi.mocked(confirmAction).mockResolvedValue(true);
   await render(sheet);
@@ -93,7 +93,9 @@ it("requires a reason to pause deletion and a fresh preview to release", async (
   await click("Place hold");
   expect(request).toHaveBeenCalledWith(path + "/holds", "POST", { kind: "", reason: "Review" });
   expect(host.textContent).not.toContain("Private name");
+  expect(host.textContent).not.toContain("Private reason");
   await click("Release hold");
+  expect(vi.mocked(confirmAction).mock.calls.at(-1)?.[0].description).toContain("Reference h");
   expect(request).toHaveBeenNthCalledWith(4, path + "/holds/h/release/preview", "POST", {});
   expect(request).toHaveBeenNthCalledWith(5, path + "/holds/h/release", "POST", { confirmation: "seen" });
 });

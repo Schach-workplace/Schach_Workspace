@@ -10,14 +10,14 @@ import {
   type RetentionEffect, type RetentionValues, type RoomRetention, type ConnectPolicy,
 } from "../../shared/communication/policy";
 
-export async function reviewRetention(path: string, change: object, current: () => boolean, release = false) {
+export async function reviewRetention(path: string, change: object, current: () => boolean, release?: string) {
   const effect = await client.request<RetentionEffect>(path + "/preview", "POST", change);
   if (!current()) return;
   if (!effect?.confirmation || !Array.isArray(effect.impact) || !Number.isSafeInteger(effect.total) || effect.total < 0)
     throw Error("No deletion preview available. Refresh and try again.");
   const approved = await confirmAction({
     title: release ? "Release this hold?" : "Save retention changes?",
-    description: release ? releaseText(effect) : effectText(effect),
+    description: release ? release + "\n\n" + releaseText(effect) : effectText(effect),
     confirmLabel: release ? "Release hold" : "Save changes",
   });
   if (approved && current()) return effect.confirmation;
