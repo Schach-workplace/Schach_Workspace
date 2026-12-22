@@ -35,6 +35,25 @@ describe("native authorization boundary", () => {
     expect(c.onPolicyChange).toHaveBeenCalledWith(403, true);
     expect(c.token).toBe("test-bearer");
   });
+  it("keeps channel details open on disabled guest lists, but rechecks access on forbidden reads and missing writes", async () => {
+    const c = new NativeClient();
+    c.endpoint = "https://fixture.invalid";
+    c.token = "test-bearer";
+    c.onPolicyChange = vi.fn();
+    const path = "/companies/co/conversations/r/external-guests";
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 404 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 403 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 404 })));
+    const generation = c.generation;
+    await expect(c.request(path)).rejects.toMatchObject({ status: 404 });
+    expect(c.generation).toBe(generation);
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
+    await expect(c.request(path)).rejects.toMatchObject({ status: 403 });
+    expect(c.onPolicyChange).toHaveBeenCalledWith(403);
+    await expect(c.request(path, "POST", {})).rejects.toMatchObject({ status: 404 });
+    expect(c.onPolicyChange).toHaveBeenCalledWith(404);
+  });
   it("only shares redacted audit CSV from the authorized, counted POST, even without a content length", async () => {
     const c = new NativeClient();
     c.endpoint = "https://fixture.invalid";

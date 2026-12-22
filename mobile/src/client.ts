@@ -224,7 +224,10 @@ export class NativeClient {
       .then(() => SecureStore.deleteItemAsync(key));
   }
   async request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
-    return this.send<T>(path, method, body, false, signal);
+    // The external guest list intentionally answers 404 when guest sharing
+    // is off. Keep the rest of the conversation open in that case.
+    const optional = method === "GET" && /^\/companies\/[^/?]+\/conversations\/[^/?]+\/external-guests$/.test(path);
+    return this.send<T>(path, method, body, optional, signal);
   }
   /**
    * T017 receipts are best effort: a 404 (an older server without the
