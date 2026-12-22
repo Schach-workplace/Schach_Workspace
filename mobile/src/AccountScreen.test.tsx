@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 const runtime = vi.hoisted(() => ({
   go: false,
+  platform: "android",
   enabled: false,
   request: vi.fn(),
   refresh: vi.fn(),
@@ -38,6 +39,7 @@ const standardRead = async (path: string) =>
   path === "/auth/mfa" ? { configured: true, enabled: runtime.enabled } : { devices: [] };
 runtime.request.mockImplementation(standardRead);
 afterEach(() => {
+  runtime.platform = "android";
   runtime.company = "company";
   runtime.request.mockReset().mockImplementation(standardRead);
   runtime.refresh.mockClear();
@@ -63,7 +65,7 @@ it("shows enabled authenticator status and requires credentials before allowing 
 });
 vi.mock("react-native", () => ({
   // T056 clientInfo reads Platform.OS through the API client.
-  Platform: { OS: "web" },
+  Platform: { get OS() { return runtime.platform; } },
   StyleSheet: { create: (value: unknown) => value },
   View: ({ children, accessibilityElementsHidden }: any) => createElement("div", { "aria-hidden": accessibilityElementsHidden }, children),
   Pressable: ({ accessibilityLabel, onPress, children }: any) =>
@@ -220,5 +222,21 @@ it("Expo Go explains unavailable push while keeping account security and device 
   } finally {
     await act(async () => r.unmount());
     runtime.go = false;
+  }
+});
+
+
+it("keeps browser previews out of device push and quiet hours settings", async () => {
+  runtime.platform = "web";
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(AccountScreen)));
+    expect(container.textContent).toContain("Push notifications require the mobile app.");
+    expect(container.textContent).not.toContain("Enable private notification hints");
+    expect(container.textContent).not.toContain("Quiet hours");
+  } finally {
+    await act(async () => root.unmount());
   }
 });

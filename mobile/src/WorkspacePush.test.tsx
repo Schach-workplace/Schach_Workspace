@@ -13,7 +13,7 @@ const env = vi.hoisted(() => ({
   responseListener: (_r: any) => {},
   granted: true,
   requested: 0,
-  platform: "android" as "android" | "ios",
+  platform: "android" as "android" | "ios" | "web",
   registrationSteps: [] as string[],
   permissionResult: undefined as Promise<{ granted: boolean }> | undefined,
   push: [] as unknown[],
@@ -232,6 +232,21 @@ it("Expo Go keeps authenticated device registration but never subscribes or opts
     await act(async () => root.unmount());
   }
 });
+it("does not register the browser preview as an Android phone or start native listeners", async () => {
+  env.platform = "web";
+  mockServer();
+  const { root } = await mount();
+  try {
+    expect(w.session?.user.id).toBe("u");
+    expect(env.subscriptions).toBe(0);
+    expect(devices).toHaveLength(0);
+    await expect(w.registerDevice(true)).rejects.toThrow("require the mobile app");
+    expect(env.requested).toBe(0);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("shows foreground hints and never attaches a push token at sign-in, even when permission was already granted", async () => {
   mockServer();
   const { root } = await mount();

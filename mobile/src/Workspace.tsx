@@ -611,6 +611,11 @@ function useController() {
     push = false,
     rotated?: NotificationTypes.DevicePushToken,
   ) {
+    // A browser preview has no Android/iOS device token or native call surface.
+    if (Platform.OS === "web") {
+      if (push || rotated) throw new Error("Push notifications require the mobile app.");
+      return;
+    }
     if (expoGo && (push || rotated))
       throw new Error("Push notifications are unavailable in Expo Go.");
     const userId = session?.user.id;
@@ -757,7 +762,7 @@ function useController() {
     });
     let disposed = false;
     let stopNotifications = () => {};
-    if (!expoGo) {
+    if (Platform.OS !== "web" && !expoGo) {
       void import("expo-notifications")
         .then((Notifications) => {
           if (disposed) return;
@@ -922,7 +927,7 @@ function useController() {
   }, [expoGo]);
   useEffect(() => {
     if (deviceRegistration.current?.userId !== sessionId) deviceRegistration.current = null;
-    if (sessionId)
+    if (sessionId && Platform.OS !== "web")
       // T030: sign-out cleared the push token; resume pushes the person enabled.
       void shouldResumePush(sessionId, expoGo)
         .then((push) => registerEvent(push))

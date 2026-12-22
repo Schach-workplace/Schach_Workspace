@@ -6,7 +6,7 @@ import {
   useRef,
   useLayoutEffect,
 } from "react";
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { isRunningInExpoGo } from "expo";
 import { Page, useWorkspace, styles } from "./Workspace";
@@ -304,7 +304,9 @@ export default function AccountScreen() {
                 .catch((e) => w.setError((e as Error).message));
             }}
           />
-          {isRunningInExpoGo() ? (
+          {Platform.OS === "web" ? (
+            <Text style={copyStyle.text}>Push notifications require the mobile app.</Text>
+          ) : isRunningInExpoGo() ? (
             <Text style={copyStyle.text}>
               Push notifications are unavailable in Expo Go. Inbox updates still
               refresh while Workspace is open.
