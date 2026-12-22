@@ -114,3 +114,15 @@ it("warns everyone who posts into a shared channel", async () => {
   expect(host.textContent).toContain("Shared externally");
   expect(host.textContent).toContain("People outside your company can read this channel");
 });
+
+it("requires an explicit choice to include earlier channel messages", async () => {
+  state.list = { guests: [], canManage: true, canInvite: true, maxDays: 90 };
+  await mount(createElement(ExternalGuests, { company: "c1", conversationId: "chan", fullHistoryAllowed: true, onChanged: changed }));
+  await type("Name of the external guest", "Vera Vendor");
+  await type("Organization of the external guest", "Vendor Ltd");
+  await press("Include earlier messages");
+  expect(host.textContent).toContain("will also see earlier messages");
+  await press("Create invitation link");
+  expect(state.calls.find(c => c.method === "POST")?.body).toMatchObject({history:"full"});
+  expect(host.textContent).toContain("only messages posted after accepting");
+});

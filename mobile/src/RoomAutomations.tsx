@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Box, Text } from "./GluestackUI";
+import { WorkspaceWebAction } from "./WorkspaceWebAction";
 import { useWorkspace } from "./Workspace";
 import { client } from "./client";
 import {
@@ -11,7 +12,7 @@ import {
   roomAutomationPath,
   triggerLabel,
   workflowStatusLabel,
-  type WorkflowSummary,
+  type RoomAutomation,
 } from "../../shared/communication/automation";
 
 // T050 on mobile: read-only parity. Members see which automations act in
@@ -22,43 +23,50 @@ import {
 // flag is off, and an older server without the endpoint shows nothing.
 export default function RoomAutomations({ conversation }: { conversation: string }) {
   const w = useWorkspace();
-  const [workflows, setWorkflows] = useState<WorkflowSummary[] | null>(null);
-  const alive = useRef(true);
-  const company = `/companies/${w.company}`;
+  const [attempt, setAttempt] = useState(0);
+  const [view, setView] = useState<{ key: string; room: RoomAutomation | null }>();
+  const company = `/companies/${encodeURIComponent(w.company)}`;
+  const key = JSON.stringify([company, conversation, attempt]);
   useEffect(() => {
-    alive.current = true;
-    setWorkflows(null);
+    let active = true;
     void (async () => {
-      const features = parseFeatures(
-        await client.request<unknown>(company + featuresPath).catch(() => null),
-      );
-      if (!alive.current || !features.workflowAutomation) return;
-      const room = parseRoomAutomation(
-        await client
-          .request<unknown>(company + roomAutomationPath(conversation))
-          .catch(() => null),
-      );
-      if (alive.current) setWorkflows(room.workflows);
+      const features = parseFeatures(await client.request<unknown>(company + featuresPath).catch(() => null));
+      if (!active || !features.workflowAutomation) return;
+      const raw = await client.request<unknown>(company + roomAutomationPath(conversation)).catch(() => null);
+      if (active) setView({ key, room: raw ? parseRoomAutomation(raw) : null });
     })();
     return () => {
-      alive.current = false;
+      active = false;
     };
-  }, [company, conversation]);
-  if (!workflows) return null;
+  }, [company, conversation, key]);
+  if (view?.key !== key) return null;
+  const workflows = view.room?.workflows ?? [];
   return (
     <Box accessibilityLabel="Room automations">
       <Text>Automations</Text>
-      {workflows.length === 0 && <Text>No automations act in this room.</Text>}
+      {!view.room && <Text accessibilityRole="alert">Automations could not be refreshed.</Text>}
+      {view.room && workflows.length === 0 && <Text>No automations act in this room.</Text>}
       {workflows.map((wf) => (
         <Box key={wf.id} accessibilityLabel={`Automation ${wf.name}`}>
           <Text>{wf.name}</Text>
           <Text>
-            {triggerLabel(wf.trigger)} → {wf.actionTypes.map(actionLabel).join(", ")} · version{" "}
-            {wf.currentVersion} · {workflowStatusLabel(wf)}
+            {triggerLabel(wf.trigger)} → {wf.actionTypes.map(actionLabel).join(", ")} · version {wf.currentVersion} ·{" "}
+            {workflowStatusLabel(wf)}
           </Text>
         </Box>
       ))}
+      <Text accessibilityRole="button" onPress={() => setAttempt((value) => value + 1)} style={{ paddingVertical: 12 }}>
+        Refresh automations
+      </Text>
       <Text>{MANAGE_ON_WEB}</Text>
+      {(view.room?.canManage || view.room?.canSeeRuns) && (
+        <WorkspaceWebAction
+          company={w.company}
+          page="connect"
+          conversation={conversation}
+          label="Open this room on the web for automations"
+        />
+      )}
     </Box>
   );
 }

@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { Text, Box } from "./GluestackUI";
 import { ui } from "./ConnectUI";
+import { WorkspaceWebAction } from "./WorkspaceWebAction";
 import { client } from "./client";
 import { connectStyle } from "./ConnectPresentation";
 import {
@@ -40,9 +41,12 @@ export function RetentionNotice({
       <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Retention</Text>
       <Text style={ui.subtitle}>{retentionNotice(view)}</Text>
       {view.canEdit && (
-        <Text style={ui.subtitle}>
-          You can change this in Schach Workspace on the web, in the conversation&apos;s settings.
-        </Text>
+        <>
+          <Text style={ui.subtitle}>You can change this in Schach Workspace on the web, in the conversation&apos;s settings.</Text>
+          <WorkspaceWebAction page="connect" company={company} conversation={conversationId} label="Open this conversation on the web" />
+          <Text style={ui.subtitle}>Authorized administrators can review holds and audit exports in People → Connect policy.</Text>
+          <WorkspaceWebAction page="people" label="Open People on the web" />
+        </>
       )}
     </Box>
   );

@@ -511,3 +511,23 @@ it("guards duplicate confirmation while a reviewed request is pending", async ()
   expect(env.request.mock.calls.filter((c) => c[1] === "POST")).toHaveLength(1);
   await act(async () => resolve({ resultVersion: 2 }));
 });
+
+it("snoozes from the review screen for one hour in company time", async () => {
+  const now = Date.parse("2026-12-31T18:12:34Z");
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  try {
+    let sent: any;
+    env.request.mockImplementation(async (path: string, method: string, body: any) => {
+      if (method === "POST") { sent = body; return {resultVersion:2}; }
+      return path.endsWith("/attention/a") ? {item} : {items:[item],hasMore:false,cursor:""};
+    });
+    await act(async () => root.render(<AttentionInbox />));
+    await click("Action required");
+    await click("Snooze");
+    await click("In one hour");
+    await click("Review snooze");
+    expect(container.textContent).toContain("GMT");
+    await click("Confirm snooze");
+    expect(sent).toMatchObject({action:"snooze",snoozedUntil:"2026-12-31T19:12:34.000Z"});
+  } finally { vi.restoreAllMocks(); }
+});

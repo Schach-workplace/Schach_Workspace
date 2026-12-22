@@ -26,7 +26,8 @@ import { conversationName } from "./ConnectList";
 import PersonPicker from "./PersonPicker";
 import DeadlinePicker from "./DeadlinePicker";
 import { useRamInput } from "./ramInput";
-import { workDeadline, DeadlineChoiceError, formatWorkDate } from "./workDates";
+import { describeScheduleTime } from "../../shared/communication/scheduling";
+import { companyDate, deadlineLocalTime, workDeadline, DeadlineChoiceError, formatWorkDate } from "./workDates";
 import {
   attentionIntent,
   type AttentionView,
@@ -768,17 +769,22 @@ function AttentionAction({
   function change(v: Partial<Draft>) {
     setDraft((d) => ({ ...d, ...v, reviewed: false }));
   }
+  const zone = w.work?.company.timezone ?? "Asia/Kolkata";
   let instant = draft.instant;
   let dateError = "";
   let choices: string[] = [];
   if (action === "snooze") {
     try {
-      instant = workDeadline(
+      const selected = draft.instant ? new Date(draft.instant) : null;
+      const minute = selected && Number.isFinite(selected.getTime()) ? new Date(Math.floor(selected.getTime() / 60_000) * 60_000).toISOString() : "";
+      const validated = workDeadline(
         draft.date,
         draft.time,
         w.work?.company.timezone ?? "Asia/Kolkata",
-        draft.instant,
+        minute,
       ).dueAt;
+      // The one-hour shortcut keeps seconds even though the picker edits minutes.
+      instant = minute && validated === minute ? draft.instant : validated;
       if (!draft.time || !instant)
         dateError = "Choose a company-local date and time.";
     } catch (e) {
@@ -880,7 +886,12 @@ function AttentionAction({
           )}
           {action === "snooze" && (
             <>
-              <DeadlinePicker
+              <Action title="In one hour" disabled={locked} onPress={() => {
+              const at = new Date(Date.now() + 3_600_000);
+              const instant = at.toISOString();
+              change({ date: companyDate(at, zone), time: deadlineLocalTime(instant, zone), instant });
+            }} />
+            <DeadlinePicker
                 date={draft.date}
                 time={draft.time}
                 timezone={w.work?.company.timezone ?? "Asia/Kolkata"}
@@ -895,7 +906,7 @@ function AttentionAction({
               {choices.map((choice) => (
                 <Action
                   key={choice}
-                  title={choice}
+                  title={describeScheduleTime(choice, zone)}
                   disabled={locked}
                   onPress={() => change({ instant: choice })}
                 />
@@ -931,7 +942,7 @@ function AttentionAction({
                     item.routePeople.find((p) => p.id === draft.recipientId)
                       ?.name
                   : ""}
-                {action === "snooze" ? " · " + instant : ""}
+                {action === "snooze" ? " · " + describeScheduleTime(instant, zone) : ""}
               </Text>
               <Action
                 title={draft.attempt ? "Retry same action" : "Confirm " + name}

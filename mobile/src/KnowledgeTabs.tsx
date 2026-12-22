@@ -726,6 +726,30 @@ function elementLabel(e: BoardElement) {
   return `${BOARD_ELEMENT_LABELS[e.kind]}${text ? `: ${text.slice(0, 60)}` : ""}`;
 }
 
+// Use one scale for both axes. Fit negative positions and large boards without
+// moving the underlying elements or making small shapes into touch targets.
+export function boardOverview(elements: BoardElement[]) {
+  if (!elements.length) return [];
+  const rects = elements.map(({ id, kind, data }) => ({
+    id, kind, x: data.x ?? 0, y: data.y ?? 0, w: Math.max(1, data.w ?? 160),
+    h: Math.max(1, data.h ?? 100), color: fillOf(data.color),
+  }));
+  const left = Math.min(...rects.map(r => r.x));
+  const top = Math.min(...rects.map(r => r.y));
+  const width = Math.max(...rects.map(r => r.x + r.w)) - left;
+  const height = Math.max(...rects.map(r => r.y + r.h)) - top;
+  const scale = Math.min(184 / width, 88 / height);
+  return rects.map(r => ({
+    id: r.id,
+    style: {
+      left: `${(200 - width * scale) / 4 + (r.x - left) * scale / 2}%` as const,
+      top: `${(100 - height * scale) / 2 + (r.y - top) * scale}%` as const,
+      width: `${r.w * scale / 2}%` as const, height: `${r.h * scale}%` as const,
+      borderRadius: r.kind === "ellipse" ? 999 : 2, backgroundColor: r.color,
+    },
+  }));
+}
+
 function BoardItems({ replica, editable, change }: { replica: BoardReplica; editable: boolean; change: Change }) {
   const elements = replica.view();
   const [selected, setSelected] = useState("");
@@ -748,6 +772,18 @@ function BoardItems({ replica, editable, change }: { replica: BoardReplica; edit
           {ADDABLE.map((k) => (
             <Action key={k} title={`Add ${BOARD_ELEMENT_LABELS[k].toLowerCase()}`} onPress={() => add(k)} />
           ))}
+        </Box>
+      )}
+      {!!elements.length && (
+        <Box style={styles.stack}>
+          <Text style={ui.metadata}>Board overview · {elements.length} {elements.length === 1 ? "item" : "items"}</Text>
+          <Box accessible accessibilityRole="image" accessibilityLabel="Board overview. Select an item in the list for its details."
+            style={{ width: "100%", aspectRatio: 2, backgroundColor: colors.surfaceMuted, borderRadius: 8, overflow: "hidden" }}>
+            {boardOverview(elements).map(item => (
+              <Box key={item.id} style={[{position: "absolute", borderWidth: 1, borderColor: colors.secondary,
+                minWidth: 2, minHeight: 2}, item.style, item.id === selected && styles.selected]} />
+            ))}
+          </Box>
         </Box>
       )}
       {!elements.length && <Text style={ui.subtitle}>This board is empty.</Text>}

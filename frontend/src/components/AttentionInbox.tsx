@@ -11,6 +11,7 @@ import { useWorkspace } from '../store';
 import { ApiError } from '../data/api';
 import { attentionDetail, useAttention } from '../data/attention';
 import { businessKey } from '../data/businessAttempts';
+import { describeScheduleTime } from '../../../shared/communication/scheduling';
 import { attentionIntent } from '../../../shared/attention/types';
 import type { AttentionView, AttentionTransitionInput } from '../types';
 import { deadlineCandidates, localDeadline } from '../data/deadlines';
@@ -555,7 +556,7 @@ function AttentionAction({
                       <SelectOption value="">Choose an offset</SelectOption>
                       {candidates.map((v) => (
                         <SelectOption value={v} key={v}>
-                          {v}
+                          {describeScheduleTime(v, zone)}
                         </SelectOption>
                       ))}
                     </WorkspaceSelect>
@@ -567,7 +568,10 @@ function AttentionAction({
               <p className="decision-confirm">
                 Confirm {label}
                 {recipient ? ' to ' + source.routePeople.find((p) => p.id === recipient)?.name : ''}
-                {snooze && action === 'snooze' ? ' until ' + snooze : ''}.
+                {snooze && action === 'snooze'
+                  ? ' until ' + describeScheduleTime(snooze, zone)
+                  : ''}
+                .
               </p>
             )}
             <div className="form-actions">

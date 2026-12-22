@@ -38,15 +38,18 @@ export default function ExternalGuests({
   company,
   conversationId,
   onChanged,
+  fullHistoryAllowed = false,
 }: {
   company: string;
   conversationId: string;
+  fullHistoryAllowed?: boolean;
   onChanged: () => Promise<void> | void;
 }) {
   const base = `/companies/${encodeURIComponent(company)}`;
   const [list, setList] = useState<ExternalGuestList | null>(null);
   const [name, setName] = useState("");
   const [organization, setOrganization] = useState("");
+  const [includePast, setIncludePast] = useState(false);
   const [days, setDays] = useState(30);
   const [issued, setIssued] = useState<IssuedExternalInvitation | null>(null);
   const [confirming, setConfirming] = useState("");
@@ -56,14 +59,18 @@ export default function ExternalGuests({
   // A 404 means external sharing is off for this company: show nothing.
   const load = useCallback(async () => {
     try {
-      setList(parseExternalGuests(await client.request<unknown>(base + externalGuestsPath(conversationId))));
+      const next = parseExternalGuests(await client.request<unknown>(base + externalGuestsPath(conversationId)));
+      if (!next.canInvite) setIncludePast(false);
+      setList(next);
     } catch (e) {
       setList(null);
       if ((e as { status?: unknown }).status !== 404) setError("External guests could not be loaded. Retry.");
     }
   }, [base, conversationId]);
   useEffect(() => {
-    void load();
+    let current = true;
+    void Promise.resolve().then(() => { if (current) void load(); });
+    return () => { current = false; };
   }, [load]);
 
   async function act(run: () => Promise<void>) {
@@ -80,6 +87,7 @@ export default function ExternalGuests({
     }
   }
 
+  if (includePast && !fullHistoryAllowed) setIncludePast(false);
   if (!list) return error ? <Text accessibilityRole="alert" style={ui.subtitle}>{error}</Text> : null;
   if (!list.canManage && !list.guests.length) return null;
   const invite = () => {
@@ -94,11 +102,12 @@ export default function ExternalGuests({
           name: name.trim(),
           organization: organization.trim(),
           expiresInDays: days,
-          history: "from_acceptance",
+          history: fullHistoryAllowed && includePast ? "full" : "from_acceptance",
         }),
       );
       if (!out) throw Error("The invitation could not be read. Retry.");
       setIssued(out);
+      setIncludePast(false);
       setName("");
       setOrganization("");
     });
@@ -120,6 +129,7 @@ export default function ExternalGuests({
         <Box key={g.id} style={{ gap: 4 }}>
           <Text style={ui.name}>{`${g.name} · ${externalBadge(g)}`}</Text>
           <Text style={ui.subtitle}>
+            {g.history === "full" && "Reads earlier messages · "}
             {externalGuestStateText(g) + (g.state === "ended" ? "" : ` · Access until ${day(g.expiresAt)}`)}
           </Text>
           {list.canManage && g.state !== "ended" && confirming !== g.id && (
@@ -187,8 +197,14 @@ export default function ExternalGuests({
             ))}
           </Box>
           <Text style={ui.subtitle}>
-            The guest reads only messages posted after accepting. To share earlier messages, invite from the web app.
+            {fullHistoryAllowed && includePast
+              ? "This guest will also see earlier messages in this channel."
+              : "The guest reads only messages posted after accepting."}
           </Text>
+          {fullHistoryAllowed && (
+            <Action title="Include earlier messages" selected={includePast} disabled={busy}
+              onPress={() => setIncludePast(value => !value)} />
+          )}
           <Action primary title="Create invitation link" busy={busy} onPress={invite} />
         </Box>
       )}

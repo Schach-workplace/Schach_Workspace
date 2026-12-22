@@ -4,6 +4,7 @@
 // button and turns it on themselves. Scheduling and closing a webinar, and the
 // host's registration list, are on the web, like voice room management.
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { WorkspaceWebAction } from "./WorkspaceWebAction";
 import { ScrollView } from "react-native";
 import * as Crypto from "expo-crypto";
 import { useLocalParticipant } from "@livekit/react-native";
@@ -159,6 +160,7 @@ export function NativeStagePanel({
           ))}
         </Box>
         {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+        {view.me.moderator && <WorkspaceWebAction page="connect" company={company} conversation={conversation} label="Open this room on the web for stage and voice room settings" />}
         <Text style={mobileUI.filterLabel} accessibilityRole="header">On stage</Text>
         {view.speakers.map((person) =>
           row(person, view.me.moderator && person.userId !== userId ? [{ action: "demote", label: "Move to audience" }] : []),
@@ -307,7 +309,10 @@ export function NativeWebinar({ company, conversation, userId, foreground, nameO
     }
   }
   const webinar = state?.webinar;
-  if (!state || !webinar) return null;
+  if (!state) return null;
+  if (!webinar) return !inCall && state.canManage ? (
+    <WorkspaceWebAction page="connect" company={company} conversation={conversation} label="Schedule a webinar on the web" />
+  ) : null;
   const open = webinar.state === "open";
   const registration = webinarRegistration(state);
   const starts = new Date(webinar.startsAt);
@@ -323,6 +328,7 @@ export function NativeWebinar({ company, conversation, userId, foreground, nameO
     <Surface>
       <Text style={mobileUI.sectionTitle} accessibilityRole="header">{webinar.title}</Text>
       {!Number.isNaN(starts.getTime()) && <Text style={mobileUI.secondary}>{starts.toLocaleString()}</Text>}
+      {state.canManage && <WorkspaceWebAction page="connect" company={company} conversation={conversation} label="Manage webinars and registrations on the web" />}
       {!inCall && !!webinar.description && <Text style={mobileUI.secondary}>{webinar.description}</Text>}
       {!inCall && <Text style={mobileUI.secondary}>{registration.text}</Text>}
       {!inCall && registration.action === "register" && (

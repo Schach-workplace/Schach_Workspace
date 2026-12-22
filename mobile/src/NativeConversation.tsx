@@ -1680,6 +1680,8 @@ function ConversationContent() {
           <RoomNotificationSettings company={w.company} conversationId={conversation.id} />
           {conversation.kind === "channel" && (
             <ExternalGuests
+              key={JSON.stringify([w.company, conversation.id])}
+              fullHistoryAllowed={conversation.historyVisibility === "full"}
               company={w.company}
               conversationId={conversation.id}
               onChanged={async () => {

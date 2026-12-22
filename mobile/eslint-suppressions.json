@@ -46,11 +46,6 @@
       "count": 2
     }
   },
-  "src/ExternalGuests.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/KnowledgeTabs.tsx": {
     "react-hooks/immutability": {
       "count": 1
@@ -67,11 +62,6 @@
   },
   "src/Media.tsx": {
     "react-hooks/refs": {
-      "count": 1
-    }
-  },
-  "src/MeetingLobbySheet.tsx": {
-    "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
@@ -99,11 +89,6 @@
     }
   },
   "src/RetentionNotice.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/RoomAutomations.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }

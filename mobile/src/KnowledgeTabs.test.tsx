@@ -90,7 +90,7 @@ vi.mock("./client", () => ({
   },
 }));
 
-import KnowledgeTabs, { KnowledgeLinkCards } from "./KnowledgeTabs";
+import KnowledgeTabs, { KnowledgeLinkCards, boardOverview } from "./KnowledgeTabs";
 import { fakeBoardServer } from "../../shared/communication/boards.cases";
 import { BOARD_LINK_DENIED_TEXT, clearBoardReplicas } from "../../shared/communication/boards";
 import { LINK_DENIED_TEXT, clearChannelFiles, knowledgeLink, type ChannelFile } from "../../shared/communication/channelFiles";
@@ -511,4 +511,14 @@ it("deletes a board and an export the reader may delete, after a confirmation", 
   await press("Confirm delete board");
   await waitFor(() => expect(text()).toContain("No boards or notes yet."));
   expect(deleted[1]).toBe("/conversations/room-a/boards/brd_1");
+});
+
+it("fits negative and distant board coordinates without changing them", () => {
+  const elements = [{id:"left",kind:"rect",data:{x:-800,y:12,w:20,h:40}}, {id:"right",kind:"ellipse",data:{x:2800,y:12,w:80,h:80}}] as Parameters<typeof boardOverview>[0];
+  const [a,b] = boardOverview(elements);
+  expect(parseFloat(a.style.left)).toBeGreaterThan(0);
+  expect(parseFloat(b.style.left)).toBeGreaterThan(parseFloat(a.style.left));
+  expect(a.style.top).toEqual(b.style.top);
+  expect(parseFloat(b.style.left)+parseFloat(b.style.width)).toBeLessThan(100);
+  expect(elements[0].data.x).toBe(-800);
 });

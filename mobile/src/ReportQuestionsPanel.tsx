@@ -4,6 +4,7 @@ import { Text, TextInput, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { Action, ui } from "./ConnectUI";
 import { SectionHeading, StatusNotice, Surface, mobileUI } from "./MobileUI";
+import { WorkspaceWebAction } from "./WorkspaceWebAction";
 import { ReportChoice, ReportField } from "./ReportControls";
 import { ReportQuestionResultView } from "./ReportQuestionResultView";
 import { client, NativeApiError } from "./client";
@@ -564,13 +565,17 @@ export default function ReportQuestionsPanel({
                 }
               />
               {result.tasks.length > 0 && result.intent !== "task_detail" && (
+            <>
+              <Text style={ui.subtitle}>Page {page.previous.length + 1} · {result.tasks.length} {result.tasks.length === 1 ? "task" : "tasks"} in this CSV. Other pages are excluded.</Text>
+              <WorkspaceWebAction page="reports" label="Open Reports on the web to run and print the report" />
                 <Action
                   title="Share page CSV"
                   disabled={busy}
                   onPress={() => void sharePage()}
-                />
-              )}
-              {page.previous.length > 0 && (
+              />
+            </>
+          )}
+          {page.previous.length > 0 && (
                 <Action
                   title="Previous page"
                   disabled={busy}
