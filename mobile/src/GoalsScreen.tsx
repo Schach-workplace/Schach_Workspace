@@ -52,6 +52,8 @@ export default function GoalsScreen() {
           <RecordCard
             title={g.name}
             label={"Open " + g.name}
+            status={g.current === g.target ? "At target" : g.current === g.baseline ? "At baseline" : "Latest measurement"}
+            statusTone="neutral"
             detail={`Baseline ${g.baseline} · Target ${g.target}${g.target < g.baseline ? " · Lower is better" : ""}`}
             trailing={`${g.current} ${g.unit}`}
             onPress={() =>

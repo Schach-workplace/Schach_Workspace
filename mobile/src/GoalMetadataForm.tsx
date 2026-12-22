@@ -187,7 +187,6 @@ export default function GoalMetadataForm({
           <Box key={k}>
             <Text style={copyStyle.text}>{k}</Text>
             <TextInput
-              placeholderTextColor="#6b7588"
               accessibilityLabel={"Goal " + k}
               style={ui.input}
               value={ready || draft.authored ? draft[k] : ""}
@@ -248,7 +247,6 @@ export default function GoalMetadataForm({
         <>
           <Text style={copyStyle.text}>Metadata reason</Text>
           <TextInput
-            placeholderTextColor="#6b7588"
             style={ui.input}
             accessibilityLabel="Goal metadata reason"
             value={draft.reason}
@@ -265,7 +263,6 @@ export default function GoalMetadataForm({
         <>
           <Text style={copyStyle.text}>Initial or new measured value</Text>
           <TextInput
-            placeholderTextColor="#6b7588"
             accessibilityLabel="Initial measured value"
             style={ui.input}
             keyboardType="decimal-pad"
@@ -296,7 +293,6 @@ export default function GoalMetadataForm({
             Measurement reason shared with goal audience
           </Text>
           <TextInput
-            placeholderTextColor="#6b7588"
             style={ui.input}
             accessibilityLabel="Initial measurement reason"
             value={draft.measurementReason}

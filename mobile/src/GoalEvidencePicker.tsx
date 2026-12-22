@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { FlatList } from "react-native";
 import { Text, Box } from "./GluestackUI";
+import { metrics } from "./mobileTheme";
 import { Action, ui } from "./ConnectUI";
 import { useExecutionRead } from "./execution";
 import type { GoalEvidenceInput } from "../../shared/goals/types";
@@ -152,7 +153,7 @@ export default function GoalEvidencePicker({
                 key={k}
                 // Fractional row positions rounded some 44dp owners below 44dp
                 // on the measured Android device. Keep the margin local here.
-                style={{ minHeight: 45 }}
+                style={{ minHeight: metrics.touch }}
                 title={
                   k === "report_snapshot"
                     ? "My historical reports"
@@ -171,7 +172,7 @@ export default function GoalEvidencePicker({
           {!!parent && (
             <Action
               title="Choose another parent source"
-              style={{ minHeight: 45 }}
+              style={{ minHeight: metrics.touch }}
               disabled={!editable}
               onPress={() => {
                 setParent("");
@@ -260,7 +261,7 @@ function Bound({
   }, [q.denied]);
   return (
     <>
-      <Box style={{ minHeight: 44 }}>
+      <Box style={{ minHeight: metrics.touch }}>
         <Text style={copyStyle.text}>
           {q.ready ? q.data?.label : "Checking selected evidence…"}
         </Text>

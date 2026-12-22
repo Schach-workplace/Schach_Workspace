@@ -150,7 +150,6 @@ export default function GoalMeasurementForm({
         Measured value {ready ? (correction?.unit ?? goal.unit) : ""}
       </Text>
       <TextInput
-        placeholderTextColor="#6b7588"
         accessibilityLabel="Measured value"
         keyboardType="decimal-pad"
         style={ui.input}
@@ -221,7 +220,6 @@ export default function GoalMeasurementForm({
       )}
       <Text style={copyStyle.text}>Measurement reason</Text>
       <TextInput
-        placeholderTextColor="#6b7588"
         accessibilityLabel="Measurement reason"
         multiline
         style={[ui.input, { minHeight: 90 }]}

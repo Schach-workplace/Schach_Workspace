@@ -123,7 +123,6 @@ export default function GoalReminderPreferences({
       </Box>
       <Text style={copyStyle.text}>Weekday Monday 1–Sunday 7</Text>
       <TextInput
-        placeholderTextColor="#6b7588"
         style={ui.input}
         accessibilityLabel="Reminder weekday"
         keyboardType="number-pad"
@@ -132,7 +131,6 @@ export default function GoalReminderPreferences({
       />
       <Text style={copyStyle.text}>Month day 1–28</Text>
       <TextInput
-        placeholderTextColor="#6b7588"
         style={ui.input}
         accessibilityLabel="Reminder month day"
         keyboardType="number-pad"
@@ -151,7 +149,6 @@ export default function GoalReminderPreferences({
       />
       <Text style={copyStyle.text}>Preference reason</Text>
       <TextInput
-        placeholderTextColor="#6b7588"
         style={ui.input}
         accessibilityLabel="Reminder preference reason"
         value={draft.reason}
