@@ -41,7 +41,7 @@ export function WebinarManager({ state, path, onChanged, userId, nameOf, inCall 
         const ok = await confirmAction({ title: label + "?", description: webinar.title + " will stop accepting registrations and questions.", confirmLabel: label });
         if (!ok || !current()) return;
       }
-      await client.request(path, "PATCH", { expectedVersion: webinar.version,
+      await client.request(path, "PATCH", { expectedWebinarId: webinar.id, expectedVersion: webinar.version,
         ...(next ? { state: next } : { questionsOpen: !webinar.questionsOpen }) });
       if (current()) await onChanged();
     });

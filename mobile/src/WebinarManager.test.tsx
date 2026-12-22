@@ -85,10 +85,10 @@ it("requires confirmation to end and uses the current version for all changes", 
   await render(manager());
   await click("Manage webinar");
   await click("Stop new questions");
-  expect(request).toHaveBeenCalledWith(path, "PATCH", { expectedVersion: 5, questionsOpen: false });
+  expect(request).toHaveBeenCalledWith(path, "PATCH", { expectedWebinarId: "w", expectedVersion: 5, questionsOpen: false });
   vi.mocked(confirmAction).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   await click("Cancel webinar");
   expect(request).toHaveBeenCalledTimes(1);
   await click("Close webinar");
-  expect(request).toHaveBeenCalledWith(path, "PATCH", { expectedVersion: 5, state: "closed" });
+  expect(request).toHaveBeenCalledWith(path, "PATCH", { expectedWebinarId: "w", expectedVersion: 5, state: "closed" });
 });
