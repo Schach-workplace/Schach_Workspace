@@ -408,6 +408,7 @@ it("prints only the reviewed, escaped report page after rechecking access", asyn
   fixture.confirm.mockResolvedValueOnce(false);
   await press("Print report page");
   expect(fixture.print).not.toHaveBeenCalled();
+  fixture.request.mockResolvedValueOnce({ ...result, asOf: "2026-06-13T13:03:00Z" });
   await act(async () => { await press("Print report page"); await vi.dynamicImportSettled(); });
   expect(fixture.print).toHaveBeenCalledTimes(1);
   const { html } = fixture.print.mock.calls[0][0];

@@ -341,7 +341,11 @@ export default function ReportQuestionsPanel({
       setPage({ query, result: fresh, previous });
       if (printing) {
         const number = previous.length + 1;
-        if (fresh.choices?.length || reportHTML(fresh, number) !== reportHTML(result, number)) {
+        // A live read always gets a new timestamp. Compare what was reviewed
+        // without treating the time of this read as an edit to the report.
+        const reviewed = result.basis === "live" && fresh.basis === "live"
+          ? { ...result, asOf: fresh.asOf } : result;
+        if (fresh.choices?.length || result.basis !== fresh.basis || reportHTML(fresh, number) !== reportHTML(reviewed, number)) {
           setError("This page changed. Review the current result before printing.");
           return;
         }
