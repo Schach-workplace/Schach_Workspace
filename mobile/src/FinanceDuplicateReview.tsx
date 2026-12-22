@@ -29,7 +29,6 @@ function Dismiss({
             dismissal does not merge or delete expenses.
           </Text>
           <TextInput
-            placeholderTextColor="#6b7588"
             accessibilityLabel="Duplicate dismissal reason"
             style={styles.input}
             placeholder="Explain the false positive (12 characters minimum)"

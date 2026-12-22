@@ -109,7 +109,6 @@ export default function FinanceStatementReview({
         ] as (keyof typeof choices)[]
       ).map((key) => (
         <TextInput
-          placeholderTextColor="#6b7588"
           key={key}
           style={styles.input}
           keyboardType="number-pad"
@@ -239,7 +238,6 @@ export default function FinanceStatementReview({
                   onPress={() => setConfirmed(!confirmed)}
                 />
                 <TextInput
-                  placeholderTextColor="#6b7588"
                   style={styles.input}
                   accessibilityLabel="Reason for deliberate repeated import"
                   placeholder="Reason for deliberate repeated import, if applicable"

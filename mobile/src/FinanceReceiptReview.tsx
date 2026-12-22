@@ -133,7 +133,6 @@ export default function FinanceReceiptReview({
         ] as const
       ).map((key) => (
         <TextInput
-          placeholderTextColor="#6b7588"
           key={key}
           accessibilityLabel={"Reviewed " + key}
           placeholder={

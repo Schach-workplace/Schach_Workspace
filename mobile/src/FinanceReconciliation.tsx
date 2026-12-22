@@ -75,7 +75,6 @@ function RowDecision({
         </Text>
       ))}
       <TextInput
-        placeholderTextColor="#6b7588"
         style={styles.input}
         accessibilityLabel="Accounting review reason"
         placeholder="Accounting review reason (12 characters minimum)"
@@ -181,7 +180,6 @@ function Reverse({
     <Sheet title="Review association reversal" onClose={onClose} busy={m.busy}>
       <Text style={copyStyle.text}>{allocation.reason}</Text>
       <TextInput
-        placeholderTextColor="#6b7588"
         accessibilityLabel="Reversal reason"
         style={styles.input}
         value={reason}

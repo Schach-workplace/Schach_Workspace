@@ -116,6 +116,8 @@ it("keeps real manual finance/exact money and company route, withholds fetched e
   const root = createRoot(node);
   await act(async () => root.render(createElement(FinanceScreen)));
   expect(node.textContent).toContain("₹1,300.50");
+  expect(node.textContent).not.toContain("Export detailed ledger CSV");
+  await act(async () => [...node.querySelectorAll("button")].find(b => b.textContent === "Finance tools")!.click());
   await act(async () =>
     [...node.querySelectorAll("button")]
       .find(
@@ -150,6 +152,7 @@ it("filters visible exact-money records and explains an empty status without any
   try {
     await act(async () => root.render(createElement(FinanceScreen)));
     expect(node.textContent).toContain("1 matching authorized expenses");
+    await act(async () => [...node.querySelectorAll("button")].find(b => b.textContent === "Expense status")!.click());
     await act(async () =>
       [...node.querySelectorAll("button")]
         .find((b) => b.getAttribute("aria-label") === "Paid")!
@@ -158,6 +161,7 @@ it("filters visible exact-money records and explains an empty status without any
     expect(node.textContent).not.toContain("₹1,300.50");
     expect(node.textContent).toContain("No expenses in this view");
     expect(h.push).not.toHaveBeenCalled();
+    await act(async () => [...node.querySelectorAll("button")].find(b => b.textContent === "Paid")!.click());
     await act(async () =>
       [...node.querySelectorAll("button")]
         .find((b) => b.getAttribute("aria-label") === "All expenses")!
@@ -217,6 +221,7 @@ it("lets Finance create a department budget and category through the company API
     });
   try {
     await act(async () => root.render(createElement(FinanceScreen)));
+    await press("Finance tools");
     await press("Manage budgets and categories");
     await press("Set budget");
     await fill("Name", "Equipment allowance");

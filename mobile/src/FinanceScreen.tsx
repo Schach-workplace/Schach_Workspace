@@ -57,6 +57,8 @@ function FinanceView({ headerSupplement }: { headerSupplement?: ReactNode }) {
   const [overview, setOverview] = useState(false);
   const [expanded, setExpanded] = useState("");
   const [search, setSearch] = useState("");
+  const [tools, setTools] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const ready = w.foreground && !!w.work;
   const allowed = ready && w.work?.me.role !== "viewer" && w.work?.financeScope !== "none";
@@ -87,11 +89,13 @@ function FinanceView({ headerSupplement }: { headerSupplement?: ReactNode }) {
   const rows = filterLedger(expenses, ledgerFilters, userId, fiscalMonth);
   const manageAllowed = !!allowed && canManageFinance(w.work?.me.role ?? "");
   const activeFilters = [year, department, category, project, creator].filter(Boolean).length;
+  const projectIds = new Set(expenses.map(e => e.projectId));
+  const creatorIds = new Set(expenses.map(e => e.createdBy));
   const projects = (w.work?.projects ?? [])
-    .filter(({ id }) => expenses.some((expense) => expense.projectId === id))
+    .filter(({ id }) => projectIds.has(id))
     .map(({ id, name }) => ({ id, label: name }));
   const creators = (w.work?.people ?? [])
-    .filter(({ id }) => expenses.some((expense) => expense.createdBy === id))
+    .filter(({ id }) => creatorIds.has(id))
     .map(({ id, name }) => ({ id, label: name }));
   function choose(label: string, value: string, options: { id: string; label: string }[], set: (id: string) => void) {
     return (
@@ -134,8 +138,7 @@ function FinanceView({ headerSupplement }: { headerSupplement?: ReactNode }) {
             ListHeaderComponent={
               <Box style={copyStyle.stack}>
                 <ScreenHeading
-                  title="Budgets & expenses"
-                  description="Track expenses from draft to payment."
+                  title="Finance"
                   action={
                     <Action
                       title="New expense"
@@ -150,31 +153,38 @@ function FinanceView({ headerSupplement }: { headerSupplement?: ReactNode }) {
                   accessibilityLabel="Search expenses"
                   autoCorrect={false}
                   returnKeyType="search"
-                  placeholder="Title, code, description, vendor or invoice"
+                  placeholder="Title, code, vendor or invoice"
                   value={search}
                   onChangeText={setSearch}
                   style={[ui.input, { marginTop: 0 }]}
                 />
-                <FilterBar
-                  label="Expense status"
-                  value={status}
-                  options={[
-                    { value: "all", label: "All expenses" },
-                    ...Object.entries(expenseStatus).map(([value, label]) => ({ value, label })),
-                  ]}
-                  onChange={setStatus}
-                />
-                <Action
-                  title={
-                    showFilters
-                      ? "Hide additional filters"
-                      : activeFilters
-                        ? `Additional filters (${activeFilters} active)`
-                        : "Additional filters"
-                  }
-                  expanded={showFilters}
-                  onPress={() => setShowFilters((value) => !value)}
-                />
+                <Box style={ui.row}>
+                  <Action title={status === "all" ? "Expense status" : expenseStatus[status as keyof typeof expenseStatus]}
+                    expanded={statusOpen} selected={status !== "all"} onPress={() => setStatusOpen(!statusOpen)} />
+                  <Action title="Finance tools" expanded={tools} selected={tools} onPress={() => setTools(!tools)} />
+                  <Action
+                    title={
+                      showFilters
+                        ? "Hide additional filters"
+                        : activeFilters
+                          ? `Additional filters (${activeFilters} active)`
+                          : "Additional filters"
+                    }
+                    expanded={showFilters}
+                    onPress={() => setShowFilters((value) => !value)}
+                  />
+                </Box>
+                {statusOpen && (
+                  <FilterBar
+                    label="Expense status"
+                    value={status}
+                    options={[
+                      { value: "all", label: "All expenses" },
+                      ...Object.entries(expenseStatus).map(([value, label]) => ({ value, label })),
+                    ]}
+                    onChange={(value) => { setStatus(value); setStatusOpen(false); }}
+                  />
+                )}
                 {w.work?.financeScope !== "personal" && <FilterBar label="Expense view" value={perspective} onChange={(value) => {
                   setPerspective(value);
                   setCreator("");
@@ -243,45 +253,46 @@ function FinanceView({ headerSupplement }: { headerSupplement?: ReactNode }) {
                     )}
                   </Box>
                 )}
-                <Box style={ui.row}>
-                  <Action title={overview ? "Hide financial year summary" : "Financial year summary"}
-                    expanded={overview} onPress={() => setOverview((value) => !value)} />
-                  <Action title="Finance history" onPress={() => setHistory(true)} />
-                </Box>
-                {overview && w.work && (
-                  <FinanceOverview work={w.work} expenses={viewExpenses} year={year ? Number(year) : currentYear}
-                    department={effectiveDepartment} personal={personal} onDepartment={setDepartment} />
-                )}
-                <Surface>
-                  <SectionHeading title="Finance tools" />
-                  <Box style={ui.row}>
-                    {manageAllowed && (
-                      <Action
-                        title="Manage budgets and categories"
-                        onPress={() => setManage(true)}
-                      />
+                {tools && (
+                  <Surface>
+                    <Box style={ui.row}>
+                      <Action title={overview ? "Hide financial year summary" : "Financial year summary"}
+                        expanded={overview} onPress={() => setOverview((value) => !value)} />
+                      <Action title="Finance history" onPress={() => setHistory(true)} />
+                    </Box>
+                    {overview && w.work && (
+                      <FinanceOverview work={w.work} expenses={viewExpenses} year={year ? Number(year) : currentYear}
+                        department={effectiveDepartment} personal={personal} onDepartment={setDepartment} />
                     )}
-                    <Action
-                      title="Receipt extraction, duplicates and statements"
-                      onPress={() =>
-                        router.push({
-                          pathname: "/finance/assistance",
-                          params: { company: w.company },
-                        })
-                      }
-                    />
-                    <Action
-                      title="Export reviewed expense CSV"
-                      disabled={!rows.length}
-                      onPress={() => setExporting(true)}
-                    />
-                    <Action
-                      title="Export detailed ledger CSV"
-                      disabled={!rows.length}
-                      onPress={() => setExportingLedger(true)}
-                    />
-                  </Box>
-                </Surface>
+                    <Box style={ui.row}>
+                      {manageAllowed && (
+                        <Action
+                          title="Manage budgets and categories"
+                          onPress={() => setManage(true)}
+                        />
+                      )}
+                      <Action
+                        title="Receipt extraction, duplicates and statements"
+                        onPress={() =>
+                          router.push({
+                            pathname: "/finance/assistance",
+                            params: { company: w.company },
+                          })
+                        }
+                      />
+                      <Action
+                        title="Export reviewed expense CSV"
+                        disabled={!rows.length}
+                        onPress={() => setExporting(true)}
+                      />
+                      <Action
+                        title="Export detailed ledger CSV"
+                        disabled={!rows.length}
+                        onPress={() => setExportingLedger(true)}
+                      />
+                    </Box>
+                  </Surface>
+                )}
                 <SectionHeading title="Expenses" />
                 <Text
                   style={mobileUI.secondary}
@@ -305,6 +316,8 @@ function FinanceView({ headerSupplement }: { headerSupplement?: ReactNode }) {
               <RecordCard
                 title={e.title}
                 label={"Inspect " + e.title}
+                reference={e.code}
+                statusTone={e.status === "paid" ? "success" : e.status === "submitted" ? "warning" : e.status === "rejected" ? "error" : "neutral"}
                 status={expenseStatus[e.status as keyof typeof expenseStatus] ?? e.status}
                 detail={[e.vendor, e.expenseDate && formatWorkDate(e.expenseDate), e.invoiceNumber]
                   .filter(Boolean)

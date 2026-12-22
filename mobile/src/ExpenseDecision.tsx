@@ -126,7 +126,7 @@ export default function ExpenseDecision(props: {
               Loading current finance record…
             </Text>
           )}
-          <Action title="Close" onPress={props.onClose} />
+          <Action variant="tertiary" title="Close" onPress={props.onClose} />
         </Surface>
       ) : (
         <ExpenseDecisionBody
