@@ -23,7 +23,7 @@ import {
   sharerBanner,
   type ShareState,
 } from "../../../../shared/communication/callScreenShare";
-import { callMediaCall, nativeCallMediaCapabilities, onCallMediaEvent } from "./nativeCallMedia";
+import { callMediaModule, callMediaCall, nativeCallMediaCapabilities, onCallMediaEvent } from "./nativeCallMedia";
 
 /** How long the iOS broadcast picker may stay open before giving up. */
 export const BROADCAST_START_TIMEOUT_MS = 60_000;
@@ -84,6 +84,9 @@ function useNativeShare({ kind, publish, connected }: ShareProps) {
   const [state, setState] = useState<ShareState>({ status: "idle", notice: "" });
   const [Picker, setPicker] = useState<ComponentType<any> | null>(null);
   const pickerRef = useRef<unknown>(null);
+  const [pickerFailed, setPickerFailed] = useState(false);
+  const pickerAvailable = platform !== "ios" ||
+    typeof ReactNative.NativeModules?.ScreenCapturePickerViewManager?.show === "function";
   const broadcast = useRef<{ resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null>(null);
   // Read once per call screen (iOS looks into the app bundle).
   const [native] = useState(() => nativeCallMediaCapabilities());
@@ -96,22 +99,28 @@ function useNativeShare({ kind, publish, connected }: ShareProps) {
     // "false" disables it. iOS needs the extension, so it must be reported.
     nativeCapture: platform === "android" ? native.screenShare !== false : native.screenShare === true,
   });
+  const pickerReady = platform !== "ios" || (pickerAvailable && !!Picker && !pickerFailed);
   const allowed = useRef(false);
-  allowed.current = connected && capability.supported;
+  allowed.current = connected && capability.supported && pickerReady;
 
   // iOS: the broadcast picker view (react-native-webrtc) is loaded lazily.
   useEffect(() => {
-    if (platform !== "ios" || !capability.supported) return;
+    if (platform !== "ios" || !capability.supported || !pickerAvailable) return;
     let live = true;
     void import("@livekit/react-native-webrtc")
       .then((module) => {
-        if (live && module.ScreenCapturePickerView) setPicker(() => module.ScreenCapturePickerView as ComponentType<any>);
+        if (!live) return;
+        if (module.ScreenCapturePickerView) {
+          setPickerFailed(false);
+          setPicker(() => module.ScreenCapturePickerView as ComponentType<any>);
+        }
+        else setPickerFailed(true);
       })
-      .catch(() => undefined);
+      .catch(() => { if (live) setPickerFailed(true); });
     return () => {
       live = false;
     };
-  }, [platform, capability.supported]);
+  }, [platform, capability.supported, pickerAvailable]);
 
   const controller = useMemo(() => {
     const settings = screenShareSettings(platform);
@@ -125,22 +134,26 @@ function useNativeShare({ kind, publish, connected }: ShareProps) {
           }
           // The person chooses Workspace in the system picker; wait for the
           // extension to start before publishing anything.
+          const manager = ReactNative.NativeModules?.ScreenCapturePickerViewManager;
+          const tag = ReactNative.findNodeHandle?.(pickerRef.current as Parameters<typeof ReactNative.findNodeHandle>[0]);
+          if (typeof manager?.show !== "function" || tag == null) {
+            setPickerFailed(true);
+            throw Error("The screen broadcast picker is unavailable.");
+          }
           const started = new Promise<void>((resolve, reject) => {
             const timer = setTimeout(
-              () => reject(Object.assign(new Error("Screen sharing was cancelled."), { name: "AbortError" })),
+              () => reject(new Error("The system broadcast did not start in time. Try again.")),
               BROADCAST_START_TIMEOUT_MS,
             );
             broadcast.current = { resolve, reject, timer };
           });
-          const tag = (ReactNative as { findNodeHandle?: (ref: unknown) => number | null }).findNodeHandle?.(pickerRef.current);
-          await (ReactNative.NativeModules as any).ScreenCapturePickerViewManager?.show?.(tag);
           try {
-            await started;
+            await Promise.all([manager.show(tag), started]);
           } finally {
             if (broadcast.current) clearTimeout(broadcast.current.timer);
             broadcast.current = null;
           }
-          await publishScreen();
+          if (allowed.current) await publishScreen();
         },
         stop: async () => {
           await participant.current.setScreenShareEnabled(false);
@@ -183,7 +196,10 @@ function useNativeShare({ kind, publish, connected }: ShareProps) {
   }, [room, controller]);
 
   useEffect(() => {
-    if (!connected || !capability.supported) void controller.revoke();
+    if (!connected || !capability.supported) {
+      broadcast.current?.reject(Object.assign(new Error("Sharing unavailable."), { name: "AbortError" }));
+      void controller.revoke();
+    }
   }, [connected, capability.supported, controller]);
 
   // Android: the ongoing notice with "Stop sharing" follows the share.
@@ -193,7 +209,12 @@ function useNativeShare({ kind, publish, connected }: ShareProps) {
     else if (state.status === "idle") callMediaCall("hideShareNotice");
   }, [platform, state.status]);
 
-  return { capability, connected, controller, state, Picker, pickerRef, banner: sharerBanner(state.status, platform) };
+  const guidance = platform === "ios" && capability.supported && !pickerReady
+    ? (pickerFailed || !pickerAvailable ? "Screen broadcast is unavailable. Update Workspace and try again." : "Preparing screen broadcast…")
+    : platform === "android" && capability.supported && !callMediaModule()?.showShareNotice
+      ? "To stop sharing, return to this call and tap Stop sharing."
+      : "";
+  return { capability, connected, controller, state, Picker, pickerRef, pickerReady, guidance, banner: sharerBanner(state.status, platform) };
 }
 
 function ShareBanner({ share: { banner, controller, state } }: { share: NativeShare }) {
@@ -221,10 +242,11 @@ function ShareView({ share }: { share: NativeShare }) {
       ) : (
         <Action
           title={state.status === "requesting" ? "Waiting for permission…" : "Share screen"}
-          disabled={!capability.supported || !connected || state.status !== "idle"}
+          disabled={!capability.supported || !share.pickerReady || !connected || state.status !== "idle"}
           onPress={() => void controller.start()}
         />
       )}
+      {!!share.guidance && <Text style={styles.meta}>{share.guidance}</Text>}
       {!!capability.limitation && <Text style={styles.meta}>{capability.limitation}</Text>}
       {!!state.notice && (
         <Text style={styles.meta} accessibilityLiveRegion="polite">

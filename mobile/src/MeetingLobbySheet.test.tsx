@@ -22,7 +22,11 @@ vi.mock("./GluestackUI", () => ({
   Text: ({ children }: any) => createElement("span", {}, children),
   Box: ({ children, accessibilityLabel }: any) => createElement("div", { "aria-label": accessibilityLabel }, children),
   TextInput: ({ accessibilityLabel, value, onChangeText }: any) =>
-    createElement("input", { "aria-label": accessibilityLabel, value, onChange: (e: any) => onChangeText(e.target.value) }),
+    createElement("input", {
+      "aria-label": accessibilityLabel,
+      value,
+      onChange: (e: any) => onChangeText(e.target.value),
+    }),
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
@@ -63,7 +67,19 @@ afterEach(async () => {
 
 const buttons = (title: string) => [...node.querySelectorAll("button")].filter((b) => b.textContent === title);
 const render = (pollMs = 60_000) =>
-  act(async () => root.render(<MeetingLobbySheet company="co" meetingId="m1" occurrenceId="o1" title="Weekly" names={names} onClose={vi.fn()} pollMs={pollMs} />));
+  act(async () =>
+    root.render(
+      <MeetingLobbySheet
+        company="co"
+        meetingId="m1"
+        occurrenceId="o1"
+        title="Weekly"
+        names={names}
+        onClose={vi.fn()}
+        pollMs={pollMs}
+      />,
+    ),
+  );
 
 it("shows who waits and who is in, without host actions for others", async () => {
   h.request.mockResolvedValue(view(false));
@@ -81,11 +97,18 @@ it("host turns away and removes with each entry's version, and switches who wait
   await render();
   // Waiting order: Bob (member), then Sam (guest); turn Bob away.
   await act(async () => buttons("Turn away")[0]!.click());
-  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/lobby/mlbe_2/reject", "POST", { expectedVersion: 5 });
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/lobby/mlbe_2/reject", "POST", {
+    expectedVersion: 5,
+  });
   await act(async () => buttons("Remove")[0]!.click());
-  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/lobby/mlbe_1/remove", "POST", { expectedVersion: 2 });
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/lobby/mlbe_1/remove", "POST", {
+    expectedVersion: 2,
+  });
   await act(async () => buttons("Everyone waits")[0]!.click());
-  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/lobby/settings", "POST", { occurrenceId: "o1", lobbyMode: "everyone" });
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/lobby/settings", "POST", {
+    occurrenceId: "o1",
+    lobbyMode: "everyone",
+  });
 });
 
 it("explains a full meeting and keeps the list", async () => {
@@ -106,18 +129,22 @@ it("shows the installation ceiling and saves only a valid capacity", async () =>
   await render();
   const seats = node.querySelector<HTMLInputElement>('input[aria-label="Seats"]')!;
   expect(seats.value).toBe("10");
-  const editSeats = async (value: string) => act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(seats, value);
-    seats.dispatchEvent(new Event("input", { bubbles: true }));
-    seats.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  const editSeats = async (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(seats, value);
+      seats.dispatchEvent(new Event("input", { bubbles: true }));
+      seats.dispatchEvent(new Event("change", { bubbles: true }));
+    });
   await editSeats("11");
   await act(async () => buttons("Save seats")[0]!.click());
   expect(node.textContent).toContain("2 to 10");
   expect(h.request.mock.calls.some((c) => c[0].endsWith("/settings"))).toBe(false);
   await editSeats("8");
   await act(async () => buttons("Save seats")[0]!.click());
-  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/lobby/settings", "POST", { occurrenceId: "o1", capacity: 8 });
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/lobby/settings", "POST", {
+    occurrenceId: "o1",
+    capacity: 8,
+  });
 });
 
 it("polls the lobby while open", async () => {
@@ -126,4 +153,22 @@ it("polls the lobby while open", async () => {
   const before = h.request.mock.calls.length;
   await act(async () => new Promise((r) => setTimeout(r, 90)));
   expect(h.request.mock.calls.length).toBeGreaterThan(before);
+});
+
+it("hides decisions on failure and clears just the read error on recovery", async () => {
+  vi.useFakeTimers();
+  try {
+    h.request.mockRejectedValueOnce(new Error("Lobby offline")).mockResolvedValue(view(true));
+    await render(5000);
+    expect(node.textContent).toContain("Lobby offline");
+    expect(node.textContent).not.toContain("Nobody is waiting");
+    expect(buttons("Admit")).toHaveLength(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(node.textContent).toContain("Waiting (2)");
+    expect(node.textContent).not.toContain("Lobby offline");
+  } finally {
+    vi.useRealTimers();
+  }
 });

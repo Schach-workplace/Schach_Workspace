@@ -172,7 +172,17 @@ export function NativeAudioRoutes({
           label="Choose audio output"
           icon={headphonesIcon}
           tone="inCall"
-          onPress={() => void session.showAudioRoutePicker?.()}
+          onPress={async () => {
+            if (!session.showAudioRoutePicker) {
+              onNotice("Choose audio output in Control Center on this device.");
+              return;
+            }
+            try {
+              await session.showAudioRoutePicker();
+            } catch {
+              onNotice("Could not open audio outputs. Try Control Center.");
+            }
+          }}
         />
       ) : (
         options

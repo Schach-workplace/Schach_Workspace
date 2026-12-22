@@ -16,6 +16,7 @@ import { nativePrejoin } from "./callPrejoin";
 import { NativeCallMediaMonitor, useNativeCallRoomSetup } from "./CallMedia";
 import { createRejoinBudget, disconnectMayRejoin, parseCallMeeting, tokenMayPublish } from "../../shared/communication/callPermissions";
 import { CallModerationBar } from "./CallModerationBar";
+import { createNoteDraft, type NoteDraft } from "./PrivateMeetingNotes";
 import MeetingCallTools from "./MeetingCallTools";
 import { useMeetingModeration } from "./useMeetingModeration";
 import { confirmAction } from "./confirmAction";
@@ -610,6 +611,15 @@ function HuddleCard({
 export function ActiveCall() {
   const w = useWorkspace();
   const { call } = w;
+  // A room move/minimize remounts the view. Keep notes only for this
+  // signed-in person's active occurrence and clear on leave or account change.
+  const occurrence = parseCallMeeting(call?.meeting)?.occurrenceId;
+  const noteScope = occurrence ?? call?.call.id;
+  const notes = useMemo(() => ({
+    ...createNoteDraft(),
+    scope: [w.company, w.session?.user.id, noteScope],
+  }), [w.company, w.session?.user.id, noteScope]);
+  useEffect(() => () => { notes.write(""); }, [notes]);
   // T042: the call follows its person between a meeting's rooms. The place
   // outlives each room's screen (a move remounts it), so the microphone and
   // camera are kept across a move and a move never unmutes anyone.
@@ -628,10 +638,10 @@ export function ActiveCall() {
   if (!call) return null;
   // Each place is its own room: its own reservation (main) or grant (room).
   const place = call.place ? `:${call.place.place}:${call.place.roomId}:${call.place.place === "room" ? call.token : ""}` : "";
-  return <ActiveCallRoom key={`${call.call.id}:${call.participant?.reservationId ?? ""}${place}`} breakouts={breakouts} over={over} />;
+  return <ActiveCallRoom notes={notes} key={`${call.call.id}:${call.participant?.reservationId ?? ""}${place}`} breakouts={breakouts} over={over} />;
 }
 
-function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useCallBreakouts>; over: { current: () => void } }) {
+function ActiveCallRoom({ breakouts, over, notes }: { notes: NoteDraft; breakouts: ReturnType<typeof useCallBreakouts>; over: { current: () => void } }) {
   const w = useWorkspace();
   const [connected, setConnected] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -771,7 +781,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
           token: next.token,
           url: next.url,
           rtc: next.rtc,
-          publish: next.publish ?? current.publish,
+          publish: next.publish ?? (next.meeting ? undefined : current.publish),
           meeting: next.meeting ?? current.meeting,
           grantId: next.grantId,
           microphone: mediaIntent.microphone && !pushToTalkRef.current,
@@ -855,6 +865,8 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
   // T039: one moderated list (the server narrows both the same way): what the
   // grant may publish now, and the meeting the call belongs to.
   const sources = grantPublishSources(renewed ?? connection);
+  const publish = onStage ? { sources: stageSources } : sources ? { sources } : undefined;
+  const controlsConnected = connected && !renewing && !reconnectEnd;
   // T039: a token the server no longer accepts: a fresh one for this device
   // (the same reservation), in place like a T033 renewal.
   // T043: the same mechanism for a stage, whose role change ends a
@@ -889,7 +901,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
           token: next.token,
           url: next.url,
           rtc: next.rtc ?? connection.rtc,
-          publish: next.publish ?? connection.publish,
+          publish: next.publish ?? (next.meeting ? undefined : connection.publish),
           meeting: next.meeting ?? connection.meeting,
           grantId: next.grantId,
           microphone: mediaIntent.microphone && !pushToTalkRef.current,
@@ -1094,7 +1106,7 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
           // A failed join needs its explanation and Leave.
           minimized={minimized}
           onMinimize={() => callWindow.setMinimized(true)}
-          share={{ kind: connection.call.kind, publish: connection.publish, connected }}
+          share={{ kind: connection.call.kind, publish, connected: controlsConnected }}
           style={callStyles.active}
           mini={
             <NativeMiniPlayer
@@ -1160,13 +1172,13 @@ function ActiveCallRoom({ breakouts, over }: { breakouts: ReturnType<typeof useC
             {meeting && company && (
               <>
                 <CallModerationBar company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} textStyle={callStyles.callMeta} />
-                <MeetingCallTools company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} title={name} userId={w.session?.user.id ?? ""} names={(id) => w.work?.people?.find((person) => person.id === id)?.name ?? "Company member"} />
+                <MeetingCallTools notes={notes} company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} title={name} userId={w.session?.user.id ?? ""} names={(id) => w.work?.people?.find((person) => person.id === id)?.name ?? "Company member"} />
                 {!!moderation.notice && <Text accessibilityRole="alert" style={callStyles.callError}>{moderation.notice}</Text>}
               </>
             )}
             {recording.controls}
             {captions.controls}
-            <CallControls listening={listening} video={video} callId={connection.call.id} kind={connection.call.kind} meeting={!!meeting} publish={onStage ? { sources: stageSources } : renewed ? renewed.publish : connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected && !renewing && !reconnectEnd} canEnd={canEnd && !reconnectEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
+            <CallControls listening={listening} video={video} callId={connection.call.id} kind={connection.call.kind} meeting={!!meeting} publish={publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={controlsConnected} canEnd={canEnd && !reconnectEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </NativeCallSurface>
       </LiveKitRoom>

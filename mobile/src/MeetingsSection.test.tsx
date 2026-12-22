@@ -3,6 +3,8 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import LiveMeetingInvites from "./LiveMeetingInvites";
+import PrivateMeetingNotes, { createNoteDraft } from "./PrivateMeetingNotes";
 import MeetingsSection, { CalendarMeetings, InviteSheet, MeetingOccurrenceScreen, ScheduleMeetingSheet, useMeetingCalendar } from "./MeetingsSection";
 import { clearMeetingDrafts, emptyMeetingForm, meetingRetryKey } from "../../shared/communication/meetings";
 
@@ -587,4 +589,65 @@ it("refreshes an open reminder as it crosses the join window and later ends", as
   } finally {
     vi.useRealTimers();
   }
+});
+
+it.each([true, false])("checks organizer rights separately inside live invitations (organizer %s)", async canManage => {
+  const closed = vi.fn();
+  h.request.mockImplementation(async (path: string, method?: string) => {
+    if (path.includes("/guest-links")) return { links: [] };
+    if (path.includes("/guests")) return { guests: [] };
+    if (path.endsWith("/room-1")) return { members: [{ userId: "peer", displayName: "Peer" }] };
+    if (method === "POST") return {};
+    return { ...meetingDetail(), canManage };
+  });
+  const props = { company: "co", meetingId: "meet-1", occurrenceId: "occ-2", capacity: 50, title: "Sync", onClose: closed };
+  await act(async () => root.render(<LiveMeetingInvites {...props} reconnecting={false} />));
+  expect(button("Create and share guest link")).toBeDefined();
+  expect(!!button("Invite conversation members")).toBe(canManage);
+  if (canManage) {
+    await click("Invite conversation members");
+    await click("Peer");
+    await click("Send invitations");
+    expect(posts().map(([, , body]) => body.inviteeIds)).toEqual([["peer"]]);
+    expect(closed).toHaveBeenCalledOnce();
+  } else {
+    await act(async () => root.render(<LiveMeetingInvites {...props} reconnecting />));
+    expect(button("Create and share guest link")).toBeUndefined();
+    expect(posts()).toHaveLength(0);
+  }
+});
+
+it("keeps private notes across panel changes, exports only on request and clears the draft on leave", async () => {
+  const draft = createNoteDraft();
+  const notes = <PrivateMeetingNotes draft={draft} onClose={vi.fn()} />;
+  await act(async () => root.render(notes));
+  await type("Your notes", "Local notes");
+  await act(async () => root.render(null));
+  await act(async () => root.render(notes));
+  expect(field("Your notes").value).toBe("Local notes");
+  expect(h.share).not.toHaveBeenCalled();
+  await click("Export private notes");
+  expect(h.share.mock.calls[0].slice(0,2)).toEqual(["meeting-notes.txt", "Local notes"]);
+  expect(h.request).not.toHaveBeenCalled();
+  draft.write("");
+  expect(draft.read()).toBe("");
+});
+
+it("recovers member invitations in a live call without recreating a guest link", async () => {
+  h.request.mockImplementation(async (path: string) => path.includes("/guest-links") ? {links:[]} :
+    path.includes("/guests") ? {guests:[]} : meetingDetail());
+  const original = h.request.getMockImplementation()!;
+  let offline = true;
+  h.request.mockImplementation(async (path: string) => {
+    if (offline && path.endsWith("/meetings/meet-1")) throw Error("Offline");
+    return original(path);
+  });
+  await act(async () => root.render(<LiveMeetingInvites company="co" meetingId="meet-1" occurrenceId="occ-2"
+    capacity={50} title="Sync" onClose={vi.fn()} reconnecting={false} />));
+  expect(button("Create and share guest link")).toBeDefined();
+  expect(button("Invite conversation members")).toBeUndefined();
+  offline = false;
+  await click("Retry meeting");
+  expect(button("Invite conversation members")).toBeDefined();
+  expect(posts()).toEqual([]);
 });

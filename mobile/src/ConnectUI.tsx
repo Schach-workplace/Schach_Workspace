@@ -2,7 +2,7 @@ import KeyboardFrame from "./KeyboardFrame";
 import { FeedbackLayer } from "./FeedbackBanner";
 import { CallOutlet } from "./calls/stage/callOutlet";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type ComponentPropsWithRef } from "react";
 import { Modal, ScrollView, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import { Avatar, Box, Button, Dialog, Text } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -19,6 +19,7 @@ export function isQuietAction(title: string) {
   return QUIET_TITLES.has(title);
 }
 export function Action({
+  buttonRef,
   title,
   onPress,
   disabled = false,
@@ -32,6 +33,7 @@ export function Action({
   centered = false,
   style,
 }: {
+  buttonRef?: ComponentPropsWithRef<typeof Button>["ref"];
   title: string;
   onPress: () => void;
   disabled?: boolean;
@@ -50,6 +52,7 @@ export function Action({
   const unavailable = disabled || busy;
   return (
     <Button
+      ref={buttonRef}
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}

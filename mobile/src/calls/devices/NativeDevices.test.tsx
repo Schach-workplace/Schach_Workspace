@@ -116,7 +116,7 @@ vi.mock("../../ConnectUI", () => ({
   Action: ({ title, onPress, disabled }: any) => createElement("button", { onClick: onPress, disabled }, title),
 }));
 
-import { NativeShareControl } from "./NativeShareControl";
+import { NativeShareControl, NativeShareSession } from "./NativeShareControl";
 import { NativeAudioRoutes } from "./NativeAudioRoutes";
 import { NativeCallInterruptions } from "./NativeCallInterruptions";
 import { NativeCallStage } from "./NativeCallStage";
@@ -222,6 +222,7 @@ it("explains a build without the extension and hides sharing the grant does not 
   env.platform = "android";
   await render(createElement(NativeShareControl, { kind: "video", connected: true, publish: { sources: ["screen_share"] } }));
   expect(button("Share screen").disabled).toBe(false);
+  expect(container.textContent).toContain("return to this call and tap Stop sharing");
 });
 
 it("shows the Android stop notice while sharing and stops from it", async () => {
@@ -433,6 +434,65 @@ it("clears the iOS broadcast wait when the call screen goes away", async () => {
     expect(vi.getTimerCount()).toBe(0);
     await act(async () => env.fire("onBroadcast", { state: "started" }));
     expect(share).not.toHaveBeenCalledWith(true, expect.anything(), expect.anything());
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("uses renewed session permissions and revokes an active share", async () => {
+  const tree = (sources:string[]) => <NativeShareSession kind="video" connected publish={{sources}}>
+    <NativeShareControl kind="video" connected publish={{sources}} />
+  </NativeShareSession>;
+  await render(tree(["camera"]));
+  expect(container.textContent).not.toContain("Share screen");
+  await render(tree(["screen_share"]));
+  await press("Share screen");
+  await render(tree(["camera"]));
+  expect(container.textContent).not.toContain("Share screen");
+  expect(env.participant.localParticipant.setScreenShareEnabled).toHaveBeenLastCalledWith(false);
+});
+
+it("disables sharing immediately if the iOS picker bridge is unavailable", async () => {
+  env.platform = "ios";
+  env.module.caps = {platform:"ios",screenShare:true};
+  const {NativeModules} = await import("react-native");
+  const manager = NativeModules.ScreenCapturePickerViewManager;
+  try {
+    NativeModules.ScreenCapturePickerViewManager = undefined;
+    await render(createElement(NativeShareControl,{kind:"video",connected:true}));
+    expect(button("Share screen").disabled).toBe(true);
+    expect(container.textContent).toContain("broadcast is unavailable");
+    expect(env.pickerShow).not.toHaveBeenCalled();
+  } finally {NativeModules.ScreenCapturePickerViewManager = manager;}
+});
+
+it("points to Control Center on missing and rejected iOS audio pickers", async () => {
+  env.platform="ios"; env.outputs=["default","force_speaker"];
+  const session = (await import("@livekit/react-native")).AudioSession as { showAudioRoutePicker?: () => Promise<void> };
+  const saved = session.showAudioRoutePicker;
+  const notices:string[]=[];
+  try {
+    session.showAudioRoutePicker=undefined;
+    await render(createElement(NativeAudioRoutes,{callId:"c",kind:"video",scope:"",onNotice:(s:string)=>notices.push(s)}));
+    await press("Choose audio output");
+    session.showAudioRoutePicker=async()=>{throw Error("unavailable")};
+    await press("Choose audio output");
+    expect(notices.filter(n=>n.includes("Control Center"))).toHaveLength(2);
+  } finally {session.showAudioRoutePicker=saved;}
+});
+
+it("explains a broadcast timeout separately from permission denial", async () => {
+  vi.useFakeTimers();
+  try {
+    env.platform = "ios";
+    env.module.caps = { platform: "ios", screenShare: true };
+    await render(createElement(NativeShareControl, { kind: "video", connected: true }));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    await press("Share screen");
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_001); });
+    expect(container.textContent).toContain("did not start in time");
+    expect(button("Share screen")?.disabled).toBe(false);
+    expect(env.participant.localParticipant.setScreenShareEnabled).not.toHaveBeenCalledWith(true, expect.anything(), expect.anything());
   } finally {
     vi.useRealTimers();
   }
