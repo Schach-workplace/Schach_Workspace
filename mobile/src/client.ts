@@ -4,7 +4,7 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { authorizedSource } from "../../shared/communication/history";
 import { nativeClientHeaders } from "./clientInfo";
-import { configuredServer, expoGoServerPinned } from "./serverConfig";
+import { configuredServer, expoGoServerPinned, isStagingBuild } from "./serverConfig";
 
 /**
  * T031: on iOS the session is stored readable after the first unlock (this
@@ -28,7 +28,8 @@ export const logoutWaitMs = 5000;
 export const companyNetworkMessage =
   "Could not reach Workspace. Check Wi-Fi or mobile data, then try again.";
 export interface Session {
-  user: { id: string; name: string; isPlatformAdmin?: boolean };
+  user: { id: string; name: string; email?: string; isPlatformAdmin?: boolean };
+  passwordChangeRequired?: boolean;
   companies: { id: string; name: string }[];
 }
 /** How long one native call request may take before its outcome counts as unknown. */
@@ -77,7 +78,7 @@ export class NativeClient {
   token = "";
   userId = "";
   generation = 0;
-  onPolicyChange: ((status: number) => void) | undefined;
+  onPolicyChange: ((status: number, passwordRequired?: boolean) => void) | undefined;
   private requests = new Set<AbortController>();
   private callKitRequests = new Set<AbortController>();
   private privateCancellations = new Set<() => void>();
@@ -102,14 +103,14 @@ export class NativeClient {
     return u.origin;
   }
   private configuredOrigin() {
-    return expoGoServerPinned() ? this.address(configuredServer()) : "";
+    return isStagingBuild() || expoGoServerPinned() ? this.address(configuredServer()) : "";
   }
   private requestAddress(endpoint: string) {
     const origin = this.address(endpoint);
     const configured = this.configuredOrigin();
     if (configured && configured !== origin)
       throw new Error(
-        "Open Expo Go with the Workspace server you want to use.",
+        isStagingBuild() ? "Use the configured staging server." : "Open Expo Go with the Workspace server you want to use.",
       );
     return origin;
   }
@@ -592,13 +593,17 @@ export class NativeClient {
           !(contextual && response.status === 404) &&
           // A mistyped password is not a change of access.
           value.error?.code !== "invalid_password" &&
+          !(response.status === 403 && value.error?.code === "email_change_disabled" &&
+            ["/auth/email/request", "/auth/email/confirm"].includes(path)) &&
           // Authenticator verification can reject a code while the session is valid.
           !(response.status === 401 && value.error?.code === "invalid_mfa" &&
             ["/auth/mfa/confirm", "/auth/mfa/disable"].includes(path))
         ) {
           if (response.status === 401) this.forgetToken();
           this.clearGeneration();
-          this.onPolicyChange?.(response.status);
+          if (response.status === 403 && value.error?.code === "password_change_required")
+            this.onPolicyChange?.(response.status, true);
+          else this.onPolicyChange?.(response.status);
         }
         throw new NativeApiError(
           response.status,

@@ -1,7 +1,7 @@
 import { confirmAction } from "./confirmAction";
 import { signOutConfirmation } from "../../shared/auth/confirmation";
 import { workspaceRoleLabels as roleNames } from "../../shared/workspaceNavigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -12,6 +12,10 @@ import { colors, metrics } from "./mobileTheme";
 import { useWorkspace } from "./Workspace";
 import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
 import { useActionNotice, useFeedback } from "./feedback";
+import { PeopleField } from "./PeopleControls";
+import { capacityValid } from "./peopleCapacity";
+import { usePeopleRead } from "./people";
+import { useExecutionGuard } from "./execution";
 
 export interface Invitation {
   id: string;
@@ -23,6 +27,10 @@ export interface Invitation {
   expiresAt: string;
   companyId?: string;
   companyName?: string;
+  departmentId?: string;
+  employeeId?: string;
+  employeeName?: string;
+  capacityHours?: number;
 }
 const rankOf: Record<string, number> = {
   founder: 7,
@@ -183,13 +191,22 @@ export function NoCompanyScreen() {
 }
 
 /** Leadership sheet to invite by email and manage pending invitations. */
-export function InviteSheet({ onClose }: { onClose: () => void }) {
+export function InviteSheet({ onClose, invitationId }: { onClose: () => void; invitationId?: string }) {
   const w = useWorkspace();
   const me = w.work!.me;
   const roles = grantableRoles(me.role);
-  const [rows, setRows] = useState<Invitation[]>([]);
-  const [available, setAvailable] = useState(true);
+  const read = usePeopleRead<{ invitations: Invitation[]; available: boolean }>(
+    "/invitations?status=pending", ["founder", "admin", "ceo"].includes(me.role),
+    undefined, { refreshOnWorkspaceUpdate: false },
+  );
+  const rows = read.data?.invitations ?? [];
+  const available = read.ready && read.data?.available;
+  const guard = useExecutionGuard("company-invitations");
+  const inFlight = useRef(false);
   const [email, setEmail] = useState("");
+  const [title, setTitle] = useState("");
+  const [capacityInput, setCapacity] = useState("40");
+  const validHours = capacityValid({ capacityInput });
   const [role, setRole] = useState(
     roles.includes("member") ? "member" : (roles[0] ?? ""),
   );
@@ -199,68 +216,48 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
   const [notice, setNotice] = useActionNotice();
   const feedback = useFeedback();
   const company = w.company;
-  const load = useCallback(
-    () =>
-      client
-        .request<{
-          invitations: Invitation[];
-          available: boolean;
-        }>(`/companies/${company}/invitations`)
-        .then((r) => {
-          setRows(r.invitations ?? []);
-          setAvailable(r.available);
-        })
-        .catch((e: Error) => setError(e.message)),
-    [company],
-  );
-  useEffect(() => {
-    let live = true;
-    void client
-      .request<{
-        invitations: Invitation[];
-        available: boolean;
-      }>(`/companies/${company}/invitations`)
-      .then((r) => {
-        if (!live) return;
-        setRows(r.invitations ?? []);
-        setAvailable(r.available);
-      })
-      .catch((e: Error) => live && setError(e.message));
-    return () => {
-      live = false;
-    };
-  }, [company]);
   const run = (key: string, path: string, body: unknown, done: string) => {
+    if (inFlight.current || !read.ready) return Promise.resolve(false);
+    inFlight.current = true;
+    const current = guard();
     setBusy(key);
     setError("");
     setNotice("");
     return client
       .request(path, "POST", body)
       .then(() => {
+        if (!current()) return false;
         setNotice(done);
         return true;
       })
       .catch((e: Error) => {
+        if (!current()) return false;
         setError(e.message);
         feedback(e.message, "error");
         return false;
       })
       .finally(() => {
+        inFlight.current = false;
         setBusy("");
-        void load();
+        if (current()) read.retry();
       });
   };
   const pending = rows.filter(
-    (r) => r.status === "pending" || r.status === "expired",
+    (r) => (!invitationId || r.id === invitationId) && (r.status === "pending" || r.status === "expired"),
   );
   return (
-    <Sheet title="Invite by email" onClose={onClose} busy={!!busy}>
-      {!available && (
+    <Sheet keyboard title={invitationId ? "Manage invitation" : "Invite by email"} onClose={onClose} busy={!!busy}>
+      {read.loading && <StatusNotice>Checking invitations…</StatusNotice>}
+      {!!read.error && <StatusNotice tone="error" action={<Action title="Retry invitations" onPress={read.retry} />}>
+        Invitations could not be loaded.
+      </StatusNotice>}
+      {read.ready && !available && (
         <Text style={copyStyle.text}>
           Email is not configured on this server yet, so invitations cannot be
           sent. Use Add person meanwhile.
         </Text>
       )}
+      {!invitationId && <>
       <Text style={ui.subtitle}>
         They join only after accepting. Existing accounts accept after signing
         in; others create their account from the email. Invitations expire after
@@ -279,6 +276,9 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
         value={email}
         onChangeText={setEmail}
       />
+      <PeopleField label="Job title" value={title} disabled={!!busy} onChange={setTitle} />
+      <PeopleField label="Weekly capacity (hours)" value={capacityInput} numeric disabled={!!busy} onChange={setCapacity} />
+      {!validHours && <StatusNotice tone="error">Enter complete weekly hours from 0 to 168.</StatusNotice>}
       <Text style={ui.name}>Role</Text>
       <Box style={ui.row}>
         {roles.map((r) => (
@@ -312,17 +312,23 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
       <Action
         primary
         title={busy === "new" ? "Sending…" : "Send invitation"}
-        disabled={!available || !!busy || !email.trim() || !role}
+        disabled={!available || !!busy || !email.trim() || !role || !validHours}
         onPress={() => {
           const to = email.trim();
           void run(
             "new",
             `/companies/${company}/invitations`,
-            { email: to, role, departmentId: department, capacityHours: 40 },
+            { email: to, role, departmentId: department, title: title.trim(), capacityHours: Number(capacityInput) },
             "Invitation emailed to " + to + ".",
-          ).then((ok) => ok && setEmail(""));
+          ).then((ok) => {
+            if (ok) {
+              setEmail("");
+              setTitle("");
+            }
+          });
         }}
       />
+      </>}
       {!!notice && (
         <Text style={copyStyle.text} accessibilityRole="alert">
           {notice}
@@ -334,12 +340,14 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
         </Text>
       )}
       <Text style={ui.title}>Waiting for an answer</Text>
-      {!pending.length && (
-        <Text style={copyStyle.text}>No invitations are waiting.</Text>
+      {read.ready && !pending.length && (
+        <Text style={copyStyle.text}>{invitationId ? "This invitation is no longer pending." : "No invitations are waiting."}</Text>
       )}
       {pending.map((i) => (
         <Box key={i.id} style={card}>
-          <Text style={ui.name}>{i.email}</Text>
+          <Text style={ui.name}>{i.employeeName || i.email}</Text>
+          {!!i.employeeName && <Text style={ui.body}>{i.email}</Text>}
+          <Text style={ui.subtitle}>Employee ID {i.employeeId || "not assigned"} · Invited by {i.invitedByName || "company leadership"}</Text>
           <Text style={ui.subtitle}>
             {(roleNames[i.role] ?? i.role) +
               " · " +
@@ -365,6 +373,7 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
                 title="Withdraw"
                 disabled={!!busy}
                 onPress={async () => {
+                  const current = guard();
                   if (
                     !(await confirmAction({
                       title: "Withdraw this invitation?",
@@ -373,6 +382,7 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
                     }))
                   )
                     return;
+                  if (!current()) return;
                   await run(
                     i.id,
                     `/companies/${company}/invitations/${i.id}/revoke`,

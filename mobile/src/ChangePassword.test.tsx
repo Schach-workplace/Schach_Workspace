@@ -104,3 +104,23 @@ it("changes the password and clears the fields", async () => {
     (c.querySelector('[aria-label="New password"]') as HTMLInputElement).value,
   ).toBe("");
 });
+
+it("retries only the session check after an acknowledged required change", async () => {
+  const check = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
+  const c = document.createElement("div");
+  root = createRoot(c);
+  await act(async () => root!.render(<ChangePassword onRequiredChange={check} />));
+  for (const input of c.querySelectorAll("input")) {
+    await act(async () => {
+      input.value = input.getAttribute("aria-label") === "Current password" ? "old-password" : "new-password";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  const click = (title: string) => act(async () => [...c.querySelectorAll("button")].find((b) => b.textContent === title)!.click());
+  await click("Change password");
+  expect(c.textContent).toContain("Offline");
+  expect(c.querySelector("input")).toBeNull();
+  await click("Retry session check");
+  expect(env.request).toHaveBeenCalledTimes(1);
+  expect(check).toHaveBeenCalledTimes(2);
+});

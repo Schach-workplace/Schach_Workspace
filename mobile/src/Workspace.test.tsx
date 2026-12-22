@@ -71,6 +71,46 @@ function Probe() {
     current.foreground ? createElement(AuthoredForm) : null,
   );
 }
+it.each(["restore", "MFA"])("holds company bootstrap and registration on a flagged %s until server clearance", async (source) => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.spyOn(client, "restore").mockResolvedValue();
+  client.token = source === "restore" ? "fixture" : "";
+  const flagged = {
+    user: { id: "actor", name: "Test" },
+    companies: [{ id: "c", name: "Company" }],
+    passwordChangeRequired: true,
+  };
+  const login = vi.spyOn(client, "login").mockResolvedValue(flagged);
+  let required = true;
+  const request = vi.spyOn(client, "request").mockImplementation(async (path) => {
+    if (path === "/auth/session") return { ...flagged, passwordChangeRequired: required };
+    if (path === "/devices") return { id: "device" };
+    if (path.endsWith("/bootstrap")) return {
+      readBasis: "current", me: { id: "actor", role: "member" }, company: { id: "c", timezone: "UTC" },
+      people: [], tasks: [], expenses: [],
+    };
+    return { conversations: [], events: [], tasks: [], expenses: [] };
+  });
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<WorkspaceProvider><Probe /></WorkspaceProvider>));
+    if (source === "MFA") {
+      await act(async () => w.signIn("https://fixture.invalid", "OPS/1", "fictional", "001234", ""));
+      expect(login).toHaveBeenCalledOnce();
+    }
+    expect(w.company).toBe("");
+    expect(w.session?.passwordChangeRequired).toBe(true);
+    await act(async () => { await expect(w.reloadSession()).rejects.toThrow("requires a password"); });
+    expect(request.mock.calls.every(([path]) => path === "/auth/session")).toBe(true);
+    required = false;
+    await act(async () => w.reloadSession());
+    expect(w.company).toBe("c");
+    expect(w.session?.passwordChangeRequired).toBe(false);
+    expect(request.mock.calls.some(([path]) => path === "/companies/c/bootstrap")).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();

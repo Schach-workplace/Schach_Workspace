@@ -25,7 +25,9 @@ export function changePasswordProblem(
   return "";
 }
 
-export default function ChangePassword() {
+export default function ChangePassword({ onRequiredChange }: {
+  onRequiredChange?: () => Promise<void>;
+} = {}) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -34,13 +36,18 @@ export default function ChangePassword() {
   const [done, setDone] = useState(false);
   const pending = useRef(false);
   const problem = changePasswordProblem(current, next, repeat);
+  const retryCheck = done && !!onRequiredChange;
 
   async function submit() {
-    if (pending.current || problem) return;
+    if (pending.current || (problem && !retryCheck)) return;
     pending.current = true;
     setBusy(true);
     setError("");
     try {
+      if (done && onRequiredChange) {
+        await onRequiredChange();
+        return;
+      }
       await client.request("/auth/password", "POST", {
         currentPassword: current,
         newPassword: next,
@@ -49,6 +56,7 @@ export default function ChangePassword() {
       setNext("");
       setRepeat("");
       setDone(true);
+      await onRequiredChange?.();
     } catch (error) {
       setError(
         error instanceof Error
@@ -63,9 +71,10 @@ export default function ChangePassword() {
 
   return (
     <Box style={copyStyle.stack}>
-      <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
+      {!onRequiredChange && <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
         Password
-      </Text>
+      </Text>}
+      {!retryCheck && <>
       <Text style={copyStyle.text}>
         Changing your password keeps this device signed in and signs out your
         other devices.
@@ -118,6 +127,7 @@ export default function ChangePassword() {
           {problem}
         </Text>
       )}
+      </>}
       {!!error && (
         <Text
           style={ui.error}
@@ -130,8 +140,8 @@ export default function ChangePassword() {
       <Action
         primary
         busy={busy}
-        title={busy ? "Changing…" : "Change password"}
-        disabled={!!problem}
+        title={retryCheck ? (busy ? "Checking session…" : "Retry session check") : busy ? "Changing…" : "Change password"}
+        disabled={!!problem && !retryCheck}
         onPress={() => void submit()}
       />
       {done && (

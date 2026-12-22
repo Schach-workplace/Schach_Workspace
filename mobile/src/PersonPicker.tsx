@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { FlatList } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
-import { selectablePeople, type SelectablePerson } from "./personSelection";
+import { matchesPerson, selectablePeople, selectionName, type SelectablePerson } from "./personSelection";
 import { copy as copyStyle } from "./copy";
 export default function PersonPicker({
   people,
@@ -41,7 +41,7 @@ export default function PersonPicker({
   return (
     <Box style={copyStyle.stack}>
       <Action
-        title={label + ": " + (selected?.name ?? "Choose person")}
+        title={label + ": " + (selected ? selectionName(selected, people) : "Choose person")}
         disabled={disabled || !authorized}
         onPress={() => {
           setQuery("");
@@ -87,7 +87,7 @@ export default function PersonPicker({
             renderItem={({ item: p }) => (
               <Action
                 title={
-                  p.name +
+                  selectionName(p, people) +
                   " · " +
                   p.role +
                   (p.departmentId && departmentNames[p.departmentId]
@@ -122,7 +122,7 @@ export function ProjectTeamPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const available = selectablePeople(people, [], query, true);
-  const inactive = people.filter((person) => !person.active && value.includes(person.id));
+  const inactive = people.filter((person) => !person.active && value.includes(person.id) && matchesPerson(person, query));
   return (
     <Box style={copyStyle.stack}>
       <Action
@@ -150,7 +150,7 @@ export function ProjectTeamPicker({
             ListEmptyComponent={<Text style={copyStyle.text}>No people match your search.</Text>}
             renderItem={({ item: person }) => (
               <Action
-                title={person.active ? person.name : `${person.name} (inactive)`}
+                title={selectionName(person, people) + (person.active ? "" : " (inactive)")}
                 selected={value.includes(person.id)}
                 disabled={disabled || (value.length >= 100 && !value.includes(person.id))}
                 onPress={() => onChange(value.includes(person.id)

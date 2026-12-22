@@ -6,17 +6,24 @@ import PeopleOnboarding from "./PeopleOnboarding";
 import AccessReview from "./AccessReview";
 import DepartureHandover from "./DepartureHandover";
 import PeopleOrganization from "./PeopleOrganization";
+import PeopleScreen from "./PeopleScreen";
+import PeopleMembershipEditor from "./PeopleMembershipEditor";
+import EmployeePasswordReset from "./EmployeePasswordReset";
+import { peopleDirectory } from "./peopleDirectory";
+import PersonPicker, { ProjectTeamPicker } from "./PersonPicker";
 import {
   clearAllBusinessAttempts,
   readAttempt,
 } from "../../shared/business/attempts";
 import { clearAllDrafts } from "./conversationDrafts";
-const state = vi.hoisted(() => ({ w: {} as any, request: vi.fn() }));
+const state = vi.hoisted(() => ({ w: {} as any, request: vi.fn(), confirm: vi.fn() }));
+vi.mock("./confirmAction", () => ({ confirmAction: state.confirm }));
 vi.mock("./client", () => ({
   client: {
     endpoint: "https://fictional.invalid",
     generation: 1,
     request: state.request,
+    publicRequest: async () => ({ available: true }),
   },
   NativeApiError: class extends Error {
     constructor(
@@ -32,6 +39,7 @@ vi.mock("@react-native-community/datetimepicker", () => ({
   default: () => null,
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: ({ children }: any) => children }));
 vi.mock("expo-router", () => ({
   router: { replace: vi.fn(), back: vi.fn(), push: vi.fn() },
 }));
@@ -67,10 +75,12 @@ vi.mock("react-native", () => ({
       disabled: editable === false,
       onChange: (e: any) => onChangeText(e.target.value),
     }),
-  FlatList: ({ data, renderItem }: any) =>
+  FlatList: ({ data, renderItem, ListHeaderComponent, ListEmptyComponent }: any) =>
     createElement(
       "div",
       {},
+      ListHeaderComponent,
+      !data.length && ListEmptyComponent,
       data.map((item: any) =>
         createElement("div", { key: item.id }, renderItem({ item })),
       ),
@@ -155,6 +165,116 @@ it("edits a department only with its displayed version and current company", asy
   expect(state.request).toHaveBeenCalledWith("/companies/company/departments/engineering", "PATCH", {
     name: "Technology", expectedVersion: 4, headId: "actor", description: "", color: "#F97316",
   });
+});
+const head = {
+  id: "head", employeeName: "Fictional Head", employeeId: "OPS/20", email: "head@example.invalid",
+  status: "pending", departmentId: "ops", invitedByName: "Founder", expiresAt: "2027-01-01",
+  title: "Supervisor", role: "head", capacityHours: 48,
+};
+const report = { ...head, id: "report", employeeName: "Fictional Report", employeeId: "OPS/21",
+  email: "report@example.invalid", role: "member", status: "expired" };
+function withPlan() {
+  state.w.work.departments = [{ id: "ops", name: "Operations", headId: "actor",
+    plannedHeadInvitationId: head.id, plannedHeadEmployeeId: head.employeeId, version: 2 }];
+  state.w.work.people = [people[0], { ...people[1], departmentId: "ops", employeeId: "OPS/22" }];
+  return peopleDirectory(state.w.work, [head, report]);
+}
+it("combines invited and active reports, de-duplicates accepted invitations, searches IDs and resets empty filters", async () => {
+  const { rows } = withPlan();
+  expect(rows.filter((p) => p.reportsTo.includes("Fictional Head")).map((p) => p.id)).toEqual(["target", "report"]);
+  state.request.mockResolvedValue({ invitations: [head, report, { ...report, email: people[1].email }] });
+  await render(<PeopleScreen />);
+  expect(c.textContent).toContain("4 of 4 people");
+  await enter("Search people", "ops/21");
+  expect(c.textContent).toContain("Fictional Report");
+  expect(c.textContent).toContain("48 hours per week");
+  expect(c.textContent).toContain("1 of 4 people");
+  await press("Inactive members");
+  await enter("Search people", "");
+  expect(c.textContent).toContain("No people match your filters");
+  await press("Reset filters");
+  expect(c.textContent).toContain("4 of 4 people");
+});
+it("reports incomplete invitation reads and drops invitation controls if leadership is lost", async () => {
+  state.request.mockRejectedValue(new Error("Offline"));
+  await render(<PeopleScreen />);
+  expect(c.textContent).toContain("Directory incomplete");
+  state.w.work.me = people[1];
+  await render(<PeopleScreen />);
+  expect(c.textContent).not.toContain("Invited");
+  expect(c.textContent).not.toContain("Directory incomplete");
+  expect(state.request).toHaveBeenCalledTimes(1);
+});
+it("preserves both planned head identifiers on rename and requires an explicit replacement", async () => {
+  const directory = withPlan();
+  state.request.mockResolvedValue({});
+  await render(<PeopleOrganization mode="departments" directory={directory} onClose={() => {}} />);
+  expect(c.textContent).toContain("Planned head · Fictional Head");
+  expect(c.textContent).toContain("Fictional Report");
+  await press("Edit department");
+  await enter("Department name", "Logistics");
+  await press("Save department");
+  expect(state.request).toHaveBeenLastCalledWith("/companies/company/departments/ops", "PATCH", expect.objectContaining({
+    expectedVersion: 2, name: "Logistics", plannedHeadEmployeeId: "OPS/20", plannedHeadInvitationId: "head",
+  }));
+  await press("Edit department");
+  await press("Department head: Fictional Admin · admin@example.invalid");
+  await press("Fictional Member · OPS/22");
+  expect([...c.querySelectorAll("button")].find((b) => b.textContent === "Save department")?.disabled).toBe(true);
+  await press("Planned reporting head: Choose a current option");
+  await press("No planned assignment");
+  await press("Save department");
+  expect(state.request).toHaveBeenLastCalledWith("/companies/company/departments/ops", "PATCH", expect.objectContaining({
+    expectedVersion: 2, headId: "target", plannedHeadEmployeeId: "", plannedHeadInvitationId: "",
+  }));
+});
+it("distinguishes duplicate authorized names in single and multiple selection", async () => {
+  const candidates = people.map((p, i) => ({ ...p, name: "Alex", employeeId: "ID/" + i }));
+  const change = vi.fn();
+  await render(<PersonPicker people={candidates} value="" onChange={change} />);
+  await press("Person: Choose person");
+  await enter("Find person", "ID/1");
+  expect(c.textContent).not.toContain("ID/0");
+  await press("Alex · ID/1 · member");
+  expect(change).toHaveBeenLastCalledWith("target");
+  await render(<ProjectTeamPicker people={candidates} value={[]} onChange={change} />);
+  await press("Choose project team");
+  await press("Alex · ID/0");
+  expect(change).toHaveBeenLastCalledWith(["actor"]);
+});
+it("requires the founder's password and snapshots both membership version and previous email", async () => {
+  state.request.mockImplementation(async (path: string) => reads(path));
+  await render(<PeopleMembershipEditor person={people[1]} onClose={() => {}} />);
+  await enter("Employee ID", "OPS/007");
+  await enter("Employee email", "New@example.invalid");
+  expect([...c.querySelectorAll("button")].find((b) => b.textContent === "Save reviewed company access")?.disabled).toBe(true);
+  await enter("Your current password", "synthetic-password");
+  await press("Save reviewed company access");
+  expect(state.request).toHaveBeenCalledWith("/companies/company/people/target", "PATCH", expect.objectContaining({
+    actorPassword: "synthetic-password", employeeId: "OPS/007", expectedEmail: people[1].email,
+    email: "new@example.invalid", expectedVersion: 1,
+  }));
+});
+it.each(["admin", "self"])("hides managed email corrections for %s", async (role) => {
+  if (role === "admin") state.w.work.me = { ...people[0], role };
+  state.request.mockImplementation(async (path: string) => reads(path));
+  await render(<PeopleMembershipEditor person={role === "self" ? people[0] : people[1]} onClose={() => {}} />);
+  expect(c.querySelector('[aria-label="Employee email"]')).toBeNull();
+});
+it("checks the employee and company again after the reset confirmation", async () => {
+  let accept!: (answer: boolean) => void;
+  state.confirm.mockImplementationOnce(() => new Promise((resolve) => { accept = resolve; }));
+  state.request.mockResolvedValue({ message: "Email queued" });
+  await render(<EmployeePasswordReset person={people[1]} />);
+  await press("Send reset link");
+  state.w.company = "other";
+  await render(<EmployeePasswordReset person={people[1]} />);
+  await act(async () => accept(true));
+  expect(state.request).not.toHaveBeenCalled();
+  state.confirm.mockResolvedValueOnce(true);
+  await press("Send reset link");
+  expect(state.request).toHaveBeenCalledWith("/companies/other/people/target/password-reset", "POST", {});
+  expect(c.textContent).toContain("Email queued");
 });
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

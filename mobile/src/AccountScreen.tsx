@@ -14,6 +14,7 @@ import { Action } from "./ConnectUI";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import ChangePassword from "./ChangePassword";
+import AccountEmail from "./AccountEmail";
 import AttentionPreferences from "./AttentionPreferences";
 import NotificationCenterPanel from "./NotificationCenterPanel";
 import { markNotificationsRead, resolveNotificationTarget } from "./notifications";
@@ -406,8 +407,9 @@ export default function AccountScreen() {
           </Box>
         )}
       </Box>
+      {w.session && <AccountEmail key={scope} />}
       <Box style={mobileUI.surface}>
-        <ChangePassword />
+        <ChangePassword key={scope} />
       </Box>
       <Action
         title="Sign out"

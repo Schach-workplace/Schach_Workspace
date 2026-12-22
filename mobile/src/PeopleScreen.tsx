@@ -19,7 +19,10 @@ import { Action, ui } from "./ConnectUI";
 import { PeopleField } from "./PeopleControls";
 import { DirectCompanyRevocation } from "./DepartureHandover";
 import { copy as copyStyle } from "./copy";
-import { InviteSheet } from "./Invitations";
+import { grantableRoles, InviteSheet, type Invitation } from "./Invitations";
+import { usePeopleRead } from "./people";
+import { peopleDirectory } from "./peopleDirectory";
+import EmployeePasswordReset from "./EmployeePasswordReset";
 import { workspaceRoleLabels } from "../../shared/workspaceNavigation";
 import PeopleOrganization from "./PeopleOrganization";
 
@@ -34,11 +37,21 @@ function PeopleView({ userId }: { userId?: string }) {
   const [department, setDepartment] = useState("");
   const [membership, setMembership] = useState("");
   const [editing, setEditing] = useState(false);
-  const [inviting, setInviting] = useState(false);
+  const [inviting, setInviting] = useState<string | null>(null);
   const [organization, setOrganization] = useState<"departments" | "reporting" | null>(null);
   const current = w.foreground && !!w.work;
   const admin =
     current && ["founder", "ceo", "admin"].includes(w.work?.me.role ?? "");
+  const read = usePeopleRead<{ invitations: Invitation[] }>("/invitations?status=pending", admin);
+  const directory = current && w.work
+    ? peopleDirectory(w.work, admin ? read.data?.invitations ?? [] : [])
+    : { rows: [], invitations: [] };
+  const invitationStatus = admin && !read.ready ? (
+    <StatusNotice tone={read.error ? "error" : "neutral"} action={read.error ?
+      <Action title="Retry invitations" onPress={read.retry} /> : undefined}>
+      {read.error ? "Directory incomplete. Invitations could not be loaded." : "Checking invitations…"}
+    </StatusNotice>
+  ) : null;
 
   if (userId) {
     const person = current
@@ -66,7 +79,9 @@ function PeopleView({ userId }: { userId?: string }) {
                 {workspaceRoleLabels[person.role] ?? person.role}
                 {person.active ? "" : " · Inactive"}
               </Text>
-              {admin && (
+              <Text style={mobileUI.secondary}>{directory.rows.find((p) => !p.invited && p.id === userId)?.detail}</Text>
+              {invitationStatus}
+              {admin && grantableRoles(w.work!.me.role).includes(person.role) && (
                 <Action
                   title="Edit company access"
                   primary
@@ -74,6 +89,9 @@ function PeopleView({ userId }: { userId?: string }) {
                 />
               )}
             </Surface>
+            {admin && person.active && person.id !== w.session?.user.id &&
+              grantableRoles(w.work!.me.role).includes(person.role) &&
+              <EmployeePasswordReset key={person.email} person={person} />}
             {admin && (
               <Surface>
                 <SectionHeading title="Departure and access" />
@@ -89,7 +107,7 @@ function PeopleView({ userId }: { userId?: string }) {
                 <DirectCompanyRevocation userId={userId} />
               </Surface>
             )}
-            {admin && editing && (
+            {admin && editing && grantableRoles(w.work!.me.role).includes(person.role) && (
               <PeopleMembershipEditor
                 person={person}
                 onClose={() => setEditing(false)}
@@ -102,19 +120,17 @@ function PeopleView({ userId }: { userId?: string }) {
   }
 
   const term = search.trim().toLowerCase();
-  const people = current
-    ? (w.work?.people ?? []).filter((p) =>
+  const filtered = !!(term || department || membership);
+  const people = directory.rows.filter((p) =>
         (!department || p.departmentId === department) &&
-        (!membership || p.active === (membership === "active")) &&
-        [p.name, p.email, p.title, workspaceRoleLabels[p.role] ?? p.role]
-          .filter(Boolean).join(" ").toLowerCase().includes(term),
-      )
-    : [];
+        (!membership || p.status.toLowerCase() === membership) &&
+        p.search.includes(term),
+      );
   return (
     <Page scroll={false}>
       <FlatList
         data={people}
-        keyExtractor={(person) => person.id}
+        keyExtractor={(person) => person.key}
         contentContainerStyle={mobileUI.listContent}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -134,6 +150,7 @@ function PeopleView({ userId }: { userId?: string }) {
             {current && (
               <PeopleField
                 label="Search people"
+                identifier
                 value={search}
                 onChange={setSearch}
               />
@@ -147,8 +164,16 @@ function PeopleView({ userId }: { userId?: string }) {
                     }))]} />
                 )}
                 <FilterBar label="Membership status" value={membership} onChange={setMembership}
-                  options={[{ value: "", label: "All members" }, { value: "active", label: "Active members" },
-                    { value: "inactive", label: "Inactive members" }]} />
+                  options={[{ value: "", label: "All people" }, { value: "active", label: "Active members" },
+                    { value: "inactive", label: "Inactive members" }, ...(admin ? [
+                      { value: "invited", label: "Invited" }, { value: "expired", label: "Expired" },
+                    ] : [])]} />
+                {filtered && <Action title="Reset filters" onPress={() => {
+                  setDepartment("");
+                  setMembership("");
+                  setSearch("");
+                }} />}
+                {invitationStatus}
               </>
             )}
             {admin && (
@@ -167,7 +192,7 @@ function PeopleView({ userId }: { userId?: string }) {
                   />
                   <Action
                     title="Invite by email"
-                    onPress={() => setInviting(true)}
+                    onPress={() => setInviting("")}
                   />
                   {w.work?.peopleBulkImportEnabled && (
                     <Action
@@ -202,38 +227,34 @@ function PeopleView({ userId }: { userId?: string }) {
               </Surface>
             )}
             {current && people.length > 0 && (
-              <SectionHeading title={term ? "Search results" : "Company directory"} />
+              <SectionHeading title={filtered ? "Search results" : "Company directory"}
+                description={`${people.length} of ${directory.rows.length} ${admin && !read.ready ? "members" : "people"}`} />
             )}
           </Box>
         }
         ListEmptyComponent={
-          current ? (
+          current ? (admin && !read.ready ? undefined : (
             <EmptyState
-              title={term ? "No people match your search" : "No people to show"}
+              title={filtered ? "No people match your filters" : "No people to show"}
               description={
-                term
-                  ? "Try a different name or email address."
+                filtered
+                  ? "Change the department, status, name, employee ID or email."
                   : "Current company members will appear here."
               }
-              action={
-                term ? (
-                  <Action title="Clear search" onPress={() => setSearch("")} />
-                ) : undefined
-              }
             />
-          ) : (
+          )) : (
             <StatusNotice>Checking current company access…</StatusNotice>
           )
         }
         renderItem={({ item: person }) => {
-          const role = workspaceRoleLabels[person.role] ?? person.role;
           return (
             <RecordCard
               title={person.name}
-              label={`${person.name} · ${role}${person.active ? "" : " · Inactive"}`}
-              detail={[person.title, role].filter(Boolean).join(" · ")}
-              status={person.active ? undefined : "Inactive"}
-              onPress={() =>
+              label={`${person.name} · ${person.status} · ${person.detail}`}
+              accessibilityHint={person.invited ? "Manage invitation" : "Open profile"}
+              detail={person.detail}
+              status={person.status}
+              onPress={() => person.invited ? setInviting(person.id) :
                 router.push({
                   pathname: "/people/[id]",
                   params: { id: person.id, company: w.company },
@@ -243,8 +264,10 @@ function PeopleView({ userId }: { userId?: string }) {
           );
         }}
       />
-      {current && organization && <PeopleOrganization mode={organization} onClose={() => setOrganization(null)} />}
-      {admin && inviting && <InviteSheet onClose={() => setInviting(false)} />}
+      {current && organization && <PeopleOrganization mode={organization} directory={directory}
+        invitationStatus={invitationStatus} onClose={() => setOrganization(null)} />}
+      {admin && inviting !== null && <InviteSheet invitationId={inviting}
+        onClose={() => { setInviting(null); read.retry(); }} />}
     </Page>
   );
 }

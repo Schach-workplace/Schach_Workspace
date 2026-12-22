@@ -19,6 +19,22 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 describe("native authorization boundary", () => {
+  it("distinguishes disabled email editing from a required password change without dropping the token", async () => {
+    const c = new NativeClient();
+    c.endpoint = "https://fixture.invalid";
+    c.token = "test-bearer";
+    c.onPolicyChange = vi.fn();
+    let code = "email_change_disabled";
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: false, status: 403, json: async () => ({ error: { code } }),
+    })));
+    await expect(c.request("/auth/email/confirm", "POST", {})).rejects.toMatchObject({ code });
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
+    code = "password_change_required";
+    await expect(c.request("/companies/c/bootstrap")).rejects.toMatchObject({ code });
+    expect(c.onPolicyChange).toHaveBeenCalledWith(403, true);
+    expect(c.token).toBe("test-bearer");
+  });
   it("exports exact statement CSV bytes and rejects incomplete or unauthorized copies", async () => {
     const c = new NativeClient();
     c.endpoint = "https://workspace.example.in";
@@ -40,6 +56,22 @@ describe("native authorization boundary", () => {
     await expect(c.requestStatementCsv("co", "stmt")).rejects.toThrow("incomplete");
     await expect(c.requestStatementCsv("co", "stmt")).rejects.toMatchObject({ status: 403 });
     expect(c.onPolicyChange).toHaveBeenCalledWith(403);
+  });
+  it("ignores a saved production session and rejects off-origin login on staging", async () => {
+    const production = "https://work.schachengineers.com";
+    vi.stubEnv("EXPO_PUBLIC_STAGING_BUILD", "1");
+    vi.stubEnv("EXPO_PUBLIC_STAGING_SERVER_URL", "https://staging.example.invalid");
+    vi.stubEnv("EXPO_PUBLIC_SERVER_URL", production);
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    storage.set("schach.endpoint", production);
+    storage.set("schach.session", "previous-session");
+    const c = new NativeClient();
+    await c.restore();
+    expect(c.endpoint).toBe("https://staging.example.invalid");
+    expect(c.token).toBe("");
+    await expect(c.login(production, "qa@example.invalid", "fictional")).rejects.toThrow("staging");
+    expect(fetch).not.toHaveBeenCalled();
   });
   it("keeps Expo Go on the chosen test server even when a production session was saved", async () => {
     const local = "http://192.168.1.9:8080";

@@ -20,6 +20,7 @@ export function PeopleField({
   numeric = false,
   multiline = false,
   email = false,
+  identifier = false,
 }: {
   label: string;
   value: string;
@@ -28,6 +29,7 @@ export function PeopleField({
   numeric?: boolean;
   multiline?: boolean;
   email?: boolean;
+  identifier?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
   return (
@@ -52,9 +54,9 @@ export function PeopleField({
         keyboardType={
           numeric ? "decimal-pad" : email ? "email-address" : "default"
         }
-        autoCapitalize={email ? "none" : "sentences"}
+        autoCapitalize={email || identifier ? "none" : "sentences"}
         autoComplete={email ? "email" : undefined}
-        autoCorrect={email ? false : undefined}
+        autoCorrect={email || identifier ? false : undefined}
         multiline={multiline}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
@@ -197,7 +199,9 @@ export function PeopleMembershipFields({
           context
             ? [
                 { id: "", name: "No manager" },
-                ...context.people.filter((p) => p.active),
+                ...context.people.filter((p) => p.active).map((p) => ({
+                  id: p.id, name: [p.name, p.employeeId || p.email].filter(Boolean).join(" · "),
+                })),
               ]
             : []
         }

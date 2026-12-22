@@ -220,6 +220,8 @@ export interface WorkDepartment {
   id: string;
   name: string;
   headId?: string;
+  plannedHeadInvitationId?: string;
+  plannedHeadEmployeeId?: string;
   description?: string;
   color?: string;
   version?: number;
@@ -231,7 +233,7 @@ export interface WorkData {
   tasks: WorkTask[];
   people: Person[];
   departments: WorkDepartment[];
-  projects?: { id: string; name: string }[];
+  projects?: { id: string; name: string; departmentId?: string }[];
   activities?: TaskActivity[];
   expenseCategories: NativeExpenseCategory[];
   budgets?: NativeBudget[];
@@ -355,6 +357,9 @@ function useController() {
   } | null>(null);
   const pollFailure = useRef("");
   const sessionAuthorized = useRef(false);
+  // Unlike foreground authorization, this gate also applies while the OS
+  // delivers a notification tap before the app has finished resuming.
+  const passwordRequired = useRef(false);
   // Content-free authorization fingerprint survives fetched-history background clearing.
   const confirmedBasis = useRef<string | null>(null);
   const confirmedActor = useRef<BusinessActorBasis | null>(null);
@@ -405,7 +410,7 @@ function useController() {
         !currentScope.current.foreground
       )
         return;
-      const next = value.companies.some(
+      const next = value.passwordChangeRequired ? "" : value.companies.some(
         (c) => c.id === currentScope.current.company,
       )
         ? currentScope.current.company
@@ -420,7 +425,9 @@ function useController() {
       currentScope.current.sessionId = value.user.id;
       client.userId = value.user.id;
       currentScope.current.company = next;
-      sessionAuthorized.current = true;
+      passwordRequired.current = !!value.passwordChangeRequired;
+      sessionAuthorized.current = !value.passwordChangeRequired;
+      if (value.passwordChangeRequired) setCall(null);
       setSession(value);
       setCompany(next);
     } catch (e) {
@@ -607,7 +614,7 @@ function useController() {
     if (expoGo && (push || rotated))
       throw new Error("Push notifications are unavailable in Expo Go.");
     const userId = session?.user.id;
-    if (!userId) return;
+    if (!userId || session?.passwordChangeRequired) return;
     const { token: sessionToken, endpoint } = client;
     // System permission prompts can outlive a sign-out or server change.
     const current = () =>
@@ -700,11 +707,20 @@ function useController() {
   const registerEvent = useEffectEvent(registerDevice);
   const clearEvent = useEffectEvent(clearPrivate);
   const enterCompanyEvent = useEffectEvent(enterCompany);
-  const sessionId = session?.user.id;
+  const sessionId = session?.passwordChangeRequired ? undefined : session?.user.id;
   useEffect(() => {
-    client.onPolicyChange = (status) => {
+    client.onPolicyChange = (status, required) => {
       clearEvent(status === 401 ? "logout" : "denied");
       setPolicyEpoch((p) => p + 1);
+      if (required) {
+        restoreSequence.current++;
+        passwordRequired.current = true;
+        setSession((s) => s && { ...s, passwordChangeRequired: true });
+        setCompany("");
+        setCall(null);
+        deviceRegistration.current = null;
+        setDevice("");
+      }
       if (status === 401) {
         deviceRegistration.current = null;
         setDevice("");
@@ -770,7 +786,7 @@ function useController() {
             const hint = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
             const id = deviceRegistration.current?.id;
             if (
-              client.token && id &&
+              client.token && id && !passwordRequired.current &&
               typeof hint.eventId === "string" && typeof hint.companyId === "string" &&
               typeof hint.attentionId !== "string"
             )
@@ -862,9 +878,8 @@ function useController() {
           const openResponse = (
             response: NotificationTypes.NotificationResponse | null,
           ) => {
-            if (!disposed && response && client.token)
+            if (!disposed && response && client.token && !passwordRequired.current) {
               receipt(response.notification.request.content.data, "opened");
-            if (!disposed && response && client.token)
               void notificationTarget
                 .open(
                   response.notification.request.content.data,
@@ -873,6 +888,7 @@ function useController() {
                 .catch((e) => {
                   if (!disposed) setError(e.message);
                 });
+            }
           };
           const response =
             Notifications.addNotificationResponseReceivedListener(openResponse);
@@ -947,9 +963,10 @@ function useController() {
   ) {
     resetConnectScope("logout");
     const value = await client.login(endpoint, email, password, code, recovery);
-    sessionAuthorized.current = true;
+    passwordRequired.current = !!value.passwordChangeRequired;
+    sessionAuthorized.current = !value.passwordChangeRequired;
     setSession(value);
-    setCompany(value.companies[0]?.id ?? "");
+    setCompany(value.passwordChangeRequired ? "" : (value.companies[0]?.id ?? ""));
     setError("");
   }
   async function signOut() {
@@ -973,8 +990,21 @@ function useController() {
   /** Re-reads the account's companies (after accepting an invitation) and
    * enters the joined company when none is selected yet. */
   async function reloadSession(joined?: string) {
+    const generation = client.generation;
     const value = await client.request<Session>("/auth/session");
+    if (generation !== client.generation || value.user.id !== currentScope.current.sessionId)
+      throw Error("Account access changed.");
+    restoreSequence.current++;
     setSession(value);
+    passwordRequired.current = !!value.passwordChangeRequired;
+    if (value.passwordChangeRequired) {
+      if (company) clearPrivate("denied");
+      setCall(null);
+      setCompany("");
+      sessionAuthorized.current = false;
+      throw Error("Workspace still requires a password change. Check your session again or sign out.");
+    }
+    sessionAuthorized.current = true;
     const ids = value.companies.map((c) => c.id);
     const next =
       company && ids.includes(company)
@@ -990,7 +1020,7 @@ function useController() {
     setSelected(id);
   }
   function switchCompany(id: string) {
-    if (!session?.companies.some((c) => c.id === id)) {
+    if (session?.passwordChangeRequired || !session?.companies.some((c) => c.id === id)) {
       setError("Company unavailable.");
       return;
     }

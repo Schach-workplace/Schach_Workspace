@@ -30,7 +30,7 @@ import { useWorkspace } from "./Workspace";
 
 const fileTitles = { departments: "Departments", employees: "Employees" };
 type PickedFiles = Partial<
-  Record<PeopleImportFile, { name: string; text: string; bytes: number }>
+  Record<PeopleImportFile | "workbook", { name: string; text: string; bytes: number }>
 >;
 
 export default function PeopleBulkImport() {
@@ -57,7 +57,7 @@ export default function PeopleBulkImport() {
     ["founder", "ceo", "admin"].includes(w.work.me.role);
   const unknown = action.attempt?.state === "unknown";
   const locked = busy || action.busy;
-  const payload = {
+  const payload = files.workbook ? { staffWorkbook: files.workbook.text } : {
     departmentsCsv: files.departments?.text ?? "",
     employeesCsv: files.employees?.text ?? "",
   };
@@ -82,10 +82,11 @@ export default function PeopleBulkImport() {
     }
   }
 
-  function choose(kind: PeopleImportFile) {
+  function choose(kind: PeopleImportFile | "workbook") {
     void run(async (owned) => {
+      const workbook = kind === "workbook";
       const picked = await DocumentPicker.getDocumentAsync({
-        type: [
+        type: workbook ? ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"] : [
           "text/csv",
           "text/comma-separated-values",
           "application/csv",
@@ -102,21 +103,25 @@ export default function PeopleBulkImport() {
       const file = new File(asset.uri);
       try {
         if (!owned()) return;
-        if (!asset.name.toLowerCase().endsWith(".csv"))
-          throw Error("Choose a .csv file.");
+        const extension = workbook ? ".xlsx" : ".csv";
+        if (!asset.name.toLowerCase().endsWith(extension))
+          throw Error(`Choose a ${extension} file.`);
         const bytes = Math.max(file.size, asset.size ?? 0);
         const other =
           kind === "departments" ? files.employees : files.departments;
-        if (bytes + (other?.bytes ?? 0) > peopleImportMaxBytes)
+        if (workbook && bytes > peopleImportMaxBytes)
+          throw Error("The staff workbook must be no larger than 256 KiB.");
+        if (!workbook && bytes + (other?.bytes ?? 0) > peopleImportMaxBytes)
           throw Error("The combined CSV files must be no larger than 256 KiB.");
-        const text = await file.text();
+        const text = workbook ? await file.base64() : await file.text();
+        if (!text) throw Error("Choose a file with data.");
         if (owned()) {
           setFiles((previous) => ({
             ...previous,
             [kind]: { name: asset.name, text, bytes },
           }));
           setPreview(undefined);
-          setNotice(`${fileTitles[kind]} CSV selected.`);
+          setNotice(workbook ? "Staff workbook selected." : `${fileTitles[kind]} CSV selected.`);
         }
       } finally {
         try {
@@ -203,6 +208,7 @@ export default function PeopleBulkImport() {
           <StatusNotice tone="success">
             Import complete. Departments created: {result.departmentsCreated}.
             Employee invitations queued: {result.invitationsQueued}.
+            {result.employeeIdsAssigned !== undefined && ` Employee IDs assigned: ${result.employeeIdsAssigned}.`}
           </StatusNotice>
         ) : (
           <>
@@ -222,9 +228,13 @@ export default function PeopleBulkImport() {
     const departments = preview.departments.filter(
       (row) => !row.existingId,
     ).length;
-    const invitations = preview.employees.filter(
+    const replacements = preview.employees.filter((row) => row.action === "replace_invite").length;
+    const invitations = replacements + preview.employees.filter(
       (row) => row.action === "invite",
     ).length;
+    const assignments = preview.employees.filter((row) =>
+      row.action === "assign_id" || row.action === "assign_invitation_id").length;
+    const changes = departments + invitations + assignments;
     const rows = [
       ...preview.issues.map((row) => ({
         key: `issue:${row.file}:${row.row}`,
@@ -244,19 +254,19 @@ export default function PeopleBulkImport() {
       })),
       ...preview.employees.map((row) => ({
         key: `employee:${row.row}`,
-        title: row.email,
+        title: [row.name, row.email].filter(Boolean).join(" · ") || `Employee row ${row.row}`,
         detail:
-          row.action === "invite"
-            ? [
-                peopleImportEmployeeActions.invite,
+          [
+            peopleImportEmployeeActions[row.action],
+            row.employeeId && (row.previousEmployeeId && row.previousEmployeeId !== row.employeeId
+              ? `ID ${row.previousEmployeeId} → ${row.employeeId}` : `Employee ID ${row.employeeId}`),
+            ...(row.action === "invite" || row.action === "replace_invite" ? [
                 workspaceRoleLabels[row.role] ?? row.role,
                 row.department || "No department",
                 `${row.capacity} hours/week`,
                 row.title,
-              ]
-                .filter(Boolean)
-                .join(" · ")
-            : peopleImportEmployeeActions[row.action],
+              ] : []),
+          ].filter(Boolean).join(" · "),
         issue: false,
       })),
     ];
@@ -273,11 +283,14 @@ export default function PeopleBulkImport() {
               <SectionHeading title="Import preview" />
               <StatusNotice tone={preview.issues.length ? "error" : "neutral"}>
                 {preview.issues.length
-                  ? "Correct the listed rows and choose the updated CSV files."
-                  : departments + invitations > 0
-                    ? `Departments to create: ${departments}. Invitations to queue: ${invitations}.`
-                    : "There are no new departments or invitations in these files."}
+                  ? "Correct the listed rows and choose the updated files."
+                  : changes > 0
+                    ? `Departments to create: ${departments}. Employee IDs to assign: ${assignments}. Invitations to queue: ${invitations}.`
+                    : "These files have no changes to apply."}
               </StatusNotice>
+              {replacements > 0 && <StatusNotice tone="error">
+                Confirming replaces {replacements} existing invitation(s) and sends new links. The previous links will stop working.
+              </StatusNotice>}
             </Box>
           }
           renderItem={({ item }) =>
@@ -296,16 +309,16 @@ export default function PeopleBulkImport() {
         <Box style={copy.stack}>
           {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
           <Action
-            title="Change CSV files"
+            title={files.workbook ? "Change workbook" : "Change CSV files"}
             disabled={locked}
             onPress={() => {
               setError("");
               setPreview(undefined);
             }}
           />
-          {!!preview.previewKey && departments + invitations > 0 && (
+          {!!preview.previewKey && !preview.issues.length && changes > 0 && (
             <Action
-              title="Confirm import"
+              title={replacements ? "Confirm import and resend" : "Confirm import"}
               primary
               disabled={locked}
               onPress={apply}
@@ -320,51 +333,53 @@ export default function PeopleBulkImport() {
     <Page>
       {heading}
       <Text style={ui.subtitle}>
-        Use UTF-8 CSV with up to 200 rows combined. Employees join after
-        accepting an email invitation.
+        Choose a staff Excel workbook to reconcile employee IDs, or UTF-8 CSV
+        files for departments and invitations. Use up to 200 rows and 256 KiB.
       </Text>
-      {(["departments", "employees"] as const).map((kind) => (
-        <Surface key={kind}>
-          <SectionHeading
-            title={`${fileTitles[kind]} CSV`}
-            description={
-              files[kind]?.name ??
-              "Choose a CSV file or share a blank template."
-            }
-          />
-          <Action
-            title={`${files[kind] ? "Replace" : "Choose"} ${kind} CSV`}
-            disabled={locked}
-            onPress={() => choose(kind)}
-          />
-          <Action
-            title={`Share ${kind} template`}
-            disabled={locked}
-            onPress={() =>
-              void run((owned) =>
-                shareDocument(
-                  `${kind}.csv`,
-                  peopleImportTemplates[kind],
-                  owned,
-                  {
-                    mimeType: "text/csv",
-                    UTI: "public.comma-separated-values-text",
-                    dialogTitle: `Share ${kind} template`,
-                  },
-                ),
-              )
-            }
-          />
-        </Surface>
-      ))}
+      {!files.departments && !files.employees && <Surface>
+        <SectionHeading title="Staff workbook (.xlsx)" description={files.workbook?.name ??
+          "Use ID, Name, Email, Department and Designation. Review ID changes and emails before confirming."} />
+        <Action title={files.workbook ? "Replace staff workbook" : "Choose staff workbook"}
+          disabled={locked} onPress={() => choose("workbook")} />
+      </Surface>}
+      {!files.workbook && <CsvFiles files={files} locked={locked} onChoose={choose}
+        onShare={(kind) => void run((owned) =>
+          shareDocument(`${kind}.csv`, peopleImportTemplates[kind], owned, {
+            mimeType: "text/csv",
+            UTI: "public.comma-separated-values-text",
+            dialogTitle: `Share ${kind} template`,
+          }),
+        )} />}
+      {!!Object.keys(files).length && <Action title="Clear selected files" disabled={locked} onPress={() => {
+        setFiles({});
+        setError("");
+        setNotice("");
+      }} />}
       {!!notice && <StatusNotice>{notice}</StatusNotice>}
       {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
       <Action
         title={busy ? "Working…" : "Preview import"}
         primary
-        disabled={locked || (!files.departments && !files.employees)}
+        disabled={locked || (!files.departments && !files.employees && !files.workbook)}
         onPress={inspect}
       />
     </Page>
   );
+}
+
+function CsvFiles({ files, locked, onChoose, onShare }: {
+  files: PickedFiles;
+  locked: boolean;
+  onChoose: (kind: PeopleImportFile) => void;
+  onShare: (kind: PeopleImportFile) => void;
+}) {
+  return (["departments", "employees"] as const).map((kind) => (
+    <Surface key={kind}>
+      <SectionHeading title={`${fileTitles[kind]} CSV`}
+        description={files[kind]?.name ?? "Choose a CSV file or share a blank template."} />
+      <Action title={`${files[kind] ? "Replace" : "Choose"} ${kind} CSV`}
+        disabled={locked} onPress={() => onChoose(kind)} />
+      <Action title={`Share ${kind} template`} disabled={locked} onPress={() => onShare(kind)} />
+    </Surface>
+  ));
 }

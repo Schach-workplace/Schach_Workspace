@@ -67,6 +67,9 @@ vi.mock("expo-file-system", () => ({
     async text() {
       return "department_name\nDesign\n";
     }
+    async base64() {
+      return "Zml4dHVyZQ==";
+    }
     delete() {
       fixture.deleted(this.uri);
     }
@@ -234,4 +237,27 @@ it("retains selection through the native picker and retries exactly the reviewed
   });
   expect(container.textContent).toContain("Import complete");
   expect(fixture.refresh).toHaveBeenCalledOnce();
+});
+
+it.each([false, true])("supports ID-only workbooks and warns on replacements (%s)", async (replace) => {
+  fixture.picker.mockResolvedValue({ canceled: false, assets: [{ uri: "content://fictional/staff.xlsx", name: "staff.xlsx" }] });
+  fixture.client.request.mockResolvedValueOnce({
+    issues: [], previewKey: "review", departments: [], employees: [
+      { row: 2, action: "assign_id", name: "Lee", employeeId: "OPS/1" },
+      { row: 3, action: "assign_invitation_id", email: "eli@example.invalid", employeeId: "OPS/2" },
+      ...(replace ? [{ row: 4, action: "replace_invite", email: "old@example.invalid", capacity: 48 }] : []),
+    ],
+  }).mockResolvedValueOnce({ departmentsCreated: 0, invitationsQueued: Number(replace), employeeIdsAssigned: 2 });
+  await render();
+  await tap("Choose staff workbook");
+  expect(button("Choose departments CSV")).toBeUndefined();
+  await tap("Preview import");
+  expect(container.textContent).toContain("Employee IDs to assign: 2");
+  expect(container.textContent).toContain("Invitations to queue: " + Number(replace));
+  if (replace) expect(container.textContent).toContain("previous links will stop working");
+  await tap(replace ? "Confirm import and resend" : "Confirm import");
+  expect(fixture.client.request.mock.calls[1][2]).toEqual({
+    staffWorkbook: "Zml4dHVyZQ==", previewKey: "review", retryKey: expect.any(String),
+  });
+  expect(container.textContent).toContain("Employee IDs assigned: 2");
 });

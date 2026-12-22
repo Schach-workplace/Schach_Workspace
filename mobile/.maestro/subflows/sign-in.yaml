@@ -5,8 +5,8 @@ appId: com.schachengineers.workspace
     condition: '${typeof QA_EMAIL === "string" && /@example[.]invalid$/.test(QA_EMAIL) && typeof QA_PASSWORD === "string" && QA_PASSWORD.length >= 8}'
     label: Supply only fictional fixture credentials
 - tapOn:
-    text: '(Email|you@company[.]com)'
-    below: Email
+    text: Email or employee ID
+    below: Email or employee ID
 - inputText: "${QA_EMAIL}"
 - tapOn:
     text: '(Password|Your password)'

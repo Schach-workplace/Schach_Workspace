@@ -1,5 +1,5 @@
 import { capacityValid, membershipForSubmission } from "./peopleCapacity";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Text } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import { Action, Sheet } from "./ConnectUI";
@@ -7,7 +7,8 @@ import { businessAttemptGeneration } from "./businessAttempts";
 import { client } from "./client";
 import { useRamInput } from "./ramInput";
 import { usePeopleRead, type PeopleContext, type PeoplePerson } from "./people";
-import { PeopleMembershipFields, SessionEffect } from "./PeopleControls";
+import { PeopleField, PeopleMembershipFields, SessionEffect } from "./PeopleControls";
+import PasswordInput from "./PasswordInput";
 import { copy as copyStyle } from "./copy";
 import { SectionHeading, StatusNotice, Surface } from "./MobileUI";
 export default function PeopleMembershipEditor({
@@ -24,6 +25,7 @@ export default function PeopleMembershipEditor({
     "draft",
     () => ({
       expectedVersion: person.membershipVersion,
+      employeeId: person.employeeId ?? "",
       role: person.role,
       departmentId: person.departmentId,
       managerId: person.managerId,
@@ -34,9 +36,21 @@ export default function PeopleMembershipEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reactivate, setReactivate] = useState(false);
+  const pending = useRef(false);
+  const [expectedEmail, setExpectedEmail] = useState(person.email);
+  const [email, setEmail] = useState(person.email);
+  const [actorPassword, setActorPassword] = useState("");
+  const mayCorrect = w.work?.me.role === "founder" && !!w.session && w.session.user.id !== person.id;
+  const nextEmail = email.trim().toLowerCase();
+  const emailChanged = mayCorrect && nextEmail !== expectedEmail.toLowerCase();
+  const valid = context.ready && !!draft.expectedVersion && capacityValid(draft) &&
+    (!emailChanged || (!!actorPassword && !!nextEmail));
   async function save() {
-    if (!context.ready || busy || !capacityValid(draft)) return;
+    if (!valid || pending.current) return;
+    pending.current = true;
     setBusy(true);
+    setError("");
+    setActorPassword("");
     const generation = client.generation;
     const authority = businessAttemptGeneration();
     try {
@@ -45,6 +59,7 @@ export default function PeopleMembershipEditor({
         "PATCH",
         {
           ...membershipForSubmission(draft),
+          ...(emailChanged ? { email: nextEmail, expectedEmail, actorPassword } : {}),
           ...(!person.active && reactivate ? { active: true } : {}),
         },
       );
@@ -63,6 +78,7 @@ export default function PeopleMembershipEditor({
       )
         setError((e as Error).message);
     } finally {
+      pending.current = false;
       if (
         generation === client.generation &&
         authority === businessAttemptGeneration()
@@ -71,17 +87,30 @@ export default function PeopleMembershipEditor({
     }
   }
   return (
-    <Sheet title="Edit company access" onClose={onClose} busy={busy}>
+    <Sheet keyboard title="Edit company access" onClose={onClose} busy={busy}>
       <Surface>
         <SectionHeading
           title={person.name}
           description={`Membership version ${draft.expectedVersion}`}
         />
       </Surface>
+      <PeopleField label="Employee ID" value={draft.employeeId} disabled={!context.ready || busy}
+        onChange={(employeeId) => setDraft({ ...draft, employeeId })} identifier />
+      {mayCorrect && <>
+        <PeopleField label="Employee email" value={email} disabled={!context.ready || busy} email
+          onChange={(value) => { setEmail(value); setActorPassword(""); }} />
+        {emailChanged && <>
+          <Text style={copyStyle.text}>Changing the sign-in address from {expectedEmail} signs this employee out of all devices.</Text>
+          <Text style={copyStyle.text}>Your current password</Text>
+          <PasswordInput accessibilityLabel="Your current password" value={actorPassword}
+            editable={!busy} onChangeText={setActorPassword} autoComplete="current-password" textContentType="password" />
+        </>}
+      </>}
       <PeopleMembershipFields
         value={draft}
         context={context.data}
         disabled={!context.ready || busy}
+        authoredDisabled={busy}
         onChange={(fields) => setDraft({ ...draft, ...fields })}
       />
       {!person.active && (
@@ -104,7 +133,7 @@ export default function PeopleMembershipEditor({
             draft.role !== person.role ||
             draft.departmentId !== person.departmentId ||
             draft.managerId !== person.managerId ||
-            reactivate,
+            reactivate || emailChanged,
           scope: "account_sessions",
           devicesMustReregister: true,
           callsMustRejoin: true,
@@ -112,10 +141,11 @@ export default function PeopleMembershipEditor({
         }}
       />
       {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+      {!!context.error && <StatusNotice tone="error" action={<Action title="Retry membership" onPress={context.retry} />}>{context.error}</StatusNotice>}
       <Action
         title="Save reviewed company access"
         primary
-        disabled={!context.ready || busy || !capacityValid(draft)}
+        disabled={!valid || busy}
         onPress={() => void save()}
       />
       <Action
@@ -126,12 +156,17 @@ export default function PeopleMembershipEditor({
           if (p) {
             setDraft({
               expectedVersion: p.membershipVersion,
+              employeeId: p.employeeId ?? "",
               role: p.role,
               departmentId: p.departmentId,
               managerId: p.managerId,
               title: p.title,
               capacityHours: p.capacityHours,
             });
+            setActorPassword("");
+            setEmail(p.email);
+            setExpectedEmail(p.email);
+            setReactivate(false);
             setError("");
           }
         }}

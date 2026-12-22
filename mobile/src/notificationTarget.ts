@@ -2,6 +2,7 @@ import { attentionRoute, type AttentionRoute } from "./attentionRoute";
 import type { NotificationTarget } from "../../shared/communication/notifications";
 
 interface Session {
+  passwordChangeRequired?: boolean;
   user: { id: string };
   companies: { id: string }[];
 }
@@ -93,7 +94,7 @@ export class AuthorizedNotificationTarget {
       }
       const companyId = hint.companyId;
       const session = await this.session();
-      if (!fresh()) return;
+      if (!fresh() || session.passwordChangeRequired) return;
       if (!session.companies.some((c) => c.id === companyId))
         throw Error("Notification company unavailable.");
       if (valid(hint.conversationId) && this.resolveEvent) {

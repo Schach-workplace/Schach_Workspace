@@ -4,8 +4,8 @@ tags: [auth, smoke]
 ---
 - runFlow: subflows/open-fixture-login.yaml
 - tapOn:
-    text: '(Email|you@company[.]com)'
-    below: Email
+    text: Email or employee ID
+    below: Email or employee ID
 - inputText: nonexistent-maestro-user@example.invalid
 - tapOn:
     text: '(Password|Your password)'
@@ -17,7 +17,7 @@ tags: [auth, smoke]
 - hideKeyboard
 - tapOn: Sign in
 - extendedWaitUntil:
-    visible: 'Email or password is incorrect[.]'
+    visible: 'Email(, employee ID)? or password is incorrect[.]'
     timeout: 15000
 - assertVisible: Sign in to Workspace
 - assertVisible: nonexistent-maestro-user@example.invalid

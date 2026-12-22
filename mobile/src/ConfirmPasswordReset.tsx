@@ -13,12 +13,14 @@ import { workspaceLinkToken } from "../../shared/auth/workspaceLink";
 
 export default function ConfirmPasswordReset({
   server,
+  initialLink = "",
   onSignIn,
 }: {
   server: string;
+  initialLink?: string;
   onSignIn: () => void;
 }) {
-  const [link, setLink] = useState("");
+  const [link, setLink] = useState(initialLink);
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
@@ -76,7 +78,8 @@ export default function ConfirmPasswordReset({
         description={
           done
             ? undefined
-            : "Paste the link from your reset email. Changing your password signs you out on every device."
+            : initialLink ? "Changing your password signs you out on every device." :
+              "Open your reset email in a browser or paste its link here. Changing your password signs you out on every device."
         }
       />
       {done ? (

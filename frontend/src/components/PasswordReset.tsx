@@ -1,4 +1,5 @@
 import { FieldGroup } from '@/components/ui/field';
+import { AccessLink } from './AccessLink';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -156,6 +157,7 @@ export function ConfirmPasswordReset({ onDone }: { onDone: () => void }) {
     <>
       <h2>Choose a new password</h2>
       <p>Changing it signs you out on every device.</p>
+      <AccessLink route="reset-password" token={token} />
       <FieldGroup as="form" onSubmit={submit}>
         <ErrorMessage error={error} />
         <PasswordField

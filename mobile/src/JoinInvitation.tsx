@@ -14,11 +14,12 @@ type Preview = {
   accountExists: boolean;
 };
 
-export default function JoinInvitation({ server, onSignIn }: {
+export default function JoinInvitation({ server, initialLink = "", onSignIn }: {
   server: string;
+  initialLink?: string;
   onSignIn: (email?: string, created?: boolean) => void;
 }) {
-  const [link, setLink] = useState("");
+  const [link, setLink] = useState(initialLink);
   const [reviewed, setReviewed] = useState<{ token: string; preview: Preview } | null>(null);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -75,9 +76,11 @@ export default function JoinInvitation({ server, onSignIn }: {
         <LoginHeading title={invitation ? "Join " + invitation.companyName : "Use an invitation link"}
           description={invitation
             ? `${invitation.email} · ${workspaceRoleLabels[invitation.role] ?? invitation.role}`
-            : "Paste the link from your invitation email."} />
+            : initialLink ? "Review the invitation from your email." :
+              "Open the email link in a browser to join there, or paste it here."} />
         {!invitation ? (
-          <TextInput style={loginUI.input} accessibilityLabel="Workspace invitation link"
+          <TextInput style={loginUI.input} accessibilityLabel="Workspace invitation link" secureTextEntry
+            autoComplete="off" importantForAutofill="no" textContentType="none"
             autoCapitalize="none" autoCorrect={false} editable={!busy} value={link}
             onChangeText={setLink} placeholder="Paste invitation link" />
         ) : existing ? (

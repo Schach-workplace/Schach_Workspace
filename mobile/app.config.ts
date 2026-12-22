@@ -1,9 +1,14 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
+import { stagingOrigin } from "./src/stagingOrigin";
 
 // One neutral "Workspace" client serves every company on the shared server.
 // Build numbers (ios.buildNumber / android.versionCode) are managed remotely
 // by EAS (cli.appVersionSource "remote" in eas.json), so they are not set here.
-const appId = "com.schachengineers.workspace";
+const staging = process.env.EXPO_PUBLIC_STAGING_BUILD === "1";
+const serverOrigin = staging
+  ? stagingOrigin(process.env.EXPO_PUBLIC_STAGING_SERVER_URL)
+  : process.env.EXPO_PUBLIC_SERVER_URL;
+const appId = staging ? "com.schachengineers.workspace.staging" : "com.schachengineers.workspace";
 const background = "#f7f6f2"; // Matches the first native workspace frame.
 const camera =
   "Capture task evidence and expense receipts, share chat photos and join company video calls.";
@@ -11,7 +16,19 @@ const microphone = "Send voice notes and join company calls.";
 
 // EAS file environment variable (secret) holding the path to google-services.json
 // for FCM. Optional so local and preview builds without Firebase still resolve.
-const googleServicesFile = process.env.GOOGLE_SERVICES_JSON || undefined;
+const googleServicesFile = (staging ? process.env.STAGING_GOOGLE_SERVICES_JSON : process.env.GOOGLE_SERVICES_JSON) || undefined;
+
+// Enable only after this server publishes both signing associations for
+// /access-link. Never capture the website root (all workspace hash routes).
+function accessLinkHost() {
+  if (process.env.EXPO_PUBLIC_ACCESS_LINKS !== "1") return "";
+  const server = new URL(serverOrigin ?? "");
+  if (server.protocol !== "https:" || server.port || server.pathname !== "/" ||
+    server.username || server.password || server.search || server.hash)
+    throw new Error("Access links need an HTTPS Workspace origin.");
+  return server.hostname;
+}
+const accessHost = accessLinkHost();
 
 // expo-splash-screen owns the native splash. It is only configured
 // once the package is installed (`npx expo install expo-splash-screen`).
@@ -41,7 +58,7 @@ const splash: NonNullable<ExpoConfig["plugins"]> = installed(
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: "Workspace",
+  name: staging ? "Workspace Staging" : "Workspace",
   slug: "workspace",
   owner: "nishantjaiswals-team",
   extra: {
@@ -55,8 +72,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   orientation: "portrait",
   icon: "./assets/icon.png",
   userInterfaceStyle: "light",
-  scheme: "workspace",
+  scheme: staging ? "workspace-staging" : "workspace",
   ios: {
+    ...(accessHost ? { associatedDomains: ["applinks:" + accessHost] } : {}),
     supportsTablet: true,
     bundleIdentifier: appId,
     infoPlist: {
@@ -69,6 +87,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     },
   },
   android: {
+    ...(accessHost ? { intentFilters: [{
+      action: "VIEW", autoVerify: true, category: ["BROWSABLE", "DEFAULT"],
+      data: [{ scheme: "https", host: accessHost, path: "/access-link" }],
+    }] } : {}),
     package: appId,
     ...(googleServicesFile ? { googleServicesFile } : {}),
     adaptiveIcon: {

@@ -10,9 +10,11 @@ const env = vi.hoisted(() => ({
   reloadSession: vi.fn(async (_id?: string) => {}),
 }));
 vi.mock("./client", () => ({ client: { request: env.request } }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
     company: "c1",
+    foreground: true,
     session: { user: { id: "u" }, companies: [] },
     work: {
       me: { role: "admin" },
@@ -59,6 +61,8 @@ vi.mock("react-native", () => ({
 
 const invitation = {
   id: "inv1",
+  employeeName: "Fictional Person",
+  employeeId: "OPS/12",
   email: "me@example.test",
   role: "member",
   title: "",
@@ -148,6 +152,20 @@ it("sends an invitation with the chosen role and department", async () => {
   });
   await press("Manager");
   await press("Operations");
+  expect(c.textContent).toContain("Fictional Person");
+  expect(c.textContent).toContain("OPS/12");
+  expect(c.textContent).toContain("Invited by Founder");
+  async function fill(label: string, value: string) {
+    const input = c.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+    await act(async () => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  await fill("Job title", "Site engineer");
+  await fill("Weekly capacity (hours)", "169");
+  expect([...c.querySelectorAll("button")].find((b) => b.textContent === "Send invitation")?.disabled).toBe(true);
+  await fill("Weekly capacity (hours)", "48");
   await press("Send invitation");
   expect(env.request).toHaveBeenCalledWith(
     "/companies/c1/invitations",
@@ -156,7 +174,8 @@ it("sends an invitation with the chosen role and department", async () => {
       email: "next@example.test",
       role: "manager",
       departmentId: "d1",
-      capacityHours: 40,
+      title: "Site engineer",
+      capacityHours: 48,
     },
   );
   expect(c.textContent).toContain("Invitation emailed to next@example.test.");

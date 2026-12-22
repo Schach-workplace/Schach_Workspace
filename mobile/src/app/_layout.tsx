@@ -14,6 +14,11 @@ import NativeCallHost from "../callsNative/NativeCallHost";
 import IosCallKitHost from "../callsNative/IosCallKitHost";
 import WelcomeScreen, { StartupIllustration } from "../WelcomeScreen";
 import { colors } from "../mobileTheme";
+import LoginFrame, { LoginHeading } from "../LoginFrame";
+import ChangePassword from "../ChangePassword";
+import { Action } from "../ConnectUI";
+import { confirmAction } from "../confirmAction";
+import { signOutConfirmation } from "../../../shared/auth/confirmation";
 
 export const unstable_settings = { anchor: "index" };
 const welcomeKey = "schach.welcome.completed";
@@ -45,7 +50,8 @@ export default function Layout() {
 }
 
 function WorkspaceRoutes() {
-  const { session, restoring, foreground, company, policyEpoch } = useWorkspace();
+  const { session, restoring, foreground, company, policyEpoch, reloadSession, signOut, setError } = useWorkspace();
+  const locked = !!session?.passwordChangeRequired;
   const [welcome, setWelcome] = useState<"checking" | "show" | "saving" | "complete">("checking");
   const [startupFinished, setStartupFinished] = useState(false);
   const [startupImageDisplayed, setStartupImageDisplayed] = useState(false);
@@ -90,19 +96,31 @@ function WorkspaceRoutes() {
           importantForAccessibility={hideWorkspace ? "no-hide-descendants" : "auto"}
           pointerEvents={hideWorkspace ? "none" : "auto"}
         >
-          <Stack screenOptions={{ headerShown: false, gestureEnabled: true }}>
-            <Stack.Screen name="ai-chat" options={{ presentation: "modal" }} />
-          </Stack>
+          {locked ? (
+            <LoginFrame key={session?.user.id}>
+              <LoginHeading title="Set your own password"
+                description="Enter your temporary password and choose a new one to open Workspace." />
+              <ChangePassword onRequiredChange={() => reloadSession()} />
+              <Action title="Sign out" onPress={async () => {
+                if (await confirmAction(signOutConfirmation))
+                  await signOut().catch((e) => setError(e.message));
+              }} />
+            </LoginFrame>
+          ) : (
+            <Stack screenOptions={{ headerShown: false, gestureEnabled: true }}>
+              <Stack.Screen name="ai-chat" options={{ presentation: "modal" }} />
+            </Stack>
+          )}
         </Box>
         {showWelcome && <WelcomeScreen onContinue={continueToWorkspace} saving={welcome === "saving"} />}
         {showStartupIllustration && <StartupIllustration onDisplay={onStartupImageDisplay} />}
       </Box>
-      <ActiveCall />
-      <IncomingCall />
-      {/* T030: Android Telecom (renders nothing without the native module). */}
-      <NativeCallHost />
-      {/* T031: iOS CallKit/PushKit (renders nothing without the native module). */}
-      <IosCallKitHost />
+      {!locked && <>
+        <ActiveCall />
+        <IncomingCall />
+        <NativeCallHost />
+        <IosCallKitHost />
+      </>}
     </FeedbackProvider>
   );
 }

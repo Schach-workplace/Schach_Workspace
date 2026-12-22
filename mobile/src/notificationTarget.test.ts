@@ -1,5 +1,20 @@
 import { expect, it } from "vitest";
 import { AuthorizedNotificationTarget } from "./notificationTarget";
+it("leaves protected notifications retryable while the password change is required", async () => {
+  let required = true;
+  const opened: unknown[] = [];
+  const target = new AuthorizedNotificationTarget(
+    async () => ({ user: { id: "u" }, companies: [{ id: "c" }], passwordChangeRequired: required }),
+    async () => { expect(required).toBe(false); },
+    (item) => opened.push(item), () => 1,
+  );
+  const hint = { eventId: "same", companyId: "c", conversationId: "room" };
+  await target.open(hint);
+  expect(opened).toEqual([]);
+  required = false;
+  await target.open(hint);
+  expect(opened).toEqual([{ companyId: "c", conversationId: "room" }]);
+});
 it("deduplicates body-free hints and refuses foreign companies or denied private targets", async () => {
   let opened: any[] = [];
   let authorized = 0;

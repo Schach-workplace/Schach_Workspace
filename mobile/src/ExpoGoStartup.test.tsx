@@ -8,6 +8,7 @@ const env = vi.hoisted(() => ({
   platform: "android",
   active: false,
   signedIn: true,
+  locked: false,
   missingNativeCall: false,
   events: [] as string[],
   stored: new Map<string, string>(),
@@ -52,10 +53,19 @@ vi.mock("./WelcomeScreen", () => ({
   },
 }));
 vi.mock("./client", () => ({ client: {} }));
+vi.mock("./LoginFrame", () => ({
+  default: ({ children }: any) => children,
+  LoginHeading: ({ title }: any) => createElement("span", {}, title),
+}));
+vi.mock("./ChangePassword", () => ({ default: () => createElement("form", {}, "Change password") }));
+vi.mock("./ConnectUI", () => ({
+  Action: ({ title }: any) => createElement("button", {}, title),
+  ui: {},
+}));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
     call: env.active ? { id: "call" } : null,
-    session: env.signedIn ? { user: { id: "person" }, companies: [{ id: "company" }] } : null,
+    session: env.signedIn ? { user: { id: "person" }, companies: [{ id: "company" }], passwordChangeRequired: env.locked } : null,
     restoring: false,
   }),
   WorkspaceProvider: ({ children }: { children: ReactNode }) => children,
@@ -90,6 +100,7 @@ afterEach(async () => {
   env.events = [];
   env.active = false;
   env.signedIn = true;
+  env.locked = false;
   env.platform = "android";
   env.missingNativeCall = false;
   env.stored.clear();
@@ -116,6 +127,18 @@ it("opens core routes in Expo Go without evaluating custom native call modules",
   expect(container.textContent).toContain("Workspace routes");
   expect(container.textContent).not.toContain("Native active call");
   expect(env.events).toEqual([]);
+});
+
+it("keeps all protected routes and calls out of the restored temporary-password screen", async () => {
+  env.go = true;
+  env.locked = true;
+  env.stored.set("schach.welcome.completed", "1");
+  const { default: Layout } = await import("./app/_layout");
+  const c = await render(Layout);
+  expect(c.textContent).toContain("Set your own password");
+  expect(c.textContent).toContain("Change password");
+  expect(c.textContent).toContain("Sign out");
+  expect(c.textContent).not.toContain("Workspace routes");
 });
 
 it("preserves the navigator and remembers Welcome after a signed-out relaunch", async () => {

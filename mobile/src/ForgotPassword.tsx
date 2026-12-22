@@ -75,7 +75,7 @@ export default function ForgotPassword({
             {sent}
           </Text>
           <Text style={ui.subtitle}>
-            Copy the link from your email to finish in Workspace.
+            Open the link in your email to continue in your browser, or copy it to finish here.
           </Text>
         </Box>
       ) : (

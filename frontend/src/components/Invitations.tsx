@@ -1,4 +1,5 @@
 import { FieldGroup } from '@/components/ui/field';
+import { AccessLink } from './AccessLink';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -300,6 +301,7 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
     return (
       <>
         <h2>Join {i.companyName}</h2>
+        <AccessLink route="invitation" token={token} />
         <p>{summary} You already have an account: sign in with this email to accept or decline.</p>
         {i.employeeId && (
           <p>Employee ID: {i.employeeId}. You can use it to sign in after accepting.</p>
@@ -312,6 +314,7 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
   return (
     <>
       <h2>Join {i.companyName}</h2>
+      <AccessLink route="invitation" token={token} />
       <p>{summary} Create your account to accept.</p>
       <FieldGroup as="form" onSubmit={join}>
         <ErrorMessage error={error} />

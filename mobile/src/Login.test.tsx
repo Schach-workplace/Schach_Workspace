@@ -4,9 +4,11 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Login from "./app/login";
 import { NativeApiError } from "./client";
+import { routeAccessLink } from "./accessLink";
 const env = vi.hoisted(() => ({
   signIn: vi.fn(async () => {}),
   endpoint: "",
+  accessLink: "",
   error: "",
   setError: vi.fn(),
   back: null as (() => boolean) | null,
@@ -52,6 +54,7 @@ vi.mock("./KeyboardFrame", () => ({
   default: ({ children }: any) => children,
 }));
 vi.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({ accessLink: env.accessLink }),
   Redirect: ({ href }: any) => createElement("span", {}, "Redirect " + href),
 }));
 vi.mock("react-native", () => ({
@@ -110,6 +113,7 @@ beforeEach(() => {
   env.actions.clear();
   env.error = "";
   env.endpoint = "";
+  env.accessLink = "";
   env.publicRequest.mockReset().mockResolvedValue({ available: false });
   vi.stubGlobal("__DEV__", false);
 });
@@ -131,6 +135,26 @@ async function render() {
 }
 const serverField = (c: HTMLElement) =>
   c.querySelector('[aria-label="Company server"]') as HTMLInputElement | null;
+
+it.each(["invitation", "reset-password"])("prepares an HTTPS %s handoff on the selected server without submitting it", async (route) => {
+  const server = "https://fixture.invalid";
+  const hash = `#/${route}?token=${"ab".repeat(32)}`;
+  vi.stubEnv("EXPO_PUBLIC_SERVER_URL", server);
+  vi.stubEnv("EXPO_PUBLIC_ACCESS_LINKS", "1");
+  vi.useFakeTimers();
+  env.accessLink = routeAccessLink(server + "/access-link" + hash).split("=")[1];
+  const { c, unmount } = await render();
+  try {
+    const field = route === "invitation" ? "Workspace invitation link" : "Emailed reset link";
+    const input = c.querySelector<HTMLInputElement>(`[aria-label="${field}"]`);
+    expect(input?.type).toBe("password");
+    expect(input?.value).toBe(server + "/" + hash);
+    expect(env.publicRequest).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    await unmount();
+  }
+});
 
 it("signs a release build in to the configured server without a server field", async () => {
   vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://work.schachengineers.com");
@@ -224,7 +248,7 @@ it("gives the sign-in form a named heading and supports the password keyboard ac
     expect(heading?.getAttribute("aria-label")).toBe(
       "Sign in to Workspace",
     );
-    await fill(c, "Email", "member@example.in");
+    await fill(c, "Email or employee ID", "OPS/12-A");
     await fill(c, "Password", "example-password");
     await act(async () => {
       c.querySelector('[aria-label="Password"]')?.dispatchEvent(
@@ -233,7 +257,7 @@ it("gives the sign-in form a named heading and supports the password keyboard ac
     });
     expect(env.signIn).toHaveBeenCalledWith(
       "https://workspace.example.in",
-      "member@example.in",
+      "OPS/12-A",
       "example-password",
       "",
       "",
@@ -245,7 +269,7 @@ it("gives the sign-in form a named heading and supports the password keyboard ac
 
 it("has visible credential labels and password-manager hints with an explicit visibility toggle", async () => {
   const { c, press, unmount } = await render();
-  for (const label of ["Email", "Password"]) {
+  for (const label of ["Email or employee ID", "Password"]) {
     expect(
       [...c.querySelectorAll("span")].some((e) => e.textContent === label),
     ).toBe(true);
@@ -256,7 +280,7 @@ it("has visible credential labels and password-manager hints with an explicit vi
   expect(password.type).toBe("password");
   expect(password.autocomplete).toBe("current-password");
   expect(
-    c.querySelector('[aria-label="Email"]')?.getAttribute("autocomplete"),
+    c.querySelector('[aria-label="Email or employee ID"]')?.getAttribute("autocomplete"),
   ).toBe("username");
   await act(async () => {
     password.value = "Example1";
@@ -282,7 +306,7 @@ it("challenges for only one factor after valid credentials and guards duplicate 
       }),
   );
   const { c, press, unmount } = await render();
-  await fill(c, "Email", "fictional@example.invalid");
+  await fill(c, "Email or employee ID", "fictional@example.invalid");
   await fill(c, "Password", "Wrong password");
   await press("Sign in");
   expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
@@ -349,7 +373,7 @@ it("clears the password and factor when leaving verification", async () => {
   await press("Sign in");
   expect(c.querySelector('[aria-label="Authenticator code"]')).not.toBeNull();
   await fill(c, "Authenticator code", "123456");
-  await press("Use email and password");
+  await press("Back to sign in");
   expect((c.querySelector('[aria-label="Password"]') as HTMLInputElement).value).toBe("");
   expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
   await unmount();

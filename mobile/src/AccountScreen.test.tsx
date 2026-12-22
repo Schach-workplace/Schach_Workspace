@@ -2,18 +2,23 @@
 import AccountScreen from "./AccountScreen";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 const runtime = vi.hoisted(() => ({
   go: false,
   enabled: false,
   request: vi.fn(),
+  refresh: vi.fn(),
+  reloadSession: vi.fn(),
+  company: "company",
 }));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => runtime.go }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
     foreground: true,
-    company: "company",
+    company: runtime.company,
+    reloadSession: runtime.reloadSession,
+    refresh: runtime.refresh,
     session: { user: { id: "u" } },
     work: { company: { timezone: "Asia/Kolkata" } },
     policyEpoch: 1,
@@ -29,9 +34,15 @@ vi.mock("./ConnectUI", () => ({
   Action: ({ title, disabled, onPress }: any) =>
     createElement("button", { onClick: onPress, disabled }, title),
 }));
-runtime.request.mockImplementation(async (path: string) =>
-  path === "/auth/mfa" ? { configured: true, enabled: runtime.enabled } : { devices: [] },
-);
+const standardRead = async (path: string) =>
+  path === "/auth/mfa" ? { configured: true, enabled: runtime.enabled } : { devices: [] };
+runtime.request.mockImplementation(standardRead);
+afterEach(() => {
+  runtime.company = "company";
+  runtime.request.mockReset().mockImplementation(standardRead);
+  runtime.refresh.mockClear();
+  runtime.reloadSession.mockClear();
+});
 
 it("shows enabled authenticator status and requires credentials before allowing disable", async () => {
   runtime.enabled = true;
@@ -58,9 +69,90 @@ vi.mock("react-native", () => ({
   Pressable: ({ accessibilityLabel, onPress, children }: any) =>
     createElement("button", { "aria-label": accessibilityLabel, onClick: onPress }, children),
   Text: ({ children }: any) => createElement("span", {}, children),
-  TextInput: ({ accessibilityLabel }: any) =>
-    createElement("input", { "aria-label": accessibilityLabel }),
+  TextInput: ({ accessibilityLabel, value, onChangeText }: any) =>
+    createElement("input", { "aria-label": accessibilityLabel, value, onInput: (event: any) => onChangeText(event.target.value) }),
 }));
+it("requests an email change, recovers the pending address and confirms a leading-zero code in the current scope", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const c = document.createElement("div");
+  const root = createRoot(c);
+  let pendingEmail = "";
+  runtime.request.mockImplementation(async (path: string, method?: string, body?: any) => {
+    if (path === "/auth/email") return { enabled: true, mailAvailable: true, pendingEmail };
+    if (path === "/auth/email/request") {
+      pendingEmail = body.email;
+      return { pendingEmail };
+    }
+    if (path === "/auth/email/confirm") {
+      if (body.code !== "001234") throw new Error("Incorrect or expired code");
+      return { email: pendingEmail };
+    }
+    return standardRead(path);
+  });
+  const fill = async (label: string, value: string) => {
+    const input = c.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+    await act(async () => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const button = (title: string) => [...c.querySelectorAll("button")].find((b) => b.textContent === title)!;
+  try {
+    await act(async () => root.render(<AccountScreen />));
+    await fill("New email address", "new@example.invalid");
+    await fill("Current password for email change", "synthetic");
+    await act(async () => button("Send verification code").click());
+    expect(runtime.request).toHaveBeenCalledWith("/auth/email/request", "POST", {
+      companyId: "company", expectedUserId: "u", email: "new@example.invalid", currentPassword: "synthetic",
+    });
+    await fill("Email verification code", "123456");
+    await act(async () => button("Confirm email change").click());
+    expect(c.textContent).toContain("Incorrect or expired code");
+    await fill("Email verification code", "001234");
+    runtime.company = "another";
+    await act(async () => root.render(<AccountScreen />));
+    expect(button("Confirm email change").disabled).toBe(true);
+    await act(async () => root.render(null));
+    await act(async () => root.render(<AccountScreen />));
+    expect(c.textContent).toContain("new@example.invalid");
+    await fill("Email verification code", "001234");
+    await act(async () => button("Confirm email change").click());
+    expect(runtime.request).toHaveBeenCalledWith("/auth/email/confirm", "POST", { expectedUserId: "u", code: "001234" });
+    expect(runtime.reloadSession).toHaveBeenCalledOnce();
+    expect(runtime.refresh).toHaveBeenCalledOnce();
+    expect(c.textContent).toContain("Email changed.");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+it("hides email editing when disabled or the server refuses a pending confirmation", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const c = document.createElement("div");
+  const root = createRoot(c);
+  let enabled = false;
+  runtime.request.mockImplementation(async (path: string) => {
+    if (path === "/auth/email") return { enabled, pendingEmail: "pending@example.invalid" };
+    if (path === "/auth/email/confirm")
+      throw Object.assign(new Error("Email changes disabled"), { code: "email_change_disabled" });
+    return standardRead(path);
+  });
+  try {
+    await act(async () => root.render(<AccountScreen />));
+    expect(c.textContent).not.toContain("Sign-in email");
+    enabled = true;
+    await act(async () => root.render(<AccountScreen key="enabled" />));
+    const input = c.querySelector<HTMLInputElement>('[aria-label="Email verification code"]')!;
+    await act(async () => {
+      input.value = "000000";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => [...c.querySelectorAll("button")].find((b) => b.textContent === "Confirm email change")!.click());
+    expect(c.textContent).toContain("Email changes disabled");
+    expect(c.textContent).not.toContain("Confirm email change");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 it("preserves privacy, quiet-hours, devices, authenticator and sign-out controls", async () => {
   runtime.go = false;
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
