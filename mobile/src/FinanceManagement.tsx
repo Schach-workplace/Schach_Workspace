@@ -11,6 +11,7 @@ import {
   type NativeExpenseCategory,
 } from "./Workspace";
 import { formatExactMoney, parseExactMoney } from "../../shared/finance/money";
+import { fiscalYearStart } from "../../shared/finance/summary";
 import { copy } from "./copy";
 
 export function canManageFinance(role: string) {
@@ -153,6 +154,15 @@ function FinanceEditor({
     setError("");
     let fields: Record<string, unknown>;
     try {
+      if (editor.kind === "budget") {
+        if (startDate > endDate || startDate < "1900-01-01" || endDate > "2200-12-31")
+          throw Error("Choose valid dates with the end on or after the budget start date.");
+        const month = work.company.fiscalYearStartMonth;
+        if (fiscalYearStart(startDate, month) !== fiscalYearStart(endDate, month))
+          throw Error("A budget period must fit within one company financial year.");
+        if (Array.from(name.trim()).length > 160 || Array.from(notes.trim()).length > 4000)
+          throw Error("Use up to 160 characters for the budget name and 4,000 for notes.");
+      }
       fields =
         editor.kind === "category"
           ? { name: name.trim(), color, active, receiptRequired }
@@ -161,11 +171,15 @@ function FinanceEditor({
               departmentId,
               startDate,
               endDate,
-              amountMinor: parseExactMoney(amount),
+              amountMinor: parseExactMoney(amount, true),
               status,
               notes,
               ...(budget && reason.trim() ? { reason: reason.trim() } : {}),
             };
+      if (fixedPeriod && (fields.amountMinor !== budget.amountMinor || status !== budget.status)) {
+        const length = Array.from(reason.trim()).length;
+        if (length < 12 || length > 4000) throw Error("Explain the budget change in 12 to 4,000 characters.");
+      }
       if (editor.record) fields.version = editor.record.version;
     } catch (e) {
       setError((e as Error).message);

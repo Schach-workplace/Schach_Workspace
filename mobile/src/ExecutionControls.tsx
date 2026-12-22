@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace, type WorkTask } from "./Workspace";
@@ -1622,29 +1622,36 @@ function NativeTemplateForm({
   );
 }
 export function NativeProjectChoice({
+  departmentId,
   value,
   onSelect,
   disabled,
 }: {
   value: string;
+  departmentId: string;
   onSelect: (p: ExecutionProject | null) => void;
   disabled: boolean;
 }) {
   const w = useWorkspace();
   const q = useExecutionRead<{ projects: ExecutionProject[] }>("/projects");
   const [error, setError] = useState("");
-  const capture = useExecutionGuard("project-choice");
+  const capture = useExecutionGuard(JSON.stringify(["project-choice", departmentId, value, disabled]));
+  const selection = useRef(0);
   return (
     <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>Selected project</Text>
       <ExecutionStatus query={q} />
       <Action
-        title="Independent task"
+        title="No project"
         selected={!value}
         disabled={disabled}
-        onPress={() => onSelect(null)}
+        onPress={() => {
+          selection.current++;
+          setError("");
+          onSelect(null);
+        }}
       />
-      {q.data?.projects.map((p) => (
+      {q.data?.projects?.filter((p) => p.departmentId === departmentId).map((p) => (
         <Action
           key={p.id}
           title={"Project: " + p.name}
@@ -1652,19 +1659,24 @@ export function NativeProjectChoice({
           disabled={disabled}
           onPress={() => {
             const generation = client.generation;
+            const current = ++selection.current;
             const isCurrent = capture();
             void client
               .request<ProjectDetail>(
                 `/companies/${w.company}/projects/${p.id}`,
               )
               .then((r) => {
-                if (generation === client.generation && isCurrent()) {
+                if (current === selection.current && generation === client.generation && isCurrent()) {
+                  if (r.project.departmentId !== departmentId) {
+                    setError("This project has moved. Refresh and select one in the expense department.");
+                    return;
+                  }
                   onSelect(r.project);
                   setError("");
                 }
               })
               .catch(() => {
-                if (isCurrent())
+                if (current === selection.current && isCurrent())
                   setError("Inspect current project access before choosing.");
               });
           }}

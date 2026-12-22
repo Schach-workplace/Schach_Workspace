@@ -3,6 +3,7 @@ import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace, type WorkTask } from "./Workspace";
 import { client } from "./client";
+import { formatExactMoney } from "../../shared/finance/money";
 import { Action, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
 import {
@@ -45,7 +46,10 @@ export default function LinkedWork({
   const alive = useRef(true);
   const revision = useRef(0);
   const company = `/companies/${w.company}`;
-  const roomKey = company + "|" + conversation;
+  const roomKey = JSON.stringify([
+    client.endpoint, client.generation, company, conversation, w.session?.user.id,
+    w.work?.readBasis, w.work?.me.role, w.work?.financeScope, w.policyEpoch, w.foreground,
+  ]);
   const tabs = tabState.key === roomKey ? tabState.tabs : [];
   const rowKey = `${roomKey}|${w.recordEpoch}`;
   const rows = rowState.key === rowKey ? rowState.rows : [];
@@ -110,7 +114,7 @@ export default function LinkedWork({
       invalidate();
       clearInterval(timer);
     };
-  }, [w.company, conversation, w.foreground, w.recordEpoch]);
+  }, [roomKey, w.foreground, w.recordEpoch]);
   const canPin = w.work?.me.role !== "viewer" && canPinMore(tabs);
   const pinnable = new Set(
     pinnableTasks(
@@ -209,6 +213,62 @@ export default function LinkedWork({
         </Box>
       ))}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
+      {w.foreground && w.session && w.work && w.work.financeScope !== "none" && (
+        <RoomExpenses key={rowKey} company={w.company} conversation={conversation} />
+      )}
+    </Box>
+  );
+}
+
+type ExpenseLink = { id: string; title: string; status: string; amount: string };
+
+// A separate read lets finance fail independently of tabs and task sources.
+// The server checks both the source message and expense for this exact reader.
+function RoomExpenses({ company, conversation }: { company: string; conversation: string }) {
+  const [links, setLinks] = useState<ExpenseLink[]>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let revision = 0;
+    const generation = client.generation;
+    const load = async () => {
+      const current = ++revision;
+      try {
+        const { expenses } = await client.request<{
+          expenses: { id: string; title: string; status: string; amountMinor: number; currency: string }[];
+        }>(`/companies/${company}/conversations/${encodeURIComponent(conversation)}/expense-links`);
+        if (client.generation !== generation || current !== revision) return;
+        setLinks(expenses.map(({ id, title, status, amountMinor, currency }) => ({
+          id, title, status, amount: formatExactMoney(amountMinor, currency),
+        })));
+        setFailed(false);
+      } catch {
+        if (client.generation !== generation || current !== revision) return;
+        setLinks([]);
+        setFailed(true);
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 15000);
+    return () => {
+      revision++;
+      clearInterval(timer);
+    };
+  }, [company, conversation]);
+  return (
+    <Box style={copyStyle.stack}>
+      <Text style={ui.title}>Linked expenses</Text>
+      {!links && <Text style={ui.subtitle}>Checking expense access…</Text>}
+      {failed && <Text accessibilityRole="alert">Could not refresh linked expenses.</Text>}
+      {!failed && links?.length === 0 && <Text style={ui.subtitle}>No linked expenses to show.</Text>}
+      {links?.map((link) => (
+        <Box key={link.id}>
+          <Text style={copyStyle.text}>{link.status} · {link.amount}</Text>
+          <Action
+            title={`Open expense: ${link.title}`}
+            onPress={() => router.push({ pathname: "/expense/[id]", params: { id: link.id, company } })}
+          />
+        </Box>
+      ))}
     </Box>
   );
 }

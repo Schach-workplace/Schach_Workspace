@@ -8,11 +8,17 @@ const env = vi.hoisted(() => ({
   push: vi.fn(),
   source: vi.fn(),
   recordEpoch: 1,
+  user: "requester",
+  scope: "personal",
 }));
 vi.mock("./client", () => ({ client: { request: env.request } }));
 vi.mock("expo-router", () => ({ router: { push: env.push } }));
 vi.mock("./Workspace", () => ({
-  useWorkspace: () => ({ company: "c", foreground: true, recordEpoch: env.recordEpoch }),
+  useWorkspace: () => ({
+    company: "c", foreground: true, recordEpoch: env.recordEpoch,
+    session: { user: { id: env.user } },
+    work: { me: { role: "member" }, financeScope: env.scope },
+  }),
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
@@ -25,10 +31,56 @@ vi.mock("react-native", () => ({
 }));
 afterEach(() => {
   env.request.mockReset();
+  env.user = "requester";
+  env.scope = "personal";
   env.push.mockReset();
   env.source.mockReset();
   vi.useRealTimers();
 });
+it("opens authorized expenses independently and removes stale amounts on a lost source, switch or failure", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers();
+  const visible = { expenses: [{ id: "e", title: "Paper", currency: "INR", status: "draft", amountMinor: 3210 }] };
+  const list = vi.fn().mockResolvedValue(visible);
+  env.request.mockImplementation(async (path) => path.endsWith("/expense-links") ? list() : { tasks: [], tabs: [] });
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  const render = () => act(async () => root.render(<LinkedWork conversation="a" onSource={env.source} />));
+  const tick = () => act(async () => vi.advanceTimersByTimeAsync(15000));
+  try {
+    await render();
+    expect(env.request).toHaveBeenCalledWith("/companies/c/conversations/a/expense-links");
+    expect(node.textContent).toContain("draft · ₹32.10");
+    await act(async () => [...node.querySelectorAll("button")].find((b) => b.textContent === "Open expense: Paper")!.click());
+    expect(env.push).toHaveBeenCalledWith({ pathname: "/expense/[id]", params: { company: "c", id: "e" } });
+    list.mockResolvedValueOnce({ expenses: [] });
+    await tick();
+    expect(node.textContent).not.toContain("Paper");
+    await tick();
+    list.mockRejectedValueOnce(Error("Private Paper"));
+    await tick();
+    expect(node.textContent).not.toContain("Paper");
+    expect(node.textContent).toContain("Could not refresh linked expenses");
+    await tick();
+    let finish!: (v: unknown) => void;
+    list.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await tick();
+    env.user = "other";
+    list.mockResolvedValue({ expenses: [] });
+    await render();
+    expect(node.textContent).not.toContain("₹32.10");
+    await act(async () => finish(visible));
+    expect(node.textContent).not.toContain("Paper");
+    env.scope = "none";
+    list.mockClear();
+    await render();
+    await tick();
+    expect(list).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("keeps cards while a poll is pending, withholds them on an access or room change or an empty answer, and routes precise authorized task/source", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers();

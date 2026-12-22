@@ -1,6 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { StyleSheet, useWindowDimensions } from "react-native";
 import { Action, ui } from "./ConnectUI";
+import { checklistProgress } from "../../shared/checklistProgress";
+import { canAddChecklistItem, outcomeHint, pendingChecklistError } from "../../shared/taskValidation";
 import { Choice, DropdownOptions, type Option } from "./InlinePicker";
 import { Box, Checkbox, Pressable, Text, TextInput } from "./GluestackUI";
 import { SectionHeading, StatusNotice, Surface, mobileUI } from "./MobileUI";
@@ -106,13 +108,20 @@ export default function TaskCreateFields({
     { id: "", label: "No project" },
     ...(work.projects ?? []).map(({ id, name }) => ({ id, label: name })),
   ];
+  const projectChanges = ([
+    ["ownerId", "owner"], ["departmentId", "department"],
+    ["reviewerId", "reviewer"], ["requiresApproval", "approval requirement"],
+  ] as const).filter(([field]) =>
+    draft.beforeProject && draft.manual?.[field] === undefined && draft.beforeProject[field] !== draft[field],
+  ).map(([, label]) => label);
   const today = companyDate(new Date(), zone);
   const criterion = draft.criterion.trim();
-  const canAddCriterion =
-    !disabled &&
-    !!criterion &&
-    draft.checklist.length < 100 &&
-    new TextEncoder().encode(criterion).length <= 500;
+  const completion = checklistProgress(draft.checklist);
+  const canAddCriterion = !disabled && canAddChecklistItem(criterion, draft.checklist.length);
+  function assign(change: NonNullable<TaskCreateDraft["manual"]>) {
+    const manual = { ...draft.manual, ...change };
+    onChange({ ...manual, manual });
+  }
 
   function dropdown(
     label: string,
@@ -210,219 +219,37 @@ export default function TaskCreateFields({
       )}
       <Field label="Task title · Required">
         <TextInput
-          accessibilityLabel="Task title"
+          accessibilityLabel="Task title · Required"
           placeholder="What needs to get done?"
           placeholderTextColor={colors.secondary}
           editable={!disabled}
-          maxLength={240}
           value={draft.title}
           onChangeText={(title) => onChange({ title })}
           style={ui.input}
         />
       </Field>
-      <Field label="Outcome & context" hint="Describe what a successful result looks like.">
+      <Field label="Outcome & context" hint={`Describe what a successful result looks like. ${outcomeHint(draft.description)}`}>
         <TextInput
           accessibilityLabel="Outcome & context"
           placeholder="Give the owner the context they need…"
           placeholderTextColor={colors.secondary}
           editable={!disabled}
           multiline
-          maxLength={6000}
           value={draft.description}
           onChangeText={(description) => onChange({ description })}
           style={[ui.input, styles.description]}
         />
       </Field>
-      <Box style={pairStyle}>
-        <Box style={columnStyle}>
-          {choose(
-            "Accountable owner",
-            personOptions(owners),
-            draft.ownerId,
-            (id) => {
-              const person = owners.find((entry) => entry.id === id);
-              if (person) onChange(taskOwnerDefaults(person, work));
-            },
-            true,
-          )}
-        </Box>
-        <Box style={columnStyle}>
-          {choose("Status", statuses, draft.status, (status) => onChange({ status }))}
-        </Box>
-      </Box>
-      <Box style={pairStyle}>
-        <Box style={columnStyle}>
-          {choose("Department", departmentOptions, draft.departmentId, (departmentId) =>
-            onChange({ departmentId }),
-          )}
-        </Box>
-        <Box style={columnStyle}>{choose("Project", projects, draft.projectId, onProject, true)}</Box>
-      </Box>
-      <Box style={pairStyle}>
-        <Box style={columnStyle}>
-          {choose("Priority", priorities, draft.priority, (priority) => onChange({ priority }))}
-        </Box>
-        <Box style={columnStyle}>
-          <Field label="Start date">
-            <DeadlinePicker
-              label=""
-              dateLabel="Start date"
-              date={draft.startDate}
-              time=""
-              timezone={zone}
-              calendarOnly
-              pickerFirst
-              disabled={disabled}
-              onChange={({ date }) => onChange({ startDate: date })}
-            />
-            {!!draft.startDate && (
-              <Action
-                title="Clear start date"
-                quiet
-                disabled={disabled}
-                onPress={() => onChange({ startDate: "" })}
-              />
-            )}
-          </Field>
-        </Box>
-      </Box>
-      <Field label="Deadline · Required">
-        <DeadlinePicker
-          label=""
-          dateLabel="Deadline"
-          date={draft.dueDate}
-          time=""
-          timezone={zone}
-          calendarOnly
-          pickerFirst
-          disabled={disabled}
-          onChange={({ date }) => onChange({ dueDate: date, instant: "" })}
-        />
-        <Box style={styles.pills}>
-          {(
-            [
-              [0, "Today"],
-              [1, "Tomorrow"],
-              [7, "In a week"],
-            ] as const
-          ).map(([days, label]) => {
-            const date = shiftDate(today, days);
-            return (
-              <Action
-                key={days}
-                title={label}
-                selected={draft.dueDate === date}
-                disabled={disabled}
-                onPress={() => onChange({ dueDate: date, instant: "" })}
-              />
-            );
-          })}
-        </Box>
-        {!!draft.dueDate && !!deadline.error && <StatusNotice tone="error">{deadline.error}</StatusNotice>}
-      </Field>
-      {choose("Deadline type", deadlineTypes, draft.deadlineMode, (value) =>
-        onChange({ deadlineMode: value === "timed" ? "timed" : "all_day", instant: "" }),
-      )}
-      {timed && (
-        <>
-          <Box style={pairStyle}>
-            <Box style={columnStyle}>
-              <Field label="Commitment time">
-                <DeadlinePicker
-                  label=""
-                  timeLabel="Commitment time"
-                  date={draft.dueDate}
-                  time={draft.wallTime}
-                  timezone={commitmentZone}
-                  timeOnly
-                  requireTime
-                  pickerFirst
-                  disabled={disabled}
-                  onChange={({ time }) => onChange({ wallTime: time, instant: "" })}
-                />
-              </Field>
-            </Box>
-            <Box style={columnStyle}>
-              {choose(
-                "Commitment timezone",
-                [...new Set([zone, commitmentZone, ...timezones])].map((id) => ({ id, label: id })),
-                commitmentZone,
-                (timezone) => onChange({ timezone, instant: "" }),
-                true,
-              )}
-            </Box>
-          </Box>
-          {deadline.choices.length > 0 &&
-            choose(
-              "Repeated time · Choose offset",
-              deadline.choices.map((id) => ({
-                id,
-                label: new Intl.DateTimeFormat("en", {
-                  timeZone: commitmentZone,
-                  hour: "numeric",
-                  minute: "2-digit",
-                  timeZoneName: "shortOffset",
-                }).format(new Date(id)),
-              })),
-              draft.instant,
-              (instant) => onChange({ instant }),
-            )}
-        </>
-      )}
       <Box style={styles.section}>
-        <SectionHeading title="Review & delivery" />
-        <Box style={pairStyle}>
-          <Box style={columnStyle}>
-            {choose(
-              "Reviewer",
-              [noReviewer, ...personOptions(reviewers)],
-              draft.reviewerId,
-              (reviewerId) => onChange({ reviewerId, requiresApproval: !!reviewerId }),
-              true,
-            )}
-          </Box>
-          <Box style={columnStyle}>
-            <Field label="Estimated effort" hint="Hours">
-              <TextInput
-                accessibilityLabel="Estimated effort"
-                keyboardType="decimal-pad"
-                editable={!disabled}
-                value={draft.estimatedHours}
-                onChangeText={(estimatedHours) => onChange({ estimatedHours })}
-                style={ui.input}
-              />
-            </Field>
-          </Box>
-        </Box>
-        <Checkbox
-          value="independent-approval"
-          isDisabled={disabled}
-          isChecked={draft.requiresApproval}
-          accessibilityLabel="Require independent approval before completion"
-          aria-label="Require independent approval before completion"
-          onChange={(requiresApproval) => onChange({ requiresApproval })}
-          style={styles.check}
-        >
-          <Text accessible={false} style={styles.label}>
-            {draft.requiresApproval ? "☑" : "☐"}
-          </Text>
-          <Checkbox.Label style={styles.choiceText}>
-            Require independent approval before completion
-          </Checkbox.Label>
-        </Checkbox>
-        {draft.requiresApproval && (
-          <Text style={mobileUI.secondary}>Assign a reviewer other than the owner to approve the work.</Text>
-        )}
-      </Box>
-      <Box style={styles.section}>
-        <SectionHeading
-          title="Acceptance checklist"
-          description={`${draft.checklist.filter((item) => item.done).length}/${draft.checklist.length} complete`}
-        />
+        <SectionHeading title="Add checklist" />
+        <Text accessibilityLiveRegion="polite" style={mobileUI.secondary}>
+          {completion ? `${completion.completed}/${draft.checklist.length} complete · ${completion.percent}%` : "0/0"}
+        </Text>
         {draft.checklist.map((item) => (
           <Box key={item.id} style={styles.item}>
             <Checkbox
               value={item.id}
+              accessibilityLabel={item.text}
               aria-label={item.text}
               isChecked={item.done}
               isDisabled={disabled}
@@ -465,16 +292,213 @@ export default function TaskCreateFields({
             placeholderTextColor={colors.secondary}
             value={draft.criterion}
             editable={!disabled && draft.checklist.length < 100}
-            maxLength={500}
             onChangeText={(criterion) => onChange({ criterion })}
             onSubmitEditing={addCriterion}
-            returnKeyType="done"
+            submitBehavior="submit"
+            returnKeyType="next"
             style={[ui.input, styles.criterion]}
           />
           <Action title="Add" disabled={!canAddCriterion} onPress={addCriterion} />
         </Box>
-        {!!criterion && !canAddCriterion && !disabled && (
-          <Text style={mobileUI.secondary}>Shorten the criterion or remove a checklist item.</Text>
+        {!!criterion && !disabled && (
+          <Text style={mobileUI.secondary}>{pendingChecklistError(criterion, draft.checklist.length)}</Text>
+        )}
+      </Box>
+      <Box style={pairStyle}>
+        <Box style={columnStyle}>
+          {choose(
+            "Accountable owner · Required",
+            personOptions(owners),
+            draft.ownerId,
+            (id) => {
+              const person = owners.find((entry) => entry.id === id);
+              if (person && person.id !== draft.ownerId) {
+                const defaults = taskOwnerDefaults(person, work);
+                const manual = { ...draft.manual, ownerId: id };
+                onChange({
+                  ...defaults,
+                  ...manual,
+                  manual,
+                  beforeProject: draft.projectId ? defaults : undefined,
+                });
+              }
+            },
+            true,
+          )}
+        </Box>
+        <Box style={columnStyle}>
+          {choose("Status", statuses, draft.status, (status) => onChange({ status }))}
+        </Box>
+      </Box>
+      <Box style={pairStyle}>
+        <Box style={columnStyle}>
+          {choose("Department", departmentOptions, draft.departmentId, (departmentId) =>
+            assign({ departmentId }),
+          )}
+        </Box>
+        <Box style={columnStyle}>{choose("Project", projects, draft.projectId, onProject, true)}</Box>
+      </Box>
+      <Box style={pairStyle}>
+        <Box style={columnStyle}>
+          {choose("Priority", priorities, draft.priority, (priority) => onChange({ priority }))}
+        </Box>
+        <Box style={columnStyle}>
+          <Field label="Start date">
+            <DeadlinePicker
+              label=""
+              dateLabel="Start date"
+              date={draft.startDate}
+              time=""
+              timezone={zone}
+              calendarOnly
+              pickerFirst
+              disabled={disabled}
+              onChange={({ date }) => onChange({ startDate: date })}
+            />
+            {!!draft.startDate && (
+              <Action
+                title="Clear start date"
+                quiet
+                disabled={disabled}
+                onPress={() => onChange({ startDate: "" })}
+              />
+            )}
+          </Field>
+        </Box>
+      </Box>
+      <Field label="Deadline · Required">
+        <DeadlinePicker
+          label=""
+          dateLabel="Deadline"
+          required
+          date={draft.dueDate}
+          time=""
+          timezone={zone}
+          calendarOnly
+          pickerFirst
+          disabled={disabled}
+          onChange={({ date }) => onChange({ dueDate: date, instant: "" })}
+        />
+        <Box style={styles.pills}>
+          {(
+            [
+              [0, "Today"],
+              [1, "Tomorrow"],
+              [7, "In a week"],
+            ] as const
+          ).map(([days, label]) => {
+            const date = shiftDate(today, days);
+            return (
+              <Action
+                key={days}
+                title={label}
+                selected={draft.dueDate === date}
+                disabled={disabled}
+                onPress={() => onChange({ dueDate: date, instant: "" })}
+              />
+            );
+          })}
+        </Box>
+        {!!draft.dueDate && !!deadline.error && <StatusNotice tone="error">{deadline.error}</StatusNotice>}
+      </Field>
+      {choose("Deadline type", deadlineTypes, draft.deadlineMode, (value) =>
+        onChange({ deadlineMode: value === "timed" ? "timed" : "all_day", instant: "" }),
+      )}
+      {timed && (
+        <>
+          <Box style={pairStyle}>
+            <Box style={columnStyle}>
+              <Field label="Commitment time · Required">
+                <DeadlinePicker
+                  label=""
+                  timeLabel="Commitment time"
+                  required
+                  date={draft.dueDate}
+                  time={draft.wallTime}
+                  timezone={commitmentZone}
+                  timeOnly
+                  requireTime
+                  pickerFirst
+                  disabled={disabled}
+                  onChange={({ time }) => onChange({ wallTime: time, instant: "" })}
+                />
+              </Field>
+            </Box>
+            <Box style={columnStyle}>
+              {choose(
+                "Commitment timezone · Required",
+                [...new Set([zone, commitmentZone, ...timezones])].map((id) => ({ id, label: id })),
+                commitmentZone,
+                (timezone) => onChange({ timezone, instant: "" }),
+                true,
+              )}
+            </Box>
+          </Box>
+          {deadline.choices.length > 0 &&
+            choose(
+              "Repeated time · Choose offset · Required",
+              deadline.choices.map((id) => ({
+                id,
+                label: new Intl.DateTimeFormat("en", {
+                  timeZone: commitmentZone,
+                  hour: "numeric",
+                  minute: "2-digit",
+                  timeZoneName: "shortOffset",
+                }).format(new Date(id)),
+              })),
+              draft.instant,
+              (instant) => onChange({ instant }),
+            )}
+        </>
+      )}
+      {projectChanges.length > 0 && (
+        <Text accessibilityLiveRegion="polite" style={mobileUI.secondary}>
+          This project changed the {projectChanges.join(", ")}. Clearing the project restores earlier values and keeps your changes.
+        </Text>
+      )}
+      <Box style={styles.section}>
+        <SectionHeading title="Review & delivery" />
+        <Box style={pairStyle}>
+          <Box style={columnStyle}>
+            {choose(
+              draft.requiresApproval ? "Reviewer · Required" : "Reviewer",
+              [noReviewer, ...personOptions(reviewers)],
+              draft.reviewerId,
+              (reviewerId) => assign({ reviewerId, requiresApproval: !!reviewerId }),
+              true,
+            )}
+          </Box>
+          <Box style={columnStyle}>
+            <Field label="Estimated effort" hint="Leave blank to save 0 hours.">
+              <TextInput
+                accessibilityLabel="Estimated effort"
+                keyboardType="decimal-pad"
+                editable={!disabled}
+                value={draft.estimatedHours}
+                onChangeText={(estimatedHours) => onChange({ estimatedHours })}
+                style={ui.input}
+              />
+            </Field>
+          </Box>
+        </Box>
+        <Checkbox
+          value="independent-approval"
+          isDisabled={disabled}
+          isChecked={draft.requiresApproval}
+          accessibilityLabel="Require independent approval before completion"
+          aria-label="Require independent approval before completion"
+          onChange={(requiresApproval) => assign({ requiresApproval })}
+          style={styles.check}
+        >
+          <Text accessible={false} style={styles.label}>
+            {draft.requiresApproval ? "☑" : "☐"}
+          </Text>
+          <Checkbox.Label style={styles.choiceText}>
+            Require independent approval before completion
+          </Checkbox.Label>
+        </Checkbox>
+        {draft.requiresApproval && (
+          <Text style={mobileUI.secondary}>Assign a reviewer other than the owner to approve the work.</Text>
         )}
       </Box>
       <Surface>
@@ -509,7 +533,6 @@ export default function TaskCreateFields({
                 placeholder="launch, operations"
                 placeholderTextColor={colors.secondary}
                 editable={!disabled}
-                maxLength={1830}
                 value={draft.tags}
                 onChangeText={(tags) => onChange({ tags })}
                 style={ui.input}

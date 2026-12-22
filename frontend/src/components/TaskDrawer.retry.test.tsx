@@ -28,13 +28,13 @@ beforeEach(() => {
     notify: vi.fn(),
   };
 });
-it.each([['', 0], ['3.25', 3.25]] as const)(
+it.each([['', 0], ['3.25', 3.25], ['2,5', 2.5]] as const)(
   'allows clearing the default estimate and saves %s as %s hours',
   async (value, expected) => {
     state.store.mutate.mockReset().mockResolvedValue({ id: 'created' });
     render(<TaskDrawer taskId="new" onClose={() => {}} />);
     changeField(screen.getByLabelText('Task title'), { target: { value: 'Estimate test task' } });
-    const estimate = screen.getByRole<HTMLInputElement>('spinbutton', { name: /Estimated effort/ });
+    const estimate = screen.getByRole<HTMLInputElement>('textbox', { name: /Estimated effort/ });
     expect(estimate.value).toBe('0');
     changeField(estimate, { target: { value: '' } });
     expect(estimate.value).toBe('');
@@ -45,6 +45,31 @@ it.each([['', 0], ['3.25', 3.25]] as const)(
     expect(state.store.mutate.mock.calls[0][1].estimatedHours).toBe(expected);
   },
 );
+it('keeps a pending item on first save and validates by code point and byte length', async () => {
+  state.store.mutate.mockReset().mockResolvedValue({ id: 'created' });
+  render(<TaskDrawer taskId="new" onClose={() => {}} />);
+  const title = 'क'.repeat(81) + '😀'.repeat(159);
+  const save = () => fireEvent.submit(document.querySelector('form')!);
+  changeField(screen.getByLabelText('Task title'), { target: { value: title + 'x' } });
+  save();
+  await screen.findByText(/240 characters/);
+  changeField(screen.getByLabelText('Task title'), { target: { value: title } });
+  const check = screen.getByLabelText('New checklist item');
+  changeField(check, { target: { value: 'क'.repeat(167) } });
+  save();
+  expect(document.activeElement).toBe(check);
+  expect(screen.getByText(/500 UTF-8 bytes/)).toBeTruthy();
+  changeField(check, { target: { value: 'Review' } });
+  save();
+  expect(state.store.mutate).not.toHaveBeenCalled();
+  fireEvent.keyDown(check, { key: 'Enter' });
+  save();
+  await waitFor(() => expect(state.store.mutate).toHaveBeenCalledTimes(1));
+  expect(state.store.mutate.mock.calls[0][1]).toMatchObject({
+    title, checklist: [{ text: 'Review', done: false }],
+  });
+});
+
 it('retries frozen task intent after losing the response and remounting', async () => {
   const close = vi.fn();
   const view = render(<TaskDrawer taskId="new" onClose={() => {}} />);

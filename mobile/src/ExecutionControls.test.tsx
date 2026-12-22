@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import {
   NativeImpact,
+  NativeProjectChoice,
   NativeSchedule,
   NativeProjects,
   NativeTemplates,
@@ -143,6 +144,19 @@ it("opens projects from the scoped execution endpoint", async () => {
   expect(s.request).toHaveBeenCalledWith("/companies/co/projects");
   expect(c.textContent).toContain("Visible project");
 });
+it("offers projects only in the expense department and rechecks it when selecting", async () => {
+  const onSelect = vi.fn();
+  s.request.mockResolvedValueOnce({ projects: [
+    { id: "a", name: "Eligible", departmentId: "d" },
+    { id: "b", name: "Other", departmentId: "sales" },
+  ] }).mockResolvedValueOnce({ project: { id: "a", departmentId: "sales" } });
+  await render(<NativeProjectChoice departmentId="d" onSelect={onSelect} value="" disabled={false} />);
+  expect(c.textContent).not.toContain("Project: Other");
+  await click("Project: Eligible");
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(c.textContent).toContain("This project has moved");
+});
+
 it("requires a concrete per-row reason before schedule preview", async () => {
   await render(
     createElement(NativeSchedule, {

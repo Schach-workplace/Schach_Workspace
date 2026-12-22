@@ -35,6 +35,11 @@ import { useFeedback } from "./feedback";
 import { canAdmin, canEditTask, canStructureTask, ownsScope } from "./taskCollaboration";
 import { canEditTaskDefinition } from "../../shared/taskDefinition";
 import { checklistProgress } from "../../shared/checklistProgress";
+import {
+  canAddChecklistItem, outcomeHint, pendingChecklistError, taskEffort,
+  taskFieldsError, taskTags, taskTitleError,
+} from "../../shared/taskValidation";
+import { confirmAction } from "./confirmAction";
 import { repeat } from "./TaskCreateFields";
 import { Choice, DropdownOptions } from "./InlinePicker";
 import { client } from "./client";
@@ -222,7 +227,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
   const [showProgress, setShowProgress] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [editChecklist, setEditChecklist] = useState(false);
-  const [criterion, setCriterion] = useRamInput("$task:" + id, "criterion", "");
+  const [criterion, setCriterion, retireCriterion] = useRamInput("$task:" + id, "criterion", "");
   const [busyOwner, setBusyOwner] = useState<object | null>(null);
   const [execution, setExecution] = useState<
     "templates" | "impact" | "schedule" | ""
@@ -253,26 +258,27 @@ export default function TaskDetailScreen({ id }: { id: string }) {
     (task.reviewerId === w.work.me.id || canAdmin(w.work));
   const staleDraft = !!draft && draft.version !== task?.version;
   const approvalRequired = draft?.settings?.requiresApproval ?? !!task?.requiresApproval;
-  const draftTags = draft?.tagsText?.split(",").map((tag) => tag.trim()).filter(Boolean);
+  const draftTags = draft?.tagsText === undefined ? undefined : taskTags(draft.tagsText);
+  const estimatedHours = draft?.effort === undefined ? undefined : taskEffort(draft.effort);
   const checklist = (draft?.checklist ?? task?.checklist ?? []).map((item) => ({
     ...item,
     done: draft?.checks?.[item.id] ?? item.done,
   }));
   const checklistCompletion = checklistProgress(checklist);
+  const pendingError = pendingChecklistError(criterion, checklist.length);
   const draftError = [
+    definitionEditable && draft?.title !== undefined ? taskTitleError(draft.title) : "",
+    taskFieldsError({
+      description: definitionEditable ? draft?.description : undefined,
+      tags: draftTags, estimatedHours, checklist,
+    }),
+    pendingError,
     !checklistCompletion && draft?.progress !== undefined &&
     (!draft.progress.trim() ||
       !Number.isFinite(Number(draft.progress)) ||
       Number(draft.progress) < 0 ||
       Number(draft.progress) > 100)
       ? "Enter a progress estimate from 0 to 100%."
-      : "",
-    draft?.effort !== undefined &&
-    (!draft.effort.trim() ||
-      !Number.isFinite(Number(draft.effort)) ||
-      Number(draft.effort) < 0 ||
-      Number(draft.effort) > 100000)
-      ? "Enter estimated hours from 0 to 100,000."
       : "",
     (draft?.status ?? task?.status) === "blocked" &&
     !(draft?.blockerReason ?? task?.blockerReason)?.trim()
@@ -285,10 +291,6 @@ export default function TaskDetailScreen({ id }: { id: string }) {
       : "",
     draft?.settings?.recurrence && draft.settings.recurrence !== "none" && !task?.dueDate
       ? "Set a deadline before making this task repeat."
-      : "",
-    draftTags && (new Set(draftTags).size !== draftTags.length ||
-      draftTags.length > 30 || draftTags.some((tag) => tag.length > 60))
-      ? "Use up to 30 unique tags of 60 characters each."
       : "",
   ].find(Boolean);
   const zone = w.work?.company.timezone ?? "Asia/Kolkata";
@@ -389,6 +391,11 @@ export default function TaskDetailScreen({ id }: { id: string }) {
   function edit(current: WorkTask, change: Omit<Draft, "version">) {
     setDraft((old) => ({ version: current.version, ...old, ...change }));
   }
+  function addCriterion(current: WorkTask) {
+    if (busy || staleDraft || !canAddChecklistItem(criterion, checklist.length)) return;
+    edit(current, { checklist: [...checklist, { id: businessKey(), text: criterion.trim(), done: false }] });
+    setCriterion("");
+  }
   function authoredChange(): TaskChange {
     if (!draft) return {};
     return {
@@ -404,12 +411,14 @@ export default function TaskDetailScreen({ id }: { id: string }) {
         ? { progress: Number(draft.progress) }
         : {}),
       ...(draft.effort !== undefined
-        ? { estimatedHours: Number(draft.effort) }
+        ? { estimatedHours }
         : {}),
       ...(draft.blockerReason !== undefined
         ? { blockerReason: draft.blockerReason }
         : {}),
-      ...(draft.checks || draft.checklist ? { checklist } : {}),
+      ...(draft.checks || draft.checklist
+        ? { checklist: checklist.map((item) => ({ ...item, text: item.text.trim() })) }
+        : {}),
     };
   }
   function actOnTask(
@@ -592,7 +601,6 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                     value={definitionEditable ? draft?.title ?? task.title : task.title}
                     onChangeText={(title) => edit(task, { title })}
                     editable={definitionEditable && !busy && !staleDraft}
-                    maxLength={240}
                   />
                   <Text style={copyStyle.text}>Outcome and context</Text>
                   <TextInput
@@ -604,6 +612,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                     multiline
                     textAlignVertical="top"
                   />
+                  {definitionEditable && <Text style={mobileUI.secondary}>{outcomeHint(draft?.description ?? task.description ?? "")}</Text>}
                   <Action
                     title={`${showProgress ? "Hide" : "Edit"} ${progressSettings}`}
                     expanded={showProgress}
@@ -648,7 +657,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                         </>
                       )}
                       <Text style={mobileUI.filterLabel}>
-                        Estimated effort (hours)
+                        Estimated effort (hours) · Leave blank to save 0 hours.
                       </Text>
                       <TextInput
                         style={ui.input}
@@ -678,8 +687,8 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                 <Surface>
                   <SectionHeading title="Acceptance checklist" />
                   {checklistCompletion && (
-                    <Text style={mobileUI.secondary}>
-                      {checklistCompletion.completed} of {checklist.length} complete
+                    <Text accessibilityLiveRegion="polite" style={mobileUI.secondary}>
+                      {checklistCompletion.completed}/{checklist.length} complete · {checklistCompletion.percent}%
                     </Text>
                   )}
                   {editable && open && (
@@ -687,7 +696,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                       expanded={editChecklist} disabled={busy || staleDraft}
                       onPress={() => setEditChecklist((value) => !value)} />
                   )}
-                  {checklist.map((item) => {
+                  {checklist.map((item, index) => {
                     const checked = item.done;
                     const disabled = !editable || !open || busy || staleDraft;
                     return (
@@ -716,25 +725,38 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                         </Checkbox.Label>
                       </Checkbox>
                       {editChecklist && editable && open && (
-                        <Action title="Remove criterion" accessibilityLabel={`Remove ${item.text}`}
-                          disabled={disabled} onPress={() =>
-                            edit(task, { checklist: checklist.filter(({ id }) => id !== item.id) })} />
+                        <>
+                          <Text style={mobileUI.filterLabel}>Acceptance criterion {index + 1}</Text>
+                          <TextInput style={ui.input} accessibilityLabel={`Acceptance criterion ${index + 1}`}
+                            editable={!disabled} value={item.text}
+                            onChangeText={(text) => edit(task, {
+                              checklist: checklist.map((entry) => entry.id === item.id ? { ...entry, text } : entry),
+                            })}
+                          />
+                          <Action title="Remove criterion" accessibilityLabel={`Remove ${item.text}`}
+                            disabled={disabled} onPress={async () => {
+                              if (await confirmAction({
+                                title: "Remove checklist item?",
+                                description: item.text,
+                                confirmLabel: "Remove item",
+                              })) edit(task, { checklist: checklist.filter(({ id }) => id !== item.id) });
+                            }} />
+                        </>
                       )}
                       </Box>
                     );
                   })}
+                  {!editChecklist && !!pendingError && <Text style={mobileUI.secondary}>{pendingError}</Text>}
                   {editChecklist && editable && open && (
                     <>
                       <Text style={mobileUI.filterLabel}>New acceptance criterion</Text>
                       <TextInput style={ui.input} accessibilityLabel="New acceptance criterion"
-                        maxLength={500} editable={!busy && !staleDraft} value={criterion}
-                        onChangeText={setCriterion} />
-                      <Action title="Add criterion" disabled={busy || staleDraft || !criterion.trim() ||
-                        checklist.length >= 100} onPress={() => {
-                          edit(task, { checklist: [...checklist,
-                            { id: businessKey(), text: criterion.trim(), done: false }] });
-                          setCriterion("");
-                        }} />
+                        editable={!busy && !staleDraft} value={criterion}
+                        onChangeText={setCriterion} submitBehavior="submit"
+                        onSubmitEditing={() => addCriterion(task)} />
+                      {!!pendingError && <Text style={mobileUI.secondary}>{pendingError}</Text>}
+                      <Action title="Add criterion" disabled={busy || staleDraft ||
+                        !canAddChecklistItem(criterion, checklist.length)} onPress={() => addCriterion(task)} />
                     </>
                   )}
                 </Surface>
@@ -779,7 +801,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                   <Action
                     title="Discard draft"
                     disabled={busy}
-                    onPress={() => retireDraft()}
+                    onPress={() => { retireDraft(); retireCriterion(); }}
                   />
                 </Surface>
               )}
@@ -822,7 +844,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                     title="Mark in progress"
                     disabled={
                       busy ||
-                      !!draft ||
+                      !!draft || !!pendingError ||
                       task.status === "in_progress" ||
                       task.status === "in_review"
                     }

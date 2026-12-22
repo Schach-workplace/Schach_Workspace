@@ -194,8 +194,17 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     expect(dialog.isConnected).toBe(true);
     const remainingCriteria = ['Review measurements', 'Verify sign-off', 'Notify the team'];
     for (const text of remainingCriteria) {
-      changeField(within(dialog).getByLabelText('New checklist item'), { target: { value: text } });
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+      const input = within(dialog).getByLabelText('New checklist item');
+      changeField(input, { target: { value: text } });
+      if (text === 'Notify the team') {
+        const create = within(dialog).getByRole('button', { name: 'Create task' });
+        fireEvent.click(create);
+        fireEvent.click(create);
+        expect(document.activeElement).toBe(input);
+        expect(within(dialog).getByText('Add or clear the unfinished checklist item.')).toBeTruthy();
+        fireEvent.keyDown(input, { key: 'Enter' });
+      } else fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+      expect(document.activeElement).toBe(input);
     }
     expect(within(dialog).getByText('1/4 complete · 25%')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create task' }));

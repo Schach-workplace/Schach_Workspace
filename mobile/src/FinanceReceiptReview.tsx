@@ -57,7 +57,12 @@ export default function FinanceReceiptReview({
   const ready = q.ready && !!q.data?.result;
   const locked = !!m.attempt || m.busy;
   const change = (key: keyof typeof draft, value: string) => {
-    setDraft((d) => ({ ...d, [key]: value }));
+    setDraft((d) => ({
+      ...d,
+      ...(key === "departmentId" && d.departmentId !== value ? { projectId: "", taskId: "" } : {}),
+      ...(key === "projectId" && d.projectId !== value ? { taskId: "" } : {}),
+      [key]: value,
+    }));
     setReview(undefined);
     setAudience(false);
   };
@@ -173,6 +178,8 @@ export default function FinanceReceiptReview({
             ))}
           <Text style={copyStyle.text}>Optional linked work</Text>
           <NativeProjectChoice
+            key={draft.departmentId}
+            departmentId={draft.departmentId}
             value={draft.projectId}
             disabled={locked}
             onSelect={(p) => {
@@ -194,10 +201,16 @@ export default function FinanceReceiptReview({
             .map((t) => (
               <Action
                 key={t.id}
-                title={t.title}
+                title={t.code ? `${t.code} · ${t.title}` : t.title}
                 selected={draft.taskId === t.id}
                 disabled={locked}
-                onPress={() => change("taskId", t.id)}
+                onPress={() => {
+                  const project = w.work?.projects?.find((p) =>
+                    p.id === t.projectId && p.departmentId === draft.departmentId,
+                  );
+                  if (project) change("projectId", project.id);
+                  change("taskId", t.id);
+                }}
               />
             ))}
           {q.data!.result!.candidates.unresolved.map((token) => (

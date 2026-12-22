@@ -240,6 +240,12 @@ func TestT049RegressionIndependentExpenseIntakeAudiences(t *testing.T) {
 	if e := s.db.First(&expense, "id=?", id).Error; e != nil || expense.Status != "draft" || expense.AmountMinor != 4200 {
 		t.Fatal("source edit changed the draft", expense)
 	}
+	financeOK(t, s, "PATCH", w.root+"/messages/"+m["id"].(string), map[string]any{"expectedRevision": 2, "removed": true}, w.requesterC)
+	for _, c := range []*http.Cookie{w.financeC, w.requesterC} {
+		if links := financeOK(t, s, "GET", w.root+"/expense-links", nil, c)["expenses"].([]any); len(links) != 0 {
+			t.Fatal("removed source still exposes an expense in the room", links)
+		}
+	}
 }
 
 // Linked work is filtered by the reader's task access at read time, not at

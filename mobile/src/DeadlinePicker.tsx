@@ -26,6 +26,7 @@ export default function DeadlinePicker({
   retainWhilePending = false,
   requireTime = false,
   pickerFirst = false,
+  required = false,
 }: {
   date: string;
   time: string;
@@ -41,6 +42,7 @@ export default function DeadlinePicker({
   retainWhilePending?: boolean;
   requireTime?: boolean;
   pickerFirst?: boolean;
+  required?: boolean;
 }) {
   const [mode, setMode] = useState<"date" | "time" | null>(null);
   const [error, setError] = useState("");
@@ -105,6 +107,7 @@ export default function DeadlinePicker({
       setError((e as Error).message);
     }
   }
+  const suffix = required ? " · Required" : "";
   const nativeFirst = pickerFirst && Platform.OS !== "web";
   const showFields = !nativeFirst || manual;
   const displayTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
@@ -117,7 +120,7 @@ export default function DeadlinePicker({
       {showFields && !timeOnly && (
         <TextInput
           placeholderTextColor="#6b7588"
-          accessibilityLabel={dateLabel}
+          accessibilityLabel={dateLabel + suffix}
           placeholder="YYYY-MM-DD"
           value={date}
           editable={!disabled}
@@ -129,7 +132,7 @@ export default function DeadlinePicker({
       {showFields && !calendarOnly && (
         <TextInput
           placeholderTextColor="#6b7588"
-          accessibilityLabel={timeLabel}
+          accessibilityLabel={timeLabel + suffix}
           placeholder={
             timeLabel === "Commitment time"
               ? "HH:mm"
@@ -156,7 +159,7 @@ export default function DeadlinePicker({
                     ? "Choose calendar date"
                     : "Choose " + dateLabel
                 }
-                accessibilityLabel={nativeFirst ? `Choose ${dateLabel.toLowerCase()}${date ? `, ${formatWorkDate(date)}` : ""}` : undefined}
+                accessibilityLabel={nativeFirst ? `Choose ${dateLabel.toLowerCase()}${date ? `, ${formatWorkDate(date)}` : ""}${suffix}` : undefined}
                 disabled={pickerDisabled}
                 onPress={() => open("date")}
               />
@@ -171,6 +174,7 @@ export default function DeadlinePicker({
                     : "Choose " + timeLabel
                 }
                 disabled={pickerDisabled}
+                accessibilityLabel={nativeFirst && required ? `${timeLabel}${suffix}, ${displayTime || "Choose a time"}` : undefined}
                 onPress={() => open("time")}
               />
             )}

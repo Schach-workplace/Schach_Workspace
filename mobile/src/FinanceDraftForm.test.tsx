@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import FinanceDraftForm from "./FinanceDraftForm";
+import { clearAllBusinessAttempts } from "../../shared/business/attempts";
+import { clearAllDrafts } from "./conversationDrafts";
 import type { NativeExpense } from "./Workspace";
 const s = vi.hoisted(() => ({ w: {} as any, request: vi.fn() }));
 vi.mock("./ExecutionControls", () => ({ NativeProjectChoice: () => null }));
@@ -39,6 +41,91 @@ vi.mock("react-native", () => ({
       onInput: (e: any) => onChangeText(e.target.value),
     }),
 }));
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-10T18:30:01Z"));
+  clearAllBusinessAttempts();
+  clearAllDrafts();
+  s.request.mockReset();
+});
+afterEach(() => vi.useRealTimers());
+
+it("validates company dates, Unicode and positive amounts before saving an eligible project and task", async () => {
+  s.w = {
+    company: "c", foreground: true, session: { user: { id: "u" } }, refresh: vi.fn(),
+    work: {
+      company: { timezone: "Asia/Kolkata", currency: "INR" },
+      me: { id: "u", role: "finance", departmentId: "d" },
+      departments: [{ id: "d", name: "Finance" }, { id: "o", name: "Operations" }],
+      expenseCategories: [{ id: "cat", name: "Paper", active: true, receiptRequired: true }],
+      projects: [{ id: "p", departmentId: "d" }, { id: "ops", departmentId: "o" }],
+      tasks: [
+        { id: "t1", code: "JOB-01", title: "Buy supplies", departmentId: "d", projectId: "hidden" },
+        { id: "t2", code: "JOB-02", title: "Buy supplies", departmentId: "d", projectId: "p" },
+        { id: "t3", code: "JOB-03", title: "Office supplies", departmentId: "o", projectId: "ops" },
+      ],
+    },
+  };
+  s.request.mockResolvedValue({ id: "created" });
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  const input = (name: string, value: string) => act(async () => {
+    const field = node.querySelector<HTMLInputElement>(`[aria-label="${name}"]`)!;
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const click = (name: string) => act(async () =>
+    [...node.querySelectorAll("button")].find((button) => button.textContent === name)!.click());
+  const save = () => click("Save expense draft");
+  try {
+    await act(async () => root.render(<FinanceDraftForm onClose={() => {}} onCreated={() => {}} />));
+    await input("Expense title", "  ");
+    await input("Vendor", "  ");
+    await input("Amount (INR)", "0.00");
+    await input("Expense date", "2026-10-12");
+    await click("Paper");
+    await save();
+    expect(node.textContent).toContain("Enter an expense title.");
+    await input("Expense title", "😀".repeat(240));
+    await save();
+    expect(node.textContent).toContain("Enter a vendor or payee.");
+    await input("Vendor", "क".repeat(241));
+    await save();
+    expect(node.textContent).toContain("Vendor allows up to 240");
+    await input("Vendor", "  Demo  ");
+    await save();
+    expect(node.textContent).toContain("on or before 2026-10-11 (Asia/Kolkata)");
+    await input("Expense date", "2026-10-11");
+    await save();
+    expect(node.textContent).toContain("positive amount");
+    await input("Amount (INR)", "0.01");
+    await input("Receipt exception reason", "😀".repeat(11));
+    await save();
+    expect(node.textContent).toContain("Explain the receipt exception");
+    expect(s.request).not.toHaveBeenCalled();
+    await input("Receipt exception reason", "😀".repeat(12));
+    await click("Link a project or task");
+    expect(node.textContent).not.toContain("JOB-03");
+    await click("JOB-01 · Buy supplies");
+    expect(node.textContent).toContain("JOB-02");
+    await click("JOB-02 · Buy supplies");
+    expect(node.textContent).not.toContain("JOB-01");
+    await click("Operations");
+    expect(node.textContent).toContain("JOB-03");
+    await click("Finance");
+    expect(node.textContent).toContain("JOB-01");
+    await click("JOB-02 · Buy supplies");
+    await save();
+    expect(s.request).toHaveBeenCalledWith("/companies/c/expenses", "POST", expect.objectContaining({
+      expenseDate: "2026-10-11", amountMinor: 1, title: "😀".repeat(240), vendor: "Demo",
+      receiptExceptionReason: "😀".repeat(12), taskId: "t2", projectId: "p",
+    }));
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("submits human decimal amount as a keyed exact draft and keeps frozen unknown response", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   s.w = {
@@ -102,7 +189,7 @@ it("submits human decimal amount as a keyed exact draft and keeps frozen unknown
   await act(async () => root.unmount());
   c.remove();
 });
-it("prefills corrections and sends only the existing versioned expense patch contract", async () => {
+it("requires an active replacement for archived categories and sends a versioned patch", async () => {
   s.request.mockReset().mockResolvedValue({ id: "rejected" });
   s.w = {
     company: "c",
@@ -112,7 +199,7 @@ it("prefills corrections and sends only the existing versioned expense patch con
       company: { currency: "INR" },
       me: { id: "u", role: "member", departmentId: "d" },
       departments: [{ id: "d", name: "Finance" }],
-      expenseCategories: [{ id: "cat", name: "Materials", active: true }],
+      expenseCategories: [{ id: "cat", name: "Materials", active: false }],
     },
     refresh: vi.fn(),
   };
@@ -134,8 +221,17 @@ it("prefills corrections and sends only the existing versioned expense patch con
       vendor.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => [...node.querySelectorAll("button")].find((b) => b.textContent === "Save corrections")!.click());
+    expect(s.request).not.toHaveBeenCalled();
+    expect(node.textContent).toContain("Materials (archived)");
+    expect(node.textContent).toContain("Ask your finance team");
+    s.w.work.expenseCategories.push({ id: "new", name: "New supplies", active: true });
+    await act(async () =>
+      root.render(<FinanceDraftForm expense={expense} onClose={() => {}} onCreated={() => {}} />),
+    );
+    await act(async () => [...node.querySelectorAll("button")].find((b) => b.textContent === "New supplies")!.click());
+    await act(async () => [...node.querySelectorAll("button")].find((b) => b.textContent === "Save corrections")!.click());
     expect(s.request).toHaveBeenCalledWith("/companies/c/expenses/rejected", "PATCH", expect.objectContaining({
-      version: 7, amountMinor: 931, vendor: "Updated fictional vendor",
+      version: 7, categoryId: "new", amountMinor: 931, vendor: "Updated fictional vendor",
     }));
     expect(s.request.mock.calls[0][2]).not.toHaveProperty("retryKey");
   } finally {

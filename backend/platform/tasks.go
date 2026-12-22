@@ -44,7 +44,7 @@ func validateTaskWithGraph(tx *gorm.DB, a *access, t *Task, override map[string]
 		return invalid("Task title is required (up to 240 characters).")
 	}
 	if len(t.Description) > 20000 {
-		return invalid("Description can contain at most 20,000 characters.")
+		return invalid("Description can contain at most 20,000 UTF-8 bytes.")
 	}
 	if !a.activeUser(t.OwnerID) {
 		return invalid("Choose an active owner in this company.")
@@ -111,7 +111,7 @@ func validateTaskWithGraph(tx *gorm.DB, a *access, t *Task, override map[string]
 	seen := map[string]bool{}
 	for _, tag := range t.Tags {
 		if !clean(tag, 60) || seen[tag] {
-			return invalid("Tags must be unique non-empty values of at most 60 characters.")
+			return invalid("Tags must be unique non-empty values of at most 60 UTF-8 bytes.")
 		}
 		seen[tag] = true
 	}
@@ -130,7 +130,7 @@ func validateTaskWithGraph(tx *gorm.DB, a *access, t *Task, override map[string]
 			c.ID = newID("chk")
 		}
 		if len(c.ID) > 100 || seen[c.ID] || !clean(c.Text, 500) {
-			return invalid("Checklist items require unique IDs and text of at most 500 characters.")
+			return invalid("Checklist items require unique IDs and text of at most 500 UTF-8 bytes.")
 		}
 		seen[c.ID] = true
 	}

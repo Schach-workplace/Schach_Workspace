@@ -15,6 +15,15 @@ import { clearAttemptScope } from '../data/businessAttempts';
 import { ApiError } from '../data/api';
 import { describeActivity } from '../../../shared/taskActivity';
 import { checklistProgress } from '../../../shared/checklistProgress';
+import {
+  canAddChecklistItem,
+  outcomeHint,
+  pendingChecklistError,
+  taskEffort,
+  taskFieldsError,
+  taskTags,
+  taskTitleError,
+} from '../../../shared/taskValidation';
 import { canEditTaskDefinition } from '../../../shared/taskDefinition';
 import { taskSections } from '../../../shared/workspaceNavigation';
 import TaskTemplates from './TaskTemplates';
@@ -339,6 +348,8 @@ function TaskDrawerBody({
   const [error, setError] = useState('');
   const [returnToProgress, setReturnToProgress] = useState<Task>();
   const [checkText, setCheckText] = useUserDraftState(memory, 'checkText', '');
+  const checkInput = useRef<HTMLInputElement>(null);
+  const [showPendingError, setShowPendingError] = useState(false);
   const [comment, setComment] = useUserDraftState(memory, 'comment', '');
   const [tagText, setTagText, setFetchedTagText] = useUserDraftState(
     memory,
@@ -376,10 +387,12 @@ function TaskDrawerBody({
   const lockedDefinition = task && !canEditTaskDefinition(data.me.id, task) ? task : undefined;
   const fieldsLocked =
     !writable || store.saving || task?.status === 'done' || (!task && !!business.attempt);
-  const canSave = writable && task?.status !== 'done' && (!task || dirty);
+  const canSave = writable && task?.status !== 'done' && (!task || dirty || !!checkText.trim());
   const reviewerRequired = draft.requiresApproval || draft.status === 'in_review';
   const checklistCompletion = checklistProgress(draft.checklist);
-  const canAddChecklistItem = !!checkText.trim() && draft.checklist.length < 100;
+  const pendingError = pendingChecklistError(checkText, draft.checklist.length);
+  const canAdd = canAddChecklistItem(checkText, draft.checklist.length);
+  const pendingHelp = (showPendingError || !canAdd) && pendingError;
   const structural = !task || canStructureTask(data, task);
   const canComment = data.me.role !== 'viewer';
   const canNudge = data.me.role !== 'viewer' && (writable || task?.reviewerId === data.me.id);
@@ -405,12 +418,14 @@ function TaskDrawerBody({
     setDirty(true);
   };
   function addChecklistItem() {
-    if (!canAddChecklistItem) return;
+    if (!canAdd) return;
     set('checklist', [
       ...draft.checklist,
       { id: crypto.randomUUID(), text: checkText.trim(), done: false },
     ]);
     setCheckText('');
+    setShowPendingError(false);
+    checkInput.current?.focus();
   }
   async function perform(fn: () => Promise<unknown>) {
     setError('');
@@ -429,6 +444,11 @@ function TaskDrawerBody({
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!canSave || store.saving || submitting.current) return;
+    if (pendingError && (task || !business.attempt)) {
+      setShowPendingError(true);
+      checkInput.current?.focus();
+      return;
+    }
     submitting.current = true;
     await perform(async () => {
       let dueAt = '';
@@ -440,12 +460,10 @@ function TaskDrawerBody({
         dueAt = candidates.length === 1 ? candidates[0] : foldChoice;
       }
       const checklist = draft.checklist.map((item) => ({ ...item, text: item.text.trim() }));
-      const encoder = new TextEncoder();
-      if (checklist.some(({ text }) => !text || encoder.encode(text).length > 500))
-        throw new Error('Each acceptance criterion needs text and must fit within 500 UTF-8 bytes.');
       const cleaned = {
         ...draft,
-        estimatedHours: Number(draft.estimatedHours),
+        title: draft.title.trim(),
+        estimatedHours: taskEffort(draft.estimatedHours),
         ...(lockedDefinition
           ? {
               title: lockedDefinition.title,
@@ -457,15 +475,10 @@ function TaskDrawerBody({
         dueAt,
         dueTimezone:
           draft.deadlineMode === 'timed' ? draft.dueTimezone || data.company.timezone : '',
-        tags: [
-          ...new Set(
-            tagText
-              .split(',')
-              .map((t) => t.trim())
-              .filter(Boolean),
-          ),
-        ],
+        tags: taskTags(tagText),
       };
+      const problem = taskTitleError(cleaned.title) || taskFieldsError(cleaned);
+      if (problem) throw new Error(problem);
       if (task) {
         const { deadlineChangeReason, progress, ...patch } = cleaned;
         await store.mutate(
@@ -789,7 +802,6 @@ function TaskDrawerBody({
                 <Field label="Task title" required>
                   <Input
                     required
-                    maxLength={240}
                     autoFocus={!task}
                     readOnly={!!lockedDefinition}
                     value={lockedDefinition?.title ?? draft.title}
@@ -800,7 +812,7 @@ function TaskDrawerBody({
                 </Field>
                 <Field
                   label="Outcome & context"
-                  hint="Describe what a successful result looks like."
+                  hint={`Describe what a successful result looks like. ${outcomeHint(lockedDefinition?.description ?? draft.description)}`}
                 >
                   <Textarea
                     readOnly={!!lockedDefinition}
@@ -885,10 +897,16 @@ function TaskDrawerBody({
                 </div>
                 <div className="inline-input">
                   <Input
+                    ref={checkInput}
                     aria-label="New checklist item"
+                    aria-describedby={pendingHelp ? 'pending-checklist-help' : undefined}
+                    aria-invalid={!!pendingHelp}
                     placeholder="Add a checklist item"
                     value={checkText}
-                    onChange={(e) => setCheckText(e.target.value)}
+                    onChange={(e) => {
+                      setShowPendingError(false);
+                      setCheckText(e.target.value);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                         e.preventDefault();
@@ -901,13 +919,18 @@ function TaskDrawerBody({
                     size="workspace"
                     type="button"
                     className="button button-secondary"
-                    disabled={!canAddChecklistItem}
+                    disabled={!canAdd}
                     onClick={addChecklistItem}
                   >
                     <Plus size={15} />
                     Add
                   </Button>
                 </div>
+                {pendingHelp && (
+                  <span id="pending-checklist-help" role="alert">
+                    {pendingHelp}
+                  </span>
+                )}
                 <div className="form-grid">
                   <Field label="Accountable owner" required>
                     <WorkspaceSelect
@@ -1184,13 +1207,10 @@ function TaskDrawerBody({
                         ))}
                     </WorkspaceSelect>
                   </Field>
-                  <Field label="Estimated effort">
+                  <Field label="Estimated effort" hint="Leave blank to save 0 hours.">
                     <div className="input-suffix">
                       <Input
-                        type="number"
-                        min={0}
-                        max={100000}
-                        step="0.25"
+                        inputMode="decimal"
                         value={draft.estimatedHours}
                         onChange={(e) => set('estimatedHours', e.target.value)}
                       />

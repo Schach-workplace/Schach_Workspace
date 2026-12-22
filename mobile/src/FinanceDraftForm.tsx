@@ -10,6 +10,8 @@ import { useWorkspace, type NativeExpense } from "./Workspace";
 import { useFeedback } from "./feedback";
 import { parseExactMoney } from "../../shared/finance/money";
 import { copy as copyStyle } from "./copy";
+import { companyDate } from "./workDates";
+import { validFinanceDate } from "../../shared/finance/summary";
 import { colors } from "./mobileTheme";
 export default function FinanceDraftForm({
   onClose,
@@ -42,8 +44,8 @@ export default function FinanceDraftForm({
   const m = useExecutionMutation(form);
   const [error, setError] = useState("");
   const [linking, setLinking] = useState(false);
-  const editable = !expense || (expense.createdBy === w.session?.user.id &&
-    ["draft", "rejected"].includes(expense.status) && w.work?.me.role !== "viewer");
+  const editable = w.work?.me.role !== "viewer" && w.work?.financeScope !== "none" &&
+    (!expense || (expense.createdBy === w.session?.user.id && ["draft", "rejected"].includes(expense.status)));
   const ready = w.foreground && !!w.work && editable;
   const stale = !!expense && draft.version !== expense.version;
   const frozen = !!m.attempt || m.busy;
@@ -53,17 +55,45 @@ export default function FinanceDraftForm({
   const departments = (w.work?.departments ?? []).filter(
     (d) => authority || d.id === w.work?.me.departmentId,
   );
-  const categories = (w.work?.expenseCategories ?? []).filter((c) => c.active || c.id === expense?.categoryId);
+  const categories = (w.work?.expenseCategories ?? []).filter((c) => c.active);
+  const category = w.work?.expenseCategories?.find((c) => c.id === draft.categoryId);
+  const needsReplacement = !m.attempt && !!draft.categoryId && !category?.active;
+  const zone = w.work?.company.timezone || "UTC";
+  const today = companyDate(new Date(), zone);
+  function prepareDraft() {
+    const { amount, version, ...fields } = draft;
+    fields.title = fields.title.trim();
+    fields.vendor = fields.vendor.trim().replace(/\s+/g, " ");
+    fields.invoiceNumber = fields.invoiceNumber.trim().replace(/\s+/g, " ");
+    fields.description = fields.description.trim();
+    fields.receiptExceptionReason = fields.receiptExceptionReason.trim();
+    if (!fields.title) throw Error("Enter an expense title.");
+    if (!fields.vendor) throw Error("Enter a vendor or payee.");
+    for (const [label, value, limit] of [
+      ["Expense title", fields.title, 240],
+      ["Vendor", fields.vendor, 240],
+      ["Invoice number", fields.invoiceNumber, 160],
+      ["Business purpose", fields.description, 8000],
+    ] as const) {
+      if (Array.from(value).length > limit) throw Error(`${label} allows up to ${limit} characters.`);
+    }
+    const reasonLength = Array.from(fields.receiptExceptionReason).length;
+    if (reasonLength && (reasonLength < 12 || reasonLength > 4000))
+      throw Error("Explain the receipt exception in 12 to 4,000 characters or leave it blank.");
+    if (!departments.some((d) => d.id === fields.departmentId))
+      throw Error("Choose a department in your finance scope.");
+    if (!category?.active) throw Error("Choose an active category before saving.");
+    const latest = companyDate(new Date(), zone);
+    if (!validFinanceDate(fields.expenseDate) || fields.expenseDate < "1900-01-01" || fields.expenseDate > latest)
+      throw Error(`Choose a valid expense date on or before ${latest} (${zone}).`);
+    return { ...fields, ...(expense ? { version } : {}), amountMinor: parseExactMoney(amount) };
+  }
   async function submit() {
-    if (!ready || stale) return;
+    if (!ready || stale || m.busy) return;
+    setError("");
     try {
       const authored = draft;
-      const { amount, version, ...fields } = draft;
-      const payload = m.attempt?.payload ?? {
-        ...fields,
-        ...(expense ? { version } : {}),
-        amountMinor: parseExactMoney(amount),
-      };
+      const payload = m.attempt?.payload ?? prepareDraft();
       const path = expense ? "/expenses/" + encodeURIComponent(expense.id) : "/expenses";
       await m.execute<{ id: string }>(path, payload, expense ? "PATCH" : "POST", (r) => {
         retire(authored);
@@ -89,6 +119,7 @@ export default function FinanceDraftForm({
   ] as const;
   return (
     <Sheet
+      keyboard
       title={expense ? "Correct expense" : "New expense draft"}
       onClose={onClose}
       busy={m.busy}
@@ -121,12 +152,13 @@ export default function FinanceDraftForm({
         calendarOnly
         date={draft.expenseDate}
         time=""
-        timezone={w.work?.company.timezone ?? "UTC"}
+        timezone={zone}
         label="Expense date"
         dateLabel="Expense date"
         disabled={frozen}
         onChange={({ date }) => set("expenseDate", date)}
       />
+      <Text style={ui.subtitle}>Last allowed date is {today} in {zone}.</Text>
       {ready && (
         <Box style={copyStyle.stack}>
           <SectionHeading title="Expense department" />
@@ -143,6 +175,11 @@ export default function FinanceDraftForm({
             />
           ))}
           <SectionHeading title="Expense category" />
+          {needsReplacement && (
+            <StatusNotice tone="error">
+              {category ? `${category.name} (archived)` : "Category unavailable"}. Choose an active category before saving.
+            </StatusNotice>
+          )}
           {categories.map((c) => (
             <Action
               key={c.id}
@@ -177,7 +214,7 @@ export default function FinanceDraftForm({
       <Box>
         <Text style={copyStyle.text}>Receipt exception reason</Text>
         <Text style={ui.subtitle}>
-          Explain why a required receipt is unavailable.
+          Leave blank to save a draft. If a receipt is required, attach it before submission or explain its absence in 12 to 4,000 characters. An exception also requires an approval note.
         </Text>
         <TextInput
           accessibilityLabel="Receipt exception reason"
@@ -207,6 +244,8 @@ export default function FinanceDraftForm({
           {linking && (
             <Box style={copyStyle.stack}>
               <NativeProjectChoice
+                key={draft.departmentId}
+                departmentId={draft.departmentId}
                 value={draft.projectId}
                 disabled={frozen}
                 onSelect={(p) => {
@@ -233,10 +272,16 @@ export default function FinanceDraftForm({
                 .map((t) => (
                   <Action
                     key={t.id}
-                    title={t.title}
+                    title={t.code ? `${t.code} · ${t.title}` : t.title}
                     selected={t.id === draft.taskId}
                     disabled={frozen}
-                    onPress={() => set("taskId", t.id)}
+                    onPress={() => setDraft((old) => ({
+                      ...old,
+                      taskId: t.id,
+                      projectId: w.work?.projects?.find((project) =>
+                        project.id === t.projectId && project.departmentId === old.departmentId,
+                      )?.id ?? "",
+                    }))}
                   />
                 ))}
             </Box>
@@ -265,11 +310,7 @@ export default function FinanceDraftForm({
           !ready ||
           stale ||
           m.busy ||
-          !draft.title ||
-          !draft.vendor ||
-          !draft.expenseDate ||
-          !draft.categoryId ||
-          !draft.departmentId
+          (!m.attempt && (!draft.title || !draft.vendor || !draft.expenseDate || !category?.active || !draft.departmentId))
         }
         onPress={() => void submit()}
       />

@@ -12,8 +12,8 @@ import {
 } from "./businessAttempts";
 import { router } from "expo-router";
 import TaskCreateFields from "./TaskCreateFields";
-import { newTaskDraft, taskCreateDeadline, taskCreateHint, taskCreatePayload, type TaskCreateDraft } from "./taskCreateModel";
-import { canEditTask, ownsScope } from "./taskCollaboration";
+import { newTaskDraft, projectAssignment, taskCreateDeadline, taskCreateHint, taskCreatePayload, type TaskCreateDraft } from "./taskCreateModel";
+import { canEditTask } from "./taskCollaboration";
 import TaskCsv from "./TaskCsv";
 import PersonPicker from "./PersonPicker";
 import { useRamInput } from "./ramInput";
@@ -194,6 +194,7 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
     setListFilters((current) => ({ ...current, [key]: value }));
   const deadline = useMemo(() => draft ? taskCreateDeadline(draft, zone) : null, [draft, zone]);
   const createHint = draft ? taskCreateHint(draft, deadline?.value ?? null) : "";
+  const finalOwner = draft && w.work?.people.find((person) => person.id === draft.ownerId && person.active);
   const canSubmit = !busy && !projectLoading && !openDropdown && (!!business.attempt || !createHint);
   async function pullToRefresh() {
     setRefreshing(true);
@@ -253,7 +254,7 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
     if (!w.work || !draft || frozen || projectLoading || id === draft.projectId) return;
     setError("");
     if (!id) {
-      updateDraft({ projectId: "" });
+      updateDraft(projectAssignment(draft, w.work));
       return;
     }
     const fields = await projectDraftFields(id, draft);
@@ -270,14 +271,7 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
         `/companies/${w.company}/projects/${encodeURIComponent(id)}`,
       );
       if (!isCurrent() || client.generation !== generation) return;
-      const defaultOwner = project.taskOwnerPolicy === "fixed"
-        ? project.defaultTaskOwnerId
-        : project.taskOwnerPolicy === "project_owner" ? project.ownerId : actorId;
-      const ownerId = work.people.some((person) => person.id === defaultOwner && person.active)
-        && ownsScope(work, defaultOwner) ? defaultOwner : base.ownerId;
-      const reviewerId = work.people.find((person) => person.id === project.defaultReviewerId
-        && person.active && person.role !== "viewer" && person.id !== ownerId)?.id ?? "";
-      return { projectId: project.id, ownerId, reviewerId, requiresApproval: !!(project.defaultRequiresApproval || reviewerId) };
+      return projectAssignment(base, work, project);
     } catch {
       if (isCurrent() && client.generation === generation) {
         const message = "Could not load the selected project. Choose it again.";
@@ -570,6 +564,11 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
             <Box style={workStyles.formGroup}>
               {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
               {projectLoading && <Text style={mobileUI.secondary}>Loading project defaults…</Text>}
+              {!business.attempt && !projectLoading && !createHint && finalOwner && (
+                <Text style={mobileUI.secondary}>
+                  Assign to {finalOwner.name}{finalOwner.employeeId ? ` · ${finalOwner.employeeId}` : ""}
+                </Text>
+              )}
               {!business.attempt && !projectLoading && !!createHint && (
                 <Text style={mobileUI.secondary}>{createHint}</Text>
               )}

@@ -8,6 +8,7 @@ import { ApiError } from './api';
 import { newPasswordProblem } from '../../../shared/auth/password';
 import { canEditTaskDefinition } from '../../../shared/taskDefinition';
 import { checklistProgress } from '../../../shared/checklistProgress';
+import { taskFieldsError, taskTitleError } from '../../../shared/taskValidation';
 import {
   defaultAttentionPreference,
   attentionIntent,
@@ -425,13 +426,12 @@ function canAssign(w: WorkspaceData, me: Person, owner: Person) {
 }
 function validateTask(w: WorkspaceData, me: Person, t: Task, previous?: Task) {
   validateDeadline(t);
-  if (!t.title.trim() || t.title.length > 240) fail('Task title must contain 1–240 characters.');
+  const problem = taskTitleError(t.title) || taskFieldsError(t);
+  if (problem) fail(problem);
   if (!validDate(t.dueDate) || (t.startDate && !validDate(t.startDate)))
     fail('Choose valid start and deadline dates.');
   if (t.startDate && t.startDate > t.dueDate)
     fail('The deadline cannot be earlier than the start date.');
-  if (!Number.isFinite(t.estimatedHours) || t.estimatedHours < 0 || t.estimatedHours > 10000)
-    fail('Estimated hours must be between 0 and 10,000.');
   if (!Number.isFinite(t.progress) || t.progress < 0 || t.progress > 100)
     fail('Progress must be between 0 and 100.');
   if (

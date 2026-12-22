@@ -21,7 +21,7 @@ interface FinanceProjection {
   budgets?: Budget[];
 }
 
-function validDate(value: string): boolean {
+export function validFinanceDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const d = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
@@ -32,7 +32,7 @@ function fiscalMonth(month: number) {
 }
 export function fiscalYearStart(date: string, startMonth = 4): number {
   fiscalMonth(startMonth);
-  if (!validDate(date)) throw new Error('Choose a valid calendar date.');
+  if (!validFinanceDate(date)) throw new Error('Choose a valid calendar date.');
   const year = Number(date.slice(0, 4));
   return Number(date.slice(5, 7)) < startMonth ? year - 1 : year;
 }

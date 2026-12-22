@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkScreen from "./WorkScreen";
 import TaskDetailScreen from "./TaskDetailScreen";
 import { clearAllDrafts } from "./conversationDrafts";
+const confirmRemove = vi.hoisted(() => vi.fn());
+vi.mock("./confirmAction", () => ({ confirmAction: confirmRemove }));
 vi.mock("./ExecutionControls", () => ({
   NativeTemplates: () => null,
   NativeImpact: () => null,
@@ -267,7 +269,7 @@ it("shows 50% progress after checking two of four items and saves the checklist"
   await click("Check 1");
   await click("Check 2");
   expect(container.querySelector('[aria-label="Checklist progress, 50 percent"]')).not.toBeNull();
-  expect(container.textContent).toContain("2 of 4 complete");
+  expect(container.textContent).toContain("2/4 complete · 50%");
   await click("Save changes");
   expect(state.request).toHaveBeenCalledWith("/companies/company/tasks/open", "PATCH", {
     version: 1,
@@ -276,17 +278,86 @@ it("shows 50% progress after checking two of four items and saves the checklist"
     })),
   });
 });
+it("renames a checked item and asks before removing it, preserving identity and byte limits", async () => {
+  const task = state.w.work.tasks[0];
+  task.checklist = [{ id: "kept", text: "Done", done: true }, { id: "removed", text: "Remove me", done: false }];
+  await act(async () => root.render(<TaskDetailScreen id="open" />));
+  await click("Edit checklist items");
+  confirmRemove.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await click("Remove Done");
+  await click("Remove Remove me");
+  expect(confirmRemove).toHaveBeenCalledTimes(2);
+  await fill("Acceptance criterion 1", "क".repeat(167));
+  await click("Save changes");
+  expect(container.textContent).toContain("500 UTF-8 bytes");
+  await fill("Acceptance criterion 1", "Renamed");
+  await fill("New acceptance criterion", "क".repeat(167));
+  await click("Add criterion");
+  await click("Save changes");
+  expect(state.request.mock.calls.some(([, method]) => method === "PATCH")).toBe(false);
+  await fill("New acceptance criterion", "");
+  await click("Save changes");
+  expect(state.request).toHaveBeenCalledWith("/companies/company/tasks/open", "PATCH", {
+    version: 1, checklist: [{ id: "kept", text: "Renamed", done: true }],
+  });
+});
+
+it("validates Unicode and pending checks before creation and announces the same progress as details", async () => {
+  await act(async () => root.render(<WorkScreen />));
+  await click("New task");
+  await click("Today");
+  await fill("Task title · Required", "क".repeat(241));
+  expect(container.textContent).toContain("240 characters");
+  const title = "क".repeat(81) + "😀".repeat(159);
+  await fill("Task title · Required", title);
+  await fill("Outcome & context", "a".repeat(20001));
+  expect(container.textContent).toContain("exceeds the 20,000 UTF-8 byte limit");
+  const description = "a".repeat(20000);
+  await fill("Outcome & context", description);
+  await fill("Estimated effort", "");
+  for (const index of [1, 2, 3, 4]) {
+    await fill("New checklist item", "Check " + index);
+    await click("Create task");
+    expect(state.request).not.toHaveBeenCalled();
+    await click("Add");
+  }
+  await click("Check 1");
+  await click("Check 2");
+  expect(container.textContent).toContain("2/4 complete · 50%");
+  await click("Create task");
+  expect(state.request).toHaveBeenCalledWith("/companies/company/tasks", "POST",
+    expect.objectContaining({ title, description, estimatedHours: 0, checklist: expect.any(Array) }));
+});
+
+it("accepts decimal commas on edit, deduplicates tags and enforces byte and count limits", async () => {
+  await act(async () => root.render(<TaskDetailScreen id="open" />));
+  await click("Edit progress and priority");
+  await fill("Estimated effort", "2,5");
+  await click("Edit ownership and repeat settings");
+  await fill("Task tags", "क".repeat(21));
+  expect(container.textContent).toContain("60 UTF-8 bytes");
+  const tags = ["क".repeat(20), ...Array.from({ length: 29 }, (_, i) => "qa" + i)];
+  await fill("Task tags", [...tags, "extra"].join(", "));
+  await click("Save changes");
+  expect(state.request.mock.calls.some(([, method]) => method === "PATCH")).toBe(false);
+  await fill("Task tags", [...tags, "qa0"].join(", "));
+  await click("Save changes");
+  expect(state.request).toHaveBeenCalledWith("/companies/company/tasks/open", "PATCH", {
+    version: 1, estimatedHours: 2.5, tags,
+  });
+});
+
 it("only opens the requested task form in the current writable company", async () => {
   const handled = vi.fn();
   const request = (company: string) => (
     <WorkScreen taskComposerRequest={{ company, onHandled: handled }} />
   );
   await act(async () => root.render(request("another-company")));
-  expect(container.querySelector('input[aria-label="Task title"]')).toBeNull();
+  expect(container.querySelector('input[aria-label="Task title · Required"]')).toBeNull();
   expect(handled).toHaveBeenCalledOnce();
   await act(async () => root.render(<WorkScreen />));
   await act(async () => root.render(request("company")));
-  expect(container.querySelector('input[aria-label="Task title"]')).toBeTruthy();
+  expect(container.querySelector('input[aria-label="Task title · Required"]')).toBeTruthy();
   expect(state.request).not.toHaveBeenCalledWith(
     expect.anything(),
     "POST",
@@ -294,11 +365,11 @@ it("only opens the requested task form in the current writable company", async (
   );
   state.w.work.me.role = "viewer";
   await act(async () => root.render(request("company")));
-  expect(container.querySelector('input[aria-label="Task title"]')).toBeNull();
+  expect(container.querySelector('input[aria-label="Task title · Required"]')).toBeNull();
 });
 it("keeps creation out of the list and supports search/status filters", async () => {
   await act(async () => root.render(createElement(WorkScreen)));
-  expect(container.querySelector('input[aria-label="Task title"]')).toBeNull();
+  expect(container.querySelector('input[aria-label="Task title · Required"]')).toBeNull();
   await click("Open");
   expect(container.textContent).not.toContain("Finished work");
   await fill("Search tasks", "unrelated");
@@ -356,7 +427,7 @@ it("loads and prefills the current company's project before opening the task com
   ));
   expect(handled).toHaveBeenCalledOnce();
   expect(state.request).toHaveBeenCalledWith("/companies/company/projects/p1");
-  expect(container.querySelector('input[aria-label="Task title"]')).toBeTruthy();
+  expect(container.querySelector('input[aria-label="Task title · Required"]')).toBeTruthy();
   expect(container.textContent).toContain("Project one");
 });
 
@@ -407,13 +478,13 @@ it("opens Tasks CSV with the currently shown tasks for every role", async () => 
 it("creates with a company-time shortcut and human local time", async () => {
   await act(async () => root.render(createElement(WorkScreen)));
   await click("New task");
-  await fill("Task title", "Phone commitment");
+  await fill("Task title · Required", "Phone commitment");
   await fill("Outcome & context", "Verify the supplier totals and record the checks.");
   await click("Tomorrow");
-  expect(container.querySelector('input[aria-label="Commitment time"]')).toBeNull();
+  expect(container.querySelector('input[aria-label="Commitment time · Required"]')).toBeNull();
   await chooseTimedDeadline();
   await click("Enter commitment time manually");
-  await fill("Commitment time", "16:00");
+  await fill("Commitment time · Required", "16:00");
   await click("Create task");
   expect(state.request.mock.calls[0][1]).toBe("POST");
   expect(state.request.mock.calls[0][2]).toMatchObject({
@@ -424,6 +495,33 @@ it("creates with a company-time shortcut and human local time", async () => {
     dueTimezone: "Asia/Kolkata",
     ownerId: "me",
   });
+});
+it("marks mandatory time, offset and reviewer fields and preserves the chosen repeated hour", async () => {
+  state.w.work.company.timezone = "America/New_York";
+  await act(async () => root.render(<WorkScreen />));
+  await click("New task");
+  await fill("Task title · Required", "Check repeated time");
+  await click("Enter deadline manually");
+  await fill("Deadline · Required", "2026-11-01");
+  await chooseTimedDeadline();
+  await click("Enter commitment time manually");
+  await fill("Commitment time · Required", "01:30");
+  expect(container.textContent).toContain("Commitment timezone · Required");
+  await click("Create task");
+  expect(state.request).not.toHaveBeenCalled();
+  await click("Repeated time · Choose offset · Required: Choose an option");
+  const options = [...container.querySelectorAll("button")]
+    .filter((button) => /1:30.*GMT/.test(button.getAttribute("aria-label") ?? ""));
+  expect(options).toHaveLength(2);
+  await act(async () => options[1].click());
+  expect(container.textContent).toContain("GMT-5");
+  await click("Require independent approval before completion");
+  expect(container.querySelector('[aria-label="Reviewer · Required: No reviewer"]')).toBeTruthy();
+  await click("Require independent approval before completion");
+  expect(container.querySelector('[aria-label="Reviewer: No reviewer"]')).toBeTruthy();
+  await click("Create task");
+  expect(state.request).toHaveBeenCalledWith("/companies/company/tasks", "POST",
+    expect.objectContaining({ dueAt: "2026-11-01T06:30:00.000Z" }));
 });
 it("shows why creation is blocked and applies project review defaults", async () => {
   state.w.work.me.role = "founder";
@@ -442,7 +540,7 @@ it("shows why creation is blocked and applies project review defaults", async ()
   await click("Create task");
   expect(state.request).not.toHaveBeenCalled();
   expect(container.textContent).toContain("Enter a task title to continue.");
-  await fill("Task title", "Review the test invoice");
+  await fill("Task title · Required", "Review the test invoice");
   await click("Today");
   await click("Require independent approval before completion");
   await click("Create task");
@@ -455,8 +553,8 @@ it("shows why creation is blocked and applies project review defaults", async ()
   expect(container.querySelector('section[aria-label="Project"]')).toBeNull();
   await click("Fixture project");
   expect(form?.querySelector('[data-testid="task-dropdown-project"]')).toBeNull();
-  expect(container.querySelector('[aria-label="Accountable owner: Reviewer"]')).toBeTruthy();
-  expect(container.querySelector('[aria-label="Reviewer: Current member"]')).toBeTruthy();
+  expect(container.querySelector('[aria-label="Accountable owner · Required: Reviewer"]')).toBeTruthy();
+  expect(container.querySelector('[aria-label="Reviewer · Required: Current member"]')).toBeTruthy();
   await click("Create task");
   expect(state.request.mock.calls.find(([, method]) => method === "POST")?.[2]).toMatchObject({
     projectId: "qa-project",
@@ -465,6 +563,45 @@ it("shows why creation is blocked and applies project review defaults", async ()
     requiresApproval: true,
   });
 });
+it("restores assignments when clearing projects and keeps the explicitly selected department", async () => {
+  const work = state.w.work;
+  work.me.role = "founder";
+  work.people[0].departmentId = "d";
+  work.people[1].departmentId = "qa";
+  work.departments = [{ id: "d", name: "Design" }, { id: "qa", name: "Quality" }, { id: "ops", name: "Operations" }];
+  work.projects = [{ id: "p1", name: "Delivery" }, { id: "p2", name: "Research" }];
+  const fixed = {
+    id: "p1", taskOwnerPolicy: "fixed", defaultTaskOwnerId: "reviewer",
+    defaultReviewerId: "me", defaultRequiresApproval: true,
+  };
+  state.request.mockResolvedValueOnce({ project: fixed })
+    .mockResolvedValueOnce({ project: { id: "p2", taskOwnerPolicy: "actor" } })
+    .mockResolvedValueOnce({ project: fixed });
+  await act(async () => root.render(<WorkScreen />));
+  await click("New task");
+  await fill("Task title · Required", "Cross-team check");
+  await click("Today");
+  await click("Project: No project");
+  await click("Delivery");
+  expect(container.querySelector('[aria-label="Department: Quality"]')).toBeTruthy();
+  expect(container.textContent).toContain("Assign to Reviewer");
+  await click("Project: Delivery");
+  await click("Research");
+  expect(container.querySelector('[aria-label="Department: Design"]')).toBeTruthy();
+  await click("Project: Research");
+  await click("Delivery");
+  await click("Department: Quality");
+  await click("Operations");
+  await click("Project: Delivery");
+  await click("No project");
+  expect(container.querySelector('[aria-label="Reviewer: No reviewer"]')).toBeTruthy();
+  expect(container.textContent).toContain("Assign to Current member");
+  await click("Create task");
+  expect(state.request).toHaveBeenCalledWith("/companies/company/tasks", "POST", expect.objectContaining({
+    ownerId: "me", reviewerId: "", departmentId: "ops", projectId: "", requiresApproval: false,
+  }));
+});
+
 it("retains input after a network failure and guards overlapping submissions", async () => {
   let reject!: (e: Error) => void;
   state.request.mockImplementation(
@@ -475,7 +612,7 @@ it("retains input after a network failure and guards overlapping submissions", a
   );
   await act(async () => root.render(createElement(WorkScreen)));
   await click("New task");
-  await fill("Task title", "Keep my input");
+  await fill("Task title · Required", "Keep my input");
   await click("Today");
   await act(async () => {
     const button = Array.from(container.querySelectorAll("button")).find(
@@ -489,7 +626,7 @@ it("retains input after a network failure and guards overlapping submissions", a
   expect(
     (
       container.querySelector(
-        'input[aria-label="Task title"]',
+        'input[aria-label="Task title · Required"]',
       ) as HTMLInputElement
     ).value,
   ).toBe("Keep my input");
@@ -501,7 +638,7 @@ it("saves the website's review, schedule, checklist and advanced options from mo
   state.w.work.departments = [{ id: "d", name: "Engineering" }];
   await act(async () => root.render(<WorkScreen />));
   await click("New task");
-  await fill("Task title", "Check the handoff");
+  await fill("Task title · Required", "Check the handoff");
   expect(container.textContent).toContain("Choose a valid deadline.");
   await click("In a week");
   await click("Status: To do");
@@ -553,14 +690,14 @@ it("saves the website's review, schedule, checklist and advanced options from mo
 it("clears a company-specific form and denies viewer creation", async () => {
   await act(async () => root.render(createElement(WorkScreen)));
   await click("New task");
-  await fill("Task title", "Old company draft");
+  await fill("Task title · Required", "Old company draft");
   state.w = {
     ...state.w,
     company: "another",
     work: { ...state.w.work, me: { ...state.w.work.me, role: "viewer" } },
   };
   await act(async () => root.render(createElement(WorkScreen)));
-  expect(container.querySelector('input[aria-label="Task title"]')).toBeNull();
+  expect(container.querySelector('input[aria-label="Task title · Required"]')).toBeNull();
   expect(container.textContent).not.toContain("New task");
 });
 
@@ -697,11 +834,11 @@ it("keeps an already submitted A write separate from B after a fast route jump",
 it("retains the draft across temporary workspace absence and recovery", async () => {
   await act(async () => root.render(createElement(WorkScreen)));
   await click("New task");
-  await fill("Task title", "Recover after outage");
+  await fill("Task title · Required", "Recover after outage");
   await click("Tomorrow");
   await chooseTimedDeadline();
   await click("Enter commitment time manually");
-  await fill("Commitment time", "16:00");
+  await fill("Commitment time · Required", "16:00");
   const work = state.w.work;
   state.w = { ...state.w, work: null };
   await act(async () => root.render(createElement(WorkScreen)));
@@ -711,7 +848,7 @@ it("retains the draft across temporary workspace absence and recovery", async ()
   expect(
     (
       container.querySelector(
-        'input[aria-label="Task title"]',
+        'input[aria-label="Task title · Required"]',
       ) as HTMLInputElement
     )?.value,
   ).toBe("Recover after outage");
@@ -719,14 +856,14 @@ it("retains the draft across temporary workspace absence and recovery", async ()
   expect(
     (
       container.querySelector(
-        'input[aria-label="Deadline"]',
+        'input[aria-label="Deadline · Required"]',
       ) as HTMLInputElement
     )?.value,
   ).toBe("2026-10-12");
   expect(
     (
       container.querySelector(
-        'input[aria-label="Commitment time"]',
+        'input[aria-label="Commitment time · Required"]',
       ) as HTMLInputElement
     )?.value,
   ).toBe("16:00");
@@ -734,21 +871,21 @@ it("retains the draft across temporary workspace absence and recovery", async ()
 it("clears retained draft after a confirmed authorization epoch change", async () => {
   await act(async () => root.render(createElement(WorkScreen)));
   await click("New task");
-  await fill("Task title", "Clear on confirmed access change");
+  await fill("Task title · Required", "Clear on confirmed access change");
   clearAllDrafts();
   clearAllBusinessAttempts();
   state.w = { ...state.w, policyEpoch: state.w.policyEpoch + 1 };
   await act(async () => root.render(createElement(WorkScreen)));
-  expect(container.querySelector('input[aria-label="Task title"]')).toBeNull();
+  expect(container.querySelector('input[aria-label="Task title · Required"]')).toBeNull();
 });
 
 it("restores authored input after the OS picker remounts the route, without a cached task body", async () => {
   await act(async () => root.render(createElement(WorkScreen)));
   await click("New task");
-  await fill("Task title", "Camera return input");
+  await fill("Task title · Required", "Camera return input");
   await chooseTimedDeadline();
   await click("Enter commitment time manually");
-  await fill("Commitment time", "16:00");
+  await fill("Commitment time · Required", "16:00");
   await act(async () => root.render(null));
   state.w = { ...state.w, work: null, foreground: false };
   await act(async () => root.render(createElement(WorkScreen)));
@@ -768,14 +905,14 @@ it("restores authored input after the OS picker remounts the route, without a ca
   expect(
     (
       container.querySelector(
-        'input[aria-label="Task title"]',
+        'input[aria-label="Task title · Required"]',
       ) as HTMLInputElement
     ).value,
   ).toBe("Camera return input");
   expect(
     (
       container.querySelector(
-        'input[aria-label="Commitment time"]',
+        'input[aria-label="Commitment time · Required"]',
       ) as HTMLInputElement
     ).value,
   ).toBe("16:00");
@@ -817,14 +954,14 @@ it("routes to a task outside the loaded list and inspects all bounded evidence p
 it("retires confirmed create input before reopening a new task", async () => {
   await act(async () => root.render(<WorkScreen />));
   await click("New task");
-  await fill("Task title", "Completed attempt");
+  await fill("Task title · Required", "Completed attempt");
   await click("Today");
   await click("Create task");
   await click("New task");
   expect(
     (
       container.querySelector(
-        'input[aria-label="Task title"]',
+        'input[aria-label="Task title · Required"]',
       ) as HTMLInputElement
     ).value,
   ).toBe("");
@@ -842,13 +979,13 @@ it.each([
   };
   await act(async () => root.render(<WorkScreen />));
   await step(() => click("New task"));
-  await step(() => fill("Task title", "Controlled " + scenario.name));
+  await step(() => fill("Task title · Required", "Controlled " + scenario.name));
   await step(() => click(scenario.shortcut ? "Tomorrow" : "Today"));
   if (scenario.timed) {
     await step(() => click("Deadline type: All day"));
     await step(() => click("At a specific time"));
     await step(() => click("Enter commitment time manually"));
-    await step(() => fill("Commitment time", "16:00"));
+    await step(() => fill("Commitment time · Required", "16:00"));
   }
   await step(() => click("Create task"));
   const creates = state.request.mock.calls.filter(
@@ -856,7 +993,7 @@ it.each([
   );
   const completed =
     creates.length === 1 &&
-    container.querySelector('input[aria-label="Task title"]') === null;
+    container.querySelector('input[aria-label="Task title · Required"]') === null;
   expect(completed).toBe(true);
   expect(steps).toBe(scenario.steps);
   console.info(
@@ -878,15 +1015,15 @@ it("does not retire a newer Work form when an older unmounted create confirms", 
   state.request.mockImplementation(() => new Promise((r) => (release = r)));
   await act(async () => root.render(<WorkScreen />));
   await click("New task");
-  await fill("Task title", "Older submitted task");
+  await fill("Task title · Required", "Older submitted task");
   await click("Today");
   await click("Create task");
   await act(async () => root.render(null));
   await act(async () => root.render(<WorkScreen />));
-  await fill("Task title", "New authored task");
+  await fill("Task title · Required", "New authored task");
   await act(async () => release({ id: "confirmed-old" }));
   expect(
-    container.querySelector<HTMLInputElement>('input[aria-label="Task title"]')
+    container.querySelector<HTMLInputElement>('input[aria-label="Task title · Required"]')
       ?.value,
   ).toBe("New authored task");
 });
@@ -895,7 +1032,7 @@ it("retries a lost create response with the same frozen key after dismissal and 
   state.request.mockRejectedValueOnce(new Error("Lost response"));
   await act(async () => root.render(<WorkScreen />));
   await click("New task");
-  await fill("Task title", "Canonical mobile task");
+  await fill("Task title · Required", "Canonical mobile task");
   await fill("Outcome & context", "Keep these details when retrying.");
   await click("Today");
   await click("Create task");
@@ -912,7 +1049,7 @@ it("clears only the current create-owned global recovery error", async () => {
   state.request.mockRejectedValueOnce(Error("transport"));
   await act(() => root.render(<WorkScreen />));
   await click("New task");
-  await fill("Task title", "Recover once");
+  await fill("Task title · Required", "Recover once");
   await click("Today");
   await click("Create task");
   expect(container.textContent).not.toContain("transport");

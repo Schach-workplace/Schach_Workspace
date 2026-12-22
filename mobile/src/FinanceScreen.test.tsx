@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
     },
     departments: [{ id: "eng", name: "Engineering" }],
     expenseCategories: [],
+    budgets: [{ id: "b", version: 3, name: "Prior draft", status: "draft", departmentId: "eng",
+      amountMinor: 1, currency: "INR", startDate: "2026-03-31", endDate: "2026-03-31" }],
     expenses: [
       {
         id: "e",
@@ -216,6 +218,31 @@ it("lets Finance create a department budget and category through the company API
   try {
     await act(async () => root.render(createElement(FinanceScreen)));
     await press("Manage budgets and categories");
+    await press("Set budget");
+    await fill("Name", "Equipment allowance");
+    await fill("Budget start date", "2026-04-01");
+    await fill("Budget end date", "2026-03-31");
+    await fill("Budget amount (INR)", "0.00");
+    await press("Create record");
+    expect(node.textContent).toContain("end on or after");
+    await fill("Budget end date", "2027-04-01");
+    await press("Create record");
+    expect(node.textContent).toContain("one company financial year");
+    await fill("Budget end date", "2026-04-01");
+    await fill("Budget amount (INR)", "-1");
+    await press("Create record");
+    expect(h.request).not.toHaveBeenCalled();
+    await fill("Budget amount (INR)", "0.00");
+    await press("Create record");
+    expect(h.request).toHaveBeenLastCalledWith("/companies/owned-company/budgets", "POST", expect.objectContaining({
+      startDate: "2026-04-01", endDate: "2026-04-01", amountMinor: 0,
+    }));
+    await press("Edit budget: Prior draft");
+    await fill("Budget amount (INR)", "0");
+    await press("Save changes");
+    expect(h.request).toHaveBeenLastCalledWith("/companies/owned-company/budgets/b", "PATCH", expect.objectContaining({
+      amountMinor: 0, version: 3,
+    }));
     await press("Set budget");
     await fill("Name", "Equipment allowance");
     await fill("Budget start date", "2026-04-01");

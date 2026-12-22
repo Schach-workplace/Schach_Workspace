@@ -1,5 +1,7 @@
 import type { Person, WorkData } from "./Workspace";
-import { canAdmin } from "./taskCollaboration";
+import { pendingChecklistError, taskEffort, taskFieldsError, taskTags, taskTitleError } from "../../shared/taskValidation";
+import type { ProjectDetail } from "./execution";
+import { canAdmin, ownsScope } from "./taskCollaboration";
 import { companyDate, DeadlineChoiceError, workDeadline } from "./workDates";
 
 export type TaskCreateDraft = {
@@ -26,7 +28,35 @@ export type TaskCreateDraft = {
   collaborators: string[];
   recurrence: string;
   tags: string;
+  // Only in the in-memory draft. Project defaults never overwrite explicit choices.
+  beforeProject?: Assignment;
+  manual?: Partial<Assignment>;
 };
+
+type Assignment = Pick<TaskCreateDraft, "ownerId" | "departmentId" | "reviewerId" | "requiresApproval">;
+
+export function projectAssignment(draft: TaskCreateDraft, work: WorkData, project?: ProjectDetail["project"]) {
+  const { ownerId, departmentId, reviewerId, requiresApproval, manual } = draft;
+  const prior = draft.beforeProject ?? { ownerId, departmentId, reviewerId, requiresApproval };
+  if (!project) return { ...prior, ...manual, projectId: "", beforeProject: undefined };
+  const suggested = project.taskOwnerPolicy === "fixed"
+    ? project.defaultTaskOwnerId
+    : project.taskOwnerPolicy === "project_owner" ? project.ownerId : work.me.id;
+  const owner = work.people.find((p) => p.active && p.id === suggested && ownsScope(work, p.id));
+  const assigned = manual?.ownerId ?? owner?.id ?? prior.ownerId;
+  const assignedOwner = work.people.find((p) => p.id === assigned);
+  const reviewer = work.people.find((p) => p.active && p.id === project.defaultReviewerId &&
+    p.role !== "viewer" && p.id !== assigned);
+  return {
+    projectId: project.id,
+    beforeProject: prior,
+    ownerId: assigned,
+    departmentId: assignedOwner ? taskOwnerDefaults(assignedOwner, work).departmentId : prior.departmentId,
+    reviewerId: reviewer?.id ?? "",
+    requiresApproval: !!(project.defaultRequiresApproval || reviewer),
+    ...manual,
+  };
+}
 
 export function taskOwnerDefaults(person: Person, work: WorkData) {
   const suggested = person.managerId || work.departments?.find((d) => d.id === person.departmentId)?.headId;
@@ -71,15 +101,23 @@ export function taskCreateDeadline(draft: TaskCreateDraft, zone: string) {
     const timed = draft.deadlineMode === "timed";
     if (timed && draft.dueDate && !draft.wallTime) throw Error("Choose a commitment time.");
     return {
-      value: workDeadline(draft.dueDate, timed ? draft.wallTime : "", draft.timezone || zone, draft.instant),
+      value: workDeadline(draft.dueDate, timed ? draft.wallTime : "", draft.timezone || zone),
       error: "",
       choices: [] as string[],
     };
   } catch (error) {
+    const choices = error instanceof DeadlineChoiceError ? error.candidates : [];
+    if (choices.includes(draft.instant)) {
+      return {
+        value: workDeadline(draft.dueDate, draft.wallTime, draft.timezone || zone, draft.instant),
+        error: "",
+        choices,
+      };
+    }
     return {
       value: null,
       error: (error as Error).message,
-      choices: error instanceof DeadlineChoiceError ? error.candidates : [],
+      choices,
     };
   }
 }
@@ -104,16 +142,9 @@ export function taskCreatePayload(
     collaborators: draft.collaborators,
     ...deadline,
     title: draft.title.trim(),
-    description: draft.description.trim(),
-    estimatedHours: Number(draft.estimatedHours.trim().replace(",", ".")),
-    tags: [
-      ...new Set(
-        draft.tags
-          .split(",")
-          .map((tag) => tag.trim())
-          .filter(Boolean),
-      ),
-    ],
+    description: draft.description,
+    estimatedHours: taskEffort(draft.estimatedHours),
+    tags: taskTags(draft.tags),
   };
 }
 
@@ -121,8 +152,8 @@ export function taskCreateHint(
   draft: TaskCreateDraft,
   deadline: ReturnType<typeof taskCreateDeadline>["value"],
 ) {
-  if (!draft.title.trim()) return "Enter a task title to continue.";
-  if (new TextEncoder().encode(draft.title.trim()).length > 240) return "Shorten the task title.";
+  const titleError = taskTitleError(draft.title);
+  if (titleError) return titleError;
   if (!draft.ownerId) return "Choose an accountable owner.";
   if (!deadline) return "Choose a valid deadline.";
   if (draft.startDate) {
@@ -135,15 +166,6 @@ export function taskCreateHint(
   }
   if ((draft.requiresApproval && !draft.reviewerId) || draft.reviewerId === draft.ownerId)
     return "Choose a reviewer other than the owner.";
-  const payload = taskCreatePayload(draft, deadline);
-  if (
-    !Number.isFinite(payload.estimatedHours) ||
-    payload.estimatedHours < 0 ||
-    payload.estimatedHours > 100000
-  )
-    return "Enter estimated effort from 0 to 100,000 hours.";
-  if (payload.tags.length > 30 || payload.tags.some((tag) => new TextEncoder().encode(tag).length > 60))
-    return "Use up to 30 short tags of at most 60 bytes each.";
-  if (draft.criterion.trim()) return "Add or clear the unfinished checklist item.";
-  return "";
+  return taskFieldsError(taskCreatePayload(draft, deadline)) ||
+    pendingChecklistError(draft.criterion, draft.checklist.length);
 }
