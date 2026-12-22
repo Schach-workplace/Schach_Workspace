@@ -74,7 +74,7 @@ it("preserves the live stage and enforces a versioned audience limit", async () 
   expect(request).not.toHaveBeenCalled();
   await fill("Audience limit", "8");
   await click("Save audience limit");
-  expect(request).toHaveBeenCalledWith(path, "PATCH", { expectedVersion: 4, audienceCap: 8 });
+  expect(request).toHaveBeenCalledWith(path, "PATCH", { expectedRoomId: "v", expectedVersion: 4, audienceCap: 8 });
 });
 it("never deletes on a declined or stale confirmation", async () => {
   await render(manager());

@@ -32,7 +32,7 @@ export function VoiceRoomManager({ company, conversation, state, onChanged }: {
         });
         if (!confirmed || !current()) return;
       }
-      if (room) await client.request(path, remove ? "DELETE" : "PATCH", { expectedVersion: room.version, ...fields });
+      if (room) await client.request(path, remove ? "DELETE" : "PATCH", { expectedRoomId: room.id, expectedVersion: room.version, ...fields });
       else await client.request(path, "POST", fields);
       if (current()) await onChanged();
     });
