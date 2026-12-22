@@ -8,17 +8,18 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import logo from "../assets/schach-logo.webp";
 import illustration from "../assets/schach_workspace_orange_charcoal.svg";
 import { Action } from "./ConnectUI";
-import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
+import { usePalette } from "./design/theme";
+import { mediaColors, colors, leading, metrics, space, typeScale } from "./mobileTheme";
 
 const Image = createImage({ Root: ExpoImage });
 
-const illustrationEntrance = FadeInUp.duration(420)
+const illustrationEntrance = FadeInUp.duration(240)
   .withInitialValues({ opacity: 0, transform: [{ translateY: 12 }] })
   .reduceMotion(ReduceMotion.System);
-const copyEntrance = FadeIn.duration(280).delay(90).reduceMotion(ReduceMotion.System);
-const actionEntrance = FadeIn.duration(240).delay(140).reduceMotion(ReduceMotion.System);
+const copyEntrance = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
+const actionEntrance = FadeIn.duration(160).reduceMotion(ReduceMotion.System);
 
-function WorkspaceIllustration({ testID, onDisplay }: { testID: string; onDisplay?: () => void }) {
+function WorkspaceIllustration() {
   const { height } = useWindowDimensions();
 
   return (
@@ -28,25 +29,13 @@ function WorkspaceIllustration({ testID, onDisplay }: { testID: string; onDispla
       contentFit="contain"
       accessible
       alt="Engineering, construction and manufacturing teams around a digital work report"
-      testID={testID}
-      onDisplay={onDisplay}
+      testID="workspace-welcome-illustration"
     />
   );
 }
 
-export function StartupIllustration({ onDisplay }: { onDisplay: () => void }) {
-  return (
-    <SafeAreaView style={[StyleSheet.absoluteFill, styles.screen, styles.startup]} accessibilityViewIsModal>
-      <WorkspaceIllustration testID="workspace-startup-illustration" onDisplay={onDisplay} />
-      <Box style={styles.copy}>
-        <Text accessibilityRole="header" style={styles.headline}>Schach Workplace</Text>
-        <Text style={styles.support}>Build better, every day.</Text>
-      </Box>
-    </SafeAreaView>
-  );
-}
-
 export default function WelcomeScreen({ onContinue, saving }: { onContinue: () => void; saving: boolean }) {
+  const palette = usePalette();
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
       if (!saving) BackHandler.exitApp();
@@ -56,7 +45,7 @@ export default function WelcomeScreen({ onContinue, saving }: { onContinue: () =
   }, [saving]);
 
   return (
-    <SafeAreaView style={[StyleSheet.absoluteFill, styles.screen]} accessibilityViewIsModal>
+    <SafeAreaView style={[StyleSheet.absoluteFill, { backgroundColor: palette.canvas }]} accessibilityViewIsModal>
       <ScrollView contentContainerStyle={styles.body}>
         <Box style={styles.content}>
           <Box style={styles.brand}>
@@ -73,15 +62,15 @@ export default function WelcomeScreen({ onContinue, saving }: { onContinue: () =
           </Box>
 
           <Animated.View entering={illustrationEntrance} style={styles.artwork}>
-            <WorkspaceIllustration testID="workspace-welcome-illustration" />
+            <WorkspaceIllustration />
           </Animated.View>
 
           <Animated.View entering={copyEntrance} style={styles.copy}>
             <Text accessibilityRole="header" style={styles.headline}>
-              Engineering Excellence. Everyday Progress.
+              Your workday starts here
             </Text>
             <Text style={styles.support}>
-              Report your work, track progress and stay connected across teams, projects and operations.
+              See what’s due, update a task or send a message to your team.
             </Text>
           </Animated.View>
 
@@ -103,8 +92,6 @@ export default function WelcomeScreen({ onContinue, saving }: { onContinue: () =
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: colors.canvas },
-  startup: { alignItems: "center", justifyContent: "center", padding: metrics.gutter, gap: space.lg },
   body: { flexGrow: 1, justifyContent: "center", padding: metrics.gutter },
   content: {
     width: "100%",
@@ -115,7 +102,7 @@ const styles = StyleSheet.create({
   },
   brand: { alignItems: "center", gap: space.sm },
   logoPlate: {
-    backgroundColor: colors.text,
+    backgroundColor: mediaColors.stage,
     borderRadius: metrics.radius,
     paddingHorizontal: space.md,
     paddingVertical: space.xs,

@@ -164,40 +164,15 @@ it("preserves the navigator and remembers Welcome after a signed-out relaunch", 
   expect(relaunched.textContent).toContain("Workspace routes");
 });
 
-it("holds the signed-in startup illustration for 4.5 seconds after it renders", async () => {
+it("reveals a restored destination immediately without an image or a timer", async () => {
   vi.useFakeTimers();
   env.go = true;
   env.stored.set("schach.welcome.completed", "1");
   const { default: Layout } = await import("./app/_layout");
   const container = await render(Layout);
-  const illustration = container.querySelector('[data-testid="startup-illustration"]');
-  const navigator = [...container.querySelectorAll("div")].find(
-    (element) => element.textContent === "Workspace routes",
-  );
-  expect(illustration).not.toBeNull();
-  expect(container.querySelector("button")).toBeNull();
-  expect(navigator).toBeDefined();
-
-  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-  expect(container.contains(illustration)).toBe(true);
-  await act(async () => { env.onStartupImageDisplay?.(); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(4499); });
-  expect(container.contains(illustration)).toBe(true);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  expect(container.contains(illustration)).toBe(false);
-  expect(container.contains(navigator ?? null)).toBe(true);
-});
-
-it("continues to Workspace if the startup image never reports that it was displayed", async () => {
-  vi.useFakeTimers();
-  env.go = true;
-  env.stored.set("schach.welcome.completed", "1");
-  const { default: Layout } = await import("./app/_layout");
-  const container = await render(Layout);
-  expect(container.querySelector('[data-testid="startup-illustration"]')).not.toBeNull();
-  await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
   expect(container.querySelector('[data-testid="startup-illustration"]')).toBeNull();
   expect(container.textContent).toContain("Workspace routes");
+  expect(container.querySelector("button")).toBeNull();
 });
 
 it("opens the Calls destination in Expo Go with an honest unavailable state", async () => {

@@ -4,11 +4,13 @@ import { Image, Text, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import workspaceMark from "../assets/splash-icon.png";
 import KeyboardFrame from "./KeyboardFrame";
+import { usePalette } from "./design/theme";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 
 export default function LoginFrame({ children }: { children: ReactNode }) {
+  const palette = usePalette();
   return (
-    <SafeAreaView style={s.root}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: palette.canvas }}>
       <KeyboardFrame>
         <ScrollView
           keyboardShouldPersistTaps="handled"
@@ -29,7 +31,7 @@ export default function LoginFrame({ children }: { children: ReactNode }) {
                   testID="workspace-logo"
                 />
               </Box>
-              <Text style={s.brand}>Workspace</Text>
+              <Text style={s.brand}>Schach Workspace</Text>
             </Box>
             <Box style={s.card}>{children}</Box>
           </Box>
@@ -62,7 +64,6 @@ export function LoginHeading({
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.canvas },
   body: { flexGrow: 1, padding: metrics.gutter, justifyContent: "center" },
   content: {
     width: "100%",
@@ -72,7 +73,7 @@ const s = StyleSheet.create({
     gap: space.lg,
   },
   card: {
-    padding: metrics.gutter,
+    padding: space.lg,
     gap: space.lg,
     borderRadius: metrics.panelRadius,
     backgroundColor: colors.surface,
@@ -107,13 +108,13 @@ const s = StyleSheet.create({
     fontWeight: "700",
     lineHeight: leading.heading,
     color: colors.text,
-    textAlign: "center",
+    textAlign: "left",
   },
   intro: {
     fontSize: typeScale.body,
     color: colors.secondary,
     lineHeight: leading.body,
-    textAlign: "center",
+    textAlign: "left",
   },
 });
 

@@ -160,8 +160,7 @@ it("signs a release build in to the configured server without a server field", a
   vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://work.schachengineers.com");
   env.endpoint = "https://retained.example.in";
   const { c, press, unmount } = await render();
-  expect(c.textContent).toContain("Workspace");
-  expect(c.textContent).not.toContain("Schach Workspace");
+  expect(c.textContent).toContain("Schach Workspace");
   expect(c.textContent).not.toContain("work.schachengineers.com");
   expect(c.textContent).not.toContain("Company server");
   expect(serverField(c)).toBeNull();

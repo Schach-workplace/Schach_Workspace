@@ -56,15 +56,15 @@ it("keeps all sign-in fields and the submit action in one safe-area keyboard-awa
     expect(wordmark?.style.justifyContent).toBe("center");
     expect(wordmark?.style.alignItems).toBe("center");
     expect(wordmark?.querySelector('img[data-testid="workspace-logo"]')).not.toBeNull();
-    expect(wordmark?.textContent).toBe("Workspace");
+    expect(wordmark?.textContent).toBe("Schach Workspace");
     const heading = [...c.querySelectorAll("span")].find(
       (node) => node.textContent === "Sign in",
     );
     const description = [...c.querySelectorAll("span")].find(
       (node) => node.textContent === "Use your company email.",
     );
-    expect(heading?.style.textAlign).toBe("center");
-    expect(description?.style.textAlign).toBe("center");
+    expect(heading?.style.textAlign).toBe("left");
+    expect(description?.style.textAlign).toBe("left");
   } finally {
     await act(async () => root.unmount());
   }

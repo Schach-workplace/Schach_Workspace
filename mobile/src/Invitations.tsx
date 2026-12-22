@@ -9,6 +9,7 @@ import { Action, Sheet, ui } from "./ConnectUI";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import { colors, metrics } from "./mobileTheme";
+import { usePalette } from "./design/theme";
 import { useWorkspace } from "./Workspace";
 import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
 import { useActionNotice, useFeedback } from "./feedback";
@@ -165,9 +166,10 @@ export function MyInvitations({ empty }: { empty?: string }) {
 
 /** Shown instead of the tabs for an account that belongs to no company. */
 export function NoCompanyScreen() {
+  const palette = usePalette();
   const w = useWorkspace();
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: palette.surface }}>
       <ScrollView
         contentContainerStyle={{ padding: metrics.gutter, gap: 16 }}
         keyboardShouldPersistTaps="handled"
@@ -265,7 +267,6 @@ export function InviteSheet({ onClose, invitationId }: { onClose: () => void; in
       </Text>
       <Text style={ui.name}>Email address</Text>
       <TextInput
-        placeholderTextColor="#6b7588"
         style={ui.input}
         accessibilityLabel="Email address"
         placeholder="name@company.com"
