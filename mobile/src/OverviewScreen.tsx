@@ -247,7 +247,7 @@ export default function OverviewScreen({ headerSupplement }: { headerSupplement?
       >
         <ScreenHeading
           title="Overview"
-          description="Delivery health and work that needs attention."
+          description="Check deadlines, blocked tasks and recent completions."
         />
         {headerSupplement}
         {!!error && (

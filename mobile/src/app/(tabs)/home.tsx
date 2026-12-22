@@ -1,25 +1,36 @@
-import { workspaceHomeView } from "../../../../shared/workspaceNavigation";
+import { useState } from "react";
+import { Action } from "../../ConnectUI";
 import { StatusNotice } from "../../MobileUI";
-import OverviewScreen from "../../OverviewScreen";
-import FinanceScreen from "../../FinanceScreen";
-import WorkScreen from "../../WorkScreen";
 import { Page, useWorkspace } from "../../Workspace";
-import WorkspaceNextAction from "../../WorkspaceNextAction";
+import TodayScreen from "../../home/TodayScreen";
 
 export default function Home() {
   const w = useWorkspace();
-  if (!w.work) {
+  const [refreshing, setRefreshing] = useState(false);
+  async function reload() {
+    setRefreshing(true);
+    try {
+      await w.refresh();
+    } catch (error) {
+      w.setError((error as Error).message);
+    } finally {
+      setRefreshing(false);
+    }
+  }
+  const ready = w.foreground && w.work && w.company === w.work.company.id &&
+    w.session?.user.id === w.work.me.id;
+  if (!ready || !w.work) {
     return (
       <Page>
-        <StatusNotice tone={w.error ? "error" : "neutral"}>
-          {w.error || "Loading your workspace…"}
+        <StatusNotice action={w.error && <Action title="Try again" busy={refreshing} onPress={reload} />}>
+          {w.error ? "Your work could not be loaded." : "Loading your workspace…"}
         </StatusNotice>
       </Page>
     );
   }
-  const destination = workspaceHomeView(w.work.me.role);
-  const next = <WorkspaceNextAction />;
-  if (destination === "finance") return <FinanceScreen headerSupplement={next} />;
-  if (destination === "my-work") return <WorkScreen personal form="$work:home" headerSupplement={next} />;
-  return <OverviewScreen headerSupplement={next} />;
+  return (
+    <Page scroll={false}>
+      <TodayScreen work={w.work} refreshing={refreshing} onRefresh={reload} />
+    </Page>
+  );
 }

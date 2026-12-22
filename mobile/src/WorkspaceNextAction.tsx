@@ -1,51 +1,41 @@
 import { router } from "expo-router";
+import { StyleSheet } from "react-native";
 import { Action } from "./ConnectUI";
-import { SectionHeading, Surface, mobileUI } from "./MobileUI";
-import { Text } from "./GluestackUI";
-import { useWorkspace } from "./Workspace";
-import { compareTasks } from "../../shared/taskFilters";
-import { workspaceHomeView } from "../../shared/workspaceNavigation";
-import { workFocusReasons } from "./workFocus";
+import { Text, Box } from "./GluestackUI";
+import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 
-export default function WorkspaceNextAction() {
-  const w = useWorkspace();
-  if (!w.foreground || !w.work || !w.session) return null;
-  const { work, company } = w;
-  const actor = w.session.user.id;
-  const zone = work.company.timezone;
-  const review = work.tasks.find((task) =>
-    task.status === "in_review" && task.reviewerId === actor && task.ownerId !== actor);
-  const mine = work.tasks.filter((task) =>
-    task.ownerId === actor && !["done", "cancelled", "in_review"].includes(task.status))
-    .sort((a, b) => compareTasks("deadline", a, b));
-  const focus = mine.find((task) => workFocusReasons(task, actor, zone)
-    .some((reason) => ["Overdue", "Deadline passed", "Blocked", "Due today"].includes(reason)));
-  const routing = workspaceHomeView(work.me.role);
-  const expense = routing === "finance"
-    ? work.expenses.find((entry) => entry.status === "submitted" && entry.createdBy !== actor)
-    : undefined;
-  const task = review ?? focus ?? (!expense ? mine[0] : undefined);
-  const reason = task && workFocusReasons(task, actor, zone).filter((item) => item !== "Your open work");
+export default function WorkspaceNextAction({ company, task, claim, review, detail }: {
+  company: string;
+  task?: { id: string; title: string };
+  claim?: { id: string; title: string };
+  review: boolean;
+  detail: string;
+}) {
+  const record = task ?? claim;
+  if (!record) return null;
   return (
-    <Surface>
-      <SectionHeading title={task || expense ? "Next action" : "Updates"} />
-      {task ? (
-        <>
-          <Text style={mobileUI.recordTitle}>{task.title}</Text>
-          {!!reason?.length && <Text style={mobileUI.secondary}>{reason.join(" · ")}</Text>}
-          <Action title={review ? "Review this task" : "Open this task"} onPress={() =>
-            router.push({ pathname: "/task/[id]", params: { company, id: task.id } })} />
-        </>
-      ) : expense ? (
-        <>
-          <Text style={mobileUI.recordTitle}>{expense.title}</Text>
-          <Text style={mobileUI.secondary}>Submitted for approval</Text>
-          <Action title="Open expense" onPress={() =>
-            router.push({ pathname: "/expense/[id]", params: { company, id: expense.id } })} />
-        </>
-      ) : (
-        <Action title="Open Inbox" onPress={() => router.push("/(tabs)/inbox")} />
-      )}
-    </Surface>
+    <Box style={s.panel}>
+      <Box style={s.line}>
+        <Box style={s.mark} />
+        <Text style={s.kicker}>{claim ? "Submitted expense" : review ? "Your review" : "Next task"}</Text>
+      </Box>
+      <Text accessibilityRole="header" style={s.title}>{record.title}</Text>
+      <Text style={s.detail}>{detail}</Text>
+      <Action title={claim ? "Open expense" : review ? "Review task" : "Open task"}
+        variant="primary" style={s.open} onPress={() => router.push({
+          pathname: claim ? "/expense/[id]" : "/task/[id]",
+          params: { id: record.id, company },
+        })} />
+    </Box>
   );
 }
+const s = StyleSheet.create({
+  panel: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1,
+    borderRadius: metrics.panelRadius, padding: space.lg, gap: space.sm },
+  line: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  mark: { width: 18, height: 4, borderRadius: 2, backgroundColor: colors.brand },
+  kicker: { color: colors.accent, fontSize: typeScale.support, fontWeight: "700" },
+  title: { color: colors.text, fontSize: typeScale.title, lineHeight: leading.title, fontWeight: "700" },
+  detail: { color: colors.secondary, fontSize: typeScale.support, lineHeight: leading.support },
+  open: { marginTop: space.sm },
+});
