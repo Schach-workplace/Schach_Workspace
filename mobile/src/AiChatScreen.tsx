@@ -243,7 +243,7 @@ function ChatHeader({
             onPress={onNewChat}
           />
         )}
-        <Action title="Close" style={s.headerAction} onPress={onClose} />
+        <Action variant="tertiary" title="Close" style={s.headerAction} onPress={onClose} />
       </Box>
     </Box>
   );
