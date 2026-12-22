@@ -37,10 +37,11 @@ import { copy as copyStyle } from "./copy";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 
 const inboxViews = [
-  { value: "notifications", label: "Notifications" },
   { value: "actions", label: "Action required" },
+  { value: "notifications", label: "Notifications" },
   { value: "chat", label: "Chat updates" },
 ] as const;
+type InboxView = (typeof inboxViews)[number]["value"];
 const transitionLabels = {
   resolve: "Resolve",
   route: "Route",
@@ -75,10 +76,12 @@ const empty = (): Draft => ({
 });
 export default function AttentionInbox({
   sourceTaskId,
-}: { sourceTaskId?: string } = {}) {
+  view,
+  onViewChange,
+}: { sourceTaskId?: string; view?: InboxView; onViewChange?: (value: InboxView) => void } = {}) {
   const w = useWorkspace();
-  const [tab, setTab] =
-    useState<(typeof inboxViews)[number]["value"]>("notifications");
+  const [localView, setLocalView] = useState<InboxView>("actions");
+  const tab = view ?? localView;
   const showActions = !!sourceTaskId || tab === "actions";
   const [state, setState] = useState("open");
   const [decisions, setDecisions] = useState(false);
@@ -209,7 +212,8 @@ export default function AttentionInbox({
                 selected={tab === value}
                 style={inboxStyles.viewButton}
                 onPress={() => {
-                  setTab(value);
+                  if (onViewChange) onViewChange(value);
+                  else setLocalView(value);
                   setSelected(null);
                 }}
               />

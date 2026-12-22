@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { RefreshControl, ScrollView } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Page, useWorkspace } from "../../Workspace";
 import AttentionInbox from "../../AttentionInbox";
 import { mobileUI } from "../../MobileUI";
 export default function Inbox() {
   const w = useWorkspace();
+  const { view } = useLocalSearchParams<{ view?: string }>();
   const [refreshing, setRefreshing] = useState(false);
   const [focused, setFocused] = useState(false);
   useFocusEffect(
@@ -43,7 +44,9 @@ export default function Inbox() {
           <RefreshControl refreshing={refreshing} onRefresh={pull} />
         }
       >
-        <AttentionInbox key={w.company + ":" + w.session?.user.id} />
+        <AttentionInbox key={w.company + ":" + w.session?.user.id}
+          view={view === "notifications" || view === "chat" ? view : "actions"}
+          onViewChange={value => router.setParams({ view: value })} />
       </ScrollView>
     </Page>
   );

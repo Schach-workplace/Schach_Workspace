@@ -204,7 +204,7 @@ afterEach(async () => {
 });
 it("uses the authorized Inbox count and sends the history snapshot when marking all read", async () => {
   env.notificationUnread = 501;
-  env.request.mockImplementation(async (path: string) => ({
+  env.request.mockImplementation(async (path: string) => path.includes("/attention?") ? { items: [] } : ({
     items: [{
       id: "update",
       title: path.includes("cursor=older") ? "Older pinned update" : "First page update",
@@ -216,6 +216,7 @@ it("uses the authorized Inbox count and sends the history snapshot when marking 
     nextCursor: path.includes("cursor=older") ? "" : "older",
   }));
   await act(async () => root.render(createElement(AttentionInbox)));
+  await click("Notifications");
   expect(container.textContent).toContain("Unread (501)");
   await click("Older updates");
   expect(container.textContent).toContain("Older pinned update");
@@ -258,10 +259,11 @@ it("marks a tapped workspace notification and all remaining updates as read", as
     },
   );
   await act(async () => root.render(createElement(AttentionInbox)));
+  await click("Notifications");
   expect(
     container.querySelector('button[aria-pressed="true"]')?.textContent,
   ).toBe("Notifications");
-  expect(env.request).not.toHaveBeenCalled();
+  expect(env.request.mock.calls.every(([path]) => path.includes("/attention?"))).toBe(true);
   await click("Unread (2)");
   await act(async () =>
     (
@@ -336,6 +338,7 @@ it("opens chat updates by conversation name and only acknowledges unread events"
     unread!.click();
   });
   expect(env.request.mock.calls).toEqual([
+    ["/companies/c/attention?state=open&decisionsOnly=false&limit=100"],
     ["/companies/c/communication/inbox/fresh/ack", "POST", {}],
   ]);
   expect(env.select).toHaveBeenCalledWith("chat");
@@ -344,7 +347,7 @@ it("opens chat updates by conversation name and only acknowledges unread events"
     params: { id: "chat", company: "c" },
   });
   await act(async () => read!.click());
-  expect(env.request).toHaveBeenCalledTimes(1);
+  expect(env.request).toHaveBeenCalledTimes(2);
   expect(env.push).toHaveBeenCalledTimes(2);
 });
 
