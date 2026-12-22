@@ -4,7 +4,7 @@ import { Text, TextInput, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { Action, ui } from "./ConnectUI";
 import { SectionHeading, StatusNotice, Surface, mobileUI } from "./MobileUI";
-import { WorkspaceWebAction } from "./WorkspaceWebAction";
+import { reportHTML } from "./printReport";
 import { ReportChoice, ReportField } from "./ReportControls";
 import { ReportQuestionResultView } from "./ReportQuestionResultView";
 import { client, NativeApiError } from "./client";
@@ -312,19 +312,18 @@ export default function ReportQuestionsPanel({
     }
   }
 
-  async function sharePage() {
-    if (
-      !page ||
-      !page.result.tasks.length ||
-      page.result.choices?.length ||
-      page.result.intent === "task_detail"
-    )
-      return;
+  async function exportPage(printing = false) {
+    if (!page || page.result.choices?.length) return;
+    if (!printing && (!page.result.tasks.length || page.result.intent === "task_detail")) return;
     const job = begin("export");
     if (!job) return;
     const { query, result, previous } = page;
     try {
-      const confirmed = await confirmAction({
+      const confirmed = await confirmAction(printing ? {
+        title: "Print this report page?",
+        description: "Only the current page will be printed. Printed copies remain outside Workspace.",
+        confirmLabel: "Print page",
+      } : {
         title: "Share this report page?",
         description:
           "The CSV includes the authorized task rows on this page. Shared copies remain outside Workspace.",
@@ -340,6 +339,16 @@ export default function ReportQuestionsPanel({
       );
       if (!job.current()) return;
       setPage({ query, result: fresh, previous });
+      if (printing) {
+        const number = previous.length + 1;
+        if (fresh.choices?.length || reportHTML(fresh, number) !== reportHTML(result, number)) {
+          setError("This page changed. Review the current result before printing.");
+          return;
+        }
+        const { printPage } = await import("./reportPrinter");
+        if (job.current()) await printPage(reportHTML(fresh, number), job.current);
+        return;
+      }
       const csv = reportQuestionCSV(fresh.tasks);
       if (
         fresh.choices?.length ||
@@ -362,7 +371,7 @@ export default function ReportQuestionsPanel({
         setPage(undefined);
         setError(reportError(error));
       } else {
-        setError("Could not share this report page. Try again.");
+        setError(printing ? "Printing was canceled or unavailable." : "Could not share this report page. Try again.");
       }
     } finally {
       job.complete();
@@ -564,18 +573,14 @@ export default function ReportQuestionsPanel({
                   })
                 }
               />
+              <Action title="Print report page" disabled={busy} onPress={() => void exportPage(true)} />
               {result.tasks.length > 0 && result.intent !== "task_detail" && (
-            <>
-              <Text style={ui.subtitle}>Page {page.previous.length + 1} · {result.tasks.length} {result.tasks.length === 1 ? "task" : "tasks"} in this CSV. Other pages are excluded.</Text>
-              <WorkspaceWebAction page="reports" label="Open Reports on the web to run and print the report" />
-                <Action
-                  title="Share page CSV"
-                  disabled={busy}
-                  onPress={() => void sharePage()}
-              />
-            </>
-          )}
-          {page.previous.length > 0 && (
+                <>
+                  <Text style={ui.subtitle}>Page {page.previous.length + 1} · {result.tasks.length} {result.tasks.length === 1 ? "task" : "tasks"} in this CSV. Other pages are excluded.</Text>
+                  <Action title="Share page CSV" disabled={busy} onPress={() => void exportPage()} />
+                </>
+              )}
+              {page.previous.length > 0 && (
                 <Action
                   title="Previous page"
                   disabled={busy}

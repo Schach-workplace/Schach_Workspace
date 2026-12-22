@@ -10,40 +10,8 @@ import {
 } from "./MobileUI";
 import { copy } from "./copy";
 import { formatWorkDate } from "./workDates";
-import type {
-  ReportQuestionResult,
-  ReportQuestionTask,
-} from "./reportQuestions";
-
-const advice = {
-  overdue: "Review overdue work",
-  due_today: "Work due today",
-  review_requested: "Review requested from you",
-};
-
-const historicalLabels: Record<string, string> = {
-  "acceptance.unique_tasks": "Unique accepted tasks",
-  "acceptance.episodes": "Acceptance episodes",
-  "state.open": "Open at the end of the period",
-  "state.overdue": "Overdue at the end of the period",
-  "effort.logged_hours": "Recorded effort",
-};
-
-function personName(person?: ReportQuestionTask["owner"]) {
-  if (!person?.name) return "Unknown";
-  return person.state === "inactive"
-    ? person.name + " (inactive)"
-    : person.name;
-}
-
-function taskDeadline(task: ReportQuestionTask, timezone: string) {
-  if (task.dueState === "invalid") return "Invalid deadline";
-  if (!task.due) return "No deadline";
-  return formatWorkDate(
-    task.due.at || task.due.date,
-    task.due.timezone || timezone,
-  );
-}
+import type { ReportQuestionResult } from "./reportQuestions";
+import { advice, historicalLabels, personName, taskDeadline } from "./reportPageLabels";
 
 function Fact({ label, value }: { label: string; value: string | number }) {
   return (

@@ -12,6 +12,7 @@ import type {
 const fixture = vi.hoisted(() => ({
   request: vi.fn(),
   share: vi.fn(),
+  print: vi.fn(),
   confirm: vi.fn(),
   push: vi.fn(),
   workspace: {
@@ -63,6 +64,7 @@ vi.mock("./client", () => ({
   },
 }));
 vi.mock("./confirmAction", () => ({ confirmAction: fixture.confirm }));
+vi.mock("expo-print", () => ({ printAsync: fixture.print }));
 vi.mock("./shareDocument", () => ({ shareDocument: fixture.share }));
 vi.mock("./ExecutionControls", () => ({ ExecutionStatus: () => null }));
 vi.mock("./HistoricalReports", () => ({ default: () => null }));
@@ -392,4 +394,27 @@ it("discards an in-flight report when Workspace leaves the foreground", async ()
   await act(async () => resolve(report("Old scope data")));
   expect(node.textContent).not.toContain("Old scope data");
   expect(button("Share page CSV")).toBeUndefined();
+});
+
+
+it("prints only the reviewed, escaped report page after rechecking access", async () => {
+  const result = report("Review <script> & notes");
+  fixture.request.mockImplementation(async (_company, endpoint) =>
+    endpoint.endsWith("/capabilities") ? capabilities : result,
+  );
+  await render();
+  await press("Ask about tasks");
+  await press("Run report");
+  fixture.confirm.mockResolvedValueOnce(false);
+  await press("Print report page");
+  expect(fixture.print).not.toHaveBeenCalled();
+  await act(async () => { await press("Print report page"); await vi.dynamicImportSettled(); });
+  expect(fixture.print).toHaveBeenCalledTimes(1);
+  const { html } = fixture.print.mock.calls[0][0];
+  expect(html).toContain("Review &lt;script&gt; &amp; notes");
+  expect(html).not.toContain("untrusted-source");
+  fixture.request.mockResolvedValueOnce(report("Changed"));
+  await press("Print report page");
+  expect(fixture.print).toHaveBeenCalledTimes(1);
+  expect(node.textContent).toContain("before printing");
 });
