@@ -119,7 +119,6 @@ export default function DeadlinePicker({
       {nativeFirst && manual && !timeOnly && <Text style={copyStyle.text}>Date (YYYY-MM-DD)</Text>}
       {showFields && !timeOnly && (
         <TextInput
-          placeholderTextColor="#6b7588"
           accessibilityLabel={dateLabel + suffix}
           placeholder="YYYY-MM-DD"
           value={date}
@@ -131,7 +130,6 @@ export default function DeadlinePicker({
       {nativeFirst && manual && !calendarOnly && <Text style={copyStyle.text}>Time (24-hour)</Text>}
       {showFields && !calendarOnly && (
         <TextInput
-          placeholderTextColor="#6b7588"
           accessibilityLabel={timeLabel + suffix}
           placeholder={
             timeLabel === "Commitment time"

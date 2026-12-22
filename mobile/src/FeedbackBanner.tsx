@@ -12,6 +12,7 @@ import {
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, useWindowDimensions, type GestureResponderEvent } from "react-native";
 import { Box, Text, Toast } from "./GluestackUI";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { usePalette, resolveColor } from "./design/theme";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 import { FeedbackContext, type FeedbackTone, type ShowFeedback } from "./feedback";
 
@@ -109,6 +110,7 @@ function Banner({ feedback, sheet, hide }: {
   hide: (feedback: Feedback) => void;
 }) {
   const insets = useSafeAreaInsets();
+  const palette = usePalette();
   const { width } = useWindowDimensions();
   const [motion, setMotion] = useState<boolean | null>(null);
   const [progress] = useState(() => new Animated.Value(0));
@@ -264,7 +266,7 @@ function Banner({ feedback, sheet, hide }: {
         style={[
           styles.banner,
           {
-            backgroundColor: color,
+            backgroundColor: resolveColor(color, palette),
             opacity: progress,
             transform: [
               { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [-36, 0] }) },

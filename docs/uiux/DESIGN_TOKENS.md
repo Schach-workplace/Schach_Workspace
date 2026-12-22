@@ -1,19 +1,26 @@
-# Design tokens
+# Native design tokens
 
-Use the live palette in `mobileTheme.ts`. Workspace keeps its orange brand and a light native theme. Dark mode would require paired values and platform verification. [Token source](../../mobile/src/mobileTheme.ts) · [Native configuration](../../mobile/app.config.ts)
+[Source](../../mobile/src/mobileTheme.ts) · [Appearance resolution](../../mobile/src/design/theme.ts) · [Expo configuration](../../mobile/app.config.ts)
 
-| Role | Value |
-| --- | --- |
-| Canvas / surface / muted surface | `#f7f6f2` / `#ffffff` / `#efefeb` |
-| Text / secondary | `#19251f` / `#4b5851` |
-| Border / control border | `#d7dbd4` / `#818b82` |
-| Action / pressed / on action | `#a73c12` / `#842d0d` / `#ffffff` |
-| Selected surface / keyboard focus | `#fff0e5` / `#a73c12` |
-| Error / error surface | `#902e29` / `#fff0ed` |
-| Success / success surface | `#255b43` / `#e9f5ec` |
-| Attention badge | `#8e2929` |
-| Disabled text | `#59625c` |
+The device appearance selects the palette at the Gluestack provider. Existing module-level StyleSheets use light tokens. Native wrappers resolve semantic paint properties at render time. Keep source values distinct, including the exact spelling of `surface` and `onAccent`. Use `usePalette()` for native hosts outside those wrappers. Video, recording and logo plates use fixed media colors.
 
-Native sizes are logical points on iOS and density-independent pixels on Android. Spacing is 4, 8, 12, 16, 24 and 32. Common touch controls start at 48 and text inputs at 52. Gutter is 20. Control and panel radii are 12 and 16. The frame caps content at 920 and sheet forms at 560. Headlines use 28 with 36 leading, body uses 16 with 24 leading, and supporting copy uses 14 with 21 leading. A 34 display role and a 20 title role support major headings. Native text scaling still applies to content.
+| Role | Light | Dark |
+| --- | --- | --- |
+| Canvas / surface / muted | `#f7f6f2` / `#ffffff` / `#efefeb` | `#121715` / `#1b2220` / `#27302d` |
+| Text / secondary | `#19251f` / `#4b5851` | `#f4f5f4` / `#c0cac4` |
+| Divider / control outline | `#d7dbd4` / `#737d76` | `#3c4742` / `#89968f` |
+| Action / pressed / on action | `#a73c12` / `#842d0d` / `#fff` | `#ffa95f` / `#ffbc80` / `#171717` |
+| Selected / keyboard focus | `#fff0e5` / `#155789` | `#382819` / `#9bcfff` |
+| Error / surface | `#902e29` / `#fff0ed` | `#ffaba6` / `#402323` |
+| Warning / surface | `#795018` / `#fff3d6` | `#ffce79` / `#3b2d14` |
+| Success / surface | `#255b43` / `#e9f5ec` | `#8ae2ae` / `#163629` |
+| Attention / disabled text | `#8e2929` / `#59625c` | `#ffaba6` / `#b4bfb9` |
+| Brand / ink | `#f88918` / `#171717` | Same |
 
-The system uses borders instead of a custom elevation stack. Shared sheets open without custom animation. Navigation retains the platform stack transition. Use a shared token when adding a color or dimension that recurs across modules.
+Use the system font. Display uses 30/38, heading 24/32, title 20/27, record 17/24, body 16/24, support 14/21 and metadata 13/19. Let text grow and controls wrap. The bottom bar reserves the system inset and scales compact labels to 1.6×.
+
+Use 4, 8, 12, 16, 20, 24, 32 or 40 logical units. Shared touch targets start at 48. Primary actions and inputs start at 52. Use a 16-unit gutter below 360 and 20 otherwise. Forms cap at 560, workspace content at 920. Control and panel radii are 12 and 16.
+
+First-run artwork enters over 240 ms, text over 180 ms and the action over 160 ms. All respect the device motion preference. Full sheets use native presentation and suppress the slide with reduced motion. Compact dialogs switch to a fade. Keep navigation and access checks independent of animation completion.
+
+[Theme regressions](../../mobile/src/design/theme.test.ts) check semantic color uniqueness, nested style resolution, text contrast and the control outline in both palettes. Validate platform rendering separately.

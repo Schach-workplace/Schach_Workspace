@@ -56,7 +56,6 @@ export default function PersonPicker({
           onClose={() => setOpen(false)}
         >
           <TextInput
-            placeholderTextColor="#6b7588"
             autoFocus
             accessibilityLabel={"Find " + label.toLowerCase()}
             value={query}

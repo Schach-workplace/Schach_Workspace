@@ -1,13 +1,17 @@
-import type { ComponentPropsWithRef, ComponentPropsWithoutRef, ReactNode } from "react";
+import { useEffect, useState, type ComponentPropsWithRef, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator as NativeSpinner,
   Animated,
+  useColorScheme,
   Image as NativeImage,
   Pressable as NativePressable,
   Text as NativeText,
   TextInput as NativeTextInput,
   View as NativeView,
 } from "react-native";
+import { colors, darkColors } from "./mobileTheme";
+import { ReducedMotionContext, ThemeContext, resolveColor, resolveStyle, usePalette } from "./design/theme";
 import { createAlert } from "@gluestack-ui/core/alert/creator";
 import { createAvatar } from "@gluestack-ui/core/avatar/creator";
 import { createButton } from "@gluestack-ui/core/button/creator";
@@ -43,19 +47,30 @@ export function Box({ className, layout, ...props }: ComponentPropsWithRef<typeo
   className?: string;
   layout?: "row";
 }) {
-  return <NativeView {...props} className={boxStyle({ layout, class: className })} />;
+  const palette = usePalette();
+  return <NativeView {...props} style={resolveStyle(props.style, palette)} className={boxStyle({ layout, class: className })} />;
 }
 
 export function Text({ className, tone, ...props }: ComponentPropsWithRef<typeof NativeText> & {
   className?: string;
   tone?: "muted";
 }) {
-  return <NativeText {...props} className={textStyle({ tone, class: className })} />;
+  const palette = usePalette();
+  return <NativeText {...props} style={[tone === "muted" && { color: palette.secondary }, resolveStyle(props.style, palette)]} className={textStyle({ tone, class: className })} />;
 }
 
-export const Pressable = createPressable({ Root: NativePressable });
+function Control({ style, ...props }: ComponentPropsWithRef<typeof NativePressable>) {
+  const palette = usePalette();
+  return <NativePressable {...props} style={
+    typeof style === "function"
+      ? state => resolveStyle(style(state), palette)
+      : resolveStyle(style, palette)
+  } />;
+}
+
+export const Pressable = createPressable({ Root: Control });
 export const Button = createButton({
-  Root: NativePressable,
+  Root: Control,
   Group: Box,
   Text,
   Icon: Box,
@@ -72,7 +87,7 @@ export const Alert = createAlert({ Root: Box, Text, Icon: Box });
 export const Toast = createToast({ Root: Animated.View, Title: Text, Description: Text });
 export const Progress = createProgress({ Root: Box, FilledTrack: Box });
 export const Checkbox = createCheckbox({
-  Root: NativePressable,
+  Root: Control,
   Group: Box,
   Icon: Box,
   Indicator: Box,
@@ -81,11 +96,11 @@ export const Checkbox = createCheckbox({
 export const Dialog = createModal({
   Root: Box,
   Content: Box,
-  CloseButton: NativePressable,
+  CloseButton: Control,
   Header: Box,
   Footer: Box,
   Body: Box,
-  Backdrop: NativePressable,
+  Backdrop: Control,
 });
 
 export function ProgressBar({
@@ -113,14 +128,18 @@ export function ProgressBar({
   );
 }
 
-const Input = createInput({ Root: Box, Input: NativeTextInput, Slot: NativePressable, Icon: Box });
+const Input = createInput({ Root: Box, Input: NativeTextInput, Slot: Control, Icon: Box });
 const Textarea = createTextarea({ Root: Box, Input: NativeTextInput });
 const fieldLayout = { display: "contents" } as const;
 
 export function TextInput({ multiline, editable, readOnly, accessibilityLabel, placeholder, ...props }:
   ComponentPropsWithoutRef<typeof NativeTextInput>) {
+  const palette = usePalette();
   const field = {
     ...props,
+    style: resolveStyle(props.style, palette),
+    placeholderTextColor: resolveColor(props.placeholderTextColor ?? colors.secondary, palette),
+    selectionColor: props.selectionColor ?? palette.focus,
     accessibilityLabel,
     "aria-label": props["aria-label"] ?? accessibilityLabel ?? placeholder ?? "Text field",
     placeholder,
@@ -142,10 +161,12 @@ export function TextInput({ multiline, editable, readOnly, accessibilityLabel, p
 
 const GluestackImage = createImage({ Root: NativeImage });
 export function Image({ alt, accessibilityLabel, ...props }: ComponentPropsWithoutRef<typeof NativeImage>) {
+  const palette = usePalette();
   const description = alt ?? accessibilityLabel ?? "";
   return (
     <GluestackImage
       {...props}
+      style={resolveStyle(props.style, palette)}
       accessible={props.accessible ?? !!description}
       accessibilityLabel={accessibilityLabel}
       alt={description}
@@ -154,9 +175,29 @@ export function Image({ alt, accessibilityLabel, ...props }: ComponentPropsWitho
 }
 
 export function Spinner(props: ComponentPropsWithRef<typeof NativeSpinner>) {
-  return <NativeSpinner accessibilityRole="progressbar" accessibilityLabel="Loading" {...props} />;
+  const palette = usePalette();
+  return <NativeSpinner accessibilityRole="progressbar" accessibilityLabel="Loading" {...props} color={resolveColor(props.color ?? colors.accent, palette)} />;
 }
 
 export function GluestackUIProvider({ children }: { children: ReactNode }) {
-  return <OverlayProvider>{children}</OverlayProvider>;
+  const palette = useColorScheme() === "dark" ? darkColors : colors;
+  const [reducedMotion, setReducedMotion] = useState(true);
+  useEffect(() => {
+    let initial = true;
+    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", reduced => {
+      initial = false;
+      setReducedMotion(reduced);
+    });
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .then(reduced => { if (initial) setReducedMotion(reduced); })
+      .catch(() => {});
+    return () => { initial = false; subscription.remove(); };
+  }, []);
+  return (
+    <ThemeContext.Provider value={palette}>
+      <ReducedMotionContext.Provider value={reducedMotion}>
+        <OverlayProvider>{children}</OverlayProvider>
+      </ReducedMotionContext.Provider>
+    </ThemeContext.Provider>
+  );
 }

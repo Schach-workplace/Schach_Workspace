@@ -163,8 +163,10 @@ export function RecordCard({
     </Pressable>
   );
 }
-type StatusTone = "neutral" | "accent" | "success" | "error";
+type StatusTone = "neutral" | "accent" | "success" | "error" | "warning" | "info";
 const badgeColors = {
+  warning: { background: colors.warningSurface, text: colors.warning },
+  info: { background: colors.infoSurface, text: colors.focus },
   neutral: { background: colors.surfaceMuted, text: colors.secondary },
   accent: { background: colors.accentSoft, text: colors.accent },
   success: { background: colors.successSurface, text: colors.success },
@@ -240,8 +242,8 @@ export const mobileUI = StyleSheet.create({
     minWidth: 0,
     maxWidth: "100%",
     gap: space.sm,
-    paddingTop: space.lg,
-    paddingBottom: space.md,
+    paddingTop: space.sm,
+    paddingBottom: space.sm,
   },
   headingRow: {
     flexDirection: "row",
@@ -288,7 +290,7 @@ export const mobileUI = StyleSheet.create({
     color: colors.text,
     lineHeight: 26,
   },
-  filterBlock: { gap: 4, paddingVertical: 8 },
+  filterBlock: { gap: space.xs, paddingVertical: space.xs },
   filterLabel: {
     fontSize: typeScale.meta,
     fontWeight: "600",
@@ -305,8 +307,8 @@ export const mobileUI = StyleSheet.create({
     minWidth: metrics.touch,
     maxWidth: "100%",
     flexShrink: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    paddingVertical: space.sm,
+    paddingHorizontal: space.md,
     justifyContent: "center",
     borderRadius: 24,
     borderWidth: 1,
@@ -352,7 +354,7 @@ export const mobileUI = StyleSheet.create({
     overflow: "hidden",
   },
   recordTitle: {
-    fontSize: typeScale.body,
+    fontSize: typeScale.record,
     color: colors.text,
     fontWeight: "600",
     lineHeight: 25,
