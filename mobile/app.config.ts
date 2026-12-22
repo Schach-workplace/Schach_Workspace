@@ -4,10 +4,14 @@ import { stagingOrigin } from "./src/stagingOrigin";
 // One neutral "Workspace" client serves every company on the shared server.
 // Build numbers (ios.buildNumber / android.versionCode) are managed remotely
 // by EAS (cli.appVersionSource "remote" in eas.json), so they are not set here.
+const store = process.env.EAS_BUILD_PROFILE === "production";
 const staging = process.env.EXPO_PUBLIC_STAGING_BUILD === "1";
 const serverOrigin = staging
   ? stagingOrigin(process.env.EXPO_PUBLIC_STAGING_SERVER_URL)
   : process.env.EXPO_PUBLIC_SERVER_URL;
+if (store && (staging || serverOrigin !== "https://work.schachengineers.com")) {
+  throw new Error("Production requires the Workspace HTTPS server and production app identifiers.");
+}
 const appId = staging ? "com.schachengineers.workspace.staging" : "com.schachengineers.workspace";
 const background = "#f7f6f2"; // Matches the first native workspace frame.
 const camera =
@@ -17,6 +21,10 @@ const microphone = "Send voice notes and join company calls.";
 // EAS file environment variable (secret) holding the path to google-services.json
 // for FCM. Optional so local and preview builds without Firebase still resolve.
 const googleServicesFile = (staging ? process.env.STAGING_GOOGLE_SERVICES_JSON : process.env.GOOGLE_SERVICES_JSON) || undefined;
+
+if (store && process.env.EAS_BUILD_PLATFORM === "android" && !googleServicesFile) {
+  throw new Error("Android production builds require the GOOGLE_SERVICES_JSON file on the build worker.");
+}
 
 // Enable only after this server publishes both signing associations for
 // /access-link. Never capture the website root (all workspace hash routes).
@@ -78,6 +86,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     supportsTablet: true,
     bundleIdentifier: appId,
     infoPlist: {
+      ...(store ? { NSAppTransportSecurity: { NSAllowsArbitraryLoads: false } } : {}),
       NSMicrophoneUsageDescription: microphone,
       NSCameraUsageDescription: camera,
       UIBackgroundModes: ["audio", "remote-notification"],
@@ -92,6 +101,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       data: [{ scheme: "https", host: accessHost, path: "/access-link" }],
     }] } : {}),
     package: appId,
+    // Incoming calls use Telecom and a notification, never a draw-over-apps window.
+    ...(store ? { blockedPermissions: ["android.permission.SYSTEM_ALERT_WINDOW"] } : {}),
     ...(googleServicesFile ? { googleServicesFile } : {}),
     adaptiveIcon: {
       backgroundColor: background,
@@ -115,7 +126,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     favicon: "./assets/favicon.png",
   },
   plugins: [
-    ["expo-dev-client", { toolsButton: false }],
+    ["expo-dev-client", { toolsButton: false, ...(store ? { addGeneratedScheme: false } : {}) }],
     ["expo-status-bar", { style: "dark" }],
     ["expo-secure-store", { configureAndroidBackup: true }],
     [
