@@ -66,7 +66,7 @@ npx eas-cli@latest submit --profile production --platform ios      # App Store C
 npx eas-cli@latest submit --profile production --platform android  # Play Console private app track
 ```
 
-Icons and splash are neutral placeholders rendered from `assets/source/*.svg` by `assets/source/render.sh`; replace the SVGs and re-render for the final brand. The splash is configured once `expo-splash-screen` is installed (`npx expo install expo-splash-screen`).
+Workspace uses a two-tone W and check mark for the shared product icon, with a separate monochrome layer and a light splash screen. The original Schach Engineers logo stays unchanged. The vector sources are in `assets/source/`. Run `render.sh` from that directory with librsvg and ImageMagick to regenerate the PNGs. Review adaptive masks, themed icons and launch contrast in both signed builds before store approval.
 
 ## Physical acceptance record — not yet executed
 

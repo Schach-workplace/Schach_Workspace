@@ -86,6 +86,18 @@ function main() {
     "Expected a 1024px RGB store icon without alpha.",
   );
 
+  const adaptive = config.android.adaptiveIcon;
+  for (const path of [adaptive.foregroundImage, adaptive.monochromeImage, adaptive.backgroundImage, "./assets/splash-icon.png"]) {
+    const layer = readFileSync(path);
+    check(
+      layer.toString("ascii", 1, 4) === "PNG" && layer.readUInt32BE(16) === 1024 &&
+        layer.readUInt32BE(20) === 1024 && (path === adaptive.backgroundImage || layer[25] === 6),
+      "Check the dimensions and transparency of the adaptive icon and splash layers.",
+    );
+  }
+  check(pkg.dependencies["expo-print"] && pkg.dependencies["expo-splash-screen"],
+    "Install the SDK-compatible print and splash modules before a release build.");
+
   const { ios, android } = config._internal.modResults;
   const permissions = android.manifest.manifest["uses-permission"].map(
     (item) => item.$,

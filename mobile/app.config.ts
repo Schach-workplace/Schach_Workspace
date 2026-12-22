@@ -105,7 +105,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ...(store ? { blockedPermissions: ["android.permission.SYSTEM_ALERT_WINDOW"] } : {}),
     ...(googleServicesFile ? { googleServicesFile } : {}),
     adaptiveIcon: {
-      backgroundColor: background,
+      backgroundColor: "#222527",
       foregroundImage: "./assets/android-icon-foreground.png",
       backgroundImage: "./assets/android-icon-background.png",
       monochromeImage: "./assets/android-icon-monochrome.png",
