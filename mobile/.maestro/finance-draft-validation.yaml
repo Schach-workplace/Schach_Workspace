@@ -1,4 +1,4 @@
-appId: com.schachengineers.workspace
+appId: ${QA_APP_ID}
 name: Finance requires complete draft details
 tags: [finance, validation]
 ---

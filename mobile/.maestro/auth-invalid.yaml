@@ -1,4 +1,4 @@
-appId: com.schachengineers.workspace
+appId: ${QA_APP_ID}
 name: Rejected sign-in and input recovery
 tags: [auth, smoke]
 ---

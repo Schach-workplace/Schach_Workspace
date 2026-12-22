@@ -1,5 +1,8 @@
-appId: com.schachengineers.workspace
+appId: ${QA_APP_ID}
 ---
+- assertTrue:
+    condition: '${QA_APP_ID === "com.schachengineers.workspace.staging" || QA_APP_ID === "com.schachengineers.workspace"}'
+    label: Select the disposable Workspace fixture installation
 - assertTrue:
     condition: '${typeof QA_SERVER_HOST === "string" && /^(localhost|127[.]0[.]0[.]1|10([.][0-9]{1,3}){3}|172[.](1[6-9]|2[0-9]|3[01])([.][0-9]{1,3}){2}|192[.]168([.][0-9]{1,3}){2}):[0-9]{1,5}$/.test(QA_SERVER_HOST)}'
     label: Use a private or loopback fixture host with a port
@@ -22,12 +25,17 @@ appId: com.schachengineers.workspace
 - extendedWaitUntil:
     visible: Sign in to Workspace
     timeout: 15000
+- runFlow:
+    when:
+      visible: Use a different server
+    commands:
+      - tapOn: Use a different server
 - scrollUntilVisible:
     element:
-      text: "${QA_SERVER_HOST.replace(/[.]/g, '[.]')}"
+      text: "${'^(Staging · )?https?://' + QA_SERVER_HOST.replace(/[.]/g, '[.]') + '/?( · Use fictional accounts only[.])?$'}"
     direction: DOWN
 - assertVisible:
-    text: "${QA_SERVER_HOST.replace(/[.]/g, '[.]')}"
+    text: "${'^(Staging · )?https?://' + QA_SERVER_HOST.replace(/[.]/g, '[.]') + '/?( · Use fictional accounts only[.])?$'}"
 - scrollUntilVisible:
     element: Sign in to Workspace
     direction: UP

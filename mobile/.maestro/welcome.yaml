@@ -1,5 +1,5 @@
-appId: com.schachengineers.workspace
-name: A restored session continues to Home after the startup illustration
+appId: ${QA_APP_ID}
+name: A restored session continues to Today without a timed illustration
 tags: [smoke, welcome]
 ---
 - runFlow: subflows/sign-in.yaml
@@ -9,6 +9,7 @@ tags: [smoke, welcome]
     visible:
       id: workspace-tab-home
     timeout: 20000
+- assertVisible: Today
 - assertNotVisible:
     id: workspace-get-started
 - assertNotVisible:

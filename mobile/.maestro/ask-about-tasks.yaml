@@ -1,4 +1,4 @@
-appId: com.schachengineers.workspace
+appId: ${QA_APP_ID}
 name: Ask about tasks and run a confirmed scoped report
 tags: [ai, smoke]
 ---

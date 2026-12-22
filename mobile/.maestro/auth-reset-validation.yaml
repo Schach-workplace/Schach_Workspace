@@ -1,4 +1,4 @@
-appId: com.schachengineers.workspace
+appId: ${QA_APP_ID}
 name: Password reset rejects a malformed link
 tags: [auth, validation, reset]
 ---

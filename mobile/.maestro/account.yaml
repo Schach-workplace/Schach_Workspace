@@ -1,4 +1,4 @@
-appId: com.schachengineers.workspace
+appId: ${QA_APP_ID}
 name: Account security and canceling sign-out
 tags: [smoke, account]
 ---
@@ -7,11 +7,15 @@ tags: [smoke, account]
     file: subflows/open-module.yaml
     env:
       QA_MODULE: Account
+- assertVisible: Profile
+- tapOn: Notifications
 - assertVisible: Notifications
+- tapOn: Devices
 - scrollUntilVisible:
     element: Privacy and devices
     direction: DOWN
 - assertVisible: Privacy and devices
+- tapOn: Security
 - scrollUntilVisible:
     element: Authenticator protection
     direction: DOWN

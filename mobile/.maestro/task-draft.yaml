@@ -1,0 +1,22 @@
+appId: ${QA_APP_ID}
+name: A member can open and close an incomplete task
+tags: [smoke, tasks]
+---
+- runFlow: subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Today
+    timeout: 15000
+- tapOn: New task
+- assertVisible: 'Task title.*Required'
+- assertVisible:
+    text: Create task
+    enabled: false
+- scrollUntilVisible:
+    element: Outcome & checklist
+    direction: DOWN
+- tapOn: Outcome & checklist
+- scrollUntilVisible:
+    element: Add checklist
+    direction: DOWN
+- tapOn: Close
+- assertVisible: Search tasks

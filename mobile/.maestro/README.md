@@ -1,6 +1,8 @@
 # Workspace native smoke flows
 
-Run these flows against a **disposable Android emulator or iOS simulator** with the Workspace development build `com.schachengineers.workspace`. Start your isolated application backend with fictional data and point the build's `EXPO_PUBLIC_SERVER_URL` at it. Use `http://10.0.2.2:8080` for a host service on the standard Android emulator, or an address reachable from your selected device. The login screen must display that exact host and port. [Maestro local execution guide](https://docs.maestro.dev/maestro-cli/run-your-first-test-with-the-maestro-cli)
+Run these flows against a **disposable Android emulator or iOS simulator** with a development build or an isolated staging build. Start your isolated application backend with fictional data and point the build's `EXPO_PUBLIC_SERVER_URL` at it. Use `http://10.0.2.2:8080` for a host service on the standard Android emulator, or an address reachable from your selected device. The login screen must display that exact host and port. [Maestro local execution guide](https://docs.maestro.dev/maestro-cli/run-your-first-test-with-the-maestro-cli)
+
+Pass `QA_APP_ID=com.schachengineers.workspace.staging` for a staging fixture served over HTTPS on the private host and port. Use `QA_APP_ID=com.schachengineers.workspace` only on a disposable emulator with a development fixture build. Never aim these flows at a personal device or a live account.
 
 Every entry flow clears app state, starts with device permissions denied and checks the displayed fixture host before typing credentials. Keep a separate simulator for this suite. A retained Keychain session can prevent the sign-in screen from appearing. Resolve it by signing out of the fixture account before testing or by using a fresh dedicated simulator.
 
@@ -10,6 +12,8 @@ Every entry flow clears app state, starts with device permissions denied and che
 | `auth-reset-validation.yaml` | Reset entry and client rejection of a malformed pasted link |
 | `navigation-search.yaml` | Sign-in, conversation search recovery, Inbox views and module discovery |
 | `finance-draft-validation.yaml` | A finance-enabled account can open a draft and see that incomplete details block saving |
+| `welcome.yaml` | Restored sign-in goes directly to Today |
+| `task-draft.yaml` | A member can reach required fields, expand optional details and close without submitting |
 | `account.yaml` | Account settings and canceling sign-out |
 | `ai-chat.yaml` | Project-scoped AI Chat, opening an authorized task source and resetting the conversation |
 | `ask-about-tasks.yaml` | A natural-language report proposal followed by a separate report run |
@@ -25,11 +29,11 @@ maestro list-devices
 maestro check-syntax .maestro/*.yaml .maestro/subflows/*.yaml
 
 maestro --platform android --device "$ANDROID_DEVICE_ID" test \
-  -e QA_SERVER_HOST="$QA_SERVER_HOST" \
+  -e QA_APP_ID="$QA_APP_ID" -e QA_SERVER_HOST="$QA_SERVER_HOST" \
   -e QA_EMAIL="$QA_EMAIL" -e QA_PASSWORD="$QA_PASSWORD" .maestro
 
 maestro --platform ios --device "$IOS_SIMULATOR_ID" test \
-  -e QA_SERVER_HOST="$QA_SERVER_HOST" \
+  -e QA_APP_ID="$QA_APP_ID" -e QA_SERVER_HOST="$QA_SERVER_HOST" \
   -e QA_EMAIL="$QA_EMAIL" -e QA_PASSWORD="$QA_PASSWORD" .maestro
 ```
 

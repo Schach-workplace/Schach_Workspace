@@ -1,10 +1,10 @@
-appId: com.schachengineers.workspace
+appId: ${QA_APP_ID}
 name: Signed-in navigation and search recovery
 tags: [smoke, search]
 ---
 - runFlow: subflows/sign-in.yaml
-- tapOn:
-    id: workspace-tab-projects
+- assertVisible: Today
+- tapOn: Projects
 - assertVisible: Projects
 - tapOn:
     id: workspace-tab-work
@@ -22,15 +22,16 @@ tags: [smoke, search]
 - tapOn: Clear filters
 - assertNotVisible: No matching conversations
 - tapOn:
-    id: workspace-header-inbox
-- assertVisible: Notifications
-- assertVisible: 'Unread \(\d+\)'
-- tapOn: Action required
+    id: workspace-tab-inbox
 - assertVisible: Status
+- tapOn: Notifications
+- assertVisible: 'Unread \(\d+\)'
 - tapOn: Chat updates
 - assertNotVisible: 'Unread \(\d+\)'
-- tapOn: More
-- assertVisible: Explore your workspace
+- tapOn:
+    id: workspace-tab-more
+- assertVisible:
+    id: more-module-search
 - tapOn:
     id: more-module-search
 - inputText: no-match-maestro-module
