@@ -391,6 +391,25 @@ export class NativeClient {
       throw Error("Choose a meeting recap path.");
     return this.send<T>(path, method, body, true);
   }
+  async requestAuditCsv(company: string, id: string) {
+    if (![company, id].every(value => value && value !== "." && value !== ".."))
+      throw Error("Choose a company and audit export.");
+    const path = "/companies/" + encodeURIComponent(company) + "/connect/v2/policy/audit-exports/" + encodeURIComponent(id) + "/download";
+    return this.send<Uint8Array>(path, "POST", {}, false, undefined, async response => {
+      const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+      const size = response.headers.get("Content-Length");
+      const limit = 16 * 1024 * 1024;
+      if (type !== "text/csv" || !/^\d+$/.test(response.headers.get("X-Export-Rows") ?? "") ||
+        (size !== null && (!Number.isSafeInteger(Number(size)) || Number(size) < 1 || Number(size) > limit)))
+        throw Error("The server returned an invalid or oversized audit file.");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const header = "time,actor,action,subject,detail\n";
+      if (bytes.length > limit || (size !== null && bytes.length !== Number(size)) ||
+        !header.split("").every((c, i) => bytes[i] === c.charCodeAt(0)) || bytes.at(-1) !== 10)
+        throw Error("The audit download was incomplete or invalid.");
+      return bytes;
+    });
+  }
   async requestStatementCsv(company: string, importId: string) {
     const path = `/companies/${encodeURIComponent(company)}/finance/statement-imports/${encodeURIComponent(importId)}/export`;
     return this.send<Uint8Array>(path, "GET", undefined, false, undefined, async (response) => {

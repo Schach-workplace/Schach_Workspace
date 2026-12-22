@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Box, Text } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { AdminChoice, AdminError, AdminField, useAdminAction } from "./AdminControls";
+import { AuditExports } from "./AuditExports";
 import { client } from "./client";
 import { confirmAction } from "./confirmAction";
 import { RetentionEditor, reviewRetention } from "./RetentionEditor";
@@ -19,7 +20,7 @@ const areas = [
 ] as const;
 const tabs = [...areas.slice(0, 3), { value: "editors", label: "Who can edit" }] as const;
 
-export function ConnectPolicySheet({ company, onClose }: { company: string; onClose: () => void }) {
+export function ConnectPolicySheet({ company, nameOf, onClose }: { company: string; nameOf?: (id: string) => string | undefined; onClose: () => void }) {
   const path = "/companies/" + encodeURIComponent(company) + policyPath;
   const [policy, setPolicy] = useState<ConnectPolicy>();
   const [version, reload] = useState(0);
@@ -50,7 +51,7 @@ export function ConnectPolicySheet({ company, onClose }: { company: string; onCl
   return <Sheet title="Connect policy" busy={busy} onClose={onClose}>
     {loading && <Text style={ui.subtitle}>Loading company policy…</Text>}
     {policy && <>
-      <AdminChoice label="Company settings" value={tab} onChange={setTab} disabled={busy} options={tabs} />
+      <AdminChoice label="Company settings" value={tab} onChange={setTab} disabled={busy} options={policy.can.exports ? [...tabs, areas[3]] : tabs} />
       {tab === "retention" && <>
         {RETENTION_FIELDS.map(({ kind, label }) => <Text key={kind} style={ui.name}>{label} · {ruleText(policy.retention[kind])}</Text>)}
         {policy.can.retention && <RetentionEditor key={policy.version} path={path} view={policy} onSaved={setPolicy} />}
@@ -93,6 +94,7 @@ export function ConnectPolicySheet({ company, onClose }: { company: string; onCl
               onChange={r => { if (role !== r) patch({ [field]: r }, label + " · " + editorLabel[r]); }} />
           : <Text key={field} style={ui.subtitle}>{label} · {editorLabel[role]}</Text>;
       })}
+      {tab === "exports" && policy.can.exports && <AuditExports company={company} nameOf={nameOf} />}
       {tab === "holds" && <Holds path={path} policy={policy} saved={() => reload(n => n + 1)} />}
     </>}
     <AdminError message={error} />

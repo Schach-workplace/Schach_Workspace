@@ -277,7 +277,8 @@ function PeopleView({ userId }: { userId?: string }) {
       />
       {current && organization && <PeopleOrganization mode={organization} directory={directory}
         invitationStatus={invitationStatus} onClose={() => setOrganization(null)} />}
-      {admin && policyOpen && <ConnectPolicySheet company={w.company} onClose={() => setPolicyOpen(false)} />}
+      {admin && policyOpen && <ConnectPolicySheet company={w.company}
+        nameOf={id => directory.rows.find(person => !person.invited && person.id === id)?.name} onClose={() => setPolicyOpen(false)} />}
       {admin && inviting !== null && <InviteSheet invitationId={inviting}
         onClose={() => { setInviting(null); read.retry(); }} />}
     </Page>

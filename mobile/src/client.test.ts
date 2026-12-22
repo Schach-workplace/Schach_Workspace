@@ -35,6 +35,23 @@ describe("native authorization boundary", () => {
     expect(c.onPolicyChange).toHaveBeenCalledWith(403, true);
     expect(c.token).toBe("test-bearer");
   });
+  it("only shares redacted audit CSV from the authorized, counted POST, even without a content length", async () => {
+    const c = new NativeClient();
+    c.endpoint = "https://fixture.invalid";
+    c.token = "test-bearer";
+    const csv = "time,actor,action,subject,detail\n2026,system,export_notice,audit_export,Redacted\n";
+    const headers = { "Content-Type": "text/csv; charset=utf-8", "X-Export-Rows": "0" };
+    const fetch = vi.fn().mockResolvedValueOnce(new Response(csv, { headers }))
+      .mockResolvedValueOnce(new Response(csv.slice(0, -1), { headers }))
+      .mockResolvedValueOnce(new Response("error", { headers: { "Content-Type": "text/html" } }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(c.requestAuditCsv("co", "..")).rejects.toThrow();
+    expect(new TextDecoder().decode(await c.requestAuditCsv("co", "a"))).toBe(csv);
+    expect(fetch.mock.calls[0][0]).toBe("https://fixture.invalid/api/companies/co/connect/v2/policy/audit-exports/a/download");
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: "POST", headers: { Accept: "text/csv", Authorization: "Bearer test-bearer" } });
+    await expect(c.requestAuditCsv("co", "a")).rejects.toThrow("incomplete");
+    await expect(c.requestAuditCsv("co", "a")).rejects.toThrow("invalid");
+  });
   it("exports exact statement CSV bytes and rejects incomplete or unauthorized copies", async () => {
     const c = new NativeClient();
     c.endpoint = "https://workspace.example.in";

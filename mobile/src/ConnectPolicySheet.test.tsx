@@ -18,7 +18,9 @@ vi.mock("./ConnectUI", () => ({
   Action: ({ title, disabled, busy, onPress }: any) => <button disabled={disabled || busy} onClick={onPress}>{title}</button>,
 }));
 vi.mock("./confirmAction", () => ({ confirmAction: vi.fn() }));
-vi.mock("./client", () => ({ client: { request: vi.fn(), generation: 1 } }));
+vi.mock("expo-crypto", () => ({ randomUUID: vi.fn(() => "retry1") }));
+vi.mock("expo-sharing", () => ({ isAvailableAsync: vi.fn(async () => false) }));
+vi.mock("./client", () => ({ client: { requestAuditCsv: vi.fn(), request: vi.fn(), generation: 1 } }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let root: Root | undefined;
@@ -94,4 +96,47 @@ it("requires a reason to pause deletion and a fresh preview to release", async (
   await click("Release hold");
   expect(request).toHaveBeenNthCalledWith(4, path + "/holds/h/release/preview", "POST", {});
   expect(request).toHaveBeenNthCalledWith(5, path + "/holds/h/release", "POST", { confirmation: "seen" });
+});
+
+vi.mock("./shareDocument", () => ({ shareDocument: vi.fn() }));
+async function audit(rows: object[]) {
+  request.mockResolvedValueOnce({ ...policy, can: { exports: true } }).mockResolvedValue({ exports: rows });
+  await render(sheet);
+  await click("Retention");
+  await click("Audit exports");
+}
+const auditPath = path + "/audit-exports";
+it("validates UTC dates and preserves the key on an ambiguous audit request", async () => {
+  await audit([]);
+  await fill("Export purpose", " Review ");
+  await fill("From (YYYY-MM-DD)", "2025-02-29");
+  await click("Request audit export");
+  expect(request).toHaveBeenCalledTimes(2);
+  await fill("From (YYYY-MM-DD)", "2025-02-28");
+  await fill("Through (YYYY-MM-DD)", "2025-03-01");
+  request.mockRejectedValueOnce(Error("Connection lost"));
+  await click("Request audit export");
+  await click("Request audit export");
+  const body = { from: "2025-02-28", to: "2025-03-01", actionPrefix: "", scope: "connect_audit", purpose: "Review", retryKey: "retry1" };
+  expect(request).toHaveBeenNthCalledWith(3, auditPath, "POST", body);
+  expect(request).toHaveBeenNthCalledWith(4, auditPath, "POST", body);
+});
+
+it("only offers authorized decisions and does not act on a cancelled confirmation", async () => {
+  await audit([{ id: "a", state: "pending", canDecide: true, purpose: "Review" }]);
+  expect(host.textContent).not.toContain("Cancel request");
+  expect(host.textContent).not.toContain("Share CSV");
+  vi.mocked(confirmAction).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await click("Reject export");
+  expect(request).toHaveBeenCalledTimes(2);
+  await click("Approve export");
+  expect(request).toHaveBeenCalledWith(auditPath + "/a/approve", "POST", {});
+});
+
+it("does not consume a download when system sharing is unavailable", async () => {
+  await audit([{ id: "a", state: "approved", canDownload: true, purpose: "Review" }]);
+  vi.mocked(confirmAction).mockResolvedValue(true);
+  await click("Share CSV");
+  expect(client.requestAuditCsv).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Sharing is unavailable");
 });
