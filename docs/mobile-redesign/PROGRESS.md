@@ -20,6 +20,39 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 
 | Check | Task | Waits for |
 |---|---|---|
+| The app starts from the build on the phone and talks to the test server | M0-T05.1, M0-T05.4 | phone |
+| Sign-in of all 8 roles (E2E-BASE-02) and the 10 old flows once | M0-T05.4 | phone |
+| Width and text size of the phone are put back after a test | M0-T04.2 | phone |
+| Two people call each other, a test recording is made and played | M0-T03.1 | a run of the test server with calls |
+| The website and the app from before work with the new server | M2-T14.3 | a person or a later run |
+| One screen that shows all shared parts: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M1-T11.3 | phone |
+| One screen that shows all shared parts: run the flow that is written | M1-T11.4 | phone |
+| Separate the app logic from the old page frame: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M2-T01.4 | phone |
+| Separate the app logic from the old page frame: run the flow that is written | M2-T01.5 | phone |
+| New page frame, tab bar and back: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M2-T02.5 | phone |
+| New page frame, tab bar and back: run the flow that is written | M2-T02.6 | phone |
+| One system for messages: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M2-T03.4 | phone |
+| One system for messages: run the flow that is written | M2-T03.5 | phone |
+| Connection state and strip: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M2-T04.5 | phone |
+| Connection state and strip: run the flow that is written | M2-T04.6 | phone |
+| Saved data and the rule for lost access: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M2-T05.6 | phone |
+| Saved data and the rule for lost access: run the flow that is written | M2-T05.7 | phone |
+| What waits to be sent: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M2-T06.5 | phone |
+| What waits to be sent: run the flow that is written | M2-T06.6 | phone |
+| Switch company: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M2-T07.4 | phone |
+| Switch company: run the flow that is written | M2-T07.5 | phone |
+| Opening animation: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M2-T08.6 | phone |
+| Opening animation: run the flow that is written | M2-T08.7 | phone |
+| Sign in: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M2-T09.5 | phone |
+| Sign in: run the flow that is written | M2-T09.6 | phone |
+| Two-step code, first password, no company: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M2-T10.5 | phone |
+| Two-step code, first password, no company: run the flow that is written | M2-T10.6 | phone |
+| Forgot password: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M2-T11.4 | phone |
+| Forgot password: run the flow that is written | M2-T11.5 | phone |
+| Join with an invitation: compare with the drawing on the phone at 390 and 360 wide and with 200% text | M2-T12.4 | phone |
+| Join with an invitation: run the flow that is written | M2-T12.5 | phone |
+| Opening on a slow Android phone: no jump, no lost frames | M2-T08.3 | phone |
+| TalkBack and VoiceOver through the new pages | M1, M2 | phone, a person |
 
 ## Waits for owner
 
@@ -39,13 +72,13 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M0-T02.1
   - [x] M0-T02.2
 - [ ] **M0-T03** Test server and test data
-  - [ ] M0-T03.1
-  - [ ] M0-T03.2
-  - [ ] M0-T03.3
-  - [ ] M0-T03.4
-  - [ ] M0-T03.5
-  - [ ] M0-T03.6
-  - [ ] M0-T03.7
+  - [x] M0-T03.1
+  - [x] M0-T03.2
+  - [x] M0-T03.3
+  - [x] M0-T03.4
+  - [ ] M0-T03.5 (chats, meetings and guest links are there; a recording, a transcript and a locked meeting are missing)
+  - [x] M0-T03.6
+  - [x] M0-T03.7
 - [x] **M0-T04** Test phone and E2E tool (phone checks open)
   - [x] M0-T04.1
   - [x] M0-T04.2
@@ -153,7 +186,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M2-T05.1
   - [x] M2-T05.2
   - [x] M2-T05.3
-  - [ ] M2-T05.4 (the workspace keeps and gives the saved data; the pages show it from M3-T02 and M4-T04 on)
+  - [ ] M2-T05.4 (saved data after a cold start without internet is being added; the pages show it from M3-T02 and M4-T04 on)
   - [x] M2-T05.5
   - [ ] M2-T05.6
   - [x] M2-T05.7
