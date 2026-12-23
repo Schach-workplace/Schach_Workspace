@@ -1,5 +1,7 @@
 # Workspace native design system
 
+> **Replaced.** This is the old design of the mobile app, kept as history. The new design is in the skill [workplace-mobile-ui](../../.claude/skills/workplace-mobile-ui/SKILL.md) and in [docs/mobile-design](../mobile-design/README.md). Build no new screen from this page. It describes only the old screens that still exist until the [redesign](../mobile-redesign/PLAN.md) is finished.
+
 The system follows device appearance. [Review the screen captures](redesign-preview/index.html) alongside the [verification ledger](NATIVE_REDESIGN_2026-12-22.md). A warm canvas separates centered content from the system chrome, ink colors support dense work and finance data, and Workspace orange identifies the primary action and current selection. Native system fonts provide consistent script coverage and respect the platform text scale.
 
 Use a specific title and one clear next action. Beneath the title, show the records or decisions people came to resolve. Group supporting information with flat separators and reserve bordered panels for related form fields, review summaries and grouped tools. Fit inputs and actions at narrow widths before optimizing the tablet arrangement.

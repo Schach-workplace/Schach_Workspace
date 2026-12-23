@@ -1,5 +1,7 @@
 # Schach native clients
 
+**Design:** the approved look is in [docs/mobile-design](../docs/mobile-design/README.md), its rules are in the skill [workplace-mobile-ui](../.claude/skills/workplace-mobile-ui/SKILL.md). The change from the old to the new screens is in [docs/mobile-redesign](../docs/mobile-redesign/PLAN.md).
+
 Expo SDK 58 / React Native 0.88 clients target native Android and iOS using the same authenticated company API. They include secure sign-in/MFA, company selection, private DMs/groups/channels, search/history/threads/message actions/mentions, scanned file and voice-note upload with durable retry, work review, independent finance decisions, selected task/intake/expense publication, structured acknowledgements/polls/events/decisions, intake triage, attention preferences, lost-device revocation and LiveKit calls.
 
 The [SDK 58 upgrade verification](../verification/expo-sdk58-2026-11-02/README.md) records dependency, type, test and bundle checks. Existing SDK 57 generated native projects and binaries are historical: regenerate them through Expo and build fresh binaries before custom native testing. Expo Go uses the installed SDK 58 runtime; calls and remote push remain unavailable there.
