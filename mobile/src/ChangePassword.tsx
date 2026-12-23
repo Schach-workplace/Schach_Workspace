@@ -1,73 +1,26 @@
-import { useRef, useState } from "react";
 import { StyleSheet } from "react-native";
 import { Text, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
-import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import { mobileUI } from "./MobileUI";
 import PasswordInput from "./PasswordInput";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
 import {
-  newPasswordProblem,
+  changePasswordProblem,
   passwordRequirement,
-} from "../../shared/auth/password";
+  useChangePassword,
+} from "./features/auth/passwordRules";
 
-export function changePasswordProblem(
-  current: string,
-  next: string,
-  repeat: string,
-) {
-  if (!current) return "Enter your current password.";
-  const problem = newPasswordProblem(next);
-  if (problem) return problem;
-  if (next !== repeat) return "The new passwords do not match.";
-  if (next === current) return "Choose a password you are not using now.";
-  return "";
-}
+export { changePasswordProblem };
 
 export default function ChangePassword({ onRequiredChange }: {
   onRequiredChange?: () => Promise<void>;
 } = {}) {
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [repeat, setRepeat] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [done, setDone] = useState(false);
-  const pending = useRef(false);
+  const {
+    current, setCurrent, password: next, setPassword: setNext, repeat, setRepeat,
+    busy, message: error, done, checkAgain: retryCheck, submit,
+  } = useChangePassword(onRequiredChange);
   const problem = changePasswordProblem(current, next, repeat);
-  const retryCheck = done && !!onRequiredChange;
-
-  async function submit() {
-    if (pending.current || (problem && !retryCheck)) return;
-    pending.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      if (done && onRequiredChange) {
-        await onRequiredChange();
-        return;
-      }
-      await client.request("/auth/password", "POST", {
-        currentPassword: current,
-        newPassword: next,
-      });
-      setCurrent("");
-      setNext("");
-      setRepeat("");
-      setDone(true);
-      await onRequiredChange?.();
-    } catch (error) {
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Unable to change the password. Try again.",
-      );
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }
 
   return (
     <Box style={copyStyle.stack}>
@@ -88,10 +41,7 @@ export default function ChangePassword({ onRequiredChange }: {
           style={passwordStyles.input}
           editable={!busy}
           value={current}
-          onChangeText={(v) => {
-            setCurrent(v);
-            setDone(false);
-          }}
+          onChangeText={setCurrent}
         />
       </Box>
       <Box style={passwordStyles.field}>

@@ -1,7 +1,7 @@
 import { confirmAction } from "./confirmAction";
 import { signOutConfirmation } from "../../shared/auth/confirmation";
 import { workspaceRoleLabels as roleNames } from "../../shared/workspaceNavigation";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ScrollView } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -17,22 +17,10 @@ import { PeopleField } from "./PeopleControls";
 import { capacityValid } from "./peopleCapacity";
 import { usePeopleRead } from "./people";
 import { useExecutionGuard } from "./execution";
+import { useMyInvitations, type Invitation } from "./features/auth/useMyInvitations";
 
-export interface Invitation {
-  id: string;
-  email: string;
-  role: string;
-  title: string;
-  invitedByName: string;
-  status: string;
-  expiresAt: string;
-  companyId?: string;
-  companyName?: string;
-  departmentId?: string;
-  employeeId?: string;
-  employeeName?: string;
-  capacityHours?: number;
-}
+export type { Invitation };
+
 const rankOf: Record<string, number> = {
   founder: 7,
   ceo: 6,
@@ -59,41 +47,16 @@ const day = (iso: string) =>
 /** Pending invitations for the signed-in account with accept/decline. */
 export function MyInvitations({ empty }: { empty?: string }) {
   const w = useWorkspace();
-  const [rows, setRows] = useState<Invitation[]>([]);
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
-  const [reading, setReading] = useState(true);
-  const [readError, setReadError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const load = () => {
-    setReading(true);
-    setReadError(false);
-    setAttempt((value) => value + 1);
-  };
-  useEffect(() => {
-    let live = true;
-    void client
-      .request<{ invitations: Invitation[] }>("/invitations")
-      .then((r) => live && setRows(r.invitations ?? []))
-      .catch(() => {
-        if (live) {
-          setRows([]);
-          setReadError(true);
-        }
-      })
-      .finally(() => live && setReading(false));
-    return () => {
-      live = false;
-    };
-  }, [attempt]);
+  const mine = useMyInvitations(w);
+  const rows = mine.invitations;
   if (!rows.length) {
     if (!empty) return null;
-    if (reading) return <StatusNotice>Checking your invitations…</StatusNotice>;
-    if (readError)
+    if (mine.state === "loading") return <StatusNotice>Checking your invitations…</StatusNotice>;
+    if (mine.state === "failed")
       return (
         <StatusNotice
           tone="error"
-          action={<Action title="Retry invitations" onPress={load} />}
+          action={<Action title="Retry invitations" onPress={mine.reload} />}
         >
           Unable to check invitations.
         </StatusNotice>
@@ -122,42 +85,21 @@ export function MyInvitations({ empty }: { empty?: string }) {
           <Box style={ui.row}>
             <Action
               title="Decline"
-              disabled={!!busy || reading}
-              onPress={() => {
-                setBusy(i.id);
-                setError("");
-                void client
-                  .request(`/invitations/${i.id}/decline`, "POST", {})
-                  .catch((e: Error) => setError(e.message))
-                  .finally(() => {
-                    setBusy("");
-                    void load();
-                  });
-              }}
+              disabled={mine.locked}
+              onPress={() => void mine.decline(i)}
             />
             <Action
               primary
-              title={busy === i.id ? "Joining…" : "Accept and join"}
-              disabled={!!busy || reading}
-              onPress={() => {
-                setBusy(i.id);
-                setError("");
-                void client
-                  .request(`/invitations/${i.id}/accept`, "POST", {})
-                  .then(() => w.reloadSession(i.companyId))
-                  .catch((e: Error) => setError(e.message))
-                  .finally(() => {
-                    setBusy("");
-                    void load();
-                  });
-              }}
+              title={mine.answering?.id === i.id ? "Joining…" : "Accept and join"}
+              disabled={mine.locked}
+              onPress={() => void mine.accept(i)}
             />
           </Box>
         </Box>
       ))}
-      {!!error && (
+      {!!mine.error && (
         <Text style={ui.error} accessibilityRole="alert">
-          {error}
+          {mine.error}
         </Text>
       )}
     </Box>
