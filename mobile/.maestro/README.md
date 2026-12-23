@@ -6,6 +6,8 @@ Pass `QA_APP_ID=com.schachengineers.workspace.staging` for a staging fixture ser
 
 Every entry flow clears app state, starts with device permissions denied and checks the displayed fixture host before typing credentials. Keep a separate simulator for this suite. A retained Keychain session can prevent the sign-in screen from appearing. Resolve it by signing out of the fixture account before testing or by using a fresh dedicated simulator.
 
+**New since December 2026:** start flows with `scripts/mobile-e2e/run.ps1` on an Android phone over USB, against the local test server of `docs/mobile-redesign/TEST_DATA.md`. Only the test apps `com.schachengineers.workspace.qa` (made with `scripts/mobile-e2e/build-android.ps1`) and `com.schachengineers.workspace.staging` are accepted. Flows clear the app data, so the real app `com.schachengineers.workspace` is always refused.
+
 | Flow | What it checks |
 | --- | --- |
 | `connect-policy.yaml` | Requires an isolated founder with retention and export rights. Open the editor, cancel and verify an empty export request cannot be submitted. |

@@ -5,6 +5,10 @@ appId: ${QA_APP_ID}
 name: The app opens on sign-in or Home
 tags: [base, now]
 ---
+# This flow can clear the app data, so the real Workspace app is refused.
+- assertTrue:
+    condition: '${QA_APP_ID === "com.schachengineers.workspace.qa" || QA_APP_ID === "com.schachengineers.workspace.staging"}'
+    label: Use a test app, never the real one
 - assertTrue:
     condition: '${typeof QA_SERVER_HOST === "string" && (QA_SERVER_HOST.startsWith("127.0.0.1:") || QA_SERVER_HOST.startsWith("localhost:"))}'
     label: Use the test server on this computer

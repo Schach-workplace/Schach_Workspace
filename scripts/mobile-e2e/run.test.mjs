@@ -176,6 +176,8 @@ test("refuses a server that is not on this computer, another app and a missing f
     run(folder, { args: ["-ServerUrl", "https://work.schachengineers.com"] }),
     run(folder, { env: { QA_SERVER_HOST: "192.168.1.5:8080" } }),
     run(folder, { args: ["-AppId", "com.example.other"] }),
+    // The flows clear the app data: never the real app of the owner.
+    run(folder, { args: ["-AppId", "com.schachengineers.workspace"] }),
   ].map(({ done }) => done));
   for (const { code, text } of results) {
     assert.equal(code, 2, text);

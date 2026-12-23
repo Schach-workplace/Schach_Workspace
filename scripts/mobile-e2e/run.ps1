@@ -34,8 +34,8 @@ if (-not (Test-LocalServerUrl $ServerUrl)) { Stop-Refused "the server $ServerUrl
 $server = [Uri]$ServerUrl
 $serverHost = "$($server.Host):$($server.Port)"
 if ($env:QA_SERVER_HOST -and $env:QA_SERVER_HOST -ne $serverHost) { Stop-Refused "QA_SERVER_HOST is $env:QA_SERVER_HOST and not $serverHost" }
-if (-not $AppId) { $AppId = if ($env:QA_APP_ID) { $env:QA_APP_ID } else { 'com.schachengineers.workspace' } }
-if (@('com.schachengineers.workspace', 'com.schachengineers.workspace.staging') -notcontains $AppId) { Stop-Refused "$AppId is not our app" }
+if (-not $AppId) { $AppId = if ($env:QA_APP_ID) { $env:QA_APP_ID } else { 'com.schachengineers.workspace.qa' } }
+if (@('com.schachengineers.workspace.qa', 'com.schachengineers.workspace.staging') -notcontains $AppId) { Stop-Refused "$AppId is not a test app. The flows clear the app data, so the real Workspace app is never used" }
 
 $code = 1
 $lock = $null

@@ -28,37 +28,13 @@ tags: [base, now]
       - evalScript: '${output.role = ["founder", "ceo", "admin", "finance", "head", "manager", "member", "viewer"][output.index]}'
       - evalScript: '${output.email = [QA_EMAIL_FOUNDER, QA_EMAIL_CEO, QA_EMAIL_ADMIN, QA_EMAIL_FINANCE, QA_EMAIL_HEAD, QA_EMAIL_MANAGER, QA_EMAIL_MEMBER, QA_EMAIL_VIEWER][output.index]}'
       - assertTrue:
-          condition: '${output.email.endsWith(".invalid") || output.email.endsWith(".test")}'
+          condition: '${output.email.split("@").length === 2 && ["schach.demo", "meridian.demo", "example.test"].indexOf(output.email.split("@")[1]) >= 0}'
           label: Use only fictional test accounts
+      # The shared step also checks that the server is on this computer before a password is typed.
       - runFlow:
-          when:
-            visible:
-              id: workspace-get-started
-          commands:
-            - tapOn:
-                id: workspace-get-started
-      - extendedWaitUntil:
-          visible: Sign in to Workspace
-          timeout: 20000
-      # The app must show the test server before a password is typed.
-      - runFlow:
-          when:
-            visible: Use a different server
-          commands:
-            - tapOn: Use a different server
-      - scrollUntilVisible:
-          element: '.*https?://${QA_SERVER_HOST}.*'
-          direction: UP
-      - tapOn:
-          text: Email or employee ID
-          below: Email or employee ID
-      - inputText: ${output.email}
-      - tapOn:
-          text: '(Password|Your password)'
-          below: Password
-      - inputText: ${QA_PASSWORD}
-      - hideKeyboard
-      - tapOn: Sign in
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${output.email}
       - extendedWaitUntil:
           visible:
             id: workspace-tab-home

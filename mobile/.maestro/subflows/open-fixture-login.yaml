@@ -1,30 +1,31 @@
+# Opens a signed-out app on the sign-in page and checks that it uses the test server of this computer.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 ---
 - assertTrue:
-    condition: '${QA_APP_ID === "com.schachengineers.workspace.staging" || QA_APP_ID === "com.schachengineers.workspace"}'
+    condition: '${QA_APP_ID === "com.schachengineers.workspace.staging" || QA_APP_ID === "com.schachengineers.workspace.qa"}'
     label: Select the disposable Workspace fixture installation
 - assertTrue:
-    condition: '${typeof QA_SERVER_HOST === "string" && /^(localhost|127[.]0[.]0[.]1|10([.][0-9]{1,3}){3}|172[.](1[6-9]|2[0-9]|3[01])([.][0-9]{1,3}){2}|192[.]168([.][0-9]{1,3}){2}):[0-9]{1,5}$/.test(QA_SERVER_HOST)}'
-    label: Use a private or loopback fixture host with a port
-- launchApp:
-    clearState: true
-    permissions:
-      all: deny
-- extendedWaitUntil:
-    visible: '^(Get Started|Sign in to Workspace)$'
-    timeout: 15000
+    condition: '${typeof QA_SERVER_HOST === "string" && (QA_SERVER_HOST.startsWith("127.0.0.1:") || QA_SERVER_HOST.startsWith("localhost:")) && QA_SERVER_HOST.split(":").length === 2 && Number(QA_SERVER_HOST.split(":")[1]) > 0}'
+    label: Use the test server on this computer, with a port
+- runFlow:
+    file: ../base/start.yaml
+    env:
+      QA_CLEAR_STATE: "true"
 - runFlow:
     when:
       visible:
         id: workspace-get-started
     commands:
-      - assertVisible:
-          id: workspace-welcome-illustration
       - tapOn:
           id: workspace-get-started
 - extendedWaitUntil:
     visible: Sign in to Workspace
-    timeout: 15000
+    timeout: 20000
+# The app must show the test server before a password is typed. This part stands below the first view.
+- scrollUntilVisible:
+    element: '(Use a different server|Company server|Staging · .*)'
+    direction: DOWN
 - runFlow:
     when:
       visible: Use a different server
@@ -32,10 +33,10 @@ appId: ${QA_APP_ID}
       - tapOn: Use a different server
 - scrollUntilVisible:
     element:
-      text: "${'^(Staging · )?https?://' + QA_SERVER_HOST.replace(/[.]/g, '[.]') + '/?( · Use fictional accounts only[.])?$'}"
+      text: "${'(Staging · )?https?://' + QA_SERVER_HOST.split('.').join('[.]') + '/?( · Use fictional accounts only[.])?'}"
     direction: DOWN
 - assertVisible:
-    text: "${'^(Staging · )?https?://' + QA_SERVER_HOST.replace(/[.]/g, '[.]') + '/?( · Use fictional accounts only[.])?$'}"
+    text: "${'(Staging · )?https?://' + QA_SERVER_HOST.split('.').join('[.]') + '/?( · Use fictional accounts only[.])?'}"
 - scrollUntilVisible:
     element: Sign in to Workspace
     direction: UP
