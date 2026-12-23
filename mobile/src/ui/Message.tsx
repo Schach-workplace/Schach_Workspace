@@ -5,6 +5,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -19,6 +20,7 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type GestureResponderEvent,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -69,7 +71,11 @@ export function addMessage(queue: MessageQueue, owner: string | null, message: A
 
 // Closes a message. The newest waiting failure comes back.
 export function closeMessage(queue: MessageQueue, id: number): MessageQueue {
-  if (queue.state.now?.id !== id) return queue;
+  if (queue.state.now?.id !== id) {
+    // Swiped away while a new message came: a failure must not come back
+    const waiting = queue.waiting.filter((one) => one.id !== id);
+    return waiting.length === queue.waiting.length ? queue : { ...queue, waiting };
+  }
   const next = queue.waiting[queue.waiting.length - 1] ?? null;
   return { state: { ...hideMessage(queue.state, id), now: next }, waiting: queue.waiting.slice(0, -1) };
 }
@@ -94,6 +100,7 @@ type Layers = {
   closable: boolean;
   reduceMotion: boolean;
   close: (id: number) => void;
+  hold: (id: number, on: boolean) => void; // a finger moves the card: it must not go away by itself
 };
 type Register = {
   sheet: (key: symbol) => () => void;
@@ -142,12 +149,17 @@ export function MessageProvider({ children, scope = "app" }: MessageProviderProp
   const [queue, setQueue] = useState<MessageQueue>(() => ({ state: noMessages(scope), waiting: [] }));
   const [sheets, setSheets] = useState<Layers["sheets"]>([]);
   const [spaces, setSpaces] = useState<Layers["spaces"]>([]);
+  const [heldId, setHeldId] = useState<number | null>(null);
   const screenReader = useScreenReader();
   const reduceMotion = useReduceMotion();
   if (queue.state.scope !== scope) setQueue({ state: changeMessageScope(queue.state, scope), waiting: [] });
 
   const say = useCallback<SayMessage>((message) => setQueue((old) => addMessage(old, scope, message)), [scope]);
   const close = useCallback((id: number) => setQueue((old) => closeMessage(old, id)), []);
+  const hold = useCallback(
+    (id: number, on: boolean) => setHeldId((old) => (on ? id : old === id ? null : old)),
+    [],
+  );
   const register = useMemo<Register>(
     () => ({
       sheet: (key) => {
@@ -163,9 +175,10 @@ export function MessageProvider({ children, scope = "app" }: MessageProviderProp
   );
 
   const now = queue.state.now;
+  const held = !!now && now.id === heldId;
   useEffect(() => {
     // Nobody has to race a screen reader: then the card stays until it is closed
-    const time = now && !screenReader ? messageTime(now) : null;
+    const time = now && !screenReader && !held ? messageTime(now) : null;
     if (!now || time === null) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let live = true;
@@ -180,7 +193,7 @@ export function MessageProvider({ children, scope = "app" }: MessageProviderProp
       live = false;
       clearTimeout(timer);
     };
-  }, [now, screenReader, close]);
+  }, [now, screenReader, held, close]);
 
   useEffect(() => {
     // iOS has no live region
@@ -188,8 +201,8 @@ export function MessageProvider({ children, scope = "app" }: MessageProviderProp
   }, [now]);
 
   const layers = useMemo<Layers>(
-    () => ({ now, sheets, spaces, closable: screenReader, reduceMotion, close }),
-    [now, sheets, spaces, screenReader, reduceMotion, close],
+    () => ({ now, sheets, spaces, closable: screenReader, reduceMotion, close, hold }),
+    [now, sheets, spaces, screenReader, reduceMotion, close, hold],
   );
   return (
     <SayContext.Provider value={say}>
@@ -236,6 +249,7 @@ function Layer({ layers, inSheet = false }: { layers: Layers; inSheet?: boolean 
           reduceMotion={layers.reduceMotion}
           maxHeight={Math.max(height - top - bottom, size.messageCard)}
           onClose={() => layers.close(now.id)}
+          hold={layers.hold}
         />
       ) : null}
     </View>
@@ -243,15 +257,95 @@ function Layer({ layers, inSheet = false }: { layers: Layers; inSheet?: boolean 
 }
 
 type CardProps = {
-  message: AppMessage;
+  message: ShownMessage;
   closable: boolean;
   reduceMotion: boolean;
   maxHeight: number;
   onClose: () => void;
+  hold: Layers["hold"];
 };
 
-function Card({ message, closable, reduceMotion, maxHeight, onClose }: CardProps) {
+const SWIPE_STARTS = 10; // points; less is a tap that is not quite still
+const SWIPE_AWAY = 56; // from here the card goes away, before that it comes back
+const SIDEWAYS = 1.25; // so many times more to the side than up or down
+
+// Sideways the card goes away, up and down belongs to its text. The buttons in the card work as before: the
+// card takes the finger only when it moves to the side.
+function useSwipeAway(id: number, reduceMotion: boolean, hold: Layers["hold"], onAway: () => void) {
+  const { width } = useWindowDimensions();
+  const [offset] = useState(() => new Animated.Value(0));
+  const drag = useRef<{ x: number; y: number; way: "open" | "sideways" | "upright" } | null>(null);
+  const leaving = useRef(false);
+  useEffect(
+    () => () => {
+      offset.stopAnimation();
+      hold(id, false);
+    },
+    [offset, hold, id],
+  );
+
+  const slideTo = (toValue: number) =>
+    Animated.timing(offset, {
+      toValue,
+      duration: motion.fade,
+      easing: Easing.bezier(...motion.arrive),
+      useNativeDriver: Platform.OS !== "web",
+    });
+  const moved = ({ nativeEvent }: GestureResponderEvent) => ({
+    dx: nativeEvent.pageX - (drag.current?.x ?? nativeEvent.pageX),
+    dy: nativeEvent.pageY - (drag.current?.y ?? nativeEvent.pageY),
+  });
+  const isSideways = ({ dx, dy }: { dx: number; dy: number }) => Math.abs(dx) > Math.abs(dy) * SIDEWAYS;
+  const begin = ({ nativeEvent }: GestureResponderEvent) => {
+    if (!leaving.current) drag.current = { x: nativeEvent.pageX, y: nativeEvent.pageY, way: "open" };
+    return false; // a button below the finger still gets the tap
+  };
+  const takes = (event: GestureResponderEvent) => {
+    const now = drag.current;
+    if (!now) return false;
+    if (now.way === "open") {
+      const by = moved(event);
+      if (Math.abs(by.dy) >= SWIPE_STARTS && Math.abs(by.dy) >= Math.abs(by.dx)) now.way = "upright";
+      else if (Math.abs(by.dx) >= SWIPE_STARTS && isSideways(by)) {
+        now.way = "sideways";
+        hold(id, true);
+      }
+    }
+    return now.way === "sideways";
+  };
+  const move = (event: GestureResponderEvent) => {
+    if (drag.current && !reduceMotion) offset.setValue(moved(event).dx);
+  };
+  const comeBack = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    if (reduceMotion) offset.setValue(0);
+    else slideTo(0).start();
+    hold(id, false);
+  };
+  const release = (event: GestureResponderEvent) => {
+    if (!drag.current) return;
+    const by = moved(event);
+    if (Math.abs(by.dx) < SWIPE_AWAY || !isSideways(by)) return comeBack();
+    drag.current = null;
+    leaving.current = true;
+    if (reduceMotion) onAway();
+    // Also when the way out is cut short, for example by a sheet that opens: the person sent it away
+    else slideTo(Math.sign(by.dx) * width).start(() => onAway());
+  };
+  return {
+    offset,
+    onStartShouldSetResponderCapture: begin,
+    onMoveShouldSetResponderCapture: takes,
+    onResponderMove: move,
+    onResponderRelease: release,
+    onResponderTerminate: comeBack,
+  };
+}
+
+function Card({ message, closable, reduceMotion, maxHeight, onClose, hold }: CardProps) {
   const { kind, title, detail, action } = message;
+  const { offset, ...swipe } = useSwipeAway(message.id, reduceMotion, hold, onClose);
   const [place] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (reduceMotion) {
@@ -290,6 +384,7 @@ function Card({ message, closable, reduceMotion, maxHeight, onClose }: CardProps
 
   return (
     <Animated.View
+      {...swipe}
       role={isAlert(message) ? "alert" : "status"}
       style={[
         styles.card,
@@ -299,6 +394,7 @@ function Card({ message, closable, reduceMotion, maxHeight, onClose }: CardProps
           transform: [
             { translateY: place.interpolate({ inputRange: [0, 1], outputRange: [motion.messageFrom, 0] }) },
             { scale: place.interpolate({ inputRange: [0, 1], outputRange: [motion.messageScale, 1] }) },
+            { translateX: offset },
           ],
         },
       ]}
