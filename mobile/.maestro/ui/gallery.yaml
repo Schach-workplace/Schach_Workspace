@@ -1,0 +1,126 @@
+# E2E-UI-01 (M1-T11.4): the page with all shared parts opens, and every group can be read to its end.
+# Only in a development build: a release sends this address to Home. No account is needed.
+# The screenshots are for the comparison with docs/mobile-design/pictures/Parts, Toasts, Colours and Icons.
+# QA_TEXT_SIZE is the text size of the phone in percent. gallery-large.yaml sets 200.
+# Maestro reads ${...} only up to the next dollar sign. Never use one inside the braces.
+appId: ${QA_APP_ID}
+name: All shared parts
+tags: [ui, now]
+---
+- runFlow: ../base/start.yaml
+- runFlow:
+    when:
+      visible:
+        id: workspace-get-started
+    commands:
+      - tapOn:
+          id: workspace-get-started
+      - extendedWaitUntil:
+          notVisible:
+            id: workspace-get-started
+          timeout: 15000
+- evalScript: '${output.scheme = QA_APP_ID.endsWith(".staging") ? "workspace-staging" : "workspace"}'
+- evalScript: '${output.size = typeof QA_TEXT_SIZE === "string" ? QA_TEXT_SIZE : "100"}'
+- openLink: '${output.scheme}://ui-gallery'
+- extendedWaitUntil:
+    visible:
+      id: gallery-group-parts
+    timeout: 60000
+- assertVisible: 'Text size ${output.size}%, .*'
+
+# Every group, screen by screen to its end. The button there opens the next group
+- evalScript: '${output.groups = ["parts", "buttons", "fields", "rows", "messages", "bars", "calls", "colours", "icons"]}'
+- evalScript: '${output.at = 0}'
+- repeat:
+    while:
+      true: '${output.at < output.groups.length}'
+    commands:
+      - evalScript: '${output.group = output.groups[output.at]}'
+      - evalScript: '${output.shot = 1}'
+      - extendedWaitUntil:
+          visible:
+            id: 'gallery-group-${output.group}'
+          timeout: 15000
+      - repeat:
+          times: 80
+          while:
+            notVisible:
+              id: 'gallery-next'
+          commands:
+            - takeScreenshot: 'gallery-${output.size}-${output.group}-${output.shot}'
+            - scroll
+            - evalScript: '${output.shot = output.shot + 1}'
+      - assertVisible:
+          id: 'gallery-end-${output.group}'
+      - takeScreenshot: 'gallery-${output.size}-${output.group}-end'
+      - tapOn:
+          id: gallery-next
+      - evalScript: '${output.at = output.at + 1}'
+
+# After the last group the first one opens again
+- extendedWaitUntil:
+    visible:
+      id: gallery-group-parts
+    timeout: 15000
+
+# The six message cards, each in its real place under the top bar
+- scrollUntilVisible:
+    element:
+      id: gallery-choose-messages
+    direction: DOWN
+- tapOn:
+    id: gallery-choose-messages
+- extendedWaitUntil:
+    visible:
+      id: gallery-group-messages
+    timeout: 15000
+- evalScript: '${output.kinds = ["done", "refused", "missing", "working", "info", "failed"]}'
+- evalScript: '${output.titles = ["Expense approved", "Kiran was not let in", "Finish the last check first", "Kiran is joining", "Your camera is off", "Message not sent"]}'
+- evalScript: '${output.at = 0}'
+- repeat:
+    while:
+      true: '${output.at < output.kinds.length}'
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: 'gallery-say-${output.kinds[output.at]}'
+          direction: DOWN
+          centerElement: true
+      - tapOn:
+          id: 'gallery-say-${output.kinds[output.at]}'
+      - extendedWaitUntil:
+          visible: '${output.titles[output.at]}'
+          timeout: 3000
+      - takeScreenshot: 'gallery-${output.size}-message-${output.kinds[output.at]}'
+      - evalScript: '${output.at = output.at + 1}'
+# A failure stays until the person answers
+- assertVisible: Try again
+- tapOn: Not now
+- extendedWaitUntil:
+    notVisible: Message not sent
+    timeout: 5000
+
+# The sheets. Android Back closes each of them
+- evalScript: '${output.sheets = ["sheet", "confirm", "final", "error", "reason", "share"]}'
+- evalScript: '${output.questions = ["Which period[?]", "Approve this expense[?]", "Delete this task[?]", "Approve this expense[?]", "Reject this expense[?]", "12 expenses"]}'
+- evalScript: '${output.at = 0}'
+- repeat:
+    while:
+      true: '${output.at < output.sheets.length}'
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: 'gallery-open-${output.sheets[output.at]}'
+          direction: DOWN
+          timeout: 120000
+      - tapOn:
+          id: 'gallery-open-${output.sheets[output.at]}'
+      - extendedWaitUntil:
+          visible: '${output.questions[output.at]}'
+          timeout: 5000
+      - takeScreenshot: 'gallery-${output.size}-sheet-${output.sheets[output.at]}'
+      - back
+      - extendedWaitUntil:
+          notVisible: '${output.questions[output.at]}'
+          timeout: 5000
+      - evalScript: '${output.at = output.at + 1}'

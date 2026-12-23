@@ -1,0 +1,13 @@
+# E2E-UI-02 (M1-T11.4): all shared parts at 200% text. Start it with the large text of the phone:
+#   scripts\mobile-e2e\run.ps1 mobile\.maestro\ui\gallery-large.yaml -Font 2 -TimeoutMinutes 40
+# It stops at once when the text size of the phone is not 200%.
+# Maestro proves that every part is there and every button can be pressed. Look at the screenshots
+# for words that are cut and for buttons that are covered.
+appId: ${QA_APP_ID}
+name: All shared parts at 200% text
+tags: [ui, large-text, now]
+---
+- runFlow:
+    file: gallery.yaml
+    env:
+      QA_TEXT_SIZE: "200"
