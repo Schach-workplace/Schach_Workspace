@@ -16,11 +16,13 @@ type Props = {
 };
 
 // One straight charcoal bar: back arrow (icon only), picture, name, icons. The same on every screen.
+// The owner chose one size for all screens: back area 48 wide with a 26 icon, row 52 high,
+// and nothing between the status bar and the row.
 export function TopBar({ title, subtitle, large, onBack, backLabel = 'Back', before, actions = [] }: Props) {
   const inset = useSafeAreaInsets();
   return (
-    <View style={[styles.bar, { paddingTop: inset.top + 4, paddingLeft: onBack ? 2 : 16 }]}>
-      {onBack && <IconButton icon={ArrowLeft} label={backLabel} onPress={onBack} />}
+    <View style={[styles.bar, { paddingTop: inset.top, paddingLeft: onBack ? 2 : 16 }]}>
+      {onBack && <IconButton icon={ArrowLeft} label={backLabel} onPress={onBack} back />}
       {before}
       <View style={styles.names}>
         <Text accessibilityRole="header" numberOfLines={2} style={[large ? text.tabTitle : text.screenTitle, { color: color.onBar }]}>
@@ -39,15 +41,15 @@ export function TopBar({ title, subtitle, large, onBack, backLabel = 'Back', bef
   );
 }
 
-export function IconButton({ icon: Icon, label, onPress, tint = color.onBar }: Action & { tint?: string }) {
+export function IconButton({ icon: Icon, label, onPress, tint = color.onBar, back = false }: Action & { tint?: string; back?: boolean }) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => [styles.icon, pressed && { opacity: 0.6 }]}
+      style={({ pressed }) => [styles.icon, back && styles.back, pressed && { opacity: 0.6 }]}
     >
-      <Icon size={25} color={tint} strokeWidth={2} />
+      <Icon size={back ? 26 : 25} color={tint} strokeWidth={2} />
     </Pressable>
   );
 }
@@ -56,4 +58,5 @@ const styles = StyleSheet.create({
   bar: { backgroundColor: color.bar, paddingRight: 4, paddingBottom: 6, flexDirection: 'row', alignItems: 'center' },
   names: { flex: 1, minWidth: 0, minHeight: 52, justifyContent: 'center', paddingHorizontal: 4 },
   icon: { width: 46, height: 52, alignItems: 'center', justifyContent: 'center' },
+  back: { width: 48 },
 });

@@ -13,6 +13,6 @@ export function Tick({ label, on, onChange }: { label: string; on: boolean; onCh
 }
 
 const styles = StyleSheet.create({
-  row: { minHeight: 56, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: color.card, borderBottomWidth: 1, borderBottomColor: color.line, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  row: { minHeight: 56, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: color.card, borderBottomWidth: 1, borderBottomColor: color.line, flexDirection: 'row', alignItems: 'center', gap: 14 },
   box: { width: 30, height: 30, borderRadius: 8, borderWidth: 2, borderColor: color.control, alignItems: 'center', justifyContent: 'center' },
 });
