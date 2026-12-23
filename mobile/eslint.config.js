@@ -49,6 +49,11 @@ const EXCEPTIONS = [
     allow: ["TextInput", "Pressable"],
     reason: "The question field and its round button on charcoal exist only here.",
   },
+  {
+    file: "src/features/home/HomePress.tsx",
+    allow: ["Pressable"],
+    reason: "Number, round shortcuts, meetings and team rings of Home have a drawing of their own.",
+  },
 ];
 
 const onlySharedParts = (allow = []) => {
