@@ -1,0 +1,123 @@
+# E2E-AI-01 (M3-T04.6), now: find a task, a person and a chat, then see all three under Opened recently.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD, and three things of docs/mobile-redesign/TEST_DATA.md:
+# QA_TASK_CODE (SCH-1005), QA_PERSON (a first name that only one person has) and QA_CHAT (the name of a group).
+#
+# E2E-AI-02, before release: nothing found, no internet, no right. It runs instead when QA_HIDDEN_TASK_CODE is
+# given. Then QA_EMAIL is a Member, QA_TASK_CODE an own task and QA_HIDDEN_TASK_CODE a task of another department.
+# The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch cuts the
+# requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090. Android only.
+#
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Search
+tags: [search, now, android]
+onFlowComplete:
+  - runFlow:
+      when:
+        true: '${typeof QA_HIDDEN_TASK_CODE === "string"}'
+      commands:
+        - setAirplaneMode: disabled
+        - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+---
+- assertTrue:
+    condition: '${typeof QA_TASK_CODE === "string" && QA_TASK_CODE.length > 3}'
+    label: Supply the code of one task of the test data
+- runFlow: ../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible:
+      id: workspace-search
+    timeout: 20000
+- tapOn:
+    id: workspace-search
+- extendedWaitUntil:
+    visible: Search this company
+    timeout: 15000
+- tapOn: Search this company
+- inputText: ${QA_TASK_CODE}
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: 'search-task-.*'
+    timeout: 15000
+
+# E2E-AI-01
+- runFlow:
+    when:
+      true: '${typeof QA_HIDDEN_TASK_CODE !== "string"}'
+    commands:
+      - assertTrue:
+          condition: '${typeof QA_PERSON === "string" && typeof QA_CHAT === "string"}'
+          label: Supply a person and a group of the test data
+      - takeScreenshot: Search-task
+      - tapOn:
+          id: 'search-task-.*'
+      - assertNotVisible: Search this company
+      - pressKey: Back
+      - tapOn: Clear search
+      - inputText: ${QA_PERSON}
+      - hideKeyboard
+      - extendedWaitUntil:
+          visible:
+            id: 'search-person-.*'
+          timeout: 15000
+      - takeScreenshot: Search-person
+      - tapOn:
+          id: 'search-person-.*'
+      - assertNotVisible: Search this company
+      - pressKey: Back
+      - tapOn: Clear search
+      - inputText: ${QA_CHAT}
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: 'search-chat-.*'
+          direction: DOWN
+      - tapOn:
+          id: 'search-chat-.*'
+      - assertNotVisible: Search this company
+      - pressKey: Back
+      # Away from Search and back to it
+      - tapOn: Back
+      - tapOn:
+          id: workspace-search
+      - assertVisible: Opened recently
+      - assertVisible:
+          id: 'search-opened-task-.*'
+      - assertVisible:
+          id: 'search-opened-person-.*'
+      - extendedWaitUntil:
+          visible:
+            id: 'search-opened-chat-.*'
+          timeout: 15000
+      - takeScreenshot: Search-opened-recently
+
+# E2E-AI-02
+- runFlow:
+    when:
+      true: '${typeof QA_HIDDEN_TASK_CODE === "string"}'
+    commands:
+      - tapOn: Clear search
+      - inputText: ${QA_HIDDEN_TASK_CODE}
+      - hideKeyboard
+      - extendedWaitUntil:
+          visible: Nothing found
+          timeout: 15000
+      - assertNotVisible:
+          id: 'search-task-.*'
+      - takeScreenshot: Search-nothing-found
+      - evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
+      - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
+      - assertTrue:
+          condition: '${output.rule === 201}'
+          label: The fault switch cuts the requests
+      - setAirplaneMode: enabled
+      - extendedWaitUntil:
+          visible: No internet
+          timeout: 15000
+      - tapOn: Clear search
+      - inputText: ${QA_TASK_CODE}
+      - hideKeyboard
+      - assertVisible:
+          id: 'search-task-.*'
+      - assertVisible: People, chats and messages need internet.
+      - takeScreenshot: Search-no-internet
