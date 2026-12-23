@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import Home from "../app/(tabs)/home";
+import Home from "./OldHome";
 
 const env = vi.hoisted(() => ({
   push: vi.fn(), company: "c", foreground: true, session: { user: { id: "u" } },

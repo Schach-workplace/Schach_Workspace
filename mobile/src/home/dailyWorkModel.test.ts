@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { dailyWork } from "./dailyWorkModel";
+import { dailyWork, lateWork } from "./dailyWorkModel";
 import type { WorkData, WorkTask } from "../Workspace";
 
 const now = new Date("2026-12-22T19:00:00Z");
@@ -39,6 +39,25 @@ it("keeps team exceptions distinct and never gives viewers a decision queue", ()
   expect(viewer.mine).toEqual([]);
   expect(viewer.claims).toEqual([]);
   expect(viewer.issues.map(t => t.id)).toContain("overdue");
+});
+
+// U-HOME-03
+it("puts the longest late task first, and blocked tasks that are not late after them", () => {
+  // It is already 23 December in the company
+  const { late, blocked } = lateWork([
+    task("next week", { status: "blocked", dueDate: "2026-12-30" }),
+    task("no date", { status: "blocked", dueDate: "" }),
+    task("two days", { dueDate: "2026-12-21" }),
+    task("blocked and late", { status: "blocked", dueDate: "2026-12-19" }),
+    task("one day", { status: "in_review", dueDate: "2026-12-22" }),
+    task("today"),
+    task("this morning", { deadlineMode: "timed", dueAt: "2026-12-22T18:45:00Z" }),
+    task("this evening", { deadlineMode: "timed", dueAt: "2026-12-23T12:00:00Z" }),
+    task("finished", { status: "done", dueDate: "2026-12-01" }),
+    task("cancelled", { status: "cancelled", dueDate: "2026-12-01" }),
+  ] as WorkTask[], "Asia/Kolkata", now);
+  expect(late.map(t => t.id)).toEqual(["blocked and late", "two days", "one day", "this morning"]);
+  expect(blocked.map(t => t.id)).toEqual(["next week", "no date"]);
 });
 
 it("excludes a finance user's own claims and respects a narrowed finance scope", () => {
