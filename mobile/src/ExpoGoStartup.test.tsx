@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 const env = vi.hoisted(() => ({
+  rememberOpened: vi.fn(),
   go: true,
   platform: "android",
   active: false,
@@ -15,6 +16,7 @@ const env = vi.hoisted(() => ({
   fonts: [true, null] as [boolean, Error | null],
   path: "/home",
   work: null as object | null,
+  saved: null as object | null,
   strip: null as object | null,
   error: "",
   client: {} as { token?: string },
@@ -72,6 +74,7 @@ vi.mock("./features/shell/PageFrame", () => ({
   isOffline: (strip: object | null) => !!strip,
   PageWithTabs: ({ children }: { children: ReactNode }) => children,
 }));
+vi.mock("./features/search/useRememberOpened", () => ({ useRememberOpened: env.rememberOpened }));
 vi.mock("./features/shell/SwitchCompanySheet", () => ({ CompanySwitched: () => null }));
 vi.mock("./features/shell/useConnection", () => ({ useConnection: () => ({ strip: env.strip }) }));
 vi.mock("./features/shell/useWorkspaceController", () => ({
@@ -80,12 +83,15 @@ vi.mock("./features/shell/useWorkspaceController", () => ({
 // Draws the opening as long as the real rule wants it with what the layout says
 vi.mock("./features/shell/opening/OpeningScreen", async () => {
   const { openingStep } = await import("./features/shell/opening/openingRule");
-  type Facts = { signedIn: boolean | null; ready: boolean; offline: boolean; interrupted?: boolean };
+  type Facts = {
+    signedIn: boolean | null; ready: boolean; offline: boolean; noServer?: boolean; interrupted?: boolean;
+  };
   return {
-    OpeningScreen: ({ children, signedIn, ready, offline, interrupted }: Facts & { children: ReactNode }) => {
-      env.opening = { signedIn, ready, offline, interrupted };
+    OpeningScreen: ({ children, signedIn, ready, offline, noServer, interrupted }: Facts & { children: ReactNode }) => {
+      env.opening = { signedIn, ready, offline, noServer, interrupted };
       const step = openingStep({
-        opening: "full", elapsed: 60_000, loadingFor: 60_000, reduceMotion: true, signedIn, ready, offline, interrupted,
+        opening: "full", elapsed: 60_000, loadingFor: 60_000, reduceMotion: true,
+        signedIn, ready, offline, noServer, interrupted,
       });
       return [
         createElement(Fragment, { key: "app" }, children),
@@ -110,6 +116,7 @@ vi.mock("./Workspace", () => ({
     session: env.signedIn ? { user: { id: "person" }, companies: [{ id: "company" }], passwordChangeRequired: env.locked } : null,
     restoring: false,
     work: env.work,
+    saved: env.saved,
     error: env.error,
     foreground: env.foreground,
     accessChange: env.accessChange,
@@ -156,6 +163,7 @@ afterEach(async () => {
   env.fonts = [true, null];
   env.path = "/home";
   env.work = null;
+  env.saved = null;
   env.strip = null;
   env.error = "";
   delete env.client.token;
@@ -324,6 +332,32 @@ it("tells the opening that there is no internet", async () => {
   expect(container.querySelector('[data-testid="opening"]')).toBeNull();
 });
 
+it("does not call a server that fails No internet", async () => {
+  env.go = true;
+  env.strip = { state: "off", server: true };
+  const { default: Layout } = await import("./app/_layout");
+  const container = await render(Layout);
+  expect(env.opening).toMatchObject({ offline: false, noServer: true });
+  expect(container.querySelector('[data-testid="opening"]')?.textContent).toBe("noServer");
+  // Without a strip yet, for example a failure 500 of the first reading
+  env.strip = null;
+  env.error = "Internal error.";
+  await again();
+  expect(env.opening).toMatchObject({ offline: false, noServer: true });
+});
+
+it("opens with the saved data of the phone while the server does not answer", async () => {
+  env.go = true;
+  env.strip = { state: "off" };
+  env.error = "No answer.";
+  env.client.token = "token";
+  env.saved = {};
+  const { default: Layout } = await import("./app/_layout");
+  const container = await render(Layout);
+  expect(env.opening).toMatchObject({ signedIn: true, ready: true });
+  expect(container.querySelector('[data-testid="opening"]')).toBeNull();
+});
+
 it("waits for a session that got no answer, but opens Sign in after a refused one", async () => {
   env.go = true;
   env.signedIn = false;
@@ -331,8 +365,9 @@ it("waits for a session that got no answer, but opens Sign in after a refused on
   env.client.token = "token";
   const { default: Layout } = await import("./app/_layout");
   const container = await render(Layout);
-  expect(env.opening).toMatchObject({ signedIn: null, offline: true });
-  expect(container.querySelector('[data-testid="opening"]')?.textContent).toBe("offline");
+  // The phone has not said that it is without internet: then it is the server
+  expect(env.opening).toMatchObject({ signedIn: null, offline: false, noServer: true });
+  expect(container.querySelector('[data-testid="opening"]')?.textContent).toBe("noServer");
   env.client.token = ""; // the workspace forgets it with 401, 403 and 404
   await again();
   expect(env.opening).toMatchObject({ signedIn: false });

@@ -26,22 +26,27 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path, Rect } from "react-native-svg";
-import { BEND, BuildingPicture, partOf } from "../../../ui/BuildingPicture";
+import { BEND, BuildingPicture, FRONT_PIECES, partOf } from "../../../ui/BuildingPicture";
 import { Button } from "../../../ui/Button";
 import { icons } from "../../../ui/icons";
 import { color, radius, space, text } from "../../../ui/theme";
+import { BrandMark } from "../../home/BrandMark";
+import type { Pieces } from "../../home/monthNumber";
+import { pictureView, ProductPicture, PRODUCTS } from "../../home/ProductPicture";
 import {
   nextOpeningChange,
   OPENING_DAY_KEY,
   openingDay,
   openingFor,
   openingStep,
+  canTryAgain,
   openingWords,
   type OpenedBy,
   type Opening,
   type OpeningStep,
 } from "./openingRule";
 import {
+  FRAME,
   FULL_TIMES,
   LETTERS,
   MARK,
@@ -60,6 +65,8 @@ if (!isRunningInExpoGo()) SplashScreen.setOptions({ duration: 0, fade: false });
 const ANSWER_MS = 500;
 /** After a tap the building stands at once. */
 const TAP_MS = 200;
+/** The building of the opening: ten panels, and the orange one is next. */
+const DRAWN_PIECES: Pieces = { fixed: FRONT_PIECES, next: true };
 
 export type OpeningScreenProps = {
   /** null: the phone is still looking for the session. */
@@ -68,8 +75,12 @@ export type OpeningScreenProps = {
   ready: boolean;
   /** No internet, or the server does not answer. */
   offline: boolean;
+  /** There is internet, but the server does not answer or answers with a failure. */
+  noServer?: boolean;
   /** A call rings or runs, or a notification was tapped meanwhile: the opening goes away at once. */
   interrupted?: boolean;
+  /** The pieces that Home shows for this person (homePieces in features/home/homeParts.ts). */
+  pieces?: Pieces;
   onTryAgain: () => void;
   /** The app. It is there from the first moment, so it loads at the same time. */
   children: ReactNode;
@@ -144,9 +155,16 @@ function mix(from: number, to: number, part: number): number {
   return from + (to - from) * part;
 }
 
-function Picture({ signedIn, ready, offline, interrupted = false, onTryAgain, onDone }: Omit<OpeningScreenProps, "children"> & {
-  onDone: () => void;
-}) {
+function Picture({
+  signedIn,
+  ready,
+  offline,
+  noServer = false,
+  interrupted = false,
+  pieces = DRAWN_PIECES,
+  onTryAgain,
+  onDone,
+}: Omit<OpeningScreenProps, "children"> & { onDone: () => void }) {
   const insets = useSafeAreaInsets();
   const phone = useWindowDimensions();
   const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
@@ -193,6 +211,7 @@ function Picture({ signedIn, ready, offline, interrupted = false, onTryAgain, on
       signedIn,
       ready,
       offline,
+      noServer,
       tapped,
     };
     const next = openingStep(facts);
@@ -211,7 +230,7 @@ function Picture({ signedIn, ready, offline, interrupted = false, onTryAgain, on
     };
     run();
     return () => clearTimeout(timer);
-  }, [plan, leaving, signedIn, ready, offline, tapped, tries]);
+  }, [plan, leaving, signedIn, ready, offline, noServer, tapped, tries]);
 
   const over = step === "done" || interrupted;
   useEffect(() => {
@@ -269,6 +288,10 @@ function Picture({ signedIn, ready, offline, interrupted = false, onTryAgain, on
     };
   });
 
+  const homePictureStyle = useAnimatedStyle(() => ({
+    opacity: show(partOf(leave.get(), TO_HOME.building.start, TO_HOME.building.length)),
+  }));
+
   const markMove = building ? TO_HOME.mark : SHORT_TO_HOME.mark;
   const { markFirst, mark, markHome } = at;
   const markStyle = useAnimatedStyle(() => {
@@ -316,6 +339,20 @@ function Picture({ signedIn, ready, offline, interrupted = false, onTryAgain, on
       {building ? (
         <Animated.View style={[styles.corner, buildingStyle]}>
           <BuildingPicture step={clock} size={OPENING_SCALE} swing={step === "slow" && !still} />
+          {/* The first picture of Home, with the real number of pieces. It lies exactly over the building
+              and appears while both move, so at the end nothing is left to change */}
+          {toHome ? (
+            <Animated.View
+              testID="opening-home-picture"
+              style={[
+                styles.homePicture,
+                { left: -home.x * OPENING_SCALE, top: -FRAME.y * OPENING_SCALE },
+                homePictureStyle,
+              ]}
+            >
+              <ProductPicture product={PRODUCTS[0].id} pieces={pieces} view={pictureView(width, OPENING_SCALE)} />
+            </Animated.View>
+          ) : null}
         </Animated.View>
       ) : null}
       {building && toHome ? (
@@ -327,9 +364,7 @@ function Picture({ signedIn, ready, offline, interrupted = false, onTryAgain, on
         </Animated.View>
       ) : null}
       <Animated.View style={[styles.corner, markStyle]} onLayout={() => SplashScreen.hide()}>
-        <Svg width={(markFirst.height * MARK_BOX[0]) / MARK_BOX[1]} height={markFirst.height} viewBox={`0 0 ${MARK_BOX.join(" ")}`}>
-          <Path d={MARK_SHAPE} fill={color.orange} />
-        </Svg>
+        <BrandMark height={markFirst.height} />
       </Animated.View>
       {step === "play" && !tapped ? (
         // The whole screen ends the opening. It is also the one thing that a screen reader finds here.
@@ -351,9 +386,9 @@ function Picture({ signedIn, ready, offline, interrupted = false, onTryAgain, on
             <>
               <View style={styles.words} accessible accessibilityLabel={words} accessibilityLiveRegion="polite">
                 <Text style={styles.wordsText}>{words}</Text>
-                {step === "offline" ? null : <Dots still={still} />}
+                {canTryAgain(step) ? null : <Dots still={still} />}
               </View>
-              {step === "offline" ? (
+              {canTryAgain(step) ? (
                 <Button
                   label="Try again"
                   kind="onDark"
@@ -405,10 +440,7 @@ function Dot({ time, n, still }: { time: SharedValue<number>; n: number; still: 
   return <Animated.View style={[styles.dot, style]} />;
 }
 
-// The logo, from assets/brand/mark.svg and logo-on-charcoal.svg of the skill
-const MARK_BOX = [293, 435] as const;
-const MARK_SHAPE =
-  "M3 187V150Q3 135 15 130C18 85 40 45 75 28L102 93L92 18C110 8 130 5 146 5C165 5 185 9 202 18L191 92L220 28C252 45 272 85 276 130Q290 135 290 150V187H238L232 194H62L55 187zM8 210H285C285 240 280 270 270 297L235 288L243 250H47L49 262L262 321C240 365 195 405 145 432C95 405 50 365 25 319L82 337L145 386L200 343L20 294C11 268 8 240 8 210z";
+// The letters of assets/brand/logo-on-charcoal.svg of the skill. The mark is in BrandMark.tsx
 const NAME =
   "M738 27H775V109H862V27H900V217H862V142H775V217H738zM1310 27H1347V109H1430V27H1468V217H1430V142H1347V217H1310zM1001 27H1034L1115 217H1077L1059 181H973L955 217H917zM1016 75L985 148H1047z";
 const NAME_ROUND =
@@ -440,6 +472,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   page: { ...StyleSheet.absoluteFill, backgroundColor: color.bar, overflow: "hidden" },
   corner: { position: "absolute", left: 0, top: 0, transformOrigin: "top left", pointerEvents: "none" },
+  homePicture: { position: "absolute", backgroundColor: color.bar },
   sheet: { position: "absolute", left: 0, right: 0, top: 0, backgroundColor: color.card },
   letters: { position: "absolute", pointerEvents: "none" },
   line: { position: "absolute", pointerEvents: "box-none" },

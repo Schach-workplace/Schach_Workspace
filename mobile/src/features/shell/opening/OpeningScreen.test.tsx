@@ -143,6 +143,17 @@ describe("the full opening", () => {
     expect(host.textContent).toBe("Home");
   });
 
+  // M3-T01.5: the picture that Home begins with, in the same place and with the same number of pieces
+  it("ends with the first picture of Home", async () => {
+    const homePicture = (pieces: number) => host.querySelector(`[data-testid="home-picture-mivan-${pieces}"]`);
+    await open({ pieces: { fixed: 4, next: true } });
+    await pass(FULL_TIMES.leave - 10);
+    expect(homePicture(4)).toBeNull();
+    await pass(20);
+    expect(homePicture(4)).not.toBeNull();
+    expect(homePicture(4)?.closest('[aria-hidden="true"]')).not.toBeNull();
+  });
+
   it("is remembered, so the next one of the day is short", async () => {
     await open();
     expect(phone.stored.get(OPENING_DAY_KEY)).toBe(openingDay(NOW));
@@ -235,6 +246,18 @@ describe("slow and no internet", () => {
     await change({ offline: false, ready: true });
     await pass(FULL_TIMES.end);
     expect(isOpen()).toBe(false);
+  });
+
+  it("says after 10 seconds that the server does not answer, and never calls that no internet", async () => {
+    await open({ ready: false, offline: false, noServer: true });
+    await pass(9_990);
+    expect(host.textContent).toContain(SLOW);
+    await pass(10);
+    expect(host.textContent).toContain("We cannot reach Workplace.");
+    expect(host.textContent).not.toContain(OFFLINE);
+    await press("Try again");
+    expect(tryAgain).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain(SLOW);
   });
 
   it("does not wait for a phone that gives no answer", async () => {

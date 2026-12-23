@@ -59,7 +59,7 @@ export function homeSource({ company, session, foreground, work, saved }: Worksp
   const user = session?.user.id;
   if (!user) return null;
   if (foreground) {
-    if (work?.company.id !== company || work.me.id !== user) return null;
+    if (!work || work.company.id !== company || work.me.id !== user) return null;
     const { role, id } = work.me;
     const seesClaims = role === "finance" && work.financeScope !== "none" && work.financeScope !== "personal";
     return {
@@ -75,7 +75,7 @@ export function homeSource({ company, session, foreground, work, saved }: Worksp
     };
   }
   const home = saved?.home?.data;
-  if (home?.company.id !== company || home.me.id !== user) return null;
+  if (!home || home.company.id !== company || home.me.id !== user) return null;
   return {
     live: false,
     zone: home.company.timezone || HOME_ZONE,

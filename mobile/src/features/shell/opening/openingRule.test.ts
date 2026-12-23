@@ -1,6 +1,7 @@
 // U-SHELL-09: which opening plays.
 import { describe, expect, it } from "vitest";
 import {
+  canTryAgain,
   nextOpeningChange,
   openingDay,
   openingFor,
@@ -81,6 +82,15 @@ describe("loading takes long", () => {
     expect(step({ elapsed: 10_000, offline: true })).toBe("offline");
     expect(step({ elapsed: 10_000 })).toBe("slow");
     expect(openingWords("offline")).toBe("No internet. Check your connection.");
+  });
+
+  it("does not call a server that fails No internet", () => {
+    expect(step({ elapsed: 9999, noServer: true })).toBe("slow");
+    expect(step({ elapsed: 10_000, noServer: true })).toBe("noServer");
+    expect(openingWords("noServer")).toBe("We cannot reach Workplace. Try again.");
+    // Without internet the server cannot answer either.
+    expect(step({ elapsed: 10_000, offline: true, noServer: true })).toBe("offline");
+    expect((["play", "slow", "offline", "noServer", "toHome"] as const).filter(canTryAgain)).toEqual(["offline", "noServer"]);
   });
 
   it("Try again starts the 10 seconds again", () => {

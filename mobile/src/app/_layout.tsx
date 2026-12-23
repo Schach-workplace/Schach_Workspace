@@ -25,10 +25,13 @@ import { Action } from "../ConnectUI";
 import { confirmAction } from "../confirmAction";
 import { signOutConfirmation } from "../../../shared/auth/confirmation";
 import { client } from "../client";
+import { homePieces } from "../features/home/homeParts";
+import { useRememberOpened } from "../features/search/useRememberOpened";
 import { OpeningScreen } from "../features/shell/opening/OpeningScreen";
 import { isOffline, PageWithTabs } from "../features/shell/PageFrame";
 import { CompanySwitched } from "../features/shell/SwitchCompanySheet";
 import { tabHref } from "../features/shell/tabs";
+import { UnsavedFormPage } from "../features/shell/unsavedForm";
 import { useConnection } from "../features/shell/useConnection";
 import { accessChangedMessage } from "../features/shell/useWorkspaceController";
 import { MessageLayer, MessageProvider, useMessage } from "../ui/Message";
@@ -102,14 +105,17 @@ function OldSheetMessages() {
 }
 
 const pageLayout: ComponentProps<typeof Stack>["screenLayout"] = ({ route, children }) => (
-  <PageWithTabs name={route.name}>{children}</PageWithTabs>
+  <PageWithTabs name={route.name}>
+    {route.name === "(tabs)" ? children : <UnsavedFormPage>{children}</UnsavedFormPage>}
+  </PageWithTabs>
 );
 
 const FIRST_PAGES = ["/", "/home", "/login"];
 
 /** The opening over the pages (M2-T08). Calls and messages stay above it. */
 function Opening({ children }: { children: ReactNode }) {
-  const { session, work, call, error, restoring, restore, refresh } = useWorkspace();
+  const workspace = useWorkspace();
+  const { session, work, saved, call, error, restoring, restore, refresh } = workspace;
   const pathname = usePathname();
   const { strip } = useConnection();
   // A session that got no answer is still there: its token stays on the phone
@@ -123,9 +129,11 @@ function Opening({ children }: { children: ReactNode }) {
   return (
     <OpeningScreen
       signedIn={session ? true : looking ? null : false}
-      ready={!!session?.passwordChangeRequired || noCompany || !!work}
-      offline={isOffline(strip) || (!!error && !work)}
+      ready={!!session?.passwordChangeRequired || noCompany || !!work || !!saved}
+      offline={isOffline(strip) && !strip?.server}
+      noServer={!!strip?.server || (!!error && !work)}
       interrupted={interrupted}
+      pieces={homePieces(workspace, new Date())}
       onTryAgain={() => void (session ? refresh() : restore()).catch(() => {})}
     >
       {children}
@@ -134,6 +142,7 @@ function Opening({ children }: { children: ReactNode }) {
 }
 
 function WorkspaceRoutes() {
+  useRememberOpened();
   const { session, foreground, company, policyEpoch, reloadSession, signOut, setError } = useWorkspace();
   const locked = !!session?.passwordChangeRequired;
   const scope = session ? JSON.stringify([session.user.id, company, policyEpoch]) : null;

@@ -9,7 +9,7 @@ export type OpenedBy = "icon" | "notification" | "call" | "link";
 
 /** Where the day of the last full opening is kept on the phone. */
 export const OPENING_DAY_KEY = "schach.opening.day";
-/** After this time without internet: a clear message and Try again. */
+/** After this time without internet or without the server: a clear message and Try again. */
 export const OFFLINE_AFTER_MS = 10_000;
 
 /** The day on the clock of this phone, "2026-12-23". */
@@ -35,11 +35,12 @@ export function openingFor({ now, lastFullDay, openedBy }: {
  * play: the timeline runs (with reduce motion: the finished picture stands).
  * slow: finished picture, "Getting your work ready", the panel swings.
  * offline: finished picture, "No internet. Check your connection.", Try again.
+ * noServer: the same picture and button, "We cannot reach Workplace. Try again."
  * toHome, toSignIn: the last part of the timeline starts now. After "slow" the
  * building stands on the screen, so a short opening then ends like a full one.
  * done: show the app at once, without the last part.
  */
-export type OpeningStep = "play" | "slow" | "offline" | "toHome" | "toSignIn" | "done";
+export type OpeningStep = "play" | "slow" | "offline" | "noServer" | "toHome" | "toSignIn" | "done";
 
 export interface OpeningFacts {
   opening: Opening;
@@ -51,8 +52,10 @@ export interface OpeningFacts {
   signedIn: boolean | null;
   /** Home can show something: fresh data or saved data. */
   ready: boolean;
-  /** No internet, or the server does not answer. */
+  /** The phone has no internet. */
   offline: boolean;
+  /** There is internet, but the server does not answer or answers with a failure. */
+  noServer?: boolean;
   /** The person tapped to end the animation. */
   tapped?: boolean;
   reduceMotion?: boolean;
@@ -71,7 +74,8 @@ export function openingStep(f: OpeningFacts): OpeningStep {
   }
   // A tap ends the movement, so the words may come at once.
   if (f.elapsed < FULL_TIMES.ready && !f.tapped) return "play";
-  return f.offline && f.loadingFor >= OFFLINE_AFTER_MS ? "offline" : "slow";
+  if (f.loadingFor < OFFLINE_AFTER_MS) return "slow";
+  return f.offline ? "offline" : f.noServer ? "noServer" : "slow";
 }
 
 /** When openingStep can change by itself, in milliseconds from now; null: never. */
@@ -84,5 +88,9 @@ export function nextOpeningChange(f: OpeningFacts): number | null {
 /** The words in place of the safety line; null: the safety line stays. */
 export function openingWords(step: OpeningStep): string | null {
   if (step === "slow") return "Getting your work ready";
+  if (step === "noServer") return "We cannot reach Workplace. Try again.";
   return step === "offline" ? "No internet. Check your connection." : null;
 }
+
+/** With these steps the button Try again stands under the words. */
+export const canTryAgain = (step: OpeningStep) => step === "offline" || step === "noServer";
