@@ -1,0 +1,122 @@
+# E2E-TASK-26 (M4-T11.6): task deadlines in the calendar, their filters and the calendar file.
+# Start it with scripts/mobile-e2e/run.ps1. Android only: it looks at the share page of Android. It sends nothing.
+# Needs QA_EMAIL (ananya@schach.demo, a manager), QA_PASSWORD, QA_COMPANY (the ID), and the plain names
+# QA_DEPARTMENT and QA_PERSON: somebody of this department with one finished task whose deadline is in this month.
+# The deadlines of the test data move with the day of the reset. In the first and last days of a month they can be
+# in another month, so start it between the 6th and the 25th.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Task deadlines in the calendar and the calendar file
+tags: [tasks, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_DEPARTMENT === "string" && typeof QA_PERSON === "string"}'
+    label: The company, the department and the person are set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "calendar?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: Deadline agenda
+    timeout: 20000
+
+# A day with a deadline, and its task
+- tapOn: Month
+- scrollUntilVisible:
+    element: '.*, [1-9][0-9]* deadlines?, .*'
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: deadlines-month
+- tapOn:
+    text: '.*, [1-9][0-9]* deadlines?, .*'
+    index: 0
+- scrollUntilVisible:
+    element:
+      id: 'deadline-.*'
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: deadlines-day
+- tapOn:
+    id: 'deadline-.*'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: 'deadline-.*'
+    timeout: 20000
+
+# The page starts new after going back. Filter by department and person: first only open tasks
+- scrollUntilVisible:
+    element: Month
+    direction: UP
+    centerElement: true
+- tapOn: Month
+- scrollUntilVisible:
+    element: Deadline filters
+    direction: DOWN
+    centerElement: true
+- tapOn: Deadline filters
+- tapOn: Department, All departments
+- scrollUntilVisible:
+    element: ${QA_DEPARTMENT}
+    direction: DOWN
+- tapOn: ${QA_DEPARTMENT}
+- tapOn: Owner, Everyone
+- scrollUntilVisible:
+    element: ${QA_PERSON}
+    direction: DOWN
+- tapOn: ${QA_PERSON}
+- takeScreenshot: deadlines-filters
+- tapOn: Show deadlines
+- extendedWaitUntil:
+    visible: Deadline filters applied
+    timeout: 15000
+- assertNotVisible: '.*, Done, .*'
+
+# With finished tasks there is at least one more
+- tapOn: Deadline filters applied
+- tapOn: Include finished tasks, .*
+- tapOn: Show deadlines
+- scrollUntilVisible:
+    element: '${".*, Done, .*, " + QA_PERSON}'
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: deadlines-finished
+
+# The calendar file: without the tick the page says what is missing
+- scrollUntilVisible:
+    element: Export month
+    direction: UP
+    centerElement: true
+- tapOn: Export month
+- extendedWaitUntil:
+    visible: Share deadlines
+    timeout: 15000
+- tapOn: Share file
+- extendedWaitUntil:
+    visible: Tick the box first.*
+    timeout: 10000
+- takeScreenshot: deadlines-file-missing
+- extendedWaitUntil:
+    notVisible: Tick the box first.*
+    timeout: 15000
+
+# With the tick the share page of the phone opens. Go back without sending it
+- scrollUntilVisible:
+    element: I checked what is in the file and who will get it
+    direction: DOWN
+    centerElement: true
+- tapOn: I checked what is in the file and who will get it
+- takeScreenshot: deadlines-file
+- tapOn: Share file
+- extendedWaitUntil:
+    visible: '.*workspace-deadlines-.*'
+    timeout: 20000
+- takeScreenshot: deadlines-file-share
+- back
+- extendedWaitUntil:
+    visible: Deadline filters applied
+    timeout: 15000
