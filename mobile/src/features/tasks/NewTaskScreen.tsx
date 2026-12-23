@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  useWindowDimensions,
   type HostInstance,
   type ScrollViewInstance,
   type TextInputInstance,
@@ -21,7 +22,7 @@ import { useMessage } from "../../ui/Message";
 import { Notice } from "../../ui/Notice";
 import { ScreenState } from "../../ui/ScreenState";
 import { TextButton } from "../../ui/TextButton";
-import { space } from "../../ui/theme";
+import { size, space } from "../../ui/theme";
 import { useReduceMotion } from "../../ui/useMotion";
 import { isOffline, PageFrame } from "../shell/PageFrame";
 import { keptForms } from "../shell/keepForm";
@@ -131,6 +132,8 @@ function NewTaskPage({ work, project, prefilled, onPrefilled }: NewTaskPageProps
   const scroll = useRef<ScrollViewInstance>(null);
   const content = useRef<HostInstance>(null);
   const places = useRef(new Map<TaskField, HostInstance>());
+  // The message "… is missing" lies over the top of the page, so the field stops below it
+  const room = space.lg * 2 + size.messageCard * useWindowDimensions().fontScale;
   const [target, setTarget] = useState<{ field: TaskField } | null>(null);
   useEffect(() => {
     const place = target && places.current.get(target.field);
@@ -139,10 +142,10 @@ function NewTaskPage({ work, project, prefilled, onPrefilled }: NewTaskPageProps
     // Both on the window: their distance is the place on the page, however far it is scrolled
     content.current?.measureInWindow((_x, top) => {
       place.measureInWindow((_left, y) => {
-        scroll.current?.scrollTo({ y: Math.max(0, y - top - space.lg), animated: !reduceMotion });
+        scroll.current?.scrollTo({ y: Math.max(0, y - top - room), animated: !reduceMotion });
       });
     });
-  }, [target, reduceMotion]);
+  }, [target, reduceMotion, room]);
 
   function showFirst() {
     const [first] = problems;

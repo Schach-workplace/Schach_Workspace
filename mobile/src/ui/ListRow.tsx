@@ -13,6 +13,7 @@ export type ListRowProps = {
   end?: ReactNode; // to press, beside the row, instead of the arrow: Join, a menu
   onPress?: () => void; // without it the row only shows something
   spokenLabel?: string; // one sentence: title, status, date, person. Without it the phone reads the words in order
+  chosen?: boolean; // the row that is chosen now, in a list of choices: grey
   first?: boolean; // the first row of a list has a line above it
   testID?: string;
 };
@@ -20,7 +21,7 @@ export type ListRowProps = {
 const nothing = () => undefined;
 
 // One record in a list. The row is one thing to press; only `end` has a press of its own.
-export function ListRow({ title, lead, second, trail, end, onPress, spokenLabel, first = false, testID }: ListRowProps) {
+export function ListRow({ title, lead, second, trail, end, onPress, spokenLabel, chosen = false, first = false, testID }: ListRowProps) {
   const press = usePressOnce(onPress ?? nothing);
   const { large } = useTextSize();
   // Large words leave no room beside them, so the button moves under the row
@@ -50,7 +51,7 @@ export function ListRow({ title, lead, second, trail, end, onPress, spokenLabel,
   );
 
   return (
-    <View style={[styles.row, first && styles.first, below && styles.stacked]}>
+    <View style={[styles.row, first && styles.first, chosen && styles.chosen, below && styles.stacked]}>
       {onPress ? (
         <Pressable
           onPress={press}
@@ -80,6 +81,7 @@ const styles = StyleSheet.create({
     borderBottomColor: color.line,
   },
   first: { borderTopWidth: border.line, borderTopColor: color.line },
+  chosen: { backgroundColor: color.soft },
   stacked: { flexDirection: "column", alignItems: "stretch" },
   main: {
     minHeight: size.row,

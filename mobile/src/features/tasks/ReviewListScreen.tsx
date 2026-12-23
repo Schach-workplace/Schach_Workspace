@@ -98,7 +98,7 @@ export function ReviewListScreen() {
                     lead={<StatusBox of="approval" />}
                     second={
                       <>
-                        <Meta icon={icons.amount}>{amount}</Meta>
+                        <Meta icon={icons.expense}>{amount}</Meta>
                         {owner ? <Meta icon={icons.person}>{owner}</Meta> : null}
                       </>
                     }

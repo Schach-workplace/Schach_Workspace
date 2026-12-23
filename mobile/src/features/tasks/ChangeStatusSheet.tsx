@@ -146,6 +146,7 @@ export function ChangeStatusSheet({
             trail={<Mark on={one === chosen} />}
             spokenLabel={[statusWordOf(one), DETAIL[one], one === chosen && "chosen"].filter(Boolean).join(", ")}
             first={at === 0}
+            chosen={one === chosen}
             testID={`status-${one}`}
             onPress={() => change({ ...draft, status: one })}
           />
@@ -175,11 +176,11 @@ export function ChangeStatusSheet({
   );
 }
 
-// The circle of a choice, as in RadioRow, which cannot show the sign of a status before its words
+// The circle of a choice. This sheet has a dot in it, the other lists have a tick (RadioRow)
 function Mark({ on }: { on: boolean }) {
   return (
     <View aria-hidden style={[styles.mark, on && styles.marked]}>
-      {on ? <icons.check size={size.buttonIcon} color={color.white} strokeWidth={stroke.tick} /> : null}
+      {on ? <View style={styles.dot} /> : null}
     </View>
   );
 }
@@ -196,14 +197,15 @@ const styles = StyleSheet.create({
   noteText: { ...text.note, color: color.sub, flex: 1 },
   question: { ...text.longText, color: color.ink, paddingHorizontal: space.lg, paddingBottom: space.xl },
   mark: {
-    width: size.tickBox,
-    height: size.tickBox,
+    width: size.radio,
+    height: size.radio,
     borderRadius: radius.pill,
-    borderWidth: border.control,
+    borderWidth: border.line,
     borderColor: color.control,
     backgroundColor: color.card,
     alignItems: "center",
     justifyContent: "center",
   },
-  marked: { backgroundColor: color.ink, borderColor: color.ink },
+  marked: { borderWidth: border.control, borderColor: color.ink },
+  dot: { width: size.radioDot, height: size.radioDot, borderRadius: radius.pill, backgroundColor: color.ink },
 });

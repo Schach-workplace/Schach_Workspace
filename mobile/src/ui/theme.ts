@@ -215,6 +215,8 @@ export const size = {
   tickRowSpace: 6, // above and below the words of a tick row, decided by the owner
   tickBox: 30,
   tickMark: 22,
+  radio: 26, // circle of a choice in Change status
+  radioDot: 16,
   menuRow: 60, // detail rows and menu rows (54 to 60)
   personRow: 68,
   switchRow: 66,
