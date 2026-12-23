@@ -3,13 +3,13 @@
 A new session continues here.
 
 1. Start the session in `.claude/worktrees/mobile-redesign` (branch `mobile-redesign`).
-2. Read [PLAN.md](PLAN.md): "Rules for every task", "Team" and "Order and parallel work". The order is **M0, M1, M2 (stop), M3, M4, M5, M7, M8, M9, M10, M6, M11, M12, M13**. Read the owner's decisions at the top of [GAPS.md](GAPS.md).
+2. Read [PLAN.md](PLAN.md): "Rules for every task", "Team" and "Order and parallel work". The order is **M0, M1, M2, M3, M4, M5, M7, M8, M9, M10, M6, M11, M12, M13**. In the night of 24 December the work stops after M4. Choices, questions and results for the owner are in [MORNING.md](MORNING.md). Read the owner's decisions at the top of [GAPS.md](GAPS.md).
 3. Look at `git log --oneline -20`: a commit has the subtask ID in its message. If this list and git differ, git is right.
 4. Take the first task without a tick whose "Needs first" tasks are done.
 
 Only the main agent changes this file. Tick a subtask when its commit is on `mobile-redesign`. Tick a task when its checks are green. If the phone was not connected, its visual checks and E2E runs go into the list "Open checks" and the task gets `(phone checks open)` behind it. A check that did not run is never written down as passed. The reviewer looks once per milestone. If something waits, write why behind it, for example `(waits for owner)`.
 
-**Now:** the owner answered all decisions on 23 December 2026. Building M0 to M2. Next task: M0-T01.
+**Now:** the owner gave the final decisions on 24 December 2026. Building M0 to M4. A task "waits for design" when its page is not drawn yet: its old screen keeps working and is not deleted. In M3 and M4 only tasks with a design and without a database change are built.
 
 - [x] Plan written and checked
 - [x] Owner has answered the decisions at the top of GAPS.md
@@ -35,9 +35,9 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M0-T01.1
   - [ ] M0-T01.2
   - [ ] M0-T01.3
-- [ ] **M0-T02** Change the design rule for AI tools in the mobile folder
-  - [ ] M0-T02.1
-  - [ ] M0-T02.2
+- [x] **M0-T02** Change the design rule for AI tools in the mobile folder
+  - [x] M0-T02.1
+  - [x] M0-T02.2
 - [ ] **M0-T03** Test server and test data
   - [ ] M0-T03.1
   - [ ] M0-T03.2
@@ -59,7 +59,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M0-T06.1
   - [ ] M0-T06.2
 - [ ] **M0-T07** Try the team of agents once
-  - [ ] M0-T07.1
+  - [x] M0-T07.1
   - [ ] M0-T07.2
   - [ ] M0-T07.3
 - [ ] **M0 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
@@ -157,7 +157,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M2-T05.5
   - [ ] M2-T05.6
   - [ ] M2-T05.7
-- [ ] **M2-T06** What waits to be sent
+- [ ] **M2-T06** What waits to be sent (one part waits for design: WaitingItems)
   - [ ] M2-T06.1
   - [ ] M2-T06.2
   - [ ] M2-T06.3
@@ -185,14 +185,14 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M2-T09.4
   - [ ] M2-T09.5
   - [ ] M2-T09.6
-- [ ] **M2-T10** Two-step code, first password, no company
+- [ ] **M2-T10** Two-step code, first password, no company (waits for design: TwoStepCode, FirstPassword, NoCompany)
   - [ ] M2-T10.1
   - [ ] M2-T10.2
   - [ ] M2-T10.3
   - [ ] M2-T10.4
   - [ ] M2-T10.5
   - [ ] M2-T10.6
-- [ ] **M2-T11** Forgot password
+- [ ] **M2-T11** Forgot password (one part waits for design: NewPassword)
   - [ ] M2-T11.1
   - [ ] M2-T11.2
   - [ ] M2-T11.3
@@ -233,7 +233,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M3-T02.5
   - [ ] M3-T02.6
   - [ ] M3-T02.7
-- [ ] **M3-T03** Overview page
+- [ ] **M3-T03** Overview page (waits for design: Overview)
   - [ ] M3-T03.1
   - [ ] M3-T03.2
   - [ ] M3-T03.3
@@ -261,7 +261,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M3-T06.2
   - [ ] M3-T06.3
   - [ ] M3-T06.4
-- [ ] **M3-T07** AI help on chosen records
+- [ ] **M3-T07** AI help on chosen records (waits for design: LocalHelp, LocalHelpReview)
   - [ ] M3-T07.1
   - [ ] M3-T07.2
   - [ ] M3-T07.3
@@ -326,14 +326,14 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M4-T06.4
   - [ ] M4-T06.5
   - [ ] M4-T06.6
-- [ ] **M4-T07** Edit task
+- [ ] **M4-T07** Edit task (waits for design: EditTask)
   - [ ] M4-T07.1
   - [ ] M4-T07.2
   - [ ] M4-T07.3
   - [ ] M4-T07.4
   - [ ] M4-T07.5
   - [ ] M4-T07.6
-- [ ] **M4-T08** Comments, history and linked tasks
+- [ ] **M4-T08** Comments, history and linked tasks (waits for design: TaskActivity, TaskLinks)
   - [ ] M4-T08.1
   - [ ] M4-T08.2
   - [ ] M4-T08.3
@@ -348,7 +348,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M4-T09.5
   - [ ] M4-T09.6
   - [ ] M4-T09.7
-- [ ] **M4-T10** Share the task list as a file
+- [ ] **M4-T10** Share the task list as a file (waits for design: TaskImport, TaskTemplates)
   - [ ] M4-T10.1
   - [ ] M4-T10.2
   - [ ] M4-T10.3
@@ -382,7 +382,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M5-T01.4
   - [ ] M5-T01.5
   - [ ] M5-T01.6
-- [ ] **M5-T02** Later, hand over, remove, and the task blockers list
+- [ ] **M5-T02** Later, hand over, remove, and the task blockers list (waits for design: InboxItem)
   - [ ] M5-T02.1
   - [ ] M5-T02.2
   - [ ] M5-T02.3
@@ -408,7 +408,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M5-T05.4
   - [ ] M5-T05.5
   - [ ] M5-T05.6
-- [ ] **M5-T06** Correct, send again, take back, pay, cancel, history
+- [ ] **M5-T06** Correct, send again, take back, pay, cancel, history (waits for design: RecordPayment)
   - [ ] M5-T06.1
   - [ ] M5-T06.2
   - [ ] M5-T06.3
@@ -416,7 +416,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M5-T06.5
   - [ ] M5-T06.6
   - [ ] M5-T06.7
-- [ ] **M5-T07** Finance page: list, search, filters
+- [ ] **M5-T07** Finance page: list, search, filters (waits for design: Finance, FinanceFilters)
   - [ ] M5-T07.1
   - [ ] M5-T07.2
   - [ ] M5-T07.3
@@ -424,7 +424,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M5-T07.5
   - [ ] M5-T07.6
   - [ ] M5-T07.7
-- [ ] **M5-T08** Money summary, budgets, categories, history
+- [ ] **M5-T08** Money summary, budgets, categories, history (waits for design: FinanceSummary, FinanceHistory, BudgetForm, CategoryForm)
   - [ ] M5-T08.1
   - [ ] M5-T08.2
   - [ ] M5-T08.3
@@ -432,13 +432,13 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M5-T08.5
   - [ ] M5-T08.6
   - [ ] M5-T08.7
-- [ ] **M5-T09** Share expenses as a file
+- [ ] **M5-T09** Share expenses as a file (waits for design: ExportExpenses)
   - [ ] M5-T09.1
   - [ ] M5-T09.2
   - [ ] M5-T09.3
   - [ ] M5-T09.4
   - [ ] M5-T09.5
-- [ ] **M5-T10** Read a receipt, and possible duplicates
+- [ ] **M5-T10** Read a receipt, and possible duplicates (waits for design: ReceiptReader, Duplicates)
   - [ ] M5-T10.1
   - [ ] M5-T10.2
   - [ ] M5-T10.3
@@ -446,8 +446,10 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M5-T10.5
   - [ ] M5-T10.6
   - [ ] M5-T10.7
-- [ ] **M5-T11** Bank files and bank matching
+- [ ] **M5-T11** Bank files and bank matching (waits for design: BankStatement, BankMatching)
   - [ ] M5-T11.1
+  - [ ] M5-T11.6
+  - [ ] M5-T11.7
   - [ ] M5-T11.2
   - [ ] M5-T11.3
   - [ ] M5-T11.4
@@ -485,7 +487,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M6-T03.5
   - [ ] M6-T03.6
   - [ ] M6-T03.7
-- [ ] **M6-T04** Goal list, new goal, edit goal, reminder
+- [ ] **M6-T04** Goal list, new goal, edit goal, reminder (waits for design: Goals, GoalForm, GoalReminder)
   - [ ] M6-T04.1
   - [ ] M6-T04.2
   - [ ] M6-T04.3
@@ -500,24 +502,25 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M6-T05.4
   - [ ] M6-T05.5
   - [ ] M6-T05.6
-- [ ] **M6-T06** Fixed copy of a report and its file
+- [ ] **M6-T06** Fixed copy of a report and its file (waits for design: ReportCopy)
   - [ ] M6-T06.1
   - [ ] M6-T06.2
   - [ ] M6-T06.3
   - [ ] M6-T06.4
   - [ ] M6-T06.5
   - [ ] M6-T06.6
-- [ ] **M6-T07** Ask about tasks
+- [ ] **M6-T07** Ask about tasks (waits for design: ReportQuestions)
   - [ ] M6-T07.1
   - [ ] M6-T07.2
   - [ ] M6-T07.3
   - [ ] M6-T07.4
   - [ ] M6-T07.5
   - [ ] M6-T07.6
-- [ ] **M6-T08** Saved reports and automatic sending
+- [ ] **M6-T08** Saved reports and automatic sending (waits for design: SavedReports)
   - [ ] M6-T08.1
   - [ ] M6-T08.2
   - [ ] M6-T08.3
+  - [ ] M6-T08.7
   - [ ] M6-T08.4
   - [ ] M6-T08.5
   - [ ] M6-T08.6
@@ -615,7 +618,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M7-T11.5
   - [ ] M7-T11.6
   - [ ] M7-T11.7
-- [ ] **M7-T12** New conversation: person and group
+- [ ] **M7-T12** New conversation: person and group (one part waits for design: NewGroup)
   - [ ] M7-T12.1
   - [ ] M7-T12.2
   - [ ] M7-T12.3
@@ -639,34 +642,34 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M7-T15.2
   - [ ] M7-T15.3
   - [ ] M7-T15.4
-- [ ] **M7-T16** Threads and topics
+- [ ] **M7-T16** Threads and topics (waits for design: ThreadList, ThreadPage)
   - [ ] M7-T16.1
   - [ ] M7-T16.2
   - [ ] M7-T16.3
   - [ ] M7-T16.4
   - [ ] M7-T16.5
-- [ ] **M7-T17** Channels and spaces
+- [ ] **M7-T17** Channels and spaces (waits for design: NewChannel, SpaceEdit)
   - [ ] M7-T17.1
   - [ ] M7-T17.2
   - [ ] M7-T17.3
   - [ ] M7-T17.4
   - [ ] M7-T17.5
   - [ ] M7-T17.6
-- [ ] **M7-T18** Saved, pinned, send later, polls and decisions
+- [ ] **M7-T18** Saved, pinned, send later, polls and decisions (waits for design: SavedMessages, ScheduledMessages, ChatRequest)
   - [ ] M7-T18.1
   - [ ] M7-T18.2
   - [ ] M7-T18.3
   - [ ] M7-T18.4
   - [ ] M7-T18.5
   - [ ] M7-T18.6
-- [ ] **M7-T19** Work from a message and linked work
+- [ ] **M7-T19** Work from a message and linked work (waits for design: MessageToWork, ChatWork)
   - [ ] M7-T19.1
   - [ ] M7-T19.2
   - [ ] M7-T19.3
   - [ ] M7-T19.4
   - [ ] M7-T19.5
   - [ ] M7-T19.6
-- [ ] **M7-T20** Settings of a chat and admin work
+- [ ] **M7-T20** Settings of a chat and admin work (waits for design: ChatSettings, ChatAccess, ChatGuests, ChatAutomations, ChatExport)
   - [ ] M7-T20.1
   - [ ] M7-T20.2
   - [ ] M7-T20.3
@@ -742,14 +745,14 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M8-T09.4
   - [ ] M8-T09.5
   - [ ] M8-T09.6
-- [ ] **M8-T10** The call goes on while you use other pages
+- [ ] **M8-T10** The call goes on while you use other pages (waits for design: CallMini)
   - [ ] M8-T10.1
   - [ ] M8-T10.2
   - [ ] M8-T10.3
   - [ ] M8-T10.4
   - [ ] M8-T10.5
   - [ ] M8-T10.6
-- [ ] **M8-T11** More sheet, sound, recording and captions
+- [ ] **M8-T11** More sheet, sound, recording and captions (waits for design: CallSound, CallCaptions)
   - [ ] M8-T11.1
   - [ ] M8-T11.2
   - [ ] M8-T11.3
@@ -765,13 +768,13 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M8-T12.5
   - [ ] M8-T12.6
   - [ ] M8-T12.7
-- [ ] **M8-T13** Huddle, voice room and push to talk
+- [ ] **M8-T13** Huddle, voice room and push to talk (waits for design: VoiceRoom)
   - [ ] M8-T13.1
   - [ ] M8-T13.2
   - [ ] M8-T13.3
   - [ ] M8-T13.4
   - [ ] M8-T13.5
-- [ ] **M8-T14** Recordings and transcripts
+- [ ] **M8-T14** Recordings and transcripts (waits for design: CallRecordings, CallTranscripts)
   - [ ] M8-T14.1
   - [ ] M8-T14.2
   - [ ] M8-T14.3
@@ -888,7 +891,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M9-T12.5
   - [ ] M9-T12.6
   - [ ] M9-T12.7
-- [ ] **M9-T13** Notes, reactions, polls and small groups
+- [ ] **M9-T13** Notes, reactions, polls and small groups (waits for design: MeetingToolsPlus, MeetingPolls, SmallGroups, MeetingNotes)
   - [ ] M9-T13.1
   - [ ] M9-T13.2
   - [ ] M9-T13.3
@@ -903,7 +906,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M9-T14.4
   - [ ] M9-T14.5
   - [ ] M9-T14.6
-- [ ] **M9-T15** Result of a meeting
+- [ ] **M9-T15** Result of a meeting (one part waits for design: RecapEdit)
   - [ ] M9-T15.1
   - [ ] M9-T15.2
   - [ ] M9-T15.3
@@ -911,7 +914,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M9-T15.5
   - [ ] M9-T15.6
   - [ ] M9-T15.7
-- [ ] **M9-T16** Webinar and stage
+- [ ] **M9-T16** Webinar and stage (waits for design: WebinarRoom, StageRoom)
   - [ ] M9-T16.1
   - [ ] M9-T16.2
   - [ ] M9-T16.3
@@ -970,7 +973,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M10-T04.4
   - [ ] M10-T04.5
   - [ ] M10-T04.6
-- [ ] **M10-T05** Quiet hours, and alerts of one chat
+- [ ] **M10-T05** Quiet hours, and alerts of one chat (waits for design: QuietHours)
   - [ ] M10-T05.1
   - [ ] M10-T05.2
   - [ ] M10-T05.3
@@ -992,7 +995,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M10-T07.5
   - [ ] M10-T07.6
   - [ ] M10-T07.7
-- [ ] **M10-T08** Android: talking while locked, and the running call
+- [ ] **M10-T08** Android: talking while locked, and the running call (one part waits for design: AndroidCallLocked)
   - [ ] M10-T08.1
   - [ ] M10-T08.2
   - [ ] M10-T08.3
@@ -1036,20 +1039,20 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M11-T01.5
   - [ ] M11-T01.6
   - [ ] M11-T01.7
-- [ ] **M11-T02** Two-step sign-in
+- [ ] **M11-T02** Two-step sign-in (waits for design: TwoStep)
   - [ ] M11-T02.1
   - [ ] M11-T02.2
   - [ ] M11-T02.3
   - [ ] M11-T02.4
   - [ ] M11-T02.5
   - [ ] M11-T02.6
-- [ ] **M11-T03** Change password and change email
+- [ ] **M11-T03** Change password and change email (one part waits for design: ChangeEmail)
   - [ ] M11-T03.1
   - [ ] M11-T03.2
   - [ ] M11-T03.3
   - [ ] M11-T03.4
   - [ ] M11-T03.5
-- [ ] **M11-T04** My devices
+- [ ] **M11-T04** My devices (waits for design: Devices)
   - [ ] M11-T04.1
   - [ ] M11-T04.2
   - [ ] M11-T04.3
@@ -1061,20 +1064,20 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M11-T05.4
   - [ ] M11-T05.5
   - [ ] M11-T05.6
-- [ ] **M11-T06** Chat and recording rules
+- [ ] **M11-T06** Chat and recording rules (waits for design: ChatRules)
   - [ ] M11-T06.1
   - [ ] M11-T06.2
   - [ ] M11-T06.3
   - [ ] M11-T06.4
   - [ ] M11-T06.5
   - [ ] M11-T06.6
-- [ ] **M11-T07** Activity record
+- [ ] **M11-T07** Activity record (waits for design: RecordExports)
   - [ ] M11-T07.1
   - [ ] M11-T07.2
   - [ ] M11-T07.3
   - [ ] M11-T07.4
   - [ ] M11-T07.5
-- [ ] **M11-T08** Company settings and company details
+- [ ] **M11-T08** Company settings and company details (one part waits for design: CompanyEdit)
   - [ ] M11-T08.1
   - [ ] M11-T08.2
   - [ ] M11-T08.3
@@ -1089,50 +1092,50 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M11-T09.5
   - [ ] M11-T09.6
   - [ ] M11-T09.7
-- [ ] **M11-T10** Departments and reporting lines
+- [ ] **M11-T10** Departments and reporting lines (waits for design: Departments)
   - [ ] M11-T10.1
   - [ ] M11-T10.2
   - [ ] M11-T10.3
   - [ ] M11-T10.4
   - [ ] M11-T10.5
-- [ ] **M11-T11** Change access of a person
+- [ ] **M11-T11** Change access of a person (waits for design: PersonAccess)
   - [ ] M11-T11.1
   - [ ] M11-T11.2
   - [ ] M11-T11.3
   - [ ] M11-T11.4
   - [ ] M11-T11.5
-- [ ] **M11-T12** Invitations
+- [ ] **M11-T12** Invitations (waits for design: InvitePerson)
   - [ ] M11-T12.1
   - [ ] M11-T12.2
   - [ ] M11-T12.3
   - [ ] M11-T12.4
   - [ ] M11-T12.5
-- [ ] **M11-T13** Add person in four steps
+- [ ] **M11-T13** Add person in four steps (waits for design: AddPerson)
   - [ ] M11-T13.1
   - [ ] M11-T13.2
   - [ ] M11-T13.3
   - [ ] M11-T13.4
   - [ ] M11-T13.5
   - [ ] M11-T13.6
-- [ ] **M11-T14** Presets
+- [ ] **M11-T14** Presets (waits for design: Presets)
   - [ ] M11-T14.1
   - [ ] M11-T14.2
   - [ ] M11-T14.3
   - [ ] M11-T14.4
   - [ ] M11-T14.5
-- [ ] **M11-T15** Add many people from a file
+- [ ] **M11-T15** Add many people from a file (waits for design: BulkImport)
   - [ ] M11-T15.1
   - [ ] M11-T15.2
   - [ ] M11-T15.3
   - [ ] M11-T15.4
   - [ ] M11-T15.5
-- [ ] **M11-T16** Access review
+- [ ] **M11-T16** Access review (waits for design: AccessReview)
   - [ ] M11-T16.1
   - [ ] M11-T16.2
   - [ ] M11-T16.3
   - [ ] M11-T16.4
   - [ ] M11-T16.5
-- [ ] **M11-T17** Person leaves
+- [ ] **M11-T17** Person leaves (waits for design: Departure)
   - [ ] M11-T17.1
   - [ ] M11-T17.2
   - [ ] M11-T17.3
@@ -1145,14 +1148,14 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M11-T18.3
   - [ ] M11-T18.4
   - [ ] M11-T18.5
-- [ ] **M11-T20** Project list and new project
+- [ ] **M11-T20** Project list and new project (one part waits for design: ProjectForm)
   - [ ] M11-T20.1
   - [ ] M11-T20.2
   - [ ] M11-T20.3
   - [ ] M11-T20.4
   - [ ] M11-T20.5
   - [ ] M11-T20.6
-- [ ] **M11-T21** Milestones
+- [ ] **M11-T21** Milestones (waits for design: Milestone, MilestoneForm)
   - [ ] M11-T21.1
   - [ ] M11-T21.2
   - [ ] M11-T21.3
@@ -1167,7 +1170,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M11-T22.5
   - [ ] M11-T22.6
   - [ ] M11-T22.7
-- [ ] **M11-T23** Check the plan
+- [ ] **M11-T23** Check the plan (waits for design: PlanningCheck)
   - [ ] M11-T23.1
   - [ ] M11-T23.2
   - [ ] M11-T23.3
@@ -1181,7 +1184,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M11-T24.4
   - [ ] M11-T24.5
   - [ ] M11-T24.6
-- [ ] **M11-T25** Team requests
+- [ ] **M11-T25** Team requests (one part waits for design: RequestForm, RequestTimeline)
   - [ ] M11-T25.1
   - [ ] M11-T25.2
   - [ ] M11-T25.3
@@ -1189,14 +1192,14 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M11-T25.5
   - [ ] M11-T25.6
   - [ ] M11-T25.7
-- [ ] **M11-T26** Requests from chat
+- [ ] **M11-T26** Requests from chat (waits for design: RequestFromChat)
   - [ ] M11-T26.1
   - [ ] M11-T26.2
   - [ ] M11-T26.3
   - [ ] M11-T26.4
   - [ ] M11-T26.5
   - [ ] M11-T26.6
-- [ ] **M11-T27** Workload
+- [ ] **M11-T27** Workload (one part waits for design: WorkloadFilters, WorkloadPerson)
   - [ ] M11-T27.1
   - [ ] M11-T27.2
   - [ ] M11-T27.3
@@ -1211,7 +1214,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M11-T28.4
   - [ ] M11-T28.5
   - [ ] M11-T28.6
-- [ ] **M11-T29** Write, check and ask guides
+- [ ] **M11-T29** Write, check and ask guides (waits for design: GuideForm, GuideReview, GuideAnswer)
   - [ ] M11-T29.1
   - [ ] M11-T29.2
   - [ ] M11-T29.3
@@ -1219,7 +1222,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M11-T29.5
   - [ ] M11-T29.6
   - [ ] M11-T29.7
-- [ ] **M11-T30** Development plan
+- [ ] **M11-T30** Development plan (one part waits for design: DevelopmentForm, MentorFeedback)
   - [ ] M11-T30.1
   - [ ] M11-T30.2
   - [ ] M11-T30.3
@@ -1227,7 +1230,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M11-T30.5
   - [ ] M11-T30.6
   - [ ] M11-T30.7
-- [ ] **M11-T31** Files, boards and notes of a chat
+- [ ] **M11-T31** Files, boards and notes of a chat (waits for design: ChatBoards, BoardEditor, NotesEditor)
   - [ ] M11-T31.1
   - [ ] M11-T31.2
   - [ ] M11-T31.3
@@ -1235,7 +1238,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M11-T31.5
   - [ ] M11-T31.6
   - [ ] M11-T31.7
-- [ ] **M11-T32** Move dates of several tasks
+- [ ] **M11-T32** Move dates of several tasks (waits for design: MoveDates)
   - [ ] M11-T32.1
   - [ ] M11-T32.2
   - [ ] M11-T32.3

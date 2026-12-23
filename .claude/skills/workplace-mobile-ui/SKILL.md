@@ -71,7 +71,17 @@ Names, tasks, amounts, dates and phone states in the pictures are examples (Roha
 
 ## When the design has no answer
 
-Take the nearest screen in the design and follow its pattern. If it is a real decision about the product (who may do something, what happens to data), ask the person. These are still open and need the owner's answer before they are built: whether co-hosts can approve guests; whether names are hidden on the lock screen by default; whether only managers can set priority Critical; whether chat gets GIFs and stickers; whether site workers get a simpler Home.
+Take the nearest screen in the design and follow its pattern. If it is a real decision about the product (who may do something, what happens to data), ask the person. The owner has answered the questions that were open (24 December 2026):
+
+- Co-hosts can approve guests.
+- On the lock screen the name of a caller shows. Names and words of messages, meetings and guests are hidden until the person switches them on.
+- Everyone can set priority Critical, because a site engineer must be able to mark a danger.
+- Chat has no GIFs and no stickers.
+- Members get the same Home, with their own numbers.
+- Last seen and online are always visible to everyone in the company. The page LastSeen only explains it, without the choices in its picture. The row in Account says "Always on in your company".
+- A recording starts at once and everyone is told. RecordingConsent is a notice, "This call is being recorded", with OK and Leave, for everyone, also guests and people who join later. The red Recording sign stays visible. Live captions still ask for consent.
+- Every tool that works in the app today stays in the app. Pages without a picture are drawn by the owner's designer. Do not invent them: the old screen stays until the picture is there.
+- Light theme only, also when the phone is in dark mode.
 
 ## Before saying it is done
 

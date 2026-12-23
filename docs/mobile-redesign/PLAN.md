@@ -964,6 +964,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | `screens/NetSaved.html`, `pictures/NetSaved.png`<br>`screens/MsgOffline.html`, `pictures/MsgOffline.png`<br>`screens/MsgOnline.html`, `pictures/MsgOnline.png` |
+| Waits for design | WaitingItems. Only this part of the task waits, the rest can be built |
 | Gaps | G-SHELL-C13, G-SHELL-C14, G-SHELL-B04 |
 | Create | `mobile/src/features/shell/useWaitingItems.ts`<br>`mobile/src/features/shell/useWaitingItems.test.tsx`<br>`mobile/src/features/shell/WaitingItemsSheet.tsx`<br>`mobile/src/features/shell/WaitingItemsSheet.test.tsx`<br>`mobile/src/features/shell/keepForm.ts`<br>`mobile/src/features/shell/keepForm.test.ts`<br>`mobile/.maestro/shell/waiting.yaml` |
 | Change | `mobile/src/QueuedMessages.tsx`<br>`mobile/src/features/shell/PageFrame.tsx` |
@@ -1100,6 +1101,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | TwoStepCode, FirstPassword, NoCompany |
 | Gaps | G-AUTH-C02, G-AUTH-C03, G-AUTH-A01, G-AUTH-C04, G-AUTH-C05, G-AUTH-A02, G-AUTH-C12 |
 | Create | `mobile/src/features/auth/passwordRules.ts`<br>`mobile/src/features/auth/passwordRules.test.ts`<br>`mobile/src/features/auth/NewPasswordForm.tsx`<br>`mobile/src/features/auth/TwoStepCodeScreen.tsx`<br>`mobile/src/features/auth/TwoStepCodeScreen.test.tsx`<br>`mobile/src/features/auth/FirstPasswordScreen.tsx`<br>`mobile/src/features/auth/FirstPasswordScreen.test.tsx`<br>`mobile/src/features/auth/useMyInvitations.ts`<br>`mobile/src/features/auth/NoCompanyScreen.tsx`<br>`mobile/src/features/auth/NoCompanyScreen.test.tsx`<br>`mobile/.maestro/auth/two-step.yaml`<br>`mobile/.maestro/auth/first-password.yaml`<br>`mobile/.maestro/auth/no-company.yaml` |
 | Change | `mobile/src/app/login.tsx`<br>`mobile/src/app/_layout.tsx`<br>`mobile/src/app/(tabs)/_layout.tsx`<br>`mobile/src/Invitations.tsx`<br>`mobile/src/ChangePassword.tsx`<br>`mobile/src/ExpoGoStartup.test.tsx`<br>`mobile/src/features/auth/useSignIn.ts` |
@@ -1134,6 +1136,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | `screens/Forgot.html`, `pictures/Forgot.png`<br>`screens/MsgReset.html`, `pictures/MsgReset.png` |
+| Waits for design | NewPassword. Only this part of the task waits, the rest can be built |
 | Gaps | G-AUTH-C07, G-AUTH-C08, G-AUTH-D01 |
 | Create | `mobile/src/features/auth/usePasswordReset.ts`<br>`mobile/src/features/auth/usePasswordReset.test.tsx`<br>`mobile/src/features/auth/ForgotScreen.tsx`<br>`mobile/src/features/auth/ForgotScreen.test.tsx`<br>`mobile/src/features/auth/NewPasswordScreen.tsx`<br>`mobile/src/features/auth/NewPasswordScreen.test.tsx`<br>`mobile/.maestro/auth/forgot.yaml` |
 | Change | `mobile/src/app/login.tsx`<br>`mobile/src/Login.test.tsx` |
@@ -1334,6 +1337,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | Overview |
 | Gaps | G-HOME-C07, G-HOME-C08, G-HOME-C09, G-KPI-C02 |
 | Create | `mobile/src/features/home/OverviewScreen.tsx`<br>`mobile/src/features/home/OverviewScreen.test.tsx`<br>`mobile/.maestro/home/overview.yaml` |
 | Change | `mobile/src/app/overview.tsx`<br>`mobile/src/OverviewWorkload.test.tsx` |
@@ -1467,6 +1471,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | LocalHelp, LocalHelpReview |
 | Gaps | G-AI-C09, G-AI-C11, G-AI-C12 |
 | Create | `mobile/src/features/ai/useLocalHelp.ts`<br>`mobile/src/features/ai/useLocalHelp.test.tsx`<br>`mobile/src/features/ai/LocalHelpSheet.tsx`<br>`mobile/src/features/ai/LocalHelpSheet.test.tsx`<br>`mobile/src/features/ai/LocalHelpReviewScreen.tsx`<br>`mobile/src/features/ai/LocalHelpReviewScreen.test.tsx`<br>`mobile/src/features/ai/LocalHelpDraftForm.tsx`<br>`mobile/.maestro/ai/local-help.yaml` |
 | Change | `mobile/src/IntelligenceLauncher.tsx`<br>`mobile/src/app/intelligence/[id].tsx`<br>`mobile/src/IntelligenceLifetime.test.tsx`<br>`mobile/src/IntelligenceWorkspace.test.tsx` |
@@ -1752,6 +1757,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | EditTask |
 | Gaps | G-TASK-C01, G-TASK-C02, G-TASK-C03, G-TASK-C14, G-TASK-C16, G-TASK-C31, G-TASK-C35, G-TASK-D07, G-TASK-D09 |
 | Create | `mobile/src/features/tasks/editTaskModel.ts`<br>`mobile/src/features/tasks/editTaskModel.test.ts`<br>`mobile/src/features/tasks/EditTaskScreen.tsx`<br>`mobile/src/features/tasks/EditTaskScreen.test.tsx`<br>`mobile/.maestro/tasks/edit.yaml`<br>`mobile/.maestro/tasks/edit-rights.yaml` |
 | Change | `mobile/src/features/tasks/TaskForm.tsx`<br>`mobile/src/features/tasks/TaskFormGroups.tsx`<br>`mobile/src/features/tasks/ChecklistSheet.tsx`<br>`mobile/src/features/tasks/TaskDetailScreen.tsx`<br>`mobile/src/app/task/edit.tsx` |
@@ -1786,6 +1792,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | TaskActivity, TaskLinks |
 | Gaps | G-TASK-A03, G-TASK-A07, G-TASK-C08, G-TASK-C09, G-TASK-C10, G-TASK-C15 |
 | Create | `mobile/src/features/tasks/useTaskComments.ts`<br>`mobile/src/features/tasks/useTaskComments.test.tsx`<br>`mobile/src/features/tasks/taskLinks.ts`<br>`mobile/src/features/tasks/taskLinks.test.ts`<br>`mobile/src/features/tasks/TaskActivityScreen.tsx`<br>`mobile/src/features/tasks/TaskActivityScreen.test.tsx`<br>`mobile/src/features/tasks/TaskLinksSheet.tsx`<br>`mobile/.maestro/tasks/comments.yaml`<br>`mobile/.maestro/tasks/links.yaml` |
 | Change | `mobile/src/features/tasks/TaskDetailScreen.tsx`<br>`mobile/src/features/tasks/TaskDetailRows.tsx`<br>`mobile/src/app/task/activity.tsx`<br>`mobile/src/TaskCollaborationPanel.tsx` |
@@ -1851,42 +1858,43 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M4-T10 Share the task list as a file
 
-**Goal:** The table file from the More icon of the list. Waits for D-TASK-03. If the owner wants import and templates on the phone too, this task also builds the new pages TaskImport and TaskTemplates after their drawings.
+**Goal:** The table file from the More icon of the list, and the pages TaskImport and TaskTemplates after their drawings. Decided in D-TASK-03: all four tools stay on the phone. Share the list as a file has a place in the design parts and can be built before the drawings. Import and templates open the old parts until the drawings are there.
 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | TaskImport, TaskTemplates |
 | Gaps | G-TASK-C17, G-TASK-C18, G-TASK-C19 |
-| Create | `mobile/src/features/tasks/useTaskFile.ts`<br>`mobile/src/features/tasks/useTaskFile.test.tsx`<br>`mobile/src/features/tasks/TaskToolsSheet.tsx`<br>`mobile/.maestro/tasks/share-list.yaml`<br>`mobile/.maestro/tasks/office-tools.yaml` |
+| Create | `mobile/src/features/tasks/useTaskFile.ts`<br>`mobile/src/features/tasks/useTaskFile.test.tsx`<br>`mobile/src/features/tasks/TaskToolsSheet.tsx`<br>`mobile/src/features/tasks/TaskImportScreen.tsx`<br>`mobile/src/features/tasks/TaskImportScreen.test.tsx`<br>`mobile/src/features/tasks/TaskTemplatesScreen.tsx`<br>`mobile/src/features/tasks/TaskTemplatesScreen.test.tsx`<br>`mobile/.maestro/tasks/share-list.yaml`<br>`mobile/.maestro/tasks/office-tools.yaml` |
 | Change | `mobile/src/features/tasks/TaskListScreen.tsx`<br>`mobile/src/features/tasks/TemplateSheet.tsx` |
 | Delete | `mobile/src/TaskCsv.tsx`<br>`mobile/src/TaskCsv.test.tsx` |
-| API | `POST /api/companies/{cid}/tasks/import (only if chosen)`<br>`POST /api/companies/{cid}/task-templates (only if chosen)`<br>`PATCH /api/companies/{cid}/task-templates/{id} (only if chosen)` |
+| API | `POST /api/companies/{cid}/tasks/import`<br>`POST /api/companies/{cid}/task-templates`<br>`PATCH /api/companies/{cid}/task-templates/{id}` |
 | Shared components | Sheet, MenuRow, Message, Button, Field, SelectField, PersonPicker, ActionStrip, ScreenState |
 | Needs first | M4-T09 |
 | Can run at the same time as | M4-T12 |
 | Tests | U-TASK-12, C-TASK-18, E2E-TASK-25, E2E-TASK-27 |
-| Visual match | More sheet of the task list; the new pages if they are chosen |
+| Visual match | More sheet of the task list; the drawings TaskImport and TaskTemplates |
 
 **Subtasks (one commit each)**
 
 - `M4-T10.1` Move export and import out of TaskCsv.tsx into useTaskFile with its tests. taskCsvModel.ts stays
 - `M4-T10.2` More sheet on the list with 'Share this list as a file'
-- `M4-T10.3` Only if chosen in D-TASK-03: page TaskImport
-- `M4-T10.4` Only if chosen in D-TASK-03: page TaskTemplates. If not chosen: one line in the template sheet, 'Templates are changed on the computer.'
-- `M4-T10.5` Visual match: save the screenshots in docs/mobile-redesign/evidence/M4-T10/ and compare them with the drawings, if there are any
-- `M4-T10.6` E2E flows share-list.yaml, and office-tools.yaml for what was chosen
-- `M4-T10.7` Delete TaskCsv.tsx and its test. Tell the owner of ExecutionControls.tsx (module PROJ) that NativeTemplates and NativeImpact have no user any more
+- `M4-T10.3` Page TaskImport after its drawing. Until then the More sheet opens the old import
+- `M4-T10.4` Page TaskTemplates after its drawing: create, change, archive. Until then the old NativeTemplates part stays
+- `M4-T10.5` Visual match: save the screenshots in docs/mobile-redesign/evidence/M4-T10/ and compare them with the drawings
+- `M4-T10.6` E2E flows share-list.yaml, and office-tools.yaml
+- `M4-T10.7` Only after the two new pages work: delete TaskCsv.tsx and its test. Tell the owner of ExecutionControls.tsx (module PROJ) that NativeTemplates and NativeImpact have no user any more
 
 **Done when**
 
-- D-TASK-03 is answered
+- All four tools of today work on the phone
 - The file contains exactly the tasks that are shown
 - A Viewer can share but not import
 - Formulas in a title are not run by a table program (as today)
 
 ### M4-T11 Deadlines for the calendar
 
-**Goal:** Parts that the new Calendar page (M9) puts together: task deadlines for a month, their rows, a filter sheet and the calendar file. Until M9 the old calendar page uses them. The calendar file waits for D-TASK-03.
+**Goal:** Parts that the new Calendar page (M9) puts together: task deadlines for a month, their rows, a filter sheet and the calendar file. Until M9 the old calendar page uses them. The calendar file stays (D-TASK-03).
 
 | | |
 |---|---|
@@ -2000,6 +2008,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | InboxItem |
 | Gaps | G-INBOX-A15, G-INBOX-A16, G-INBOX-C01, G-INBOX-C02, G-INBOX-C03, G-INBOX-C08 |
 | Create | `mobile/src/features/inbox/InboxItemSheet.tsx`<br>`mobile/src/features/inbox/HandOverSheet.tsx`<br>`mobile/src/features/inbox/useInboxItem.ts`<br>`mobile/src/features/inbox/useInboxItem.test.ts`<br>`mobile/src/features/inbox/InboxItemSheet.test.tsx`<br>`mobile/src/features/inbox/TaskBlockers.tsx`<br>`mobile/.maestro/inbox/item-actions.yaml` |
 | Change | `mobile/src/features/inbox/InboxScreen.tsx`<br>`mobile/src/features/inbox/InboxRow.tsx`<br>`mobile/src/ExecutionControls.tsx`<br>`mobile/src/ExecutionControls.test.tsx`<br>`mobile/src/HistoricalReports.test.tsx`<br>`mobile/src/IntelligenceScreen.test.tsx`<br>`mobile/src/IntelligenceWorkspace.test.tsx`<br>`mobile/src/PlanningGoals.test.tsx` |
@@ -2132,6 +2141,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | RecordPayment |
 | Gaps | G-FIN-B02, G-FIN-C07, G-FIN-C08, G-FIN-C09, G-FIN-C10, G-FIN-C11, G-FIN-C16, G-FIN-C31, G-FIN-D02 |
 | Create | `mobile/src/features/finance/ExpenseMoreSheet.tsx`<br>`mobile/src/features/finance/RecordPaymentSheet.tsx`<br>`mobile/src/features/finance/RecordPaymentSheet.test.tsx`<br>`mobile/src/features/finance/ExpenseHistory.tsx`<br>`mobile/.maestro/finance/pay.yaml`<br>`mobile/.maestro/finance/sender-actions.yaml` |
 | Change | `mobile/src/features/finance/ExpenseScreen.tsx`<br>`mobile/src/features/finance/ExpenseScreen.test.tsx`<br>`mobile/src/AttentionRoutes.test.tsx` |
@@ -2166,6 +2176,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | Finance, FinanceFilters |
 | Gaps | G-FIN-B02, G-FIN-C17, G-FIN-C18, G-FIN-C32, G-FIN-D01 |
 | Create | `mobile/src/features/finance/FinanceScreen.tsx`<br>`mobile/src/features/finance/FinanceScreen.test.tsx`<br>`mobile/src/features/finance/FinanceFiltersSheet.tsx`<br>`mobile/src/features/finance/FinanceToolsSheet.tsx`<br>`mobile/src/features/finance/useExpenseList.ts`<br>`mobile/src/features/finance/useExpenseList.test.ts`<br>`mobile/.maestro/finance/list.yaml` |
 | Change | `mobile/src/app/finance/index.tsx`<br>`mobile/src/AttentionRoutes.test.tsx` |
@@ -2200,6 +2211,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | FinanceSummary, FinanceHistory, BudgetForm, CategoryForm |
 | Gaps | G-FIN-A06, G-FIN-C19, G-FIN-C20, G-FIN-C21, G-FIN-C22 |
 | Create | `mobile/src/features/finance/MoneySummaryScreen.tsx`<br>`mobile/src/features/finance/MoneySummaryScreen.test.tsx`<br>`mobile/src/features/finance/BudgetFormScreen.tsx`<br>`mobile/src/features/finance/CategoriesScreen.tsx`<br>`mobile/src/features/finance/FinanceHistoryScreen.tsx`<br>`mobile/src/features/finance/useBudgets.ts`<br>`mobile/src/features/finance/useBudgets.test.ts`<br>`mobile/.maestro/finance/summary.yaml`<br>`mobile/.maestro/finance/budgets.yaml` |
 | Change | `mobile/src/features/finance/FinanceScreen.tsx`<br>`mobile/src/features/finance/FinanceToolsSheet.tsx`<br>`mobile/src/app/finance/summary.tsx`<br>`mobile/src/app/finance/budget.tsx`<br>`mobile/src/app/finance/categories.tsx`<br>`mobile/src/app/finance/history.tsx` |
@@ -2234,6 +2246,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | ExportExpenses |
 | Gaps | G-FIN-C23, G-FIN-C24 |
 | Create | `mobile/src/features/finance/ExportExpensesSheet.tsx`<br>`mobile/src/features/finance/ExportExpensesSheet.test.tsx`<br>`mobile/src/features/finance/useExpenseExport.ts`<br>`mobile/.maestro/finance/export.yaml` |
 | Change | `mobile/src/features/finance/FinanceScreen.tsx`<br>`mobile/src/features/finance/FinanceToolsSheet.tsx`<br>`mobile/src/FinanceFileParity.test.tsx` |
@@ -2266,6 +2279,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | ReceiptReader, Duplicates |
 | Gaps | G-FIN-A08, G-FIN-C25, G-FIN-C26, G-FIN-C27 |
 | Create | `mobile/src/features/finance/FinanceHelperScreen.tsx`<br>`mobile/src/features/finance/ReceiptReaderScreen.tsx`<br>`mobile/src/features/finance/ReceiptResult.tsx`<br>`mobile/src/features/finance/ReceiptReaderScreen.test.tsx`<br>`mobile/src/features/finance/DuplicatesScreen.tsx`<br>`mobile/src/features/finance/DuplicatesScreen.test.tsx`<br>`mobile/src/features/finance/useReceiptReader.ts`<br>`mobile/src/features/finance/useReceiptReader.test.ts`<br>`mobile/.maestro/finance/read-receipt.yaml`<br>`mobile/.maestro/finance/duplicates.yaml` |
 | Change | `mobile/src/app/finance/assistance.tsx`<br>`mobile/src/features/finance/ExpenseScreen.tsx`<br>`mobile/src/features/finance/ExpenseMoreSheet.tsx`<br>`mobile/src/features/finance/FinanceToolsSheet.tsx`<br>`mobile/src/AttentionRoutes.test.tsx` |
@@ -2296,33 +2310,36 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M5-T11 Bank files and bank matching
 
-**Goal:** Waits for D-FIN-03. If the answer is Computer only: remove the old parts and show one honest text. If the answer is Keep: draw BankStatement and BankMatching first, then build them; then this task is about three times as big.
+**Goal:** Bring in a bank file and match its lines on the phone. Decided in D-FIN-03: both stay. The pages BankStatement and BankMatching wait for design; the old parts keep working until then. This task is large: about three times a normal one.
 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | BankStatement, BankMatching |
 | Gaps | G-FIN-C28, G-FIN-C29, G-FIN-C30 |
-| Create | `mobile/src/features/finance/BankOnComputer.tsx`<br>`mobile/src/features/finance/BankOnComputer.test.tsx`<br>`mobile/.maestro/finance/bank.yaml` |
+| Create | `mobile/src/features/finance/BankStatementScreen.tsx`<br>`mobile/src/features/finance/BankStatementScreen.test.tsx`<br>`mobile/src/features/finance/useBankStatement.ts`<br>`mobile/src/features/finance/BankMatchingScreen.tsx`<br>`mobile/src/features/finance/BankMatchingScreen.test.tsx`<br>`mobile/src/features/finance/useBankMatching.ts`<br>`mobile/.maestro/finance/bank.yaml` |
 | Change | `mobile/src/features/finance/FinanceHelperScreen.tsx`<br>`mobile/src/features/finance/FinanceToolsSheet.tsx`<br>`mobile/src/FinanceFileParity.test.tsx` |
 | Delete | `mobile/src/FinanceIntakeReview.tsx`<br>`mobile/src/FinanceIntakeOutcome.test.tsx`<br>`mobile/src/FinanceStatementReview.tsx`<br>`mobile/src/FinanceStatementRecovery.test.tsx`<br>`mobile/src/FinanceReconciliation.tsx`<br>`mobile/src/StatementFileExport.tsx` |
-| API | `GET /api/companies/{cid}/finance/reconciliation` |
-| Shared components | Screen, ScreenState, TopBar |
+| API | `GET /api/companies/{cid}/finance/reconciliation`<br>`GET /api/companies/{cid}/finance/statement-imports`<br>`GET /api/companies/{cid}/finance/statement-imports/{id}/rows`<br>`GET /api/companies/{cid}/finance/statement-imports/{id}/export`<br>`POST /api/companies/{cid}/finance/reconciliation/matches`<br>`POST /api/companies/{cid}/finance/reconciliation/matches/{id}/unmatch`<br>`POST /api/companies/{cid}/finance/reconciliation/rows/{id}/dismiss`<br>`GET /api/companies/{cid}/finance/reconciliation/rows/{id}/history`<br>and the upload routes that FinanceStatementReview.tsx uses today |
+| Shared components | Screen, ScreenState, TopBar, ListRow, SelectField, ChoiceSwitch, FilterChip, Field, Tick, ReasonSheet, ConfirmSheet, ActionStrip, Message |
 | Needs first | M5-T10 |
 | Can run at the same time as | M5-T12 |
 | Tests | C-FIN-07, E2E-FIN-26 |
-| Visual match | The text page. If the owner keeps the tools: the drawings BankStatement and BankMatching. |
+| Visual match | The drawings BankStatement and BankMatching. |
 
 **Subtasks (one commit each)**
 
-- `M5-T11.1` Build the text page: Matching bank lines is done on the computer. Show how many lines wait
+- `M5-T11.1` Move the logic out of FinanceStatementReview.tsx, FinanceReconciliation.tsx and StatementFileExport.tsx into useBankStatement and useBankMatching with their tests. The old parts use them
+- `M5-T11.6` Page BankStatement: choose the file, columns, check of rows and totals, tick, reason for the same file twice
+- `M5-T11.7` Page BankMatching: Open, Matched, All, Set aside; match, undo and set aside with a reason; history; share the file
 - `M5-T11.2` Open it from the Inbox item Match a bank line and from the finance tools
 - `M5-T11.3` Visual match: save the screenshots in docs/mobile-redesign/evidence/M5-T11/ and fix the differences
 - `M5-T11.4` E2E flow bank
-- `M5-T11.5` Delete the four old files and the tests that only they need
+- `M5-T11.5` Delete the four old files. Their tests move to the new files, none is dropped
 
 **Done when**
 
-- D-FIN-03 is answered
+- Bring in, match, undo, set aside and share all work on the phone
 - The same work is possible on the web, checked with the same test data
 - No Inbox item leads to an empty page
 
@@ -2473,6 +2490,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | Goals, GoalForm, GoalReminder |
 | Gaps | G-KPI-A03, G-KPI-B05, G-KPI-C04, G-KPI-C05, G-KPI-C06, G-KPI-C08 |
 | Create | `mobile/src/features/goals/GoalsScreen.tsx`<br>`mobile/src/features/goals/GoalsScreen.test.tsx`<br>`mobile/src/features/goals/GoalFormScreen.tsx`<br>`mobile/src/features/goals/GoalFormScreen.test.tsx`<br>`mobile/src/features/goals/GoalReminderSheet.tsx`<br>`mobile/src/features/goals/useGoalForm.ts`<br>`mobile/src/features/goals/useGoalReminder.ts`<br>`mobile/.maestro/goals/list-and-form.yaml`<br>`mobile/.maestro/goals/reminder.yaml` |
 | Change | `mobile/src/app/goals/index.tsx`<br>`mobile/src/features/goals/GoalScreen.tsx`<br>`mobile/src/PlanningGoals.test.tsx`<br>`mobile/src/app/goals/form.tsx` |
@@ -2535,11 +2553,12 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M6-T06 Fixed copy of a report and its file
 
-**Goal:** A report whose numbers do not change, compare two of them, and the page behind Report ready. Waits for D-KPI-03 and the drawing ReportCopy.
+**Goal:** A report whose numbers do not change, compare two of them, and the page behind Report ready. Waits for the drawing ReportCopy.
 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | ReportCopy |
 | Gaps | G-KPI-A02, G-KPI-C13, G-KPI-C17, G-KPI-C18, G-KPI-D05 |
 | Create | `mobile/src/features/reports/ReportCopyScreen.tsx`<br>`mobile/src/features/reports/ReportCopyScreen.test.tsx`<br>`mobile/src/features/reports/ReportFileCard.tsx`<br>`mobile/src/features/reports/useReportCopy.ts`<br>`mobile/src/features/reports/useReportCopy.test.ts`<br>`mobile/.maestro/reports/copy.yaml` |
 | Change | `mobile/src/app/report/[id].tsx`<br>`mobile/src/features/reports/ReportsScreen.tsx`<br>`mobile/src/ReportRoute.test.tsx`<br>`mobile/src/ReportQuestionsPanel.test.tsx`<br>`mobile/src/IntelligenceLifetime.test.tsx` |
@@ -2562,17 +2581,18 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 **Done when**
 
-- D-KPI-03 is answered and the drawing is approved
+- The drawing is approved
 - No code names or IDs on the page
 - The file is removed from the phone after sharing
 
 ### M6-T07 Ask about tasks
 
-**Goal:** Twelve ready questions in simple words. Waits for D-KPI-03 and the drawing ReportQuestions.
+**Goal:** Twelve ready questions in simple words. Waits for the drawing ReportQuestions.
 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | ReportQuestions |
 | Gaps | G-KPI-C19, G-KPI-C20 |
 | Create | `mobile/src/features/reports/ReportQuestionsScreen.tsx`<br>`mobile/src/features/reports/ReportQuestionsScreen.test.tsx`<br>`mobile/src/features/reports/ReportAnswer.tsx`<br>`mobile/src/features/reports/questionWords.ts`<br>`mobile/src/features/reports/useReportQuestion.ts`<br>`mobile/.maestro/reports/questions.yaml` |
 | Change | `mobile/src/features/reports/ReportsScreen.tsx`<br>`mobile/src/app/report/questions.tsx` |
@@ -2595,22 +2615,23 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 **Done when**
 
-- D-KPI-03 is answered and the drawing is approved
+- The drawing is approved
 - When the server has it switched off the row is hidden
 - Ask AI still works: it uses the old answer view until M12
 
 ### M6-T08 Saved reports and automatic sending
 
-**Goal:** Reports that come again every week or month. Waits for D-KPI-03 and the drawing SavedReports.
+**Goal:** Reports that come again every week or month. Waits for the drawing SavedReports. The clean-up list for people who left is a part of this page that only leaders see (D-KPI-03).
 
 | | |
 |---|---|
 | Design files | none |
-| Gaps | G-KPI-C21, G-KPI-C22, G-KPI-D05 |
-| Create | `mobile/src/features/reports/SavedReportsScreen.tsx`<br>`mobile/src/features/reports/SavedReportsScreen.test.tsx`<br>`mobile/src/features/reports/SavedReportFormScreen.tsx`<br>`mobile/src/features/reports/useSavedReport.ts`<br>`mobile/.maestro/reports/saved.yaml` |
+| Waits for design | SavedReports |
+| Gaps | G-KPI-C21, G-KPI-C22, G-KPI-C23, G-KPI-D05 |
+| Create | `mobile/src/features/reports/SavedReportsScreen.tsx`<br>`mobile/src/features/reports/SavedReportsScreen.test.tsx`<br>`mobile/src/features/reports/SavedReportFormScreen.tsx`<br>`mobile/src/features/reports/useSavedReport.ts`<br>`mobile/src/features/reports/LeftPeopleReports.tsx`<br>`mobile/src/features/reports/LeftPeopleReports.test.tsx`<br>`mobile/.maestro/reports/saved.yaml` |
 | Change | `mobile/src/features/reports/ReportsScreen.tsx`<br>`mobile/src/app/report/saved.tsx` |
 | Delete | `mobile/src/SavedReports.tsx`<br>`mobile/src/SavedReports.test.tsx`<br>`mobile/src/OrphanReports.tsx` |
-| API | `GET /api/companies/{cid}/reports/definitions`<br>`POST /api/companies/{cid}/reports/definitions`<br>`PATCH /api/companies/{cid}/reports/definitions/{id}`<br>`PATCH /api/companies/{cid}/reports/definitions/{id}/schedule`<br>`POST /api/companies/{cid}/reports/definitions/{id}/generate`<br>`GET /api/companies/{cid}/reports/definitions/recipients` |
+| API | `GET /api/companies/{cid}/reports/definitions`<br>`POST /api/companies/{cid}/reports/definitions`<br>`PATCH /api/companies/{cid}/reports/definitions/{id}`<br>`PATCH /api/companies/{cid}/reports/definitions/{id}/schedule`<br>`POST /api/companies/{cid}/reports/definitions/{id}/generate`<br>`GET /api/companies/{cid}/reports/definitions/recipients`<br>`GET /api/companies/{cid}/reports/definitions/orphans`<br>`PATCH /api/companies/{cid}/reports/definitions/{id}/orphan-state` |
 | Shared components | Screen, TopBar, ListRow, FloatingButton, Field, RadioRow, SelectField, PersonPicker, FilterChip, TimeField, OnOff, ActionStrip, ConfirmSheet, Message, Notice, ScreenState |
 | Needs first | M6-T07 |
 | Can run at the same time as | M6-T09 |
@@ -2622,14 +2643,15 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 - `M6-T08.1` Move save, make now, pause, delete and schedule logic into useSavedReport with the old tests
 - `M6-T08.2` Build the list and the form
 - `M6-T08.3` Build the section Send it automatically
+- `M6-T08.7` Build the part "Reports of people who left" for leaders: list, pause, delete
 - `M6-T08.4` Visual match: save the screenshots in docs/mobile-redesign/evidence/M6-T08/ and fix the differences
 - `M6-T08.5` E2E flow saved
 - `M6-T08.6` Delete SavedReports.tsx and OrphanReports.tsx
 
 **Done when**
 
-- D-KPI-03 is answered and the drawing is approved
-- The clean up list for people who left works on the web before OrphanReports.tsx is deleted
+- The drawing is approved
+- The clean-up list works in the new page before OrphanReports.tsx is deleted, and only leaders see it
 
 ### M6-T09 Server: open tasks, weeks, and goal progress
 
@@ -2737,16 +2759,16 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M7-T03 Server work for chat
 
-**Goal:** Small changes on the server that the design needs. The three larger ones (last seen, forward files, more file kinds) wait for the owner: D-CHAT-04, D-CHAT-05, D-CHAT-06. The app works without them and hides what is missing.
+**Goal:** Small changes on the server that the design needs. The two larger ones (forward files, more file kinds) follow D-CHAT-05 and D-CHAT-06. Last seen needs no server work any more (D-CHAT-04). The app works without them and hides what is missing.
 
 | | |
 |---|---|
 | Design files | none |
-| Gaps | G-CHAT-B01, G-CHAT-B02, G-CHAT-B03, G-CHAT-B04, G-CHAT-B05, G-CHAT-B06, G-CHAT-B08, G-CHAT-B09, G-CHAT-B10, G-CHAT-B15 |
+| Gaps | G-CHAT-B03, G-CHAT-B04, G-CHAT-B05, G-CHAT-B06, G-CHAT-B08, G-CHAT-B09, G-CHAT-B10, G-CHAT-B15 |
 | Create | `backend/migrations/<next>_chat_reactions_any.up.sql`<br>`backend/migrations/<next>_chat_reactions_any.down.sql`<br>`backend/platform/communication_message_extras.go`<br>`backend/platform/communication_message_extras_test.go` |
 | Change | `backend/platform/communication_interactions.go`<br>`backend/platform/communication_daily.go`<br>`backend/platform/communication_controls.go`<br>`backend/platform/communication_sync.go`<br>`backend/platform/messages.go`<br>`backend/platform/communication_media.go`<br>`backend/platform/collaboration.go`<br>`backend/platform/connect_forward.go`<br>`backend/platform/realtime_presence.go`<br>`shared/communication/reactions.ts` |
 | Delete | - |
-| API | `GET {cid}/communication/attention`<br>`GET {cid}/conversations/{id}/messages`<br>`POST {cid}/conversations/{id}/messages/{mid}/reactions`<br>`POST {cid}/conversations/{id}/forwards`<br>`GET and PATCH {cid}/connect/v2/presence/preference` |
+| API | `GET {cid}/communication/attention`<br>`GET {cid}/conversations/{id}/messages`<br>`POST {cid}/conversations/{id}/messages/{mid}/reactions`<br>`POST {cid}/conversations/{id}/forwards` |
 | Shared components | - |
 | Needs first | M0, M4-T12 |
 | Can run at the same time as | M7-T01, M7-T02, M7-T04, M7-T05 |
@@ -2759,7 +2781,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 - `M7-T03.2` BE-CHAT-02: reactions with count and own reaction, and linked task numbers, in the message list; one query per page, with tests
 - `M7-T03.3` BE-CHAT-03: any single emoji as a reaction, with a check on the server and in the database; web and phone read the shared rule
 - `M7-T03.4` BE-CHAT-04: name, kind and size of documents and length of voice notes in the message
-- `M7-T03.5` BE-CHAT-05, after D-CHAT-04: who can see last seen and online, checked when presence is sent; who hides it does not see it
+- `M7-T03.5` One test that keeps the rule: last seen and online are sent to everyone in the company, and to nobody outside. No change of the server
 - `M7-T03.6` BE-CHAT-06, after D-CHAT-05: forward files as own copies with their own check
 - `M7-T03.7` BE-CHAT-07, after D-CHAT-06: Excel and Word, recognised by content and scanned
 
@@ -2767,7 +2789,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 - Old app versions and the web app still work with every change
 - New fields are added, no field is renamed or removed
-- Subtasks 5 to 7 are only started after the answer of the owner
+- Subtasks 6 and 7 follow D-CHAT-05 and D-CHAT-06
 - The real server is updated only by the owner
 
 ### M7-T04 Parts of a conversation: bubbles and lines
@@ -3046,6 +3068,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | `screens/NewChat.html`, `pictures/NewChat.png` |
+| Waits for design | NewGroup. Only this part of the task waits, the rest can be built |
 | Gaps | G-CHAT-A12, G-CHAT-C05 |
 | Create | `mobile/src/features/chat/NewChatScreen.tsx`<br>`mobile/src/features/chat/NewChatScreen.test.tsx`<br>`mobile/src/features/chat/newchat/NewGroupForm.tsx`<br>`mobile/src/features/chat/newchat/NewGroupForm.test.tsx`<br>`mobile/src/features/chat/slots/NewChannelForm.tsx`<br>`mobile/.maestro/chat/new-chat.yaml`<br>`mobile/.maestro/chat/new-group.yaml` |
 | Change | - |
@@ -3106,33 +3129,33 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M7-T14 Last seen and online
 
-**Goal:** The page where a person chooses who can see it. The choices wait for D-CHAT-04 and BE-CHAT-05. Until then the page only tells the truth: everyone in the company can see it.
+**Goal:** The page explains that everyone in the company can always see last seen and online. It has no choices (D-CHAT-04).
 
 | | |
 |---|---|
 | Design files | `screens/LastSeen.html`, `pictures/LastSeen.png` |
 | Gaps | G-CHAT-B01, G-CHAT-B02 |
-| Create | `mobile/src/features/chat/LastSeenScreen.tsx`<br>`mobile/src/features/chat/LastSeenScreen.test.tsx`<br>`mobile/src/features/chat/logic/useLastSeenChoice.ts`<br>`mobile/.maestro/chat/last-seen.yaml` |
+| Create | `mobile/src/features/chat/LastSeenScreen.tsx`<br>`mobile/src/features/chat/LastSeenScreen.test.tsx`<br>`mobile/.maestro/chat/last-seen.yaml` |
 | Change | `mobile/src/app/last-seen.tsx` |
 | Delete | - |
-| API | `GET {cid}/connect/v2/presence/preference`<br>`PATCH {cid}/connect/v2/presence/preference` |
-| Shared components | Screen, TopBar, SectionTitle, RadioRow, OnOff, Notice, Message |
+| API | none |
+| Shared components | Screen, TopBar, SectionTitle, Notice |
 | Needs first | M1, M2, M7-T03 |
 | Can run at the same time as | M7-T12, M7-T13, M7-T15 |
 | Tests | C-CHAT-22, E2E-CHAT-22 |
-| Visual match | LastSeen in both forms. Saved in `docs/mobile-redesign/evidence/M7-T14/<ScreenName>.png`. |
+| Visual match | LastSeen without the choices and the switch: this difference is wanted. Saved in `docs/mobile-redesign/evidence/M7-T14/<ScreenName>.png`. |
 
 **Subtasks (one commit each)**
 
 - `M7-T14.1` Page with the honest text and the two small pictures "How other people see you"
-- `M7-T14.2` After D-CHAT-04: the three choices and the switch, saved at once, with Undo of a failed change
+- `M7-T14.2` Test that the page has no choice and no switch, and that all rows that lead here say "Always on in your company"
 - `M7-T14.3` Visual match: save the screenshots in docs/mobile-redesign/evidence/M7-T14/ and fix the differences
 - `M7-T14.4` E2E flow last-seen.yaml with two users
 
 **Done when**
 
 - The main agent adds the route /last-seen; My account (M11) and Chat details open it
-- The page never shows a choice that has no effect
+- The page shows no choice and says clearly that everyone in the company can see it
 
 ### M7-T15 Chat during a call
 
@@ -3171,6 +3194,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | ThreadList, ThreadPage |
 | Gaps | G-CHAT-C03, G-CHAT-C04 |
 | Create | `mobile/src/features/chat/threads/ThreadListScreen.tsx`<br>`mobile/src/features/chat/threads/ThreadScreen.tsx`<br>`mobile/src/features/chat/threads/ThreadStatus.tsx`<br>`mobile/src/features/chat/threads/threads.test.tsx`<br>`mobile/.maestro/chat/threads.yaml` |
 | Change | `mobile/src/features/chat/slots/ThreadSlot.tsx`<br>`mobile/src/features/chat/slots/ThreadRows.tsx` |
@@ -3202,6 +3226,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | NewChannel, SpaceEdit |
 | Gaps | G-CHAT-C01, G-CHAT-C02, G-CHAT-D01, G-CHAT-A10 |
 | Create | `mobile/src/features/chat/channels/SpaceEditScreen.tsx`<br>`mobile/src/features/chat/channels/SpaceSection.tsx`<br>`mobile/src/features/chat/channels/ChannelSettingsParts.tsx`<br>`mobile/src/features/chat/channels/useSpaces.ts`<br>`mobile/src/features/chat/channels/channels.test.tsx`<br>`mobile/.maestro/chat/channel.yaml`<br>`mobile/.maestro/chat/space.yaml` |
 | Change | `mobile/src/features/chat/slots/SpaceSections.tsx`<br>`mobile/src/features/chat/slots/NewChannelForm.tsx`<br>`mobile/src/features/chat/slots/ChannelRows.tsx` |
@@ -3234,6 +3259,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | SavedMessages, ScheduledMessages, ChatRequest |
 | Gaps | G-CHAT-C08, G-CHAT-C09, G-CHAT-C10, G-CHAT-C11, G-CHAT-C14 |
 | Create | `mobile/src/features/chat/tools/SavedMessagesScreen.tsx`<br>`mobile/src/features/chat/tools/RemindSheet.tsx`<br>`mobile/src/features/chat/tools/ScheduleSheet.tsx`<br>`mobile/src/features/chat/tools/ScheduledMessagesScreen.tsx`<br>`mobile/src/features/chat/tools/ChatRequestForm.tsx`<br>`mobile/src/features/chat/tools/ChatRequestCard.tsx`<br>`mobile/src/features/chat/tools/ChatRequestsScreen.tsx`<br>`mobile/src/features/chat/tools/useSchedule.ts`<br>`mobile/src/features/chat/tools/useChatRequests.ts`<br>`mobile/src/features/chat/tools/tools.test.tsx`<br>`mobile/.maestro/chat/saved-reminder.yaml`<br>`mobile/.maestro/chat/send-later.yaml`<br>`mobile/.maestro/chat/poll.yaml` |
 | Change | `mobile/src/features/chat/slots/ToolActions.tsx`<br>`mobile/src/features/chat/slots/ToolRows.tsx`<br>`mobile/src/features/chat/slots/ListMenuRows.tsx`<br>`mobile/src/features/chat/slots/ScheduledSlot.tsx`<br>`mobile/src/features/chat/attach/tiles.ts` |
@@ -3267,6 +3293,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | MessageToWork, ChatWork |
 | Gaps | G-CHAT-B15, G-CHAT-C12, G-CHAT-C13 |
 | Create | `mobile/src/features/chat/work/MessageToWorkScreen.tsx`<br>`mobile/src/features/chat/work/MessageToWorkScreen.test.tsx`<br>`mobile/src/features/chat/work/usePublication.ts`<br>`mobile/src/features/chat/work/usePublication.test.tsx`<br>`mobile/src/features/chat/work/SplitTasks.tsx`<br>`mobile/src/features/chat/work/ChatWorkScreen.tsx`<br>`mobile/src/features/chat/work/ChatWorkScreen.test.tsx`<br>`mobile/.maestro/chat/message-to-task.yaml`<br>`mobile/.maestro/chat/linked-work.yaml` |
 | Change | `mobile/src/features/chat/slots/WorkActions.tsx`<br>`mobile/src/features/chat/slots/WorkRows.tsx`<br>`mobile/src/PublicationSheet.tsx` |
@@ -3295,16 +3322,17 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M7-T20 Settings of a chat and admin work
 
-**Goal:** Name, archive and rules of a chat. ChatSettings needs a drawing. The other pages wait for D-CHAT-03.
+**Goal:** Name, archive and rules of a chat. All five pages wait for design. Decided in D-CHAT-03: everything stays on the phone, also making automations and export.
 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | ChatSettings, ChatAccess, ChatGuests, ChatAutomations, ChatExport |
 | Gaps | G-CHAT-C15, G-CHAT-C16, G-CHAT-C19, G-CHAT-C20, G-CHAT-C21, G-CHAT-A11 |
 | Create | `mobile/src/features/chat/admin/ChatSettingsScreen.tsx`<br>`mobile/src/features/chat/admin/ChatAccessScreen.tsx`<br>`mobile/src/features/chat/admin/ChatGuestsScreen.tsx`<br>`mobile/src/features/chat/admin/ChatAutomationsScreen.tsx`<br>`mobile/src/features/chat/admin/ChatExportScreen.tsx`<br>`mobile/src/features/chat/admin/useChatSettings.ts`<br>`mobile/src/features/chat/admin/useExternalGuests.ts`<br>`mobile/src/features/chat/admin/admin.test.tsx`<br>`mobile/.maestro/chat/chat-settings.yaml`<br>`mobile/.maestro/chat/chat-admin.yaml` |
 | Change | `mobile/src/features/chat/slots/AdminRows.tsx` |
 | Delete | - |
-| API | `PATCH {cid}/conversations/{id}`<br>`GET {cid}/conversations/{id}/invitations`<br>`POST {cid}/conversations/{id}/invitations`<br>`DELETE {cid}/conversations/{id}/invitations/{iid}`<br>`GET {cid}/conversations/{id}/bans`<br>`POST {cid}/conversations/{id}/bans`<br>`DELETE {cid}/conversations/{id}/bans/{uid}`<br>`GET {cid}/conversations/{id}/external-guests`<br>`POST {cid}/conversations/{id}/external-guests`<br>`POST {cid}/conversations/{id}/external-guests/{gid}/revoke`<br>`GET {cid}/conversations/{id}/automation`<br>`PATCH {cid}/conversations/{id}/automation/workflows/{wf}`<br>`GET {cid}/conversations/{id}/automation/workflows/{wf}/runs`<br>`POST {cid}/conversations/{id}/exports` |
+| API | `PATCH {cid}/conversations/{id}`<br>`GET {cid}/conversations/{id}/invitations`<br>`POST {cid}/conversations/{id}/invitations`<br>`DELETE {cid}/conversations/{id}/invitations/{iid}`<br>`GET {cid}/conversations/{id}/bans`<br>`POST {cid}/conversations/{id}/bans`<br>`DELETE {cid}/conversations/{id}/bans/{uid}`<br>`GET {cid}/conversations/{id}/external-guests`<br>`POST {cid}/conversations/{id}/external-guests`<br>`POST {cid}/conversations/{id}/external-guests/{gid}/revoke`<br>`GET {cid}/conversations/{id}/automation`<br>the routes to make and change an automation that RoomAutomations.tsx uses today<br>`PATCH {cid}/conversations/{id}/automation/workflows/{wf}`<br>`GET {cid}/conversations/{id}/automation/workflows/{wf}/runs`<br>`POST {cid}/conversations/{id}/exports` |
 | Shared components | Field, SelectField, RadioRow, OnOff, ListRow, DateChoice, PersonPicker, ReasonSheet, ConfirmSheet, ActionStrip, Tick, Notice |
 | Needs first | M7-T13 |
 | Can run at the same time as | M7-T16, M7-T17, M7-T18, M7-T19 |
@@ -3316,14 +3344,14 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 - `M7-T20.1` Chat settings: name, topic, picture sign, forwarding, who may write, archive
 - `M7-T20.2` Who can join: invitations, banned people with a reason, old messages for new people
 - `M7-T20.3` People from outside: invite, end access, message when it is not allowed
-- `M7-T20.4` Automations: list, On and Off, last runs, line that changes are made on the computer
+- `M7-T20.4` Automations: list, On and Off, last runs, make and change one with its trigger and up to 5 actions
 - `M7-T20.5` Export: choose messages, purpose, tick
 - `M7-T20.6` Visual match: save the screenshots in docs/mobile-redesign/evidence/M7-T20/ and fix the differences
 - `M7-T20.7` E2E flows chat-settings.yaml and chat-admin.yaml
 
 **Done when**
 
-- Waits for D-CHAT-03 and the drawings
+- The drawings are approved; nothing that works in today's details page is missing
 - When two people change the same setting, the second one sees the new state and is asked again
 
 ### M7-T21 Test with two people and delete the old chat
@@ -3390,7 +3418,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 - `M8-T01.1` Run the old call tests and note the result. Move callScope, createPendingCall, pendingInScope and planCallStart (Calls.tsx 121 to 182) to pendingCall.ts with their tests
 - `M8-T01.2` Move stopNativeCall, requestCallPermissions, connectNativeCall and startNativeChatCall (Calls.tsx 185 to 323) to connectCall.ts with their tests. Same names, same order of steps
 - `M8-T01.3` Move callReporterFor, the check for a gone call, disconnectText and grantPublishSources to callReporting.ts and publishSources.ts with tests
-- `M8-T01.4` Move the question part of RecordingConsent.tsx (ask, answer, dismiss) to useRecordingConsent.ts. The old sheet uses it
+- `M8-T01.4` Move the logic of RecordingConsent.tsx (show, answer, dismiss) to useRecordingConsent.ts. The old sheet uses it. The new sheet needs only the notice part (D-CALL-REC)
 - `M8-T01.5` Calls.tsx exports the moved names again, so no other file has to change. All old call tests pass
 
 **Done when**
@@ -3401,7 +3429,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M8-T02 Call engine 2: the running call (room, reconnect, leave)
 
-**Goal:** Move the life of a running call into one part without looks: connect, renew, join again, move, leave, end. Meetings (M9) and the phone's own call screens (M10) use the same part. What M9 uses: prejoinNativeCall and answerNativeCall in CallRuntime.tsx to join, useCallRoom() in engine/callRoomContext.ts to read and change the running call, MeetingSlot.tsx (M8-T04) as the place for its tools, VideoStage, CallTile and useScreenShare (M8-T05) for the pictures, RecordingConsentSheet (M8-T11) for the recording question.
+**Goal:** Move the life of a running call into one part without looks: connect, renew, join again, move, leave, end. Meetings (M9) and the phone's own call screens (M10) use the same part. What M9 uses: prejoinNativeCall and answerNativeCall in CallRuntime.tsx to join, useCallRoom() in engine/callRoomContext.ts to read and change the running call, MeetingSlot.tsx (M8-T04) as the place for its tools, VideoStage, CallTile and useScreenShare (M8-T05) for the pictures, RecordingNoticeSheet (M8-T11) for the recording question.
 
 | | |
 |---|---|
@@ -3668,6 +3696,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | CallMini |
 | Gaps | G-CALL-C06 |
 | Create | `mobile/src/features/calls/CallMini.tsx`<br>`mobile/src/features/calls/CallMini.test.tsx`<br>`mobile/src/features/calls/CallSurface.tsx`<br>`mobile/src/features/calls/CallReturnLine.tsx`<br>`mobile/.maestro/calls/small-window.yaml` |
 | Change | `mobile/src/features/calls/CallHost.tsx`<br>`mobile/src/features/calls/CallScreen.tsx` |
@@ -3696,13 +3725,14 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M8-T11 More sheet, sound, recording and captions
 
-**Goal:** All tools that work today stay reachable. The recording question waits for D-CALL-REC. CallSound and CallCaptions wait for their drawings.
+**Goal:** All tools that work today stay reachable. Recording starts at once and everyone is told (D-CALL-REC). Live captions keep their own consent. CallSound and CallCaptions wait for design.
 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | CallSound, CallCaptions |
 | Gaps | G-CALL-A07, G-CALL-C11, G-CALL-C13, G-CALL-C18, G-CALL-C19, G-CALL-D01 |
-| Create | `mobile/src/features/calls/CallToolsSheet.tsx`<br>`mobile/src/features/calls/CallToolsSheet.test.tsx`<br>`mobile/src/features/calls/SoundSheet.tsx`<br>`mobile/src/features/calls/engine/useAudioRoutes.ts`<br>`mobile/src/features/calls/engine/useAudioRoutes.test.tsx`<br>`mobile/src/features/calls/engine/useCallRecording.ts`<br>`mobile/src/features/calls/engine/useCallRecording.test.tsx`<br>`mobile/src/features/calls/RecordingConsentSheet.tsx`<br>`mobile/src/features/calls/RecordingConsentSheet.test.tsx`<br>`mobile/src/features/calls/engine/useCallCaptions.ts`<br>`mobile/src/features/calls/CaptionBand.tsx`<br>`mobile/src/features/calls/CaptionSheets.tsx`<br>`mobile/src/features/calls/captions.test.tsx`<br>`mobile/.maestro/calls/tools.yaml` |
+| Create | `mobile/src/features/calls/CallToolsSheet.tsx`<br>`mobile/src/features/calls/CallToolsSheet.test.tsx`<br>`mobile/src/features/calls/SoundSheet.tsx`<br>`mobile/src/features/calls/engine/useAudioRoutes.ts`<br>`mobile/src/features/calls/engine/useAudioRoutes.test.tsx`<br>`mobile/src/features/calls/engine/useCallRecording.ts`<br>`mobile/src/features/calls/engine/useCallRecording.test.tsx`<br>`mobile/src/features/calls/RecordingNoticeSheet.tsx`<br>`mobile/src/features/calls/RecordingNoticeSheet.test.tsx`<br>`mobile/src/features/calls/engine/useCallCaptions.ts`<br>`mobile/src/features/calls/CaptionBand.tsx`<br>`mobile/src/features/calls/CaptionSheets.tsx`<br>`mobile/src/features/calls/captions.test.tsx`<br>`mobile/.maestro/calls/tools.yaml` |
 | Change | `mobile/src/features/calls/CallScreen.tsx`<br>`mobile/src/features/calls/useCallNotices.ts`<br>`mobile/src/features/calls/IncomingCallHost.tsx`<br>`mobile/src/CallRecording.tsx`<br>`mobile/src/CallCaptions.tsx`<br>`mobile/src/calls/devices/NativeAudioRoutes.tsx` |
 | Delete | - |
 | API | `GET /api/companies/{cid}/calls/{call}/recording`<br>`POST /api/companies/{cid}/calls/{call}/recording`<br>`POST /api/companies/{cid}/calls/{call}/recording/consent`<br>`POST /api/companies/{cid}/calls/{call}/recording/stop`<br>`GET /api/companies/{cid}/calls/{call}/captions`<br>`POST /api/companies/{cid}/calls/{call}/captions`<br>`POST /api/companies/{cid}/calls/{call}/captions/consent`<br>`POST /api/companies/{cid}/calls/{call}/captions/stop` |
@@ -3710,22 +3740,23 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | Needs first | M8-T09, M8-T10 |
 | Can run at the same time as | M8-T14, M8-T15 |
 | Tests | C-CALL-11, C-CALL-12, U-CALL-12, U-CALL-13, E2E-CALL-14, E2E-CALL-15 |
-| Visual match | More sheet for one to one and group, with and without rights; SoundSheet; recording question and red dot; captions band, 200% text. |
+| Visual match | More sheet for one to one and group, with and without rights; SoundSheet; recording notice and red dot; captions band, 200% text. |
 
 **Subtasks (one commit each)**
 
 - `M8-T11.1` Move the hooks out of CallRecording.tsx, CallCaptions.tsx and NativeAudioRoutes.tsx into the engine folder with their tests. The old screens use them
 - `M8-T11.2` CallToolsSheet in the look of MeetingTools with only the tiles that work here: People, Chat, Captions, Record, Switch camera, large speaker. A tile without the right is hidden
 - `M8-T11.3` SoundSheet. If Android Telecom runs the call it uses the list of Telecom, else the list of the app. Never both
-- `M8-T11.4` RecordingConsentSheet as drawn, also before joining. Decline and Consent look equal. Red dot and Recording in the top bar. MEET uses the same sheet
+- `M8-T11.4` RecordingNoticeSheet in the look of the drawing RecordingConsent: "This call is being recorded", who can watch it, when it is deleted, buttons OK and Leave. Everyone gets it, also people who join later. Red dot and Recording stay in the top bar while it records. MEET uses the same sheet
 - `M8-T11.5` Captions: question, band, settings
 - `M8-T11.6` Visual match: save the screenshots in docs/mobile-redesign/evidence/M8-T11/ and fix the differences
 - `M8-T11.7` E2E flow for sound, recording and captions
 
 **Done when**
 
-- D-CALL-REC is decided and the texts say exactly what the server does
-- Nothing is recorded or captioned before the chosen rule allows it
+- The texts say exactly what the server does: it records at once, and Leave ends the call for this person
+- Nobody is recorded without the notice and the red sign
+- Nobody is captioned without the own consent
 - The one tapped sound output is the one that plays
 - Drawings CallSound and CallCaptions are approved
 
@@ -3766,11 +3797,12 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M8-T13 Huddle, voice room and push to talk
 
-**Goal:** Waits for D-CALL-ROOMS and the drawing VoiceRoom. If the owner says no, this task only removes the entry points.
+**Goal:** Huddles, voice rooms and push to talk stay (D-CALL-ROOMS). Waits for the drawing VoiceRoom.
 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | VoiceRoom |
 | Gaps | G-CALL-C07, G-CALL-C08, G-CALL-C10 |
 | Create | `mobile/src/features/calls/VoiceRoomCard.tsx`<br>`mobile/src/features/calls/VoiceRoomCard.test.tsx`<br>`mobile/src/features/calls/HoldToTalk.tsx`<br>`mobile/src/features/calls/HoldToTalk.test.tsx`<br>`mobile/.maestro/calls/voice-room.yaml` |
 | Change | `mobile/src/features/calls/CallScreen.tsx`<br>`mobile/src/features/calls/CallControls.tsx`<br>`mobile/src/features/calls/CallToolsSheet.tsx` |
@@ -3792,7 +3824,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 **Done when**
 
-- The owner has decided and approved the drawing
+- The drawing is approved
 - Joining a room rings nobody
 - Letting go of Hold to talk always closes the microphone, also when the app goes to the background
 
@@ -3803,6 +3835,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | CallRecordings, CallTranscripts |
 | Gaps | G-CALL-C20, G-CALL-C21, G-CALL-C22 |
 | Create | `mobile/src/features/calls/RecordingsList.tsx`<br>`mobile/src/features/calls/RecordingsList.test.tsx`<br>`mobile/src/features/calls/useRecordings.ts`<br>`mobile/src/features/calls/TranscriptsList.tsx`<br>`mobile/src/features/calls/TranscriptPage.tsx`<br>`mobile/src/features/calls/transcripts.test.tsx`<br>`mobile/src/features/calls/useTranscripts.ts`<br>`mobile/.maestro/calls/recordings.yaml` |
 | Change | `mobile/src/MeetingsSection.tsx`<br>`mobile/src/DeadlineAgendaScreen.tsx`<br>`mobile/src/CallCaptions.test.tsx` |
@@ -3831,7 +3864,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M8-T15 Server work for calls
 
-**Goal:** The parts the design needs and the server does not have. Each part starts only after its decision: D-CALL-VIDEO, D-CALL-BUSY, D-CALL-REC. Nothing goes to the real server without the owner.
+**Goal:** The parts the design needs and the server does not have. Recording needs no change (D-CALL-REC). Nothing goes to the real server without the owner.
 
 | | |
 |---|---|
@@ -3853,7 +3886,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 - `M8-T15.2` Busy (BE-CALL-01), with a missed call for the busy person
 - `M8-T15.3` Voice call to video (BE-CALL-02). Old app versions must keep working
 - `M8-T15.4` Ask to unmute (BE-CALL-03) and one presenter (BE-CALL-04)
-- `M8-T15.5` Recording rule as decided (BE-CALL-06)
+- `M8-T15.5` Tests that keep the recording rule: it starts at once, everyone gets the notice, also a guest and a person who joins later. No change of the rule
 - `M8-T15.6` Same buttons and texts in the web app, so both sides of a call understand each other
 
 **Done when**
@@ -4166,7 +4199,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M9-T08 Calendar with meetings and deadlines
 
-**Goal:** One calendar for meetings and task deadlines. The calendar file waits for D-TASK-03 of the tasks planner.
+**Goal:** One calendar for meetings and task deadlines. The calendar file of M4-T11 stays (D-TASK-03).
 
 | | |
 |---|---|
@@ -4303,7 +4336,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M9-T12 Tools, chat and recording question in a meeting
 
-**Goal:** All tools in one sheet and the chat during a meeting. The switch This meeting and Group chat waits for D-MEET-01. The recording question waits for D-CALL-REC (planner of calls).
+**Goal:** All tools in one sheet and the chat during a meeting. The switch This meeting and Group chat waits for D-MEET-01. Recording starts at once and everyone is told (D-CALL-REC).
 
 | | |
 |---|---|
@@ -4317,7 +4350,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | Needs first | M9-T11, M9-T04, M7 |
 | Can run at the same time as | M9-T02, M9-T17, M9-T18 |
 | Tests | E2E-MEET-27, E2E-MEET-28, E2E-MEET-29 |
-| Visual match | MeetingTools.html, ChatInCall.html, ChatOneInCall.html, RecordingConsent.html at 390 x 844. Saved in `docs/mobile-redesign/evidence/M9-T12/<ScreenName>.png`. |
+| Visual match | MeetingTools.html, ChatInCall.html, ChatOneInCall.html, RecordingConsent.html (look of the sheet, with the new text and buttons) at 390 x 844. Saved in `docs/mobile-redesign/evidence/M9-T12/<ScreenName>.png`. |
 
 **Subtasks (one commit each)**
 
@@ -4325,7 +4358,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 - `M9-T12.2` MeetingToolsSheet as drawn: raise or lower hand, captions and record of M8, invite, share link of M9-T04. A tile without the right is hidden
 - `M9-T12.3` MeetingChatScreen with the bubbles and the message box of M7. A guest is marked. Remove for everyone only for host and co-host
 - `M9-T12.4` Orange line Return in the group chat, unread dot on the chat icon, warning that guests do not see the group chat
-- `M9-T12.5` RecordingConsentSheet of M8 in the meeting, with the text for the answer to D-CALL-REC
+- `M9-T12.5` RecordingNoticeSheet of M8 in the meeting: "This meeting is being recorded", OK and Leave, for everyone and for people who join later
 - `M9-T12.6` Visual match: save the screenshots in docs/mobile-redesign/evidence/M9-T12/ and fix the differences
 - `M9-T12.7` Three E2E flows, then delete the four old files. Polls, small groups and notes open the old sheets until M9-T13
 
@@ -4343,6 +4376,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | MeetingToolsPlus, MeetingPolls, SmallGroups, MeetingNotes |
 | Gaps | G-MEET-C23, G-MEET-C25, G-MEET-C26, G-MEET-C27 |
 | Create | `mobile/src/features/meetings/MeetingNotesSheet.tsx`<br>`mobile/src/features/meetings/noteDraft.ts`<br>`mobile/src/features/meetings/noteDraft.test.ts`<br>`mobile/src/features/meetings/ReactionRow.tsx`<br>`mobile/src/features/meetings/MeetingPollsSheet.tsx`<br>`mobile/src/features/meetings/MeetingPollsSheet.test.tsx`<br>`mobile/src/features/meetings/useBreakouts.ts`<br>`mobile/src/features/meetings/useBreakouts.test.tsx`<br>`mobile/src/features/meetings/SmallGroupsSheet.tsx`<br>`mobile/src/features/meetings/SmallGroupsSheet.test.tsx`<br>`mobile/src/features/meetings/SmallGroupLine.tsx`<br>`mobile/.maestro/meetings/notes.yaml`<br>`mobile/.maestro/meetings/polls.yaml`<br>`mobile/.maestro/meetings/small-groups.yaml` |
 | Change | `mobile/src/features/meetings/MeetingToolsSheet.tsx`<br>`mobile/src/features/meetings/MeetingLayer.tsx`<br>`mobile/src/features/meetings/LeaveMeetingSheet.tsx`<br>`mobile/src/features/calls/engine/CallRoom.tsx` |
@@ -4411,6 +4445,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | `screens/MeetingRecap.html`, `pictures/MeetingRecap.png` |
+| Waits for design | RecapEdit. Only this part of the task waits, the rest can be built |
 | Gaps | G-MEET-C29, G-MEET-C30, G-MEET-C31 |
 | Create | `mobile/src/features/meetings/MeetingRecapScreen.tsx`<br>`mobile/src/features/meetings/MeetingRecapScreen.test.tsx`<br>`mobile/src/features/meetings/useRecap.ts`<br>`mobile/src/features/meetings/useRecap.test.tsx`<br>`mobile/src/features/meetings/RecapTaskSheet.tsx`<br>`mobile/src/features/meetings/RecapEditScreen.tsx`<br>`mobile/src/features/meetings/RecapEditScreen.test.tsx`<br>`mobile/.maestro/meetings/recap-read.yaml`<br>`mobile/.maestro/meetings/recap-write.yaml` |
 | Change | `mobile/src/features/meetings/MeetingDetailScreen.tsx`<br>`mobile/src/features/chat/MessageList.tsx`<br>`mobile/src/features/calls/TranscriptPage.tsx`<br>`mobile/src/app/meeting/recap.tsx` |
@@ -4440,11 +4475,12 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M9-T16 Webinar and stage
 
-**Goal:** Waits for D-CALL-ROOMS (planner of calls) and, if they stay, for the drawings WebinarRoom and StageRoom. If they go to the computer, this task only adds one honest line and removes the old screens.
+**Goal:** Webinar and stage stay on the phone (D-CALL-ROOMS). Waits for the drawings WebinarRoom and StageRoom.
 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | WebinarRoom, StageRoom |
 | Gaps | G-MEET-C32, G-MEET-C33 |
 | Create | `mobile/src/features/meetings/WebinarScreen.tsx`<br>`mobile/src/features/meetings/WebinarScreen.test.tsx`<br>`mobile/src/features/meetings/useWebinar.ts`<br>`mobile/src/features/meetings/useWebinar.test.tsx`<br>`mobile/src/features/meetings/StageSheet.tsx`<br>`mobile/src/features/meetings/StageSheet.test.tsx`<br>`mobile/.maestro/meetings/webinar.yaml` |
 | Change | `mobile/src/features/chat/details/SessionRows.tsx`<br>`mobile/src/features/calls/MeetingSlot.tsx` |
@@ -4454,19 +4490,19 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | Needs first | M9-T15 |
 | Can run at the same time as | M9-T17, M9-T18 |
 | Tests | E2E-MEET-35 |
-| Visual match | Compare with the new drawings after the owner approved them. If it goes to the computer, only the row is compared with the parts of M1. |
+| Visual match | Compare with the new drawings after the owner approved them. |
 
 **Subtasks (one commit each)**
 
 - `M9-T16.1` Move the logic of NativeWebinar.tsx, WebinarManager.tsx and StagePanel.tsx to useWebinar and a stage hook with tests
-- `M9-T16.2` If kept: the page of the webinar and the People sheet with On stage, Asking to speak, Listening. If not kept: the row Open on the computer
+- `M9-T16.2` The page of the webinar (sign up, questions, and for hosts plan, close, cancel, registrations) and the People sheet with On stage, Asking to speak, Listening
 - `M9-T16.3` Visual match: save the screenshots in docs/mobile-redesign/evidence/M9-T16/ and fix the differences
 - `M9-T16.4` E2E flow webinar.yaml: sign up, ask a question, cancel the place
 - `M9-T16.5` Delete the three old files
 
 **Done when**
 
-- Not started before D-CALL-ROOMS is answered
+- Everything the three old files can do works in the new ones
 - Nobody loses a place in a webinar they signed up for
 
 ### M9-T17 Web guest page: join and all answers (web, not in the app)
@@ -4720,6 +4756,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | QuietHours |
 | Gaps | G-NOTIF-A19, G-NOTIF-A20, G-NOTIF-C02, G-NOTIF-C03, G-NOTIF-C04, G-NOTIF-C06, G-NOTIF-C07 |
 | Create | `mobile/src/features/notifications/QuietHoursScreen.tsx`<br>`mobile/src/features/notifications/QuietHoursScreen.test.tsx`<br>`mobile/src/features/notifications/useQuietHours.ts`<br>`mobile/src/features/notifications/useQuietHours.test.ts`<br>`mobile/src/features/notifications/RoomAlertsSheet.tsx`<br>`mobile/src/features/notifications/RoomAlertsSheet.test.tsx`<br>`mobile/.maestro/notifications/quiet-hours.yaml`<br>`mobile/.maestro/notifications/mute-chat.yaml` |
 | Change | `mobile/src/AccountScreen.tsx`<br>`mobile/src/features/chat/ChatDetailsScreen.tsx`<br>`mobile/src/notifications.test.tsx`<br>`mobile/src/app/quiet-hours.tsx` |
@@ -4824,6 +4861,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | `screens/AndroidRunning.html`, `pictures/AndroidRunning.png`<br>`screens/AndroidShade.html`, `pictures/AndroidShade.png` |
+| Waits for design | AndroidCallLocked. Only this part of the task waits, the rest can be built |
 | Gaps | G-NOTIF-D01, G-NOTIF-D05, G-NOTIF-D06 |
 | Create | `mobile/plugins/nativeCalls/android/SchachLockedCallActivity.kt` |
 | Change | `mobile/plugins/nativeCalls/android/NativeCallEngine.kt`<br>`mobile/plugins/nativeCalls/android/SchachIncomingCallActivity.kt`<br>`mobile/plugins/nativeCalls/android/SchachTelecomCallService.kt`<br>`mobile/plugins/nativeCalls/android/SchachNativeCallsModule.kt`<br>`mobile/plugins/withNativeCalls.js`<br>`mobile/plugins/withCallService.js`<br>`mobile/src/callsNative/bridge.ts`<br>`mobile/src/callsNative/activeCall.ts`<br>`mobile/src/callsNative/activeCall.test.ts`<br>`mobile/src/callsNative/NativeCallSession.tsx`<br>`mobile/src/callsNative/headless.ts`<br>`mobile/src/callsNative/headless.test.ts` |
@@ -5033,6 +5071,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | TwoStep |
 | Gaps | G-ACCT-C07, G-ACCT-C08, G-ACCT-C09, G-ACCT-C10, G-ACCT-C21, G-ACCT-A01, G-ACCT-A02 |
 | Create | `mobile/src/features/account/twoStepApi.ts`<br>`mobile/src/features/account/useTwoStep.ts`<br>`mobile/src/features/account/useTwoStep.test.ts`<br>`mobile/src/features/account/TwoStepScreen.tsx`<br>`mobile/src/features/account/TwoStepScreen.test.tsx`<br>`mobile/.maestro/account/two-step.yaml` |
 | Change | `mobile/src/AccountScreen.tsx`<br>`mobile/src/app/account/two-step.tsx` |
@@ -5066,6 +5105,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | `screens/ChangePassword.html`, `pictures/ChangePassword.png` |
+| Waits for design | ChangeEmail. Only this part of the task waits, the rest can be built |
 | Gaps | G-ACCT-C19, G-ACCT-C11, G-ACCT-C12 |
 | Create | `mobile/src/features/account/ChangePasswordScreen.tsx`<br>`mobile/src/features/account/ChangePasswordScreen.test.tsx`<br>`mobile/src/features/account/useChangeEmail.ts`<br>`mobile/src/features/account/useChangeEmail.test.ts`<br>`mobile/src/features/account/ChangeEmailScreen.tsx`<br>`mobile/.maestro/account/change-password.yaml`<br>`mobile/.maestro/account/change-email.yaml` |
 | Change | `mobile/src/AccountEmail.tsx`<br>`mobile/src/app/account/password.tsx`<br>`mobile/src/app/account/email.tsx` |
@@ -5098,6 +5138,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | Devices |
 | Gaps | G-ACCT-C13, G-ACCT-C14, G-ACCT-A03 |
 | Create | `mobile/src/features/account/useDevices.ts`<br>`mobile/src/features/account/useDevices.test.ts`<br>`mobile/src/features/account/DevicesScreen.tsx`<br>`mobile/.maestro/account/devices.yaml` |
 | Change | `mobile/src/AccountScreen.tsx`<br>`mobile/src/app/account/devices.tsx` |
@@ -5161,6 +5202,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | ChatRules |
 | Gaps | G-COMP-D03, G-COMP-C08, G-COMP-C09, G-COMP-C10, G-COMP-A01, G-COMP-C11, G-COMP-C12, G-COMP-C13, G-COMP-C14 |
 | Create | `mobile/src/useAdminAction.ts`<br>`mobile/src/retentionReview.ts`<br>`mobile/src/features/company/useChatRules.ts`<br>`mobile/src/features/company/useChatRules.test.ts`<br>`mobile/src/features/company/ChatRulesScreen.tsx`<br>`mobile/src/features/company/KeepContentSheet.tsx`<br>`mobile/src/features/company/HoldSheet.tsx`<br>`mobile/src/features/company/ChatRulesScreen.test.tsx`<br>`mobile/.maestro/company/chat-rules.yaml` |
 | Change | `mobile/src/ConnectPolicySheet.tsx`<br>`mobile/src/AdminControls.tsx`<br>`mobile/src/RetentionEditor.tsx`<br>`mobile/src/app/company/chat-rules.tsx` |
@@ -5194,6 +5236,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | RecordExports |
 | Gaps | G-COMP-C15, G-COMP-C16, G-COMP-C17 |
 | Create | `mobile/src/features/company/useRecordExports.ts`<br>`mobile/src/features/company/useRecordExports.test.ts`<br>`mobile/src/features/company/RecordExportsScreen.tsx`<br>`mobile/.maestro/company/activity-record.yaml` |
 | Change | `mobile/src/AuditExports.tsx`<br>`mobile/src/features/company/ChatRulesScreen.tsx`<br>`mobile/src/app/company/activity-record.tsx` |
@@ -5226,6 +5269,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | `screens/CompanySettings.html`, `pictures/CompanySettings.png` |
+| Waits for design | CompanyEdit. Only this part of the task waits, the rest can be built |
 | Gaps | G-COMP-C01, G-COMP-C02, G-COMP-C03, G-COMP-C04, G-COMP-C05, G-COMP-C06, G-COMP-C07, G-COMP-D01, G-COMP-D02, G-COMP-D04 |
 | Create | `mobile/src/features/company/useCompany.ts`<br>`mobile/src/features/company/useCompany.test.ts`<br>`mobile/src/features/company/CompanySettingsScreen.tsx`<br>`mobile/src/features/company/CompanySettingsScreen.test.tsx`<br>`mobile/src/features/company/CompanyEditScreen.tsx`<br>`mobile/.maestro/company/settings.yaml` |
 | Change | `mobile/src/app/company-settings.tsx`<br>`mobile/src/app/company/edit.tsx` |
@@ -5294,6 +5338,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | Departments |
 | Gaps | G-PEOPLE-C08, G-PEOPLE-C09, G-PEOPLE-C10 |
 | Create | `mobile/src/features/people/useDepartments.ts`<br>`mobile/src/features/people/useDepartments.test.ts`<br>`mobile/src/features/people/DepartmentsScreen.tsx`<br>`mobile/src/features/people/DepartmentSheet.tsx`<br>`mobile/.maestro/people/departments.yaml` |
 | Change | `mobile/src/PeopleOrganization.tsx`<br>`mobile/src/features/people/PeopleMenuSheet.tsx`<br>`mobile/src/app/people/departments.tsx` |
@@ -5325,6 +5370,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | PersonAccess |
 | Gaps | G-PEOPLE-C11, G-PEOPLE-C12, G-PEOPLE-C13, G-PEOPLE-C14, G-PEOPLE-C15 |
 | Create | `mobile/src/features/people/usePersonAccess.ts`<br>`mobile/src/features/people/usePersonAccess.test.ts`<br>`mobile/src/features/people/PersonAccessScreen.tsx`<br>`mobile/.maestro/people/access.yaml` |
 | Change | `mobile/src/PeopleMembershipEditor.tsx`<br>`mobile/src/features/people/PersonScreen.tsx`<br>`mobile/src/app/people/access/[id].tsx` |
@@ -5356,6 +5402,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | InvitePerson |
 | Gaps | G-PEOPLE-C16, G-PEOPLE-C17 |
 | Create | `mobile/src/features/people/useInvitations.ts`<br>`mobile/src/features/people/useInvitations.test.ts`<br>`mobile/src/features/people/InvitePersonScreen.tsx`<br>`mobile/.maestro/people/invite.yaml` |
 | Change | `mobile/src/Invitations.tsx`<br>`mobile/src/features/people/PeopleListScreen.tsx`<br>`mobile/src/features/people/PeopleMenuSheet.tsx`<br>`mobile/src/app/people/invite.tsx` |
@@ -5387,6 +5434,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | AddPerson |
 | Gaps | G-PEOPLE-C19, G-PEOPLE-C20 |
 | Create | `mobile/src/features/people/useAddPerson.ts`<br>`mobile/src/features/people/useAddPerson.test.ts`<br>`mobile/src/features/people/AddPersonScreen.tsx`<br>`mobile/src/features/people/StartTasksPart.tsx`<br>`mobile/src/features/people/UnknownResultNotice.tsx`<br>`mobile/.maestro/people/add-person.yaml` |
 | Change | `mobile/src/PeopleOnboarding.tsx`<br>`mobile/src/app/people/onboard.tsx` |
@@ -5420,6 +5468,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | Presets |
 | Gaps | G-PEOPLE-C21 |
 | Create | `mobile/src/features/people/usePresets.ts`<br>`mobile/src/features/people/usePresets.test.ts`<br>`mobile/src/features/people/PresetsScreen.tsx`<br>`mobile/src/features/people/PresetForm.tsx`<br>`mobile/.maestro/people/presets.yaml` |
 | Change | `mobile/src/PeoplePresetEditor.tsx`<br>`mobile/src/app/people/presets.tsx` |
@@ -5451,6 +5500,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | BulkImport |
 | Gaps | G-PEOPLE-C22 |
 | Create | `mobile/src/features/people/useBulkImport.ts`<br>`mobile/src/features/people/useBulkImport.test.ts`<br>`mobile/src/features/people/BulkImportScreen.tsx`<br>`mobile/.maestro/people/import.yaml` |
 | Change | `mobile/src/PeopleBulkImport.tsx`<br>`mobile/src/app/people/import.tsx` |
@@ -5482,6 +5532,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | AccessReview |
 | Gaps | G-PEOPLE-C23, G-PEOPLE-A02 |
 | Create | `mobile/src/features/people/useAccessReview.ts`<br>`mobile/src/features/people/useAccessReview.test.ts`<br>`mobile/src/features/people/AccessReviewScreen.tsx`<br>`mobile/src/features/people/ReviewPersonCard.tsx`<br>`mobile/.maestro/people/access-review.yaml` |
 | Change | `mobile/src/AccessReview.tsx`<br>`mobile/src/app/people/reviews.tsx` |
@@ -5513,6 +5564,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | Departure |
 | Gaps | G-PEOPLE-C24, G-PEOPLE-C25, G-PEOPLE-C26 |
 | Create | `mobile/src/features/people/useDeparture.ts`<br>`mobile/src/features/people/useDeparture.test.ts`<br>`mobile/src/features/people/DepartureScreen.tsx`<br>`mobile/src/features/people/HandoverCard.tsx`<br>`mobile/src/features/people/CloseAccountPart.tsx`<br>`mobile/.maestro/people/departure.yaml` |
 | Change | `mobile/src/DepartureHandover.tsx`<br>`mobile/src/app/people/departure/[id].tsx`<br>`mobile/src/features/people/PersonScreen.tsx` |
@@ -5577,6 +5629,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | `screens/Projects.html`, `pictures/Projects.png` |
+| Waits for design | ProjectForm. Only this part of the task waits, the rest can be built |
 | Gaps | G-PROJ-B02, G-PROJ-C01, G-PROJ-C02, G-PROJ-C03, G-PROJ-C04, G-PROJ-C05, G-PROJ-C07, G-PROJ-C08, G-PROJ-C09, G-PROJ-C10, G-PROJ-C23, G-PROJ-D02, G-PROJ-D05 |
 | Create | `mobile/src/features/projects/ProjectListScreen.tsx`<br>`mobile/src/features/projects/ProjectFormScreen.tsx`<br>`mobile/src/features/projects/useProjects.ts`<br>`mobile/src/features/projects/useProjectForm.ts`<br>`mobile/src/features/projects/projectProgress.ts`<br>`mobile/.maestro/projects/list.yaml`<br>`mobile/.maestro/projects/new.yaml`<br>`mobile/src/features/projects/projectProgress.test.ts`<br>`mobile/src/features/projects/ProjectListScreen.test.tsx`<br>`mobile/src/features/projects/ProjectFormScreen.test.tsx` |
 | Change | `mobile/src/app/projects.tsx`<br>`mobile/src/app/(tabs)/project-list.tsx`<br>`mobile/src/ExecutionControls.tsx`<br>`mobile/src/app/project-form.tsx` |
@@ -5613,6 +5666,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | Milestone, MilestoneForm |
 | Gaps | G-PROJ-A01, G-PROJ-C15, G-PROJ-C16, G-PROJ-C17, G-PROJ-C18, G-PROJ-C19, G-PROJ-C20, G-PROJ-C21, G-PROJ-C22, G-PROJ-C23, G-PROJ-D03 |
 | Create | `mobile/src/features/projects/MilestoneScreen.tsx`<br>`mobile/src/features/projects/MilestoneFormScreen.tsx`<br>`mobile/src/features/projects/useMilestone.ts`<br>`mobile/src/features/projects/useMilestoneForm.ts`<br>`mobile/.maestro/projects/milestone-review.yaml`<br>`mobile/src/features/projects/useMilestone.test.ts`<br>`mobile/src/features/projects/MilestoneScreen.test.tsx` |
 | Change | `mobile/src/ProjectScreen.tsx`<br>`mobile/src/app/milestone/[id].tsx` |
@@ -5682,6 +5736,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | PlanningCheck |
 | Gaps | G-PROJ-A02, G-PROJ-C24, G-PROJ-C25, G-PROJ-C26, G-PROJ-C27, G-PROJ-C28, G-PROJ-C30, G-PROJ-C31 |
 | Create | `mobile/src/features/projects/PlanningCheckScreen.tsx`<br>`mobile/src/features/projects/PlanningTasksSheet.tsx`<br>`mobile/src/features/projects/usePlanningCheck.ts`<br>`mobile/src/features/projects/planningWarningText.ts`<br>`mobile/.maestro/projects/planning-check.yaml`<br>`mobile/src/features/projects/planningWarningText.test.ts` |
 | Change | `mobile/src/PlanningScreen.tsx`<br>`mobile/src/features/workload/WorkloadScreen.tsx`<br>`mobile/src/app/planning-check.tsx` |
@@ -5750,6 +5805,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | `screens/Requests.html`, `pictures/Requests.png` |
+| Waits for design | RequestForm, RequestTimeline. Only this part of the task waits, the rest can be built |
 | Gaps | G-REQ-A01, G-REQ-A02, G-REQ-B01, G-REQ-C01, G-REQ-C02, G-REQ-C03, G-REQ-C04, G-REQ-C05, G-REQ-C06, G-REQ-C07, G-REQ-C08, G-REQ-C09, G-REQ-C10, G-REQ-C11, G-REQ-D01 |
 | Create | `mobile/src/features/requests/RequestsScreen.tsx`<br>`mobile/src/features/requests/RequestFormScreen.tsx`<br>`mobile/src/features/requests/RequestTimelineSheet.tsx`<br>`mobile/src/features/requests/useWorkRequests.ts`<br>`mobile/src/features/requests/requestTimeline.ts`<br>`mobile/.maestro/requests/team-requests.yaml`<br>`mobile/.maestro/requests/new-request.yaml`<br>`mobile/src/features/requests/requestErrors.test.tsx`<br>`mobile/src/features/requests/RequestsScreen.test.tsx` |
 | Change | `mobile/src/app/team-requests.tsx` |
@@ -5785,6 +5841,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | RequestFromChat |
 | Gaps | G-REQ-A03, G-REQ-A04, G-REQ-C12, G-REQ-C13, G-REQ-C14, G-REQ-C15, G-REQ-D02 |
 | Create | `mobile/src/features/requests/RequestFromChatScreen.tsx`<br>`mobile/src/features/requests/useChatRequests.ts`<br>`mobile/.maestro/requests/from-chat.yaml`<br>`mobile/src/features/requests/RequestFromChatScreen.test.tsx` |
 | Change | `mobile/src/features/requests/RequestsScreen.tsx`<br>`mobile/src/app/requests.tsx`<br>`mobile/src/app/intake/[id].tsx`<br>`mobile/src/AttentionRoutes.test.tsx` |
@@ -5819,6 +5876,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | `screens/Workload.html`, `pictures/Workload.png` |
+| Waits for design | WorkloadFilters, WorkloadPerson. Only this part of the task waits, the rest can be built |
 | Gaps | G-WORK-A01, G-WORK-C01, G-WORK-C02, G-WORK-C03, G-WORK-C04, G-WORK-C05, G-WORK-C06, G-WORK-D01, G-WORK-D02, G-WORK-D03, G-WORK-D04 |
 | Create | `mobile/src/features/workload/WorkloadScreen.tsx`<br>`mobile/src/features/workload/WorkloadFiltersSheet.tsx`<br>`mobile/src/features/workload/WorkloadPersonSheet.tsx`<br>`mobile/src/features/workload/useWorkload.ts`<br>`mobile/src/features/workload/tooMuchWork.ts`<br>`mobile/.maestro/workload/week.yaml`<br>`mobile/src/features/workload/tooMuchWork.test.ts`<br>`mobile/src/features/workload/WorkloadScreen.test.tsx` |
 | Change | `mobile/src/app/workload.tsx`<br>`mobile/src/OverviewWorkload.test.tsx` |
@@ -5888,6 +5946,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | GuideForm, GuideReview, GuideAnswer |
 | Gaps | G-KNOW-A02, G-KNOW-C01, G-KNOW-C02, G-KNOW-C04, G-KNOW-C05, G-KNOW-C08, G-KNOW-C10 |
 | Create | `mobile/src/features/knowledge/GuideFormScreen.tsx`<br>`mobile/src/features/knowledge/GuideReviewSheet.tsx`<br>`mobile/src/features/knowledge/GuideAnswerScreen.tsx`<br>`mobile/src/features/knowledge/useGuideForm.ts`<br>`mobile/.maestro/knowledge/write-and-check.yaml`<br>`mobile/src/features/knowledge/useGuideForm.test.ts` |
 | Change | `mobile/src/features/knowledge/KnowledgeListScreen.tsx`<br>`mobile/src/features/knowledge/GuideScreen.tsx` |
@@ -5923,6 +5982,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | `screens/Development.html`, `pictures/Development.png` |
+| Waits for design | DevelopmentForm, MentorFeedback. Only this part of the task waits, the rest can be built |
 | Gaps | G-KNOW-B03, G-KNOW-C10, G-KNOW-C11, G-KNOW-C12, G-KNOW-C13, G-KNOW-C14, G-KNOW-C15, G-KNOW-C16, G-KNOW-C17, G-KNOW-D01, G-KNOW-D02 |
 | Create | `mobile/src/features/development/DevelopmentScreen.tsx`<br>`mobile/src/features/development/DevelopmentFormScreen.tsx`<br>`mobile/src/features/development/MentorFeedbackSheet.tsx`<br>`mobile/src/features/development/useDevelopment.ts`<br>`mobile/.maestro/development/plan.yaml`<br>`mobile/src/features/development/DevelopmentScreen.test.tsx` |
 | Change | `mobile/src/app/growth.tsx` |
@@ -5953,11 +6013,12 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M11-T31 Files, boards and notes of a chat
 
-**Goal:** New screens for the sheet Files and boards of a chat. Waits for decision D-KNOW-05 and for drawings of ChatBoards, BoardEditor and NotesEditor. The new chat of M7 opens the old sheet until this task. It opens from the row Files, boards and notes in the chat details (M7-T13), the link cards are inside the message bubble (M7-T04).
+**Goal:** New screens for the sheet Files and boards of a chat. All with full editing (D-KNOW-05). Waits for the drawings ChatBoards, BoardEditor and NotesEditor. The new chat of M7 opens the old sheet until this task. It opens from the row Files, boards and notes in the chat details (M7-T13), the link cards are inside the message bubble (M7-T04).
 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | ChatBoards, BoardEditor, NotesEditor |
 | Gaps | G-KNOW-C18, G-KNOW-C19, G-KNOW-C20, G-KNOW-C21, G-KNOW-C22, G-KNOW-C23, G-KNOW-C24, G-KNOW-C25 |
 | Create | `mobile/src/features/chat/boards/ChatBoardsScreen.tsx`<br>`mobile/src/features/chat/boards/BoardEditorScreen.tsx`<br>`mobile/src/features/chat/boards/NotesEditorScreen.tsx`<br>`mobile/src/features/chat/boards/LinkCard.tsx`<br>`mobile/src/features/chat/boards/boardTransport.ts`<br>`mobile/src/features/chat/boards/useBoard.ts`<br>`mobile/.maestro/chat/files-and-boards.yaml`<br>`mobile/src/features/chat/boards/ChatBoardsScreen.test.tsx` |
 | Change | `mobile/src/features/chat/ChatDetailsScreen.tsx`<br>`mobile/src/features/chat/parts/Bubble.tsx` |
@@ -5974,7 +6035,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 - `M11-T31.1` Move server calls, live updates and drafts out of KnowledgeTabs.tsx into boardTransport and useBoard with the tests of KnowledgeTabs.test.tsx
 - `M11-T31.2` Build the list of files, boards and notes, and the card for links in messages
 - `M11-T31.3` Build the notes editor
-- `M11-T31.4` Build the whiteboard page, to read or also to change, as decided in D-KNOW-05
+- `M11-T31.4` Build the whiteboard page with full editing: add, move, colour, text, delete, undo of a conflict
 - `M11-T31.5` Visual match: save the screenshots in docs/mobile-redesign/evidence/M11-T31/ and fix the differences
 - `M11-T31.6` E2E flow files-and-boards.yaml with two users
 - `M11-T31.7` Delete KnowledgeTabs.tsx after the new chat uses the new files
@@ -5984,7 +6045,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 - Two people can change one notes page and no text is lost
 - A person who left the chat cannot open its files
 - Old links in messages still open
-- Decision D-KNOW-05 is answered and the screens are drawn
+- Everything KnowledgeTabs.tsx can change today can be changed in the new screens
 
 ### M11-T32 Move dates of several tasks
 
@@ -5993,6 +6054,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | | |
 |---|---|
 | Design files | none |
+| Waits for design | MoveDates |
 | Gaps | G-PROJ-C28, G-PROJ-C29, G-PROJ-C32, G-PROJ-C33, G-PROJ-C34 |
 | Create | `mobile/src/features/projects/MoveDatesScreen.tsx`<br>`mobile/src/features/projects/useSchedule.ts`<br>`mobile/.maestro/projects/move-dates.yaml`<br>`mobile/src/features/projects/MoveDatesScreen.test.tsx` |
 | Change | `mobile/src/ExecutionControls.tsx`<br>`mobile/src/ProjectScreen.tsx`<br>`mobile/src/app/move-dates.tsx` |
@@ -6329,9 +6391,24 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ---
 
+## Web tasks (not now)
+
+The owner wants every kept tool on the website too. The check of 24 December 2026 is in GAPS.md, "The kept tools on the website": all tools are there. One small part is missing. **Web tasks are not built with the mobile app.** They start when the owner says so.
+
+### WEB-T01 Recording notice for guests in the browser
+
+**Goal:** A guest who is in a meeting when a recording starts, or who joins later, sees the notice "This meeting is being recorded" with OK and Leave. Today a guest sees only the red sign with the text (`frontend/src/communication/GuestMeeting.tsx:415`). The red sign stays. Build it together with the new guest page (M9-T17), so the page is changed only once.
+
+**Done when**
+
+- A guest sees the notice when a recording starts and when joining during a recording
+- Leave takes the guest out of the meeting, OK closes the notice, the red sign stays
+
+---
+
 ## Old files
 
-All 347 old source files (without tests). **Replace** (161): a new file takes over, the old one is deleted. **Delete** (20): goes away. **Keep** (166): logic or native code that stays. A file is deleted by the task that removes its last user.
+All 347 old source files (without tests). **Replace** (162): a new file takes over, the old one is deleted. **Delete** (19): goes away. **Keep** (166): logic or native code that stays. A file is deleted by the task that removes its last user.
 
 | Old file | What happens | In task | New file | Note |
 |---|---|---|---|---|
@@ -6425,7 +6502,7 @@ All 347 old source files (without tests). **Replace** (161): a new file takes ov
 | `mobile/src/backNavigation.ts` | keep | - | - | Small helper for back |
 | `mobile/src/businessAttempts.ts` | keep | - | - | Stops double sending |
 | `mobile/src/ButtonCompat.tsx` | delete | M12-T01 | - | Old button, still used by chat files until M7 |
-| `mobile/src/CalendarExport.tsx` | replace | M4-T11 | mobile/src/features/tasks/CalendarFileSheet.tsx | Same logic: tick is required, check again before sharing. Waits for D-TASK-03. Only DeadlineAgendaScreen.tsx and one test import it |
+| `mobile/src/CalendarExport.tsx` | replace | M4-T11 | mobile/src/features/tasks/CalendarFileSheet.tsx | Same logic: tick is required, check again before sharing. Only DeadlineAgendaScreen.tsx and one test import it |
 | `mobile/src/callAudio.ts` | keep | - | - | Voice notes and calls share the sound of the phone |
 | `mobile/src/CallBreakouts.tsx` | replace | M9-T13 | mobile/src/features/meetings/SmallGroupsSheet.tsx | Small groups. Logic goes to useBreakouts.ts, which the call engine of M8 uses too. Waits for D-MEET-02 |
 | `mobile/src/callBridge.ts` | keep | - | - | Bridge to Telecom, CallKit and network changes |
@@ -6518,9 +6595,9 @@ All 347 old source files (without tests). **Replace** (161): a new file takes ov
 | `mobile/src/FinanceManagement.tsx` | replace | M5-T08 | mobile/src/features/finance/BudgetFormScreen.tsx | Budgets and categories become two pages, logic goes to useBudgets. |
 | `mobile/src/FinanceOverview.tsx` | replace | M5-T08 | mobile/src/features/finance/MoneySummaryScreen.tsx | The numbers stay in shared/finance/summary.ts. |
 | `mobile/src/FinanceReceiptReview.tsx` | replace | M5-T10 | mobile/src/features/finance/ReceiptResult.tsx | Found and uncertain values. |
-| `mobile/src/FinanceReconciliation.tsx` | replace | M5-T11 | mobile/src/features/finance/BankOnComputer.tsx | Waits for D-FIN-03. If the owner keeps it, a new page BankMatching takes over. |
+| `mobile/src/FinanceReconciliation.tsx` | replace | M5-T11 | mobile/src/features/finance/BankMatchingScreen.tsx | Waits for design. Stays until the new page works |
 | `mobile/src/FinanceScreen.tsx` | replace | M5-T07 | mobile/src/features/finance/FinanceScreen.tsx | Search and filters go to useExpenseList. |
-| `mobile/src/FinanceStatementReview.tsx` | replace | M5-T11 | mobile/src/features/finance/BankOnComputer.tsx | Waits for D-FIN-03. If the owner keeps it, a new page BankStatement takes over. |
+| `mobile/src/FinanceStatementReview.tsx` | replace | M5-T11 | mobile/src/features/finance/BankStatementScreen.tsx | Waits for design. Stays until the new page works |
 | `mobile/src/ForgotPassword.tsx` | replace | M2-T11 | mobile/src/features/auth/ForgotScreen.tsx | Logic moves to usePasswordReset.ts |
 | `mobile/src/GlobalAccountOffboarding.tsx` | replace | M11-T18 | mobile/src/features/people/CloseAccountPart.tsx | Goes away without a new part if decision D-PEOPLE-02 says web only. |
 | `mobile/src/GluestackUI.tsx` | delete | M12-T01 | - | Base of all old pages. The packages go in M12-T02 |
@@ -6534,7 +6611,7 @@ All 347 old source files (without tests). **Replace** (161): a new file takes ov
 | `mobile/src/HistoricalReports.tsx` | replace | M6-T06 | mobile/src/features/reports/ReportCopyScreen.tsx | Logic goes to useReportCopy. |
 | `mobile/src/home/dailyWorkModel.ts` | keep | - | - | Rules for own, late and blocked work |
 | `mobile/src/home/TodayScreen.tsx` | replace | M3-T02 | mobile/src/features/home/HomeScreen.tsx | Old Home. The rules stay in dailyWorkModel.ts |
-| `mobile/src/huddle.ts` | keep | - | - | Reads and joins huddles and voice rooms. The chat details use it too. If D-CALL-ROOMS is no, M12 deletes it |
+| `mobile/src/huddle.ts` | keep | - | - | Reads and joins huddles and voice rooms. The chat details use it too. |
 | `mobile/src/IncomingCall.tsx` | replace | M8-T09 | mobile/src/features/calls/IncomingCallHost.tsx | Reading, answer, decline and the texts move to engine/useIncomingCalls.ts. Only the root layout imports it |
 | `mobile/src/InlinePicker.tsx` | replace | M12-T01 | mobile/src/ui/SelectField.tsx | Used by 5 old files |
 | `mobile/src/Intake.tsx` | replace | M11-T26 | mobile/src/features/requests/RequestFromChatScreen.tsx | The logic moves to useChatRequests.ts. The list becomes a part of Team requests. |
@@ -6574,14 +6651,14 @@ All 347 old source files (without tests). **Replace** (161): a new file takes ov
 | `mobile/src/NativeComposer.tsx` | replace | M7-T21 | mobile/src/features/chat/composer/Composer.tsx | Draft, mentions, formats and waiting messages move into logic/useComposer. |
 | `mobile/src/NativeConversation.tsx` | replace | M7-T21 | mobile/src/features/chat/ConversationScreen.tsx | About 2,100 lines. The logic goes into 8 files in M7-T01, before the new screen is built. |
 | `mobile/src/NativeMeetingInvitationCard.tsx` | replace | M9-T05 | mobile/src/features/meetings/MeetingInviteCard.tsx | Card in the chat |
-| `mobile/src/NativeWebinar.tsx` | replace | M9-T16 | mobile/src/features/meetings/WebinarScreen.tsx | Waits for D-CALL-ROOMS. When webinars go to the computer, the file is only deleted |
+| `mobile/src/NativeWebinar.tsx` | replace | M9-T16 | mobile/src/features/meetings/WebinarScreen.tsx | Waits for design. Stays until the new page works |
 | `mobile/src/navStore.ts` | keep | - | - | Logic without look: spaces, favourites, open sections. |
 | `mobile/src/NotificationCenterPanel.tsx` | replace | M10-T05 | mobile/src/features/notifications/NotifySettingsScreen.tsx | Pause moves to NotifySettings (M10-T04), the list moves to the Inbox. Used only by AccountScreen.tsx, which loses this part in M10-T05 |
 | `mobile/src/notifications.ts` | keep | - | - | Requests, list, pause, level of a chat, number on the icon. Change in M10-T03 |
 | `mobile/src/notificationTarget.ts` | keep | - | - | Safe opening of an alert. Logic only. Change in M10-T03: new targets |
 | `mobile/src/offlineQueue.ts` | keep | - | - | Sends waiting messages |
 | `mobile/src/offlineVault.ts` | keep | - | - | Locked store on the phone. Saved data uses the same method |
-| `mobile/src/OrphanReports.tsx` | delete | M6-T08 | - | Clean up list for people who left. It moves to the computer if the owner says yes (D-KPI-03). |
+| `mobile/src/OrphanReports.tsx` | replace | M6-T08 | mobile/src/features/reports/LeftPeopleReports.tsx | Clean-up list for people who left, a part of SavedReports for leaders. Waits for design |
 | `mobile/src/overviewModel.ts` | keep | - | - | Numbers of the Overview, also used by the More page |
 | `mobile/src/OverviewScreen.tsx` | replace | M3-T03 | mobile/src/features/home/OverviewScreen.tsx | Numbers stay in overviewModel.ts. Waits for D-HOME-03 |
 | `mobile/src/PasswordInput.tsx` | replace | M12-T01 | mobile/src/ui/Field.tsx | Account and People pages use it until M11 |
@@ -6609,13 +6686,13 @@ All 347 old source files (without tests). **Replace** (161): a new file takes ov
 | `mobile/src/ProjectScreen.tsx` | replace | M11-T22 | mobile/src/features/projects/ProjectDetailScreen.tsx | Milestone logic moves to useMilestone.ts and useMilestoneForm.ts in M11-T21, the rest to useProject.ts. |
 | `mobile/src/publication.ts` | keep | - | - | Logic without look, used by usePublication. |
 | `mobile/src/PublicationSheet.tsx` | replace | M7-T21 | mobile/src/features/chat/work/MessageToWorkScreen.tsx | Preview, check and sending move into work/usePublication. |
-| `mobile/src/pushToTalk.ts` | keep | - | - | Logic for Hold to talk. If D-CALL-ROOMS is no, M12 deletes it |
+| `mobile/src/pushToTalk.ts` | keep | - | - | Logic for Hold to talk. |
 | `mobile/src/QueuedMessages.tsx` | replace | M12-T01 | mobile/src/features/shell/WaitingItemsSheet.tsx | Logic moves to useWaitingItems.ts in M2-T06. The old chat uses the view until M7 |
 | `mobile/src/ramInput.ts` | keep | - | - | Keeps form content in memory |
 | `mobile/src/readScopes.ts` | keep | - | - | Reads long lists page by page |
 | `mobile/src/realtime.ts` | keep | - | - | Live connection |
 | `mobile/src/ReceiptSettings.tsx` | delete | M12-T01 | - | Only a text, used by the old chat. The chat module may delete it earlier in milestone 7. |
-| `mobile/src/RecordingConsent.tsx` | replace | M8-T17 | mobile/src/features/calls/RecordingConsentSheet.tsx | The question logic moves to engine/useRecordingConsent.ts (M8-T01). The join sheet and the phone call hosts point to the new sheet in M8-T17 |
+| `mobile/src/RecordingConsent.tsx` | replace | M8-T17 | mobile/src/features/calls/RecordingNoticeSheet.tsx | The question logic moves to engine/useRecordingConsent.ts (M8-T01). The join sheet and the phone call hosts point to the new sheet in M8-T17 |
 | `mobile/src/RecordingVideo.tsx` | replace | M8-T17 | mobile/src/ui/VideoPlayer.tsx | Chat, calls and recap need one player, so it is a shared part (see newSharedComponents). Media.tsx and ChatRecording.tsx of the chat import it, so they must be replaced in M7 first |
 | `mobile/src/RecordingVideoPlayer.tsx` | replace | M8-T17 | mobile/src/ui/VideoPlayer.tsx | The inner part of RecordingVideo.tsx, only imported by it |
 | `mobile/src/reportClient.ts` | keep | M6-T05 | - | Logic: downloads and clean up of files. |
@@ -6633,7 +6710,7 @@ All 347 old source files (without tests). **Replace** (161): a new file takes ov
 | `mobile/src/ReviewedFileExport.tsx` | replace | M12-T01 | mobile/src/ui/ShareCheckSheet.tsx | Knowledge also uses it. The new shared sheet takes over. |
 | `mobile/src/RichComposerTools.tsx` | replace | M7-T21 | mobile/src/features/chat/composer/FormatRow.tsx | The emoji part goes to emoji/EmojiDrawer.tsx. |
 | `mobile/src/RichText.tsx` | replace | M7-T21 | mobile/src/features/chat/parts/MessageText.tsx | The reading of the formats stays in shared/communication/richText.ts. |
-| `mobile/src/RoomAutomations.tsx` | replace | M7-T21 | mobile/src/features/chat/admin/ChatAutomationsScreen.tsx | Making and changing stays on the web if the owner agrees (D-CHAT-03). |
+| `mobile/src/RoomAutomations.tsx` | replace | M7-T21 | mobile/src/features/chat/admin/ChatAutomationsScreen.tsx | Making and changing stays on the phone too (D-CHAT-03). Not deleted before M7-T20 works |
 | `mobile/src/RoomMembership.tsx` | replace | M7-T21 | mobile/src/features/chat/admin/ChatAccessScreen.tsx | Invitations for me go to list/InvitationCard.tsx, leaving to details/LeaveChatSheet.tsx. |
 | `mobile/src/RoomNotificationSettings.tsx` | replace | M10-T05 | mobile/src/features/notifications/RoomAlertsSheet.tsx | Used by NativeConversation.tsx until M7. M7 opens this old part from ChatDetails until M10-T05. Loading and saving stay in notifications.ts |
 | `mobile/src/SavedReports.tsx` | replace | M6-T08 | mobile/src/features/reports/SavedReportsScreen.tsx | Logic goes to useSavedReport. |
@@ -6646,16 +6723,16 @@ All 347 old source files (without tests). **Replace** (161): a new file takes ov
 | `mobile/src/sessionAccess.ts` | keep | M9-T16 | - | Rule without looks: who may use sessions of a chat |
 | `mobile/src/shareDocument.ts` | keep | - | - | Opens and shares files |
 | `mobile/src/SpaceSheets.tsx` | replace | M7-T21 | mobile/src/features/chat/channels/SpaceEditScreen.tsx | Requests move into channels/useSpaces. |
-| `mobile/src/StagePanel.tsx` | replace | M9-T16 | mobile/src/features/meetings/StageSheet.tsx | Waits for D-CALL-ROOMS |
+| `mobile/src/StagePanel.tsx` | replace | M9-T16 | mobile/src/features/meetings/StageSheet.tsx | Waits for design. Stays until the new sheet works |
 | `mobile/src/stagingOrigin.js` | keep | - | - | Check of the staging address |
-| `mobile/src/StatementFileExport.tsx` | replace | M5-T11 | mobile/src/features/finance/BankOnComputer.tsx | Waits for D-FIN-03. |
+| `mobile/src/StatementFileExport.tsx` | replace | M5-T11 | mobile/src/features/finance/BankMatchingScreen.tsx | Waits for design. Stays until the new page works |
 | `mobile/src/Structured.tsx` | replace | M7-T21 | mobile/src/features/chat/tools/ChatRequestsScreen.tsx | Requests move into tools/useChatRequests; form and card are own files. |
 | `mobile/src/tabBadges.ts` | keep | - | - | One line that passes on the count for the tab Inbox. Used by the tab layout and Workspace.tsx |
 | `mobile/src/taskCollaboration.ts` | keep | M4-T06 | - | Rules of rights, with tests. Projects, people and company settings import it too. Change: the note of a time entry becomes optional |
 | `mobile/src/TaskCollaborationPanel.tsx` | replace | M4-T09 | mobile/src/features/tasks/TaskActivityScreen.tsx | Comments and update request go to useTaskComments.ts (M4-T08), time to useTaskTime.ts (M4-T06) |
 | `mobile/src/TaskCreateFields.tsx` | replace | M4-T03 | mobile/src/features/tasks/TaskForm.tsx | Allowed people go to taskPeople.ts, the list 'repeat' goes to taskRepeat.ts, because the old TaskDetailScreen.tsx imports it |
 | `mobile/src/taskCreateModel.ts` | keep | M4-T01 | - | Logic without UI, with tests. Change: no start date at the beginning |
-| `mobile/src/TaskCsv.tsx` | replace | M4-T10 | mobile/src/features/tasks/TaskToolsSheet.tsx | Export and import go to useTaskFile.ts. What stays visible depends on D-TASK-03 |
+| `mobile/src/TaskCsv.tsx` | replace | M4-T10 | mobile/src/features/tasks/TaskToolsSheet.tsx | Export and import go to useTaskFile.ts. Import and templates wait for design; the old import stays until TaskImport works |
 | `mobile/src/taskCsvModel.ts` | keep | M4-T10 | - | Logic without UI, with tests. If import goes away, only the export part stays |
 | `mobile/src/TaskDetailScreen.tsx` | replace | M4-T09 | mobile/src/features/tasks/TaskDetailScreen.tsx | Loading and saving go to useTaskDetail.ts (M4-T05), the next date to taskRepeat.ts (M4-T02), review to useTaskReview.ts (M4-T09) |
 | `mobile/src/TaskFacts.tsx` | replace | M4-T09 | mobile/src/features/tasks/TaskDetailRows.tsx | ExpenseDecision.tsx imports only the type TaskPerson. The type moves to features/tasks/types.ts first |
@@ -6669,7 +6746,7 @@ All 347 old source files (without tests). **Replace** (161): a new file takes ov
 | `mobile/src/useReportQuestionCapabilities.ts` | keep | M6-T07 | - | Logic: is the question tool switched on. |
 | `mobile/src/VoiceRoomManager.tsx` | delete | M8-T17 | mobile/src/features/calls/VoiceRoomCard.tsx | Calls.tsx uses it until M8. The last task of M8 must delete it, together with its test. |
 | `mobile/src/VoiceWaveforms.tsx` | replace | M7-T21 | mobile/src/features/chat/parts/VoiceWaveforms.tsx | Moves without a change. |
-| `mobile/src/WebinarManager.tsx` | replace | M9-T16 | mobile/src/features/meetings/WebinarScreen.tsx | Waits for D-CALL-ROOMS |
+| `mobile/src/WebinarManager.tsx` | replace | M9-T16 | mobile/src/features/meetings/WebinarScreen.tsx | Waits for design. Stays until the new page works |
 | `mobile/src/WelcomeScreen.tsx` | delete | M2-T08 | - | The opening animation does its job. Waits for D-AUTH-01 |
 | `mobile/src/WorkActionDeclaration.tsx` | replace | M7-T21 | mobile/src/features/chat/work/SplitTasks.tsx | Split one message into several tasks. |
 | `mobile/src/workDates.ts` | keep | M4-T04 | - | Dates in company time, with tests. More than 40 files import it |

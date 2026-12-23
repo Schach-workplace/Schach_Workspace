@@ -45,7 +45,7 @@ Works like WhatsApp because everyone already knows it.
 - Voice note: time runs, wave moves, delete, pause, send.
 - Calls appear in the chat as a line: "Voice call, 4:12", "Missed video call"; tap to call back.
 - During a call the chat shows an orange line "You are still in this call", Return.
-- Last seen: people can hide it (Everyone, People I chat with, Nobody). Who hides it does not see it from others. Same for Online.
+- Last seen and Online are always visible to everyone in the company (owner's decision, 24 December 2026). The page LastSeen only explains this. It has no choices and no switch, although its picture shows them.
 
 ## Emoji
 A full drawer that takes the place of the keyboard: search, delete key, tabs Recent, Site work, Smileys, Hands and people, Nature, Food, Travel and activities, Objects, Symbols. Skin colour by button or long press. The smile icon changes into a keyboard icon. One to three emoji alone are shown big, without a bubble. The same drawer opens for reactions. A maintained emoji library is fine if it can be styled like this and searched.
@@ -58,7 +58,7 @@ Voice, video, one to one, group. States: calling, ringing, talking, weak network
 - Notices float over the lower part of the video, one at a time, 5 seconds: your microphone is off (Turn on), your camera is off, the other microphone is off (Ask), people wait to join (See), asking to record (Cancel), recording (Stop). Weak network stays while it lasts. After that the state stays visible as a small sign: the white button, the crossed microphone on the picture, "Recording" with a red dot in the top bar, an orange dot on People.
 - Group: tiles in two columns, white edge around who speaks. Tap a person: mute, ask to present, message; the host also co-host and remove.
 - Present: anyone can, one at a time. Zoom, full screen, "Present instead".
-- Record: nothing is recorded until everyone consents. The question says who can watch and that it is deleted after 90 days. Decline and Consent look equal; do not push people.
+- Record: it starts at once and everyone is told (owner's decision, 24 December 2026). The sheet of RecordingConsent is a notice: "This call is being recorded", who can watch, when it is deleted, OK and Leave. Everyone sees it, also guests and people who join later. The red Recording sign stays while it records. Live captions are different: they still ask for consent, and Decline and Consent look equal.
 - Leaving with unsaved notes asks first. A group host can leave or end it for everyone.
 - After the call: Call again, Send a message.
 
