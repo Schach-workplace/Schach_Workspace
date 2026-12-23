@@ -9,10 +9,22 @@ A new session continues here.
 
 Only the main agent changes this file. Tick a subtask when its commit is on `mobile-redesign`. Tick a task when its checks are green. If the phone was not connected, its visual checks and E2E runs go into the list "Open checks" and the task gets `(phone checks open)` behind it. A check that did not run is never written down as passed. The reviewer looks once per milestone. If something waits, write why behind it, for example `(waits for owner)`.
 
-**Now:** the owner gave the final decisions on 24 December 2026. Building M0 to M4. A task "waits for design" when its page is not drawn yet: its old screen keeps working and is not deleted. In M3 and M4 only tasks with a design and without a database change are built.
+**Now:** the night of 24 December 2026 ended after M4, as the owner asked. The code of M0 to M4 is written where a drawing exists and no database change is needed. Nothing was seen on a phone. Next: the open checks on a phone, the answers of the owner in [MORNING.md](MORNING.md), then M5. A task "waits for design" when its page is not drawn yet: its old screen keeps working and is not deleted.
 
 - [x] Plan written and checked
 - [x] Owner has answered the decisions at the top of GAPS.md
+
+## Reviews
+
+The reviewer (mobile-reviewer) reads each milestone once. The findings were fixed afterwards with tests; nobody has reviewed the fixes a second time.
+
+| Milestone | Result of the review | After it |
+|---|---|---|
+| M0 | FAIL: not complete | Test data added. Still open: export baseline (M0-T01.2) and everything that needs a phone |
+| M1 | FAIL: corners of fields | Fixed |
+| M2 | FAIL: 4 serious findings (saved data after sign-out, a chat open after lost access, "No internet" for a server that is down, no sign of a lost live connection) and smaller ones | Fixed |
+| M3 | FAIL: 9 findings | 7 fixed. The project icon in Search stays the folder (one icon has one meaning). The KPI number is an open check |
+| M4 | FAIL: 7 findings, nothing sent twice and no wrong right | Fixed |
 
 ## Open checks
 
@@ -20,6 +32,10 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 
 | Check | Task | Waits for |
 |---|---|---|
+| "10 of 52" on Home is the same number as on the KPI page. Until M6-T02 the link opens the old Goals page | M3-T01 | M6-T02 |
+| New task, more details, template, task list, task page, log time, review: compare on the phone at 390 and 360 wide and with 200% text (in the browser 390 and 360 were looked at) | M4 | phone |
+| Every flow in mobile/.maestro for Home, Search, Ask AI and Tasks: run once | M3, M4 | phone |
+| Pictures of the filled new task, the choice sheets, the review page, Proof and Send back beside the drawings | M4-T02, M4-T03, M4-T09 | a later look |
 | The app starts from the build on the phone and talks to the test server | M0-T05.1, M0-T05.4 | phone |
 | Sign-in of all 8 roles (E2E-BASE-02) and the 10 old flows once | M0-T05.4 | phone |
 | Width and text size of the phone are put back after a test | M0-T04.2 | phone |
@@ -66,7 +82,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 
 - [ ] **M0-T01** Record how the app is today
   - [x] M0-T01.1
-  - [ ] M0-T01.2
+  - [ ] M0-T01.2 (all but the export of the old app; the export of the new app passed)
   - [x] M0-T01.3
 - [x] **M0-T02** Change the design rule for AI tools in the mobile folder
   - [x] M0-T02.1
@@ -186,7 +202,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M2-T05.1
   - [x] M2-T05.2
   - [x] M2-T05.3
-  - [ ] M2-T05.4 (saved data after a cold start without internet is being added; the pages show it from M3-T02 and M4-T04 on)
+  - [x] M2-T05.4
   - [x] M2-T05.5
   - [ ] M2-T05.6
   - [x] M2-T05.7
@@ -255,7 +271,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M3-T01.2
   - [x] M3-T01.3
   - [x] M3-T01.4
-  - [ ] M3-T01.5
+  - [x] M3-T01.5
   - [ ] M3-T01.6
   - [x] M3-T01.7 (written, not run: no phone)
 - [ ] **M3-T02** Home, lower part: needs you now, your day, late work, team
@@ -313,34 +329,34 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 ## M4. Tasks and New task
 
 - [ ] **M4-T01** New task: the must fill part
-  - [ ] M4-T01.1
-  - [ ] M4-T01.2
-  - [ ] M4-T01.3
-  - [ ] M4-T01.4
-  - [ ] M4-T01.5
+  - [x] M4-T01.1
+  - [x] M4-T01.2
+  - [x] M4-T01.3
+  - [x] M4-T01.4
+  - [x] M4-T01.5
   - [ ] M4-T01.6
-  - [ ] M4-T01.7
+  - [x] M4-T01.7 (written, not run: no phone)
 - [ ] **M4-T02** New task: more details
-  - [ ] M4-T02.1
-  - [ ] M4-T02.2
-  - [ ] M4-T02.3
-  - [ ] M4-T02.4
-  - [ ] M4-T02.5
+  - [x] M4-T02.1
+  - [x] M4-T02.2
+  - [x] M4-T02.3
+  - [x] M4-T02.4
+  - [x] M4-T02.5
   - [ ] M4-T02.6
-  - [ ] M4-T02.7
+  - [x] M4-T02.7 (written, not run: no phone)
 - [ ] **M4-T03** New task from a template, and switch to the new form
-  - [ ] M4-T03.1
-  - [ ] M4-T03.2
-  - [ ] M4-T03.3
-  - [ ] M4-T03.4
+  - [x] M4-T03.1
+  - [x] M4-T03.2
+  - [x] M4-T03.3
+  - [x] M4-T03.4 (the old links go through /work?create=1, which opens the new page; WorkScreen.test.tsx stays with the old page)
   - [ ] M4-T03.5
-  - [ ] M4-T03.6
+  - [x] M4-T03.6 (written, not run: no phone)
   - [ ] M4-T03.7
 - [ ] **M4-T04** Task list and filters
   - [x] M4-T04.1
   - [x] M4-T04.2
   - [x] M4-T04.3
-  - [ ] M4-T04.4
+  - [x] M4-T04.4
   - [ ] M4-T04.5
   - [x] M4-T04.6 (written, not run: no phone)
   - [ ] M4-T04.7
@@ -369,7 +385,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 - [ ] **M4-T08** Comments, history and linked tasks (waits for design: TaskActivity, TaskLinks)
   - [x] M4-T08.1
   - [ ] M4-T08.2
-  - [ ] M4-T08.3
+  - [ ] M4-T08.3 (rules and tests are there; the sheet waits for its drawing)
   - [ ] M4-T08.4
   - [ ] M4-T08.5
   - [ ] M4-T08.6
@@ -379,7 +395,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M4-T09.3
   - [x] M4-T09.4
   - [ ] M4-T09.5
-  - [ ] M4-T09.6
+  - [x] M4-T09.6 (switch made; flows written, not run: no phone)
   - [ ] M4-T09.7
 - [ ] **M4-T10** Share the task list as a file (waits for design: TaskImport, TaskTemplates)
   - [x] M4-T10.1
@@ -423,10 +439,10 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M5-T02.5
   - [ ] M5-T02.6
 - [ ] **M5-T03** Take the expense rules out of the old pages
-  - [ ] M5-T03.1
-  - [ ] M5-T03.2
-  - [ ] M5-T03.3
-  - [ ] M5-T03.4
+  - [x] M5-T03.1
+  - [x] M5-T03.2
+  - [x] M5-T03.3
+  - [x] M5-T03.4
 - [ ] **M5-T04** New expense: photo, form, check, send
   - [ ] M5-T04.1
   - [ ] M5-T04.2
