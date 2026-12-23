@@ -17,10 +17,11 @@ onFlowComplete:
 - tapOn:
     id: workspace-tab-work
 - scrollUntilVisible:
-    element: 'Open: .*'
+    element:
+      id: task-row
     direction: DOWN
 - copyTextFrom:
-    text: 'Open: .*'
+    id: task-row
     index: 0
 - evalScript: '${output.task = maestro.copiedText}'
 - tapOn:

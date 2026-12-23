@@ -1,0 +1,115 @@
+# E2E-TASK-07 (M4-T04.6), now: the task list, its views and its filters. It changes no data.
+# Needs QA_EMAIL (ananya@schach.demo, a manager with a team) and QA_PASSWORD.
+# QA_TASK_CODE is the code of one task that this person may see, for example SCH-1005.
+# The exact numbers and groups are tested in src/features/tasks/*.test.ts*; here a person compares the pictures.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Task list, views and filters
+tags: [tasks, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_TASK_CODE === "string" && QA_TASK_CODE.length > 3}'
+    label: Supply the code of one task of the test data
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-work
+- extendedWaitUntil:
+    visible:
+      id: workspace-task-list
+    timeout: 15000
+
+# Three views, with the number of their rows
+- assertVisible: 'All [0-9]+'
+- takeScreenshot: Tasks-all
+- tapOn: 'To review [0-9]+'
+- takeScreenshot: Tasks-to-review
+- tapOn: My tasks
+- takeScreenshot: Tasks-mine
+- tapOn: 'All [0-9]+'
+
+# Late only: red with a sign, and the words say it
+- tapOn:
+    id: task-list-late
+- assertVisible: 'Late'
+- assertVisible: '.*(days? late|Late since).*'
+- assertNotVisible: Next 7 days
+- takeScreenshot: Tasks-late
+- tapOn:
+    id: task-list-late
+- scrollUntilVisible:
+    element: Next 7 days
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: task-list-finished
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: task-list-filters
+    direction: UP
+    timeout: 60000
+
+# The three switches
+- tapOn:
+    id: task-list-filters
+- takeScreenshot: TaskFilters
+- tapOn: Blocked
+- tapOn: This week
+- tapOn: My team
+- tapOn:
+    id: task-filters-show
+- assertVisible: 'Filters, 3 set'
+- takeScreenshot: Tasks-three-filters
+
+# More filters
+- tapOn:
+    id: task-list-filters
+- tapOn:
+    id: task-filters-clear
+- assertVisible: Filters
+- tapOn:
+    id: task-list-filters
+- scrollUntilVisible:
+    element: 'More filters.*'
+    direction: DOWN
+- tapOn: 'More filters.*'
+- scrollUntilVisible:
+    element: 'Exact status, .*'
+    direction: DOWN
+- tapOn: 'Exact status, .*'
+- tapOn: Cancelled
+- scrollUntilVisible:
+    element: 'Priority, .*'
+    direction: DOWN
+- tapOn: 'Priority, .*'
+- tapOn: High
+- tapOn:
+    id: task-filters-show
+- assertVisible: 'Filters, 2 set'
+- takeScreenshot: Tasks-more-filters
+
+# Another order has no groups of dates
+- tapOn:
+    id: task-list-filters
+- tapOn:
+    id: task-filters-clear
+- tapOn:
+    id: task-list-filters
+- scrollUntilVisible:
+    element: 'Sort by, .*'
+    direction: DOWN
+- tapOn: 'Sort by, .*'
+- tapOn: Title
+- tapOn:
+    id: task-filters-show
+- assertVisible: By title
+- assertNotVisible: Next 7 days
+
+# The search finds a code
+- tapOn:
+    id: workspace-search
+- tapOn: 'Search this company.s tasks'
+- inputText: ${QA_TASK_CODE}
+- hideKeyboard
+- assertVisible: "${'.*' + QA_TASK_CODE + '.*'}"

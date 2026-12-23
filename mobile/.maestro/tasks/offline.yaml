@@ -1,0 +1,67 @@
+# E2E-TASK-09 (M4-T04.6), now: the list stays without internet, also after the app was in the background. Android only.
+# Steps 2 and 3 of the test (create a task without internet, then try again) belong to the new form of M4-T01.
+# The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch
+# (docs/mobile-redesign/TEST_DATA.md) cuts the requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
+# The test server must answer offlineStorage "device". Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Tasks without internet
+tags: [tasks, now, android]
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-work
+- extendedWaitUntil:
+    visible:
+      id: task-row
+    timeout: 15000
+- copyTextFrom:
+    id: task-row
+    index: 0
+- evalScript: '${output.task = maestro.copiedText}'
+# The first copy is saved at the second reading, 15 seconds after the first one
+- extendedWaitUntil:
+    visible: This text never comes
+    timeout: 20000
+    optional: true
+
+# Off: the strip comes, the list stays, and pulling it tells the result
+- evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
+- evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
+- assertTrue:
+    condition: '${output.rule === 201}'
+    label: The fault switch cuts the requests
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible: No internet
+    timeout: 15000
+- swipe:
+    start: 50%, 45%
+    end: 50%, 85%
+- assertVisible: ${output.task}
+- takeScreenshot: Tasks-no-internet
+
+# The app was away: the access is not checked, and the saved list shows
+- pressKey: Home
+- launchApp:
+    appId: ${QA_APP_ID}
+    stopApp: false
+- extendedWaitUntil:
+    visible: 'Showing .* data[.]'
+    timeout: 15000
+- assertVisible: ${output.task}
+- assertNotVisible:
+    id: task-list-new
+- takeScreenshot: Tasks-saved
+
+# On again: everything is back
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: task-list-new
+    timeout: 30000
+- assertVisible: ${output.task}

@@ -29,10 +29,11 @@ tags: [shell, now]
       id: workspace-task-list
     timeout: 15000
 - scrollUntilVisible:
-    element: 'Open: .*'
+    element:
+      id: task-row
     direction: DOWN
 - copyTextFrom:
-    text: 'Open: .*'
+    id: task-row
     index: 0
 - evalScript: '${output.task = maestro.copiedText.replace(/[^A-Za-z0-9 ]/g, ".")}'
 - assertTrue:

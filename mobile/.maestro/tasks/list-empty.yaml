@@ -1,0 +1,24 @@
+# E2E-TASK-08 (M4-T04.6), before release: the task list of a company without tasks. It changes no data.
+# Needs QA_EMAIL (maya@example.test, founder of the new and empty company) and QA_PASSWORD.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Task list without tasks
+tags: [tasks, before-release, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-work
+- extendedWaitUntil:
+    visible: No tasks yet
+    timeout: 15000
+- assertVisible: New task
+- takeScreenshot: Tasks-empty
+- tapOn: 'To review 0'
+- assertVisible: Nothing to review
+- takeScreenshot: Tasks-nothing-to-review
+- tapOn:
+    id: task-list-late
+- assertVisible: No task matches these filters
+- takeScreenshot: Tasks-nothing-found
+- tapOn: Clear
+- assertVisible: Nothing to review

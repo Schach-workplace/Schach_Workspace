@@ -22,7 +22,8 @@ tags: [shell]
       id: workspace-task-list
     timeout: 15000
 - scrollUntilVisible:
-    element: 'Open: .*'
+    element:
+      id: task-row
     direction: DOWN
 - assertNotVisible: Dismiss error
 - tapOn:
@@ -50,11 +51,12 @@ tags: [shell]
 - tapOn:
     id: workspace-tab-work
 - scrollUntilVisible:
-    element: 'Open: .*'
+    element:
+      id: task-row
     direction: DOWN
     centerElement: true
 - tapOn:
-    text: 'Open: .*'
+    id: task-row
     index: 0
 - extendedWaitUntil:
     visible:
