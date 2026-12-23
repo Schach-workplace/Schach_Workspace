@@ -562,6 +562,13 @@ export default function ReportQuestionsPanel({
             </>
           ) : (
             <>
+              <Action title="Print report page" disabled={busy} onPress={() => void exportPage(true)} />
+              {result.tasks.length > 0 && result.intent !== "task_detail" && (
+                <>
+                  <Text style={ui.subtitle}>Page {page.previous.length + 1} · {result.tasks.length} {result.tasks.length === 1 ? "task" : "tasks"} in this CSV. Other pages are excluded.</Text>
+                  <Action title="Share page CSV" disabled={busy} onPress={() => void exportPage()} />
+                </>
+              )}
               <ReportQuestionResultView
                 result={result}
                 onOpenTask={(id) =>
@@ -577,13 +584,6 @@ export default function ReportQuestionsPanel({
                   })
                 }
               />
-              <Action title="Print report page" disabled={busy} onPress={() => void exportPage(true)} />
-              {result.tasks.length > 0 && result.intent !== "task_detail" && (
-                <>
-                  <Text style={ui.subtitle}>Page {page.previous.length + 1} · {result.tasks.length} {result.tasks.length === 1 ? "task" : "tasks"} in this CSV. Other pages are excluded.</Text>
-                  <Action title="Share page CSV" disabled={busy} onPress={() => void exportPage()} />
-                </>
-              )}
               {page.previous.length > 0 && (
                 <Action
                   title="Previous page"
