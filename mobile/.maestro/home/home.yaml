@@ -1,0 +1,147 @@
+# E2E-HOME-01 (M3-T01.7, now) and E2E-HOME-02 (before release): the upper part of Home.
+# Start it with scripts/mobile-e2e/run.ps1 after a reset of the test data. Android: it uses the system Back.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. The second part signs in as the viewer and as finance
+# with the same password: start the test server with -OnePassword. It runs only with QA_ROLES=yes.
+# Until the pages New task, Expense, Meeting and KPIs are built, their addresses open the old pages, so the
+# steps wait for the words of both. That KPIs shows the same number can be checked only with M6-T02.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Home, number, pictures and shortcuts
+tags: [home, now, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible:
+      id: home-number
+    timeout: 20000
+- assertVisible: 'Good (morning|afternoon|evening), .+'
+- assertVisible:
+    id: home-number
+    text: '[0-9]+ of [0-9]+ tasks finished this month, .*See all KPIs'
+- takeScreenshot: Main-upper
+
+# The number opens the KPIs
+- tapOn:
+    id: home-number
+- extendedWaitUntil:
+    notVisible:
+      id: home-number
+    timeout: 15000
+- assertVisible: '(KPIs|Goals)'
+- back
+- extendedWaitUntil:
+    visible:
+      id: home-number
+    timeout: 15000
+
+# The pictures stop, and the choice is still there after a new start. With "reduce motion" on the phone there
+# is no button, and this step fails: switch it off for this flow.
+- tapOn: Pause the pictures
+- assertVisible: Play the pictures
+- stopApp
+- runFlow: ../base/start.yaml
+- extendedWaitUntil:
+    visible: Play the pictures
+    timeout: 30000
+- takeScreenshot: Main-paused-first
+- extendedWaitUntil:
+    visible: This text never comes
+    timeout: 7000
+    optional: true
+- takeScreenshot: Main-paused-later
+- tapOn: Play the pictures
+- assertVisible: Pause the pictures
+
+# Each shortcut opens its page
+- tapOn:
+    id: home-shortcut-task
+- extendedWaitUntil:
+    visible: '(Create task|New task|Task title.*)'
+    timeout: 15000
+- assertNotVisible:
+    id: home-number
+- tapOn:
+    id: workspace-tab-home
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: home-number
+    commands:
+      - back
+- runFlow:
+    when:
+      notVisible:
+        id: home-number
+    commands:
+      - back
+- extendedWaitUntil:
+    visible:
+      id: home-shortcut-expense
+    timeout: 15000
+- tapOn:
+    id: home-shortcut-expense
+- extendedWaitUntil:
+    visible: 'New expense.*'
+    timeout: 15000
+- back
+- extendedWaitUntil:
+    visible:
+      id: home-shortcut-meeting
+    timeout: 15000
+- tapOn:
+    id: home-shortcut-meeting
+- extendedWaitUntil:
+    visible: '(New meeting|Deadline agenda)'
+    timeout: 15000
+- back
+- extendedWaitUntil:
+    visible:
+      id: home-shortcut-projects
+    timeout: 15000
+- tapOn:
+    id: home-shortcut-projects
+- extendedWaitUntil:
+    visible:
+      id: workspace-projects
+    timeout: 15000
+- back
+- extendedWaitUntil:
+    visible:
+      id: home-number
+    timeout: 15000
+
+# E2E-HOME-02: what a viewer and finance do not have
+- runFlow:
+    when:
+      true: '${typeof QA_ROLES === "string" && QA_ROLES === "yes"}'
+    commands:
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: viewer@schach.demo
+      - extendedWaitUntil:
+          visible: You can read, but not change.
+          timeout: 20000
+      - assertNotVisible:
+          id: home-shortcut-task
+      - assertNotVisible:
+          id: home-shortcut-expense
+      - assertVisible:
+          id: home-shortcut-projects
+      - assertVisible:
+          id: home-shortcut-calendar
+      - assertNotVisible: Needs you now
+      - takeScreenshot: Main-viewer
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: finance@schach.demo
+      - extendedWaitUntil:
+          visible:
+            id: home-shortcut-finance
+          timeout: 20000
+      - assertVisible: 'Finance, [0-9]+ submitted'
+      - assertNotVisible:
+          id: home-shortcut-task
+      - takeScreenshot: Main-finance

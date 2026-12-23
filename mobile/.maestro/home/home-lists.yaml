@@ -1,0 +1,165 @@
+# E2E-HOME-03 and E2E-HOME-04 (M3-T02.6, now): act from Home, Home without internet, and a new person.
+# Reset the test data directly before: one meeting starts 10 minutes after the reset, and Join shows only from
+# 15 minutes before the start. Android only (airplane mode, system Back).
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. The second part signs in as member@schach.demo and
+# nora@schach.demo with the same password: start the test server with -OnePassword.
+# The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch
+# (docs/mobile-redesign/TEST_DATA.md) cuts the requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Act from Home, without internet and with a new account
+tags: [home, now, android]
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+---
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+- runFlow: ../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible:
+      id: home-number
+    timeout: 20000
+
+# The most urgent thing
+- scrollUntilVisible:
+    element:
+      id: home-needs-open
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: Main-needs
+- tapOn:
+    id: home-needs-open
+- extendedWaitUntil:
+    notVisible:
+      id: home-needs-open
+    timeout: 15000
+- back
+- extendedWaitUntil:
+    visible:
+      id: home-needs-others
+    timeout: 15000
+- assertVisible: '([0-9]+ more waits?|100 or more wait) for your answer'
+- tapOn:
+    id: home-needs-others
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-inbox
+      selected: true
+    timeout: 15000
+- tapOn:
+    id: workspace-tab-home
+
+# The meeting that starts soon has Join
+- scrollUntilVisible:
+    element:
+      id: home-join
+    direction: DOWN
+    centerElement: true
+- assertVisible: '.*In [0-9]+ minutes?.*'
+- takeScreenshot: Main-day
+
+# Late work. The old page Tasks does not know the filter Late: add its check with M4
+- scrollUntilVisible:
+    element:
+      id: home-late-all
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    id: home-late
+    text: '.*(late|Blocked).*'
+    index: 0
+- takeScreenshot: Main-late
+- tapOn:
+    id: home-late-all
+- extendedWaitUntil:
+    visible:
+      id: workspace-task-list
+    timeout: 15000
+- tapOn:
+    id: workspace-tab-home
+
+# The team
+- scrollUntilVisible:
+    element:
+      id: home-workload
+    direction: DOWN
+    centerElement: true
+- scrollUntilVisible:
+    element: '.*too much work'
+    direction: DOWN
+- takeScreenshot: Main-team
+- tapOn:
+    id: home-workload
+- extendedWaitUntil:
+    visible: '(Workload|Workload summary)'
+    timeout: 15000
+- assertNotVisible:
+    id: home-workload
+
+# E2E-HOME-04: a member has their own tasks and no team, also without internet
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: member@schach.demo
+- extendedWaitUntil:
+    visible:
+      id: home-number
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: home-my-tasks
+    direction: DOWN
+    centerElement: true
+- assertNotVisible: Your team this week
+- scrollUntilVisible:
+    element:
+      id: task-row
+    direction: DOWN
+- copyTextFrom:
+    id: task-row
+    index: 0
+- evalScript: '${output.task = maestro.copiedText}'
+- evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
+- evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
+- assertTrue:
+    condition: '${output.rule === 201}'
+    label: The fault switch cuts the requests
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible: No internet
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: home-number
+    direction: UP
+- swipe:
+    start: 50%, 35%
+    end: 50%, 85%
+- assertVisible: No internet
+- scrollUntilVisible:
+    element: ${output.task}
+    direction: DOWN
+- takeScreenshot: NetHome
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    notVisible: No internet
+    timeout: 30000
+
+# A new person: friendly words, no error
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: nora@schach.demo
+- extendedWaitUntil:
+    visible:
+      id: home-number
+    timeout: 20000
+- scrollUntilVisible:
+    element: Nothing waits for you.
+    direction: DOWN
+- scrollUntilVisible:
+    element: You have no open tasks.
+    direction: DOWN
+- assertNotVisible: '.*could not be loaded.*'
+- takeScreenshot: Main-new-person

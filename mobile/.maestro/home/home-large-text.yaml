@@ -1,0 +1,57 @@
+# E2E-HOME-05 (M3-T02.6, before release): Home at 200% text. Start it with the large text of the phone:
+#   scripts\mobile-e2e\run.ps1 mobile\.maestro\home\home-large-text.yaml -Font 2
+# Reset the test data directly before, so that a meeting starts soon.
+# Maestro proves that every part is there. A person looks at the pictures MainLarge-*: no word is cut, nothing
+# lies on top of something else, and the building stands under the number (docs/mobile-design/pictures/MainLarge.png).
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Home with very large text
+tags: [home, large-text, before-release]
+---
+- runFlow: ../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible:
+      id: workspace-today
+    timeout: 20000
+# With normal text it says Good morning
+- assertVisible: 'Hello, .+'
+- assertVisible:
+    id: home-number
+- takeScreenshot: MainLarge-1
+- scrollUntilVisible:
+    element:
+      id: home-shortcut-projects
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: MainLarge-2
+- scrollUntilVisible:
+    element:
+      id: home-needs-open
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: MainLarge-3
+- scrollUntilVisible:
+    element:
+      id: home-join
+    direction: DOWN
+    centerElement: true
+    timeout: 40000
+- takeScreenshot: MainLarge-4
+- scrollUntilVisible:
+    element:
+      id: home-late
+    direction: DOWN
+    centerElement: true
+    timeout: 40000
+- takeScreenshot: MainLarge-5
+- scrollUntilVisible:
+    element:
+      id: home-workload
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+- takeScreenshot: MainLarge-6
+- scroll
+- scroll
+- takeScreenshot: MainLarge-7
