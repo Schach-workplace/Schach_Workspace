@@ -54,6 +54,11 @@ const EXCEPTIONS = [
     allow: ["Pressable"],
     reason: "Number, round shortcuts, meetings and team rings of Home have a drawing of their own.",
   },
+  {
+    file: "src/features/tasks/TaskFormParts.tsx",
+    allow: ["Pressable", "TextInput"],
+    reason: "Folded groups, rows and the boxes in the sheets of the task form have no shared part.",
+  },
 ];
 
 const onlySharedParts = (allow = []) => {
