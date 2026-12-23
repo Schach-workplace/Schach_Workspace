@@ -171,12 +171,13 @@ function City() {
   });
 }
 
-function Crane() {
+/** `foot`: where the mast stands. On Home the ground is higher than on the opening. */
+function Crane({ foot = 410.4, struts = 31 }: { foot?: number; struts?: number }) {
   return (
     <>
       <G fill="none" stroke={paint.crane} strokeWidth={1.5} strokeLinejoin="round">
-        <Path d="M372 27V410.4M382 27V410.4M366 410.4h22" />
-        <Path d={many(31, (i) => `M372 ${36 + 12 * i}l10 6-10 6`)} strokeWidth={1} />
+        <Path d={`M372 27V${foot}M382 27V${foot}M366 ${foot}h22`} />
+        <Path d={many(struts, (i) => `M372 ${36 + 12 * i}l10 6-10 6`)} strokeWidth={1} />
         <Path d="M204 27H394M210 19H394M204 27l6-8" />
         <Path d={many(13, (i) => `M${212 + 12 * i} 27l6-8 6 8`)} strokeWidth={0.9} />
         <Path d="M371 19l6-15 6 15M377 4L270 19M377 4l24 15" />
@@ -239,7 +240,11 @@ function Floor({ below }: { below: number }) {
   );
 }
 
-function SteelAndDeck() {
+/** How many panels have room on the side of the top floor. */
+const SIDE_PANELS = 7;
+
+/** `side`: how many panels already hide the steel of the side. The others are only outlined. */
+function SteelAndDeck({ side = 0 }: { side?: number }) {
   return (
     <>
       <Line d={many(23, (i) => `M${r(221.44 + 6.6 * i)} 91.7v-9`)} color={paint.steelBack} width={1.1} />
@@ -257,7 +262,7 @@ function SteelAndDeck() {
         <Rect width={140} height={92} fill={paint.insideSide} />
         <Line d={many(14, (i) => `M${5 + 10 * i} 0V92`)} color={paint.steel} width={2.4} />
         <Line d={many(8, (i) => `M0 ${6 + 12 * i}H140`)} color={paint.steelDark} width={1.8} />
-        <Line d={many(7, (i) => `M${1.5 + 20 * i} 1.5h17v89h-17z`)} color={paint.nextPanel} width={1.5} dash="4 4" />
+        <Line d={many(SIDE_PANELS - side, (i) => `M${1.5 + 20 * (side + i)} 1.5h17v89h-17z`)} color={paint.nextPanel} width={1.5} dash="4 4" />
       </G>
       <Line
         d={
@@ -274,32 +279,49 @@ function SteelAndDeck() {
 // Heights of the cross ribs of a panel
 const RIBS = [10.8, 25.8, 40.8, 55.8, 70.8, 83.8];
 
-function Panel({ x, y, orange = false }: { x: number; y: number; orange?: boolean }) {
-  const look = orange
+/** The colours of a fixed piece and of the orange one. The shades must be in the same Svg. */
+const pieceLook = (orange: boolean) =>
+  orange
     ? { edge: "url(#orange)", face: paint.orangeFace, line: paint.orangeLine, rib: paint.orangeLine, light: paint.orangeLight, hole: paint.orangeHole, top: paint.orangeTop }
     : { edge: "url(#panel)", face: "url(#panelFace)", line: paint.panelLine, rib: paint.panelRib, light: paint.panelLight, hole: paint.panelHole, top: paint.white };
+
+/** One panel in its own units, 19.4 wide and 92 high. */
+function PanelShape({ x = 0, orange = false }: { x?: number; orange?: boolean }) {
+  const look = pieceLook(orange);
+  return (
+    <G transform={`translate(${x} 0)`}>
+      <Rect width={19.4} height={92} fill={look.edge} />
+      <Rect x={3} y={3} width={13.4} height={86} fill={look.face} />
+      <Line d="M3 89V3H16.4" color={look.line} />
+      <Line d={RIBS.map((at) => `M3 ${r(at + 1.9)}h13.4`).join("")} color={look.rib} width={1.6} />
+      <Line d={RIBS.map((at) => `M3 ${at}h13.4`).join("")} color={look.light} width={2.3} />
+      {/* The design has dots of length 0. Not every phone draws those, so they are 0.01 long. */}
+      <Line d="M1.5 5V89M17.9 5V89" color={look.hole} width={1.3} round dash="0.01 5.99" />
+      <Rect width={19.4} height={1.6} fill={look.top} />
+    </G>
+  );
+}
+
+function Panel({ x, y, orange = false }: { x: number; y: number; orange?: boolean }) {
   return (
     <>
       <Shades names={orange ? ["orange"] : ["panel", "panelFace"]} />
       <G transform={`matrix(0.66 0 0 0.7 ${x} ${y})`}>
-        <Rect width={19.4} height={92} fill={look.edge} />
-        <Rect x={3} y={3} width={13.4} height={86} fill={look.face} />
-        <Line d="M3 89V3H16.4" color={look.line} />
-        <Line d={RIBS.map((at) => `M3 ${r(at + 1.9)}h13.4`).join("")} color={look.rib} width={1.6} />
-        <Line d={RIBS.map((at) => `M3 ${at}h13.4`).join("")} color={look.light} width={2.3} />
-        {/* The design has dots of length 0. Not every phone draws those, so they are 0.01 long. */}
-        <Line d="M1.5 5V89M17.9 5V89" color={look.hole} width={1.3} round dash="0.01 5.99" />
-        <Rect width={19.4} height={1.6} fill={look.top} />
+        <PanelShape orange={orange} />
       </G>
     </>
   );
 }
 
 const PIN_ROWS = [6, 36, 51, 86];
-const pins = (draw: (x: number, y: number) => string) => many(9, (i) => PIN_ROWS.map((y) => draw(20 * i, y)).join(""));
 
-function Pins() {
+/** The pins between the panels, and the two steel beams that hold them. */
+function Pins({ panels = 10 }: { panels?: number }) {
+  const pins = (draw: (x: number, y: number) => string) =>
+    many(panels - 1, (i) => PIN_ROWS.map((y) => draw(20 * i, y)).join(""));
   const dots = pins((x, y) => `M${r(19.7 + x)} ${y}h0.01`);
+  const long = 20 * panels + 5;
+  const clamps = [20, 60, 100, 140, 180].filter((x) => x < 20 * panels);
   return (
     <>
       <Shades names={["waler"]} />
@@ -309,9 +331,9 @@ function Pins() {
         <Line d={dots} color={paint.pinLight} width={2.7} round />
         {[18, 65].map((y) => (
           <G key={y}>
-            <Rect x={-5} y={y + 7} width={205} height={2.6} fill={paint.shadow} opacity={0.4} />
-            <Rect x={-5} y={y} width={205} height={7} rx={0.8} fill="url(#waler)" />
-            {[20, 60, 100, 140, 180].map((x) => (
+            <Rect x={-5} y={y + 7} width={long} height={2.6} fill={paint.shadow} opacity={0.4} />
+            <Rect x={-5} y={y} width={long} height={7} rx={0.8} fill="url(#waler)" />
+            {clamps.map((x) => (
               <G key={x}>
                 <Rect x={r(x - 3.8)} y={r(y - 2.2)} width={7.6} height={11.4} rx={1} fill={paint.clamp} stroke={paint.pin} strokeWidth={0.9} />
                 <Line d={`M${x - 6} ${r(y + 1.2)}l3.8 2.2M${x + 6} ${r(y + 5.8)}l-3.8-2.2`} color={paint.clampLight} width={2.6} round />
@@ -336,9 +358,13 @@ function Platform() {
   );
 }
 
-function Person({ x, arms }: { x: number; arms: string }) {
+// How the two people hold their arms
+const ARMS = { first: "M6-36l9-5 4-8M-3-36l10 6 9-3", second: "M6-36l8-7 5-9M-3-36l9 5 11-3" } as const;
+
+/** `left`: looks to the left. */
+function Person({ x, y = 175.4, arms, left = false }: { x: number; y?: number; arms: string; left?: boolean }) {
   return (
-    <G transform={`matrix(0.66 0 0 0.66 ${x} 175.4)`}>
+    <G transform={`matrix(${left ? -0.66 : 0.66} 0 0 0.66 ${x} ${y})`}>
       <Path d="M-5.5 0l1.5-23h9l2.5 23" fill={paint.trousers} />
       <Line d="M-9 1h7.5M2.5 1h7.5" color={paint.shoes} width={3.6} round />
       <Path d="M-6.5-21c-1-12 1-20 7.6-20s8.6 8 7.6 20z" fill={paint.vest} />
@@ -354,8 +380,20 @@ function Person({ x, arms }: { x: number; arms: string }) {
 function People() {
   return (
     <>
-      <Person x={198} arms="M6-36l9-5 4-8M-3-36l10 6 9-3" />
-      <Person x={289} arms="M6-36l8-7 5-9M-3-36l9 5 11-3" />
+      <Person x={198} arms={ARMS.first} />
+      <Person x={289} arms={ARMS.second} />
+    </>
+  );
+}
+
+/** The rope and hook of the crane. `top`: upper edge of the piece that hangs on it, `half`: half of its width. */
+function Hook({ x, top, half = 5 }: { x: number; top: number; half?: number }) {
+  return (
+    <>
+      <Line d={`M${r(x)} 27V${r(top - 21)}`} color={paint.hook} width={1.3} />
+      <Rect x={r(x - 3.5)} y={r(top - 22)} width={7} height={7} rx={1.4} fill={paint.hook} />
+      <Line d={`M${r(x)} ${r(top - 15)}v2a2.2 2.2 0 1 1-2.2 2.2`} color={paint.hook} width={1.6} round />
+      <Line d={`M${r(x - half)} ${r(top)}L${r(x)} ${r(top - 9)}L${r(x + half)} ${r(top)}`} color={paint.hook} width={1.2} />
     </>
   );
 }
@@ -363,14 +401,16 @@ function People() {
 function PanelOnCrane() {
   return (
     <>
-      <Line d="M304.6 27V69" color={paint.hook} width={1.3} />
-      <Rect x={301.1} y={68} width={7} height={7} rx={1.4} fill={paint.hook} />
-      <Line d="M304.6 75v2a2.2 2.2 0 1 1-2.2 2.2" color={paint.hook} width={1.6} round />
-      <Line d="M299.6 90L304.6 81L309.6 90" color={paint.hook} width={1.2} />
+      <Hook x={304.6} top={90} />
       <Panel x={298} y={90} orange />
     </>
   );
 }
+
+/** The parts of this drawing for the five pictures of Home (features/home/ProductPicture.tsx). */
+export const pictureParts = {
+  paint, Shades, Line, Crane, Storey, SteelAndDeck, PanelShape, pieceLook, Pins, Platform, Person, ARMS, Hook, many, r,
+} as const;
 
 /**
  * The part of the frame that a layer needs. Left and top are a multiple of 4 units away from the
