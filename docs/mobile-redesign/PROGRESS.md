@@ -32,9 +32,9 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 ## M0. Safety: builds, checks, test server, E2E tool
 
 - [ ] **M0-T01** Record how the app is today
-  - [ ] M0-T01.1
+  - [x] M0-T01.1
   - [ ] M0-T01.2
-  - [ ] M0-T01.3
+  - [x] M0-T01.3
 - [x] **M0-T02** Change the design rule for AI tools in the mobile folder
   - [x] M0-T02.1
   - [x] M0-T02.2
@@ -46,173 +46,173 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M0-T03.5
   - [ ] M0-T03.6
   - [ ] M0-T03.7
-- [ ] **M0-T04** Test phone and E2E tool
-  - [ ] M0-T04.1
-  - [ ] M0-T04.2
-  - [ ] M0-T04.3
+- [x] **M0-T04** Test phone and E2E tool (phone checks open)
+  - [x] M0-T04.1
+  - [x] M0-T04.2
+  - [x] M0-T04.3
 - [ ] **M0-T05** Builds for Android and iPhone, and the old flows once
   - [ ] M0-T05.1
   - [ ] M0-T05.2
-  - [ ] M0-T05.3
+  - [x] M0-T05.3
   - [ ] M0-T05.4
-- [ ] **M0-T06** Tool for the visual match
-  - [ ] M0-T06.1
-  - [ ] M0-T06.2
-- [ ] **M0-T07** Try the team of agents once
+- [x] **M0-T06** Tool for the visual match
+  - [x] M0-T06.1
+  - [x] M0-T06.2
+- [x] **M0-T07** Try the team of agents once
   - [x] M0-T07.1
-  - [ ] M0-T07.2
-  - [ ] M0-T07.3
+  - [x] M0-T07.2
+  - [x] M0-T07.3
 - [ ] **M0 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M1. Theme, font, icons and all shared components
 
 - [ ] **M1-T01** Packages, font and light mode
-  - [ ] M1-T01.1
-  - [ ] M1-T01.2
-  - [ ] M1-T01.3
+  - [x] M1-T01.1
+  - [x] M1-T01.2
+  - [x] M1-T01.3
   - [ ] M1-T01.4
-- [ ] **M1-T02** Correct the ready code of the skill
-  - [ ] M1-T02.1
-  - [ ] M1-T02.2
-- [ ] **M1-T03** Theme and icons
-  - [ ] M1-T03.1
-  - [ ] M1-T03.2
-  - [ ] M1-T03.3
-- [ ] **M1-T04** Buttons and choices
-  - [ ] M1-T04.1
-  - [ ] M1-T04.2
-  - [ ] M1-T04.3
-- [ ] **M1-T05** Page frame
-  - [ ] M1-T05.1
-  - [ ] M1-T05.2
-  - [ ] M1-T05.3
-  - [ ] M1-T05.4
-- [ ] **M1-T06** Rows, cards and numbers
-  - [ ] M1-T06.1
-  - [ ] M1-T06.2
-  - [ ] M1-T06.3
-- [ ] **M1-T07** Fields and pickers
-  - [ ] M1-T07.1
-  - [ ] M1-T07.2
-  - [ ] M1-T07.3
-  - [ ] M1-T07.4
-- [ ] **M1-T08** Sheets, messages and states
-  - [ ] M1-T08.1
-  - [ ] M1-T08.2
-  - [ ] M1-T08.3
-  - [ ] M1-T08.4
-- [ ] **M1-T09** Files and uploads
-  - [ ] M1-T09.1
-  - [ ] M1-T09.2
-- [ ] **M1-T10** Parts for calls
-  - [ ] M1-T10.1
-  - [ ] M1-T10.2
+- [x] **M1-T02** Correct the ready code of the skill
+  - [x] M1-T02.1
+  - [x] M1-T02.2
+- [x] **M1-T03** Theme and icons
+  - [x] M1-T03.1
+  - [x] M1-T03.2
+  - [x] M1-T03.3
+- [x] **M1-T04** Buttons and choices
+  - [x] M1-T04.1
+  - [x] M1-T04.2
+  - [x] M1-T04.3
+- [x] **M1-T05** Page frame
+  - [x] M1-T05.1
+  - [x] M1-T05.2
+  - [x] M1-T05.3
+  - [x] M1-T05.4
+- [x] **M1-T06** Rows, cards and numbers
+  - [x] M1-T06.1
+  - [x] M1-T06.2
+  - [x] M1-T06.3
+- [x] **M1-T07** Fields and pickers
+  - [x] M1-T07.1
+  - [x] M1-T07.2
+  - [x] M1-T07.3
+  - [x] M1-T07.4
+- [x] **M1-T08** Sheets, messages and states
+  - [x] M1-T08.1
+  - [x] M1-T08.2
+  - [x] M1-T08.3
+  - [x] M1-T08.4
+- [x] **M1-T09** Files and uploads
+  - [x] M1-T09.1
+  - [x] M1-T09.2
+- [x] **M1-T10** Parts for calls
+  - [x] M1-T10.1
+  - [x] M1-T10.2
 - [ ] **M1-T11** One screen that shows all shared parts
-  - [ ] M1-T11.1
-  - [ ] M1-T11.2
+  - [x] M1-T11.1
+  - [x] M1-T11.2
   - [ ] M1-T11.3
-  - [ ] M1-T11.4
-- [ ] **M1-T12** Guard against drift
-  - [ ] M1-T12.1
-  - [ ] M1-T12.2
-- [ ] **M1-T13** More shared parts that several modules need
-  - [ ] M1-T13.1
-  - [ ] M1-T13.2
-  - [ ] M1-T13.3
+  - [x] M1-T11.4
+- [x] **M1-T12** Guard against drift
+  - [x] M1-T12.1
+  - [x] M1-T12.2
+- [x] **M1-T13** More shared parts that several modules need
+  - [x] M1-T13.1
+  - [x] M1-T13.2
+  - [x] M1-T13.3
 - [ ] **M1 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M2. App frame: opening, sign in, navigation, messages, offline
 
 - [ ] **M2-T01** Separate the app logic from the old page frame
-  - [ ] M2-T01.1
-  - [ ] M2-T01.2
-  - [ ] M2-T01.3
+  - [x] M2-T01.1
+  - [x] M2-T01.2
+  - [x] M2-T01.3
   - [ ] M2-T01.4
-  - [ ] M2-T01.5
+  - [x] M2-T01.5
 - [ ] **M2-T02** New page frame, tab bar and back
-  - [ ] M2-T02.1
-  - [ ] M2-T02.2
-  - [ ] M2-T02.3
-  - [ ] M2-T02.4
+  - [x] M2-T02.1
+  - [x] M2-T02.2
+  - [x] M2-T02.3
+  - [x] M2-T02.4
   - [ ] M2-T02.5
-  - [ ] M2-T02.6
+  - [x] M2-T02.6
 - [ ] **M2-T03** One system for messages
-  - [ ] M2-T03.1
-  - [ ] M2-T03.2
-  - [ ] M2-T03.3
+  - [x] M2-T03.1
+  - [x] M2-T03.2
+  - [x] M2-T03.3
   - [ ] M2-T03.4
-  - [ ] M2-T03.5
+  - [x] M2-T03.5
 - [ ] **M2-T04** Connection state and strip
-  - [ ] M2-T04.1
-  - [ ] M2-T04.2
-  - [ ] M2-T04.3
-  - [ ] M2-T04.4
+  - [x] M2-T04.1
+  - [x] M2-T04.2
+  - [x] M2-T04.3
+  - [x] M2-T04.4
   - [ ] M2-T04.5
-  - [ ] M2-T04.6
+  - [x] M2-T04.6
 - [ ] **M2-T05** Saved data and the rule for lost access
-  - [ ] M2-T05.1
-  - [ ] M2-T05.2
-  - [ ] M2-T05.3
-  - [ ] M2-T05.4
-  - [ ] M2-T05.5
+  - [x] M2-T05.1
+  - [x] M2-T05.2
+  - [x] M2-T05.3
+  - [ ] M2-T05.4 (the workspace keeps and gives the saved data; the pages show it from M3-T02 and M4-T04 on)
+  - [x] M2-T05.5
   - [ ] M2-T05.6
-  - [ ] M2-T05.7
+  - [x] M2-T05.7
 - [ ] **M2-T06** What waits to be sent (one part waits for design: WaitingItems)
-  - [ ] M2-T06.1
+  - [x] M2-T06.1
   - [ ] M2-T06.2
-  - [ ] M2-T06.3
-  - [ ] M2-T06.4
+  - [x] M2-T06.3
+  - [x] M2-T06.4
   - [ ] M2-T06.5
-  - [ ] M2-T06.6
+  - [x] M2-T06.6
 - [ ] **M2-T07** Switch company
-  - [ ] M2-T07.1
-  - [ ] M2-T07.2
-  - [ ] M2-T07.3
+  - [x] M2-T07.1
+  - [x] M2-T07.2
+  - [x] M2-T07.3
   - [ ] M2-T07.4
-  - [ ] M2-T07.5
+  - [x] M2-T07.5
 - [ ] **M2-T08** Opening animation
-  - [ ] M2-T08.1
-  - [ ] M2-T08.2
-  - [ ] M2-T08.3
-  - [ ] M2-T08.4
-  - [ ] M2-T08.5
+  - [x] M2-T08.1
+  - [x] M2-T08.2
+  - [x] M2-T08.3
+  - [x] M2-T08.4
+  - [x] M2-T08.5
   - [ ] M2-T08.6
-  - [ ] M2-T08.7
+  - [x] M2-T08.7
 - [ ] **M2-T09** Sign in
-  - [ ] M2-T09.1
-  - [ ] M2-T09.2
-  - [ ] M2-T09.3
-  - [ ] M2-T09.4
+  - [x] M2-T09.1
+  - [x] M2-T09.2
+  - [x] M2-T09.3
+  - [x] M2-T09.4
   - [ ] M2-T09.5
-  - [ ] M2-T09.6
+  - [x] M2-T09.6
 - [ ] **M2-T10** Two-step code, first password, no company (waits for design: TwoStepCode, FirstPassword, NoCompany)
-  - [ ] M2-T10.1
+  - [x] M2-T10.1
   - [ ] M2-T10.2
   - [ ] M2-T10.3
   - [ ] M2-T10.4
   - [ ] M2-T10.5
   - [ ] M2-T10.6
 - [ ] **M2-T11** Forgot password (one part waits for design: NewPassword)
-  - [ ] M2-T11.1
-  - [ ] M2-T11.2
+  - [x] M2-T11.1
+  - [x] M2-T11.2
   - [ ] M2-T11.3
   - [ ] M2-T11.4
-  - [ ] M2-T11.5
-  - [ ] M2-T11.6
+  - [x] M2-T11.5
+  - [ ] M2-T11.6 (ForgotPassword.tsx is deleted; ConfirmPasswordReset.tsx waits for the design of NewPassword)
 - [ ] **M2-T12** Join with an invitation
-  - [ ] M2-T12.1
-  - [ ] M2-T12.2
-  - [ ] M2-T12.3
+  - [x] M2-T12.1
+  - [x] M2-T12.2
+  - [x] M2-T12.3
   - [ ] M2-T12.4
-  - [ ] M2-T12.5
-  - [ ] M2-T12.6
+  - [x] M2-T12.5
+  - [ ] M2-T12.6 (JoinInvitation.tsx is deleted; LoginFrame.tsx is still used by the pages that wait for design)
 - [ ] **M2-T13** Addresses for all new pages
-  - [ ] M2-T13.1
+  - [x] M2-T13.1
   - [ ] M2-T13.2
 - [ ] **M2-T14** Server: 30 days on the phone, and a line for each company
-  - [ ] M2-T14.1
-  - [ ] M2-T14.2
-  - [ ] M2-T14.3
+  - [x] M2-T14.1
+  - [x] M2-T14.2
+  - [ ] M2-T14.3 (all Go tests ran; the check of the web app and the app from before with the new server is open)
 - [ ] **M2 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M3. Home, search, Ask AI
