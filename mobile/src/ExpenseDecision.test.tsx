@@ -12,6 +12,14 @@ const h = vi.hoisted(() => ({
   role: "finance",
   actor: "payer",
   confirm: vi.fn(async () => false),
+  typed: false,
+  sent: vi.fn(),
+}));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    h.typed = typed;
+    return h.sent;
+  },
 }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
@@ -25,6 +33,10 @@ vi.mock("./Workspace", () => ({
     refresh: h.refresh,
     setError: h.setError,
   }),
+}));
+// The hooks in features/expenses read the same workspace from its new place.
+vi.mock("./features/shell/WorkspaceProvider", async () => ({
+  useWorkspace: (await import("./Workspace")).useWorkspace,
 }));
 vi.mock("./client", () => ({
   client: { generation: 0, endpoint: "http://127.0.0.1", request: h.request },
@@ -269,6 +281,81 @@ it("shows recorded approval and payment details and restricts receipt removal to
       "DELETE",
     );
     expect(button("Inspect receipt: fixture.png")).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it.each([403, 404])("shows nothing of an expense when a decision is refused with %i and it cannot be read any more", async (status) => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  h.request.mockReset();
+  h.role = "finance";
+  h.actor = "payer";
+  const expense: NativeExpense = {
+    id: "gone-expense", version: 3, title: "Fictional equipment", description: "", status: "approved",
+    amountMinor: 130050, currency: "INR", createdBy: "owner", departmentId: "finance", vendor: "Fictional vendor",
+    invoiceNumber: "", expenseDate: "2026-10-10", receiptExceptionReason: "", receipts: [],
+  };
+  let gone = false;
+  h.request.mockImplementation(async (_path, method) => {
+    if (method === "POST") gone = true;
+    if (gone) throw Object.assign(new Error("Refused"), { status });
+    return { expense };
+  });
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  const press = (label: string) =>
+    act(async () => [...node.querySelectorAll("button")].find((item) => item.textContent === label)!.click());
+  try {
+    await act(async () => root.render(<ExpenseDecision expense={expense} onClose={() => {}} />));
+    await act(async () => {
+      const note = node.querySelector<HTMLInputElement>('[aria-label="Financial decision note"]')!;
+      note.value = "Duplicate supplier invoice";
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(node.textContent).toContain("₹1,300.50");
+    await press("I reviewed this amount, date and evidence");
+    await press("Void this expense");
+    expect(node.textContent).not.toContain("₹1,300.50");
+    expect(node.textContent).not.toContain("Fictional");
+    expect(h.request.mock.calls.filter((call) => call[1] === "POST")).toHaveLength(1);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("holds a typed decision note, not an opened expense, and lets go before it closes", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  h.request.mockReset();
+  h.sent.mockReset();
+  h.role = "finance";
+  h.actor = "payer";
+  const expense: NativeExpense = {
+    id: "typed-expense", version: 3, title: "Fictional equipment", description: "", status: "approved",
+    amountMinor: 700, currency: "INR", createdBy: "owner", departmentId: "finance", vendor: "Fictional vendor",
+    invoiceNumber: "", expenseDate: "2026-10-10", receiptExceptionReason: "", receipts: [],
+  };
+  h.request.mockImplementation(async (_path, method) => (method === "POST" ? {} : { expense }));
+  const close = vi.fn();
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  const press = (label: string) =>
+    act(async () => [...node.querySelectorAll("button")].find((item) => item.textContent === label)!.click());
+  try {
+    await act(async () => root.render(<ExpenseDecision expense={expense} onClose={close} />));
+    expect(node.textContent).toContain("Fictional equipment");
+    expect(h.typed).toBe(false);
+    await act(async () => {
+      const note = node.querySelector<HTMLInputElement>('[aria-label="Financial decision note"]')!;
+      note.value = "Duplicate supplier invoice";
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(h.typed).toBe(true);
+    await press("I reviewed this amount, date and evidence");
+    await press("Void this expense");
+    expect(close).toHaveBeenCalledOnce();
+    expect(h.sent.mock.invocationCallOrder[0]).toBeLessThan(close.mock.invocationCallOrder[0]);
+    expect(h.typed).toBe(false);
   } finally {
     await act(async () => root.unmount());
   }

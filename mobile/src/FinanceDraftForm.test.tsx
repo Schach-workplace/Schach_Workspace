@@ -6,7 +6,13 @@ import FinanceDraftForm from "./FinanceDraftForm";
 import { clearAllBusinessAttempts } from "../../shared/business/attempts";
 import { clearAllDrafts } from "./conversationDrafts";
 import type { NativeExpense } from "./Workspace";
-const s = vi.hoisted(() => ({ w: {} as any, request: vi.fn() }));
+const s = vi.hoisted(() => ({ w: {} as any, request: vi.fn(), typed: false, sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    s.typed = typed;
+    return s.sent;
+  },
+}));
 vi.mock("./ExecutionControls", () => ({ NativeProjectChoice: () => null }));
 vi.mock("./DeadlinePicker", () => ({
   default: ({ dateLabel, date, onChange, disabled }: any) =>
@@ -234,6 +240,53 @@ it("requires an active replacement for archived categories and sends a versioned
       version: 7, categoryId: "new", amountMinor: 931, vendor: "Updated fictional vendor",
     }));
     expect(s.request.mock.calls[0][2]).not.toHaveProperty("retryKey");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+it("holds typed corrections, not an opened form or a new saved version, and lets go before it closes", async () => {
+  s.sent.mockReset();
+  s.request.mockReset().mockResolvedValue({ id: "saved" });
+  s.w = {
+    company: "c",
+    foreground: true,
+    session: { user: { id: "u" } },
+    work: {
+      company: { currency: "INR" },
+      me: { id: "u", role: "member", departmentId: "d" },
+      departments: [{ id: "d", name: "Finance" }],
+      expenseCategories: [{ id: "cat", name: "Materials", active: true }],
+    },
+    refresh: vi.fn(),
+  };
+  const expense: NativeExpense = {
+    id: "saved", version: 1, title: "Materials", description: "", status: "draft",
+    amountMinor: 931, currency: "INR", createdBy: "u", departmentId: "d", categoryId: "cat",
+    vendor: "Fictional vendor", invoiceNumber: "", expenseDate: "2026-10-10", receiptExceptionReason: "", receipts: [],
+  };
+  const created = vi.fn();
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  const show = (version: number) =>
+    act(async () =>
+      root.render(<FinanceDraftForm expense={{ ...expense, version }} onClose={() => {}} onCreated={created} />),
+    );
+  try {
+    await show(1);
+    expect(s.typed).toBe(false);
+    await show(2);
+    expect(s.typed).toBe(false);
+    await show(1);
+    await act(async () => {
+      const vendor = node.querySelector<HTMLInputElement>('[aria-label="Vendor"]')!;
+      vendor.value = "Other vendor";
+      vendor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(s.typed).toBe(true);
+    expect(s.sent).not.toHaveBeenCalled();
+    await act(async () => [...node.querySelectorAll("button")].find((b) => b.textContent === "Save corrections")!.click());
+    expect(created).toHaveBeenCalledOnce();
+    expect(s.sent.mock.invocationCallOrder[0]).toBeLessThan(created.mock.invocationCallOrder[0]);
   } finally {
     await act(async () => root.unmount());
   }

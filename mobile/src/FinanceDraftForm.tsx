@@ -8,11 +8,22 @@ import { useRamInput } from "./ramInput";
 import { useExecutionMutation } from "./execution";
 import { useWorkspace, type NativeExpense } from "./Workspace";
 import { useFeedback } from "./feedback";
-import { parseExactMoney } from "../../shared/finance/money";
 import { copy as copyStyle } from "./copy";
 import { companyDate } from "./workDates";
-import { validFinanceDate } from "../../shared/finance/summary";
 import { colors } from "./mobileTheme";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
+import {
+  activeCategories,
+  allowedDepartments,
+  canWriteExpense,
+  draftOf,
+  prepareExpense,
+  tasksForExpense,
+  withDepartment,
+  withProject,
+  withTask,
+  type ExpenseDraft,
+} from "./features/expenses/expenseRules";
 export default function FinanceDraftForm({
   onClose,
   onCreated,
@@ -25,69 +36,43 @@ export default function FinanceDraftForm({
   const w = useWorkspace();
   const feedback = useFeedback();
   const form = "$finance-draft:" + (expense?.id ?? "new");
-  const savedMinor = expense ? String(expense.amountMinor).padStart(3, "0") : "";
-  const baseline = {
-    title: expense?.title ?? "",
-    vendor: expense?.vendor ?? "",
-    invoiceNumber: expense?.invoiceNumber ?? "",
-    expenseDate: expense?.expenseDate ?? "",
-    amount: savedMinor ? savedMinor.slice(0, -2) + "." + savedMinor.slice(-2) : "",
-    departmentId: expense?.departmentId ?? w.work?.me.departmentId ?? "",
-    categoryId: expense?.categoryId ?? "",
-    description: expense?.description ?? "",
-    receiptExceptionReason: expense?.receiptExceptionReason ?? "",
-    projectId: expense?.projectId ?? "",
-    taskId: expense?.taskId ?? "",
-    version: expense?.version ?? 0,
-  };
+  const baseline = draftOf(expense, w.work?.me.departmentId);
   const [draft, setDraft, retire] = useRamInput(form, "draft", baseline);
+  // The saved expense can change while the form is open. That is not typing.
+  const [opened] = useState(baseline);
+  const sent = useUnsavedForm(
+    ![opened, baseline].some((saved) => JSON.stringify(saved) === JSON.stringify(draft)),
+  );
   const m = useExecutionMutation(form);
   const [error, setError] = useState("");
   const [linking, setLinking] = useState(false);
-  const editable = w.work?.me.role !== "viewer" && w.work?.financeScope !== "none" &&
-    (!expense || (expense.createdBy === w.session?.user.id && ["draft", "rejected"].includes(expense.status)));
+  const editable = canWriteExpense({
+    role: w.work?.me.role,
+    financeScope: w.work?.financeScope,
+    userId: w.session?.user.id,
+    expense,
+  });
   const ready = w.foreground && !!w.work && editable;
   const stale = !!expense && draft.version !== expense.version;
   const frozen = !!m.attempt || m.busy;
-  const authority = ["founder", "ceo", "admin", "finance"].includes(
-    w.work?.me.role ?? "",
-  );
-  const departments = (w.work?.departments ?? []).filter(
-    (d) => authority || d.id === w.work?.me.departmentId,
-  );
-  const categories = (w.work?.expenseCategories ?? []).filter((c) => c.active);
+  const departments = allowedDepartments(w.work?.departments ?? [], w.work?.me);
+  const categories = activeCategories(w.work?.expenseCategories ?? []);
   const category = w.work?.expenseCategories?.find((c) => c.id === draft.categoryId);
   const needsReplacement = !m.attempt && !!draft.categoryId && !category?.active;
   const zone = w.work?.company.timezone || "UTC";
   const today = companyDate(new Date(), zone);
-  function prepareDraft() {
-    const { amount, version, ...fields } = draft;
-    fields.title = fields.title.trim();
-    fields.vendor = fields.vendor.trim().replace(/\s+/g, " ");
-    fields.invoiceNumber = fields.invoiceNumber.trim().replace(/\s+/g, " ");
-    fields.description = fields.description.trim();
-    fields.receiptExceptionReason = fields.receiptExceptionReason.trim();
-    if (!fields.title) throw Error("Enter an expense title.");
-    if (!fields.vendor) throw Error("Enter a vendor or payee.");
-    for (const [label, value, limit] of [
-      ["Expense title", fields.title, 240],
-      ["Vendor", fields.vendor, 240],
-      ["Invoice number", fields.invoiceNumber, 160],
-      ["Business purpose", fields.description, 8000],
-    ] as const) {
-      if (Array.from(value).length > limit) throw Error(`${label} allows up to ${limit} characters.`);
-    }
-    const reasonLength = Array.from(fields.receiptExceptionReason).length;
-    if (reasonLength && (reasonLength < 12 || reasonLength > 4000))
-      throw Error("Explain the receipt exception in 12 to 4,000 characters or leave it blank.");
-    if (!departments.some((d) => d.id === fields.departmentId))
-      throw Error("Choose a department in your finance scope.");
-    if (!category?.active) throw Error("Choose an active category before saving.");
-    const latest = companyDate(new Date(), zone);
-    if (!validFinanceDate(fields.expenseDate) || fields.expenseDate < "1900-01-01" || fields.expenseDate > latest)
-      throw Error(`Choose a valid expense date on or before ${latest} (${zone}).`);
-    return { ...fields, ...(expense ? { version } : {}), amountMinor: parseExactMoney(amount) };
-  }
+  const prepareDraft = () =>
+    prepareExpense(
+      draft,
+      {
+        departments,
+        categories: w.work?.expenseCategories ?? [],
+        // Midnight may have passed since the form was drawn
+        today: companyDate(new Date(), zone),
+        zone,
+      },
+      !!expense,
+    );
   async function submit() {
     if (!ready || stale || m.busy) return;
     setError("");
@@ -97,6 +82,7 @@ export default function FinanceDraftForm({
       const path = expense ? "/expenses/" + encodeURIComponent(expense.id) : "/expenses";
       await m.execute<{ id: string }>(path, payload, expense ? "PATCH" : "POST", (r) => {
         retire(authored);
+        sent();
         feedback(expense ? "Expense corrections saved." : "Expense draft saved.");
         onCreated(r.id);
       });
@@ -104,7 +90,7 @@ export default function FinanceDraftForm({
       if (!expense || !m.error) setError((e as Error).message);
     }
   }
-  const set = (key: Exclude<keyof typeof draft, "version">, value: string) =>
+  const set = (key: Exclude<keyof ExpenseDraft, "version">, value: string) =>
     setDraft((d) => ({ ...d, [key]: value }));
   const amountLabel = ready ? `Amount (${w.work?.company.currency})` : "Amount";
   const fields = [
@@ -168,10 +154,7 @@ export default function FinanceDraftForm({
               title={d.name}
               selected={draft.departmentId === d.id}
               disabled={frozen}
-              onPress={() => setDraft((old) => ({
-                ...old, departmentId: d.id,
-                ...(old.departmentId !== d.id ? { projectId: "", taskId: "" } : {}),
-              }))}
+              onPress={() => setDraft((old) => withDepartment(old, d.id))}
             />
           ))}
           <SectionHeading title="Expense category" />
@@ -250,10 +233,7 @@ export default function FinanceDraftForm({
                 disabled={frozen}
                 onSelect={(p) => {
                   if (!p || p.departmentId === draft.departmentId)
-                    setDraft((old) => ({
-                      ...old, projectId: p?.id ?? "",
-                      ...(old.projectId !== (p?.id ?? "") ? { taskId: "" } : {}),
-                    }));
+                    setDraft((old) => withProject(old, p?.id ?? ""));
                 }}
               />
               <SectionHeading title="Linked task" />
@@ -263,27 +243,15 @@ export default function FinanceDraftForm({
                 disabled={frozen}
                 onPress={() => set("taskId", "")}
               />
-              {w.work?.tasks
-                ?.filter(
-                  (t) =>
-                    t.departmentId === draft.departmentId &&
-                    (!draft.projectId || t.projectId === draft.projectId),
-                )
-                .map((t) => (
-                  <Action
-                    key={t.id}
-                    title={t.code ? `${t.code} · ${t.title}` : t.title}
-                    selected={t.id === draft.taskId}
-                    disabled={frozen}
-                    onPress={() => setDraft((old) => ({
-                      ...old,
-                      taskId: t.id,
-                      projectId: w.work?.projects?.find((project) =>
-                        project.id === t.projectId && project.departmentId === old.departmentId,
-                      )?.id ?? "",
-                    }))}
-                  />
-                ))}
+              {tasksForExpense(w.work?.tasks ?? [], draft).map((t) => (
+                <Action
+                  key={t.id}
+                  title={t.code ? `${t.code} · ${t.title}` : t.title}
+                  selected={t.id === draft.taskId}
+                  disabled={frozen}
+                  onPress={() => setDraft((old) => withTask(old, t, w.work?.projects))}
+                />
+              ))}
             </Box>
           )}
         </>

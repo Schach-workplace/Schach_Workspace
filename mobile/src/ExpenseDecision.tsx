@@ -5,7 +5,7 @@ import { formatExactMoney } from "../../shared/finance/money";
 import CaptureControl from "./CaptureControl";
 import DeadlinePicker from "./DeadlinePicker";
 import { useRamInput } from "./ramInput";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import { useFeedback } from "./feedback";
@@ -18,7 +18,6 @@ import {
   mobileUI,
 } from "./MobileUI";
 import { client } from "./client";
-import { readNativeDetail } from "./readScopes";
 import NativeMedia from "./Media";
 import { useWorkspace, type NativeExpense } from "./Workspace";
 import { copy as copyStyle } from "./copy";
@@ -26,84 +25,33 @@ import { colors } from "./mobileTheme";
 import { formatWorkDate } from "./workDates";
 import { confirmAction } from "./confirmAction";
 import type { TaskPerson } from "./TaskFacts";
-
-type ExpenseHistory = {
-  id: string;
-  userId: string;
-  action: string;
-  detail: string;
-  createdAt: string;
-};
-type ExpenseDetail = {
-  expense: NativeExpense;
-  people?: TaskPerson[];
-  financeEvents?: ExpenseHistory[];
-};
-
-// These values match the accepted methods in the expense transition API.
-const paymentMethods = [
-  { value: "bank_transfer", label: "Bank transfer" },
-  { value: "upi", label: "UPI" },
-  { value: "card", label: "Card" },
-  { value: "cash", label: "Cash" },
-  { value: "other", label: "Other" },
-] as const;
+import {
+  missingForDecision,
+  paymentMethods,
+  type ExpenseAction,
+} from "./features/expenses/expenseRules";
+import { lostAnswerWords } from "./features/expenses/expenseWords";
+import {
+  useExpense,
+  type ExpenseDetail,
+  type ExpenseEvent,
+} from "./features/expenses/useExpense";
+import { useExpenseAction } from "./features/expenses/useExpenseAction";
+import { isRefused } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 
 export default function ExpenseDecision(props: {
   expense: NativeExpense;
   onClose: () => void;
 }) {
   const w = useWorkspace();
-  const [evidenceEpoch, setEvidenceEpoch] = useState(0);
-  const [readAttempt, setReadAttempt] = useState(0);
   const [editing, setEditing] = useState("");
   const editScope = JSON.stringify([w.company, props.expense.id, w.session?.user.id, w.policyEpoch]);
   if (editing && (!w.foreground || editing !== editScope)) setEditing("");
-  const scope = [
-    evidenceEpoch,
-    readAttempt,
-    w.company,
-    w.session?.user.id,
-    w.recordEpoch,
-    w.attentionEpoch,
-    w.foreground,
-    client.generation,
-    w.work?.readBasis,
-    w.work?.me.role,
+  const { detail, error, key, reload, show } = useExpense(
     props.expense.id,
     props.expense.version,
-  ].join(":");
-  const [loaded, setLoaded] = useState<{
-    scope: string;
-    detail: ExpenseDetail;
-  } | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let active = true;
-    const generation = client.generation;
-    void Promise.resolve().then(() => {
-      if (active) {
-        setLoaded(null);
-        setError("");
-      }
-    });
-    readNativeDetail<ExpenseDetail>(
-      (path) => client.request(path),
-      `/companies/${w.company}/expenses/${props.expense.id}`,
-      "expense",
-    )
-      .then((v) => {
-        if (active && generation === client.generation)
-          setLoaded({ scope, detail: v });
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, [w.company, scope, props.expense.id]);
-  const detail = loaded?.scope === scope ? loaded.detail : null;
+  );
   return (
     <>
       {!detail ? (
@@ -115,7 +63,7 @@ export default function ExpenseDecision(props: {
               action={
                 <Action
                   title="Check expense access again"
-                  onPress={() => setReadAttempt((value) => value + 1)}
+                  onPress={reload}
                 />
               }
             >
@@ -130,12 +78,13 @@ export default function ExpenseDecision(props: {
         </Surface>
       ) : (
         <ExpenseDecisionBody
-          key={scope}
+          key={key}
           expense={detail.expense}
           people={detail.people ?? []}
           financeEvents={detail.financeEvents ?? []}
           onClose={props.onClose}
-          onEvidenceAdded={() => setEvidenceEpoch((e) => e + 1)}
+          onEvidenceAdded={reload}
+          onReadAgain={show}
           onEdit={() => setEditing(editScope)}
         />
       )}
@@ -143,7 +92,7 @@ export default function ExpenseDecision(props: {
         <FinanceDraftForm expense={detail.expense} onClose={() => setEditing("")}
           onCreated={() => {
             setEditing("");
-            setReadAttempt((value) => value + 1);
+            reload();
           }} />
       )}
     </>
@@ -155,13 +104,15 @@ function ExpenseDecisionBody({
   financeEvents,
   onClose,
   onEvidenceAdded,
+  onReadAgain,
   onEdit,
 }: {
   expense: NativeExpense;
   people: TaskPerson[];
-  financeEvents: ExpenseHistory[];
+  financeEvents: ExpenseEvent[];
   onClose: () => void;
   onEvidenceAdded: () => void;
+  onReadAgain: (detail: ExpenseDetail) => void;
   onEdit: () => void;
 }) {
   const w = useWorkspace();
@@ -188,32 +139,48 @@ function ExpenseDecisionBody({
     "",
   );
   const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState(false);
   const [receiptError, setReceiptError] = useState("");
-  const pending = useRef(false);
-  const me = w.work?.me;
-  const authority = ["founder", "ceo", "admin", "finance"].includes(
-    me?.role ?? "",
-  );
-  const mine = expense.createdBy === me?.id;
-  const reviewer =
-    !mine &&
-    (authority ||
-      (me?.role === "head" && !!me.departmentId && me.departmentId === expense.departmentId));
-  const writable = !!me && me.role !== "viewer";
-  const canManageReceipts = writable && (mine || authority);
-  const canSubmit =
-    writable && mine && ["draft", "rejected"].includes(expense.status);
-  const canWithdraw = writable && mine && expense.status === "submitted";
-  const canReview = writable && reviewer && expense.status === "submitted";
-  const canPay =
-    writable && authority && !mine && expense.status === "approved";
-  const canVoid = writable && (expense.status === "approved"
-    ? reviewer
-    : mine && ["draft", "rejected", "submitted"].includes(expense.status));
+  const { rights, busy, decide: sendDecision, removeReceipt: takeReceiptAway } =
+    useExpenseAction(expense);
+  const {
+    canManageReceipts,
+    canRemoveReceipts,
+    canSubmit,
+    canWithdraw,
+    canReview,
+    canOverrideBudget,
+    canPay,
+    canVoid,
+  } = rights;
   const needsConfirmation = canSubmit || canReview || canPay || canVoid;
-  const voidNoteLength = [...note.trim()].length;
+  // Only the fields that this person can see now
+  const sent = useUnsavedForm(
+    ((needsConfirmation || canWithdraw) && !!note) ||
+      (canOverrideBudget && !!overrideReason) ||
+      (canPay && (!!paidDate || method !== "bank_transfer" || !!reference)),
+  );
+  const saved = () => {
+    // The page reads the expense again under a new key: sent text must not come back as typed text
+    setNote("");
+    setOverride("");
+    setDate("");
+    setMethod("bank_transfer");
+    setReference("");
+    sent();
+    onClose();
+  };
+  const input = {
+    note,
+    overrideReason,
+    paidDate,
+    paymentMethod: method,
+    paymentReference: reference,
+  };
+  const ready = (action: ExpenseAction) =>
+    !busy &&
+    (action === "withdraw" || confirm) &&
+    !missingForDecision(action, input);
   const zone = w.work?.company.timezone;
   const personName = (id?: string) =>
     people.find((person) => person.id === id)?.name ??
@@ -231,82 +198,51 @@ function ExpenseDecisionBody({
   )?.name;
 
   async function removeReceipt(receipt: NativeExpense["receipts"][number]) {
-    if (pending.current || !canManageReceipts || expense.status !== "draft")
-      return;
-    const generation = client.generation;
-    if (
-      !(await confirmAction({
-        title: "Remove this receipt?",
-        description: `${receipt.fileName} will be removed from this expense draft.`,
-        confirmLabel: "Remove receipt",
-      }))
-    )
-      return;
-    if (pending.current || client.generation !== generation) return;
-    pending.current = true;
-    setBusy(true);
     setReceiptError("");
-    try {
-      await client.request(
-        `/companies/${w.company}/expenses/${expense.id}/receipts/${receipt.id}`,
-        "DELETE",
-      );
-      if (client.generation !== generation) return;
-      onEvidenceAdded();
-      await w.refresh("finance");
-    } catch (failure) {
-      if (client.generation === generation)
-        setReceiptError(
-          failure instanceof Error
-            ? failure.message
-            : "Unable to remove this receipt.",
-        );
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
+    const failure = await takeReceiptAway(
+      receipt.id,
+      () =>
+        confirmAction({
+          title: "Remove this receipt?",
+          description: `${receipt.fileName} will be removed from this expense draft.`,
+          confirmLabel: "Remove receipt",
+        }),
+      onEvidenceAdded,
+    );
+    setReceiptError(failure);
   }
-  async function decide(action: "submit" | "withdraw" | "approve" | "reject" | "pay" | "void") {
-    if (pending.current) return;
-    if (action === "void" && (!canVoid || !confirm || voidNoteLength < 12 || voidNoteLength > 4000)) return;
-    pending.current = true;
-    setBusy(true);
-    let committed = false;
-    try {
-      await client.request(
-        `/companies/${w.company}/expenses/${expense.id}/transition`,
-        "POST",
+  async function decide(action: ExpenseAction) {
+    if (!ready(action)) return;
+    const result = await sendDecision(action, input, saved);
+    if (result.kind === "nothing") return;
+    if (result.kind === "done" && result.refreshed) {
+      feedback(
         {
-          version: expense.version,
-          action,
-          note,
-          overrideReason: action === "approve" ? overrideReason : "",
-          ...(action === "pay"
-            ? { paidDate, paymentMethod: method, paymentReference: reference }
-            : {}),
-        },
+          submit: "Expense submitted for approval.",
+          withdraw: "Expense withdrawn.",
+          approve: "Expense approved.",
+          reject: "Expense rejected.",
+          pay: "Payment recorded.",
+          void: "Expense voided.",
+        }[result.action],
       );
-      committed = true;
-      onClose();
-      await w.refresh("finance");
-      const message = {
-        submit: "Expense submitted for approval.",
-        withdraw: "Expense withdrawn.",
-        approve: "Expense approved.",
-        reject: "Expense rejected.",
-        pay: "Payment recorded.",
-        void: "Expense voided.",
-      }[action];
-      feedback(message);
-    } catch (e) {
-      const message = (e as Error).message;
-      w.setError(message);
-      if (committed) feedback("Expense updated. Refresh to see the latest details.", "warning");
-      else feedback(message, "error");
-    } finally {
-      pending.current = false;
-      setBusy(false);
+      return;
     }
+    const message =
+      result.kind === "unknown" ||
+      result.kind === "unchanged" ||
+      result.kind === "changed"
+        ? lostAnswerWords[result.kind]
+        : (result.error as Error).message;
+    w.setError(message);
+    if (result.kind === "done") {
+      feedback("Expense updated. Refresh to see the latest details.", "warning");
+      return;
+    }
+    if ("detail" in result && result.detail) onReadAgain(result.detail);
+    feedback(message, "error");
+    // Perhaps the expense itself is gone for this person: only a new read may show it again
+    if (result.kind === "refused" && isRefused(result.error)) onEvidenceAdded();
   }
   return (
     <Box style={copyStyle.stack}>
@@ -422,7 +358,7 @@ function ExpenseDecisionBody({
                 ).catch((e) => w.setError(e.message))
               }
             />
-            {canManageReceipts && expense.status === "draft" && (
+            {canRemoveReceipts && (
               <Action
                 title="Remove receipt"
                 accessibilityLabel={`Remove ${r.fileName}`}
@@ -508,7 +444,7 @@ function ExpenseDecisionBody({
             textAlignVertical="top"
             onChangeText={setNote}
           />
-          {authority && canReview && (
+          {canOverrideBudget && (
             <>
               <Text style={copyStyle.text}>Budget override reason</Text>
               <TextInput
@@ -570,7 +506,7 @@ function ExpenseDecisionBody({
           {canSubmit && (
             <Action
               primary
-              disabled={busy || !confirm}
+              disabled={!ready("submit")}
               title="Submit this draft"
               onPress={() => void decide("submit")}
             />
@@ -589,12 +525,12 @@ function ExpenseDecisionBody({
               </Text>
               <Action
                 primary
-                disabled={busy || !confirm}
+                disabled={!ready("approve")}
                 title="Independently approve this version"
                 onPress={() => void decide("approve")}
               />
               <Action
-                disabled={busy || !confirm || note.trim().length < 12}
+                disabled={!ready("reject")}
                 title="Reject with correction reason"
                 onPress={() => void decide("reject")}
               />
@@ -603,7 +539,7 @@ function ExpenseDecisionBody({
           {canPay && (
             <Action
               primary
-              disabled={busy || !confirm || !paidDate || !reference}
+              disabled={!ready("pay")}
               title="Record external payment"
               onPress={() => void decide("pay")}
             />
@@ -615,7 +551,7 @@ function ExpenseDecisionBody({
               </Text>
               <Action
                 title="Void this expense"
-                disabled={busy || !confirm || voidNoteLength < 12 || voidNoteLength > 4000}
+                disabled={!ready("void")}
                 onPress={() => void decide("void")}
               />
             </>
