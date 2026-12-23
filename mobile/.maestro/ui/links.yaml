@@ -1,0 +1,171 @@
+# E2E-UI-03 (M2-T13): links to old and new addresses open the right page, and back stays in the app.
+# Android only: it uses the system Back. Start it with scripts/mobile-e2e/run.ps1.
+#
+# Needs QA_EMAIL and QA_PASSWORD of the founder, and the IDs of records that the founder can open:
+# QA_COMPANY, QA_TASK, QA_CHAT, QA_EXPENSE, QA_PROJECT, QA_MEETING and QA_OCCURRENCE (a date of that
+# meeting that is not cancelled). The meeting is new after every reset of the test data.
+#
+# A tap on a real push message cannot be made here. It opens the same addresses:
+# mobile/src/routes.test.ts and notificationTarget.test.ts check them.
+# Maestro reads ${...} only up to the next dollar sign. Never use one inside the braces.
+appId: ${QA_APP_ID}
+name: Old and new links open the right page
+tags: [ui, now]
+---
+- assertTrue:
+    condition: '${typeof QA_EMAIL === "string" && (QA_EMAIL.endsWith(".demo") || QA_EMAIL.endsWith(".test") || QA_EMAIL.endsWith(".invalid"))}'
+    label: Use only a fictional test account
+- assertTrue:
+    condition: '${typeof QA_PASSWORD === "string" && QA_PASSWORD.length >= 8}'
+    label: QA_PASSWORD is set
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK === "string" && typeof QA_CHAT === "string" && typeof QA_EXPENSE === "string"}'
+    label: The IDs of company, task, chat and expense are set
+- assertTrue:
+    condition: '${typeof QA_PROJECT === "string" && typeof QA_MEETING === "string" && typeof QA_OCCURRENCE === "string"}'
+    label: The IDs of project, meeting and its date are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.company = "company=" + encodeURIComponent(QA_COMPANY)}'
+
+- runFlow:
+    file: ../base/start.yaml
+    env:
+      QA_CLEAR_STATE: "true"
+- runFlow:
+    when:
+      visible:
+        id: workspace-get-started
+    commands:
+      - tapOn:
+          id: workspace-get-started
+- extendedWaitUntil:
+    visible: Sign in to Workspace
+    timeout: 20000
+# The app must show the test server before a password is typed.
+- runFlow:
+    when:
+      visible: Use a different server
+    commands:
+      - tapOn: Use a different server
+- scrollUntilVisible:
+    element: '.*https?://${QA_SERVER_HOST}.*'
+    direction: UP
+- tapOn:
+    text: Email or employee ID
+    below: Email or employee ID
+- inputText: ${QA_EMAIL}
+- tapOn:
+    text: '(Password|Your password)'
+    below: Password
+- inputText: ${QA_PASSWORD}
+- hideKeyboard
+- tapOn: Sign in
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 30000
+
+# ---- Old addresses ----
+- openLink: '${output.app + "task/" + QA_TASK + "?" + output.company}'
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- takeScreenshot: link-task
+- back
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 10000
+
+- openLink: '${output.app + "chat/" + QA_CHAT + "?" + output.company}'
+- extendedWaitUntil:
+    visible:
+      id: chat-conversation-menu
+    timeout: 20000
+- takeScreenshot: link-chat
+- back
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 10000
+
+- openLink: '${output.app + "expense/" + QA_EXPENSE + "?" + output.company}'
+- extendedWaitUntil:
+    visible: 'Expense version .*'
+    timeout: 20000
+- takeScreenshot: link-expense
+- back
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 10000
+
+# The button Open conversation shows only when the meeting was loaded.
+- openLink: '${output.app + "meeting/" + QA_MEETING + "?occurrence=" + QA_OCCURRENCE + "&" + output.company}'
+- extendedWaitUntil:
+    visible: Open conversation
+    timeout: 20000
+- assertNotVisible: 'This meeting was cancelled or moved[.]'
+- takeScreenshot: link-meeting
+- back
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 10000
+
+- openLink: '${output.app + "project/" + QA_PROJECT + "?" + output.company}'
+- extendedWaitUntil:
+    visible:
+      id: project-delivery
+    timeout: 20000
+- takeScreenshot: link-project
+- back
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 10000
+
+# ---- New addresses, which open the old page until their own page is built ----
+# One back must be enough: the new address leaves no empty page behind.
+- openLink: '${output.app + "task/activity?id=" + QA_TASK + "&" + output.company}'
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 10000
+
+- openLink: '${output.app + "milestone/any?project=" + QA_PROJECT + "&" + output.company}'
+- extendedWaitUntil:
+    visible:
+      id: project-delivery
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 10000
+
+- openLink: '${output.app + "quiet-hours?" + output.company}'
+- extendedWaitUntil:
+    visible: Account
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 10000
+
+- openLink: '${output.app + "last-seen?" + output.company}'
+- extendedWaitUntil:
+    visible: Last seen
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 10000
