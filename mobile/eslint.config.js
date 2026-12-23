@@ -44,6 +44,11 @@ const EXCEPTIONS = [
     allow: ["Pressable"],
     reason: "The two links on charcoal are larger than TextButton, and only this page has them.",
   },
+  {
+    file: "src/features/ai/AskAIScreen.tsx",
+    allow: ["TextInput", "Pressable"],
+    reason: "The question field and its round button on charcoal exist only here.",
+  },
 ];
 
 const onlySharedParts = (allow = []) => {

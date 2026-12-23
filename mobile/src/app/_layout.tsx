@@ -154,9 +154,7 @@ function WorkspaceRoutes() {
               }} />
             </LoginFrame>
           ) : (
-            <Stack screenLayout={pageLayout} screenOptions={{ headerShown: false, gestureEnabled: true }}>
-              <Stack.Screen name="ai-chat" options={{ presentation: "modal" }} />
-            </Stack>
+            <Stack screenLayout={pageLayout} screenOptions={{ headerShown: false, gestureEnabled: true }} />
           )}
         </Opening>
       </Box>
