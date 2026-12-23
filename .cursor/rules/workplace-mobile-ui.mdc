@@ -1,0 +1,7 @@
+---
+description: Approved UI of the Workplace mobile app. Read before any mobile frontend work.
+globs: mobile/**/*.{ts,tsx,js,jsx}
+alwaysApply: false
+---
+
+Read `.claude/skills/workplace-mobile-ui/SKILL.md` completely and follow it before changing mobile code. Find the screen in `.claude/skills/workplace-mobile-ui/references/screens.md` and open its picture. Take colours, sizes and fonts from the project theme.
