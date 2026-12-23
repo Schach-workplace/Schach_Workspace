@@ -13,7 +13,7 @@ if (store && (staging || serverOrigin !== "https://work.schachengineers.com")) {
   throw new Error("Production requires the Workspace HTTPS server and production app identifiers.");
 }
 const appId = staging ? "com.schachengineers.workspace.staging" : "com.schachengineers.workspace";
-const background = "#f7f6f2"; // Matches the first native workspace frame.
+const charcoal = "#222527"; // The first page has the same colour, so there is no white flash.
 const camera =
   "Capture task evidence and expense receipts, share chat photos and join company video calls.";
 const microphone = "Send voice notes and join company calls.";
@@ -55,10 +55,12 @@ const splash: NonNullable<ExpoConfig["plugins"]> = installed(
       [
         "expo-splash-screen",
         {
-          image: "./assets/splash-icon.png",
-          imageWidth: 200,
+          // The orange mark, 88 x 130, in the middle of a square picture. The plugin fits a
+          // picture into a square of imageWidth, so the width here is the height of the mark.
+          image: "./assets/opening/splash-mark.png",
+          imageWidth: 130,
           resizeMode: "contain",
-          backgroundColor: background,
+          backgroundColor: charcoal,
         },
       ],
     ]
@@ -79,7 +81,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   version: "1.0.0",
   orientation: "portrait",
   icon: "./assets/icon.png",
-  userInterfaceStyle: "automatic",
+  userInterfaceStyle: "light",
   scheme: staging ? "workspace-staging" : "workspace",
   ios: {
     ...(accessHost ? { associatedDomains: ["applinks:" + accessHost] } : {}),
