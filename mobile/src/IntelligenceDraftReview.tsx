@@ -36,6 +36,7 @@ import {
   type IntelligenceAuthored,
 } from "../../shared/intelligence/publication";
 import { copy as copyStyle } from "./copy";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 export default function IntelligenceDraftReview({
   jobId,
   index,
@@ -53,7 +54,7 @@ export default function IntelligenceDraftReview({
 }) {
   const w = useWorkspace();
   const form = "$intelligence-review:" + jobId + ":" + index;
-  const [authored, setAuthored] = useRamInput<IntelligenceAuthored>(
+  const [authored, setAuthored, retireAuthored] = useRamInput<IntelligenceAuthored>(
     form,
     "authored",
     emptyIntelligenceAuthored,
@@ -138,6 +139,15 @@ export default function IntelligenceDraftReview({
   const [ack, setAck] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState<{ id: string; outcome?: string }>();
+  const sent = useUnsavedForm(
+    !success &&
+      JSON.stringify(authored) !== JSON.stringify(emptyIntelligenceAuthored),
+  );
+  const created = (result: { id: string; outcome?: string }) => {
+    retireAuthored(authored);
+    sent();
+    setSuccess(result);
+  };
   // Workspace record/attention/execution epochs trigger fresh reads, including
   // ordinary successful polls. Current proof/semantic binding below, not those
   // counters, decides whether the inspected human review is still the same.
@@ -269,7 +279,7 @@ export default function IntelligenceDraftReview({
           frozen.attempt.target.path,
           frozen.attempt.payload,
           "POST",
-          (r) => setSuccess(r),
+          created,
         );
         return;
       }
@@ -285,7 +295,7 @@ export default function IntelligenceDraftReview({
         plan.path,
         plan.payload,
         "POST",
-        (r) => setSuccess(r),
+        created,
       );
     } catch (e) {
       setError((e as Error).message);

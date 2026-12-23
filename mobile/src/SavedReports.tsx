@@ -23,6 +23,8 @@ import type {
   ReportScheduleCommit,
 } from "../../shared/reports/types";
 import { copy as copyStyle } from "./copy";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 export default function SavedReports({
   onOpen,
 }: {
@@ -144,7 +146,11 @@ export default function SavedReports({
           {q.loading && (
             <Text style={copyStyle.text}>Checking definitions…</Text>
           )}
-          {!!q.error && <Text style={copyStyle.text}>{q.error}</Text>}
+          {!!q.error && (
+            <Text style={copyStyle.text}>
+              {q.denied ? notAvailableText : q.error}
+            </Text>
+          )}
           <OrphanReports onReadState={orphanReadChanged} />
           <DefinitionForm
             key={selected || "new"}
@@ -198,21 +204,28 @@ export function DefinitionForm({
     recipients: { id: string; name: string }[];
   }>("/reports/definitions/recipients");
   const [initialized, setInitialized] = useState(!id || !!committed);
-  const [config, setConfig, , , prefill] = useRamInput<SavedConfiguration>(
-    form,
-    "configuration",
-    committed?.configuration ?? {
-      name: "",
-      basis: "task_history_v1",
-      filters: { ownerId: "", departmentId: "", projectId: "" },
-      periodRule: "previous_month",
-      from: "",
-      to: "",
-      timezonePolicy: "company_at_resolution",
-      reportZone: "",
-      recipientIds: [w.session?.user.id ?? ""],
-    },
-  );
+  const emptyConfig: SavedConfiguration = {
+    name: "",
+    basis: "task_history_v1",
+    filters: { ownerId: "", departmentId: "", projectId: "" },
+    periodRule: "previous_month",
+    from: "",
+    to: "",
+    timezonePolicy: "company_at_resolution",
+    reportZone: "",
+    recipientIds: [w.session?.user.id ?? ""],
+  };
+  const emptySchedule = {
+    weekdays: [1],
+    localMinute: "09:00",
+    scheduleZone: w.work?.company.timezone ?? "Asia/Kolkata",
+  };
+  const [config, setConfig, retireConfig, , prefill] =
+    useRamInput<SavedConfiguration>(
+      form,
+      "configuration",
+      committed?.configuration ?? emptyConfig,
+    );
   const [basis, setBasis, , , basisPrefill] = useRamInput(form, "basis", {
     definitionVersion: committed?.version ?? 0,
     scheduleVersion: 0,
@@ -220,12 +233,13 @@ export function DefinitionForm({
   const [schedule, setSchedule, , , schedulePrefill] = useRamInput(
     form,
     "schedule",
-    {
-      weekdays: [1],
-      localMinute: "09:00",
-      scheduleZone: w.work?.company.timezone ?? "Asia/Kolkata",
-    },
+    emptySchedule,
   );
+  // What the server has: only a difference to it is typed and not sent.
+  const [savedConfig, setSavedConfig] = useState(
+    committed?.configuration ?? emptyConfig,
+  );
+  const [savedSchedule, setSavedSchedule] = useState(emptySchedule);
   const save = useExecutionMutation(
       form,
       id ? [`/reports/definitions/${id}`] : [],
@@ -243,16 +257,20 @@ export function DefinitionForm({
   const initialize = useEffectEvent(() => {
     if (!initialized && q.ready && q.data) {
       prefill(q.data.definition.configuration);
+      setSavedConfig(q.data.definition.configuration);
       basisPrefill({
         definitionVersion: q.data.definition.version,
         scheduleVersion: q.data.schedule?.id ? q.data.schedule.version : 0,
       });
-      if (q.data.schedule?.id)
-        schedulePrefill({
+      if (q.data.schedule?.id) {
+        const current = {
           weekdays: q.data.schedule.weekdays,
           localMinute: q.data.schedule.localMinute,
           scheduleZone: q.data.schedule.scheduleZone,
-        });
+        };
+        schedulePrefill(current);
+        setSavedSchedule(current);
+      }
       setInitialized(true);
     }
   });
@@ -266,10 +284,24 @@ export function DefinitionForm({
     save.abandon();
     scheduling.abandon();
     generate.abandon();
+    setReview(false);
+    setError("");
+    if (!id) return;
+    // Forget what was loaded too. A later good read fills the form again.
+    prefill(emptyConfig);
+    schedulePrefill(emptySchedule);
+    setSavedSchedule(emptySchedule);
+    setInitialized(false);
   });
   useEffect(() => {
     if (denied) void Promise.resolve().then(() => purge());
   }, [denied]);
+  const sent = useUnsavedForm(
+    initialized &&
+      !denied &&
+      (JSON.stringify(config) !== JSON.stringify(savedConfig) ||
+        JSON.stringify(schedule) !== JSON.stringify(savedSchedule)),
+  );
   const ready =
     initialized && w.foreground && !!w.work && people.ready && (!id || q.ready);
   useLayoutEffect(() => {
@@ -284,6 +316,10 @@ export function DefinitionForm({
     setReview(false);
   };
   async function submit(state = "active") {
+    // A retry sends the original text, not what was typed after it.
+    const submitted =
+      (save.attempt?.payload.configuration as SavedConfiguration | undefined) ??
+      config;
     try {
       setBasis(basis);
       await save.execute<{ definition: SavedDefinition }>(
@@ -299,8 +335,14 @@ export function DefinitionForm({
         id ? "PATCH" : "POST",
         (r) => {
           setBasis({ ...basis, definitionVersion: r.definition.version });
-          if (!id) onCreated(r.definition, config);
-          else q.retry();
+          if (!id) {
+            retireConfig(config);
+            sent();
+            onCreated(r.definition, config);
+          } else {
+            setSavedConfig(submitted);
+            q.retry();
+          }
           setReview(false);
         },
       );
@@ -309,6 +351,8 @@ export function DefinitionForm({
     }
   }
   async function saveSchedule(state = "active") {
+    const { weekdays, localMinute, scheduleZone } = (scheduling.attempt
+      ?.payload ?? schedule) as typeof schedule;
     try {
       setBasis(basis);
       await scheduling.execute<{
@@ -328,6 +372,7 @@ export function DefinitionForm({
             definitionVersion: r.definition.version,
             scheduleVersion: r.schedule.version,
           });
+          setSavedSchedule({ weekdays, localMinute, scheduleZone });
           q.retry();
         },
       );
@@ -353,6 +398,7 @@ export function DefinitionForm({
   if (denied)
     return (
       <Text style={copyStyle.text}>
+        {q.denied ? notAvailableText + " " : ""}
         Definition access changed. Start a new definition using current choices.
       </Text>
     );
@@ -688,21 +734,17 @@ export function DefinitionForm({
                   {
                     text: "Replace",
                     onPress: () => {
+                      const current = q.data!.schedule?.id
+                        ? {
+                            weekdays: q.data!.schedule.weekdays,
+                            localMinute: q.data!.schedule.localMinute,
+                            scheduleZone: q.data!.schedule.scheduleZone,
+                          }
+                        : emptySchedule;
                       setConfig(q.data!.definition.configuration);
-                      setSchedule(
-                        q.data!.schedule?.id
-                          ? {
-                              weekdays: q.data!.schedule.weekdays,
-                              localMinute: q.data!.schedule.localMinute,
-                              scheduleZone: q.data!.schedule.scheduleZone,
-                            }
-                          : {
-                              weekdays: [1],
-                              localMinute: "09:00",
-                              scheduleZone:
-                                w.work?.company.timezone ?? "Asia/Kolkata",
-                            },
-                      );
+                      setSavedConfig(q.data!.definition.configuration);
+                      setSchedule(current);
+                      setSavedSchedule(current);
                       setBasis({
                         definitionVersion: q.data!.definition.version,
                         scheduleVersion: q.data!.schedule?.id

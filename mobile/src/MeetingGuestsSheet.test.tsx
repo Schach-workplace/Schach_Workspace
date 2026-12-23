@@ -18,6 +18,13 @@ vi.mock("./client", () => {
   }
   return { NativeApiError, client: { request: h.request } };
 });
+const form = vi.hoisted(() => ({ typed: vi.fn(), sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    form.typed(typed);
+    return form.sent;
+  },
+}));
 vi.mock("./GluestackUI", () => ({
   Text: ({ children }: any) => createElement("span", {}, children),
   Box: ({ children, accessibilityLabel }: any) => createElement("div", { "aria-label": accessibilityLabel }, children),
@@ -243,6 +250,43 @@ it("coalesces pending reads and clears resolved errors without a false empty ros
   });
   expect(container.textContent).toContain("Sam");
   expect(container.textContent).not.toContain("Guest offline");
+});
+
+it("empties the guests and the typed label when the server refuses the list, and keeps them when it is down", async () => {
+  vi.useFakeTimers();
+  h.request.mockImplementation(async (path: string) => (path.includes("/guest-links") ? { links: [link] } : guests));
+  await renderGuests();
+  expect(form.typed).toHaveBeenLastCalledWith(false);
+  const label = container.querySelector<HTMLInputElement>('input[aria-label="Label"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(label, "Client");
+    label.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(form.typed).toHaveBeenLastCalledWith(true);
+  for (const [status, text] of [[503, "Server answer"], [404, "This is not available any more."]] as const) {
+    h.request.mockRejectedValue(Object.assign(new Error("Server answer"), { status }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(container.textContent).toContain(text);
+    expect(form.typed).toHaveBeenLastCalledWith(status === 503);
+  }
+  expect(container.textContent).not.toContain("Sam");
+  expect(container.textContent).not.toContain("Supplier");
+});
+
+it("says that the guest link form was sent", async () => {
+  h.request.mockImplementation(async (path: string, method?: string) =>
+    method === "POST" ? { link, token: INVITE, url: `https://app.example/#/meet?invite=${INVITE}` }
+      : path.includes("/guest-links") ? { links: [link] } : guests,
+  );
+  form.sent.mockClear();
+  await renderGuests();
+  await act(async () => button("1 day")!.click());
+  expect(form.typed).toHaveBeenLastCalledWith(true);
+  await act(async () => button("Create and share guest link")!.click());
+  expect(form.sent).toHaveBeenCalledOnce();
+  expect(form.typed).toHaveBeenLastCalledWith(false);
 });
 
 it("discards a stale read that finishes after a newer admission", async () => {

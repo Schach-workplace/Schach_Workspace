@@ -34,6 +34,8 @@ import type {
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
 import { formatWorkDate } from "./workDates";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 const pilots = ["engineering", "office", "field", "all"] as const;
 const guidanceStates = { draft: "Draft", published: "Published", archived: "Archived" };
 export default function KnowledgeScreen() {
@@ -192,7 +194,7 @@ function Home() {
                     <Action title="Retry guidance" onPress={() => q.retry()} />
                   }
                 >
-                  {q.error}
+                  {q.denied ? notAvailableText : q.error}
                 </StatusNotice>
               )}
             </Box>
@@ -286,7 +288,9 @@ function Answer({ input, currentVersions, onRefresh, onOpen }: {
       <Text style={mobileUI.sectionTitle}>Selected-source passages</Text>
       {!q.ready ? (
         <Text style={copyStyle.text}>
-          {q.error || "Checking current selected sources…"}
+          {q.denied
+            ? notAvailableText
+            : q.error || "Checking current selected sources…"}
         </Text>
       ) : stale ? (
         <StatusNotice tone="neutral" action={<Action title="Refresh cited guidance" onPress={() => {
@@ -318,6 +322,11 @@ function Detail({ id }: { id: string }) {
     [edit, setEdit] = useState(false),
     [review, setReview] = useState(false),
     [exporting, setExporting] = useState(false);
+  if (q.denied && (edit || review || exporting)) {
+    setEdit(false);
+    setReview(false);
+    setExporting(false);
+  }
   const reload = useEffectEvent(() => q.retry());
   useEffect(() => {
     const timer = setInterval(() => reload(), 15000);
@@ -328,7 +337,9 @@ function Detail({ id }: { id: string }) {
     <Box style={{ flex: 1 }}>
       {!d ? (
         <Text style={copyStyle.text}>
-          {q.error || "Checking current guidance access…"}
+          {q.denied
+            ? notAvailableText
+            : q.error || "Checking current guidance access…"}
         </Text>
       ) : (
         <FlatList
@@ -483,6 +494,9 @@ function Editor({
   const { source: article, fields: draft } = authored;
   const setDraft = (update: (fields: KnowledgeFields) => KnowledgeFields) =>
     setAuthored((d) => ({ ...d, fields: update(d.fields) }));
+  const sent = useUnsavedForm(
+    JSON.stringify(draft) !== JSON.stringify(knowledgeDraft(article)),
+  );
 
   const action = useExecutionMutation(
       form,
@@ -507,7 +521,10 @@ function Editor({
           ...(article ? { expectedVersion: article.version } : {}),
         },
         article ? "PATCH" : "POST",
-        () => retireAuthored(authored),
+        () => {
+          retireAuthored(authored);
+          sent();
+        },
       );
       retireAuthored(authored);
       onSaved(r.id);
@@ -716,6 +733,7 @@ function Review({
   const shown = (action.attempt?.payload as typeof draft | undefined) ?? draft,
     locked = action.busy || !!action.attempt;
   const [confirmed, setConfirmed] = useState(false);
+  const sent = useUnsavedForm(!!draft.reason || draft.decision !== "return");
   async function save() {
     if (!confirmed && !action.attempt) return;
     try {
@@ -727,7 +745,10 @@ function Review({
           expectedVersion: article.version,
         },
         "POST",
-        () => retireAuthored(authored),
+        () => {
+          retireAuthored(authored);
+          sent();
+        },
       );
       retireAuthored(authored);
       onSaved();

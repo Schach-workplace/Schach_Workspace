@@ -11,6 +11,13 @@ const env = vi.hoisted(() => ({
   answer: (_path: string, _method: string, _body?: unknown): unknown => ({}),
 }));
 
+const form = vi.hoisted(() => ({ typed: vi.fn(), sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    form.typed(typed);
+    return form.sent;
+  },
+}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "client-1" }));
 vi.mock("react-native", () => ({ Share: { share: vi.fn(async () => ({})) } }));
 vi.mock("./GluestackUI", () => ({
@@ -100,12 +107,16 @@ it("schedules in an explicit zone and reads the instant back", async () => {
       },
     }),
   );
+  expect(form.typed).toHaveBeenLastCalledWith(false);
   await type("Time zone (IANA, for example Asia/Kolkata)", "America/New_York");
   await type("Date (YYYY-MM-DD)", "2027-07-15");
   await type("Time (24-hour HH:MM)", "09:00");
   expect(host.textContent).toContain("Sends");
   expect(host.textContent).toContain("America/New_York");
+  expect(form.typed).toHaveBeenLastCalledWith(true);
+  expect(form.sent).not.toHaveBeenCalled();
   await press("Schedule");
+  expect(form.sent).toHaveBeenCalledOnce();
   expect(submitted).toHaveLength(1);
   expect(submitted[0].zone).toBe("America/New_York");
   expect(submitted[0].local).toBe("2027-07-15T09:00");

@@ -5,7 +5,19 @@ import { afterEach, expect, it, vi } from "vitest";
 import GrowthScreen from "./GrowthScreen";
 import { clearAllBusinessAttempts } from "../../shared/business/attempts";
 import { clearAllDrafts } from "./conversationDrafts";
-const h = vi.hoisted(() => ({ request: vi.fn(), w: {} as any }));
+import { NativeApiError } from "./client";
+const h = vi.hoisted(() => ({
+  request: vi.fn(),
+  w: {} as any,
+  typed: false,
+  sent: vi.fn(),
+}));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    h.typed = typed;
+    return h.sent;
+  },
+}));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => h.w,
   Page: ({ children }: any) => createElement("div", {}, children),
@@ -413,6 +425,146 @@ it.each([
     }
   },
 );
+const refusal = (status: number) =>
+  Object.assign(new NativeApiError(status, "refused", "Server words"), {
+    status,
+  });
+function openWorkspace() {
+  h.w = {
+    company: "co",
+    foreground: true,
+    policyEpoch: 1,
+    executionEpoch: 0,
+    session: { user: { id: "me" } },
+    refresh: async () => {},
+    work: {
+      readBasis: "basis",
+      me: { id: "me", role: "member" },
+      people: [],
+    },
+  };
+  return {
+    pilots: [
+      {
+        id: "office",
+        label: "office",
+        careerRoles: ["Learner"],
+        levels: ["foundation"],
+        competencies: [{ id: "office.one", label: "office competency" }],
+        suggestedLearning: [],
+      },
+    ],
+    plan: {
+      id: "p",
+      ownerId: "me",
+      pilot: "office",
+      title: "Private plan",
+      careerRole: "Learner",
+      careerLevel: "foundation",
+      competencyIds: ["office.one"],
+      objective: "Private objective",
+      learningActions: ["Practice"],
+      evidenceNote: "",
+      mentorId: "",
+      state: "active",
+      version: 1,
+    },
+  };
+}
+it.each([
+  ["edit", 404, true],
+  ["review", 403, true],
+  ["review", 503, false],
+])("drops the open plan and its %s sheet for good on a %s: %s", async (mode, status, refused) => {
+  const { pilots, plan } = openWorkspace();
+  let failing = false;
+  h.request.mockReset();
+  h.request.mockImplementation(async (path: string) => {
+    if (failing) throw refusal(status);
+    if (path.endsWith("/catalog")) return { pilots };
+    if (path.endsWith("/plans")) return { plans: [plan] };
+    return { plan, reviews: [], canEdit: true, canReview: true };
+  });
+  const view = await mountScreen();
+  try {
+    await view.click("Open development plan: Private plan");
+    await view.click(mode === "edit" ? "Edit development plan" : "Add mentor feedback");
+    const sheet = () =>
+      view.node.querySelector(
+        `[aria-label="${mode === "edit" ? "Edit development plan" : "Mentor feedback"}"]`,
+      );
+    expect(sheet()).toBeTruthy();
+    failing = true;
+    // A press on the screen makes it read the new workspace.
+    h.w = { ...h.w, executionEpoch: 1 };
+    await view.click("Refresh development plans");
+    expect(sheet()).toBeNull();
+    expect(view.node.textContent).not.toContain("Private objective");
+    expect(
+      view.node.textContent!.includes("This is not available any more."),
+    ).toBe(refused);
+    failing = false;
+    await view.click("Retry current plan");
+    expect(!!sheet()).toBe(!refused);
+  } finally {
+    await view.unmount();
+  }
+});
+it("closes the new-plan sheet when its choices are refused", async () => {
+  const { pilots } = openWorkspace();
+  let refused = false;
+  h.request.mockReset();
+  h.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/catalog")) {
+      if (refused) throw refusal(404);
+      return { pilots };
+    }
+    return { plans: [] };
+  });
+  const view = await mountScreen();
+  try {
+    await view.click("New development plan");
+    await view.fill("Plan title", "Typed title");
+    refused = true;
+    h.w = { ...h.w, executionEpoch: 1 };
+    await view.click("Refresh development plans");
+    expect(view.node.querySelector('[aria-label="Plan title"]')).toBeNull();
+    expect(view.node.textContent).toContain("This is not available any more.");
+  } finally {
+    await view.unmount();
+  }
+});
+it("knows when a plan or feedback is typed and not sent", async () => {
+  const { pilots, plan } = openWorkspace();
+  h.request.mockReset();
+  h.request.mockImplementation(async (path: string, method = "GET") => {
+    if (method !== "GET") return { id: "p", version: 2 };
+    if (path.endsWith("/catalog")) return { pilots };
+    if (path.endsWith("/plans")) return { plans: [plan] };
+    return { plan, reviews: [], canEdit: true, canReview: true };
+  });
+  h.sent.mockClear();
+  const view = await mountScreen();
+  try {
+    await view.click("Open development plan: Private plan");
+    await view.click("Edit development plan");
+    expect(h.typed).toBe(false);
+    await view.fill("Plan title", "Typed title");
+    expect(h.typed).toBe(true);
+    await view.click("I reviewed this plan and audience");
+    await view.click("Save development plan");
+    expect(h.sent).toHaveBeenCalledTimes(1);
+    await view.click("Add mentor feedback");
+    expect(h.typed).toBe(false);
+    await view.fill("Mentor observations", "Typed observations");
+    expect(h.typed).toBe(true);
+    await view.fill("Next development step", "Next step");
+    await view.click("Publish mentor feedback");
+    expect(h.sent).toHaveBeenCalledTimes(2);
+  } finally {
+    await view.unmount();
+  }
+});
 // MOBILE-LAB-RESUME-01: the ordinary 15s refresh re-proves access and briefly
 // withholds the fetched catalog. The open authoring sheet must stay mounted
 // with the typed input, with submission withheld until the catalog returns.

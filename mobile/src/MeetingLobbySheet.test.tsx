@@ -18,6 +18,13 @@ vi.mock("./client", () => {
   }
   return { NativeApiError, client: { request: h.request } };
 });
+const form = vi.hoisted(() => ({ typed: vi.fn(), sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    form.typed(typed);
+    return form.sent;
+  },
+}));
 vi.mock("./GluestackUI", () => ({
   Text: ({ children }: any) => createElement("span", {}, children),
   Box: ({ children, accessibilityLabel }: any) => createElement("div", { "aria-label": accessibilityLabel }, children),
@@ -140,7 +147,11 @@ it("shows the installation ceiling and saves only a valid capacity", async () =>
   expect(node.textContent).toContain("2 to 10");
   expect(h.request.mock.calls.some((c) => c[0].endsWith("/settings"))).toBe(false);
   await editSeats("8");
+  expect(form.typed).toHaveBeenLastCalledWith(true);
+  expect(form.sent).not.toHaveBeenCalled();
   await act(async () => buttons("Save seats")[0]!.click());
+  expect(form.sent).toHaveBeenCalledOnce();
+  expect(form.typed).toHaveBeenLastCalledWith(false);
   expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/lobby/settings", "POST", {
     occurrenceId: "o1",
     capacity: 8,
@@ -153,6 +164,22 @@ it("polls the lobby while open", async () => {
   const before = h.request.mock.calls.length;
   await act(async () => new Promise((r) => setTimeout(r, 90)));
   expect(h.request.mock.calls.length).toBeGreaterThan(before);
+});
+
+it("empties the lobby when the server refuses it at the next read", async () => {
+  vi.useFakeTimers();
+  try {
+    h.request.mockResolvedValueOnce(view(true)).mockRejectedValue(new NativeApiError(403, "forbidden", "Denied"));
+    await render(5000);
+    expect(node.textContent).toContain("Sam (guest)");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(node.textContent).not.toContain("Sam (guest)");
+    expect(node.textContent).toContain("This is not available any more.");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("hides decisions on failure and clears just the read error on recovery", async () => {

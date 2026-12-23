@@ -20,6 +20,7 @@ import { Action, ui } from "./ConnectUI";
 import { colors, metrics, space } from "./mobileTheme";
 import { client } from "./client";
 import Media from "./Media";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
 import {
   BLOCK_STYLES,
   BLOCK_STYLE_LABELS,
@@ -292,11 +293,19 @@ function FilesTab({ companyId, userId, conversationId, origin, transport, downlo
   const [opening, setOpening] = useState("");
   const live = useLive();
   const failed = useCallback((r: { status: number; body: any }) => {
-    if (r.status === 404) setUnavailable(true);
+    // Files were shown here before: the room is gone for this person, not the feature.
+    const shown = !!channelFilesStore.get(key);
+    if (isRefused(r)) {
+      channelFilesStore.clear();
+      setPage(undefined);
+      setNotice("");
+    }
+    if (isRefused(r) && shown) setError(notAvailableText);
+    else if (r.status === 404) setUnavailable(true);
     else if (r.status === 403) setError("The files of this conversation are not available to you.");
     else if (r.status === 0) setError("Files could not be loaded. Check the connection and try again.");
     else setError(r.body?.error?.message || "Files could not be loaded. Try again.");
-  }, []);
+  }, [key]);
   useEffect(() => {
     let current = true;
     setPage(channelFilesStore.get(key));
@@ -418,15 +427,23 @@ function BoardsTab(props: BoardsTabProps) {
   const [busy, setBusy] = useState(false);
   // One key per create attempt: a retry after a lost answer creates once.
   const createKey = useRef(newBoardKey());
+  const shown = useRef(false);
   const live = useLive();
   const load = useCallback(async () => {
     const r = await transport("GET", boardsPath(conversationId));
     if (!live.current) return;
     if (r.status === 200) {
+      shown.current = true;
       setBoards(r.body?.boards ?? []);
       setPermissions(r.body?.permissions ?? { edit: false, export: false });
       setError("");
       setUnavailable(false);
+    } else if (isRefused(r) && shown.current) {
+      setBoards(null);
+      setPermissions({ edit: false, export: false });
+      setTitle("");
+      setNotice("");
+      setError(notAvailableText);
     } else if (r.status === 404) {
       setUnavailable(true);
     } else {
@@ -621,10 +638,11 @@ function BoardEditor({
     const ok = !!link && (await share(link).then(() => true, () => false));
     setNotice(ok ? LINK_SHARED : SHARE_FAILED);
   }
-  const board = replica.board;
   const denied = replica.state === "denied";
+  const board = denied ? null : replica.board;
   const editable = replica.loaded && replica.permissions.edit && !denied;
-  const error = localError || replica.error;
+  // The replica still knows a board that was shown before the refusal.
+  const error = localError || (denied && replica.board ? notAvailableText : replica.error);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   async function deleteBoard() {

@@ -18,6 +18,8 @@ import {
 import { useExecutionRead } from "./execution";
 import DeadlinePicker from "./DeadlinePicker";
 import { useWorkspace } from "./Workspace";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 
 export interface WorkRequest {
   id: string;
@@ -193,11 +195,20 @@ export function ScheduleSheet({
   const w = useWorkspace();
   const feedback = useFeedback();
   const zone = w.work?.company.timezone ?? "UTC";
-  const [assignee, setAssignee] = useState(pipeline[0]?.id ?? "");
-  const [start, setStart] = useState(isoDay());
-  const [due, setDue] = useState(item.neededBy || isoDay(7));
+  const [opened] = useState(() => ({
+    assignee: pipeline[0]?.id ?? "",
+    start: isoDay(),
+    due: item.neededBy || isoDay(7),
+  }));
+  const [assignee, setAssignee] = useState(opened.assignee);
+  const [start, setStart] = useState(opened.start);
+  const [due, setDue] = useState(opened.due);
   const [hours, setHours] = useState("4");
   const [reason, setReason] = useState("");
+  const sent = useUnsavedForm(
+    !!reason.trim() || hours !== "4" || assignee !== opened.assignee ||
+      start !== opened.start || due !== opened.due,
+  );
   const [declining, setDeclining] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -211,7 +222,10 @@ export function ScheduleSheet({
         "POST",
         { expectedVersion: item.version, ...body },
       )
-      .then(() => onDone(message))
+      .then(() => {
+        sent();
+        onDone(message);
+      })
       .catch((e: Error) => {
         setError(e.message);
         feedback(e.message, "error");
@@ -412,6 +426,7 @@ function NewRequestSheet({
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
   const [needed, setNeeded] = useState("");
+  const sent = useUnsavedForm(!!(title.trim() || details.trim() || needed));
   const [key] = useState(retryKey);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -483,7 +498,10 @@ function NewRequestSheet({
               details: details.trim(),
               neededBy: needed,
             })
-            .then(onDone)
+            .then(() => {
+              sent();
+              onDone();
+            })
             .catch((e: Error) => {
               setError(e.message);
               feedback(e.message, "error");
@@ -513,6 +531,10 @@ export default function WorkRequestsScreen() {
   const [notice, setNotice] = useActionNotice();
   const [creating, setCreating] = useState(false);
   const [scheduling, setScheduling] = useState<WorkRequest | null>(null);
+  if (listing.denied && (creating || scheduling)) {
+    setCreating(false);
+    setScheduling(null);
+  }
   const company = w.company;
   const viewer = w.work?.me.role === "viewer";
   const showTeam = Object.keys(pipelines).length > 0 || incoming.length > 0;
@@ -551,7 +573,7 @@ export default function WorkRequestsScreen() {
             ) : undefined
           }
         >
-          {listing.error || error}
+          {listing.denied ? notAvailableText : listing.error || error}
         </StatusNotice>
       )}
       {listing.loading && (

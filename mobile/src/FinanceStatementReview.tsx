@@ -15,6 +15,8 @@ import {
 import { formatExactMoney } from "../../shared/finance/money";
 import { copy as copyStyle } from "./copy";
 import { formatWorkDate } from "./workDates";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 export default function FinanceStatementReview({
   intakeId,
   onClose,
@@ -49,6 +51,10 @@ export default function FinanceStatementReview({
     "",
   );
   const [error, setError] = useState("");
+  const sent = useUnsavedForm(
+    JSON.stringify(choices) !== JSON.stringify(blankStatementMapping()) ||
+      !!reason,
+  );
   const m = useExecutionMutation("$statement-preview:" + intakeId, [
     "/finance/intakes/" + intakeId,
   ]);
@@ -188,7 +194,9 @@ export default function FinanceStatementReview({
       )}
       {p.loading && <Text accessibilityRole="progressbar">Loading statement rows…</Text>}
       <Text accessibilityRole="alert">
-        {error || m.error || imported.error || q.error || p.error}
+        {q.denied || p.denied
+          ? notAvailableText
+          : error || m.error || imported.error || q.error || p.error}
       </Text>
     </Box>
   );
@@ -268,7 +276,10 @@ export default function FinanceStatementReview({
                           ...(reason ? { duplicateReason: reason } : {}),
                         },
                         "POST",
-                        (r) => onImported(r.id),
+                        (r) => {
+                          sent();
+                          onImported(r.id);
+                        },
                       )
                       .catch((e) => setError(e.message))
                   }

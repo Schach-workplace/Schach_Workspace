@@ -9,6 +9,8 @@ import { StatusNotice } from "./MobileUI";
 import { client, NativeApiError } from "./client";
 import { useMeetingPoll } from "./useMeetingPoll";
 import { copy as copyStyle } from "./copy";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 import {
   MEETING_CAPACITY_MAX,
   MEETING_CAPACITY_MIN,
@@ -28,7 +30,7 @@ function errorText(e: unknown, fallback: string) {
 }
 
 function describeReadError(e: unknown) {
-  return errorText(e, "The lobby could not be loaded. Retry.");
+  return isRefused(e) ? notAvailableText : errorText(e, "The lobby could not be loaded. Retry.");
 }
 
 export default function MeetingLobbySheet(props: Parameters<typeof LobbyContent>[0]) {
@@ -63,7 +65,9 @@ function LobbyContent({
     if (!next || next.lobby.occurrenceId !== occurrenceId) throw Error("The lobby could not be read.");
     return next;
   }, [company, meetingId, occurrenceId]);
-  const { data: lobby, refresh: load, error: readError } = useMeetingPoll(read, pollMs, describeReadError);
+  const { data: lobby, refresh: load, error: readError, denied } = useMeetingPoll(read, pollMs, describeReadError);
+  const sent = useUnsavedForm(capacity !== null && capacity !== String(lobby?.lobby.capacity));
+  if (denied && capacity !== null) setCapacity(null);
 
   async function act(key: string, run: () => Promise<unknown>) {
     setBusy(key);
@@ -174,6 +178,7 @@ function LobbyContent({
                       occurrenceId,
                       capacity: value,
                     });
+                    sent();
                     setCapacity(null);
                   });
                 }}

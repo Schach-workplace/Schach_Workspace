@@ -137,6 +137,7 @@ import KnowledgeTabs, { KnowledgeLinkCards } from "./KnowledgeTabs";
 import { ConversationActivity } from "./presence";
 import { copy as copyStyle } from "./copy";
 import { offlineStore } from "../../shared/communication/offline";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
 export default function NativeConversation() {
   return <VoiceWaveforms><ConversationContent /></VoiceWaveforms>;
 }
@@ -592,14 +593,69 @@ function ConversationContent() {
       .finally(() => {
         if (historyLane.current === p) historyLane.current = null;
       })
-      .catch(() => {});
+      // Also when a sheet or the composer asked for this read.
+      .catch((e: Error) => {
+        if (isRefused(e)) clear(e);
+      });
     return p;
   }
   function reloadHistory() {
     if (current()) void history().catch(clear);
   }
+  /** The room is refused or gone for this person: nothing of it stays (G-SHELL-C08). */
+  function dropRoom() {
+    clearConversationDrafts(w.company, w.session?.user.id ?? "", w.selected);
+    engine.current?.dispose();
+    engine.current = null;
+    known.current = null;
+    resnapshot.current = "";
+    sourceRequest.current++;
+    pendingSources.current.clear();
+    jumpRequest.current++;
+    lastSequence.current = 0;
+    setConversation(null);
+    setMessages([]);
+    setMembers([]);
+    setCallHistory(undefined);
+    setReceipts(null);
+    setHasMore(false);
+    setNewCount(0);
+    setThread(null);
+    setThreadSummary(null);
+    setThreadClosed(null);
+    setThreadList(false);
+    setJump(null);
+    setReply(null);
+    setActions(null);
+    setControls(null);
+    setPublication(null);
+    setConversion(null);
+    setRecordSource(null);
+    setRecords(false);
+    setForwarding(null);
+    setPicture(null);
+    setKnowledge(null);
+    setRecapCall("");
+    setSettings(false);
+    setAssistance(false);
+    setExporting(false);
+    setSearch(false);
+    setShowMentions(false);
+    setMedia(false);
+    setAttachmentTransfer(null);
+  }
+  /** One thread or message is refused. The room itself is judged by its own read. */
+  function clearThread(e: Error) {
+    if (!isRefused(e)) clear(e);
+    else if (current()) setError(e.message);
+  }
   function clear(e: Error) {
     if (!current()) return;
+    if (isRefused(e)) {
+      dropRoom();
+      setError(notAvailableText);
+      return;
+    }
     const recovery = replayRecovery(e);
     const room = w.selected;
     if (recovery === "snapshot") {
@@ -771,6 +827,10 @@ function ConversationContent() {
       if (alive.current) setOlderBusy(false);
     }
   }
+  function olderFailed(e: Error) {
+    if (isRefused(e)) clear(e);
+    else setError(e.message);
+  }
   async function acknowledge() {
     if (
       !alive.current ||
@@ -786,7 +846,9 @@ function ConversationContent() {
       notificationsChanged(); // T026: the icon badge follows the read.
     } catch (e) {
       readSent.current = mine?.readSequence ?? 0;
-      clear(e as Error);
+      // Refused: the read of the room says if the room is gone or only this mark.
+      if (isRefused(e)) reloadHistory();
+      else clear(e as Error);
     }
   }
   function followLatestLayout() {
@@ -822,7 +884,7 @@ function ConversationContent() {
         if (valid(v)) adoptThread(v);
       })
       .catch((e) => {
-        if (valid()) clear(e);
+        if (valid()) clearThread(e);
       });
   });
   // T022.04: re-authorize the message's anchor, then page older history until
@@ -951,7 +1013,7 @@ function ConversationContent() {
       // The root is gone (removed or outside the window): a closed notice,
       // never the replies that were on screen.
       if ((e as { status?: number }).status === 404) closeLostThread(rootId);
-      else clear(e as Error);
+      else clearThread(e as Error);
     }
   }
   // T022: keep the open thread's replies and summary current (15 s, like web).
@@ -1009,7 +1071,7 @@ function ConversationContent() {
       if (!valid()) return;
       // A stale cursor or revoked room must not leave earlier rows on screen.
       if (olderRepliesRevoked(e)) setThread((t) => (same(t) ? null : t));
-      clear(e as Error);
+      clearThread(e as Error);
     } finally {
       if (current()) setOlderRepliesBusy(false);
     }
@@ -1074,7 +1136,7 @@ function ConversationContent() {
   });
   const title = conversation
     ? conversationName(conversation, w.work?.people ?? [])
-    : "Checking access…";
+    : error === notAvailableText ? "Conversation" : "Checking access…";
   /** T021.03: a message link opens through the scoped thread read. */
   function openMessageLink(target: Partial<MessageLinkTarget> & { conversationId: string; messageId: string }) {
     if (target.companyId && target.companyId !== w.company) {
@@ -1281,7 +1343,7 @@ function ConversationContent() {
               if (movingOlder.current && !atBottom.current && hasMore &&
                   !olderBusy && oldest && requestedOlderFrom.current !== oldest) {
                 requestedOlderFrom.current = oldest;
-                void older().catch((error) => setError(error.message));
+                void older().catch(olderFailed);
               }
             }}
             scrollEventThrottle={16}
@@ -1314,7 +1376,7 @@ function ConversationContent() {
                     }
                     busy={olderBusy}
                     onPress={() =>
-                      void older().catch((e) => setError(e.message))
+                      void older().catch(olderFailed)
                     }
                   />
                 )}
@@ -1995,7 +2057,7 @@ function ConversationContent() {
                   >(root + threadPath(source.id));
                   if (valid(result)) adoptThread(result, true);
                 } catch (e) {
-                  if (valid()) clear(e as Error);
+                  if (valid()) clearThread(e as Error);
                 }
               }
               await history().catch((e) => {

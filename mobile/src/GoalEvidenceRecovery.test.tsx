@@ -25,6 +25,7 @@ vi.mock("./client", () => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("./Workspace", () => ({ useWorkspace: () => s.w }));
+vi.mock("./features/shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
 vi.mock("@react-native-community/datetimepicker", () => ({
   default: () => null,
 }));

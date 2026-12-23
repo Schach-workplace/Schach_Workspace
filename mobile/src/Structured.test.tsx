@@ -54,6 +54,13 @@ vi.mock("./client", () => ({
     request: env.request,
   },
 }));
+const form = vi.hoisted(() => ({ typed: vi.fn(), sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    form.typed(typed);
+    return form.sent;
+  },
+}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "key" }));
 vi.mock("./Workspace", () => ({
   styles: {},
@@ -132,7 +139,7 @@ it("restores a same-source record after successful refresh and hides revoked/bac
   env.record++;
   await act(async () => render());
   expect(host.textContent).not.toContain(record.title);
-  expect(host.textContent).toContain("Current access revoked");
+  expect(host.textContent).toContain("This is not available any more.");
   env.request.mockImplementationOnce(() => new Promise((r) => (release = r)));
   env.epoch++;
   await act(async () => render());
@@ -255,14 +262,50 @@ it("freezes native company-zone deadline and exact unknown request while withhol
   );
 });
 
+it("drops the record and its open revision when the read after an answer is refused", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  env.foreground = true;
+  const record = { id: "exact", title: "Team lunch", body: "Friday", revision: 1, kind: "ack", options: [], state: "open", createdBy: "u", dueAt: "" };
+  const responses = [{ recordId: "exact", revision: 1, userId: "u", response: "" }];
+  let status = 503;
+  let refused = false;
+  env.request.mockReset().mockImplementation(async (_path, method) => {
+    if (method === "POST") return void (refused = true);
+    if (refused) throw Object.assign(Error("Server answer"), { status });
+    return { record, responses };
+  });
+  // Two forms: the new record and the revision
+  const typed = () => form.typed.mock.calls.slice(-2).map(([value]) => value);
+  const view = mount();
+  await view.render({ source: null, recordId: "exact", onClose: vi.fn() });
+  await act(async () => button(view.host, "Publish a new material revision").click());
+  expect(typed()).toEqual([false, false]);
+  await change(field(view.host, "Revision reason"), "New place");
+  expect(typed()).toEqual([false, true]);
+  await act(async () => button(view.host, "acknowledged").click());
+  expect(view.host.textContent).toContain("Server answer");
+  expect(field(view.host, "Revision reason").value).toBe("New place");
+  status = 404;
+  env.record++;
+  await view.render({ source: null, recordId: "exact", onClose: vi.fn() });
+  expect(view.host.textContent).not.toContain("Team lunch");
+  expect(view.host.textContent).toContain("This is not available any more.");
+  expect(field(view.host, "Revision reason")).toBeNull();
+  expect(typed()).toEqual([false, false]);
+});
+
 it("submits an omitted native deadline as empty and closes only after successful creation", async () => {
   env.request.mockReset().mockResolvedValue({ records: [], responses: [] });
+  form.sent.mockClear();
   const p = creation();
   const view = mount();
   await view.render(p);
+  expect(form.typed.mock.calls.slice(-2)).toEqual([[false], [false]]);
   await change(field(view.host, "Record title"), "No deadline");
+  expect(form.typed.mock.calls.slice(-2)).toEqual([[true], [false]]);
   await act(async () => button(view.host, "Eligible").click());
   await act(async () => button(view.host, "Create structured record").click());
+  expect(form.sent).toHaveBeenCalledOnce();
   expect(env.request.mock.calls.find((c) => c[1] === "POST")![2].dueAt).toBe(
     "",
   );

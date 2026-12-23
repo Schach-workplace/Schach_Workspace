@@ -17,6 +17,7 @@ import { canEditTask } from "./taskCollaboration";
 import TaskCsv from "./TaskCsv";
 import PersonPicker from "./PersonPicker";
 import { useRamInput } from "./ramInput";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { FlatList, Platform, RefreshControl, StyleSheet } from "react-native";
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
@@ -97,6 +98,12 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
     false,
   );
   const [draft, setDraft, retireDraft, matchesDraft] = useRamInput<TaskCreateDraft | null>(form, "task-creation", null);
+  // A draft that was only opened is not typed. Without the workspace that is not known, so it counts.
+  const draftTyped = useMemo(
+    () => !!draft && (!w.work || JSON.stringify(draft) !== JSON.stringify(newTaskDraft(w.work))),
+    [draft, w.work],
+  );
+  const draftSent = useUnsavedForm(draftTyped);
   const updateDraft = (change: Partial<TaskCreateDraft>) => {
     if (draft) setDraft((current) => ({ ...(current ?? draft), ...change }));
   };
@@ -318,6 +325,7 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
         w.setError((current) => (current === ownedError ? "" : current));
       setOwnedError("");
       if (matchesDraft() && matchesCreating()) {
+        draftSent();
         retireDraft();
         retireCreating();
       }
@@ -474,7 +482,7 @@ function WorkView({ w, personal, form, taskComposerRequest, headerSupplement }: 
           );
         }}
       />
-      {moveTarget && canMove(moveTarget) && (
+      {moveTarget && canMove(moveTarget) && !!w.work?.tasks.some((task) => task.id === moveTarget.id) && (
         <Sheet title="Move task" busy={moving} onClose={() => setMoveTarget(null)}>
           <Text style={copyStyle.text}>{moveTarget.title}</Text>
           <FilterBar label="New status" value={moveTarget.status} disabled={moving}

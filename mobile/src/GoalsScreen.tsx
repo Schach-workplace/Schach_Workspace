@@ -12,6 +12,7 @@ import { Page, useWorkspace } from "./Workspace";
 import { Action } from "./ConnectUI";
 import { useExecutionRead } from "./execution";
 import GoalMetadataForm from "./GoalMetadataForm";
+import { notAvailableText } from "./features/shell/accessRule";
 import type { MeasuredGoal } from "../../shared/goals/types";
 export default function GoalsScreen() {
   const w = useWorkspace();
@@ -37,7 +38,7 @@ export default function GoalsScreen() {
               tone="error"
               action={<Action title="Retry goals" onPress={() => q.retry()} />}
             >
-              {q.error}
+              {q.denied ? notAvailableText : q.error}
             </StatusNotice>
           ) : q.ready ? (
             <EmptyState

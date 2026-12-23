@@ -13,6 +13,7 @@ import {
 import { formatExactMoney, parseExactMoney } from "../../shared/finance/money";
 import { fiscalYearStart } from "../../shared/finance/summary";
 import { copy } from "./copy";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 
 export function canManageFinance(role: string) {
   return ["founder", "ceo", "admin", "finance"].includes(role);
@@ -132,6 +133,21 @@ function FinanceEditor({
   const [status, setStatus] = useState(budget?.status ?? "active");
   const [notes, setNotes] = useState(budget?.notes ?? "");
   const [reason, setReason] = useState("");
+  const values = JSON.stringify([
+    name,
+    color,
+    active,
+    receiptRequired,
+    departmentId,
+    startDate,
+    endDate,
+    amount,
+    status,
+    notes,
+    reason,
+  ]);
+  const [opened] = useState(values);
+  const sent = useUnsavedForm(values !== opened);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reconcile, setReconcile] = useState(false);
@@ -195,6 +211,7 @@ function FinanceEditor({
         fields,
       );
       if (generation !== client.generation) return;
+      sent();
       await w
         .refresh("finance")
         .catch(() =>

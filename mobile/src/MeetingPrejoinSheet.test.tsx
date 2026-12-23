@@ -35,6 +35,7 @@ vi.mock("./MobileUI", () => ({
   StatusNotice: ({ children, action }: any) => createElement("div", { role: "alert" }, children, action),
 }));
 vi.mock("./copy", () => ({ copy: {} }));
+vi.mock("./features/shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
 
 import MeetingPrejoinSheet from "./MeetingPrejoinSheet";
 import MeetingLobbySheet from "./MeetingLobbySheet";

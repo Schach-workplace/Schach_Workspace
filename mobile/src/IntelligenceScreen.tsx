@@ -36,6 +36,7 @@ import { canonicalSelection } from "../../shared/intelligence/selection";
 import { copy as copyStyle } from "./copy";
 import { EmptyState, RecordCard, ScreenHeading, SectionHeading, StatusNotice } from "./MobileUI";
 import { formatWorkDate } from "./workDates";
+import { notAvailableText } from "./features/shell/accessRule";
 
 const operationOptions = [
   { id: "summary", name: "Summarize selected sources" },
@@ -56,7 +57,7 @@ export function IntelligenceHistory({ onOpen }: { onOpen: (id: string) => void }
           tone="error"
           action={!history.denied && <Action title="Retry history" onPress={history.retry} />}
         >
-          {history.error}
+          {history.denied ? notAvailableText : history.error}
         </StatusNotice>
       ) : !history.ready ? (
         <StatusNotice>Checking your local assistance requests…</StatusNotice>

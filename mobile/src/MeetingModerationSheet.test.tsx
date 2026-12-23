@@ -115,6 +115,18 @@ it("gives the host controls, asks before removing, never unmutes another", async
   expect(h.request).toHaveBeenCalledWith(PATH, "POST", { action: "request_unmute", targetKind: "member", targetId: "ana" });
 });
 
+it("empties people and controls when the server refuses the next read", async () => {
+  h.request.mockResolvedValueOnce(view({ role: "participant" }));
+  mount("ana");
+  await flush();
+  expect(container.textContent).toContain("Hana");
+  h.request.mockRejectedValue(Object.assign(new Error("Server answer"), { status: 404 }));
+  act(() => h.listeners.forEach((l) => l({ revision: 2, action: "video_stopped", meetingId: "m1", occurrenceId: "o1", callId: "c1" })));
+  await flush();
+  expect(container.textContent).not.toContain("Hana");
+  expect(container.textContent).toContain("This is not available any more.");
+});
+
 it("lets the muted person consent, and refreshes on a moderation frame", async () => {
   let me: Record<string, unknown> = { role: "participant", audioMuted: true, unmuteRequested: true, canUnmute: true };
   h.request.mockImplementation(async (_path: string, method?: string, body?: unknown) => {

@@ -24,6 +24,7 @@ import {
 import { companyDate } from "./workDates";
 import { copy as copyStyle } from "./copy";
 import { EmptyState, SectionHeading, StatusNotice, Surface } from "./MobileUI";
+import { notAvailableText } from "./features/shell/accessRule";
 
 const exportStatus: Record<ExportJob["state"], string> = {
   queued: "Waiting for export",
@@ -343,7 +344,9 @@ export default function HistoricalReports({
       )}
       {!!(error || capture.error || snap.error || rows.error || job.error) && (
         <StatusNotice tone="error">
-          {error || capture.error || snap.error || rows.error || job.error}
+          {snap.denied || rows.denied || job.denied
+            ? notAvailableText
+            : error || capture.error || snap.error || rows.error || job.error}
         </StatusNotice>
       )}
       {(snap.loading || rows.loading) && (
@@ -431,7 +434,9 @@ export default function HistoricalReports({
         </Text>
       )}
       {!!comparison.error && (
-        <Text style={copyStyle.text}>{comparison.error}</Text>
+        <Text style={copyStyle.text}>
+          {comparison.denied ? notAvailableText : comparison.error}
+        </Text>
       )}
       {initialJob ? null : privateExport}
     </Box>

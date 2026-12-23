@@ -1,6 +1,6 @@
 import { entityRecoveryError } from "../../shared/business/recoveryCopy";
 import { frozenGoalDraft } from "../../shared/goals/recovery";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
@@ -16,6 +16,7 @@ import {
 } from "./workDates";
 import type { MeasuredGoal, GoalDetail } from "../../shared/goals/types";
 import { copy as copyStyle } from "./copy";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 export default function GoalMetadataForm({
   item,
   ready,
@@ -70,6 +71,12 @@ export default function GoalMetadataForm({
     "/goals/" + (item?.id ?? ""),
     !!item && ready,
   );
+  const sent = useUnsavedForm(draft.authored);
+  // The page behind reads the goal again and says that it is not available.
+  const leave = useEffectEvent(() => onClose());
+  useEffect(() => {
+    if (latest.denied) leave();
+  }, [latest.denied]);
   const loadLatest = () => {
     if (!latest.ready || !latest.data?.canEdit) return;
     const g = latest.data.goal;
@@ -165,6 +172,7 @@ export default function GoalMetadataForm({
         item ? "PATCH" : "POST",
         () => {
           retire(captured);
+          sent();
           onClose();
         },
       );

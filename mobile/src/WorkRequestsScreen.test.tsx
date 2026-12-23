@@ -9,6 +9,13 @@ vi.mock("./client", () => ({
   client: { request: env.request },
   NativeApiError: class extends Error {},
 }));
+const form = vi.hoisted(() => ({ typed: vi.fn(), sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    form.typed(typed);
+    return form.sent;
+  },
+}));
 vi.mock("expo-router", () => ({ router: { back: vi.fn(), push: env.push } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("@react-native-community/datetimepicker", () => ({
@@ -143,6 +150,38 @@ it("opens the visible scheduled task in the company that supplied the request", 
     pathname: "/task/[id]",
     params: { company: "c1", id: "t1" },
   });
+});
+
+it("drops the requests when the read after a new request is refused", async () => {
+  const { NativeApiError } = await import("./client");
+  form.sent.mockClear();
+  let sent = false;
+  env.request.mockImplementation(async (_path: string, method?: string) => {
+    if (method === "POST") {
+      sent = true;
+      return { ok: true };
+    }
+    if (sent) throw Object.assign(new NativeApiError(404, "not_found", "Server answer"), { status: 404 });
+    return { incoming: [], mine: [request], departments: [{ id: "ops", name: "Operations" }], pipelines: {} };
+  });
+  const c = document.createElement("div");
+  root = createRoot(c);
+  const click = async (label: string) =>
+    act(async () => [...c.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+  await act(async () => root!.render(createElement(WorkRequestsScreen)));
+  expect(c.textContent).toContain(request.title);
+  await click("Request work");
+  expect(form.typed).toHaveBeenLastCalledWith(false);
+  const title = c.querySelector<HTMLInputElement>('[aria-label="What do you need?"]')!;
+  await act(async () => {
+    title.value = "New layout";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(form.typed).toHaveBeenLastCalledWith(true);
+  await click("Send request");
+  expect(form.sent).toHaveBeenCalledOnce();
+  expect(c.textContent).not.toContain(request.title);
+  expect(c.textContent).toContain("This is not available any more.");
 });
 
 it("lets the receiving head pick from the pipeline and requires a reason when late", async () => {

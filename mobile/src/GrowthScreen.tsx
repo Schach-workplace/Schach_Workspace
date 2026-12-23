@@ -31,6 +31,8 @@ import type {
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
 import { formatWorkDate } from "./workDates";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 
 export default function GrowthScreen() {
   const w = useWorkspace();
@@ -62,6 +64,10 @@ function GrowthHome() {
   // above remounts on company/user/policy/basis change) with submission locked.
   const [editorPilots, setEditorPilots] = useState<DevelopmentPilot[]>([]);
   if (pilots.length && pilots !== editorPilots) setEditorPilots(pilots);
+  if (catalog.denied && editorPilots.length) {
+    setEditorPilots([]);
+    setCreating(false);
+  }
   return (
     <Page scroll={false} safeBottom>
       {!!selected && (
@@ -102,6 +108,9 @@ function GrowthHome() {
                 Only you and your current mentor can read your plan. Career
                 roles describe your development.
               </StatusNotice>
+              {catalog.denied && !list.error && (
+                <StatusNotice tone="error">{notAvailableText}</StatusNotice>
+              )}
               {!!list.error ? (
                 <StatusNotice
                   tone="error"
@@ -112,7 +121,7 @@ function GrowthHome() {
                     />
                   }
                 >
-                  {list.error}
+                  {list.denied ? notAvailableText : list.error}
                 </StatusNotice>
               ) : (
                 <Action
@@ -171,6 +180,10 @@ function GrowthDetail({
   const q = useExecutionRead<DevelopmentDetailResult>("/growth/plans/" + id);
   const [edit, setEdit] = useState(false),
     [review, setReview] = useState(false);
+  if (q.denied && (edit || review)) {
+    setEdit(false);
+    setReview(false);
+  }
   const refreshPlan = useEffectEvent(() => q.retry());
   useEffect(() => {
     const timer = setInterval(() => refreshPlan(), 15000);
@@ -181,7 +194,9 @@ function GrowthDetail({
       {!q.ready || !q.data ? (
         <Box style={copyStyle.stack}>
           <Text style={copyStyle.text}>
-            {q.error || "Checking current plan access…"}
+            {q.denied
+              ? notAvailableText
+              : q.error || "Checking current plan access…"}
           </Text>
           <Action title="Retry current plan" onPress={() => q.retry()} />
         </Box>
@@ -252,7 +267,7 @@ function GrowthDetail({
           )}
         />
       )}
-      {edit && q.ready && q.data?.canEdit && (
+      {edit && q.ready && q.data?.canEdit && !!pilots.length && (
         <PlanEditor
           key={id}
           plan={q.data.plan}
@@ -351,6 +366,16 @@ function PlanEditor({
     locked = action.busy || !!action.attempt || checking;
   const [confirmed, setConfirmed] = useState(false),
     [error, setError] = useState("");
+  const sent = useUnsavedForm(
+    learning !== (plan?.learningActions.join("\n") ?? "") ||
+      JSON.stringify(draft) !==
+        JSON.stringify(
+          developmentDraft(
+            pilots.find((p) => p.id === draft.pilot) ?? pilots[0],
+            plan,
+          ),
+        ),
+  );
   const pilot = pilots.find((p) => p.id === shown.pilot)!;
   const set = (key: keyof DevelopmentFields, value: unknown) => {
     setConfirmed(false);
@@ -380,7 +405,10 @@ function PlanEditor({
         "/growth/plans" + (plan ? "/" + plan.id : ""),
         payload,
         plan ? "PATCH" : "POST",
-        () => retireAuthored(authored),
+        () => {
+          retireAuthored(authored);
+          sent();
+        },
       );
       retireAuthored(authored);
       onSaved(r.id);
@@ -593,6 +621,7 @@ function MentorReview({
   const setDraft = (update: (fields: typeof draft) => typeof draft) =>
     setAuthored((d) => ({ ...d, fields: update(d.fields) }));
   const shown = (action.attempt?.payload as typeof draft | undefined) ?? draft;
+  const sent = useUnsavedForm(!!(draft.feedback || draft.nextStep));
   async function save() {
     try {
       setAuthored(authored);
@@ -600,7 +629,10 @@ function MentorReview({
         "/growth/plans/" + plan.id + "/reviews",
         action.attempt?.payload ?? { ...draft, expectedVersion: plan.version },
         "POST",
-        () => retireAuthored(authored),
+        () => {
+          retireAuthored(authored);
+          sent();
+        },
       );
       retireAuthored(authored);
       onSaved();

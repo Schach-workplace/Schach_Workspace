@@ -6,6 +6,13 @@ import TaskCollaboration from "./TaskCollaborationPanel";
 import { taskCollaborationRights } from "./taskCollaboration";
 import { clearAllDrafts } from "./conversationDrafts";
 const state = vi.hoisted(() => ({ w: {} as any, request: vi.fn() }));
+const form = vi.hoisted(() => ({ typed: vi.fn(), sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    form.typed(typed);
+    return form.sent;
+  },
+}));
 vi.mock("./client", () => ({
   client: { request: state.request, endpoint: "https://test", generation: 0 },
 }));
@@ -152,6 +159,24 @@ it("posts a trimmed comment with the web body, guards double submit and refreshe
     (container.querySelector('input[aria-label="Write a comment"]') as any)
       .value,
   ).toBe("");
+});
+it("says which of comment, update request and time is typed, and when it was sent", async () => {
+  as(person("helper", "member"));
+  form.sent.mockClear();
+  const typed = () => form.typed.mock.calls.slice(-3).map(([value]) => value);
+  await render();
+  expect(typed()).toEqual([false, false, false]);
+  await fill("Write a comment", "Ready");
+  expect(typed()).toEqual([true, false, false]);
+  await click("Log time");
+  await fill("Work completed", "Drafted the handover");
+  expect(typed()).toEqual([true, false, true]);
+  await click("Post comment");
+  expect(form.sent).toHaveBeenCalledTimes(1);
+  expect(typed()).toEqual([false, false, true]);
+  await click("Save time entry");
+  expect(form.sent).toHaveBeenCalledTimes(2);
+  expect(typed()).toEqual([false, false, false]);
 });
 it("nudges a different owner with the web default message", async () => {
   as(person("reviewer", "head", { departmentId: "other" }));

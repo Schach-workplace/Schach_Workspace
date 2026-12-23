@@ -1,7 +1,7 @@
 import { entityRecoveryError } from "../../shared/business/recoveryCopy";
 import { capacityValid, membershipForSubmission } from "./peopleCapacity";
 import PeopleProjection from "./PeopleProjection";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Text, Box } from "./GluestackUI";
 import Page from "./PeoplePage";
 import { Action } from "./ConnectUI";
@@ -28,6 +28,17 @@ import {
 } from "./PeopleControls";
 import type { TaskTemplateView } from "../../shared/business/types";
 import { copy as copyStyle } from "./copy";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
+const blankPreset = () => ({
+  id: "",
+  version: 1,
+  name: "",
+  description: "",
+  archived: false,
+  membership: emptyMembership(),
+  templateIds: [] as string[],
+});
 export default function PeoplePresetEditor() {
   const context = usePeopleRead<PeopleContext>("/people/context");
   const list = usePeopleRead<{ items: PeoplePreset[] }>("/people/presets");
@@ -37,16 +48,9 @@ export default function PeoplePresetEditor() {
   const [draft, setDraft, retire] = useRamInput(
     "$people-preset",
     "draft",
-    () => ({
-      id: "",
-      version: 1,
-      name: "",
-      description: "",
-      archived: false,
-      membership: emptyMembership(),
-      templateIds: [] as string[],
-    }),
+    blankPreset,
   );
+  const [opened, setOpened] = useState(blankPreset);
   const action = usePeopleMutation("$people-preset");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -59,21 +63,36 @@ export default function PeoplePresetEditor() {
         (t) => t.kind === "task" && !t.archived,
       )
     : [];
+  const sent = useUnsavedForm(
+    ![
+      blankPreset(),
+      opened,
+      list.data?.items.find((p) => p.id === draft.id),
+    ].some((p) => JSON.stringify(p) === JSON.stringify(draft)),
+  );
+  // The selected preset was copied into the form
+  const refused = context.denied || list.denied;
+  const [wasRefused, setWasRefused] = useState(false);
+  if (!!refused !== wasRefused) {
+    setWasRefused(!!refused);
+    if (refused) {
+      setOpened(blankPreset());
+      setSaved(false);
+      setError("");
+    }
+  }
+  const dropDraft = useEffectEvent(() => {
+    action.abandon();
+    retire();
+  });
+  useEffect(() => {
+    if (refused) dropDraft();
+  }, [refused]);
   function load(p?: PeoplePreset) {
     action.abandon();
-    setDraft(
-      p
-        ? { ...p }
-        : {
-            id: "",
-            version: 1,
-            name: "",
-            description: "",
-            archived: false,
-            membership: emptyMembership(),
-            templateIds: [],
-          },
-    );
+    const next = p ? { ...p } : blankPreset();
+    setOpened(next);
+    setDraft(next);
     setSaved(false);
   }
   async function save() {
@@ -93,6 +112,7 @@ export default function PeoplePresetEditor() {
         action.attempt?.target?.method ?? (draft.id ? "PATCH" : "POST"),
         () => {
           retire(draft);
+          sent();
           setSaved(true);
         },
       );
@@ -121,7 +141,7 @@ export default function PeoplePresetEditor() {
               )
             }
           >
-            {access.error}
+            {access.denied ? notAvailableText : access.error}
           </StatusNotice>
         ) : (
           <Text style={mobileUI.secondary} accessibilityRole="progressbar">

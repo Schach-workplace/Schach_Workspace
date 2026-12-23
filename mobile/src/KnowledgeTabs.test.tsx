@@ -203,6 +203,48 @@ it("lists the room's files, filters them, loads more, opens one and shares its l
   expect(text()).toContain("Only people who can read this conversation can open it.");
 });
 
+it.each([[404, false], [403, false], [503, true]])("answers %s to a later read of the files, files stay: %s", async (status, stay) => {
+  let refused = false;
+  env.route = (_m, path) => {
+    if (!path.startsWith("/conversations/room-a/files")) return undefined;
+    return refused ? { status, body: { error: { message: "Server words" } } } : { status: 200, body: { files: [file("f1", "Budget.pdf")] } };
+  };
+  await mount(tabs());
+  await waitFor(() => expect(text()).toContain("Budget.pdf"));
+  refused = true;
+  act(() => root?.unmount());
+  host.remove();
+  await mount(tabs());
+  await waitFor(() => expect(text()).toContain(stay ? "Server words" : "This is not available any more."));
+  expect(text().includes("Budget.pdf")).toBe(stay);
+});
+
+it("drops the boards and the open board when the server refuses them", async () => {
+  const server = fakeBoardServer("board");
+  server.apply("bob", "k1", [{ op: "set", id: "s1", kind: "sticky", baseVersion: 0, data: { text: "Secret idea", x: 1, y: 1 } }]);
+  env.server = server;
+  let refused = false;
+  env.route = (_m, path) => {
+    if (refused) return { status: 404, body: { error: { code: "not_found" } } };
+    if (path.endsWith("/exports")) return { status: 200, body: { exports: [] } };
+    if (path === "/conversations/room-a/boards")
+      return { status: 200, body: { boards: [{ id: "brd_1", conversationId: "room-a", kind: "board", title: "Launch board", elementCount: 1 }], permissions: { edit: true, export: true } } };
+    return undefined;
+  };
+  await mount(tabs({ initialTab: "boards" }));
+  await waitFor(() => expect(button("Open Launch board")).toBeTruthy());
+  await press("Open Launch board");
+  await waitFor(() => expect(button("Sticky note: Secret idea")).toBeTruthy());
+  refused = true;
+  await foreground();
+  await waitFor(() => expect(text()).toContain("This is not available any more."));
+  expect(text()).not.toContain("Secret idea");
+  await press("All boards");
+  await waitFor(() => expect(text()).toContain("This is not available any more."));
+  expect(text()).not.toContain("Launch board");
+  expect(button("Create")).toBeUndefined();
+});
+
 it("shows a simple Not available state when an older server has no files or boards routes", async () => {
   await mount(tabs());
   await waitFor(() => expect(text()).toContain("Not available"));

@@ -8,6 +8,7 @@ import { messageEdit } from "../../shared/communication/messageEdit";
 import { RICH_TEXT_FORMAT } from "../../shared/communication/richText";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+vi.mock("./features/shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: any) => createElement("div", {}, children),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),

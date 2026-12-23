@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import LiveMeetingInvites from "./LiveMeetingInvites";
 import PrivateMeetingNotes, { createNoteDraft } from "./PrivateMeetingNotes";
-import MeetingsSection, { CalendarMeetings, InviteSheet, MeetingOccurrenceScreen, ScheduleMeetingSheet, useMeetingCalendar } from "./MeetingsSection";
+import MeetingsSection, { CalendarMeetings, EditMeetingSheet, InviteSheet, MeetingOccurrenceScreen, ScheduleMeetingSheet, useMeetingCalendar } from "./MeetingsSection";
 import { clearMeetingDrafts, emptyMeetingForm, meetingRetryKey } from "../../shared/communication/meetings";
 
 const h = vi.hoisted(() => ({
@@ -33,6 +33,13 @@ vi.mock("./client", () => {
   }
   return { NativeApiError, client: { request: h.request, requestMeetingIcs: h.ics } };
 });
+const form = vi.hoisted(() => ({ typed: vi.fn(), sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    form.typed(typed);
+    return form.sent;
+  },
+}));
 vi.mock("./shareDocument", () => ({ shareDocument: h.share }));
 vi.mock("@react-native-community/datetimepicker", () => ({ default: () => null }));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
@@ -136,7 +143,7 @@ beforeEach(() => {
   clearMeetingDrafts();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   h.occurrences = [occurrence()];
-  for (const f of [h.request, h.ics, h.share, h.push, h.select, h.setCall, h.answer]) f.mockReset();
+  for (const f of [h.request, h.ics, h.share, h.push, h.select, h.setCall, h.answer, form.typed, form.sent]) f.mockReset();
   h.answer.mockResolvedValue({ call: { id: "call-1" } });
   h.request.mockImplementation(async (path: string, method?: string) => {
     if (path.includes("/meetings?")) return { timeZone: "UTC", complete: true, occurrences: h.occurrences };
@@ -466,8 +473,75 @@ it("flags stale meetings after a failed refresh and replaces them on retry", asy
   expect(node.textContent).not.toContain("Previously loaded meetings");
   h.request.mockResolvedValueOnce({}).mockRejectedValueOnce(new NativeApiError(403, "forbidden", "Denied"));
   await click("Going");
-  expect(node.textContent).toContain("Meeting access could not be verified");
+  expect(node.textContent).toContain("This is not available any more.");
   expect(node.textContent).not.toContain("Rescheduled");
+});
+
+it("closes an open form about a meeting when the calendar is refused", async () => {
+  const { NativeApiError } = await import("./client");
+  await act(async () => root.render(<MeetingsSection from="2027-03-01" to="2027-03-31" fallbackZone="UTC" now={() => Date.parse("2027-03-01T00:00:00Z")} />));
+  let refuse!: (error: Error) => void;
+  h.request.mockResolvedValueOnce({}).mockReturnValueOnce(new Promise((_, fail) => { refuse = fail; }));
+  await click("Going");
+  await click("Move this one");
+  expect(node.querySelector('section[aria-label="Move this meeting"]')).not.toBeNull();
+  await act(async () => refuse(new NativeApiError(404, "not_found", "Not found")));
+  expect(node.querySelector('section[aria-label="Move this meeting"]')).toBeNull();
+  expect(node.textContent).not.toContain("Weekly sync");
+  expect(node.textContent).toContain("This is not available any more.");
+});
+
+it("drops the edit form when the meeting is gone at the next read, and keeps it when the server is down", async () => {
+  const { NativeApiError } = await import("./client");
+  await act(async () => root.render(<EditMeetingSheet meetingId="meet-1" zone="UTC" now={() => Date.parse("2027-03-01T00:00:00Z")} onClose={vi.fn()} onSaved={vi.fn()} />));
+  await flush();
+  expect(form.typed).toHaveBeenLastCalledWith(false);
+  await type("Title", "Renamed");
+  expect(form.typed).toHaveBeenLastCalledWith(true);
+  for (const [status, kept] of [[503, true], [404, false]] as const) {
+    h.request.mockRejectedValueOnce(new NativeApiError(409, "version_conflict", "stale"));
+    await click("Save");
+    h.request.mockRejectedValueOnce(new NativeApiError(status, "error", "Server answer"));
+    await click("Refresh");
+    expect(field("Title")?.value).toBe(kept ? "Renamed" : undefined);
+  }
+  expect(node.textContent).toContain("This is not available any more.");
+  expect(form.typed).toHaveBeenLastCalledWith(false);
+  expect(form.sent).not.toHaveBeenCalled();
+});
+
+it("says when a moved meeting and chosen invitees are typed, and when they were sent", async () => {
+  h.occurrences = [occurrence({ id: "occ-2" })];
+  await act(async () => root.render(<MeetingsSection from="2027-03-01" to="2027-03-31" fallbackZone="UTC" now={() => Date.parse("2027-03-01T00:00:00Z")} />));
+  await click("Move this one");
+  expect(form.typed).toHaveBeenLastCalledWith(false);
+  await type("Duration (minutes)", "45");
+  expect(form.typed).toHaveBeenLastCalledWith(true);
+  await click("Move");
+  expect(form.sent).toHaveBeenCalledTimes(1);
+  await click("Invite");
+  await flush();
+  expect(form.typed).toHaveBeenLastCalledWith(false);
+  await click("Peer");
+  expect(form.typed).toHaveBeenLastCalledWith(true);
+  await click("Send invitations");
+  expect(form.sent).toHaveBeenCalledTimes(2);
+});
+
+it("empties an opened meeting that the server refuses later", async () => {
+  const { NativeApiError } = await import("./client");
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date("2027-03-17T13:50:00Z"));
+    await act(async () => root.render(<MeetingOccurrenceScreen meetingId="meet-1" occurrenceId="occ-2" fallbackZone="UTC" />));
+    expect(node.textContent).toContain("Weekly sync");
+    h.request.mockRejectedValue(new NativeApiError(403, "forbidden", "Denied"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+    expect(node.textContent).not.toContain("Weekly sync");
+    expect(node.textContent).toContain("This is not available any more.");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("lists a meeting over midnight on both device days", async () => {

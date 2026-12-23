@@ -30,6 +30,13 @@ vi.mock("./client", () => {
   }
   return { NativeApiError, client: { request: h.request } };
 });
+const form = vi.hoisted(() => ({ typed: vi.fn(), sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    form.typed(typed);
+    return form.sent;
+  },
+}));
 vi.mock("./GluestackUI", () => ({
   Text: ({ children, accessibilityLabel }: any) => createElement("span", { "aria-label": accessibilityLabel }, children),
   Box: ({ children, accessibilityLabel }: any) => createElement("div", { "aria-label": accessibilityLabel }, children),
@@ -121,6 +128,41 @@ it("retains a newer message draft while sending and the same ID on retry", async
   await flush();
   expect(posts()[0][2]).toEqual(posts()[1][2]);
   expect(input.value).toBe("Next draft");
+});
+
+it("empties the chat and the typed text when the server refuses the meeting, and keeps them when it is down", async () => {
+  // Two forms: the message and the poll
+  const typed = () => form.typed.mock.calls.slice(-2).map(([value]) => value);
+  h.request.mockResolvedValue(view());
+  act(() => root.render(createElement(MeetingLiveSheet, { company: "c1", meetingId: "m1", occurrenceId: "o1", title: "Review", onClose: () => {} })));
+  await flush();
+  expect(typed()).toEqual([false, false]);
+  write("Message", "About Sam");
+  expect(typed()).toEqual([true, false]);
+  const again = async (status: number) => {
+    h.request.mockRejectedValue(Object.assign(new Error("Server answer"), { status }));
+    act(() => h.appState.listeners.forEach((l) => l("active")));
+    await flush();
+  };
+  await again(503);
+  expect(container.textContent).toContain("Sam (guest): Hello");
+  expect(typed()).toEqual([true, false]);
+  await again(403);
+  expect(container.textContent).not.toContain("Sam");
+  expect(container.textContent).toContain("This is not available any more.");
+  expect(typed()).toEqual([false, false]);
+});
+
+it("says that a message was sent", async () => {
+  form.sent.mockClear();
+  h.request.mockImplementation(async (_path: string, method?: string) =>
+    method === "POST" ? { message: { id: "msg", seq: 2, authorKind: "member", authorName: "Me", mine: true, body: "Hi", createdAt: "x" } } : view());
+  act(() => root.render(createElement(MeetingLiveSheet, { company: "c1", meetingId: "m1", occurrenceId: "o1", title: "Review", onClose: () => {} })));
+  await flush();
+  write("Message", "Hi");
+  await act(async () => button("Send")!.click());
+  await flush();
+  expect(form.sent).toHaveBeenCalledOnce();
 });
 
 it("opens Calendar chat at the composer and preserves the draft when visiting Activity", async () => {

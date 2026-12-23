@@ -1,6 +1,6 @@
 import { capacityValid, membershipForSubmission } from "./peopleCapacity";
 import PeopleProjection from "./PeopleProjection";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Text, Box } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import Page from "./PeoplePage";
@@ -35,6 +35,8 @@ import {
   SessionEffect,
 } from "./PeopleControls";
 import { copy as copyStyle } from "./copy";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 export default function AccessReview() {
   const w = useWorkspace();
   const context = usePeopleRead<PeopleContext>("/people/context");
@@ -67,6 +69,25 @@ export default function AccessReview() {
       .map((p) => p.id),
     basis,
   );
+  const sent = useUnsavedForm(
+    !!draft.reason || draft.decisions.some((d) => d.action !== "keep"),
+  );
+  // The decisions hold copied roles and hours. The previewed review goes by itself (usePeopleResult).
+  const [wasRefused, setWasRefused] = useState(false);
+  if (!!context.denied !== wasRefused) {
+    setWasRefused(!!context.denied);
+    if (context.denied) {
+      setSearch("");
+      setConfirmed(false);
+      setError("");
+    }
+  }
+  const dropDraft = useEffectEvent(() => {
+    retire();
+  });
+  useEffect(() => {
+    if (context.denied) dropDraft();
+  }, [context.denied]);
   const unknown = action.attempt?.state === "unknown";
   const decisionError = error || action.error || previewAction.error;
   function update(uid: string, change: Partial<ReviewDecision>) {
@@ -115,6 +136,7 @@ export default function AccessReview() {
     try {
       await action.execute<AccessReviewView>(path, payload, "POST", (value) => {
         retire(draft);
+        sent();
         setDone(value);
       });
       history.retry();
@@ -145,7 +167,7 @@ export default function AccessReview() {
               )
             }
           >
-            {context.error}
+            {context.denied ? notAvailableText : context.error}
           </StatusNotice>
         ) : (
           <Text style={mobileUI.secondary} accessibilityRole="progressbar">

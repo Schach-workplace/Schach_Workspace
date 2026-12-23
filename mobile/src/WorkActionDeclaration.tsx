@@ -3,6 +3,7 @@ import { Action, ui } from "./ConnectUI";
 import { Text, TextInput } from "./GluestackUI";
 import { SectionHeading, StatusNotice, Surface, mobileUI } from "./MobileUI";
 import { useExecutionMutation } from "./execution";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 import { useRamInput } from "./ramInput";
 import type { Conversation, Message } from "./Workspace";
 
@@ -16,6 +17,7 @@ export default function WorkActionDeclaration({ conversation, source, onDeclared
   const [confirmed, setConfirmed] = useState(false);
   const [count, setCount] = useState(0);
   const [input, setInput, retire] = useRamInput(scope, "workActions", "");
+  const sent = useUnsavedForm(!!input.trim());
   const action = useExecutionMutation(scope, [source.id]);
   const titles = input.split("\n").map((line) => line.trim()).filter(Boolean);
   const valid = titles.length >= 2 && titles.length <= 20 && new Set(titles).size === titles.length &&
@@ -50,6 +52,7 @@ export default function WorkActionDeclaration({ conversation, source, onDeclared
                 },
                 "POST",
                 (result) => {
+                  sent();
                   retire(input);
                   setConfirmed(false);
                   setCount(result.actionIds.length);

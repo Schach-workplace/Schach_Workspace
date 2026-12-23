@@ -37,6 +37,14 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
   request: vi.fn(async (..._args: unknown[]) => ({ ok: true })),
   refresh: vi.fn(async () => {}),
+  typed: false,
+  sent: vi.fn(),
+}));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    h.typed = typed;
+    return h.sent;
+  },
 }));
 vi.mock("./client", () => ({
   client: { generation: 1, request: h.request },
@@ -281,6 +289,41 @@ it("lets Finance create a department budget and category through the company API
         receiptRequired: true,
       },
     );
+  } finally {
+    await act(async () => root.unmount());
+    h.work.me.role = "member";
+  }
+});
+
+it("holds a typed budget, not an opened one, and lets go before the lists are read again", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  h.work.me.role = "finance";
+  h.sent.mockClear();
+  h.refresh.mockClear();
+  const node = document.createElement("div"),
+    root = createRoot(node);
+  const press = (label: string) =>
+    act(async () => {
+      [...node.querySelectorAll("button")]
+        .find((b) => b.textContent === label || b.getAttribute("aria-label") === label)!
+        .click();
+    });
+  try {
+    await act(async () => root.render(createElement(FinanceScreen)));
+    await press("Finance tools");
+    await press("Manage budgets and categories");
+    await press("Edit budget: Prior draft");
+    expect(h.typed).toBe(false);
+    await act(async () => {
+      const input = node.querySelector<HTMLInputElement>('input[aria-label="Budget amount (INR)"]')!;
+      input.value = "5";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(h.typed).toBe(true);
+    expect(h.sent).not.toHaveBeenCalled();
+    await press("Save changes");
+    expect(h.sent).toHaveBeenCalledOnce();
+    expect(h.sent.mock.invocationCallOrder[0]).toBeLessThan(h.refresh.mock.invocationCallOrder[0]);
   } finally {
     await act(async () => root.unmount());
     h.work.me.role = "member";

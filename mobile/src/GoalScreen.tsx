@@ -24,6 +24,7 @@ import {
   Surface,
   mobileUI,
 } from "./MobileUI";
+import { notAvailableText } from "./features/shell/accessRule";
 export default function GoalScreen({ id }: { id: string }) {
   const w = useWorkspace();
   const q = useExecutionRead<GoalDetail>("/goals/" + id);
@@ -34,6 +35,17 @@ export default function GoalScreen({ id }: { id: string }) {
   const [correction, setCorrection] = useState<GoalMeasurement>();
   const [reminder, setReminder] = useState(false);
   const [metadata, setMetadata] = useState<MeasuredGoal>();
+  // A refused goal takes its history and its open sheets with it, until a good read.
+  const [refused, setRefused] = useState(false);
+  if (q.denied && !refused) {
+    setRefused(true);
+    setMeasure(false);
+    setCorrection(undefined);
+    setReminder(false);
+    setMetadata(undefined);
+  }
+  if (q.ready && refused) setRefused(false);
+  if (history.denied && correction) setCorrection(undefined);
   const goal = q.ready ? q.data?.goal : undefined;
   const neutral: MeasuredGoal = {
     id,
@@ -55,7 +67,7 @@ export default function GoalScreen({ id }: { id: string }) {
     legacyObservedUnit: "",
   };
   const permitted = q.ready && !!q.data?.canMeasure;
-  const measurements = history.ready ? history.data?.measurements ?? [] : [];
+  const measurements = history.ready && !refused ? history.data?.measurements ?? [] : [];
   const corrected = new Set(
     measurements.map((m) => m.correctsId),
   );
@@ -189,7 +201,7 @@ export default function GoalScreen({ id }: { id: string }) {
                   ) : undefined
                 }
               >
-                {q.error ?? "Checking current goal access…"}
+                {q.denied ? notAvailableText : q.error ?? "Checking current goal access…"}
               </StatusNotice>
             )}
             <SectionHeading
@@ -199,7 +211,7 @@ export default function GoalScreen({ id }: { id: string }) {
           </Box>
         }
         ListEmptyComponent={
-          history.error ? (
+          refused ? undefined : history.error ? (
             <StatusNotice
               tone="error"
               action={
@@ -209,7 +221,7 @@ export default function GoalScreen({ id }: { id: string }) {
                 />
               }
             >
-              {history.error}
+              {history.denied ? notAvailableText : history.error}
             </StatusNotice>
           ) : history.ready ? (
             <EmptyState

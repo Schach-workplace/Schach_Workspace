@@ -54,6 +54,7 @@ const state = vi.hoisted(() => ({
   share: vi.fn(),
   w: {} as any,
   syncFailures: [] as unknown[],
+  roomFailure: null as unknown,
   snapshotCursor: undefined as string | undefined,
   kind: "group",
   metadataReads: 0,
@@ -120,6 +121,7 @@ vi.mock("./client", () => ({
         state.reads.push((body as any).sequence);
         return {};
       }
+      if (state.roomFailure) throw state.roomFailure;
       if (state.metadataGate) await state.metadataGate;
       if (_path.endsWith("/conversations/chat")) state.metadataReads++;
       return {
@@ -361,6 +363,7 @@ beforeEach(() => {
   state.exportFailures = 0;
   state.share.mockReset();
   state.syncFailures = [];
+  state.roomFailure = null;
   state.snapshotCursor = undefined;
   state.kind = "group";
   state.announcement = false;
@@ -1631,6 +1634,47 @@ it("tells a thread the reader lost from a removed root (T022 fix round)", async 
   await openReplyThread();
   await act(async () => {});
   expect(sheet("Thread closed")?.textContent).toContain("first message was removed");
+});
+
+// G-SHELL-C08: one refused room no longer clears the whole app, so the chat empties itself.
+it.each([403, 404])("shows nothing of a room that the server refuses with %i", async (status) => {
+  state.rows = [dependencyRoot];
+  state.thread = vi.fn().mockResolvedValue({ root: dependencyRoot, messages: [dependencyReply] });
+  await act(async () => root.render(<NativeConversation />));
+  await openReplyThread();
+  await act(async () => void writeDraft(chatScope, { body: "Unsent secret" }));
+  expect(sheet("Thread")?.textContent).toContain("Loaded reply");
+  state.roomFailure = Object.assign(Error("Refused by the server."), { status });
+  await act(async () => vi.advanceTimersByTimeAsync(15000));
+  await act(async () => {});
+  expect(container.textContent).toContain("This is not available any more.");
+  expect(container.textContent).not.toContain("Site");
+  expect(container.textContent).not.toContain(dependencyRoot.body);
+  expect(container.textContent).not.toContain("Loaded reply");
+  expect(container.querySelector("textarea")).toBeNull();
+  expect(sheet("Thread")).toBeNull();
+  expect(readDraft(chatScope).body).toBe("");
+  // The access came back.
+  state.roomFailure = null;
+  await act(async () => vi.advanceTimersByTimeAsync(15000));
+  await act(async () => {});
+  expect(container.textContent).toContain(dependencyRoot.body);
+  expect(container.textContent).not.toContain("This is not available any more.");
+});
+
+it("keeps the room and the draft when the server fails, or refuses only one thread", async () => {
+  state.rows = [dependencyRoot];
+  state.thread = vi.fn().mockRejectedValue(Object.assign(Error("No access to this thread."), { status: 403 }));
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => void writeDraft(chatScope, { body: "Unsent text" }));
+  await openReplyThread();
+  await act(async () => {});
+  expect(container.textContent).toContain("No access to this thread.");
+  state.roomFailure = Object.assign(Error("Company server is unavailable."), { status: 503 });
+  await act(async () => vi.advanceTimersByTimeAsync(15000));
+  expect(container.textContent).toContain("Company server is unavailable.");
+  expect(container.textContent).toContain(dependencyRoot.body);
+  expect(readDraft(chatScope).body).toBe("Unsent text");
 });
 
 it("opens an unloaded link in the thread view and jumps to it in the conversation on request (T022.04)", async () => {

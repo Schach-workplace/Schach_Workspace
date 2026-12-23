@@ -8,6 +8,13 @@ import TaskDetailScreen from "./TaskDetailScreen";
 import { clearAllDrafts } from "./conversationDrafts";
 const confirmRemove = vi.hoisted(() => vi.fn());
 vi.mock("./confirmAction", () => ({ confirmAction: confirmRemove }));
+const unsaved = vi.hoisted(() => ({ typed: vi.fn(), sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    unsaved.typed(typed);
+    return unsaved.sent;
+  },
+}));
 vi.mock("./ExecutionControls", () => ({
   NativeTemplates: () => null,
   NativeImpact: () => null,
@@ -239,6 +246,57 @@ const chooseTimedDeadline = async () => {
   await click("Deadline type: All day");
   await click("At a specific time");
 };
+
+it.each([403, 404])("drops an open task and the text typed about it when the next read is refused (%i)", async (status) => {
+  const title = () => container.querySelector<HTMLInputElement>('input[aria-label="Task title"]');
+  await act(async () => root.render(<TaskDetailScreen id="open" />));
+  await fill("Task title", "Typed about the task");
+  state.request.mockRejectedValue(Object.assign(new Error("Server answer"), { status }));
+  state.w = { ...state.w, recordEpoch: 1 };
+  await act(async () => root.render(<TaskDetailScreen id="open" />));
+  expect(container.textContent).not.toContain("Prepare handover");
+  expect(title()).toBeNull();
+  expect(container.textContent).toContain("This is not available any more.");
+  state.request.mockResolvedValue({ task: state.w.work.tasks[0] });
+  await click("Check task access again");
+  expect(container.textContent).not.toContain("This is not available any more.");
+  expect(title()?.value).toBe("Prepare handover");
+});
+it("says when a task change is typed and when it was saved", async () => {
+  unsaved.typed.mockClear();
+  unsaved.sent.mockClear();
+  await act(async () => root.render(<TaskDetailScreen id="open" />));
+  expect(unsaved.typed).not.toHaveBeenCalledWith(true);
+  await fill("Task title", "Prepare the handover");
+  expect(unsaved.typed).toHaveBeenCalledWith(true);
+  expect(unsaved.sent).not.toHaveBeenCalled();
+  await click("Save changes");
+  expect(unsaved.sent).toHaveBeenCalledOnce();
+});
+it("says when a new task is typed, not when its form only opened, and when it was created", async () => {
+  unsaved.typed.mockClear();
+  unsaved.sent.mockClear();
+  await act(async () => root.render(<WorkScreen />));
+  await click("New task");
+  expect(unsaved.typed).not.toHaveBeenCalledWith(true);
+  await fill("Task title · Required", "Phone commitment");
+  expect(unsaved.typed).toHaveBeenLastCalledWith(true);
+  await click("Today");
+  await click("Create task");
+  expect(unsaved.sent).toHaveBeenCalledOnce();
+  expect(unsaved.typed).toHaveBeenLastCalledWith(false);
+});
+it("closes the move sheet of a task that left the list", async () => {
+  await act(async () => root.render(<WorkScreen />));
+  await click("Work tools");
+  await click("Board");
+  await click("Move Prepare handover");
+  expect(container.querySelector('section[aria-label="Move task"]')).not.toBeNull();
+  state.w = { ...state.w, work: { ...state.w.work, tasks: state.w.work.tasks.slice(1) } };
+  await act(async () => root.render(<WorkScreen />));
+  expect(container.querySelector('section[aria-label="Move task"]')).toBeNull();
+  expect(container.textContent).not.toContain("Prepare handover");
+});
 
 it("leaves task navigation to the native stack", async () => {
   await act(async () => root.render(<TaskDetailScreen id="open" />));

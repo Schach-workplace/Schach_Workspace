@@ -11,6 +11,8 @@ import {
   type ReceiptExtraction,
 } from "../../shared/finance/assistanceIntent";
 import { copy as copyStyle } from "./copy";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 export default function FinanceReceiptReview({
   jobId,
   onClose,
@@ -23,17 +25,17 @@ export default function FinanceReceiptReview({
   const w = useWorkspace();
   const path = "/finance/receipt-extractions/" + jobId;
   const q = useExecutionRead<ReceiptExtraction>(path);
-  const [draft, setDraft] = useRamInput(
+  const [draft, setDraft, retireDraft] = useRamInput(
     "$receipt-review:" + jobId,
     "fields",
     blankFinanceDraft,
   );
-  const [confirmed, setConfirmed] = useRamInput<string[]>(
+  const [confirmed, setConfirmed, retireConfirmed] = useRamInput<string[]>(
     "$receipt-review:" + jobId,
     "uncertainties",
     [],
   );
-  const [copy, setCopy] = useRamInput(
+  const [copy, setCopy, retireCopy] = useRamInput(
     "$receipt-review:" + jobId,
     "copy",
     false,
@@ -45,13 +47,20 @@ export default function FinanceReceiptReview({
   );
   const [review, setReview] = useState<Record<string, unknown>>();
   const [error, setError] = useState("");
+  // The receipt is gone: its reviewed copy and the names of its audience go too
+  if (q.denied && review) setReview(undefined);
+  const sent = useUnsavedForm(
+    JSON.stringify(draft) !== JSON.stringify(blankFinanceDraft()) ||
+      confirmed.length > 0 ||
+      copy,
+  );
   const m = useExecutionMutation("$receipt-accept:" + jobId, [path]);
   const p = useExecutionRead<{
     audienceUserIds: string[];
     evidenceNotice: string;
   }>(
     path + "/accept-preview",
-    !!review || !!m.attempt,
+    !q.denied && (!!review || !!m.attempt),
     m.attempt?.payload ?? review,
   );
   const ready = q.ready && !!q.data?.result;
@@ -285,13 +294,21 @@ export default function FinanceReceiptReview({
               path + "/accept",
               (m.attempt?.payload ?? review)!,
               "POST",
-              (r) => onCreated(r.id),
+              (r) => {
+                retireDraft();
+                retireConfirmed();
+                retireCopy();
+                sent();
+                onCreated(r.id);
+              },
             )
             .catch((e) => setError(e.message))
         }
       />
       <Text accessibilityRole="alert">
-        {error || m.error || q.error || p.error}
+        {q.denied
+          ? notAvailableText
+          : error || m.error || q.error || p.error}
       </Text>
     </Sheet>
   );

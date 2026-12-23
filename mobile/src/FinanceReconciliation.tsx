@@ -13,6 +13,8 @@ import type {
 import { formatExactMoney } from "../../shared/finance/money";
 import { copy as copyStyle } from "./copy";
 import StatementFileExport from "./StatementFileExport";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 function RowDecision({
   item,
   expenses,
@@ -24,16 +26,22 @@ function RowDecision({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const [reason, setReason] = useRamInput(
+  const [reason, setReason, retireReason] = useRamInput(
     "$bank-row:" + item.row.id,
     "reason",
     "",
   );
-  const [selected, setSelected] = useRamInput(
+  const [selected, setSelected, retireSelected] = useRamInput(
     "$bank-row:" + item.row.id,
     "selected",
     "",
   );
+  const sent = useUnsavedForm(!!reason || !!selected);
+  const saved = () => {
+    retireReason();
+    retireSelected();
+    sent();
+  };
   const m = useExecutionMutation("$bank-row:" + item.row.id, [
     "/finance/statement-imports/" + item.row.importId,
   ]);
@@ -102,6 +110,8 @@ function RowDecision({
                 expectedExpenseVersion: expense!.version,
                 reason,
               },
+              "POST",
+              saved,
             )
             .then(onChanged)
             .catch(() => {})
@@ -125,6 +135,8 @@ function RowDecision({
                 suggestionBasis: item.suggestionBasis,
                 reason,
               },
+              "POST",
+              saved,
             )
             .then(onChanged)
             .catch(() => {})
@@ -138,7 +150,9 @@ function RowDecision({
         }
         onPress={() => setShowHistory(!showHistory)}
       />
-      <Text accessibilityRole="alert">{history.error}</Text>
+      <Text accessibilityRole="alert">
+        {history.denied ? notAvailableText : history.error}
+      </Text>
       {(showHistory ? (history.data?.items ?? []) : item.history).map(
         (h, i) => (
           <Text key={i}>
@@ -170,11 +184,12 @@ function Reverse({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const [reason, setReason] = useRamInput(
+  const [reason, setReason, retireReason] = useRamInput(
     "$allocation:" + allocation.id,
     "reason",
     "",
   );
+  const sent = useUnsavedForm(!!reason);
   const m = useExecutionMutation("$unmatch:" + allocation.id);
   return (
     <Sheet title="Review association reversal" onClose={onClose} busy={m.busy}>
@@ -196,6 +211,11 @@ function Reverse({
               m.attempt?.payload ?? {
                 expectedVersion: allocation.version,
                 reason,
+              },
+              "POST",
+              () => {
+                retireReason();
+                sent();
               },
             )
             .then(onChanged)
@@ -284,7 +304,9 @@ export default function FinanceReconciliation({
             {q.loading && (
               <Text style={copyStyle.text}>Checking current bank access…</Text>
             )}
-            <Text accessibilityRole="alert">{q.error}</Text>
+            <Text accessibilityRole="alert">
+              {q.denied || list.denied ? notAvailableText : q.error}
+            </Text>
           </Box>
         }
         renderItem={({ item }) => (

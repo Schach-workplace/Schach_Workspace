@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Box, Text, TextInput } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 import { messageBodyProblem } from "../../shared/communication/richText";
 import {
   defaultScheduleLocal,
@@ -127,7 +128,13 @@ export function ScheduleSheet({
   onSubmit: (value: ScheduleValue, body?: string) => Promise<void>;
 }) {
   const [value, setValue] = useState<ScheduleValue | null>(null);
+  // The first value comes from the fields themselves, before anything is typed
+  const [opened, setOpened] = useState<ScheduleValue | null>(null);
   const [body, setBody] = useState(row?.body ?? "");
+  const sent = useUnsavedForm(
+    body !== (row?.body ?? "") ||
+      value?.local !== opened?.local || value?.zone !== opened?.zone || value?.choice.sendAt !== opened?.choice.sendAt,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
@@ -147,7 +154,10 @@ export function ScheduleSheet({
           style={ui.input}
         />
       )}
-      <ScheduleFields initialLocal={row?.localTime} initialZone={row?.timeZone} onChange={setValue} />
+      <ScheduleFields initialLocal={row?.localTime} initialZone={row?.timeZone} onChange={(next) => {
+        setValue(next);
+        setOpened((first) => first ?? next);
+      }} />
       <Text style={ui.subtitle}>
         Scheduling needs a connection now; the server sends it at that time even if this phone is off. It is sent only
         if you can still post here then.
@@ -171,6 +181,7 @@ export function ScheduleSheet({
           setBusy(true);
           setError("");
           onSubmit(value, row ? body : undefined)
+            .then(sent)
             .catch((e: Error) => setError(e.message))
             .finally(() => setBusy(false));
         }}

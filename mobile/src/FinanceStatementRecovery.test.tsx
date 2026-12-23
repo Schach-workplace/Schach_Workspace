@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
     refresh: vi.fn(),
   },
 }));
+vi.mock("./features/shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
 vi.mock("./Workspace", () => ({ useWorkspace: () => h.w, styles: {} }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("./client", () => ({

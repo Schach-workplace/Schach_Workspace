@@ -6,6 +6,7 @@ import { client } from "./client";
 import { formatExactMoney } from "../../shared/finance/money";
 import { Action, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
 import {
   canPinMore,
   parseRoomTabs,
@@ -63,13 +64,15 @@ export default function LinkedWork({
       .request<unknown>(company + roomTabsPath(conversation))
       .catch((e: unknown) => {
         if ((e as { status?: unknown } | null)?.status !== 404)
-          tabFailure = (e as Error).message || "Request failed.";
+          tabFailure = isRefused(e)
+            ? notAvailableText
+            : "Room tabs could not be loaded: " + ((e as Error).message || "Request failed.");
         return null;
       });
     if (alive.current && current === revision.current) {
       // A failure clears the list (never show possibly stale items).
       setTabState({ key: roomKey, tabs: tabFailure ? [] : parseRoomTabs(tabRows) });
-      setTabError(tabFailure ? "Room tabs could not be loaded: " + tabFailure : "");
+      setTabError(tabFailure);
     }
     try {
       const root = `${company}/conversations/${conversation}/work-links`;
@@ -89,7 +92,7 @@ export default function LinkedWork({
     } catch (e) {
       if (alive.current && current === revision.current) {
         setRowState({ key: rowKey, rows: [] });
-        setError((e as Error).message);
+        setError(isRefused(e) ? notAvailableText : (e as Error).message);
       }
     }
   }

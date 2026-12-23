@@ -12,6 +12,8 @@ import type {
   GoalReminderInput,
 } from "../../shared/goals/types";
 import { copy as copyStyle } from "./copy";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 export default function GoalReminderPreferences({
   goalId,
   ready,
@@ -68,6 +70,20 @@ export default function GoalReminderPreferences({
   }, [q.ready, q.data?.preference.version]);
 
   const [error, setError] = useState("");
+  const sent = useUnsavedForm(draft.authored);
+  const [wasRefused, setWasRefused] = useState(false);
+  if (!!q.denied !== wasRefused) {
+    setWasRefused(!!q.denied);
+    if (q.denied) {
+      setError("");
+    }
+  }
+  const dropDraft = useEffectEvent(() => {
+    retire(storedDraft);
+  });
+  useEffect(() => {
+    if (q.denied) dropDraft();
+  }, [q.denied]);
   const set = (k: string, v: unknown) =>
     setDraft((d) => ({ ...d, [k]: v, authored: true }));
   async function save() {
@@ -88,6 +104,7 @@ export default function GoalReminderPreferences({
         "PATCH",
         () => {
           retire(captured);
+          sent();
           q.retry();
         },
       );
@@ -155,9 +172,11 @@ export default function GoalReminderPreferences({
         onChangeText={(v) => set("reason", v)}
       />
       <Text style={copyStyle.text}>
-        {error ||
-          action.error ||
-          (!q.ready ? "Checking current preference…" : "")}
+        {q.denied
+          ? notAvailableText
+          : error ||
+            action.error ||
+            (!q.ready ? "Checking current preference…" : "")}
       </Text>
       {action.attempt && (
         <Action

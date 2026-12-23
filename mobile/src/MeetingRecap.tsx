@@ -9,6 +9,8 @@ import { Action, Sheet, ui } from "./ConnectUI";
 import PersonPicker from "./PersonPicker";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 import { metrics, space } from "./mobileTheme";
 import { useWorkspace } from "./Workspace";
 import {
@@ -98,18 +100,51 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
   const alive = useRef(true);
   // One key per selection: a retry after a lost answer is the same recap.
   const attempt = useRef("");
-  const name = (id: string) => people.find((p) => p.id === id)?.name ?? "Company member";
+  const shown = useRef("");
+  const selectionSent = useUnsavedForm(chosen.length > 0);
+  const reviewSent = useUnsavedForm(!!recap && !!review && JSON.stringify(review) !== JSON.stringify(startReview(recap)));
+  const name= (id: string) => people.find((p) => p.id === id)?.name ?? "Company member";
   // A 404 (older server, or no transcript access) is shown here; it does not
   // reset the workspace.
   const ask = (path: string, method = "GET", body?: unknown) =>
     client.requestRecap<unknown>(`/companies/${encodeURIComponent(w.company)}${path}`, method, body);
 
   function show(next: Recap | null) {
+    shown.current = next?.id ?? "";
     setRecap(next);
     setReview(next?.draft ? startReview(next) : null);
     setFind("");
     setPreview(null);
     setTask(null);
+  }
+  function choose(ids: string[]) {
+    setChosen(ids);
+    attempt.current = "";
+  }
+  /** The call itself is refused: nothing of its transcript or recaps may stay. */
+  function dropAll() {
+    show(null);
+    setRecaps([]);
+    setSources(null);
+    setSelecting(false);
+    choose([]);
+    setError(notAvailableText);
+  }
+  /** Reads one recap. A refused one leaves the sheet, unless another one is open by now. */
+  async function readRecap(id: string) {
+    try {
+      return parseRecap(await ask(recapPath(call, id)));
+    } catch (e) {
+      if (!isRefused(e)) throw e;
+      if (alive.current) {
+        setRecaps((list) => list.filter((r) => r.id !== id));
+        if (shown.current === id) {
+          show(null);
+          setError(notAvailableText);
+        }
+      }
+      throw new Error(notAvailableText);
+    }
   }
   async function act(work: () => Promise<void>) {
     if (busy) return;
@@ -122,9 +157,9 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
       setError((e as Error).message);
       // The recap went stale under the reviewer: show that, not the old text.
       if (recap && (e as { code?: unknown }).code === "recap_stale")
-        await ask(recapPath(call, recap.id))
+        await readRecap(recap.id)
           .then((answer) => {
-            if (alive.current) show(parseRecap(answer));
+            if (alive.current) show(answer);
           })
           .catch(() => undefined);
     } finally {
@@ -141,8 +176,11 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
     alive.current = true;
     loadList()
       .catch((e: unknown) => {
-        if (alive.current)
-          setError((e as { status?: unknown }).status === 404 ? "There is no recap or transcript here for you." : (e as Error).message);
+        if (!alive.current) return;
+        if (isRefused(e)) dropAll();
+        else setError((e as Error).message);
+        // Nothing was shown yet, so nothing is gone
+        if ((e as { status?: unknown }).status === 404) setError("There is no recap or transcript here for you.");
       })
       .finally(() => {
         if (alive.current) setLoaded(true);
@@ -156,9 +194,8 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => {
-      ask(recapPath(call, waiting))
-        .then((answer) => {
-          const next = parseRecap(answer);
+      readRecap(waiting)
+        .then((next) => {
           if (alive.current && next && next.state !== "generating") show(next);
         })
         .catch((e: Error) => {
@@ -172,20 +209,23 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
     show(null);
     setSelecting(false);
     setError("");
-    void loadList().catch(() => undefined);
-  };
-  const choose = (ids: string[]) => {
-    setChosen(ids);
-    attempt.current = "";
+    void loadList().catch((e: unknown) => {
+      if (alive.current && isRefused(e)) dropAll();
+    });
   };
   const open = (id: string) =>
     act(async () => {
-      const answer = parseRecap(await ask(recapPath(call, id)));
+      const answer = await readRecap(id);
       if (alive.current) show(answer);
     });
   const more = () =>
     act(async () => {
-      const next = parseRecapSources(await ask(recapSourcesPath(call, sources!.transcriptId, sources!.nextOffset)));
+      const answer = await ask(recapSourcesPath(call, sources!.transcriptId, sources!.nextOffset)).catch((e: unknown) => {
+        if (!isRefused(e)) throw e;
+        if (alive.current) dropAll();
+        throw new Error(notAvailableText);
+      });
+      const next = parseRecapSources(answer);
       if (alive.current) setSources({ ...next, segments: [...sources!.segments, ...next.segments] });
     });
   const create = () =>
@@ -193,6 +233,7 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
       attempt.current ||= Crypto.randomUUID();
       const answer = parseRecap(await ask(recapsPath(call), "POST", createRecapBody(sources!, picked, attempt.current)));
       if (!alive.current) return;
+      selectionSent();
       setSelecting(false);
       choose([]);
       show(answer);
@@ -211,7 +252,9 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
   const approve = () =>
     act(async () => {
       const answer = parseRecap(await ask(recapPath(call, recap!.id, "approve"), "POST", reviewBody(recap!, review!, preview!.reviewHash)));
-      if (alive.current) show(answer);
+      if (!alive.current) return;
+      reviewSent();
+      show(answer);
     });
   const discard = () =>
     act(async () => {
@@ -226,7 +269,7 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
   const createTask = () =>
     act(async () => {
       await ask(recapTaskPath(call, recap!.id, task!.item.id), "POST", { reviewHash: task!.preview.reviewHash, confirmAudience: true });
-      const answer = parseRecap(await ask(recapPath(call, recap!.id)));
+      const answer = await readRecap(recap!.id);
       if (alive.current) show(answer);
     });
 

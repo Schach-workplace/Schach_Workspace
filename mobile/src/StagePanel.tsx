@@ -7,6 +7,7 @@ import { NativeWebinar, useStageReads, type RoomProps } from "./NativeWebinar";
 import { ScrollView } from "react-native";
 import { useLocalParticipant } from "@livekit/react-native";
 import { client } from "./client";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
 import { Action, ui } from "./ConnectUI";
 import { Box, Text, TextInput } from "./GluestackUI";
 import { StatusNotice, Surface, mobileUI } from "./MobileUI";
@@ -45,6 +46,8 @@ export function NativeStagePanel({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [inviting, setInviting] = useState(false);
+  const [gone, setGone] = useState(false);
+  const shown = useRef(false);
   const sequence = useRef(0);
   const path = `/companies/${company}/calls/${callId}/stage`;
   async function load() {
@@ -52,9 +55,19 @@ export function NativeStagePanel({
     const generation = client.generation;
     try {
       const raw = await client.request<{ stage: unknown }>(path);
-      if (mine === sequence.current && generation === client.generation) setView(normalizeStage(raw?.stage));
-    } catch {
+      if (mine !== sequence.current || generation !== client.generation) return;
+      const next = normalizeStage(raw?.stage);
+      shown.current = !!next;
+      setView(next);
+      setGone(false);
+    } catch (e) {
       // The stage ended or access was lost: the call connection ends too.
+      // A call that never had a stage says nothing.
+      if (!isRefused(e) || !shown.current || mine !== sequence.current || generation !== client.generation) return;
+      shown.current = false;
+      setView(null);
+      setInviting(false);
+      setGone(true);
     }
   }
   useStageReads(company, conversation, foreground, STAGE_REFRESH_MS, load);
@@ -88,7 +101,7 @@ export function NativeStagePanel({
       setWorking(false);
     }
   }
-  if (!view) return null;
+  if (!view) return gone ? <StatusNotice tone="error">{notAvailableText}</StatusNotice> : null;
   const name = (id: string) => (id === userId ? "You" : nameOf(id) || "Someone");
   const asked = new Set([...view.requests, ...view.invited].map((person) => person.userId));
   const overLimit = stageOverLimitNotice(view);
@@ -186,7 +199,9 @@ function NativeListenerPicker({
       setError("");
       setPage((old) => ({ listeners: after ? [...old.listeners, ...next.listeners] : next.listeners, next: next.next }));
     } catch (e) {
-      if (current()) setError(message(e));
+      if (!current()) return;
+      setError(isRefused(e) ? notAvailableText : message(e));
+      if (isRefused(e)) setPage({ listeners: [], next: "" });
     }
   }
   const loadEvent = useEffectEvent(load);

@@ -16,7 +16,14 @@ import {
   readAttempt,
 } from "../../shared/business/attempts";
 import { clearAllDrafts } from "./conversationDrafts";
-const state = vi.hoisted(() => ({ w: {} as any, request: vi.fn(), confirm: vi.fn() }));
+import { NativeApiError } from "./client";
+const state = vi.hoisted(() => ({ w: {} as any, request: vi.fn(), confirm: vi.fn(), typed: false, sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    state.typed = typed;
+    return state.sent;
+  },
+}));
 vi.mock("./confirmAction", () => ({ confirmAction: state.confirm }));
 vi.mock("./client", () => ({
   client: {
@@ -305,6 +312,7 @@ beforeEach(() => {
     setError: vi.fn(),
   };
   state.request.mockReset();
+  state.sent.mockReset();
 });
 afterEach(async () => {
   await act(() => root.unmount());
@@ -386,6 +394,8 @@ it("retains exact submitted onboarding after lost ACK and clears the credential 
   expect(submitted[1]).toEqual(submitted[0]);
   expect(c.textContent).toContain("Company onboarding completed.");
   expect(c.textContent).not.toContain("Retry the same submission");
+  expect(state.sent).toHaveBeenCalledOnce();
+  expect(state.typed).toBe(false);
 });
 it("captures all reviewed memberships despite display filtering and records pending handover", async () => {
   let captured: any;
@@ -433,6 +443,140 @@ it("captures all reviewed memberships despite display filtering and records pend
   expect(captured.decisions[1].action).toBe("departure_required");
   await press("Complete access attestation");
   expect(c.textContent).toContain("handover pending");
+  expect(state.sent).toHaveBeenCalledOnce();
+  expect(state.typed).toBe(false);
+});
+const gone = "This is not available any more.";
+/** Every read answers with this status; 0 answers as usual. */
+function answerWith(answer: (path: string) => unknown) {
+  const server = { refuses: 0 };
+  state.request.mockImplementation(async (path: string) => {
+    if (server.refuses) throw new NativeApiError(server.refuses, "refused", "Server words");
+    return reads(path) ?? answer(path);
+  });
+  return server;
+}
+const typedIn = (label: string) =>
+  c.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)?.value;
+it("hides the person and the typed access while company access is refused, and keeps them when the server is away", async () => {
+  const server = answerWith(() => ({ id: "saved" }));
+  const close = vi.fn();
+  const editor = () => <PeopleMembershipEditor person={people[1]} onClose={close} />;
+  await render(editor());
+  expect(state.typed).toBe(false);
+  await enter("Employee ID", "OPS/007");
+  await enter("Employee email", "new@example.invalid");
+  await enter("Your current password", "synthetic-password");
+  expect(state.typed).toBe(true);
+  server.refuses = 503;
+  state.w.recordEpoch++;
+  await render(editor());
+  expect(typedIn("Employee ID")).toBe("OPS/007");
+  expect(c.textContent).not.toContain(gone);
+  server.refuses = 403;
+  state.w.recordEpoch++;
+  await render(editor());
+  expect(c.textContent).toContain(gone);
+  expect(c.textContent).not.toContain("Fictional Member");
+  expect(c.querySelector("input")).toBeNull();
+  expect(state.typed).toBe(false);
+  server.refuses = 0;
+  await press("Retry membership");
+  expect(c.textContent).toContain("Fictional Member");
+  expect(typedIn("Employee ID")).toBe("");
+  expect(typedIn("Employee email")).toBe(people[1].email);
+  await enter("Employee ID", "OPS/008");
+  await press("Save reviewed company access");
+  expect(state.sent.mock.invocationCallOrder[0]).toBeLessThan(close.mock.invocationCallOrder[0]);
+});
+const departure = {
+  id: "departure", version: 1, target: people[1], retainedHistory: {}, unresolved: [], sessionEffect: effect,
+  liveItems: [{ kind: "task_owner", sourceId: "task", version: 7, title: "Fictional duty", state: "todo", candidates: [] }],
+};
+it.each(["onboarding", "preset", "review", "departure"])(
+  "drops the typed %s when company access is refused",
+  async (mode) => {
+    const { default: Preset } = await import("./PeoplePresetEditor");
+    const preset = {
+      id: "p", version: 3, name: "Fictional preset", description: "", archived: false, templateIds: [],
+      membership: { role: "member", departmentId: "", managerId: "", title: "Fictional title", capacityHours: 31 },
+    };
+    const server = answerWith(() => ({ ...departure, readyToApply: false }));
+    if (mode === "preset") {
+      const usual = state.request.getMockImplementation()!;
+      state.request.mockImplementation(async (path: string) => {
+        const answer = await usual(path);
+        return path.endsWith("/people/presets") ? { items: [preset] } : answer;
+      });
+    }
+    const page = () =>
+      mode === "onboarding" ? <PeopleOnboarding />
+        : mode === "preset" ? <Preset />
+          : mode === "review" ? <AccessReview />
+            : <DepartureHandover userId="target" />;
+    const fields: Record<string, string> = {
+      onboarding: "Name", preset: "Preset name", review: "Review reason", departure: "Departure reason",
+    };
+    const field = fields[mode];
+    await render(page());
+    if (mode === "preset") await press("Fictional preset");
+    if (mode === "review") await press("Capture current company memberships");
+    expect(state.typed).toBe(false);
+    await enter(field, "Typed text");
+    expect(state.typed).toBe(true);
+    if (mode === "departure") {
+      await press("Inspect current obligations");
+      expect(c.textContent).toContain("Fictional duty");
+    }
+    server.refuses = 404;
+    state.w.recordEpoch++;
+    await render(page());
+    expect(typedIn(field)).toBe("");
+    expect(state.typed).toBe(false);
+    expect(c.textContent).toContain(gone);
+    expect(c.textContent).not.toContain("Fictional");
+    server.refuses = 0;
+    state.w.recordEpoch++;
+    await render(page());
+    expect(typedIn(field)).toBe("");
+    expect(typedIn("Title") ?? "").toBe("");
+    expect(c.textContent).not.toContain("Access decision");
+    expect(c.textContent).not.toContain("Fictional duty");
+    expect(c.textContent).not.toContain(gone);
+  },
+);
+it("drops the inspected responsibilities when their person is refused, and lets go after the departure", async () => {
+  let refused = false;
+  state.request.mockImplementation(async (path: string) => {
+    if (refused && path.endsWith("/departure/preview")) throw new NativeApiError(404, "not_found", "Server words");
+    return reads(path) ?? { ...departure, readyToApply: true };
+  });
+  await render(<DepartureHandover userId="target" />);
+  await enter("Departure reason", "Reviewed exit");
+  await press("Inspect current obligations");
+  expect(c.textContent).toContain("Fictional duty");
+  refused = true;
+  await press("Review selected replacements");
+  expect(c.textContent).not.toContain("Fictional duty");
+  expect(c.textContent).toContain(gone);
+  refused = false;
+  await press("Inspect current obligations");
+  expect(c.textContent).not.toContain(gone);
+  await press("I confirm the reviewed company departure");
+  await press("Complete company departure");
+  expect(state.sent).toHaveBeenCalledOnce();
+  expect(state.typed).toBe(false);
+});
+it("holds a typed department, not an opened one, and lets go before the lists are read again", async () => {
+  state.w.work.departments = [{ id: "engineering", name: "Engineering", version: 4, headId: "" }];
+  state.request.mockResolvedValue({ id: "engineering" });
+  await render(<PeopleOrganization mode="departments" onClose={() => {}} />);
+  await press("Edit department");
+  expect(state.typed).toBe(false);
+  await enter("Department name", "Technology");
+  expect(state.typed).toBe(true);
+  await press("Save department");
+  expect(state.sent.mock.invocationCallOrder[0]).toBeLessThan(state.w.refresh.mock.invocationCallOrder[0]);
 });
 it("withholds blocked departure completion while direct revocation stays independently reachable", async () => {
   state.request.mockImplementation(

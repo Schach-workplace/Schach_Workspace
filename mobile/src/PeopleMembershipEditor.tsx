@@ -1,5 +1,5 @@
 import { capacityValid, membershipForSubmission } from "./peopleCapacity";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Text } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import { Action, Sheet } from "./ConnectUI";
@@ -11,6 +11,17 @@ import { PeopleField, PeopleMembershipFields, SessionEffect } from "./PeopleCont
 import PasswordInput from "./PasswordInput";
 import { copy as copyStyle } from "./copy";
 import { SectionHeading, StatusNotice, Surface } from "./MobileUI";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
+const membershipOf = (person: PeoplePerson) => ({
+  expectedVersion: person.membershipVersion,
+  employeeId: person.employeeId ?? "",
+  role: person.role,
+  departmentId: person.departmentId,
+  managerId: person.managerId,
+  title: person.title,
+  capacityHours: person.capacityHours,
+});
 export default function PeopleMembershipEditor({
   person,
   onClose,
@@ -23,15 +34,7 @@ export default function PeopleMembershipEditor({
   const [draft, setDraft, retire] = useRamInput(
     "$people-membership:" + person.id,
     "draft",
-    () => ({
-      expectedVersion: person.membershipVersion,
-      employeeId: person.employeeId ?? "",
-      role: person.role,
-      departmentId: person.departmentId,
-      managerId: person.managerId,
-      title: person.title,
-      capacityHours: person.capacityHours,
-    }),
+    () => membershipOf(person),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -45,6 +48,29 @@ export default function PeopleMembershipEditor({
   const emailChanged = mayCorrect && nextEmail !== expectedEmail.toLowerCase();
   const valid = context.ready && !!draft.expectedVersion && capacityValid(draft) &&
     (!emailChanged || (!!actorPassword && !!nextEmail));
+  // The person can change on the server while the form is open. That is not typing.
+  const [opened] = useState(person);
+  const loaded = context.data?.people.find((p) => p.id === person.id);
+  const sent = useUnsavedForm(
+    emailChanged || reactivate ||
+      ![opened, person, loaded].some((p) => p && JSON.stringify(membershipOf(p)) === JSON.stringify(draft)),
+  );
+  // The person itself comes from the lists of the app: it stays hidden until a good read
+  const [refused, setRefused] = useState(false);
+  if (context.denied && !refused) {
+    setRefused(true);
+    setEmail(expectedEmail);
+    setActorPassword("");
+    setReactivate(false);
+    setError("");
+  }
+  if (context.ready && refused) setRefused(false);
+  const dropTyped = useEffectEvent(() => {
+    retire();
+  });
+  useEffect(() => {
+    if (refused) dropTyped();
+  }, [refused]);
   async function save() {
     if (!valid || pending.current) return;
     pending.current = true;
@@ -69,6 +95,7 @@ export default function PeopleMembershipEditor({
       )
         return;
       retire(draft);
+      sent();
       onClose();
       await w.refresh();
     } catch (e) {
@@ -86,6 +113,12 @@ export default function PeopleMembershipEditor({
         setBusy(false);
     }
   }
+  if (refused)
+    return (
+      <Sheet keyboard title="Edit company access" onClose={onClose} busy={busy}>
+        <StatusNotice tone="error" action={<Action title="Retry membership" onPress={context.retry} />}>{notAvailableText}</StatusNotice>
+      </Sheet>
+    );
   return (
     <Sheet keyboard title="Edit company access" onClose={onClose} busy={busy}>
       <Surface>
@@ -152,17 +185,9 @@ export default function PeopleMembershipEditor({
         title="Load current membership and version"
         disabled={!context.ready || busy}
         onPress={() => {
-          const p = context.data?.people.find((p) => p.id === person.id);
+          const p = loaded;
           if (p) {
-            setDraft({
-              expectedVersion: p.membershipVersion,
-              employeeId: p.employeeId ?? "",
-              role: p.role,
-              departmentId: p.departmentId,
-              managerId: p.managerId,
-              title: p.title,
-              capacityHours: p.capacityHours,
-            });
+            setDraft(membershipOf(p));
             setActorPassword("");
             setEmail(p.email);
             setExpectedEmail(p.email);

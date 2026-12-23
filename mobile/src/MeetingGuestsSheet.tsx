@@ -9,6 +9,8 @@ import { Action, Sheet, ui } from "./ConnectUI";
 import { StatusNotice } from "./MobileUI";
 import { client, NativeApiError } from "./client";
 import { copy as copyStyle } from "./copy";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 import {
   GUEST_LINK_EXPIRY_CHOICES,
   guestErrorText,
@@ -41,7 +43,7 @@ function expiryLabel(minutes: number | null) {
 }
 
 function describeReadError(e: unknown) {
-  return errorText(e, "Guests could not be loaded. Retry.");
+  return isRefused(e) ? notAvailableText : errorText(e, "Guests could not be loaded. Retry.");
 }
 
 type MeetingGuestsSheetProps = {
@@ -103,6 +105,10 @@ function MeetingGuestsSheetContent({
   const [uses, setUses] = useState("1");
   const [expiry, setExpiry] = useState<number | null>(null);
   const [label, setLabel] = useState("");
+  // Uses and expiry stay after a link was made, so they are compared with the last link
+  const [unchanged, setUnchanged] = useState<{ uses: string; expiry: number | null }>({ uses: "1", expiry: null });
+  const typed = !!label || uses !== unchanged.uses || expiry !== unchanged.expiry;
+  const sent = useUnsavedForm(typed);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [issued, setIssued] = useState<{ link: GuestLink; url: string } | null>(null);
@@ -111,6 +117,11 @@ function MeetingGuestsSheetContent({
   if (denied && (olderGuests.length || olderCursor !== null)) {
     setOlderGuests([]);
     setOlderCursor(null);
+  }
+  if (denied && typed) {
+    setLabel("");
+    setUses(unchanged.uses);
+    setExpiry(unchanged.expiry);
   }
   if (issued && (denied || !guestLinkShareable(issued.link, links))) setIssued(null);
   useEffect(() => {
@@ -163,6 +174,8 @@ function MeetingGuestsSheetContent({
       );
       if (!out) throw new Error("The link could not be read.");
       if (!mounted.current || out.link.occurrenceId !== occurrenceId || !guestLinkShareable(out.link)) return;
+      sent();
+      setUnchanged({ uses, expiry });
       setLabel("");
       setReveal(false);
       setIssued({ link: out.link, url: out.url });

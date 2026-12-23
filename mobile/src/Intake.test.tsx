@@ -11,6 +11,13 @@ const env = vi.hoisted(() => ({
   role: "admin",
   change: (_v: any) => {},
 }));
+const form = vi.hoisted(() => ({ typed: vi.fn(), sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    form.typed(typed);
+    return form.sent;
+  },
+}));
 vi.mock("./client", () => ({
   client: { endpoint: "https://test", generation: 1, request: env.request },
 }));
@@ -118,6 +125,42 @@ it.each([
     }
   },
 );
+it.each([
+  { status: 404, kept: false },
+  { status: 403, kept: false },
+  { status: 503, kept: true },
+])("after an assignment, a read with status $status keeps the list: $kept", async ({ status, kept }) => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  env.zone = "Asia/Kolkata";
+  form.sent.mockClear();
+  let assigned = false;
+  env.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/assign")) {
+      assigned = true;
+      return { task: { id: "t" } };
+    }
+    if (assigned) throw Object.assign(new Error("Server answer"), { status });
+    return { requests: [{ id: "r", title: "Request", summary: "Private brief", state: "open", version: 2, departmentId: "d" }] };
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const click = async (label: string) =>
+    act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+  try {
+    await act(async () => root.render(<Intake />));
+    await click("Review intake action");
+    expect(form.typed).toHaveBeenLastCalledWith(false);
+    await act(async () => env.change({ date: "2026-10-12", time: "16:00" }));
+    expect(form.typed).toHaveBeenLastCalledWith(true);
+    await click("Assign through task workflow");
+    expect(form.sent).toHaveBeenCalledOnce();
+    expect(form.typed).toHaveBeenLastCalledWith(false);
+    expect(container.textContent!.includes("Private brief")).toBe(kept);
+    expect(container.textContent!.includes("This is not available any more.")).toBe(!kept);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 it("refuses an intake commitment in a company DST gap", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   env.zone = "America/New_York";

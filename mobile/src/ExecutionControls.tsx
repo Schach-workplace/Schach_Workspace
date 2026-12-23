@@ -45,6 +45,8 @@ import {
 import { colors, space } from "./mobileTheme";
 import { projectStatus, projectStatusOptions } from "./projectPresentation";
 import { canAdmin, ownsScope } from "./taskCollaboration";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 export function ExecutionField({
   label,
   value,
@@ -75,7 +77,7 @@ export function ExecutionField({
 export function ExecutionStatus({
   query,
 }: {
-  query: { loading: boolean; error?: string; retry: () => void };
+  query: { loading: boolean; error?: string; denied?: boolean; retry: () => void };
 }) {
   return (
     <Box style={copyStyle.stack}>
@@ -84,7 +86,7 @@ export function ExecutionStatus({
       )}
       {!!query.error && (
         <>
-          <Text accessibilityRole="alert">{query.error}</Text>
+          <Text accessibilityRole="alert">{query.denied ? notAvailableText : query.error}</Text>
           <Action title="Retry current source" onPress={query.retry} />
         </>
       )}
@@ -335,6 +337,7 @@ function NewProject({
     "form",
     baseline,
   );
+  const sent = useUnsavedForm(JSON.stringify(draft) !== JSON.stringify(baseline));
   const action = useExecutionMutation("project-create");
   const locked = action.busy || !!action.attempt;
   const set = (patch: Partial<typeof baseline>) => {
@@ -488,7 +491,10 @@ function NewProject({
                     : "",
               },
               "POST",
-              () => retire(draft),
+              () => {
+                sent();
+                retire(draft);
+              },
             )
             .then((result) => onCreated(result.id))
             .catch(() => {});
@@ -598,12 +604,16 @@ export function NativeSchedule({
     !!proposalId,
   );
   const [error, setError] = useState("");
+  const [changed, setChanged] = useState(false);
+  const sent = useUnsavedForm(changed || rows.some((r) => !!r.reason.trim()));
   const locked = preview.busy || !!preview.attempt;
   const freezeInspected = () => {
+    setChanged(true);
     freezeContext(inspectedContext);
     setRows(rows);
   };
   const update = (id: string, key: keyof ScheduleChange, value: unknown) => {
+    setChanged(true);
     freezeContext(inspectedContext);
     setRows((rows) =>
       rows.map((r) => (r.taskId === id ? { ...r, [key]: value } : r)),
@@ -618,6 +628,8 @@ export function NativeSchedule({
       "$schedule:" + identity,
     );
     setProposalId("");
+    setChanged(false);
+    setError(notAvailableText);
   });
   useEffect(() => {
     if (q.denied) void Promise.resolve().then(() => scrubProposal());
@@ -716,6 +728,7 @@ export function NativeSchedule({
                       row={r}
                       disabled={locked}
                       onChange={(v) => {
+                        setChanged(true);
                         freezeContext(inspectedContext);
                         setRows((rows) =>
                           rows.map((old) =>
@@ -879,15 +892,18 @@ export function NativeSchedule({
                         expectedProposalVersion: q.data!.proposal.version,
                       },
                       "POST",
-                      () =>
+                      () => {
+                        sent();
                         retireSchedule({
                           rows,
                           selected,
                           proposal: proposalId,
                           method,
                           offset,
-                        }),
+                        });
+                      },
                     );
+                    setChanged(false);
                     setProposalId("");
 
                     onDone?.();
@@ -987,6 +1003,13 @@ export function NativeTemplates({
   );
   const [preview, setPreview] = useState<TemplatePreview>();
   const [fields, setFields] = useState<Record<string, unknown>>({});
+  const [firstAnchor] = useState(() =>
+    companyDate(new Date(), w.work?.company.timezone ?? "Asia/Kolkata"),
+  );
+  const sent = useUnsavedForm(
+    anchor !== firstAnchor ||
+      (!!preview && JSON.stringify(fields) !== JSON.stringify(preview.fields)),
+  );
   const [error, setError] = useState("");
   const capture = useExecutionGuard(selected + ":" + project);
   const action = useExecutionMutation("template-apply:" + (task?.id ?? "new"));
@@ -1013,6 +1036,10 @@ export function NativeTemplates({
       w.session?.user.id ?? "",
       "$template:" + kind,
     );
+    setError(notAvailableText);
+    // The lists still name what was refused
+    q.retry();
+    if (p.denied) projects.retry();
   });
   useEffect(() => {
     if (source.denied || p.denied)
@@ -1033,6 +1060,7 @@ export function NativeTemplates({
           onPress={() => {
             setSelected(t.id);
             setPreview(undefined);
+            setError("");
           }}
         />
       ))}
@@ -1094,11 +1122,15 @@ export function NativeTemplates({
                       setFields(v.fields);
                       setError("");
                     })
-                    .catch(() => {
-                      if (isCurrent())
-                        setError(
-                          "Unable to preview current template. Retry when connected.",
-                        );
+                    .catch((e) => {
+                      if (!isCurrent()) return;
+                      setError(
+                        "Unable to preview current template. Retry when connected.",
+                      );
+                      if (isRefused(e)) {
+                        source.retry();
+                        p.retry();
+                      }
                     });
                 }}
               />
@@ -1211,7 +1243,10 @@ export function NativeTemplates({
                             fields,
                           },
                     )
-                    .then(() => onDone?.())
+                    .then(() => {
+                      sent();
+                      onDone?.();
+                    })
                     .catch(() => {})
                 }
               />
@@ -1342,7 +1377,29 @@ function NativeTemplateForm({
       ? ""
       : String(template.defaults.relativeDueDays),
   );
+  const defaults = template?.defaults;
+  const sent = useUnsavedForm(
+    JSON.stringify([
+      name, description, owner, department, lines, title, taskDescription, priority,
+      estimate, tags, status, policy, fixed, reviewer, required, days,
+    ]) !==
+      JSON.stringify([
+        template?.name ?? "", template?.description ?? "",
+        template?.scopeOwnerId ?? w.session!.user.id, template?.scopeDepartmentId ?? "",
+        defaults?.checklist.join("\n") ?? "", defaults?.title ?? "",
+        defaults?.description ?? "", defaults?.priority || "medium",
+        String(defaults?.estimatedHours ?? 0), (defaults?.tags ?? []).join(", "),
+        defaults?.status ?? "todo", defaults?.ownerPolicy ?? "actor",
+        defaults?.fixedOwnerId ?? "", defaults?.reviewerId ?? "",
+        defaults?.requiresApproval ?? false,
+        defaults?.relativeDueDays === undefined ? "" : String(defaults.relativeDueDays),
+      ]),
+  );
 
+  const done = () => {
+    sent();
+    onDone();
+  };
   const locked = action.busy || !!action.attempt;
   const payload = (archived = false) => ({
     name,
@@ -1600,7 +1657,7 @@ function NativeTemplateForm({
                   expectedBasis: version,
                 }),
             )
-            .then(onDone)
+            .then(done)
             .catch(() => {})
         }
       />
@@ -1611,7 +1668,7 @@ function NativeTemplateForm({
           onPress={() =>
             void action
               .execute(`/task-templates/${template.id}`, payload(true), "PATCH")
-              .then(onDone)
+              .then(done)
               .catch(() => {})
           }
         />
@@ -1674,9 +1731,12 @@ export function NativeProjectChoice({
                   setError("");
                 }
               })
-              .catch(() => {
-                if (current === selection.current && isCurrent())
-                  setError("Inspect current project access before choosing.");
+              .catch((e) => {
+                if (current !== selection.current || !isCurrent()) return;
+                if (isRefused(e)) {
+                  setError(notAvailableText);
+                  q.retry();
+                } else setError("Inspect current project access before choosing.");
               });
           }}
         />

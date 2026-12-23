@@ -34,6 +34,7 @@ import FinanceStatementReview from "./FinanceStatementReview";
 import FinanceDuplicateReview from "./FinanceDuplicateReview";
 import FinanceReconciliation from "./FinanceReconciliation";
 import { copy as copyStyle } from "./copy";
+import { notAvailableText } from "./features/shell/accessRule";
 export default function FinanceAssistanceScreen({
   initialJob = "",
   initialIntake = "",
@@ -79,7 +80,9 @@ export default function FinanceAssistanceScreen({
     w.work?.me.role ?? "",
   );
   const ready = w.foreground && !!w.work;
-  const sourceError = error || m.error || list.error;
+  const sourceError = list.denied
+    ? notAvailableText
+    : error || m.error || list.error;
   const captured = [
     client.endpoint,
     w.company,
@@ -348,7 +351,9 @@ export default function FinanceAssistanceScreen({
                   <Text style={ui.subtitle}>No extraction requests yet.</Text>
                 )}
                 {!!jobs.error && (
-                  <StatusNotice tone="error">{jobs.error}</StatusNotice>
+                  <StatusNotice tone="error">
+                    {jobs.denied ? notAvailableText : jobs.error}
+                  </StatusNotice>
                 )}
               </Box>
             }

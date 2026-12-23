@@ -45,6 +45,7 @@ import { copy as copyStyle } from "./copy";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
 import { milestoneStatus, projectStatus, projectStatusOptions } from "./projectPresentation";
 import { taskStatus } from "./taskPresentation";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 
 const taskOwnerLabels: Record<ExecutionProject["taskOwnerPolicy"], string> = {
   actor: "Task creator",
@@ -57,6 +58,10 @@ export default function ProjectScreen({ id }: { id: string }) {
   const q = useExecutionRead<ProjectDetail>(`/projects/${id}`);
   const [defaults, setDefaults] = useState(false);
   const [schedule, setSchedule] = useState(false);
+  if (q.denied && (defaults || schedule)) {
+    setDefaults(false);
+    setSchedule(false);
+  }
   const project = q.data?.project;
   const tasks = w.work?.tasks.filter((task) => task.projectId === id) ?? [];
   return (
@@ -261,7 +266,7 @@ function ProjectDefaults({
     "memberIds",
     project.memberIds ?? [],
   );
-  const [details, setDetails] = useRamInput("$project:" + project.id, "details", {
+  const savedDetails = {
     name: project.name,
     description: project.description,
     ownerId: project.ownerId,
@@ -269,7 +274,15 @@ function ProjectDefaults({
     dueDate: project.dueDate,
     color: project.color,
     status: project.status,
-  });
+  };
+  const [details, setDetails] = useRamInput("$project:" + project.id, "details", savedDetails);
+  const sent = useUnsavedForm(
+    JSON.stringify([policy, owner, reviewer, required, memberIds, details]) !==
+      JSON.stringify([
+        project.taskOwnerPolicy, project.defaultTaskOwnerId, project.defaultReviewerId,
+        project.defaultRequiresApproval, project.memberIds ?? [], savedDetails,
+      ]),
+  );
   const work = w.work;
   const teamOptions = work ? work.people.filter(
     (person) => memberIds.includes(person.id) || ownsScope(work, person.id),
@@ -402,7 +415,8 @@ function ProjectDefaults({
                 defaultRequiresApproval: required,
               },
               "PATCH",
-              () =>
+              () => {
+                sent();
                 retire({
                   policy,
                   owner,
@@ -411,7 +425,8 @@ function ProjectDefaults({
                   memberIds,
                   details,
                   expectedBasis: version,
-                }),
+                });
+              },
             )
             .then(onDone)
             .catch(() => {})
@@ -577,6 +592,22 @@ function MilestoneForm({
     milestone?.dueAt ?? "",
   );
   const [reason, setReason] = useRamInput(form, "reason", "");
+  const companyZone = w.work!.company.timezone;
+  const sent = useUnsavedForm(
+    JSON.stringify([
+      title, description, owner, reviewer, criteria, ids, date, timezone, time, instant, reason,
+    ]) !==
+      JSON.stringify([
+        milestone?.title ?? "", milestone?.description ?? "",
+        milestone?.ownerId ?? w.session!.user.id, milestone?.reviewerId ?? "",
+        milestone?.criteria.map((c) => c.text).join("\n") ?? "", milestone?.taskIds ?? [],
+        milestone?.dueDate ?? "", milestone?.dueTimezone || companyZone,
+        milestone?.deadlineMode === "timed"
+          ? deadlineLocalTime(milestone.dueAt, milestone.dueTimezone || companyZone)
+          : "",
+        milestone?.dueAt ?? "", "",
+      ]),
+  );
   const locked = action.busy || !!action.attempt;
   return (
     <Box style={copyStyle.stack}>
@@ -747,7 +778,8 @@ function MilestoneForm({
                 ...(milestone ? { deadlineChangeReason: reason } : {}),
               },
               milestone ? "PATCH" : "POST",
-              () =>
+              () => {
+                sent();
                 retire({
                   expectedBasis: basis,
                   title,
@@ -761,7 +793,8 @@ function MilestoneForm({
                   instant,
                   timezone,
                   reason,
-                }),
+                });
+              },
             )
             .then(onDone)
             .catch(() => {});
@@ -799,6 +832,9 @@ function MilestoneDetail({
     "",
   );
   const [note, setNote] = useRamInput("$milestone:" + id, "note", "");
+  const sent = useUnsavedForm(
+    [reason, note, ...Object.values(assertions)].some((text) => !!text.trim()),
+  );
   const [editing, setEditing] = useRamInput(
     "$milestone:" + id,
     "editing",
@@ -813,6 +849,7 @@ function MilestoneDetail({
       "$milestone:" + id,
     );
     setBasis(undefined);
+    setError("");
   });
   useEffect(() => {
     if (q.denied) void Promise.resolve().then(() => scrubBasis());
@@ -865,7 +902,10 @@ function MilestoneDetail({
               }),
       },
       "POST",
-      () => retire({ assertions, transitionReason: reason, note }),
+      () => {
+        sent();
+        retire({ assertions, transitionReason: reason, note });
+      },
     );
     setBasis(undefined);
     q.retry();
@@ -1031,7 +1071,10 @@ function MilestoneDetail({
                     `/project-milestones/${id}/transition`,
                     action.attempt!.payload,
                   )
-                  .then(() => q.retry())
+                  .then(() => {
+                    sent();
+                    q.retry();
+                  })
                   .catch(() => {})
               }
             />

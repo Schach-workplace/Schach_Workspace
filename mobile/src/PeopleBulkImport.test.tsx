@@ -24,6 +24,14 @@ const fixture = vi.hoisted(() => ({
     me: { role: "founder", memberAccessEpoch: 1 },
   } as Work | null,
   foreground: true,
+  typed: false,
+  sent: vi.fn(),
+}));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    fixture.typed = typed;
+    return fixture.sent;
+  },
 }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
@@ -260,4 +268,22 @@ it.each([false, true])("supports ID-only workbooks and warns on replacements (%s
     staffWorkbook: "Zml4dHVyZQ==", previewKey: "review", retryKey: expect.any(String),
   });
   expect(container.textContent).toContain("Employee IDs assigned: 2");
+});
+
+it("holds a chosen file and lets go after the import", async () => {
+  fixture.sent.mockClear();
+  fixture.picker.mockResolvedValue({ canceled: false, assets: [{ uri: "content://fictional/staff.xlsx", name: "staff.xlsx" }] });
+  fixture.client.request.mockResolvedValueOnce({
+    issues: [], previewKey: "review", departments: [],
+    employees: [{ row: 2, action: "assign_id", name: "Lee", employeeId: "OPS/1" }],
+  }).mockResolvedValueOnce({ departmentsCreated: 0, invitationsQueued: 0, employeeIdsAssigned: 1 });
+  await render();
+  expect(fixture.typed).toBe(false);
+  await tap("Choose staff workbook");
+  expect(fixture.typed).toBe(true);
+  await tap("Preview import");
+  expect(fixture.sent).not.toHaveBeenCalled();
+  await tap("Confirm import");
+  expect(fixture.sent).toHaveBeenCalledOnce();
+  expect(fixture.typed).toBe(false);
 });

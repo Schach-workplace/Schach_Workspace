@@ -11,6 +11,7 @@ import { canAdmin } from "./taskCollaboration";
 import { client } from "./client";
 import { useExecutionGuard } from "./execution";
 import { copy } from "./copy";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 
 export default function PeopleOrganization({ mode, onClose, directory, invitationStatus }: {
   mode: "departments" | "reporting";
@@ -115,6 +116,9 @@ function DepartmentEditor({ department, onDone, invitations, incomplete }: {
   const [color, setColor] = useState(department?.color ?? "#F97316");
   const [headId, setHead] = useState(department?.headId ?? "");
   const [plan, setPlan] = useState<string | null>(null);
+  const values = JSON.stringify([name, description, color, headId, plan]);
+  const [opened] = useState(values);
+  const sent = useUnsavedForm(values !== opened);
   const people = (w.work?.people ?? []).filter((p) => p.active);
   const active = people.find((p) => p.id === headId && p.employeeId && p.departmentId === department?.id);
   const candidates = invitations.filter((i) => i.departmentId === department?.id && i.employeeId);
@@ -153,6 +157,7 @@ function DepartmentEditor({ department, onDone, invitations, incomplete }: {
           ...(department ? { expectedVersion: department.version } : {}),
         });
       if (!current()) return;
+      sent();
       setNeedsRefresh(true);
       await w.refresh();
       if (current()) onDone();

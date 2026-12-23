@@ -16,6 +16,14 @@ const env = vi.hoisted(() => ({
   picker: {} as any,
   confirm: () => {},
   size: (_width: number, _height: number) => {},
+  typed: false,
+  sent: vi.fn(),
+}));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    env.typed = typed;
+    return env.sent;
+  },
 }));
 vi.mock("@react-native-community/datetimepicker", () => ({
   default: (props: any) => {
@@ -527,6 +535,123 @@ it.each(["creation", "definition", "schedule"])(
     }
   },
 );
+
+it("knows what is typed in a saved report, and forgets the report when the server refuses it", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  client.endpoint = "https://owned.test";
+  client.token = "token";
+  vi.spyOn(client, "restore").mockResolvedValue();
+  let refused = false;
+  const definition = {
+    id: "definition",
+    version: 1,
+    state: "active",
+    configuration: {
+      name: "Private report",
+      basis: "task_history_v1",
+      filters: { ownerId: "", departmentId: "", projectId: "" },
+      periodRule: "previous_month",
+      from: "",
+      to: "",
+      timezonePolicy: "company_at_resolution",
+      reportZone: "",
+      recipientIds: ["user"],
+    },
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, options: any) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith("/definitions/definition")) {
+        if (refused)
+          return new Response(
+            JSON.stringify({ error: { code: "not_found", message: "Server words" } }),
+            { status: 404 },
+          );
+        if (options.method === "PATCH") {
+          definition.version++;
+          definition.configuration = JSON.parse(options.body).configuration;
+        }
+        return new Response(JSON.stringify({ definition, schedule: null }));
+      }
+      return new Response(
+        JSON.stringify(
+          path.endsWith("/auth/session")
+            ? { user: { id: "user", name: "User" }, companies: [{ id: "co", name: "Company" }] }
+            : path.endsWith("/bootstrap")
+              ? {
+                  readBasis: "fixed",
+                  me: { id: "user", role: "founder" },
+                  people: [],
+                  departments: [],
+                  company: { id: "co", timezone: "UTC" },
+                  tasks: [],
+                  expenses: [],
+                }
+              : path.endsWith("/recipients")
+                ? { recipients: [{ id: "user", name: "Recipient" }] }
+                : { id: "device", tasks: [], expenses: [], conversations: [], events: [], projects: [], hasMore: false, cursor: "" },
+        ),
+      );
+    }),
+  );
+  function Form() {
+    const current = useWorkspace();
+    useLayoutEffect(() => {
+      w = current;
+    });
+    return current.work && current.foreground ? (
+      <DefinitionForm id="definition" onCreated={() => {}} onOpen={() => {}} />
+    ) : null;
+  }
+  const c = document.createElement("div");
+  document.body.append(c);
+  const root = createRoot(c);
+  const name = () => c.querySelector<HTMLInputElement>('input[aria-label="Report name"]');
+  const settle = async (change: () => unknown) =>
+    act(async () => {
+      await change();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+  const press = (title: string) =>
+    settle(() => [...c.querySelectorAll("button")].find((b) => b.textContent === title)!.click());
+  try {
+    await settle(() =>
+      root.render(
+        <WorkspaceProvider>
+          <Form />
+        </WorkspaceProvider>,
+      ),
+    );
+    expect(name()!.value).toBe("Private report");
+    expect(env.typed).toBe(false);
+    const type = (value: string) =>
+      settle(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name()!, value);
+        name()!.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await type("Typed name");
+    expect(env.typed).toBe(true);
+    await press("Review definition");
+    await press("Confirm saved report");
+    expect(definition.configuration.name).toBe("Typed name");
+    expect(env.typed).toBe(false);
+    await type("Typed again");
+    refused = true;
+    await settle(() => w.refresh());
+    expect(name()).toBeNull();
+    expect(env.typed).toBe(false);
+    expect(c.textContent).toContain("This is not available any more.");
+    refused = false;
+    definition.configuration = { ...definition.configuration, name: "Fresh report" };
+    await settle(() => w.refresh());
+    expect(name()!.value).toBe("Fresh report");
+    expect(env.typed).toBe(false);
+  } finally {
+    await act(() => root.unmount());
+    c.remove();
+  }
+});
 
 it.each(["denied", "background", "company", "principal", "orphan"])(
   "real provider retains tall Saved viewport through independently pending recipients and releases it on %s",

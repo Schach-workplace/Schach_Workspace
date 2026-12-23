@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace, type NativeExpense } from "./Workspace";
@@ -7,6 +7,7 @@ import { useRamInput } from "./ramInput";
 import { useExecutionRead, useExecutionMutation } from "./execution";
 import FinanceReceiptReview from "./FinanceReceiptReview";
 import { copy as copyStyle } from "./copy";
+import { notAvailableText } from "./features/shell/accessRule";
 export default function ExpenseReceiptAssistance({
   expenseId,
   receiptId,
@@ -34,6 +35,10 @@ export default function ExpenseReceiptAssistance({
     false,
   );
   const [done, setDone] = useState("");
+  // The review of its receipt closes with a refused expense
+  useEffect(() => {
+    if (q.denied && job) setJob("");
+  });
   const assess = useExecutionMutation("$receipt-assess:" + receiptId, [
     "/expenses/" + expenseId,
   ]);
@@ -139,7 +144,9 @@ export default function ExpenseReceiptAssistance({
         />
       )}
       <Text accessibilityRole="alert">
-        {assess.error || extract.error || q.error}
+        {q.denied
+          ? notAvailableText
+          : assess.error || extract.error || q.error}
       </Text>
     </Box>
   );

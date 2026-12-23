@@ -20,6 +20,7 @@ import type {
   GoalEvidenceInput,
 } from "../../shared/goals/types";
 import { copy as copyStyle } from "./copy";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 export default function GoalMeasurementForm({
   goal,
   correction,
@@ -65,6 +66,7 @@ export default function GoalMeasurementForm({
       instant,
     }),
   );
+  const sent = useUnsavedForm(draft.authored);
   const inspect = useEffectEvent(() => {
     if (ready && !draft.authored)
       prefill({
@@ -126,6 +128,7 @@ export default function GoalMeasurementForm({
         "POST",
         () => {
           retire(captured);
+          sent();
           setSaved(true);
           onSaved?.();
         },

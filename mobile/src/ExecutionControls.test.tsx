@@ -33,6 +33,13 @@ vi.mock("./Workspace", () => ({
   Page: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
 }));
+const form = vi.hoisted(() => ({ typed: vi.fn(), sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    form.typed(typed);
+    return form.sent;
+  },
+}));
 vi.mock("./AttentionInbox", () => ({ default: () => null }));
 vi.mock("@react-native-community/datetimepicker", () => ({
   default: () => null,
@@ -107,6 +114,8 @@ beforeEach(() => {
     error: "",
   };
   s.request.mockReset();
+  form.typed.mockClear();
+  form.sent.mockClear();
 });
 afterEach(async () => {
   await act(() => root.unmount());
@@ -869,6 +878,185 @@ it("confirmed project denial purges preserved milestone modal and authored field
     c.querySelector<HTMLInputElement>('input[aria-label="Milestone title"]')
       ?.value,
   ).toBe("");
+});
+
+const gone = "This is not available any more.";
+const sheet = (title: string) => c.querySelector(`section[aria-label="${title}"]`);
+const editableProject = {
+  ...project,
+  description: "",
+  departmentId: "",
+  ownerId: "actor",
+  defaultTaskOwnerId: "",
+  defaultReviewerId: "",
+  defaultRequiresApproval: false,
+  dueDate: "",
+  color: "#F97316",
+  status: "active",
+};
+const projectDetail = {
+  project: editableProject,
+  canEdit: true,
+  summary: { total: 0, accepted: 0 },
+};
+it.each([403, 404])("drops a project and its open settings when the next read is refused (%i)", async (status) => {
+  let refused = false;
+  s.request.mockImplementation(async (path: string) => {
+    if (!path.endsWith("/deep")) return { milestones: [] };
+    if (refused) throw new NativeApiError(status, "refused", "Server answer");
+    return projectDetail;
+  });
+  await render(<ProjectScreen id="deep" />);
+  expect(c.textContent).toContain(project.name);
+  await click("Edit project settings");
+  await fill("Project name", "Typed project name");
+  refused = true;
+  s.w.executionEpoch = 1;
+  await render(<ProjectScreen id="deep" />);
+  expect(c.textContent).not.toContain(project.name);
+  expect(sheet("Project settings")).toBeNull();
+  expect(c.textContent).toContain(gone);
+  refused = false;
+  s.w.executionEpoch = 2;
+  await render(<ProjectScreen id="deep" />);
+  expect(c.textContent).toContain(project.name);
+  expect(c.textContent).not.toContain(gone);
+  expect(sheet("Project settings")).toBeNull();
+});
+it("drops a chosen template when its next read is refused", async () => {
+  let refused = false;
+  s.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/task-templates/t")) {
+      if (refused) throw new NativeApiError(404, "not_found", "Server answer");
+      return { template };
+    }
+    if (path.includes("task-templates?")) return { templates: refused ? [] : [template] };
+    return { projects: [] };
+  });
+  await render(<NativeTemplates />);
+  await click("Delivery template");
+  expect(c.textContent).toContain("Inspect delivery");
+  refused = true;
+  s.w.executionEpoch = 1;
+  await render(<NativeTemplates />);
+  expect(c.textContent).not.toContain("Inspect delivery");
+  expect(c.textContent).not.toContain("Delivery template");
+  expect(c.textContent).toContain(gone);
+});
+it("drops a schedule proposal and the typed reasons when its next read is refused", async () => {
+  let refused = false;
+  s.request.mockImplementation(async () => {
+    if (refused) throw new NativeApiError(404, "not_found", "Server answer");
+    return { proposal: { id: "p", version: 1, rows: [], advisories: [], notice: "Private proposal" } };
+  });
+  await render(<NativeSchedule tasks={[task]} />);
+  await fill("Reason: A", "Typed reason");
+  await click("Preview schedule");
+  expect(c.textContent).toContain("Private proposal");
+  refused = true;
+  s.w.executionEpoch = 1;
+  await render(<NativeSchedule tasks={[task]} />);
+  expect(c.textContent).not.toContain("Private proposal");
+  expect(c.querySelector<HTMLInputElement>('input[aria-label="Reason: A"]')?.value).toBe("");
+  expect(c.textContent).toContain(gone);
+});
+it("says when a new project is typed and when it was created", async () => {
+  s.request.mockImplementation(async (_path: string, method?: string) =>
+    method ? { id: "new-project" } : { projects: [] });
+  await render(<NativeProjects />);
+  await click("New project");
+  expect(form.typed).toHaveBeenLastCalledWith(false);
+  await fill("Project name", "Native handover");
+  expect(form.typed).toHaveBeenLastCalledWith(true);
+  await click("Create project");
+  expect(form.sent).toHaveBeenCalledOnce();
+});
+it("says when project settings are typed and when they were saved", async () => {
+  s.request.mockImplementation(async (path: string, method?: string) =>
+    method ? { id: "deep" } : path.endsWith("/deep") ? projectDetail : { milestones: [] });
+  await render(<ProjectScreen id="deep" />);
+  await click("Edit project settings");
+  expect(form.typed).toHaveBeenCalled();
+  expect(form.typed).not.toHaveBeenCalledWith(true);
+  await fill("Project name", "Updated project name");
+  expect(form.typed).toHaveBeenLastCalledWith(true);
+  await click("Save project settings");
+  expect(form.sent).toHaveBeenCalledOnce();
+});
+it("says when a new milestone is typed and when it was saved", async () => {
+  s.w.work.tasks = [{ id: "linked", projectId: "deep", title: "Current project task" }];
+  s.request.mockImplementation(async (path: string, method?: string) =>
+    method ? { id: "m" } : path.endsWith("/deep") ? projectDetail : { milestones: [] });
+  await render(<ProjectScreen id="deep" />);
+  await click("New project milestone");
+  expect(form.typed).toHaveBeenCalled();
+  expect(form.typed).not.toHaveBeenCalledWith(true);
+  await fill("Milestone title", "Signed handover");
+  expect(form.typed).toHaveBeenCalledWith(true);
+  await fill("Acceptance criteria, one per line", "Inspect signed evidence");
+  await fill("Due date", "2026-12-31");
+  await click("Select: Current project task");
+  await click("Independent milestone reviewer: Choose person");
+  await click("Independent reviewer · head");
+  await click("Save milestone criteria");
+  expect(form.sent).toHaveBeenCalledOnce();
+});
+it("says when a milestone statement is typed and when it was submitted", async () => {
+  s.request.mockImplementation(async (path: string, method?: string) => {
+    if (method) return { id: "m" };
+    if (path.endsWith("/deep")) return projectDetail;
+    if (path.endsWith("/milestones")) return { milestones: [milestone] };
+    if (path.endsWith("/m")) return { milestone };
+    return { task: { ...task, status: "done", version: 6 } };
+  });
+  await render(<ProjectScreen id="deep" />);
+  await click("Open milestone: Delivery criteria");
+  expect(form.typed).not.toHaveBeenCalledWith(true);
+  await fill("Criterion assertion: Delivery inspected", "Inspected accepted evidence");
+  expect(form.typed).toHaveBeenCalledWith(true);
+  await click("Inspect current submission basis");
+  await click("Submit milestone for independent review");
+  expect(form.sent).toHaveBeenCalledOnce();
+});
+it("says when a schedule reason is typed and when the schedule was confirmed", async () => {
+  s.request.mockImplementation(async (path: string) =>
+    path.endsWith("/apply")
+      ? { ids: ["a"] }
+      : { proposal: { id: "p", version: 1, rows: [], advisories: [], notice: "Reviewed" } });
+  await render(<NativeSchedule tasks={[task]} />);
+  expect(form.typed).toHaveBeenLastCalledWith(false);
+  await fill("Reason: A", "Reviewed delay");
+  expect(form.typed).toHaveBeenLastCalledWith(true);
+  await click("Preview schedule");
+  expect(form.sent).not.toHaveBeenCalled();
+  await click("Confirm reviewed schedule");
+  expect(form.sent).toHaveBeenCalledOnce();
+  expect(form.typed).toHaveBeenLastCalledWith(false);
+});
+it("says when a template is typed and when it was saved", async () => {
+  const saved = {
+    ...template,
+    kind: "task",
+    scopeOwnerId: "actor",
+    scopeDepartmentId: "",
+    defaults: { title: "Delivery", ownerPolicy: "actor", checklist: ["Inspect"] },
+  };
+  s.request.mockImplementation(async (path: string, method?: string) =>
+    method
+      ? { id: "t" }
+      : path.endsWith("/t")
+        ? { template: saved }
+        : path.includes("task-templates?")
+          ? { templates: [saved] }
+          : { projects: [] });
+  await render(<NativeTemplates />);
+  await click("Delivery template");
+  await click("Manage task templates");
+  expect(form.typed).not.toHaveBeenCalledWith(true);
+  await fill("Template name", "Renamed delivery");
+  expect(form.typed).toHaveBeenCalledWith(true);
+  await click("Save template");
+  expect(form.sent).toHaveBeenCalledOnce();
 });
 
 it("publishes one atomic all-day and timed schedule commitment from the real deadline picker callback", async () => {

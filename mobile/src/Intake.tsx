@@ -23,6 +23,9 @@ import { client } from "./client";
 import { useWorkspace } from "./Workspace";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
+import { clearConversationDrafts } from "./conversationDrafts";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 interface Intake {
   id: string;
   title: string;
@@ -64,11 +67,13 @@ export default function IntakeQueue({
     selectedId,
     generation: client.generation,
     root: "",
+    scope: "",
   });
   const alive = useRef(true);
   const busy = useRef(false);
   const [working, setWorking] = useState(false);
   const [failedScope, setFailedScope] = useState("");
+  const [refusedScope, setRefusedScope] = useState("");
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -89,6 +94,9 @@ export default function IntakeQueue({
   const [time, setTime, retireTime] = useRamInput(form, "time", "");
   const [instant, setInstant, retireInstant] = useRamInput(form, "instant", "");
   const [reason, setReason, retireReason] = useRamInput(form, "reason", "");
+  const sent = useUnsavedForm(
+    owner !== w.session!.user.id || !!(reviewer || due || time || instant || reason.trim()),
+  );
   const [briefing, setBriefing] = useState<{
     visibleTaskCount: number;
     visibleOpenRequestCount: number;
@@ -96,8 +104,8 @@ export default function IntakeQueue({
   } | null>(null);
   const root = `/companies/${w.company}/communication/requests`;
   useLayoutEffect(() => {
-    current.current = { selectedId, generation: client.generation, root };
-  }, [selectedId, root]);
+    current.current = { selectedId, generation: client.generation, root, scope };
+  }, [selectedId, root, scope]);
   const deadline = useMemo(() => {
     try {
       return {
@@ -120,29 +128,47 @@ export default function IntakeQueue({
   }, [due, time, instant, w.work?.company.timezone]);
   async function refresh() {
     const generation = client.generation;
-    const v = initialId
-      ? {
-          requests: [
-            (await client.request<{ request: Intake }>(root + "/" + initialId))
-              .request,
-          ],
-        }
-      : await client.request<{ requests: Intake[] }>(root);
-    if (
-      alive.current &&
-      current.current.root === root &&
-      generation === client.generation
-    )
-      setLoaded({ scope, items: v.requests });
+    try {
+      const v = initialId
+        ? {
+            requests: [
+              (await client.request<{ request: Intake }>(root + "/" + initialId))
+                .request,
+            ],
+          }
+        : await client.request<{ requests: Intake[] }>(root);
+      if (
+        alive.current &&
+        current.current.root === root &&
+        generation === client.generation
+      ) {
+        setLoaded({ scope, items: v.requests });
+        setRefusedScope("");
+      }
+    } catch (e) {
+      if (
+        isRefused(e) &&
+        alive.current &&
+        current.current.scope === scope &&
+        generation === client.generation
+      ) {
+        setLoaded({ scope, items: [] });
+        setRefusedScope(scope);
+        for (const name of ["$intake:" + initialId, form])
+          clearConversationDrafts(w.company, w.session!.user.id, name);
+      }
+      throw e;
+    }
   }
   async function refreshIntake() {
     setFailedScope("");
+    setRefusedScope("");
     try {
       await refresh();
     } catch (e) {
       if (alive.current) {
         setFailedScope(scope);
-        w.setError((e as Error).message);
+        w.setError(isRefused(e) ? notAvailableText : (e as Error).message);
       }
     }
   }
@@ -186,6 +212,7 @@ export default function IntakeQueue({
         current.current.selectedId !== target
       )
         return;
+      sent();
       retireDue();
       retireTime();
       retireInstant();
@@ -219,6 +246,7 @@ export default function IntakeQueue({
         reason,
       });
       if (!valid()) return;
+      sent();
       retireReason();
       retireSelected(target);
       await refresh();
@@ -243,7 +271,10 @@ export default function IntakeQueue({
               `/companies/${w.company}/communication/briefing`,
             )
             .then(setBriefing)
-            .catch((e) => w.setError(e.message))
+            .catch((e) => {
+              if (isRefused(e)) setBriefing(null);
+              w.setError(isRefused(e) ? notAvailableText : e.message);
+            })
         }
       />
       {briefing && (
@@ -252,14 +283,16 @@ export default function IntakeQueue({
           {briefing.visibleOpenRequestCount} open requests. {briefing.notice}
         </StatusNotice>
       )}
-      {failedScope === scope ? (
+      {failedScope === scope || refusedScope === scope ? (
         <StatusNotice
           tone="error"
           action={
             <Action title="Retry intake" onPress={() => void refreshIntake()} />
           }
         >
-          Intake could not be loaded. Refresh to check current access.
+          {refusedScope === scope
+            ? notAvailableText
+            : "Intake could not be loaded. Refresh to check current access."}
         </StatusNotice>
       ) : loaded?.scope !== scope ? (
         <Text accessibilityRole="progressbar" style={ui.subtitle}>

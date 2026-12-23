@@ -17,6 +17,14 @@ const s = vi.hoisted(() => ({
   w: {} as any,
   request: vi.fn(),
   size: (_width: number, _height: number) => {},
+  typed: false,
+  sent: vi.fn(),
+}));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    s.typed = typed;
+    return s.sent;
+  },
 }));
 vi.mock("./client", () => ({
   client: { endpoint: "https://owned.test", generation: 1, request: s.request },
@@ -165,6 +173,17 @@ it("opens the selected local request from the history destination without offeri
   const row = c.querySelector<HTMLButtonElement>('[aria-label="Open Summarize selected sources, Waiting to retry"]')!;
   await act(async () => row.click());
   expect(onOpen).toHaveBeenCalledWith("history-job");
+});
+
+it("drops the shown request history when the server refuses it", async () => {
+  s.request.mockResolvedValue({ jobs: [{ jobId: "history-job", operation: "summary", state: "ready" }] });
+  await render(<IntelligenceHistory onOpen={vi.fn()} />);
+  expect(c.textContent).toContain("Summarize selected sources");
+  s.request.mockRejectedValue(new NativeApiError(403, "forbidden", "Server words"));
+  s.w = { ...s.w, executionEpoch: 1 };
+  await render(<IntelligenceHistory onOpen={vi.fn()} />);
+  expect(c.textContent).not.toContain("Summarize selected sources");
+  expect(c.textContent).toContain("This is not available any more.");
 });
 
 const job = {
@@ -656,6 +675,27 @@ async function nativeSubmitCurrent(candidateIndex = 0, confirm = true) {
   await click("I reviewed these fields and this audience");
   await click("Confirm reviewed creation");
 }
+it("knows when a reviewed draft is typed and not sent", async () => {
+  s.request.mockImplementation(async (path: string, method: string) => {
+    if (path.endsWith("/jobs/job")) return job;
+    if (path.endsWith("/task-preview"))
+      return { audienceUserIds: ["actor"], notice: "Reviewed", intelligenceReviewHash: "review" };
+    if (path.endsWith("/tasks") && method === "POST") return { id: "created" };
+    return { jobs: [], operations: { summary: true } };
+  });
+  s.sent.mockClear();
+  await render(<IntelligenceScreen initialJob="job" />);
+  await render(<IntelligenceScreen initialJob="job" />);
+  await click("Review task draft");
+  expect(s.typed).toBe(false);
+  await nativeSubmitCurrent(0, false);
+  expect(s.typed).toBe(true);
+  await click("I reviewed these fields and this audience");
+  await click("Confirm reviewed creation");
+  expect(c.textContent).toContain("Created work successfully.");
+  expect(s.sent).toHaveBeenCalledOnce();
+  expect(s.typed).toBe(false);
+});
 it.each([401, 403, 404])(
   "hard clears actual native unknown form on independent proof %s",
   async (status) => {

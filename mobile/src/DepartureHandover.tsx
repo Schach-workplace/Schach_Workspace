@@ -1,6 +1,6 @@
 import PeopleProjection from "./PeopleProjection";
 import { businessAttemptGeneration } from "./businessAttempts";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace } from "./Workspace";
@@ -36,6 +36,8 @@ import {
 } from "./PeopleControls";
 import { copy as copyStyle } from "./copy";
 import GlobalAccountOffboarding from "./GlobalAccountOffboarding";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 export function DirectCompanyRevocation({ userId }: { userId: string }) {
   const w = useWorkspace();
   const context = usePeopleRead<PeopleContext>("/people/context");
@@ -140,7 +142,25 @@ export default function DepartureHandover({ userId }: { userId: string }) {
   const current = ready ? presented : undefined;
   const unknown = action.attempt?.state === "unknown";
   const departureError = error || action.error || previewAction.error;
+  const sent = useUnsavedForm(!!draft.reason || draft.replacements.length > 0);
+  // The inspected responsibilities go by themselves (usePeopleResult)
+  const [wasRefused, setWasRefused] = useState(false);
+  if (!!context.denied !== wasRefused) {
+    setWasRefused(!!context.denied);
+    if (context.denied) {
+      setConfirmed(false);
+      setStage(0);
+      setError("");
+    }
+  }
+  const dropDraft = useEffectEvent(() => {
+    retire();
+  });
+  useEffect(() => {
+    if (context.denied) dropDraft();
+  }, [context.denied]);
   async function preview(empty = false) {
+    setError("");
     previewAction.abandon();
     try {
       const value = await previewAction.execute<DeparturePreview>(
@@ -150,7 +170,12 @@ export default function DepartureHandover({ userId }: { userId: string }) {
       setView({ basis, value });
       setStage(value.readyToApply ? 2 : 1);
     } catch (e) {
-      setError((e as Error).message);
+      if (isRefused(e)) {
+        setView(undefined);
+        setConfirmed(false);
+        setStage(0);
+      }
+      setError(isRefused(e) ? notAvailableText : (e as Error).message);
     }
   }
   async function apply() {
@@ -171,6 +196,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
         "POST",
         (r) => {
           retire(draft);
+          sent();
           setDone(r);
         },
       );
@@ -206,7 +232,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
               )
             }
           >
-            {context.error}
+            {context.denied ? notAvailableText : context.error}
           </StatusNotice>
         ) : (
           <Text style={mobileUI.secondary} accessibilityRole="progressbar">

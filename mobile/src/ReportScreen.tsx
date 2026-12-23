@@ -29,6 +29,7 @@ import { colors, space, typeScale } from "./mobileTheme";
 import ReportQuestionsPanel from "./ReportQuestionsPanel";
 import { supportedQuestionOptions } from "./reportQuestions";
 import { useReportQuestionCapabilities } from "./useReportQuestionCapabilities";
+import { notAvailableText } from "./features/shell/accessRule";
 export default function ReportScreen({
   id = "",
   kind = "snapshot",
@@ -334,7 +335,7 @@ function CurrentTaskReport() {
           {!!rows.error && (
             <>
               <StatusNotice tone="error">
-                {rows.error}
+                {rows.denied ? notAvailableText : rows.error}
               </StatusNotice>
               <Action title="Refresh current report" onPress={refresh} />
             </>

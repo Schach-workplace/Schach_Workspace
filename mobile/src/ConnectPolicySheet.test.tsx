@@ -21,6 +21,13 @@ vi.mock("./confirmAction", () => ({ confirmAction: vi.fn() }));
 vi.mock("expo-crypto", () => ({ randomUUID: vi.fn(() => "retry1") }));
 vi.mock("expo-sharing", () => ({ isAvailableAsync: vi.fn(async () => false) }));
 vi.mock("./client", () => ({ client: { requestAuditCsv: vi.fn(), request: vi.fn(), generation: 1 } }));
+const unsaved = vi.hoisted(() => ({ typed: false, calls: 0 }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    unsaved.typed = typed;
+    return () => { unsaved.calls++; };
+  },
+}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let root: Root | undefined;
@@ -122,6 +129,28 @@ it("validates UTC dates and preserves the key on an ambiguous audit request", as
   const body = { from: "2025-02-28", to: "2025-03-01", actionPrefix: "", scope: "connect_audit", purpose: "Review", retryKey: "retry1" };
   expect(request).toHaveBeenNthCalledWith(3, auditPath, "POST", body);
   expect(request).toHaveBeenNthCalledWith(4, auditPath, "POST", body);
+});
+
+it.each([[403, true], [503, false]])("drops the audit requests on a %s of the next read, as not available: %s", async (status, refused) => {
+  await audit([{ id: "a", state: "pending", purpose: "Private purpose" }]);
+  expect(host.textContent).toContain("Private purpose");
+  request.mockRejectedValue(Object.assign(Error("Server words"), { status }));
+  await click("Reload requests");
+  expect(host.textContent).not.toContain("Private purpose");
+  expect(host.textContent!.includes("This is not available any more.")).toBe(refused);
+});
+
+it("knows when an audit request is typed and not sent", async () => {
+  await audit([]);
+  unsaved.calls = 0;
+  expect(unsaved.typed).toBe(false);
+  await fill("Action prefix (optional)", "room");
+  await fill("Export purpose", "Review");
+  expect(unsaved.typed).toBe(true);
+  await click("Request audit export");
+  await act(async () => { await new Promise(r => setTimeout(r, 20)); });
+  expect(unsaved.calls).toBe(1);
+  expect(unsaved.typed).toBe(false);
 });
 
 it("only offers authorized decisions and does not act on a cancelled confirmation", async () => {

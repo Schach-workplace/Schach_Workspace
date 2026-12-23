@@ -185,6 +185,33 @@ it.each(["task", "source"])(
   },
 );
 
+it("drops the linked work and the tabs when the room is refused at the next poll", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers();
+  let refused = false;
+  env.request.mockImplementation(async (path: string) => {
+    if (refused) throw Object.assign(new Error("Server answer"), { status: path.endsWith("/tabs") ? 403 : 404 });
+    if (path.endsWith("/tabs"))
+      return { tabs: [{ id: "p", position: 0, state: "available", kind: "project", targetId: "prj", canRemove: false, project: { id: "prj", name: "Apollo", status: "active" } }] };
+    if (path.endsWith("/sources")) return { sources: [{ messageId: "s", revision: 1, currentRevision: 1, outOfDate: false }] };
+    return { tasks: [{ id: "t", title: "Private linked task", status: "todo", dueDate: "" }], expenses: [] };
+  });
+  const c = document.createElement("div");
+  const root = createRoot(c);
+  try {
+    await act(async () => root.render(<LinkedWork conversation="a" onSource={env.source} />));
+    expect(c.textContent).toContain("Private linked task");
+    expect(c.textContent).toContain("Apollo");
+    refused = true;
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(c.textContent).not.toContain("Private linked task");
+    expect(c.textContent).not.toContain("Apollo");
+    expect(c.textContent!.split("This is not available any more.")).toHaveLength(3);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("lists room tabs with one uniform unavailable label, pins linked work and removes own tabs", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   let tabs: any[] = [

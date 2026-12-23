@@ -7,6 +7,8 @@ import { useRamInput } from "./ramInput";
 import { useExecutionRead, useExecutionMutation } from "./execution";
 import type { FinanceDuplicate } from "../../shared/finance/assistanceIntent";
 import { copy as copyStyle } from "./copy";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 function Dismiss({
   id,
   onClose,
@@ -18,7 +20,12 @@ function Dismiss({
 }) {
   const path = "/finance/duplicate-candidates/" + id;
   const q = useExecutionRead<FinanceDuplicate>(path);
-  const [reason, setReason] = useRamInput("$duplicate:" + id, "reason", "");
+  const [reason, setReason, retireReason] = useRamInput(
+    "$duplicate:" + id,
+    "reason",
+    "",
+  );
+  const sent = useUnsavedForm(!!reason);
   const m = useExecutionMutation("$duplicate-dismiss:" + id, [path]);
   return (
     <Sheet title="Review possible duplicate" onClose={onClose} busy={m.busy}>
@@ -51,6 +58,11 @@ function Dismiss({
                     expectedVersion: q.data!.version,
                     reason,
                   },
+                  "POST",
+                  () => {
+                    retireReason();
+                    sent();
+                  },
                 )
                 .then(onChanged)
                 .catch(() => {})
@@ -58,7 +70,9 @@ function Dismiss({
           />
         </>
       )}
-      <Text accessibilityRole="alert">{m.error || q.error}</Text>
+      <Text accessibilityRole="alert">
+        {q.denied ? notAvailableText : m.error || q.error}
+      </Text>
     </Sheet>
   );
 }
@@ -152,7 +166,9 @@ export default function FinanceDuplicateReview({
                 }
               />
             )}
-            <Text accessibilityRole="alert">{source.error || q.error}</Text>
+            <Text accessibilityRole="alert">
+              {q.denied ? notAvailableText : source.error || q.error}
+            </Text>
           </Box>
         }
         renderItem={({ item }) => (

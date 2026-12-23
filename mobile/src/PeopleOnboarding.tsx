@@ -8,7 +8,7 @@ import {
 } from "../../shared/auth/password";
 import PasswordInput from "./PasswordInput";
 import DeadlinePicker from "./DeadlinePicker";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace } from "./Workspace";
@@ -48,6 +48,8 @@ import {
   mobileUI,
 } from "./MobileUI";
 import { colors, space } from "./mobileTheme";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 export default function PeopleOnboarding() {
   const w = useWorkspace();
   const context = usePeopleRead<PeopleContext>("/people/context");
@@ -100,6 +102,26 @@ export default function PeopleOnboarding() {
     setPassword("");
     setPreview(undefined);
   }
+  const sent = useUnsavedForm(
+    stage < 4 &&
+      (!!password ||
+        JSON.stringify(draft) !== JSON.stringify(emptyOnboarding())),
+  );
+  // The preview and the password go with the access above
+  const [wasRefused, setWasRefused] = useState(false);
+  if (!!context.denied !== wasRefused) {
+    setWasRefused(!!context.denied);
+    if (context.denied) {
+      setStage(0);
+      setError("");
+    }
+  }
+  const dropTyped = useEffectEvent(() => {
+    retire();
+  });
+  useEffect(() => {
+    if (context.denied) dropTyped();
+  }, [context.denied]);
   async function inspect() {
     if (!ready || !identityReady) {
       if (ready) {
@@ -142,6 +164,7 @@ export default function PeopleOnboarding() {
         (value) => {
           setPassword("");
           retire(draft);
+          sent();
           setDone(value);
           setStage(4);
         },
@@ -191,7 +214,11 @@ export default function PeopleOnboarding() {
           </Box>
         </Surface>
       )}
-      {!ready && <StatusNotice>Checking current company access…</StatusNotice>}
+      {context.denied ? (
+        <StatusNotice tone="error">{notAvailableText}</StatusNotice>
+      ) : (
+        !ready && <StatusNotice>Checking current company access…</StatusNotice>
+      )}
       {!!problem && <StatusNotice tone="error">{problem}</StatusNotice>}
       {unknown ? (
         <Box style={copyStyle.stack}>

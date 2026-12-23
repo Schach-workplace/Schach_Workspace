@@ -202,6 +202,27 @@ it("hides summary, rows and download together during a same-key all-source reche
   ).not.toBe("7200px");
   expect(c.textContent).not.toContain("Private historical task");
 });
+it("drops the shown snapshot and its facts when the server refuses it", async () => {
+  let refused = false;
+  s.request.mockImplementation(async (path: string) => {
+    if (refused && path.includes("/snapshots/"))
+      throw new NativeApiError(404, "not_found", "Server words");
+    if (path.includes("/rows"))
+      return { rows: [{ rowId: "one", taskId: "one", state: { code: "ABC", title: "Private historical task" }, kind: "state", taskVersion: 1 }], cursor: "" };
+    if (path.includes("/snapshots/"))
+      return { snapshot: { id: "snap", request: { reportZone: "UTC" }, rowCount: 150, summary: { metrics: {}, coverage: [] } } };
+    return { projects: [] };
+  });
+  await render(<HistoricalReports initialId="snap" />);
+  expect(c.textContent).toContain("Private historical task");
+  refused = true;
+  s.w = { ...s.w, executionEpoch: 1 };
+  await render(<HistoricalReports initialId="snap" />);
+  expect(c.textContent).not.toContain("Private historical task");
+  expect(c.textContent).not.toContain("150 facts");
+  expect(c.textContent).toContain("This is not available any more.");
+  expect(c.textContent).not.toContain("Server words");
+});
 it("discards a delayed company A snapshot after switching to B", async () => {
   const held = new Map<string, (value: any) => void>();
   s.request.mockImplementation(async (path: string) => {

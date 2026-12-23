@@ -6,6 +6,7 @@ import { Action } from "./ConnectUI";
 import { useExecutionRead, useExecutionMutation } from "./execution";
 import type { OrphanDefinition } from "../../shared/reports/types";
 import { copy as copyStyle } from "./copy";
+import { notAvailableText } from "./features/shell/accessRule";
 export default function OrphanReports({
   onReadState,
 }: {
@@ -30,7 +31,11 @@ export default function OrphanReports({
       {q.loading && (
         <Text style={copyStyle.text}>Checking orphaned definitions…</Text>
       )}
-      {!!q.error && <Text style={copyStyle.text}>{q.error}</Text>}
+      {!!q.error && (
+        <Text style={copyStyle.text}>
+          {q.denied ? notAvailableText : q.error}
+        </Text>
+      )}
       {q.ready &&
         q.data?.orphans.map((d) => (
           <OrphanRow key={d.id} definition={d} changed={q.retry} />

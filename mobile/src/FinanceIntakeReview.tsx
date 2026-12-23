@@ -20,6 +20,7 @@ import {
   type ReceiptJob,
 } from "../../shared/finance/assistanceIntent";
 import { copy as copyStyle } from "./copy";
+import { notAvailableText } from "./features/shell/accessRule";
 export async function financePreviewHash(uri: string) {
   const bytes = await new File(uri).bytes();
   const hash = await Crypto.digest(
@@ -300,13 +301,15 @@ export default function FinanceIntakeReview({
         </>
       )}
       <Text accessibilityRole="alert">
-        {error ||
-          bind.error ||
-          finalize.error ||
-          assessmentRetry.error ||
-          cancel.error ||
-          extract.error ||
-          q.error}
+        {q.denied
+          ? notAvailableText
+          : error ||
+            bind.error ||
+            finalize.error ||
+            assessmentRetry.error ||
+            cancel.error ||
+            extract.error ||
+            q.error}
       </Text>
     </Sheet>
   );

@@ -4,9 +4,18 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import KnowledgeScreen from "./KnowledgeScreen";
 import { clearAllDrafts } from "./conversationDrafts";
+import { NativeApiError } from "./client";
 import { clearAllBusinessAttempts } from "../../shared/business/attempts";
 vi.mock("./shareDocument", () => ({ shareDocument: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    h.typed = typed;
+    return h.sent;
+  },
+}));
 const h = vi.hoisted(() => ({
+  typed: false,
+  sent: vi.fn(),
   request: vi.fn(),
   w: {
     company: "co",
@@ -205,6 +214,87 @@ async function mountScreen() {
       }),
   };
 }
+
+const article = {
+  id: "a",
+  ownerId: "me",
+  pilot: "engineering",
+  title: "Private guide",
+  body: "Private guidance body",
+  reviewerId: "reviewer",
+  audience: "company",
+  readerIds: [] as string[],
+  state: "draft",
+  reviewDueDate: "2026-12-31",
+  version: 1,
+};
+it.each([
+  [404, true],
+  [403, true],
+  [503, false],
+])("drops the open guidance and its sheet for good on a %s: %s", async (status, refused) => {
+  let failing = false;
+  const old = h.w;
+  h.request.mockImplementation(async (path: string) => {
+    if (failing)
+      throw Object.assign(new NativeApiError(status, "refused", "Server words"), { status });
+    if (path.includes("/knowledge?")) return { articles: [article] };
+    return { article, reviews: [], canEdit: true, canReview: true };
+  });
+  const view = await mountScreen();
+  const again = async () => {
+    h.w = Object.assign({ ...h.w }, { executionEpoch: failing ? 1 : 2 });
+    // A press on the page makes it read the new workspace.
+    await view.click("Search guidance");
+  };
+  try {
+    await view.click("Open guidance: Private guide");
+    await view.click("Edit guidance draft");
+    const sheet = () => view.node.querySelector('[aria-label="Edit guidance draft"]');
+    expect(sheet()).toBeTruthy();
+    expect(view.node.textContent).toContain("Private guidance body");
+    failing = true;
+    await again();
+    expect(sheet()).toBeNull();
+    expect(view.node.textContent).not.toContain("Private guidance body");
+    expect(view.node.textContent!.includes("This is not available any more.")).toBe(refused);
+    failing = false;
+    await again();
+    expect(view.node.textContent).toContain("Private guidance body");
+    expect(!!sheet()).toBe(!refused);
+  } finally {
+    await view.unmount();
+    h.w = old;
+  }
+});
+it("knows when guidance or its review is typed and not sent", async () => {
+  h.request.mockImplementation(async (path: string, method = "GET") => {
+    if (method !== "GET") return { id: "a", version: 2 };
+    if (path.includes("/knowledge?")) return { articles: [article] };
+    return { article, reviews: [], canEdit: true, canReview: true };
+  });
+  h.sent.mockClear();
+  const view = await mountScreen();
+  try {
+    await view.click("Open guidance: Private guide");
+    await view.click("Edit guidance draft");
+    expect(h.typed).toBe(false);
+    await view.fill("Guidance title", "Typed title");
+    expect(h.typed).toBe(true);
+    await view.click("I reviewed this guidance and publication audience");
+    await view.click("Save guidance draft");
+    expect(h.sent).toHaveBeenCalledTimes(1);
+    await view.click("Review guidance publication");
+    expect(h.typed).toBe(false);
+    await view.fill("Guidance review reason", "Typed reason");
+    expect(h.typed).toBe(true);
+    await view.click("I reviewed this decision and publication audience");
+    await view.click("Record guidance review");
+    expect(h.sent).toHaveBeenCalledTimes(2);
+  } finally {
+    await view.unmount();
+  }
+});
 
 it.each([
   ["edit", "success"],

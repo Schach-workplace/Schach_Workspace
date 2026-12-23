@@ -15,6 +15,14 @@ const s = vi.hoisted(() => ({
   w: {} as any,
   request: vi.fn(),
   lastList: {} as any,
+  typed: false,
+  sent: vi.fn(),
+}));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    s.typed = typed;
+    return s.sent;
+  },
 }));
 vi.mock("./client", () => ({
   client: { endpoint: "https://owned.test", generation: 1, request: s.request },
@@ -683,6 +691,84 @@ it("actual GoalScreen metadata sheet loads new authority/version despite its sto
   expect(posts[1].retryKey).not.toBe(posts[0].retryKey);
 });
 
+it.each([
+  ["Edit goal metadata", 404, true],
+  ["Update measured result", 403, true],
+  ["My reminder preference", 404, true],
+  ["Edit goal metadata", 503, false],
+])("GoalScreen with '%s' open meets a %s of its goal, history and sheet gone: %s", async (opener, status, gone) => {
+  let failing = false;
+  s.request.mockImplementation(async (path: string) => {
+    if (failing && path.endsWith("/goals/quality"))
+      throw new NativeApiError(status, "refused", "Server words");
+    if (path.endsWith("/measurements"))
+      return { measurements: [{ id: "m1", value: 4, unit: "defects", baseline: 8, target: 3, effectiveAt: "2026-10-01T00:00:00Z", createdAt: "2026-10-01T00:00:00Z", actorName: "Human owner", reason: "Private reason", correctsId: "", evidence: [] }] };
+    if (path.endsWith("/reminder-preference"))
+      return { preference: { version: 1, enabled: false, cadence: "weekly", weekday: 1, monthDay: 1, localTime: "09:00" } };
+    if (path.endsWith("/goals/quality"))
+      return {
+        goal: { id: "quality", name: "Private goal", description: "", version: 7, ownerId: "actor", departmentId: "", baseline: 8, target: 3, current: 4.8, unit: "defects", taskIds: [], dueDate: "", currentMeasurementId: "m1" },
+        canEdit: true, canMeasure: true, attainment: 64,
+      };
+    return { options: [] };
+  });
+  await render(createElement(GoalScreen, { id: "quality" }));
+  expect(c.textContent).toContain("Private goal");
+  expect(c.textContent).toContain("Private reason");
+  await press(opener);
+  expect(c.querySelector("section")).toBeTruthy();
+  failing = true;
+  s.w = { ...s.w, executionEpoch: 1 };
+  await render(createElement(GoalScreen, { id: "quality" }));
+  expect(c.textContent).not.toContain("Private goal");
+  expect(c.textContent!.includes("Private reason")).toBe(!gone);
+  expect(!c.querySelector("section")).toBe(gone);
+  expect(c.textContent!.includes("This is not available any more.")).toBe(gone);
+});
+it("drops the typed reminder when its preference is refused", async () => {
+  let refused = false;
+  s.request.mockImplementation(async () => {
+    if (refused) throw new NativeApiError(404, "not_found", "Server words");
+    return { preference: { version: 1, enabled: false, cadence: "weekly", weekday: 1, monthDay: 1, localTime: "09:00" } };
+  });
+  await render(createElement(GoalReminderPreferences, { goalId: "quality", ready: true }));
+  expect(s.typed).toBe(false);
+  await enter("Reminder preference reason", "Typed reason");
+  expect(s.typed).toBe(true);
+  refused = true;
+  s.w = { ...s.w, executionEpoch: 1 };
+  await render(createElement(GoalReminderPreferences, { goalId: "quality", ready: true }));
+  expect((c.querySelector('[aria-label="Reminder preference reason"]') as HTMLInputElement).value).toBe("");
+  expect(s.typed).toBe(false);
+  expect(c.textContent).toContain("This is not available any more.");
+});
+it.each(["measurement", "metadata", "reminder"])("the %s form says that something is typed, until it is sent", async (kind) => {
+  s.request.mockImplementation(async (path: string, method: string) => {
+    if (method) return { ok: true, id: "quality" };
+    if (path.endsWith("/reminder-preference"))
+      return { preference: { version: 1, enabled: false, cadence: "weekly", weekday: 1, monthDay: 1, localTime: "09:00" } };
+    return { options: [] };
+  });
+  s.sent.mockClear();
+  const goal: any = { id: "quality", version: 7, current: 4.8, unit: "defects" };
+  const done = vi.fn();
+  const forms: Record<string, [ReactNode, string, string]> = {
+    measurement: [createElement(GoalMeasurementForm, { goal, ready: true, onSaved: done }), "Measurement reason", "Save measured result"],
+    metadata: [createElement(GoalMetadataForm, { ready: true, onClose: done }), "Goal name", "Save reviewed goal"],
+    reminder: [createElement(GoalReminderPreferences, { goalId: "quality", ready: true }), "Reminder preference reason", "Save my reminder preference"],
+  };
+  const [form, field, save] = forms[kind];
+  await render(form);
+  expect(s.typed).toBe(false);
+  await enter(field, "Typed text");
+  expect(s.typed).toBe(true);
+  expect(s.sent).not.toHaveBeenCalled();
+  if (kind === "metadata") await enter("Initial measurement reason", "First value");
+  await press(save);
+  expect(s.sent).toHaveBeenCalledOnce();
+  if (kind !== "reminder")
+    expect(s.sent.mock.invocationCallOrder[0]).toBeLessThan(done.mock.invocationCallOrder[0]);
+});
 it("reserves measured correction geometry while withholding inherited private text and wrapped unit", async () => {
   s.request.mockResolvedValue({ options: [] });
   const goal: any = {

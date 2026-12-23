@@ -20,6 +20,8 @@ import * as Crypto from "expo-crypto";
 import { client } from "./client";
 import { useWorkspace, styles, type Message } from "./Workspace";
 import { copy as copyStyle } from "./copy";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 interface RecordItem {
   anchorMessageId: string;
   id: string;
@@ -75,6 +77,11 @@ export default function Structured({
   const [editing, setEditing] = useState<RecordItem | null>(null);
   const [revisionBody, setRevisionBody] = useState("");
   const [reason, setReason] = useState("");
+  const recordSent = useUnsavedForm(
+    !!source &&
+      (!!title || !!body || options !== "Yes\nNo" || recipients.length > 0 || !!reviewer || !!dueDate || !!dueTime),
+  );
+  const revisionSent = useUnsavedForm(!!editing && (revisionBody !== editing.body || !!reason));
   const root = `/companies/${w.company}/conversations/${w.selected}/records`;
   const scope = [
     root,
@@ -130,8 +137,15 @@ export default function Structured({
         current.current === scope &&
         attempt === request.current &&
         generation === client.generation
-      )
-        throw e;
+      ) {
+        if (!isRefused(e)) throw e;
+        setRecords([]);
+        setResponses([]);
+        setEditing(null);
+        setRevisionBody("");
+        setReason("");
+        throw new Error(notAvailableText);
+      }
     }
   }
   const load = useEffectEvent(
@@ -210,6 +224,7 @@ export default function Structured({
         setPending(input);
       }
       await client.request(root, "POST", input);
+      recordSent();
       if (valid()) onClose();
     } catch (e) {
       if (valid()) {
@@ -243,6 +258,7 @@ export default function Structured({
         dueAt: editing.dueAt,
         reason,
       });
+      revisionSent();
       setEditing(null);
       await refresh();
     } catch (e) {

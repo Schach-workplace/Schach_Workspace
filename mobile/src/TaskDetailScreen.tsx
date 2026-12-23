@@ -14,16 +14,8 @@ import {
   NativeSchedule,
   NativeTemplates,
 } from "./ExecutionControls";
-import { readNativeDetail } from "./readScopes";
 import CaptureControl from "./CaptureControl";
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet } from "react-native";
 import { Box, Checkbox, ProgressBar, Text, TextInput } from "./GluestackUI";
 import { router } from "expo-router";
@@ -33,6 +25,12 @@ import NativeMedia from "./Media";
 import TaskCollaboration from "./TaskCollaborationPanel";
 import { useFeedback } from "./feedback";
 import { canAdmin, canEditTask, canStructureTask, ownsScope, taskCollaborationRights } from "./taskCollaboration";
+import { useTaskDetail, type ActCallbacks } from "./features/tasks/useTaskDetail";
+import { useTaskReview } from "./features/tasks/useTaskReview";
+import type { ReviewDecision, TaskChange } from "./features/tasks/types";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
+import { clearConversationDrafts } from "./conversationDrafts";
 import { canEditTaskDefinition } from "../../shared/taskDefinition";
 import { checklistProgress } from "../../shared/checklistProgress";
 import {
@@ -49,31 +47,8 @@ import { colors, metrics, space, typeScale } from "./mobileTheme";
 import { formatWorkDate, shiftDate, taskDueLabel } from "./workDates";
 import { taskPriorityLabel, taskStatus } from "./taskPresentation";
 import { taskSections, type TaskSection } from "../../shared/workspaceNavigation";
-import { TaskAuditTrail, TaskFacts, type TaskPerson } from "./TaskFacts";
+import { TaskAuditTrail, TaskFacts } from "./TaskFacts";
 import { businessKey } from "./businessAttempts";
-type TaskChange = Partial<
-  Pick<
-    WorkTask,
-    | "title"
-    | "description"
-    | "checklist"
-    | "status"
-    | "priority"
-    | "progress"
-    | "estimatedHours"
-    | "blockerReason"
-    | "ownerId"
-    | "departmentId"
-    | "projectId"
-    | "reviewerId"
-    | "requiresApproval"
-    | "tags"
-    | "recurrence"
-    | "parentId"
-    | "dependencies"
-    | "collaborators"
-  >
->;
 type Draft = {
   version: number;
   title?: string;
@@ -102,7 +77,6 @@ const priorities = ["Critical", "High", "Medium", "Low"].map((label) => ({
   value: label.toLowerCase(),
   label,
 }));
-type TaskDetailResponse = { task: WorkTask; people?: TaskPerson[] };
 
 function nextRepeatDate(date: string, recurrence: string) {
   if (!date || recurrence === "none") return "";
@@ -214,25 +188,32 @@ function TaskSettingsFields({ task, work, draft, disabled, onChange }: {
   );
 }
 
-export default function TaskDetailScreen({ id }: { id: string }) {
+/**
+ * The new task page opens this page for the parts that have no drawing yet.
+ * @param openSection the part that shows first
+ * @param openImpact opens the linked tasks at once
+ */
+export default function TaskDetailScreen({ id, openSection = "details", openImpact = false }: {
+  id: string;
+  openSection?: TaskSection;
+  openImpact?: boolean;
+}) {
   const w = useWorkspace();
   const feedback = useFeedback();
-  const [task, setTask] = useState<WorkTask | null>(null);
-  const [evidencePeople, setEvidencePeople] = useState<TaskPerson[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const detail = useTaskDetail(w, id);
+  const { task, people: evidencePeople, loading, error, failure, setError, busy, load, act } = detail;
+  const { canReview, decide } = useTaskReview(w, detail);
   const [showTools, setShowTools] = useState(false);
   const [showFacts, setShowFacts] = useState(false);
   const [timeRequest, setTimeRequest] = useState(0);
-  const [section, setSection] = useState<TaskSection>("details");
+  const [section, setSection] = useState<TaskSection>(openSection);
   const [showProgress, setShowProgress] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [editChecklist, setEditChecklist] = useState(false);
   const [criterion, setCriterion, retireCriterion] = useRamInput("$task:" + id, "criterion", "");
-  const [busyOwner, setBusyOwner] = useState<object | null>(null);
   const [execution, setExecution] = useState<
     "templates" | "impact" | "schedule" | ""
-  >("");
+  >(openImpact ? "impact" : "");
   const [reason, setReason, retireReason] = useRamInput(
     "$task:" + id,
     "reason",
@@ -243,20 +224,20 @@ export default function TaskDetailScreen({ id }: { id: string }) {
     "details",
     null,
   );
-  const pending = useRef<object | null>(null);
-  const completionOwner = useRef<object | null>(null);
-  const alive = useRef(true);
-  const requestRevision = useRef(0);
+  const changeSent = useUnsavedForm(!!draft || !!criterion.trim());
+  const reviewSent = useUnsavedForm(!!reason.trim());
+  const refused = isRefused(failure);
+  const userId = w.session?.user.id ?? "";
+  if (refused && execution) setExecution("");
+  useEffect(() => {
+    if (!refused) return;
+    // What was typed about this task goes with the task
+    for (const form of ["$task:" + id, "$task-collab:" + id])
+      clearConversationDrafts(w.company, userId, form);
+  }, [refused, id, w.company, userId]);
   const editable = !!w.work && !!task && canEditTask(w.work, task);
   const definitionEditable = canEditTaskDefinition(w.work?.me.id, task ?? undefined);
   const open = task?.status !== "done" && task?.status !== "cancelled";
-  const canReview =
-    !!w.work &&
-    !!task &&
-    w.work.me.role !== "viewer" &&
-    task.status === "in_review" &&
-    task.ownerId !== w.work.me.id &&
-    (task.reviewerId === w.work.me.id || canAdmin(w.work));
   const staleDraft = !!draft && draft.version !== task?.version;
   const approvalRequired = draft?.settings?.requiresApproval ?? !!task?.requiresApproval;
   const draftTags = draft?.tagsText === undefined ? undefined : taskTags(draft.tagsText);
@@ -318,77 +299,6 @@ export default function TaskDetailScreen({ id }: { id: string }) {
           zone,
         )
       : "";
-  const completionIdentity = useMemo(
-    () => ({
-      id,
-      company: w.company,
-      actor: w.session?.user.id,
-      readBasis: w.work?.readBasis,
-      policyEpoch: w.policyEpoch,
-      foreground: w.foreground,
-    }),
-    [
-      id,
-      w.company,
-      w.session?.user.id,
-      w.work?.readBasis,
-      w.policyEpoch,
-      w.foreground,
-    ],
-  );
-  const busy = busyOwner === completionIdentity;
-  const setBusy = (value: boolean) =>
-    setBusyOwner(value ? completionIdentity : null);
-  useLayoutEffect(() => {
-    completionOwner.current = completionIdentity;
-    pending.current = null;
-    return () => {
-      if (completionOwner.current === completionIdentity)
-        completionOwner.current = null;
-    };
-  }, [completionIdentity]);
-
-  async function load(background = false) {
-    if (!w.foreground || !w.work) return;
-    if (background && pending.current) return;
-    const revision = ++requestRevision.current;
-    if (!background) setLoading(true);
-    try {
-      const v = await readNativeDetail<TaskDetailResponse>(
-        (path) => client.request(path),
-        `/companies/${w.company}/tasks/${id}`,
-        "task",
-      );
-      if (alive.current && revision === requestRevision.current) {
-        setTask(v.task);
-        setEvidencePeople(v.people ?? []);
-        setError("");
-      }
-    } catch (e) {
-      if (alive.current && revision === requestRevision.current) {
-        setTask(null);
-        setEvidencePeople([]);
-        setError((e as Error).message);
-      }
-    } finally {
-      if (alive.current && revision === requestRevision.current)
-        setLoading(false);
-    }
-  }
-  const reload = useEffectEvent(load);
-  useEffect(() => {
-    alive.current = true;
-    const invalidate = () => {
-      requestRevision.current++;
-    };
-    void Promise.resolve().then(() => reload());
-    const timer = setInterval(() => void reload(true), 15000);
-    return () => {
-      alive.current = false;
-      invalidate();
-      clearInterval(timer);
-    };
-  }, [id, w.company, w.foreground, w.work?.readBasis, w.recordEpoch]);
   function edit(current: WorkTask, change: Omit<Draft, "version">) {
     setDraft((old) => ({ version: current.version, ...old, ...change }));
   }
@@ -422,76 +332,29 @@ export default function TaskDetailScreen({ id }: { id: string }) {
         : {}),
     };
   }
-  function actOnTask(
-    current: WorkTask,
-    change:
-      TaskChange | { decision: "approve" | "request_changes"; comment: string },
-  ) {
+  function actOnTask(current: WorkTask, change: TaskChange | ReviewDecision) {
     const review = "decision" in change;
-    if (pending.current || (review ? !canReview : !editable || staleDraft))
-      return;
-    const attempt = {};
-    const owner = completionOwner.current;
-    const generation = client.generation;
-    const currentAttempt = () =>
-      owner !== null &&
-      completionOwner.current === owner &&
-      client.generation === generation;
-    pending.current = attempt;
-    setBusy(true);
-    setError("");
-    let committed = false;
-    void (async () => {
-      const fresh = await client.request<TaskDetailResponse>(
-        `/companies/${w.company}/tasks/${id}`,
-      );
-      if (!currentAttempt()) return;
-      if (fresh.task.version !== current.version) {
-        await w.refresh("tasks");
-        if (currentAttempt()) await load();
-        if (currentAttempt()) {
-          const message = "Task changed or access changed. Review current details before trying again.";
-          setError(message);
-          feedback(message, "warning");
-        }
-        return;
-      }
-      if (review)
-        await client.request(
-          `/companies/${w.company}/tasks/${id}/review`,
-          "POST",
-          { version: current.version, ...change },
-        );
-      else
-        await client.request(`/companies/${w.company}/tasks/${id}`, "PATCH", {
-          version: current.version,
-          ...change,
-        });
-      if (!currentAttempt()) return;
-      committed = true;
-      if (review) retireReason(reason);
-      else if (draft) retireDraft(draft);
-      await w.refresh("tasks");
-      if (currentAttempt()) {
+    const on: ActCallbacks = {
+      committed: () => {
+        if (review) reviewSent();
+        else changeSent();
+        if (review) retireReason(reason);
+        else if (draft) retireDraft(draft);
+      },
+      saved: () =>
         feedback(review
           ? change.decision === "approve" ? "Work accepted." : "Changes requested."
-          : "Task saved.");
-        await load();
-      }
-    })()
-      .catch((e) => {
-        if (currentAttempt()) {
-          setError(e.message);
-          if (committed) feedback("Task saved. Refresh to see the latest details.", "warning");
-          else feedback(e.message, "error");
-        }
-      })
-      .finally(() => {
-        if (pending.current === attempt) {
-          pending.current = null;
-          if (currentAttempt()) setBusy(false);
-        }
-      });
+          : "Task saved."),
+      changed: (message) => feedback(message, "warning"),
+      failed: (e, committed) => {
+        if (committed) feedback("Task saved. Refresh to see the latest details.", "warning");
+        else feedback((e as Error).message, "error");
+        // The change or the task itself: only a new reading can tell
+        if (isRefused(e)) void load();
+      },
+    };
+    if (review) void decide(change.decision, change.comment, on);
+    else if (editable && !staleDraft) void act(current, change, on);
   }
   return (
     <Page safeBottom showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
@@ -502,7 +365,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
       ) : !task ? (
         <Surface>
           <SectionHeading title="Task unavailable" />
-          {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+          {!!error && <StatusNotice tone="error">{refused ? notAvailableText : error}</StatusNotice>}
           <Action title="Check task access again" onPress={() => void load()} />
         </Surface>
       ) : (

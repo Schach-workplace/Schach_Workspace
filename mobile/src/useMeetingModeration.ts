@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { client, NativeApiError } from "./client";
 import { acquireRealtime } from "./realtime";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
 import {
   moderationErrorText,
   moderationNoticeText,
@@ -41,7 +42,7 @@ export function useMeetingModeration(company: string, meetingId: string, occurre
     } catch (e) {
       if (scope.current !== path || current !== sequence.current) return;
       setState(null);
-      setNotice(errorText(e, "The meeting controls could not be loaded. Retry."));
+      setNotice(isRefused(e) ? notAvailableText : errorText(e, "The meeting controls could not be loaded. Retry."));
     }
   }, [path, company, meetingId, occurrenceId]);
   useEffect(() => {

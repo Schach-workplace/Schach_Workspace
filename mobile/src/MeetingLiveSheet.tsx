@@ -15,6 +15,8 @@ import { Action, Sheet, ui } from "./ConnectUI";
 import { StatusNotice } from "./MobileUI";
 import { client, NativeApiError } from "./client";
 import { copy as copyStyle } from "./copy";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 import {
   MEETING_REACTIONS,
   ReactionThrottle,
@@ -73,6 +75,8 @@ function MeetingLiveContent({
   const [draft, setDraft] = useState("");
   const [question, setQuestion] = useState("");
   const [options, setOptions] = useState("");
+  const messageSent = useUnsavedForm(!!draft.trim());
+  const pollSent = useUnsavedForm(!!question.trim() || !!options.trim());
   const [section, setSection] = useState<"all" | "chat" | "activity">(initialSection ?? "all");
   const [busy, setBusy] = useState("");
   // The line a host asked to remove: removal waits for a second, explicit step.
@@ -119,8 +123,13 @@ function MeetingLiveContent({
         setChat([]);
         setView(null);
         setReactions([]);
+        setDraft("");
+        setQuestion("");
+        setOptions("");
+        setConfirmRemove("");
+        setNotice("");
       }
-      setLoadError(errorText(e, "The meeting could not be read. Retry."));
+      setLoadError(isRefused(e) ? notAvailableText : errorText(e, "The meeting could not be read. Retry."));
     } finally {
       if (generation === readGeneration.current) {
         readInFlight.current = null;
@@ -186,7 +195,10 @@ function MeetingLiveContent({
       if (!line) throw new Error("The sent message could not be read.");
       if (accessEnded.current) return;
       setChat((current) => mergeChat(current, [line]));
-      if (chatAttempt.complete(attempt)) setDraft("");
+      if (chatAttempt.complete(attempt)) {
+        messageSent();
+        setDraft("");
+      }
     });
   }
 
@@ -210,6 +222,7 @@ function MeetingLiveContent({
       const out = (await post(meetingLivePaths.polls(company, meetingId, occurrenceId), { ...body, retryKey: attempt.id })) as { poll?: unknown };
       if (!parseMeetingPoll(out?.poll)) throw new Error("The poll could not be read.");
       if (pollAttempt.complete(attempt)) {
+        pollSent();
         setQuestion("");
         setOptions("");
       }
@@ -224,7 +237,7 @@ function MeetingLiveContent({
       {!!(notice || loadError) && <StatusNotice tone="error">{notice || loadError}</StatusNotice>}
       {!view && !!loadError && !stopped && <Action title="Retry" disabled={loading} onPress={() => void load()} />}
       {!view ? (
-        <Text style={copyStyle.text}>Loading the meeting…</Text>
+        !stopped && <Text style={copyStyle.text}>Loading the meeting…</Text>
       ) : (
         <Box style={copyStyle.stack}>
           <Text style={copyStyle.text} accessibilityRole="text">

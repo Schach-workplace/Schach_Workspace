@@ -27,6 +27,7 @@ import { usePeopleMutation, usePeopleResult } from "./people";
 import Page from "./PeoplePage";
 import { shareDocument } from "./shareDocument";
 import { useWorkspace } from "./Workspace";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 
 const fileTitles = { departments: "Departments", employees: "Employees" };
 type PickedFiles = Partial<
@@ -38,6 +39,7 @@ export default function PeopleBulkImport() {
   const action = usePeopleMutation("people-bulk-import");
   const captureReview = useExecutionGuard("people-bulk-import");
   const [files, setFiles] = useState<PickedFiles>({});
+  const sent = useUnsavedForm(Object.keys(files).length > 0);
   const [preview, setPreview] = useState<PeopleImportPreview>();
   const [result, setResult] = usePeopleResult<PeopleImportResult>();
   const [notice, setNotice] = useActionNotice();
@@ -161,6 +163,7 @@ export default function PeopleBulkImport() {
           "POST",
           (saved) => {
             if (!owned()) return;
+            sent();
             setFiles({});
             setPreview(undefined);
             setResult(saved);

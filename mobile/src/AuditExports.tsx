@@ -4,6 +4,8 @@ import { Action, ui } from "./ConnectUI";
 import { AdminError, AdminField, useAdminAction } from "./AdminControls";
 import { client } from "./client";
 import { confirmAction } from "./confirmAction";
+import { isRefused, notAvailableText } from "./features/shell/accessRule";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
 import { space } from "./mobileTheme";
 import { auditExportsPath, exportStateText, type AuditExport } from "../../shared/communication/policy";
 
@@ -19,6 +21,9 @@ export function AuditExports({ company, nameOf }: { company: string; nameOf?: (i
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const [prefix, setPrefix] = useState("");
+  // The dates and the prefix stay in the fields after a request was sent.
+  const [last, setLast] = useState({ from, to, prefix });
+  const sent = useUnsavedForm(!!purpose || from !== last.from || to !== last.to || prefix !== last.prefix);
   const [rows, setRows] = useState<AuditExport[]>();
   const [revision, setRevision] = useState(0);
   const [loadError, setLoadError] = useState("");
@@ -33,7 +38,11 @@ export function AuditExports({ company, nameOf }: { company: string; nameOf?: (i
     let alive = true;
     void client.request<{ exports: AuditExport[] }>(path).then(data => {
       if (alive) setRows(data.exports);
-    }).catch(() => { if (alive) setLoadError("Could not load audit requests. Check access and reload."); });
+    }).catch(e => {
+      if (!alive) return;
+      if (isRefused(e)) setRows(undefined);
+      setLoadError(isRefused(e) ? notAvailableText : "Could not load audit requests. Check access and reload.");
+    });
     return () => { alive = false; };
   }, [path, revision]);
   const problem = !validDay(from) || !validDay(to) || from > today || to < from || Date.parse(to) - Date.parse(from) >= 366 * 86400000
@@ -54,6 +63,8 @@ export function AuditExports({ company, nameOf }: { company: string; nameOf?: (i
       if (!current()) return;
       attempt.current = null;
       setPurpose("");
+      setLast({ from, to, prefix });
+      sent();
       reload();
     });
   }

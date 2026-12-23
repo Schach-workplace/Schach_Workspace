@@ -8,6 +8,13 @@ import { recapApprovedAnswer, recapDraftAnswer, recapExistingTaskAnswer, recapSo
 
 const env = vi.hoisted(() => ({ requestRecap: vi.fn() }));
 vi.mock("./client", () => ({ client: { requestRecap: env.requestRecap } }));
+const form = vi.hoisted(() => ({ typed: vi.fn(), sent: vi.fn() }));
+vi.mock("./features/shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    form.typed(typed);
+    return form.sent;
+  },
+}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "stable-key" }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
@@ -39,6 +46,8 @@ afterEach(() => {
   act(() => root.unmount());
   document.body.innerHTML = "";
   env.requestRecap.mockReset();
+  form.typed.mockReset();
+  form.sent.mockReset();
 });
 
 const named = (name: string) =>
@@ -183,6 +192,69 @@ it("explains a missing model and an older server in place", async () => {
   server({});
   await act(async () => root.render(<MeetingRecap key="again" call="call" onClose={() => {}} />));
   expect(host.textContent).toContain("There is no recap or transcript here for you.");
+});
+
+const refusal = (status: number) => Object.assign(new Error("Server answer"), { status });
+
+it.each([403, 404])("drops a recap that the server refuses at the next read (%i), and keeps it when the server is down", async (status) => {
+  let read: unknown = recapApprovedAnswer();
+  server({
+    "GET /recaps": { recaps: [{ id: "rcp_1", state: "approved", mine: true }] },
+    "GET /recap-sources": recapSourcesAnswer(),
+    "GET /recaps/rcp_1": () => read,
+    "POST /recaps/rcp_1/items/rci_1/task-preview": { outcome: "created", reviewHash: "task-hash", audienceUserIds: ["me"], roleReaderIds: [] },
+    "POST /recaps/rcp_1/items/rci_1/task": { id: "t", outcome: "created" },
+  });
+  await mount();
+  await press("Open recap");
+  await press("Create task: Send the plan");
+  read = refusal(503);
+  await press("Confirm task");
+  expect(host.textContent).toContain("Send the plan");
+  read = refusal(status);
+  await press("Confirm task");
+  expect(host.textContent).not.toContain("Send the plan");
+  expect(host.textContent).toContain("This is not available any more.");
+  expect(named("Open recap")).toBeUndefined();
+});
+
+it("drops transcript and recaps when the call is refused on the way back", async () => {
+  let list: unknown = { recaps: [{ id: "rcp_1", state: "approved", mine: true }] };
+  server({ "GET /recaps": () => list, "GET /recap-sources": recapSourcesAnswer(), "GET /recaps/rcp_1": recapApprovedAnswer() });
+  await mount();
+  await press("Open recap");
+  list = refusal(404);
+  await press("Back");
+  expect(named("Open recap")).toBeUndefined();
+  expect(named("Choose transcript segments")).toBeUndefined();
+  expect(host.textContent).toContain("This is not available any more.");
+});
+
+it("says while a selection or a review is not sent", async () => {
+  server({
+    "GET /recaps": { recaps: [] },
+    "GET /recap-sources": recapSourcesAnswer(),
+    "POST /recaps": recapDraftAnswer(),
+    "POST /recaps/rcp_1/preview": { reviewHash: "hash", blockedUserIds: [] },
+    "POST /recaps/rcp_1/approve": recapApprovedAnswer(),
+  });
+  // Two forms: the selection and the review
+  const typed = () => form.typed.mock.calls.slice(-2).map(([value]) => value);
+  await mount();
+  await press("Choose transcript segments");
+  expect(typed()).toEqual([false, false]);
+  await press("1:05 Asha: Text s1");
+  expect(typed()).toEqual([true, false]);
+  await press("Draft recap");
+  expect(form.sent).toHaveBeenCalledTimes(1);
+  expect(typed()).toEqual([false, false]);
+  await press("Remove action item 2");
+  expect(typed()).toEqual([false, true]);
+  await press("Owner of action item 1");
+  await press("Check recap");
+  await press("Approve recap");
+  expect(form.sent).toHaveBeenCalledTimes(2);
+  expect(typed()).toEqual([false, false]);
 });
 
 it("offers a recap only for a completed call", () => {

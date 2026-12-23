@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
   read: vi.fn(),
   snapshot: "report-1",
+  refused: false,
 }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => h.w,
@@ -39,6 +40,8 @@ vi.mock("./execution", () => ({
           },
         },
       };
+    if (h.refused && path.startsWith("/reports/tasks/rows"))
+      return { ready: false, denied: true, error: "Server words" };
     if (path.startsWith("/reports/tasks/rows"))
       return {
         ready: true,
@@ -168,6 +171,24 @@ it("makes report basis explicit and keeps task routes qualified while hiding cur
   } finally {
     h.w.foreground = true;
     h.snapshot = "report-1";
+    await act(async () => root.unmount());
+  }
+});
+
+it("drops the numbers and tasks when the server refuses the report", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  try {
+    await act(async () => root.render(<ReportScreen />));
+    expect(node.textContent).toContain("Inspect drawings");
+    h.refused = true;
+    await act(async () => root.render(<ReportScreen />));
+    expect(node.textContent).not.toContain("Inspect drawings");
+    expect(node.textContent).not.toContain("Commitments1");
+    expect(node.textContent).toContain("This is not available any more.");
+  } finally {
+    h.refused = false;
     await act(async () => root.unmount());
   }
 });

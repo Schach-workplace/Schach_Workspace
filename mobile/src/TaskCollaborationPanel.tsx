@@ -1,13 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { StyleSheet } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
-import { client } from "./client";
 import { useRamInput } from "./ramInput";
 import { companyDate, formatWorkDate } from "./workDates";
 import {
-  DEFAULT_NUDGE,
   taskCollaborationRights,
   timeEntryBody,
   type CollaborationTask,
@@ -19,6 +17,9 @@ import { colors, space } from "./mobileTheme";
 import type { TaskPerson } from "./TaskFacts";
 import type { WorkTask } from "./Workspace";
 import type { TaskSection } from "../../shared/workspaceNavigation";
+import { useUnsavedForm } from "./features/shell/unsavedForm";
+import { useTaskComments } from "./features/tasks/useTaskComments";
+import { hasEntry } from "./features/tasks/timeRules";
 export interface CollaborationDetail extends CollaborationTask {
   id: string;
   comments?: {
@@ -33,7 +34,8 @@ export interface CollaborationDetail extends CollaborationTask {
 /**
  * Task conversation, time logging and owner nudges. Request bodies match the
  * web TaskDrawer exactly (no retry keys: these endpoints are not idempotent on
- * the web either), so a single in-flight guard prevents duplicate posts.
+ * the web either), so useTaskComments sends one thing at a time and looks at the
+ * task after a lost answer.
  */
 export default function TaskCollaboration({
   task,
@@ -58,10 +60,17 @@ export default function TaskCollaboration({
     companyDate(new Date(), zone),
   );
   const [timeNote, setTimeNote] = useRamInput(form, "timeNote", "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  // The work date keeps its value after an entry, so it is compared with the last entry
+  const [plainDate, setPlainDate] = useState(() => companyDate(new Date(), zone));
+  const commentSent = useUnsavedForm(!!comment.trim());
+  const nudgeSent = useUnsavedForm(!!nudge.trim());
+  const timeSent = useUnsavedForm(!!timeNote.trim() || hours !== "1" || timeDate !== plainDate);
   const [notice, setNotice] = useActionNotice();
   const feedback = useFeedback();
+  const { busy, error, setError, post, comment: postComment, askForUpdate } = useTaskComments(w, task, {
+    onChanged,
+    onFailed: (failure) => feedback(failure, "error"),
+  });
   const [expanded, setExpanded] = useState<"update" | "time" | null>(null);
   const [handledRequest, setHandledRequest] = useState(0);
   if (timeRequest !== handledRequest) {
@@ -69,14 +78,6 @@ export default function TaskCollaboration({
     if (section === "evidence") setExpanded("time");
   }
   const [showTimeEntries, setShowTimeEntries] = useState(false);
-  const pending = useRef(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
   if (!w.work || section === "details") return null;
   const showActivity = section !== "evidence";
   const showTime = section !== "activity";
@@ -84,46 +85,6 @@ export default function TaskCollaboration({
     { me: w.work.me, people: w.work.people },
     task,
   );
-  const company = w.company;
-  const root = `/companies/${company}/tasks/${task.id}`;
-  function perform(
-    path: string,
-    body: unknown,
-    done: () => void,
-    message: string,
-  ) {
-    if (pending.current) return;
-    pending.current = true;
-    const generation = client.generation;
-    const current = () =>
-      alive.current &&
-      client.generation === generation &&
-      w.company === company;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    void (async () => {
-      await client.request(root + path, "POST", body);
-      if (!current()) return;
-      done();
-      setNotice(message);
-      await onChanged();
-    })()
-      .catch((e) => {
-        if (current()) {
-          const failure =
-            e instanceof Error
-              ? e.message
-              : "The change could not be saved. Please try again.";
-          setError(failure);
-          feedback(failure, "error");
-        }
-      })
-      .finally(() => {
-        pending.current = false;
-        if (alive.current) setBusy(false);
-      });
-  }
   const person = (id?: string) =>
     w.work?.people.find((p) => p.id === id)?.name ||
     evidencePeople.find((p) => p.id === id)?.name ||
@@ -172,14 +133,14 @@ export default function TaskCollaboration({
                 title="Post comment"
                 primary
                 disabled={busy || !comment.trim()}
-                onPress={() =>
-                  perform(
-                    "/comments",
-                    { body: comment.trim() },
-                    () => setComment(""),
-                    "Comment posted.",
-                  )
-                }
+                onPress={() => {
+                  setNotice("");
+                  void postComment(comment, () => {
+                    commentSent();
+                    setComment("");
+                    setNotice("Comment posted.");
+                  });
+                }}
               />
             </>
           )}
@@ -255,14 +216,14 @@ export default function TaskCollaboration({
               <Action
                 title="Send update request"
                 disabled={busy}
-                onPress={() =>
-                  perform(
-                    "/nudge",
-                    { message: nudge || DEFAULT_NUDGE },
-                    () => setNudge(""),
-                    "Update requested in the owner’s inbox.",
-                  )
-                }
+                onPress={() => {
+                  setNotice("");
+                  void askForUpdate(nudge, () => {
+                    nudgeSent();
+                    setNudge("");
+                    setNotice("Update requested in the owner’s inbox.");
+                  });
+                }}
               />
             </Surface>
           )}
@@ -331,15 +292,19 @@ export default function TaskCollaboration({
                     setError((e as Error).message);
                     return;
                   }
-                  perform(
-                    "/time",
+                  setNotice("");
+                  void post({
+                    path: "/time",
                     body,
-                    () => {
+                    isThere: (now, known) => hasEntry(now, body, w.work?.me.id, known),
+                    done: () => {
+                      timeSent();
+                      setPlainDate(timeDate);
                       setTimeNote("");
                       setHours("1");
+                      setNotice("Time logged.");
                     },
-                    "Time logged.",
-                  );
+                  });
                 }}
               />
             </Surface>
