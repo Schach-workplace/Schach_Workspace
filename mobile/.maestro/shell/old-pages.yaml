@@ -1,0 +1,119 @@
+appId: ${QA_APP_ID}
+name: Old pages still work after the split
+tags: [shell]
+---
+# E2E-SHELL-01 (M2-T01.5). Android only: the old inner pages go back with the system Back.
+# QA_CONVERSATION is the exact name of one conversation the test account can open.
+- assertTrue:
+    condition: '${typeof QA_CONVERSATION === "string" && /^[A-Za-z0-9 _-]{2,}$/.test(QA_CONVERSATION)}'
+    label: Supply the plain name of one fixture conversation
+- runFlow: ../subflows/sign-in.yaml
+
+# The five main pages, each with its data and without an error line
+- extendedWaitUntil:
+    visible:
+      id: workspace-today
+    timeout: 15000
+- assertNotVisible: Dismiss error
+- tapOn:
+    id: workspace-tab-work
+- extendedWaitUntil:
+    visible:
+      id: workspace-task-list
+    timeout: 15000
+- scrollUntilVisible:
+    element: 'Open: .*'
+    direction: DOWN
+- assertNotVisible: Dismiss error
+- tapOn:
+    id: workspace-tab-connect
+- extendedWaitUntil:
+    visible:
+      id: connect-conversation-filter
+    timeout: 15000
+- assertNotVisible: Dismiss error
+- tapOn:
+    id: workspace-tab-inbox
+- extendedWaitUntil:
+    visible: Status
+    timeout: 15000
+- assertNotVisible: Dismiss error
+- tapOn:
+    id: workspace-tab-more
+- extendedWaitUntil:
+    visible:
+      id: more-module-search
+    timeout: 15000
+- assertNotVisible: Dismiss error
+
+# A task, and back to the list
+- tapOn:
+    id: workspace-tab-work
+- scrollUntilVisible:
+    element: 'Open: .*'
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    text: 'Open: .*'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 15000
+- assertNotVisible: Dismiss error
+- back
+- extendedWaitUntil:
+    visible:
+      id: workspace-task-list
+    timeout: 15000
+
+# A project, and back to the list
+- tapOn:
+    id: workspace-tab-home
+- tapOn: Projects
+- extendedWaitUntil:
+    visible:
+      id: workspace-projects
+    timeout: 15000
+- scrollUntilVisible:
+    element: 'Open project: .*'
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    text: 'Open project: .*'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: project-delivery
+    timeout: 15000
+- assertNotVisible: Dismiss error
+- back
+- extendedWaitUntil:
+    visible:
+      id: workspace-projects
+    timeout: 15000
+
+# A chat, and back to the list
+- tapOn:
+    id: workspace-tab-connect
+- tapOn:
+    id: connect-conversation-filter
+- inputText: "${QA_CONVERSATION}"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "${QA_CONVERSATION + ', .*'}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${QA_CONVERSATION + ', .*'}"
+- extendedWaitUntil:
+    visible:
+      id: chat-conversation-menu
+    timeout: 15000
+- assertVisible: "${QA_CONVERSATION + '.*'}"
+- assertNotVisible: Dismiss error
+- back
+- extendedWaitUntil:
+    visible:
+      id: connect-conversation-filter
+    timeout: 15000
+- assertNotVisible: Dismiss error
