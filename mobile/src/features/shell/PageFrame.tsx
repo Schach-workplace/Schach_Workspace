@@ -15,7 +15,8 @@ import { useMessage } from "../../ui/Message";
 import { Screen, type ScreenProps } from "../../ui/Screen";
 import { TabBar } from "../../ui/TabBar";
 import type { TopBarAction } from "../../ui/TopBar";
-import WorkspaceTaskSearch from "../../WorkspaceTaskSearch";
+import { useReportQuestionCapabilities } from "../../useReportQuestionCapabilities";
+import { aiIsOn } from "../ai/aiLinks";
 import { splitSentence } from "./messages";
 import { NeedsInternet } from "./NeedsInternet";
 import type { SavedPage } from "./savedData";
@@ -64,16 +65,15 @@ export function PageFrame({
   const connection = useConnection(saved);
   const focused = useIsFocused();
   const [switching, setSwitching] = useState(false);
-  const [searching, setSearching] = useState(false);
   useActionErrors();
 
   const main = isMain(page);
+  const ai = useReportQuestionCapabilities(main);
   const { back, label } = useBack(page, id, onBack);
 
   const companies = w.session?.companies ?? [];
   const companyName = companies.find(({ id: one }) => one === w.company)?.name;
   const work = w.foreground && w.work?.company.id === w.company ? w.work : null;
-  if (searching && !work) setSearching(false);
 
   // Company data shows only while the access is sure, or as the saved copy. After that the page
   // stays behind the check, so that typed text is still there.
@@ -86,14 +86,23 @@ export function PageFrame({
   const mainActions: TopBarAction[] =
     main && work
       ? [
-          // The old task search, until the page Search is there (M3)
-          { icon: icons.search, label: "Search", onPress: () => setSearching(true), testID: "workspace-search" },
           {
-            icon: icons.askAi,
-            label: "Ask AI",
-            onPress: () => router.push({ pathname: "/ai-chat", params: { company: w.company } }),
-            testID: "workspace-ai-chat",
+            icon: icons.search,
+            label: "Search",
+            onPress: () => router.push({ pathname: "/search", params: { company: w.company } }),
+            testID: "workspace-search",
           },
+          // Hidden when the server has AI switched off. When it cannot say so, Ask AI explains it.
+          ...(aiIsOn(ai.capabilities) || (ai.error && !ai.capabilities)
+            ? [
+                {
+                  icon: icons.askAi,
+                  label: "Ask AI",
+                  onPress: () => router.push({ pathname: "/ai-chat", params: { company: w.company } }),
+                  testID: "workspace-ai-chat",
+                },
+              ]
+            : []),
         ]
       : [];
 
@@ -138,16 +147,6 @@ export function PageFrame({
         )}
       </Screen>
       {main ? <SwitchCompanySheet open={switching} onClose={() => setSwitching(false)} /> : null}
-      {searching && work ? (
-        <WorkspaceTaskSearch
-          tasks={work.tasks}
-          onClose={() => setSearching(false)}
-          onOpen={(task) => {
-            setSearching(false);
-            router.push({ pathname: "/task/[id]", params: { id: task, company: w.company } });
-          }}
-        />
-      ) : null}
     </>
   );
 }

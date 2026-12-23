@@ -3,11 +3,10 @@
 import { colors, metrics, typeScale } from "./mobileTheme";
 import { router } from "expo-router";
 import WorkspaceFrame from "./WorkspaceFrame";
-import WorkspaceTaskSearch from "./WorkspaceTaskSearch";
 import { companyLogoPath } from "../../shared/companySettings";
 import { workspaceRoleLabels } from "../../shared/workspaceNavigation";
 import { unreadNotificationCount } from "./tabBadges";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { StyleSheet } from "react-native";
 import { client } from "./client";
 import { useWorkspace } from "./features/shell/WorkspaceProvider";
@@ -54,11 +53,7 @@ export function Page({
     w.work?.company.id === w.company
       ? w.work
       : null;
-  const scope = JSON.stringify([client.endpoint, w.company, w.session?.user.id, w.policyEpoch]);
-  const [taskSearchScope, setTaskSearchScope] = useState("");
-  if (taskSearchScope && (!headerWork || taskSearchScope !== scope)) setTaskSearchScope("");
   return (
-    <>
     <WorkspaceFrame
       roleName={headerWork ? workspaceRoleLabels[headerWork.me.role] : undefined}
       appActive={w.appActive}
@@ -90,22 +85,13 @@ export function Page({
           : undefined
       }
       onOpenInbox={safeBottom && headerWork ? () => router.push({ pathname: "/(tabs)/inbox", params: { view: "notifications" } }) : undefined}
-      onOpenTaskSearch={headerWork ? () => setTaskSearchScope(scope) : undefined}
+      onOpenSearch={headerWork ? () => router.push({ pathname: "/search", params: { company: w.company } }) : undefined}
       error={w.error}
       onSwitchCompany={w.switchCompany}
       onDismissError={() => w.setError("")}
     >
       {children}
     </WorkspaceFrame>
-    {headerWork && taskSearchScope === scope && (
-      <WorkspaceTaskSearch tasks={headerWork.tasks}
-        onClose={() => setTaskSearchScope("")}
-        onOpen={(id) => {
-          setTaskSearchScope("");
-          router.push({ pathname: "/task/[id]", params: { id, company: w.company } });
-        }} />
-    )}
-    </>
   );
 }
 

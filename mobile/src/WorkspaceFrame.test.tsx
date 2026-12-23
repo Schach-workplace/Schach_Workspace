@@ -146,16 +146,16 @@ it("uses bottom safe area on request and keeps taps available inside scrolling f
   );
   expect(c.querySelector('[data-keyboard-taps="handled"]')).not.toBeNull();
 });
-it("offers a full-size task search action in the compact header", async () => {
+it("offers a full-size search action in the compact header", async () => {
   dimensions.width = 320;
   const search = vi.fn();
-  const { c, update } = await render({ onOpenTaskSearch: search, onOpenAiChat: vi.fn(), onOpenInbox: vi.fn() });
-  const button = c.querySelector<HTMLButtonElement>('[aria-label="Search tasks"]')!;
+  const { c, update } = await render({ onOpenSearch: search, onOpenAiChat: vi.fn(), onOpenInbox: vi.fn() });
+  const button = c.querySelector<HTMLButtonElement>('[aria-label="Search"]')!;
   expect(button.style.minHeight).toBe("48px");
   await act(async () => button.click());
   expect(search).toHaveBeenCalledOnce();
   await update({ foreground: false });
-  expect(c.querySelector('[aria-label="Search tasks"]')).toBeNull();
+  expect(c.querySelector('[aria-label="Search"]')).toBeNull();
 });
 
 it("keeps the Inbox badge and compact AI Chat accessible in the header", async () => {

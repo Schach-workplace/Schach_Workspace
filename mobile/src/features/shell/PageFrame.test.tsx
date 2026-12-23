@@ -12,6 +12,7 @@ const env = vi.hoisted(() => ({
   strip: null as object | null,
   retry: vi.fn(async () => {}),
   say: vi.fn(),
+  ai: {} as { capabilities?: object; error?: string },
   state: undefined as object | undefined,
   router: { push: vi.fn(), back: vi.fn(), dismissTo: vi.fn() },
   back: [] as (() => boolean)[],
@@ -21,12 +22,11 @@ vi.mock("./useConnection", () => ({
   useConnection: () => ({ strip: env.strip, retry: env.retry }),
   openNetworkSettings: async () => {},
 }));
+vi.mock("../../useReportQuestionCapabilities", () => ({
+  useReportQuestionCapabilities: (enabled: boolean) => (enabled ? env.ai : {}),
+}));
 vi.mock("./SwitchCompanySheet", () => ({
   SwitchCompanySheet: ({ open }: { open: boolean }) => (open ? createElement("dialog", {}, "Choose a company") : null),
-}));
-vi.mock("../../WorkspaceTaskSearch", () => ({
-  default: ({ tasks, onOpen }: { tasks: { id: string }[]; onOpen: (id: string) => void }) =>
-    createElement("button", { "aria-label": "Found task", onClick: () => onOpen(tasks[0].id) }),
 }));
 vi.mock("../../ui/Message", () => ({ useMessage: () => env.say }));
 vi.mock("../../ui/icons", () => {
@@ -100,7 +100,7 @@ let host: HTMLElement;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.clearAllMocks();
-  Object.assign(env, { w: workspace(), strip: null, state: undefined, back: [] });
+  Object.assign(env, { w: workspace(), strip: null, state: undefined, back: [], ai: { capabilities: { enabled: true, workspaceChat: true } } });
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -142,18 +142,26 @@ describe("top bar", () => {
     expect([...host.querySelectorAll('[role="button"], button')].some((one) => one.textContent?.includes("First Works"))).toBe(false);
   });
 
-  it("opens the old task search and goes to the found task", async () => {
+  it("opens Search for the open company", async () => {
     await frame();
     await press("Search");
-    await press("Found task");
-    expect(env.router.push).toHaveBeenCalledWith({ pathname: "/task/[id]", params: { id: "t_1", company: "c_1" } });
-    expect(find("Found task")).toBeNull();
+    expect(env.router.push.mock.calls).toEqual([[{ pathname: "/search", params: { company: "c_1" } }]]);
   });
 
   it("opens Ask AI", async () => {
     await frame();
     await press("Ask AI");
     expect(env.router.push).toHaveBeenCalledWith({ pathname: "/ai-chat", params: { company: "c_1" } });
+  });
+
+  it.each([
+    ["switched off on the server", { capabilities: { enabled: false, workspaceChat: true } }, false],
+    ["not known yet", {}, false],
+    ["on, but the server did not answer", { error: "Could not check availability. Try again." }, true],
+  ])("Ask AI is %s", async (_name, ai, shown) => {
+    env.ai = ai;
+    await frame();
+    expect(!!host.querySelector('[aria-label="Ask AI"]')).toBe(shown);
   });
 
   it("gives an inner page only its own icons and its second line", async () => {

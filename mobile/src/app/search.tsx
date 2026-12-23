@@ -1,6 +1,13 @@
-// Until M3-T04 fills this page, it opens Tasks, the page with a search field for work.
+// M3-T04: Search.
 import { Redirect, useLocalSearchParams } from "expo-router";
+import { SearchScreen } from "../features/search/SearchScreen";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 
 export default function Route() {
-  return <Redirect href={{ pathname: "/(tabs)/work", params: useLocalSearchParams() }} />;
+  const w = useWorkspace();
+  const { company } = useLocalSearchParams<{ company?: string }>();
+  if (!w.session && !w.restoring) return <Redirect href="/login" />;
+  // A search of another company, for example after a switch
+  if (company && w.company && company !== w.company) return <Redirect href="/(tabs)/home" />;
+  return <SearchScreen />;
 }

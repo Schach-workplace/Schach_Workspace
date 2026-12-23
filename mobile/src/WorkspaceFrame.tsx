@@ -31,7 +31,7 @@ export interface WorkspaceFrameProps {
   unreadNotifications?: number;
   onOpenAiChat?: () => void;
   onOpenInbox?: () => void;
-  onOpenTaskSearch?: () => void;
+  onOpenSearch?: () => void;
   error?: string;
   onSwitchCompany: (id: string) => void;
   onDismissError: () => void;
@@ -58,7 +58,7 @@ export default function WorkspaceFrame({
   unreadNotifications = 0,
   onOpenAiChat,
   onOpenInbox,
-  onOpenTaskSearch,
+  onOpenSearch,
   error,
   onSwitchCompany,
   onDismissError,
@@ -71,7 +71,7 @@ export default function WorkspaceFrame({
   const switchable = appActive && companies.length > 1;
   const { width, fontScale } = useWindowDimensions();
   const gutter = width < 360 ? space.lg : metrics.gutter;
-  const showChatLabel = width >= (onOpenTaskSearch ? 460 : 390) && fontScale <= 1.25;
+  const showChatLabel = width >= (onOpenSearch ? 460 : 390) && fontScale <= 1.25;
   const inbox = inboxIndicator(unreadNotifications);
   const [failedLogo, setFailedLogo] = useState("");
   const [browserLogo, setBrowserLogo] = useState<{
@@ -173,11 +173,11 @@ export default function WorkspaceFrame({
             </Box>
             {switchable && <Text accessible={false} style={s.activeText}>⌄</Text>}
           </Pressable>
-          {foreground && (onOpenAiChat || onOpenInbox || onOpenTaskSearch) && (
+          {foreground && (onOpenAiChat || onOpenInbox || onOpenSearch) && (
             <Box style={s.headerActions}>
-              {onOpenTaskSearch && (
-                <HeaderButton label="Search tasks" testID="workspace-search"
-                  onPress={onOpenTaskSearch} />
+              {onOpenSearch && (
+                <HeaderButton label="Search" testID="workspace-search"
+                  onPress={onOpenSearch} />
               )}
               {onOpenAiChat && (
                 <HeaderButton
