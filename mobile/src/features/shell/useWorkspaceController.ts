@@ -38,7 +38,7 @@ import { setCaptureContext, recoverCamera } from "../../capture";
 import { resetConnectScope, type ScopeResetReason } from "../../scope";
 import { client, NativeApiError, type Session } from "../../client";
 import { useOfflineQueue } from "../../offlineQueue";
-import { offlineStore } from "../../../../shared/communication/offline";
+import { offlineStore, type OfflineNamespace } from "../../../../shared/communication/offline";
 import { capabilityKey, recallMessageCapabilities } from "../../../../shared/communication/messageCapabilities";
 import { configureSavedData, savedData, type SavedCopy, type SavedPage } from "./savedData";
 import { LastCompany, companyToOpen } from "./lastCompany";
@@ -120,6 +120,9 @@ export function useWorkspaceController() {
   // of the saved data never shows it afterwards.
   const savedRun = useRef(0);
   const keptAt = useRef(0);
+  /** The session of the saved data after a start without an answer of the server. */
+  const [unconfirmed, setUnconfirmed] = useState<Session | null>(null);
+  const answered = !session || session !== unconfirmed;
   const accessNoticeDue = useRef(false);
   const signingIn = useRef(false);
   const restoreSequence = useRef(0);
@@ -169,13 +172,22 @@ export function useWorkspaceController() {
     if (!client.token || !companyId || !userId || passwordRequired.current) return false;
     await configureSavedData();
     if (run !== savedRun.current) return false;
-    void savedData.attach({ serverOrigin: client.endpoint, companyId, userId });
+    void savedData.attach({ serverOrigin: client.endpoint, companyId, userId, session: client.token });
     return true;
   }
-  /** M2-T05.4: the last data at once; the access is checked behind it. */
+  /**
+   * M2-T05.4: the last data at once; the access is checked behind it. After a
+   * start of the app only the locked store knows the person and the company.
+   */
   async function showSaved() {
     const run = savedRun.current;
-    if (!(await openSaved(run))) return;
+    let last: OfflineNamespace | null = null;
+    if (!currentScope.current.sessionId) {
+      await configureSavedData();
+      if (run !== savedRun.current) return;
+      last = await savedData.attachLast(client.endpoint, client.token);
+      if (!last) return;
+    } else if (!(await openSaved(run))) return;
     const [home, tasks, inbox, calendar, chats] = await Promise.all([
       savedData.read("home"),
       savedData.read("tasks"),
@@ -183,7 +195,28 @@ export function useWorkspaceController() {
       savedData.read("calendar"),
       savedData.read("chats"),
     ]);
-    if (home && run === savedRun.current) setSaved({ home, tasks, inbox, calendar, chats });
+    if (!home || run !== savedRun.current) return;
+    if (last) {
+      const now = currentScope.current;
+      if (!now.foreground || passwordRequired.current) return;
+      // The server was faster and may have opened another person or company.
+      if (now.sessionId && (now.sessionId !== last.userId || now.company !== last.companyId)) return;
+      if (!now.sessionId) {
+        // The state is now the same as after a return from the background: not authorized.
+        const { me, company: place } = home.data;
+        const known: Session = {
+          user: { id: last.userId, name: me.name },
+          companies: [{ id: last.companyId, name: place.name ?? "" }],
+        };
+        now.sessionId = last.userId;
+        now.company = last.companyId;
+        setUnconfirmed(known);
+        setSession(known);
+        setCompany(last.companyId);
+        setRestoring(false);
+      }
+    }
+    setSaved({ home, tasks, inbox, calendar, chats });
   }
   /** Keeps a fresh answer of the server, if the server allows it. */
   async function keepCopy(userId: string, data: WorkData, rows: Conversation[]) {
@@ -247,7 +280,9 @@ export function useWorkspaceController() {
       else if (open && !stays) clearPrivate("company_switch");
       let next = stays ? open : "";
       if (!stays && !value.passwordChangeRequired) {
-        // Everything of the old company is cleared before this wait.
+        // Everything of the old company is cleared before this wait. The person
+        // is known now, so the saved data cannot open another company meanwhile.
+        currentScope.current.sessionId = value.user.id;
         generation = client.generation;
         const last = await lastCompany.read(value.user.id);
         if (
@@ -605,7 +640,9 @@ export function useWorkspaceController() {
     const restored = client
       .restore()
       .then(async () => {
-        if (client.token) await restoreEvent();
+        if (!client.token) return;
+        void showSavedEvent();
+        await restoreEvent();
       })
       .finally(() => setRestoring(false));
     const subscription = AppState.addEventListener("change", (state) => {
@@ -799,12 +836,12 @@ export function useWorkspaceController() {
   }, [expoGo, setPageError]);
   useEffect(() => {
     if (deviceRegistration.current?.userId !== sessionId) deviceRegistration.current = null;
-    if (sessionId && Platform.OS !== "web")
+    if (sessionId && answered && Platform.OS !== "web")
       // T030: sign-out cleared the push token; resume pushes the person enabled.
       void shouldResumePush(sessionId, expoGo)
         .then((push) => registerEvent(push))
         .catch((e) => setError(e.message));
-  }, [sessionId]);
+  }, [sessionId, answered]);
   useEffect(() => {
     if (sessionId && company) void lastCompany.remember(sessionId, company);
   }, [sessionId, company]);
@@ -835,7 +872,8 @@ export function useWorkspaceController() {
         ).then(succeeded, failed);
     }, 15000);
     return () => clearInterval(timer);
-  }, [company, sessionId, foreground, listPages]);
+    // answered: the check behind the saved data is done, so the data is read at once
+  }, [company, sessionId, answered, foreground, listPages]);
   async function signIn(
     endpoint: string,
     email: string,

@@ -15,6 +15,15 @@
 // Refusals that say nothing about access (a mistyped password, a wrong code, an
 // older server without a route) are left out by the client before this rule.
 
+/** What a page says when the server does not give its record any more (G-SHELL-C08). */
+export const notAvailableText = "This is not available any more.";
+/**
+ * Refused, or not there for this person. The rest of the app keeps its data
+ * then, so the page itself must drop what it shows of this record.
+ */
+export const isRefused = (error: unknown): boolean =>
+  [403, 404].includes(Number((error as { status?: unknown } | null)?.status));
+
 export interface Refusal {
   status: number;
   /** error.code of the answer. */

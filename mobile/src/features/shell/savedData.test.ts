@@ -229,6 +229,82 @@ describe("clearing", () => {
     expect(await store.read("tasks")).toBeNull();
     expect(key).toBeNull();
   });
+
+  // A refused session at the start of the app, or an early sign-out
+  it("deletes also when nothing has opened the store in this run of the app", async () => {
+    await store.save("tasks", { rows: [task("1")] });
+    const next = new SavedData({ open: async () => sealedVault(raw, cipher), now: () => clock });
+    await next.reset();
+    expect([files.size, key]).toEqual([0, null]);
+    await next.attach(scope);
+    expect(await next.read("tasks")).toBeNull();
+  });
+
+  it("remembers a delete that was not possible yet and does it before anything is read", async () => {
+    await store.save("tasks", { rows: [task("1")] });
+    const next = new SavedData({ now: () => clock });
+    await next.reset();
+    expect(files.size).toBeGreaterThan(0);
+    next.configure(sealedVault(raw, cipher));
+    void next.attach(scope);
+    expect(await next.read("tasks")).toBeNull();
+    expect([files.size, key]).toEqual([0, null]);
+  });
+
+  it("never opens what an ended session left, also for the same person", async () => {
+    const first = start();
+    await first.attach({ ...scope, session: "first token" });
+    await first.setPolicy("device");
+    await first.save("tasks", { rows: [task("1")] });
+    // The app was closed before it could delete.
+    const next = start();
+    await next.attach({ ...scope, session: "second token" });
+    expect(await next.read("tasks")).toBeNull();
+    expect(files.size).toBe(0);
+  });
+});
+
+describe("a start without internet", () => {
+  const { serverOrigin } = scope;
+  const begin = async () => {
+    await store.attach({ ...scope, session: "secret-token" });
+    await store.save("tasks", { rows: [task("1")] });
+    return start();
+  };
+
+  it("knows who was here last, for the same server and session", async () => {
+    const next = await begin();
+    expect(await next.attachLast(serverOrigin, "secret-token")).toEqual(scope);
+    // Asked again, for example after a short look at another app
+    expect(await next.attachLast(serverOrigin, "secret-token")).toEqual(scope);
+    expect((await next.read("tasks"))?.data.rows[0].id).toBe("1");
+    const opened = [...files.values()].map((value) => Buffer.from(value.split(":")[1], "base64").toString()).join();
+    expect(opened).toContain("Task 1");
+    expect(opened).not.toContain("secret-token");
+  });
+
+  it("opens nothing for another session or server, or without a session", async () => {
+    const next = await begin();
+    expect(await next.attachLast(serverOrigin, "other token")).toBeNull();
+    expect(await next.attachLast("https://other", "secret-token")).toBeNull();
+    expect(await next.attachLast(serverOrigin, "")).toBeNull();
+    expect(await next.read("tasks")).toBeNull();
+  });
+
+  it("shows nothing after 7 days, and nothing when the session ends meanwhile", async () => {
+    const late = await begin();
+    const opening = late.attachLast(serverOrigin, "secret-token");
+    const ended = late.reset();
+    expect(await opening).toBeNull();
+    await ended;
+    expect(files.size).toBe(0);
+
+    const old = await begin();
+    clock += SAVED_DATA_DAYS_MS;
+    await old.attachLast(serverOrigin, "secret-token");
+    expect(await old.read("tasks")).toBeNull();
+    expect(files.size).toBe(0);
+  });
 });
 
 describe("rule of the server", () => {

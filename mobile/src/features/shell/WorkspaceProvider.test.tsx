@@ -379,6 +379,92 @@ it("shows nothing after 7 days without contact", async () => {
   expect(newPage.foreground).toBe(true);
 });
 
+// D-SHELL-01: the app was closed and starts again.
+/** The app starts and the answer about the session waits. */
+async function startWhileChecking(answer: Promise<void>) {
+  answer.catch(() => {});
+  sessionGate = answer;
+  await act(async () => root.unmount());
+  await mount();
+  await settle();
+}
+
+it("shows the saved data after a start without internet and checks the access at the next contact", async () => {
+  serverAllows("device");
+  await nextPoll();
+  vi.mocked(client.request).mockClear();
+  await startWithoutInternet();
+  expect(newPage.session).toEqual({ user: { id: "u", name: "User" }, companies: [{ id: "c", name: "" }] });
+  expect(newPage.company).toBe("c");
+  expect(newPage.restoring).toBe(false);
+  expect(newPage.saved?.tasks?.data.rows.map((task) => task.title)).toEqual(["First title"]);
+  // Not checked yet: read only, and the server is asked for nothing but the session.
+  expect(newPage.work).toBeNull();
+  expect(newPage.foreground).toBe(false);
+  expect(new Set(vi.mocked(client.request).mock.calls.map(([path]) => path))).toEqual(new Set(["/auth/session"]));
+
+  sessionGate = Promise.resolve();
+  title = "Changed meanwhile";
+  await nextPoll();
+  expect(newPage.saved).toBeNull();
+  expect(newPage.foreground).toBe(true);
+  expect(newPage.session?.companies[0]?.name).toBe("Company");
+  expect(newPage.work?.tasks[0]?.title).toBe("Changed meanwhile");
+});
+
+it("reads the data at once when the check behind the saved data is done", async () => {
+  serverAllows("device");
+  await nextPoll();
+  const check = gate();
+  await startWhileChecking(check.closed);
+  expect(newPage.saved).not.toBeNull();
+  check.open();
+  await settle();
+  expect(newPage.saved).toBeNull();
+  expect(newPage.work?.tasks[0]?.title).toBe("First title");
+});
+
+it("deletes the saved data when the server refuses the session after the start", async () => {
+  serverAllows("device");
+  await nextPoll();
+  const check = gate();
+  await startWhileChecking(
+    check.closed.then(() => {
+      throw new NativeApiError(401, "unauthorized", "Sign in again.");
+    }),
+  );
+  expect(newPage.saved).not.toBeNull();
+  check.open();
+  await settle();
+  expect(newPage.session).toBeNull();
+  expect(newPage.saved).toBeNull();
+  expect(files.size).toBe(0);
+});
+
+it("clears the saved company after the start when the person is not in it any more", async () => {
+  serverAllows("device");
+  await nextPoll();
+  const check = gate();
+  await startWhileChecking(check.closed);
+  expect(newPage.company).toBe("c");
+  companies = [{ id: "d", name: "Second" }];
+  title = "Second company";
+  check.open();
+  await settle();
+  expect(newPage.company).toBe("d");
+  expect(newPage.saved).toBeNull();
+  expect([...files.values()].join()).not.toContain("First title");
+});
+
+it("shows no saved data of another session after a start without internet", async () => {
+  serverAllows("device");
+  await nextPoll();
+  client.token = "another token";
+  await startWithoutInternet();
+  expect(newPage.session).toBeNull();
+  expect(newPage.saved).toBeNull();
+});
+
 it("saves about once a minute and not at every poll", async () => {
   serverAllows("device");
   await nextPoll();

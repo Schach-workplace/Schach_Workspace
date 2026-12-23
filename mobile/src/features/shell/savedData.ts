@@ -15,6 +15,8 @@
 //   or an older server that says nothing, the store is empty.
 // - One company of one person at a time. reset() is for sign-out, company
 //   switch and lost access.
+// - Bound to the server and to the session: what an ended session left on the
+//   phone, because the app was closed before it could delete, never opens again.
 // - Nothing here throws: a broken file is deleted and the page has no data.
 import {
   offlineRecordName,
@@ -22,7 +24,7 @@ import {
 } from "../../../../shared/communication/offlineVault";
 import type { OfflineNamespace, OfflinePolicy } from "../../../../shared/communication/offline";
 
-export const SAVED_DATA_VERSION = 1;
+export const SAVED_DATA_VERSION = 2;
 export const SAVED_DATA_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 /** A clock that was set back must not keep data longer. */
 const CLOCK_SLACK_MS = 5 * 60 * 1000;
@@ -277,13 +279,18 @@ export function onlyAllowed<K extends SavedPage>(
 
 // --- The store ------------------------------------------------------------
 
+/** `session`: the token. Only a short mark of it is kept, never the token itself. */
+export type SavedScope = OfflineNamespace & { session?: string };
+
 interface Entry { page: SavedPage; id: string; at: number }
-interface Index { v: number; scope: OfflineNamespace; entries: Entry[] }
-interface PageRecord extends Entry { v: number; scope: OfflineNamespace; cut: boolean; data: unknown }
+interface Index { v: number; scope: Required<SavedScope>; entries: Entry[] }
+interface PageRecord extends Entry { v: number; scope: Required<SavedScope>; cut: boolean; data: unknown }
 
 const INDEX = "index";
-const sameScope = (a: OfflineNamespace | undefined, b: OfflineNamespace) =>
-  a?.serverOrigin === b.serverOrigin && a.companyId === b.companyId && a.userId === b.userId;
+const sessionMark = (serverOrigin: string, session: string | undefined) =>
+  session ? offlineRecordName({ serverOrigin, companyId: "session", userId: session }) : "";
+const sameScope = (a: Required<SavedScope> | undefined, b: Required<SavedScope>) =>
+  a?.serverOrigin === b.serverOrigin && a.companyId === b.companyId && a.userId === b.userId && a.session === b.session;
 const recordName = (scope: OfflineNamespace, page: SavedPage, id: string) =>
   offlineRecordName({ ...scope, userId: JSON.stringify([scope.userId, page, id]) });
 const parse = <T,>(raw: string | null): Partial<T> | null => {
@@ -298,18 +305,24 @@ const parse = <T,>(raw: string | null): Partial<T> | null => {
 
 export class SavedData {
   private vault: OfflineVault | null = null;
-  private scope: OfflineNamespace | null = null;
+  private readonly open?: () => Promise<OfflineVault | null>;
+  private scope: Required<SavedScope> | null = null;
   private policy: OfflinePolicy | null = null;
   private entries: Entry[] = [];
   /** Changes with every reset, so late work of the old company does nothing. */
   private run = 0;
+  /** Deleting is due: until it worked, nothing is read or written. */
   private wipeAgain = false;
   private loading: Promise<void> = Promise.resolve();
   private lane: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
 
-  constructor(options: { vault?: OfflineVault | null; now?: () => number } = {}) {
+  /** @param options.open opens the vault when something must be deleted before configure(). */
+  constructor(
+    options: { vault?: OfflineVault | null; open?: () => Promise<OfflineVault | null>; now?: () => number } = {},
+  ) {
     this.vault = options.vault ?? null;
+    this.open = options.open;
     this.now = options.now ?? (() => Date.now());
   }
 
@@ -328,13 +341,17 @@ export class SavedData {
   private async wipe() {
     this.entries = [];
     this.wipeAgain = true;
-    await this.vault?.wipe();
+    // A refused session or an early sign-out comes before anything opened the vault.
+    this.vault ??= (await this.open?.()) ?? null;
+    if (!this.vault) return;
+    await this.vault.wipe();
     this.wipeAgain = false;
   }
 
   /** null where the phone cannot lock data: then nothing is saved. */
   configure(vault: OfflineVault | null) {
     this.vault = vault;
+    if (vault && this.wipeAgain) void this.step(() => this.wipe(), undefined);
   }
 
   /** offlineStorage of connect/v2/capabilities; missing means "memory". */
@@ -346,10 +363,43 @@ export class SavedData {
   }
 
   /** Opens the store for one person in one company and deletes what is too old. */
-  attach(scope: OfflineNamespace): Promise<void> {
+  attach({ serverOrigin, companyId, userId, session }: SavedScope): Promise<void> {
+    return this.enter({ serverOrigin, companyId, userId, session: sessionMark(serverOrigin, session) });
+  }
+
+  /**
+   * A start without internet: only this store still knows who was here last.
+   * Opens it for that person and company, if it belongs to this server and to
+   * this same session. Otherwise null.
+   */
+  async attachLast(serverOrigin: string, session: string): Promise<OfflineNamespace | null> {
+    const { run } = this;
+    const mark = sessionMark(serverOrigin, session);
+    if (!mark) return null;
+    const last =
+      this.scope ??
+      (await this.step<Required<SavedScope> | null>(async () => {
+        if (run !== this.run || !this.vault || this.wipeAgain) return null;
+        const index = parse<Index>(await this.vault.read(INDEX));
+        const scope: Partial<SavedScope> = index?.v === SAVED_DATA_VERSION && index.scope ? index.scope : {};
+        return typeof scope.companyId === "string" && typeof scope.userId === "string"
+          ? {
+              serverOrigin: scope.serverOrigin ?? "",
+              companyId: scope.companyId,
+              userId: scope.userId,
+              session: scope.session ?? "",
+            }
+          : null;
+      }, null));
+    if (run !== this.run || last?.serverOrigin !== serverOrigin || last.session !== mark) return null;
+    await this.enter(last);
+    return this.scope === last ? { serverOrigin, companyId: last.companyId, userId: last.userId } : null;
+  }
+
+  private enter(scope: Required<SavedScope>): Promise<void> {
     if (this.scope && sameScope(this.scope, scope)) return this.loading;
     const run = ++this.run;
-    this.scope = { serverOrigin: scope.serverOrigin, companyId: scope.companyId, userId: scope.userId };
+    this.scope = scope;
     this.entries = [];
     this.loading = this.step(async () => {
       if (run !== this.run || !this.vault) return;
@@ -367,11 +417,11 @@ export class SavedData {
     return this.loading;
   }
 
-  private writeIndex(scope: OfflineNamespace) {
+  private writeIndex(scope: Required<SavedScope>) {
     return this.vault!.write(INDEX, JSON.stringify({ v: SAVED_DATA_VERSION, scope, entries: this.entries } satisfies Index));
   }
 
-  private async drop(scope: OfflineNamespace, gone: (entry: Entry) => boolean) {
+  private async drop(scope: Required<SavedScope>, gone: (entry: Entry) => boolean) {
     const old = this.entries.filter(gone);
     if (!old.length) return;
     this.entries = this.entries.filter((entry) => !gone(entry));
@@ -456,7 +506,7 @@ export class SavedData {
 }
 
 /** The store of the app. */
-export const savedData = new SavedData();
+export const savedData = new SavedData({ open: () => theVault() });
 
 export const SAVED_DATA_KEY_SUFFIX = ".saved-data";
 export const SAVED_DATA_DIRECTORY = "workplace-saved-data";
@@ -481,8 +531,12 @@ export async function openSavedDataVault(): Promise<OfflineVault | null> {
   }
 }
 
+let vault: Promise<OfflineVault | null> | null = null;
+/** One vault for the whole app, because it holds the key. */
+const theVault = () => (vault ??= openSavedDataVault());
+
 let configured: Promise<void> | null = null;
 /** Once, before the first attach. The native parts load only here. */
 export function configureSavedData(): Promise<void> {
-  return (configured ??= openSavedDataVault().then((vault) => savedData.configure(vault)));
+  return (configured ??= theVault().then((opened) => savedData.configure(opened)));
 }
