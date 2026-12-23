@@ -1,0 +1,129 @@
+# E2E-TASK-06 (M4-T03.6), now: a template fills the form, and a saved checklist adds its checks.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes one task.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD, the task template "Machine inspection" (3 checks) and the saved
+# checklist "Before a site visit" (4 checks). With more than 8 templates it also uses the search.
+# QA_TEMPLATE_NO_REVIEWER is the name of a template whose reviewer is not active any more. The test data has none yet:
+# without the name that part is left out.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Create a task from a template
+tags: [tasks, now, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-work
+- extendedWaitUntil:
+    visible:
+      id: task-list-new
+    timeout: 15000
+- tapOn:
+    id: task-list-new
+- extendedWaitUntil:
+    visible:
+      id: task-title
+    timeout: 15000
+- tapOn:
+    id: task-title
+- inputText: 'My own words'
+- hideKeyboard
+- tapOn:
+    id: task-template
+- extendedWaitUntil:
+    visible: 'No template'
+    timeout: 15000
+- takeScreenshot: NewTask-templates
+- runFlow:
+    when:
+      visible: 'Find a template'
+    commands:
+      - tapOn: 'Find a template'
+      - inputText: 'Machine'
+      - hideKeyboard
+- tapOn: 'Machine inspection'
+- extendedWaitUntil:
+    visible: 'Replace what is in the form[?]'
+    timeout: 10000
+- tapOn: 'Replace'
+- extendedWaitUntil:
+    visible: 'Machine inspection, Template used.*'
+    timeout: 15000
+- assertVisible: '.*Inspect machine.*'
+- assertNotVisible: '.*My own words.*'
+- assertVisible: 'Ready'
+- takeScreenshot: NewTaskTemplate
+
+# The checks of both
+- scrollUntilVisible:
+    element:
+      id: task-group-work
+    direction: DOWN
+    centerElement: true
+- assertVisible: 'The work, Outcome, 3 checks, safety'
+- tapOn:
+    id: task-group-work
+- scrollUntilVisible:
+    element:
+      id: task-row-tags
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-row-checklist
+- extendedWaitUntil:
+    visible: 'Add a saved checklist'
+    timeout: 15000
+- tapOn: 'Add a saved checklist'
+- tapOn: 'Before a site visit.*'
+- extendedWaitUntil:
+    visible: 'Remove Helmet and shoes'
+    timeout: 10000
+- takeScreenshot: NewTask-saved-checklist
+- tapOn: Done
+- assertVisible: 'Checklist, 7 checks'
+
+# A template whose reviewer left: the strip names what is missing
+- runFlow:
+    when:
+      true: '${typeof QA_TEMPLATE_NO_REVIEWER === "string" && QA_TEMPLATE_NO_REVIEWER.length > 0}'
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: task-template
+          direction: UP
+          timeout: 40000
+      - tapOn:
+          id: task-template
+      - scrollUntilVisible:
+          element: ${QA_TEMPLATE_NO_REVIEWER}
+          direction: DOWN
+          timeout: 40000
+      - tapOn: ${QA_TEMPLATE_NO_REVIEWER}
+      - tapOn: 'Replace'
+      - extendedWaitUntil:
+          visible: 'Reviewer is missing'
+          timeout: 15000
+      - takeScreenshot: NewTaskTemplate-no-reviewer
+      - scrollUntilVisible:
+          element:
+            id: task-row-reviewer
+          direction: DOWN
+          centerElement: true
+      - tapOn:
+          id: task-row-reviewer
+      - tapOn: 'Find a person'
+      - inputText: 'Aditi'
+      - hideKeyboard
+      - tapOn: 'Aditi Rao.*'
+      - runFlow:
+          when:
+            visible: 'Deadline is missing'
+          commands:
+            - scrollUntilVisible:
+                element: 'In a week.*'
+                direction: UP
+                centerElement: true
+            - tapOn: 'In a week.*'
+- tapOn:
+    id: task-create
+- extendedWaitUntil:
+    visible: '.*Task created.*'
+    timeout: 20000

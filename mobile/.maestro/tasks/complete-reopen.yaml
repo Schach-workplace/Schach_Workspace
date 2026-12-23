@@ -1,0 +1,87 @@
+# E2E-TASK-15 (M4-T05.7), before release: finish a task without approval, open it again, move it to Backlog, cancel it.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the task changes.
+# Needs QA_EMAIL (the owner), QA_PASSWORD, QA_COMPANY and QA_TASK (open, without approval, nothing missing).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Finish, open again and cancel a task
+tags: [tasks, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "task/" + encodeURIComponent(QA_TASK) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- tapOn:
+    id: task-finish
+- extendedWaitUntil:
+    visible: 'Status: Done'
+    timeout: 15000
+- assertNotVisible:
+    id: task-edit
+- assertNotVisible:
+    id: task-status-change
+- assertNotVisible:
+    id: task-add-photo
+- extendedWaitUntil:
+    visible:
+      id: task-log-time
+    timeout: 20000
+- scrollUntilVisible:
+    element: 'Finished, .*'
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: TaskDetail-done
+- tapOn:
+    id: task-reopen
+- extendedWaitUntil:
+    visible: 'Open this task again[?]'
+    timeout: 15000
+- tapOn:
+    text: Open again
+    index: 1
+- scrollUntilVisible:
+    element:
+      id: task-overview
+    direction: UP
+    centerElement: true
+- extendedWaitUntil:
+    visible: 'Status: In progress'
+    timeout: 15000
+- tapOn:
+    id: task-status-change
+- extendedWaitUntil:
+    visible:
+      id: status-backlog
+    timeout: 10000
+- tapOn:
+    id: status-backlog
+- tapOn: 'Save as Backlog'
+- extendedWaitUntil:
+    visible: 'Status: Backlog'
+    timeout: 15000
+- tapOn:
+    id: task-status-change
+- extendedWaitUntil:
+    visible:
+      id: status-cancelled
+    timeout: 10000
+- tapOn:
+    id: status-cancelled
+- tapOn: 'Save as Cancelled'
+- extendedWaitUntil:
+    visible: 'Cancel this task[?]'
+    timeout: 15000
+- takeScreenshot: ChangeStatus-cancel
+- tapOn: 'Cancel task'
+- extendedWaitUntil:
+    visible: 'Status: Cancelled'
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: task-reopen
+    timeout: 20000

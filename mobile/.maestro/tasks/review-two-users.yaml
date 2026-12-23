@@ -1,0 +1,132 @@
+# E2E-TASK-22 (M4-T09.6): the owner submits, the reviewer sends back, the owner adds a file, the reviewer accepts.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the task changes.
+# One phone is enough: the two people sign in one after the other. Needs QA_OWNER_EMAIL (dev@schach.demo),
+# QA_REVIEWER_EMAIL (priya@schach.demo), one QA_PASSWORD, QA_COMPANY, QA_TASK (open, every check done, no file) and
+# QA_TASK_TITLE. In Downloads of the emulator: site.pdf.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Send work back and accept it
+tags: [tasks, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK === "string" && typeof QA_TASK_TITLE === "string" && typeof QA_OWNER_EMAIL === "string" && typeof QA_REVIEWER_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+
+# The owner submits without a file
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+- openLink: '${output.app + "task/" + encodeURIComponent(QA_TASK) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- tapOn:
+    id: task-finish
+- extendedWaitUntil:
+    visible: 'Sent for review.*'
+    timeout: 15000
+
+# The reviewer sees that there is no proof, and must write a reason
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_REVIEWER_EMAIL}
+- openLink: '${output.app + "task/review-list?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: review-task
+    timeout: 20000
+- takeScreenshot: ReviewList
+- tapOn: "${'.*' + QA_TASK_TITLE + '.*'}"
+- extendedWaitUntil:
+    visible:
+      id: task-review
+    timeout: 20000
+- assertVisible: 'No proof attached'
+- assertNotVisible: 'Proof is attached'
+- takeScreenshot: TaskReview
+- tapOn:
+    id: review-send-back
+- takeScreenshot: SendBack
+- tapOn:
+    text: Send back
+    index: 1
+- extendedWaitUntil:
+    visible: '.*Write a reason[.].*'
+    timeout: 15000
+- tapOn: 'What should change[?].*'
+- inputText: 'Please add the report'
+- hideKeyboard
+- tapOn:
+    text: Send back
+    index: 1
+- extendedWaitUntil:
+    visible: 'Sent back.*'
+    timeout: 15000
+- takeScreenshot: MsgSentBack
+
+# The owner reads the reason, adds the file and submits again
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+- openLink: '${output.app + "task/" + encodeURIComponent(QA_TASK) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- assertVisible: 'Status: In progress'
+- scrollUntilVisible:
+    element:
+      id: task-activity
+    direction: DOWN
+    centerElement: true
+- assertVisible: '.*Sent back: Please add the report.*'
+- scrollUntilVisible:
+    element:
+      id: task-add-file
+    direction: UP
+    centerElement: true
+- tapOn:
+    id: task-add-file
+- tapOn: '.*site[.]pdf.*'
+- extendedWaitUntil:
+    visible: 'Send this file[?]'
+    timeout: 30000
+- tapOn:
+    id: task-file-send
+- extendedWaitUntil:
+    visible: 'File added.*'
+    timeout: 30000
+- tapOn:
+    id: task-finish
+- extendedWaitUntil:
+    visible: 'Sent for review.*'
+    timeout: 15000
+
+# The reviewer accepts
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_REVIEWER_EMAIL}
+- openLink: '${output.app + "task/" + encodeURIComponent(QA_TASK) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: task-review
+    timeout: 20000
+- assertVisible: 'Proof is attached'
+- tapOn:
+    id: review-accept
+- extendedWaitUntil:
+    visible: 'Work accepted.*'
+    timeout: 15000
+- takeScreenshot: MsgAccepted
+- openLink: '${output.app + "task/" + encodeURIComponent(QA_TASK) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- assertVisible: 'Status: Done'

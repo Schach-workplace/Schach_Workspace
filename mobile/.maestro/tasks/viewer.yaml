@@ -1,0 +1,49 @@
+# E2E-TASK-11 (M4-T09.6), before release: a viewer looks at tasks and changes nothing.
+# Needs QA_EMAIL (viewer@schach.demo), QA_PASSWORD, QA_COMPANY and QA_TASK (open, with a checklist).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: A viewer looks at tasks
+tags: [tasks, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-work
+- extendedWaitUntil:
+    visible:
+      id: task-row
+    timeout: 20000
+- assertNotVisible:
+    id: task-list-new
+- openLink: '${output.app + "task/" + encodeURIComponent(QA_TASK) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- assertVisible: 'You can look at this task, but not change it[.]'
+- assertNotVisible:
+    id: task-status-change
+- assertNotVisible:
+    id: task-edit
+- assertNotVisible:
+    id: task-add-photo
+- assertNotVisible:
+    id: task-log-time
+- assertNotVisible:
+    id: task-add-file
+- assertNotVisible:
+    id: task-finish
+- assertNotVisible:
+    id: task-take-back
+- assertNotVisible:
+    id: task-reopen
+- assertNotVisible:
+    id: task-discuss
+- takeScreenshot: TaskDetail-viewer
+- openLink: '${output.app + "work?create=1&company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: 'You cannot create tasks.*'
+    timeout: 15000

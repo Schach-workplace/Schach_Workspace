@@ -28,17 +28,21 @@ onFlowComplete:
     timeout: 20000
 
 # It works: the card comes and goes by itself
-- scrollUntilVisible:
-    element: Mark in progress
-    direction: DOWN
-    centerElement: true
-- tapOn: Mark in progress
+- tapOn:
+    id: task-status-change
 - extendedWaitUntil:
-    visible: Task saved
+    visible:
+      id: status-in_progress
+    timeout: 10000
+- tapOn:
+    id: status-in_progress
+- tapOn: 'Save as In progress'
+- extendedWaitUntil:
+    visible: 'Status saved.*'
     timeout: 15000
 - takeScreenshot: message-done
 - extendedWaitUntil:
-    notVisible: Task saved
+    notVisible: 'Status saved.*'
     timeout: 8000
 
 # It fails: the red card stays until the person closes it
@@ -47,11 +51,15 @@ onFlowComplete:
 - assertTrue:
     condition: '${output.rule === 201}'
     label: The fault switch refuses the next change
-- scrollUntilVisible:
-    element: '(Submit for review|Complete task)'
-    direction: DOWN
-    centerElement: true
-- tapOn: '(Submit for review|Complete task)'
+- tapOn:
+    id: task-status-change
+- extendedWaitUntil:
+    visible:
+      id: status-todo
+    timeout: 10000
+- tapOn:
+    id: status-todo
+- tapOn: 'Save as To do'
 - extendedWaitUntil:
     visible: Close message
     timeout: 15000
@@ -62,7 +70,7 @@ onFlowComplete:
     timeout: 8000
     optional: true
 - assertVisible: Close message
-- assertNotVisible: Task saved
+- assertNotVisible: 'Status saved.*'
 - tapOn: Close message
 - extendedWaitUntil:
     notVisible: Close message

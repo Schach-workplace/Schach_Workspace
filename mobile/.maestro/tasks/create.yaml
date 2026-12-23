@@ -1,0 +1,96 @@
+# E2E-TASK-01 (M4-T01.7), now: a task with the three fields that must be filled. Then a member, whose owner is fixed.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes one task.
+# Needs QA_FOUNDER_EMAIL (founder@schach.demo), QA_MEMBER_EMAIL (member@schach.demo) and one QA_PASSWORD.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Create a task with three fields
+tags: [tasks, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_FOUNDER_EMAIL === "string" && typeof QA_MEMBER_EMAIL === "string"}'
+    label: The values of the test data are set
+# Yesterday in India, as the calendar says it: Wed 23 Dec 2026
+- evalScript: '${output.day = new Date(Date.now() + 19800000 - 86400000).toUTCString().replace(",", "").split(" ")}'
+- evalScript: '${output.yesterday = [output.day[0], Number(output.day[1]), output.day[2], output.day[3]].join(" ")}'
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_FOUNDER_EMAIL}
+- tapOn:
+    id: workspace-tab-work
+- extendedWaitUntil:
+    visible:
+      id: task-list-new
+    timeout: 15000
+- tapOn:
+    id: task-list-new
+- extendedWaitUntil:
+    visible:
+      id: task-title
+    timeout: 15000
+- assertVisible: 'Title is missing'
+- takeScreenshot: NewTask
+- tapOn:
+    id: task-title
+- inputText: 'Check formwork before the pour'
+- hideKeyboard
+- assertVisible: 'Deadline is missing'
+- tapOn: 'Accountable owner, .*'
+- extendedWaitUntil:
+    visible: 'Find a person'
+    timeout: 10000
+- tapOn: 'Find a person'
+- inputText: 'Ananya'
+- hideKeyboard
+- takeScreenshot: NewTask-owner
+- tapOn: 'Ananya Nair.*'
+- assertVisible: 'Accountable owner, .*Ananya Nair.*'
+
+# A day that is over has no button in the calendar
+- scrollUntilVisible:
+    element: 'Pick a date.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Pick a date.*'
+- extendedWaitUntil:
+    visible: 'Pick the deadline'
+    timeout: 10000
+- assertVisible: '.*, today'
+- assertNotVisible: ${output.yesterday}
+- takeScreenshot: NewTask-deadline
+- tapOn: Close
+- tapOn: 'In a week.*'
+- assertVisible: 'Ready'
+- takeScreenshot: NewTask-ready
+- tapOn:
+    id: task-create
+- extendedWaitUntil:
+    visible: '.*Task created.*'
+    timeout: 20000
+- assertVisible: '.*The owner can see it now[.].*'
+- assertNotVisible: 'Undo'
+- takeScreenshot: MsgCreated
+- scrollUntilVisible:
+    element: '.*Check formwork before the pour.*Ananya Nair.*'
+    direction: DOWN
+    timeout: 60000
+
+# A member creates tasks only for themselves
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_MEMBER_EMAIL}
+- tapOn:
+    id: workspace-tab-work
+- extendedWaitUntil:
+    visible:
+      id: task-list-new
+    timeout: 15000
+- tapOn:
+    id: task-list-new
+- extendedWaitUntil:
+    visible: 'You can create tasks for yourself.*'
+    timeout: 15000
+- assertVisible: 'Meera Iyer.*'
+- assertNotVisible: 'Accountable owner, .*'
+- takeScreenshot: NewTask-member

@@ -1,0 +1,123 @@
+# E2E-TASK-17 (M4-T06.6), before release: wrong hours, half hours, another day, and a lost answer.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the task changes.
+# QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090. Needs QA_EMAIL (dev@schach.demo), QA_PASSWORD, QA_COMPANY and
+# QA_TASK (the ID of SCH-1005, without time entries). Not on the first three days of a month: it picks an earlier day.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Log time
+tags: [tasks, release, android]
+onFlowComplete:
+  - evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+---
+- assertTrue:
+    condition: '${QA_SERVER_HOST === "127.0.0.1:18090"}'
+    label: Use the fault switch of the test server
+- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "task/" + encodeURIComponent(QA_TASK) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- tapOn:
+    id: task-log-time
+- takeScreenshot: LogTime
+- tapOn:
+    id: log-time-hours
+- eraseText
+- inputText: '0'
+- hideKeyboard
+- tapOn:
+    id: log-time-save
+- extendedWaitUntil:
+    visible: '.*More than 0, up to 24[.].*'
+    timeout: 15000
+- tapOn:
+    id: log-time-hours
+- eraseText
+- inputText: '25'
+- hideKeyboard
+- tapOn:
+    id: log-time-save
+- extendedWaitUntil:
+    visible: '.*More than 0, up to 24[.].*'
+    timeout: 15000
+- takeScreenshot: LogTime-wrong
+- tapOn:
+    id: log-time-hours
+- eraseText
+- inputText: '2,5'
+- hideKeyboard
+- tapOn: 'Pick a date'
+- evalScript: '${output.day = new Date(Date.now() - 3 * 86400000).toLocaleDateString("en-GB", Object.fromEntries([["day", "numeric"], ["month", "short"]]))}'
+- scrollUntilVisible:
+    element: '${".*" + output.day + ".*"}'
+    direction: DOWN
+    centerElement: true
+- tapOn: '${".*" + output.day + ".*"}'
+- tapOn:
+    id: log-time-save
+- extendedWaitUntil:
+    visible: 'Time saved.*2.5 hours.*'
+    timeout: 15000
+- takeScreenshot: MsgTime
+
+# The entry is in the list
+- scrollUntilVisible:
+    element:
+      id: task-time-entries
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-time-entries
+- extendedWaitUntil:
+    visible:
+      id: time-entry
+    timeout: 20000
+- assertVisible: '.*2.5 hours.*'
+- takeScreenshot: TimeEntries
+- tapOn: 'Close'
+
+# The answer gets lost: the app looks first, and saves it once
+- scrollUntilVisible:
+    element:
+      id: task-log-time
+    direction: UP
+    centerElement: true
+- evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/time"], ["action", "drop"], ["times", 1]]))]])}'
+- evalScript: '${output.rule = http.post("http://127.0.0.1:18090/__test__/rules", output.body).status}'
+- assertTrue:
+    condition: '${output.rule === 201}'
+    label: The fault switch has the rule
+- tapOn:
+    id: task-log-time
+- tapOn:
+    id: log-time-hours
+- inputText: '1'
+- hideKeyboard
+- tapOn:
+    id: log-time-save
+- extendedWaitUntil:
+    visible: 'Time saved.*1 hour.*'
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: task-time-entries
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-time-entries
+- extendedWaitUntil:
+    visible:
+      id: time-entry
+    timeout: 20000
+- assertVisible:
+    id: time-entry
+    index: 1
+- assertNotVisible:
+    id: time-entry
+    index: 2

@@ -1,0 +1,52 @@
+# E2E-TASK-13 (M4-T05.7): submit with an open check, then with another task that is not done.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the task changes.
+# Needs QA_EMAIL (the owner), QA_PASSWORD, QA_COMPANY, QA_TASK (one open check, and it needs one open task) and
+# QA_CHECK_1 (the words of the open check).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Submit with something missing
+tags: [tasks, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK === "string" && typeof QA_CHECK_1 === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "task/" + encodeURIComponent(QA_TASK) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- copyTextFrom:
+    text: 'Status: .*'
+- evalScript: '${output.before = maestro.copiedText}'
+- assertVisible: '1 check left'
+- tapOn:
+    id: task-finish
+- extendedWaitUntil:
+    visible: 'Finish the last check first.*'
+    timeout: 15000
+- takeScreenshot: MsgCheck
+- extendedWaitUntil:
+    notVisible: 'Finish the last check first.*'
+    timeout: 15000
+- scrollUntilVisible:
+    element: ${QA_CHECK_1}
+    direction: DOWN
+    centerElement: true
+- tapOn: ${QA_CHECK_1}
+- extendedWaitUntil:
+    visible: 'Waiting for 1 other task'
+    timeout: 15000
+- tapOn:
+    id: task-finish
+- extendedWaitUntil:
+    visible: 'Waiting for .*Then you can submit this task[.].*'
+    timeout: 15000
+- takeScreenshot: MsgWaiting
+- scrollUntilVisible:
+    element:
+      id: task-overview
+    direction: UP
+    centerElement: true
+- assertVisible: ${output.before}

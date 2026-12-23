@@ -1,0 +1,117 @@
+# E2E-TASK-05 (M4-T02.7), before release: approval without a reviewer, the owner as reviewer, a time with a repetition.
+# Start it with scripts/mobile-e2e/run.ps1. It changes no data. Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Approval, wrong reviewer and repeating
+tags: [tasks, release, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-work
+- extendedWaitUntil:
+    visible:
+      id: task-list-new
+    timeout: 15000
+- tapOn:
+    id: task-list-new
+- extendedWaitUntil:
+    visible:
+      id: task-title
+    timeout: 15000
+- tapOn:
+    id: task-title
+- inputText: 'Approve the scaffold'
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'In a week.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'In a week.*'
+- scrollUntilVisible:
+    element:
+      id: task-group-people
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-group-people
+- scrollUntilVisible:
+    element:
+      id: task-row-collaborators
+    direction: DOWN
+    centerElement: true
+
+# An approval without a reviewer
+- tapOn:
+    id: task-row-reviewer
+- tapOn: 'No reviewer'
+- tapOn: 'Independent approval.*'
+- assertVisible: 'Reviewer is missing'
+- tapOn:
+    id: task-create
+- extendedWaitUntil:
+    visible: '.*Choose a reviewer[.].*'
+    timeout: 10000
+- takeScreenshot: NewTask-no-reviewer
+- tapOn:
+    id: task-row-reviewer
+- tapOn: 'Find a person'
+- inputText: 'Aditi'
+- hideKeyboard
+- tapOn: 'Aditi Rao.*'
+- assertVisible: 'Ready'
+
+# The reviewer becomes the owner
+- scrollUntilVisible:
+    element: 'Accountable owner, .*'
+    direction: UP
+    centerElement: true
+    timeout: 40000
+- tapOn: 'Accountable owner, .*'
+- tapOn: 'Find a person'
+- inputText: 'Aditi'
+- hideKeyboard
+- tapOn: 'Aditi Rao.*'
+- tapOn:
+    id: task-create
+- extendedWaitUntil:
+    visible: '.*The owner cannot approve their own work[.] Choose another reviewer[.].*'
+    timeout: 10000
+- takeScreenshot: NewTask-owner-is-reviewer
+
+# A specific time cannot repeat, and the sheet says why
+- scrollUntilVisible:
+    element: 'Specific time'
+    direction: UP
+    centerElement: true
+    timeout: 40000
+- tapOn: 'Specific time'
+- scrollUntilVisible:
+    element: 'Finish by, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Finish by, .*'
+- tapOn: 'Done, 4:00 pm'
+- scrollUntilVisible:
+    element:
+      id: task-group-plan
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-group-plan
+- scrollUntilVisible:
+    element:
+      id: task-row-recurrence
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-row-recurrence
+- assertVisible: 'When this task is done, the next one is made[.]'
+- tapOn: 'Weekly.*'
+- assertVisible: '.*A repeating task needs an all day deadline[.].*'
+- assertVisible: '.*Next deadline: .*'
+- takeScreenshot: NewTask-repeat
+- tapOn: 'Change to all day'
+- extendedWaitUntil:
+    visible: 'Recurrence, Weekly.*'
+    timeout: 10000
+- assertNotVisible: 'Finish by, .*'
