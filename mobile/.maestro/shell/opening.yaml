@@ -1,0 +1,70 @@
+# E2E-SHELL-12 and E2E-SHELL-13 (M2-T08.7): first opening, second opening, opening without internet.
+# Start it with scripts/mobile-e2e/run.ps1. QA_SERVER_HOST must be the fault switch (127.0.0.1:18090):
+# the phone reaches this computer through adb, also in airplane mode, so airplane mode cannot take the
+# server away. The fault switch cuts every request instead.
+# If the movement is smooth, and if the second opening is short to the eye, is E2E-SHELL-14 (a person looks).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: The opening on the first start, the second start and without internet
+tags: [shell, now]
+---
+- assertTrue:
+    condition: '${typeof QA_SERVER_HOST === "string" && QA_SERVER_HOST === "127.0.0.1:18090"}'
+    label: Use the fault switch of the test server
+# A rule left by a run that was stopped would cut the sign-in
+- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+
+# First opening: no welcome page. Sign in shows only when the building is gone.
+- runFlow:
+    file: ../base/start.yaml
+    env:
+      QA_CLEAR_STATE: "true"
+- extendedWaitUntil:
+    visible:
+      id: sign-in-email
+    timeout: 20000
+- assertNotVisible: Get Started
+- assertNotVisible:
+    id: opening-skip
+
+# The shared sign-in clears the app data and starts once more
+- runFlow: ../subflows/sign-in.yaml
+
+# Two more openings on the same day: Home comes, without a building and without a welcome page
+- repeat:
+    times: 2
+    commands:
+      - stopApp
+      - runFlow: ../base/start.yaml
+      - extendedWaitUntil:
+          visible:
+            id: workspace-tab-home
+          timeout: 20000
+      - assertNotVisible:
+          id: opening-building
+      - assertNotVisible: Get Started
+
+# Without internet
+- stopApp
+- evalScript: '${http.post("http://127.0.0.1:18090/__test__/rules", Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", "^/"], ["action", "refuse"], ["times", 1000]]))]]))}'
+- launchApp
+# A development build first shows a list of servers
+- extendedWaitUntil:
+    visible: '(DEVELOPMENT SERVERS|Getting your work ready|No internet[.] Check your connection[.])'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: DEVELOPMENT SERVERS
+    commands:
+      - openLink: ${QA_DEV_URL}
+- extendedWaitUntil:
+    visible: 'No internet[.] Check your connection[.]'
+    timeout: 90000
+- takeScreenshot: opening-offline
+- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- tapOn: Try again
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 20000
+- assertNotVisible: 'No internet[.] Check your connection[.]'
