@@ -1,26 +1,20 @@
 // Connect 2.0 T024: queued and failed sends above a composer, and the notices
 // that explain removed sends. A failed send stays until the user shares,
 // edits, retries or discards it; nothing queued is dropped silently.
-import { useCallback, useState, useSyncExternalStore } from "react";
-import { Share } from "react-native";
+// The logic is in features/shell/useWaitingItems.ts; this is only the old view.
 import { Box, Text } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
-import { noticeText, offlineStore } from "../../shared/communication/offline";
+import { noticeText } from "../../shared/communication/offline";
+import { useWaitingItems, useWaitingNotices } from "./features/shell/useWaitingItems";
 
-const subscribe = (listener: () => void) => offlineStore.subscribe(listener);
-
-export function useOfflineStatus() {
-  return useSyncExternalStore(subscribe, () => offlineStore.offline);
-}
+export { useOfflineStatus } from "./features/shell/useWaitingItems";
 
 export function QueuedMessages({ conversationId, threadRootId = "" }: { conversationId: string; threadRootId?: string }) {
-  const read = useCallback(() => offlineStore.rows(conversationId, threadRootId), [conversationId, threadRootId]);
-  const rows = useSyncExternalStore(subscribe, read);
-  const [problem, setProblem] = useState("");
-  if (!rows.length) return null;
+  const waiting = useWaitingItems(conversationId, threadRootId);
+  if (!waiting.items.length) return null;
   return (
     <Box accessibilityLabel="Messages waiting to send">
-      {rows.map((row) => (
+      {waiting.items.map((row) => (
         <Box key={row.id} style={ui.quote}>
           <Text numberOfLines={3}>{row.text}</Text>
           <Text
@@ -34,32 +28,24 @@ export function QueuedMessages({ conversationId, threadRootId = "" }: { conversa
             <Action
               quiet
               title="Share text"
-              onPress={() => {
-                Share.share({ message: row.text }).catch(() => setProblem("Sharing is not available."));
-              }}
+              onPress={() => waiting.share(row.text)}
             />
           )}
           {row.canEdit && (
             <Action
               quiet
               title="Edit"
-              onPress={() =>
-                setProblem(
-                  offlineStore.restoreToDraft(row.id)
-                    ? ""
-                    : "Send or clear the message you are writing, then choose Edit again.",
-                )
-              }
+              onPress={() => waiting.edit(row.id)}
             />
           )}
-          {row.canRetry && <Action quiet title="Retry" onPress={() => offlineStore.retry(row.id)} />}
-          {row.canCancel && <Action quiet title="Cancel" onPress={() => offlineStore.cancel(row.id)} />}
-          {row.canDiscard && <Action quiet title="Discard" onPress={() => offlineStore.discard(row.id)} />}
+          {row.canRetry && <Action quiet title="Retry" onPress={() => waiting.retry(row.id)} />}
+          {row.canCancel && <Action quiet title="Cancel" onPress={() => waiting.cancel(row.id)} />}
+          {row.canDiscard && <Action quiet title="Discard" onPress={() => waiting.discard(row.id)} />}
         </Box>
       ))}
-      {!!problem && (
+      {!!waiting.problem && (
         <Text accessibilityRole="alert" style={ui.error}>
-          {problem}
+          {waiting.problem}
         </Text>
       )}
     </Box>
@@ -67,14 +53,14 @@ export function QueuedMessages({ conversationId, threadRootId = "" }: { conversa
 }
 
 export function OfflineNotices() {
-  const notices = useSyncExternalStore(subscribe, () => offlineStore.notices());
+  const { notices, dismiss } = useWaitingNotices();
   if (!notices.length) return null;
   return (
     <Box>
       {notices.map((notice) => (
         <Box key={notice.id} style={ui.quote}>
           <Text accessibilityLiveRegion="polite">{noticeText(notice)}</Text>
-          <Action quiet title="Dismiss" onPress={() => offlineStore.dismissNotice(notice.id)} />
+          <Action quiet title="Dismiss" onPress={() => dismiss(notice.id)} />
         </Box>
       ))}
     </Box>
