@@ -1,22 +1,50 @@
+# M4-T03.6: a member opens the new task form, starts it and leaves it. Nothing is sent.
+# Start it with scripts/mobile-e2e/run.ps1. Needs QA_EMAIL (member@schach.demo) and QA_PASSWORD.
 appId: ${QA_APP_ID}
 name: A member can open and close an incomplete task
 tags: [smoke, tasks]
 ---
 - runFlow: subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-work
 - extendedWaitUntil:
-    visible: Today
+    visible:
+      id: task-list-new
     timeout: 15000
-- tapOn: New task
-- assertVisible: 'Task title.*Required'
-- assertVisible:
-    text: Create task
-    enabled: false
+- tapOn:
+    id: task-list-new
+- extendedWaitUntil:
+    visible:
+      id: task-title
+    timeout: 15000
+- assertVisible: 'Title is missing'
+- tapOn:
+    id: task-title
+- inputText: 'Half a title'
+- hideKeyboard
+- assertVisible: 'Deadline is missing'
 - scrollUntilVisible:
-    element: Outcome & checklist
+    element:
+      id: task-group-work
     direction: DOWN
-- tapOn: Outcome & checklist
+    centerElement: true
+- tapOn:
+    id: task-group-work
 - scrollUntilVisible:
-    element: Add checklist
+    element:
+      id: task-row-checklist
     direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-row-checklist
+- assertVisible: 'Add a check'
 - tapOn: Close
-- assertVisible: Search tasks
+- back
+- extendedWaitUntil:
+    visible: 'Leave this form[?]'
+    timeout: 10000
+- tapOn: 'Leave'
+- extendedWaitUntil:
+    visible:
+      id: workspace-task-list
+    timeout: 15000
