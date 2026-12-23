@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   os: "ios",
@@ -19,7 +19,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("./client", () => ({ client: state.client }));
 
-import { acquireRealtime, probeRealtime, realtimeURL, resetRealtime } from "./realtime";
+import { acquireRealtime, onLiveConnection, probeRealtime, realtimeURL, resetRealtime } from "./realtime";
 import { nativeClient } from "./clientInfo";
 
 const sockets: { url: string; protocols: unknown; options: unknown }[] = [];
@@ -101,6 +101,89 @@ it("probes v2 over HTTP with the bearer header and treats only 404 as unsupporte
   state.os = "web";
   await probeRealtime("c", "secret-token");
   expect(calls.at(-1)![1]).toEqual({ credentials: "include" });
+});
+
+// M2-T04, G-SHELL-C12: the connection strip follows the live connection.
+describe("lost and back", () => {
+  let open: FakeSocket[] = [];
+  let heard: string[] = [];
+  let stop = () => {};
+  const hello = () => open.at(-1)!.onmessage!({ data: JSON.stringify({ v: 2, type: "hello" }) });
+  const goTo = (now: string) => {
+    appState.current = now;
+    for (const listener of [...appState.listeners]) listener(now);
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    open = [];
+    heard = [];
+    appState.current = "active";
+    vi.stubGlobal("WebSocket", class extends FakeSocket {
+      constructor(url: string, protocols?: unknown, options?: unknown) {
+        super(url, protocols, options);
+        open.push(this);
+      }
+    });
+    stop = onLiveConnection((now) => heard.push(now));
+  });
+  afterEach(() => {
+    resetRealtime();
+    stop();
+    vi.useRealTimers();
+  });
+
+  it("tells once that it is lost, and that it is back", async () => {
+    acquireRealtime("c");
+    expect(heard).toEqual([]); // the first connection is no trouble
+    hello();
+    open[0].onclose!({ code: 1006 });
+    expect(heard).toEqual(["lost"]);
+    // A page that opens now hears it too.
+    const late: string[] = [];
+    onLiveConnection((now) => late.push(now))();
+    expect(late).toEqual(["lost"]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(open).toHaveLength(2);
+    expect(heard).toEqual(["lost"]);
+    hello();
+    expect(heard).toEqual(["lost", "back"]);
+  });
+
+  it("says nothing when the app closes it: left page, sign-out or company switch", async () => {
+    const lease = acquireRealtime("c");
+    hello();
+    lease?.release();
+    await vi.advanceTimersByTimeAsync(1000);
+    acquireRealtime("d");
+    hello();
+    resetRealtime();
+    expect(heard).toEqual([]);
+  });
+
+  it("does not stay lost when the app closes a lost one", () => {
+    acquireRealtime("c");
+    hello();
+    open[0].onclose!({ code: 1006 });
+    resetRealtime();
+    expect(heard).toEqual(["lost", "back"]);
+  });
+
+  it("says nothing about a break in the background, unless it is still there after the return", async () => {
+    acquireRealtime("c");
+    hello();
+    goTo("background");
+    open[0].onclose!({ code: 1006 });
+    await vi.advanceTimersByTimeAsync(1000);
+    hello();
+    goTo("active");
+    expect(heard).toEqual([]);
+
+    goTo("background");
+    open[1].onclose!({ code: 1006 });
+    expect(heard).toEqual([]);
+    goTo("active");
+    expect(heard).toEqual(["lost"]);
+  });
 });
 
 // T025: the device reports its presence from the app state on the shared socket.

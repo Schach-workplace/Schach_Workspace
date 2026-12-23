@@ -4,6 +4,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Linking, Platform } from "react-native";
 import { client } from "../../client";
+import { onLiveConnection } from "../../realtime";
 import type { ConnectionStripProps } from "../../ui/ConnectionStrip";
 import {
   connectionStep,
@@ -89,9 +90,13 @@ function start(): () => void {
     const at = Date.now();
     report(isAnswer(status) ? { type: "answer", at, ms, read } : { type: "noAnswer", at });
   };
+  const stopLive = onLiveConnection((now) =>
+    report({ type: now === "lost" ? "liveLost" : "liveBack", at: Date.now() }),
+  );
   return () => {
     live = false;
     clearTimeout(timer);
+    stopLive();
     client.onContact = undefined;
     subscription?.remove();
     app.remove();

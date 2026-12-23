@@ -52,10 +52,55 @@ interface Shared {
  * shows the person online if any of their devices is active.
  */
 function followAppState(connection: RealtimeConnection): () => void {
-  const report = (state: string) => connection.setPresence({ activity: state === "active" ? "active" : "background" });
+  const report = (state: string) => {
+    active = state === "active";
+    connection.setPresence({ activity: active ? "active" : "background" });
+    tellLive();
+  };
   report(AppState.currentState ?? "active");
   const subscription = AppState.addEventListener("change", report);
   return () => subscription.remove();
+}
+
+// M2-T04: the connection strip says "Connecting again…" (G-SHELL-C12) when a
+// socket that was open is gone. Not for a socket that the app closed itself, a
+// server without v2, or a break while the app is in the background: the phone
+// closes sockets there, and only one that stays away after the return counts.
+let active = true;
+let lostTold = false;
+const down = new Set<RealtimeConnection>();
+const liveListeners = new Set<(state: "lost" | "back") => void>();
+
+function tellLive() {
+  const lost = down.size > 0;
+  if (lost === lostTold || (lost && !active)) return;
+  lostTold = lost;
+  for (const listener of [...liveListeners]) listener(lost ? "lost" : "back");
+}
+
+function watchLive(connection: RealtimeConnection) {
+  let wasOpen = false;
+  connection.onStatus((status) => {
+    wasOpen ||= status === "open";
+    if (wasOpen && !connection.ended && (status === "closed" || status === "connecting")) down.add(connection);
+    else down.delete(connection);
+    tellLive();
+  });
+}
+
+/** Hears when the live connection is lost and when it is back. */
+export function onLiveConnection(listener: (state: "lost" | "back") => void): () => void {
+  liveListeners.add(listener);
+  if (lostTold) listener("lost");
+  return () => void liveListeners.delete(listener);
+}
+
+function end({ connection, stopAppState }: Shared) {
+  stopAppState();
+  connection.close();
+  // A socket that was waiting for its next try has no new status to tell.
+  down.delete(connection);
+  tellLive();
 }
 
 const shared = new Map<string, Shared>();
@@ -86,6 +131,7 @@ export function acquireRealtime(company: string): RealtimeLease | null {
       inbox: true,
       probe: () => probeRealtime(company, token),
     });
+    watchLive(connection);
     entry = { connection, refs: 0, stopAppState: followAppState(connection) };
     if (dndByCompany.get(company)) connection.setDnd(true);
     shared.set(key, entry);
@@ -104,8 +150,7 @@ export function acquireRealtime(company: string): RealtimeLease | null {
       if (current.refs > 0) return;
       current.idle = setTimeout(() => {
         if (current.refs > 0) return;
-        current.stopAppState();
-        current.connection.close();
+        end(current);
         if (shared.get(key) === current) shared.delete(key);
       }, IDLE_CLOSE_MS);
     },
@@ -127,8 +172,7 @@ export function resetRealtime() {
   dndByCompany.clear();
   for (const entry of shared.values()) {
     if (entry.idle) clearTimeout(entry.idle);
-    entry.stopAppState();
-    entry.connection.close();
+    end(entry);
   }
   shared.clear();
 }

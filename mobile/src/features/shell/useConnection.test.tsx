@@ -10,6 +10,7 @@ import { openNetworkSettings, useConnection, type Connection } from "./useConnec
 const env = vi.hoisted(() => ({
   client: {} as { onContact?: (contact: ServerContact) => void },
   phone: (_state: PhoneNetwork) => {},
+  live: null as ((state: "lost" | "back") => void) | null,
   network: { type: "WIFI", isConnected: true, isInternetReachable: true } as PhoneNetwork,
   removed: 0,
   waiting: 0,
@@ -23,6 +24,14 @@ const env = vi.hoisted(() => ({
   openSettings: vi.fn(async () => {}),
 }));
 vi.mock("../../client", () => ({ client: env.client }));
+vi.mock("../../realtime", () => ({
+  onLiveConnection: (listener: (state: "lost" | "back") => void) => {
+    env.live = listener;
+    return () => {
+      env.live = null;
+    };
+  },
+}));
 vi.mock("./WorkspaceProvider", () => ({ useWorkspace: () => env.workspace }));
 vi.mock("./useWaitingItems", () => ({ useWaitingCount: () => env.waiting }));
 vi.mock("expo-network", () => ({
@@ -115,6 +124,19 @@ it("counts a refusal as an answer", async () => {
   expect(strip()).toBeNull();
 });
 
+// G-SHELL-C12
+it("shows Connecting again while the live connection is lost, and then Back online", async () => {
+  await act(async () => env.live?.("lost"));
+  await wait(2900);
+  expect(strip()).toBeNull();
+  await wait(100);
+  expect(strip()?.state).toBe("trying");
+  await act(async () => env.live?.("back"));
+  expect(strip()?.state).toBe("back");
+  await wait(3000);
+  expect(strip()).toBeNull();
+});
+
 it("gives the time of the saved page while the access is not checked", async () => {
   Object.assign(env.workspace, { foreground: false, dataAt: null, saved: { home: { savedAt: 500 }, tasks: null } });
   await contact(0);
@@ -177,6 +199,7 @@ it("stops listening with the last page and starts without the old trouble", asyn
   expect(env.client.onContact).toBeDefined();
   await act(async () => root.render(null));
   expect(env.client.onContact).toBeUndefined();
+  expect(env.live).toBeNull();
   expect(env.removed).toBe(1);
   await act(async () => root.render(<Page name="home" />));
   expect(strip()).toBeNull();
