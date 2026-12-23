@@ -1,0 +1,143 @@
+# Local test server for the mobile app. Only for this computer, never for real data.
+# Do not start it by hand: use scripts/mobile-e2e/start-server.ps1. It makes the secrets
+# (data/mobile-e2e/server.env, ignored by git) and gives the right project name and folder.
+# All paths are relative to the root of the repository (--project-directory).
+# Nothing starts again by itself after a restart of the computer (restart: "no").
+name: workplace-e2e
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: schach
+      POSTGRES_DB: workplace_test
+      POSTGRES_PASSWORD: ${E2E_POSTGRES_PASSWORD:?Start with start-server.ps1}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U schach -d workplace_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    restart: "no"
+
+  migrate:
+    image: workplace-e2e:local
+    entrypoint: ["/app/migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://schach@db:5432/workplace_test?sslmode=disable
+      PGPASSWORD: ${E2E_POSTGRES_PASSWORD:?Start with start-server.ps1}
+    restart: "no"
+
+  # The test answers of the AI (a small Node script instead of Ollama). The server accepts
+  # Ollama only on its own loopback address, so this container owns the network and the app
+  # joins it. That is also why the port and the name "app" are here.
+  ai:
+    image: node:24-alpine
+    command: ["node", "/opt/e2e/fake-ai.mjs"]
+    volumes:
+      - ./scripts/mobile-e2e/fake-ai.mjs:/opt/e2e/fake-ai.mjs:ro
+    networks:
+      default:
+        aliases: ["app"]
+    ports:
+      - "127.0.0.1:18080:8080"
+    healthcheck:
+      test: ["CMD", "node", "/opt/e2e/fake-ai.mjs", "--check"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    init: true
+    restart: "no"
+
+  clamav:
+    image: clamav/clamav:latest
+    environment:
+      # Use the virus list of the image. No download on every start.
+      CLAMAV_NO_FRESHCLAMD: "true"
+    volumes:
+      - clamav_data:/var/lib/clamav
+    restart: "no"
+
+  app:
+    image: workplace-e2e:local
+    build:
+      context: .
+      target: runtime
+    network_mode: "service:ai"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      ai:
+        condition: service_healthy
+      clamav:
+        condition: service_started
+    environment:
+      ENVIRONMENT: development
+      SEED_DEMO: "true"
+      DATABASE_URL: postgres://schach@db:5432/workplace_test?sslmode=disable
+      PGPASSWORD: ${E2E_POSTGRES_PASSWORD:?Start with start-server.ps1}
+      SECURE_COOKIES: "false"
+      SESSION_HOURS: "720"
+      ALLOWED_ORIGINS: http://127.0.0.1:18080,http://127.0.0.1:18090,http://localhost:18080,http://localhost:18090
+      # Mails are only written into the log of this container. No mail server is set.
+      EMAIL_LOG_ONLY: "true"
+      PUBLIC_BASE_URL: http://127.0.0.1:18090
+      MFA_ENCRYPTION_KEY: ${E2E_MFA_KEY:?Start with start-server.ps1}
+      CONNECT_REPLAY_CURSOR_KEY: ${E2E_CURSOR_KEY:?Start with start-server.ps1}
+      CONNECT_OFFLINE_STORAGE: device
+      REPORT_QUESTIONS_ENABLED: "true"
+      PEOPLE_BULK_IMPORT_ENABLED: "true"
+      SELF_SERVICE_EMAIL_CHANGE_ENABLED: "true"
+      CONNECT_EXTERNAL_CHANNELS_APPROVED: "true"
+      # Files
+      MEDIA_ROOT: /app/media
+      CLAMAV_ADDRESS: clamav:3310
+      FINANCE_INTAKE_ROOT: /app/intakes
+      FINANCE_SCANNER_ADDRESS: clamav:3310
+      REPORT_ARTIFACT_ROOT: /app/reports
+      # AI with test answers
+      INTELLIGENCE_ENABLED: "true"
+      INTELLIGENCE_SCRATCH_ROOT: /app/intelligence-scratch
+      INTELLIGENCE_PYTHON: /bin/sh
+      INTELLIGENCE_WHISPER_SCRIPT: /opt/e2e/fake-whisper.sh
+      INTELLIGENCE_WHISPER_MODEL: /opt/e2e/fake-whisper.sh
+      INTELLIGENCE_OLLAMA_URL: http://127.0.0.1:11434
+      INTELLIGENCE_OLLAMA_MODEL: qwen3:4b-instruct-2507-q4_K_M
+      # No push keys are set, so no push leaves this computer.
+    volumes:
+      - media_data:/app/media
+      - intake_data:/app/intakes
+      - report_data:/app/reports
+      - ./scripts/mobile-e2e/fake-whisper.sh:/opt/e2e/fake-whisper.sh:ro
+      - ./scripts/mobile-e2e/fake-prlimit.sh:/usr/bin/prlimit:ro
+    tmpfs:
+      - /app/intelligence-scratch:mode=0700,uid=100,gid=101
+    restart: "no"
+
+  # Only for the copy of the uploaded files (start-server.ps1 and reset-data.ps1).
+  files:
+    profiles: ["tools"]
+    image: postgres:18-alpine
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["/bin/sh", "-ec"]
+    volumes:
+      - media_data:/live/media
+      - intake_data:/live/intakes
+      - report_data:/live/reports
+      - files_copy:/copy
+    restart: "no"
+
+volumes:
+  postgres_data:
+  clamav_data:
+  media_data:
+  intake_data:
+  report_data:
+  files_copy:

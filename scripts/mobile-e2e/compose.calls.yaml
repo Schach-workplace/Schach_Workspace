@@ -1,0 +1,17 @@
+# Calls, recording and live captions for the local test server.
+# start-server.ps1 adds it as the last file, after deploy/compose.livekit.yaml and
+# deploy/compose.livekit-lan.yaml. With -NoCalls all three stay out.
+services:
+  app:
+    environment:
+      RECORDING_EGRESS: livekit
+      RECORDING_COMPANY_IDS: "*"
+      CAPTIONS_ENABLED: "true"
+      CAPTIONS_COMPANY_IDS: "*"
+      CAPTIONS_AUDIO_URL: ws://app:8080
+  livekit:
+    restart: "no"
+  egress:
+    restart: "no"
+  egress-redis:
+    restart: "no"
