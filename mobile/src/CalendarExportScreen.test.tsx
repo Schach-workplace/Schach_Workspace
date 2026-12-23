@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+// C-TASK-19: the deadlines on the old calendar page, their filters and the calendar file.
+import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeEach, expect, it, vi } from "vitest";
-import CalendarExport from "./CalendarExport";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import DeadlineAgenda from "./DeadlineAgendaScreen";
 import { calendarMonth } from "./deadlineAgenda";
+import { CalendarFileSheet } from "./features/tasks/CalendarFileSheet";
+import { formatWorkDate } from "./workDates";
 const h = vi.hoisted(() => ({
   valid: true,
   read: {} as any,
@@ -12,6 +14,7 @@ const h = vi.hoisted(() => ({
   share: vi.fn(),
   retry: vi.fn(),
   push: vi.fn(),
+  say: vi.fn(),
   path: "",
   meetingLoad: vi.fn(),
   meetingStatus: "complete",
@@ -23,6 +26,10 @@ vi.mock("./Workspace", () => ({
     foreground: true,
     work: { company: { timezone: "Asia/Kolkata" }, people: [{ id: "p", name: "Ada" }], departments: [{ id: "d", name: "Design" }] },
   }),
+}));
+// The new parts read the same workspace from its new place.
+vi.mock("./features/shell/WorkspaceProvider", async () => ({
+  useWorkspace: (await import("./Workspace")).useWorkspace,
 }));
 vi.mock("expo-router", () => ({ router: { push: h.push, back: vi.fn() } }));
 vi.mock("./execution", () => ({
@@ -39,59 +46,91 @@ vi.mock("./MeetingsSection", () => ({
   CalendarMeetings: ({ selectedDay }: any) => createElement("div", {}, selectedDay ? "Selected " + selectedDay : "All meetings"),
 }));
 vi.mock("./MeetingRecap", () => ({ default: () => null }));
+vi.mock("./CallRecordings", () => ({ default: () => null }));
 vi.mock("./shareDocument", () => ({ shareDocument: h.share }));
-vi.mock("react-native", () => ({
-  // T056 clientInfo reads Platform.OS through the API client.
-  Platform: { OS: "web" },
-  StyleSheet: { create: (value: unknown) => value },
-  Text: ({ children, accessibilityRole }: any) =>
-    createElement("span", { role: accessibilityRole }, children),
-  View: ({ children }: any) => createElement("div", {}, children),
-  Pressable: ({ children, onPress, accessibilityLabel }: any) =>
-    createElement(
-      "button",
-      { onClick: onPress, "aria-label": accessibilityLabel },
-      children,
-    ),
-  SectionList: ({
-    sections,
-    renderSectionHeader,
-    renderItem,
-    ListHeaderComponent,
-    ListEmptyComponent,
-    onRefresh,
-  }: any) =>
-    createElement(
-      "div",
-      {},
+vi.mock("./ui/Message", () => ({ useMessage: () => h.say, MessageLayer: () => null }));
+// Every icon becomes <i data-icon="its name">
+vi.mock("./ui/icons", () => {
+  const made: Record<string, unknown> = {};
+  return {
+    icons: new Proxy({}, {
+      get: (_target, name) =>
+        (made[String(name)] ??= () => createElement("i", { "data-icon": String(name) })),
+    }),
+  };
+});
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 24, right: 0, bottom: 34, left: 0 }),
+}));
+vi.mock("react-native", async () => {
+  const web = await vi.importActual<typeof import("react-native")>("react-native-web");
+  return {
+    ...web,
+    Modal: ({ visible, children }: { visible?: boolean; children?: ReactNode }) =>
+      visible ? createElement("section", { role: "dialog" }, children) : null,
+    AccessibilityInfo: {
+      addEventListener: () => ({ remove() {} }),
+      isReduceMotionEnabled: async () => true,
+    },
+    Keyboard: { isVisible: () => false, addListener: () => ({ remove() {} }) },
+    SectionList: ({
+      sections,
+      renderSectionHeader,
+      renderItem,
       ListHeaderComponent,
-      createElement("button", { onClick: onRefresh }, "Pull to refresh"),
-      ...sections.map((section: any) =>
-        createElement(
-          "section",
-          { key: section.key },
-          renderSectionHeader({ section }),
-          ...section.data.map((item: any) =>
-            createElement("div", { key: item.task.id }, renderItem({ item })),
+      ListEmptyComponent,
+      onRefresh,
+    }: any) =>
+      createElement(
+        "div",
+        {},
+        ListHeaderComponent,
+        createElement("button", { onClick: onRefresh }, "Pull to refresh"),
+        ...sections.map((section: any) =>
+          createElement(
+            "section",
+            { key: section.key },
+            renderSectionHeader({ section }),
+            ...section.data.map((item: any, index: number) =>
+              createElement("div", { key: item.task.id }, renderItem({ item, index })),
+            ),
           ),
         ),
+        !sections.length && ListEmptyComponent,
       ),
-      !sections.length && ListEmptyComponent,
-    ),
-}));
+  };
+});
 vi.mock("./ConnectUI", () => ({
   ui: {},
-  Sheet: ({ children }: any) => createElement("div", {}, children),
   Action: ({ title, onPress, disabled, accessibilityLabel, selected }: any) =>
     createElement("button", { onClick: onPress, disabled, "aria-label": accessibilityLabel, "aria-selected": selected }, title),
 }));
+
+const TICK = "I checked what is in the file and who will get it";
+let node: HTMLElement;
+let root: ReturnType<typeof createRoot>;
+const show = (element: ReactNode) => act(async () => root.render(element));
+const button = (title: string) => [...node.querySelectorAll("button")].find((b) => b.textContent === title)!;
+const byLabel = (label: string) => node.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
+const deadlines = () => node.querySelectorAll<HTMLElement>('[data-testid^="deadline-"]');
+// A second tap in the same moment is a double tap, so every press is one second later
+const press = (target: HTMLElement) =>
+  act(async () => {
+    vi.setSystemTime(Date.now() + 1000);
+    target.click();
+  });
+const click = (title: string) => press(button(title));
+
 beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers({ toFake: ["Date"] });
   h.valid = true;
   h.read = {
     tasks: [
       {
         id: "t",
         title: "Drawings",
+        status: "todo",
         dueDate: "2026-10-20",
         deadlineMode: "all_day",
       },
@@ -102,10 +141,17 @@ beforeEach(() => {
   h.request.mockReset();
   h.share.mockReset();
   h.retry.mockReset();
+  h.say.mockReset();
   h.meetingLoad.mockReset();
   h.meetingStatus = "complete";
   h.push.mockReset();
   h.request.mockImplementation(async () => h.read);
+  node = document.createElement("div");
+  root = createRoot(node);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.useRealTimers();
 });
 it("uses civil dates across leap months and year boundaries", () => {
   expect(calendarMonth("2028-01-31", 1)).toMatchObject({ from: "2028-02-01", to: "2028-02-29" });
@@ -113,68 +159,69 @@ it("uses civil dates across leap months and year boundaries", () => {
   expect(calendarMonth("2026-12-31", 1).to).toBe("2027-01-31");
 });
 it("scopes both lists on tap or jump, announces unavailable counts, refreshes both and exports a filtered month", async () => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  const node = document.createElement("div");
-  const root = createRoot(node);
   h.read.tasks = [
     { id: "a", title: "Delivery A", status: "todo", dueDate: "2032-03-18", deadlineMode: "all_day" },
     { id: "b", title: "Delivery B", status: "todo", dueDate: "2032-03-20", deadlineMode: "all_day" },
   ];
-  const button = (title: string) => [...node.querySelectorAll("button")].find((b) => b.textContent === title)!;
-  const click = (title: string) => act(async () => button(title).click());
-  const byLabel = (label: string) => node.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
-  try {
-    await act(async () => root.render(<DeadlineAgenda />));
-    await click("Month");
-    await click("Jump to date");
-    expect(node.textContent).toContain("Selected 2032-03-18");
-    expect(button("18").getAttribute("aria-selected")).toBe("true");
-    expect(button("18").getAttribute("aria-label")).toContain("1 deadline, 1 meeting");
-    expect(button("19").getAttribute("aria-label")).toContain("0 deadlines, 2 meetings");
-    expect(node.textContent).toContain("Delivery A");
-    expect(node.textContent).not.toContain("Delivery B");
-    await click("19");
-    expect(node.textContent).toContain("Selected 2032-03-19");
-    expect(node.textContent).not.toContain("Delivery A");
-    await click("All dates this month");
-    expect(node.textContent).toContain("All meetings");
-    expect(node.textContent).toContain("Delivery B");
-    await click("18");
-    await click("Pull to refresh");
-    expect(h.retry).toHaveBeenCalledOnce();
-    expect(h.meetingLoad).toHaveBeenCalledOnce();
-    h.meetingStatus = "loading";
-    await act(async () => root.render(<DeadlineAgenda />));
-    expect(button("18").getAttribute("aria-label")).toContain("Loading meetings");
-    h.meetingStatus = "incomplete";
-    await act(async () => root.render(<DeadlineAgenda />));
-    expect(button("18").getAttribute("aria-label")).toContain("Meeting count unavailable");
-    h.read.complete = false;
-    await act(async () => root.render(<DeadlineAgenda />));
-    expect(button("18").getAttribute("aria-label")).toContain("Deadline count unavailable");
-    h.read.complete = true;
-    h.meetingStatus = "complete";
-    await click("Deadline filters");
-    await act(async () => byLabel("Department: All departments").click());
-    await act(async () => byLabel("Design").click());
-    await act(async () => byLabel("Owner: All owners").click());
-    await act(async () => byLabel("Ada").click());
-    await click("Include completed deadlines");
-    expect(h.path).toBe("/planning/calendar?from=2032-03-01&to=2032-03-31&departmentId=d&ownerId=p&openOnly=false");
-    await click("Export month");
-    expect(node.textContent).toContain("2032-03-01 – 2032-03-31");
-    expect(node.textContent).toContain("including completed tasks");
-    await click("I reviewed the export fields and external audience");
-    await click("Share calendar file");
-    expect(h.request).toHaveBeenCalledWith("/companies/co/planning/calendar?from=2032-03-01&to=2032-03-31&departmentId=d&ownerId=p&openOnly=false");
-    await click("Reset filters");
-    expect(h.path).toContain("departmentId=&ownerId=&openOnly=true");
-  } finally {
-    await act(async () => root.unmount());
-  }
+  await show(<DeadlineAgenda />);
+  await click("Month");
+  await click("Jump to date");
+  expect(node.textContent).toContain("Selected 2032-03-18");
+  expect(button("18").getAttribute("aria-selected")).toBe("true");
+  expect(button("18").getAttribute("aria-label")).toContain("1 deadline, 1 meeting");
+  expect(button("19").getAttribute("aria-label")).toContain("0 deadlines, 2 meetings");
+  expect(node.textContent).toContain("Delivery A");
+  expect(node.textContent).not.toContain("Delivery B");
+  await click("19");
+  expect(node.textContent).toContain("Selected 2032-03-19");
+  expect(node.textContent).not.toContain("Delivery A");
+  await click("All dates this month");
+  expect(node.textContent).toContain("All meetings");
+  expect(node.textContent).toContain("Delivery B");
+  await click("18");
+  await click("Pull to refresh");
+  expect(h.retry).toHaveBeenCalledOnce();
+  expect(h.meetingLoad).toHaveBeenCalledOnce();
+  h.meetingStatus = "loading";
+  await show(<DeadlineAgenda />);
+  expect(button("18").getAttribute("aria-label")).toContain("Loading meetings");
+  h.meetingStatus = "incomplete";
+  await show(<DeadlineAgenda />);
+  expect(button("18").getAttribute("aria-label")).toContain("Meeting count unavailable");
+  h.read.complete = false;
+  await show(<DeadlineAgenda />);
+  expect(button("18").getAttribute("aria-label")).toContain("Deadline count unavailable");
+  h.read.complete = true;
+  h.meetingStatus = "complete";
+  await click("Deadline filters");
+  await press(byLabel("Department, All departments"));
+  await press(byLabel("Design"));
+  await press(byLabel("Owner, Everyone"));
+  await press(byLabel("Ada"));
+  await press(byLabel("Include finished tasks, Also tasks that are cancelled"));
+  expect(h.path).toContain("departmentId=&ownerId=&openOnly=true"); // not before the button
+  await click("Show deadlines");
+  expect(h.path).toBe("/planning/calendar?from=2032-03-01&to=2032-03-31&departmentId=d&ownerId=p&openOnly=false");
+  await click("Export month");
+  expect(node.textContent).toContain(`2 deadlines, ${formatWorkDate("2032-03-01")} to ${formatWorkDate("2032-03-31")}`);
+  expect(node.textContent).toContain("Open, finished and cancelled tasks");
+  await press(byLabel(TICK));
+  await click("Share file");
+  expect(h.request).toHaveBeenCalledWith("/companies/co/planning/calendar?from=2032-03-01&to=2032-03-31&departmentId=d&ownerId=p&openOnly=false");
+  await click("Deadline filters applied");
+  await click("Clear");
+  expect(h.path).toContain("departmentId=&ownerId=&openOnly=true");
+});
+it("leaves the filters as they were when the sheet is closed without the button", async () => {
+  await show(<DeadlineAgenda />);
+  await click("Deadline filters");
+  await press(byLabel("Include finished tasks, Also tasks that are cancelled"));
+  await press(byLabel("Close"));
+  expect(h.path).toContain("openOnly=true");
+  await click("Deadline filters");
+  expect(byLabel("Include finished tasks, Also tasks that are cancelled").getAttribute("aria-checked")).toBe("false");
 });
 it("renders dense deadline days as individual navigable section items and disables partial exports", async () => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   h.read.tasks = Array.from({ length: 50 }, (_, index) => ({
     id: `task-${index + 1}`,
     title: `Delivery ${String(index + 1).padStart(2, "0")}`,
@@ -183,87 +230,85 @@ it("renders dense deadline days as individual navigable section items and disabl
     dueDate: "2026-10-20",
     deadlineMode: "all_day",
   }));
-  const node = document.createElement("div");
-  const root = createRoot(node);
-  try {
-    await act(async () => root.render(<DeadlineAgenda />));
-    expect(node.textContent).toContain("50 deadlines");
-    expect(node.querySelectorAll('[aria-label^="Open task:"]')).toHaveLength(
-      50,
-    );
-    await act(async () =>
-      node
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Open task: Delivery 50"]',
-        )!
-        .click(),
-    );
-    expect(h.push).toHaveBeenCalledWith({
-      pathname: "/task/[id]",
-      params: { id: "task-50", company: "co" },
-    });
-    h.read = { ...h.read, complete: false };
-    await act(async () => root.render(<DeadlineAgenda />));
-    expect(node.textContent).toContain("The calendar is incomplete");
-    expect(node.querySelectorAll('[aria-label^="Open task:"]')).toHaveLength(0);
-    expect(
-      [...node.querySelectorAll("button")].find(
-        (button) => button.textContent === "Export calendar",
-      )?.disabled,
-    ).toBe(true);
-  } finally {
-    await act(async () => root.unmount());
-  }
+  await show(<DeadlineAgenda />);
+  expect(node.textContent).toContain("50 deadlines");
+  expect(deadlines()).toHaveLength(50);
+  await press(byLabel("Delivery 50, In progress, All day, Unassigned"));
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/task/[id]",
+    params: { id: "task-50", company: "co" },
+  });
+  h.read = { ...h.read, complete: false };
+  await show(<DeadlineAgenda />);
+  expect(node.textContent).toContain("The calendar is incomplete");
+  expect(deadlines()).toHaveLength(0);
+  expect(button("Export calendar").disabled).toBe(true);
 });
-it.each(["current", "changed", "revoked"])(
+it("says the status, the time of the company and the owner of a deadline", async () => {
+  h.read.tasks = [
+    { id: "timed", title: "Pour slab", status: "blocked", ownerId: "p", dueDate: "2026-10-12", deadlineMode: "timed", dueAt: "2026-10-12T11:00:00Z" },
+    { id: "new", title: "Check steel", status: "on_ice", ownerId: "p", dueDate: "2026-10-12", deadlineMode: "all_day" },
+  ];
+  await show(<DeadlineAgenda />);
+  expect(byLabel("Pour slab, Blocked, Due 16:30, Ada").querySelector('[data-icon="blocked"]')).not.toBeNull();
+  expect(byLabel("Check steel, on ice, All day, Ada")).not.toBeNull();
+});
+it.each(["current", "changed", "revoked", "failed"])(
   "reauthorizes %s calendar before export and requires explicit review",
   async (mode) => {
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    const node = document.createElement("div"),
-      root = createRoot(node),
-      close = vi.fn();
-    const click = async (text: string) =>
-      act(async () =>
-        [...node.querySelectorAll("button")]
-          .find((b) => b.textContent === text)!
-          .click(),
+    const close = vi.fn();
+    await show(<CalendarFileSheet open from="2026-10-18" to="2026-11-14" onClose={close} />);
+    expect(node.textContent).toContain("Drawings");
+    await click("Share file");
+    expect(h.request).not.toHaveBeenCalled();
+    expect(h.say).toHaveBeenCalledWith(expect.objectContaining({ kind: "missing", title: "Tick the box first" }));
+    await press(byLabel(TICK));
+    if (mode === "changed")
+      h.request.mockResolvedValue({ ...h.read, tasks: [] });
+    if (mode === "revoked")
+      h.request.mockImplementation(async () => {
+        h.valid = false;
+        return h.read;
+      });
+    if (mode === "failed") h.request.mockRejectedValueOnce(Error("Cannot reach the server."));
+    await click("Share file");
+    expect(h.request.mock.calls[0][0]).toContain(
+      "/companies/co/planning/calendar?",
+    );
+    expect(h.share).toHaveBeenCalledTimes(mode === "current" ? 1 : 0);
+    expect(close).toHaveBeenCalledTimes(mode === "current" ? 1 : 0);
+    if (mode === "changed" || mode === "failed") {
+      expect(node.querySelector('[role="alert"]')?.textContent).toContain(
+        mode === "changed" ? "The deadlines changed" : "Cannot reach the server.",
       );
-    try {
-      await act(async () =>
-        root.render(
-          <CalendarExport from="2026-10-18" to="2026-11-14" onClose={close} />,
-        ),
-      );
-      expect(
-        [...node.querySelectorAll("button")].find(
-          (b) => b.textContent === "Share calendar file",
-        )!.disabled,
-      ).toBe(true);
-      await click("I reviewed the export fields and external audience");
-      if (mode === "changed")
-        h.request.mockResolvedValue({ ...h.read, tasks: [] });
-      if (mode === "revoked")
-        h.request.mockImplementation(async () => {
-          h.valid = false;
-          return h.read;
-        });
-      await click("Share calendar file");
-      expect(h.request.mock.calls[0][0]).toContain(
-        "/companies/co/planning/calendar?",
-      );
-      expect(h.share).toHaveBeenCalledTimes(mode === "current" ? 1 : 0);
-      if (mode === "current") expect(close).toHaveBeenCalledTimes(1);
-      if (mode === "changed") {
-        expect(node.textContent).toContain("Calendar changed");
-        expect(h.retry).toHaveBeenCalledOnce();
-        expect(
-          [...node.querySelectorAll("button")].find(
-            (b) => b.textContent === "Share calendar file",
-          )!.disabled,
-        ).toBe(true);
-      }
-    } finally {
-      await act(async () => root.unmount());
+      expect(h.retry).toHaveBeenCalledTimes(mode === "changed" ? 1 : 0);
+      // The tick is gone, so nothing can be shared before a new look
+      expect(byLabel(TICK).getAttribute("aria-checked")).toBe("false");
+      await click("Share file");
+      expect(h.request).toHaveBeenCalledOnce();
+    }
+    if (mode === "failed") {
+      await press(byLabel(TICK));
+      await click("Share file");
+      expect(h.share).toHaveBeenCalledOnce();
+      expect(h.share.mock.calls[0][0]).toBe("workspace-deadlines-2026-10-18.ics");
+      expect(h.share.mock.calls[0][1]).toContain("SUMMARY:Drawings");
     }
   },
 );
+it("takes the tick away when the list changes under it, and offers Try again for an incomplete list", async () => {
+  const sheet = () => <CalendarFileSheet open from="2026-10-18" to="2026-11-14" onClose={() => {}} />;
+  await show(sheet());
+  await press(byLabel(TICK));
+  expect(byLabel(TICK).getAttribute("aria-checked")).toBe("true");
+  h.read = { ...h.read, tasks: [...h.read.tasks, { id: "u", title: "Second", dueDate: "2026-10-21", deadlineMode: "all_day" }] };
+  await show(sheet());
+  expect(byLabel(TICK).getAttribute("aria-checked")).toBe("false");
+  h.read = { ...h.read, complete: false };
+  await show(sheet());
+  expect(byLabel(TICK)).toBeNull();
+  await click("Share file");
+  expect(h.request).not.toHaveBeenCalled();
+  await click("Try again");
+  expect(h.retry).toHaveBeenCalledOnce();
+});

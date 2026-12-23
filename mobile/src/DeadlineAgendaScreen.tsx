@@ -1,13 +1,14 @@
-import CalendarExport from "./CalendarExport";
+import { CalendarFileSheet } from "./features/tasks/CalendarFileSheet";
+import { DeadlineFiltersSheet } from "./features/tasks/DeadlineFiltersSheet";
+import { DeadlineRow } from "./features/tasks/DeadlineRow";
+import { useTaskDeadlines } from "./features/tasks/useTaskDeadlines";
 import CallRecordings from "./CallRecordings";
 import MeetingRecap from "./MeetingRecap";
 import { CalendarMeetings, useMeetingCalendar } from "./MeetingsSection";
 import DeadlinePicker from "./DeadlinePicker";
-import { Choice, DropdownOptions, type Option } from "./InlinePicker";
-import { meetingPersonLabels, parseWallTime } from "../../shared/communication/meetings";
+import { parseWallTime } from "../../shared/communication/meetings";
 import {
   EmptyState,
-  RecordCard,
   ScreenHeading,
   SectionHeading,
   StatusNotice,
@@ -20,19 +21,13 @@ import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
-import { useExecutionRead } from "./execution";
 import { companyDate, formatWorkDate, shiftDate } from "./workDates";
 import {
   AGENDA_DAYS,
-  agendaPath,
   calendarMonth,
   defaultAgendaFilters,
-  groupAgenda,
-  type AgendaFilters,
-  type AgendaView,
 } from "./deadlineAgenda";
 import { copy as copyStyle } from "./copy";
-import { taskStatus } from "./taskPresentation";
 
 const dayFormatter = new Intl.DateTimeFormat("en-IN", {
   timeZone: "UTC",
@@ -41,43 +36,6 @@ const dayFormatter = new Intl.DateTimeFormat("en-IN", {
   month: "short",
 });
 const day = (date: string) => dayFormatter.format(new Date(date + "T12:00:00Z"));
-
-function DeadlineFilters({ filters, onChange }: { filters: AgendaFilters; onChange: (value: AgendaFilters) => void }) {
-  const { work } = useWorkspace();
-  const [expanded, setExpanded] = useState("");
-  const owners = meetingPersonLabels(work?.people ?? []);
-  function picker(field: "departmentId" | "ownerId", label: string, options: Option[]) {
-    const value = filters[field];
-    const open = expanded === field;
-    return (
-      <Choice label={label} value={options.find((o) => o.id === value)?.label ?? "Unavailable"}
-        expanded={open} disabled={false} onPress={() => setExpanded(open ? "" : field)}>
-        {open && <DropdownOptions label={label} options={options} multiple={false} searchable={options.length > 8}
-          initial={[value]} disabled={false} onSelect={([id]) => {
-            onChange({ ...filters, [field]: id });
-            setExpanded("");
-          }} />}
-      </Choice>
-    );
-  }
-  return (
-    <>
-      {picker("departmentId", "Department", [
-        { id: "", label: "All departments" },
-        ...(work?.departments ?? []).map(({ id, name }) => ({ id, label: name })),
-      ])}
-      {picker("ownerId", "Owner", [
-        { id: "", label: "All owners" },
-        ...Array.from(owners, ([id, label]) => ({ id, label })),
-      ])}
-      <Box style={ui.row}>
-        <Action title="Include completed deadlines" selected={!filters.openOnly}
-          onPress={() => onChange({ ...filters, openOnly: !filters.openOnly })} />
-        <Action title="Reset filters" onPress={() => { setExpanded(""); onChange(defaultAgendaFilters); }} />
-      </Box>
-    </>
-  );
-}
 
 /** Day-grouped deadlines in company time and meetings in local time. */
 export default function DeadlineAgenda() {
@@ -93,16 +51,14 @@ export default function DeadlineAgenda() {
   const [dayFilter, setDayFilter] = useState("");
   const month = calendarMonth(start);
   const [from, to] = mode === "month" ? [month.from, month.to] : [start, shiftDate(start, AGENDA_DAYS - 1)];
-  const agenda = useExecutionRead<AgendaView>(agendaPath(from, to, filters));
+  const agenda = useTaskDeadlines({ from, to, filters });
+  const { complete } = agenda;
   const meetings = useMeetingCalendar(from, to, zone);
-  const complete = agenda.ready && agenda.data?.complete === true;
-  const sections = complete
-    ? groupAgenda(agenda.data!.tasks, zone).map(({ date, rows }) => ({
-        key: date,
-        date,
-        data: rows,
-      }))
-    : [];
+  const sections = agenda.days.map(({ date, rows }) => ({
+    key: date,
+    date,
+    data: rows,
+  }));
   const visibleSections = dayFilter && mode === "month"
     ? sections.filter(({ date }) => date === dayFilter) : sections;
   const counts = new Map(sections.map(({ date, data }) => [date, data.length]));
@@ -160,8 +116,7 @@ export default function DeadlineAgenda() {
                 date={jumpDate} time="" timezone={zone} onChange={({ date }) => goTo(date)} />
               {jumpDate !== start && <Text style={ui.error}>Enter a valid date in YYYY-MM-DD format.</Text>}
               <Action variant="tertiary" title={filters.departmentId || filters.ownerId || !filters.openOnly ? "Deadline filters applied" : "Deadline filters"}
-                expanded={filtering} onPress={() => setFiltering(!filtering)} />
-              {filtering && <DeadlineFilters filters={filters} onChange={setFilters} />}
+                onPress={() => setFiltering(true)} />
               {mode === "month" && (
                 <Box>
                   <Action title="All dates this month" selected={!dayFilter} onPress={() => setDayFilter("")} />
@@ -200,7 +155,7 @@ export default function DeadlineAgenda() {
                 Loading current deadlines…
               </Text>
             )}
-            {(!!agenda.error || (agenda.ready && !complete)) && (
+            {(!!agenda.error || agenda.incomplete) && (
               <StatusNotice
                 tone="error"
                 action={
@@ -231,13 +186,12 @@ export default function DeadlineAgenda() {
             }`}
           />
         )}
-        renderItem={({ item: { task, time } }) => (
-          <RecordCard
-            title={task.title}
-            label={`Open task: ${task.title}`}
-            status={taskStatus(task.status).label}
-            statusTone={taskStatus(task.status).tone}
-            detail={`${time || "All day"} · ${person(task.ownerId)}`}
+        renderItem={({ item: { task, time }, index }) => (
+          <DeadlineRow
+            task={task}
+            time={time}
+            owner={person(task.ownerId)}
+            first={index === 0}
             onPress={() =>
               router.push({
                 pathname: "/task/[id]",
@@ -247,23 +201,19 @@ export default function DeadlineAgenda() {
           />
         )}
       />
-      {exporting && (
-        <CalendarExport
-          key={
-            w.company +
-            ":" +
-            w.session?.user.id +
-            ":" +
-            w.policyEpoch +
-            ":" +
-            from
-          }
-          from={from}
-          to={to}
-          filters={filters}
-          onClose={() => setExporting(false)}
-        />
-      )}
+      <DeadlineFiltersSheet
+        open={filtering}
+        filters={filters}
+        onChange={setFilters}
+        onClose={() => setFiltering(false)}
+      />
+      <CalendarFileSheet
+        open={exporting}
+        from={from}
+        to={to}
+        filters={filters}
+        onClose={() => setExporting(false)}
+      />
       {!!recapCall && (
         <MeetingRecap key={w.company + ":" + recapCall} call={recapCall} onClose={() => setRecapCall("")} />
       )}
