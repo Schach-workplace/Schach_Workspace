@@ -20,7 +20,7 @@ export type TopBarAction = Pick<IconButtonProps, "icon" | "label" | "onPress" | 
 export type TopBarProps = {
   title: string;
   subtitle?: string; // code, place, "Online", "Last seen today at 4:02 pm"
-  company?: { name: string; onPress: () => void }; // second line of the main pages, opens Switch company
+  company?: { name: string; onPress?: () => void }; // second line of the main pages. onPress only with two companies or more
   large?: boolean; // main pages (Tasks, Chat, Inbox): title 26
   onBack?: () => void; // every page except Home and Sign in
   backLabel?: string; // "Back to Tasks", or "Go back without saving" on a form
@@ -93,7 +93,8 @@ export function TopBar({
   );
 }
 
-function CompanyLine({ name, onPress }: { name: string; onPress: () => void }) {
+function CompanyLine({ name, onPress }: { name: string; onPress?: () => void }) {
+  if (!onPress) return <Text style={[text.meta, styles.second]}>{name}</Text>;
   return (
     <Pressable
       onPress={onPress}
