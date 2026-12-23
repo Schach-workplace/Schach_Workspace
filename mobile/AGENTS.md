@@ -42,9 +42,10 @@ Docs: https://docs.expo.dev/eas/index.md
 
 ## Native design and verification
 
-- Follow `../docs/uiux/DESIGN_SYSTEM.md` and reuse `src/mobileTheme.ts`, `src/MobileUI.tsx`, and `src/ConnectUI.tsx` before adding component variants.
+- The look and the flow of every screen are decided by the skill `../.claude/skills/workplace-mobile-ui/SKILL.md` and by `../docs/mobile-design/` (`screens/<Name>.html` for exact values, `pictures/<Name>.png` for the look). Read the skill completely before changing any screen. If they differ, follow the order in `../docs/mobile-design/README.md`.
+- New screens use only the theme and components in `src/ui/`. `src/mobileTheme.ts`, `src/MobileUI.tsx`, `src/ConnectUI.tsx` and `src/GluestackUI.tsx` belong to the old screens. They stay until the old screens are gone, and nothing new uses them.
 - Use readable wrapping text, visible field labels, accessible roles and states, and at least 48 dp/pt for shared touch controls. Verify narrow and wide layouts, larger text, current safe areas, and keyboard dismissal.
 - Use Android system Back and iOS native presentation. Keep the existing notification and deep-link routes, server authorization, confirmation gates, business logic, and API contracts.
-- Use the installed UI/UX skill for relevant design decisions and evaluate changes against the existing Workspace brand and design hierarchy.
-- Use Mobile MCP on an available native target and the flows in `.maestro/` for critical journeys. Use fictional fixtures or an explicitly isolated test server. Record device, OS, scope, results, and blockers in `../docs/uiux/`.
+- Other design tools and skills (for example Impeccable) may give advice. If it goes against our design, our design wins.
+- Use Mobile MCP on an available native target and the flows in `.maestro/` for critical journeys. Use fictional fixtures or an explicitly isolated test server. Record device, OS, scope, results, and blockers in `../docs/mobile-redesign/evidence/<TaskID>/`.
 - Keep inventory and test evidence current. Bundle builds, component regressions, and browser layout captures each prove different things. Report device evidence only when it was collected.
