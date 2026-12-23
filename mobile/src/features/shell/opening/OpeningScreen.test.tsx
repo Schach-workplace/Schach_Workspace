@@ -1,0 +1,282 @@
+// @vitest-environment happy-dom
+// C-SHELL-08: the opening ends at once on a tap, has words for slow and no internet, and never makes anybody wait.
+import { act, createElement, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { Text } from "react-native";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OPENING_DAY_KEY, openingDay } from "./openingRule";
+import { OpeningScreen, type OpeningScreenProps } from "./OpeningScreen";
+import { FULL_TIMES, SHORT_TIMES, TO_SIGN_IN } from "./timeline";
+
+const phone = vi.hoisted(() => ({
+  stored: new Map<string, string>(),
+  storage: true,
+  link: null as string | null,
+  notification: null as object | null,
+  reduceMotion: false,
+}));
+
+vi.mock("expo-secure-store", () => ({
+  // A phone that never answers must not stop the opening
+  getItemAsync: (key: string) =>
+    phone.storage ? Promise.resolve(phone.stored.get(key) ?? null) : new Promise(() => {}),
+  setItemAsync: async (key: string, value: string) => void phone.stored.set(key, value),
+}));
+vi.mock("expo-splash-screen", () => ({ setOptions: () => {}, hide: () => {} }));
+vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
+vi.mock("expo-notifications", () => ({ getLastNotificationResponse: () => phone.notification }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 44, right: 0, bottom: 34, left: 0 }),
+}));
+vi.mock("../../../ui/icons", () => ({
+  icons: { retry: () => createElement("i", { "data-icon": "retry" }) },
+}));
+vi.mock("react-native-svg", () => {
+  const part = ({ children }: { children?: ReactNode }) => createElement("i", {}, children);
+  return {
+    default: part, Circle: part, ClipPath: part, Defs: part, G: part,
+    LinearGradient: part, Path: part, Rect: part, Stop: part,
+  };
+});
+// Every movement is at its end at once: these tests are about what is there and when it goes away.
+vi.mock("react-native-reanimated", async () => {
+  const { useRef } = await import("react");
+  const { View } = await import("react-native");
+  return {
+    default: { View },
+    cancelAnimation: () => {},
+    Easing: { linear: undefined, bezier: () => undefined, bezierFn: () => (part: number) => part },
+    useAnimatedStyle: (style: () => unknown) => style(),
+    useSharedValue: (start: number) => {
+      const value = useRef(start);
+      return useRef({ get: () => value.current, set: (next: number) => void (value.current = next) }).current;
+    },
+    withRepeat: (value: number) => value,
+    withSequence: (...values: number[]) => values[values.length - 1],
+    withTiming: (value: number) => value,
+  };
+});
+vi.mock("react-native", async () => {
+  const web = await vi.importActual<typeof import("react-native")>("react-native-web");
+  return {
+    ...web,
+    Platform: { ...web.Platform, OS: "android" },
+    Linking: { getInitialURL: async () => phone.link },
+    AccessibilityInfo: {
+      addEventListener: () => ({ remove() {} }),
+      isReduceMotionEnabled: async () => phone.reduceMotion,
+      announceForAccessibility: () => {},
+    },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 1, fontScale: 1 }),
+  };
+});
+
+const SLOW = "Getting your work ready";
+const OFFLINE = "No internet. Check your connection.";
+const SKIP = "Schach Engineers. Opening Workplace";
+const NOW = new Date(2026, 11, 24, 8, 30);
+
+let root: Root;
+let host: HTMLElement;
+let props: Omit<OpeningScreenProps, "children">;
+const tryAgain = vi.fn();
+
+beforeEach(async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  await import("expo-notifications"); // loaded now, so that loading takes no time later
+  vi.useFakeTimers({ now: NOW });
+  Object.assign(phone, { storage: true, link: null, notification: null, reduceMotion: false });
+  phone.stored.clear();
+  tryAgain.mockClear();
+  props = { signedIn: true, ready: true, offline: false, onTryAgain: tryAgain };
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+});
+
+const change = (next: Partial<typeof props>) =>
+  act(async () => {
+    props = { ...props, ...next };
+    root.render(
+      <OpeningScreen {...props}>
+        <Text>Home</Text>
+      </OpeningScreen>,
+    );
+  });
+// In steps, as on a phone: a timer that starts after a change must start at that moment, not after the whole time.
+async function pass(ms: number) {
+  for (let left = ms; left > 0 || left === ms; left -= 10) {
+    await act(async () => void (await vi.advanceTimersByTimeAsync(Math.min(left, 10))));
+    if (!left) return;
+  }
+}
+/** Opens the app and lets the phone answer its questions; the clock of the opening stands at 0. */
+async function open(next: Partial<typeof props> = {}) {
+  await change(next);
+  for (let i = 0; i < 20; i++) await pass(0);
+}
+const find = (label: string) => host.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+const press = (label: string) =>
+  act(async () => {
+    const button = find(label);
+    if (!button) throw new Error(`Nothing says "${label}"`);
+    button.click();
+  });
+const building = () => !!host.querySelector('[data-testid="opening-building"]');
+const isOpen = () => !!host.querySelector('[data-testid^="opening-"]');
+
+describe("the full opening", () => {
+  it("lies over an app that is already there, and goes away in time", async () => {
+    await change({});
+    expect(host.textContent).toContain("Home");
+    await open();
+    expect(building()).toBe(true);
+    await pass(FULL_TIMES.end - 1);
+    expect(isOpen()).toBe(true);
+    await pass(1);
+    expect(isOpen()).toBe(false);
+    expect(host.textContent).toBe("Home");
+  });
+
+  it("is remembered, so the next one of the day is short", async () => {
+    await open();
+    expect(phone.stored.get(OPENING_DAY_KEY)).toBe(openingDay(NOW));
+  });
+
+  it("has one short spoken line, and hides the app below from screen readers", async () => {
+    await open();
+    expect(find(SKIP)?.getAttribute("role")).toBe("button");
+    const spoken = [...host.querySelectorAll("[aria-label]")].filter((part) => !part.closest('[aria-hidden="true"]'));
+    expect(spoken).toHaveLength(1);
+    const home = () => [...host.querySelectorAll("*")].find((part) => part.textContent === "Home" && !part.children.length);
+    expect(home()?.closest('[aria-hidden="true"]')).toBeTruthy();
+    await press(SKIP);
+    expect(home()?.closest('[aria-hidden="true"]')).toBeNull();
+  });
+
+  it("ends at once on a tap when the data is there", async () => {
+    await open();
+    await pass(300);
+    await press(SKIP);
+    expect(isOpen()).toBe(false);
+  });
+
+  it("goes to Sign in when nobody is signed in", async () => {
+    await open({ signedIn: false, ready: false });
+    await pass(FULL_TIMES.leave + TO_SIGN_IN.form.start + TO_SIGN_IN.form.length - 1);
+    expect(isOpen()).toBe(true);
+    await pass(1);
+    expect(isOpen()).toBe(false);
+  });
+
+  it("goes away at once when a call comes", async () => {
+    await open();
+    await change({ interrupted: true });
+    expect(isOpen()).toBe(false);
+  });
+});
+
+describe("the short opening", () => {
+  beforeEach(() => void phone.stored.set(OPENING_DAY_KEY, openingDay(NOW)));
+
+  it("shows only the mark, for less than a second", async () => {
+    await open();
+    expect(isOpen()).toBe(true);
+    expect(building()).toBe(false);
+    await pass(SHORT_TIMES.end);
+    expect(isOpen()).toBe(false);
+  });
+
+  it("builds the picture only when loading is slow", async () => {
+    await open({ ready: false });
+    await pass(FULL_TIMES.ready);
+    expect(building()).toBe(true);
+    expect(host.textContent).toContain(SLOW);
+  });
+});
+
+describe("slow and no internet", () => {
+  it("says so only when the animation is over, and leaves when the data comes", async () => {
+    await open({ ready: false });
+    await pass(FULL_TIMES.ready - 1);
+    expect(host.textContent).not.toContain(SLOW);
+    await pass(1);
+    expect(host.textContent).toContain(SLOW);
+    expect(find(SKIP)).toBeNull();
+    await change({ ready: true });
+    await pass(FULL_TIMES.end);
+    expect(isOpen()).toBe(false);
+  });
+
+  it("says it at once after a tap, and then opens without the last part", async () => {
+    await open({ signedIn: null, ready: false });
+    await press(SKIP);
+    expect(host.textContent).toContain(SLOW);
+    await change({ signedIn: true, ready: true });
+    expect(isOpen()).toBe(false);
+  });
+
+  it("offers Try again after 10 seconds without internet, and loads again", async () => {
+    await open({ ready: false, offline: true });
+    await pass(9_990);
+    expect(host.textContent).toContain(SLOW);
+    await pass(10);
+    expect(host.textContent).toContain(OFFLINE);
+    await press("Try again");
+    expect(tryAgain).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain(SLOW);
+    await pass(10_000);
+    expect(host.textContent).toContain(OFFLINE);
+    await change({ offline: false, ready: true });
+    await pass(FULL_TIMES.end);
+    expect(isOpen()).toBe(false);
+  });
+
+  it("does not wait for a phone that gives no answer", async () => {
+    phone.storage = false;
+    await open();
+    await pass(500);
+    expect(building()).toBe(true);
+  });
+});
+
+describe("no opening", () => {
+  it.each([
+    ["a notification", { notification: {} }],
+    ["a link", { link: "https://work.example/access-link" }],
+  ])("after %s", async (_name, how) => {
+    Object.assign(phone, how);
+    await open({ ready: false });
+    expect(isOpen()).toBe(false);
+    expect(phone.stored.has(OPENING_DAY_KEY)).toBe(false);
+  });
+
+  it("but the link of a development build does not count", async () => {
+    phone.link = "exp+workspace://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081";
+    await open();
+    expect(building()).toBe(true);
+  });
+});
+
+describe("reduce motion", () => {
+  beforeEach(() => void (phone.reduceMotion = true));
+
+  it("opens the app at once when the data is there", async () => {
+    await open();
+    expect(isOpen()).toBe(false);
+  });
+
+  it("shows the finished picture while the app loads", async () => {
+    await open({ ready: false });
+    await change({}); // the replaced clock draws again only with the page
+    const people = host.querySelector('[data-testid="building-people"]')?.firstElementChild as HTMLElement;
+    expect(Number(people.style.opacity)).toBe(1);
+    await change({ ready: true });
+    expect(isOpen()).toBe(false);
+  });
+});
