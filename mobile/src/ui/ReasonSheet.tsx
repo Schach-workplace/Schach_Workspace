@@ -21,6 +21,8 @@ export type ReasonSheetProps = {
   busy?: boolean;
   busyLabel?: string; // "Rejecting…"
   error?: string; // it did not work: the sheet and the words stay
+  draft?: string; // words the page kept from before, for example over a trip to the background
+  onDraft?: (reason: string) => void; // each change, for a page that keeps the words
   onConfirm: (reason: string) => void;
   onClose: () => void;
   children?: ReactNode; // above the field: the amount and the name of the thing
@@ -51,20 +53,22 @@ export function ReasonSheet({
   busy = false,
   busyLabel,
   error,
+  draft = "",
+  onDraft,
   onConfirm,
   onClose,
   children,
   returnFocusTo,
 }: ReasonSheetProps) {
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(draft);
   const [tried, setTried] = useState(false);
   const field = useRef<TextInputInstance>(null);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    // The next thing starts empty. A failure keeps the sheet open, so there the words stay
+    // The next thing starts empty, or with the words the page kept. A failure keeps the sheet open, so there the words stay
     if (open) {
-      setReason("");
+      setReason(draft);
       setTried(false);
     }
   }
@@ -108,7 +112,10 @@ export function ReasonSheet({
           help={help}
           error={tried ? problem : undefined}
           value={reason}
-          onChangeText={setReason}
+          onChangeText={(words) => {
+            setReason(words);
+            onDraft?.(words);
+          }}
           maxLength={maxLength}
           editable={!busy}
         />

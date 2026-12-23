@@ -263,6 +263,14 @@ describe("ReasonSheet", () => {
     />
   );
 
+  it("starts with the words that the page kept, and gives each change back", async () => {
+    const onConfirm = vi.fn();
+    await show(reason({ draft: "The invoice is not readable", onDraft: vi.fn(), onConfirm }));
+    expect(host.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe("The invoice is not readable");
+    await press("Reject expense");
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith("The invoice is not readable");
+  });
+
   it("is never grey: without a reason it says what is missing", async () => {
     const onConfirm = vi.fn();
     await show(reason({ onConfirm }));
