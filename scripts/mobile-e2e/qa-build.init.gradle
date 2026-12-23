@@ -1,0 +1,24 @@
+// Only for the test build on drive D (build-android.ps1). Not part of the app.
+// Own app id, so that the test build never replaces the real Workspace app on the phone.
+// Short folder for the C++ parts, because long paths break on Windows.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.extensions.getByName('androidComponents').finalizeDsl { android ->
+                android.buildTypes.getByName('debug').applicationIdSuffix = '.qa'
+                android.buildTypes.getByName('debug').versionNameSuffix = '-qa'
+            }
+        }
+    }
+    ['com.android.application', 'com.android.library'].each { plugin ->
+        project.pluginManager.withPlugin(plugin) {
+            project.extensions.getByName('androidComponents').finalizeDsl { android ->
+                if (android.externalNativeBuild.cmake.path != null) {
+                    def key = Integer.toUnsignedString(project.path.hashCode(), 16)
+                    android.externalNativeBuild.cmake.buildStagingDirectory = new File("D:/wm/n/${key}")
+                    android.defaultConfig.externalNativeBuild.cmake.arguments.add('-DCMAKE_OBJECT_PATH_MAX=160')
+                }
+            }
+        }
+    }
+}
