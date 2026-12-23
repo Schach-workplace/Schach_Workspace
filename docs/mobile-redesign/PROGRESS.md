@@ -3,16 +3,30 @@
 A new session continues here.
 
 1. Start the session in `.claude/worktrees/mobile-redesign` (branch `mobile-redesign`).
-2. Read [PLAN.md](PLAN.md): "Rules for every task", "Team" and "Order and parallel work". Read the owner's decisions at the top of [GAPS.md](GAPS.md).
+2. Read [PLAN.md](PLAN.md): "Rules for every task", "Team" and "Order and parallel work". The order is **M0, M1, M2 (stop), M3, M4, M5, M7, M8, M9, M10, M6, M11, M12, M13**. Read the owner's decisions at the top of [GAPS.md](GAPS.md).
 3. Look at `git log --oneline -20`: a commit has the subtask ID in its message. If this list and git differ, git is right.
 4. Take the first task without a tick whose "Needs first" tasks are done.
 
-Only the main agent changes this file. Tick a subtask when its commit is on `mobile-redesign`. Tick a task when the tests are green, the screenshots are saved and the reviewer said PASS. If something waits, write why behind it, for example `(waits for D-TASK-01)`.
+Only the main agent changes this file. Tick a subtask when its commit is on `mobile-redesign`. Tick a task when its checks are green. If the phone was not connected, its visual checks and E2E runs go into the list "Open checks" and the task gets `(phone checks open)` behind it. A check that did not run is never written down as passed. The reviewer looks once per milestone. If something waits, write why behind it, for example `(waits for owner)`.
 
-**Now:** planning is finished. Waiting for the owner's decisions. Next task: M0-T01.
+**Now:** the owner answered all decisions on 23 December 2026. Building M0 to M2. Next task: M0-T01.
 
 - [x] Plan written and checked
-- [ ] Owner has answered the decisions at the top of GAPS.md
+- [x] Owner has answered the decisions at the top of GAPS.md
+
+## Open checks
+
+Nothing here has passed. Each line waits for the phone, the owner or a person.
+
+| Check | Task | Waits for |
+|---|---|---|
+
+## Waits for owner
+
+| What | Task |
+|---|---|
+| iPhone build, Apple and Expo accounts | M0-T05.2 |
+| Drawings of the missing pages, from the owner's designer | M3 to M11, each before its task |
 
 
 ## M0. Safety: builds, checks, test server, E2E tool
@@ -32,7 +46,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M0-T03.5
   - [ ] M0-T03.6
   - [ ] M0-T03.7
-- [ ] **M0-T04** Android emulator and E2E tool
+- [ ] **M0-T04** Test phone and E2E tool
   - [ ] M0-T04.1
   - [ ] M0-T04.2
   - [ ] M0-T04.3
@@ -48,7 +62,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M0-T07.1
   - [ ] M0-T07.2
   - [ ] M0-T07.3
-- [ ] **M0 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M0 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M1. Theme, font, icons and all shared components
 
@@ -105,7 +119,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M1-T13.1
   - [ ] M1-T13.2
   - [ ] M1-T13.3
-- [ ] **M1 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M1 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M2. App frame: opening, sign in, navigation, messages, offline
 
@@ -199,7 +213,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M2-T14.1
   - [ ] M2-T14.2
   - [ ] M2-T14.3
-- [ ] **M2 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M2 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M3. Home, search, Ask AI
 
@@ -261,7 +275,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M3-T08.3
   - [ ] M3-T08.4
   - [ ] M3-T08.5
-- [ ] **M3 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M3 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M4. Tasks and New task
 
@@ -357,7 +371,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M4-T12.4
   - [ ] M4-T12.5
   - [ ] M4-T12.6
-- [ ] **M4 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M4 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M5. Inbox, expenses, approvals
 
@@ -445,7 +459,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M5-T12.4
   - [ ] M5-T12.5
   - [ ] M5-T12.6
-- [ ] **M5 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M5 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M6. KPIs, goals, reports
 
@@ -512,7 +526,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M6-T09.2
   - [ ] M6-T09.3
   - [ ] M6-T09.4
-- [ ] **M6 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M6 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M7. Chat
 
@@ -667,7 +681,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M7-T21.4
   - [ ] M7-T21.5
   - [ ] M7-T21.6
-- [ ] **M7 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M7 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M8. Voice and video calls
 
@@ -783,7 +797,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M8-T17.3
   - [ ] M8-T17.4
   - [ ] M8-T17.5
-- [ ] **M8 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M8 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M9. Calendar, meetings, share link, guest approval
 
@@ -925,7 +939,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M9-T19.4
   - [ ] M9-T19.5
   - [ ] M9-T19.6
-- [ ] **M9 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M9 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M10. Notifications, and calls when the app is closed or the phone is locked
 
@@ -1010,7 +1024,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M10-T12.3
   - [ ] M10-T12.4
   - [ ] M10-T12.5
-- [ ] **M10 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M10 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M11. More: account, settings, projects, people and the rest
 
@@ -1245,7 +1259,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M11-T35.4
   - [ ] M11-T35.5
   - [ ] M11-T35.6
-- [ ] **M11 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M11 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M12. Delete everything left of the old UI
 
@@ -1261,7 +1275,7 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
 - [ ] **M12-T03** Clean up tests, flows and texts
   - [ ] M12-T03.1
   - [ ] M12-T03.2
-- [ ] **M12 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M12 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M13. Full test on Android and iPhone
 
@@ -1278,4 +1292,4 @@ Only the main agent changes this file. Tick a subtask when its commit is on `mob
   - [ ] M13-T04.1
   - [ ] M13-T04.2
   - [ ] M13-T04.3
-- [ ] **M13 finished:** checks green, reviewer PASS for every task, owner has seen the pictures
+- [ ] **M13 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures

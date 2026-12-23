@@ -29,7 +29,10 @@ There is also one old stash (`On mobile-uiux-transformation: Untracked workspace
 8. **Old and new run side by side.** Routes keep their address. A route switches to the new screen when its task is done. The old UI of a module is deleted in the same milestone, after the new one passed the review. A file that other modules still use is deleted by its last user, at the latest in M12. The old test file of a deleted file goes in the same commit, after its useful cases have moved to the new test.
 9. **Commits:** one subtask is one small commit with its ID. Local only: no push, no merge.
 10. **Tests:** test server and test users only. Never the real server. The EAS profile `preview` talks to the real server, so it is never used for tests.
-11. **Ask the owner first** before anything is installed or downloaded, and before a personal phone is used.
+11. **Installs:** the packages of the plan may be installed. Check the free disk space first and stop if less than 15 GB would be left. The Android system image is not downloaded. The owner's Android phone over USB is the test device. Anything else: ask the owner first.
+12. **Phone not connected:** go on, and list the open visual checks and E2E runs in PROGRESS.md. A check that did not run is never marked as passed.
+13. **Impeccable** gives design advice through hooks. If it goes against our design, our design wins.
+14. **Pages without a drawing:** the owner's designer draws them. Nobody draws or builds one before the owner hands it over. Only in M0 to M2 the nearest existing screen is the pattern, and the owner sees the result at the stop after M2.
 
 ## New folders
 
@@ -37,28 +40,28 @@ There is also one old stash (`On mobile-uiux-transformation: Untracked workspace
 |---|---|---|
 | `mobile/src/ui/` | theme, icons, shared components | main agent only |
 | `mobile/src/features/<module>/` | screens, sheets, hooks and services of one module | one builder at a time |
-| `mobile/src/app/` | routes at the same address, thin files that show the new screen | the task that owns the route; `_layout.tsx` files only the main agent |
+| `mobile/src/app/` | routes at the same address, thin files that show the new screen | the main agent, or the builder whose task owns the route; `_layout.tsx` files only the main agent |
 | `mobile/.maestro/<module>/` | E2E flows | mobile-tester |
 | `docs/mobile-redesign/evidence/<TaskID>/` | screenshots and results | the task |
 
 ## Team
 
+The owner's laptop and Claude usage are limited. These rules replace the first version of this part (decided on 23 December 2026).
+
 | Agent | File | Job | Changes files |
 |---|---|---|---|
-| Main agent | this session | Gives out tasks, takes commits over, builds M0, M1, M2, M12, M13, runs the device, keeps PROGRESS.md | yes |
-| mobile-builder | `.claude/agents/mobile-builder.md` | Builds one task in its own copy (worktree). Loads the skill at the start | only the paths of its task |
-| mobile-reviewer | `.claude/agents/mobile-reviewer.md` | Compares code and screenshots with the screen files, GAPS.md and the "done when" list | no |
-| mobile-tester | `.claude/agents/mobile-tester.md` | Writes and runs tests | only tests and evidence |
+| Main agent | the session | Builds M0, M1, M2, M12, M13 and everything shared. Gives out tasks, runs all checks one at a time, runs the phone, commits, keeps PROGRESS.md | yes |
+| mobile-builder | `.claude/agents/mobile-builder.md` | Writes the code of one task, in this worktree | only the paths of its task |
+| mobile-reviewer | `.claude/agents/mobile-reviewer.md` | Once per milestone: compares code and screenshots with the screen files, GAPS.md and the "done when" lists | no |
+| mobile-tester | `.claude/agents/mobile-tester.md` | Writes test files. The main agent runs them | only tests |
 
-- **Start the build session inside the worktree** `.claude/worktrees/mobile-redesign`. Claude Code reads the project settings from the folder where the session starts, and `"worktree": {"baseRef": "head"}` in `.claude/settings.json` makes each builder start from our branch with the new shared components. Without it a builder starts from `main` on the server.
-- `.worktreeinclude` copies `mobile/.env.local` into each builder's copy. The server env files are left out on purpose, they hold secrets.
-- M0, M1 and M2 come first, one task after another, without parallel builders on the same files.
-- After that **at most 4 builders at the same time**, each in its own module folder.
-- Only the main agent changes shared components, theme, navigation (`_layout.tsx`), package files, `app.config.ts`, PROGRESS.md. A builder that needs such a change stops and reports it.
-- Only one E2E run uses a device at a time (lock file in `scripts/mobile-e2e/run.ps1`).
-- One copy of the project needs its own `npm ci`. Drive C has about 35 GB free. M0-T07 measures time, space and long paths on Windows before real work starts.
+- **One worktree only:** `.claude/worktrees/mobile-redesign`. No agent gets its own copy, nobody creates another one. Start every session inside it.
+- **At most 2 subagents that write code at the same time**, and only with different files. "Can run at the same time as" in each task still counts.
+- **Subagents only read and write files:** no installs, builds, tests, servers or git. They report which checks the main agent must run.
+- Only the main agent changes shared components, theme, navigation (`_layout.tsx`), package files, `app.config.ts` and PROGRESS.md. A builder that needs such a change stops and reports it.
+- Only one check, build or E2E run at a time.
 
-**Way of one task:** main agent gives the ID and the start commit to a mobile-builder, the builder commits in its copy, the main agent takes the commits over with `git cherry-pick`, mobile-tester runs the tests and makes the screenshots, mobile-reviewer says PASS or FIX NEEDED, the builder fixes, the main agent ticks PROGRESS.md and removes the copy.
+**Way of one task:** the main agent gives the ID to a mobile-builder or builds it alone, reads the changes, runs type check, lint and the tests of the changed files, makes one local commit per subtask only with its own files, and ticks PROGRESS.md. At the end of the milestone the main agent runs all "now" E2E tests and the screenshots on the phone, and mobile-reviewer checks the whole milestone once.
 
 
 ## Milestones
@@ -68,14 +71,14 @@ There is also one old stash (`On mobile-uiux-transformation: Untracked workspace
 | [M0](#m0) | Safety: builds, checks, test server, E2E tool | 7 | 24 | your yes to the installs |
 | [M1](#m1) | Theme, font, icons and all shared components | 13 | 40 | M0 |
 | [M2](#m2) | App frame: opening, sign in, navigation, messages, offline | 14 | 76 | M1 |
-| [M3](#m3) | Home, search, Ask AI | 8 | 50 | M2 |
-| [M4](#m4) | Tasks and New task | 12 | 80 | M2 |
+| [M3](#m3) | Home, search, Ask AI | 8 | 50 | M2 (T06 and T07: M5-T02) |
+| [M4](#m4) | Tasks and New task | 12 | 80 | M2 (T09 to T12: M5-T03) |
 | [M5](#m5) | Inbox, expenses, approvals | 12 | 72 | M2 |
-| [M6](#m6) | KPIs, goals, reports | 9 | 54 | M2 (KPIs page: M3) |
-| [M7](#m7) | Chat | 21 | 130 | M2 (last tasks: M4, M5, M6) |
+| [M7](#m7) | Chat | 21 | 130 | M2 (last tasks: M4, M5) |
 | [M8](#m8) | Voice and video calls | 17 | 95 | M7 |
 | [M9](#m9) | Calendar, meetings, share link, guest approval | 19 | 119 | M4, M7, M8 |
 | [M10](#m10) | Notifications, and calls when the app is closed or the phone is locked | 12 | 69 | M8 (last tasks: M9) |
+| [M6](#m6) | KPIs, goals, reports | 9 | 54 | M2 (KPIs page: M3) |
 | [M11](#m11) | More: account, settings, projects, people and the rest | 34 | 197 | M4 (last tasks: M10) |
 | [M12](#m12) | Delete everything left of the old UI | 3 | 9 | M3 to M11 |
 | [M13](#m13) | Full test on Android and iPhone | 4 | 9 | M12 |
@@ -83,19 +86,24 @@ There is also one old stash (`On mobile-uiux-transformation: Untracked workspace
 
 ## Order and parallel work
 
-The exact order is in "Needs first" of each task. Two tasks may run at the same time only if they share no file. A script checked this for all pairs, also between milestones.
+The exact order is in "Needs first" of each task. The owner changed the order of the milestones on 23 December 2026:
 
-| Step | What runs | Builders |
+**M0, M1, M2, then M3, M4, M5, M7, then M8, M9, M10, then M6, M11, then M12, M13.** After M2 the work stops until the owner has seen the result.
+
+A script compared "Needs first" of all 185 tasks with this order. Three places did not fit and are solved like this:
+
+| Place | Why it did not fit | What we do |
 |---|---|---|
-| 1 | M0, then M1, then M2 | main agent, one task after another. Only the pairs named in the tasks may overlap, because they share no file |
-| 2 | M3, M4, M5, M6 side by side | up to 4: home and search, tasks, inbox and money, goals and reports |
-| 3 | M7 | up to 4, after the conversation page (M7-T06) stands. A free place takes M11-T25 to T30 (requests, workload, guides, development) |
-| 4 | M8 | up to 3. A free place takes M11-T20 to T24 (projects) |
-| 5 | M9 and M10, then the rest of M11 | up to 4, but only one of them uses the phones |
-| 6 | M12, then M13 | main agent |
+| M3-T06 AI history, and M3-T07 after it | T06 needs M5-T02 | Both are built in M5, right after M5-T02 |
+| M4-T09 Review work, and M4-T10 after it | T09 needs M5-T03 | M5-T03 needs only M1, so it is built in M4 before M4-T09 |
+| M7-T21 Delete the old chat | It needed M6, because the old ReportScreen.tsx loads the old Media.tsx | M7-T21 stays in M7 without Media.tsx. M6-T06 deletes ReportScreen.tsx and then Media.tsx |
 
-- **Server and web tasks:** M2-T14, M3-T08, M4-T12, M5-T12, M6-T09, M7-T03, M8-T15, M9-T01, M9-T02, M10-T01, M10-T02, M11-T33, M11-T34 and M11-T35 change the backend; M9-T17 and M9-T18 the web guest page. They start only after your yes. They may run beside app tasks, but **never two backend tasks at the same time**, because they share server files. The main agent gives out the numbers of new database changes.
-- **New drawings:** a task that needs a new screen waits for the drawing you approved. All other tasks of the milestone go on.
+Inside M1, T13 comes before T11. Everything else fits.
+
+- **Old screens keep working** until their new screen has passed. Goals and reports keep their old pages until M6; links to them from Home, Inbox and chat open the old pages.
+- **At most 2 builders at the same time** (see Team). M0, M1 and M2 are built by the main agent.
+- **Server and web tasks:** M2-T14, M3-T08, M4-T12, M5-T12, M6-T09, M7-T03, M8-T15, M9-T01, M9-T02, M10-T01, M10-T02, M11-T33, M11-T34 and M11-T35 change the backend; M9-T17 and M9-T18 the web guest page. The owner said yes (decision 16). They may run beside app tasks, but **never two backend tasks at the same time**, because they share server files. The main agent gives out the numbers of new database changes.
+- **New drawings:** a task that needs a new screen waits until the owner hands over the drawing of the designer. All other tasks of the milestone go on.
 - **New addresses:** all new route files are made once in M2-T13. A builder only fills its own route file.
 
 
@@ -194,7 +202,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 **Subtasks (one commit each)**
 
-- `M0-T01.1` Install the packages of `mobile/` in the worktree with `npm ci` (the owner says yes first)
+- `M0-T01.1` Install the packages of `mobile/` in the worktree with `npm ci` (the owner said yes)
 - `M0-T01.2` Run typecheck, lint, all unit tests, `check:store` and `npm run export`; save the results and the times in evidence
 - `M0-T01.3` List the test files that show old screens (about 106 of 204) and say for each: moves to a hook test, replaced by a new test, or deleted with its screen
 
@@ -268,7 +276,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 - Two people can call each other through the local LiveKit
 - A test recording is made and can be played
 
-### M0-T04 Android emulator and E2E tool
+### M0-T04 Test phone and E2E tool
 
 **Goal:** Maestro is the tool of the project. It must run on this computer before the first new screen is built.
 
@@ -289,13 +297,15 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 **Subtasks (one commit each)**
 
 - `M0-T04.1` Put Maestro, Java and adb (already on drive D and in the user folder) into one start script; nothing is added to the system settings
-- `M0-T04.2` Download one Android system image and create the emulator `workplace-390` (390 wide). This is a download of about 1.5 GB: the owner says yes first
+- `M0-T04.2` Use the owner's Android phone over USB: find it, read its width and system version, set the width to 390 and the text size for a test and put both back afterwards. No system image is downloaded and no emulator is made
 - `M0-T04.3` Runner script: only one E2E run at a time, with a lock file; saves screenshots and logs outside git
 
 **Done when**
 
-- `scripts/mobile-e2e/run.ps1 <flow>` starts a flow on the emulator
+- `scripts/mobile-e2e/run.ps1 <flow>` starts a flow on the connected phone
 - A second run waits while the first one uses the device
+- Without a phone the runner says so and reports "not run", never "passed"
+- Width, density and text size of the phone are the same after the run as before
 
 ### M0-T05 Builds for Android and iPhone, and the old flows once
 
@@ -318,14 +328,14 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 **Subtasks (one commit each)**
 
 - `M0-T05.1` Android: make a development build on this computer in a short folder on drive D (long paths break on Windows)
-- `M0-T05.2` iPhone: check with the owner which Apple account and EAS account to use; make one development build in the cloud
+- `M0-T05.2` iPhone: waits for owner. iPhone builds and accounts come later (decision 15)
 - `M0-T05.3` Write the steps down. Warning in the text: the EAS profile `preview` talks to the real server, so tests use `development` or `staging` only
 - `M0-T05.4` Run the 10 old flows and the sign-in of all 8 roles once on the old app and record the result
 
 **Done when**
 
-- The Android build of the old app starts on the emulator and talks to the test server
-- The iPhone path is decided: cloud build, Mac or later
+- The Android build of the old app starts on the phone and talks to the test server
+- The iPhone path is decided: later (waits for owner)
 - The app cannot reach the real server from a test build
 - The result of the 10 old flows is recorded
 
@@ -359,14 +369,14 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M0-T07 Try the team of agents once
 
-**Goal:** The builders work in their own copy of the project. On Windows this can fail because of long paths and missing packages, so we try it with a task that changes nothing.
+**Goal:** Builders work in this worktree and only write files. Try once that this works before real work depends on it.
 
 | | |
 |---|---|
 | Design files | none |
 | Gaps | none |
-| Create | - |
-| Change | `docs/mobile-redesign/PLAN.md` |
+| Create | `docs/mobile-redesign/evidence/M0-T07/trial.md` |
+| Change | `.claude/agents/mobile-builder.md`<br>`.claude/agents/mobile-reviewer.md`<br>`.claude/agents/mobile-tester.md`<br>`.claude/settings.json` |
 | Delete | - |
 | API | - |
 | Shared components | - |
@@ -377,15 +387,14 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 **Subtasks (one commit each)**
 
-- `M0-T07.1` Start one mobile-builder with a trial task: it must start from our branch, find the skill, install packages, run typecheck and make one trial commit
-- `M0-T07.2` Check: right start commit, env file copied, time and disk space, and how the main agent takes the commit over (cherry-pick). `mobile/.env.local` is only in the main checkout today: ask the owner to copy it into this worktree, or build without Google push
-- `M0-T07.3` Write the working way into PLAN.md, part Team; remove the trial copy
+- `M0-T07.1` Take `isolation: worktree` out of the agents and `worktree.baseRef` out of the settings; write the new limits into the three agent files
+- `M0-T07.2` One mobile-builder writes one small real file of M1 without installs, checks or git; the main agent checks and commits it
+- `M0-T07.3` Write down the result
 
 **Done when**
 
-- The builder starts from the newest commit of mobile-redesign
-- The time and disk space of one copy are known (about 35 GB is free on drive C)
-- The trial commit is not on our branch
+- The builder worked in this worktree, found the skill and changed only its file
+- No second worktree was created
 
 
 ---
@@ -413,7 +422,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 **Subtasks (one commit each)**
 
-- `M1-T01.1` Add `lucide-react-native`, `@expo-google-fonts/atkinson-hyperlegible-next`, `expo-font`, `expo-clipboard`, `expo-camera` and one list of emoji names with `npx expo install` (the owner says yes to the list first)
+- `M1-T01.1` Add `lucide-react-native`, `@expo-google-fonts/atkinson-hyperlegible-next`, `expo-font`, `expo-clipboard`, `expo-camera` and one list of emoji names with `npx expo install` (the owner said yes)
 - `M1-T01.2` Load the five font weights before the first screen
 - `M1-T01.3` Set `userInterfaceStyle` to `light` in app.config.ts; the old screens stay readable
 - `M1-T01.4` New development build
@@ -2534,10 +2543,10 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | Gaps | G-KPI-A02, G-KPI-C13, G-KPI-C17, G-KPI-C18, G-KPI-D05 |
 | Create | `mobile/src/features/reports/ReportCopyScreen.tsx`<br>`mobile/src/features/reports/ReportCopyScreen.test.tsx`<br>`mobile/src/features/reports/ReportFileCard.tsx`<br>`mobile/src/features/reports/useReportCopy.ts`<br>`mobile/src/features/reports/useReportCopy.test.ts`<br>`mobile/.maestro/reports/copy.yaml` |
 | Change | `mobile/src/app/report/[id].tsx`<br>`mobile/src/features/reports/ReportsScreen.tsx`<br>`mobile/src/ReportRoute.test.tsx`<br>`mobile/src/ReportQuestionsPanel.test.tsx`<br>`mobile/src/IntelligenceLifetime.test.tsx` |
-| Delete | `mobile/src/ReportScreen.tsx`<br>`mobile/src/ReportScreen.test.tsx`<br>`mobile/src/HistoricalReports.tsx`<br>`mobile/src/HistoricalReports.test.tsx` |
+| Delete | `mobile/src/ReportScreen.tsx`<br>`mobile/src/ReportScreen.test.tsx`<br>`mobile/src/HistoricalReports.tsx`<br>`mobile/src/HistoricalReports.test.tsx`<br>`mobile/src/Media.tsx`<br>`mobile/src/Media.test.tsx` |
 | API | `POST /api/companies/{cid}/reports/history/snapshots`<br>`GET /api/companies/{cid}/reports/history/snapshots/{id}`<br>`GET /api/companies/{cid}/reports/history/snapshots/{id}/rows`<br>`GET /api/companies/{cid}/reports/exports/{id}` |
 | Shared components | Screen, TopBar, Tile, Notice, SelectField, ListRow, ShareCheckSheet, Message, Loading, ScreenState |
-| Needs first | M6-T05, M5-T02, M3 |
+| Needs first | M6-T05, M5-T02, M3, M7-T21 |
 | Can run at the same time as | M6-T03, M6-T04, M6-T09 |
 | Tests | U-KPI-06, E2E-KPI-17 |
 | Visual match | The new drawing ReportCopy in the states waiting, ready and too old. |
@@ -2549,7 +2558,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 - `M6-T06.3` Point /report/[id] and the row on Reports to the new page
 - `M6-T06.4` Visual match: save the screenshots in docs/mobile-redesign/evidence/M6-T06/ and fix the differences
 - `M6-T06.5` E2E flow copy
-- `M6-T06.6` Delete ReportScreen.tsx and HistoricalReports.tsx with their tests
+- `M6-T06.6` Delete ReportScreen.tsx, HistoricalReports.tsx and the old Media.tsx with their tests
 
 **Done when**
 
@@ -3327,10 +3336,10 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 | Gaps | G-CHAT-C40 |
 | Create | `mobile/.maestro/chat/two-people.yaml`<br>`mobile/.maestro/chat/large-text.yaml`<br>`docs/mobile-redesign/evidence/M7-T21/old-functions.md` |
 | Change | `mobile/src/Calls.tsx`<br>`mobile/src/Calls.test.tsx`<br>`mobile/src/callAudio.test.tsx`<br>`mobile/src/MeetingRecap.test.tsx` |
-| Delete | `mobile/src/NativeConversation.tsx`<br>`mobile/src/NativeConversation.test.tsx`<br>`mobile/src/NativeComposer.tsx`<br>`mobile/src/NativeComposer.test.tsx`<br>`mobile/src/NativeComposerOffline.test.tsx`<br>`mobile/src/NativeRichComposer.test.tsx`<br>`mobile/src/ConnectList.tsx`<br>`mobile/src/ConnectList.test.tsx`<br>`mobile/src/ChannelDetails.tsx`<br>`mobile/src/ChatCallHistory.tsx`<br>`mobile/src/ChatCallHistory.test.tsx`<br>`mobile/src/ChatControls.tsx`<br>`mobile/src/ChatControls.test.tsx`<br>`mobile/src/ChatControlsShare.test.tsx`<br>`mobile/src/ChatPicture.tsx`<br>`mobile/src/ChatRecording.tsx`<br>`mobile/src/ChatVoiceNote.tsx`<br>`mobile/src/ConversationExport.tsx`<br>`mobile/src/ConversationSessions.tsx`<br>`mobile/src/DecodeVoiceWaveform.tsx`<br>`mobile/src/ExternalGuests.tsx`<br>`mobile/src/ExternalGuests.test.tsx`<br>`mobile/src/LinkedWork.tsx`<br>`mobile/src/LinkedWork.test.tsx`<br>`mobile/src/Media.tsx`<br>`mobile/src/Media.test.tsx`<br>`mobile/src/MessageInteractions.tsx`<br>`mobile/src/MessageInteractions.test.tsx`<br>`mobile/src/PublicationSheet.tsx`<br>`mobile/src/PublicationSheet.test.tsx`<br>`mobile/src/TaskConversion.test.tsx`<br>`mobile/src/RetentionNotice.tsx`<br>`mobile/src/RetentionNotice.test.tsx`<br>`mobile/src/RichComposerTools.tsx`<br>`mobile/src/RichText.tsx`<br>`mobile/src/richText.test.tsx`<br>`mobile/src/RoomAutomations.tsx`<br>`mobile/src/RoomAutomations.test.tsx`<br>`mobile/src/RoomMembership.tsx`<br>`mobile/src/RoomMembership.test.tsx`<br>`mobile/src/ScheduleForward.tsx`<br>`mobile/src/NativeScheduleForward.test.tsx`<br>`mobile/src/ScheduleSheet.tsx`<br>`mobile/src/ScheduledList.tsx`<br>`mobile/src/SpaceSheets.tsx`<br>`mobile/src/Structured.tsx`<br>`mobile/src/Structured.test.tsx`<br>`mobile/src/ThreadSheets.tsx`<br>`mobile/src/ThreadSheets.test.tsx`<br>`mobile/src/VoiceWaveforms.tsx`<br>`mobile/src/WorkActionDeclaration.tsx`<br>`mobile/src/presence.tsx`<br>`mobile/src/presence.ui.test.tsx` |
+| Delete | `mobile/src/NativeConversation.tsx`<br>`mobile/src/NativeConversation.test.tsx`<br>`mobile/src/NativeComposer.tsx`<br>`mobile/src/NativeComposer.test.tsx`<br>`mobile/src/NativeComposerOffline.test.tsx`<br>`mobile/src/NativeRichComposer.test.tsx`<br>`mobile/src/ConnectList.tsx`<br>`mobile/src/ConnectList.test.tsx`<br>`mobile/src/ChannelDetails.tsx`<br>`mobile/src/ChatCallHistory.tsx`<br>`mobile/src/ChatCallHistory.test.tsx`<br>`mobile/src/ChatControls.tsx`<br>`mobile/src/ChatControls.test.tsx`<br>`mobile/src/ChatControlsShare.test.tsx`<br>`mobile/src/ChatPicture.tsx`<br>`mobile/src/ChatRecording.tsx`<br>`mobile/src/ChatVoiceNote.tsx`<br>`mobile/src/ConversationExport.tsx`<br>`mobile/src/ConversationSessions.tsx`<br>`mobile/src/DecodeVoiceWaveform.tsx`<br>`mobile/src/ExternalGuests.tsx`<br>`mobile/src/ExternalGuests.test.tsx`<br>`mobile/src/LinkedWork.tsx`<br>`mobile/src/LinkedWork.test.tsx`<br>`mobile/src/MessageInteractions.tsx`<br>`mobile/src/MessageInteractions.test.tsx`<br>`mobile/src/PublicationSheet.tsx`<br>`mobile/src/PublicationSheet.test.tsx`<br>`mobile/src/TaskConversion.test.tsx`<br>`mobile/src/RetentionNotice.tsx`<br>`mobile/src/RetentionNotice.test.tsx`<br>`mobile/src/RichComposerTools.tsx`<br>`mobile/src/RichText.tsx`<br>`mobile/src/richText.test.tsx`<br>`mobile/src/RoomAutomations.tsx`<br>`mobile/src/RoomAutomations.test.tsx`<br>`mobile/src/RoomMembership.tsx`<br>`mobile/src/RoomMembership.test.tsx`<br>`mobile/src/ScheduleForward.tsx`<br>`mobile/src/NativeScheduleForward.test.tsx`<br>`mobile/src/ScheduleSheet.tsx`<br>`mobile/src/ScheduledList.tsx`<br>`mobile/src/SpaceSheets.tsx`<br>`mobile/src/Structured.tsx`<br>`mobile/src/Structured.test.tsx`<br>`mobile/src/ThreadSheets.tsx`<br>`mobile/src/ThreadSheets.test.tsx`<br>`mobile/src/VoiceWaveforms.tsx`<br>`mobile/src/WorkActionDeclaration.tsx`<br>`mobile/src/presence.tsx`<br>`mobile/src/presence.ui.test.tsx` |
 | API | - |
 | Shared components | - |
-| Needs first | M7-T03, M7-T07, M7-T08, M7-T09, M7-T10, M7-T11, M7-T12, M7-T13, M7-T14, M7-T15, M7-T16, M7-T17, M7-T18, M7-T19, M7-T20, M4, M5, M6 |
+| Needs first | M7-T03, M7-T07, M7-T08, M7-T09, M7-T10, M7-T11, M7-T12, M7-T13, M7-T14, M7-T15, M7-T16, M7-T17, M7-T18, M7-T19, M7-T20, M4, M5 |
 | Can run at the same time as | nothing |
 | Tests | E2E-CHAT-34, E2E-CHAT-35, E2E-CHAT-36, U-CHAT-18 |
 | Visual match | No design screen in this task. |
@@ -3348,6 +3357,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 - No file outside features/chat imports a deleted file
 - typecheck, lint and all tests pass
+- Media.tsx stays until M6-T06, because the old ReportScreen.tsx loads it
 - ConnectPresentation.tsx stays until M12 and VoiceRoomManager.tsx until M8, because calls still use them
 - If a decision is still open, the old page of that function stays reachable from the new chat, and this task waits
 
@@ -6545,7 +6555,7 @@ All 347 old source files (without tests). **Replace** (161): a new file takes ov
 | `mobile/src/LinkedWork.tsx` | replace | M7-T21 | mobile/src/features/chat/work/ChatWorkScreen.tsx | Tabs, linked tasks, linked expenses. |
 | `mobile/src/LiveMeetingInvites.tsx` | replace | M9-T12 | mobile/src/features/meetings/MeetingToolsSheet.tsx | Invite and Share link are tiles now. The link sheet comes from M9-T04 |
 | `mobile/src/LoginFrame.tsx` | replace | M2-T12 | mobile/src/features/auth/SignInScreen.tsx | Frame of all old sign-in pages. The last user goes in M2-T12 |
-| `mobile/src/Media.tsx` | replace | M7-T21 | mobile/src/features/chat/attach/PreviewScreen.tsx | Upload goes to logic/useChatUpload, recorder to logic/useVoiceRecorder, download to logic/mediaDownload. TaskDetailScreen (M4), ExpenseDecision (M5) and ReportScreen (M6) also import it and must be gone; KnowledgeTabs changes in M7-T02. |
+| `mobile/src/Media.tsx` | replace | M6-T06 | mobile/src/features/chat/attach/PreviewScreen.tsx | Upload goes to logic/useChatUpload, recorder to logic/useVoiceRecorder, download to logic/mediaDownload. TaskDetailScreen (M4), ExpenseDecision (M5) and ReportScreen (M6) also import it and must be gone; KnowledgeTabs changes in M7-T02. |
 | `mobile/src/mediaUploads.ts` | keep | - | - | Logic without look, used by useChatUpload. |
 | `mobile/src/MeetingCallTools.tsx` | replace | M9-T12 | mobile/src/features/meetings/MeetingToolsSheet.tsx | The old row of buttons becomes the sheet Meeting tools |
 | `mobile/src/MeetingGuestsSheet.tsx` | replace | M9-T04 | mobile/src/features/guests/HostLinkSheet.tsx | Guest links and guest list, the list is in GuestListSheet.tsx |
