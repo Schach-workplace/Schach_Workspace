@@ -1,7 +1,13 @@
-// Until M4-T09 fills this page, it opens the task, which has its proof.
-import { Redirect, useLocalSearchParams } from "expo-router";
+// One file of a task (features/tasks/ProofScreen.tsx).
+import { useLocalSearchParams } from "expo-router";
+import { ProofScreen } from "../../features/tasks/ProofScreen";
+import { TaskGate } from "../../features/tasks/TaskGate";
 
-export default function Route() {
-  const params = useLocalSearchParams();
-  return <Redirect href={{ pathname: params.id ? "/task/[id]" : "/(tabs)/work", params }} />;
+export default function TaskProofRoute() {
+  const { file = "" } = useLocalSearchParams<{ file?: string }>();
+  return (
+    <TaskGate page="/task/proof" title="File">
+      {(id) => <ProofScreen id={id} fileId={file} />}
+    </TaskGate>
+  );
 }

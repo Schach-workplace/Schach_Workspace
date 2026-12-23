@@ -1,6 +1,11 @@
-// Until M4-T09 fills this page, it opens Tasks (its view Awaiting review).
-import { Redirect, useLocalSearchParams } from "expo-router";
+// Everything that waits for the decision of this person (features/tasks/ReviewListScreen.tsx).
+import { ReviewListScreen } from "../../features/tasks/ReviewListScreen";
+import { TaskGate } from "../../features/tasks/TaskGate";
 
-export default function Route() {
-  return <Redirect href={{ pathname: "/(tabs)/work", params: useLocalSearchParams() }} />;
+export default function TaskReviewListRoute() {
+  return (
+    <TaskGate page="/task/review-list" title="Requests to review">
+      {() => <ReviewListScreen />}
+    </TaskGate>
+  );
 }

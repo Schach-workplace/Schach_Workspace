@@ -1,35 +1,11 @@
-import { Redirect, useLocalSearchParams, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
-import { Text } from "../../GluestackUI";
-import { useWorkspace } from "../../Workspace";
-import TaskDetailScreen from "../../TaskDetailScreen";
-import { copy as copyStyle } from "../../copy";
+// The page of one task, or the review page when the task waits for this person (features/tasks/TaskPage.tsx).
+import { TaskGate } from "../../features/tasks/TaskGate";
+import { TaskPage } from "../../features/tasks/TaskPage";
+
 export default function TaskRoute() {
-  const w = useWorkspace();
-  const [focused, setFocused] = useState(false);
-  useFocusEffect(
-    useCallback(() => {
-      setFocused(true);
-      return () => setFocused(false);
-    }, []),
-  );
-  const p = useLocalSearchParams<{
-    id: string;
-    company: string;
-    conversationId?: string;
-  }>();
-  if (!focused) return null;
-  if (w.restoring) return <Text style={copyStyle.text}>Checking session…</Text>;
-  if (!w.session) return <Redirect href="/login" />;
-  if (w.company !== p.company) return <Redirect href="/(tabs)/work" />;
-  if (!w.foreground || !w.work)
-    return <Text style={copyStyle.text}>Checking current company access…</Text>;
   return (
-    <TaskDetailScreen
-      key={
-        w.company + ":" + w.session.user.id + ":" + w.policyEpoch + ":" + p.id
-      }
-      id={p.id}
-    />
+    <TaskGate page="/task/[id]" title="Task">
+      {(id) => <TaskPage id={id} />}
+    </TaskGate>
   );
 }
