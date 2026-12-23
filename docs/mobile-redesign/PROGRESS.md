@@ -84,7 +84,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M0-T04.2
   - [x] M0-T04.3
 - [ ] **M0-T05** Builds for Android and iPhone, and the old flows once
-  - [ ] M0-T05.1
+  - [x] M0-T05.1
   - [ ] M0-T05.2
   - [x] M0-T05.3
   - [ ] M0-T05.4
@@ -251,20 +251,20 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 ## M3. Home, search, Ask AI
 
 - [ ] **M3-T01** Home, upper part: greeting, big number, picture, shortcuts
-  - [ ] M3-T01.1
-  - [ ] M3-T01.2
-  - [ ] M3-T01.3
-  - [ ] M3-T01.4
+  - [x] M3-T01.1
+  - [x] M3-T01.2
+  - [x] M3-T01.3
+  - [x] M3-T01.4
   - [ ] M3-T01.5
   - [ ] M3-T01.6
-  - [ ] M3-T01.7
+  - [x] M3-T01.7 (written, not run: no phone)
 - [ ] **M3-T02** Home, lower part: needs you now, your day, late work, team
-  - [ ] M3-T02.1
-  - [ ] M3-T02.2
-  - [ ] M3-T02.3
-  - [ ] M3-T02.4
+  - [x] M3-T02.1
+  - [x] M3-T02.2
+  - [x] M3-T02.3
+  - [x] M3-T02.4
   - [ ] M3-T02.5
-  - [ ] M3-T02.6
+  - [x] M3-T02.6 (written, not run: no phone)
   - [ ] M3-T02.7
 - [ ] **M3-T03** Overview page (waits for design: Overview)
   - [ ] M3-T03.1
@@ -274,20 +274,20 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M3-T03.5
   - [ ] M3-T03.6
 - [ ] **M3-T04** Search
-  - [ ] M3-T04.1
-  - [ ] M3-T04.2
-  - [ ] M3-T04.3
-  - [ ] M3-T04.4
+  - [x] M3-T04.1
+  - [x] M3-T04.2
+  - [x] M3-T04.3
+  - [x] M3-T04.4
   - [ ] M3-T04.5
-  - [ ] M3-T04.6
+  - [x] M3-T04.6 (written, not run: no phone)
   - [ ] M3-T04.7
 - [ ] **M3-T05** Ask AI
-  - [ ] M3-T05.1
-  - [ ] M3-T05.2
-  - [ ] M3-T05.3
-  - [ ] M3-T05.4
+  - [x] M3-T05.1
+  - [x] M3-T05.2
+  - [x] M3-T05.3
+  - [x] M3-T05.4
   - [ ] M3-T05.5
-  - [ ] M3-T05.6
+  - [x] M3-T05.6 (written, not run: no phone)
   - [ ] M3-T05.7
 - [ ] **M3-T06** AI history
   - [ ] M3-T06.1
@@ -337,65 +337,65 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M4-T03.6
   - [ ] M4-T03.7
 - [ ] **M4-T04** Task list and filters
-  - [ ] M4-T04.1
-  - [ ] M4-T04.2
-  - [ ] M4-T04.3
+  - [x] M4-T04.1
+  - [x] M4-T04.2
+  - [x] M4-T04.3
   - [ ] M4-T04.4
   - [ ] M4-T04.5
-  - [ ] M4-T04.6
+  - [x] M4-T04.6 (written, not run: no phone)
   - [ ] M4-T04.7
 - [ ] **M4-T05** Task page, status and submit
-  - [ ] M4-T05.1
-  - [ ] M4-T05.2
-  - [ ] M4-T05.3
-  - [ ] M4-T05.4
-  - [ ] M4-T05.5
+  - [x] M4-T05.1
+  - [x] M4-T05.2
+  - [x] M4-T05.3
+  - [x] M4-T05.4
+  - [x] M4-T05.5
   - [ ] M4-T05.6
-  - [ ] M4-T05.7
+  - [x] M4-T05.7 (written, not run: no phone)
 - [ ] **M4-T06** Photos, files and time
-  - [ ] M4-T06.1
-  - [ ] M4-T06.2
-  - [ ] M4-T06.3
-  - [ ] M4-T06.4
+  - [x] M4-T06.1
+  - [x] M4-T06.2
+  - [x] M4-T06.3
+  - [x] M4-T06.4
   - [ ] M4-T06.5
-  - [ ] M4-T06.6
+  - [x] M4-T06.6 (written, not run: no phone)
 - [ ] **M4-T07** Edit task (waits for design: EditTask)
-  - [ ] M4-T07.1
+  - [x] M4-T07.1
   - [ ] M4-T07.2
   - [ ] M4-T07.3
   - [ ] M4-T07.4
   - [ ] M4-T07.5
   - [ ] M4-T07.6
 - [ ] **M4-T08** Comments, history and linked tasks (waits for design: TaskActivity, TaskLinks)
-  - [ ] M4-T08.1
+  - [x] M4-T08.1
   - [ ] M4-T08.2
   - [ ] M4-T08.3
   - [ ] M4-T08.4
   - [ ] M4-T08.5
   - [ ] M4-T08.6
 - [ ] **M4-T09** Review work, and switch to the new task page
-  - [ ] M4-T09.1
-  - [ ] M4-T09.2
-  - [ ] M4-T09.3
-  - [ ] M4-T09.4
+  - [x] M4-T09.1
+  - [x] M4-T09.2
+  - [x] M4-T09.3
+  - [x] M4-T09.4
   - [ ] M4-T09.5
   - [ ] M4-T09.6
   - [ ] M4-T09.7
 - [ ] **M4-T10** Share the task list as a file (waits for design: TaskImport, TaskTemplates)
-  - [ ] M4-T10.1
-  - [ ] M4-T10.2
+  - [x] M4-T10.1
+  - [x] M4-T10.2
   - [ ] M4-T10.3
   - [ ] M4-T10.4
   - [ ] M4-T10.5
   - [ ] M4-T10.6
   - [ ] M4-T10.7
 - [ ] **M4-T11** Deadlines for the calendar
-  - [ ] M4-T11.1
-  - [ ] M4-T11.2
-  - [ ] M4-T11.3
-  - [ ] M4-T11.4
+  - [x] M4-T11.1
+  - [x] M4-T11.2
+  - [x] M4-T11.3
+  - [x] M4-T11.4
   - [ ] M4-T11.5
-  - [ ] M4-T11.6
+  - [x] M4-T11.6 (written, not run: no phone)
   - [ ] M4-T11.7
 - [ ] **M4-T12** Server: note for the review, history, safe second try
   - [ ] M4-T12.1
