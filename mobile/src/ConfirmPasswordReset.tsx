@@ -1,15 +1,10 @@
-import { useRef, useState } from "react";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
-import { client, NativeApiError } from "./client";
 import { copy as copyStyle } from "./copy";
 import PasswordInput from "./PasswordInput";
 import { LoginHeading, loginUI } from "./LoginFrame";
-import {
-  newPasswordProblem,
-  passwordRequirement,
-} from "../../shared/auth/password";
-import { workspaceLinkToken } from "../../shared/auth/workspaceLink";
+import { oldPasswordText, passwordRequirement } from "./features/auth/passwordRules";
+import { useNewPassword } from "./features/auth/usePasswordReset";
 
 export default function ConfirmPasswordReset({
   server,
@@ -20,56 +15,12 @@ export default function ConfirmPasswordReset({
   initialLink?: string;
   onSignIn: () => void;
 }) {
-  const [link, setLink] = useState(initialLink);
-  const [password, setPassword] = useState("");
-  const [repeat, setRepeat] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState("");
-  const pending = useRef(false);
-
-  async function submit() {
-    if (pending.current || done) return;
-    const token = workspaceLinkToken(link, server, "reset-password");
-    const problem = newPasswordProblem(password);
-    if (!token) {
-      setError("Paste the complete reset link from this Workspace server.");
-      return;
-    }
-    if (problem || password !== repeat) {
-      setError(problem || "The two passwords do not match.");
-      return;
-    }
-    pending.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await client.publicRequest(
-        server,
-        "/auth/password-reset/confirm",
-        "POST",
-        {
-          token,
-          password,
-        },
-      );
-      setLink("");
-      setPassword("");
-      setRepeat("");
-      setDone(true);
-    } catch (e) {
-      if (e instanceof NativeApiError && e.code === "reset_link_invalid")
-        setLink("");
-      setError(
-        e instanceof NativeApiError
-          ? e.message
-          : "Unable to change the password. Try again.",
-      );
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }
+  const {
+    link, setLink, password, setPassword, repeat, setRepeat, busy, done, errors, message, submit,
+  } = useNewPassword({ server, initialLink });
+  const error = message || (errors.link
+    ? "Paste the complete reset link from this Workspace server."
+    : oldPasswordText(errors));
 
   return (
     <Box style={loginUI.form}>

@@ -1,11 +1,11 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
-import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import ConfirmPasswordReset from "./ConfirmPasswordReset";
 import { LoginHeading, loginUI } from "./LoginFrame";
 import { colors } from "./mobileTheme";
+import { useResetLink } from "./features/auth/usePasswordReset";
 
 export default function ForgotPassword({
   server,
@@ -16,41 +16,10 @@ export default function ForgotPassword({
   initialEmail: string;
   onSignIn: () => void;
 }) {
-  const [email, setEmail] = useState(initialEmail);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [sent, setSent] = useState("");
+  const {
+    email, setEmail, busy, message: error, answer: sent, submit: requestLink,
+  } = useResetLink({ server, initialEmail });
   const [confirming, setConfirming] = useState(false);
-  const pending = useRef(false);
-
-  async function requestLink() {
-    const address = email.trim();
-    if (pending.current || !address) return;
-    pending.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const response = await client.publicRequest<{ message?: string }>(
-        server,
-        "/auth/password-reset/request",
-        "POST",
-        { email: address },
-      );
-      setSent(
-        response.message ||
-          "If an account uses this email, a reset link is on its way.",
-      );
-    } catch (error) {
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Unable to send a reset link. Try again.",
-      );
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }
 
   if (confirming)
     return <ConfirmPasswordReset server={server} onSignIn={onSignIn} />;
