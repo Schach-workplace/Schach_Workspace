@@ -156,7 +156,7 @@ The case columns count all three levels. Failed request, empty list and large te
 | U-UI-01 | unit | success | Theme and icons are complete | No value and no icon is missing | M1-T03 | - | mobile/src/ui/theme.test.ts |
 | U-UI-02 | unit | success | The ready code of the skill has the owner's sizes | 48, 26, 52, 0 and 6 | M1-T02 | - | mobile/src/ui/skillSizes.test.ts |
 | U-UI-03 | unit | failed request | The drift check finds a wrong screen | It fails and names the three lines | M1-T12 | - | mobile/src/ui/checkUi.test.ts |
-| U-UI-04 | unit | other | Every old and new address has a route file and a page | No address of today is missing | M2-T13 | - | mobile/src/app/routes.test.ts |
+| U-UI-04 | unit | other | Every old and new address has a route file and a page | No address of today is missing | M2-T13 | - | mobile/src/routes.test.ts |
 
 ---
 

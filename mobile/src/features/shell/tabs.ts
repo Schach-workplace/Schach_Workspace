@@ -57,6 +57,7 @@ export const PAGES: Readonly<Record<string, PageRow>> = {
   // Home
   "/search": page("home", "Search", "/home"),
   "/ai-chat": alone("home", "Ask AI", "/home"),
+  "/ui-gallery": alone("home", "Shared parts", "/home"),
   "/calendar": page("home", "Calendar", "/home"),
   "/kpis": page("home", "KPIs", "/home"),
   "/goals": page("home", "Goals", "/kpis"),
