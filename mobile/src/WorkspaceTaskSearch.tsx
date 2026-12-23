@@ -4,7 +4,7 @@ import { Box, Text, TextInput } from "./GluestackUI";
 import { EmptyState, RecordCard, mobileUI } from "./MobileUI";
 import type { WorkTask } from "./Workspace";
 import { taskStatus } from "./taskPresentation";
-import { emptyTaskFilters, filterTaskList } from "../../shared/taskFilters";
+import { searchTasks } from "./features/search/searchRules";
 
 export default function WorkspaceTaskSearch({ tasks, onClose, onOpen }: {
   tasks: WorkTask[];
@@ -14,7 +14,7 @@ export default function WorkspaceTaskSearch({ tasks, onClose, onOpen }: {
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(20);
   const searching = !!query.trim();
-  const rows = searching ? filterTaskList(tasks, { ...emptyTaskFilters, search: query }, "") : [];
+  const rows = searchTasks(tasks, query);
   return (
     <Sheet title="Search tasks" keyboard onClose={onClose}>
       <Text style={mobileUI.filterLabel}>Search this company</Text>
