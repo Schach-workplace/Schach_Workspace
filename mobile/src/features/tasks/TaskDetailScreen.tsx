@@ -38,12 +38,13 @@ import {
   missingMessage,
   newestComment,
   readyNote,
+  reviewNote,
   refusedReason,
   statusLookOf,
   statusWordOf,
   stillOpen,
 } from "./taskDetailWords";
-import { changedMessage, failedMessage } from "./taskErrors";
+import { changedMessage, failedMessage, lookFirstMessage } from "./taskErrors";
 import { TaskFiles } from "./TaskFiles";
 import { repeat } from "./taskRepeat";
 import { isClosed, taskRights } from "./taskRights";
@@ -91,13 +92,25 @@ export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenPro
     router.push({ pathname, params: { id: task.id, company, ...(part ? { part } : {}) } });
   const openTasks = () => router.dismissTo({ pathname: "/(tabs)/work", params: { company } });
 
+  function lookFirst() {
+    say(lookFirstMessage);
+    router.dismissTo({ pathname: "/task/[id]", params: { id: task.id, company } });
+  }
+
   /** One change of the status with its message. The person can try again from the red card. */
   function save(
     change: TaskChange,
     done: AppMessage,
-    { failed, refused, after }: { failed: string; refused?: (error: unknown) => AppMessage | null; after?: () => void },
+    { failed, refused, after, ownOnly }: {
+      failed: string;
+      refused?: (error: unknown) => AppMessage | null;
+      after?: () => void;
+      ownOnly?: boolean;
+    },
   ) {
     void detail.act(task, change, {
+      away: lookFirst,
+      ownOnly,
       landed: (fresh) =>
         fresh.status === change.status &&
         (change.blockerReason === undefined || fresh.blockerReason?.trim() === change.blockerReason),
@@ -113,7 +126,7 @@ export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenPro
       failed: (error, committed) => {
         if (committed) return; // it is saved, and the page reads itself again
         closeSheet();
-        say(refused?.(error) ?? failedMessage(error, failed, () => save(change, done, { failed, refused, after })));
+        say(refused?.(error) ?? failedMessage(error, failed, () => save(change, done, { failed, refused, after, ownOnly })));
       },
     });
   }
@@ -152,6 +165,7 @@ export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenPro
 
   function tick(marks: TickMarks) {
     detail.tick(marks, {
+      away: lookFirst,
       changed: () => say(changedMessage),
       failed: (error, back) => say(failedMessage(error, "Not saved", () => tick(back))),
     });
@@ -309,13 +323,14 @@ export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenPro
         save(
           { status: "in_progress" },
           { kind: "done", title: "Taken back", detail: "This task is in progress again." },
-          { failed: "Not taken back" },
+          // The reviewer can have sent it back a moment before: then the reason must be read
+          { failed: "Not taken back", ownOnly: true },
         )
       }
     />
   );
   const strip = onReview ? (
-    <ActionStrip aboveTabs note="Waiting for your review" noteIcon={icons.info}>
+    <ActionStrip aboveTabs note={reviewNote(task, work.me.id, nameOf)} noteIcon={icons.info}>
       {rights.takeBack ? takeBack : null}
       <Button kind="primary" label="Review" icon={icons.review} testID="task-review" onPress={onReview} />
     </ActionStrip>

@@ -339,6 +339,14 @@ describe("the next step", () => {
     expect(env.router.dismissTo).not.toHaveBeenCalled();
   });
 
+  it("opens the task again when Try again comes from a card of a closed page", async () => {
+    answer = (on) => on.away?.();
+    await show({ requiresApproval: false });
+    await press("Complete task");
+    expect(env.say).toHaveBeenCalledWith(expect.objectContaining({ title: "Not sent again yet" }));
+    expect(env.router.dismissTo).toHaveBeenCalledWith({ pathname: "/task/[id]", params: { id: expect.any(String), company: "c" } });
+  });
+
   it("takes a task back, and asks once before it opens again", async () => {
     await show({ status: "in_review" });
     expect(strip()).toContain("Waiting for Priya Menon");

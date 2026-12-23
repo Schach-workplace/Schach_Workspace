@@ -159,6 +159,17 @@ export function newestComment(task: Pick<WorkTask, "comments">) {
   );
 }
 
+/** A leader may decide in place of the reviewer. The words must say whose decision it is (G-TASK-D05). */
+export const reviewNote = (
+  { reviewerId }: Pick<WorkTask, "reviewerId">,
+  me: string,
+  nameOf: (id: string) => string | undefined,
+): string =>
+  !reviewerId || reviewerId === me ? "Waiting for your review" : `Waiting for ${nameOf(reviewerId) ?? "the reviewer"}`;
+
+/** How the server writes it now, and how it wrote it before (task_audit.go). */
+const SENT_FOR_REVIEW = /^Status changed from .+? to In review\.|→ in_review\b/;
+
 /**
  * When the task was sent for review, from the history. "" when the history does not say it: the server does not
  * save this time yet (BE-TASK-01).
@@ -166,7 +177,7 @@ export function newestComment(task: Pick<WorkTask, "comments">) {
 export function sentForReviewAt(activities: readonly TaskActivity[] | undefined, taskId: string): string {
   let at = "";
   for (const one of activities ?? [])
-    if (one.taskId === taskId && one.action === "task_updated" && /→ in_review\b/.test(one.detail) && one.createdAt > at)
+    if (one.taskId === taskId && one.action === "task_updated" && SENT_FOR_REVIEW.test(one.detail) && one.createdAt > at)
       at = one.createdAt;
   return at;
 }

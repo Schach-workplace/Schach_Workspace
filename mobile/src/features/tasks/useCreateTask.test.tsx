@@ -265,6 +265,22 @@ describe("projects", () => {
     expect(form.loadingProject).toBe("");
   });
 
+  it("keeps the reviewer and the approval of the project when the owner changes", async () => {
+    env.client.request.mockResolvedValueOnce({ project: fixed });
+    await act(async () => form.chooseProject("p1"));
+    await act(async () => form.chooseOwner("boss"));
+    expect(form.draft).toMatchObject({ projectId: "p1", ownerId: "boss", reviewerId: "me", requiresApproval: true });
+  });
+
+  it("asks for the rules of the project again when the form comes back with its kept words", async () => {
+    env.client.request.mockResolvedValue({ project: fixed });
+    await act(async () => form.chooseProject("p1"));
+    await close();
+    await open();
+    await act(async () => form.chooseOwner("boss"));
+    expect(form.draft).toMatchObject({ projectId: "p1", ownerId: "boss", reviewerId: "me", requiresApproval: true });
+  });
+
   it("sends nothing while a project loads, and offers to load it again", async () => {
     await fillIn();
     let refuse: (error: Error) => void = () => {};

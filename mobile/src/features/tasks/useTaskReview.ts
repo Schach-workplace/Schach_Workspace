@@ -8,6 +8,10 @@ import type { ReviewDecision, TaskWorkspace } from "./types";
 
 export const REASON_LIMIT = 10_000;
 
+/** Names of the typed reason: in the texts of this run of the app, and in the list of unsaved forms. */
+export const reviewDraft = (id: string) => `$task-review:${id}`;
+export const reviewForm = (company: string, id: string) => `task/review:${company}:${id}`;
+
 /** Is exactly this decision in the task? The server saves the reason as a comment of the reviewer. */
 export function hasDecision(task: WorkTask, { decision, comment }: ReviewDecision, me: string | undefined) {
   if (decision === "approve") return task.status === "done";

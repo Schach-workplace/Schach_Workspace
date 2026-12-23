@@ -12,15 +12,16 @@ import { useMessage } from "../../ui/Message";
 import { ReasonSheet } from "../../ui/ReasonSheet";
 import { SectionTitle } from "../../ui/SectionTitle";
 import { border, color, size, space, stroke, text, tone } from "../../ui/theme";
+import { keptForms } from "../shell/keepForm";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkTask } from "../shell/workspaceTypes";
-import { commentWords, daysAgo, newestComment, sentForReviewAt } from "./taskDetailWords";
-import { answerLost, changedMessage, CHECK_CONNECTION, failedMessage, sentenceOf } from "./taskErrors";
+import { commentWords, daysAgo, newestComment, reviewNote, sentForReviewAt } from "./taskDetailWords";
+import { answerLost, changedMessage, CHECK_CONNECTION, failedMessage, lookFirstMessage, sentenceOf } from "./taskErrors";
 import { TaskFiles } from "./TaskFiles";
 import { useDiscuss } from "./useDiscuss";
 import type { TaskDetail } from "./useTaskDetail";
-import { REASON_LIMIT, type useTaskReview } from "./useTaskReview";
+import { REASON_LIMIT, reviewDraft, reviewForm, type useTaskReview } from "./useTaskReview";
 
 export type TaskReviewScreenProps = {
   task: WorkTask;
@@ -34,12 +35,19 @@ export function TaskReviewScreen({ task, detail, review, onDetails }: TaskReview
   const say = useMessage();
   const discuss = useDiscuss(task);
   const [asking, setAsking] = useState(false);
-  const [reason, setReason, retireReason] = useRamInput(`$task-review:${task.id}`, "reason", "");
+  const [reason, setReason, retireReason] = useRamInput(reviewDraft(task.id), "reason", "");
   const [failure, setFailure] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [now] = useState(() => new Date());
   const { company, work } = w;
   if (!work) return null;
+  const form = reviewForm(company, task.id);
+  function write(words: string) {
+    setReason(words);
+    // The question before a company switch counts it as typed text
+    if (words.trim()) keptForms.keep(form, words);
+    else keptForms.drop(form);
+  }
 
   const zone = work.company.timezone || "Asia/Kolkata";
   const nameOf = (id: string) =>
@@ -54,6 +62,10 @@ export function TaskReviewScreen({ task, detail, review, onDetails }: TaskReview
 
   function accept() {
     void review.accept({
+      away: () => {
+        say(lookFirstMessage);
+        router.dismissTo({ pathname: "/task/[id]", params: { id: task.id, company } });
+      },
       committed: () => {
         say({ kind: "done", title: "Work accepted", detail: "The owner can see it now." });
         toList();
@@ -72,6 +84,7 @@ export function TaskReviewScreen({ task, detail, review, onDetails }: TaskReview
       committed: () => {
         setAsking(false);
         retireReason();
+        keptForms.drop(form);
         say({ kind: "refused", title: "Sent back", detail: "The owner can see what to change." });
         toList();
       },
@@ -123,7 +136,7 @@ export function TaskReviewScreen({ task, detail, review, onDetails }: TaskReview
       <View testID="task-review" style={styles.top}>
         <View style={styles.waiting}>
           <icons.review size={size.fieldIcon} color={tone.blue[0]} strokeWidth={stroke.icon} />
-          <Text style={styles.waitingWords}>Waiting for your review</Text>
+          <Text style={styles.waitingWords}>{reviewNote(task, work.me.id, nameOf)}</Text>
         </View>
         {owner ? <Text style={styles.owner}>{[owner, sent].filter(Boolean).join(", ")}</Text> : null}
       </View>
@@ -186,7 +199,7 @@ export function TaskReviewScreen({ task, detail, review, onDetails }: TaskReview
         busyLabel="Sending…"
         error={failure || undefined}
         draft={reason}
-        onDraft={setReason}
+        onDraft={write}
         onConfirm={sendBack}
         onClose={() => setAsking(false)}
       />

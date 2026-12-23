@@ -34,6 +34,10 @@ export interface ActCallbacks {
    * not send the change again.
    */
   landed?: (task: WorkTask) => boolean;
+  /** Only an own change counts: a task that is there already was changed by somebody else, who must be heard. */
+  ownOnly?: boolean;
+  /** Try again on a red card, after its page was closed. Nothing is sent: the person must see the task first. */
+  away?: () => void;
 }
 
 export type TickMarks = Readonly<Record<string, boolean>>;
@@ -42,6 +46,7 @@ export interface TickCallbacks {
   changed?: () => void;
   /** The ticks went back. marks: what the person had ticked, for Try again. */
   failed?: (error: unknown, marks: TickMarks) => void;
+  away?: () => void;
 }
 
 /** One task with all its comments, time entries and files. */
@@ -160,9 +165,14 @@ export function useTaskDetail(w: TaskWorkspace, id: string, { keepShown = false 
     if (pending.current) return { kind: "nothing" };
     const attempt = {};
     const owner = completionOwner.current;
+    if (!owner) {
+      on.away?.();
+      return { kind: "nothing" };
+    }
     const generation = client.generation;
-    const mine = () =>
-      owner !== null && completionOwner.current === owner && client.generation === generation;
+    const mine = () => completionOwner.current === owner && client.generation === generation;
+    // The page is closed, but it is still the same person and company: a failure must be told all the same
+    const left = () => keepShown && completionOwner.current === null && client.generation === generation;
     pending.current = attempt;
     setBusyOwner(completionIdentity);
     setError("");
@@ -182,7 +192,7 @@ export function useTaskDetail(w: TaskWorkspace, id: string, { keepShown = false 
       }
       const fresh = await client.request<TaskDetailResponse>(path);
       if (!mine()) return { kind: "nothing" };
-      const landedBefore = fresh.task.version !== base.version && !!on.landed?.(fresh.task);
+      const landedBefore = fresh.task.version !== base.version && !on.ownOnly && !!on.landed?.(fresh.task);
       if (fresh.task.version !== base.version && !landedBefore) {
         await w.refresh("tasks");
         if (mine()) await load();
@@ -198,8 +208,7 @@ export function useTaskDetail(w: TaskWorkspace, id: string, { keepShown = false 
             await client.request(path + "/review", "POST", { version: base.version, ...change });
           else await client.request(path, "PATCH", { version: base.version, ...change });
         } catch (e) {
-          if (!mine()) return { kind: "nothing" };
-          if (!on.landed || !answerLost(e)) throw e;
+          if (!mine() || !on.landed || !answerLost(e)) throw e;
           const after = await readTask(w.company, id).catch(() => null);
           if (!mine()) return { kind: "nothing" };
           if (!after || after.task.version === base.version || !on.landed(after.task)) throw e;
@@ -215,7 +224,14 @@ export function useTaskDetail(w: TaskWorkspace, id: string, { keepShown = false 
       }
       return { kind: "saved" };
     } catch (e) {
-      if (!mine()) return committed ? { kind: "saved" } : { kind: "nothing" };
+      if (!mine()) {
+        if (committed) return { kind: "saved" };
+        if (left()) {
+          if (isConflict(e)) on.changed?.(TASK_CHANGED);
+          else on.failed?.(e, false);
+        }
+        return { kind: "nothing" };
+      }
       if (keepShown && !committed && isConflict(e)) {
         await load();
         if (mine()) on.changed?.(TASK_CHANGED);
@@ -238,6 +254,7 @@ export function useTaskDetail(w: TaskWorkspace, id: string, { keepShown = false 
     const generation = client.generation;
     const mine = () =>
       owner !== null && completionOwner.current === owner && client.generation === generation;
+    const left = () => keepShown && completionOwner.current === null && client.generation === generation;
     const drop = () => {
       const marks = wanted.current;
       wanted.current = {};
@@ -280,7 +297,7 @@ export function useTaskDetail(w: TaskWorkspace, id: string, { keepShown = false 
       }
       return true;
     } catch (e) {
-      if (!mine()) return false;
+      if (!mine() && !left()) return false;
       const marks = drop();
       if (isConflict(e)) on.changed?.();
       else on.failed?.(e, marks);
@@ -291,6 +308,7 @@ export function useTaskDetail(w: TaskWorkspace, id: string, { keepShown = false 
   /** Ticks one or more checks. They show at once and are saved in the order of the taps. */
   function tick(marks: TickMarks, on: TickCallbacks = {}) {
     const owner = completionOwner.current;
+    if (!owner) on.away?.();
     if (!owner || !shown.current || pending.current) return;
     wanted.current = { ...wanted.current, ...marks };
     setWishes({ owner, marks: wanted.current });

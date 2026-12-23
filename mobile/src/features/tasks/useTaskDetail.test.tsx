@@ -166,6 +166,41 @@ describe("saving", () => {
     expect(shown.busy).toBe(false);
   });
 
+  it("tells a failure that comes after the page was closed, and Try again then sends nothing", async () => {
+    await show();
+    let refuse: (error: Error) => void = () => {};
+    env.client.request
+      .mockImplementationOnce(answer)
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
+    const [failed, away, landed] = [vi.fn(), vi.fn(), vi.fn(() => false)];
+    let running: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      running = shown.act(shown.task!, { status: "blocked" }, { failed, away, landed });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => root.render(null));
+    await act(async () => {
+      refuse(failure(422));
+      await running;
+    });
+    expect(failed).toHaveBeenCalledOnce();
+    expect(away).not.toHaveBeenCalled();
+    env.client.request.mockClear();
+    await save({ status: "blocked" }, { failed, away, landed });
+    shown.tick({ a: true }, { away });
+    expect(away).toHaveBeenCalledTimes(2);
+    expect(env.client.request).not.toHaveBeenCalled();
+  });
+
+  it("does not take the change of somebody else for its own", async () => {
+    await show();
+    server = { ...server, status: "in_progress", version: 2 };
+    const [changed, committed] = [vi.fn(), vi.fn()];
+    const landed = (task: { status: string }) => task.status === "in_progress";
+    expect(await save({ status: "in_progress" }, { changed, committed, landed, ownOnly: true })).toEqual({ kind: "changed" });
+    expect([changed.mock.calls.length, committed.mock.calls.length, sent().length]).toEqual([1, 0, 0]);
+  });
+
   it("sends nothing after the company changed", async () => {
     await show();
     env.client.request.mockImplementationOnce(async () => {

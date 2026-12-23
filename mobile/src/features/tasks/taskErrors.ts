@@ -33,6 +33,13 @@ export const changedMessage: AppMessage = {
   detail: "Look at it again.",
 };
 
+/** Try again after the page was closed: the task opens, and the person decides on what is there now. */
+export const lookFirstMessage: AppMessage = {
+  kind: "info",
+  title: "Not sent again yet",
+  detail: "Look at the task, then try again.",
+};
+
 /** A red card that stays until the person acts. */
 export function failedMessage(error: unknown, title: string, tryAgain?: () => void): AppMessage {
   return {

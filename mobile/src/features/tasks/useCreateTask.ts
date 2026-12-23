@@ -73,6 +73,7 @@ export function useCreateTask({ work, project, prefilled, onPrefilled, onProject
   const pending = useRef(false);
   const [loadingProject, setLoadingProject] = useState("");
   const projectAsk = useRef(0);
+  const [found, setFound] = useState<ProjectDetail["project"] | null>(null); // the project that is in the form
 
   const locked = busy || !!attempt;
   // An older try got its answer, also when this page was closed and opened again meanwhile. Then the sent words
@@ -116,7 +117,7 @@ export function useCreateTask({ work, project, prefilled, onPrefilled, onProject
     setDraft((old) => {
       const defaults = taskOwnerDefaults(person, work);
       const manual = { ...old.manual, ownerId: id };
-      return {
+      const next = {
         ...old,
         ...defaults,
         ...manual,
@@ -124,7 +125,11 @@ export function useCreateTask({ work, project, prefilled, onPrefilled, onProject
         beforeProject: old.projectId ? defaults : undefined,
         undecided: old.undecided?.filter((one) => one !== "owner"),
       };
+      // The reviewer and the approval that the project asks for stay, also with another owner
+      return found && found.id === old.projectId ? { ...next, ...projectAssignment(next, work, found) } : next;
     });
+    // The form was opened again with its kept words, so the rules of its project are not here yet
+    if (draft.projectId && found?.id !== draft.projectId) void loadProject(draft.projectId, false);
   }
 
   async function loadProject(id: string, prefill: boolean) {
@@ -134,16 +139,17 @@ export function useCreateTask({ work, project, prefilled, onPrefilled, onProject
     const late = () => !isCurrent() || client.generation !== generation || ask !== projectAsk.current;
     setLoadingProject(id);
     try {
-      const { project: found } = await client.request<ProjectDetail>(
+      const { project: read } = await client.request<ProjectDetail>(
         `/companies/${w.company}/projects/${encodeURIComponent(id)}`,
       );
       if (late()) return;
+      setFound(read);
       // The project of the page that opened the form is not a change that somebody made
       if (prefill) {
-        setClean((old) => ({ ...old, ...projectAssignment(old, work, found) }));
+        setClean((old) => ({ ...old, ...projectAssignment(old, work, read) }));
         onPrefilled();
       }
-      setDraft((old) => ({ ...old, ...projectAssignment(old, work, found) }));
+      setDraft((old) => ({ ...old, ...projectAssignment(old, work, read) }));
     } catch {
       if (!late()) onProjectFailed(() => void loadProject(id, prefill));
     } finally {

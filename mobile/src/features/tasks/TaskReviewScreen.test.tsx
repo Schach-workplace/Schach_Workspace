@@ -3,10 +3,12 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { keptForms } from "../shell/keepForm";
 import type { WorkTask } from "../shell/workspaceTypes";
 import { ReviewListScreen, waitingWords } from "./ReviewListScreen";
 import { TaskReviewScreen } from "./TaskReviewScreen";
 import type { ActCallbacks, TaskDetail } from "./useTaskDetail";
+import { reviewForm } from "./useTaskReview";
 
 const env = vi.hoisted(() => ({
   w: {} as any,
@@ -140,6 +142,23 @@ describe("the review page", () => {
     expect(host.textContent).toContain("Dev Kulkarni, today");
   });
 
+  it("knows the sentence that the server writes now", async () => {
+    env.w.work.activities = [{
+      id: "1", taskId: "t", userId: "dev", action: "task_updated", createdAt: "2026-12-24T06:00:00Z",
+      detail: "Status changed from In progress to In review. Checklist updated.",
+    }];
+    await show();
+    expect(host.textContent).toContain("Dev Kulkarni, today");
+  });
+
+  it("tells a leader whose decision it is", async () => {
+    await show();
+    expect(host.textContent).toContain("Waiting for your review");
+    await show({ reviewerId: "dev", ownerId: "me" });
+    expect(host.textContent).toContain("Waiting for Dev Kulkarni");
+    expect(all("Accept work")).toHaveLength(1);
+  });
+
   it("shows every file, and opens one", async () => {
     await show({ attachments: ["a", "b", "c", "d", "e"].map(file) });
     expect(host.querySelectorAll('[data-testid="task-file"]')).toHaveLength(5);
@@ -173,6 +192,16 @@ describe("the review page", () => {
     expect(env.say).toHaveBeenCalledWith({
       kind: "refused", title: "Sent back", detail: "The owner can see what to change.",
     });
+  });
+
+  it("counts the typed reason as unsaved until it is sent", async () => {
+    await show();
+    await press("Send back");
+    await write("Add the photo");
+    expect(keptForms.has(reviewForm("c", "t"))).toBe(true);
+    await press("Send back");
+    expect(sendBack).toHaveBeenCalledOnce();
+    expect(keptForms.unsaved).toBe(false);
   });
 
   it("keeps the reason when it was not sent", async () => {
