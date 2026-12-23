@@ -41,11 +41,11 @@ Sentence case everywhere. No capitals for whole words, no wide letter spacing, n
 
 ## Space and shape
 
-Side margin 16. Gap between related things 8 to 12, between groups 20 to 28. Corners: fields 12, cards 16, sheets 22 at the top, buttons and switches fully round, icon boxes a quarter of their size. Rows touch each other with a hairline between them; do not put each row in its own floating card.
+Side margin 16. Top bar: row 52 high, back area 48 wide, 0 between the status bar and the row. Tick row: 6 above and 6 below. Gap between related things 8 to 12, between groups 20 to 28. Corners: fields 12, cards 16, sheets 22 at the top, buttons and switches fully round, icon boxes a quarter of their size. Rows touch each other with a hairline between them; do not put each row in its own floating card.
 
 ## Icons
 
-Lucide only, line width 2, size 24 (17 in a second line, 20 in a button, 25 in the top bar). No emoji as icons in the interface. One icon has one meaning in the whole app:
+Lucide only, line width 2, size 24 (17 in a second line, 20 in a button, 26 for the back arrow, 25 for the other icons in the top bar). No emoji as icons in the interface. One icon has one meaning in the whole app:
 
 | Area | Icons |
 |---|---|

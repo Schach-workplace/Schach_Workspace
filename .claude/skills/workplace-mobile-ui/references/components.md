@@ -3,7 +3,7 @@
 Code for the parts marked with a file name is in `assets/code/`. Pictures: `assets/screens/Parts.jpg`, `Toasts.jpg`, `Icons.jpg`, `Colours.jpg`.
 
 ## Top bar (`TopBar.tsx`)
-Charcoal, one straight row, 52 high plus the status bar. Back arrow (46 x 52, icon only), then title 19 and an optional second line 15, then at most three icons. The main tabs use the 26 title with the company name under it; tapping the company opens "Switch company". Spoken label of back: "Back to Tasks", or "Go back without saving" on a form. In a chat the picture (42) stands between arrow and name, and the name opens the details.
+Charcoal, one straight row, 52 high, directly under the status bar with no extra space above it. Back arrow (area 48 x 52, icon 26, no word), then title 19 and an optional second line 15, then at most three icons. This one size holds on every screen, also where a screen file draws the back area 44 or 46 wide (decision of the owner). The main tabs use the 26 title with the company name under it; tapping the company opens "Switch company". Spoken label of back: "Back to Tasks", or "Go back without saving" on a form. In a chat the picture (42) stands between arrow and name, and the name opens the details.
 
 ## Tab bar
 Charcoal, five tabs, 62 high plus the home bar. Icon 26 and a word 14. Active: orange icon, white bold word, and a 4 high orange line at the top. Inbox shows an orange count, spoken as "Inbox, 8 unread". Hidden in chats, calls, forms and sheets.
@@ -47,7 +47,7 @@ Inside the top bar under the title, stays until the network is back. Off: "No in
 Switch 62 x 36 with the word On or Off beside it and a tick on the knob. The row says what it means in both states ("We can hear you" / "Others will not hear you").
 
 ## Ticks (`Tick.tsx`)
-Box 30, corner 8, charcoal when ticked. The whole row can be pressed, at least 56 high.
+Box 30, corner 8, charcoal when ticked. The whole row can be pressed, at least 56 high, with 6 above and 6 below.
 
 ## Empty, loading and error screens (`ScreenState.tsx`)
 Icon in a soft circle, one short heading, one sentence, one button. Say what to do, not only what is wrong.

@@ -63,6 +63,8 @@ The note on the strip ("Deadline is missing", "1 check left") says why nothing h
 
 Ready code, type checked and compared with the design: `assets/code/` (`theme.ts`, `Button`, `FloatingButton`, `ActionStrip`, `ChoiceSwitch`, `TopBar`, `ListRow`, `Field`, `Tick`, `Sheet`, `ScreenState`, `Message`, `CallParts`). It needs `lucide-react-native`, `react-native-svg`, `react-native-safe-area-context` and `@expo-google-fonts/atkinson-hyperlegible-next`. If the project already has a component for the same job, change that one to match instead of adding a second.
 
+**The screen files win over the ready code.** If a size, colour or word in `docs/mobile-design/screens/<Name>.html` differs from `assets/code/`, build what the screen file shows and tell the owner. The one exception is a decision of the owner: the top bar has one size on every screen (back area 48 wide, icon 26, row 52 high, no space above the row) and a tick row has 6 above and 6 below.
+
 Pictures to use in the app: `assets/brand/` (logo, mark, five product pictures for Home) and `assets/opening/` (layers of the opening animation; `preview.html` plays it in a browser).
 
 ## Do not copy from the pictures
