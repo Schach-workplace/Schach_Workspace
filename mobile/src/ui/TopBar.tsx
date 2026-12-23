@@ -1,0 +1,161 @@
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { usePressOnce } from "./Button";
+import { icons, type AppIcon } from "./icons";
+import { color, size, space, stroke, text } from "./theme";
+import { useTextSize } from "./useMotion";
+
+export type IconButtonProps = {
+  icon: AppIcon;
+  label: string; // spoken: the icon has no visible word
+  onPress: () => void;
+  tint?: string;
+  back?: boolean; // the arrow at the left: wider area, larger icon
+  testID?: string;
+};
+
+export type TopBarAction = Pick<IconButtonProps, "icon" | "label" | "onPress" | "testID">;
+
+export type TopBarProps = {
+  title: string;
+  subtitle?: string; // code, place, "Online", "Last seen today at 4:02 pm"
+  company?: { name: string; onPress: () => void }; // second line of the main pages, opens Switch company
+  large?: boolean; // main pages (Tasks, Chat, Inbox): title 26
+  onBack?: () => void; // every page except Home and Sign in
+  backLabel?: string; // "Back to Tasks", or "Go back without saving" on a form
+  before?: ReactNode; // picture of the person in a chat, logo on Home
+  onTitle?: () => void; // in a chat the picture and the name open the details
+  titleLabel?: string; // spoken with onTitle: "Aditi Rao. Open chat details"
+  actions?: readonly TopBarAction[]; // at most three, each with a spoken label
+};
+
+// One straight charcoal bar, the same on every page. The owner chose its size: back area 48 with a 26 icon,
+// row 52, and nothing between the status bar and the row.
+export function TopBar({
+  title,
+  subtitle,
+  company,
+  large = false,
+  onBack,
+  backLabel = "Back",
+  before,
+  onTitle,
+  titleLabel,
+  actions = [],
+}: TopBarProps) {
+  const { top } = useSafeAreaInsets();
+  const textSize = useTextSize();
+  const beside = before !== undefined && before !== null;
+  const titleStyle = beside ? text.cardTitle : large ? text.tabTitle : text.screenTitle;
+  const words = (
+    <>
+      {before}
+      <View style={styles.names}>
+        <Text
+          accessibilityRole="header"
+          numberOfLines={textSize.large ? undefined : onTitle ? 1 : 2}
+          // InboxLarge draws this title at 39, that is 1.5 times. It is larger than all other text also then
+          maxFontSizeMultiplier={large ? 1.5 : undefined} // check-ui-ok
+          style={[titleStyle, styles.title]}
+        >
+          {title}
+        </Text>
+        {company ? (
+          <CompanyLine {...company} />
+        ) : subtitle ? (
+          <Text numberOfLines={textSize.large ? undefined : 1} style={[beside ? text.time : text.meta, styles.second]}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+    </>
+  );
+  return (
+    <View style={[styles.bar, { paddingTop: top, paddingLeft: onBack ? space.xxs : beside ? space.lg : space.md }]}>
+      {onBack ? <IconButton icon={icons.back} label={backLabel} onPress={onBack} back /> : null}
+      {onTitle ? (
+        <Pressable
+          onPress={onTitle}
+          accessibilityRole="button"
+          accessibilityLabel={titleLabel ?? [title, subtitle].filter(Boolean).join(", ")}
+          style={({ pressed }) => [styles.words, styles.person, pressed && styles.pressed]}
+        >
+          {words}
+        </Pressable>
+      ) : (
+        <View style={styles.words}>{words}</View>
+      )}
+      {actions.map((action) => (
+        <IconButton key={action.label} {...action} />
+      ))}
+    </View>
+  );
+}
+
+function CompanyLine({ name, onPress }: { name: string; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${name}. Switch company`}
+      style={({ pressed }) => [styles.company, pressed && styles.pressed]}
+    >
+      <Text style={[text.meta, styles.second, styles.companyName]}>{name}</Text>
+      <icons.chooseOne size={size.metaIcon} color={color.onBarSub} strokeWidth={stroke.icon} />
+    </Pressable>
+  );
+}
+
+export function IconButton({
+  icon: Icon,
+  label,
+  onPress,
+  tint = color.onBar,
+  back = false,
+  testID,
+}: IconButtonProps) {
+  const press = usePressOnce(onPress);
+  return (
+    <Pressable
+      onPress={press}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      testID={testID}
+      style={({ pressed }) => [styles.icon, back && styles.back, pressed && styles.pressed]}
+    >
+      <Icon size={back ? size.topBarBackIcon : size.topBarIcon} color={tint} strokeWidth={stroke.icon} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: {
+    backgroundColor: color.bar,
+    paddingRight: space.xs,
+    paddingBottom: size.topBarBottom,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  words: { flex: 1, minWidth: 0, minHeight: size.topBar, flexDirection: "row", alignItems: "center", gap: space.sm },
+  person: { gap: space.snug },
+  names: { flex: 1, minWidth: 0, justifyContent: "center", paddingHorizontal: space.xs },
+  title: { color: color.onBar },
+  second: { color: color.onBarSub },
+  // The line is drawn 20 high but can be pressed on 44: the space around it lies over its neighbours
+  company: {
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    minHeight: size.touch,
+    paddingVertical: space.md,
+    marginVertical: -space.md,
+    paddingRight: space.sm,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.xs,
+  },
+  companyName: { flexShrink: 1 },
+  icon: { width: size.topBarAction, height: size.topBar, alignItems: "center", justifyContent: "center" },
+  back: { width: size.topBarBack },
+  pressed: { opacity: 0.6 },
+});
