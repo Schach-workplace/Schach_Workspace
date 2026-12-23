@@ -1,6 +1,6 @@
 import { it, expect, vi } from "vitest";
 
-const stores = vi.hoisted(() => ({ socket: false, capture: false }));
+const stores = vi.hoisted(() => ({ socket: false, capture: false, saved: false }));
 vi.mock("./realtime", () => ({
   resetRealtime: () => {
     stores.socket = false;
@@ -11,9 +11,18 @@ vi.mock("./capture", () => ({
     stores.capture = false;
   },
 }));
+// The store itself has its own tests (savedData.test.ts).
+vi.mock("./features/shell/savedData", () => ({
+  savedData: {
+    reset: async () => {
+      stores.saved = false;
+    },
+  },
+}));
 
 import * as implementation from "./scope";
 import { appBadge, applyAppBadge, shownAppBadge } from "./appBadge";
+import { keptForms } from "./features/shell/keepForm";
 import { iosCallKitSnapshot, setIosCallKitMode, setIosCallKitRinging } from "./callsNative/iosCallKitState";
 
 appBadge.set = async () => {};
@@ -39,6 +48,20 @@ registerScopeResetCases(it, expect, implementation, { drafts, attempts, exports:
       stores.capture = true;
     },
     present: () => stores.capture,
+  },
+  // M2-T05: the last company data on this phone.
+  {
+    name: "saved_data",
+    seed: () => {
+      stores.saved = true;
+    },
+    present: () => stores.saved,
+  },
+  // M2-T06: what was typed in a form that was not sent.
+  {
+    name: "kept_forms",
+    seed: () => keptForms.keep("task/new", { title: "Zirconledger review" }),
+    present: () => keptForms.unsaved,
   },
   {
     name: "app_badge",

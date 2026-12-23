@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CALL_REQUEST_TIMEOUT_MS, NativeClient, callRoute, companyNetworkMessage, logoutWaitMs } from "./client";
+import { CALL_REQUEST_TIMEOUT_MS, NativeClient, callRoute, companyNetworkMessage, logoutWaitMs, type ServerContact } from "./client";
+import { READ_LIMIT_MS } from "./features/shell/connection";
 const storage = vi.hoisted(() => new Map<string, string>());
 vi.mock("expo-secure-store", () => ({
   getItemAsync: vi.fn(async (k: string) => storage.get(k) ?? null),
@@ -14,6 +15,17 @@ beforeEach(() => {
   storage.clear();
   vi.stubGlobal("__DEV__", false);
 });
+/** M2-T05: a person in one open company. The answer to "is it still there?" */
+function openCompany(c: NativeClient, id: string) {
+  c.userId = "u";
+  c.openCompany = () => id;
+}
+const sessionWith = (...companies: string[]) => ({
+  ok: true,
+  status: 200,
+  json: async () => ({ user: { id: "u", name: "User" }, companies: companies.map((id) => ({ id, name: id })) }),
+});
+const isQuestion = (url: unknown) => String(url).endsWith("/api/auth/session");
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -40,19 +52,34 @@ describe("native authorization boundary", () => {
     c.endpoint = "https://fixture.invalid";
     c.token = "test-bearer";
     c.onPolicyChange = vi.fn();
+    openCompany(c, "co");
     const path = "/companies/co/conversations/r/external-guests";
-    vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 404 }))
-      .mockResolvedValueOnce(new Response("{}", { status: 403 }))
-      .mockResolvedValueOnce(new Response("{}", { status: 404 })));
+    let companies = ["co"];
+    let status = 404;
+    const fetch = vi.fn(async (url: string) =>
+      isQuestion(url) ? sessionWith(...companies) : new Response("{}", { status }));
+    vi.stubGlobal("fetch", fetch);
+    const questions = () => fetch.mock.calls.filter(([url]) => isQuestion(url)).length;
     const generation = c.generation;
     await expect(c.request(path)).rejects.toMatchObject({ status: 404 });
     expect(c.generation).toBe(generation);
-    expect(c.onPolicyChange).not.toHaveBeenCalled();
+    expect(questions()).toBe(0);
+    // Refused, but the company is still open: only this list is not available.
+    status = 403;
     await expect(c.request(path)).rejects.toMatchObject({ status: 403 });
-    expect(c.onPolicyChange).toHaveBeenCalledWith(403);
-    await expect(c.request(path, "POST", {})).rejects.toMatchObject({ status: 404 });
-    expect(c.onPolicyChange).toHaveBeenCalledWith(404);
+    expect(questions()).toBe(1);
+    expect(c.generation).toBe(generation);
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
+    // The company is gone: a forbidden read and a missing write both find out.
+    companies = [];
+    for (const [method, refusal] of [["GET", 403], ["POST", 404]] as const) {
+      c.clearGeneration();
+      vi.mocked(c.onPolicyChange).mockClear();
+      status = refusal;
+      await expect(c.request(path, method, method === "POST" ? {} : undefined)).rejects.toMatchObject({ status: refusal });
+      expect(c.onPolicyChange).toHaveBeenCalledOnce();
+      expect(c.onPolicyChange).toHaveBeenCalledWith(403);
+    }
   });
   it("only shares redacted audit CSV from the authorized, counted POST, even without a content length", async () => {
     const c = new NativeClient();
@@ -82,6 +109,7 @@ describe("native authorization boundary", () => {
     c.endpoint = "https://workspace.example.in";
     c.token = "test-bearer";
     c.onPolicyChange = vi.fn();
+    openCompany(c, "co");
     const csv = "recordOrdinal,reference\n1,particulars\n";
     const fetch = vi.fn()
       .mockResolvedValueOnce(new Response(csv, {
@@ -90,7 +118,8 @@ describe("native authorization boundary", () => {
       .mockResolvedValueOnce(new Response(csv, {
         headers: { "Content-Type": "text/csv", "Content-Length": String(csv.length + 1) },
       }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "forbidden" } }), { status: 403 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "forbidden" } }), { status: 403 }))
+      .mockResolvedValueOnce(sessionWith());
     vi.stubGlobal("fetch", fetch);
     expect(new TextDecoder().decode(await c.requestStatementCsv("co", "stmt"))).toBe(csv);
     expect(fetch.mock.calls[0][0]).toBe("https://workspace.example.in/api/companies/co/finance/statement-imports/stmt/export");
@@ -211,9 +240,11 @@ describe("native authorization boundary", () => {
     const c = new NativeClient();
     c.endpoint = "https://workspace.example.in";
     c.onPolicyChange = vi.fn();
+    openCompany(c, "one");
     vi.stubGlobal("fetch", vi.fn()
       .mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
-      .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({}) }));
+      .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({}) })
+      .mockResolvedValueOnce(sessionWith("another")));
     await expect(c.requestReportQuestion("one", "/reports/questions/capabilities")).rejects.toMatchObject({ status: 404 });
     expect(c.generation).toBe(0);
     expect(c.onPolicyChange).not.toHaveBeenCalled();
@@ -378,9 +409,10 @@ describe("native policy contact", () => {
     c.token = "session";
     const clear = vi.fn();
     c.onPolicyChange = clear;
+    openCompany(c, "one");
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
+      vi.fn(async (url: string) => isQuestion(url) ? sessionWith("another") : {
         ok: false,
         status: 404,
         json: async () => ({
@@ -453,6 +485,21 @@ it("sends additive evidence as multipart file with bearer auth and no JSON conte
     expect(result).toMatchObject({ status: "rejected", reason: expect.any(Error) });
   }
   expect(send).not.toHaveBeenCalled();
+
+  // M2-T05: a refused upload does not clear the work while the company is open.
+  openCompany(c, "c");
+  c.onPolicyChange = vi.fn();
+  const generation = c.generation;
+  vi.stubGlobal("fetch", vi.fn(async () => sessionWith("c")));
+  send.mockResolvedValue({ ok: false, status: 404, json: async () => ({}) });
+  await expect(c.appendFile("/companies/c/tasks/t/attachments", new Blob(), "test.txt")).rejects.toMatchObject({ status: 404 });
+  await expect(c.stageFinanceFile("c", "intake", new Blob())).rejects.toMatchObject({ status: 404 });
+  expect(c.generation).toBe(generation);
+  expect(c.onPolicyChange).not.toHaveBeenCalled();
+  c.clearGeneration();
+  vi.stubGlobal("fetch", vi.fn(async () => sessionWith()));
+  await expect(c.stageFinanceFile("c", "intake", new Blob())).rejects.toMatchObject({ status: 404 });
+  expect(c.onPolicyChange).toHaveBeenCalledOnce();
 });
 it("answers T048 files and boards exchanges in place without treating room refusals as access loss", async () => {
   const c = new NativeClient();
@@ -498,6 +545,7 @@ it.each([true, false])(
     c.token = "token";
     const policy = vi.fn();
     c.onPolicyChange = policy;
+    openCompany(c, "c");
     const gone = {
       ok: false,
       status: 404,
@@ -512,7 +560,8 @@ it.each([true, false])(
           authorized
             ? { ok: true, json: async () => ({ conversation: { id: "a" } }) }
             : gone,
-        ),
+        )
+        .mockResolvedValueOnce(sessionWith()),
     );
     await expect(
       c.requestThread("/companies/c/conversations/a/messages/deleted/thread"),
@@ -553,6 +602,7 @@ it.each([
     clearAllBusinessAttempts();
     const c = new NativeClient();
     c.endpoint = "https://owned.test";
+    openCompany(c, "co");
     const scope = {
       serverOrigin: c.endpoint,
       companyId: "co",
@@ -577,11 +627,11 @@ it.each([
     const generation = c.generation;
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => ({
+      vi.fn(async (url: string) => isQuestion(url) ? sessionWith() : {
         ok: false,
         status,
         json: async () => ({ error: { code, message: "Raw unavailable" } }),
-      })),
+      }),
     );
     await expect(
       c.request("/companies/co" + path, method),
@@ -745,5 +795,176 @@ describe("T031 CallKit requests", () => {
     await expect(c.requestCallKit("/devices/../voip")).rejects.toThrow("Choose a CallKit path.");
     await expect(c.requestCallKit("/companies/co/calls/incoming")).rejects.toThrow("Choose a CallKit path.");
     await expect(c.requestCallKit("/companies/co/calls/incoming/answer", "POST", {})).rejects.toThrow("Choose a CallKit path.");
+  });
+});
+
+describe("M2-T04.2 how long answers take", () => {
+  /** A server that is silent until the request is given up. */
+  const silent = () => vi.fn((_url: string, init: RequestInit) =>
+    new Promise<Response>((_resolve, reject) =>
+      init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))));
+  function measured() {
+    const c = new NativeClient();
+    c.endpoint = "https://workspace.example.in";
+    c.token = "session";
+    const contacts: ServerContact[] = [];
+    c.onContact = (contact) => void contacts.push(contact);
+    return { c, contacts };
+  }
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("ends reading after 20 seconds as a missing answer, and never a change", async () => {
+    const { c, contacts } = measured();
+    vi.stubGlobal("fetch", silent());
+    let sent = false;
+    const change = c.request("/companies/c/tasks", "POST", {}).finally(() => (sent = true)).catch(() => {});
+    const read = expect(c.request("/companies/c/tasks")).rejects.toMatchObject({
+      status: 0, code: "network", message: companyNetworkMessage,
+    });
+    await vi.advanceTimersByTimeAsync(READ_LIMIT_MS - 1);
+    expect(contacts).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await read;
+    expect(contacts).toEqual([{ status: 0, ms: READ_LIMIT_MS, read: true }]);
+    await vi.advanceTimersByTimeAsync(10 * READ_LIMIT_MS);
+    expect(sent).toBe(false);
+    c.clearGeneration();
+    await change;
+  });
+
+  it("also ends when only the start of the answer came", async () => {
+    const { c, contacts } = measured();
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => ({
+      ok: true, status: 200,
+      json: () => new Promise((_resolve, reject) =>
+        init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
+    })));
+    const read = expect(c.request("/companies/c/tasks")).rejects.toMatchObject({ status: 0 });
+    await vi.advanceTimersByTimeAsync(READ_LIMIT_MS);
+    await read;
+    expect(contacts).toEqual([{ status: 0, ms: READ_LIMIT_MS, read: true }]);
+  });
+
+  it("tells every answer with its time, also a refusal, but no cancelled request", async () => {
+    const { c, contacts } = measured();
+    let status = 200;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      await new Promise((done) => setTimeout(done, 6000));
+      return { ok: status < 400, status, json: async () => ({}) };
+    }));
+    const first = c.request("/companies/c/tasks");
+    await vi.advanceTimersByTimeAsync(6000);
+    await first;
+    status = 422;
+    const second = expect(c.request("/companies/c/tasks", "POST", {})).rejects.toMatchObject({ status: 422 });
+    await vi.advanceTimersByTimeAsync(6000);
+    await second;
+    expect(contacts).toEqual([
+      { status: 200, ms: 6000, read: true },
+      { status: 422, ms: 6000, read: false },
+    ]);
+    vi.stubGlobal("fetch", silent());
+    const left = expect(c.request("/companies/c/tasks")).rejects.toBeDefined();
+    c.clearGeneration();
+    await left;
+    expect(contacts).toHaveLength(2);
+  });
+});
+
+describe("M2-T05 one refused page (D-SHELL-02)", () => {
+  const refusal = (status = 404) => ({ ok: false, status, json: async () => ({}) });
+  function member() {
+    const c = new NativeClient();
+    c.endpoint = "https://workspace.example.in";
+    c.token = "session";
+    c.onPolicyChange = vi.fn();
+    openCompany(c, "co");
+    return c;
+  }
+
+  it("keeps the work and the other requests, and asks once for ten refused answers", async () => {
+    const c = member();
+    const cancel = vi.fn();
+    c.registerCancellation(cancel);
+    let questions = 0;
+    let finishOther!: (value: unknown) => void;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (isQuestion(url)) {
+        questions++;
+        return sessionWith("co");
+      }
+      if (url.endsWith("/slow")) return new Promise((resolve) => { finishOther = resolve; });
+      return refusal();
+    }));
+    const other = c.request("/companies/co/slow");
+    const results = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => c.request("/companies/co/tasks/t" + i)));
+    for (const result of results)
+      expect(result).toMatchObject({ status: "rejected", reason: { status: 404, message: "This is not available any more." } });
+    expect(questions).toBe(1);
+    expect(c.generation).toBe(0);
+    expect(cancel).not.toHaveBeenCalled();
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
+    finishOther({ ok: true, status: 200, json: async () => ({ fine: true }) });
+    await expect(other).resolves.toEqual({ fine: true });
+  });
+
+  it("clears everything once when the company is gone, and signs out when the session is over", async () => {
+    const c = member();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (isQuestion(url) ? sessionWith("another") : refusal())));
+    await Promise.allSettled([1, 2, 3].map((i) => c.request("/companies/co/tasks/t" + i)));
+    expect(c.generation).toBe(1);
+    expect(vi.mocked(c.onPolicyChange!).mock.calls).toEqual([[403]]);
+    expect(c.token).toBe("session");
+
+    const d = member();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => refusal(isQuestion(url) ? 401 : 404)));
+    await expect(d.request("/companies/co/tasks/t")).rejects.toMatchObject({ status: 404 });
+    expect(vi.mocked(d.onPolicyChange!).mock.calls).toEqual([[401]]);
+    expect(d.token).toBe("");
+  });
+
+  it("does not wait for a question when the company itself answers no", async () => {
+    const c = member();
+    const fetch = vi.fn(async (_url: string) => refusal());
+    vi.stubGlobal("fetch", fetch);
+    await expect(c.request("/companies/co/bootstrap")).rejects.toMatchObject({ status: 404 });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(c.onPolicyChange).toHaveBeenCalledWith(403);
+  });
+
+  it("keeps everything while the question has no answer", async () => {
+    const c = member();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (isQuestion(url)) throw new TypeError("Network request failed");
+      return refusal(403);
+    }));
+    await expect(c.request("/companies/co/tasks/t")).rejects.toMatchObject({ status: 403 });
+    expect(c.generation).toBe(0);
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
+  });
+
+  it("does not give a refused answer of the old company to the new one", async () => {
+    const c = member();
+    let answer!: (value: unknown) => void;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      isQuestion(url) ? new Promise((resolve) => { answer = resolve; }) : refusal()));
+    const pending = expect(c.request("/companies/co/tasks/t")).rejects.toThrow("Account or company changed");
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    c.clearGeneration();
+    c.openCompany = () => "next";
+    answer(sessionWith("next"));
+    await pending;
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
+  });
+
+  it("has nothing to clear while no company is open", async () => {
+    const c = member();
+    c.openCompany = () => "";
+    const fetch = vi.fn(async (_url: string) => refusal(403));
+    vi.stubGlobal("fetch", fetch);
+    await expect(c.request("/invitations/i/accept", "POST", {})).rejects.toMatchObject({ status: 403 });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
   });
 });

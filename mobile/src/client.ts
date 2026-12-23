@@ -5,6 +5,8 @@ import { Platform } from "react-native";
 import { authorizedSource } from "../../shared/communication/history";
 import { nativeClientHeaders } from "./clientInfo";
 import { configuredServer, expoGoServerPinned, isStagingBuild } from "./serverConfig";
+import { AccessRule, provenLoss, type LossReason, type RefusalResult } from "./features/shell/accessRule";
+import { readLimit } from "./features/shell/connection";
 
 /**
  * T031: on iOS the session is stored readable after the first unlock (this
@@ -30,7 +32,16 @@ export const companyNetworkMessage =
 export interface Session {
   user: { id: string; name: string; email?: string; isPlatformAdmin?: boolean };
   passwordChangeRequired?: boolean;
-  companies: { id: string; name: string }[];
+  companies: { id: string; name: string; industry?: string }[];
+}
+/** M2-T04.2: what one request says about the connection. */
+export interface ServerContact {
+  /** 0: no answer came. */
+  status: number;
+  /** From sending until the whole answer was here. */
+  ms: number;
+  /** Count it as fast or slow. Files and changes say nothing about that. */
+  read: boolean;
 }
 /** How long one native call request may take before its outcome counts as unknown. */
 export const CALL_REQUEST_TIMEOUT_MS = 15_000;
@@ -102,7 +113,19 @@ export class NativeClient {
   token = "";
   userId = "";
   generation = 0;
+  /** The access is really lost and everything was cleared: 401 the session, 403 the company. */
   onPolicyChange: ((status: number, passwordRequired?: boolean) => void) | undefined;
+  /** M2-T04.2: every answer and every missing one, never a cancelled request. */
+  onContact: ((contact: ServerContact) => void) | undefined;
+  /** The company that is open now, for the question after a refused answer. */
+  openCompany: () => string = () => "";
+  // The generation changes with every sign-in, sign-out, company and access.
+  private access = new AccessRule({
+    open: () => ({ userId: this.userId, companyId: this.openCompany() }),
+    scope: () => String(this.generation),
+    ask: () => this.send<Session>("/auth/session", "GET", undefined, false, undefined, undefined, true),
+    lost: (reason) => this.lose(reason),
+  });
   private requests = new Set<AbortController>();
   private callKitRequests = new Set<AbortController>();
   private privateCancellations = new Set<() => void>();
@@ -202,6 +225,27 @@ export class NativeClient {
     for (const cancel of this.privateCancellations) cancel();
     for (const request of this.requests) request.abort();
     this.requests.clear();
+  }
+  private lose(reason: LossReason) {
+    if (reason === "signedOut") this.forgetToken();
+    this.clearGeneration();
+    if (reason === "passwordRequired") this.onPolicyChange?.(403, true);
+    else this.onPolicyChange?.(reason === "signedOut" ? 401 : 403);
+  }
+  /**
+   * M2-T05 (D-SHELL-02): one refused page does not clear the work. Only a loss
+   * that is proven, or that the server confirms, clears everything. A result
+   * that belongs to an earlier account or company throws.
+   */
+  private async refused(status: number, code: string, path: string, generation: number): Promise<RefusalResult> {
+    const refusal = { status, code, path, scope: String(generation) };
+    const loss = provenLoss(refusal);
+    // No company is open (sign-in, invitations): there is no company to lose.
+    if ((!loss || loss === "companyGone") && !this.openCompany()) return "kept";
+    const result = await this.access.refused(refusal);
+    if (result === "stale" || (result !== "lost" && generation !== this.generation))
+      throw new Error("Account or company changed. Refresh current access.");
+    return result;
   }
   async logout() {
     const { token, endpoint } = this;
@@ -559,6 +603,8 @@ export class NativeClient {
       return { status: 400, body: { error: { code: "invalid_path", message: "Choose a files or boards path." } } };
     const current = this.generation;
     const abort = new AbortController();
+    const limit = readLimit(method);
+    const timer = limit === null ? undefined : setTimeout(() => abort.abort(), limit);
     this.requests.add(abort);
     try {
       let response: Response;
@@ -585,6 +631,7 @@ export class NativeClient {
       }
       return { status: response.status, body: value };
     } finally {
+      clearTimeout(timer);
       this.requests.delete(abort);
     }
   }
@@ -595,6 +642,8 @@ export class NativeClient {
     contextual = false,
     signal?: AbortSignal,
     readCsv?: (response: Response) => Promise<T>,
+    // The question of the access rule: its own refusal must not ask again.
+    question = false,
   ): Promise<T> {
     const current = this.generation;
     const abort = new AbortController();
@@ -602,6 +651,20 @@ export class NativeClient {
     if (signal?.aborted) cancel();
     signal?.addEventListener("abort", cancel, { once: true });
     this.requests.add(abort);
+    const started = Date.now();
+    const contact = (status: number) =>
+      this.onContact?.({ status, ms: Date.now() - started, read: method === "GET" && !readCsv });
+    let timedOut = false;
+    const limit = readLimit(method);
+    const timer = limit === null ? undefined : setTimeout(() => {
+      if (abort.signal.aborted) return;
+      timedOut = true;
+      cancel();
+    }, limit);
+    const noAnswer = () => {
+      contact(0);
+      return new NativeApiError(0, "network", companyNetworkMessage);
+    };
     try {
       let response: Response;
       try {
@@ -617,17 +680,24 @@ export class NativeClient {
           body: body === undefined ? undefined : JSON.stringify(body),
         });
       } catch (error) {
-        if (abort.signal.aborted) throw error;
-        throw new NativeApiError(0, "network", companyNetworkMessage);
+        if (abort.signal.aborted && !timedOut) throw error;
+        throw noAnswer();
       }
+      // The limit is for an answer. A large file may take longer to arrive.
+      if (readCsv) clearTimeout(timer);
       const value = response.ok && readCsv
         ? await readCsv(response)
         : await response.json().catch(() => ({}));
+      clearTimeout(timer);
       if (current !== this.generation)
         throw new Error("Account or company changed. Refresh current access.");
+      if (timedOut) throw noAnswer();
       if (abort.signal.aborted) throw Error("Request was cancelled.");
+      contact(response.status);
       if (!response.ok) {
+        let fallback = "Company access is unavailable.";
         if (
+          !question &&
           [401, 403, 404].includes(response.status) &&
           !isIntelligenceRawExpiry(
             path,
@@ -644,22 +714,23 @@ export class NativeClient {
           !(response.status === 401 && value.error?.code === "invalid_mfa" &&
             ["/auth/mfa/confirm", "/auth/mfa/disable"].includes(path))
         ) {
-          if (response.status === 401) this.forgetToken();
-          this.clearGeneration();
-          if (response.status === 403 && value.error?.code === "password_change_required")
-            this.onPolicyChange?.(response.status, true);
-          else this.onPolicyChange?.(response.status);
+          const result = await this.refused(response.status, value.error?.code ?? "", path, current);
+          if (result !== "lost") {
+            if (abort.signal.aborted) throw Error("Request was cancelled.");
+            fallback = "This is not available any more.";
+          }
         }
         throw new NativeApiError(
           response.status,
           value.error?.code ?? "",
-          value.error?.message ?? "Company access is unavailable.",
+          value.error?.message ?? fallback,
           Array.isArray(value.error?.rows) ? value.error.rows : [],
           typeof value.error?.reason === "string" ? value.error.reason : "",
         );
       }
       return value as T;
     } finally {
+      clearTimeout(timer);
       signal?.removeEventListener("abort", cancel);
       this.requests.delete(abort);
     }
@@ -690,11 +761,8 @@ export class NativeClient {
       if (current !== this.generation)
         throw Error("Company changed during evidence upload.");
       if (!response.ok) {
-        if ([401, 403, 404].includes(response.status)) {
-          if (response.status === 401) this.forgetToken();
-          this.clearGeneration();
-          this.onPolicyChange?.(response.status);
-        }
+        if ([401, 403, 404].includes(response.status))
+          await this.refused(response.status, value.error?.code ?? "", path, current);
         throw new NativeApiError(
           response.status,
           value.error?.code ?? "",
@@ -711,13 +779,13 @@ export class NativeClient {
     const { endpoint, token } = this;
     const abort = new AbortController();
     this.requests.add(abort);
+    const path = `/companies/${encodeURIComponent(company)}/finance/intakes/${encodeURIComponent(id)}/upload`;
     try {
       const { fetch: send } = await import("expo/fetch");
       if (abort.signal.aborted || endpoint !== this.endpoint || token !== this.token)
         throw Error("Company changed during file staging.");
       const response = await send(
-        endpoint +
-          `/api/companies/${encodeURIComponent(company)}/finance/intakes/${encodeURIComponent(id)}/upload`,
+        endpoint + "/api" + path,
         {
           method: "POST",
           signal: abort.signal,
@@ -734,11 +802,8 @@ export class NativeClient {
       if (current !== this.generation)
         throw Error("Company changed during file staging.");
       if (!response.ok) {
-        if ([401, 403, 404].includes(response.status)) {
-          if (response.status === 401) this.forgetToken();
-          this.clearGeneration();
-          this.onPolicyChange?.(response.status);
-        }
+        if ([401, 403, 404].includes(response.status))
+          await this.refused(response.status, value.error?.code ?? "", path, current);
         throw new NativeApiError(
           response.status,
           value.error?.code ?? "",

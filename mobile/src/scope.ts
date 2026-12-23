@@ -7,6 +7,8 @@ import { resetRealtime } from "./realtime";
 import { applyAppBadge } from "./appBadge";
 import { installNativeCallSurface } from "./callsNative/bridge";
 import { resetIosCallKit } from "./callsNative/iosCallKitState";
+import { savedData } from "./features/shell/savedData";
+import { keptForms } from "./features/shell/keepForm";
 
 export {
   registerScopeReset,
@@ -17,6 +19,12 @@ export {
 
 // Pending camera and picker captures hold company files and their owners.
 registerScopeReset("captures", () => clearCaptures());
+
+// M2-T05: the last company data for times without internet. Every reason
+// deletes its key and its files.
+registerScopeReset("saved_data", () => void savedData.reset());
+// M2-T06: what was typed in forms that are open or were not sent.
+registerScopeReset("kept_forms", () => keptForms.clear());
 
 // Shared sockets are keyed by sign-in generation and company. A hard denial
 // keeps them for still-mounted views (the server already revoked the

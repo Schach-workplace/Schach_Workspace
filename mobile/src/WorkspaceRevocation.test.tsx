@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { WorkspaceProvider, useWorkspace } from "./Workspace";
 import { client } from "./client";
 import { clearAllDrafts, readDraft, writeDraft } from "./conversationDrafts";
+import { offlineStore } from "../../shared/communication/offline";
 import {
   recallExportRetryKey,
   rememberExportRetryKey,
@@ -63,8 +64,11 @@ function Probe() {
 }
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  offlineStore.reset("logout");
   clearAllDrafts();
   client.token = "";
+  client.endpoint = "";
   client.clearGeneration();
 });
 
@@ -200,6 +204,70 @@ it("clears export retry keys and drafts but keeps sockets when the access basis 
     expect(readDraft(scope).body).toBe("");
     expect(env.captures).toBeGreaterThan(before.captures);
     expect(env.resets).toBe(before.resets);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+// M2-T05 (D-SHELL-02): the owner decided that one refused page keeps the rest.
+it("keeps drafts and waiting messages when one page is refused, and clears them when the company is gone", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  client.token = "token";
+  client.endpoint = "https://fixture.test";
+  let member = true;
+  vi.spyOn(client, "restore").mockResolvedValue();
+  // The real client: only the network is made up.
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const path = url.slice("https://fixture.test/api".length);
+    const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
+    if (path === "/auth/session")
+      return answer({ user: { id: "u", name: "User" }, companies: member ? [{ id: "a", name: "Company A" }] : [] });
+    if (path === "/devices") return answer({ id: "device" });
+    if (path === "/companies/a/bootstrap")
+      return member
+        ? answer({
+            readBasis: "basis",
+            me: { id: "u", role: "member" },
+            people: [],
+            tasks: [],
+            expenses: [],
+            company: { id: "a", timezone: "UTC" },
+          })
+        : answer({}, 404);
+    if (path === "/companies/a/tasks/not-mine") return answer({}, 404);
+    // The message has to stay in the queue for this test.
+    if (path === "/companies/a/conversations/a-room") return answer({}, 503);
+    if (path.endsWith("/capabilities")) return answer({ messageFormats: [], offlineStorage: "memory" });
+    return answer({ tasks: [], expenses: [], events: [], conversations: [], cursor: "", hasMore: false });
+  }));
+  const scope = (conversationId: string) => ({ serverOrigin: client.endpoint, companyId: "a", userId: "u", conversationId });
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<WorkspaceProvider><Probe /></WorkspaceProvider>));
+    expect(w.work?.company.id).toBe("a");
+    await act(async () => {
+      await offlineStore.attach(scope("a-room"));
+      await offlineStore.enqueue(scope("a-room"), { clientMessageId: "m1", body: "Written on site", replyToId: "" });
+    });
+    writeDraft(scope("b-room"), { body: "Half a sentence" });
+    const before = { ...env };
+
+    await act(async () => {
+      await expect(client.request("/companies/a/tasks/not-mine")).rejects.toMatchObject({ status: 404 });
+    });
+    expect(readDraft(scope("b-room")).body).toBe("Half a sentence");
+    expect(offlineStore.items().map((item) => item.id)).toEqual(["m1"]);
+    expect(w.work?.company.id).toBe("a");
+    expect(w.foreground).toBe(true);
+    expect(env).toEqual(before);
+
+    member = false;
+    await act(async () => w.refresh());
+    expect(readDraft(scope("b-room")).body).toBe("");
+    expect(offlineStore.items()).toEqual([]);
+    expect(w.work).toBeNull();
+    expect(w.foreground).toBe(false);
+    expect(env.captures).toBeGreaterThan(before.captures);
   } finally {
     await act(async () => root.unmount());
   }

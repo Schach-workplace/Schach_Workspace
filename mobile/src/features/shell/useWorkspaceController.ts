@@ -16,11 +16,13 @@ import {
   useAppBadgeSync,
 } from "../../notifications";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useEffectEvent,
   useRef,
   useState,
+  type SetStateAction,
 } from "react";
 import { AppState, Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
@@ -36,6 +38,12 @@ import { setCaptureContext, recoverCamera } from "../../capture";
 import { resetConnectScope, type ScopeResetReason } from "../../scope";
 import { client, NativeApiError, type Session } from "../../client";
 import { useOfflineQueue } from "../../offlineQueue";
+import { offlineStore } from "../../../../shared/communication/offline";
+import { capabilityKey, recallMessageCapabilities } from "../../../../shared/communication/messageCapabilities";
+import { configureSavedData, savedData, type SavedCopy, type SavedPage } from "./savedData";
+import { LastCompany, companyToOpen } from "./lastCompany";
+import type { SignInReason } from "../auth/useSignIn";
+import type { AppMessage } from "./messages";
 import { ANDROID_TELECOM_DELIVERY, nativeCallDelivery, nativeCalls } from "../../callsNative/bridge";
 import { rememberPushEnabled, shouldResumePush } from "../../callsNative/pushResume";
 import type {
@@ -45,6 +53,25 @@ import type {
   WorkData,
   WorkTask,
 } from "./workspaceTypes";
+
+/** The last data of this phone, while the access is not checked yet. Read only. */
+export type SavedWork = { [K in Exclude<SavedPage, "chat" | "home">]: SavedCopy<K> | null } & {
+  home: SavedCopy<"home">;
+};
+/** M2-T05.5: Home says this each time `accessChange` goes up. */
+export const accessChangedMessage: AppMessage = {
+  kind: "info",
+  title: "Your access changed",
+  detail: "The app shows what you can see now.",
+};
+/** Every 15 seconds would write the same data again and again. */
+const KEEP_EVERY_MS = 60_000;
+// SecureStore is loaded here already, so the start does not wait for an import.
+const lastCompany = new LastCompany({
+  get: (key) => SecureStore.getItemAsync(key),
+  set: (key, value) => SecureStore.setItemAsync(key, value),
+});
+
 export function useWorkspaceController() {
   const expoGo = isRunningInExpoGo();
   const [recordEpoch, setRecordEpoch] = useState(0);
@@ -54,7 +81,15 @@ export function useWorkspaceController() {
   const [policyEpoch, setPolicyEpoch] = useState(0);
   const [session, setSession] = useState<Session | null>(null);
   const [company, setCompany] = useState("");
+  // Both kinds of errors, for the old pages. New pages show only actionError, as a red card
+  // (M2-T03.3); an error of the background reading is in the connection strip.
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const setPageError = useCallback((next: SetStateAction<string>) => {
+    setError(next);
+    setActionError(next);
+  }, []);
+  const clearActionError = useCallback(() => setActionError(""), []);
   const [device, setDevice] = useState("");
   const [listPages, setListPages] = useState(1);
   const [listMore, setListMore] = useState(false);
@@ -77,7 +112,19 @@ export function useWorkspaceController() {
   const [authorized, setAuthorized] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const [call, setCall] = useState<CallConnection | null>(null);
+  const [saved, setSaved] = useState<SavedWork | null>(null);
+  const [dataAt, setDataAt] = useState<number | null>(null);
+  const [accessChange, setAccessChange] = useState(0);
+  const [signInReason, setSignInReason] = useState<SignInReason | null>(null);
+  // Changes whenever company data is cleared or replaced, so that a slow read
+  // of the saved data never shows it afterwards.
+  const savedRun = useRef(0);
+  const keptAt = useRef(0);
+  const accessNoticeDue = useRef(false);
+  const signingIn = useRef(false);
   const restoreSequence = useRef(0);
+  const restoreRun = useRef<Promise<void> | null>(null);
+  const restoreFailure = useRef("");
   const deviceRegistration = useRef<{
     userId: string;
     endpoint: string;
@@ -110,9 +157,56 @@ export function useWorkspaceController() {
       policyEpoch,
     });
   }, [company, session?.user.id, foreground, authorized, policyEpoch]);
-  // Drafts are cleared on 401/403/404 too: the server answers 404 when access
-  // was withdrawn, and drafts can hold company data. Contextual 404s (a source
-  // that no longer exists) are excluded in the client.
+  function forgetSaved() {
+    savedRun.current++;
+    keptAt.current = 0;
+    setSaved(null);
+    setDataAt(null);
+  }
+  /** Opens the saved data of the open company. False: cleared meanwhile. */
+  async function openSaved(run: number) {
+    const { company: companyId, sessionId: userId } = currentScope.current;
+    if (!client.token || !companyId || !userId || passwordRequired.current) return false;
+    await configureSavedData();
+    if (run !== savedRun.current) return false;
+    void savedData.attach({ serverOrigin: client.endpoint, companyId, userId });
+    return true;
+  }
+  /** M2-T05.4: the last data at once; the access is checked behind it. */
+  async function showSaved() {
+    const run = savedRun.current;
+    if (!(await openSaved(run))) return;
+    const [home, tasks, inbox, calendar, chats] = await Promise.all([
+      savedData.read("home"),
+      savedData.read("tasks"),
+      savedData.read("inbox"),
+      savedData.read("calendar"),
+      savedData.read("chats"),
+    ]);
+    if (home && run === savedRun.current) setSaved({ home, tasks, inbox, calendar, chats });
+  }
+  /** Keeps a fresh answer of the server, if the server allows it. */
+  async function keepCopy(userId: string, data: WorkData, rows: Conversation[]) {
+    const run = savedRun.current;
+    const known = recallMessageCapabilities(
+      capabilityKey({ serverOrigin: client.endpoint, companyId: company, userId }),
+    );
+    // Without a capabilities answer nothing is written. An older server that
+    // has none sets the message queue to "memory": then the store is emptied.
+    if (!known && offlineStore.policy !== "memory") return;
+    const policy = known?.offlineStorage;
+    if (policy === "device" && Math.abs(Date.now() - keptAt.current) < KEEP_EVERY_MS) return;
+    if (!(await openSaved(run))) return;
+    void savedData.setPolicy(policy);
+    if (policy !== "device") return;
+    keptAt.current = Date.now();
+    void savedData.save("home", data);
+    void savedData.save("tasks", { rows: data.tasks });
+    void savedData.save("chats", { rows });
+  }
+  // Drafts are cleared too when the access is lost: they can hold company data.
+  // One refused page is not a loss: the client asks the server first
+  // (accessRule.ts) and calls onPolicyChange only for a real one.
   // T018.02: every registered scoped store (drafts, retry intents, export keys,
   // captures and, on sign-out or a switch, the shared sockets) is reset here.
   function clearPrivate(reason: ScopeResetReason) {
@@ -122,7 +216,9 @@ export function useWorkspaceController() {
     confirmedBasis.current = null;
     confirmedActor.current = null;
     sessionAuthorized.current = false;
+    accessNoticeDue.current = false;
     setAuthorized(false);
+    forgetSaved();
     client.clearGeneration();
     setConversations([]);
     setSelected("");
@@ -132,7 +228,7 @@ export function useWorkspaceController() {
   }
   async function restore() {
     const sequence = ++restoreSequence.current;
-    const generation = client.generation;
+    let generation = client.generation;
     try {
       const value = await client.request<Session>("/auth/session");
       if (
@@ -141,18 +237,27 @@ export function useWorkspaceController() {
         !currentScope.current.foreground
       )
         return;
-      const next = value.passwordChangeRequired ? "" : value.companies.some(
-        (c) => c.id === currentScope.current.company,
-      )
-        ? currentScope.current.company
-        : (value.companies[0]?.id ?? "");
+      const open = currentScope.current.company;
+      const stays = !value.passwordChangeRequired && value.companies.some((c) => c.id === open);
       if (
         currentScope.current.sessionId &&
         currentScope.current.sessionId !== value.user.id
       )
         clearPrivate("logout");
-      else if (currentScope.current.company && currentScope.current.company !== next)
-        clearPrivate("company_switch");
+      else if (open && !stays) clearPrivate("company_switch");
+      let next = stays ? open : "";
+      if (!stays && !value.passwordChangeRequired) {
+        // Everything of the old company is cleared before this wait.
+        generation = client.generation;
+        const last = await lastCompany.read(value.user.id);
+        if (
+          sequence !== restoreSequence.current ||
+          generation !== client.generation ||
+          !currentScope.current.foreground
+        )
+          return;
+        next = companyToOpen(value.companies, { last });
+      }
       currentScope.current.sessionId = value.user.id;
       client.userId = value.user.id;
       currentScope.current.company = next;
@@ -161,6 +266,9 @@ export function useWorkspaceController() {
       if (value.passwordChangeRequired) setCall(null);
       setSession(value);
       setCompany(next);
+      const stale = restoreFailure.current;
+      restoreFailure.current = "";
+      if (stale) setError((current) => (current === stale ? "" : current));
     } catch (e) {
       if (
         sequence !== restoreSequence.current ||
@@ -168,13 +276,27 @@ export function useWorkspaceController() {
       )
         return;
       setAuthorized(false);
+      restoreFailure.current = (e as Error).message;
       setError((e as Error).message);
       if (e instanceof NativeApiError && [401, 403, 404].includes(e.status)) {
+        // Without its token the app opens Sign in and does not wait for an answer.
+        client.forgetToken();
+        setSignInReason("session_ended");
         setSession(null);
         setCall(null);
         clearPrivate("logout");
       }
     }
+  }
+  /**
+   * "Try again" of the opening screen: a start without internet has no session
+   * yet, so refresh() has nothing to do. Pressed twice, it is still one run.
+   */
+  function restoreAgain(): Promise<void> {
+    if (!client.token || !currentScope.current.foreground) return Promise.resolve();
+    return (restoreRun.current ??= restore().finally(() => {
+      restoreRun.current = null;
+    }));
   }
   async function conversationPages(signal: AbortSignal) {
     let cursor = "";
@@ -253,6 +375,8 @@ export function useWorkspaceController() {
       if (accessChanged) {
         client.clearGeneration();
         generation = client.generation;
+        accessNoticeDue.current = true;
+        forgetSaved();
         setAuthorized(false);
         setConversations([]);
         setInbox([]);
@@ -301,8 +425,17 @@ export function useWorkspaceController() {
       if (!current()) return;
       setConversations(chat.conversations);
       setListMore(chat.hasMore);
-      setWork({ ...bootstrap, tasks, expenses });
+      const fresh = { ...bootstrap, tasks, expenses };
+      setWork(fresh);
       setAuthorized(true);
+      savedRun.current++;
+      setSaved(null);
+      setDataAt(Date.now());
+      void keepCopy(userId, fresh, chat.conversations);
+      if (accessNoticeDue.current) {
+        accessNoticeDue.current = false;
+        setAccessChange((n) => n + 1);
+      }
       setAttentionEpoch((old) => old + 1);
       setExecutionEpoch((old) => old + 1);
       let businessChanged = false,
@@ -443,8 +576,11 @@ export function useWorkspaceController() {
   const registerEvent = useEffectEvent(registerDevice);
   const clearEvent = useEffectEvent(clearPrivate);
   const enterCompanyEvent = useEffectEvent(enterCompany);
+  const showSavedEvent = useEffectEvent(showSaved);
+  const forgetSavedEvent = useEffectEvent(forgetSaved);
   const sessionId = session?.passwordChangeRequired ? undefined : session?.user.id;
   useEffect(() => {
+    client.openCompany = () => currentScope.current.company;
     client.onPolicyChange = (status, required) => {
       clearEvent(status === 401 ? "logout" : "denied");
       setPolicyEpoch((p) => p + 1);
@@ -462,6 +598,8 @@ export function useWorkspaceController() {
         setDevice("");
         setCall(null);
         setSession(null);
+        // A wrong password also answers 401; then nothing has ended.
+        if (!signingIn.current) setSignInReason("session_ended");
       }
     };
     const restored = client
@@ -478,10 +616,12 @@ export function useWorkspaceController() {
         sessionAuthorized.current = false;
         client.clearGeneration();
         setAuthorized(false);
+        forgetSavedEvent();
         setConversations([]);
         setWork(null);
         setInbox([]);
       } else if (client.token) {
+        void showSavedEvent();
         void restoreEvent()
           .then(() => refreshEvent())
           .then(() => {
@@ -622,7 +762,7 @@ export function useWorkspaceController() {
                   response.notification.request.identifier,
                 )
                 .catch((e) => {
-                  if (!disposed) setError(e.message);
+                  if (!disposed) setPageError(e.message);
                 });
             }
           };
@@ -652,10 +792,11 @@ export function useWorkspaceController() {
     return () => {
       disposed = true;
       client.onPolicyChange = undefined;
+      client.openCompany = () => "";
       subscription.remove();
       stopNotifications();
     };
-  }, [expoGo]);
+  }, [expoGo, setPageError]);
   useEffect(() => {
     if (deviceRegistration.current?.userId !== sessionId) deviceRegistration.current = null;
     if (sessionId && Platform.OS !== "web")
@@ -665,10 +806,15 @@ export function useWorkspaceController() {
         .catch((e) => setError(e.message));
   }, [sessionId]);
   useEffect(() => {
+    if (sessionId && company) void lastCompany.remember(sessionId, company);
+  }, [sessionId, company]);
+  useEffect(() => {
     if (!sessionId || !foreground || !company) return;
     // Errors raised by the background poll are cleared by the next successful
     // poll; errors from user actions stay until dismissed or the company changes.
     const succeeded = () => {
+      // While the access is not checked, refresh() does nothing. That is no success.
+      if (!sessionAuthorized.current) return;
       const stale = pollFailure.current;
       pollFailure.current = "";
       if (stale) setError((current) => (current === stale ? "" : current));
@@ -698,12 +844,21 @@ export function useWorkspaceController() {
     recovery: string,
   ) {
     resetConnectScope("logout");
-    const value = await client.login(endpoint, email, password, code, recovery);
+    forgetSaved();
+    signingIn.current = true;
+    const value = await client
+      .login(endpoint, email, password, code, recovery)
+      .finally(() => (signingIn.current = false));
+    const { token } = client;
+    const last = value.passwordChangeRequired ? null : await lastCompany.read(value.user.id);
+    // Signed out, or signed in again, during that short wait.
+    if (token !== client.token) return;
     passwordRequired.current = !!value.passwordChangeRequired;
     sessionAuthorized.current = !value.passwordChangeRequired;
     setSession(value);
-    setCompany(value.passwordChangeRequired ? "" : (value.companies[0]?.id ?? ""));
-    setError("");
+    setCompany(value.passwordChangeRequired ? "" : companyToOpen(value.companies, { last }));
+    setSignInReason(null);
+    setPageError("");
   }
   async function signOut() {
     if (!currentScope.current.sessionId) return;
@@ -716,18 +871,24 @@ export function useWorkspaceController() {
     setSession(null);
     setCompany("");
     setDevice("");
-    setError("");
+    setSignInReason(null);
+    setPageError("");
     const revocation = client.logout();
     const generation = client.generation;
     const { confirmed } = await revocation;
-    if (!confirmed && generation === client.generation)
+    if (!confirmed && generation === client.generation) {
+      setSignInReason("server_not_told");
+      // The old sign-in page shows this text.
       setError("Signed out on this device. Workspace could not confirm server sign-out.");
+    }
   }
   /** Re-reads the account's companies (after accepting an invitation) and
    * enters the joined company when none is selected yet. */
   async function reloadSession(joined?: string) {
     const generation = client.generation;
     const value = await client.request<Session>("/auth/session");
+    const ids = value.companies.map((c) => c.id);
+    const wanted = joined && ids.includes(joined) ? joined : await lastCompany.read(value.user.id);
     if (generation !== client.generation || value.user.id !== currentScope.current.sessionId)
       throw Error("Account access changed.");
     restoreSequence.current++;
@@ -741,13 +902,7 @@ export function useWorkspaceController() {
       throw Error("Workspace still requires a password change. Check your session again or sign out.");
     }
     sessionAuthorized.current = true;
-    const ids = value.companies.map((c) => c.id);
-    const next =
-      company && ids.includes(company)
-        ? company
-        : joined && ids.includes(joined)
-          ? joined
-          : (ids[0] ?? "");
+    const next = companyToOpen(value.companies, { open: company, last: wanted });
     if (next !== company) enterCompany(next);
   }
   function select(id: string) {
@@ -765,7 +920,7 @@ export function useWorkspaceController() {
     if (id === company || company !== currentScope.current.company ||
         session?.user.id !== currentScope.current.sessionId || !currentScope.current.foreground) return;
     if (!sessionAuthorized.current || session?.passwordChangeRequired || !session?.companies.some((c) => c.id === id)) {
-      setError("Company unavailable.");
+      setPageError("Company unavailable.");
       return;
     }
     enterCompany(id);
@@ -777,7 +932,7 @@ export function useWorkspaceController() {
     currentScope.current.company = id;
     setCall(null);
     clearPrivate("company_switch");
-    setError("");
+    setPageError("");
     sessionAuthorized.current = true;
     setCompany(id);
   }
@@ -803,9 +958,22 @@ export function useWorkspaceController() {
     // Only session navigation can use appActive. Company data stays behind foreground.
     appActive: foreground && !!session && !session.passwordChangeRequired,
     foreground: foreground && authorized,
+    /** Saved data of this phone, only until the server has answered. */
+    saved: foreground ? saved : null,
+    /** When the data in `work` came from the server. */
+    dataAt,
+    /** Goes up when the rights of the person changed: say accessChangedMessage. */
+    accessChange,
+    /** Why the sign-in page opened, for useSignIn. */
+    signInReason,
     restoring,
     error,
-    setError,
+    /** For a page: says what went wrong with an action of the person. */
+    setError: setPageError,
+    actionError,
+    clearActionError,
+    /** Reads the session again after a start without internet. Never throws. */
+    restore: restoreAgain,
     refresh,
     signIn,
     signOut,
