@@ -1,0 +1,41 @@
+# Opens the app and checks that sign-in or Home shows. Start it with scripts/mobile-e2e/run.ps1.
+# QA_CLEAR_STATE=true forgets the sign-in first (only the data of our test app).
+# Maestro reads ${...} only up to the next dollar sign. Never use one inside the braces.
+appId: ${QA_APP_ID}
+name: The app opens on sign-in or Home
+tags: [base, now]
+---
+- assertTrue:
+    condition: '${typeof QA_SERVER_HOST === "string" && (QA_SERVER_HOST.startsWith("127.0.0.1:") || QA_SERVER_HOST.startsWith("localhost:"))}'
+    label: Use the test server on this computer
+- runFlow:
+    when:
+      true: '${typeof QA_CLEAR_STATE === "string" && QA_CLEAR_STATE === "true"}'
+    commands:
+      - launchApp:
+          clearState: true
+          permissions:
+            all: deny
+- runFlow:
+    when:
+      true: '${typeof QA_CLEAR_STATE !== "string" || QA_CLEAR_STATE !== "true"}'
+    commands:
+      - launchApp:
+          permissions:
+            all: deny
+- extendedWaitUntil:
+    visible: '(DEVELOPMENT SERVERS|Get Started|Sign in to Workspace|Sign in|Home|Home, .*)'
+    timeout: 30000
+# A development build first shows a list of servers. The link opens the app from Metro.
+- runFlow:
+    when:
+      visible: DEVELOPMENT SERVERS
+    commands:
+      - openLink: ${QA_DEV_URL}
+      - extendedWaitUntil:
+          notVisible: DEVELOPMENT SERVERS
+          timeout: 30000
+- extendedWaitUntil:
+    visible: '(Get Started|Sign in to Workspace|Sign in|Home|Home, .*)'
+    timeout: 90000
+- takeScreenshot: start
