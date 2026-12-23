@@ -1,0 +1,4 @@
+# Local files (ignored by git) that a new worktree needs.
+# Only the settings of the mobile app. Server files such as .env hold secrets
+# and no builder needs them, so they stay out on purpose.
+mobile/.env.local
