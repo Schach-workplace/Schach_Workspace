@@ -1,6 +1,69 @@
 const { defineConfig } = require("eslint/config");
 const expo = require("eslint-config-expo/flat");
 
+// New pages (src/features) are built from the shared parts in src/ui, so that all of them look the same.
+// Left: what a page must not import from react-native. Right: the sentence the person reads.
+const RAW_PARTS = {
+  TextInput: "Use Field, AmountField or SearchField from src/ui.",
+  Pressable: "Use Button, TextButton, ListRow, MenuRow or another part from src/ui.",
+  TouchableOpacity: "Use Button, TextButton, ListRow, MenuRow or another part from src/ui.",
+  Modal: "Use Sheet, ConfirmSheet or ReasonSheet from src/ui.",
+  Alert: "Use useMessage from src/ui/Message to tell a result, and ConfirmSheet from src/ui to ask.",
+  Button: "Use Button from src/ui/Button.",
+};
+
+// The old look: files directly in src. They go away page by page.
+const OLD_FILES = {
+  ButtonCompat: "Use Button from src/ui/Button.",
+  ConnectUI: "Use Button, Avatar and Sheet from src/ui.",
+  DeadlinePicker: "Use DateChoice or TimeField from src/ui.",
+  FeedbackBanner: "Use useMessage from src/ui/Message, or Notice from src/ui inside a page.",
+  GluestackUI: "Use the parts from src/ui, and View and Text from react-native.",
+  InlinePicker: "Use SelectField with Sheet, or ChoiceSwitch, from src/ui.",
+  KeyboardFrame: "Use Screen from src/ui. It keeps the page above the keyboard.",
+  LoginFrame: "Use Screen from src/ui.",
+  MobileUI: "Use SectionTitle, Card, ListRow, FilterChip, StatusWord, ScreenState or Notice from src/ui.",
+  PasswordInput: "Use Field with secureTextEntry from src/ui.",
+  PersonPicker: "Use PersonPicker from src/ui.",
+  UIFrame: "Use Screen from src/ui.",
+  WorkspaceFrame: "Use Screen, TopBar and TabBar from src/ui.",
+  confirmAction: "Use ConfirmSheet from src/ui.",
+  "design/theme": "Use src/ui/theme.",
+  mobileTheme: "Use src/ui/theme.",
+};
+
+// Allowed exceptions. Every one needs a reason, and only the named part is allowed there.
+const EXCEPTIONS = [
+  {
+    file: "src/features/shell/opening/OpeningScreen.tsx",
+    allow: ["Pressable"],
+    reason: "The whole screen is one invisible button that ends the opening.",
+  },
+  {
+    file: "src/features/auth/SignInScreen.tsx",
+    allow: ["Pressable"],
+    reason: "The two links on charcoal are larger than TextButton, and only this page has them.",
+  },
+];
+
+const onlySharedParts = (allow = []) => {
+  const denied = (list) => Object.entries(list).filter(([name]) => !allow.includes(name));
+  return {
+    "no-restricted-imports": [
+      "error",
+      {
+        paths: denied(RAW_PARTS).map(([name, message]) => ({ name: "react-native", importNames: [name], message })),
+        // Only the file in src: "../../PersonPicker" is the old one, "../../ui/PersonPicker" the shared one
+        patterns: denied(OLD_FILES).map(([name, message]) => ({
+          regex: `^(?:\\.\\./)+${name}$`,
+          caseSensitive: true,
+          message,
+        })),
+      },
+    ],
+  };
+};
+
 module.exports = defineConfig([
   expo,
   {
@@ -12,4 +75,9 @@ module.exports = defineConfig([
     files: ["plugins/*.js"],
     languageOptions: { sourceType: "commonjs", globals: { __dirname: "readonly" } },
   },
+  { files: ["src/features/**/*.{ts,tsx}"], rules: onlySharedParts() },
+  ...EXCEPTIONS.map(({ file, allow, reason }) => {
+    if (!reason) throw new Error(`eslint.config.js: the exception for ${file} needs a reason.`);
+    return { files: [file], rules: onlySharedParts(allow) };
+  }),
 ]);
