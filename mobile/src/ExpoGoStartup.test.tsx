@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, useEffect, type ReactNode } from "react";
+import { act, createElement, Fragment, useEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -12,7 +12,18 @@ const env = vi.hoisted(() => ({
   missingNativeCall: false,
   events: [] as string[],
   stored: new Map<string, string>(),
-  onStartupImageDisplay: undefined as (() => void) | undefined,
+  fonts: [true, null] as [boolean, Error | null],
+  path: "/home",
+  work: null as object | null,
+  strip: null as object | null,
+  error: "",
+  client: {} as { token?: string },
+  foreground: false,
+  accessChange: 0,
+  opening: {} as Record<string, unknown>,
+  hideSplash: vi.fn(),
+  dismissTo: vi.fn(),
+  say: vi.fn(),
 }));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => env.go }));
 vi.mock("expo-secure-store", () => ({
@@ -41,18 +52,49 @@ vi.mock("./Calls", () => {
   };
 });
 vi.mock("./reportClient", () => ({ initializeReportTemps: async () => {} }));
-vi.mock("./WelcomeScreen", () => ({
-  default: ({ onContinue }: { onContinue: () => void }) =>
-    createElement("button", { onClick: onContinue }, "Get Started"),
-  StartupIllustration: ({ onDisplay }: { onDisplay: () => void }) => {
-    useEffect(() => {
-      env.onStartupImageDisplay = onDisplay;
-      return () => { env.onStartupImageDisplay = undefined; };
-    }, [onDisplay]);
-    return createElement("div", { "data-testid": "startup-illustration" });
-  },
+vi.mock("expo-font", () => ({ useFonts: () => env.fonts }));
+vi.mock("expo-splash-screen", () => ({ preventAutoHideAsync: async () => true, hide: env.hideSplash }));
+vi.mock("@expo-google-fonts/atkinson-hyperlegible-next/400Regular", () => ({ AtkinsonHyperlegibleNext_400Regular: 1 }));
+vi.mock("@expo-google-fonts/atkinson-hyperlegible-next/500Medium", () => ({ AtkinsonHyperlegibleNext_500Medium: 2 }));
+vi.mock("@expo-google-fonts/atkinson-hyperlegible-next/600SemiBold", () => ({ AtkinsonHyperlegibleNext_600SemiBold: 3 }));
+vi.mock("@expo-google-fonts/atkinson-hyperlegible-next/700Bold", () => ({ AtkinsonHyperlegibleNext_700Bold: 4 }));
+vi.mock("@expo-google-fonts/atkinson-hyperlegible-next/800ExtraBold", () => ({ AtkinsonHyperlegibleNext_800ExtraBold: 5 }));
+vi.mock("./ui/theme", () => ({
+  font: { regular: "r", medium: "m", semibold: "s", bold: "b", heavy: "h" },
 }));
-vi.mock("./client", () => ({ client: {} }));
+vi.mock("./ui/Message", () => ({
+  MessageProvider: ({ children }: { children: ReactNode }) => children,
+  MessageLayer: () => null,
+  useMessage: () => env.say,
+}));
+// These have tests of their own. Here only what the layout gives them counts.
+vi.mock("./features/shell/PageFrame", () => ({
+  isOffline: (strip: object | null) => !!strip,
+  PageWithTabs: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("./features/shell/SwitchCompanySheet", () => ({ CompanySwitched: () => null }));
+vi.mock("./features/shell/useConnection", () => ({ useConnection: () => ({ strip: env.strip }) }));
+vi.mock("./features/shell/useWorkspaceController", () => ({
+  accessChangedMessage: { kind: "info", title: "Your access changed" },
+}));
+// Draws the opening as long as the real rule wants it with what the layout says
+vi.mock("./features/shell/opening/OpeningScreen", async () => {
+  const { openingStep } = await import("./features/shell/opening/openingRule");
+  type Facts = { signedIn: boolean | null; ready: boolean; offline: boolean; interrupted?: boolean };
+  return {
+    OpeningScreen: ({ children, signedIn, ready, offline, interrupted }: Facts & { children: ReactNode }) => {
+      env.opening = { signedIn, ready, offline, interrupted };
+      const step = openingStep({
+        opening: "full", elapsed: 60_000, loadingFor: 60_000, reduceMotion: true, signedIn, ready, offline, interrupted,
+      });
+      return [
+        createElement(Fragment, { key: "app" }, children),
+        step === "done" ? null : createElement("article", { key: "opening", "data-testid": "opening" }, step),
+      ];
+    },
+  };
+});
+vi.mock("./client", () => ({ client: env.client }));
 vi.mock("./LoginFrame", () => ({
   default: ({ children }: any) => children,
   LoginHeading: ({ title }: any) => createElement("span", {}, title),
@@ -67,8 +109,13 @@ vi.mock("./Workspace", () => ({
     call: env.active ? { id: "call" } : null,
     session: env.signedIn ? { user: { id: "person" }, companies: [{ id: "company" }], passwordChangeRequired: env.locked } : null,
     restoring: false,
+    work: env.work,
+    error: env.error,
+    foreground: env.foreground,
+    accessChange: env.accessChange,
   }),
-  WorkspaceProvider: ({ children }: { children: ReactNode }) => children,
+  WorkspaceProvider: ({ children }: { children: ReactNode }) =>
+    createElement("section", { "data-testid": "workspace" }, children),
   Page: ({ children }: { children: ReactNode }) =>
     createElement("main", {}, children),
 }));
@@ -78,6 +125,8 @@ vi.mock("expo-router", () => ({
   }),
   useFocusEffect: (fn: () => void) => useEffect(fn, [fn]),
   useLocalSearchParams: () => ({}),
+  usePathname: () => env.path,
+  router: { dismissTo: env.dismissTo },
 }));
 vi.mock("react-native", () => ({
   StyleSheet: { create: (styles: unknown) => styles },
@@ -104,8 +153,19 @@ afterEach(async () => {
   env.platform = "android";
   env.missingNativeCall = false;
   env.stored.clear();
+  env.fonts = [true, null];
+  env.path = "/home";
+  env.work = null;
+  env.strip = null;
+  env.error = "";
+  delete env.client.token;
+  env.foreground = false;
+  env.accessChange = 0;
+  env.opening = {};
+  vi.clearAllMocks();
 });
 
+let again = async () => {};
 async function render(Component: React.ComponentType) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.createElement("div");
@@ -113,6 +173,7 @@ async function render(Component: React.ComponentType) {
   cleanup = async () => {
     await act(async () => root.unmount());
   };
+  again = () => act(async () => root.render(createElement(Component)));
   await act(async () => {
     root.render(createElement(Component));
     if (!vi.isFakeTimers()) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -132,45 +193,49 @@ it("opens core routes in Expo Go without evaluating custom native call modules",
 it("keeps all protected routes and calls out of the restored temporary-password screen", async () => {
   env.go = true;
   env.locked = true;
-  env.stored.set("schach.welcome.completed", "1");
   const { default: Layout } = await import("./app/_layout");
   const c = await render(Layout);
   expect(c.textContent).toContain("Set your own password");
   expect(c.textContent).toContain("Change password");
   expect(c.textContent).toContain("Sign out");
   expect(c.textContent).not.toContain("Workspace routes");
+  // The opening must not wait for data that this person cannot get yet
+  expect(env.opening).toMatchObject({ signedIn: true, ready: true });
 });
 
-it("preserves the navigator and remembers Welcome after a signed-out relaunch", async () => {
+it("preserves the navigator through the sign-in and shows the routes after a signed-out relaunch", async () => {
   env.go = true;
   env.signedIn = false;
   const { default: Layout } = await import("./app/_layout");
   const container = await render(Layout);
-  const navigator = [...container.querySelectorAll("div")].find(
-    (element) => element.textContent === "Workspace routes",
-  );
-  const action = container.querySelector("button");
-  expect(action?.textContent).toBe("Get Started");
+  // The innermost one: the navigator itself and not a box around it
+  const navigator = [...container.querySelectorAll("div")]
+    .filter((element) => element.textContent === "Workspace routes")
+    .at(-1);
   expect(navigator).toBeDefined();
-  await act(async () => action?.click());
-  expect(container.contains(action)).toBe(false);
+  expect(env.opening).toMatchObject({ signedIn: false, interrupted: false });
+  env.signedIn = true;
+  env.work = {};
+  await again();
+  expect(env.opening).toMatchObject({ signedIn: true, ready: true });
   expect(container.contains(navigator ?? null)).toBe(true);
-  expect(env.stored.get("schach.welcome.completed")).toBe("1");
 
   await cleanup();
+  env.signedIn = false;
+  env.work = null;
   const relaunched = await render(Layout);
   expect(relaunched.querySelector("button")).toBeNull();
-  expect(relaunched.querySelector('[data-testid="startup-illustration"]')).toBeNull();
+  expect(relaunched.querySelector('[data-testid="opening"]')).toBeNull();
   expect(relaunched.textContent).toContain("Workspace routes");
 });
 
 it("reveals a restored destination immediately without an image or a timer", async () => {
   vi.useFakeTimers();
   env.go = true;
-  env.stored.set("schach.welcome.completed", "1");
+  env.work = {};
   const { default: Layout } = await import("./app/_layout");
   const container = await render(Layout);
-  expect(container.querySelector('[data-testid="startup-illustration"]')).toBeNull();
+  expect(container.querySelector('[data-testid="opening"]')).toBeNull();
   expect(container.textContent).toContain("Workspace routes");
   expect(container.querySelector("button")).toBeNull();
 });
@@ -214,4 +279,75 @@ it("shows an unavailable state when the installed build lacks native calling mod
   expect(container.textContent).toContain(
     "This build could not start the call runtime.",
   );
+});
+
+it("loads the workspace while the font loads, and opens also without the font", async () => {
+  env.go = true;
+  env.fonts = [false, null];
+  const { default: Layout } = await import("./app/_layout");
+  const container = await render(Layout);
+  const workspace = container.querySelector('[data-testid="workspace"]');
+  expect(workspace).not.toBeNull();
+  expect(container.textContent).not.toContain("Workspace routes");
+  env.fonts = [false, new Error("The font could not load")];
+  await again();
+  expect(container.textContent).toContain("Workspace routes");
+  // The same one: nothing starts to load a second time
+  expect(container.querySelector('[data-testid="workspace"]')).toBe(workspace);
+});
+
+it.each([
+  ["a call", true, "/home"],
+  ["a page that a notification opened", false, "/task/t_1"],
+])("ends the opening for %s and takes the splash away", async (_what, call, path) => {
+  env.go = true;
+  env.active = call;
+  env.path = path;
+  const { default: Layout } = await import("./app/_layout");
+  const container = await render(Layout);
+  expect(env.opening).toMatchObject({ interrupted: true });
+  expect(container.querySelector('[data-testid="opening"]')).toBeNull();
+  expect(env.hideSplash).toHaveBeenCalled();
+});
+
+it("tells the opening that there is no internet", async () => {
+  env.go = true;
+  env.strip = { state: "off" };
+  const { default: Layout } = await import("./app/_layout");
+  const container = await render(Layout);
+  expect(env.opening).toMatchObject({ signedIn: true, ready: false, offline: true });
+  // It stands until there is something to show
+  expect(container.querySelector('[data-testid="opening"]')?.textContent).toBe("offline");
+  env.strip = null;
+  env.work = {};
+  await again();
+  expect(container.querySelector('[data-testid="opening"]')).toBeNull();
+});
+
+it("waits for a session that got no answer, but opens Sign in after a refused one", async () => {
+  env.go = true;
+  env.signedIn = false;
+  env.error = "No answer.";
+  env.client.token = "token";
+  const { default: Layout } = await import("./app/_layout");
+  const container = await render(Layout);
+  expect(env.opening).toMatchObject({ signedIn: null, offline: true });
+  expect(container.querySelector('[data-testid="opening"]')?.textContent).toBe("offline");
+  env.client.token = ""; // the workspace forgets it with 401, 403 and 404
+  await again();
+  expect(env.opening).toMatchObject({ signedIn: false });
+  expect(container.querySelector('[data-testid="opening"]')).toBeNull();
+});
+
+it("opens Home and says once that the access changed", async () => {
+  env.go = true;
+  env.accessChange = 1;
+  const { default: Layout } = await import("./app/_layout");
+  await render(Layout);
+  expect(env.say).not.toHaveBeenCalled(); // the new access is not confirmed yet
+  env.foreground = true;
+  await again();
+  await again();
+  expect(env.dismissTo.mock.calls).toEqual([["/(tabs)/home"]]);
+  expect(env.say.mock.calls).toEqual([[{ kind: "info", title: "Your access changed" }]]);
 });
