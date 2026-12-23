@@ -1,5 +1,5 @@
-import WorkScreen from "../../WorkScreen";
+import { TaskListScreen } from "../../features/tasks/TaskListScreen";
 
 export default function MyWork() {
-  return <WorkScreen personal form="$work:personal" />;
+  return <TaskListScreen start="mine" />;
 }

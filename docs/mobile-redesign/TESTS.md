@@ -351,8 +351,8 @@ The case columns count all three levels. Failed request, empty list and large te
 |---|---|---|---|---|---|---|---|
 | C-TASK-01 | component | missing field | New task: errors, strip and lost answer | First missing thing is named and gets the focus, the same retryKey is used, no Undo, a question before leaving | M4-T01 | G-TASK-C29, G-TASK-C35, G-TASK-B02 | mobile/src/features/tasks/NewTaskScreen.test.tsx |
 | C-TASK-02 | component | other | New task: time that exists twice, and Critical | The extra choice appears and is required<br>Critical follows the answer to D-TASK-01 | M4-T01 | G-TASK-C30, G-TASK-D09 | mobile/src/features/tasks/NewTaskScreen.test.tsx |
-| C-TASK-03 | component | success | New task: the four groups and their sheets | The closed line shows the values, tags come from real tasks | M4-T02 | G-TASK-B07, G-TASK-D01 | mobile/src/features/tasks/TaskFormGroups.test.tsx |
-| C-TASK-04 | component | missing field | New task: approval and repeating | The three texts of the page | M4-T02 | G-TASK-B03, G-TASK-D02 | mobile/src/features/tasks/TaskFormGroups.test.tsx |
+| C-TASK-03 | component | success | New task: the four groups and their sheets | The closed line shows the values, tags come from real tasks | M4-T02 | G-TASK-B07, G-TASK-D01 | mobile/src/features/tasks/NewTaskRows.test.tsx |
+| C-TASK-04 | component | missing field | New task: approval and repeating | The three texts of the page | M4-T02 | G-TASK-B03, G-TASK-D02 | mobile/src/features/tasks/NewTaskRows.test.tsx |
 | C-TASK-05 | component | empty list | Templates | 'No templates yet', all pages, Try again, missing values are named | M4-T03 | G-TASK-A06, G-TASK-C16, G-TASK-D12 | mobile/src/features/tasks/useTaskTemplates.test.tsx |
 | C-TASK-06 | component | failed request | List: rows and states | Each status has sign, word and colour, one spoken sentence for a row | M4-T04 | G-TASK-D03, G-TASK-C26, G-TASK-C32 | mobile/src/features/tasks/TaskListScreen.test.tsx |
 | C-TASK-07 | component | success | Filters | Number on the chip, My team is hidden for a Member | M4-T04 | G-TASK-C24, G-TASK-C25, G-TASK-D11 | mobile/src/features/tasks/useTaskList.test.tsx |

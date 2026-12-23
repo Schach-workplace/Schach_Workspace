@@ -88,15 +88,9 @@ const redirects: [address: string, load: Load, place: string][] = [
   ["/quiet-hours", () => import("./app/quiet-hours"), "/account"],
   ["/report/questions", () => import("./app/report/questions"), "/reports"],
   ["/report/saved", () => import("./app/report/saved"), "/reports"],
-  ["/search", () => import("./app/search"), "/(tabs)/work"],
-  ["/task/activity", () => import("./app/task/activity"), "/task/[id]"],
-  ["/task/edit", () => import("./app/task/edit"), "/task/[id]"],
-  ["/task/new", () => import("./app/task/new"), "/(tabs)/work"],
-  ["/task/proof", () => import("./app/task/proof"), "/task/[id]"],
-  ["/task/review-list", () => import("./app/task/review-list"), "/(tabs)/work"],
 ];
 /** New addresses that show a page of their own. */
-const built = ["/last-seen"];
+const built = ["/last-seen", "/search", "/task/activity", "/task/edit", "/task/new", "/task/proof", "/task/review-list"];
 
 /** The routes here have no state of their own, so they can be called like a function. */
 async function open(load: Load, params: Params): Promise<ReactElement<{ href?: Target | string }>> {
@@ -154,18 +148,10 @@ describe("new addresses without their page yet", () => {
       ["/expense/receipt", "/finance"],
       ["/goals/form", "/goals"],
       ["/project-form", "/(tabs)/project-list"],
-      ["/task/activity", "/(tabs)/work"],
-      ["/task/edit", "/(tabs)/work"],
-      ["/task/proof", "/(tabs)/work"],
     ]) {
       const target = await targetOf(loadOf(address), { company: "c" });
       expect([address, target]).toEqual([address, { pathname: place, params: { company: "c" } }]);
     }
-  });
-
-  it("opens the task form, also for a project", async () => {
-    const target = await targetOf(loadOf("/task/new"), { company: "c", project: "p_1" });
-    expect(target).toEqual({ pathname: "/(tabs)/work", params: { company: "c", project: "p_1", create: "1" } });
   });
 
   it("opens the project of a milestone and of moved dates", async () => {
