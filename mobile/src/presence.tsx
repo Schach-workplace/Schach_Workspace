@@ -60,7 +60,10 @@ export function ConversationActivity({
   const typists = connection.typing.typists(room).map((id) => names[id] || "Someone");
   const status = presenceLabel(peerId ? connection.presence.get(peerId) : undefined);
   if (!typists.length && !status) return null;
-  const line = [status, typingLabel(typists)].filter(Boolean).join(" · ");
+  // This is the other person's presence, even while the transport is online.
+  // Name them so "Offline" cannot be mistaken for a failed connection.
+  const peerStatus = status && peerId ? `${names[peerId] || "Contact"} · ${status}` : "";
+  const line = [peerStatus, typingLabel(typists)].filter(Boolean).join(" · ");
   return (
     <Box accessibilityLiveRegion="polite" style={styles.activity}>
       {!!typists.length && <TypingDots />}

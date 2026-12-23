@@ -71,12 +71,12 @@ it("shows presence and typing for the open DM and sends typing from the draft", 
     live.socket!.server({ type: "presence", snapshot: true, users: [{ userId: "alex", status: "away" }] });
     live.socket!.server({ type: "typing", conversationId: "room", userId: "alex", state: "start", ttlMs: 6000 });
   });
-  expect(host.textContent).toBe("Away · Alex is typing…");
+  expect(host.textContent).toBe("Alex · Away · Alex is typing…");
   expect(host.querySelector('[data-testid="conversation-typing-indicator"]')?.children).toHaveLength(3);
   await act(async () => {
     live.socket!.server({ type: "typing", conversationId: "room", userId: "alex", state: "stop" });
   });
-  expect(host.textContent).toBe("Away");
+  expect(host.textContent).toBe("Alex · Away");
   expect(host.querySelector('[data-testid="conversation-typing-indicator"]')).toBeNull();
   await act(async () => {
     writeDraft(scope, { body: "On my way" });
@@ -106,7 +106,7 @@ it("hides the peer presence while the socket is not open, so a dropped connectio
   await act(async () => {
     live.socket!.server({ type: "presence", snapshot: true, users: [{ userId: "alex", status: "online" }] });
   });
-  expect(host.textContent).toBe("Online");
+  expect(host.textContent).toBe("Alex · Online");
   const first = live.socket!;
   await act(async () => {
     first.drop(1006);
@@ -123,5 +123,9 @@ it("hides the peer presence while the socket is not open, so a dropped connectio
   await act(async () => {
     live.socket!.server({ type: "presence", snapshot: true, users: [{ userId: "alex", status: "away" }] });
   });
-  expect(host.textContent).toBe("Away");
+  expect(host.textContent).toBe("Alex · Away");
+  await act(async () => {
+    live.socket!.server({ type: "presence", snapshot: true, users: [{ userId: "alex", status: "offline" }] });
+  });
+  expect(host.textContent).toBe("Alex · Offline");
 });
