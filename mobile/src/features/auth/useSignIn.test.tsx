@@ -256,9 +256,12 @@ it("opens nothing for an old link and says why", async () => {
 
 it("asks a signed-in person to sign out before using a link", async () => {
   receiveLink("invitation");
-  await open({ newPage: true }, { session: {} });
+  const onLinkRefused = vi.fn();
+  await open({ newPage: true, onLinkRefused }, { session: {} });
   expect(hook.page).toBe("sign_in");
   expect(hook.linkProblem).toBe(accessLinkTexts.signedIn);
+  expect(onLinkRefused).toHaveBeenCalledTimes(1);
+  expect(onLinkRefused).toHaveBeenCalledWith(accessLinkTexts.signedIn);
 });
 
 it("says why the page opened", async () => {

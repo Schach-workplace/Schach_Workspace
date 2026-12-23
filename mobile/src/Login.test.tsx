@@ -6,7 +6,11 @@ import Login from "./app/login";
 import { NativeApiError } from "./client";
 import { routeAccessLink } from "./accessLink";
 const env = vi.hoisted(() => ({
-  signIn: vi.fn(async () => {}),
+  signIn: vi.fn(async (..._args: string[]): Promise<void> => {}),
+  session: null as object | null,
+  signInReason: null as string | null,
+  feedback: vi.fn(() => true),
+  connected: true,
   endpoint: "",
   accessLink: "",
   error: "",
@@ -19,14 +23,25 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
-    session: null,
+    session: env.session,
+    restoring: false,
+    signInReason: env.signInReason,
     error: env.error,
     signIn: env.signIn,
     setError: env.setError,
   }),
   styles: {},
 }));
+vi.mock("./feedback", () => ({ useFeedback: () => env.feedback }));
 vi.mock("expo-secure-store", () => ({}));
+vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
+vi.mock("expo-network", () => ({
+  getNetworkStateAsync: async () => ({ isConnected: env.connected }),
+}));
+vi.mock("react-native-svg", () => ({ default: () => null, Path: () => null, Rect: () => null }));
+vi.mock("./ui/icons", () => ({
+  icons: new Proxy({}, { get: () => () => null }),
+}));
 vi.mock("./client", async (original) => ({
   ...(await original<typeof import("./client")>()),
   client: {
@@ -49,6 +64,7 @@ vi.mock("./ConnectUI", () => ({
 }));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: any) => createElement("main", {}, children),
+  useSafeAreaInsets: () => ({ top: 44, right: 0, bottom: 26, left: 0 }),
 }));
 vi.mock("./KeyboardFrame", () => ({
   default: ({ children }: any) => children,
@@ -57,54 +73,34 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ accessLink: env.accessLink }),
   Redirect: ({ href }: any) => createElement("span", {}, "Redirect " + href),
 }));
-vi.mock("react-native", () => ({
-  Platform: { OS: "android" },
-  BackHandler: {
-    addEventListener: (_event: string, listener: () => boolean) => {
-      env.back = listener;
-      return { remove: () => { env.back = null; } };
+// The new pages need the real parts of the web build. It has no Android Back and no screen reader.
+vi.mock("react-native", async () => {
+  const web = await vi.importActual<typeof import("react-native")>("react-native-web");
+  return {
+    ...web,
+    Platform: { ...web.Platform, OS: "android" },
+    BackHandler: {
+      addEventListener: (_event: string, listener: () => boolean) => {
+        env.back = listener;
+        return { remove: () => { env.back = null; } };
+      },
     },
-  },
-  StyleSheet: { create: <T,>(s: T) => s },
-  Image: () => createElement("img"),
-  View: ({ children }: any) => createElement("div", {}, children),
-  Pressable: ({ accessibilityLabel, onPress, disabled, children }: any) =>
-    createElement("button", { "aria-label": accessibilityLabel, onClick: onPress, disabled }, children),
-  ScrollView: ({ children }: any) => createElement("div", {}, children),
-  Text: ({ children, onPress, accessibilityRole, accessibilityLabel, accessibilityLiveRegion }: any) =>
-    createElement(
-      "span",
-      {
-        onClick: onPress,
-        role: accessibilityRole === "header" ? "heading" : accessibilityRole,
-        "aria-label": accessibilityLabel,
-        "aria-live": accessibilityLiveRegion,
-      },
-      children,
-    ),
-  TextInput: ({
-    accessibilityLabel,
-    value,
-    onChangeText,
-    secureTextEntry,
-    autoComplete,
-    textContentType,
-    editable,
-    onSubmitEditing,
-  }: any) =>
-    createElement("input", {
-      "aria-label": accessibilityLabel,
-      value,
-      onInput: (e: any) => onChangeText(e.target.value),
-      onKeyDown: (event: KeyboardEvent) => {
-        if (event.key === "Enter") onSubmitEditing?.();
-      },
-      type: secureTextEntry ? "password" : "text",
-      autoComplete,
-      "data-content-type": textContentType,
-      disabled: editable === false,
-    }),
-}));
+    AccessibilityInfo: {
+      addEventListener: () => ({ remove() {} }),
+      isReduceMotionEnabled: async () => true,
+      isScreenReaderEnabled: async () => false,
+      getRecommendedTimeoutMillis: async (time: number) => time,
+      announceForAccessibility: () => {},
+    },
+    Keyboard: {
+      isVisible: () => false,
+      metrics: () => undefined,
+      addListener: () => ({ remove() {} }),
+      dismiss: () => {},
+    },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 1, fontScale: 1 }),
+  };
+});
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   env.signIn.mockReset().mockResolvedValue(undefined);
@@ -112,6 +108,10 @@ beforeEach(() => {
   env.back = null;
   env.actions.clear();
   env.error = "";
+  env.session = null;
+  env.signInReason = null;
+  env.connected = true;
+  env.feedback.mockClear();
   env.endpoint = "";
   env.accessLink = "";
   env.publicRequest.mockReset().mockResolvedValue({ available: false });
@@ -123,32 +123,68 @@ afterEach(() => {
 });
 async function render() {
   const c = document.createElement("div");
+  document.body.appendChild(c);
   const root = createRoot(c);
   await act(async () => root.render(createElement(Login)));
   const press = async (label: string) => {
-    const target = [...c.querySelectorAll("button")].find(
+    const target = [...c.querySelectorAll('button, [role="button"]')].find(
       (e) => e.textContent === label || e.getAttribute("aria-label") === label,
     ) as HTMLElement;
-    await act(async () => target.click());
+    await act(async () => {
+      target.click();
+      await vi.dynamicImportSettled();
+    });
   };
-  return { c, press, unmount: () => act(async () => root.unmount()) };
+  return {
+    c,
+    press,
+    unmount: async () => {
+      await act(async () => root.unmount());
+      c.remove();
+    },
+  };
+}
+async function fill(c: HTMLElement, label: string, value: string) {
+  const input = c.querySelector(`[aria-label="${label}"]`) as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+const enter = (c: HTMLElement, label: string) =>
+  act(async () => {
+    c.querySelector(`[aria-label="${label}"]`)!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    await vi.dynamicImportSettled();
+  });
+async function fillSignIn(c: HTMLElement) {
+  await fill(c, "Email or employee ID", "fictional@example.invalid");
+  await fill(c, "Password", "Fictional secret");
 }
 const serverField = (c: HTMLElement) =>
   c.querySelector('[aria-label="Company server"]') as HTMLInputElement | null;
 
-it.each(["invitation", "reset-password"])("prepares an HTTPS %s handoff on the selected server without submitting it", async (route) => {
+function receiveLink(route: string) {
   const server = "https://fixture.invalid";
   const hash = `#/${route}?token=${"ab".repeat(32)}`;
   vi.stubEnv("EXPO_PUBLIC_SERVER_URL", server);
   vi.stubEnv("EXPO_PUBLIC_ACCESS_LINKS", "1");
   vi.useFakeTimers();
   env.accessLink = routeAccessLink(server + "/access-link" + hash).split("=")[1];
+  return { server, link: server + "/" + hash };
+}
+
+it("prepares an HTTPS reset-password handoff on the selected server without submitting it", async () => {
+  const { link } = receiveLink("reset-password");
   const { c, unmount } = await render();
   try {
-    const field = route === "invitation" ? "Workspace invitation link" : "Emailed reset link";
-    const input = c.querySelector<HTMLInputElement>(`[aria-label="${field}"]`);
+    const input = c.querySelector<HTMLInputElement>('[aria-label="Emailed reset link"]');
     expect(input?.type).toBe("password");
-    expect(input?.value).toBe(server + "/" + hash);
+    expect(input?.value).toBe(link);
     expect(env.publicRequest).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
@@ -156,20 +192,59 @@ it.each(["invitation", "reset-password"])("prepares an HTTPS %s handoff on the s
   }
 });
 
+it("checks an HTTPS invitation handoff on the selected server without showing it or joining", async () => {
+  const { server } = receiveLink("invitation");
+  env.publicRequest.mockResolvedValue({
+    invitation: { email: "new@example.test", companyName: "Fictional Works", role: "member" },
+    accountExists: false,
+  });
+  const { c, unmount } = await render();
+  try {
+    expect(env.publicRequest.mock.calls).toEqual([
+      [server, "/invitations/preview", "POST", { token: "ab".repeat(32) }],
+    ]);
+    expect(c.textContent).toContain("Fictional Works");
+    expect(c.innerHTML).not.toContain("ab".repeat(32));
+  } finally {
+    vi.useRealTimers();
+    await unmount();
+  }
+});
+
+it("tells a signed-in person to sign out before using a link, and opens Home", async () => {
+  receiveLink("invitation");
+  env.session = {};
+  const { c, unmount } = await render();
+  expect(c.textContent).toContain("Redirect /(tabs)/home");
+  expect(env.feedback).toHaveBeenCalledWith("Sign out first to use this link.", "warning");
+  vi.useRealTimers();
+  await unmount();
+});
+
+it("says once why the page opened, without the words of the failed request", async () => {
+  env.signInReason = "session_ended";
+  env.error = "Please sign in to continue.";
+  const { c, unmount } = await render();
+  expect(c.textContent).toContain("Your sign-in has ended. Please sign in again.");
+  expect(c.textContent).not.toContain("Please sign in to continue.");
+  await unmount();
+});
+
 it("signs a release build in to the configured server without a server field", async () => {
   vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://work.schachengineers.com");
   env.endpoint = "https://retained.example.in";
   const { c, press, unmount } = await render();
-  expect(c.textContent).toContain("Schach Workspace");
+  expect(c.querySelector('[aria-label="Schach Engineers"]')).not.toBeNull();
   expect(c.textContent).not.toContain("work.schachengineers.com");
   expect(c.textContent).not.toContain("Company server");
   expect(serverField(c)).toBeNull();
   expect(c.textContent).not.toContain("Use a different server");
+  await fillSignIn(c);
   await press("Sign in");
   expect(env.signIn).toHaveBeenCalledWith(
     "https://work.schachengineers.com",
-    "",
-    "",
+    "fictional@example.invalid",
+    "Fictional secret",
     "",
     "",
   );
@@ -187,11 +262,12 @@ it("uses the pinned Expo Go API without displaying or offering to edit the serve
     expect(c.textContent).not.toContain("Company server");
     expect(c.textContent).not.toContain("Use a different server");
     expect(serverField(c)).toBeNull();
+    await fillSignIn(c);
     await press("Sign in");
     expect(env.signIn).toHaveBeenCalledWith(
       "http://192.168.1.10:8080",
-      "",
-      "",
+      "fictional@example.invalid",
+      "Fictional secret",
       "",
       "",
     );
@@ -208,11 +284,12 @@ it("lets only a development build switch away from the configured server", async
   expect(serverField(c)).toBeNull();
   await press("Use a different server");
   expect(serverField(c)?.value).toBe("http://localhost:8080");
+  await fillSignIn(c);
   await press("Sign in");
   expect(env.signIn).toHaveBeenCalledWith(
     "http://localhost:8080",
-    "",
-    "",
+    "fictional@example.invalid",
+    "Fictional secret",
     "",
     "",
   );
@@ -227,17 +304,6 @@ it("keeps the server field when no server is configured", async () => {
   await unmount();
 });
 
-async function fill(c: HTMLElement, label: string, value: string) {
-  const input = c.querySelector(`[aria-label="${label}"]`) as HTMLInputElement;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
-
 it("gives the sign-in form a named heading and supports the password keyboard action", async () => {
   vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://workspace.example.in");
   const { c, unmount } = await render();
@@ -249,11 +315,7 @@ it("gives the sign-in form a named heading and supports the password keyboard ac
     );
     await fill(c, "Email or employee ID", "OPS/12-A");
     await fill(c, "Password", "example-password");
-    await act(async () => {
-      c.querySelector('[aria-label="Password"]')?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-      );
-    });
+    await enter(c, "Password");
     expect(env.signIn).toHaveBeenCalledWith(
       "https://workspace.example.in",
       "OPS/12-A",
@@ -270,7 +332,7 @@ it("has visible credential labels and password-manager hints with an explicit vi
   const { c, press, unmount } = await render();
   for (const label of ["Email or employee ID", "Password"]) {
     expect(
-      [...c.querySelectorAll("span")].some((e) => e.textContent === label),
+      [...c.querySelectorAll("div, span")].some((e) => e.textContent === label),
     ).toBe(true);
   }
   const password = c.querySelector(
@@ -281,10 +343,7 @@ it("has visible credential labels and password-manager hints with an explicit vi
   expect(
     c.querySelector('[aria-label="Email or employee ID"]')?.getAttribute("autocomplete"),
   ).toBe("username");
-  await act(async () => {
-    password.value = "Example1";
-    password.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await fill(c, "Password", "Example1");
   await press("Show password");
   expect(password.type).toBe("text");
   await press("Hide password");
@@ -310,7 +369,7 @@ it("challenges for only one factor after valid credentials and guards duplicate 
   await press("Sign in");
   expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
   await fill(c, "Password", "Fictional secret");
-  await press("Sign in");
+  await enter(c, "Password");
   expect(env.signIn.mock.calls[1]).toEqual([
     "https://work.schachengineers.com", "fictional@example.invalid", "Fictional secret", "", "",
   ]);
@@ -350,25 +409,27 @@ it("challenges for only one factor after valid credentials and guards duplicate 
   await unmount();
 });
 it("allows retry after an error without discarding the entered credentials", async () => {
+  vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://work.example.test");
   env.signIn.mockRejectedValueOnce(Error("Fictional network failure"));
   const { c, press, unmount } = await render();
-  await fill(c, "Password", "Fictional secret");
+  await fillSignIn(c);
   await press("Sign in");
-  expect(env.setError).toHaveBeenCalledWith("Fictional network failure");
+  expect(c.querySelector('[role="alert"]')?.textContent).toBe("Fictional network failure");
   expect(
     (c.querySelector('[aria-label="Password"]') as HTMLInputElement).value,
   ).toBe("Fictional secret");
-  await press("Sign in");
+  await enter(c, "Password");
   expect(env.signIn).toHaveBeenCalledTimes(2);
   await unmount();
 });
 
 it("clears the password and factor when leaving verification", async () => {
+  vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://work.example.test");
   env.signIn.mockRejectedValueOnce(new NativeApiError(401, "mfa_required", "Verify"));
   const { c, press, unmount } = await render();
   expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
   expect(c.querySelector('[aria-label="Recovery code"]')).toBeNull();
-  await fill(c, "Password", "Fictional secret");
+  await fillSignIn(c);
   await press("Sign in");
   expect(c.querySelector('[aria-label="Authenticator code"]')).not.toBeNull();
   await fill(c, "Authenticator code", "123456");
@@ -396,33 +457,27 @@ it("offers an emailed reset link only when the server can send email", async () 
     "/auth/password-reset",
   );
   await press("Forgot password?");
-  expect(c.querySelector('button[data-centered="true"]')?.textContent).toBe(
-    "Sign in",
-  );
-  const email = c.querySelector('[aria-label="Email"]') as HTMLInputElement;
-  await act(async () => {
-    email.value = "person@example.test";
-    email.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await press("Email me a reset link");
+  await fill(c, "Work email, required", "person@example.test");
+  await press("Send the link");
   expect(env.publicRequest).toHaveBeenLastCalledWith(
     "https://work.example.test",
     "/auth/password-reset/request",
     "POST",
     { email: "person@example.test" },
   );
-  expect(c.textContent).toContain("reset link is on its way");
+  expect(c.textContent).toContain("If this email has an account, a link is on its way.");
   expect(env.signIn).not.toHaveBeenCalled();
-  await press("Sign in");
-  expect(c.textContent).toContain("Sign in");
-  vi.useRealTimers();
+  // Back on the sign-in page, without another tap
+  expect(c.querySelector('[aria-label="Password"]')).not.toBeNull();
   await unmount();
+  vi.useRealTimers();
 });
 
 it("returns from verification with Android Back and clears the sign-in secrets", async () => {
+  vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://work.example.test");
   env.signIn.mockRejectedValueOnce(new NativeApiError(401, "mfa_required", "Verify"));
   const { c, press, unmount } = await render();
-  await fill(c, "Password", "Fictional secret");
+  await fillSignIn(c);
   await press("Sign in");
   await fill(c, "Authenticator code", "123456");
   expect(env.back).not.toBeNull();
@@ -443,7 +498,7 @@ it("resets a password inside Workspace and only accepts a link from the current 
   try {
     await act(async () => vi.advanceTimersByTimeAsync(500));
     await press("Forgot password?");
-    await press("Use an emailed reset link");
+    await press("I have a link");
     expect(c.querySelector('button[data-centered="true"]')?.textContent).toBe(
       "Sign in",
     );

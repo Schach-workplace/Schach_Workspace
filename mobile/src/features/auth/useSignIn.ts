@@ -33,6 +33,11 @@ export interface SignInOptions {
   newPage?: boolean;
   /** Why the app opened this page, when the app knows it. */
   reason?: SignInReason;
+  /**
+   * A signed-in person opened a link from an email. This page goes away at
+   * once, so the app must say it.
+   */
+  onLinkRefused?: (text: string) => void;
 }
 
 export const signInReasonTexts: Record<SignInReason, string> = {
@@ -80,7 +85,7 @@ export async function describeFailure(error: unknown, fallback: string) {
 
 export function useSignIn(
   workspace: SignInWorkspace,
-  { newPage = false, reason: openedBecause }: SignInOptions = {},
+  { newPage = false, reason: openedBecause, onLinkRefused }: SignInOptions = {},
 ) {
   const { session, restoring, setError } = workspace;
   // Distribution builds sign in to the configured server; only development
@@ -111,14 +116,16 @@ export function useSignIn(
   const handledLink = useRef("");
   const [received, setReceived] = useState<ReturnType<typeof consumeAccessLink>>();
   const [linkProblem, setLinkProblem] = useState("");
+  const tellLinkRefused = useEffectEvent((text: string) => onLinkRefused?.(text));
   useEffect(() => {
     if (!accessLink || restoring || handledLink.current === accessLink) return;
     handledLink.current = accessLink;
     const value = consumeAccessLink(accessLink, server);
     if (!value || session || pending.current) {
-      setLinkProblem(
-        !value ? accessLinkTexts.old : session ? accessLinkTexts.signedIn : accessLinkTexts.busy,
-      );
+      const problem =
+        !value ? accessLinkTexts.old : session ? accessLinkTexts.signedIn : accessLinkTexts.busy;
+      setLinkProblem(problem);
+      if (session) tellLinkRefused(problem);
       return;
     }
     setLinkProblem("");
@@ -331,3 +338,5 @@ export function useSignIn(
     received,
   };
 }
+
+export type SignIn = ReturnType<typeof useSignIn>;
