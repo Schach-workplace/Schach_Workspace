@@ -1,6 +1,6 @@
 # Trial: working with helpers in one worktree
 
-24 December 2026. 13 helpers wrote files at the same time or one after the other, each with its own list of files. They were general helpers with the rules of `.claude/agents/mobile-builder.md`, because the agent list of the running session still had the old rule with own worktrees.
+24 December 2026. 12 helpers wrote files at the same time or one after the other, each with its own list of files. They were general helpers with the rules of `.claude/agents/mobile-builder.md`, because the agent list of the running session still had the old rule with own worktrees.
 
 | Question | Result |
 |---|---|
