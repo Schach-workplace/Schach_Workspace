@@ -23,6 +23,11 @@ import (
 const cookieName = "schach_session"
 const passwordIterations = 600000
 
+// phoneSessionLifetime is how long the phone app stays signed in (BE-AUTH-01).
+// Browsers keep Options.SessionHours. It is a longest time, never a right:
+// every request still checks the session, the account and the membership.
+const phoneSessionLifetime = 30 * 24 * time.Hour
+
 func passwordHash(password string) (string, error) {
 	salt := make([]byte, 24)
 	if _, e := rand.Read(salt); e != nil {
@@ -117,6 +122,20 @@ func (s *Server) sessionFor(db *gorm.DB, u User) (Session, error) {
 	err := db.Joins("JOIN memberships ON memberships.company_id = companies.id").Where("memberships.user_id = ? AND memberships.active = ?", u.ID, true).Order("companies.created_at ASC, companies.name ASC").Find(&companies).Error
 	return Session{User: u, Companies: companies, PasswordChangeRequired: u.PasswordChangeRequired}, err
 }
+
+// sessionLifetime gives the phone lifetime only to the native sign-in route,
+// called by a build that names itself android or ios, and never to a browser:
+// browsers add Origin to every POST, and scripts cannot remove it or
+// Sec-Fetch-Site. The client name is a statement, not proof, so a program that
+// already knows the password can claim it; it gains time, not access.
+func (s *Server) sessionLifetime(r *http.Request) time.Duration {
+	client := r.Header.Get("X-Schach-Client")
+	if r.Pattern == "POST /api/auth/mobile-login" && r.Header.Get("Origin") == "" && r.Header.Get("Sec-Fetch-Site") == "" &&
+		releaseClientPattern.MatchString(client) && !strings.HasPrefix(client, "web/") {
+		return phoneSessionLifetime
+	}
+	return time.Duration(s.opts.SessionHours) * time.Hour
+}
 func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		Email        string `json:"email"`
@@ -187,7 +206,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	token := hex.EncodeToString(random[:])
-	expires := now.Add(time.Duration(s.opts.SessionHours) * time.Hour)
+	lifetime := s.sessionLifetime(r)
+	expires := now.Add(lifetime)
 	sr := SessionRecord{TokenHash: hashToken(token), UserID: u.ID, CreatedAt: now.UTC(), ExpiresAt: expires.UTC()}
 	if err = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		if alias.ID != "" {
@@ -241,7 +261,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	s.loginPairs.reset(key)
 	s.loginAddresses.refund(address)
 	s.mfaFailures.reset(u.ID)
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/api", HttpOnly: true, Secure: s.opts.SecureCookies, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: s.opts.SessionHours * 3600})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/api", HttpOnly: true, Secure: s.opts.SecureCookies, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: int(lifetime / time.Second)})
 	session, err := s.sessionFor(s.db, u)
 	if err != nil {
 		return err
