@@ -9,7 +9,8 @@ import { Loading } from "../../ui/Loading";
 import { ScreenState } from "../../ui/ScreenState";
 import { color, space, text } from "../../ui/theme";
 import { useTextSize } from "../../ui/useMotion";
-import { PageFrame } from "../shell/PageFrame";
+import { isOffline, PageFrame } from "../shell/PageFrame";
+import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { ListTask } from "../tasks/taskGroups";
 import { BrandMark } from "./BrandMark";
@@ -55,7 +56,8 @@ export function HomeScreen() {
   const visible = focused && w.appActive;
   const now = useClock(visible);
   const source = homeSource(w);
-  const { needs, day, team, reload } = useHomeLists(source, now, visible);
+  const connection = useConnection("home");
+  const { needs, day, team, reload } = useHomeLists(source, now, visible, isOffline(connection.strip));
 
   async function refresh() {
     setRefreshing(true);
@@ -123,7 +125,7 @@ export function HomeScreen() {
         ) : null}
         {shows("late") && tasks ? (
           <LateWork
-            list={lateList(tasks, moment)}
+            list={lateList(tasks, moment, source.cut)}
             onOpen={openTask}
             onAll={(onlyLate) =>
               router.push({ pathname: "/(tabs)/work", params: onlyLate ? { ...params, view: "late" } : params })}

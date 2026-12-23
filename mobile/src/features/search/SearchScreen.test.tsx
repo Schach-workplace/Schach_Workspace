@@ -182,6 +182,7 @@ describe("results", () => {
     await show();
     await type("zzz");
     expect(words()).not.toContain("Nothing found");
+    expect(words()).not.toContain("0 found");
     expect(words()).toContain("Could not search messages.");
   });
 
@@ -258,6 +259,23 @@ describe("without internet", () => {
     expect(words()).toContain("2 found on this phone");
     expect(words()).toContain("People, chats and messages need internet.");
     expect(env.client.requestSearch).not.toHaveBeenCalled();
+  });
+
+  it("says it when the phone has nothing", async () => {
+    env.strip = { state: "off" };
+    await show();
+    await type("zzz");
+    expect(words()).toContain("Nothing found on this phone");
+    expect(words()).not.toContain("0 found");
+  });
+
+  it("waits, and does not speak of missing internet, while the access is checked after a return", async () => {
+    env.w = workspace({ foreground: false, saved: { tasks: { data: { rows: work.tasks } } } });
+    await show();
+    await type("podium");
+    expect(row("search-task-t_1")).not.toBeNull();
+    expect(words()).toContain("Searching…");
+    expect(words()).not.toContain("internet");
   });
 
   it("shows no company data before the access is checked", async () => {

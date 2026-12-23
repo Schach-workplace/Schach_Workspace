@@ -87,7 +87,12 @@ function dueOf(item: WaitingItem, tasks: ReadonlyMap<string, ListTask>, zone: st
 
 export function needsYou(
   items: readonly WaitingItem[],
-  { hasMore = false, tasks }: { hasMore?: boolean; tasks: readonly ListTask[] | null },
+  { hasMore = false, tasks, cut = false }: {
+    hasMore?: boolean;
+    tasks: readonly ListTask[] | null;
+    /** The saved copy does not have everything, for example no expenses: a number would be wrong. */
+    cut?: boolean;
+  },
   { company, zone, now, me, people }: HomeMoment,
 ): NeedsYou {
   const byId = new Map(tasks?.map((task) => [task.id, task]));
@@ -117,7 +122,9 @@ export function needsYou(
       late: due?.late ? lowerFirst(due.text) : "",
       route: attentionRoute(company, item.sourceKind, item.sourceId, item.link),
     },
-    others: hasMore
+    others: cut
+      ? "More may wait for your answer"
+      : hasMore
       ? "100 or more wait for your answer"
       : rest > 1
         ? `${rest} more wait for your answer`
@@ -224,7 +231,12 @@ export type LateRow = { id: string; title: string; owner?: Person; bad: string; 
 export type LateList = { title: string; rows: LateRow[]; link: { label: string; late: boolean } | null };
 
 /** null: nothing is late or blocked, so the part is hidden. */
-export function lateList(tasks: readonly ListTask[], { zone, now, me, people }: HomeMoment): LateList | null {
+export function lateList(
+  tasks: readonly ListTask[],
+  { zone, now, me, people }: HomeMoment,
+  /** Not every task is here, so no total is said. */
+  cut = false,
+): LateList | null {
   const { late, blocked } = lateWork(tasks, zone, now);
   const all = [...late, ...blocked];
   if (!all.length) return null;
@@ -247,7 +259,7 @@ export function lateList(tasks: readonly ListTask[], { zone, now, me, people }: 
         ? null
         : blocked.length
           ? { label: "See all tasks", late: false }
-          : { label: `See all ${late.length}`, late: true },
+          : { label: cut ? "See all" : `See all ${late.length}`, late: true },
   };
 }
 

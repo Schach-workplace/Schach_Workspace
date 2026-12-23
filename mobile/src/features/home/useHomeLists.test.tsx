@@ -17,11 +17,13 @@ const env = vi.hoisted(() => {
   }
   return {
     NativeApiError,
+    save: vi.fn(),
     client: { endpoint: "https://fixture.test", generation: 1, request: vi.fn() },
     w: {} as Record<string, unknown>,
   };
 });
 vi.mock("../../client", () => ({ client: env.client, NativeApiError: env.NativeApiError }));
+vi.mock("../shell/savedData", () => ({ savedData: { save: env.save } }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 
 const ZONE = "Asia/Kolkata";
@@ -141,6 +143,7 @@ describe("late work", () => {
       rows: [{ id: "18", bad: "5 days late", who: "with Dev" }, { id: "19" }, { id: "20" }],
       link: { label: "See all 5", late: true },
     });
+    expect(lateList(late, moment, true)?.link).toEqual({ label: "See all", late: true }); // not every task is here
   });
 
   it("names blocked tasks", () => {
@@ -202,21 +205,24 @@ describe("the three answers", () => {
   let lists: HomeLists;
   let root: Root;
 
-  function Home({ of, visible }: { of: HomeSource | null; visible: boolean }) {
-    const result = useHomeLists(of, now, visible);
+  let offline: boolean;
+  function Home({ of, visible, offline }: { of: HomeSource | null; visible: boolean; offline: boolean }) {
+    const result = useHomeLists(of, now, visible, offline);
     useLayoutEffect(() => {
       lists = result;
     });
     return null;
   }
   const show = (of: HomeSource | null = source(), visible = true) =>
-    act(async () => root.render(<Home of={of} visible={visible} />));
+    act(async () => root.render(<Home of={of} visible={visible} offline={offline} />));
   const asked = (part: string) => env.client.request.mock.calls.filter(([path]) => String(path).includes(part)).length;
 
   beforeEach(() => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     env.w = { company: "c", policyEpoch: 1, attentionEpoch: 1, recordEpoch: 1, saved: null };
     env.client.generation = 1;
+    env.save.mockReset();
+    offline = false;
     answers = {
       "/attention": async () => attention,
       "/meetings": async () => calendar,
@@ -303,7 +309,37 @@ describe("the three answers", () => {
     expect([asked("/attention"), asked("/meetings"), asked("/planning")]).toEqual([2, 2, 2]);
   });
 
+  it("waits, and does not speak of missing internet, while the access is checked after a return", async () => {
+    await show(source({ live: false }));
+    expect([lists.needs.state, lists.day.state, lists.team.state]).toEqual(["loading", "loading", "loading"]);
+  });
+
+  it("keeps a copy of what waits and of today for the time without internet, but not of an old company", async () => {
+    await show();
+    expect(env.save).toHaveBeenCalledWith("inbox", { rows: [expect.objectContaining({ id: "a" })] }, "", false);
+    expect(env.save).toHaveBeenCalledWith("calendar", { rows: [], from: "2026-12-23", to: "2026-12-23", timeZone: expect.any(String) });
+    env.save.mockClear();
+    let late!: (value: unknown) => void;
+    answers["/attention"] = () => new Promise((resolve) => (late = resolve));
+    env.w = { ...env.w, attentionEpoch: 2 };
+    await show();
+    env.client.generation = 2;
+    await act(async () => late(attention));
+    expect(env.save).not.toHaveBeenCalled();
+  });
+
+  it("never says that nothing waits when the copy is not complete", async () => {
+    offline = true;
+    env.w = { ...env.w, saved: { inbox: { data: { rows: [] }, cut: true } } };
+    await show(source({ live: false }));
+    expect(lists.needs.state).toBe("offline");
+    env.w = { ...env.w, saved: { inbox: { data: { rows: [item("kept"), item("too")] }, cut: true } } };
+    await show(source({ live: false }));
+    expect(lists.needs).toMatchObject({ state: "ready", data: { others: "More may wait for your answer" } });
+  });
+
   it("asks nothing without internet and uses what is saved", async () => {
+    offline = true;
     await show(source({ live: false }));
     expect([lists.needs.state, lists.day.state, lists.team.state]).toEqual(["offline", "offline", "offline"]);
     env.w = {

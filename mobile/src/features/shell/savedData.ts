@@ -261,7 +261,8 @@ export function onlyAllowed<K extends SavedPage>(
   const data = pick(PAGES[page], chosenRows(page, input));
   if (!isFields(data)) return null;
   const limit = LIMITS[page];
-  let cut = false;
+  // Left out rows are missing too: an inbox with only an expense is not an empty inbox
+  let cut = page === "inbox" && fieldRows((data as Fields).rows).length < fieldRows((input as Fields).rows).length;
   const keep = (count: number) => {
     const list = data.rows as unknown[];
     if (list.length <= count) return;
@@ -435,7 +436,8 @@ export class SavedData {
    * @param id the conversation, for the page "chat".
    * @returns true when it is on the phone.
    */
-  save<K extends SavedPage>(page: K, input: SavedPages[K], id = ""): Promise<boolean> {
+  /** @param cut the server itself did not send everything. */
+  save<K extends SavedPage>(page: K, input: SavedPages[K], id = "", cut = false): Promise<boolean> {
     const { scope, run } = this;
     const at = this.now();
     if (!scope || !this.vault || this.policy !== "device" || (page === "chat") !== !!id) return Promise.resolve(false);
@@ -448,7 +450,7 @@ export class SavedData {
       // The list first: after a crash it names a page that is not there, and
       // never misses one that is.
       await this.writeIndex(scope);
-      const record: PageRecord = { v: SAVED_DATA_VERSION, scope, page, id, at, ...allowed };
+      const record: PageRecord = { v: SAVED_DATA_VERSION, scope, page, id, at, data: allowed.data, cut: allowed.cut || cut };
       // The vault keeps the version before; here it would only be old data.
       await this.vault!.remove(recordName(scope, page, id));
       await this.vault!.write(recordName(scope, page, id), JSON.stringify(record));

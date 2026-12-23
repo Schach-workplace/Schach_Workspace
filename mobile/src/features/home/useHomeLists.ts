@@ -8,6 +8,7 @@ import { deviceTimeZone } from "../../../../shared/communication/scheduling";
 import type { PlanningView } from "../../../../shared/planning/types";
 import { client, NativeApiError } from "../../client";
 import { companyDate, shiftDate } from "../../workDates";
+import { savedData } from "../shell/savedData";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { homeParts, type HomeSource } from "./homeParts";
 import {
@@ -36,13 +37,16 @@ type Question<T> = {
   /** A new one reads again and keeps the list on the screen meanwhile; so does a failure after a success. */
   reason: string;
   load: () => Promise<T>;
+  /** Keeps a copy for the time without internet. The store decides itself if it may. */
+  save?: (data: T) => void;
 };
 
-function useAnswer<T>({ scope, visible, reason, load }: Question<T>): HomeList<T> & { again: () => void } {
+function useAnswer<T>({ scope, visible, reason, load, save }: Question<T>): HomeList<T> & { again: () => void } {
   const [answer, setAnswer] = useState<Answer<T> | null>(null);
   const [tries, setTries] = useState(0);
   const runs = useRef(0);
   const read = useEffectEvent(load);
+  const copy = useEffectEvent((data: T) => save?.(data));
   useEffect(() => {
     if (!scope || !visible) return;
     const run = ++runs.current;
@@ -53,7 +57,10 @@ function useAnswer<T>({ scope, visible, reason, load }: Question<T>): HomeList<T
       if (generation === client.generation) setAnswer((old) => (old && old.run > run ? old : next(old)));
     };
     read().then(
-      (data) => keep(() => ({ scope, run, data })),
+      (data) => {
+        keep(() => ({ scope, run, data }));
+        if (generation === client.generation && run === runs.current) copy(data);
+      },
       (error: unknown) => {
         const refused = error instanceof NativeApiError && [401, 403, 404].includes(error.status);
         keep((old) => ({ scope, run, data: !refused && old?.scope === scope ? old.data : undefined }));
@@ -92,8 +99,12 @@ export type HomeLists = {
   reload: () => void;
 };
 
-/** @param visible Home is the open page. Coming back reads again: something was answered on another page. */
-export function useHomeLists(source: HomeSource | null, now: Date, visible: boolean): HomeLists {
+/**
+ * @param visible Home is the open page. Coming back reads again: something was answered on another page.
+ * @param offline The phone has no internet or no server. After a return to the app the saved copy shows also
+ * with internet, until the access is checked: then a list without a copy is loading, not offline.
+ */
+export function useHomeLists(source: HomeSource | null, now: Date, visible: boolean, offline: boolean): HomeLists {
   const w = useWorkspace();
   const parts = homeParts(source?.me.role ?? "");
   const live = !!source?.live;
@@ -110,6 +121,13 @@ export function useHomeLists(source: HomeSource | null, now: Date, visible: bool
       client.request<{ items?: AttentionView[] | null; hasMore?: boolean }>(
         `${root}/attention?state=open&decisionsOnly=true&limit=100`,
       ),
+    save: ({ items, hasMore }) =>
+      void savedData.save(
+        "inbox",
+        { rows: (items ?? []).map((item) => ({ ...item, link: item.link ?? "" })) },
+        "",
+        hasMore,
+      ),
   });
 
   const zone = meetingZone(source?.zone ?? "UTC");
@@ -119,6 +137,8 @@ export function useHomeLists(source: HomeSource | null, now: Date, visible: bool
     visible,
     reason: `${w.recordEpoch}:${Math.floor(now.getTime() / SLOT_MS)}`,
     load: () => loadMeetingCalendar(w.company, today, today, zone, (path) => client.request<unknown>(path)),
+    save: ({ occurrences }) =>
+      void savedData.save("calendar", { rows: occurrences, from: today, to: today, timeZone: zone }),
   });
 
   const monday = mondayOf(companyDate(now, source?.zone ?? "UTC"));
@@ -143,15 +163,18 @@ export function useHomeLists(source: HomeSource | null, now: Date, visible: bool
 
   if (!live) {
     // The saved copy of the phone. The team is never saved
-    const inbox = w.saved?.inbox?.data;
+    const missing: HomeList<never> = { state: offline ? "offline" : "loading" };
+    const inbox = w.saved?.inbox;
+    const waiting = inbox && needsYou(inbox.data.rows, { tasks, cut: inbox.cut }, moment);
     const calendar = w.saved?.calendar?.data;
     return {
-      needs: inbox ? { state: "ready", data: needsYou(inbox.rows, { tasks }, moment) } : { state: "offline" },
+      // "Nothing waits for you." only when the copy has everything
+      needs: waiting && (waiting.first || !inbox.cut) ? { state: "ready", data: waiting } : missing,
       day:
         calendar && covers(calendar, today)
           ? { state: "ready", data: yourDay(savedMeetings(calendar.rows), { zone, now }, { live: false }) }
-          : { state: "offline" },
-      team: { state: "offline" },
+          : missing,
+      team: missing,
       reload,
     };
   }

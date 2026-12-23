@@ -62,7 +62,8 @@ export async function searchMessagesPage(
         `${root}/connect/v2/search/rooms?${directorySearchParams(parsed.in)}`,
       );
       const room = resolveByName(parsed.in, found.rooms, (r) => r.title);
-      if (!room) throw Error(`No single room matches “${parsed.in}”.`);
+      if (!room)
+        throw Error(found.rooms.length > 1 ? `More than one chat fits “${parsed.in}”.` : `No chat fits “${parsed.in}”.`);
       roomId = room.id;
     }
     const query = messageSearchQuery(parsed, { senderId: sender?.id, roomId });

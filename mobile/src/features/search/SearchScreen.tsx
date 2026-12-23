@@ -28,7 +28,7 @@ import { SearchField } from "../../ui/SearchField";
 import type { StatusName } from "../../ui/StatusBox";
 import { StatusWord } from "../../ui/StatusWord";
 import { IconButton } from "../../ui/TopBar";
-import { color, size, space, text } from "../../ui/theme";
+import { border, color, size, space, text } from "../../ui/theme";
 import { NeedsInternet } from "../shell/NeedsInternet";
 import { isOffline } from "../shell/PageFrame";
 import { pageOf } from "../shell/tabs";
@@ -106,17 +106,23 @@ function SearchPage() {
     }
   }
 
-  const nothingFound = !!query && !problem && online && !loading && !search.failed && !found;
-  const firstWait = loading && !found;
+  // After a return to the app the access is checked first: that is a wait, not missing internet
+  const waiting = loading || (!online && !offline);
+  const nothingFound = !!query && !problem && online && !waiting && !search.failed && !found;
+  const firstWait = waiting && !found;
   const count = `${found}${search.foundMore ? " or more" : ""} found`;
   const summary =
     !query || problem || nothingFound || firstWait
       ? ""
-      : loading
+      : waiting
         ? "Searching…"
         : online
-          ? count
-          : `${count} on this phone`;
+          ? found
+            ? count
+            : "" // A group failed and says so: "0 found" would be a guess
+          : found
+            ? `${count} on this phone`
+            : "Nothing found on this phone";
 
   const personWords = (id: string, title?: string) => {
     const place = departments.find((one) => one.id === people.find((person) => person.id === id)?.departmentId)?.name;
@@ -213,7 +219,7 @@ function SearchPage() {
           />
         )}
       />
-      {!online && !problem ? (
+      {offline && !problem ? (
         <View style={styles.notice}>
           <Notice icon={icons.offline} text="People, chats and messages need internet." />
         </View>
@@ -310,6 +316,7 @@ function SearchBar({ value, onChange, onSubmit, company }: SearchBarProps) {
   );
   return (
     <View style={[styles.bar, { paddingTop: top }]}>
+      <View accessible accessibilityRole="header" accessibilityLabel="Search" style={styles.heading} />
       <IconButton icon={icons.back} label={history ? "Back" : "Back to Home"} onPress={back} back />
       <View style={styles.field}>
         <SearchField
@@ -384,6 +391,7 @@ function MessageWords({ message, query, people }: MessageWordsProps) {
 }
 
 const styles = StyleSheet.create({
+  heading: { position: "absolute", width: border.line, height: border.line }, // only spoken
   bar: {
     backgroundColor: color.bar,
     paddingLeft: space.xxs,

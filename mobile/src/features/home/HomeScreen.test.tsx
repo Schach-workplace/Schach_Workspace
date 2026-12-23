@@ -14,10 +14,13 @@ const env = vi.hoisted(() => ({
   setError: vi.fn(),
   frame: {} as { title?: string; onRefresh?: () => void; refreshing?: boolean; saved?: string },
   fontScale: 1,
+  strip: null as object | null,
 }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 // The frame has its own tests. As there, the page shows only with checked access or a saved copy
+vi.mock("../shell/useConnection", () => ({ useConnection: () => ({ strip: env.strip }) }));
 vi.mock("../shell/PageFrame", () => ({
+  isOffline: (strip: object | null) => !!strip,
   PageFrame: ({ children, before, ...props }: { children: ReactNode; before: ReactNode; title: string; saved: string }) => {
     Object.assign(env.frame, props);
     const { foreground, saved } = env.w as { foreground: boolean; saved: object | null };
@@ -96,6 +99,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers({ now: new Date("2026-12-23T04:50:00Z") });
   vi.clearAllMocks();
+  env.strip = null;
   env.w = workspace();
   env.fontScale = 1;
   env.refresh.mockResolvedValue(undefined);
@@ -224,6 +228,7 @@ describe("whose data it is", () => {
   });
 
   it("shows the saved copy, and asks nothing", async () => {
+    env.strip = { state: "off" };
     env.w = workspace("member", { foreground: false, work: null, saved: savedCopy() });
     await show();
     expect(env.frame.saved).toBe("home");
@@ -231,6 +236,13 @@ describe("whose data it is", () => {
     expect(host.textContent).toContain("Task own");
     expect(host.textContent).toContain("Your meetings show when you have internet.");
     expect(env.request).not.toHaveBeenCalled();
+  });
+
+  it("does not speak of missing internet while only the access is checked", async () => {
+    env.w = workspace("member", { foreground: false, work: null, saved: savedCopy() });
+    await show();
+    expect(host.textContent).toContain("Task own");
+    expect(host.textContent).not.toContain("internet");
   });
 });
 

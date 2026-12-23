@@ -113,6 +113,9 @@ describe("only allowed fields", () => {
     const kept = onlyAllowed("inbox", { rows: [broken, ...kinds.map(item)], updates })?.data;
     expect(kept?.rows.map((row) => row.id)).toEqual(["task", "goal"]);
     expect(kept?.updates?.map((row) => row.id)).toEqual(["1"]);
+    // The copy says that something is missing, so nobody reads "Nothing waits for you."
+    expect(onlyAllowed("inbox", { rows: kinds.map(item) })?.cut).toBe(true);
+    expect(onlyAllowed("inbox", { rows: [item("task")] })?.cut).toBe(false);
     expect(JSON.stringify(kept)).not.toContain("INR");
   });
 
