@@ -1,151 +1,32 @@
 import { Action, ui } from "../ConnectUI";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Redirect, useLocalSearchParams } from "expo-router";
-import { BackHandler, Platform } from "react-native";
+import { Redirect } from "expo-router";
 import { Text, TextInput, Box } from "../GluestackUI";
-import { client, NativeApiError } from "../client";
-import { configuredServer, expoGoServerPinned, isStagingBuild } from "../serverConfig";
 import { useWorkspace } from "../Workspace";
 import LoginFrame, { LoginHeading, loginUI } from "../LoginFrame";
 import ForgotPassword from "../ForgotPassword";
 import JoinInvitation from "../JoinInvitation";
 import ConfirmPasswordReset from "../ConfirmPasswordReset";
-import { consumeAccessLink } from "../accessLink";
 import PasswordInput from "../PasswordInput";
 import { colors } from "../mobileTheme";
+import { useSignIn } from "../features/auth/useSignIn";
 export default function Login() {
   const w = useWorkspace();
-  // Distribution builds sign in to the configured server; only development
-  // builds may type a server (or override the configured one).
-  const configured = configuredServer();
-  const dev =
-    typeof __DEV__ !== "undefined" && __DEV__ && !expoGoServerPinned() && !isStagingBuild();
-  const [custom, setCustom] = useState(!configured);
-  const [endpoint, setEndpoint] = useState(client.endpoint || configured);
-  const server = custom ? endpoint : configured;
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [verification, setVerification] = useState<
-    "authenticator" | "recovery" | null
-  >(null);
-  const [verificationCode, setVerificationCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
-  const [forgot, setForgot] = useState(false);
-  const [joining, setJoining] = useState(false);
-  const { accessLink } = useLocalSearchParams<{ accessLink?: string }>();
-  const [received, setReceived] = useState<ReturnType<typeof consumeAccessLink>>();
-  useEffect(() => {
-    if (!accessLink || w.restoring) return;
-    const value = consumeAccessLink(accessLink, server);
-    if (!value || w.session || pending.current) return;
-    setReceived(value);
-    setJoining(value.route === "invitation");
-    setForgot(value.route === "reset-password");
-    setPassword("");
-    setVerification(null);
-    setVerificationCode("");
-  }, [accessLink, server, w.restoring, w.session]);
-  const [invitationJoined, setInvitationJoined] = useState(false);
-  const [resetServer, setResetServer] = useState("");
-  // Offer "Forgot password?" only when this server can send email.
-  useEffect(() => {
-    let live = true;
-    const target = server.trim();
-    const timer = setTimeout(() => {
-      if (!target) return;
-      void client
-        .publicRequest<{ available?: boolean }>(target, "/auth/password-reset")
-        .then((r) => live && setResetServer(r.available ? target : ""))
-        .catch(() => live && setResetServer(""));
-    }, 400);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [server]);
-  function changeVerification(method: typeof verification) {
-    setVerification(method);
-    setVerificationCode("");
-    w.setError("");
-  }
-  const returnToCredentials = useEffectEvent(() => {
-    if (pending.current) return true;
-    setReceived(undefined);
-    if (joining) setJoining(false);
-    else if (forgot) setForgot(false);
-    else {
-      setPassword("");
-      changeVerification(null);
-    }
-    return true;
-  });
-  useEffect(() => {
-    if (Platform.OS !== "android" || w.session || (!forgot && !joining && !verification)) return;
-    const listener = BackHandler.addEventListener("hardwareBackPress", () => returnToCredentials());
-    return () => listener.remove();
-  }, [forgot, joining, verification, w.session]);
-  const codeReady =
-    verification === "authenticator"
-      ? /^\d{6}$/.test(verificationCode)
-      : !!verificationCode;
-  async function submit() {
-    if (pending.current || (verification && !codeReady)) return;
-    pending.current = true;
-    setBusy(true);
-    w.setError("");
-    try {
-      await w.signIn(
-        server,
-        email,
-        password,
-        verification === "authenticator" ? verificationCode : "",
-        verification === "recovery" ? verificationCode : "",
-      );
-      setPassword("");
-      setVerificationCode("");
-    } catch (error) {
-      if (error instanceof NativeApiError) {
-        if (error.code === "mfa_required" && !verification) {
-          changeVerification("authenticator");
-          return;
-        }
-        if (
-          verification &&
-          ["invalid_credentials", "inactive_account"].includes(error.code)
-        ) {
-          changeVerification(null);
-          setPassword("");
-        } else if (error.code === "invalid_mfa") {
-          setVerificationCode("");
-        }
-      }
-      w.setError(error instanceof Error ? error.message : "Unable to sign in.");
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }
+  const s = useSignIn(w);
+  const { busy, email, received, server, submit, verification } = s;
   if (w.session) return <Redirect href="/(tabs)/home" />;
-  if (joining)
-    return <JoinInvitation key={server + (received?.request ?? "")} initialLink={received?.link} server={server} onSignIn={(invitedEmail, created) => {
-      setReceived(undefined);
-      if (invitedEmail) setEmail(invitedEmail);
-      setPassword("");
-      w.setError("");
-      setInvitationJoined(!!created);
-      setJoining(false);
-    }} />;
-  if (forgot && received?.route === "reset-password")
+  if (s.page === "join")
+    return <JoinInvitation key={server + (received?.request ?? "")} initialLink={received?.link} server={server}
+      onSignIn={s.finishJoin} />;
+  if (s.page === "new_password" && received)
     return <LoginFrame><ConfirmPasswordReset key={received.request} initialLink={received.link}
-      server={server} onSignIn={() => { setReceived(undefined); setForgot(false); }} /></LoginFrame>;
-  if (forgot && resetServer)
+      server={server} onSignIn={s.finishReset} /></LoginFrame>;
+  if (s.page === "forgot")
     return (
       <LoginFrame>
         <ForgotPassword
-          server={resetServer}
+          server={s.resetServer}
           initialEmail={email.includes("@") ? email : ""}
-          onSignIn={() => setForgot(false)}
+          onSignIn={s.finishReset}
         />
       </LoginFrame>
     );
@@ -176,16 +57,10 @@ export default function Login() {
             autoCorrect={false}
             secureTextEntry={!authenticator}
             editable={!busy}
-            value={verificationCode}
+            value={s.code}
             returnKeyType="go"
             onSubmitEditing={() => void submit()}
-            onChangeText={(value) =>
-              setVerificationCode(
-                authenticator
-                  ? value.replace(/\D/g, "").slice(0, 6)
-                  : value.trim().toLowerCase().slice(0, 32),
-              )
-            }
+            onChangeText={s.setCode}
           />
           {!!w.error && (
             <Text
@@ -202,7 +77,7 @@ export default function Login() {
             primary
             busy={busy}
             title={busy ? "Signing in…" : "Verify and sign in"}
-            disabled={!codeReady}
+            disabled={!s.codeReady}
             onPress={() => void submit()}
           />
           <Action
@@ -213,17 +88,14 @@ export default function Login() {
             }
             disabled={busy}
             onPress={() =>
-              changeVerification(authenticator ? "recovery" : "authenticator")
+              s.changeVerification(authenticator ? "recovery" : "authenticator")
             }
           />
           <Action
             quiet
             title="Back to sign in"
             disabled={busy}
-            onPress={() => {
-              setPassword("");
-              changeVerification(null);
-            }}
+            onPress={s.back}
           />
         </Box>
       </LoginFrame>
@@ -236,8 +108,8 @@ export default function Login() {
         accessibilityLabel="Sign in to Workspace"
         description="Use your company email or employee ID and password."
       />
-      {isStagingBuild() && <Text style={ui.subtitle}>Staging · {configured} · Use fictional accounts only.</Text>}
-      {custom && (
+      {s.staging && <Text style={ui.subtitle}>Staging · {server} · Use fictional accounts only.</Text>}
+      {s.showServerField && (
         <Box style={loginUI.field}>
           <Text style={loginUI.label}>Company server</Text>
           <TextInput
@@ -248,9 +120,9 @@ export default function Login() {
             autoCapitalize="none"
             autoCorrect={false}
             editable={!busy}
-            value={endpoint}
+            value={s.endpoint}
             keyboardType="url"
-            onChangeText={setEndpoint}
+            onChangeText={s.setEndpoint}
           />
         </Box>
       )}
@@ -268,7 +140,7 @@ export default function Login() {
           autoCapitalize="none"
           keyboardType="default"
           value={email}
-          onChangeText={setEmail}
+          onChangeText={s.setEmail}
         />
       </Box>
       <Box style={loginUI.field}>
@@ -279,14 +151,14 @@ export default function Login() {
           autoComplete="current-password"
           textContentType="password"
           editable={!busy}
-          value={password}
-          onChangeText={setPassword}
+          value={s.password}
+          onChangeText={s.setPassword}
           style={loginUI.input}
           returnKeyType="go"
           onSubmitEditing={() => void submit()}
         />
       </Box>
-      {invitationJoined && (
+      {s.reason === "account_ready" && (
         <Text accessibilityLiveRegion="polite" style={ui.subtitle}>
           Invitation accepted. Sign in with your new password.
         </Text>
@@ -307,23 +179,23 @@ export default function Login() {
           title={busy ? "Signing in…" : "Sign in"}
           onPress={() => void submit()}
         />
-        {!!resetServer && resetServer === server.trim() && (
+        {s.canResetPassword && (
           <Action
             title="Forgot password?"
             quiet
             disabled={busy}
-            onPress={() => setForgot(true)}
+            onPress={s.openForgot}
           />
         )}
-        {!!server.trim() && (
-          <Action title="Use an invitation link" quiet disabled={busy} onPress={() => setJoining(true)} />
+        {s.canJoin && (
+          <Action title="Use an invitation link" quiet disabled={busy} onPress={s.openJoin} />
         )}
-        {dev && !custom && (
+        {s.canChangeServer && (
           <Action
             title="Use a different server"
             quiet
             disabled={busy}
-            onPress={() => setCustom(true)}
+            onPress={s.changeServer}
           />
         )}
       </Box>
