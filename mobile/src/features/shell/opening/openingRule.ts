@@ -1,0 +1,88 @@
+// M2-T08.1: which opening plays and what it shows at each moment. The rules are
+// those of references/opening.md. Loading never waits for the opening: the
+// screen asks openingStep on every change and leaves when it says so.
+import { FULL_TIMES, SHORT_TIMES } from "./timeline";
+
+export type Opening = "full" | "short" | "none";
+/** What opened the app. A link opens its own page, like a notification. */
+export type OpenedBy = "icon" | "notification" | "call" | "link";
+
+/** Where the day of the last full opening is kept on the phone. */
+export const OPENING_DAY_KEY = "schach.opening.day";
+/** After this time without internet: a clear message and Try again. */
+export const OFFLINE_AFTER_MS = 10_000;
+
+/** The day on the clock of this phone, "2026-12-23". */
+export function openingDay(now: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
+/**
+ * Full once a day, short after that, none after a notification or a call.
+ * Save openingDay(now) under OPENING_DAY_KEY only when the answer is "full".
+ */
+export function openingFor({ now, lastFullDay, openedBy }: {
+  now: Date;
+  lastFullDay: string | null;
+  openedBy: OpenedBy;
+}): Opening {
+  if (openedBy !== "icon") return "none";
+  return lastFullDay === openingDay(now) ? "short" : "full";
+}
+
+/**
+ * play: the timeline runs (with reduce motion: the finished picture stands).
+ * slow: finished picture, "Getting your work ready", the panel swings.
+ * offline: finished picture, "No internet. Check your connection.", Try again.
+ * toHome, toSignIn: the last part of the timeline starts now. After "slow" the
+ * building stands on the screen, so a short opening then ends like a full one.
+ * done: show the app at once, without the last part.
+ */
+export type OpeningStep = "play" | "slow" | "offline" | "toHome" | "toSignIn" | "done";
+
+export interface OpeningFacts {
+  opening: Opening;
+  /** Since the first picture. */
+  elapsed: number;
+  /** Since loading started, or since the last tap on Try again. */
+  loadingFor: number;
+  /** null: the phone is still looking for the session. */
+  signedIn: boolean | null;
+  /** Home can show something: fresh data or saved data. */
+  ready: boolean;
+  /** No internet, or the server does not answer. */
+  offline: boolean;
+  /** The person tapped to end the animation. */
+  tapped?: boolean;
+  reduceMotion?: boolean;
+  /** A call rings or a notification was tapped meanwhile. */
+  interrupted?: boolean;
+}
+
+export function openingStep(f: OpeningFacts): OpeningStep {
+  if (f.opening === "none" || f.interrupted) return "done";
+  const canLeave = f.signedIn === false || (f.signedIn === true && f.ready);
+  if (canLeave) {
+    if (f.tapped || f.reduceMotion) return "done";
+    const leaveAt = f.opening === "full" ? FULL_TIMES.leave : SHORT_TIMES.leave;
+    if (f.elapsed < leaveAt) return "play";
+    return f.signedIn ? "toHome" : "toSignIn";
+  }
+  // A tap ends the movement, so the words may come at once.
+  if (f.elapsed < FULL_TIMES.ready && !f.tapped) return "play";
+  return f.offline && f.loadingFor >= OFFLINE_AFTER_MS ? "offline" : "slow";
+}
+
+/** When openingStep can change by itself, in milliseconds from now; null: never. */
+export function nextOpeningChange(f: OpeningFacts): number | null {
+  const leaveAt = f.opening === "full" ? FULL_TIMES.leave : SHORT_TIMES.leave;
+  const waits = [leaveAt - f.elapsed, FULL_TIMES.ready - f.elapsed, OFFLINE_AFTER_MS - f.loadingFor].filter((ms) => ms > 0);
+  return f.opening === "none" || !waits.length ? null : Math.min(...waits);
+}
+
+/** The words in place of the safety line; null: the safety line stays. */
+export function openingWords(step: OpeningStep): string | null {
+  if (step === "slow") return "Getting your work ready";
+  return step === "offline" ? "No internet. Check your connection." : null;
+}
