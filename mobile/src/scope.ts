@@ -9,6 +9,7 @@ import { installNativeCallSurface } from "./callsNative/bridge";
 import { resetIosCallKit } from "./callsNative/iosCallKitState";
 import { savedData } from "./features/shell/savedData";
 import { keptForms } from "./features/shell/keepForm";
+import { openedRecently } from "./features/search/openedRecently";
 
 export {
   registerScopeReset,
@@ -25,6 +26,8 @@ registerScopeReset("captures", () => clearCaptures());
 registerScopeReset("saved_data", () => void savedData.reset());
 // M2-T06: what was typed in forms that are open or were not sent.
 registerScopeReset("kept_forms", () => keptForms.clear());
+// M3-T04: the kind and ID of the records the person opened last.
+registerScopeReset("opened_recently", () => void openedRecently.clear());
 
 // Shared sockets are keyed by sign-in generation and company. A hard denial
 // keeps them for still-mounted views (the server already revoked the

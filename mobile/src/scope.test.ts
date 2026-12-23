@@ -19,10 +19,16 @@ vi.mock("./features/shell/savedData", () => ({
     },
   },
 }));
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: async () => null,
+  setItemAsync: async () => {},
+  deleteItemAsync: async () => {},
+}));
 
 import * as implementation from "./scope";
 import { appBadge, applyAppBadge, shownAppBadge } from "./appBadge";
 import { keptForms } from "./features/shell/keepForm";
+import { openedRecently } from "./features/search/openedRecently";
 import { iosCallKitSnapshot, setIosCallKitMode, setIosCallKitRinging } from "./callsNative/iosCallKitState";
 
 appBadge.set = async () => {};
@@ -62,6 +68,12 @@ registerScopeResetCases(it, expect, implementation, { drafts, attempts, exports:
     name: "kept_forms",
     seed: () => keptForms.keep("task/new", { title: "Zirconledger review" }),
     present: () => keptForms.unsaved,
+  },
+  // M3-T04: what the person opened last.
+  {
+    name: "opened_recently",
+    seed: () => void openedRecently.remember("company-a", { kind: "meeting", id: "meeting-a" }),
+    present: () => openedRecently.read().records.length > 0,
   },
   {
     name: "app_badge",
