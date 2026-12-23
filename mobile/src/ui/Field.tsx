@@ -62,6 +62,7 @@ export const fieldEdge = (error?: string, focused = false) =>
 export type FieldProps = Omit<TextInputProps, "style" | "placeholderTextColor"> &
   Omit<FieldFrameProps, "children" | "loose"> & {
     icon?: AppIcon;
+    tight?: boolean; // corners of 10, as on Sign in, Forgot, Join and Log time
     ref?: Ref<TextInputInstance>; // to move to the first field with an error: ref.current?.focus()
   };
 
@@ -75,6 +76,7 @@ export function Field({
   error,
   onDark,
   icon: Icon,
+  tight,
   ref,
   multiline = false,
   secureTextEntry = false,
@@ -91,6 +93,7 @@ export function Field({
         style={[
           styles.box,
           multiline && styles.tall,
+          tight && styles.tight,
           { borderColor: onDark && !error ? color.white : fieldEdge(error, focused) },
         ]}
       >
@@ -157,6 +160,7 @@ const styles = StyleSheet.create({
     gap: space.near,
   },
   tall: { minHeight: size.row + space.xl, alignItems: "flex-start", paddingVertical: space.md }, // 92
+  tight: { borderRadius: radius.fieldTight },
   input: {
     ...text.body,
     color: color.ink,

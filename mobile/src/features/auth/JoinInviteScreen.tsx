@@ -94,6 +94,7 @@ export function JoinInviteScreen({ server, initialLink, signIn, onSignIn, onBack
         <>
           <Text style={styles.lead}>Open the link in your email, or paste it here.</Text>
           <Field
+            tight
             ref={link}
             testID="join-link"
             label="Invitation link"
@@ -126,6 +127,7 @@ export function JoinInviteScreen({ server, initialLink, signIn, onSignIn, onBack
             </View>
           ) : (
             <Field
+              tight
               ref={name}
               testID="join-name"
               label="Your name"
@@ -146,6 +148,7 @@ export function JoinInviteScreen({ server, initialLink, signIn, onSignIn, onBack
             />
           )}
           <Field
+            tight
             ref={password}
             testID="join-password"
             label="Choose a password"

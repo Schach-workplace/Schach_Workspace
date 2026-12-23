@@ -164,7 +164,8 @@ export const space = {
 } as const;
 
 export const radius = {
-  field: 12, // 10 on some forms
+  field: 12,
+  fieldTight: 10, // fields of Sign in, Forgot, Join and Log time
   icon: 11,
   card: 16,
   sheet: 22,

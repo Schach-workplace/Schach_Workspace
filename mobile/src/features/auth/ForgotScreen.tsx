@@ -83,6 +83,7 @@ export function ForgotScreen({ server, initialEmail, onBack, onHaveLink }: Forgo
       <StatusBar style="light" />
       <Text style={styles.lead}>Enter your work email. We will send a link to choose a new password.</Text>
       <Field
+        tight
         ref={email}
         testID="forgot-email"
         label="Work email"

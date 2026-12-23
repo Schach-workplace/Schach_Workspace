@@ -93,6 +93,7 @@ export function SignInScreen({ form, error = "" }: SignInScreenProps) {
           {reasonText ? <Notice kind={reason === "account_ready" ? "green" : "grey"} text={reasonText} /> : null}
           {linkProblem ? <Notice kind="red" text={linkProblem} /> : null}
           <Field
+            tight
             ref={email}
             testID="sign-in-email"
             label="Email or employee ID"
@@ -112,6 +113,7 @@ export function SignInScreen({ form, error = "" }: SignInScreenProps) {
             onSubmitEditing={() => password.current?.focus()}
           />
           <Field
+            tight
             ref={password}
             testID="sign-in-password"
             label="Password"
@@ -158,6 +160,7 @@ export function SignInScreen({ form, error = "" }: SignInScreenProps) {
           ) : null}
           {form.showServerField ? (
             <Field
+              tight
               ref={server}
               testID="sign-in-server"
               label="Company server"
