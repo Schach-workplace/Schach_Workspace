@@ -1226,7 +1226,7 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 ### M2-T14 Server: 30 days on the phone, and a line for each company
 
-**Goal:** Server work that the design needs. The app works without it and shows what GAPS.md says under Until then. Waits for D-AUTH-02.
+**Goal:** Server work that the design needs. The app works without it and shows what GAPS.md says under Until then.
 
 | | |
 |---|---|
@@ -1244,8 +1244,8 @@ One component for one job, all in `mobile/src/ui/`. Only the main agent changes 
 
 **Subtasks (one commit each)**
 
-- `M2-T14.1` BE-AUTH-01: A longer session for the phone app than for the website. Only needed for the second answer of D-AUTH-02.
-- `M2-T14.2` BE-SHELL-02: A short description for each company in the session answer.
+- `M2-T14.1` BE-AUTH-01: 30 days for the phone app, the website keeps its setting. Access ends at once when an admin removes the person or signs out the phone
+- `M2-T14.2` BE-SHELL-02: tests that the session answer has `industry` for each company. No server change needed
 - `M2-T14.3` Run all Go tests in Docker. Check that the web app and the app from before still work
 
 **Done when**

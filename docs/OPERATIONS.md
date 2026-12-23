@@ -46,7 +46,7 @@ Environment variables must be supplied to the process by your shell, service man
 | `BOOTSTRAP_EMAIL`, `BOOTSTRAP_PASSWORD`, `BOOTSTRAP_NAME` | Deliberate first-account setup for an empty database. The shared bootstrap function refuses a database that already has users. |
 | `ALLOWED_ORIGINS` | Comma-separated exact browser origins, such as `https://workspace.example.com`; no path, query, or wildcard. |
 | `SECURE_COOKIES=true` | Set the session cookie's Secure attribute for HTTPS. Required for an internet-facing deployment. |
-| `SESSION_HOURS` | Absolute session lifetime; default 72 hours, accepted range 1–720. |
+| `SESSION_HOURS` | Absolute session lifetime for browsers; default 72 hours, accepted range 1–720. The phone app stays signed in for 30 days (`phoneSessionLifetime`). Removing or suspending a person, signing out the device or changing the password ends every session at once. |
 | `SEED_DEMO=true` | Development fixture initialization. Do not use for real data. |
 | `DISABLE_SCHEDULER=true` | Disable the standalone in-process automation scan. |
 | `--addr`, `--frontend`, `--db` | Explicit listen address, compiled frontend directory, and SQLite path. |
