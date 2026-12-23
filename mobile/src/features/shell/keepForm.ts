@@ -24,6 +24,9 @@ export class KeptForms {
   read<V>(form: string): V | undefined {
     return this.forms.get(form)?.values as V | undefined;
   }
+  has(form: string): boolean {
+    return this.forms.has(form);
+  }
   /** The person threw the form away. */
   drop(form: string): void {
     this.forms.delete(form);

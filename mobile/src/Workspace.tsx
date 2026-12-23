@@ -9,6 +9,7 @@ import { unreadNotificationCount } from "./tabBadges";
 import type { ReactNode } from "react";
 import { StyleSheet } from "react-native";
 import { client } from "./client";
+import { HoldUnsavedForms } from "./features/shell/unsavedForm";
 import { useWorkspace } from "./features/shell/WorkspaceProvider";
 export type {
   CallConnection,
@@ -54,44 +55,47 @@ export function Page({
       ? w.work
       : null;
   return (
-    <WorkspaceFrame
-      roleName={headerWork ? workspaceRoleLabels[headerWork.me.role] : undefined}
-      appActive={w.appActive}
-      onRetry={() => w.retryCompanyAccess().catch(e => w.setError(e.message))}
-      activeCall={!!w.call}
-      companies={w.session?.companies ?? []}
-      company={w.company}
-      companyLogo={showCompanyHeader && w.foreground && logoId && client.token ? {
-        uri: client.endpoint + "/api" + companyLogoPath(w.company, logoId),
-        headers: { Authorization: "Bearer " + client.token },
-        cache: "reload",
-      } : undefined}
-      scopeKey={w.company + ":" + w.session?.user.id}
-      foreground={w.foreground}
-      scroll={scroll}
-      showsHorizontalScrollIndicator={showsHorizontalScrollIndicator}
-      showsVerticalScrollIndicator={showsVerticalScrollIndicator}
-      safeBottom={safeBottom}
-      preserveMounted={preserveMounted}
-      showCompanyHeader={showCompanyHeader}
-      fill={fill}
-      unreadNotifications={unreadNotificationCount(headerWork)}
-      onOpenAiChat={
-        headerWork
-          ? () => router.push({
-              pathname: "/ai-chat",
-              params: { company: w.company, project: aiChatProjectId },
-            })
-          : undefined
-      }
-      onOpenInbox={safeBottom && headerWork ? () => router.push({ pathname: "/(tabs)/inbox", params: { view: "notifications" } }) : undefined}
-      onOpenSearch={headerWork ? () => router.push({ pathname: "/search", params: { company: w.company } }) : undefined}
-      error={w.error}
-      onSwitchCompany={w.switchCompany}
-      onDismissError={() => w.setError("")}
-    >
-      {children}
-    </WorkspaceFrame>
+    <>
+      <HoldUnsavedForms />
+      <WorkspaceFrame
+        roleName={headerWork ? workspaceRoleLabels[headerWork.me.role] : undefined}
+        appActive={w.appActive}
+        onRetry={() => w.retryCompanyAccess().catch(e => w.setError(e.message))}
+        activeCall={!!w.call}
+        companies={w.session?.companies ?? []}
+        company={w.company}
+        companyLogo={showCompanyHeader && w.foreground && logoId && client.token ? {
+          uri: client.endpoint + "/api" + companyLogoPath(w.company, logoId),
+          headers: { Authorization: "Bearer " + client.token },
+          cache: "reload",
+        } : undefined}
+        scopeKey={w.company + ":" + w.session?.user.id}
+        foreground={w.foreground}
+        scroll={scroll}
+        showsHorizontalScrollIndicator={showsHorizontalScrollIndicator}
+        showsVerticalScrollIndicator={showsVerticalScrollIndicator}
+        safeBottom={safeBottom}
+        preserveMounted={preserveMounted}
+        showCompanyHeader={showCompanyHeader}
+        fill={fill}
+        unreadNotifications={unreadNotificationCount(headerWork)}
+        onOpenAiChat={
+          headerWork
+            ? () => router.push({
+                pathname: "/ai-chat",
+                params: { company: w.company, project: aiChatProjectId },
+              })
+            : undefined
+        }
+        onOpenInbox={safeBottom && headerWork ? () => router.push({ pathname: "/(tabs)/inbox", params: { view: "notifications" } }) : undefined}
+        onOpenSearch={headerWork ? () => router.push({ pathname: "/search", params: { company: w.company } }) : undefined}
+        error={w.error}
+        onSwitchCompany={w.switchCompany}
+        onDismissError={() => w.setError("")}
+      >
+        {children}
+      </WorkspaceFrame>
+    </>
   );
 }
 
