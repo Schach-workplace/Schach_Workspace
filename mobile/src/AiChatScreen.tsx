@@ -1,47 +1,25 @@
 import {
-  useEffect,
   useRef,
   useState,
   type ComponentRef,
   type ReactNode,
 } from "react";
-import { router, type Href } from "expo-router";
-import { Keyboard, ScrollView, StyleSheet } from "react-native";
+import { router } from "expo-router";
+import { ScrollView, StyleSheet } from "react-native";
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
-import { client, companyNetworkMessage, NativeApiError } from "./client";
+import { companyNetworkMessage } from "./client";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useExecutionRead, type ExecutionProject } from "./execution";
+import { destinationLink } from "./features/ai/aiLinks";
+import { useAskAI } from "./features/ai/useAskAI";
 import KeyboardFrame from "./KeyboardFrame";
 import { StatusNotice, mobileUI } from "./MobileUI";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 import { ReportChoice } from "./ReportControls";
 import { ReportQuestionResultView } from "./ReportQuestionResultView";
-import type { ReportQuestionResult } from "./reportQuestions";
 import { useReportQuestionCapabilities } from "./useReportQuestionCapabilities";
 import { useDeviceOffline } from "./useDeviceOffline";
 import { Page, useWorkspace, type Person } from "./Workspace";
-
-interface Answer {
-  state: "answered" | "clarify";
-  answer: string;
-  context?: string;
-  sources?: { taskId: string; label: string; detail: string }[];
-  destinations?: Destination[];
-}
-
-interface Destination {
-  view: string;
-  label: string;
-  projectId?: string;
-  expenseId?: string;
-  create?: boolean;
-}
-
-interface Turn {
-  id: number;
-  question: string;
-  reply?: Answer;
-}
 
 const workspaceExamples = [
   "Which tasks are overdue?",
@@ -54,71 +32,6 @@ const projectExamples = [
   "What is overdue?",
 ];
 const offlineMessage = "You’re offline. Turn on Wi-Fi or mobile data to use AI Chat.";
-
-const destinationRoutes: Readonly<Record<string, string>> = {
-  overview: "/overview",
-  tasks: "/(tabs)/work",
-  "my-work": "/(tabs)/work",
-  projects: "/projects",
-  requests: "/team-requests",
-  calendar: "/calendar",
-  workload: "/workload",
-  goals: "/goals",
-  finance: "/finance",
-  reports: "/reports",
-  people: "/people",
-  inbox: "/(tabs)/inbox",
-  connect: "/(tabs)/chats",
-  settings: "/account",
-};
-
-function destinationHref(
-  destination: Destination,
-  company: string,
-): Href | undefined {
-  if (destination.view === "projects" && destination.projectId)
-    return {
-      pathname: "/project/[id]",
-      params: { id: destination.projectId, company },
-    };
-  if (destination.view === "finance" && destination.expenseId)
-    return {
-      pathname: "/expense/[id]",
-      params: { id: destination.expenseId, company },
-    };
-  if (destination.view === "tasks" && destination.create)
-    return { pathname: "/(tabs)/work", params: { company, create: "1" } };
-  if (!Object.hasOwn(destinationRoutes, destination.view)) return;
-  return {
-    pathname: destinationRoutes[destination.view],
-    params: { company },
-  } as Href;
-}
-
-function normalizedName(name: string) {
-  return name.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
-}
-
-function mentionAt(text: string, caret: number) {
-  const token = /(?:^|[\s([{])@([\p{L}\p{M} .'’-]{0,120})$/u.exec(
-    text.slice(0, caret),
-  );
-  if (!token) return;
-  return {
-    start: text.lastIndexOf("@", caret - 1),
-    end:
-      caret + (text.slice(caret).match(/^[\p{L}\p{M}'’.-]+/u)?.[0].length ?? 0),
-    query: normalizedName(token[1].trim()),
-  };
-}
-
-function includesMention(question: string, person: Person) {
-  const label = `@${person.name}`;
-  const start = question.indexOf(label);
-  if (start < 0) return false;
-  const after = question.slice(start + label.length);
-  return !after || /^[\s.,!?:;)}\]]|^['’]s\b/u.test(after);
-}
 
 export default function AiChatScreen({
   initialProject,
@@ -266,140 +179,19 @@ function Conversation({
   onClose: () => void;
   offline: boolean;
 }) {
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [draft, setDraft] = useState("");
-  const [caret, setCaret] = useState<number>();
-  const [selection, setSelection] = useState<{ start: number; end: number }>();
-  const [person, setPerson] = useState<Person>();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const {
+    turns, draft, selection, suggestions, pending, problem, source,
+    change, select, choosePerson, send, stop, newChat, openSource, closeSource,
+  } = useAskAI({ company, projectId, people, offline });
   const [focused, setFocused] = useState(false);
-  const [source, setSource] = useState<{
-    id: string;
-    result?: ReportQuestionResult;
-    error?: string;
-  }>();
-  const request = useRef<AbortController | null>(null);
-  const sourceRequest = useRef<AbortController | null>(null);
-  const context = useRef<string | undefined>(undefined);
-  const nextTurn = useRef(0);
   const history = useRef<ComponentRef<typeof ScrollView>>(null);
-  const mention = caret !== undefined && mentionAt(draft, caret);
-  const suggestions =
-    mention && !pending && !(person && includesMention(draft, person))
-      ? people
-          .filter(
-            (candidate) =>
-              candidate.active &&
-              candidate.name &&
-              normalizedName(candidate.name).includes(mention.query),
-          )
-          .slice(0, 5)
-      : [];
-
-  useEffect(
-    () => () => {
-      request.current?.abort();
-      sourceRequest.current?.abort();
-    },
-    [],
-  );
-
-  function selectPerson(selected: Person) {
-    if (!mention) return;
-    const suffix = draft.slice(mention.end);
-    const separator = !suffix || !/^[\s.,!?:;)}\]]/u.test(suffix) ? " " : "";
-    const insert = `@${selected.name}${separator}`;
-    const text = draft.slice(0, mention.start) + insert + suffix;
-    if (text.length > 500) return;
-    const position = mention.start + insert.length;
-    setDraft(text);
-    setCaret(undefined);
-    setPerson(selected);
-    setSelection({ start: position, end: position });
-  }
-
-  function stop() {
-    request.current?.abort();
-    request.current = null;
-    const last = turns.at(-1);
-    if (last && !last.reply) setDraft(last.question);
-    setTurns((current) => current.filter((turn) => turn.reply));
-    setPending(false);
-  }
-
-  async function send(text: string) {
-    const question = text.trim().replace(/\r\n?|\n/g, " ");
-    if (!question || request.current || offline) return;
-    const id = ++nextTurn.current;
-    const abort = new AbortController();
-    request.current = abort;
-    setPending(true);
-    setError("");
-    setDraft("");
-    setCaret(undefined);
-    setPerson(undefined);
-    Keyboard.dismiss();
-    setTurns((current) => [...current.slice(-29), { id, question }]);
-    try {
-      const reply = await client.requestReportQuestion<Answer>(
-        company,
-        projectId ? `/projects/${encodeURIComponent(projectId)}/chat` : "/chat",
-        "POST",
-        {
-          question,
-          ...(context.current && { context: context.current }),
-          ...(person &&
-            includesMention(question, person) && { personId: person.id }),
-        },
-        abort.signal,
-      );
-      if (abort.signal.aborted) return;
-      context.current = reply.context;
-      setTurns((current) =>
-        current.map((turn) => (turn.id === id ? { ...turn, reply } : turn)),
-      );
-    } catch (failure) {
-      if (abort.signal.aborted) return;
-      setTurns((current) => current.filter((turn) => turn.id !== id));
-      setDraft(question);
-      setPerson(person);
-      setError(failure instanceof NativeApiError && failure.code === "network"
-        ? companyNetworkMessage
-        : "Could not read Workspace records. Try again.");
-    } finally {
-      if (request.current === abort) {
-        request.current = null;
-        setPending(false);
-      }
-    }
-  }
-
-  async function openSource(id: string) {
-    Keyboard.dismiss();
-    sourceRequest.current?.abort();
-    const abort = new AbortController();
-    sourceRequest.current = abort;
-    setSource({ id });
-    try {
-      const result = await client.requestReportQuestion<ReportQuestionResult>(
-        company,
-        "/reports/questions",
-        "POST",
-        { intent: "task_detail", filters: { taskId: id } },
-        abort.signal,
-      );
-      if (!abort.signal.aborted) setSource({ id, result });
-    } catch (failure) {
-      if (!abort.signal.aborted)
-        setSource({
-          id,
-          error: failure instanceof NativeApiError && failure.code === "network"
-            ? companyNetworkMessage
-            : "This task source is unavailable.",
-        });
-    }
-  }
+  // The buttons are disabled for an empty question and without internet.
+  const error =
+    problem === "network"
+      ? companyNetworkMessage
+      : problem === "failed"
+        ? "Could not read Workspace records. Try again."
+        : "";
 
   function openTask(id: string) {
     router.replace({ pathname: "/task/[id]", params: { id, company } });
@@ -410,15 +202,7 @@ function Conversation({
       <ChatHeader
         onClose={onClose}
         newChatDisabled={!turns.length && !draft && !error}
-        onNewChat={() => {
-          stop();
-          setTurns([]);
-          setDraft("");
-          setCaret(undefined);
-          setPerson(undefined);
-          setError("");
-          context.current = undefined;
-        }}
+        onNewChat={newChat}
       />
       {scopePicker}
       <ScrollView
@@ -504,12 +288,12 @@ function Conversation({
                   </Box>
                 )}
                 {turn.reply.destinations?.map((destination, index) => {
-                  const target = destinationHref(destination, company);
+                  const target = destinationLink(destination, company);
                   return target ? (
                     <Action
                       key={index}
                       title={destination.label}
-                      onPress={() => router.replace(target)}
+                      onPress={() => router.replace(target.href)}
                     />
                   ) : null;
                 })}
@@ -541,7 +325,7 @@ function Conversation({
                 key={candidate.id}
                 title={candidate.name}
                 accessibilityLabel={`Mention ${candidate.name}`}
-                onPress={() => selectPerson(candidate)}
+                onPress={() => choosePerson(candidate)}
               />
             ))}
           </ScrollView>
@@ -563,17 +347,8 @@ function Conversation({
             selection={selection}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            onSelectionChange={({ nativeEvent: { selection: range } }) => {
-              setSelection(undefined);
-              setCaret(range.start === range.end ? range.end : undefined);
-            }}
-            onChangeText={(text) => {
-              setDraft(text);
-              if (caret === undefined || caret === draft.length)
-                setCaret(text.length);
-              if (person && !includesMention(text, person))
-                setPerson(undefined);
-            }}
+            onSelectionChange={({ nativeEvent }) => select(nativeEvent.selection)}
+            onChangeText={change}
             style={[ui.input, s.input, focused && s.inputFocused]}
             testID="ai-chat-question"
           />
@@ -595,18 +370,19 @@ function Conversation({
         <Sheet
           title="Task source"
           keyboard={false}
-          onClose={() => {
-            sourceRequest.current?.abort();
-            setSource(undefined);
-          }}
+          onClose={closeSource}
         >
           {source.result ? (
             <ReportQuestionResultView
               result={source.result}
               onOpenTask={openTask}
             />
-          ) : source.error ? (
-            <StatusNotice tone="error">{source.error}</StatusNotice>
+          ) : source.problem ? (
+            <StatusNotice tone="error">
+              {source.problem === "network"
+                ? companyNetworkMessage
+                : "This task source is unavailable."}
+            </StatusNotice>
           ) : (
             <StatusNotice>Checking current task access…</StatusNotice>
           )}
