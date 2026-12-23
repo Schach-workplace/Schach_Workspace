@@ -9,11 +9,12 @@ export type OnOffProps = {
   value: boolean;
   onChange: (value: boolean) => void;
   icon?: AppIcon;
+  inCard?: boolean; // between the rows of a card: same edge and same grey icon as they have
   busy?: boolean; // the change is being saved: a second tap does nothing
 };
 
 // A switch with the word On or Off beside it. The whole row can be pressed.
-export function OnOff({ label, detail, value, onChange, icon: Icon, busy = false }: OnOffProps) {
+export function OnOff({ label, detail, value, onChange, icon: Icon, inCard = false, busy = false }: OnOffProps) {
   const Check = icons.check;
   return (
     <Pressable
@@ -24,9 +25,9 @@ export function OnOff({ label, detail, value, onChange, icon: Icon, busy = false
       accessibilityLabel={spokenField(label, detail)}
       aria-checked={value}
       aria-busy={busy}
-      style={({ pressed }) => [styles.row, pressed && !busy && styles.pressed]}
+      style={({ pressed }) => [styles.row, inCard && styles.inCard, pressed && !busy && styles.pressed]}
     >
-      {Icon ? <Icon size={size.icon} color={color.ink} strokeWidth={stroke.icon} /> : null}
+      {Icon ? <Icon size={inCard ? size.fieldIcon : size.icon} color={inCard ? color.sub : color.ink} strokeWidth={stroke.icon} /> : null}
       <View style={styles.words}>
         <Text style={styles.label}>{label}</Text>
         {detail ? <Text style={styles.detail}>{detail}</Text> : null}
@@ -56,6 +57,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: space.md,
   },
+  inCard: { paddingHorizontal: space.wide },
   pressed: { backgroundColor: color.soft },
   words: { flex: 1, minWidth: 0 },
   label: { ...text.rowTitle, color: color.ink },

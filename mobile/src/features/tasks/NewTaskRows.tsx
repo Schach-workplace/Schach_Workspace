@@ -122,6 +122,7 @@ export function NewTaskRows({ form, work, errors, open, onToggle, onPlace }: New
             field === "approval" ? (
               <View key={field} style={styles.approval}>
                 <OnOff
+                  inCard
                   icon={icons.security}
                   label="Independent approval"
                   detail="The reviewer must approve before this can be completed"
