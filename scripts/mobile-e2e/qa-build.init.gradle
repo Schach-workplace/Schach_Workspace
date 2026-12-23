@@ -13,10 +13,11 @@ gradle.beforeProject { project ->
     ['com.android.application', 'com.android.library'].each { plugin ->
         project.pluginManager.withPlugin(plugin) {
             project.extensions.getByName('androidComponents').finalizeDsl { android ->
-                if (android.externalNativeBuild.cmake.path != null) {
+                // React Native gives :app its CMake file after this point
+                if (project.path == ':app' || android.externalNativeBuild.cmake.path != null) {
                     def key = Integer.toUnsignedString(project.path.hashCode(), 16)
                     android.externalNativeBuild.cmake.buildStagingDirectory = new File("D:/wm/n/${key}")
-                    android.defaultConfig.externalNativeBuild.cmake.arguments.add('-DCMAKE_OBJECT_PATH_MAX=160')
+                    android.defaultConfig.externalNativeBuild.cmake.arguments.add('-DCMAKE_OBJECT_PATH_MAX=230') // not smaller: the short form needs room after the folder
                 }
             }
         }

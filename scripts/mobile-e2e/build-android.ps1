@@ -21,7 +21,12 @@ foreach ($folder in 'mobile', 'shared') {
     $from = Join-Path $RepoRoot $folder
     # Only the app's own output folders are left out. Packages also have folders with these names, and they are needed.
     # .env files are never copied.
-    & robocopy $from "$target\$folder" /MIR /XJ /MT:16 /R:1 /W:1 /NFL /NDL /NP /NJH /NJS /XD "$from\.expo" "$from\android" "$from\ios" "$from\dist" "$target\$folder\.expo" "$target\$folder\android" "$target\$folder\ios" /XF .env '.env.*'
+    & robocopy $from "$target\$folder" /MIR /XJ /MT:16 /R:1 /W:1 /NFL /NDL /NP /NJH /NJS /XD "$from\.expo" "$from\android" "$from\ios" "$from\dist" "$from\node_modules" "$target\$folder\.expo" "$target\$folder\android" "$target\$folder\ios" "$target\$folder\node_modules" /XF .env '.env.*' '*.tmp.*'
+    if ($LASTEXITCODE -ge 8) { Stop-Build "the copy of $folder failed" }
+    # Gradle writes into the packages. /MIR would delete that, and each build would start from the beginning.
+    if (Test-Path "$from\node_modules") {
+        & robocopy "$from\node_modules" "$target\$folder\node_modules" /E /XJ /MT:16 /R:1 /W:1 /NFL /NDL /NP /NJH /NJS /XF .env '.env.*'
+    }
     if ($LASTEXITCODE -ge 8) { Stop-Build "the copy of $folder failed" }
 }
 
@@ -38,7 +43,7 @@ try {
 
     Write-Host '3/3 Build (the first time takes long)'
     Set-Location android
-    & .\gradlew.bat app:assembleDebug --init-script "$PSScriptRoot\qa-build.init.gradle" -PreactNativeArchitectures=arm64-v8a --max-workers=8 --console=plain
+    & .\gradlew.bat app:assembleDebug --init-script "$PSScriptRoot\qa-build.init.gradle" -PreactNativeArchitectures=arm64-v8a --max-workers=4 --build-cache --console=plain
     if ($LASTEXITCODE -ne 0) { Stop-Build 'the build failed, see the lines above' }
 }
 finally { Pop-Location }
