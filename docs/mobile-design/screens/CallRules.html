@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1200"><title>Rules for calls when the app is closed</title>
+<link rel="stylesheet" href="../shared/font.css">
+<style>
+body{margin:0}
+a{color:#222527}a:hover{color:#222527}
+</style></head>
+<body>
+
+<div id="dc-root">
+<div class="sc-host" data-sc-name="CallRules">
+<div style="width: 1200px; height: 1210px; box-sizing: border-box; overflow: hidden; background: #FFFFFF; color: #222527; font-family: &quot;Atkinson Hyperlegible Next&quot;, &quot;Atkinson Hyperlegible&quot;, system-ui, sans-serif; font-size: 18px; line-height: 1.4; position: relative;">
+<div style="padding: 56px 64px;">
+<h1 style="margin: 0px 0px 14px; font-size: 44px; line-height: 1.08; font-weight: 800;">Who draws the call screen when the app is closed</h1><p style="margin: 0px 0px 34px; font-size: 20px; max-width: 880px;">Android lets Workplace draw its own full screen call. The iPhone always draws its own, so there we can only set the name, the app icon and the ringtone.</p>
+<div style="display: grid; grid-template-columns: 230px 1fr 1fr; gap: 28px; padding-bottom: 14px; font-size: 24px; font-weight: 800;"><span></span><span>Android</span><span>iPhone</span></div>
+<div style="display: grid; grid-template-columns: 230px 1fr 1fr; gap: 28px; padding: 20px 0px; border-top: 2px solid #D3D7D8;"><b style="font-size: 20px; line-height: 1.25;">Phone locked</b><span>Our own full screen call with Decline, Answer and Reply with a message.</span><span>The iPhone call screen with slide to answer. Pressing the side button twice declines.</span></div>
+<div style="display: grid; grid-template-columns: 230px 1fr 1fr; gap: 28px; padding: 20px 0px; border-top: 2px solid #D3D7D8;"><b style="font-size: 20px; line-height: 1.25;">Phone in use</b><span>A call notification at the top. Android writes the words Decline and Answer itself.</span><span>A call banner at the top with a red and a green button.</span></div>
+<div style="display: grid; grid-template-columns: 230px 1fr 1fr; gap: 28px; padding: 20px 0px; border-top: 2px solid #D3D7D8;"><b style="font-size: 20px; line-height: 1.25;">Answer while locked</b><span>The call opens over the lock screen. Chats stay hidden until the phone is unlocked.</span><span>A voice call stays on the lock screen. A video call asks to unlock first, then opens Workplace.</span></div>
+<div style="display: grid; grid-template-columns: 230px 1fr 1fr; gap: 28px; padding: 20px 0px; border-top: 2px solid #D3D7D8;"><b style="font-size: 20px; line-height: 1.25;">Call running, app closed</b><span>A green chip with the time in the status bar. Pull down for Hang up and Return.</span><span>A small call pill at the top with the time. Hold it for Mute, Open and End.</span></div>
+<div style="display: grid; grid-template-columns: 230px 1fr 1fr; gap: 28px; padding: 20px 0px; border-top: 2px solid #D3D7D8;"><b style="font-size: 20px; line-height: 1.25;">Not answered</b><span>A missed call notification with Call back and Message.</span><span>A missed call notification. Hold it for the same two buttons.</span></div>
+<div style="display: grid; grid-template-columns: 230px 1fr 1fr; gap: 28px; padding: 20px 0px; border-top: 2px solid #D3D7D8;"><b style="font-size: 20px; line-height: 1.25;">Private phones</b><span>Names and messages are hidden until unlocked.</span><span>The same, set in Workplace or in iPhone settings.</span></div>
+<div style="display: grid; grid-template-columns: 230px 1fr 1fr; gap: 28px; padding: 20px 0px; border-top: 2px solid #D3D7D8;"><b style="font-size: 20px; line-height: 1.25;">What to build with</b><span>CallStyle notification, Telecom, a high priority push, and the full screen permission on Android 14 and later.</span><span>CallKit with a VoIP push. A push that does not show a call gets the app stopped.</span></div></div></div></div></div>
+
+
+
+
+</body></html>
