@@ -1,0 +1,82 @@
+# E2E-AUTH-01: empty fields, wrong password, then the right one.
+# E2E-AUTH-11: the same flow with very large text: run.ps1 ... -Font 2.0
+# E2E-AUTH-03 (the session ends) is not here: it needs a change on the server while the flow runs.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Wrong password, then right password
+tags: [auth, now]
+---
+- assertTrue:
+    condition: '${typeof QA_EMAIL === "string" && QA_EMAIL.split("@").length === 2 && ["schach.demo", "meridian.demo", "example.test"].indexOf(QA_EMAIL.split("@")[1]) >= 0}'
+    label: QA_EMAIL is a person of the test data
+- assertTrue:
+    condition: '${typeof QA_PASSWORD === "string" && QA_PASSWORD.length >= 8}'
+    label: QA_PASSWORD is set
+- runFlow: ../subflows/open-fixture-login.yaml
+- takeScreenshot: SignIn-empty
+
+# Nothing is sent without an email and a password
+- scrollUntilVisible:
+    element:
+      id: sign-in-submit
+    direction: DOWN
+- tapOn:
+    id: sign-in-submit
+- scrollUntilVisible:
+    element: 'Enter your email or employee ID[.]'
+    direction: UP
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Enter your password[.]'
+    direction: DOWN
+
+# Wrong password: red text, and the email stays
+- scrollUntilVisible:
+    element:
+      id: sign-in-email
+    direction: UP
+- tapOn:
+    id: sign-in-email
+- inputText: ${QA_EMAIL}
+- pressKey: Enter
+- inputText: "${QA_PASSWORD + '-wrong'}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: sign-in-submit
+    direction: DOWN
+- tapOn:
+    id: sign-in-submit
+- extendedWaitUntil:
+    visible: 'Email(, employee ID)? or password is incorrect[.]'
+    timeout: 15000
+- assertNotVisible: No internet
+- takeScreenshot: SignIn-error
+- scrollUntilVisible:
+    element: ${QA_EMAIL}
+    direction: UP
+
+# The links at the end can be reached, also with large text
+- scrollUntilVisible:
+    element: 'Forgot password[?]'
+    direction: DOWN
+- scrollUntilVisible:
+    element: Use an invitation link
+    direction: DOWN
+
+# Show the password, correct it, and send with the keyboard
+- scrollUntilVisible:
+    element: Show password
+    direction: UP
+- tapOn: Show password
+- assertVisible: Hide password
+- tapOn:
+    id: sign-in-password
+- eraseText: 80
+- inputText: ${QA_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 20000

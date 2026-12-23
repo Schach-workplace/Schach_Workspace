@@ -1,0 +1,120 @@
+# E2E-AUTH-09: a new person joins. E2E-AUTH-10: an old link and the link of a known person.
+# Links are only in the log of the test server (docker logs workplace-e2e-app-1). Give one or more of:
+#   QA_OLD_INVITE_LINK    a link that was withdrawn or already answered
+#   QA_KNOWN_INVITE_LINK  with QA_KNOWN_EMAIL: a link for a person who has an account (harish@example.test)
+#   QA_INVITE_LINK        with QA_JOIN_NAME and QA_NEW_PASSWORD: a fresh link for a new address @example.test
+# The links are typed, because the app only opens https links by itself and the test server has none.
+# So "Sign out first to use this link" is not tested here, but in mobile/src/Login.test.tsx.
+# Put the data back afterwards: scripts\mobile-e2e\reset-data.ps1
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Join with an invitation
+tags: [auth, now]
+---
+- evalScript: '${output.links = [typeof QA_OLD_INVITE_LINK === "string" ? QA_OLD_INVITE_LINK : "", typeof QA_KNOWN_INVITE_LINK === "string" ? QA_KNOWN_INVITE_LINK : "", typeof QA_INVITE_LINK === "string" ? QA_INVITE_LINK : ""]}'
+- assertTrue:
+    condition: '${output.links.join("") !== ""}'
+    label: Give at least one invitation link
+- assertTrue:
+    condition: '${output.links.filter(link => link !== "" && !link.startsWith("http://" + QA_SERVER_HOST + "/#/invitation?token=")).length === 0}'
+    label: The links are links of the test server
+- runFlow: ../subflows/open-fixture-login.yaml
+- scrollUntilVisible:
+    element: Use an invitation link
+    direction: DOWN
+- tapOn: Use an invitation link
+- assertVisible: 'Open the link in your email, or paste it here[.]'
+- takeScreenshot: JoinInvite-empty
+
+# Something else than an invitation link
+- tapOn:
+    id: join-link
+- inputText: 'https://example.test/not-an-invitation'
+- pressKey: Enter
+- assertVisible: 'Paste the whole link from your invitation[.]'
+- tapOn:
+    id: join-link
+- eraseText: 80
+
+# ---- An old link ----
+- runFlow:
+    when:
+      true: '${output.links[0] !== ""}'
+    commands:
+      - inputText: "${output.links[0]}"
+      - extendedWaitUntil:
+          visible: 'This invitation has expired, was withdrawn or was already answered[.].*'
+          timeout: 15000
+      - takeScreenshot: JoinInvite-old-link
+      - tapOn:
+          id: join-link
+      - eraseText: 200
+
+# ---- The link of a known person ----
+- runFlow:
+    when:
+      true: '${output.links[1] !== ""}'
+    commands:
+      - assertTrue:
+          condition: '${typeof QA_KNOWN_EMAIL === "string" && QA_KNOWN_EMAIL.split("@").length === 2 && ["schach.demo", "meridian.demo", "example.test"].indexOf(QA_KNOWN_EMAIL.split("@")[1]) >= 0}'
+          label: QA_KNOWN_EMAIL is a person of the test data
+      - inputText: "${output.links[1]}"
+      - extendedWaitUntil:
+          visible: 'You already have an account[.] Sign in to answer[.]'
+          timeout: 15000
+      - assertNotVisible:
+          id: join-password
+      - takeScreenshot: JoinInvite-known
+      - tapOn:
+          id: join-submit
+      - assertVisible: Sign in to Workspace
+      - assertVisible: ${QA_KNOWN_EMAIL}
+      - scrollUntilVisible:
+          element: Use an invitation link
+          direction: DOWN
+      - tapOn: Use an invitation link
+      - tapOn:
+          id: join-link
+
+# ---- A new person ----
+- runFlow:
+    when:
+      true: '${output.links[2] !== ""}'
+    commands:
+      - assertTrue:
+          condition: '${typeof QA_JOIN_NAME === "string" && QA_JOIN_NAME.length > 1 && typeof QA_NEW_PASSWORD === "string" && QA_NEW_PASSWORD.length >= 8}'
+          label: QA_JOIN_NAME and QA_NEW_PASSWORD are set
+      - inputText: "${output.links[2]}"
+      - extendedWaitUntil:
+          visible:
+            id: join-company
+          timeout: 15000
+      - assertVisible: 'Join .+'
+      - assertVisible: 'Email, .+@example[.]test'
+      - assertVisible: 'Role, .+'
+      - takeScreenshot: JoinInvite-company
+      - tapOn:
+          id: join-submit
+      - assertVisible: 'Use at least 8 characters[.]'
+      # A name set by the company is fixed text
+      - runFlow:
+          when:
+            visible:
+              id: join-name
+          commands:
+            - tapOn:
+                id: join-name
+            - inputText: ${QA_JOIN_NAME}
+            - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: join-password
+          direction: DOWN
+      - tapOn:
+          id: join-password
+      - inputText: ${QA_NEW_PASSWORD}
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: workspace-tab-home
+          timeout: 30000

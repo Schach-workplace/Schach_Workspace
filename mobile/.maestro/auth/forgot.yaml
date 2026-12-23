@@ -1,0 +1,139 @@
+# E2E-AUTH-07: ask for a link, choose a new password, sign in. E2E-AUTH-08: a wrong link, different passwords.
+# The link is only in the log of the test server (docker logs workplace-e2e-app-1), so it takes two runs:
+#   1. Needs QA_EMAIL, a Member of the test data: member@schach.demo. Asks for the link.
+#   2. Set QA_RESET_LINK to the link of the newest mail and QA_NEW_PASSWORD to a new password. Uses the link.
+# The link works once and for 30 minutes. Put the data back afterwards: scripts\mobile-e2e\reset-data.ps1
+# The page for the new password is the old one until NewPassword is drawn (M2-T11.3).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Forgot password from start to end
+tags: [auth, now]
+---
+- assertTrue:
+    condition: '${typeof QA_EMAIL === "string" && QA_EMAIL.split("@").length === 2 && ["schach.demo", "meridian.demo", "example.test"].indexOf(QA_EMAIL.split("@")[1]) >= 0}'
+    label: QA_EMAIL is a person of the test data
+- assertTrue:
+    condition: '${typeof QA_RESET_LINK !== "string" || QA_RESET_LINK === "" || QA_RESET_LINK.startsWith("http://" + QA_SERVER_HOST + "/#/reset-password?token=")}'
+    label: QA_RESET_LINK is a link of the test server
+- runFlow: ../subflows/open-fixture-login.yaml
+- extendedWaitUntil:
+    visible:
+      id: sign-in-email
+    timeout: 5000
+- scrollUntilVisible:
+    element: 'Forgot password[?]'
+    direction: DOWN
+- tapOn: 'Forgot password[?]'
+- assertVisible: 'Enter your work email[.] We will send a link to choose a new password[.]'
+
+# ---- First run: ask for a link ----
+- runFlow:
+    when:
+      true: '${typeof QA_RESET_LINK !== "string" || QA_RESET_LINK === ""}'
+    commands:
+      - tapOn:
+          id: forgot-submit
+      - assertVisible: 'Enter your work email[.]'
+      - tapOn:
+          id: forgot-email
+      - inputText: ${QA_EMAIL}
+      - hideKeyboard
+      - takeScreenshot: Forgot
+      - tapOn:
+          id: forgot-submit
+      - extendedWaitUntil:
+          visible: Check your email
+          timeout: 15000
+      - assertVisible: 'If this email has an account, a link is on its way[.]'
+      - takeScreenshot: MsgReset
+      - assertVisible: Sign in to Workspace
+      # An address without an account gets the same words
+      - extendedWaitUntil:
+          notVisible: Check your email
+          timeout: 15000
+      - scrollUntilVisible:
+          element: 'Forgot password[?]'
+          direction: DOWN
+      - tapOn: 'Forgot password[?]'
+      - tapOn:
+          id: forgot-email
+      - inputText: nobody-with-this-name@example.test
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible: 'If this email has an account, a link is on its way[.]'
+          timeout: 15000
+
+# ---- Second run: use the link ----
+- runFlow:
+    when:
+      true: '${typeof QA_RESET_LINK === "string" && QA_RESET_LINK !== ""}'
+    commands:
+      - assertTrue:
+          condition: '${typeof QA_NEW_PASSWORD === "string" && QA_NEW_PASSWORD.length >= 8}'
+          label: QA_NEW_PASSWORD is set
+      - tapOn: I have a link
+      - assertVisible: Choose a new password
+      # A wrong link: a clear error, and nothing is sent
+      - tapOn:
+          text: Emailed reset link
+          below: Emailed reset link
+      - inputText: 'https://example.test/not-a-reset-link'
+      - tapOn:
+          text: New password
+          below: New password
+      - inputText: ${QA_NEW_PASSWORD}
+      - hideKeyboard
+      - scrollUntilVisible:
+          element: Repeat new password
+          direction: DOWN
+      - tapOn:
+          text: Repeat new password
+          below: Repeat new password
+      - inputText: "${QA_NEW_PASSWORD + '-other'}"
+      - hideKeyboard
+      - scrollUntilVisible:
+          element: Change password
+          direction: DOWN
+      - tapOn: Change password
+      - assertVisible: 'Paste the complete reset link from this Workspace server[.]'
+      # The right link with two different passwords
+      - scrollUntilVisible:
+          element: Emailed reset link
+          direction: UP
+      - tapOn:
+          text: Emailed reset link
+          below: Emailed reset link
+      - eraseText: 80
+      - inputText: ${QA_RESET_LINK}
+      - hideKeyboard
+      - scrollUntilVisible:
+          element: Change password
+          direction: DOWN
+      - tapOn: Change password
+      - assertVisible: 'The two passwords do not match[.]'
+      # Correct it
+      - tapOn:
+          text: Repeat new password
+          below: Repeat new password
+      - eraseText: 80
+      - inputText: ${QA_NEW_PASSWORD}
+      - hideKeyboard
+      - scrollUntilVisible:
+          element: Change password
+          direction: DOWN
+      - tapOn: Change password
+      - extendedWaitUntil:
+          visible: Password changed
+          timeout: 15000
+      - tapOn: Sign in
+      - tapOn:
+          id: sign-in-email
+      - inputText: ${QA_EMAIL}
+      - tapOn:
+          id: sign-in-password
+      - inputText: ${QA_NEW_PASSWORD}
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible:
+            id: workspace-tab-home
+          timeout: 20000

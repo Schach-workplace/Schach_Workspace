@@ -1,0 +1,62 @@
+# E2E-AUTH-02: sign in without internet. Android only.
+# The phone reaches the test server through the USB cable, also in airplane mode. So the fault switch must
+# cut the first two sign-ins. Do this directly before the flow:
+#   Invoke-RestMethod -Method Post -Uri http://127.0.0.1:18090/__test__/rules -Body '{"method":"POST","path":"/auth/(mobile-)?login$","action":"refuse","times":2}'
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Sign in without internet
+tags: [auth, now, android]
+onFlowComplete:
+  - setAirplaneMode: disabled
+---
+- assertTrue:
+    condition: '${typeof QA_EMAIL === "string" && QA_EMAIL.split("@").length === 2 && ["schach.demo", "meridian.demo", "example.test"].indexOf(QA_EMAIL.split("@")[1]) >= 0}'
+    label: QA_EMAIL is a person of the test data
+- assertTrue:
+    condition: '${typeof QA_PASSWORD === "string" && QA_PASSWORD.length >= 8}'
+    label: QA_PASSWORD is set
+- runFlow: ../subflows/open-fixture-login.yaml
+- tapOn:
+    id: sign-in-email
+- inputText: ${QA_EMAIL}
+- tapOn:
+    id: sign-in-password
+- inputText: ${QA_PASSWORD}
+- hideKeyboard
+- setAirplaneMode: enabled
+- scrollUntilVisible:
+    element:
+      id: sign-in-submit
+    direction: DOWN
+- tapOn:
+    id: sign-in-submit
+- extendedWaitUntil:
+    visible: 'You need it to sign in[.]'
+    timeout: 30000
+- assertVisible: No internet
+- takeScreenshot: NetSignIn
+
+# Not now: the card goes, the typed data stays
+- tapOn: Not now
+- assertNotVisible: No internet
+- scrollUntilVisible:
+    element: ${QA_EMAIL}
+    direction: UP
+
+# Again without internet, then Try again with internet. Nothing is typed again
+- scrollUntilVisible:
+    element:
+      id: sign-in-submit
+    direction: DOWN
+- tapOn:
+    id: sign-in-submit
+- extendedWaitUntil:
+    visible: Try again
+    timeout: 30000
+- setAirplaneMode: disabled
+- tapOn: Try again
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 30000

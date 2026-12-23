@@ -1,30 +1,47 @@
+# The shared sign-in of all flows. Needs QA_EMAIL and QA_PASSWORD of a test person.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 ---
-- runFlow: open-fixture-login.yaml
 - assertTrue:
-    condition: '${typeof QA_EMAIL === "string" && /@example[.]invalid$/.test(QA_EMAIL) && typeof QA_PASSWORD === "string" && QA_PASSWORD.length >= 8}'
-    label: Supply only fictional fixture credentials
+    condition: '${typeof QA_EMAIL === "string" && QA_EMAIL.split("@").length === 2 && ["schach.demo", "meridian.demo", "example.test"].indexOf(QA_EMAIL.split("@")[1]) >= 0}'
+    label: QA_EMAIL is a person of the test data
+- assertTrue:
+    condition: '${typeof QA_PASSWORD === "string" && QA_PASSWORD.length >= 8}'
+    label: QA_PASSWORD is set
+- runFlow: open-fixture-login.yaml
+- scrollUntilVisible:
+    element:
+      id: sign-in-email
+    direction: DOWN
 - tapOn:
-    text: Email or employee ID
-    below: Email or employee ID
-- inputText: "${QA_EMAIL}"
+    id: sign-in-email
+- inputText: ${QA_EMAIL}
 - tapOn:
-    text: '(Password|Your password)'
-    below: Password
-- inputText: "${QA_PASSWORD}"
+    id: sign-in-password
+- inputText: ${QA_PASSWORD}
 - hideKeyboard
-- tapOn: Sign in
+- scrollUntilVisible:
+    element:
+      id: sign-in-submit
+    direction: DOWN
+- tapOn:
+    id: sign-in-submit
+- extendedWaitUntil:
+    notVisible:
+      id: sign-in-submit
+    timeout: 20000
+# The old page for the two-step code
 - runFlow:
     when:
       visible: Verify your sign-in
     commands:
       - assertTrue:
-          condition: '${typeof QA_MFA_CODE === "string" && /^[0-9]{6}$/.test(QA_MFA_CODE)}'
+          condition: '${typeof QA_MFA_CODE === "string" && QA_MFA_CODE.length === 6 && Number(QA_MFA_CODE) >= 0}'
           label: Supply a fresh fixture authenticator code when MFA is enabled
       - tapOn:
           text: Authenticator code
           below: Authenticator code
-      - inputText: "${QA_MFA_CODE}"
+      - inputText: ${QA_MFA_CODE}
       - hideKeyboard
       - tapOn: Verify and sign in
 - extendedWaitUntil:
