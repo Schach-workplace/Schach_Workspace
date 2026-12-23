@@ -55,6 +55,17 @@ export const emptyTaskFilters = {
   due: "",
 } as const satisfies TaskListFilters;
 
+/** The deadline of an open task has passed. `date` is today in the time zone of the company. */
+export function isTaskLate(
+  task: Pick<FilterableTask, "dueDate" | "deadlineMode" | "dueAt">,
+  date: string,
+  now = Date.now(),
+) {
+  return task.deadlineMode === "timed"
+    ? !!task.dueAt && now > Date.parse(task.dueAt)
+    : !!task.dueDate && task.dueDate < date;
+}
+
 export function filterTaskList<T extends FilterableTask>(
   tasks: T[],
   filters: TaskListFilters,
@@ -89,13 +100,7 @@ export function filterTaskList<T extends FilterableTask>(
       return (
         open && !!task.dueDate && task.dueDate >= date && task.dueDate <= soon
       );
-    if (filters.due === "overdue")
-      return (
-        open &&
-        (task.deadlineMode === "timed"
-          ? !!task.dueAt && now > Date.parse(task.dueAt)
-          : !!task.dueDate && task.dueDate < date)
-      );
+    if (filters.due === "overdue") return open && isTaskLate(task, date, now);
     return true;
   });
 }
