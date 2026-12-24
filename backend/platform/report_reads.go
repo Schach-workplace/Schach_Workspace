@@ -62,6 +62,28 @@ func deadlineMet(t Task, loc *time.Location, original bool) (bool, bool) {
 	return at.In(loc).Format("2006-01-02") <= due, true
 }
 func summarizeReport(rows []Task, from, to, zone string, now time.Time) map[string]any {
+	return summarizeReportBy("", rows, from, to, zone, now)
+}
+
+// reportBucket reads the optional choice of the time parts: up to 12 equal
+// parts as before, or calendar weeks from Monday to Sunday.
+func reportBucket(r *http.Request) (string, error) {
+	q := r.URL.Query()
+	bucket := q.Get("bucket")
+	if bucket == "" {
+		return "", nil
+	}
+	if bucket != "week" {
+		return "", invalid("Count accepted work by week, or leave the choice out.")
+	}
+	start, _ := time.Parse(time.DateOnly, q.Get("from"))
+	end, _ := time.Parse(time.DateOnly, q.Get("to"))
+	if end.After(start.AddDate(1, 0, 0)) {
+		return "", invalid("Choose at most one year to count by week.")
+	}
+	return bucket, nil
+}
+func summarizeReportBy(bucket string, rows []Task, from, to, zone string, now time.Time) map[string]any {
 	loc, _ := time.LoadLocation(zone)
 	counts := map[string]int{"needsAttention": 0, "rows": len(rows), "cohort": 0, "accepted": 0, "originals": 0, "ontime": 0, "currents": 0, "currentOnTime": 0, "overdue": 0, "changed": 0, "done": 0, "blocked": 0, "pending": 0}
 	dates := []string{}
@@ -116,8 +138,12 @@ func summarizeReport(rows []Task, from, to, zone string, now time.Time) map[stri
 	days := int(end.Sub(start).Hours()/24) + 1
 	size := (days + 11) / 12
 	buckets := []map[string]any{}
-	for i := 0; i < days; i += size {
-		last := i + size - 1
+	for i, last := 0, 0; i < days; i = last + 1 {
+		last = i + size - 1
+		if bucket == "week" {
+			// Sunday is weekday 0 and the last day of its week.
+			last = i + (7-int(start.AddDate(0, 0, i).Weekday()))%7
+		}
 		if last >= days {
 			last = days - 1
 		}
@@ -168,6 +194,10 @@ func (s *Server) createReportSnapshot(r *http.Request) (*reportSnapshot, error) 
 	if e != nil {
 		return nil, e
 	}
+	bucket, e := reportBucket(r)
+	if e != nil {
+		return nil, e
+	}
 	snap := &reportSnapshot{Token: newID("report"), Filters: filters, Generated: time.Now().UTC()}
 	txopts := &sql.TxOptions{ReadOnly: true}
 	if s.db.Dialector.Name() == "postgres" {
@@ -213,29 +243,38 @@ func (s *Server) createReportSnapshot(r *http.Request) (*reportSnapshot, error) 
 			snap.Projects[p.ID] = p.Name
 		}
 		q := r.URL.Query()
-		query := taskReadQuery(tx, a).Omit("Checklist").Where("status <> 'cancelled'")
+		query := taskReadQuery(tx, a).Where("status <> 'cancelled'")
 		for _, f := range []struct{ k, c string }{{"departmentId", "department_id"}, {"ownerId", "owner_id"}, {"projectId", "project_id"}} {
 			if v := q.Get(f.k); v != "" {
 				query = query.Where(f.c+" = ?", v)
 			}
 		}
+		// A new session, so that the count and the rows do not share conditions.
+		query = query.Session(&gorm.Session{})
+		var open int64
+		if e = query.Where("status <> 'done'").Count(&open).Error; e != nil {
+			return e
+		}
 		from, to := q.Get("from"), q.Get("to")
 		loc, _ := time.LoadLocation(snap.Timezone)
-		snap.Rows, e = loadCurrentReportRows(query, from, to, loc)
+		snap.Rows, e = loadCurrentReportRows(query.Omit("Checklist"), from, to, loc)
 		if e != nil {
 			return e
 		}
 		if e = pruneTaskLinks(tx, a, snap.Rows); e != nil {
 			return e
 		}
-		snap.Summary = summarizeReport(snap.Rows, from, to, snap.Timezone, snap.Generated)
+		snap.Summary = summarizeReportBy(bucket, snap.Rows, from, to, snap.Timezone, snap.Generated)
+		// Every open task of the chosen department, owner and project, also
+		// without a deadline or with one outside the chosen time.
+		snap.Summary["open"] = open
 		groups := map[string][]Task{}
 		for _, t := range snap.Rows {
 			groups[t.DepartmentID] = append(groups[t.DepartmentID], t)
 		}
 		departments := map[string]any{}
 		for id, rows := range groups {
-			departments[id] = summarizeReport(rows, from, to, snap.Timezone, snap.Generated)
+			departments[id] = summarizeReportBy(bucket, rows, from, to, snap.Timezone, snap.Generated)
 		}
 		snap.Summary["departments"] = departments
 		return nil

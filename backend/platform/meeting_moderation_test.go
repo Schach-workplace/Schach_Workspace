@@ -793,6 +793,104 @@ func TestMeetingOrganizerTakeover(t *testing.T) {
 	financeOK(t, f.s, "POST", organizer, map[string]any{"userId": f.bob, "expectedVersion": now.Version}, f.aliceC)
 }
 
+// The company's leadership (founder, CEO, admin) may take over a meeting whose
+// host is gone; other company roles may not.
+func TestMeetingTakeoverByCompanyLeadership(t *testing.T) {
+	f := newModerationFixture(t)
+	f.letIn(f.peerC, f.ownerC)
+	f.join(f.peerC)
+	financeOK(t, f.s, "POST", f.root+"/conversations/"+f.room+"/leave", map[string]any{"transferTo": f.bob}, f.ownerC)
+	var m ConnectMeeting
+	f.s.db.First(&m, "id=?", f.meeting)
+	detail, organizer := f.root+"/meetings/"+f.meeting, f.root+"/meetings/"+f.meeting+"/organizer"
+	as := func(role string) {
+		t.Helper()
+		if e := f.s.db.Model(&Membership{}).Where("company_id=? AND user_id=?", f.cid, f.peer).Update("role", role).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, role := range []string{"head", "manager", "member", "viewer"} {
+		as(role)
+		if v := financeOK(t, f.s, "GET", detail, nil, f.peerC); v["canTakeOver"] == true {
+			t.Errorf("%s is offered the takeover", role)
+		}
+		if meOf(f.state(f.peerC))["canClaimHost"] != false {
+			t.Errorf("%s is offered the host role", role)
+		}
+		if st, b := f.moderate(f.peerC, "claim_host", nil); st != 403 {
+			t.Errorf("%s claims the host role: %d %v", role, st, b)
+		}
+		if st, b, _ := req(t, f.s, "POST", organizer, map[string]any{"userId": f.peer, "expectedVersion": m.Version}, f.peerC); st != 403 {
+			t.Errorf("%s takes the meeting over: %d %v", role, st, b)
+		}
+	}
+	for _, role := range []string{"founder", "ceo", "admin"} {
+		as(role)
+		if v := financeOK(t, f.s, "GET", detail, nil, f.peerC); v["canTakeOver"] != true {
+			t.Errorf("%s is not offered the takeover", role)
+		}
+		if meOf(f.state(f.peerC))["canClaimHost"] != true {
+			t.Errorf("%s is not offered the host role", role)
+		}
+	}
+	as("ceo")
+	if b := f.must(f.peerC, "claim_host", nil); b["moderation"].(map[string]any)["hostId"] != f.peer {
+		t.Fatalf("CEO claim %v", b)
+	}
+	as("founder")
+	if out := financeOK(t, f.s, "POST", organizer, map[string]any{"userId": f.peer, "expectedVersion": m.Version}, f.peerC); out["organizerId"] != f.peer {
+		t.Fatalf("founder takeover %v", out)
+	}
+}
+
+// A moderator asks a member in the call to present. It is only an ask: a
+// notice, no change of what the person may do, and not many in a row.
+func TestMeetingRequestShare(t *testing.T) {
+	f := newModerationFixture(t)
+	if st, b := f.moderate(f.ownerC, "request_share", member(f.alice)); st != 422 || errorCode(b) != "share_not_in_call" {
+		t.Fatalf("ask someone outside the call %d %v", st, b)
+	}
+	f.join(f.aliceC)
+	f.join(f.bobC)
+	if st, b := f.moderate(f.bobC, "request_share", member(f.alice)); st != 403 || errorCode(b) != "moderator_only" {
+		t.Fatalf("participant asks %d %v", st, b)
+	}
+	if st, b := f.moderate(f.ownerC, "request_share", member(f.owner)); st != 422 {
+		t.Fatalf("host asks themselves %d %v", st, b)
+	}
+	if st, b := f.moderate(f.ownerC, "request_share", guestTarget("mgst_nope")); st != 422 {
+		t.Fatalf("host asks a guest %d %v", st, b)
+	}
+	if b := f.must(f.ownerC, "request_share", member(f.alice)); b["changed"] != true {
+		t.Fatalf("ask %v", b)
+	}
+	notices := func(user string) int64 {
+		var n int64
+		f.s.db.Model(&ConnectMeetingModerationNotice{}).Where("user_id=? AND occurrence_id=? AND action=?", user, f.occurrence, "share_requested").Count(&n)
+		return n
+	}
+	if notices(f.alice) != 1 || notices(f.bob) != 0 || len(connectAudits(t, f.s, f.cid, "connect_meeting_share_requested")) != 1 {
+		t.Fatal("the ask did not reach exactly the person")
+	}
+	if st, b := f.moderate(f.ownerC, "request_share", member(f.alice)); st != 429 || errorCode(b) != "share_request_limited" || notices(f.alice) != 1 {
+		t.Fatalf("second ask at once %d %v", st, b)
+	}
+	f.s.db.Model(&ConnectMeetingModerationNotice{}).Where("user_id=?", f.alice).Update("created_at", time.Now().UTC().Add(-time.Minute))
+	f.must(f.ownerC, "stop_share", member(f.alice))
+	if st, b := f.moderate(f.ownerC, "request_share", member(f.alice)); st != 409 || errorCode(b) != "share_not_allowed" {
+		t.Fatalf("ask a person who may not share %d %v", st, b)
+	}
+	f.must(f.ownerC, "allow_share", member(f.alice))
+	f.must(f.ownerC, "request_share", member(f.alice))
+	// A co-host may ask the host too.
+	f.must(f.ownerC, "promote_cohost", member(f.bob))
+	f.join(f.ownerC)
+	f.must(f.bobC, "request_share", member(f.owner))
+	if notices(f.owner) != 1 {
+		t.Fatal("the host was not asked")
+	}
+}
+
 // The realtime "moderation" frame reaches the affected member's socket.
 func TestMeetingModerationRealtimeFrame(t *testing.T) {
 	f := newModerationFixture(t)

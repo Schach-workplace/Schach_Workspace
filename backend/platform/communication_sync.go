@@ -31,6 +31,9 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) error {
 			after = rows[len(rows)-1].Sequence
 		}
 		rows = projectMessages(tx, a, rows)
+		if e := addMessageExtras(tx, a, rows); e != nil {
+			return e
+		}
 		for left, right := 0, len(rows)-1; left < right; left, right = left+1, right-1 {
 			rows[left], rows[right] = rows[right], rows[left]
 		}
@@ -96,7 +99,9 @@ func (s *Server) replayRoom(tx *gorm.DB, a *conversationScope, raw string, sourc
 	page.Messages = []Message{}
 	ids, seen := []string{}, map[string]bool{}
 	for _, event := range page.Events {
-		if event.MessageID != "" && !seen[event.MessageID] && in(event.Kind, replaySourceKinds...) {
+		// M7-T03: a changed reaction resolves its message too, so the new
+		// counts arrive with the page.
+		if event.MessageID != "" && !seen[event.MessageID] && (event.Kind == eventReactionChanged || in(event.Kind, replaySourceKinds...)) {
 			seen[event.MessageID] = true
 			ids = append(ids, event.MessageID)
 		}
@@ -108,7 +113,7 @@ func (s *Server) replayRoom(tx *gorm.DB, a *conversationScope, raw string, sourc
 		return page, e
 	}
 	page.Messages = projectMessages(tx, a, page.Messages)
-	return page, nil
+	return page, addMessageExtras(tx, a, page.Messages)
 }
 
 // syncCommunication replays a room's events after a cursor (A67). With

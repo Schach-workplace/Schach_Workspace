@@ -51,6 +51,9 @@ type ConnectMeeting struct {
 	Sequence         int64  `json:"sequence" gorm:"not null"`
 	CreatedAt        string `json:"createdAt" gorm:"not null"`
 	UpdatedAt        string `json:"updatedAt" gorm:"not null"`
+	// ProjectID is never sent from here: a view names the project only to a
+	// person who can see it (migration 126).
+	ProjectID string `json:"-" gorm:"size:80;not null;default:''"`
 }
 
 func (ConnectMeeting) TableName() string { return "connect_meetings" }
@@ -338,6 +341,9 @@ type meetingCreateInput struct {
 	ReminderMinutes *int               `json:"reminderMinutes"`
 	InviteeIDs      []string           `json:"inviteeIds"`
 	CallKind        string             `json:"callKind"`
+	// Left out of the request hash when empty, so a retry of an older request
+	// still matches.
+	ProjectID string `json:"projectId,omitempty"`
 }
 
 func validMeetingText(title, description string) error {

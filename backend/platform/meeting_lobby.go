@@ -743,6 +743,9 @@ type lobbyEntryView struct {
 	Version     int64      `json:"version"`
 	RequestedAt *time.Time `json:"requestedAt,omitempty"`
 	AdmittedAt  *time.Time `json:"admittedAt,omitempty"`
+	// Guests only: the company the guest typed and how often it asked.
+	Company  string `json:"company,omitempty"`
+	Requests int    `json:"requests,omitempty"`
 }
 
 type lobbyYouView struct {
@@ -766,8 +769,11 @@ func viewMemberEntry(e ConnectMeetingLobbyEntry) lobbyEntryView {
 }
 
 func viewGuestEntry(g meetingGuestView) lobbyEntryView {
-	created := g.CreatedAt
-	return lobbyEntryView{ID: g.ID, Kind: lobbyGuest, DisplayName: guestDisplayName(g.DisplayName), Guest: true, State: g.State, EndReason: g.EndReason, Version: g.Version, RequestedAt: &created, AdmittedAt: g.AdmittedAt}
+	requested := g.CreatedAt
+	if g.RequestedAt != nil {
+		requested = *g.RequestedAt
+	}
+	return lobbyEntryView{ID: g.ID, Kind: lobbyGuest, DisplayName: guestDisplayName(g.DisplayName), Guest: true, State: g.State, EndReason: g.EndReason, Version: g.Version, RequestedAt: &requested, AdmittedAt: g.AdmittedAt, Company: g.Company, Requests: g.Requests}
 }
 
 // loadMeetingLobbyView: the occurrence's lobby as a, a reader of the meeting,
@@ -1396,7 +1402,11 @@ func (s *Server) decideMeetingLobby(action string) func(http.ResponseWriter, *ht
 				return e
 			}
 			if subject.Kind == lobbyGuest {
-				out = viewGuestEntry(viewMeetingGuest(subject.Guest, ""))
+				guest, e := loadMeetingGuestView(tx, subject.Guest)
+				if e != nil {
+					return e
+				}
+				out = viewGuestEntry(guest)
 			} else {
 				out = viewMemberEntry(subject.Member)
 			}

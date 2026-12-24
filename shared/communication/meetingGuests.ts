@@ -19,6 +19,7 @@ export const GUEST_INVITE_PREFIX = "cmg_";
 export const MAX_GUEST_LINK_USES = 50;
 export const MAX_GUEST_LINK_LABEL = 80;
 export const MAX_GUEST_DISPLAY_NAME = 60;
+export const MAX_GUEST_COMPANY = 80;
 export const GUEST_LOBBY_POLL_MS = 3000;
 /** Expiry choices for a new link, in minutes; null means "until the meeting ends". */
 export const GUEST_LINK_EXPIRY_CHOICES: readonly (number | null)[] = [null, 60, 24 * 60, 7 * 24 * 60];
@@ -55,11 +56,31 @@ export interface MeetingGuest {
   endReason?: string;
   version: number;
   createdAt: string;
+  /** What the guest typed as its company. */
+  company?: string;
+  /** How often the guest asked to enter, and when it asked last. */
+  requests?: number;
+  requestedAt?: string;
+}
+
+/** What a usable link shows before the person enters. */
+export interface GuestPreview {
+  meeting: { title: string; organizerName: string; companyName: string; timeZone: string; localStart: string; startAt: string; endAt: string };
+  state: "open" | "too_early" | "locked" | "full";
+  opensAt: string;
+  pollAfterMs: number;
+}
+
+/** Why the guest who holds the session has no access any more. */
+export interface GuestEnded {
+  reason: "rejected" | "removed" | "link_stopped" | "meeting_ended" | "meeting_cancelled" | "unavailable";
+  canAskAgain: boolean;
+  blocked: boolean;
 }
 
 /** The guest's own view of its meeting: nothing beyond what it needs. */
 export interface GuestSession {
-  guest: { id: string; displayName: string; state: GuestState; version: number };
+  guest: { id: string; displayName: string; state: GuestState; version: number; company?: string };
   meeting: {
     title: string;
     organizerName: string;
@@ -77,6 +98,8 @@ export interface GuestSession {
   moderation?: GuestModeration;
   /** T042: where an admitted guest is (absent from older servers). */
   breakout?: GuestBreakout;
+  /** While waiting: how many reminders are left and when the next is allowed (absent from older servers). */
+  reminder?: { left: number; nextAt: string };
 }
 
 export interface GuestCallConnection {
@@ -105,11 +128,17 @@ export const guestLinkPaths = {
     `/companies/${enc(company)}/meetings/${enc(meeting)}/guests/${enc(guest)}/admit`,
   remove: (company: string, meeting: string, guest: string) =>
     `/companies/${enc(company)}/meetings/${enc(meeting)}/guests/${enc(guest)}/remove`,
+  /** Takes a "no" to a waiting guest back, within 30 seconds. Body: { expectedVersion }. */
+  undo: (company: string, meeting: string, guest: string) =>
+    `/companies/${enc(company)}/meetings/${enc(meeting)}/guests/${enc(guest)}/undo`,
 };
 
 /** Guest routes (relative to /api). Nothing in them names a company or meeting. */
 export const guestPaths = {
+  preview: "/meeting-guest/preview",
   redeem: "/meeting-guest/redeem",
+  remind: "/meeting-guest/remind",
+  askAgain: "/meeting-guest/ask-again",
   session: "/meeting-guest/session",
   callToken: "/meeting-guest/call/token",
   leave: "/meeting-guest/leave",
@@ -144,6 +173,14 @@ export function guestNameProblem(name: string): string {
   const v = name.trim();
   if (!v) return "Enter the name others will see.";
   if ([...v].length > MAX_GUEST_DISPLAY_NAME) return `Use at most ${MAX_GUEST_DISPLAY_NAME} characters.`;
+  if (CONTROL.test(v)) return "Use letters, numbers and punctuation only.";
+  return "";
+}
+
+/** Mirrors the server's rule for the optional company; "" when it is acceptable. */
+export function guestCompanyProblem(company: string): string {
+  const v = company.trim();
+  if ([...v].length > MAX_GUEST_COMPANY) return `Use at most ${MAX_GUEST_COMPANY} characters.`;
   if (CONTROL.test(v)) return "Use letters, numbers and punctuation only.";
   return "";
 }
@@ -212,6 +249,14 @@ export function guestErrorText(code: string | undefined, fallback: string): stri
       return "Your access to this meeting has ended.";
     case "guest_not_admitted":
       return "Wait until the organizer lets you in.";
+    case "guest_blocked":
+      return "The host did not let you in. You cannot ask again with this link.";
+    case "remind_too_soon":
+      return "You can remind the host again in a moment.";
+    case "remind_limit":
+      return "You reminded the host three times. Please wait.";
+    case "guest_undo_expired":
+      return "This can no longer be undone. The guest can ask again.";
     case "meeting_not_started":
       return "The organizer has not started the meeting yet.";
     case "meeting_host_absent":
@@ -287,6 +332,9 @@ export function parseMeetingGuest(raw: unknown): MeetingGuest | null {
     createdAt: str(v.createdAt, 40) ? v.createdAt : "",
   };
   if (str(v.endReason, 40)) g.endReason = v.endReason;
+  if (str(v.company, 400)) g.company = v.company;
+  if (int(v.requests) > 0) g.requests = int(v.requests);
+  if (str(v.requestedAt, 40)) g.requestedAt = v.requestedAt;
   return g;
 }
 
@@ -306,6 +354,36 @@ export function mergeMeetingGuestPages(current: MeetingGuest[], older: MeetingGu
   return [...current, ...older.filter((guest) => !seen.has(guest.id))];
 }
 
+const PREVIEW_STATES: readonly string[] = ["open", "too_early", "locked", "full"];
+const ENDED_REASONS: readonly string[] = ["rejected", "removed", "link_stopped", "meeting_ended", "meeting_cancelled", "unavailable"];
+
+export function parseGuestPreview(raw: unknown): GuestPreview | null {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const m = (v.meeting && typeof v.meeting === "object" ? v.meeting : {}) as Record<string, unknown>;
+  if (!str(m.title) || !str(m.startAt, 40) || !str(m.endAt, 40) || !PREVIEW_STATES.includes(v.state as string)) return null;
+  return {
+    meeting: {
+      title: m.title,
+      organizerName: typeof m.organizerName === "string" ? m.organizerName : "",
+      companyName: typeof m.companyName === "string" ? m.companyName : "",
+      timeZone: str(m.timeZone, 64) ? m.timeZone : "UTC",
+      localStart: typeof m.localStart === "string" ? m.localStart : "",
+      startAt: m.startAt,
+      endAt: m.endAt,
+    },
+    state: v.state as GuestPreview["state"],
+    opensAt: str(v.opensAt, 40) ? v.opensAt : "",
+    pollAfterMs: Math.max(10_000, int(v.pollAfterMs) || 60_000),
+  };
+}
+
+/** The `ended` field beside a guest_session_ended error (absent from older servers and for strangers). */
+export function parseGuestEnded(raw: unknown): GuestEnded | null {
+  const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  if (!ENDED_REASONS.includes(v.reason as string)) return null;
+  return { reason: v.reason as GuestEnded["reason"], canAskAgain: v.canAskAgain === true, blocked: v.blocked === true };
+}
+
 export function parseGuestSession(raw: unknown): GuestSession | null {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const g = (v.guest && typeof v.guest === "object" ? v.guest : {}) as Record<string, unknown>;
@@ -313,8 +391,9 @@ export function parseGuestSession(raw: unknown): GuestSession | null {
   if (!str(g.id, 80) || !str(g.displayName, 400) || !GUEST_STATES.includes(g.state as string)) return null;
   if (!str(m.title) || !str(m.startAt, 40) || !str(m.endAt, 40)) return null;
   const poll = int(v.pollAfterMs);
+  const r = (v.reminder && typeof v.reminder === "object" ? v.reminder : {}) as Record<string, unknown>;
   return {
-    guest: { id: g.id, displayName: g.displayName, state: g.state as GuestState, version: int(g.version) },
+    guest: { id: g.id, displayName: g.displayName, state: g.state as GuestState, version: int(g.version), ...(str(g.company, 400) ? { company: g.company } : {}) },
     meeting: {
       title: m.title,
       organizerName: typeof m.organizerName === "string" ? m.organizerName : "",
@@ -330,6 +409,7 @@ export function parseGuestSession(raw: unknown): GuestSession | null {
     pollAfterMs: poll >= 1000 && poll <= 60000 ? poll : GUEST_LOBBY_POLL_MS,
     ...(v.moderation && typeof v.moderation === "object" ? { moderation: parseGuestModeration(v.moderation) } : {}),
     ...(v.breakout && typeof v.breakout === "object" ? { breakout: parseGuestBreakout(v.breakout) } : {}),
+    ...(str(r.nextAt, 40) ? { reminder: { left: Math.max(0, int(r.left)), nextAt: r.nextAt } } : {}),
   };
 }
 
@@ -343,6 +423,8 @@ export class GuestRequestError extends Error {
     message: string,
     public status: number,
     public code: string,
+    /** Why the session ended, when the server says so. */
+    public ended: GuestEnded | null = null,
   ) {
     super(message);
     this.name = "GuestRequestError";
@@ -369,14 +451,16 @@ export async function guestRequest<T>(
   if (!response.ok) {
     let code = "request_failed";
     let message = `Request failed (${response.status}).`;
+    let ended: GuestEnded | null = null;
     try {
-      const body = (await response.json()) as { error?: { code?: string; message?: string } };
+      const body = (await response.json()) as { error?: { code?: string; message?: string }; ended?: unknown };
+      ended = parseGuestEnded(body.ended);
       code = body.error?.code || code;
       message = body.error?.message || message;
     } catch {
       /* non-JSON proxy error */
     }
-    throw new GuestRequestError(guestErrorText(code, message), response.status, code);
+    throw new GuestRequestError(guestErrorText(code, message), response.status, code, ended);
   }
   return (await response.json()) as T;
 }

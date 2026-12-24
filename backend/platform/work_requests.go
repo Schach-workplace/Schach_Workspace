@@ -36,6 +36,7 @@ type WorkRequest struct {
 	CommitNote       string `json:"commitNote" gorm:"not null;default:''"`
 	DecidedBy        string `json:"decidedBy" gorm:"not null;default:''"`
 	DeclineReason    string `json:"declineReason" gorm:"not null;default:''"`
+	ProjectID        string `json:"projectId,omitempty" gorm:"not null;default:''"`
 	CreatedAt        string `json:"createdAt" gorm:"not null"`
 	UpdatedAt        string `json:"updatedAt" gorm:"not null"`
 }
@@ -66,6 +67,7 @@ type workRequestView struct {
 	TaskStatus      string `json:"taskStatus"`
 	CanTriage       bool   `json:"canTriage"`
 	LaterThanNeeded bool   `json:"laterThanNeeded"`
+	ProjectName     string `json:"projectName,omitempty"`
 }
 
 type pipelinePerson struct {
@@ -88,6 +90,14 @@ func (s *Server) workRequestView(db *gorm.DB, a *access, w WorkRequest, departme
 			v.TaskStatus = t.Status
 		} else {
 			v.TaskID = ""
+		}
+	}
+	// A reader who may not see the project is not told that there is one.
+	if w.ProjectID != "" {
+		if p, e := scopedProject(db, a, w.ProjectID); e == nil {
+			v.ProjectName = p.Name
+		} else {
+			v.ProjectID = ""
 		}
 	}
 	return v
@@ -258,6 +268,7 @@ func (s *Server) createWorkRequest(w http.ResponseWriter, r *http.Request) error
 		Title        string `json:"title"`
 		Details      string `json:"details"`
 		NeededBy     string `json:"neededBy"`
+		ProjectID    string `json:"projectId"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -278,7 +289,13 @@ func (s *Server) createWorkRequest(w http.ResponseWriter, r *http.Request) error
 	if input.NeededBy != "" && input.NeededBy < time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02") {
 		return invalid("Needed-by cannot be in the past.")
 	}
-	hash := payloadHash([]any{input.DepartmentID, input.Title, input.Details, input.NeededBy})
+	intent := []any{input.DepartmentID, input.Title, input.Details, input.NeededBy}
+	if input.ProjectID != "" {
+		// Without a project the hash is the one from before, so a retry of an
+		// older request still matches.
+		intent = append(intent, input.ProjectID)
+	}
+	hash := payloadHash(intent)
 	id := ""
 	e = s.withAccessTransaction(r, a, func(tx *gorm.DB) error {
 		if a.Member.Role == "viewer" {
@@ -297,8 +314,17 @@ func (s *Server) createWorkRequest(w http.ResponseWriter, r *http.Request) error
 		} else if e != gorm.ErrRecordNotFound {
 			return e
 		}
+		if input.ProjectID != "" {
+			// The same answer for a hidden, a foreign and an unknown project.
+			if _, e := scopedProject(tx, a, input.ProjectID); e != nil {
+				if api, ok := e.(*apiError); ok && api.Status == 404 {
+					return invalid("Choose a project that you can open.")
+				}
+				return e
+			}
+		}
 		now := nowString()
-		item := WorkRequest{ID: newID("wreq"), CompanyID: a.Company.ID, RequestedBy: a.User.ID, RetryKey: input.RetryKey, RequestHash: hash, FromDepartmentID: a.Member.DepartmentID, DepartmentID: input.DepartmentID, Title: input.Title, Details: input.Details, NeededBy: input.NeededBy, State: "open", Version: 1, CreatedAt: now, UpdatedAt: now}
+		item := WorkRequest{ID: newID("wreq"), CompanyID: a.Company.ID, RequestedBy: a.User.ID, RetryKey: input.RetryKey, RequestHash: hash, FromDepartmentID: a.Member.DepartmentID, DepartmentID: input.DepartmentID, ProjectID: input.ProjectID, Title: input.Title, Details: input.Details, NeededBy: input.NeededBy, State: "open", Version: 1, CreatedAt: now, UpdatedAt: now}
 		if e := tx.Create(&item).Error; e != nil {
 			return e
 		}

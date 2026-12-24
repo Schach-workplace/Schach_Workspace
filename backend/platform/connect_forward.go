@@ -26,9 +26,11 @@ import (
 //   - only the selected message's current text and format are copied: never
 //     its reply parent or thread context, its mentions (they would notify
 //     people of the destination), its revisions or its attachments.
-//     Attachments are excluded, not re-shared: re-sharing would bind the
-//     source room's media to a second audience outside the source room's
-//     scan and retention lifecycle. The copy records how many were left out;
+//     Attachments are never re-shared: that would bind the source room's
+//     media to a second audience outside the source room's scan and retention
+//     lifecycle. With includeFiles (M7-T03) the destination gets own copies,
+//     with their own scan, quota and time to live; without it, and for files
+//     that cannot be opened any more, the copy records how many were left out;
 //   - each reader of the copy sees the source reference only when that
 //     reader can read the source message; everyone else sees a neutral
 //     "forwarded from a private conversation" with no room, sender or time;
@@ -203,12 +205,45 @@ type forwardInput struct {
 	// ConfirmExternal: the sender was told that people outside the company
 	// read the destination, and forwards anyway (T052).
 	ConfirmExternal bool `json:"confirmExternal,omitempty"`
+	// IncludeFiles copies the files of the message too. omitempty keeps the
+	// retry hash of an older client as it was.
+	IncludeFiles bool `json:"includeFiles,omitempty"`
 }
 
 // externalConfirmationRequired is a 409, not a refusal of access: the same
 // request with confirmExternal succeeds.
 func externalConfirmationRequired() error {
 	return &apiError{409, "external_confirmation_required", "People outside your company can read this channel. Confirm that you want to share this message with them.", nil}
+}
+
+// authorizeForward applies every rule of a forward into a's room and returns
+// the source message, the forwarder's scope in its room and whether people
+// outside the company read the destination.
+func (s *Server) authorizeForward(tx *gorm.DB, a *conversationScope, input forwardInput) (Message, *conversationScope, bool, error) {
+	if !a.canPost() {
+		return Message{}, nil, false, denied()
+	}
+	source, src, e := forwardSource(tx, a, input.SourceConversationID, input.SourceMessageID)
+	if e != nil {
+		return Message{}, nil, false, e
+	}
+	if !forwardAllowedFrom(src.Conversation) {
+		return Message{}, nil, false, forwardingNotAllowed()
+	}
+	if e := validateMessageContent(source.Format, source.Body); e != nil {
+		return Message{}, nil, false, e
+	}
+	// Decided under the room lock, so a channel shared a moment ago
+	// counts, whatever the sender's app showed.
+	shared, e := s.externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
+	if e != nil {
+		return Message{}, nil, false, e
+	}
+	external := shared[a.Conversation.ID]
+	if external && !input.ConfirmExternal {
+		return Message{}, nil, false, externalConfirmationRequired()
+	}
+	return source, src, external, nil
 }
 
 // forwardMessage (POST /api/companies/{cid}/conversations/{id}/forwards)
@@ -221,50 +256,49 @@ func (s *Server) forwardMessage(w http.ResponseWriter, r *http.Request) error {
 	if !clean(input.ClientMessageID, 100) {
 		return invalid("A durable client message ID up to 100 characters is required.")
 	}
+	var copies []forwardCopy
+	if input.IncludeFiles {
+		var e error
+		if copies, e = s.copyForwardFiles(r, input); e != nil {
+			return e
+		}
+	}
 	var result Message
+	posted := false
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if !a.canPost() {
-			return denied()
-		}
-		source, src, e := forwardSource(tx, a, input.SourceConversationID, input.SourceMessageID)
+		// Checked again after the files were copied.
+		source, src, external, e := s.authorizeForward(tx, a, input)
 		if e != nil {
 			return e
 		}
-		if !forwardAllowedFrom(src.Conversation) {
-			return forwardingNotAllowed()
-		}
-		if e := validateMessageContent(source.Format, source.Body); e != nil {
-			return e
-		}
-		// Decided under the room lock, so a channel shared a moment ago
-		// counts, whatever the sender's app showed.
-		shared, e := s.externalSharedRooms(tx, a.CompanyID, []string{a.Conversation.ID})
+		mediaIDs, e := s.releaseForwardCopies(tx, a, src, source, copies)
 		if e != nil {
 			return e
 		}
-		external := shared[a.Conversation.ID]
-		if external && !input.ConfirmExternal {
-			return externalConfirmationRequired()
-		}
+		omitted := len(source.MediaIDs) - len(copies)
 		// The confirmation is not part of the forward's identity: a retry
 		// after a lost answer is the same forward with or without it.
 		input.ConfirmExternal = false
-		ref := Message{ForwardConversationID: source.ConversationID, ForwardMessageID: source.ID, ForwardSequence: source.Sequence, ForwardSenderID: source.SenderID, ForwardCreatedAt: source.CreatedAt, ForwardOmittedMedia: len(source.MediaIDs)}
+		ref := Message{ForwardConversationID: source.ConversationID, ForwardMessageID: source.ID, ForwardSequence: source.Sequence, ForwardSenderID: source.SenderID, ForwardCreatedAt: source.CreatedAt, ForwardOmittedMedia: omitted}
 		// The retry identity names the source and its revision: a retry
 		// after the source was edited is a conflicting reuse, not a resend.
 		hash := payloadHash(map[string]any{"forward": input, "revision": source.Revision})
-		message, created, e := s.postMessage(tx, a, outgoingMessage{Input: SendMessageInput{ClientMessageID: input.ClientMessageID, Body: source.Body, Format: source.Format}, Hash: hash, Forward: &ref})
+		message, created, e := s.postMessage(tx, a, outgoingMessage{Input: SendMessageInput{ClientMessageID: input.ClientMessageID, Body: forwardBody(source.Body, copies), Format: source.Format, MediaIDs: mediaIDs}, Hash: hash, Forward: &ref})
 		if e != nil {
 			return e
 		}
-		result = message
+		result, posted = message, created
 		if !created {
 			return nil
 		}
 		return connectAudit(tx, a.CompanyID, a.UserID, "message:"+message.ID, "message_forwarded",
 			map[string]any{"conversationId": source.ConversationID, "messageId": source.ID, "revision": source.Revision},
-			map[string]any{"conversationId": a.Conversation.ID, "messageId": message.ID, "omittedAttachments": len(source.MediaIDs), "externalDestination": external})
+			map[string]any{"conversationId": a.Conversation.ID, "messageId": message.ID, "omittedAttachments": omitted, "copiedAttachments": len(copies), "externalDestination": external})
 	})
+	if e != nil || !posted {
+		// Refused, or the same request was answered at the same time.
+		s.discardForwardCopies(r.Context(), copies)
+	}
 	if e != nil {
 		return e
 	}
@@ -274,10 +308,11 @@ func (s *Server) forwardMessage(w http.ResponseWriter, r *http.Request) error {
 // previewForward (GET .../conversations/{id}/forwards/preview) tells the
 // forwarder, before posting, whether the forward is allowed (and if not, why:
 // forwarding_not_allowed or cannot_post) and what the
-// destination will receive: the copied text only, how many attachments are
-// left out, and whether every member of the destination can follow the
-// source reference ("company": the source is a full-history public channel)
-// or some see the neutral label ("members"). It writes nothing.
+// destination will receive: the copied text, how many attachments are left
+// out (all of them unless the query says includeFiles=true), and whether every
+// member of the destination can follow the source reference ("company": the
+// source is a full-history public channel) or some see the neutral label
+// ("members"). It writes nothing.
 func (s *Server) previewForward(w http.ResponseWriter, r *http.Request) error {
 	query := r.URL.Query()
 	out := map[string]any{}
@@ -307,7 +342,15 @@ func (s *Server) previewForward(w http.ResponseWriter, r *http.Request) error {
 		if shared[a.Conversation.ID] {
 			out["destinationExternal"] = true
 		}
-		out["omittedAttachments"] = len(source.MediaIDs)
+		omitted := len(source.MediaIDs)
+		if query.Get("includeFiles") == "true" {
+			files, e := s.forwardableMedia(tx, src, source)
+			if e != nil {
+				return e
+			}
+			omitted -= len(files)
+		}
+		out["omittedAttachments"] = omitted
 		out["sourceVisibility"] = visibility
 		out["format"] = source.Format
 		out["body"] = source.Body

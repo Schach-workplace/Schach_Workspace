@@ -20,8 +20,8 @@ type PushHint struct {
 	AttentionID    string `json:"attentionId,omitempty"`
 	CallID         string `json:"callId,omitempty"`
 	// Badge is the recipient's app icon badge (notificationBadgeTotal) when
-	// the hint was sent (T026.03); a count, never content. Nil when unknown
-	// (attention hints), and then providers leave the icon as it is.
+	// the hint was sent (T026.03); a count, never content. Nil when unknown,
+	// and then providers leave the icon as it is.
 	Badge       *int `json:"badge,omitempty"`
 	callExpires time.Time
 	alertKind   string // Selects fixed display copy and is never serialized.
@@ -30,6 +30,13 @@ type PushHint struct {
 	// shape the native data message of a device with a native call bridge.
 	callKind   string
 	callCancel string
+	// Only for a device that adds the words itself (alertDeliveryPreview): the
+	// call that was missed and the number of unread messages of the chat.
+	missedCallID string
+	count        int
+	// The settings of the device (CommunicationPreference).
+	silent      bool
+	showDetails bool
 }
 type PushSender interface {
 	Send(context.Context, CommunicationDevice, PushHint) error
@@ -145,7 +152,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 	now = now.UTC()
 	// Populate bounded deduplicated device intents. No message body leaves this process.
 	var candidates []CommunicationPush
-	if e := s.db.WithContext(ctx).Table("communication_inboxes i").Select("i.event_id,d.id AS device_id,i.company_id,i.user_id").Joins("JOIN communication_devices d ON d.user_id=i.user_id AND d.active=? AND d.push_provider IN ? AND d.push_token<>''", true, providers).Joins("JOIN sessions ss ON ss.token_hash=d.session_hash AND ss.user_id=d.user_id AND ss.expires_at>?", now).Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").Joins("JOIN memberships pm ON pm.user_id=i.user_id AND pm.company_id=i.company_id AND pm.active=true AND pm.access_epoch=i.membership_epoch").Joins("LEFT JOIN communication_pushes p ON p.event_id=i.event_id AND p.device_id=d.id").Joins("JOIN communication_events ev ON ev.id=i.event_id AND ev.actor_id<>i.user_id").Where("i.read=? AND p.event_id IS NULL AND ev.kind<>?", false, eventMeetingInvitation).Order("ev.created_at,ev.sequence,d.id").Limit(100).Scan(&candidates).Error; e != nil {
+	if e := s.db.WithContext(ctx).Table("communication_inboxes i").Select("i.event_id,d.id AS device_id,i.company_id,i.user_id").Joins("JOIN communication_devices d ON d.user_id=i.user_id AND d.active=? AND d.push_provider IN ? AND d.push_token<>''", true, providers).Joins("JOIN sessions ss ON ss.token_hash=d.session_hash AND ss.user_id=d.user_id AND ss.expires_at>?", now).Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").Joins("JOIN memberships pm ON pm.user_id=i.user_id AND pm.company_id=i.company_id AND pm.active=true AND pm.access_epoch=i.membership_epoch").Joins("LEFT JOIN communication_pushes p ON p.event_id=i.event_id AND p.device_id=d.id").Joins("JOIN communication_events ev ON ev.id=i.event_id AND ev.actor_id<>i.user_id").Where("i.read=? AND p.event_id IS NULL AND (ev.kind<>? OR ev.created_at>?)", false, eventMeetingInvitation, now.Add(-inboxNoticeFreshness).Format(time.RFC3339Nano)).Order("ev.created_at,ev.sequence,d.id").Limit(100).Scan(&candidates).Error; e != nil {
 		return 0, e
 	}
 	if len(candidates) > 0 {
@@ -421,6 +428,11 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 			if !eligible {
 				return finishPush(tx, job, token, pushOutcomeDenied)
 			}
+			// Calls are off on this phone: it does not ring. The alert of the
+			// missed call is another event and still comes.
+			if pref.CallsOff {
+				return finishPush(tx, job, token, pushOutcomePolicy)
+			}
 			// T031: an iOS device rung through CallKit (VoIP) gets no second,
 			// ordinary call alert.
 			if voip, e := s.voipRingsDevice(tx, device); e != nil {
@@ -435,9 +447,27 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 			// type, camera prejoin before the answer).
 			hint.callKind = call.Kind
 			hint.callExpires = now.Add(callRingRemaining(call, now))
-		} else if in(event.Kind, eventMeetingUpdated, eventMeetingInvitation) {
-			// Meeting changes and invitations are delivered in the app.
+		} else if event.Kind == eventCallMissed {
+			reason = reasonCallMissed
+			missed, e := missedCallsOf(tx, job.CompanyID, job.UserID, []string{event.CallID})
+			if e != nil {
+				return e
+			}
+			if !missed[event.CallID] {
+				return finishPush(tx, job, token, pushOutcomeSelf)
+			}
+			hint.missedCallID = event.CallID
+		} else if pref.MeetingsOff && in(event.Kind, eventMeetingInvitation, eventMeetingReminder, eventMeetingLobby) {
 			return finishPush(tx, job, token, pushOutcomePolicy)
+		} else if event.Kind == eventMeetingInvitation {
+			_, current, e := meetingInvitationCurrent(tx, job.CompanyID, event.ID, job.UserID, now)
+			if e != nil {
+				return e
+			}
+			if !current || !scope.can(roomCall) {
+				return finishPush(tx, job, token, pushOutcomePolicy)
+			}
+			reason, alertKind = reasonMeetingInvitation, "meeting_invitation"
 		} else if event.Kind == eventMeetingReminder {
 			_, current, e := meetingReminderCurrent(tx, event, job.UserID, now)
 			if e != nil {
@@ -486,14 +516,14 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 				}
 			}
 		}
-		if !decideNotification(level, reason).Push {
+		if !decideNotification(level, reason).Push || pref.MentionsOff && in(reason, reasonMention, reasonMentionAll) {
 			return finishPush(tx, job, token, pushOutcomePolicy)
 		}
 		// An ordinary alert is stale once a newer event was handled for this
-		// device. A mention or a followed thread reply remains relevant even if
-		// a later ordinary event was retired, and an event the policy kept
-		// silent never makes an older one stale.
-		if alertKind != "message_mention" && alertKind != "thread_reply" && alertKind != "meeting_reminder" && alertKind != "meeting_lobby" && hint.CallID == "" {
+		// device. A mention, a followed thread reply, a missed call or a meeting
+		// alert remains relevant even if a later ordinary event was retired, and
+		// an event the policy kept silent never makes an older one stale.
+		if !in(alertKind, "message_mention", "thread_reply", eventCallMissed, "meeting_reminder", "meeting_lobby", "meeting_invitation") && hint.CallID == "" {
 			var newer int64
 			if e := tx.Table("communication_pushes p").Joins("JOIN communication_events ev ON ev.id=p.event_id").Where("p.device_id=? AND p.done=? AND p.outcome NOT IN ? AND p.event_id<>? AND ev.company_id=? AND ev.conversation_id=? AND ev.sequence>?", job.DeviceID, true, []string{pushOutcomePolicy, pushOutcomeDND}, job.EventID, job.CompanyID, event.ConversationID, event.Sequence).Count(&newer).Error; e != nil {
 				return e
@@ -520,7 +550,12 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 		if e := tx.Model(&intent).Updates(map[string]any{"attempts": attempts, "lease_until": lease.Add(communicationPushSendTimeout + time.Minute)}).Error; e != nil {
 			return e
 		}
-		hint.alertKind = alertKind
+		hint.alertKind, hint.silent, hint.showDetails = alertKind, pref.SoundOff, pref.ShowDetails
+		if previewDevice(device) && event.Kind == "message_created" {
+			if hint.count, e = unreadInRoom(tx, job.CompanyID, job.UserID, c.ID); e != nil {
+				return e
+			}
+		}
 		out = authorizedPush{device: device, hint: hint, attempts: attempts, send: true}
 		return nil
 	})
@@ -613,6 +648,20 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 		}
 		return 0
 	}
+	// A phone without alerts for mentions keeps those for ordinary messages, so
+	// a mention may not take their place.
+	var quiet []CommunicationPreference
+	devices := make([]string, 0, len(claimed))
+	for _, job := range claimed {
+		devices = append(devices, job.DeviceID)
+	}
+	if e := db.Select("company_id", "device_id").Where("device_id IN ? AND mentions_off=?", devices, true).Find(&quiet).Error; e != nil {
+		return nil, e
+	}
+	mentionsOff := map[[2]string]bool{}
+	for _, pref := range quiet {
+		mentionsOff[[2]string{pref.CompanyID, pref.DeviceID}] = true
+	}
 	// T026: a thread's replies collapse only with each other, so a room
 	// message the policy keeps silent can never swallow a followed reply.
 	type key struct{ device, conversation, thread string }
@@ -624,12 +673,15 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 			keep = append(keep, job) // The send step reports the missing event.
 			continue
 		}
-		if ev.Kind == "call_started" && ev.CallID != "" || ev.Kind == eventMeetingReminder || ev.Kind == eventMeetingLobby {
+		if ev.Kind == "call_started" && ev.CallID != "" || in(ev.Kind, eventCallMissed, eventMeetingReminder, eventMeetingLobby, eventMeetingInvitation) {
 			keep = append(keep, job) // T036: a reminder is never collapsed away.
 			continue
 		}
-		if in(ev.Kind, eventMeetingUpdated, eventMeetingInvitation) || byMessage[ev.MessageID].Format == meetingInvitationMessage {
-			// A meeting invitation stays in-app and must not replace a pushable event.
+		if ev.Kind != "message_created" || byMessage[ev.MessageID].Format == meetingInvitationMessage || mention(job) > 0 && mentionsOff[[2]string{job.CompanyID, job.DeviceID}] {
+			// Never an alert on this phone: a reaction, an edit, a pin and other
+			// room events, the chat card of an invitation (the invitation itself
+			// alerts), or a mention that is switched off. It ends here, so that
+			// it cannot replace a message that does alert.
 			if e := finishPush(db, job, token, pushOutcomePolicy); e != nil {
 				return nil, e
 			}

@@ -256,6 +256,12 @@ func moveParticipant(tx *gorm.DB, p *CommunicationCallParticipant, to, event, re
 	if e := tx.Save(p).Error; e != nil {
 		return false, e
 	}
+	if to == participantLeft {
+		// M8-T15: a person who left does not present any more.
+		if e := presenterLeft(tx, p.CallID, p.UserID, now); e != nil {
+			return false, e
+		}
+	}
 	if event == "" {
 		event = to
 	}
@@ -1045,6 +1051,7 @@ func (s *Server) getCall(w http.ResponseWriter, r *http.Request) error {
 	}
 	participants := []map[string]any{}
 	var recording *callRecordingView
+	var requests map[string]any
 	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -1055,6 +1062,11 @@ func (s *Server) getCall(w http.ResponseWriter, r *http.Request) error {
 		// T044: the pending or running recording (additive field).
 		var e error
 		if recording, e = callRecordingSummary(tx, a, call); e != nil {
+			return e
+		}
+		// M8-T15: what the viewer may ask for, the presenter and the invited
+		// people (additive fields, call_requests.go).
+		if requests, e = callRequestView(tx, a, call, time.Now().UTC()); e != nil {
 			return e
 		}
 		var rows []CommunicationCallParticipant
@@ -1080,5 +1092,9 @@ func (s *Server) getCall(w http.ResponseWriter, r *http.Request) error {
 	if call.Phase == "" {
 		call.Phase = callPhase(call)
 	}
-	return respond(w, 200, map[string]any{"call": call, "participants": participants, "recording": recording})
+	answer := map[string]any{"call": call, "participants": participants, "recording": recording}
+	for name, value := range requests {
+		answer[name] = value
+	}
+	return respond(w, 200, answer)
 }

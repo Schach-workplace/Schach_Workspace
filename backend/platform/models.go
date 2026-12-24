@@ -16,6 +16,7 @@ type Company struct {
 	Currency             string `json:"currency" gorm:"default:INR"`
 	FiscalYearStartMonth int    `json:"fiscalYearStartMonth" gorm:"default:4"`
 	NextExpenseNumber    int64  `json:"-" gorm:"default:0"`
+	Version              int64  `json:"version" gorm:"not null;default:1;check:version > 0"`
 }
 type User struct {
 	SessionEpoch           int64  `json:"-" gorm:"not null;default:1;check:session_epoch > 0"`
@@ -83,6 +84,7 @@ type Project struct {
 	DepartmentID            string   `json:"departmentId"`
 	OwnerID                 string   `json:"ownerId"`
 	MemberIDs               []string `json:"memberIds,omitempty" gorm:"serializer:json;type:jsonb"`
+	StartDate               string   `json:"startDate,omitempty" gorm:"not null;default:''"`
 	DueDate                 string   `json:"dueDate"`
 	Color                   string   `json:"color"`
 	Status                  string   `json:"status"`
@@ -178,6 +180,7 @@ type Goal struct {
 	OwnerID                 string     `json:"ownerId"`
 	DepartmentID            string     `json:"departmentId"`
 	Unit                    string     `json:"unit"`
+	MeasureName             string     `json:"measureName,omitempty" gorm:"not null;default:''"`
 	Baseline                float64    `json:"baseline"`
 	Target                  float64    `json:"target"`
 	Current                 float64    `json:"current"`
@@ -204,6 +207,10 @@ type Notification struct {
 	Kind      string `json:"kind"`
 	Read      bool   `json:"read"`
 	CreatedAt string `json:"createdAt"`
+
+	// The guide or the development plan that the update is about.
+	KnowledgeID       string `json:"knowledgeId,omitempty" gorm:"default:''"`
+	DevelopmentPlanID string `json:"developmentPlanId,omitempty" gorm:"default:''"`
 }
 type SessionRecord struct {
 	SessionEpoch int64  `json:"-" gorm:"not null;default:1;check:session_epoch > 0"`

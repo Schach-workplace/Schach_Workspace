@@ -5,6 +5,7 @@ import (
 	"gorm.io/gorm"
 	"net/http"
 	"reflect"
+	"time"
 )
 
 type MilestoneCriterion struct {
@@ -190,6 +191,11 @@ func (s *Server) projectList(w http.ResponseWriter, r *http.Request) error {
 	if r.URL.Query().Get("limit") == "" {
 		limit = 50
 	}
+	// The numbers come only on request, so the old answer stays the same.
+	counts := r.URL.Query().Get("counts")
+	if !in(counts, "", "true", "false") {
+		return invalid("Choose counts true or false.")
+	}
 	var all []Project
 	if e = s.db.Where("company_id = ?", a.Company.ID).Order("id").Find(&all).Error; e != nil {
 		return e
@@ -224,7 +230,70 @@ func (s *Server) projectList(w http.ResponseWriter, r *http.Request) error {
 		rows = rows[:limit]
 		next = encodeReadCursor(readCursor{Basis: basis, ID: rows[len(rows)-1].ID})
 	}
+	if counts == "true" {
+		views, e := projectListViews(s.db.WithContext(r.Context()), a, rows, time.Now())
+		if e != nil {
+			return e
+		}
+		return respond(w, 200, map[string]any{"projects": views, "nextCursor": next})
+	}
 	return respond(w, 200, map[string]any{"projects": rows, "nextCursor": next})
+}
+
+// projectTaskSummary counts only tasks the reader may see. Total and accepted
+// mean the same as in the project detail. A blocked task can also be late.
+type projectTaskSummary struct {
+	Total    int64 `json:"total"`
+	Accepted int64 `json:"accepted"`
+	Late     int64 `json:"late"`
+	Blocked  int64 `json:"blocked"`
+}
+type projectListView struct {
+	Project
+	Summary projectTaskSummary `json:"summary"`
+}
+
+func projectListViews(db *gorm.DB, a *access, projects []Project, now time.Time) ([]projectListView, error) {
+	views := make([]projectListView, len(projects))
+	if len(projects) == 0 {
+		return views, nil
+	}
+	ids := make([]string, len(projects))
+	summaries := map[string]*projectTaskSummary{}
+	for i, p := range projects {
+		views[i].Project = p
+		ids[i] = p.ID
+		summaries[p.ID] = &views[i].Summary
+	}
+	var groups []struct {
+		ProjectID string
+		Status    string
+		Amount    int64
+	}
+	if e := taskReadQuery(db, a).Select("project_id, status, COUNT(*) AS amount").Where("project_id IN ?", ids).Group("project_id, status").Scan(&groups).Error; e != nil {
+		return nil, e
+	}
+	for _, group := range groups {
+		summary := summaries[group.ProjectID]
+		summary.Total += group.Amount
+		switch group.Status {
+		case "done":
+			summary.Accepted += group.Amount
+		case "blocked":
+			summary.Blocked += group.Amount
+		}
+	}
+	// The deadline rule stays in one place, so the open dated tasks are read.
+	var open []Task
+	if e := taskReadQuery(db, a).Select("id", "project_id", "status", "due_date", "deadline_mode", "due_at").Where("project_id IN ? AND status NOT IN ? AND (deadline_mode = 'timed' OR due_date <> '')", ids, []string{"done", "cancelled"}).Find(&open).Error; e != nil {
+		return nil, e
+	}
+	for _, t := range open {
+		if taskOverdue(t, now, a.Company.Timezone) {
+			summaries[t.ProjectID].Late++
+		}
+	}
+	return views, nil
 }
 func (s *Server) projectDetail(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)
@@ -243,7 +312,15 @@ func (s *Server) projectDetail(w http.ResponseWriter, r *http.Request) error {
 	if e = taskReadQuery(s.db, a).Where("project_id = ? AND status = ?", p.ID, "done").Count(&done).Error; e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"project": p, "canEdit": projectEditor(a, p), "summary": map[string]any{"label": "authorized tasks", "total": total, "accepted": done}})
+	view := map[string]any{"project": p, "canEdit": projectEditor(a, p), "summary": map[string]any{"label": "authorized tasks", "total": total, "accepted": done}}
+	chat, e := projectChatLink(s.db, a, p)
+	if e != nil {
+		return e
+	}
+	if chat != nil {
+		view["chat"] = chat
+	}
+	return respond(w, 200, view)
 }
 func milestoneProjection(tx *gorm.DB, a *access, m ProjectMilestone, p Project) (map[string]any, error) {
 	raw, _ := json.Marshal(m)
@@ -668,6 +745,9 @@ func (s *Server) transitionMilestone(w http.ResponseWriter, r *http.Request) err
 			if e := tx.Create(&MilestoneEvent{ID: newID("mev"), CompanyID: a.Company.ID, MilestoneID: m.ID, ActorID: a.User.ID, Action: input.Action, Reason: input.Reason, Version: m.Version, CreatedAt: nowString(), SubmittedBy: priorSubmission.SubmittedBy, SubmittedAt: priorSubmission.SubmittedAt, CriteriaVersion: priorSubmission.CriteriaVersion, ProjectVersion: priorSubmission.SubmittedProjectVersion, Tasks: priorSubmission.SubmittedTasks, Assertions: priorSubmission.Assertions}).Error; e != nil {
 				return BusinessResult{}, e
 			}
+			if e := tellMilestone(tx, a, p, m, input.Action); e != nil {
+				return BusinessResult{}, e
+			}
 			return BusinessResult{Kind: "milestone", IDs: []string{m.ID}, Versions: []int64{m.Version}}, nil
 		}
 		out, e = businessMutation(tx, a, "milestone_transition", key, []any{r.PathValue("id"), input}, authorize, func(v BusinessResult) error { _, _, e := scopedMilestone(tx, a, v.IDs[0]); return e }, apply)
@@ -677,6 +757,43 @@ func (s *Server) transitionMilestone(w http.ResponseWriter, r *http.Request) err
 		return e
 	}
 	return ok(w, out.IDs[0])
+}
+
+// tellMilestone tells the people who wait for this step, but never the person
+// who did it, nor somebody who may not read the milestone. The reason and the
+// statements stay in the milestone. It runs inside the retry guard, so a
+// repeated request tells nobody again.
+func tellMilestone(tx *gorm.DB, a *access, p Project, m ProjectMilestone, action string) error {
+	title, did, people := "", "", []string{m.OwnerID}
+	switch action {
+	case "submit":
+		title, did, people = "Milestone sent for review", "asks you to review", []string{m.ReviewerID}
+	case "approve":
+		title, did = "Milestone approved", "approved"
+	case "request_changes":
+		title, did = "Milestone sent back", "sent back"
+	case "reopen":
+		title, did, people = "Milestone reopened", "reopened", []string{m.OwnerID, m.ReviewerID}
+	}
+	body := auditName(a.User) + " " + did + ": " + m.Title + " (" + p.Name + ")."
+	if in(action, "request_changes", "reopen") {
+		body += " The reason is in the milestone."
+	}
+	for _, uid := range people {
+		if uid == a.User.ID || !a.activeUser(uid) {
+			continue
+		}
+		if _, e := milestoneScope(tx, attentionForMember(a, uid), m); e != nil {
+			if api, ok := e.(*apiError); ok && api.Status == 404 {
+				continue
+			}
+			return e
+		}
+		if e := notification(tx, a.Company.ID, "", uid, title, body, "milestone"); e != nil {
+			return e
+		}
+	}
+	return nil
 }
 func clearMilestoneSubmission(m *ProjectMilestone) {
 	m.SubmittedAt = ""

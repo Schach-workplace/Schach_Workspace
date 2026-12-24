@@ -6,7 +6,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// communicationReactionEmoji is the accepted reaction set, in display order.
+// communicationReactionEmoji are the first choices, in display order; any other
+// single emoji is accepted too (reactionEmoji).
 // shared/communication/reactions.ts mirrors it (contract-tested).
 var communicationReactionEmoji = []string{"👍", "👎", "❤️", "🎉", "✅", "👀", "❓"}
 
@@ -17,8 +18,9 @@ type communicationReactionSummary struct {
 }
 
 // communicationMessageInteractions returns the current pin state and every
-// supported reaction with its count and whether the caller reacted, so clients
-// can offer unpin and reaction toggle-off with accessible counts (T011 / C10).
+// first-choice reaction with its count and whether the caller reacted, so
+// clients can offer unpin and reaction toggle-off with accessible counts
+// (T011 / C10). Other emoji follow while somebody uses them.
 // Individual reactor identities are not returned.
 func (s *Server) communicationMessageInteractions(w http.ResponseWriter, r *http.Request) error {
 	var m Message
@@ -50,7 +52,12 @@ func (s *Server) communicationMessageInteractions(w http.ResponseWriter, r *http
 		}
 		for _, emoji := range communicationReactionEmoji {
 			reactions = append(reactions, communicationReactionSummary{Emoji: emoji, Count: counts[emoji], Reacted: mine[emoji]})
+			delete(counts, emoji)
 		}
+		for emoji, count := range counts {
+			reactions = append(reactions, communicationReactionSummary{Emoji: emoji, Count: count, Reacted: mine[emoji]})
+		}
+		sortReactions(reactions)
 		return nil
 	})
 	if e != nil {

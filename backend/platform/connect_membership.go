@@ -607,6 +607,9 @@ func (s *Server) createRoomInvitation(w http.ResponseWriter, r *http.Request) er
 		if !canInvite(a) {
 			return denied()
 		}
+		if e := requireOpenRoomTeam(tx, c); e != nil {
+			return e
+		}
 		if input.UserID == a.UserID {
 			return invalid("You are already in this room.")
 		}

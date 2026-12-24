@@ -20,6 +20,35 @@ func (send pushTestTransport) RoundTrip(request *http.Request) (*http.Response, 
 	return send(request)
 }
 
+// U-NOTIF-04: every kind has a short general text, and the name of the app is
+// the same everywhere.
+func TestGeneralAlertTexts(t *testing.T) {
+	kinds := []string{"message_created", "message_automated", "thread_reply", "message_mention", eventCallMissed, "incoming_audio_call", "incoming_video_call", "meeting_reminder", "meeting_lobby", "meeting_invitation",
+		"task:assignment", "task:update", "task:task_review", "task:deadline", "task:blocker", "expense:expense_review", "expense:expense_payment", "report_export:report_ready", "goal:update", "record:decision",
+		"notice:comment", "notice:nudge", "notice:review", "notice:finance", "notice:work_request", "notice:guide_review", "Unexpected private text"}
+	for _, kind := range kinds {
+		title := generalAlertTitle(kind, 0)
+		if title == "" || len(title) > 40 || strings.Contains(title, "Workspace") || strings.Contains(title, "private") {
+			t.Errorf("%s = %q", kind, title)
+		}
+	}
+	if generalAlertTitle("message_created", 1) != "New message" || generalAlertTitle("message_created", 3) != "3 new messages" || generalAlertBody() != "Open Workplace for details." {
+		t.Error("number or name of the app")
+	}
+	for kind, want := range map[string]bool{"message_created": true, "message_mention": true, "meeting_invitation": true, eventCallMissed: false} {
+		if alertSounds(PushHint{ConversationID: "chat", alertKind: kind}) != want || alertSounds(PushHint{ConversationID: "chat", alertKind: kind, silent: true}) {
+			t.Errorf("sound of %s", kind)
+		}
+	}
+	// An invitation and a missed call stand next to the messages of the chat.
+	if _, collapse := nativePushData(PushHint{EventID: "event", ConversationID: "chat", alertKind: "meeting_invitation"}); collapse != "event" {
+		t.Error("invitation collapses with", collapse)
+	}
+	if data, collapse := previewPushData(PushHint{EventID: "event", ConversationID: "chat", alertKind: eventCallMissed, missedCallID: "call"}); collapse != "event" || data["missedCallId"] != "call" || data["callId"] != "" {
+		t.Error("missed call", data, collapse)
+	}
+}
+
 func TestNativePushProviderDisplaysSafeCategories(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

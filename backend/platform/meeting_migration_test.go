@@ -29,6 +29,10 @@ func TestMeetingMigration83MirrorsCoversModelsAndDownUp(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	projectUp, e := os.ReadFile("../migrations/126_mobile_project_chat.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
 	for _, name := range []string{"83_connect_meetings.up.sql", "83_connect_meetings.down.sql", "103_connect_meeting_invitations.up.sql", "103_connect_meeting_invitations.down.sql", "108_meeting_call_kind.up.sql", "108_meeting_call_kind.down.sql", "109_meeting_occurrence_calls.up.sql", "109_meeting_occurrence_calls.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
@@ -61,6 +65,12 @@ func TestMeetingMigration83MirrorsCoversModelsAndDownUp(t *testing.T) {
 			if statement.Schema.Table == "connect_meetings" && field.DBName == "call_kind" {
 				if !bytes.Contains(callKindUp, []byte("ALTER TABLE connect_meetings ADD COLUMN call_kind ")) {
 					t.Error("call_kind is missing from migration 108")
+				}
+				continue
+			}
+			if statement.Schema.Table == "connect_meetings" && field.DBName == "project_id" {
+				if !bytes.Contains(projectUp, []byte("ALTER TABLE connect_meetings ADD COLUMN project_id ")) {
+					t.Error("project_id is missing from migration 126")
 				}
 				continue
 			}

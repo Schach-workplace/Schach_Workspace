@@ -15,9 +15,10 @@ import (
 // attention item. It is separate from CommunicationPush because that worker
 // resolves every claimed row as a CommunicationEvent.
 type AttentionPush struct {
+	// ItemID is the item or, when Notice is set, the update (Notification).
 	ItemID     string `gorm:"primaryKey;size:80"`
 	DeviceID   string `gorm:"primaryKey;size:80"`
-	EventID    string `gorm:"size:80"`
+	EventID    string `gorm:"size:80;index:attention_push_event"`
 	CompanyID  string
 	UserID     string
 	Attempts   int
@@ -25,7 +26,21 @@ type AttentionPush struct {
 	LeaseUntil *time.Time
 	LeaseToken string
 	CreatedAt  time.Time
+	Notice     bool `gorm:"not null;default:false"`
 }
+
+// Updates and meeting invitations older than this never start an alert. They
+// alert at once, so only a rollout or a new phone would find older ones.
+const inboxNoticeFreshness = 15 * time.Minute
+
+// alertingNotices are the updates of the Inbox that alert the phone: a new
+// comment, a request for an update, accepted work or work sent back, a decided
+// expense and the answer to a request. The other updates have an item that
+// alerts, or only stand in the Inbox.
+const alertingNotices = `(n.kind IN ('comment','nudge')
+	OR n.kind='review' AND n.title IN ('Task approved','Changes requested')
+	OR n.kind='finance' AND n.title IN ('Expense approved','Expense rejected')
+	OR n.kind='work_request' AND n.title IN ('Your work request has a timeline','Your work request was declined'))`
 
 // Locally delivered items older than this never start a native push, so a new
 // device or this feature's rollout cannot replay an old Inbox backlog.
@@ -38,6 +53,9 @@ const attentionPushMaxAttempts = 5
 // open Inbox items after RunAttention has locally delivered them, i.e. after the
 // recipient's attention working/quiet-hour, due and snooze policy allowed it.
 // Every send re-authorizes the recipient exactly as GET /attention does.
+// It also sends the alerts of the updates in alertingNotices. In their hint
+// attentionId is the id of the update; an app that finds no item with it opens
+// the Inbox, where the update stands.
 func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, error) {
 	providers := s.pushProviders()
 	if len(providers) == 0 {
@@ -54,6 +72,22 @@ func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, erro
 		Joins("LEFT JOIN attention_pushes p ON p.item_id=i.id AND p.device_id=dv.id").
 		Where("i.state=? AND p.item_id IS NULL", "open").Order("item_id,device_id").Limit(100).Scan(&candidates).Error; e != nil {
 		return 0, e
+	}
+	var notices []AttentionPush
+	since := strings.TrimSuffix(now.Add(-inboxNoticeFreshness).Format(time.RFC3339Nano), "Z")
+	if e := s.db.WithContext(ctx).Table("notifications n").Select("n.id AS item_id", "dv.id AS device_id", "n.company_id", "n.user_id").
+		Joins("JOIN communication_devices dv ON dv.user_id=n.user_id AND dv.active=? AND dv.push_provider IN ? AND dv.push_token<>''", true, providers).
+		Joins("JOIN sessions ss ON ss.token_hash=dv.session_hash AND ss.user_id=dv.user_id AND ss.expires_at>?", now).
+		Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").
+		Joins("JOIN memberships pm ON pm.user_id=n.user_id AND pm.company_id=n.company_id AND pm.active=true").
+		Joins("LEFT JOIN attention_pushes p ON p.item_id=n.id AND p.device_id=dv.id").
+		Where("n.read=? AND n.created_at>? AND p.item_id IS NULL", false, since).Where(alertingNotices).
+		Order("n.created_at,n.id,dv.id").Limit(100).Scan(&notices).Error; e != nil {
+		return 0, e
+	}
+	for _, job := range notices {
+		job.Notice = true
+		candidates = append(candidates, job)
 	}
 	for _, job := range candidates {
 		job.EventID = newID("attnpush")
@@ -92,6 +126,7 @@ func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, erro
 	}
 	sent := 0
 	var failures []error
+	badges := map[string]*int{}
 	// T014: every intent has its own deadline and failure handling. A failing
 	// intent backs off with jitter (attempts were counted at claim time) and
 	// never aborts the batch; shutdown releases the unprocessed claims.
@@ -139,6 +174,10 @@ func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, erro
 		}
 		if !send {
 			continue
+		}
+		// The number for the app icon, read as in RunCommunicationPush.
+		if badge, e := s.batchBadge(ctx, badges, job.UserID); e == nil {
+			hint.Badge = badge
 		}
 		// No transaction or lock is held across the provider call.
 		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -234,25 +273,12 @@ func (s *Server) authorizeAttentionPush(ctx context.Context, job AttentionPush, 
 		if !validCurrentSession(session, u) {
 			return retire()
 		}
-		var item AttentionItem
-		if e := tx.First(&item, "company_id=? AND recipient_id=? AND id=?", job.CompanyID, job.UserID, job.ItemID).Error; e != nil {
-			if e == gorm.ErrRecordNotFound {
-				return retire()
-			}
-			return e
+		read := attentionPushItem
+		if job.Notice {
+			read = attentionPushNotice
 		}
-		if item.State != "open" {
-			return retire()
-		}
-		// Same live SQL scope and source projection as GET /attention.
-		var visible int64
-		if e := attentionCandidates(tx, a).Where("id=?", item.ID).Count(&visible).Error; e != nil {
-			return e
-		}
-		if visible == 0 {
-			return retire()
-		}
-		if _, e := attentionSource(tx, a, item); e != nil {
+		alertKind, snoozedUntil, e := read(tx, a, job.ItemID)
+		if e != nil {
 			if attentionMissing(e) {
 				return retire()
 			}
@@ -263,7 +289,7 @@ func (s *Server) authorizeAttentionPush(ctx context.Context, job AttentionPush, 
 		if e != nil && e != gorm.ErrRecordNotFound {
 			return e
 		}
-		if devicePref.Muted {
+		if devicePref.Muted || devicePref.WorkOff {
 			return retire()
 		}
 		// T026: do not disturb is one setting for every alert. The Inbox still
@@ -276,10 +302,10 @@ func (s *Server) authorizeAttentionPush(ctx context.Context, job AttentionPush, 
 		if setting.dndActive(now) {
 			return retire()
 		}
-		if item.SnoozedUntil != nil && item.SnoozedUntil.After(now) {
+		if snoozedUntil != nil && snoozedUntil.After(now) {
 			return later()
 		}
-		pref, e := attentionPreference(tx, item.CompanyID, item.RecipientID)
+		pref, e := attentionPreference(tx, job.CompanyID, job.UserID)
 		if e != nil {
 			return e
 		}
@@ -300,14 +326,78 @@ func (s *Server) authorizeAttentionPush(ctx context.Context, job AttentionPush, 
 			return r.Error
 		}
 		send = r.RowsAffected == 1
-		alertKind := item.SourceKind + ":" + item.Kind
-		if alertKind == "task:update" && strings.HasPrefix(item.OccurrenceKey, "task:") {
-			alertKind = "task:assignment"
-		}
-		hint = PushHint{EventID: job.EventID, CompanyID: job.CompanyID, AttentionID: item.ID, alertKind: alertKind}
+		hint = PushHint{EventID: job.EventID, CompanyID: job.CompanyID, AttentionID: job.ItemID, alertKind: alertKind, silent: devicePref.SoundOff, showDetails: devicePref.ShowDetails}
 		return nil
 	})
 	return device, hint, send, e
+}
+
+// attentionPushItem reads an open item with the same live SQL scope and source
+// projection as GET /attention. An item that no longer alerts is missing.
+func attentionPushItem(tx *gorm.DB, a *access, id string) (string, *time.Time, error) {
+	alertKind, view, e := openAttentionAlert(tx, a, id)
+	return alertKind, view.SnoozedUntil, e
+}
+
+func openAttentionAlert(tx *gorm.DB, a *access, id string) (string, AttentionView, error) {
+	var item AttentionItem
+	if e := attentionCandidates(tx, a).Where("id=? AND state=?", id, "open").Limit(1).Find(&item).Error; e != nil {
+		return "", AttentionView{}, e
+	}
+	if item.ID == "" {
+		return "", AttentionView{}, missing()
+	}
+	view, e := attentionSource(tx, a, item)
+	if e != nil {
+		return "", AttentionView{}, e
+	}
+	alertKind := item.SourceKind + ":" + item.Kind
+	if alertKind == "task:update" && strings.HasPrefix(item.OccurrenceKey, "task:") {
+		alertKind = "task:assignment"
+	}
+	return alertKind, view, nil
+}
+
+// attentionPushNotice reads an unread update with the same scope as the list of
+// updates. An update that no longer alerts is missing.
+func attentionPushNotice(tx *gorm.DB, a *access, id string) (string, *time.Time, error) {
+	var n Notification
+	if e := notificationReadQuery(tx, a).Where("id=? AND read=?", id, false).Limit(1).Find(&n).Error; e != nil {
+		return "", nil, e
+	}
+	if n.ID == "" {
+		return "", nil, missing()
+	}
+	own, e := ownNotice(tx, n)
+	if e != nil {
+		return "", nil, e
+	}
+	if own {
+		return "", nil, missing()
+	}
+	return "notice:" + n.Kind, nil, nil
+}
+
+// ownNotice reports whether the recipient caused the update. A person can ask
+// for an update of their own task and answer their own request; every other
+// alerting update is only written for somebody else. The change and its record
+// in the activity are written in one commit, the record last.
+func ownNotice(tx *gorm.DB, n Notification) (bool, error) {
+	action := ""
+	switch {
+	case n.Kind == "nudge":
+		action = "owner_nudged"
+	case n.Kind == "work_request" && n.TaskID != "":
+		action = "work_request_scheduled"
+	case n.Kind == "work_request":
+		action = "work_request_declined"
+	default:
+		return false, nil
+	}
+	var record Activity
+	e := tx.Select("user_id").Where("company_id=? AND COALESCE(task_id,'')=? AND action=? AND "+notificationClock+">=?", n.CompanyID, n.TaskID, action, strings.TrimSuffix(n.CreatedAt, "Z")).
+		Order(notificationClock + ",id").Limit(1).Find(&record).Error
+	return record.UserID == n.UserID, e
 }
 func finishAttentionPush(tx *gorm.DB, job AttentionPush, token string) error {
 	return tx.Model(&AttentionPush{}).Where("item_id=? AND device_id=? AND lease_token=?", job.ItemID, job.DeviceID, token).Updates(map[string]any{"done": true, "lease_until": nil, "lease_token": ""}).Error

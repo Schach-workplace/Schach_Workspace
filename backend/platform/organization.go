@@ -131,13 +131,27 @@ func (s *Server) patchCompany(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	f, e := readFields(w, r, "name", "slug", "industry", "timezone", "color", "currency", "fiscalYearStartMonth")
+	f, e := readFields(w, r, "name", "slug", "industry", "timezone", "color", "currency", "fiscalYearStartMonth", "expectedVersion")
 	if e != nil {
 		return e
+	}
+	// Apps from before send no version and save as they always did.
+	var expected int64
+	if raw, ok := f["expectedVersion"]; ok {
+		if json.Unmarshal(raw, &expected) != nil || expected < 1 {
+			return invalid("A positive company version is required.")
+		}
+		delete(f, "expectedVersion")
+		if len(f) == 0 {
+			return invalid("Provide at least one field.")
+		}
 	}
 	e = s.withAccessTransaction(r, a, func(tx *gorm.DB) error {
 		if !leadership(a.Member.Role) {
 			return denied()
+		}
+		if expected > 0 && expected != a.Company.Version {
+			return conflict()
 		}
 		c := a.Company
 		if e := applyFields(f, &c); e != nil {
@@ -165,7 +179,7 @@ func (s *Server) patchCompany(w http.ResponseWriter, r *http.Request) error {
 		if n > 0 {
 			return invalid("That company slug is already in use.")
 		}
-		if e := tx.Model(&Company{}).Where("id = ?", c.ID).Updates(map[string]any{"name": c.Name, "slug": c.Slug, "industry": c.Industry, "timezone": c.Timezone, "color": c.Color, "currency": c.Currency, "fiscal_year_start_month": c.FiscalYearStartMonth}).Error; e != nil {
+		if e := tx.Model(&Company{}).Where("id = ?", c.ID).Updates(map[string]any{"name": c.Name, "slug": c.Slug, "industry": c.Industry, "timezone": c.Timezone, "color": c.Color, "currency": c.Currency, "fiscal_year_start_month": c.FiscalYearStartMonth, "version": gorm.Expr("version + 1")}).Error; e != nil {
 			return e
 		}
 		return audit(tx, c.ID, "", a.User.ID, "company_updated", "Company identity and settings updated.")
@@ -521,7 +535,7 @@ func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	allowed := []string{"name", "description", "departmentId", "ownerId", "memberIds", "dueDate", "color", "status", "version", "taskOwnerPolicy", "defaultTaskOwnerId", "defaultReviewerId", "defaultRequiresApproval"}
+	allowed := []string{"name", "description", "departmentId", "ownerId", "memberIds", "startDate", "dueDate", "color", "status", "version", "taskOwnerPolicy", "defaultTaskOwnerId", "defaultReviewerId", "defaultRequiresApproval"}
 	if r.Method == "POST" {
 		allowed = append(allowed, "retryKey")
 	}
@@ -573,6 +587,11 @@ func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) error {
 		}
 		if e := validateProject(tx, a, p); e != nil {
 			return e
+		}
+		// Only for a request that sends the start date: a client that does not
+		// know it can still move the end date.
+		if _, supplied := f["startDate"]; supplied && p.StartDate != "" && p.DueDate != "" && p.StartDate > p.DueDate {
+			return invalid("The project cannot start after its end date.")
 		}
 		refreshAccess := func() error {
 			if slices.Equal(previousMembers, p.MemberIDs) {
@@ -648,7 +667,7 @@ func validateProject(tx *gorm.DB, a *access, p Project) error {
 	if !a.activeUser(p.OwnerID) || !departmentExists(tx, a.Company.ID, p.DepartmentID) {
 		return invalid("Project owner and department must belong to this company.")
 	}
-	if !validDate(p.DueDate) || !colorPattern.MatchString(p.Color) || !in(p.Status, "active", "on_hold", "completed", "archived") {
+	if !validDate(p.StartDate) || !validDate(p.DueDate) || !colorPattern.MatchString(p.Color) || !in(p.Status, "active", "on_hold", "completed", "archived") {
 		return invalid("Project date, color or status is invalid.")
 	}
 	if !a.canCreate(p.OwnerID, p.DepartmentID) {
@@ -675,12 +694,19 @@ func validateProject(tx *gorm.DB, a *access, p Project) error {
 }
 
 func commitProjectRevision(tx *gorm.DB, a *access, p Project, expected int64) error {
+	var before Project
+	if e := tx.Where("id=? AND company_id=?", p.ID, a.Company.ID).Limit(1).Find(&before).Error; e != nil {
+		return e
+	}
 	res := tx.Model(&Project{}).Where("id=? AND company_id=? AND version=?", p.ID, a.Company.ID, expected).Select("*").Updates(&p)
 	if res.Error != nil {
 		return res.Error
 	}
 	if res.RowsAffected != 1 {
 		return conflict()
+	}
+	if e := syncProjectRoom(tx, a, before, p); e != nil {
+		return e
 	}
 	return audit(tx, a.Company.ID, "", a.User.ID, "project_updated", p.Name+" saved.")
 }

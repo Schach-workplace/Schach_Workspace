@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -100,15 +101,152 @@ func nativePushData(hint PushHint) (map[string]string, string) {
 	if hint.CallID != "" {
 		return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID, "callId": hint.CallID}, hint.CallID
 	}
-	if hint.alertKind == "meeting_reminder" || hint.alertKind == "meeting_lobby" {
+	if in(hint.alertKind, "meeting_reminder", "meeting_lobby", "meeting_invitation") {
 		// T036: a reminder collapses only with itself, never with the room.
 		return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID}, hint.EventID
 	}
 	return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID}, hint.ConversationID
 }
 
+// appName is the name of the app in every text of an alert (D-NOTIF-05). Builds
+// from before keep the texts of nativePushTitle.
+const appName = "Workplace"
+
+// alertDeliveryPreview: this build of the app asks this server for the names
+// and words of an alert (GET .../notifications/{event}/preview), so it gets the
+// alert as data (Android) or with a type and a mark (iPhone). Every other
+// device gets the finished alert.
+const alertDeliveryPreview = "preview_v1"
+
+// validAlertDelivery: the capability is optional and only for phones.
+func validAlertDelivery(platform string, value *string) bool {
+	return value == nil || *value == "" || *value == alertDeliveryPreview && in(platform, "android", "ios")
+}
+
+func previewDevice(device CommunicationDevice) bool {
+	return device.AlertDelivery == alertDeliveryPreview && in(device.PushProvider, "fcm", "apns")
+}
+
+// alertType is the class of an alert, a closed vocabulary. The phone picks the
+// buttons, the group and the sound with it.
+func alertType(hint PushHint) string {
+	switch {
+	case hint.CallID != "":
+		return "call"
+	case hint.AttentionID != "":
+		return "work"
+	}
+	switch hint.alertKind {
+	case "message_created", "message_automated", "thread_reply":
+		return "message"
+	case "message_mention":
+		return "mention"
+	case eventCallMissed:
+		return "missed_call"
+	case "meeting_reminder", "meeting_lobby", "meeting_invitation":
+		return hint.alertKind
+	}
+	return "update"
+}
+
+// alertSounds: messages, mentions and meetings make a sound on an iPhone, unless
+// the person switched it off. An Android phone decides that in its own groups.
+func alertSounds(hint PushHint) bool {
+	return !hint.silent && in(alertType(hint), "message", "mention", "meeting_reminder", "meeting_lobby", "meeting_invitation")
+}
+
+// generalAlertTitle is the short text of an alert without any name or word. It
+// is fixed copy and a number, so Google and Apple may see it, and it is what
+// stands on the lock screen when details are hidden.
+func generalAlertTitle(kind string, count int) string {
+	switch kind {
+	case "message_created", "message_automated", "thread_reply":
+		if count > 1 {
+			return fmt.Sprintf("%d new messages", count)
+		}
+		return "New message"
+	case "message_mention":
+		return "You were mentioned"
+	case eventCallMissed:
+		return "Missed call"
+	case "incoming_audio_call":
+		return "Incoming voice call"
+	case "incoming_video_call":
+		return "Incoming video call"
+	case "meeting_reminder":
+		return "Meeting soon"
+	case "meeting_lobby":
+		return "Someone is waiting to join"
+	case "meeting_invitation":
+		return "Meeting invitation"
+	case "task:assignment":
+		return "Task for you"
+	case "task:update":
+		return "Task update"
+	case "task:task_review":
+		return "Review needed"
+	case "task:deadline":
+		return "Task is late soon"
+	case "task:blocker":
+		return "Task is blocked"
+	case "expense:expense_review":
+		return "Expense to approve"
+	case "expense:expense_payment":
+		return "Expense to pay"
+	case "report_export:report_ready":
+		return "Report is ready"
+	case "goal:update":
+		return "Goal needs an update"
+	case "record:decision":
+		return "Your answer is needed"
+	case "intake:intake_triage":
+		return "New request"
+	case "bookmark:saved_reminder":
+		return "Saved message reminder"
+	case "finance_extraction:receipt_review", "finance_duplicate:duplicate_review", "finance_reconciliation:reconciliation_review":
+		return "Finance check needed"
+	case "notice:comment":
+		return "New comment"
+	case "notice:nudge":
+		return "Update needed"
+	case "notice:review":
+		return "Your work was reviewed"
+	case "notice:finance":
+		return "Your expense was decided"
+	case "notice:work_request":
+		return "Your request was answered"
+	}
+	return "New in " + appName
+}
+
+func generalAlertBody() string { return "Open " + appName + " for details." }
+
+// previewPushData is nativePushData for a device that adds the words itself: the
+// same ids, the class of the alert, numbers and the settings of the device.
+func previewPushData(hint PushHint) (map[string]string, string) {
+	data, collapse := nativePushData(hint)
+	flag := func(on bool) string {
+		if on {
+			return "1"
+		}
+		return "0"
+	}
+	data["type"], data["v"], data["alertType"] = "alert", "1", alertType(hint)
+	data["silent"], data["showDetails"] = flag(hint.silent), flag(hint.showDetails)
+	if hint.count > 0 {
+		data["count"] = strconv.Itoa(hint.count)
+	}
+	if hint.missedCallID != "" {
+		// Not callId: that key means a call that rings. A missed call is not
+		// replaced by the next message of its chat.
+		data["missedCallId"], collapse = hint.missedCallID, hint.EventID
+	}
+	return data, collapse
+}
+
 // Alert titles describe the event using fixed copy. Private record content is
 // loaded only after the recipient opens Workspace and passes authorization.
+// These are the texts of builds from before and of browsers, which compare them.
 func nativePushTitle(hint PushHint) string {
 	switch hint.alertKind {
 	case "message_created":
@@ -157,6 +295,28 @@ func nativePushTitle(hint PushHint) string {
 		return "Saved message reminder"
 	case "finance_extraction:receipt_review", "finance_duplicate:duplicate_review", "finance_reconciliation:reconciliation_review":
 		return "Finance review requested"
+	case "meeting_invitation":
+		return "Meeting invitation"
+	case "notice:comment":
+		return "New comment"
+	case "notice:nudge":
+		return "Update requested"
+	case "notice:review":
+		return "Your work was reviewed"
+	case "notice:finance":
+		return "Expense decided"
+	case "notice:work_request":
+		return "Your request was answered"
+	case "notice:milestone":
+		return "Milestone update"
+	case "notice:guide_review":
+		return "Guide review requested"
+	case "notice:guide_review_due":
+		return "Guide review reminder"
+	case "notice:guide_returned":
+		return "Guide sent back"
+	case "notice:guide_published":
+		return "Guide published"
 	}
 	if hint.ConversationID != "" {
 		return "Conversation update"
@@ -172,6 +332,16 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 	}
 	data, collapse := nativePushData(hint)
 	alert := map[string]string{"title": nativePushTitle(hint), "body": "Open Workspace for details."}
+	general := previewDevice(device)
+	if general {
+		alert = map[string]string{"title": generalAlertTitle(hint.alertKind, hint.count), "body": generalAlertBody()}
+	}
+	// A ringing call stays a finished alert for every device without the native
+	// call screen; only the other alerts wait for the words.
+	preview := general && hint.CallID == ""
+	if preview {
+		data, collapse = previewPushData(hint)
+	}
 	var target, bearer string
 	var payload any
 	headers := map[string]string{}
@@ -184,6 +354,9 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 		expiration = hint.callExpires
 		channel = "schach-incoming-calls"
 		alert["body"] = "Open Workspace to answer."
+		if general {
+			alert["body"] = "Open " + appName + " to answer."
+		}
 	}
 	switch device.PushProvider {
 	case "fcm":
@@ -206,6 +379,15 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 			android["ttl"] = fmt.Sprintf("%ds", max(0, int(time.Until(expiration).Seconds())))
 		}
 		payload = map[string]any{"message": map[string]any{"token": device.PushToken, "notification": alert, "data": data, "android": android}}
+		if preview {
+			// Data only, so the app builds the alert itself. title and message are
+			// the general text it shows when this server does not answer it.
+			data["title"], data["message"] = alert["title"], alert["body"]
+			if hint.Badge != nil {
+				data["badge"] = strconv.Itoa(*hint.Badge)
+			}
+			payload = map[string]any{"message": map[string]any{"token": device.PushToken, "data": data, "android": map[string]any{"priority": "HIGH", "collapse_key": collapse, "ttl": "60s"}}}
+		}
 		// T030: a build with the native call bridge gets a data message only.
 		if message := nativeCallFCMMessage(device, hint, expiration); message != nil {
 			payload = map[string]any{"message": message}
@@ -240,8 +422,19 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 		if hint.Badge != nil {
 			aps["badge"] = *hint.Badge
 		}
-		if hint.CallID != "" {
+		if hint.CallID != "" || alertSounds(hint) {
 			aps["sound"] = "default"
+		}
+		if preview {
+			aps["category"] = alertType(hint)
+			if hint.ConversationID != "" {
+				aps["thread-id"] = hint.ConversationID
+			}
+			// The mark lets the app put the words in before the alert shows. With
+			// hidden details it is left out, so the words never leave this server.
+			if hint.showDetails {
+				aps["mutable-content"] = 1
+			}
 		}
 		apns := map[string]any{"aps": aps}
 		for k, v := range data {

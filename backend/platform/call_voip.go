@@ -29,7 +29,9 @@ import (
 //
 // The payload carries opaque ids, the call kind, the caller's display name
 // (CallKit shows it on the lock screen) and the ring expiry; never message
-// content, room titles or secrets.
+// content or secrets. A call of a group also says so: with the name of the
+// group only when the person shows details on the lock screen of this phone,
+// otherwise with a general name.
 
 const (
 	voipPushMaxAttempts = 3
@@ -116,7 +118,8 @@ type VoIPPush struct {
 	DeviceID       string
 	Kind           string // ring: audio or video
 	CallerName     string // ring: display name for CallKit
-	Reason         string // cancel: voipCancel*
+	GroupName      string // ring: the group, or a general name; empty between two people
+	Reason        string // cancel: voipCancel*
 	ExpiresAt      time.Time
 }
 
@@ -127,6 +130,9 @@ func (p VoIPPush) Payload() map[string]any {
 		out["conversationId"] = p.ConversationID
 		out["kind"] = p.Kind
 		out["callerName"] = p.CallerName
+		if p.GroupName != "" {
+			out["groupName"] = p.GroupName
+		}
 	} else {
 		out["reason"] = p.Reason
 	}
@@ -535,6 +541,11 @@ func (s *Server) authorizeVoIPRing(ctx context.Context, job CommunicationCallVoI
 		if quietAttention(pref, now) {
 			return finish(voipOutcomeQuiet)
 		}
+		// Calls are off on this phone: it does not ring, but it still gets the
+		// alert of the missed call.
+		if pref.CallsOff {
+			return finish(voipOutcomePolicy)
+		}
 		levels, e := notificationLevels(tx, job.CompanyID, job.UserID, map[string]bool{call.ConversationID: scope.Epoch != 0})
 		if e != nil {
 			return e
@@ -559,7 +570,7 @@ func (s *Server) authorizeVoIPRing(ctx context.Context, job CommunicationCallVoI
 		if kind != "video" {
 			kind = "audio"
 		}
-		out = voipSend{token: token, push: VoIPPush{Type: "ring", CallID: call.ID, CompanyID: job.CompanyID, ConversationID: call.ConversationID, DeviceID: device.ID, Kind: kind, CallerName: voipCallerName(caller.Name), ExpiresAt: job.ExpiresAt}}
+		out = voipSend{token: token, push: VoIPPush{Type: "ring", CallID: call.ID, CompanyID: job.CompanyID, ConversationID: call.ConversationID, DeviceID: device.ID, Kind: kind, CallerName: voipCallerName(caller.Name), GroupName: voipGroupName(scope.Conversation, pref.ShowDetails), ExpiresAt: job.ExpiresAt}}
 		send = true
 		return nil
 	})
@@ -568,9 +579,26 @@ func (s *Server) authorizeVoIPRing(ctx context.Context, job CommunicationCallVoI
 
 // voipCallerName bounds the display name; an empty one gets neutral copy.
 func voipCallerName(name string) string {
+	return voipName(name, appName+" call")
+}
+
+// voipGroupName is what a ring says about the room of the call. The name of a
+// group is private, so it goes to Apple only when the person shows details.
+func voipGroupName(c Conversation, showDetails bool) string {
+	const general = "Group call"
+	switch {
+	case c.Kind == "dm":
+		return ""
+	case !showDetails:
+		return general
+	}
+	return voipName(c.Title, general)
+}
+
+func voipName(name, fallback string) string {
 	name = strings.TrimSpace(strings.ToValidUTF8(name, ""))
 	if name == "" {
-		return "Workspace call"
+		return fallback
 	}
 	if utf8.RuneCountInString(name) > voipCallerNameMax {
 		name = string([]rune(name)[:voipCallerNameMax])

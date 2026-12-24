@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"gorm.io/gorm"
 	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func goalReadQuery(tx *gorm.DB, a *access) *gorm.DB {
@@ -266,7 +268,7 @@ func (s *Server) goalMeasurement(w http.ResponseWriter, r *http.Request) error {
 }
 func goalMetadataFields(f map[string]json.RawMessage) map[string]json.RawMessage {
 	out := map[string]json.RawMessage{}
-	for _, k := range []string{"name", "description", "ownerId", "departmentId", "unit", "baseline", "target", "dueDate", "taskIds"} {
+	for _, k := range []string{"name", "description", "ownerId", "departmentId", "unit", "measureName", "baseline", "target", "dueDate", "taskIds"} {
 		if v, ok := f[k]; ok {
 			out[k] = v
 		}
@@ -276,6 +278,9 @@ func goalMetadataFields(f map[string]json.RawMessage) map[string]json.RawMessage
 func validateGoalMetadata(tx *gorm.DB, a *access, g Goal, links bool) error {
 	if !clean(g.Name, 160) || !clean(g.Unit, 60) || len(g.Description) > 8000 || !finite(g.Baseline) || !finite(g.Target) || !finite(g.Current) || g.Target == g.Baseline || !validDate(g.DueDate) {
 		return invalid("Goal name, unit, finite values, distinct target and valid date are required.")
+	}
+	if utf8.RuneCountInString(g.MeasureName) > 60 {
+		return invalid("The short name of what is measured can have at most 60 characters.")
 	}
 	if !a.activeUser(g.OwnerID) || !departmentExists(tx, a.Company.ID, g.DepartmentID) {
 		return invalid("Choose an active owner and current department.")
@@ -300,7 +305,7 @@ func (s *Server) saveGoal(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	f, e := readFields(w, r, "name", "description", "ownerId", "departmentId", "unit", "baseline", "target", "current", "dueDate", "taskIds", "retryKey", "version", "reason", "effectiveAt", "measurementReason", "evidence", "initialMeasurement")
+	f, e := readFields(w, r, "name", "description", "ownerId", "departmentId", "unit", "measureName", "baseline", "target", "current", "dueDate", "taskIds", "retryKey", "version", "reason", "effectiveAt", "measurementReason", "evidence", "initialMeasurement")
 	if e != nil {
 		return e
 	}
@@ -396,6 +401,7 @@ func (s *Server) saveGoal(w http.ResponseWriter, r *http.Request) error {
 			if e := applyFields(metadata, &candidate); e != nil {
 				return e
 			}
+			candidate.MeasureName = strings.TrimSpace(candidate.MeasureName)
 			if candidate.TaskIDs == nil {
 				candidate.TaskIDs = []string{}
 			}
@@ -478,6 +484,31 @@ func (s *Server) saveGoal(w http.ResponseWriter, r *http.Request) error {
 	}
 	return respond(w, 200, response)
 }
+
+// goalAttainment is the way from the start to the target in percent, between 0
+// and 100. It is nil when it cannot be calculated.
+func goalAttainment(g Goal) *float64 {
+	if !finite(g.Current) || !finite(g.Target) || !finite(g.Baseline) || g.Target == g.Baseline {
+		return nil
+	}
+	v := (g.Current - g.Baseline) / (g.Target - g.Baseline) * 100
+	if v < 0 {
+		v = 0
+	}
+	if v > 100 {
+		v = 100
+	}
+	if !finite(v) {
+		return nil
+	}
+	return &v
+}
+
+type goalListRow struct {
+	Goal
+	Attainment *float64 `json:"attainment"`
+}
+
 func (s *Server) goalsList(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)
 	if e != nil {
@@ -488,6 +519,7 @@ func (s *Server) goalsList(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	rows := []Goal{}
+	goals := []goalListRow{}
 	cursor := ""
 	more := false
 	e = s.withReportAccessTransaction(r, a, func(tx *gorm.DB) error {
@@ -511,15 +543,15 @@ func (s *Server) goalsList(w http.ResponseWriter, r *http.Request) error {
 			rows = rows[:limit]
 			cursor = encodeReadCursor(readCursor{Basis: basis, ID: rows[len(rows)-1].ID})
 		}
-		for i, g := range rows {
-			rows[i] = filteredGoal(tx, a, g)
+		for _, g := range rows {
+			goals = append(goals, goalListRow{Goal: filteredGoal(tx, a, g), Attainment: goalAttainment(g)})
 		}
 		return nil
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"goals": rows, "cursor": cursor, "hasMore": more})
+	return respond(w, 200, map[string]any{"goals": goals, "cursor": cursor, "hasMore": more})
 }
 func (s *Server) goalDetail(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)
@@ -532,18 +564,7 @@ func (s *Server) goalDetail(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		var attainment *float64
-		if finite(g.Current) && finite(g.Target) && finite(g.Baseline) && g.Target != g.Baseline {
-			v := (g.Current - g.Baseline) / (g.Target - g.Baseline) * 100
-			if v < 0 {
-				v = 0
-			}
-			if v > 100 {
-				v = 100
-			}
-			attainment = &v
-		}
-		out = map[string]any{"goal": filteredGoal(tx, a, g), "canMeasure": canMeasureGoal(a, g) && a.activeUser(g.OwnerID), "canEdit": canMeasureGoal(a, g) && !in(a.Member.Role, "member", "finance"), "attainment": attainment, "readBasis": accessBasis(a)}
+		out = map[string]any{"goal": filteredGoal(tx, a, g), "canMeasure": canMeasureGoal(a, g) && a.activeUser(g.OwnerID), "canEdit": canMeasureGoal(a, g) && !in(a.Member.Role, "member", "finance"), "attainment": goalAttainment(g), "readBasis": accessBasis(a)}
 		return nil
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	if e != nil {

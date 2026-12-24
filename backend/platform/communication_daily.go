@@ -20,7 +20,7 @@ type CommunicationReaction struct {
 	ConversationID string `json:"conversationId"`
 	MessageID      string `json:"messageId" gorm:"primaryKey;size:80"`
 	UserID         string `json:"userId" gorm:"primaryKey;size:80"`
-	Emoji          string `json:"emoji" gorm:"primaryKey;size:20"`
+	Emoji          string `json:"emoji" gorm:"primaryKey;size:64"`
 }
 
 // searchCommunication (legacy A20) lives in communication_search.go (T023).
@@ -100,9 +100,11 @@ func (s *Server) reactCommunication(w http.ResponseWriter, r *http.Request) erro
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	if !in(input.Emoji, communicationReactionEmoji...) {
+	emoji, single := reactionEmoji(input.Emoji)
+	if !single {
 		return invalid("Choose an available reaction.")
 	}
+	input.Emoji = emoji
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomReact) {
 			return denied()
@@ -116,6 +118,9 @@ func (s *Server) reactCommunication(w http.ResponseWriter, r *http.Request) erro
 		}
 		reaction := CommunicationReaction{CompanyID: a.CompanyID, ConversationID: m.ConversationID, MessageID: m.ID, UserID: a.UserID, Emoji: input.Emoji}
 		if input.Active {
+			if e := reactionHasRoom(tx, a, m.ID, input.Emoji); e != nil {
+				return e
+			}
 			e = tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&reaction).Error
 		} else {
 			e = tx.Where("company_id = ? AND message_id = ? AND user_id = ? AND emoji = ?", a.CompanyID, m.ID, a.UserID, input.Emoji).Delete(&CommunicationReaction{}).Error

@@ -368,6 +368,7 @@ func (s *Server) spaceRoutes() {
 	s.route("PATCH /api/companies/{cid}/connect/v2/spaces/{sid}/categories/{cat}", s.patchCategory)
 	s.route("DELETE /api/companies/{cid}/connect/v2/spaces/{sid}/categories/{cat}", s.deleteCategory)
 	s.route("PATCH /api/companies/{cid}/conversations/{id}/preferences", s.patchRoomPreferences)
+	s.route("POST /api/companies/{cid}/projects/{projectId}/conversation", s.openProjectConversation)
 }
 
 // canCreateSpace: leadership creates any space; a head creates the own

@@ -70,6 +70,10 @@ func meetingRetentionSources() []retentionSource {
 					Where("connect_meeting_guests.display_name<>''")
 			},
 			Purge: func(tx *gorm.DB, item retentionItem, _ Conversation) error {
+				// The company that the guest typed goes with the name
+				if e := tx.Model(&ConnectMeetingGuestRequest{}).Where("company_id=? AND guest_id=?", item.CompanyID, item.ID).Update("company_name", "").Error; e != nil {
+					return e
+				}
 				return tx.Model(&ConnectMeetingGuest{}).Where("company_id=? AND id=?", item.CompanyID, item.ID).Update("display_name", "").Error
 			}},
 	}

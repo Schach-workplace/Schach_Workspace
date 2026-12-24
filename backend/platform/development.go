@@ -84,6 +84,44 @@ func validateDevelopment(a *access, p DevelopmentPlan) error {
 	}
 	return nil
 }
+
+// carryLearningDone keeps each tick with its step when steps are added, moved
+// or removed by a client that knows no ticks. A changed step is not done. For
+// the same list it only fills up the plans from before with "not done".
+func carryLearningDone(old []string, done []bool, actions []string) []bool {
+	out := make([]bool, len(actions))
+	used := make([]bool, len(old))
+	for i, action := range actions {
+		for j, step := range old {
+			if !used[j] && step == action {
+				used[j] = true
+				out[i] = j < len(done) && done[j]
+				break
+			}
+		}
+	}
+	return out
+}
+
+// notifyMentor tells a person that they were chosen as mentor. The mentor from
+// before may not read the plan any more, so their updates about it go away.
+func notifyMentor(tx *gorm.DB, a *access, before string, p DevelopmentPlan) error {
+	if p.MentorID == before {
+		return nil
+	}
+	if before != "" {
+		if e := tx.Where("company_id=? AND development_plan_id=? AND user_id=?", p.CompanyID, p.ID, before).Delete(&Notification{}).Error; e != nil {
+			return e
+		}
+	}
+	if p.MentorID == "" {
+		return nil
+	}
+	return developmentNotification(tx, p, p.MentorID, "You were chosen as mentor", auditName(a.User)+" · "+p.Title, "mentor_chosen")
+}
+func developmentNotification(tx *gorm.DB, p DevelopmentPlan, uid, title, body, kind string) error {
+	return tx.Create(&Notification{ID: newID("not"), CompanyID: p.CompanyID, DevelopmentPlanID: p.ID, UserID: uid, Title: title, Body: body, Kind: kind, CreatedAt: nowString()}).Error
+}
 func (s *Server) developmentCatalog(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)
 	if e != nil {
@@ -144,7 +182,10 @@ func (s *Server) developmentList(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"plans": rows, "hasMore": more, "cursor": cursor})
+	for i := range rows {
+		rows[i].LearningDone = carryLearningDone(rows[i].LearningActions, rows[i].LearningDone, rows[i].LearningActions)
+	}
+	return respond(w, 200, map[string]any{"plans": rows,"hasMore": more, "cursor": cursor})
 }
 func (s *Server) developmentDetail(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)
@@ -157,6 +198,7 @@ func (s *Server) developmentDetail(w http.ResponseWriter, r *http.Request) error
 		if e != nil {
 			return e
 		}
+		p.LearningDone = carryLearningDone(p.LearningActions, p.LearningDone, p.LearningActions)
 		rows := []DevelopmentReview{}
 		if e = tx.Where("company_id=? AND plan_id=?", a.Company.ID, p.ID).Order("plan_version,id").Find(&rows).Error; e != nil {
 			return e
@@ -191,7 +233,7 @@ func (s *Server) developmentSave(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	f, e := readFields(w, r, "retryKey", "expectedVersion", "pilot", "title", "careerRole", "careerLevel", "competencyIds", "objective", "learningActions", "evidenceNote", "mentorId", "state")
+	f, e := readFields(w, r, "retryKey", "expectedVersion", "pilot", "title", "careerRole", "careerLevel", "competencyIds", "objective", "learningActions", "evidenceNote", "mentorId", "state", "learningDone")
 	if e != nil {
 		return e
 	}
@@ -245,10 +287,17 @@ func (s *Server) developmentSave(w http.ResponseWriter, r *http.Request) error {
 					return err
 				}
 				candidate = old
+				// Decoding writes into the lists it finds, so old keeps its own.
+				candidate.CompetencyIDs = append([]string{}, old.CompetencyIDs...)
+				candidate.LearningActions = append([]string{}, old.LearningActions...)
+				candidate.LearningDone = nil
 			}
 			b, _ := json.Marshal(fields)
 			if json.Unmarshal(b, &candidate) != nil {
 				return invalid("Invalid plan fields.")
+			}
+			if _, ok := fields["learningDone"]; !ok {
+				candidate.LearningDone = carryLearningDone(old.LearningActions, old.LearningDone, candidate.LearningActions)
 			}
 			return nil
 		}
@@ -263,6 +312,9 @@ func (s *Server) developmentSave(w http.ResponseWriter, r *http.Request) error {
 			}
 			if update && old.Version != version {
 				return BusinessResult{}, conflict()
+			}
+			if len(candidate.LearningDone) != len(candidate.LearningActions) {
+				return BusinessResult{}, invalid("Say for each learning action if it is done.")
 			}
 			candidate.UpdatedAt = nowString()
 			if update {
@@ -292,6 +344,9 @@ func (s *Server) developmentSave(w http.ResponseWriter, r *http.Request) error {
 				if err := tx.Create(&candidate).Error; err != nil {
 					return BusinessResult{}, err
 				}
+			}
+			if err := notifyMentor(tx, a, old.MentorID, candidate); err != nil {
+				return BusinessResult{}, err
 			}
 			return BusinessResult{Kind: operation, IDs: []string{candidate.ID}, Versions: []int64{candidate.Version}}, nil
 		})
@@ -349,6 +404,11 @@ func (s *Server) developmentReview(w http.ResponseWriter, r *http.Request) error
 			}
 			if err := tx.Create(&review).Error; err != nil {
 				return BusinessResult{}, err
+			}
+			if a.activeUser(p.OwnerID) {
+				if err := developmentNotification(tx, p, p.OwnerID, "New feedback from your mentor", auditName(a.User)+" · "+p.Title, "mentor_feedback"); err != nil {
+					return BusinessResult{}, err
+				}
 			}
 			return BusinessResult{Kind: "development_review", IDs: []string{id, review.ID}, Versions: []int64{review.PlanVersion}}, nil
 		})

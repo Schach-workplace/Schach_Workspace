@@ -18,6 +18,11 @@ type Message struct {
 	MediaIDs      []string           `json:"mediaIds" gorm:"serializer:json;type:jsonb"`
 	Images        []MessageImage     `json:"images,omitempty" gorm:"-"`
 	Recordings    []MessageRecording `json:"recordings,omitempty" gorm:"-"`
+	Documents     []MessageDocument  `json:"documents,omitempty" gorm:"-"`
+	// Reactions and Tasks come with the message list and the replay only
+	// (addMessageExtras).
+	Reactions []communicationReactionSummary `json:"reactions,omitempty" gorm:"-"`
+	Tasks     []MessageTask                  `json:"tasks,omitempty" gorm:"-"`
 	// Attachments whose stored bytes are missing; clients show them as unavailable.
 	UnavailableMediaIDs []string `json:"unavailableMediaIds,omitempty" gorm:"-"`
 	ID                  string   `json:"id" gorm:"primaryKey;size:80"`
@@ -140,6 +145,7 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 			m.MediaIDs = []string{}
 			m.Images = nil
 			m.Recordings = nil
+			m.Documents = nil
 			m.MentionIDs = []string{}
 			m.MentionAll = false
 			m.ForwardConversationID = ""
@@ -166,7 +172,7 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 	media := map[string][]CommunicationMedia{}
 	if len(mediaOwners) > 0 {
 		var attachments []CommunicationMedia
-		if e := tx.Select("id", "message_id", "file_name", "mime_type", "size", "expires_at", "state").Where("company_id=? AND conversation_id=? AND message_id IN ? AND state IN ?", a.CompanyID, a.Conversation.ID, mediaOwners, shownMediaStates).Find(&attachments).Error; e == nil {
+		if e := tx.Select("id", "message_id", "file_name", "mime_type", "size", "duration_ms", "expires_at", "state").Where("company_id=? AND conversation_id=? AND message_id IN ? AND state IN ?", a.CompanyID, a.Conversation.ID, mediaOwners, shownMediaStates).Find(&attachments).Error; e == nil {
 			for _, attachment := range attachments {
 				media[attachment.MessageID] = append(media[attachment.MessageID], attachment)
 			}
@@ -204,7 +210,9 @@ func (m *Message) addInlineMedia(attachment CommunicationMedia) {
 	if in(attachment.MimeType, communicationImageTypes...) {
 		m.Images = append(m.Images, MessageImage{ID: attachment.ID, FileName: attachment.FileName})
 	} else if kind, _ := attachment.recordingType(); kind != "" {
-		m.Recordings = append(m.Recordings, MessageRecording{ID: attachment.ID, FileName: attachment.FileName, Kind: kind, Size: attachment.Size})
+		m.Recordings = append(m.Recordings, MessageRecording{ID: attachment.ID, FileName: attachment.FileName, Kind: kind, Size: attachment.Size, DurationMs: attachment.DurationMs})
+	} else {
+		m.Documents = append(m.Documents, MessageDocument{ID: attachment.ID, FileName: attachment.FileName, Kind: documentKind(attachment.MimeType), Size: attachment.Size})
 	}
 }
 func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {

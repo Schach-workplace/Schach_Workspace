@@ -54,6 +54,11 @@ type CommunicationCall struct {
 	// T043 (migration 95): a stage session (see call_stage.go), fixed when
 	// the session starts. Omitted for every other call.
 	Stage bool `json:"stage,omitempty" gorm:"not null;default:false"`
+	// Migration 120 (see call_requests.go): who presents, under which
+	// reservation, and when a voice call became a video call.
+	PresenterID          string     `json:"-" gorm:"size:80;not null;default:''"`
+	PresenterReservation string     `json:"-" gorm:"size:80;not null;default:''"`
+	KindChangedAt        *time.Time `json:"-"`
 }
 type CommunicationCallGrant struct {
 	JoinedAt       *time.Time `json:"-"`
@@ -105,29 +110,56 @@ func (s *Server) createCall(w http.ResponseWriter, r *http.Request) error {
 	if !in(input.Kind, "audio", "video") || !clean(input.RetryKey, 100) {
 		return invalid("Choose audio/video and a retry key.")
 	}
-	id := ""
+	id, busy := "", false
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
 		}
+		now := time.Now().UTC()
 		var existing CommunicationCall
 		e := tx.First(&existing, "company_id=? AND created_by=? AND retry_key=?", a.CompanyID, a.UserID, input.RetryKey).Error
 		if e == nil {
-			if existing.Kind != input.Kind || existing.ConversationID != a.Conversation.ID {
+			// A voice call that became a video call is still the call this key
+			// started.
+			sameKind := existing.Kind == input.Kind || (existing.KindChangedAt != nil && input.Kind == "audio")
+			if !sameKind || existing.ConversationID != a.Conversation.ID {
 				return conflict()
 			}
-			id = existing.ID
-			return nil
+			if existing.EndReason != callReasonBusy {
+				id = existing.ID
+				return nil
+			}
+			if busy = busyAnswerStands(existing, now); busy {
+				return nil
+			}
+			// "Try again" later: the busy call gives its key to a new call.
+			if e := tx.Model(&CommunicationCall{}).Where("id=?", existing.ID).Update("retry_key", "busy:"+existing.ID).Error; e != nil {
+				return e
+			}
+		} else if e != gorm.ErrRecordNotFound {
+			return e
 		}
-		if e != gorm.ErrRecordNotFound {
+		if busy, e = otherPersonBusy(tx, a, now); e != nil {
 			return e
 		}
 		call, e := beginCall(tx, a, input.Kind, input.RetryKey, eventCallStarted)
+		if e != nil {
+			return e
+		}
 		id = call.ID
-		return e
+		if busy {
+			// The other person's running call is not disturbed: this one ends in
+			// the same commit, so it never rings, and is a missed call for them.
+			_, e = finishCall(tx, a, &call, callPhaseMissed, callReasonBusy, "server", now)
+			return e
+		}
+		return inviteCallPeople(tx, a, call, now)
 	})
 	if e != nil {
 		return e
+	}
+	if busy {
+		return userBusy()
 	}
 	return ok(w, id)
 }
@@ -294,6 +326,12 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	if admission != nil {
 		return admission
+	}
+	if ringingAsVoice(call, time.Now().UTC()) {
+		// The person answers a call that rang as a voice call: their app must
+		// not open the camera by itself. The token already allows it, and
+		// GET /calls/{call} names every source ("publish").
+		issued.sources = onlyMicrophone(issued.sources)
 	}
 	return respond(w, 200, callJoinAnswer(r, s.opts.SecureCookies, call, issued, canEnd, *participant))
 }
@@ -652,6 +690,9 @@ func (s *Server) callRoutes() {
 	s.route("POST /api/companies/{cid}/calls/{call}/participant", s.reportCallParticipant)
 	s.route("POST /api/companies/{cid}/calls/{call}/renew", s.renewCallGrant)
 	s.route("POST /api/companies/{cid}/calls/{call}/handoff", s.handoffCall)
+	s.route("POST /api/companies/{cid}/calls/{call}/kind", s.changeCallKind)
+	s.route("POST /api/companies/{cid}/calls/{call}/ask-unmute", s.askUnmute)
+	s.route("POST /api/companies/{cid}/calls/{call}/present", s.presentInCall)
 	s.route("GET /api/companies/{cid}/calls/{call}/transport/{path...}", s.callGateway)
 	s.route("POST /api/internal/connect/livekit/webhook", s.liveKitWebhook)
 }

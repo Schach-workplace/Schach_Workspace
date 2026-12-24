@@ -48,13 +48,15 @@ const (
 	reasonDirect     = "direct"       // any other message in a direct conversation
 	reasonMessage    = "message"      // any other message
 	reasonCall       = "call"         // an incoming call invitation
-	reasonActivity   = "activity"     // any other room event (reaction, pin, record...)
+	reasonCallMissed = "call_missed"  // a call that nobody answered
+	reasonActivity   = "activity"     // any other room event (reaction, pin, record...): never an alert
 	// T036: a reminder of a meeting occurrence the recipient is invited to
 	// and did not decline. It is addressed personally (like a mention), so a
 	// room level never silences it; DND still holds back the push. It never
 	// counts toward the badge.
 	reasonMeetingReminder = "meeting_reminder"
-	// A personal in-app invitation, which stays visible in muted rooms.
+	// A personal invitation. It alerts at every level and stays visible in
+	// muted rooms.
 	reasonMeetingInvitation = "meeting_invitation"
 	// T038: someone waits in the lobby of a meeting the recipient hosts.
 	// Addressed personally like a reminder; never counts toward the badge.
@@ -65,7 +67,6 @@ type notifyDecision struct{ Push, Badge, Center bool }
 
 var (
 	notifyEverything = notifyDecision{Push: true, Badge: true, Center: true}
-	notifyInApp      = notifyDecision{Badge: true, Center: true}
 	notifyNothing    = notifyDecision{}
 )
 
@@ -79,9 +80,10 @@ var notificationPolicy = map[string][4]notifyDecision{
 	reasonDirect:            {notifyEverything, notifyEverything, notifyNothing, notifyNothing},
 	reasonMessage:           {{Push: true, Badge: true}, {Push: true}, notifyNothing, notifyNothing},
 	reasonCall:              {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, notifyNothing},
-	reasonActivity:          {{Push: true}, {Push: true}, notifyNothing, notifyNothing},
+	reasonCallMissed:        {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, notifyNothing},
+	reasonActivity:          {notifyNothing, notifyNothing, notifyNothing, notifyNothing},
 	reasonMeetingReminder:   {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}},
-	reasonMeetingInvitation: {notifyInApp, notifyInApp, notifyInApp, notifyInApp},
+	reasonMeetingInvitation: {notifyEverything, notifyEverything, notifyEverything, notifyEverything},
 	reasonMeetingLobby:      {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}},
 }
 
@@ -221,6 +223,35 @@ func notificationLevels(tx *gorm.DB, companyID, userID string, rooms map[string]
 	return out, nil
 }
 
+// missedCallsOf tells which of the calls the person missed: calls of somebody
+// else that they did not decline. When nobody answers, the event of the missed
+// call has no actor and reaches the caller too, who missed nothing.
+func missedCallsOf(tx *gorm.DB, companyID, userID string, callIDs []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(callIDs) == 0 {
+		return out, nil
+	}
+	var ids []string
+	e := tx.Model(&CommunicationCall{}).Where("company_id=? AND id IN ? AND created_by<>?", companyID, callIDs, userID).
+		Where("NOT EXISTS (SELECT 1 FROM communication_call_declines d WHERE d.call_id=communication_calls.id AND d.user_id=?)", userID).
+		Pluck("id", &ids).Error
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, e
+}
+
+// unreadInRoom is the number of messages of other people that the person has not
+// read in one chat, from the same rows as the badge.
+func unreadInRoom(tx *gorm.DB, companyID, userID, conversationID string) (int, error) {
+	var n int64
+	e := notificationInboxScope(tx, companyID, userID).
+		Joins("JOIN messages m ON m.company_id=e.company_id AND m.id=e.message_id").
+		Where("i.conversation_id=? AND e.kind=? AND e.actor_id<>? AND i.read=? AND m.removed=? AND m.sender_id<>? AND m.format<>? AND e.message_sequence>COALESCE(cm.read_sequence,0)", conversationID, "message_created", userID, false, false, userID, meetingInvitationMessage).
+		Count(&n).Error
+	return int(n), e
+}
+
 // followedThreads is the notification policy's "followed thread" check:
 // push, badge and the notification center all ask it, so they stay
 // consistent. It is T022's thread follow rule (followedThreadPositions, the
@@ -238,8 +269,8 @@ func followedThreads(tx *gorm.DB, companyID, conversationID, userID string, root
 }
 
 // notifySummary is the recipient's badge in one company: unread inbox events
-// the policy counts. Total is the user's badge across all their companies,
-// the number an app icon shows (notificationBadgeTotal).
+// the policy counts. Total is the number an app icon shows: the badges of all
+// their companies and their unread Inbox (notificationBadgeTotal).
 type notifySummary struct {
 	Badge    int  `json:"badge"`
 	Mentions int  `json:"mentions"`
@@ -321,11 +352,82 @@ func notificationBadge(tx *gorm.DB, companyID, userID string) (notifySummary, er
 	return out, nil
 }
 
-// notificationBadgeTotal is the app icon badge of userID: the sum of their
-// badges in every company where they are an active member. A device belongs
-// to one user and receives that user's pushes from all of their companies,
-// so every push, and every client, sets the icon to this same number; one
-// company's push never overwrites another's count.
+// inboxReader is the access of userID for counting. Unlike the access of a
+// request or a send job it takes no lock, so a read-only transaction can use it.
+func inboxReader(tx *gorm.DB, companyID, userID string) (*access, error) {
+	a := &access{Members: map[string]Membership{}, Users: map[string]User{}}
+	if e := tx.First(&a.Company, "id=?", companyID).Error; e != nil {
+		return nil, e
+	}
+	if e := tx.First(&a.User, "id=?", userID).Error; e != nil {
+		return nil, e
+	}
+	var members []Membership
+	if e := tx.Where("company_id=?", companyID).Find(&members).Error; e != nil {
+		return nil, e
+	}
+	for _, m := range members {
+		a.Members[m.UserID] = m
+	}
+	a.Member = a.Members[userID]
+	return a, nil
+}
+
+// unreadInbox counts the Inbox of a person: the open items that are not set to
+// later, and the unread updates. The server writes an item and an update for
+// one event; the item counts and its update does not, also while the item is
+// set to later.
+func unreadInbox(tx *gorm.DB, a *access, now time.Time) (int, error) {
+	var open []struct {
+		SourceKind, Kind, SourceID string
+		SnoozedUntil               *time.Time
+	}
+	if e := attentionCandidates(tx, a).Where("state=?", "open").Select("source_kind, kind, source_id, snoozed_until").Scan(&open).Error; e != nil {
+		return 0, e
+	}
+	// A deadline that is near and later over can have two items for one task.
+	items := map[string]bool{}
+	reviews, assigned, deadlines, expenses := []string{}, []string{}, []string{}, []string{}
+	for _, item := range open {
+		if item.SnoozedUntil == nil || !item.SnoozedUntil.After(now) {
+			items[item.SourceKind+":"+item.Kind+":"+item.SourceID] = true
+		}
+		switch item.SourceKind + ":" + item.Kind {
+		case "task:task_review":
+			reviews = append(reviews, item.SourceID)
+		case "task:update":
+			assigned = append(assigned, item.SourceID)
+		case "task:deadline":
+			deadlines = append(deadlines, item.SourceID)
+		case "expense:expense_review":
+			expenses = append(expenses, item.SourceID)
+		}
+	}
+	// Two queries: as one, the nested scopes are too deep for SQLite.
+	unread := notificationReadQuery(tx, a).Where("read=?", false)
+	for _, twin := range []struct {
+		where string
+		ids   []string
+	}{
+		{"title='Review requested' AND COALESCE(task_id,'') IN ?", reviews},
+		{"title='Task assigned' AND COALESCE(task_id,'') IN ?", assigned},
+		{"kind='deadline' AND COALESCE(task_id,'') IN ?", deadlines},
+		{"title='Expense awaiting approval' AND COALESCE(expense_id,'') IN ?", expenses},
+	} {
+		if len(twin.ids) > 0 {
+			unread = unread.Where("NOT ("+twin.where+")", twin.ids)
+		}
+	}
+	var updates int64
+	e := unread.Count(&updates).Error
+	return len(items) + int(updates), e
+}
+
+// notificationBadgeTotal is the app icon badge of userID: their unread chats
+// and their unread Inbox in every company where they are an active member. A
+// device belongs to one user and receives that user's pushes from all of their
+// companies, so every push, and every client, sets the icon to this same
+// number; one company's push never overwrites another's count.
 func notificationBadgeTotal(tx *gorm.DB, userID string) (int, error) {
 	var companies []string
 	if e := tx.Model(&Membership{}).Where("user_id=? AND active=?", userID, true).Order("company_id").Pluck("company_id", &companies).Error; e != nil {
@@ -337,7 +439,15 @@ func notificationBadgeTotal(tx *gorm.DB, userID string) (int, error) {
 		if e != nil {
 			return 0, e
 		}
-		total += summary.Badge
+		a, e := inboxReader(tx, company, userID)
+		if e != nil {
+			return 0, e
+		}
+		unread, e := unreadInbox(tx, a, time.Now().UTC())
+		if e != nil {
+			return 0, e
+		}
+		total += summary.Badge + unread
 	}
 	return total, nil
 }

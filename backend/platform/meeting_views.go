@@ -62,6 +62,18 @@ type meetingOccurrenceView struct {
 	// meeting's invitation list, the organizer included: the length of
 	// invitees in the detail. Guests with a link are not counted.
 	InvitedCount *int `json:"invitedCount,omitempty"`
+	// The project (calendar listing only), only for a person who can see it.
+	ProjectID   string `json:"projectId,omitempty"`
+	ProjectName string `json:"projectName,omitempty"`
+	// Answers (detail only, and only for the date asked for with occurrenceId)
+	// holds what each invited person answered for this date: the answer for the
+	// date, else the one for the series.
+	Answers []meetingAnswerView `json:"answers,omitempty"`
+}
+
+type meetingAnswerView struct {
+	UserID   string `json:"userId"`
+	Response string `json:"response"`
 }
 
 type meetingView struct {
@@ -76,6 +88,9 @@ type meetingView struct {
 	CanJoin     bool                    `json:"canJoin"`
 	Capacity    int                     `json:"capacity"`
 	CallID      string                  `json:"callId,omitempty"`
+	// The project, only for a person who can see it.
+	ProjectID   string `json:"projectId,omitempty"`
+	ProjectName string `json:"projectName,omitempty"`
 }
 
 // occurrenceLifecycle is the effective status of a visible occurrence. A
@@ -104,7 +119,7 @@ func meetingCanTakeOver(tx *gorm.DB, a *conversationScope, m ConnectMeeting) (bo
 	if m.State != meetingScheduled || m.NextSeriesID != "" || m.OrganizerID == a.UserID || a.previewOnly() || !a.can(roomCall) {
 		return false, nil
 	}
-	if !a.canManage() && !in(a.CompanyRole, "owner", "admin") {
+	if !a.canManage() && !leadership(a.CompanyRole) {
 		cohost, e := meetingCohostAnywhere(tx, a, m)
 		if e != nil || !cohost {
 			return false, e
@@ -226,6 +241,13 @@ func meetingCallHistories(tx *gorm.DB, companyID string, occurrences []string, s
 func (s *Server) loadMeetingView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, viewer *time.Location) (meetingView, error) {
 	v := meetingView{ConnectMeeting: m, Recurrence: meetingRecurrenceOf(m), Invitees: []meetingInviteeView{}, Occurrences: []meetingOccurrenceView{}, Capacity: min(s.callCapacity(), meetingCapacityDefault)}
 	now := s.meetingNow()
+	projects, e := readableProjectNames(tx, a, []string{m.ProjectID})
+	if e != nil {
+		return v, e
+	}
+	if name, visible := projects[m.ProjectID]; visible {
+		v.ProjectID, v.ProjectName = m.ProjectID, name
+	}
 	var invitees []ConnectMeetingInvitee
 	if e := tx.Where("company_id=? AND meeting_id=?", m.CompanyID, m.ID).Order("role DESC, user_id").Find(&invitees).Error; e != nil {
 		return v, e
@@ -299,6 +321,35 @@ func (s *Server) loadMeetingView(tx *gorm.DB, a *conversationScope, m ConnectMee
 	return v, nil
 }
 
+// addOccurrenceAnswers fills in the answers of all invited people for one date
+// of v. A date that v does not show is ignored.
+func addOccurrenceAnswers(tx *gorm.DB, v *meetingView, occurrenceID string) error {
+	for i := range v.Occurrences {
+		if v.Occurrences[i].ID != occurrenceID {
+			continue
+		}
+		var rows []ConnectMeetingResponse
+		if e := tx.Where("company_id=? AND meeting_id=? AND occurrence_id=?", v.CompanyID, v.ConnectMeeting.ID, occurrenceID).Find(&rows).Error; e != nil {
+			return e
+		}
+		dated := map[string]string{}
+		for _, r := range rows {
+			dated[r.UserID] = r.Response
+		}
+		answers := make([]meetingAnswerView, 0, len(v.Invitees))
+		for _, invitee := range v.Invitees {
+			response, ok := dated[invitee.UserID]
+			if !ok {
+				response = invitee.Response
+			}
+			answers = append(answers, meetingAnswerView{UserID: invitee.UserID, Response: response})
+		}
+		v.Occurrences[i].Answers = answers
+		return nil
+	}
+	return nil
+}
+
 // --- Read --------------------------------------------------------------
 
 func (s *Server) getMeeting(w http.ResponseWriter, r *http.Request) error {
@@ -319,8 +370,13 @@ func (s *Server) getMeeting(w http.ResponseWriter, r *http.Request) error {
 			return missing() // a from_join non-member reads nothing of the room (T020)
 		}
 		var e error
-		out, e = s.loadMeetingView(tx, a, current, viewer)
-		return e
+		if out, e = s.loadMeetingView(tx, a, current, viewer); e != nil {
+			return e
+		}
+		if id := r.URL.Query().Get("occurrenceId"); id != "" {
+			return addOccurrenceAnswers(tx, &out, id)
+		}
+		return nil
 	})
 	if e != nil {
 		return e
@@ -421,6 +477,7 @@ type calendarRow struct {
 	MVersion      int64
 	NextSeriesID  string
 	Response      string
+	ProjectID     string
 }
 
 type calendarCursor struct {
@@ -429,11 +486,14 @@ type calendarCursor struct {
 	From    string    `json:"from"`
 	To      string    `json:"to"`
 	Zone    string    `json:"zone"`
+	Project string    `json:"project,omitempty"`
 }
 
 // listMeetings: GET /meetings?from=YYYY-MM-DD&to=YYYY-MM-DD&timeZone=Zone.
 // The caller's calendar: occurrences of meetings they are invited to that
-// overlap the viewer's civil dates, in rooms they can open right now.
+// overlap the viewer's civil dates, in rooms they can open right now. With
+// projectId only the meetings of that project; a project the caller cannot see
+// has none.
 func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 	now := s.meetingNow()
 	q := r.URL.Query()
@@ -451,11 +511,12 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 	}
 	windowStart, _ := resolveWallTime(wallFrom(from), viewer)
 	windowEnd, _ := resolveWallTime(wallFrom(to.AddDate(0, 0, 1)), viewer)
-	cursor := calendarCursor{From: q.Get("from"), To: q.Get("to"), Zone: viewer.String()}
+	project := q.Get("projectId")
+	cursor := calendarCursor{From: q.Get("from"), To: q.Get("to"), Zone: viewer.String(), Project: project}
 	if raw := q.Get("cursor"); raw != "" {
 		var parsed calendarCursor
 		b, err := base64.RawURLEncoding.DecodeString(raw)
-		if err != nil || json.Unmarshal(b, &parsed) != nil || parsed.StartAt.IsZero() || !clean(parsed.ID, 80) || parsed.From != cursor.From || parsed.To != cursor.To || parsed.Zone != cursor.Zone {
+		if err != nil || json.Unmarshal(b, &parsed) != nil || parsed.StartAt.IsZero() || !clean(parsed.ID, 80) || parsed.From != cursor.From || parsed.To != cursor.To || parsed.Zone != cursor.Zone || parsed.Project != cursor.Project {
 			return invalid("The calendar page cursor is invalid for this range.")
 		}
 		cursor = parsed
@@ -463,6 +524,15 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 	nextCursor := ""
 	out := []meetingOccurrenceView{}
 	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		if project != "" {
+			names, e := readableProjectNames(tx, a, []string{project})
+			if e != nil {
+				return e
+			}
+			if _, visible := names[project]; !visible {
+				return nil
+			}
+		}
 		// First the rooms the caller can read right now (current epochs, T020),
 		// then only their occurrences, so the 500-row bound counts only what
 		// the caller would see.
@@ -496,11 +566,14 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 		var rows []calendarRow
 		if len(readable) > 0 {
 			query := invited().
-				Select("o.*, m.title, m.organizer_id, m.kind, m.call_kind, m.rrule, m.state AS meeting_state, m.version AS m_version, m.next_series_id, COALESCE(i.response, '') AS response, c.ended_at, COALESCE(l.capacity, ?) AS lobby_capacity", meetingCapacityDefault).
+				Select("o.*, m.title, m.organizer_id, m.kind, m.call_kind, m.rrule, m.state AS meeting_state, m.version AS m_version, m.next_series_id, m.project_id, COALESCE(i.response, '') AS response, c.ended_at, COALESCE(l.capacity, ?) AS lobby_capacity", meetingCapacityDefault).
 				Joins("JOIN connect_meetings m ON m.id=o.meeting_id AND m.company_id=o.company_id").
 				Joins("LEFT JOIN connect_meeting_controls c ON c.occurrence_id=o.id AND c.company_id=o.company_id").
 				Joins("LEFT JOIN connect_meeting_lobbies l ON l.occurrence_id=o.id AND l.company_id=o.company_id").
 				Where("o.conversation_id IN ?", readable)
+			if project != "" {
+				query = query.Where("m.project_id = ?", project)
+			}
 			if cursor.ID != "" {
 				query = query.Where("(o.start_at > ? OR (o.start_at = ? AND o.id > ?))", cursor.StartAt, cursor.StartAt, cursor.ID)
 			}
@@ -542,11 +615,15 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		meetingIDs := make([]string, 0, len(rows))
+		meetingIDs, projectIDs := make([]string, 0, len(rows)), make([]string, 0, len(rows))
 		for _, row := range rows {
-			meetingIDs = append(meetingIDs, row.MeetingID)
+			meetingIDs, projectIDs = append(meetingIDs, row.MeetingID), append(projectIDs, row.ProjectID)
 		}
 		people, e := invitedCounts(tx, a.CompanyID, meetingIDs)
+		if e != nil {
+			return e
+		}
+		projects, e := readableProjectNames(tx, a, projectIDs)
 		if e != nil {
 			return e
 		}
@@ -558,6 +635,9 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 			v := occurrenceView(row.ConnectMeetingOccurrence, viewer)
 			count := people[row.MeetingID]
 			v.InvitedCount = &count
+			if name, visible := projects[row.ProjectID]; visible {
+				v.ProjectID, v.ProjectName = row.ProjectID, name
+			}
 			v.CallIDs = calls[row.ID]
 			v.Capacity = min(s.callCapacity(), row.LobbyCapacity)
 			v.Response = effectiveResponse(row.Response, mine, row.ID)

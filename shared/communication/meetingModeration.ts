@@ -24,6 +24,7 @@ export type ModerationAction =
   | "stop_video"
   | "stop_share"
   | "allow_share"
+  | "request_share"
   | "remove"
   | "readmit"
   | "lock"
@@ -47,6 +48,8 @@ export interface ModerationParticipant {
   inCall: boolean;
   /** Live provider identities (opaque), to match a call tile to the person. */
   identities: string[];
+  /** What a guest typed as its company (guests only). */
+  company?: string;
 }
 
 export interface ModerationMe {
@@ -138,6 +141,7 @@ function parseParticipant(raw: unknown): ModerationParticipant | null {
     removed: bool(p.removed),
     inCall: bool(p.inCall),
     identities: Array.isArray(p.identities) ? p.identities.filter((i): i is string => typeof i === "string") : [],
+    ...(kind === "guest" && str(p.company) ? { company: str(p.company) } : {}),
   };
 }
 
@@ -273,6 +277,8 @@ export function moderationNoticeText(action: string): string {
       return "A host stopped your screen share.";
     case "share_allowed":
       return "You may share your screen again.";
+    case "share_requested":
+      return "A host asks you to present.";
     case "removed":
       return "A host removed you from this meeting.";
     case "readmitted":
@@ -338,6 +344,12 @@ export function moderationErrorText(code: string | undefined, fallback: string):
       return "Only a co-host or a room admin can take over.";
     case "participant_ineligible":
       return "This person cannot host calls in this room.";
+    case "share_not_in_call":
+      return "This person is not in the call.";
+    case "share_not_allowed":
+      return "This person may not present in this call. Allow screen share first.";
+    case "share_request_limited":
+      return "You just asked this person. Wait a moment before you ask again.";
     default:
       return fallback;
   }

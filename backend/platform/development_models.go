@@ -11,6 +11,8 @@ type DevelopmentFields struct {
 	EvidenceNote    string   `json:"evidenceNote"`
 	MentorID        string   `json:"mentorId"`
 	State           string   `json:"state"`
+	// LearningDone has one value for each learning action, in the same order.
+	LearningDone []bool `json:"learningDone" gorm:"serializer:json;type:jsonb"`
 }
 type DevelopmentPlan struct {
 	ID                string `json:"id" gorm:"primaryKey;size:80"`

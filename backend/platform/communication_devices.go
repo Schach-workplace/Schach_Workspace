@@ -21,18 +21,148 @@ type CommunicationDevice struct {
 	// T030: the native call capability this build declared ('' for older
 	// builds, browsers and iOS); see callDeliveryAndroidTelecom.
 	CallDelivery string `json:"-" gorm:"size:40;not null;default:''"`
-	Active       bool   `json:"active"`
-	CreatedAt    string `json:"createdAt"`
-	LastSeenAt   string `json:"lastSeenAt"`
+	// What this build can do with an alert ('' for older builds and browsers);
+	// see alertDeliveryPreview (migration 125).
+	AlertDelivery string `json:"-" gorm:"size:40;not null;default:''"`
+	Active        bool   `json:"active"`
+	CreatedAt     string `json:"createdAt"`
+	LastSeenAt    string `json:"lastSeenAt"`
 }
+
+// CommunicationPreference holds the notification settings of one device in one
+// company. The kinds of alerts are stored as "off", so a device without a row
+// gets them all (migration 119). SoundOff keeps an alert silent. ShowDetails
+// lets the device put names and words on the lock screen; they never pass
+// through Google or Apple (notification_preview.go).
 type CommunicationPreference struct {
-	CompanyID    string `json:"-" gorm:"primaryKey;size:80"`
-	DeviceID     string `json:"deviceId" gorm:"primaryKey;size:80"`
+	CompanyID    string `gorm:"primaryKey;size:80"`
+	DeviceID     string `gorm:"primaryKey;size:80"`
+	Muted        bool
+	MentionsOnly bool
+	Timezone     string
+	QuietStart   string
+	QuietEnd     string
+	CallsOff     bool `gorm:"not null;default:false"`
+	MentionsOff  bool `gorm:"not null;default:false"`
+	MeetingsOff  bool `gorm:"not null;default:false"`
+	WorkOff      bool `gorm:"not null;default:false"`
+	SoundOff     bool `gorm:"not null;default:false"`
+	ShowDetails  bool `gorm:"not null;default:false"`
+}
+
+type devicePreferenceView struct {
+	DeviceID     string `json:"deviceId"`
 	Muted        bool   `json:"muted"`
 	MentionsOnly bool   `json:"mentionsOnly"`
 	Timezone     string `json:"timezone"`
 	QuietStart   string `json:"quietStart"`
 	QuietEnd     string `json:"quietEnd"`
+	Calls        bool   `json:"calls"`
+	Mentions     bool   `json:"mentions"`
+	Meetings     bool   `json:"meetings"`
+	Work         bool   `json:"work"`
+	Sound        bool   `json:"sound"`
+	ShowDetails  bool   `json:"showDetails"`
+}
+
+func viewDevicePreference(p CommunicationPreference) devicePreferenceView {
+	return devicePreferenceView{DeviceID: p.DeviceID, Muted: p.Muted, MentionsOnly: p.MentionsOnly, Timezone: p.Timezone, QuietStart: p.QuietStart, QuietEnd: p.QuietEnd,
+		Calls: !p.CallsOff, Mentions: !p.MentionsOff, Meetings: !p.MeetingsOff, Work: !p.WorkOff, Sound: !p.SoundOff, ShowDetails: p.ShowDetails}
+}
+
+// devicePreferenceInput: only the fields that are sent change.
+type devicePreferenceInput struct {
+	DeviceID     string  `json:"deviceId"` // Accepted and ignored, the path names the device.
+	Muted        *bool   `json:"muted"`
+	MentionsOnly *bool   `json:"mentionsOnly"`
+	Timezone     *string `json:"timezone"`
+	QuietStart   *string `json:"quietStart"`
+	QuietEnd     *string `json:"quietEnd"`
+	Calls        *bool   `json:"calls"`
+	Mentions     *bool   `json:"mentions"`
+	Meetings     *bool   `json:"meetings"`
+	Work         *bool   `json:"work"`
+	Sound        *bool   `json:"sound"`
+	ShowDetails  *bool   `json:"showDetails"`
+}
+
+func (v devicePreferenceInput) apply(p *CommunicationPreference) {
+	set := func(to, from *bool) {
+		if from != nil {
+			*to = *from
+		}
+	}
+	setOff := func(to, on *bool) {
+		if on != nil {
+			*to = !*on
+		}
+	}
+	set(&p.Muted, v.Muted)
+	set(&p.MentionsOnly, v.MentionsOnly)
+	set(&p.ShowDetails, v.ShowDetails)
+	setOff(&p.CallsOff, v.Calls)
+	setOff(&p.MentionsOff, v.Mentions)
+	setOff(&p.MeetingsOff, v.Meetings)
+	setOff(&p.WorkOff, v.Work)
+	setOff(&p.SoundOff, v.Sound)
+	// The timezone and the quiet hours are one form. An app from before sends
+	// the timezone each time and leaves the hours out to clear them.
+	if v.Timezone != nil {
+		p.Timezone, p.QuietStart, p.QuietEnd = *v.Timezone, "", ""
+	}
+	if v.QuietStart != nil {
+		p.QuietStart = *v.QuietStart
+	}
+	if v.QuietEnd != nil {
+		p.QuietEnd = *v.QuietEnd
+	}
+}
+
+func validateDevicePreference(p CommunicationPreference) error {
+	if _, e := time.LoadLocation(p.Timezone); e != nil {
+		return invalid("Choose an IANA attention timezone.")
+	}
+	if (p.QuietStart == "") != (p.QuietEnd == "") {
+		return invalid("Choose both quiet-hour boundaries or neither.")
+	}
+	for _, clock := range []string{p.QuietStart, p.QuietEnd} {
+		if clock != "" {
+			if _, e := time.Parse("15:04", clock); e != nil {
+				return invalid("Quiet hours use HH:MM.")
+			}
+		}
+	}
+	return nil
+}
+
+// loadDevicePreference returns the saved settings of a device, or the defaults
+// in the timezone of the company.
+func loadDevicePreference(tx *gorm.DB, companyID, deviceID string) (CommunicationPreference, error) {
+	var pref CommunicationPreference
+	e := tx.First(&pref, "company_id=? AND device_id=?", companyID, deviceID).Error
+	if e != gorm.ErrRecordNotFound {
+		return pref, e
+	}
+	var company Company
+	if e := tx.Select("id", "timezone").First(&company, "id=?", companyID).Error; e != nil {
+		return pref, e
+	}
+	return CommunicationPreference{CompanyID: companyID, DeviceID: deviceID, Timezone: company.Timezone}, nil
+}
+
+// ownDevice finds an active device of the caller's own session. Any other
+// device answers like one that does not exist.
+func ownDevice(tx *gorm.DB, r *http.Request, userID string) (CommunicationDevice, error) {
+	var device CommunicationDevice
+	raw, e := sessionToken(r)
+	if e != nil {
+		return device, e
+	}
+	e = tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", r.PathValue("device"), userID, hashToken(raw), true).Error
+	if e == gorm.ErrRecordNotFound {
+		return device, missing()
+	}
+	return device, e
 }
 
 func sessionToken(r *http.Request) (string, error) {
@@ -57,6 +187,9 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) error {
 		PushToken    *string `json:"pushToken"`
 		// T030: optional; nil keeps the stored capability (older builds never send it).
 		CallDelivery *string `json:"callDelivery"`
+		// Optional; it belongs to the push token. A build that sends its token
+		// without it is an older one and gets the finished alert.
+		AlertDelivery *string `json:"alertDelivery"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -68,6 +201,9 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) error {
 	// canonical form, so the same subscription always compares equal.
 	if !validCallDelivery(input.Platform, input.CallDelivery) {
 		return invalid("This device declared an unknown native call capability.")
+	}
+	if !validAlertDelivery(input.Platform, input.AlertDelivery) {
+		return invalid("This device declared an unknown alert capability.")
 	}
 	if input.PushProvider != nil && *input.PushProvider == "webpush" && *input.PushToken != "" {
 		if input.Platform != "web" {
@@ -117,7 +253,13 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) error {
 		if input.Platform != "android" {
 			delivery = ""
 		}
-		if e := tx.Save(&CommunicationDevice{ID: id, UserID: u.ID, SessionHash: hash, Platform: input.Platform, Name: input.Name, PushProvider: provider, PushToken: token, CallDelivery: delivery, Active: true, CreatedAt: created, LastSeenAt: nowString()}).Error; e != nil {
+		alerts := existing.AlertDelivery
+		if input.AlertDelivery != nil {
+			alerts = *input.AlertDelivery
+		} else if input.PushToken != nil || input.Platform != existing.Platform {
+			alerts = ""
+		}
+		if e := tx.Save(&CommunicationDevice{ID: id, UserID: u.ID, SessionHash: hash, Platform: input.Platform, Name: input.Name, PushProvider: provider, PushToken: token, CallDelivery: delivery, AlertDelivery: alerts, Active: true, CreatedAt: created, LastSeenAt: nowString()}).Error; e != nil {
 			return e
 		}
 		// T026.03: a push token belongs to one device registration. When it
@@ -132,39 +274,69 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	return ok(w, id)
+	push, ring := s.alertSetup(input.Platform)
+	return respond(w, 200, map[string]any{"ok": true, "id": id, "push": push, "voip": ring})
 }
-func (s *Server) devicePreferences(w http.ResponseWriter, r *http.Request) error {
-	var input CommunicationPreference
-	if e := decode(w, r, &input); e != nil {
-		return e
+
+// alertSetup reports whether this server can send alerts to a platform and, for
+// an iPhone, whether it can ring it. Without them the app can tell the person
+// that it stays silent, instead of asking for a permission that brings nothing.
+func (s *Server) alertSetup(platform string) (push, voip bool) {
+	switch platform {
+	case "web":
+		return s.opts.WebPush != nil, false
+	case "ios":
+		voip = s.opts.VoIPSender != nil
 	}
-	if _, e := time.LoadLocation(input.Timezone); e != nil {
-		return invalid("Choose an IANA attention timezone.")
+	switch sender := s.opts.PushSender.(type) {
+	case nil:
+	case *NativePushProviders:
+		push = platform == "android" && sender.FCMToken != nil || platform == "ios" && sender.APNSKey != nil
+	default:
+		push = true
 	}
-	if (input.QuietStart == "") != (input.QuietEnd == "") {
-		return invalid("Choose both quiet-hour boundaries or neither.")
-	}
-	for _, clock := range []string{input.QuietStart, input.QuietEnd} {
-		if clock != "" {
-			if _, e := time.Parse("15:04", clock); e != nil {
-				return invalid("Quiet hours use HH:MM.")
-			}
+	return push, voip
+}
+
+// readDevicePreferences: GET the notification settings of the caller's device.
+func (s *Server) readDevicePreferences(w http.ResponseWriter, r *http.Request) error {
+	var pref CommunicationPreference
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		device, e := ownDevice(tx, r, a.UserID)
+		if e != nil {
+			return e
 		}
-	}
-	rawToken, e := sessionToken(r)
+		pref, e = loadDevicePreference(tx, a.CompanyID, device.ID)
+		return e
+	})
 	if e != nil {
 		return e
 	}
-	hash := hashToken(rawToken)
-	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		var device CommunicationDevice
-		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", r.PathValue("device"), a.UserID, hash, true).Error; e != nil {
-			return missing()
+	return respond(w, 200, viewDevicePreference(pref))
+}
+
+// devicePreferences: POST changes only the settings that are sent.
+func (s *Server) devicePreferences(w http.ResponseWriter, r *http.Request) error {
+	var input devicePreferenceInput
+	if e := decode(w, r, &input); e != nil {
+		return e
+	}
+	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+		// The lock on the device puts two saves at once in a row, so neither
+		// loses the field of the other.
+		device, e := ownDevice(lockCommunicationRow(tx, "UPDATE"), r, a.UserID)
+		if e != nil {
+			return e
 		}
-		input.CompanyID = a.CompanyID
-		input.DeviceID = device.ID
-		return tx.Save(&input).Error
+		pref, e := loadDevicePreference(tx, a.CompanyID, device.ID)
+		if e != nil {
+			return e
+		}
+		input.apply(&pref)
+		if e := validateDevicePreference(pref); e != nil {
+			return e
+		}
+		return tx.Save(&pref).Error
 	})
 	if e != nil {
 		return e
@@ -256,6 +428,7 @@ func (s *Server) deviceRoutes() {
 	s.route("POST /api/devices", s.registerDevice)
 	s.route("GET /api/devices", s.listDevices)
 	s.route("POST /api/devices/{device}/revoke", s.revokeDevice)
+	s.route("GET /api/companies/{cid}/devices/{device}/preferences", s.readDevicePreferences)
 	s.route("POST /api/companies/{cid}/devices/{device}/preferences", s.devicePreferences)
 	s.route("POST /api/companies/{cid}/communication/inbox/{event}/ack", s.ackCommunicationInbox)
 	s.route("GET /api/companies/{cid}/communication/inbox", s.communicationInbox)

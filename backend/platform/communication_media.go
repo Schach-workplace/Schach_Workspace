@@ -56,6 +56,9 @@ type MessageRecording struct {
 	FileName string `json:"fileName"`
 	Kind     string `json:"kind"`
 	Size     int64  `json:"size"`
+	// DurationMs is the length the sender's device measured; absent when it
+	// is not known.
+	DurationMs int64 `json:"durationMs,omitempty"`
 }
 
 type CommunicationMedia struct {
@@ -74,6 +77,7 @@ type CommunicationMedia struct {
 	State           string `json:"state"`
 	CreatedAt       string `json:"createdAt"`
 	ExpiresAt       string `json:"expiresAt"`
+	DurationMs      int64  `json:"-" gorm:"not null;default:0"`
 }
 
 func mediaType(name string, bytes []byte) (string, error) {
@@ -239,9 +243,15 @@ func (s *Server) reserveMedia(w http.ResponseWriter, r *http.Request) error {
 		FileName       string `json:"fileName"`
 		Size           int64  `json:"size"`
 		SHA256         string `json:"sha256"`
+		// Optional: the length of a voice note or video. omitempty keeps the
+		// retry hash of an older client as it was.
+		DurationMs int64 `json:"durationMs,omitempty"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
+	}
+	if input.DurationMs < 0 || input.DurationMs > maxMediaDurationMs {
+		return invalid("A recording lasts at most 24 hours.")
 	}
 	hash, e := hex.DecodeString(input.SHA256)
 	if input.Size < 1 || input.Size > s.opts.MediaLimitBytes {
@@ -283,7 +293,7 @@ func (s *Server) reserveMedia(w http.ResponseWriter, r *http.Request) error {
 		if e := mediaQuotaHolds(tx, s, a.CompanyID, a.UserID, input.Size); e != nil {
 			return e
 		}
-		return tx.Create(&CommunicationMedia{ID: id, ClientUploadID: input.ClientUploadID, RequestHash: payloadHash(input), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, UserID: a.UserID, HistorySequence: a.Conversation.NextSequence + 1, FileName: safeFileName(input.FileName), Size: input.Size, SHA256: strings.ToLower(input.SHA256), State: "reserved", CreatedAt: nowString(), ExpiresAt: time.Now().UTC().Add(time.Duration(s.opts.UnusedUploadHours) * time.Hour).Format(time.RFC3339Nano)}).Error
+		return tx.Create(&CommunicationMedia{ID: id, ClientUploadID: input.ClientUploadID, RequestHash: payloadHash(input), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, UserID: a.UserID, HistorySequence: a.Conversation.NextSequence + 1, FileName: safeFileName(input.FileName), Size: input.Size, SHA256: strings.ToLower(input.SHA256), DurationMs: input.DurationMs, State: "reserved", CreatedAt: nowString(), ExpiresAt: time.Now().UTC().Add(time.Duration(s.opts.UnusedUploadHours) * time.Hour).Format(time.RFC3339Nano)}).Error
 	})
 	if e != nil {
 		return e
@@ -305,6 +315,7 @@ type mediaUploadVerifier struct {
 	source    io.Reader
 	hash      hash.Hash
 	sniff     []byte
+	office    []byte // the whole file, only for Excel and Word (officeType)
 	read      int64
 	expected  CommunicationMedia
 	kind      string
@@ -324,6 +335,9 @@ func (v *mediaUploadVerifier) Read(p []byte) (int, error) {
 		if room := 512 - len(v.sniff); room > 0 {
 			v.sniff = append(v.sniff, p[:min(n, room)]...)
 		}
+		if isOfficeFile(v.expected.FileName) {
+			v.office = append(v.office, p[:n]...)
+		}
 	}
 	if err == nil {
 		return n, nil
@@ -335,7 +349,14 @@ func (v *mediaUploadVerifier) Read(p []byte) (int, error) {
 	if v.read != v.expected.Size || hex.EncodeToString(v.hash.Sum(nil)) != v.expected.SHA256 {
 		return n, mediaMismatch()
 	}
-	kind, e := mediaType(v.expected.FileName, v.sniff)
+	var kind string
+	var e error
+	if isOfficeFile(v.expected.FileName) {
+		kind, e = officeType(v.expected.FileName, v.office)
+		v.office = nil
+	} else {
+		kind, e = mediaType(v.expected.FileName, v.sniff)
+	}
 	if e != nil {
 		return n, e
 	}

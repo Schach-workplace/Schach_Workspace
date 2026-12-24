@@ -229,6 +229,9 @@ type Server struct {
 	routeTable []routeEntry
 	// guestRedeems limits meeting link redemptions per client address (T037).
 	guestRedeems *attemptLimiter
+	// guestCalls limits link previews and repeated requests to enter, per kind
+	// and client address.
+	guestCalls *attemptLimiter
 	// meetingReactions rate-limits and briefly buffers meeting reactions
 	// (T040; per replica, never stored).
 	meetingReactions *meetingReactionHub
@@ -434,6 +437,14 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ChatHistoryEntry{}); err != nil {
 		return err
 	}
+	// People of a call: invited, rung, asked to unmute (migration 120).
+	if err := db.AutoMigrate(&CommunicationCallPerson{}); err != nil {
+		return err
+	}
+	// The main chat of a project (migration 126).
+	if err := db.AutoMigrate(&ProjectConversation{}); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -519,6 +530,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	s.peopleImports = newAttemptLimiter(3)
 	s.release, s.routePatterns = newReleaseMonitor(releaseThresholdConfig()), map[string]bool{}
 	s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
+	s.guestCalls = newAttemptLimiter(guestCallAddressLimit)
 	s.meetingReactions = newMeetingReactionHub()
 	s.automation = newAutomationRuntime()
 	s.callJoins = newCallJoinGate()

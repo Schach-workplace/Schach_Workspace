@@ -3,6 +3,7 @@ package platform
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -698,6 +699,8 @@ type moderationParticipantView struct {
 	// Identities are the participant's live provider identities (opaque), so
 	// a client can match a call tile to the person.
 	Identities []string `json:"identities"`
+	// Company is what a guest typed as its company (guests only).
+	Company string `json:"company,omitempty"`
 }
 
 type moderationMeView struct {
@@ -848,10 +851,14 @@ func loadModerationView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 		v.Participants = append(v.Participants, moderationParticipantView{Kind: principalMember, ID: id, Name: names[id], Role: role, AudioMuted: p.AudioMuted, UnmuteAllowed: p.UnmuteAllowed,
 			VideoStopped: p.VideoStopped, ShareStopped: p.ShareStopped, Removed: p.Removed, InCall: call.ID != "" && participantInCall(p, now), Identities: append([]string{}, memberIdentities[id]...)})
 	}
+	guestRequests, e := loadGuestRequests(tx, m.CompanyID, guests)
+	if e != nil {
+		return v, e
+	}
 	for _, g := range guests {
 		p := byID[g.ID]
 		v.Participants = append(v.Participants, moderationParticipantView{Kind: principalGuest, ID: g.ID, Name: guestDisplayName(g.DisplayName), Role: meetingRoleParticipant, Guest: true, AudioMuted: p.AudioMuted, UnmuteAllowed: p.UnmuteAllowed,
-			VideoStopped: p.VideoStopped, ShareStopped: p.ShareStopped, InCall: call.ID != "" && participantInCall(p, now), Identities: append([]string{}, guestIdentities[g.ID]...)})
+			VideoStopped: p.VideoStopped, ShareStopped: p.ShareStopped, InCall: call.ID != "" && participantInCall(p, now), Identities: append([]string{}, guestIdentities[g.ID]...), Company: guestCompanyName(g, guestRequests[g.ID])})
 	}
 	me := lapseCohost(byID[a.UserID], a.Epoch)
 	role := meetingRoleOf(a, m, c, me)
@@ -952,6 +959,7 @@ var moderationActions = map[string]moderationSpec{
 	"stop_video":       {needModerator, targetAny},
 	"stop_share":       {needModerator, targetAny},
 	"allow_share":      {needModerator, targetAny},
+	"request_share":    {needModerator, targetMember},
 	"remove":           {needModerator, targetAny},
 	"readmit":          {needModerator, targetMember},
 	"lock":             {needModerator, targetNone},
@@ -1221,10 +1229,12 @@ func (s *Server) postMeetingModeration(w http.ResponseWriter, r *http.Request) e
 		if e != nil {
 			return e
 		}
-		if t.id != "" && t.role == meetingRoleHost && spec.who != needHost {
+		// Asking to present changes nothing for the person, so a co-host may
+		// ask the host too.
+		if t.id != "" && t.role == meetingRoleHost && spec.who != needHost && input.Action != "request_share" {
 			return moderationDenied("target_is_host", "Nobody can do this to the host.")
 		}
-		if t.id == a.UserID && in(input.Action, "remove", "transfer_host", "promote_cohost", "readmit") {
+		if t.id == a.UserID && in(input.Action, "remove", "transfer_host", "promote_cohost", "readmit", "request_share") {
 			return invalid("Choose someone else.")
 		}
 		// Only the host acts on a co-host (product owner, 2026-12-17): a
@@ -1276,6 +1286,8 @@ func (s *Server) runModeration(x *moderation, input moderationInput, t moderatio
 		return x.requestUnmute(t)
 	case "stop_video", "stop_share", "allow_share":
 		return x.media(t, input.Action)
+	case "request_share":
+		return x.requestShare(t)
 	case "remove":
 		return x.remove(t)
 	case "readmit":
@@ -1612,6 +1624,40 @@ func (x *moderation) requestUnmute(t moderationTarget) error {
 	return nil
 }
 
+// meetingShareRequestGap is the time between two asks to present to one person.
+const meetingShareRequestGap = 10 * time.Second
+
+// requestShare asks a member in the running call to present. It only sends the
+// ask: it starts no share and lifts no restriction (consent).
+func (x *moderation) requestShare(t moderationTarget) error {
+	p, e := x.participant(principalMember, t.id)
+	if e != nil {
+		return e
+	}
+	if x.call.ID == "" || p.Removed || !participantInCall(p, x.now) {
+		return &apiError{422, "share_not_in_call", "This person is not in the call.", nil}
+	}
+	sources, e := callGrantSources(x.tx, t.scope, x.call, t.id)
+	if e != nil {
+		return e
+	}
+	if !slices.Contains(sources, callSourceScreenShare) {
+		return &apiError{409, "share_not_allowed", "This person may not present in this call. Allow screen share first.", nil}
+	}
+	var recent int64
+	if e := x.tx.Model(&ConnectMeetingModerationNotice{}).Where("company_id=? AND user_id=? AND occurrence_id=? AND action=? AND created_at>?", x.a.CompanyID, t.id, x.o.ID, "share_requested", x.now.Add(-meetingShareRequestGap)).Count(&recent).Error; e != nil {
+		return e
+	}
+	if recent > 0 {
+		return &apiError{429, "share_request_limited", "You just asked this person. Wait a moment before you ask again.", nil}
+	}
+	x.changed = true
+	if e := x.audit("share_requested", nil, map[string]any{"targetKind": t.kind, "targetId": t.id}); e != nil {
+		return e
+	}
+	return x.notify("share_requested", t.id)
+}
+
 func (x *moderation) media(t moderationTarget, action string) error {
 	p, e := x.participant(t.kind, t.id)
 	if e != nil {
@@ -1942,7 +1988,7 @@ func (s *Server) transferMeetingOrganizer(w http.ResponseWriter, r *http.Request
 			if e != nil {
 				return e
 			}
-			admin := a.canManage() || in(a.CompanyRole, "owner", "admin")
+			admin := a.canManage() || leadership(a.CompanyRole)
 			if !admin && !(cohost && input.UserID == a.UserID) {
 				return moderationDenied("takeover_not_allowed", "Only a room admin or a co-host can take over this meeting.")
 			}

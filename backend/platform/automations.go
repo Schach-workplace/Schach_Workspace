@@ -257,6 +257,11 @@ func (s *Server) runCompanyAutomations(ctx context.Context, c Company, actorID s
 				}
 			}
 		}
+		n, e := remindKnowledgeReviews(tx, c, func(uid string) bool { return active[uid] && roles[uid] != "viewer" }, time.Now().UTC())
+		if e != nil {
+			return e
+		}
+		reminders += n
 		if actorID != "" {
 			return audit(tx, c.ID, "", actorID, "automations_run", fmt.Sprintf("Created %d recurring tasks and %d reminders.", created, reminders))
 		}

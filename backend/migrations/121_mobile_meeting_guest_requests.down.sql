@@ -1,0 +1,1 @@
+DROP TABLE connect_meeting_guest_requests;

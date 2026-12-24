@@ -57,6 +57,8 @@ export interface MeetingOccurrence {
   status?: "scheduled" | "ongoing" | "ended" | "cancelled";
   canJoin?: boolean;
   canRsvp?: boolean;
+  /** How many people are invited (lists only). */
+  invitedCount?: number;
   capacity?: number;
   viewerLocalStart?: string;
   viewerLocalEnd?: string;
@@ -70,6 +72,8 @@ export interface MeetingOccurrence {
   canTakeOver?: boolean;
   /** The organizer may move, cancel or answer this one occurrence, also in a series a split ended. */
   canManageOccurrence?: boolean;
+  /** What each invited person answered for this date. Only on the date asked for with meetingPaths.one. */
+  answers?: { userId: string; response: MeetingResponse }[];
 }
 
 export interface MeetingInvitee {
@@ -374,7 +378,10 @@ export const meetingPaths = {
   list: (company: string, from: string, to: string, zone: string, cursor?: string) =>
     `/companies/${enc(company)}/meetings?${new URLSearchParams({ from, to, timeZone: zone, ...(cursor ? { cursor } : {}) })}`,
   create: (company: string) => `/companies/${enc(company)}/meetings`,
-  one: (company: string, meeting: string) => `/companies/${enc(company)}/meetings/${enc(meeting)}`,
+  /** With occurrence, that date also carries everybody's answers; zone is only for that form. */
+  one: (company: string, meeting: string, occurrence?: string, zone?: string) =>
+    `/companies/${enc(company)}/meetings/${enc(meeting)}` +
+    (occurrence ? `?${new URLSearchParams({ occurrenceId: occurrence, ...(zone ? { timeZone: zone } : {}) })}` : ""),
   occurrence: (company: string, meeting: string, occurrence: string) =>
     `/companies/${enc(company)}/meetings/${enc(meeting)}/occurrences/${enc(occurrence)}`,
   cancel: (company: string, meeting: string) => `/companies/${enc(company)}/meetings/${enc(meeting)}/cancel`,
@@ -668,6 +675,7 @@ export function parseOccurrence(raw: unknown): MeetingOccurrence | null {
   if (v.callKind === "video" || v.callKind === "audio") o.callKind = v.callKind;
   if (v.status === "scheduled" || v.status === "ongoing" || v.status === "ended" || v.status === "cancelled") o.status = v.status;
   if (typeof v.canJoin === "boolean") o.canJoin = v.canJoin;
+  if (int(v.invitedCount) > 0) o.invitedCount = int(v.invitedCount);
   if (typeof v.canRsvp === "boolean") o.canRsvp = v.canRsvp;
   if (int(v.capacity) > 0) o.capacity = int(v.capacity);
   if (str(v.viewerLocalStart, 16)) o.viewerLocalStart = v.viewerLocalStart;
@@ -683,6 +691,11 @@ export function parseOccurrence(raw: unknown): MeetingOccurrence | null {
   // A server without the field: canManage implies managing one occurrence.
   if (typeof v.canManageOccurrence === "boolean") o.canManageOccurrence = v.canManageOccurrence;
   else if (v.canManage === true) o.canManageOccurrence = true;
+  if (Array.isArray(v.answers))
+    o.answers = v.answers.flatMap((raw) => {
+      const a = (raw ?? {}) as Record<string, unknown>;
+      return str(a.userId, 80) && RESPONSES.includes(a.response as string) ? [{ userId: a.userId, response: a.response as MeetingResponse }] : [];
+    });
   return o;
 }
 
@@ -830,6 +843,27 @@ export function meetingErrorText(code: string | undefined, fallback: string): st
       return "This series was changed from a later date on. Refresh to open the current series.";
     case "room_call_busy":
       return "A call is already in progress in this room. Start the meeting from that call, or wait until it ends.";
+    case "meeting_full":
+      return "This meeting is full. You can join when the host makes room.";
+    case "meeting_locked":
+      return "The host locked this meeting. Nobody new can join.";
+    case "meeting_lobby_waiting":
+      return "You are in the lobby. The host will let you in.";
+    case "meeting_removed":
+      return "A host removed you from this meeting.";
+    case "participant_ineligible":
+      return "This person cannot host calls in this room.";
+    case "participant_not_present":
+      return "This person is not in the meeting.";
+    case "host_present":
+      return "The host is still here. Ask them to hand over.";
+    case "cohost_present":
+      return "A co-host is in the call and can take over as host.";
+    case "claimer_not_present":
+      return "Join the call first, then take over as host.";
+    case "claim_not_allowed":
+    case "takeover_not_allowed":
+      return "Only a co-host or a room admin can take over.";
     default:
       return fallback;
   }

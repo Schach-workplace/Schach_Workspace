@@ -93,6 +93,81 @@ func knowledgeEpoch(tx *gorm.DB, a *access) error {
 	a.Company.PermissionEpoch++
 	return nil
 }
+
+// knowledgeReviewNotice is how many days before its review date a guide is
+// named to its owner and its reviewer.
+const knowledgeReviewNotice = 7
+
+func knowledgeNotification(tx *gorm.DB, p KnowledgeArticle, uid, title, body, kind string) error {
+	return tx.Create(&Notification{ID: newID("not"), CompanyID: p.CompanyID, KnowledgeID: p.ID, UserID: uid, Title: title, Body: body, Kind: kind, CreatedAt: nowString()}).Error
+}
+
+// waitingKnowledgeReview finds the unread request to check a guide.
+func waitingKnowledgeReview(tx *gorm.DB, p KnowledgeArticle) *gorm.DB {
+	return tx.Model(&Notification{}).Where("company_id=? AND knowledge_id=? AND kind=? AND read=?", p.CompanyID, p.ID, "guide_review", false)
+}
+
+// notifyKnowledgeReviewer asks the reviewer to check a saved draft. More edits
+// do not make a second update while the first one is unread. A reviewer from
+// before may not read the draft any more, so their updates about it go away.
+func notifyKnowledgeReviewer(tx *gorm.DB, a *access, before string, p KnowledgeArticle) error {
+	if before != "" && before != p.ReviewerID {
+		if e := tx.Where("company_id=? AND knowledge_id=? AND user_id=?", p.CompanyID, p.ID, before).Delete(&Notification{}).Error; e != nil {
+			return e
+		}
+	}
+	if p.State != "draft" {
+		return waitingKnowledgeReview(tx, p).Update("read", true).Error
+	}
+	body := auditName(a.User) + " · " + p.Title
+	waiting := waitingKnowledgeReview(tx, p).Where("user_id=?", p.ReviewerID).Update("body", body)
+	if waiting.Error != nil || waiting.RowsAffected > 0 {
+		return waiting.Error
+	}
+	return knowledgeNotification(tx, p, p.ReviewerID, "Please check a guide", body, "guide_review")
+}
+
+// remindKnowledgeReviews tells the owner and the reviewer of a published guide
+// once that its review date is near. After that date nobody else can read it.
+// allowed says who is active and may work on guides.
+func remindKnowledgeReviews(tx *gorm.DB, c Company, allowed func(string) bool, now time.Time) (int, error) {
+	today := knowledgeCivilDate(c.Timezone, now)
+	last := knowledgeCivilDate(c.Timezone, now.AddDate(0, 0, knowledgeReviewNotice))
+	due := []KnowledgeArticle{}
+	if e := tx.Where("company_id=? AND state=? AND review_due_date<=?", c.ID, "published", last).Order("id").Find(&due).Error; e != nil {
+		return 0, e
+	}
+	told := 0
+	for _, p := range due {
+		people := []string{}
+		for _, uid := range []string{p.OwnerID, p.ReviewerID} {
+			if allowed(uid) {
+				people = append(people, uid)
+			}
+		}
+		if len(people) == 0 {
+			continue
+		}
+		claimed, e := claimAutomation(tx, c.ID, "guide-review:"+p.ID+":"+p.ReviewDueDate)
+		if e != nil {
+			return 0, e
+		}
+		if !claimed {
+			continue
+		}
+		title := "Review date of a guide is near"
+		if p.ReviewDueDate < today {
+			title = "Review date of a guide has passed"
+		}
+		for _, uid := range people {
+			if e := knowledgeNotification(tx, p, uid, title, p.Title+" · "+p.ReviewDueDate, "guide_review_due"); e != nil {
+				return 0, e
+			}
+			told++
+		}
+	}
+	return told, nil
+}
 func (s *Server) knowledgeList(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)
 	if e != nil {
@@ -107,6 +182,12 @@ func (s *Server) knowledgeList(w http.ResponseWriter, r *http.Request) error {
 	if len(query) > 160 || pilot != "" && !in(pilot, "engineering", "office", "field", "all") {
 		return invalid("Invalid search or pilot.")
 	}
+	// mine=true lists the guides of the owner and the reviewer in every state,
+	// also archived ones and those after their review date.
+	own := r.URL.Query().Get("mine")
+	if !in(own, "", "true") {
+		return invalid("Choose mine=true or leave it out.")
+	}
 	rows := []KnowledgeArticle{}
 	cursor := ""
 	more := false
@@ -117,11 +198,18 @@ func (s *Server) knowledgeList(w http.ResponseWriter, r *http.Request) error {
 		}
 		visible := []KnowledgeArticle{}
 		for _, p := range all {
-			if p.State != "archived" && knowledgeReadable(a, p) && !(p.State == "published" && !knowledgePublished(a, p)) && (pilot == "" || pilot == "all" || p.Pilot == pilot || p.Pilot == "all") && strings.Contains(strings.ToLower(p.Title+"\n"+p.Body), query) {
+			listed := p.State != "archived" && !(p.State == "published" && !knowledgePublished(a, p))
+			if own != "" {
+				listed = in(a.User.ID, p.OwnerID, p.ReviewerID)
+			}
+			if listed && knowledgeReadable(a, p) && (pilot == "" || pilot == "all" || p.Pilot == pilot || p.Pilot == "all") && strings.Contains(strings.ToLower(p.Title+"\n"+p.Body), query) {
 				visible = append(visible, p)
 			}
 		}
 		basis := payloadHash([]any{accessBasis(a), query, pilot, visible})
+		if own != "" {
+			basis = payloadHash([]string{basis, "mine"})
+		}
 		c := readCursor{}
 		if raw := r.URL.Query().Get("cursor"); raw != "" {
 			var err error
@@ -281,6 +369,9 @@ func (s *Server) knowledgeSave(w http.ResponseWriter, r *http.Request) error {
 					return BusinessResult{}, e
 				}
 			}
+			if e := notifyKnowledgeReviewer(tx, a, old.ReviewerID, p); e != nil {
+				return BusinessResult{}, e
+			}
 			if e := knowledgeEpoch(tx, a); e != nil {
 				return BusinessResult{}, e
 			}
@@ -354,6 +445,16 @@ func (s *Server) knowledgeReview(w http.ResponseWriter, r *http.Request) error {
 				return BusinessResult{}, conflict()
 			}
 			if e := tx.Create(&review).Error; e != nil {
+				return BusinessResult{}, e
+			}
+			if e := waitingKnowledgeReview(tx, p).Update("read", true).Error; e != nil {
+				return BusinessResult{}, e
+			}
+			title, kind := "Your guide was sent back", "guide_returned"
+			if input.Decision == "publish" {
+				title, kind = "Your guide is published", "guide_published"
+			}
+			if e := knowledgeNotification(tx, p, p.OwnerID, title, auditName(a.User)+" · "+p.Title, kind); e != nil {
 				return BusinessResult{}, e
 			}
 			if e := knowledgeEpoch(tx, a); e != nil {

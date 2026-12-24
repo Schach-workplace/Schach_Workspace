@@ -17,8 +17,9 @@ func TestNotificationPolicyTable(t *testing.T) {
 		reasonDirect:            {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {}, notifyMute: {}},
 		reasonMessage:           {notifyAll: {true, true, false}, notifyImplicit: {true, false, false}, notifyMentions: {}, notifyMute: {}},
 		reasonCall:              {notifyAll: {true, false, true}, notifyImplicit: {true, false, true}, notifyMentions: {true, false, true}, notifyMute: {}},
-		reasonActivity:          {notifyAll: {true, false, false}, notifyImplicit: {true, false, false}, notifyMentions: {}, notifyMute: {}},
-		reasonMeetingInvitation: {notifyAll: {false, true, true}, notifyImplicit: {false, true, true}, notifyMentions: {false, true, true}, notifyMute: {false, true, true}},
+		reasonCallMissed:        {notifyAll: {true, false, true}, notifyImplicit: {true, false, true}, notifyMentions: {true, false, true}, notifyMute: {}},
+		reasonActivity:          {notifyAll: {}, notifyImplicit: {}, notifyMentions: {}, notifyMute: {}},
+		reasonMeetingInvitation: {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {true, true, true}},
 	}
 	for reason, levels := range want {
 		for level, c := range levels {
@@ -199,6 +200,146 @@ func TestNotificationPolicyDrivesPush(t *testing.T) {
 		if hint.CompanyID != f.cid || hint.ConversationID != f.room {
 			t.Fatalf("hint scope %+v", hint)
 		}
+	}
+}
+
+// U-NOTIF-02: a reaction, a pin and an edit never alert, and they do not take
+// the place of a message that does.
+func TestRoomActivityNeverAlerts(t *testing.T) {
+	f := newNotifyFixture(t)
+	room := "/api/companies/" + f.cid + "/conversations/" + f.room + "/messages/"
+	first := f.post(map[string]any{"clientMessageId": "a1", "body": "first"})
+	if hints := f.deliver(); len(hints) != 1 {
+		t.Fatalf("message %+v", hints)
+	}
+	activity := func(id string) {
+		t.Helper()
+		financeOK(t, f.s, "POST", room+id+"/reactions", map[string]any{"emoji": communicationReactionEmoji[0], "active": true}, f.owner)
+		financeOK(t, f.s, "POST", room+id+"/pin", map[string]any{"pinned": true, "expectedRevision": 1}, f.owner)
+		financeOK(t, f.s, "PATCH", room+id, map[string]any{"expectedRevision": 1, "body": "edited"}, f.owner)
+	}
+	activity(first)
+	if hints := f.deliver(); len(hints) != 0 {
+		t.Fatalf("activity alerted %+v", hints)
+	}
+	second := f.post(map[string]any{"clientMessageId": "a2", "body": "second"})
+	activity(second)
+	if hints := f.deliver(); len(hints) != 1 || nativePushTitle(hints[0]) != "New chat message" {
+		t.Fatalf("message before activity %+v", hints)
+	}
+	if p := f.outcome(second); p.Outcome != pushOutcomeAccepted {
+		t.Fatalf("outcome %q", p.Outcome)
+	}
+}
+
+// U-NOTIF-02: without alerts for mentions the ordinary messages still alert,
+// also when a mention comes in the same moment.
+func TestMentionsSwitchStopsOnlyMentions(t *testing.T) {
+	f := newNotifyFixture(t)
+	path := "/api/companies/" + f.cid + "/devices/" + f.device + "/preferences"
+	financeOK(t, f.s, "POST", path, map[string]any{"mentions": false}, f.member)
+	mention := f.post(map[string]any{"clientMessageId": "s1", "body": "@member", "mentionIds": []string{f.memberID}})
+	if hints := f.deliver(); len(hints) != 0 {
+		t.Fatalf("mention %+v", hints)
+	}
+	if p := f.outcome(mention); p.Outcome != pushOutcomePolicy {
+		t.Fatalf("outcome %q", p.Outcome)
+	}
+	plain := f.post(map[string]any{"clientMessageId": "s2", "body": "plain"})
+	f.post(map[string]any{"clientMessageId": "s3", "body": "@member", "mentionIds": []string{f.memberID}})
+	if hints := f.deliver(); len(hints) != 1 || nativePushTitle(hints[0]) != "New chat message" {
+		t.Fatalf("plain message %+v", hints)
+	}
+	if p := f.outcome(plain); p.Outcome != pushOutcomeAccepted {
+		t.Fatalf("outcome %q", p.Outcome)
+	}
+	// The other switches do not touch the chat.
+	financeOK(t, f.s, "POST", path, map[string]any{"mentions": true, "calls": false, "meetings": false, "work": false}, f.member)
+	f.post(map[string]any{"clientMessageId": "s4", "body": "@member", "mentionIds": []string{f.memberID}})
+	if hints := f.deliver(); len(hints) != 1 || nativePushTitle(hints[0]) != "Mentioned in chat" {
+		t.Fatalf("mention switched on %+v", hints)
+	}
+}
+
+// U-NOTIF-02: with calls off neither the iPhone nor the Android phone rings,
+// and both still hear of the missed call.
+func TestCallsSwitchStopsTheRingButNotTheMissedCall(t *testing.T) {
+	f := newVoIPFixture(t, "dm")
+	if e := f.s.db.Model(&CommunicationDevice{}).Where("id=?", f.phone).Updates(map[string]any{"push_provider": "fcm", "push_token": "bob-android-push"}).Error; e != nil {
+		t.Fatal(e)
+	}
+	financeOK(t, f.s, "POST", f.root+"/devices/"+f.ios+"/preferences", map[string]any{"calls": false}, f.iosC)
+	financeOK(t, f.s, "POST", f.root+"/devices/"+f.phone+"/preferences", map[string]any{"calls": false}, f.phoneC)
+	deliver := func() {
+		t.Helper()
+		if _, e := f.s.RunCommunicationOutbox(t.Context(), 100); e != nil {
+			t.Fatal(e)
+		}
+		if _, e := f.s.RunCommunicationPush(t.Context(), time.Now().UTC()); e != nil {
+			t.Fatal(e)
+		}
+	}
+	deliver()
+	f.run(t, time.Now())
+	if row := f.row(t); len(f.voip.pushes(f.ios)) != 0 || row.RingOutcome != voipOutcomePolicy {
+		t.Fatalf("iPhone ring %+v", row)
+	}
+	for _, device := range []string{f.ios, f.phone} {
+		if hints := f.push.hints(device); len(hints) != 0 {
+			t.Fatalf("ring alert %+v", hints)
+		}
+	}
+	if _, e := f.s.RunMissedCalls(t.Context(), time.Now().UTC().Add(2*time.Minute)); e != nil {
+		t.Fatal(e)
+	}
+	deliver()
+	for _, device := range []string{f.ios, f.phone} {
+		if hints := f.push.hints(device); len(hints) != 1 || nativePushTitle(hints[0]) != "Missed Workspace call" {
+			t.Fatalf("missed call %+v", hints)
+		}
+	}
+}
+
+// U-NOTIF-02 and U-NOTIF-03: a meeting invitation alerts the invited people
+// once, not the organizer, and not a phone with meetings off.
+func TestMeetingInvitationAlertAndSwitch(t *testing.T) {
+	f := newMeetingFixture(t)
+	push := &matrixPush{}
+	f.s.opts.PushSender = push
+	owner, alice, bob, peer := pushDevice(t, f.s, f.ownerC, "owner-token"), pushDevice(t, f.s, f.aliceC, "alice-token"), pushDevice(t, f.s, f.bobC, "bob-token"), pushDevice(t, f.s, f.peerC, "peer-token")
+	financeOK(t, f.s, "POST", f.root+"/devices/"+bob+"/preferences", map[string]any{"meetings": false}, f.bobC)
+	deliver := func() {
+		t.Helper()
+		if _, e := f.s.RunCommunicationOutbox(t.Context(), 100); e != nil {
+			t.Fatal(e)
+		}
+		if _, e := f.s.RunCommunicationPush(t.Context(), time.Now().UTC()); e != nil {
+			t.Fatal(e)
+		}
+	}
+	f.create(f.ownerC, nil)
+	deliver()
+	deliver()
+	if hints := push.hints(alice); len(hints) != 1 || hints[0].alertKind != "meeting_invitation" || hints[0].ConversationID != f.room {
+		t.Fatalf("invited person %+v", hints)
+	}
+	for name, device := range map[string]string{"organizer": owner, "meetings off": bob, "not invited": peer} {
+		if hints := push.hints(device); len(hints) != 0 {
+			t.Fatalf("%s %+v", name, hints)
+		}
+	}
+	sendMessage(t, f.s, f.ownerC, f.cid, f.room, "after-invitation", "A message")
+	deliver()
+	if hints := push.hints(bob); len(hints) != 1 || nativePushTitle(hints[0]) != "New chat message" {
+		t.Fatalf("chat with meetings off %+v", hints)
+	}
+	// A cancelled meeting invites nobody any more.
+	cancelled := f.create(f.ownerC, nil)
+	financeOK(t, f.s, "POST", f.root+"/meetings/"+cancelled["id"].(string)+"/cancel", map[string]any{"expectedVersion": 1}, f.ownerC)
+	before := len(push.hints(alice))
+	deliver()
+	if hints := push.hints(alice); len(hints) != before {
+		t.Fatalf("cancelled meeting %+v", hints[before:])
 	}
 }
 

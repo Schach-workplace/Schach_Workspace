@@ -41,6 +41,9 @@ export interface LobbyEntry {
   endReason?: string;
   version: number;
   requestedAt?: string;
+  /** Guests only: the company the guest typed, and how often it asked to enter. */
+  company?: string;
+  requests?: number;
 }
 
 export interface LobbyYou {
@@ -100,6 +103,8 @@ export function lobbyErrorText(code: string | undefined, fallback: string): stri
     case "lobby_entry_ended":
     case "guest_session_ended":
       return "This person can no longer join.";
+    case "guest_undo_expired":
+      return "This can no longer be undone. The guest can ask again.";
     case "version_conflict":
     case "conflict":
       return "The lobby changed. It has been refreshed.";
@@ -176,6 +181,8 @@ export function parseLobbyEntry(raw: unknown): LobbyEntry | null {
   if (str(v.displayName, 60)) e.displayName = v.displayName;
   if (str(v.endReason, 32)) e.endReason = v.endReason;
   if (str(v.requestedAt, 64)) e.requestedAt = v.requestedAt;
+  if (e.guest && str(v.company, 400)) e.company = v.company;
+  if (e.guest && int(v.requests) > 0) e.requests = int(v.requests);
   return e;
 }
 

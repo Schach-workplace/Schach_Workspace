@@ -149,7 +149,7 @@ func (s *Server) mfaSetup(w http.ResponseWriter, r *http.Request) error {
 			return tooManyAttempts()
 		}
 		if !passwordMatches(u.PasswordHash, input.Password) {
-			return denied()
+			return &apiError{403, "invalid_password", "Current password is incorrect.", nil}
 		}
 		s.passwordRechecks.reset(u.ID)
 		var old UserMFA
@@ -233,7 +233,7 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) error {
 			return tooManyAttempts()
 		}
 		if !passwordMatches(u.PasswordHash, input.Password) {
-			return denied()
+			return &apiError{403, "invalid_password", "Current password is incorrect.", nil}
 		}
 		s.passwordRechecks.reset(u.ID)
 		var m UserMFA

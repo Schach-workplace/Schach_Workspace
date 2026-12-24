@@ -40,6 +40,11 @@ import (
 // ByEveryNonGuestRoute sweeps the route table to keep it that way.
 //
 // What a guest can reach (all re-checked on every request):
+//   - POST /api/meeting-guest/preview: with a usable link, the meeting's title,
+//     times, organizer display name and company name, before entering
+//     (meeting_guest_preview.go);
+//   - POST /api/meeting-guest/remind and /ask-again: its own request to enter
+//     (meeting_guest_requests.go);
 //   - GET  /api/meeting-guest/session: its own state and the meeting's title,
 //     times, organizer display name and company name (no ids of members, no
 //     e-mail, no description, no room);
@@ -173,7 +178,7 @@ func (ConnectMeetingGuestGrant) TableName() string { return "connect_meeting_gue
 // declared in migration 91 only: the project's SQLite schema does not model
 // them (see the T037 evidence).
 func migrateMeetingGuests(db *gorm.DB) error {
-	return db.AutoMigrate(&ConnectMeetingGuestLink{}, &ConnectMeetingGuest{}, &ConnectMeetingGuestGrant{})
+	return db.AutoMigrate(&ConnectMeetingGuestLink{}, &ConnectMeetingGuest{}, &ConnectMeetingGuestGrant{}, &ConnectMeetingGuestRequest{})
 }
 
 // --- Errors ------------------------------------------------------------------
@@ -281,8 +286,21 @@ func (s *Server) clearGuestCookie(w http.ResponseWriter) {
 // cleanGuestName trims a display name and refuses empty, over-long or
 // control/format characters (bidi overrides included).
 func cleanGuestName(v string) (string, bool) {
+	return cleanGuestText(v, maxGuestDisplayName)
+}
+
+// cleanGuestCompany is cleanGuestName for the company a guest may type. It may
+// be empty.
+func cleanGuestCompany(v string) (string, bool) {
+	if v = strings.TrimSpace(v); v == "" {
+		return "", true
+	}
+	return cleanGuestText(v, maxGuestCompany)
+}
+
+func cleanGuestText(v string, limit int) (string, bool) {
 	v = strings.TrimSpace(v)
-	if v == "" || !utf8.ValidString(v) || utf8.RuneCountInString(v) > maxGuestDisplayName {
+	if v == "" || !utf8.ValidString(v) || utf8.RuneCountInString(v) > limit {
 		return "", false
 	}
 	for _, c := range v {
@@ -470,6 +488,11 @@ type meetingGuestView struct {
 	CreatedAt    time.Time  `json:"createdAt"`
 	AdmittedAt   *time.Time `json:"admittedAt,omitempty"`
 	EndedAt      *time.Time `json:"endedAt,omitempty"`
+	// What the guest typed as its company, how often it asked to enter and
+	// when it asked last (withRequest).
+	Company     string     `json:"company,omitempty"`
+	Requests    int        `json:"requests,omitempty"`
+	RequestedAt *time.Time `json:"requestedAt,omitempty"`
 }
 
 func viewMeetingGuest(g ConnectMeetingGuest, denial string) meetingGuestView {
@@ -487,6 +510,7 @@ type guestSessionView struct {
 		DisplayName string `json:"displayName"`
 		State       string `json:"state"`
 		Version     int64  `json:"version"`
+		Company     string `json:"company,omitempty"`
 	} `json:"guest"`
 	Meeting struct {
 		Title         string    `json:"title"`
@@ -505,6 +529,8 @@ type guestSessionView struct {
 	Moderation guestModerationView `json:"moderation"`
 	// Breakout is an admitted guest's place (T042, additive).
 	Breakout *guestBreakoutView `json:"breakout,omitempty"`
+	// Reminder says when a waiting guest may remind the host.
+	Reminder *guestReminderView `json:"reminder,omitempty"`
 }
 
 func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, error) {
@@ -537,7 +563,15 @@ func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, erro
 		}
 	}
 	v.PollAfterMs = guestLobbyPollMs
-	var e error
+	q, e := loadGuestRequest(tx, gc.Guest)
+	if e != nil {
+		return v, e
+	}
+	v.Guest.Company = guestCompanyName(gc.Guest, q)
+	if gc.Guest.State == guestWaiting {
+		reminder := guestReminder(q)
+		v.Reminder = &reminder
+	}
 	if v.Moderation, e = loadGuestModerationView(tx, gc); e != nil {
 		return v, e
 	}
@@ -1043,6 +1077,10 @@ func meetingGuestViews(tx *gorm.DB, a *conversationScope, current ConnectMeeting
 	for _, l := range links {
 		linkByID[l.ID] = l
 	}
+	requests, e := loadGuestRequests(tx, a.CompanyID, guests)
+	if e != nil {
+		return out, "", e
+	}
 	for _, g := range guests {
 		gc := &guestContext{Guest: g, Link: linkByID[g.LinkID], Meeting: current, Occurrence: occurrenceByID[g.OccurrenceID]}
 		// A missing link or occurrence reads as revoked or cancelled.
@@ -1053,7 +1091,7 @@ func meetingGuestViews(tx *gorm.DB, a *conversationScope, current ConnectMeeting
 		if denial == "" && !hostOK[g.OccurrenceID] {
 			denial = "host_unavailable"
 		}
-		out = append(out, viewMeetingGuest(g, denial))
+		out = append(out, viewMeetingGuest(g, denial).withRequest(g, requests[g.ID]))
 	}
 	return out, nextHistoryCursor, nil
 }
@@ -1096,8 +1134,8 @@ func (s *Server) decideMeetingGuest(w http.ResponseWriter, r *http.Request, acti
 		if e != nil {
 			return e
 		}
-		out = viewMeetingGuest(subject.Guest, "")
-		return nil
+		out, e = loadMeetingGuestView(tx, subject.Guest)
+		return e
 	})
 	if e != nil {
 		return e
@@ -1132,13 +1170,32 @@ func endReplacedGuestSession(tx *gorm.DB, sessionHash string, now time.Time) err
 	return connectAudit(tx, old.CompanyID, old.ID, "meeting:"+old.MeetingID, "connect_meeting_guest_left", map[string]any{"guestId": old.ID, "state": old.State}, map[string]any{"guestId": old.ID, "state": guestLeft, "reason": "replaced"})
 }
 
-// redeemGuestLink: POST /api/meeting-guest/redeem {token, displayName}. The
-// only unauthenticated guest surface: limited per client address, one answer
-// for every unusable link, and a refusal of a real link is audited.
+// guestLinkRefusal: why link takes no new guest at now ("" when it does). One
+// rule for a redemption and for the preview before it.
+func guestLinkRefusal(tx *gorm.DB, link ConnectMeetingGuestLink, m ConnectMeeting, o ConnectMeetingOccurrence, now time.Time) (string, error) {
+	policy, e := companyPolicy(tx, link.CompanyID)
+	if e != nil {
+		return "", e
+	}
+	if state := linkState(policy, link, o, now); state != "active" {
+		return state, nil
+	}
+	if !now.Before(o.EndAt) {
+		return "meeting_ended", nil
+	}
+	return occurrenceDenial(tx, m, o, now)
+}
+
+// redeemGuestLink: POST /api/meeting-guest/redeem {token, displayName,
+// company?}. With the preview, the only unauthenticated guest surface: limited
+// per client address, one answer for every unusable link, and a refusal of a
+// real link is audited. A browser whose earlier request through this link was
+// refused keeps its count of requests (meeting_guest_requests.go).
 func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		Token       string `json:"token"`
 		DisplayName string `json:"displayName"`
+		Company     string `json:"company"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -1150,6 +1207,10 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 	name, ok := cleanGuestName(input.DisplayName)
 	if !ok {
 		return invalid("Enter the name others will see (up to 60 characters).")
+	}
+	company, ok := cleanGuestCompany(input.Company)
+	if !ok {
+		return invalid("Enter a company name of up to 80 characters, or leave it empty.")
 	}
 	hash, ok := parseMeetingGuestToken(guestInvitePrefix, input.Token)
 	if !ok {
@@ -1195,20 +1256,9 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if e := lockCommunicationRow(tx, "UPDATE").First(&link, "id=? AND token_hash=?", link.ID, hash).Error; e != nil {
 			return e
 		}
-		policy, e := companyPolicy(tx, link.CompanyID)
+		reason, e := guestLinkRefusal(tx, link, m, o, now)
 		if e != nil {
 			return e
-		}
-		reason := ""
-		if state := linkState(policy, link, o, now); state != "active" {
-			reason = state
-		} else if !now.Before(o.EndAt) {
-			reason = "meeting_ended"
-		} else {
-			var e error
-			if reason, e = occurrenceDenial(tx, m, o, now); e != nil {
-				return e
-			}
 		}
 		if reason != "" {
 			return &guestRefusal{link: link, reason: reason}
@@ -1224,17 +1274,19 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if lobby.Locked {
 			return meetingLockedError()
 		}
+		refusedBefore := 0
 		if previousHash != "" {
+			if refusedBefore, e = countRefusedGuestRequests(tx, previousHash, link.ID); e != nil {
+				return e
+			}
 			if e := endReplacedGuestSession(tx, previousHash, now); e != nil {
 				return e
 			}
 		}
-		var live int64
-		if e := tx.Model(&ConnectMeetingGuest{}).Where("company_id=? AND occurrence_id=? AND state IN ?", link.CompanyID, o.ID, []string{guestWaiting, guestAdmitted}).Count(&live).Error; e != nil {
+		if full, e := guestLobbyFull(tx, link.CompanyID, o.ID); e != nil {
 			return e
-		}
-		if live >= maxGuestsPerOccurrence {
-			return &apiError{409, "lobby_full", "This meeting has no room for more guests.", nil}
+		} else if full {
+			return guestLobbyFullError()
 		}
 		res := tx.Model(&ConnectMeetingGuestLink{}).Where("id=? AND revoked_at IS NULL AND use_count<max_uses", link.ID).Update("use_count", gorm.Expr("use_count+1"))
 		if res.Error != nil {
@@ -1249,6 +1301,9 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		}
 		g := ConnectMeetingGuest{ID: newID("mgst"), CompanyID: link.CompanyID, MeetingID: m.ID, OccurrenceID: o.ID, ConversationID: m.ConversationID, LinkID: link.ID, DisplayName: name, SessionHash: sessionHash, State: guestWaiting, Version: 1, CreatedAt: now, CheckedAt: now}
 		if e := tx.Create(&g).Error; e != nil {
+			return e
+		}
+		if e := tx.Create(&ConnectMeetingGuestRequest{GuestID: g.ID, CompanyID: g.CompanyID, CompanyName: company, Requests: refusedBefore + 1, RequestedAt: now}).Error; e != nil {
 			return e
 		}
 		link.UseCount++
@@ -1416,7 +1471,7 @@ func (s *Server) guestSession(w http.ResponseWriter, r *http.Request) error {
 		return e
 	})
 	if e != nil {
-		return e
+		return s.answerEndedGuest(w, r, e)
 	}
 	// The cookie follows the occurrence's current end (a reschedule moves
 	// it); the session itself is checked against that end on every request.
@@ -1900,8 +1955,12 @@ func (s *Server) meetingGuestRoutes() {
 	s.route("GET /api/companies/{cid}/meetings/{mid}/guests", s.listMeetingGuests)
 	s.route("POST /api/companies/{cid}/meetings/{mid}/guests/{gid}/admit", s.admitMeetingGuest)
 	s.route("POST /api/companies/{cid}/meetings/{mid}/guests/{gid}/remove", s.removeMeetingGuest)
+	s.route("POST /api/companies/{cid}/meetings/{mid}/guests/{gid}/undo", s.undoMeetingGuest)
 	// Guests: the only surfaces a guest credential reaches.
+	s.guestRoute("POST /api/meeting-guest/preview", s.previewGuestLink)
 	s.guestRoute("POST /api/meeting-guest/redeem", s.redeemGuestLink)
+	s.guestRoute("POST /api/meeting-guest/remind", s.remindMeetingHost)
+	s.guestRoute("POST /api/meeting-guest/ask-again", s.askAgainAsGuest)
 	s.guestRoute("GET /api/meeting-guest/session", s.guestSession)
 	s.guestRoute("POST /api/meeting-guest/call/token", s.guestCallToken)
 	s.guestRoute("POST /api/meeting-guest/leave", s.guestLeave)

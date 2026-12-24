@@ -325,6 +325,87 @@ func TestVoIPRingReplacesOrdinaryCallAlertWithMinimalPayload(t *testing.T) {
 	}
 }
 
+// U-NOTIF-06: the ring of a group call has a general name, and the name of the
+// group only when the person shows details on this iPhone.
+func TestVoIPRingOfAGroup(t *testing.T) {
+	for _, tc := range []struct {
+		details bool
+		want    string
+	}{{false, "Group call"}, {true, "Private coordination"}} {
+		// The test database belongs to the name of the test
+		t.Run(tc.want, func(t *testing.T) {
+			f := newVoIPFixture(t, "group")
+			financeOK(t, f.s, "POST", f.root+"/devices/"+f.ios+"/preferences", map[string]any{"showDetails": tc.details}, f.iosC)
+			if _, e := f.s.RunCommunicationOutbox(t.Context(), 100); e != nil {
+				t.Fatal(e)
+			}
+			f.run(t, time.Now())
+			rings := f.voip.pushes(f.ios)
+			if len(rings) != 1 || rings[0].Payload()["groupName"] != tc.want {
+				t.Fatalf("details %v: %+v", tc.details, rings)
+			}
+		})
+	}
+}
+
+// U-NOTIF-06: a missed call alerts also in a chat set to mentions and stands in
+// the list with its call; the caller missed nothing.
+func TestMissedCallAlertAndListLine(t *testing.T) {
+	f := newVoIPFixture(t, "group")
+	caller := pushDevice(t, f.s, f.ownerC, "caller-token")
+	financeOK(t, f.s, "PUT", f.root+"/conversations/"+f.conv+"/notifications", map[string]any{"level": notifyMentions}, f.iosC)
+	if _, e := f.s.RunMissedCalls(t.Context(), time.Now().UTC().Add(2*time.Minute)); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := f.s.RunCommunicationOutbox(t.Context(), 100); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := f.s.RunCommunicationPush(t.Context(), time.Now().UTC()); e != nil {
+		t.Fatal(e)
+	}
+	missed := func(device string) []PushHint {
+		out := []PushHint{}
+		for _, hint := range f.push.hints(device) {
+			if hint.alertKind == eventCallMissed {
+				out = append(out, hint)
+			}
+		}
+		return out
+	}
+	alerts := missed(f.ios)
+	if len(alerts) != 1 || alerts[0].missedCallID != f.call || len(missed(caller)) != 0 {
+		t.Fatalf("called %+v, caller %+v", alerts, missed(caller))
+	}
+	center := f.root + "/communication/notifications"
+	lines := func(c *http.Cookie) int {
+		t.Helper()
+		n := 0
+		for _, raw := range asList(financeOK(t, f.s, "GET", center, nil, c)["items"]) {
+			if item := raw.(map[string]any); item["reason"] == reasonCallMissed && item["callId"] == f.call {
+				n++
+			}
+		}
+		return n
+	}
+	if lines(f.iosC) != 1 || lines(f.ownerC) != 0 {
+		t.Fatalf("lines: called %d, caller %d", lines(f.iosC), lines(f.ownerC))
+	}
+	event := center + "/" + alerts[0].EventID
+	got := financeOK(t, f.s, "GET", event+"/preview", nil, f.iosC)
+	if got["type"] != "missed_call" || got["callId"] != f.call || got["title"] != "Private coordination" || got["personId"] != f.owner || got["group"] != true {
+		t.Fatalf("words %v", got)
+	}
+	if buttons := asList(got["actions"]); len(buttons) != 2 || buttons[0] != alertActionOpenChat || buttons[1] != alertActionClear {
+		t.Fatalf("buttons %v", buttons)
+	}
+	if target := financeOK(t, f.s, "GET", event+"/target", nil, f.iosC); target["callId"] != f.call {
+		t.Fatalf("target %v", target)
+	}
+	if st, _, _ := req(t, f.s, "GET", event+"/preview", nil, f.ownerC); st != 404 {
+		t.Fatal("the caller got the words of a missed call", st)
+	}
+}
+
 func TestVoIPRingFollowsPolicy(t *testing.T) {
 	cases := []struct {
 		name    string

@@ -175,8 +175,32 @@ func (s *Server) listCommunicationRequests(w http.ResponseWriter, r *http.Reques
 		}
 		query = query.Where("created_by=? OR (department_id<>'' AND department_id=?)", a.User.ID, department)
 	}
-	if e = query.Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
+	// Without limit and cursor the answer stays as before: the 100 oldest.
+	params := r.URL.Query()
+	paged := params.Has("limit") || params.Has("cursor")
+	limit, queryLimit, order, basis := 100, 100, "created_at,id", ""
+	if paged {
+		if limit, e = pageLimit(r); e != nil {
+			return e
+		}
+		queryLimit, order = limit+1, "created_at DESC,id DESC"
+		basis = payloadHash([]string{accessBasis(a), "communication_requests"})
+		if raw := params.Get("cursor"); raw != "" {
+			cursor, e := decodeReadCursor(raw, basis)
+			if e != nil {
+				return e
+			}
+			query = query.Where("(created_at<? OR (created_at=? AND id<?))", cursor.Created, cursor.Created, cursor.ID)
+		}
+	}
+	if e = query.Order(order).Limit(queryLimit).Find(&rows).Error; e != nil {
 		return e
+	}
+	nextCursor := ""
+	if len(rows) > limit {
+		rows = rows[:limit]
+		last := rows[len(rows)-1]
+		nextCursor = encodeReadCursor(readCursor{Basis: basis, Created: last.CreatedAt, ID: last.ID})
 	}
 	for i, item := range rows {
 		if item.TaskID != "" {
@@ -185,7 +209,12 @@ func (s *Server) listCommunicationRequests(w http.ResponseWriter, r *http.Reques
 			}
 		}
 	}
-	return respond(w, 200, map[string]any{"requests": rows})
+	out := map[string]any{"requests": rows}
+	if paged {
+		out["hasMore"] = nextCursor != ""
+		out["nextCursor"] = nextCursor
+	}
+	return respond(w, 200, out)
 }
 func (s *Server) assignCommunicationRequest(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)

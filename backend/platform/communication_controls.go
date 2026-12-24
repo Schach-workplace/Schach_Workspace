@@ -196,6 +196,7 @@ func (s *Server) communicationAttention(w http.ResponseWriter, r *http.Request) 
 		ReadSequence   int64  `json:"readSequence"`
 		LatestText     string `json:"latestText,omitempty"`
 		LatestSenderID string `json:"latestSenderId,omitempty"`
+		LatestAt       string `json:"latestAt,omitempty"`
 		PreviewMediaID string `json:"-"`
 		PreviewName    string `json:"-"`
 		PreviewMIME    string `json:"-"`
@@ -230,9 +231,9 @@ func (s *Server) communicationAttention(w http.ResponseWriter, r *http.Request) 
 				SELECT f.id FROM communication_media f WHERE f.company_id=c.company_id AND f.conversation_id=c.id
 				AND f.message_id=latest.id AND (f.id=latest.body OR f.file_name=latest.body)
 				ORDER BY f.id LIMIT 1)`)
-			columns += ",COALESCE(SUBSTR(latest.body,1,160),'') AS latest_text,COALESCE(latest.sender_id,'') AS latest_sender_id,COALESCE(latest.id,'') AS latest_id" +
+			columns += ",COALESCE(SUBSTR(latest.body,1,160),'') AS latest_text,COALESCE(latest.sender_id,'') AS latest_sender_id,COALESCE(latest.id,'') AS latest_id,COALESCE(latest.created_at,'') AS latest_at" +
 				",COALESCE(asset.id,'') AS preview_media_id,COALESCE(asset.file_name,'') AS preview_name,COALESCE(asset.mime_type,'') AS preview_mime"
-			group += ",latest.id,latest.body,latest.sender_id,asset.id,asset.file_name,asset.mime_type"
+			group += ",latest.id,latest.body,latest.sender_id,latest.created_at,asset.id,asset.file_name,asset.mime_type"
 		}
 		if e := q.Select(columns).Group(group).Order("c.id").Limit(100).Scan(&rows).Error; e != nil {
 			return e

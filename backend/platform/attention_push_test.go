@@ -66,8 +66,12 @@ func TestAttentionPushSendsOpaqueHintOnceAfterLocalDelivery(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if len(keys) != 3 || keys[0] != "attentionId" || keys[1] != "companyId" || keys[2] != "eventId" {
-		t.Fatal("hint carries more than opaque ids", string(raw))
+	if len(keys) != 4 || keys[0] != "attentionId" || keys[1] != "badge" || keys[2] != "companyId" || keys[3] != "eventId" {
+		t.Fatal("hint carries more than opaque ids and the number", string(raw))
+	}
+	// The item and its update "Task assigned" are one thing.
+	if fields["badge"] != float64(1) {
+		t.Fatal("number for the app icon", fields["badge"])
 	}
 	data, collapse := nativePushData(hint)
 	if len(data) != 3 || data["attentionId"] != "attention-push" || data["companyId"] != cid || data["eventId"] != hint.EventID || collapse != "attention-push" {
@@ -81,6 +85,166 @@ func TestAttentionPushSendsOpaqueHintOnceAfterLocalDelivery(t *testing.T) {
 	if n := runAttentionPush(t, s, now.Add(2*time.Minute)); n != 0 || len(sender.Hints) != 1 {
 		t.Fatal("redelivery push", n)
 	}
+}
+
+// newWorkAlerts runs the push worker and returns the hints that a device got
+// in that run.
+func newWorkAlerts(t *testing.T, s *Server, push *matrixPush, device string) []PushHint {
+	t.Helper()
+	before := len(push.hints(device))
+	runAttentionPush(t, s, time.Now().UTC())
+	return push.hints(device)[before:]
+}
+
+// U-NOTIF-03: a comment, a request for an update and a review alert the right
+// person once, and never the person who acted.
+func TestWorkUpdatesAlertTheRightPersonOnce(t *testing.T) {
+	s, founder, cid, uid, task, device, member, _ := attentionPushFixture(t)
+	push := &matrixPush{}
+	s.opts.PushSender = push
+	boss := pushDevice(t, s, founder, "founder-token")
+	path := "/api/companies/" + cid + "/tasks/" + task
+	expect := func(step, kind string, mine, theirs int) {
+		t.Helper()
+		before := len(push.hints(boss))
+		got := newWorkAlerts(t, s, push, device)
+		other := push.hints(boss)[before:]
+		if len(got) != mine || len(other) != theirs {
+			t.Fatalf("%s: member %+v, founder %+v", step, got, other)
+		}
+		for _, hint := range append(got, other...) {
+			var n Notification
+			if e := s.db.First(&n, "id=?", hint.AttentionID).Error; e != nil || hint.alertKind != "notice:"+kind || n.Kind != kind || hint.CompanyID != cid || hint.ConversationID != "" {
+				t.Fatalf("%s: hint %+v for %+v %v", step, hint, n, e)
+			}
+		}
+		if again := newWorkAlerts(t, s, push, device); len(again) != 0 {
+			t.Fatalf("%s: sent twice %+v", step, again)
+		}
+	}
+	expect("assignment stands in the Inbox as an item", "", 0, 0)
+	financeOK(t, s, "POST", path+"/comments", map[string]any{"body": "Private words"}, founder)
+	expect("comment of the founder", "comment", 1, 0)
+	financeOK(t, s, "POST", path+"/comments", map[string]any{"body": "Private words"}, member)
+	expect("comment of the member", "comment", 0, 1)
+	financeOK(t, s, "POST", path+"/nudge", map[string]any{"message": "How is it going?"}, founder)
+	expect("update requested", "nudge", 1, 0)
+	financeOK(t, s, "POST", path+"/nudge", map[string]any{"message": "A note to myself"}, member)
+	expect("own request", "nudge", 0, 0)
+	body := taskBody(uid)
+	body["reviewerId"], body["status"], body["requiresApproval"] = me(t, s, founder), "in_review", true
+	review := createTask(t, s, founder, cid, body)
+	expect("review requested", "", 0, 0)
+	financeOK(t, s, "POST", "/api/companies/"+cid+"/tasks/"+review+"/review", map[string]any{"version": 1, "decision": "request_changes", "comment": "Please correct it"}, founder)
+	expect("work sent back", "review", 1, 0)
+	// Read in time: no alert.
+	financeOK(t, s, "POST", path+"/comments", map[string]any{"body": "Seen at once"}, founder)
+	if e := s.db.Model(&Notification{}).Where("user_id=?", uid).Update("read", true).Error; e != nil {
+		t.Fatal(e)
+	}
+	expect("already read", "comment", 0, 0)
+	// An old update does not alert a new phone.
+	if e := s.db.Create(&Notification{ID: "old-update", CompanyID: cid, TaskID: task, UserID: uid, Title: "New comment", Kind: "comment", CreatedAt: time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)}).Error; e != nil {
+		t.Fatal(e)
+	}
+	expect("old update", "comment", 0, 0)
+	// An update about a task that the person may not read says nothing.
+	if e := s.db.Create(&Notification{ID: "hidden-update", CompanyID: cid, TaskID: "no-such-task", UserID: uid, Title: "New comment", Kind: "comment", CreatedAt: nowString()}).Error; e != nil {
+		t.Fatal(e)
+	}
+	expect("hidden task", "comment", 0, 0)
+	// Work off on this phone: the updates and the items stay silent.
+	financeOK(t, s, "POST", "/api/companies/"+cid+"/devices/"+device+"/preferences", map[string]any{"work": false}, member)
+	financeOK(t, s, "POST", path+"/comments", map[string]any{"body": "While work is off"}, founder)
+	deliverAttention(t, s, time.Now().UTC())
+	if got := newWorkAlerts(t, s, push, device); len(got) != 0 {
+		t.Fatalf("work off %+v", got)
+	}
+	financeOK(t, s, "POST", "/api/companies/"+cid+"/devices/"+device+"/preferences", map[string]any{"work": true}, member)
+	expect("switched on again", "comment", 0, 0)
+}
+
+// U-NOTIF-03: the sender hears that an expense is decided.
+func TestDecidedExpenseAlertsItsSender(t *testing.T) {
+	f := newFinanceFixture(t)
+	f.addBudget(t, 10000000, "active")
+	push := &matrixPush{}
+	f.s.opts.PushSender = push
+	sender, _ := f.person(t, "alert-sender@example.com", "member", f.department)
+	device, boss := pushDevice(t, f.s, sender, "sender-token"), pushDevice(t, f.s, f.cookie, "founder-token")
+	path := f.base() + "/expenses/" + f.addExpense(t, 125000, sender) + "/transition"
+	financeOK(t, f.s, "POST", path, map[string]any{"version": 1, "action": "submit"}, sender)
+	if got := newWorkAlerts(t, f.s, push, device); len(got) != 0 {
+		t.Fatalf("submitted %+v", got)
+	}
+	financeOK(t, f.s, "POST", path, map[string]any{"version": 2, "action": "approve"}, f.cookie)
+	if got := newWorkAlerts(t, f.s, push, device); len(got) != 1 || got[0].alertKind != "notice:finance" {
+		t.Fatalf("approved %+v", got)
+	}
+	financeOK(t, f.s, "POST", path, map[string]any{"version": 3, "action": "pay", "paidDate": f.today, "paymentMethod": "bank_transfer", "paymentReference": "BANK-ALERT"}, f.cookie)
+	if got := newWorkAlerts(t, f.s, push, device); len(got) != 0 {
+		t.Fatalf("paid %+v", got)
+	}
+	if got := push.hints(boss); len(got) != 0 {
+		t.Fatalf("the person who decided %+v", got)
+	}
+}
+
+// U-NOTIF-03: the person who asked a team gets the answer.
+func TestAnsweredRequestAlertsThePersonWhoAsked(t *testing.T) {
+	w := newWorkRequestFixture(t)
+	push := &matrixPush{}
+	w.s.opts.PushSender = push
+	planner, head := pushDevice(t, w.s, w.planner, "planner-token"), pushDevice(t, w.s, w.head, "head-token")
+	id, version := w.request(t, time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02"))
+	if got := newWorkAlerts(t, w.s, push, planner); len(got) != 0 {
+		t.Fatalf("asked %+v", got)
+	}
+	financeOK(t, w.s, "POST", w.path("/"+id+"/decline"), map[string]any{"expectedVersion": version, "reason": "Another team owns this."}, w.head)
+	if got := newWorkAlerts(t, w.s, push, planner); len(got) != 1 || got[0].alertKind != "notice:work_request" {
+		t.Fatalf("answered %+v", got)
+	}
+	if got := push.hints(head); len(got) != 0 {
+		t.Fatalf("the person who answered %+v", got)
+	}
+}
+
+// U-NOTIF-03: the number is unread chats plus unread Inbox, each thing once.
+func TestAppIconNumberCountsChatsAndInbox(t *testing.T) {
+	s, founder, cid, uid, task, device, member, _ := attentionPushFixture(t)
+	push := &matrixPush{}
+	s.opts.PushSender = push
+	number := func(step string, c *http.Cookie, badge, total float64) {
+		t.Helper()
+		got := financeOK(t, s, "GET", "/api/companies/"+cid+"/communication/notifications/summary", nil, c)
+		if got["badge"] != badge || got["total"] != total {
+			t.Fatalf("%s: %v, want badge %v and total %v", step, got, badge, total)
+		}
+	}
+	// The assigned task is an item and an update: one thing.
+	number("assigned", member, 0, 1)
+	financeOK(t, s, "POST", "/api/companies/"+cid+"/tasks/"+task+"/comments", map[string]any{"body": "A question"}, founder)
+	number("comment", member, 0, 2)
+	room := newConversation(t, s, founder, cid, []string{me(t, s, founder), uid}, "group")
+	sendMessage(t, s, founder, cid, room, "number", "Hello")
+	if _, e := s.RunCommunicationOutbox(t.Context(), 100); e != nil {
+		t.Fatal(e)
+	}
+	number("message", member, 1, 3)
+	number("the person who acted", founder, 0, 0)
+	// The alert about work has the same number.
+	if got := newWorkAlerts(t, s, push, device); len(got) != 1 || got[0].Badge == nil || *got[0].Badge != 3 {
+		t.Fatalf("work alert %+v", got)
+	}
+	// Set to later: neither the item nor its update counts.
+	if e := s.db.Model(&AttentionItem{}).Where("id=?", "attention-push").Update("snoozed_until", time.Now().UTC().Add(time.Hour)).Error; e != nil {
+		t.Fatal(e)
+	}
+	number("later", member, 1, 2)
+	if e := s.db.Model(&Notification{}).Where("user_id=?", uid).Update("read", true).Error; e != nil {
+		t.Fatal(e)
+	}
+	number("read", member, 1, 1)
 }
 
 func TestAttentionPushConversationHintShapeUnchanged(t *testing.T) {

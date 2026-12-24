@@ -57,10 +57,12 @@ func (s *Server) incomingCalls(w http.ResponseWriter, r *http.Request) error {
 	}
 	rows := []incomingCall{}
 	now := time.Now().UTC()
+	viewer, rung := "", []string{}
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, company *conversationScope) error {
 		if company.Role == "viewer" {
 			return nil
 		}
+		viewer = company.UserID
 		if e := company.loadCompanyDirectory(tx); e != nil {
 			return e
 		}
@@ -93,6 +95,7 @@ func (s *Server) incomingCalls(w http.ResponseWriter, r *http.Request) error {
 					row.ConversationName = a.Conversation.Title
 				}
 				rows = append(rows, row)
+				rung = append(rung, call.ID)
 			}
 		}
 		return nil
@@ -100,6 +103,9 @@ func (s *Server) incomingCalls(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
+	// Every app asks here before it shows a call, so this is the moment the
+	// person's phone shows it (M8-T15).
+	s.markCallsRung(r.Context(), viewer, rung, now)
 	return respond(w, 200, map[string]any{"calls": rows})
 }
 

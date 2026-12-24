@@ -36,6 +36,25 @@ type CalendarView struct {
 	Complete  bool           `json:"complete"`
 	Timezone  string         `json:"timezone"`
 	ReadBasis string         `json:"readBasis"`
+	// Only with milestones=true, so the old answer stays the same.
+	Milestones *[]CalendarMilestone `json:"milestones,omitempty"`
+}
+
+// CalendarMilestone is a milestone with a due date in the range. DueDate is the
+// date in the company's timezone, as for a task.
+type CalendarMilestone struct {
+	ID           string          `json:"id"`
+	Version      int64           `json:"version"`
+	ProjectID    string          `json:"projectId"`
+	ProjectName  string          `json:"projectName"`
+	Title        string          `json:"title"`
+	OwnerID      string          `json:"ownerId"`
+	ReviewerID   string          `json:"reviewerId"`
+	State        string          `json:"state"`
+	DueDate      string          `json:"dueDate"`
+	DeadlineMode string          `json:"deadlineMode"`
+	DueAt        DeadlineInstant `json:"dueAt"`
+	DueTimezone  string          `json:"dueTimezone"`
 }
 
 func (s *Server) planningCalendar(w http.ResponseWriter, r *http.Request) error {
@@ -58,6 +77,10 @@ func (s *Server) planningCalendar(w http.ResponseWriter, r *http.Request) error 
 	}
 	if !in(rawOpen, "", "true", "false") {
 		return invalid("Choose openOnly true or false.")
+	}
+	rawMilestones := r.URL.Query().Get("milestones")
+	if !in(rawMilestones, "", "true", "false") {
+		return invalid("Choose milestones true or false.")
 	}
 	v := CalendarView{Tasks: []CalendarTask{}}
 	e = s.withReportAccessTransaction(r, a, func(tx *gorm.DB) error {
@@ -97,7 +120,8 @@ func (s *Server) planningCalendar(w http.ResponseWriter, r *http.Request) error 
 		if len(predicates) > 0 {
 			timedDates = strings.Join(predicates, " OR ")
 		}
-		query = query.Where("((deadline_mode='all_day' AND due_date >= ? AND due_date <= ?) OR (deadline_mode='timed' AND ("+timedDates+")))", args...)
+		dated := "((deadline_mode='all_day' AND due_date >= ? AND due_date <= ?) OR (deadline_mode='timed' AND (" + timedDates + ")))"
+		query = query.Where(dated, args...)
 		// Check selected row/byte bounds in SQL before transferring any large
 		// legacy Task field. This is the same current Task source and fence.
 		length := "length(CAST(%s AS BLOB))"
@@ -162,6 +186,13 @@ func (s *Server) planningCalendar(w http.ResponseWriter, r *http.Request) error 
 			}
 			v.Tasks = append(v.Tasks, CalendarTask{ID: t.ID, Code: t.Code, Title: t.Title, Version: t.Version, OwnerID: t.OwnerID, DepartmentID: t.DepartmentID, ProjectID: t.ProjectID, ParentID: t.ParentID, Dependencies: t.Dependencies, Status: t.Status, Priority: t.Priority, Progress: t.Progress, DueDate: date, DeadlineMode: t.DeadlineMode, DueAt: t.DueAt, DueTimezone: t.DueTimezone})
 		}
+		if rawMilestones == "true" {
+			milestones, e := calendarMilestones(tx, a, f, rawOpen != "false", dated, args, location)
+			if e != nil {
+				return e
+			}
+			v.Milestones = &milestones
+		}
 		v.Complete = true
 		bytes, e := json.Marshal(v)
 		if e != nil {
@@ -176,6 +207,138 @@ func (s *Server) planningCalendar(w http.ResponseWriter, r *http.Request) error 
 		return e
 	}
 	return respond(w, 200, v)
+}
+
+// calendarMilestones returns the milestones the reader also finds in the list of
+// the project: the project is readable, and so is every task the milestone
+// holds now or held in its history. The department is the one of the project.
+func calendarMilestones(tx *gorm.DB, a *access, f PlanningFilters, openOnly bool, dated string, args []any, location *time.Location) ([]CalendarMilestone, error) {
+	inRange := func() *gorm.DB {
+		q := tx.Model(&ProjectMilestone{}).Where("company_id = ?", a.Company.ID).Where(dated, args...)
+		if f.OwnerID != "" {
+			q = q.Where("owner_id = ?", f.OwnerID)
+		}
+		if f.ProjectID != "" {
+			q = q.Where("project_id = ?", f.ProjectID)
+		}
+		if openOnly {
+			q = q.Where("state <> ?", "accepted")
+		}
+		return q
+	}
+	out := []CalendarMilestone{}
+	projectIDs, readable := []string{}, []string{}
+	if e := inRange().Distinct().Pluck("project_id", &projectIDs).Error; e != nil {
+		return nil, e
+	}
+	projects := map[string]Project{}
+	for _, id := range projectIDs {
+		p, e := scopedProject(tx, a, id)
+		if e != nil {
+			if api, ok := e.(*apiError); ok && api.Status == 404 {
+				continue
+			}
+			return nil, e
+		}
+		if f.DepartmentID == "" || p.DepartmentID == f.DepartmentID {
+			projects[id] = p
+			readable = append(readable, id)
+		}
+	}
+	if len(readable) == 0 {
+		return out, nil
+	}
+	const most = 1000
+	rows := []ProjectMilestone{}
+	if e := inRange().Where("project_id IN ?", readable).Order("due_date, id").Limit(most + 1).Find(&rows).Error; e != nil {
+		return nil, e
+	}
+	if len(rows) > most {
+		return nil, &apiError{Status: 422, Code: "range_too_large", Message: "Calendar exceeds 1000 milestones. Narrow its dates or filters."}
+	}
+	if len(rows) == 0 {
+		return out, nil
+	}
+	ids := make([]string, len(rows))
+	for i, m := range rows {
+		ids[i] = m.ID
+	}
+	history := map[string][]MilestoneTaskBasis{}
+	var events []MilestoneEvent
+	if e := tx.Select("milestone_id", "tasks").Where("company_id = ? AND milestone_id IN ?", a.Company.ID, ids).Find(&events).Error; e != nil {
+		return nil, e
+	}
+	for _, event := range events {
+		history[event.MilestoneID] = append(history[event.MilestoneID], event.Tasks...)
+	}
+	var acceptances []MilestoneAcceptance
+	if e := tx.Select("milestone_id", "tasks").Where("company_id = ? AND milestone_id IN ?", a.Company.ID, ids).Find(&acceptances).Error; e != nil {
+		return nil, e
+	}
+	for _, acceptance := range acceptances {
+		history[acceptance.MilestoneID] = append(history[acceptance.MilestoneID], acceptance.Tasks...)
+	}
+	seen, taskIDs := map[string]bool{}, []string{}
+	need := func(id string) {
+		if !seen[id] {
+			seen[id] = true
+			taskIDs = append(taskIDs, id)
+		}
+	}
+	for _, m := range rows {
+		for _, id := range m.TaskIDs {
+			need(id)
+		}
+		for _, basis := range m.SubmittedTasks {
+			need(basis.TaskID)
+		}
+		for _, basis := range history[m.ID] {
+			need(basis.TaskID)
+		}
+	}
+	taskProject := map[string]string{} // Only tasks the reader may see.
+	for i := 0; i < len(taskIDs); i += 1000 {
+		var tasks []Task
+		if e := taskReadQuery(tx, a).Select("id", "project_id").Where("id IN ?", taskIDs[i:min(i+1000, len(taskIDs))]).Find(&tasks).Error; e != nil {
+			return nil, e
+		}
+		for _, t := range tasks {
+			taskProject[t.ID] = t.ProjectID
+		}
+	}
+	visible := func(m ProjectMilestone) bool {
+		for _, id := range m.TaskIDs {
+			if project, ok := taskProject[id]; !ok || project != m.ProjectID {
+				return false
+			}
+		}
+		for _, basis := range m.SubmittedTasks {
+			if project, ok := taskProject[basis.TaskID]; !ok || project != m.ProjectID {
+				return false
+			}
+		}
+		for _, basis := range history[m.ID] {
+			if _, ok := taskProject[basis.TaskID]; !ok {
+				return false
+			}
+		}
+		return true
+	}
+	for _, m := range rows {
+		if !visible(m) {
+			continue
+		}
+		date := m.DueDate
+		if m.DeadlineMode == "timed" {
+			instant, e := time.Parse(time.RFC3339Nano, string(m.DueAt))
+			if e != nil {
+				return nil, invalid("Calendar contains an invalid timed commitment.")
+			}
+			date = instant.In(location).Format("2006-01-02")
+		}
+		out = append(out, CalendarMilestone{ID: m.ID, Version: m.Version, ProjectID: m.ProjectID, ProjectName: projects[m.ProjectID].Name, Title: m.Title, OwnerID: m.OwnerID, ReviewerID: m.ReviewerID, State: m.State, DueDate: date, DeadlineMode: m.DeadlineMode, DueAt: m.DueAt, DueTimezone: m.DueTimezone})
+	}
+	return out, nil
 }
 func calendarRangeTooLarge() error {
 	return &apiError{Status: 422, Code: "range_too_large", Message: "Calendar exceeds 10000 tasks or 8 MiB. Narrow its dates or filters."}

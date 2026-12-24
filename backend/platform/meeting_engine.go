@@ -305,7 +305,7 @@ func (s *Server) splitSeries(tx *gorm.DB, a *conversationScope, current ConnectM
 	stamp := now.Format(time.RFC3339Nano)
 	next = ConnectMeeting{ID: newID("mtg"), CompanyID: current.CompanyID, ConversationID: current.ConversationID, OrganizerID: current.OrganizerID, PreviousSeriesID: current.ID,
 		Title: edit.next.Title, Description: edit.next.Description, Kind: "recurring", CallKind: current.CallKind, TimeZone: edit.next.TimeZone, LocalStart: anchor.String(), DurationMinutes: edit.next.DurationMinutes,
-		ReminderMinutes: edit.next.ReminderMinutes, State: meetingScheduled, Version: 1, Sequence: 0, CreatedAt: stamp, UpdatedAt: stamp}
+		ReminderMinutes: edit.next.ReminderMinutes, State: meetingScheduled, Version: 1, Sequence: 0, CreatedAt: stamp, UpdatedAt: stamp, ProjectID: edit.next.ProjectID}
 	next.RetryKey, next.RequestHash = "series:"+next.ID, "series"
 	raw, _ := json.Marshal(rec)
 	next.Recurrence = string(raw)

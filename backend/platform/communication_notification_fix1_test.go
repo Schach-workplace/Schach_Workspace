@@ -249,8 +249,8 @@ func TestAttentionPushRespectsDND(t *testing.T) {
 			if n := runAttentionPush(t, s, now.Add(2*time.Minute)); n == 0 {
 				t.Fatal("attention push after DND ended")
 			}
-			if provider == "fcm" && (len(sender.Hints) == 0 || sender.Hints[0].Badge != nil) {
-				t.Fatalf("attention hints carry no badge (unknown): %+v", sender.Hints)
+			if provider == "fcm" && (len(sender.Hints) == 0 || sender.Hints[0].Badge == nil || *sender.Hints[0].Badge < 1) {
+				t.Fatalf("work alerts carry the number of the app icon (BE-NOTIF-07): %+v", sender.Hints)
 			}
 		})
 	}

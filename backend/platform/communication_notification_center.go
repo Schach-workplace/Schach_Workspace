@@ -28,8 +28,11 @@ type notificationItem struct {
 	// Meeting notifications name their meeting and occurrence.
 	MeetingID    string `json:"meetingId,omitempty"`
 	OccurrenceID string `json:"occurrenceId,omitempty"`
-	CreatedAt    string `json:"createdAt"`
-	Read         bool   `json:"read"`
+	// The call of an incoming or a missed call. A missed call is listed next to
+	// its incoming call; the same callId says that they are one.
+	CallID    string `json:"callId,omitempty"`
+	CreatedAt string `json:"createdAt"`
+	Read      bool   `json:"read"`
 	// Automated (T050): a workflow posted the message.
 	Automated bool `json:"automated,omitempty"`
 }
@@ -48,6 +51,7 @@ type centerRow struct {
 	Kind             string
 	CreatedAt        string
 	MessageID        string
+	CallID           string
 	MessageSequence  int64
 	ConversationKind string
 	Member           bool
@@ -81,18 +85,25 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		var rows []centerRow
 		if e := notificationInboxScope(tx, a.CompanyID, a.UserID).
-			Select("i.event_id, i.conversation_id, i.read, e.kind, e.created_at, e.message_id, e.message_sequence, c.kind AS conversation_kind, COALESCE(cm.active,false) AS member, COALESCE(cm.read_sequence,0) AS read_sequence").
-			Where("e.actor_id<>? AND e.kind IN ?", a.UserID, []string{"message_created", "call_started", eventMeetingReminder, eventMeetingLobby, eventMeetingInvitation}).
+			Select("i.event_id, i.conversation_id, i.read, e.kind, e.created_at, e.message_id, e.call_id, e.message_sequence, c.kind AS conversation_kind, COALESCE(cm.active,false) AS member, COALESCE(cm.read_sequence,0) AS read_sequence").
+			Where("e.actor_id<>? AND e.kind IN ?", a.UserID, []string{"message_created", "call_started", eventCallMissed, eventMeetingReminder, eventMeetingLobby, eventMeetingInvitation}).
 			Order("e.created_at DESC, e.id").Limit(notificationCenterScan).Scan(&rows).Error; e != nil {
 			return e
 		}
 		rooms := map[string]bool{}
-		messageIDs := []string{}
+		messageIDs, missedIDs := []string{}, []string{}
 		for _, row := range rows {
 			rooms[row.ConversationID] = rooms[row.ConversationID] || row.Member
 			if row.Kind == "message_created" && row.MessageID != "" {
 				messageIDs = append(messageIDs, row.MessageID)
 			}
+			if row.Kind == eventCallMissed {
+				missedIDs = append(missedIDs, row.CallID)
+			}
+		}
+		missed, e := missedCallsOf(tx, a.CompanyID, a.UserID, missedIDs)
+		if e != nil {
+			return e
 		}
 		levels, e := notificationLevels(tx, a.CompanyID, a.UserID, rooms)
 		if e != nil {
@@ -130,7 +141,12 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 				Read: row.Read || row.MessageSequence > 0 && row.MessageSequence <= row.ReadSequence}
 			switch row.Kind {
 			case "call_started":
-				item.Reason = reasonCall
+				item.Reason, item.CallID = reasonCall, row.CallID
+			case eventCallMissed:
+				if !missed[row.CallID] {
+					continue // the caller, or somebody who declined it
+				}
+				item.Reason, item.CallID = reasonCallMissed, row.CallID
 			case eventMeetingInvitation:
 				target, current, e := meetingInvitationCurrent(tx, a.CompanyID, row.EventID, a.UserID, now)
 				if e != nil {
@@ -266,8 +282,12 @@ func notificationDenial(e error) error {
 // session (T026.03). The caller must still be able to read the room, the event
 // must be inside the caller's history window, and the caller must hold a
 // current inbox row for it; otherwise the answer is the uniform 404. A removed
-// message still opens the room, without a message position.
+// message still opens the room, without a message position. An alert about work
+// has its own ids (workAlertTarget).
 func (s *Server) notificationTarget(w http.ResponseWriter, r *http.Request) error {
+	if isWorkAlert(r) {
+		return s.workAlertTarget(w, r)
+	}
 	event, e := s.notificationEventScope(r)
 	if e != nil {
 		return e
@@ -316,6 +336,9 @@ func (s *Server) notificationTarget(w http.ResponseWriter, r *http.Request) erro
 				return missing()
 			}
 			out["meetingId"], out["occurrenceId"] = target.MeetingID, target.OccurrenceID
+		}
+		if event.Kind == eventCallMissed {
+			out["callId"] = event.CallID
 		}
 		if event.Kind == "message_created" && event.MessageID != "" {
 			m, e := scopedMessage(tx, a, event.MessageID)
@@ -498,6 +521,7 @@ func (s *Server) notificationRoutes() {
 	s.route("GET "+base+"/settings", s.notificationSettings)
 	s.route("PUT "+base+"/dnd", s.setNotificationDND)
 	s.route("GET "+base+"/{event}/target", s.notificationTarget)
+	s.route("GET "+base+"/{event}/preview", s.notificationPreview)
 	s.route("POST "+base+"/{event}/receipt", s.notificationReceipt)
 	s.route("GET "+base+"/{event}/delivery", s.notificationDelivery)
 	s.route("GET /api/companies/{cid}/conversations/{id}/notifications", s.roomNotificationLevel)

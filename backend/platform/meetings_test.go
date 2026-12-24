@@ -731,6 +731,44 @@ func TestMeetingStartAndJoinThroughSeam(t *testing.T) {
 	}
 }
 
+// One date carries everybody's answers when it is asked for by name: the
+// answer for the date, else the one for the series.
+func TestMeetingAnswersOfOneDate(t *testing.T) {
+	f := newMeetingFixture(t)
+	created := f.create(f.ownerC, map[string]any{"kind": "recurring", "localStart": wallIn(26*time.Hour, "UTC"), "recurrence": map[string]any{"frequency": "daily", "interval": 1, "count": 2}})
+	path := f.root + "/meetings/" + created["id"].(string)
+	second := occurrencesOf(created)[1]["id"].(string)
+	financeOK(t, f.s, "POST", path+"/rsvp", map[string]any{"response": "accepted", "expectedVersion": 1}, f.aliceC)
+	financeOK(t, f.s, "POST", path+"/rsvp", map[string]any{"response": "declined", "occurrenceId": second, "expectedVersion": 1}, f.aliceC)
+	rows := occurrencesOf(financeOK(t, f.s, "GET", path+"?occurrenceId="+second, nil, f.bobC))
+	if rows[0]["answers"] != nil {
+		t.Fatalf("another date carries answers: %v", rows[0])
+	}
+	got := map[string]any{}
+	for _, raw := range asList(rows[1]["answers"]) {
+		answer := raw.(map[string]any)
+		got[answer["userId"].(string)] = answer["response"]
+	}
+	if len(got) != 3 || got[f.owner] != "accepted" || got[f.alice] != "declined" || got[f.bob] != "needs_action" {
+		t.Fatalf("answers %v", got)
+	}
+	// The other date shows the series answer; an unknown date and an old
+	// client change nothing.
+	first := occurrencesOf(financeOK(t, f.s, "GET", path+"?occurrenceId="+rows[0]["id"].(string), nil, f.peerC))
+	for _, raw := range asList(first[0]["answers"]) {
+		if answer := raw.(map[string]any); answer["userId"] == f.alice && answer["response"] != "accepted" {
+			t.Fatalf("series answer %v", answer)
+		}
+	}
+	for _, query := range []string{"", "?occurrenceId=occ_nope"} {
+		for _, row := range occurrencesOf(financeOK(t, f.s, "GET", path+query, nil, f.bobC)) {
+			if row["answers"] != nil {
+				t.Fatalf("answers for %q: %v", query, row)
+			}
+		}
+	}
+}
+
 func TestMeetingICSDocument(t *testing.T) {
 	stamp := time.Date(2027, 2, 1, 12, 0, 0, 0, time.UTC)
 	m := ConnectMeeting{ID: "mtg_ics", TimeZone: "America/New_York", LocalStart: "2027-03-08T09:00", DurationMinutes: 45, RRule: "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO;COUNT=3", Recurrence: `{"frequency":"weekly","interval":1,"byDay":["MO"],"count":3}`,

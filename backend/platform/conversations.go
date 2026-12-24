@@ -532,6 +532,9 @@ func (s *Server) changeConversationMember(w http.ResponseWriter, r *http.Request
 		if c.Kind == "dm" {
 			return invalid("DM participants are fixed.")
 		}
+		if e := requireOpenRoomTeam(tx, c); e != nil {
+			return e
+		}
 		var old ConversationMember
 		e := tx.Where("company_id = ? AND conversation_id = ? AND user_id = ?", a.CompanyID, c.ID, input.UserID).First(&old).Error
 		if e != nil && e != gorm.ErrRecordNotFound {

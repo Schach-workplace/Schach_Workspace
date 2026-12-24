@@ -165,7 +165,7 @@ func meetingClaim(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o Connect
 		}
 		reason = "host_away"
 	}
-	if role != meetingRoleCohost && !a.canManage() && !in(a.CompanyRole, "owner", "admin") {
+	if role != meetingRoleCohost && !a.canManage() && !leadership(a.CompanyRole) {
 		return "", moderationDenied("claim_not_allowed", "Only a co-host or a room admin can take over.")
 	}
 	if call.ID != "" && !participantInCall(self, now) {
