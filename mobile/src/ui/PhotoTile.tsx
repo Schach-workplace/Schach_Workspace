@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
+import { Image, type ImageSource } from "expo-image";
+import { Pressable, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
 import { photoKey } from "./Avatar";
 import { usePressOnce } from "./Button";
 import { icons } from "./icons";
@@ -33,7 +34,7 @@ export function PhotoTile({ source, spokenLabel, onPress, onRemove, chosen, box,
           <icons.picture size={size.icon} color={color.sub} strokeWidth={stroke.icon} />
         </View>
       ) : (
-        <Image source={source} resizeMode="cover" onError={() => setBroken(key)} style={styles.photo} />
+        <Image source={source as ImageSource} contentFit="cover" cachePolicy="memory" onError={() => setBroken(key)} style={styles.photo} />
       )}
       {place ? (
         <View pointerEvents="none" style={styles.frame}>

@@ -125,3 +125,10 @@ export const lostAnswerWords = {
   unknown:
     "We do not know yet if this was saved. When you are online, press the button again: the app looks first and sends nothing twice.",
 } as const;
+
+/** The same sentences about the budget, for the page that knows it before the server says it (M5-T05). */
+export const budgetWords = {
+  none: budgetReasons[0][1],
+  notOpen: budgetReasons[1][1],
+  over: budgetReasons[2][1],
+} as const;

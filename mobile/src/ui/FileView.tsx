@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image } from "expo-image";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Button } from "./Button";
 import { IconBox } from "./IconBox";
 import { icons, type AppIcon } from "./icons";
@@ -100,9 +101,10 @@ function Photo({ file, uri, onFail }: { file: ViewFile; uri: string; onFail: () 
         accessible
         accessibilityRole="image"
         accessibilityLabel={`Photo, ${file.name}`}
-        resizeMode="contain"
+        contentFit="contain"
+        cachePolicy="memory" // a photo of a record is never stored on the phone
         onLoad={(event) => {
-          const { width, height } = event.nativeEvent.source ?? {};
+          const { width, height } = event.source ?? {};
           if (width && height) setRatio(width / height);
           setReady(true);
         }}

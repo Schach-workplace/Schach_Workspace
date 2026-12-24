@@ -1,0 +1,86 @@
+# E2E-FIN-17 (M5-T05.6), before release: look at two receipts, share one, remove one. A sent expense has no bin.
+# Two fingers make the photo larger only on an iPhone, so that is checked there by hand.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the draft loses its photo.
+# Needs QA_EMAIL (ananya@schach.demo), QA_PASSWORD, QA_COMPANY, QA_DRAFT (an own draft with a photo first and a PDF
+# second) and QA_SENT_EXPENSE (sent by the same person, with a receipt).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Look at receipts
+tags: [finance, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_DRAFT === "string" && typeof QA_SENT_EXPENSE === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "expense/" + encodeURIComponent(QA_DRAFT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: expense-page
+    timeout: 20000
+- tapOn: 'Receipt 1 of 2, .*'
+- extendedWaitUntil:
+    visible: 'Photo, .*'
+    timeout: 30000
+- assertVisible: '.*1 of 2'
+- takeScreenshot: Receipt
+- tapOn:
+    id: receipt-next
+- extendedWaitUntil:
+    visible: '.*2 of 2'
+    timeout: 15000
+- assertVisible: 'Open .* in another app'
+- takeScreenshot: Receipt-pdf
+- tapOn:
+    id: receipt-previous
+- extendedWaitUntil:
+    visible: '.*1 of 2'
+    timeout: 15000
+
+# The window of the phone opens over the app
+- tapOn:
+    id: receipt-share
+- extendedWaitUntil:
+    notVisible:
+      id: receipt-share
+    timeout: 20000
+- takeScreenshot: Receipt-share
+- back
+- extendedWaitUntil:
+    visible:
+      id: receipt-remove
+    timeout: 15000
+
+# The question comes first. Go back removes nothing
+- tapOn:
+    id: receipt-remove
+- extendedWaitUntil:
+    visible: 'Remove this receipt[?]'
+    timeout: 10000
+- takeScreenshot: Receipt-remove
+- tapOn: 'Go back'
+- assertVisible: '.*1 of 2'
+- tapOn:
+    id: receipt-remove
+- extendedWaitUntil:
+    visible: 'Remove this receipt[?]'
+    timeout: 10000
+- tapOn:
+    text: 'Remove receipt'
+    index: 0
+    below: 'Remove this receipt[?]'
+- extendedWaitUntil:
+    visible: 'Receipt removed.*'
+    timeout: 15000
+- extendedWaitUntil:
+    visible: '.*1 file'
+    timeout: 15000
+
+# A sent expense keeps its receipts
+- openLink: '${output.app + "expense/receipt?id=" + encodeURIComponent(QA_SENT_EXPENSE) + "&company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: receipt-share
+    timeout: 20000
+- assertNotVisible:
+    id: receipt-remove

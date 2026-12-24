@@ -1,0 +1,191 @@
+# E2E-FIN-02 (M5-T04.6), now: missing fields, the amount 0, a file over 10 MB and an invoice number that is used.
+# E2E-FIN-08, now: the first upload of the receipt fails. The expense stays a draft, and Try again sends the same one.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes one expense.
+# QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090. Needs QA_EMAIL (ananya@schach.demo), QA_PASSWORD and
+# QA_COMPANY, and an expense of any person with the vendor SafeWorks and the invoice number INV-1.
+# In Downloads of the emulator: receipt.jpg and large.pdf (11 MB).
+# The file page belongs to Android, so it can look different on another phone.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: New expense when something is wrong
+tags: [finance, now, android]
+onFlowComplete:
+  - evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+---
+- assertTrue:
+    condition: '${QA_SERVER_HOST === "127.0.0.1:18090"}'
+    label: Use the fault switch of the test server
+- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.title = "Upload fails " + Date.now()}'
+- runFlow: ../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible:
+      id: home-shortcut-expense
+    timeout: 20000
+- tapOn:
+    id: home-shortcut-expense
+- extendedWaitUntil:
+    visible:
+      id: expense-check
+    timeout: 20000
+
+# E2E-FIN-02: nothing is filled in
+- assertVisible: 'Amount is missing'
+- tapOn:
+    id: expense-check
+- extendedWaitUntil:
+    visible: '.*things are missing.*'
+    timeout: 10000
+- assertVisible: '.*Enter the amount[.].*'
+- takeScreenshot: NewExpense-missing
+- assertNotVisible:
+    id: expense-send
+- hideKeyboard
+- scrollUntilVisible:
+    element: '.*Choose a category[.].*'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'Amount in rupees, required.*'
+    direction: UP
+    centerElement: true
+- tapOn: 'Amount in rupees, required.*'
+- inputText: '0'
+- hideKeyboard
+- assertVisible: '.*Enter an amount above 0[.].*'
+
+# A file that is too big
+- scrollUntilVisible:
+    element:
+      id: expense-choose-file
+    direction: UP
+    centerElement: true
+- tapOn:
+    id: expense-choose-file
+- tapOn: '.*large[.]pdf.*'
+- extendedWaitUntil:
+    visible: '.*This file is too big[.].*'
+    timeout: 30000
+- takeScreenshot: NewExpense-large-file
+- assertVisible: 'Add the receipt.*'
+
+# An invoice number that is used
+- tapOn: 'Amount in rupees, required.*'
+- eraseText: 10
+- inputText: '700'
+- hideKeyboard
+- tapOn:
+    id: expense-title
+- inputText: ${output.title}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: expense-vendor
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: expense-vendor
+- inputText: SafeWorks
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Yesterday, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Yesterday, .*'
+- scrollUntilVisible:
+    element: 'Category, required.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Category, required.*'
+- tapOn: 'Travel.*'
+- scrollUntilVisible:
+    element:
+      id: expense-invoice
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: expense-invoice
+- inputText: INV-1
+- hideKeyboard
+- tapOn:
+    id: expense-check
+- extendedWaitUntil:
+    visible:
+      id: expense-send
+    timeout: 10000
+- tapOn:
+    id: expense-send
+- extendedWaitUntil:
+    visible: '.*This invoice number was already used for this vendor[.].*'
+    timeout: 30000
+- takeScreenshot: NewExpense-invoice-used
+- assertNotVisible: 'Expense sent.*'
+
+# E2E-FIN-08: the same form, now with a receipt whose first upload does not arrive
+- scrollUntilVisible:
+    element:
+      id: expense-invoice
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: expense-invoice
+- eraseText: 10
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: expense-choose-file
+    direction: UP
+    centerElement: true
+- tapOn:
+    id: expense-choose-file
+- tapOn: '.*receipt[.]jpg.*'
+- extendedWaitUntil:
+    visible: 'Receipt photo added.*'
+    timeout: 30000
+- evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/receipts"], ["action", "refuse"], ["times", 1]]))]])}'
+- evalScript: '${output.rule = http.post("http://127.0.0.1:18090/__test__/rules", output.body).status}'
+- assertTrue:
+    condition: '${output.rule === 201}'
+    label: The fault switch has the rule
+- tapOn:
+    id: expense-check
+- extendedWaitUntil:
+    visible:
+      id: expense-send
+    timeout: 10000
+- tapOn:
+    id: expense-send
+- extendedWaitUntil:
+    visible: '.*Saved as a draft[.].*The receipt is not uploaded yet[.].*'
+    timeout: 60000
+- takeScreenshot: MsgUpload-failed
+- assertNotVisible: 'Expense sent.*'
+- tapOn: 'Try again.*'
+- extendedWaitUntil:
+    visible: 'Expense sent.*'
+    timeout: 60000
+
+# There is only one, and it has the receipt
+- openLink: '${output.app + "finance?company=" + encodeURIComponent(QA_COMPANY)}'
+- scrollUntilVisible:
+    element: "${'.*' + output.title + '.*'}"
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+- assertNotVisible:
+    text: "${'.*' + output.title + '.*'}"
+    index: 1
+- tapOn: "${'.*' + output.title + '.*'}"
+- extendedWaitUntil:
+    visible:
+      id: expense-page
+    timeout: 20000
+- assertVisible: '.*Waiting for approval.*'
+- scrollUntilVisible:
+    element:
+      id: expense-receipt
+    direction: DOWN
+    centerElement: true

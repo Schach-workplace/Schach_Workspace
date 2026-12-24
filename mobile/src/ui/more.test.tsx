@@ -2,7 +2,7 @@
 // C-UI-08: more shared parts: call line, numbers, fold card, file and video, check before sharing.
 import { act, createElement, useState, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { ImageProps } from "react-native";
+import type { ImageProps } from "expo-image";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallLine } from "./CallLine";
 import { copyText } from "./copyText";
@@ -37,16 +37,18 @@ vi.mock("./icons", () => {
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 24, right: 0, bottom: 34, left: 0 }),
 }));
+vi.mock("expo-image", () => ({
+  Image: (props: ImageProps) => {
+    phone.image = props;
+    return createElement("img", { "aria-label": props.accessibilityLabel });
+  },
+}));
 vi.mock("react-native", async () => {
   const web = await vi.importActual<typeof import("react-native")>("react-native-web");
   return {
     ...web,
     Modal: ({ visible, children }: { visible?: boolean; children?: ReactNode }) =>
       visible ? createElement("section", { role: "dialog" }, children) : null,
-    Image: (props: ImageProps) => {
-      phone.image = props;
-      return createElement("img", { "aria-label": props.accessibilityLabel });
-    },
     AccessibilityInfo: {
       addEventListener: () => ({ remove() {} }),
       isReduceMotionEnabled: async () => true,
@@ -224,15 +226,16 @@ describe("FileView", () => {
     await show(<FileView file={photo} />);
     expect(find("Photo, receipt.jpg")).not.toBeNull();
     expect(find("Loading photo")).not.toBeNull();
+    expect(image().cachePolicy).toBe("memory"); // never stored on the phone
     await act(async () =>
-      image().onLoad?.({ nativeEvent: { source: { width: 300, height: 400, uri: photo.uri } } } as never),
+      image().onLoad?.({ source: { width: 300, height: 400, url: photo.uri } } as never),
     );
     expect(find("Loading photo")).toBeNull();
   });
 
   it("says that a photo did not load and tries again", async () => {
     await show(<FileView file={photo} />);
-    await act(async () => image().onError?.({ nativeEvent: { error: "404" } } as never));
+    await act(async () => image().onError?.({ error: "404" }));
     expect(host.textContent).toContain("The photo did not load.");
     await press("Try again");
     expect(find("Photo, receipt.jpg")).not.toBeNull();

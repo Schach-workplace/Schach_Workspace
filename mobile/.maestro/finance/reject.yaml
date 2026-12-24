@@ -1,0 +1,72 @@
+# E2E-FIN-05 (M5-T05.6), now: a short reason is refused, a real one rejects, and the sender reads it.
+# Correct and send again use the page of before until M5-T06. That task adds the last step: change the amount, tap Send
+# for approval, and the page says Waiting for approval.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the expense changes.
+# Needs QA_APPROVER_EMAIL (founder@schach.demo), QA_SENDER_EMAIL (ananya@schach.demo), one QA_PASSWORD, QA_COMPANY and
+# QA_EXPENSE (submitted by the sender).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Reject an expense
+tags: [finance, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_EXPENSE === "string" && typeof QA_APPROVER_EMAIL === "string" && typeof QA_SENDER_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_APPROVER_EMAIL}
+- openLink: '${output.app + "expense/" + encodeURIComponent(QA_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: expense-page
+    timeout: 20000
+- tapOn:
+    id: expense-reject
+- extendedWaitUntil:
+    visible: 'Reject this expense[?]'
+    timeout: 10000
+- takeScreenshot: Reject
+- tapOn: 'Tell .* why, required.*'
+- inputText: 'No'
+- hideKeyboard
+- tapOn: 'Reject expense'
+- extendedWaitUntil:
+    visible: '.*Write 12 characters or more[.] You have 2[.].*'
+    timeout: 10000
+- takeScreenshot: Reject-short
+- tapOn: 'Tell .* why, required.*'
+- eraseText: 5
+- inputText: 'The bill is not readable'
+- hideKeyboard
+- tapOn: 'Reject expense'
+- extendedWaitUntil:
+    visible: 'Expense rejected.*'
+    timeout: 15000
+- takeScreenshot: MsgRejected
+
+# The sender reads the reason and has a way to correct it
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_SENDER_EMAIL}
+- openLink: '${output.app + "expense/" + encodeURIComponent(QA_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: expense-page
+    timeout: 20000
+- assertVisible: 'Rejected'
+- assertVisible: 'Correct it and send it again[.]'
+- assertVisible: 'The bill is not readable'
+- assertNotVisible:
+    id: expense-approve
+- assertNotVisible:
+    id: expense-reject
+- takeScreenshot: Expense-rejected
+- tapOn:
+    id: expense-next-step
+- scrollUntilVisible:
+    element: 'Correct expense details'
+    direction: DOWN
+    timeout: 30000

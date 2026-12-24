@@ -7,6 +7,12 @@ vi.mock("expo", () => ({ isRunningInExpoGo: () => false }));
 // Vitest runs in Node or a DOM environment. Metro owns native Flow transforms.
 vi.mock("react-native", () => vi.importActual("react-native-web"));
 
+// The picture part is native. Tests that look at a picture bring their own.
+vi.mock("expo-image", () => ({
+  Image: ({ accessibilityLabel }: { accessibilityLabel?: string }) =>
+    createElement("img", { "aria-label": accessibilityLabel }),
+}));
+
 // Screen tests supply their own native hosts. Keep those fixtures focused on
 // screen behavior; GluestackUI.test.tsx renders the production components.
 vi.mock("./GluestackUI", async () => {

@@ -1,0 +1,239 @@
+# E2E-FIN-01 (M5-T04.6), now: a person sends an expense with a receipt. The expense page has the receipt.
+# E2E-FIN-03, before release: a draft with purpose, project and task, that is corrected later. It runs only with
+# QA_DRAFTS=yes, and it needs the button Correct of the expense page (M5-T06).
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes one or two expenses.
+# Needs QA_EMAIL (ananya@schach.demo), QA_PASSWORD and QA_COMPANY. In Downloads of the emulator: receipt.jpg.
+# The file page belongs to Android, so it can look different on another phone.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Send an expense with a receipt
+tags: [finance, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.title = "Safety material " + Date.now()}'
+# The day of one week ago, as the calendar says it: Thu 17 Dec 2026
+- evalScript: '${output.day = new Date(Date.now() - 7 * 86400000)}'
+- evalScript: '${output.week = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][output.day.getDay()]}'
+- evalScript: '${output.month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][output.day.getMonth()]}'
+- evalScript: '${output.label = [output.week, output.day.getDate(), output.month, output.day.getFullYear()].join(" ")}'
+- evalScript: '${output.monthBefore = output.day.getMonth() !== new Date().getMonth()}'
+- runFlow: ../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible:
+      id: home-shortcut-expense
+    timeout: 20000
+- tapOn:
+    id: home-shortcut-expense
+- extendedWaitUntil:
+    visible:
+      id: expense-receipt
+    timeout: 20000
+- takeScreenshot: NewExpense-empty
+
+# The receipt stays on the phone for now
+- tapOn:
+    id: expense-choose-file
+- tapOn: '.*receipt[.]jpg.*'
+- extendedWaitUntil:
+    visible: 'Receipt photo added.*'
+    timeout: 30000
+- tapOn: 'Amount in rupees, required.*'
+- inputText: '12500'
+- hideKeyboard
+- tapOn:
+    id: expense-title
+- inputText: ${output.title}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: expense-vendor
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: expense-vendor
+- inputText: Sample Safety Academy
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Pick a date, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Pick a date, .*'
+- runFlow:
+    when:
+      true: '${output.monthBefore}'
+    commands:
+      - tapOn: Month before
+- tapOn: "${output.label + '.*'}"
+- extendedWaitUntil:
+    visible: "${output.label + '.*'}"
+    timeout: 10000
+# The department is filled in already
+- scrollUntilVisible:
+    element: 'Category, required.*'
+    direction: DOWN
+    centerElement: true
+- assertNotVisible: 'Department, required, nothing chosen.*'
+- tapOn: 'Category, required.*'
+- tapOn: 'Travel.*'
+- extendedWaitUntil:
+    visible: 'Ready to check'
+    timeout: 10000
+- takeScreenshot: NewExpense
+
+- tapOn:
+    id: expense-check
+- extendedWaitUntil:
+    visible:
+      id: expense-send
+    timeout: 10000
+- assertVisible: 'Amount, .*12,500[.]00'
+- assertVisible: "${'Bought, ' + output.title}"
+- assertVisible: 'Vendor, Sample Safety Academy'
+- assertVisible: 'Date, .*'
+- assertVisible: 'For, .*'
+- assertVisible: 'Category, Travel.*'
+- assertVisible:
+    id: expense-change
+- takeScreenshot: ExpenseCheck
+- tapOn:
+    id: expense-send
+- extendedWaitUntil:
+    visible: 'Expense sent.*'
+    timeout: 60000
+- takeScreenshot: MsgExpenseSent
+- assertVisible:
+    id: home-shortcut-expense
+
+# The expense page
+- openLink: '${output.app + "finance?company=" + encodeURIComponent(QA_COMPANY)}'
+- scrollUntilVisible:
+    element: "${'.*' + output.title + '.*'}"
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+- tapOn: "${'.*' + output.title + '.*'}"
+- extendedWaitUntil:
+    visible:
+      id: expense-page
+    timeout: 20000
+- assertVisible: '.*Waiting for approval.*'
+- scrollUntilVisible:
+    element:
+      id: expense-receipt
+    direction: DOWN
+    centerElement: true
+
+# E2E-FIN-03
+- runFlow:
+    when:
+      true: '${typeof QA_DRAFTS === "string" && QA_DRAFTS === "yes"}'
+    commands:
+      - evalScript: '${output.draft = "Draft material " + Date.now()}'
+      - openLink: '${output.app + "expense/new?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: expense-take-photo
+          timeout: 20000
+      - tapOn: 'Amount in rupees, required.*'
+      - inputText: '900'
+      - hideKeyboard
+      - tapOn:
+          id: expense-title
+      - inputText: ${output.draft}
+      - hideKeyboard
+      - scrollUntilVisible:
+          element: 'More details, .*'
+          direction: DOWN
+          centerElement: true
+      - tapOn: 'More details, .*'
+      - scrollUntilVisible:
+          element:
+            id: expense-purpose
+          direction: DOWN
+          centerElement: true
+      - tapOn:
+          id: expense-purpose
+      - inputText: Yearly training of the site team
+      - hideKeyboard
+      # The first project and the first task of the department, after the row for none
+      - scrollUntilVisible:
+          element: 'Project, .*'
+          direction: DOWN
+          centerElement: true
+      - tapOn: 'Project, .*'
+      - tapOn:
+          below: No project
+      - scrollUntilVisible:
+          element: 'Task, .*'
+          direction: DOWN
+          centerElement: true
+      - tapOn: 'Task, .*'
+      - tapOn:
+          below: No task
+      - assertVisible: 'More details, 3 of 3 filled'
+      - scrollUntilVisible:
+          element:
+            id: expense-vendor
+          direction: UP
+          centerElement: true
+      - tapOn:
+          id: expense-vendor
+      - inputText: Sample Safety Academy
+      - hideKeyboard
+      - scrollUntilVisible:
+          element: 'Yesterday, .*'
+          direction: DOWN
+          centerElement: true
+      - tapOn: 'Yesterday, .*'
+      - scrollUntilVisible:
+          element: 'Category, required.*'
+          direction: DOWN
+          centerElement: true
+      - tapOn: 'Category, required.*'
+      - tapOn: 'Travel.*'
+      - tapOn:
+          id: expense-save-draft
+      - extendedWaitUntil:
+          visible: 'Draft saved.*'
+          timeout: 30000
+      - openLink: '${output.app + "finance?company=" + encodeURIComponent(QA_COMPANY)}'
+      - scrollUntilVisible:
+          element: "${'.*' + output.draft + '.*'}"
+          direction: DOWN
+          centerElement: true
+          timeout: 60000
+      - tapOn: "${'.*' + output.draft + '.*'}"
+      - extendedWaitUntil:
+          visible:
+            id: expense-page
+          timeout: 20000
+      - assertVisible: '.*Draft.*'
+      - scrollUntilVisible:
+          element: 'Purpose, Yearly training of the site team'
+          direction: DOWN
+      - scrollUntilVisible:
+          element: 'Project, .*'
+          direction: DOWN
+      - scrollUntilVisible:
+          element: 'Task, .*'
+          direction: DOWN
+      - tapOn: 'Correct.*'
+      - extendedWaitUntil:
+          visible: 'Correct expense'
+          timeout: 20000
+      - tapOn: 'Amount in rupees, required.*'
+      - eraseText: 20
+      - inputText: '950'
+      - hideKeyboard
+      - tapOn:
+          id: expense-save-draft
+      - extendedWaitUntil:
+          visible: 'Draft saved.*'
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: '.*950[.]00.*'
+          timeout: 20000
+      - takeScreenshot: Expense-corrected

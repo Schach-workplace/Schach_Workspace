@@ -160,6 +160,7 @@ export const space = {
   snug: 6, // icon and its small text, label and field (5 to 7 in the design)
   near: 10, // two buttons side by side, icon and text in a field
   wide: 14, // tick and its sentence, inside of a field
+  fields: 18, // between two fields of the expense form
   block: 24, // between two groups
 } as const;
 
@@ -191,6 +192,8 @@ export const size = {
   floating: 52,
   switch: 44,
   field: 54,
+  factLabel: 92, // name of a fact
+  factLabelWide: 112, // name of a fact in a sheet that is checked before sending
   row: 72,
   icon: 24,
   buttonIcon: 20,

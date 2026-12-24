@@ -1,0 +1,170 @@
+# E2E-FIN-04 (M5-T05.6), now: a tick is needed, the founder approves, and the sender sees it.
+# E2E-FIN-10 and E2E-FIN-11, before release: more than the budget, and an expense without a receipt. They run only when
+# their data is given. Sending without a receipt (step 1 and 2 of E2E-FIN-11) belongs to the new form of M5-T04.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the expenses change.
+# Needs QA_APPROVER_EMAIL (founder@schach.demo), QA_SENDER_EMAIL (vikram@schach.demo), one QA_PASSWORD, QA_COMPANY and
+# QA_EXPENSE (12,500 rupees, submitted by the sender, with a receipt, inside the budget).
+# For 10: QA_HEAD_EMAIL (head of the department), QA_FINANCE_EMAIL (finance@schach.demo) and QA_OVER_EXPENSE (submitted,
+# more than what is left). For 11: QA_NO_RECEIPT_EXPENSE (submitted, with a reason and without a receipt).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Approve an expense
+tags: [finance, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_EXPENSE === "string" && typeof QA_APPROVER_EMAIL === "string" && typeof QA_SENDER_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+
+# The approver: without the tick nothing happens
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_APPROVER_EMAIL}
+- openLink: '${output.app + "expense/" + encodeURIComponent(QA_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: expense-page
+    timeout: 20000
+- assertVisible: 'Waiting for approval'
+- assertVisible: '.*12,500[.]00'
+- takeScreenshot: ExpenseDetail
+- scrollUntilVisible:
+    element: 'Budget, .* left after this'
+    direction: DOWN
+- tapOn:
+    id: expense-approve
+- extendedWaitUntil:
+    visible: 'Tick the box to say you reviewed it.*'
+    timeout: 10000
+- assertNotVisible: 'Approve this expense[?]'
+- scrollUntilVisible:
+    element: 'I reviewed this amount, date and evidence'
+    direction: DOWN
+- tapOn: 'I reviewed this amount, date and evidence'
+- tapOn:
+    id: expense-approve
+- extendedWaitUntil:
+    visible: 'Approve this expense[?]'
+    timeout: 10000
+- assertVisible: 'You cannot undo this[.]'
+- takeScreenshot: Approve
+- tapOn: 'Approve .*12,500[.]00'
+- extendedWaitUntil:
+    visible: 'Expense approved.*'
+    timeout: 15000
+- takeScreenshot: MsgApproved
+
+# The sender sees who approved it, and has no Approve
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_SENDER_EMAIL}
+- openLink: '${output.app + "expense/" + encodeURIComponent(QA_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: expense-page
+    timeout: 20000
+- assertVisible: 'Approved, not paid yet'
+- assertNotVisible:
+    id: expense-approve
+- scrollUntilVisible:
+    element: 'Approved by, .*, .*'
+    direction: DOWN
+
+# E2E-FIN-10: the head cannot approve it, finance must say why
+- runFlow:
+    when:
+      true: '${typeof QA_OVER_EXPENSE === "string" && typeof QA_HEAD_EMAIL === "string" && typeof QA_FINANCE_EMAIL === "string"}'
+    commands:
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_HEAD_EMAIL}
+      - openLink: '${output.app + "expense/" + encodeURIComponent(QA_OVER_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: expense-page
+          timeout: 20000
+      - assertVisible: 'Ask finance to approve it[.]'
+      - assertNotVisible:
+          id: expense-approve
+      - assertVisible:
+          id: expense-reject
+      - takeScreenshot: Expense-over-budget-head
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_FINANCE_EMAIL}
+      - openLink: '${output.app + "expense/" + encodeURIComponent(QA_OVER_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: expense-page
+          timeout: 20000
+      - scrollUntilVisible:
+          element: 'I reviewed this amount, date and evidence'
+          direction: DOWN
+      - tapOn: 'I reviewed this amount, date and evidence'
+      - tapOn:
+          id: expense-approve
+      - extendedWaitUntil:
+          visible: 'Approve this expense[?]'
+          timeout: 10000
+      - tapOn: 'Approve .*[.]00'
+      - extendedWaitUntil:
+          visible: '.*Write a reason of 12 characters or more[.].*'
+          timeout: 10000
+      - tapOn:
+          id: approve-budget-reason
+      - inputText: 'The course cannot wait'
+      - hideKeyboard
+      - takeScreenshot: Approve-over-budget
+      - tapOn: 'Approve .*[.]00'
+      - extendedWaitUntil:
+          visible: 'Expense approved.*'
+          timeout: 15000
+      - openLink: '${output.app + "expense/" + encodeURIComponent(QA_OVER_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: expense-page
+          timeout: 20000
+      - scrollUntilVisible:
+          element: 'Over budget, The course cannot wait'
+          direction: DOWN
+
+# E2E-FIN-11: without a receipt a note is needed
+- runFlow:
+    when:
+      true: '${typeof QA_NO_RECEIPT_EXPENSE === "string"}'
+    commands:
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_APPROVER_EMAIL}
+      - openLink: '${output.app + "expense/" + encodeURIComponent(QA_NO_RECEIPT_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: expense-no-receipt
+          timeout: 20000
+      - takeScreenshot: Expense-no-receipt
+      - scrollUntilVisible:
+          element: 'I reviewed this amount, date and evidence'
+          direction: DOWN
+      - tapOn: 'I reviewed this amount, date and evidence'
+      - tapOn:
+          id: expense-approve
+      - extendedWaitUntil:
+          visible: 'Approve this expense[?]'
+          timeout: 10000
+      - tapOn: 'Approve .*[.]00'
+      - extendedWaitUntil:
+          visible: '.*Write a reason of 12 characters or more[.].*'
+          timeout: 10000
+      - tapOn:
+          id: approve-receipt-reason
+      - inputText: 'I called the vendor'
+      - hideKeyboard
+      - tapOn: 'Approve .*[.]00'
+      - extendedWaitUntil:
+          visible: 'Expense approved.*'
+          timeout: 15000
