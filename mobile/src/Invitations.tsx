@@ -1,12 +1,11 @@
 import { confirmAction } from "./confirmAction";
 import { signOutConfirmation } from "../../shared/auth/confirmation";
 import { workspaceRoleLabels as roleNames } from "../../shared/workspaceNavigation";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ScrollView } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Action, Sheet, ui } from "./ConnectUI";
-import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import { colors, metrics } from "./mobileTheme";
 import { usePalette } from "./design/theme";
@@ -15,29 +14,13 @@ import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
 import { useActionNotice, useFeedback } from "./feedback";
 import { PeopleField } from "./PeopleControls";
 import { capacityValid } from "./peopleCapacity";
-import { usePeopleRead } from "./people";
 import { useExecutionGuard } from "./execution";
-import { useMyInvitations, type Invitation } from "./features/auth/useMyInvitations";
+import { useMyInvitations } from "./features/auth/useMyInvitations";
+import { useInvitations, type InviteAnswer } from "./features/people/invite/useInvitations";
+import { grantableRoles, type Invitation } from "./invitationRules";
 
-export type { Invitation };
+export { grantableRoles, type Invitation };
 
-const rankOf: Record<string, number> = {
-  founder: 7,
-  ceo: 6,
-  admin: 5,
-  head: 4,
-  manager: 3,
-  finance: 3,
-  member: 2,
-  viewer: 1,
-};
-export function grantableRoles(role: string) {
-  return Object.keys(rankOf).filter(
-    (r) =>
-      rankOf[r] <= (rankOf[role] ?? 0) &&
-      (r !== "founder" || role === "founder"),
-  );
-}
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, {
     day: "numeric",
@@ -139,14 +122,10 @@ export function InviteSheet({ onClose, invitationId }: { onClose: () => void; in
   const w = useWorkspace();
   const me = w.work!.me;
   const roles = grantableRoles(me.role);
-  const read = usePeopleRead<{ invitations: Invitation[]; available: boolean }>(
-    "/invitations?status=pending", ["founder", "admin", "ceo"].includes(me.role),
-    undefined, { refreshOnWorkspaceUpdate: false },
-  );
-  const rows = read.data?.invitations ?? [];
-  const available = read.ready && read.data?.available;
+  const invitations = useInvitations();
+  const { rows, available, busy } = invitations;
+  const ready = invitations.state === "ready";
   const guard = useExecutionGuard("company-invitations");
-  const inFlight = useRef(false);
   const [email, setEmail] = useState("");
   const [title, setTitle] = useState("");
   const [capacityInput, setCapacity] = useState("40");
@@ -155,47 +134,39 @@ export function InviteSheet({ onClose, invitationId }: { onClose: () => void; in
     roles.includes("member") ? "member" : (roles[0] ?? ""),
   );
   const [department, setDepartment] = useState("");
-  const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useActionNotice();
   const feedback = useFeedback();
-  const company = w.company;
-  const run = (key: string, path: string, body: unknown, done: string) => {
-    if (inFlight.current || !read.ready) return Promise.resolve(false);
-    inFlight.current = true;
-    const current = guard();
-    setBusy(key);
+  const run = async (start: () => Promise<InviteAnswer>) => {
+    if (busy || !ready) return;
     setError("");
     setNotice("");
-    return client
-      .request(path, "POST", body)
-      .then(() => {
-        if (!current()) return false;
-        setNotice(done);
-        return true;
-      })
-      .catch((e: Error) => {
-        if (!current()) return false;
-        setError(e.message);
-        feedback(e.message, "error");
-        return false;
-      })
-      .finally(() => {
-        inFlight.current = false;
-        setBusy("");
-        if (current()) read.retry();
-      });
+    const answer = await start();
+    if (!answer) return;
+    if (answer.kind !== "done") {
+      const message = (answer.error as Error).message;
+      setError(message);
+      feedback(message, "error");
+      return;
+    }
+    const { job } = answer;
+    if (job.kind === "send") {
+      setNotice("Invitation emailed to " + job.fields.email.trim() + ".");
+      setEmail("");
+      setTitle("");
+    } else
+      setNotice(
+        job.kind === "again" ? "Invitation sent again to " + job.invitation.email + "." : "Invitation withdrawn.",
+      );
   };
-  const pending = rows.filter(
-    (r) => (!invitationId || r.id === invitationId) && (r.status === "pending" || r.status === "expired"),
-  );
+  const pending = rows.filter((r) => !invitationId || r.id === invitationId);
   return (
     <Sheet keyboard title={invitationId ? "Manage invitation" : "Invite by email"} onClose={onClose} busy={!!busy}>
-      {read.loading && <StatusNotice>Checking invitations…</StatusNotice>}
-      {!!read.error && <StatusNotice tone="error" action={<Action title="Retry invitations" onPress={read.retry} />}>
+      {invitations.state === "loading" && <StatusNotice>Checking invitations…</StatusNotice>}
+      {invitations.state === "failed" && <StatusNotice tone="error" action={<Action title="Retry invitations" onPress={invitations.retry} />}>
         Invitations could not be loaded.
       </StatusNotice>}
-      {read.ready && !available && (
+      {ready && !available && (
         <Text style={copyStyle.text}>
           Email is not configured on this server yet, so invitations cannot be
           sent. Use Add person meanwhile.
@@ -256,20 +227,9 @@ export function InviteSheet({ onClose, invitationId }: { onClose: () => void; in
         primary
         title={busy === "new" ? "Sending…" : "Send invitation"}
         disabled={!available || !!busy || !email.trim() || !role || !validHours}
-        onPress={() => {
-          const to = email.trim();
-          void run(
-            "new",
-            `/companies/${company}/invitations`,
-            { email: to, role, departmentId: department, title: title.trim(), capacityHours: Number(capacityInput) },
-            "Invitation emailed to " + to + ".",
-          ).then((ok) => {
-            if (ok) {
-              setEmail("");
-              setTitle("");
-            }
-          });
-        }}
+        onPress={() =>
+          void run(() => invitations.send({ email, title, capacityInput, role, departmentId: department }))
+        }
       />
       </>}
       {!!notice && (
@@ -283,7 +243,7 @@ export function InviteSheet({ onClose, invitationId }: { onClose: () => void; in
         </Text>
       )}
       <Text style={ui.title}>Waiting for an answer</Text>
-      {read.ready && !pending.length && (
+      {ready && !pending.length && (
         <Text style={copyStyle.text}>{invitationId ? "This invitation is no longer pending." : "No invitations are waiting."}</Text>
       )}
       {pending.map((i) => (
@@ -302,14 +262,7 @@ export function InviteSheet({ onClose, invitationId }: { onClose: () => void; in
             <Action
               title="Send again"
               disabled={!available || !!busy}
-              onPress={() =>
-                void run(
-                  i.id,
-                  `/companies/${company}/invitations/${i.id}/resend`,
-                  {},
-                  "Invitation sent again to " + i.email + ".",
-                )
-              }
+              onPress={() => void run(() => invitations.again(i))}
             />
             {i.status === "pending" && (
               <Action
@@ -326,12 +279,7 @@ export function InviteSheet({ onClose, invitationId }: { onClose: () => void; in
                   )
                     return;
                   if (!current()) return;
-                  await run(
-                    i.id,
-                    `/companies/${company}/invitations/${i.id}/revoke`,
-                    {},
-                    "Invitation withdrawn.",
-                  );
+                  await run(() => invitations.withdraw(i));
                 }}
               />
             )}

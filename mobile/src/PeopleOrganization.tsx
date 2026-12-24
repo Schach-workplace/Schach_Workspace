@@ -1,17 +1,16 @@
-import { useRef, useState, type ReactNode } from "react";
+// The logic is in features/people/departments/useDepartments.ts, for this view and for the new page.
+import { useState, type ReactNode } from "react";
 import { router } from "expo-router";
 import { Action, Sheet } from "./ConnectUI";
 import { Text, Box } from "./GluestackUI";
 import { RecordCard, SectionHeading, StatusNotice, Surface, mobileUI } from "./MobileUI";
 import { PeopleChoice, PeopleField } from "./PeopleControls";
-import { invitationName, peopleDirectory, plannedHead } from "./peopleDirectory";
+import { peopleDirectory } from "./peopleDirectory";
 import type { Invitation } from "./Invitations";
 import { useWorkspace, type WorkDepartment } from "./Workspace";
 import { canAdmin } from "./taskCollaboration";
-import { client } from "./client";
-import { useExecutionGuard } from "./execution";
 import { copy } from "./copy";
-import { useUnsavedForm } from "./features/shell/unsavedForm";
+import { planLabel, reportingLines, useDepartmentForm } from "./features/people/departments/useDepartments";
 
 export default function PeopleOrganization({ mode, onClose, directory, invitationStatus }: {
   mode: "departments" | "reporting";
@@ -26,13 +25,7 @@ export default function PeopleOrganization({ mode, onClose, directory, invitatio
   const admin = canAdmin(w.work);
   const names = new Map(people.filter((p) => p.active).map(({ id, name }) => [id, name]));
   const { rows, invitations } = directory ?? peopleDirectory(w.work, []);
-  const reports = new Map<string, typeof rows>();
-  for (const person of rows) {
-    if (person.status === "Inactive") continue;
-    const group = reports.get(person.managerKey) ?? [];
-    group.push(person);
-    reports.set(person.managerKey, group);
-  }
+  const reports = reportingLines(rows);
   function row(person: typeof rows[number]) {
     return person.invited ? (
       <Box key={person.key}>
@@ -80,8 +73,8 @@ export default function PeopleOrganization({ mode, onClose, directory, invitatio
       )}
       {mode === "reporting" && (
         <>
-          {!reports.size && <Text style={mobileUI.secondary}>No reporting lines to show.</Text>}
-          {[...reports.entries()].map(([key, members]) => (
+          {!reports.length && <Text style={mobileUI.secondary}>No reporting lines to show.</Text>}
+          {reports.map(({ key, people: members }) => (
             <Surface key={key}>
               <SectionHeading title={key === "No manager assigned" || key === "Manager unavailable" ?
                 key : `Reports to ${members[0].reportsTo}`} />
@@ -94,85 +87,17 @@ export default function PeopleOrganization({ mode, onClose, directory, invitatio
   );
 }
 
-function planLabel(department: WorkDepartment, invitations: Invitation[], people: { id: string; name: string;
-  employeeId?: string; active: boolean; departmentId: string }[]) {
-  const candidate = plannedHead(department, invitations);
-  if (candidate) return invitationName(candidate);
-  const active = !department.plannedHeadInvitationId && people.find((p) => p.active &&
-    p.departmentId === department.id && p.id === department.headId && p.employeeId === department.plannedHeadEmployeeId);
-  return active ? `${active.name} · ${active.employeeId} · Active` : `${department.plannedHeadEmployeeId} · Unavailable`;
-}
-
 function DepartmentEditor({ department, onDone, invitations, incomplete }: {
   department?: WorkDepartment;
   onDone: () => void;
   invitations: Invitation[];
   incomplete: boolean;
 }) {
-  const w = useWorkspace();
-  const guard = useExecutionGuard(department?.id ?? "new-department");
-  const [name, setName] = useState(department?.name ?? "");
-  const [description, setDescription] = useState(department?.description ?? "");
-  const [color, setColor] = useState(department?.color ?? "#F97316");
-  const [headId, setHead] = useState(department?.headId ?? "");
-  const [plan, setPlan] = useState<string | null>(null);
-  const values = JSON.stringify([name, description, color, headId, plan]);
-  const [opened] = useState(values);
-  const sent = useUnsavedForm(values !== opened);
-  const people = (w.work?.people ?? []).filter((p) => p.active);
-  const active = people.find((p) => p.id === headId && p.employeeId && p.departmentId === department?.id);
-  const candidates = invitations.filter((i) => i.departmentId === department?.id && i.employeeId);
-  const headChanged = headId !== (department?.headId ?? "");
-  const needsDecision = headChanged && !!department?.plannedHeadEmployeeId && plan === null;
-  const choices = [
-    { id: "none", name: "No planned assignment" },
-    ...(active ? [{ id: "active:" + active.employeeId, name: `${active.name} · ${active.employeeId} · Active` }] : []),
-    ...candidates.map((i) => ({ id: `invite:${i.id}:${i.employeeId}`, name: invitationName(i) })),
-  ];
-  const stalePlan = plan !== null && !choices.some((c) => c.id === plan);
-  const planned = candidates.find((i) => `invite:${i.id}:${i.employeeId}` === plan);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [needsRefresh, setNeedsRefresh] = useState(false);
-  const inFlight = useRef(false);
-  const valid = !needsDecision && !stalePlan && (!incomplete || (!headChanged && plan === null)) &&
-    !!name.trim() && name.trim().length <= 120 && description.length <= 4000 &&
-    /^#[0-9a-f]{6}$/i.test(color) && (!department || !!department.version);
-  async function save() {
-    if (inFlight.current || !valid || needsRefresh || !w.work || !canAdmin(w.work)) return;
-    const current = guard();
-    inFlight.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const path = `/companies/${encodeURIComponent(w.company)}/departments`;
-      await client.request(department ? `${path}/${encodeURIComponent(department.id)}` : path,
-        department ? "PATCH" : "POST", {
-          name: name.trim(), description, color, headId,
-          ...(department && (plan !== null || department.plannedHeadEmployeeId) ? {
-            plannedHeadEmployeeId: plan === null ? department.plannedHeadEmployeeId :
-              planned?.employeeId ?? (plan.startsWith("active:") ? active?.employeeId : ""),
-            plannedHeadInvitationId: plan === null ? department.plannedHeadInvitationId ?? "" : planned?.id ?? "",
-          } : {}),
-          ...(department ? { expectedVersion: department.version } : {}),
-        });
-      if (!current()) return;
-      sent();
-      setNeedsRefresh(true);
-      await w.refresh();
-      if (current()) onDone();
-    } catch (e) {
-      if (!current()) return;
-      const status = (e as { status?: number }).status;
-      if (status === 409 || !status) {
-        setNeedsRefresh(true);
-        setError("Refresh the department list and check the saved values before trying again.");
-      } else setError((e as Error).message);
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
-    }
-  }
+  const form = useDepartmentForm({ department, invitations, incomplete, onDone });
+  const { name, setName, description, setDescription, color, setColor, headId, setHead, people, busy, valid,
+    needsDecision, stalePlan, needsRefresh, problem } = form;
+  const error = problem && (problem.kind === "refused" ? problem.text :
+    "Refresh the department list and check the saved values before trying again.");
   return (
     <Box style={copy.stack}>
       <SectionHeading title={department ? "Edit department" : "New department"} />
@@ -181,26 +106,21 @@ function DepartmentEditor({ department, onDone, invitations, incomplete }: {
       <PeopleField label="Colour (hex)" disabled={busy} value={color} onChange={setColor} />
       <PeopleChoice label="Department head" options={[{ id: "", name: "Not assigned" },
         ...people.map((p) => ({ id: p.id, name: [p.name, p.employeeId || p.email].filter(Boolean).join(" · ") }))]}
-        value={headId} disabled={busy || (!!department && incomplete)} onChange={(id) => {
-          if (id !== headId) { setHead(id); setPlan(null); }
-        }} />
+        value={headId} disabled={busy || (!!department && incomplete)} onChange={setHead} />
       {department && <>
-        {!!department.plannedHeadEmployeeId &&
+        {form.hasPlan &&
           <Text style={mobileUI.secondary}>Current reporting plan · {planLabel(department, invitations, people)}</Text>}
         {needsDecision && <StatusNotice>Changing the head affects the reporting plan. Select a planned head or explicitly choose no planned assignment.</StatusNotice>}
         {stalePlan && <StatusNotice tone="error">The selected assignment is no longer available. Review the plan again.</StatusNotice>}
-        <PeopleChoice label="Planned reporting head" value={plan ?? (department.plannedHeadEmployeeId ? "keep" : "none")}
-          disabled={busy || incomplete} options={plan === null && !!department.plannedHeadEmployeeId && !needsDecision ?
-            [{ id: "keep", name: "Keep current reporting plan" }, ...choices] : choices}
-          onChange={(id) => setPlan(id === "keep" ? null : id)} />
+        {/* While somebody must choose, "keep" is no choice and the field shows that nothing is chosen */}
+        <PeopleChoice label="Planned reporting head" value={form.plan} disabled={busy || incomplete}
+          options={form.planChoices} onChange={form.setPlan} />
       </>}
       {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
       <Action title="Save department" primary busy={busy} disabled={!valid || needsRefresh}
-        onPress={() => void save()} />
-      {needsRefresh ? (
-        <Action title="Refresh departments" disabled={busy} onPress={() => void w.refresh().then(onDone)
-          .catch((e: Error) => setError(e.message))} />
-      ) : <Action title="Cancel" disabled={busy} onPress={onDone} />}
+        onPress={() => void form.save()} />
+      {needsRefresh ? <Action title="Refresh departments" disabled={busy} onPress={() => void form.refresh()} /> :
+        <Action title="Cancel" disabled={busy} onPress={onDone} />}
     </Box>
   );
 }

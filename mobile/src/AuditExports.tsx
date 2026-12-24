@@ -4,6 +4,7 @@ import { Action, ui } from "./ConnectUI";
 import { AdminError, AdminField, useAdminAction } from "./AdminControls";
 import { client } from "./client";
 import { confirmAction } from "./confirmAction";
+import { onceKey, shareExport, type SentOnce } from "./features/company/record/useRecordExports";
 import { isRefused, notAvailableText } from "./features/shell/accessRule";
 import { useUnsavedForm } from "./features/shell/unsavedForm";
 import { space } from "./mobileTheme";
@@ -27,7 +28,7 @@ export function AuditExports({ company, nameOf }: { company: string; nameOf?: (i
   const [rows, setRows] = useState<AuditExport[]>();
   const [revision, setRevision] = useState(0);
   const [loadError, setLoadError] = useState("");
-  const attempt = useRef<{ payload: string; retryKey: string } | null>(null);
+  const attempt = useRef<SentOnce>(null);
   const { busy, error, run } = useAdminAction();
   function reload() {
     setRows(undefined);
@@ -54,12 +55,9 @@ export function AuditExports({ company, nameOf }: { company: string; nameOf?: (i
       if (problem || !purpose.trim()) return;
       const body = { scope: "connect_audit", from, to, actionPrefix: prefix.trim(), purpose: purpose.trim() };
       const payload = JSON.stringify(body);
-      if (attempt.current?.payload !== payload) {
-        const { randomUUID } = await import("expo-crypto");
-        if (!current()) return;
-        attempt.current = { payload, retryKey: randomUUID() };
-      }
-      await client.request(path, "POST", { ...body, retryKey: attempt.current.retryKey });
+      const retryKey = await onceKey(attempt, payload, current);
+      if (!retryKey) return;
+      await client.request(path, "POST", { ...body, retryKey });
       if (!current()) return;
       attempt.current = null;
       setPurpose("");
@@ -75,18 +73,7 @@ export function AuditExports({ company, nameOf }: { company: string; nameOf?: (i
           verb === "approve" ? " The requester will be able to download the redacted audit log." : "") });
       if (!ok || !current()) return;
       if (verb === "download") {
-        const [sharing, { shareDocument }] = await Promise.all([import("expo-sharing"), import("./shareDocument")]);
-        if (!current()) return;
-        if (!(await sharing.isAvailableAsync())) throw Error("Sharing is unavailable on this device.");
-        if (!current()) return;
-        try {
-          const bytes = await client.requestAuditCsv(company, row.id);
-          if (current()) await shareDocument("connect-audit.csv", bytes, current, {
-            mimeType: "text/csv", UTI: "public.comma-separated-values-text", dialogTitle: "Share redacted audit log",
-          });
-        } finally {
-          if (current()) reload();
-        }
+        await shareExport(company, row.id, current, reload);
       } else {
         await client.request(path + "/" + encodeURIComponent(row.id) + "/" + verb, "POST", {});
         if (current()) reload();

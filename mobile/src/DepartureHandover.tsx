@@ -1,6 +1,6 @@
+// The logic is in features/people/leave (useDeparture.ts, useStopAccess.ts), for this view and for the new page.
 import PeopleProjection from "./PeopleProjection";
-import { businessAttemptGeneration } from "./businessAttempts";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useState } from "react";
 import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace } from "./Workspace";
@@ -13,20 +13,13 @@ import {
   Surface,
   mobileUI,
 } from "./MobileUI";
-import { useRamInput } from "./ramInput";
-import { client } from "./client";
 import {
-  usePeopleEditorBasis,
   usePeopleRead,
-  usePeopleMutation,
-  usePeopleResult,
   departureStages,
   replacementLabel,
   directRevocationCopy,
   type PeopleContext,
-  type DeparturePreview,
   type DepartureReplacement,
-  type PeopleResult,
 } from "./people";
 import {
   DiscardPeopleAttempt,
@@ -36,41 +29,16 @@ import {
 } from "./PeopleControls";
 import { copy as copyStyle } from "./copy";
 import GlobalAccountOffboarding from "./GlobalAccountOffboarding";
-import { isRefused, notAvailableText } from "./features/shell/accessRule";
-import { useUnsavedForm } from "./features/shell/unsavedForm";
+import { notAvailableText } from "./features/shell/accessRule";
+import { useDeparture } from "./features/people/leave/useDeparture";
+import { useStopAccess } from "./features/people/leave/useStopAccess";
 export function DirectCompanyRevocation({ userId }: { userId: string }) {
   const w = useWorkspace();
   const context = usePeopleRead<PeopleContext>("/people/context");
   const [confirmed, setConfirmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [done, setDone] = usePeopleResult<boolean>();
   const person = context.data?.people.find((p) => p.id === userId);
-  async function revoke() {
-    if (!person) return;
-    setBusy(true);
-    const generation = client.generation;
-    const hardGeneration = businessAttemptGeneration();
-    try {
-      await client.request(
-        "/companies/" + w.company + "/people/" + userId,
-        "PATCH",
-        { active: false, expectedVersion: person.membershipVersion },
-      );
-      if (
-        generation === client.generation &&
-        hardGeneration === businessAttemptGeneration()
-      ) {
-        setDone(true);
-        setConfirmed(false);
-        await w.refresh();
-      }
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { busy, failure, done, stop } = useStopAccess(person);
+  const error = failure ? (failure as Error).message : "";
   return (
     <Surface>
       <SectionHeading
@@ -98,112 +66,35 @@ export function DirectCompanyRevocation({ userId }: { userId: string }) {
           !confirmed ||
           busy
         }
-        onPress={() => void revoke()}
+        onPress={() => void stop(() => setConfirmed(false))}
       />
     </Surface>
   );
 }
 export default function DepartureHandover({ userId }: { userId: string }) {
   const w = useWorkspace();
-  const context = usePeopleRead<PeopleContext>("/people/context");
-  const [draft, setDraft, retire] = useRamInput(
-    "$people-departure:" + userId,
-    "draft",
-    () => ({ reason: "", replacements: [] as DepartureReplacement[] }),
-  );
-  const [view, setView] = usePeopleResult<{
-    basis: string;
-    value: DeparturePreview;
-  }>();
-  const [confirmed, setConfirmed] = useState(false);
-  const [stage, setStage] = useState(0);
-  const [done, setDone] = usePeopleResult<PeopleResult>();
-  const [error, setError] = useState("");
-  const action = usePeopleMutation(
-    "$people-departure-apply:" + userId,
-    (view?.value.liveItems ?? []).flatMap((i) =>
-      i.kind.startsWith("task_")
-        ? ["/tasks/" + i.sourceId]
-        : i.kind.startsWith("milestone_")
-          ? ["/project-milestones/" + i.sourceId]
-          : i.kind === "project_owner"
-            ? ["/projects/" + i.sourceId]
-            : i.kind === "goal_owner"
-              ? ["/goals/" + i.sourceId]
-              : [],
-    ),
-  );
-  const previewAction = usePeopleMutation(
-    "$people-departure-preview:" + userId,
-  );
-  const basis = usePeopleEditorBasis(w.work?.readBasis);
-  const ready = context.ready && w.foreground;
-  const presented = view?.basis === basis ? view.value : undefined;
-  const current = ready ? presented : undefined;
-  const unknown = action.attempt?.state === "unknown";
-  const departureError = error || action.error || previewAction.error;
-  const sent = useUnsavedForm(!!draft.reason || draft.replacements.length > 0);
-  // The inspected responsibilities go by themselves (usePeopleResult)
-  const [wasRefused, setWasRefused] = useState(false);
-  if (!!context.denied !== wasRefused) {
-    setWasRefused(!!context.denied);
-    if (context.denied) {
-      setConfirmed(false);
-      setStage(0);
-      setError("");
-    }
-  }
-  const dropDraft = useEffectEvent(() => {
-    retire();
-  });
-  useEffect(() => {
-    if (context.denied) dropDraft();
-  }, [context.denied]);
-  async function preview(empty = false) {
-    setError("");
-    previewAction.abandon();
-    try {
-      const value = await previewAction.execute<DeparturePreview>(
-        "/people/" + userId + "/departure/preview",
-        { reason: draft.reason, replacements: empty ? [] : draft.replacements },
-      );
-      setView({ basis, value });
-      setStage(value.readyToApply ? 2 : 1);
-    } catch (e) {
-      if (isRefused(e)) {
-        setView(undefined);
-        setConfirmed(false);
-        setStage(0);
-      }
-      setError(isRefused(e) ? notAvailableText : (e as Error).message);
-    }
-  }
-  async function apply() {
-    const payload =
-      action.attempt?.payload ??
-      (current
-        ? {
-            previewId: current.id,
-            expectedPreviewVersion: current.version,
-            confirmCompanyDeparture: true,
-          }
-        : undefined);
-    if (!payload) return;
-    try {
-      await action.execute<PeopleResult>(
-        "/people/" + userId + "/departure/apply",
-        payload,
-        "POST",
-        (r) => {
-          retire(draft);
-          sent();
-          setDone(r);
-        },
-      );
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
+  const {
+    context,
+    ready,
+    draft,
+    setReason,
+    presented,
+    stage,
+    setStage,
+    choiceOf,
+    choose,
+    chooseRoute,
+    preview,
+    checking,
+    confirmed,
+    setConfirmed,
+    apply,
+    finishing,
+    unknown,
+    abandon,
+    done,
+    error: departureError,
+  } = useDeparture(userId);
   return (
     <Page>
       <ScreenHeading
@@ -247,16 +138,10 @@ export default function DepartureHandover({ userId }: { userId: string }) {
           </StatusNotice>
           <Action
             title="Retry the same submission"
-            disabled={!ready || action.busy}
+            disabled={!ready || finishing}
             onPress={() => void apply()}
           />
-          <DiscardPeopleAttempt
-            disabled={action.busy}
-            onDiscard={() => {
-              action.abandon();
-              setError("");
-            }}
-          />
+          <DiscardPeopleAttempt disabled={finishing} onDiscard={abandon} />
         </>
       ) : done ? (
         <>
@@ -277,15 +162,12 @@ export default function DepartureHandover({ userId }: { userId: string }) {
               label="Departure reason"
               value={draft.reason}
               multiline
-              onChange={(reason) => {
-                setView(undefined);
-                setDraft({ ...draft, reason });
-              }}
+              onChange={setReason}
             />
             <Action
               title="Inspect current obligations"
               primary={!presented}
-              disabled={!ready || !draft.reason.trim() || previewAction.busy}
+              disabled={!ready || !draft.reason.trim() || checking}
               onPress={() => void preview(true)}
             />
           </Surface>
@@ -311,12 +193,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
                   <PeopleChoice
                     disabled={!ready}
                     label={"Replacement for " + replacementLabel(item.kind)}
-                    value={
-                      draft.replacements.find(
-                        (r) =>
-                          r.kind === item.kind && r.sourceId === item.sourceId,
-                      )?.newUserId ?? "__choose"
-                    }
+                    value={choiceOf(item)?.newUserId ?? "__choose"}
                     options={
                       !ready
                         ? []
@@ -332,41 +209,13 @@ export default function DepartureHandover({ userId }: { userId: string }) {
                             ...item.candidates,
                           ]
                     }
-                    onChange={(newUserId) => {
-                      const replacement: DepartureReplacement = {
-                        kind: item.kind,
-                        sourceId: item.sourceId,
-                        expectedVersion: item.version,
-                        action: newUserId
-                          ? "transfer"
-                          : "clear_reporting_manager",
-                        newUserId,
-                      };
-                      setDraft({
-                        ...draft,
-                        replacements: [
-                          ...draft.replacements.filter(
-                            (r) =>
-                              r.kind !== item.kind ||
-                              r.sourceId !== item.sourceId,
-                          ),
-                          replacement,
-                        ],
-                      });
-                      setStage(1);
-                    }}
+                    onChange={(newUserId) => choose(item, newUserId)}
                   />
                   {item.kind === "expense_review_route" && (
                     <PeopleChoice
                       disabled={!ready}
                       label="Review routing"
-                      value={
-                        draft.replacements.find(
-                          (r) =>
-                            r.kind === item.kind &&
-                            r.sourceId === item.sourceId,
-                        )?.action ?? "transfer"
-                      }
+                      value={choiceOf(item)?.action ?? "transfer"}
                       options={[
                         {
                           id: "transfer",
@@ -377,21 +226,12 @@ export default function DepartureHandover({ userId }: { userId: string }) {
                           name: "Retain selected existing current reviewer",
                         },
                       ]}
-                      onChange={(action) => {
-                        setDraft({
-                          ...draft,
-                          replacements: draft.replacements.map((r) =>
-                            r.kind === item.kind && r.sourceId === item.sourceId
-                              ? {
-                                  ...r,
-                                  action:
-                                    action as DepartureReplacement["action"],
-                                }
-                              : r,
-                          ),
-                        });
-                        setStage(1);
-                      }}
+                      onChange={(action) =>
+                        chooseRoute(
+                          item,
+                          action as DepartureReplacement["action"],
+                        )
+                      }
                     />
                   )}
                 </Surface>
@@ -437,7 +277,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
               </PeopleProjection>
               <Action
                 title="Review selected replacements"
-                disabled={!ready || previewAction.busy}
+                disabled={!ready || checking}
                 onPress={() => void preview()}
               />
               {presented.readyToApply && stage >= 2 && (
@@ -457,7 +297,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
                   <Action
                     title="Complete company departure"
                     primary
-                    disabled={!ready || !confirmed || action.busy}
+                    disabled={!ready || !confirmed || finishing}
                     onPress={() => void apply()}
                   />
                 </Surface>

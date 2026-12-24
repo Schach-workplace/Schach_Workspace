@@ -1,6 +1,5 @@
-import { capacityValid, membershipForSubmission } from "./peopleCapacity";
+// The logic is in features/people/review/useAccessReview.ts, for this view and for the new page.
 import PeopleProjection from "./PeopleProjection";
-import { useEffect, useEffectEvent, useState } from "react";
 import { Text, Box } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import Page from "./PeoplePage";
@@ -13,20 +12,8 @@ import {
   Surface,
   mobileUI,
 } from "./MobileUI";
-import { useRamInput } from "./ramInput";
 import { formatWorkDate } from "./workDates";
-import {
-  usePeopleEditorBasis,
-  usePeopleRowIDs,
-  usePeopleRead,
-  usePeopleMutation,
-  usePeopleResult,
-  initialDecisions,
-  directRevocationCopy,
-  type PeopleContext,
-  type AccessReviewView,
-  type ReviewDecision,
-} from "./people";
+import { directRevocationCopy, type ReviewDecision } from "./people";
 import {
   DiscardPeopleAttempt,
   PeopleField,
@@ -36,114 +23,34 @@ import {
 } from "./PeopleControls";
 import { copy as copyStyle } from "./copy";
 import { notAvailableText } from "./features/shell/accessRule";
-import { useUnsavedForm } from "./features/shell/unsavedForm";
+import { fieldsOf, useAccessReview } from "./features/people/review/useAccessReview";
 export default function AccessReview() {
   const w = useWorkspace();
-  const context = usePeopleRead<PeopleContext>("/people/context");
-  const history = usePeopleRead<{ items: AccessReviewView[] }>(
-    "/people/access-reviews",
-  );
-  const [draft, setDraft, retire] = useRamInput(
-    "$people-review",
-    "draft",
-    () => ({ reason: "", decisions: [] as ReviewDecision[] }),
-  );
-  const [search, setSearch] = useState("");
-  const [review, setReview] = usePeopleResult<{
-    basis: string;
-    value: AccessReviewView;
-  }>();
-  const [done, setDone] = usePeopleResult<AccessReviewView>();
-  const [error, setError] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
-  const previewAction = usePeopleMutation("$people-review-preview");
-  const action = usePeopleMutation("$people-review-complete");
-  const basis = usePeopleEditorBasis(w.work?.readBasis);
-  const ready = context.ready && w.foreground;
-  const current = ready && review?.basis === basis ? review.value : undefined;
-  const visibleIDs = usePeopleRowIDs(
-    context.data?.people
-      .filter((p) =>
-        `${p.name} ${p.email}`.toLowerCase().includes(search.toLowerCase()),
-      )
-      .map((p) => p.id),
-    basis,
-  );
-  const sent = useUnsavedForm(
-    !!draft.reason || draft.decisions.some((d) => d.action !== "keep"),
-  );
-  // The decisions hold copied roles and hours. The previewed review goes by itself (usePeopleResult).
-  const [wasRefused, setWasRefused] = useState(false);
-  if (!!context.denied !== wasRefused) {
-    setWasRefused(!!context.denied);
-    if (context.denied) {
-      setSearch("");
-      setConfirmed(false);
-      setError("");
-    }
-  }
-  const dropDraft = useEffectEvent(() => {
-    retire();
-  });
-  useEffect(() => {
-    if (context.denied) dropDraft();
-  }, [context.denied]);
-  const unknown = action.attempt?.state === "unknown";
-  const decisionError = error || action.error || previewAction.error;
-  function update(uid: string, change: Partial<ReviewDecision>) {
-    setReview(undefined);
-    setDraft({
-      ...draft,
-      decisions: draft.decisions.map((d) =>
-        d.userId === uid ? { ...d, ...change } : d,
-      ),
-    });
-  }
-  const capacitiesValid = draft.decisions.every(
-    (d) => d.action !== "change" || capacityValid(d.fields ?? {}),
-  );
-  async function preview() {
-    if (!capacitiesValid) return;
-    previewAction.abandon();
-    try {
-      const value = await previewAction.execute<AccessReviewView>(
-        "/people/access-reviews/preview",
-        {
-          ...draft,
-          decisions: draft.decisions.map((d) =>
-            d.fields ? { ...d, fields: membershipForSubmission(d.fields) } : d,
-          ),
-        },
-      );
-      setReview({ basis, value });
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-  async function complete() {
-    const payload =
-      action.attempt?.payload ??
-      (current
-        ? {
-            previewId: current.previewId,
-            expectedReviewVersion: current.version,
-          }
-        : undefined);
-    const path =
-      action.attempt?.target?.path ??
-      (current ? "/people/access-reviews/" + current.id + "/complete" : "");
-    if (!payload || !path) return;
-    try {
-      await action.execute<AccessReviewView>(path, payload, "POST", (value) => {
-        retire(draft);
-        sent();
-        setDone(value);
-      });
-      history.retry();
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
+  const {
+    context,
+    ready,
+    history,
+    draft,
+    setReason,
+    capture,
+    update,
+    search,
+    setSearch,
+    visibleIDs,
+    checkable,
+    preview,
+    checking,
+    current,
+    confirmed,
+    setConfirmed,
+    complete,
+    finishing,
+    unknown,
+    abandon,
+    done,
+    startAgain,
+    error: decisionError,
+  } = useAccessReview();
   return (
     <Page>
       <ScreenHeading
@@ -182,16 +89,10 @@ export default function AccessReview() {
           </StatusNotice>
           <Action
             title="Retry the same submission"
-            disabled={!ready || action.busy}
+            disabled={!ready || finishing}
             onPress={() => void complete()}
           />
-          <DiscardPeopleAttempt
-            disabled={action.busy}
-            onDiscard={() => {
-              action.abandon();
-              setError("");
-            }}
-          />
+          <DiscardPeopleAttempt disabled={finishing} onDiscard={abandon} />
         </>
       ) : done ? (
         <>
@@ -208,13 +109,7 @@ export default function AccessReview() {
                 </Text>
               ))}
               <SessionEffect effect={done.sessionEffect} />
-              <Action
-                title="Start another review"
-                onPress={() => {
-                  setDone(undefined);
-                  setReview(undefined);
-                }}
-              />
+              <Action title="Start another review" onPress={startAgain} />
             </>
           )}
         </>
@@ -225,21 +120,12 @@ export default function AccessReview() {
             <Action
               title="Capture current company memberships"
               disabled={!ready}
-              onPress={() => {
-                setReview(undefined);
-                setDraft({
-                  reason: draft.reason,
-                  decisions: initialDecisions(context.data!.people),
-                });
-              }}
+              onPress={() => capture()}
             />
             <PeopleField
               label="Review reason"
               value={draft.reason}
-              onChange={(reason) => {
-                setReview(undefined);
-                setDraft({ ...draft, reason });
-              }}
+              onChange={setReason}
               multiline
             />
           </Surface>
@@ -276,16 +162,7 @@ export default function AccessReview() {
                   onChange={(action) =>
                     update(d.userId, {
                       action: action as ReviewDecision["action"],
-                      fields:
-                        action === "change" && p
-                          ? {
-                              role: p.role,
-                              departmentId: p.departmentId,
-                              managerId: p.managerId,
-                              title: p.title,
-                              capacityHours: p.capacityHours,
-                            }
-                          : undefined,
+                      fields: action === "change" && p ? fieldsOf(p) : undefined,
                     })
                   }
                 />
@@ -326,13 +203,7 @@ export default function AccessReview() {
           <Action
             title="Preview access decisions"
             primary={!current}
-            disabled={
-              !ready ||
-              previewAction.busy ||
-              !draft.reason.trim() ||
-              draft.decisions.length === 0 ||
-              !capacitiesValid
-            }
+            disabled={!checkable || checking}
             onPress={() => void preview()}
           />
           {current && (
@@ -348,7 +219,7 @@ export default function AccessReview() {
                 primary
                 disabled={
                   !ready ||
-                  action.busy ||
+                  finishing ||
                   (draft.decisions.some((d) => d.action === "revoke_access") &&
                     !confirmed)
                 }

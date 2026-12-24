@@ -1,33 +1,15 @@
-import { capacityValid, membershipForSubmission } from "./peopleCapacity";
+import { capacityValid } from "./peopleCapacity";
 import PeopleProjection from "./PeopleProjection";
-import { businessAttemptGeneration } from "./businessAttempts";
 import { onboardingTaskReview } from "../../shared/people/taskReview";
-import {
-  newPasswordProblem,
-  passwordRequirement,
-} from "../../shared/auth/password";
+import { passwordRequirement } from "../../shared/auth/password";
 import PasswordInput from "./PasswordInput";
 import DeadlinePicker from "./DeadlinePicker";
-import { useEffect, useEffectEvent, useState } from "react";
 import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace } from "./Workspace";
 import Page from "./PeoplePage";
 import { Action } from "./ConnectUI";
-import { useRamInput } from "./ramInput";
-import {
-  usePeopleEditorBasis,
-  usePeopleRead,
-  usePeopleMutation,
-  usePeopleResult,
-  emptyOnboarding,
-  onboardingStages,
-  privateInviteCopy,
-  type PeopleContext,
-  type PeoplePreset,
-  type OnboardingPreview,
-  type PeopleResult,
-} from "./people";
+import { onboardingStages, privateInviteCopy } from "./people";
 import {
   DiscardPeopleAttempt,
   PeopleField,
@@ -35,10 +17,6 @@ import {
   PeopleMembershipFields,
   SessionEffect,
 } from "./PeopleControls";
-import type {
-  TaskTemplateView,
-  ExecutionProject,
-} from "../../shared/business/types";
 import { copy as copyStyle } from "./copy";
 import {
   ScreenHeading,
@@ -49,132 +27,39 @@ import {
 } from "./MobileUI";
 import { colors, space } from "./mobileTheme";
 import { notAvailableText } from "./features/shell/accessRule";
-import { useUnsavedForm } from "./features/shell/unsavedForm";
+import { useAddPerson } from "./features/people/add/useAddPerson";
 export default function PeopleOnboarding() {
   const w = useWorkspace();
-  const context = usePeopleRead<PeopleContext>("/people/context");
-  const presets = usePeopleRead<{ items: PeoplePreset[] }>("/people/presets");
-  const templates = usePeopleRead<{ templates: TaskTemplateView[] }>(
-    "/task-templates",
-  );
-  const projects = usePeopleRead<{ projects: ExecutionProject[] }>("/projects");
-  const [draft, setDraft, retire] = useRamInput(
-    "$people-onboard",
-    "intent",
-    emptyOnboarding,
-  );
-  const [stage, setStage] = useState(0);
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [preview, setPreview] = useState<{
-    basis: string;
-    value: OnboardingPreview;
-  }>();
-  const [done, setDone] = usePeopleResult<PeopleResult>();
-  const previewAction = usePeopleMutation("$people-onboard-preview");
-  const action = usePeopleMutation(
-    "$people-onboard-apply",
-    draft.tasks.flatMap((t) => [
-      "/task-templates/" + t.templateId,
-      ...(t.projectId ? ["/projects/" + t.projectId] : []),
-    ]),
-  );
-  const basis = usePeopleEditorBasis(w.work?.readBasis);
-  const ready = context.ready && w.foreground;
-  const passwordProblem = newPasswordProblem(password);
-  const identityReady = !!draft.name.trim() && draft.email.includes("@");
-  const presented = preview?.basis === basis ? preview.value : undefined;
-  const current = ready ? presented : undefined;
-  const unknown = action.attempt?.state === "unknown";
-  const problem = error || action.error || previewAction.error;
-  const passwordScope =
-    businessAttemptGeneration() +
-    ":" +
-    basis +
-    ":" +
-    w.company +
-    ":" +
-    w.session?.user.id;
-  const [capturedPasswordScope, setCapturedPasswordScope] =
-    useState(passwordScope);
-  if (capturedPasswordScope !== passwordScope) {
-    setCapturedPasswordScope(passwordScope);
-    setPassword("");
-    setPreview(undefined);
-  }
-  const sent = useUnsavedForm(
-    stage < 4 &&
-      (!!password ||
-        JSON.stringify(draft) !== JSON.stringify(emptyOnboarding())),
-  );
-  // The preview and the password go with the access above
-  const [wasRefused, setWasRefused] = useState(false);
-  if (!!context.denied !== wasRefused) {
-    setWasRefused(!!context.denied);
-    if (context.denied) {
-      setStage(0);
-      setError("");
-    }
-  }
-  const dropTyped = useEffectEvent(() => {
-    retire();
-  });
-  useEffect(() => {
-    if (context.denied) dropTyped();
-  }, [context.denied]);
-  async function inspect() {
-    if (!ready || !identityReady) {
-      if (ready) {
-        setStage(0);
-        setError(
-          "Re-enter name and email, then review current access and starting work.",
-        );
-      }
-      return;
-    }
-    if (!capacityValid(draft.membership)) return;
-    previewAction.abandon();
-    try {
-      const value = await previewAction.execute<OnboardingPreview>(
-        "/people/onboarding/preview",
-        { ...draft, membership: membershipForSubmission(draft.membership) },
-      );
-      setPreview({ basis, value });
-      setStage(3);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-  async function apply() {
-    const payload =
-      action.attempt?.payload ??
-      (current
-        ? {
-            previewId: current.id,
-            expectedPreviewVersion: current.version,
-            ...(current.accountMode === "new_account" ? { password } : {}),
-          }
-        : undefined);
-    if (!payload) return;
-    try {
-      const pending = action.execute<PeopleResult>(
-        "/people/onboarding/apply",
-        payload,
-        "POST",
-        (value) => {
-          setPassword("");
-          retire(draft);
-          sent();
-          setDone(value);
-          setStage(4);
-        },
-      );
-      setPassword("");
-      await pending;
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
+  const {
+    context,
+    presets,
+    templates,
+    projects,
+    draft,
+    setDraft,
+    choosePreset,
+    toggleTask,
+    updateTask,
+    stage,
+    setStage,
+    password,
+    setPassword,
+    passwordProblem,
+    ready,
+    identityReady,
+    presented,
+    current,
+    problem,
+    attempt,
+    unknown,
+    applying,
+    inspecting,
+    done,
+    inspect,
+    apply,
+    backToChoices,
+    abandon,
+  } = useAddPerson();
   return (
     <Page>
       <ScreenHeading title="Add person" />
@@ -228,22 +113,16 @@ export default function PeopleOnboarding() {
           </Text>
           <PeopleField
             label="Submitted preview version"
-            value={String(action.attempt?.payload.expectedPreviewVersion ?? "")}
+            value={String(attempt?.payload.expectedPreviewVersion ?? "")}
             onChange={() => {}}
             disabled
           />
           <Action
             title="Retry the same submission"
-            disabled={!ready || action.busy}
+            disabled={!ready || applying}
             onPress={() => void apply()}
           />
-          <DiscardPeopleAttempt
-            disabled={action.busy}
-            onDiscard={() => {
-              action.abandon();
-              setError("");
-            }}
-          />
+          <DiscardPeopleAttempt disabled={applying} onDiscard={abandon} />
         </Box>
       ) : stage === 4 ? (
         <Box style={copyStyle.stack}>
@@ -301,26 +180,7 @@ export default function PeopleOnboarding() {
                   : []
               }
               disabled={!ready}
-              onChange={(id) => {
-                const p = presets.data?.items.find((p) => p.id === id);
-                setDraft({
-                  ...draft,
-                  presetId: p?.id,
-                  expectedPresetVersion: p?.version,
-                  membership: p?.membership ?? draft.membership,
-                  tasks: p
-                    ? p.templateIds.map((templateId) => ({
-                        templateId,
-                        expectedTemplateVersion:
-                          templates.data?.templates.find(
-                            (t) => t.id === templateId,
-                          )?.version ?? 0,
-                        anchorDate: "",
-                        fields: {},
-                      }))
-                    : draft.tasks,
-                });
-              }}
+              onChange={choosePreset}
             />
             <PeopleMembershipFields
               value={draft.membership}
@@ -347,32 +207,12 @@ export default function PeopleOnboarding() {
                     key={t.id}
                     title={t.name}
                     selected={draft.tasks.some((x) => x.templateId === t.id)}
-                    onPress={() =>
-                      setDraft({
-                        ...draft,
-                        tasks: draft.tasks.some((x) => x.templateId === t.id)
-                          ? draft.tasks.filter((x) => x.templateId !== t.id)
-                          : [
-                              ...draft.tasks,
-                              {
-                                templateId: t.id,
-                                expectedTemplateVersion: t.version,
-                                anchorDate: "",
-                                fields: {},
-                              },
-                            ],
-                      })
-                    }
+                    onPress={() => toggleTask(t)}
                   />
                 ))}
             {draft.tasks.map((task, index) => {
               const update = (patch: Partial<typeof task>) =>
-                setDraft({
-                  ...draft,
-                  tasks: draft.tasks.map((x, i) =>
-                    i === index ? { ...x, ...patch } : x,
-                  ),
-                });
+                updateTask(index, patch);
               return (
                 <Box key={task.templateId}>
                   <Text style={copyStyle.text}>
@@ -450,11 +290,11 @@ export default function PeopleOnboarding() {
             <Action
               title="Review onboarding"
               primary
-              busy={previewAction.busy}
+              busy={inspecting}
               disabled={
                 !ready ||
                 !capacityValid(draft.membership) ||
-                previewAction.busy ||
+                inspecting ||
                 draft.tasks.some(
                   (t) => !t.anchorDate || t.expectedTemplateVersion < 1,
                 )
@@ -516,7 +356,7 @@ export default function PeopleOnboarding() {
                   primary
                   disabled={
                     !ready ||
-                    action.busy ||
+                    applying ||
                     presented.unresolved.length > 0 ||
                     (presented.accountMode === "new_account" &&
                       !!passwordProblem)
@@ -531,12 +371,8 @@ export default function PeopleOnboarding() {
             )}
             <Action
               title="Edit reviewed choices"
-              disabled={action.busy}
-              onPress={() => {
-                setStage(identityReady ? 2 : 0);
-                setPassword("");
-                setPreview(undefined);
-              }}
+              disabled={applying}
+              onPress={backToChoices}
             />
             {!identityReady && (
               <Text style={copyStyle.text}>
@@ -546,7 +382,7 @@ export default function PeopleOnboarding() {
             )}
             <Action
               title="Create fresh preview"
-              disabled={!ready || !identityReady || previewAction.busy}
+              disabled={!ready || !identityReady || inspecting}
               onPress={() => void inspect()}
             />
           </Box>

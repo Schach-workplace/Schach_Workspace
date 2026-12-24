@@ -1,21 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { FlatList, Platform } from "react-native";
+import { FlatList } from "react-native";
 import { Text, Box } from "./GluestackUI";
-import * as DocumentPicker from "expo-document-picker";
-import { File, Paths } from "expo-file-system";
-import {
-  peopleImportEmployeeActions,
-  peopleImportMaxBytes,
-  peopleImportTemplates,
-  type PeopleImportFile,
-  type PeopleImportPreview,
-  type PeopleImportResult,
-} from "../../shared/people/bulkImport";
+import { peopleImportEmployeeActions, type PeopleImportFile } from "../../shared/people/bulkImport";
 import { workspaceRoleLabels } from "../../shared/workspaceNavigation";
-import { client, NativeApiError } from "./client";
 import { Action, ui } from "./ConnectUI";
 import { copy } from "./copy";
-import { useExecutionGuard } from "./execution";
 import { useActionNotice } from "./feedback";
 import {
   ScreenHeading,
@@ -23,167 +11,28 @@ import {
   StatusNotice,
   Surface,
 } from "./MobileUI";
-import { usePeopleMutation, usePeopleResult } from "./people";
 import Page from "./PeoplePage";
-import { shareDocument } from "./shareDocument";
-import { useWorkspace } from "./Workspace";
-import { useUnsavedForm } from "./features/shell/unsavedForm";
+import { importNumbers, useBulkImport, type BulkFile, type PickedFiles } from "./features/people/bulk/useBulkImport";
 
 const fileTitles = { departments: "Departments", employees: "Employees" };
-type PickedFiles = Partial<
-  Record<PeopleImportFile | "workbook", { name: string; text: string; bytes: number }>
->;
 
 export default function PeopleBulkImport() {
-  const w = useWorkspace();
-  const action = usePeopleMutation("people-bulk-import");
-  const captureReview = useExecutionGuard("people-bulk-import");
-  const [files, setFiles] = useState<PickedFiles>({});
-  const sent = useUnsavedForm(Object.keys(files).length > 0);
-  const [preview, setPreview] = useState<PeopleImportPreview>();
-  const [result, setResult] = usePeopleResult<PeopleImportResult>();
   const [notice, setNotice] = useActionNotice();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  const ready = w.foreground && !!w.work;
-  const allowed =
-    w.work?.peopleBulkImportEnabled &&
-    ["founder", "ceo", "admin"].includes(w.work.me.role);
-  const unknown = action.attempt?.state === "unknown";
-  const locked = busy || action.busy;
-  const payload = files.workbook ? { staffWorkbook: files.workbook.text } : {
-    departmentsCsv: files.departments?.text ?? "",
-    employeesCsv: files.employees?.text ?? "",
-  };
+  const form = useBulkImport();
+  const { ready, allowed, files, preview, result, busy, locked, unknown } = form;
+  const error = form.error instanceof Error ? form.error.message : form.error ? "CSV action failed." : "";
 
-  // Android's system picker backgrounds Workspace. Retain authored selections
-  // while that UI is open. The route remounts on a company or actor change.
-  async function run(operation: (owned: () => boolean) => Promise<void>) {
-    if (pending.current || locked || !ready || !allowed) return;
-    pending.current = true;
-    const owned = () => alive.current;
-    setBusy(true);
-    setError("");
+  function choose(kind: BulkFile) {
     setNotice("");
-    try {
-      await operation(owned);
-    } catch (e) {
-      if (owned())
-        setError(e instanceof Error ? e.message : "CSV action failed.");
-    } finally {
-      pending.current = false;
-      if (owned()) setBusy(false);
-    }
+    void form.choose(kind, () =>
+      setNotice(kind === "workbook" ? "Staff workbook selected." : `${fileTitles[kind]} CSV selected.`),
+    );
   }
-
-  function choose(kind: PeopleImportFile | "workbook") {
-    void run(async (owned) => {
-      const workbook = kind === "workbook";
-      const picked = await DocumentPicker.getDocumentAsync({
-        type: workbook ? ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"] : [
-          "text/csv",
-          "text/comma-separated-values",
-          "application/csv",
-          "text/plain",
-          "application/vnd.ms-excel",
-        ],
-        // Android grants access to the picked document URI. Expo Go's scoped
-        // filesystem cannot read its shared picker cache directory.
-        copyToCacheDirectory: Platform.OS !== "android",
-        multiple: false,
-      });
-      if (picked.canceled) return;
-      const asset = picked.assets[0];
-      const file = new File(asset.uri);
-      try {
-        if (!owned()) return;
-        const extension = workbook ? ".xlsx" : ".csv";
-        if (!asset.name.toLowerCase().endsWith(extension))
-          throw Error(`Choose a ${extension} file.`);
-        const bytes = Math.max(file.size, asset.size ?? 0);
-        const other =
-          kind === "departments" ? files.employees : files.departments;
-        if (workbook && bytes > peopleImportMaxBytes)
-          throw Error("The staff workbook must be no larger than 256 KiB.");
-        if (!workbook && bytes + (other?.bytes ?? 0) > peopleImportMaxBytes)
-          throw Error("The combined CSV files must be no larger than 256 KiB.");
-        const text = workbook ? await file.base64() : await file.text();
-        if (!text) throw Error("Choose a file with data.");
-        if (owned()) {
-          setFiles((previous) => ({
-            ...previous,
-            [kind]: { name: asset.name, text, bytes },
-          }));
-          setPreview(undefined);
-          setNotice(workbook ? "Staff workbook selected." : `${fileTitles[kind]} CSV selected.`);
-        }
-      } finally {
-        try {
-          if (asset.uri.startsWith(Paths.cache.uri) && file.exists)
-            file.delete();
-        } catch {
-          // OS-reclaimable cache.
-        }
-      }
-    });
-  }
-
   function inspect() {
-    const current = captureReview();
-    void run(async () => {
-      const result = await client.request<PeopleImportPreview>(
-        `/companies/${w.company}/people/import/preview`,
-        "POST",
-        payload,
-      );
-      if (current()) setPreview(result);
-    });
+    setNotice("");
+    void form.inspect();
   }
-
-  function apply() {
-    void run(async (owned) => {
-      const submission =
-        action.attempt?.payload ??
-        (preview?.previewKey
-          ? { ...payload, previewKey: preview.previewKey }
-          : undefined);
-      if (!submission) return;
-      try {
-        await action.execute<PeopleImportResult>(
-          "/people/import/apply",
-          submission,
-          "POST",
-          (saved) => {
-            if (!owned()) return;
-            sent();
-            setFiles({});
-            setPreview(undefined);
-            setResult(saved);
-          },
-        );
-      } catch (e) {
-        if (
-          owned() &&
-          e instanceof NativeApiError &&
-          e.status >= 400 &&
-          e.status < 500
-        ) {
-          action.abandon();
-          if (e.code === "people_import_stale" || e.code === "version_conflict")
-            setPreview(undefined);
-        }
-        throw e;
-      }
-    });
-  }
+  const apply = () => void form.apply();
 
   const heading = (
     <ScreenHeading
@@ -228,16 +77,7 @@ export default function PeopleBulkImport() {
     );
 
   if (preview) {
-    const departments = preview.departments.filter(
-      (row) => !row.existingId,
-    ).length;
-    const replacements = preview.employees.filter((row) => row.action === "replace_invite").length;
-    const invitations = replacements + preview.employees.filter(
-      (row) => row.action === "invite",
-    ).length;
-    const assignments = preview.employees.filter((row) =>
-      row.action === "assign_id" || row.action === "assign_invitation_id").length;
-    const changes = departments + invitations + assignments;
+    const { departments, replacements, invitations, assignments, changes } = importNumbers(preview);
     const rows = [
       ...preview.issues.map((row) => ({
         key: `issue:${row.file}:${row.row}`,
@@ -314,10 +154,7 @@ export default function PeopleBulkImport() {
           <Action
             title={files.workbook ? "Change workbook" : "Change CSV files"}
             disabled={locked}
-            onPress={() => {
-              setError("");
-              setPreview(undefined);
-            }}
+            onPress={form.change}
           />
           {!!preview.previewKey && !preview.issues.length && changes > 0 && (
             <Action
@@ -346,16 +183,9 @@ export default function PeopleBulkImport() {
           disabled={locked} onPress={() => choose("workbook")} />
       </Surface>}
       {!files.workbook && <CsvFiles files={files} locked={locked} onChoose={choose}
-        onShare={(kind) => void run((owned) =>
-          shareDocument(`${kind}.csv`, peopleImportTemplates[kind], owned, {
-            mimeType: "text/csv",
-            UTI: "public.comma-separated-values-text",
-            dialogTitle: `Share ${kind} template`,
-          }),
-        )} />}
-      {!!Object.keys(files).length && <Action title="Clear selected files" disabled={locked} onPress={() => {
-        setFiles({});
-        setError("");
+        onShare={(kind) => void form.share(kind)} />}
+      {form.typed && <Action title="Clear selected files" disabled={locked} onPress={() => {
+        form.clear();
         setNotice("");
       }} />}
       {!!notice && <StatusNotice>{notice}</StatusNotice>}

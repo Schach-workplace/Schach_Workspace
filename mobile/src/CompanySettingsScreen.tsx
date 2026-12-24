@@ -1,14 +1,26 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+// The old form for the company details, the logo and a new company, at the address /company/edit. It stays until
+// CompanyEdit has a picture (M11-T08.3). The page Company settings is features/company/CompanySettingsScreen.tsx.
+import { useState } from "react";
 import { Text, TextInput, Box } from "./GluestackUI";
-import * as DocumentPicker from "expo-document-picker";
-import { File, Paths } from "expo-file-system";
 import {
   COMPANY_TIMEZONES,
-  companyLogoPath,
   fiscalMonthLabel,
 } from "../../shared/companySettings";
 import { FINANCE_CURRENCIES } from "../../shared/finance/money";
 import { Action, Sheet, ui } from "./ConnectUI";
+import {
+  CHANGED_BY_OTHERS,
+  companyChanges,
+  companyFields,
+  companyProblem,
+  companyProblems,
+  useCompany,
+  useCompanyLogo,
+  withNewest,
+  type CompanyProblem,
+  type CompanyValues,
+  type VersionedCompany,
+} from "./features/company/useCompany";
 import {
   FilterBar,
   ScreenHeading,
@@ -17,20 +29,17 @@ import {
   Surface,
   mobileUI,
 } from "./MobileUI";
-import { Page, useWorkspace, type WorkCompany } from "./Workspace";
+import { Page, useWorkspace } from "./Workspace";
 import { useActionNotice, useFeedback } from "./feedback";
-import { client } from "./client";
 import { canAdmin } from "./taskCollaboration";
 import { confirmAction } from "./confirmAction";
 import { copy } from "./copy";
-import { authorizeCompanyLogoFile, companyFileIntent } from "./capture";
 
 const months = Array.from({ length: 12 }, (_, index) => ({
   value: String(index + 1),
   label: fiscalMonthLabel(index + 1),
 }));
 const currencies = FINANCE_CURRENCIES.map((value) => ({ value, label: value }));
-const logoTypes = ["image/png", "image/jpeg"];
 
 const fields = [
   { key: "name", label: "Company name", maxLength: 120 },
@@ -39,114 +48,35 @@ const fields = [
   { key: "color", label: "Brand colour (hex)", maxLength: 7 },
 ] as const;
 
-function companyFields(company: WorkCompany, name = "") {
-  return {
-    name: company.name ?? name,
-    slug: company.slug ?? "",
-    industry: company.industry ?? "",
-    color: company.color ?? "#F97316",
-    timezone: company.timezone,
-    currency: company.currency,
-    fiscalYearStartMonth: company.fiscalYearStartMonth ?? 4,
-  };
-}
+export type CompanyDetailsProps = {
+  adding?: boolean; // open the form for a new company at once
+  onBack?: () => void;
+};
 
-export default function CompanySettingsScreen() {
+export default function CompanySettingsScreen({ adding = false, onBack }: CompanyDetailsProps) {
   const w = useWorkspace();
   const feedback = useFeedback();
-  const current = useRef(w);
-  const picking = useRef(false);
-  const alive = useRef(false);
-  const [logoBusy, setLogoBusy] = useState(false);
+  const logo = useCompanyLogo(w);
   const [logoResult, setLogoResult] = useState<{
     company: string;
     text: string;
     error: boolean;
   } | null>(null);
-  useLayoutEffect(() => {
-    current.current = w;
-  }, [w]);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
 
   async function chooseLogo() {
-    if (
-      picking.current ||
-      !w.session ||
-      !w.foreground ||
-      !w.work ||
-      !canAdmin(w.work)
-    )
-      return;
-    const intent = companyFileIntent(
-      client.endpoint,
-      w.company,
-      w.session.user.id,
-      w.policyEpoch,
-    );
-    picking.current = true;
-    setLogoBusy(true);
     setLogoResult(null);
-    try {
-      const picked = await DocumentPicker.getDocumentAsync({
-        type: logoTypes,
-        copyToCacheDirectory: true,
-      });
-      if (picked.canceled) return;
-      const asset = picked.assets[0];
-      const file = asset.file ?? new File(asset.uri);
-      try {
-        if (!file.size || file.size > 2 * 1024 * 1024)
-          throw Error("Choose a nonempty logo no larger than 2 MB.");
-        await authorizeCompanyLogoFile(intent);
-        if (!alive.current) return;
-        await client.appendFile(
-          companyLogoPath(intent.companyId),
-          file,
-          asset.name,
-          "PUT",
-        );
-        if (!alive.current || current.current.company !== intent.companyId)
-          return;
-        await current.current.refresh();
-        if (
-          alive.current &&
-          current.current.company === intent.companyId &&
-          !feedback("Company logo saved.")
-        )
-          setLogoResult({
-            company: intent.companyId,
-            text: "Company logo saved.",
-            error: false,
-          });
-      } finally {
-        if (
-          file instanceof File &&
-          file.uri.startsWith(Paths.cache.uri) &&
-          file.exists
-        )
-          file.delete();
-      }
-    } catch (failure) {
-      if (alive.current && current.current.company === intent.companyId) {
-        const message = failure instanceof Error
-          ? failure.message
-          : "Unable to save the company logo.";
-        if (!feedback(message, "error"))
-          setLogoResult({ company: intent.companyId, text: message, error: true });
-      }
-    } finally {
-      picking.current = false;
-      if (alive.current) setLogoBusy(false);
-    }
+    const outcome = await logo.choose();
+    if (outcome.state === "stopped") return;
+    const error = outcome.state === "failed";
+    const text = error
+      ? companyProblem(outcome.error, "Unable to save the company logo.").text
+      : "Company logo saved.";
+    if (!feedback(text, error ? "error" : "success"))
+      setLogoResult({ company: w.company, text, error });
   }
   return (
     <Page safeBottom preserveMounted showsVerticalScrollIndicator={false}>
-      <ScreenHeading title="Company settings" />
+      <ScreenHeading title="Company details" />
       {logoResult?.company === w.company && (
         <StatusNotice tone={logoResult.error ? "error" : "success"}>
           {logoResult.text}
@@ -155,85 +85,73 @@ export default function CompanySettingsScreen() {
       {w.work && (
         <CompanyDetails
           key={`${w.company}:${w.session?.user.id}:${w.policyEpoch}`}
-          logoBusy={logoBusy}
+          adding={adding}
+          logoBusy={logo.busy}
           chooseLogo={() => void chooseLogo()}
         />
       )}
+      {onBack && <Action title="Back to company settings" onPress={onBack} />}
     </Page>
   );
 }
 
+type Editor = {
+  create: boolean;
+  initial: CompanyValues;
+  draft: CompanyValues;
+  version?: number;
+  changed?: boolean; // by another person, while the form was open
+};
+
 function CompanyDetails({
+  adding,
   logoBusy,
   chooseLogo,
 }: {
+  adding: boolean;
   logoBusy: boolean;
   chooseLogo: () => void;
 }) {
   const w = useWorkspace();
   const feedback = useFeedback();
   const work = w.work!;
+  const { version }: VersionedCompany = work.company;
   const companyName = w.session?.companies.find(
     (company) => company.id === w.company,
   )?.name;
   const current = companyFields(work.company, companyName);
   const editable = canAdmin(work);
+  const mayAdd = !!w.session?.user.isPlatformAdmin;
   const financeLocked = !!(work.budgets?.length || work.expenses?.length);
-  const [editor, setEditor] = useState<{
-    create: boolean;
-    initial: typeof current;
-    draft: typeof current;
-  } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const empty = companyFields({ id: "", timezone: current.timezone, currency: "INR" });
+  const [editor, setEditor] = useState<Editor | null>(
+    adding && mayAdd ? { create: true, initial: empty, draft: empty } : null,
+  );
+  const [error, setError] = useState<CompanyProblem | null>(null);
   const [notice, setNotice] = useActionNotice();
-  const pending = useRef(false);
-  const alive = useRef(false);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  const company = useCompany(w);
+  const { busy } = company;
 
-  async function run(action: (stillCurrent: () => boolean) => Promise<void>) {
-    if (!alive.current || pending.current || !w.foreground || !w.session)
-      return;
-    pending.current = true;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    const generation = client.generation;
-    const stillCurrent = () =>
-      alive.current && client.generation === generation;
-    try {
-      await action(stillCurrent);
-    } catch (failure) {
-      if (stillCurrent()) {
-        const message = failure instanceof Error
-          ? failure.message
-          : "Unable to save company settings.";
-        setError(message);
-        feedback(message, "error");
-      }
-    } finally {
-      pending.current = false;
-      if (alive.current) setBusy(false);
-    }
+  if (editor && !editor.create && !busy && editor.version !== version)
+    setEditor({
+      create: false,
+      initial: current,
+      draft: withNewest(editor.draft, editor.initial, current),
+      version,
+      changed: true,
+    });
+
+  function fail(problem: CompanyProblem) {
+    setError(problem);
+    feedback(problem.text, "error");
   }
 
-  function edit(create: boolean) {
-    const initial = create
-      ? companyFields({ id: "", timezone: current.timezone, currency: "INR" })
-      : current;
-    setError("");
-    setEditor({ create, initial, draft: initial });
+  function edit() {
+    setError(null);
+    setEditor({ create: false, initial: current, draft: current, version });
   }
 
-  function change<K extends keyof typeof current>(
-    key: K,
-    value: (typeof current)[K],
-  ) {
+  function change<K extends keyof CompanyValues>(key: K, value: CompanyValues[K]) {
     setEditor((existing) =>
       existing
         ? { ...existing, draft: { ...existing.draft, [key]: value } }
@@ -241,47 +159,29 @@ function CompanyDetails({
     );
   }
 
-  function save() {
-    if (
-      !editor ||
-      !(editor.create ? w.session?.user.isPlatformAdmin : editable)
-    )
-      return;
+  async function save() {
+    if (!editor || !(editor.create ? mayAdd : editable)) return;
     const { create, draft, initial } = editor;
-    const values = {
-      ...draft,
-      name: draft.name.trim(),
-      slug: draft.slug.trim(),
-    };
-    const entries = Object.entries(values) as [
-      keyof typeof current,
-      string | number,
-    ][];
-    const body = Object.fromEntries(
-      entries.filter(([key, value]) => create || value !== initial[key]),
-    );
-    if (!Object.keys(body).length) {
+    const changes = companyChanges(draft, initial, create);
+    if (!Object.keys(changes).length) {
       setEditor(null);
       return;
     }
-    void run(async (stillCurrent) => {
-      await client.request(
-        create ? "/companies" : `/companies/${encodeURIComponent(w.company)}`,
-        create ? "POST" : "PATCH",
-        body,
-      );
-      if (!stillCurrent()) return;
-      setEditor(null);
-      await w.reloadSession();
-      if (!stillCurrent()) return;
-      if (!create) await w.refresh();
-      if (stillCurrent())
-        setNotice(
-          create
-            ? "Company added. Select it under Your companies."
-            : "Company details saved.",
-        );
+    setError(null);
+    setNotice("");
+    const outcome = await company.save({
+      create,
+      changes,
+      version: editor.version,
+      onSaved: () => setEditor(null),
     });
+    if (outcome.state === "failed") fail(companyProblem(outcome.error));
+    if (outcome.state === "done")
+      setNotice(
+        create
+          ? "Company added. Open it with Switch company."
+          : "Company details saved.",
+      );
   }
 
   async function removeLogo() {
@@ -294,12 +194,12 @@ function CompanyDetails({
       }))
     )
       return;
-    void run(async (stillCurrent) => {
-      await client.request(companyLogoPath(w.company), "DELETE");
-      if (!stillCurrent()) return;
-      await w.refresh();
-      if (stillCurrent()) setNotice("Company logo removed.");
-    });
+    setError(null);
+    setNotice("");
+    const outcome = await company.removeLogo();
+    if (outcome.state === "failed")
+      fail(companyProblem(outcome.error, "Unable to remove the company logo."));
+    if (outcome.state === "done") setNotice("Company logo removed.");
   }
 
   const facts = [
@@ -307,14 +207,12 @@ function CompanyDetails({
     ["Timezone", current.timezone],
     ["Currency", current.currency],
     ["Financial year starts", fiscalMonthLabel(current.fiscalYearStartMonth)],
-    [
-      "Active members",
-      String(work.people.filter((person) => person.active).length),
-    ],
   ];
+  const problems: ReturnType<typeof companyProblems> = editor ? companyProblems(editor.draft) : {};
+  const formError = error && !error.field ? error.text : editor?.changed ? CHANGED_BY_OTHERS : "";
   return (
     <Box style={copy.stack}>
-      {!!error && !editor && <StatusNotice tone="error">{error}</StatusNotice>}
+      {!!error && !editor && <StatusNotice tone="error">{error.text}</StatusNotice>}
       {!!notice && <StatusNotice tone="success">{notice}</StatusNotice>}
       <Surface>
         <SectionHeading
@@ -332,11 +230,7 @@ function CompanyDetails({
           </Box>
         ))}
         {editable && (
-          <Action
-            title="Edit details"
-            disabled={busy}
-            onPress={() => edit(false)}
-          />
+          <Action title="Edit details" disabled={busy} onPress={edit} />
         )}
         {editable && (
           <Box style={copy.stack}>
@@ -360,83 +254,36 @@ function CompanyDetails({
           </Box>
         )}
       </Surface>
-      <Surface>
-        <SectionHeading title="Your companies" />
-        {w.session?.companies.map((company) => (
-          <Action
-            key={company.id}
-            title={company.name}
-            selected={company.id === w.company}
-            disabled={busy || company.id === w.company}
-            onPress={() => void run(async stillCurrent => {
-              const confirmed = await confirmAction({
-                title: "Switch company?",
-                description: `Open ${company.name}? Switching clears unsaved forms${w.call ? " and ends your call" : ""}.`,
-                confirmLabel: "Switch company",
-              });
-              if (confirmed && stillCurrent()) w.switchCompany(company.id);
-            })}
-          />
-        ))}
-        {w.session?.user.isPlatformAdmin && (
-          <Action
-            title="Add company"
-            primary
-            disabled={busy}
-            onPress={() => edit(true)}
-          />
-        )}
-      </Surface>
-      {editable && (
-        <Surface>
-          <SectionHeading title="Recurring work and reminders" />
-          <Action
-            title="Process now"
-            disabled={busy}
-            onPress={() =>
-              void run(async (stillCurrent) => {
-                const result = await client.request<{
-                  created?: number;
-                  reminders?: number;
-                }>(
-                  `/companies/${encodeURIComponent(w.company)}/automations/run`,
-                  "POST",
-                  {},
-                );
-                if (!stillCurrent()) return;
-                await w.refresh();
-                if (stillCurrent())
-                  setNotice(
-                    `${result.created ?? 0} tasks created and ${result.reminders ?? 0} reminders processed.`,
-                  );
-              })
-            }
-          />
-        </Surface>
-      )}
       {editor && (
         <Sheet
           title={editor.create ? "Add company" : "Edit company details"}
           busy={busy}
           onClose={() => setEditor(null)}
         >
-          {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
-          {fields.map(({ key, label, maxLength }) => (
-            <Box key={key}>
-              <Text style={mobileUI.filterLabel}>{label}</Text>
-              <TextInput
-                value={editor.draft[key]}
-                onChangeText={(value) => change(key, value)}
-                style={ui.input}
-                accessibilityLabel={label}
-                editable={!busy}
-                maxLength={maxLength}
-                autoCapitalize={
-                  key === "slug" || key === "color" ? "none" : "sentences"
-                }
-              />
-            </Box>
-          ))}
+          {!!formError && <StatusNotice tone="error">{formError}</StatusNotice>}
+          {fields.map(({ key, label, maxLength }) => {
+            const changed = editor.draft[key] !== editor.initial[key];
+            const problem =
+              (changed ? problems[key] : undefined) ??
+              (error?.field === key ? error.text : "");
+            return (
+              <Box key={key}>
+                <Text style={mobileUI.filterLabel}>{label}</Text>
+                <TextInput
+                  value={editor.draft[key]}
+                  onChangeText={(value) => change(key, value)}
+                  style={ui.input}
+                  accessibilityLabel={label}
+                  editable={!busy}
+                  maxLength={maxLength}
+                  autoCapitalize={
+                    key === "slug" || key === "color" ? "none" : "sentences"
+                  }
+                />
+                {!!problem && <StatusNotice tone="error">{problem}</StatusNotice>}
+              </Box>
+            );
+          })}
           <FilterBar
             label="Timezone"
             value={editor.draft.timezone}
@@ -475,12 +322,8 @@ function CompanyDetails({
             title={editor.create ? "Create company" : "Save company details"}
             primary
             busy={busy}
-            disabled={
-              !editor.draft.name.trim() ||
-              !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(editor.draft.slug) ||
-              !/^#[0-9a-f]{6}$/i.test(editor.draft.color)
-            }
-            onPress={save}
+            disabled={Object.keys(problems).length > 0}
+            onPress={() => void save()}
           />
         </Sheet>
       )}

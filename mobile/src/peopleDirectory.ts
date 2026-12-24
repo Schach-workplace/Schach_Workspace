@@ -1,5 +1,5 @@
 import { workspaceRoleLabels } from "../../shared/workspaceNavigation";
-import type { Invitation } from "./Invitations";
+import type { Invitation } from "./invitationRules";
 import type { WorkData, WorkDepartment } from "./Workspace";
 
 export function invitationName(invitation: Invitation) {
@@ -29,6 +29,8 @@ export function peopleDirectory(work: WorkData, visible: Invitation[]) {
     const departmentName = department?.name ?? (p.departmentId || p.departmentId == null ?
       "Department unavailable" : "No department");
     const manager = !invited && p.managerId ? people.get(p.managerId) : undefined;
+    // The name alone, for the page of the person. Empty when there is nobody, or nobody this reader may see
+    let managerName = manager?.name ?? "";
     let managerKey = manager ? "member:" + manager.id : "";
     let reportsTo = manager ? [manager.name, manager.employeeId || manager.email].filter(Boolean).join(" · ") :
       (!invited && (p.managerId || p.managerId == null)
@@ -41,11 +43,13 @@ export function peopleDirectory(work: WorkData, visible: Invitation[]) {
       if (planned) {
         managerKey = "invite:" + planned.id;
         reportsTo = invitationName(planned);
+        managerName = `${planned.employeeName || planned.email} (${planned.status === "expired" ? "invitation expired" : "invited"})`;
       }
       else if (invited && !department?.plannedHeadInvitationId && head?.active &&
         head.employeeId === plan && head.departmentId === p.departmentId) {
         managerKey = "member:" + head.id;
         reportsTo = [head.name, head.employeeId].join(" · ");
+        managerName = head.name;
       }
       else if (invited && department?.plannedHeadInvitationId) reportsTo = "Manager unavailable";
     }
@@ -60,6 +64,8 @@ export function peopleDirectory(work: WorkData, visible: Invitation[]) {
     return {
       name, status, detail, reportsTo, managerKey: managerKey || reportsTo, invited, id: p.id, departmentId: p.departmentId,
       key: (invited ? "invite:" : "member:") + p.id,
+      title: p.title || workspaceRoleLabels[p.role] || p.role,
+      email: p.email, employeeId: p.employeeId, managerName, department: department?.name ?? "",
       search: [name, p.email, p.employeeId, p.title, workspaceRoleLabels[p.role] ?? p.role]
         .filter(Boolean).join(" ").toLowerCase(),
     };

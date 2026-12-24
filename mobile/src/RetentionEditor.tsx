@@ -7,14 +7,13 @@ import { confirmAction } from "./confirmAction";
 import { space } from "./mobileTheme";
 import {
   RETENTION_FIELDS, changedRetention, parseDays, effectText, releaseText,
-  type RetentionEffect, type RetentionValues, type RoomRetention, type ConnectPolicy,
+  type RetentionValues, type RoomRetention, type ConnectPolicy,
 } from "../../shared/communication/policy";
+import { previewRetention } from "./retentionReview";
 
 export async function reviewRetention(path: string, change: object, current: () => boolean, release?: string) {
-  const effect = await client.request<RetentionEffect>(path + "/preview", "POST", change);
+  const effect = await previewRetention(path, change);
   if (!current()) return;
-  if (!effect?.confirmation || !Array.isArray(effect.impact) || !Number.isSafeInteger(effect.total) || effect.total < 0)
-    throw Error("No deletion preview available. Refresh and try again.");
   const approved = await confirmAction({
     title: release ? "Release this hold?" : "Save retention changes?",
     description: release ? release + "\n\n" + releaseText(effect) : effectText(effect),
