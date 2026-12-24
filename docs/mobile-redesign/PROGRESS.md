@@ -208,7 +208,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M2-T05.7
 - [ ] **M2-T06** What waits to be sent (one part waits for design: WaitingItems)
   - [x] M2-T06.1
-  - [ ] M2-T06.2
+  - [x] M2-T06.2
   - [x] M2-T06.3
   - [x] M2-T06.4
   - [ ] M2-T06.5
@@ -236,15 +236,15 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M2-T09.6
 - [ ] **M2-T10** Two-step code, first password, no company (waits for design: TwoStepCode, FirstPassword, NoCompany)
   - [x] M2-T10.1
-  - [ ] M2-T10.2
-  - [ ] M2-T10.3
-  - [ ] M2-T10.4
+  - [x] M2-T10.2
+  - [x] M2-T10.3
+  - [x] M2-T10.4
   - [ ] M2-T10.5
   - [ ] M2-T10.6
 - [ ] **M2-T11** Forgot password (one part waits for design: NewPassword)
   - [x] M2-T11.1
   - [x] M2-T11.2
-  - [ ] M2-T11.3
+  - [x] M2-T11.3
   - [ ] M2-T11.4
   - [x] M2-T11.5
   - [ ] M2-T11.6 (ForgotPassword.tsx is deleted; ConfirmPasswordReset.tsx waits for the design of NewPassword)
@@ -283,9 +283,9 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M3-T02.6 (written, not run: no phone)
   - [ ] M3-T02.7
 - [ ] **M3-T03** Overview page (waits for design: Overview)
-  - [ ] M3-T03.1
-  - [ ] M3-T03.2
-  - [ ] M3-T03.3
+  - [x] M3-T03.1
+  - [x] M3-T03.2
+  - [x] M3-T03.3
   - [ ] M3-T03.4
   - [ ] M3-T03.5
   - [ ] M3-T03.6
@@ -306,23 +306,23 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M3-T05.6 (written, not run: no phone)
   - [ ] M3-T05.7
 - [ ] **M3-T06** AI history
-  - [ ] M3-T06.1
-  - [ ] M3-T06.2
+  - [x] M3-T06.1
+  - [x] M3-T06.2
   - [ ] M3-T06.3
   - [ ] M3-T06.4
 - [ ] **M3-T07** AI help on chosen records (waits for design: LocalHelp, LocalHelpReview)
-  - [ ] M3-T07.1
-  - [ ] M3-T07.2
-  - [ ] M3-T07.3
-  - [ ] M3-T07.4
+  - [x] M3-T07.1
+  - [x] M3-T07.2
+  - [x] M3-T07.3
+  - [x] M3-T07.4
   - [ ] M3-T07.5
   - [ ] M3-T07.6
   - [ ] M3-T07.7
 - [ ] **M3-T08** Server: search meetings, AI questions and AI history
-  - [ ] M3-T08.1
-  - [ ] M3-T08.2
-  - [ ] M3-T08.3
-  - [ ] M3-T08.4
+  - [x] M3-T08.1
+  - [x] M3-T08.2
+  - [x] M3-T08.3
+  - [x] M3-T08.4
   - [ ] M3-T08.5
 - [ ] **M3 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
@@ -377,16 +377,16 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M4-T06.6 (written, not run: no phone)
 - [ ] **M4-T07** Edit task (waits for design: EditTask)
   - [x] M4-T07.1
-  - [ ] M4-T07.2
-  - [ ] M4-T07.3
-  - [ ] M4-T07.4
+  - [x] M4-T07.2
+  - [x] M4-T07.3
+  - [x] M4-T07.4
   - [ ] M4-T07.5
   - [ ] M4-T07.6
 - [ ] **M4-T08** Comments, history and linked tasks (waits for design: TaskActivity, TaskLinks)
   - [x] M4-T08.1
-  - [ ] M4-T08.2
-  - [ ] M4-T08.3 (rules and tests are there; the sheet waits for its drawing)
-  - [ ] M4-T08.4
+  - [x] M4-T08.2
+  - [x] M4-T08.3 (rules and tests are there; the sheet waits for its drawing)
+  - [x] M4-T08.4
   - [ ] M4-T08.5
   - [ ] M4-T08.6
 - [ ] **M4-T09** Review work, and switch to the new task page
@@ -400,8 +400,8 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 - [ ] **M4-T10** Share the task list as a file (waits for design: TaskImport, TaskTemplates)
   - [x] M4-T10.1
   - [x] M4-T10.2
-  - [ ] M4-T10.3
-  - [ ] M4-T10.4
+  - [x] M4-T10.3
+  - [x] M4-T10.4
   - [ ] M4-T10.5
   - [ ] M4-T10.6
   - [ ] M4-T10.7
@@ -414,27 +414,27 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M4-T11.6 (written, not run: no phone)
   - [ ] M4-T11.7
 - [ ] **M4-T12** Server: note for the review, history, safe second try
-  - [ ] M4-T12.1
-  - [ ] M4-T12.2
-  - [ ] M4-T12.3
-  - [ ] M4-T12.4
-  - [ ] M4-T12.5
+  - [x] M4-T12.1
+  - [x] M4-T12.2
+  - [x] M4-T12.3
+  - [x] M4-T12.4
+  - [x] M4-T12.5
   - [ ] M4-T12.6
 - [ ] **M4 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M5. Inbox, expenses, approvals
 
 - [ ] **M5-T01** Inbox: what needs your answer, and updates
-  - [ ] M5-T01.1
-  - [ ] M5-T01.2
-  - [ ] M5-T01.3
-  - [ ] M5-T01.4
+  - [x] M5-T01.1
+  - [x] M5-T01.2
+  - [x] M5-T01.3
+  - [x] M5-T01.4
   - [ ] M5-T01.5
-  - [ ] M5-T01.6
+  - [x] M5-T01.6
 - [ ] **M5-T02** Later, hand over, remove, and the task blockers list (waits for design: InboxItem)
-  - [ ] M5-T02.1
-  - [ ] M5-T02.2
-  - [ ] M5-T02.3
+  - [x] M5-T02.1
+  - [x] M5-T02.2
+  - [x] M5-T02.3
   - [ ] M5-T02.4
   - [ ] M5-T02.5
   - [ ] M5-T02.6
@@ -444,408 +444,408 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M5-T03.3
   - [x] M5-T03.4
 - [ ] **M5-T04** New expense: photo, form, check, send
-  - [ ] M5-T04.1
-  - [ ] M5-T04.2
-  - [ ] M5-T04.3
-  - [ ] M5-T04.4
+  - [x] M5-T04.1
+  - [x] M5-T04.2
+  - [x] M5-T04.3
+  - [x] M5-T04.4
   - [ ] M5-T04.5
-  - [ ] M5-T04.6
+  - [x] M5-T04.6
 - [ ] **M5-T05** Expense page: look at it, approve or reject
-  - [ ] M5-T05.1
-  - [ ] M5-T05.2
-  - [ ] M5-T05.3
-  - [ ] M5-T05.4
+  - [x] M5-T05.1
+  - [x] M5-T05.2
+  - [x] M5-T05.3
+  - [x] M5-T05.4
   - [ ] M5-T05.5
-  - [ ] M5-T05.6
+  - [x] M5-T05.6
 - [ ] **M5-T06** Correct, send again, take back, pay, cancel, history (waits for design: RecordPayment)
-  - [ ] M5-T06.1
-  - [ ] M5-T06.2
-  - [ ] M5-T06.3
-  - [ ] M5-T06.4
+  - [x] M5-T06.1
+  - [x] M5-T06.2
+  - [x] M5-T06.3
+  - [x] M5-T06.4
   - [ ] M5-T06.5
   - [ ] M5-T06.6
   - [ ] M5-T06.7
 - [ ] **M5-T07** Finance page: list, search, filters (waits for design: Finance, FinanceFilters)
-  - [ ] M5-T07.1
-  - [ ] M5-T07.2
-  - [ ] M5-T07.3
-  - [ ] M5-T07.4
+  - [x] M5-T07.1
+  - [x] M5-T07.2
+  - [x] M5-T07.3
+  - [x] M5-T07.4
   - [ ] M5-T07.5
   - [ ] M5-T07.6
   - [ ] M5-T07.7
 - [ ] **M5-T08** Money summary, budgets, categories, history (waits for design: FinanceSummary, FinanceHistory, BudgetForm, CategoryForm)
-  - [ ] M5-T08.1
-  - [ ] M5-T08.2
-  - [ ] M5-T08.3
-  - [ ] M5-T08.4
+  - [x] M5-T08.1
+  - [x] M5-T08.2
+  - [x] M5-T08.3
+  - [x] M5-T08.4
   - [ ] M5-T08.5
   - [ ] M5-T08.6
   - [ ] M5-T08.7
 - [ ] **M5-T09** Share expenses as a file (waits for design: ExportExpenses)
-  - [ ] M5-T09.1
-  - [ ] M5-T09.2
+  - [x] M5-T09.1
+  - [x] M5-T09.2
   - [ ] M5-T09.3
   - [ ] M5-T09.4
   - [ ] M5-T09.5
 - [ ] **M5-T10** Read a receipt, and possible duplicates (waits for design: ReceiptReader, Duplicates)
-  - [ ] M5-T10.1
-  - [ ] M5-T10.2
-  - [ ] M5-T10.3
-  - [ ] M5-T10.4
+  - [x] M5-T10.1
+  - [x] M5-T10.2
+  - [x] M5-T10.3
+  - [x] M5-T10.4
   - [ ] M5-T10.5
   - [ ] M5-T10.6
   - [ ] M5-T10.7
 - [ ] **M5-T11** Bank files and bank matching (waits for design: BankStatement, BankMatching)
-  - [ ] M5-T11.1
-  - [ ] M5-T11.6
-  - [ ] M5-T11.7
-  - [ ] M5-T11.2
+  - [x] M5-T11.1
+  - [x] M5-T11.6
+  - [x] M5-T11.7
+  - [x] M5-T11.2
   - [ ] M5-T11.3
   - [ ] M5-T11.4
   - [ ] M5-T11.5
 - [ ] **M5-T12** Server: Inbox number, amount, blocked task, pay this expense
-  - [ ] M5-T12.1
-  - [ ] M5-T12.2
-  - [ ] M5-T12.3
-  - [ ] M5-T12.4
-  - [ ] M5-T12.5
+  - [x] M5-T12.1
+  - [x] M5-T12.2
+  - [x] M5-T12.3
+  - [x] M5-T12.4
+  - [x] M5-T12.5
   - [ ] M5-T12.6
 - [ ] **M5 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M6. KPIs, goals, reports
 
 - [ ] **M6-T01** Goal page
-  - [ ] M6-T01.1
-  - [ ] M6-T01.2
-  - [ ] M6-T01.3
+  - [x] M6-T01.1
+  - [x] M6-T01.2
+  - [x] M6-T01.3
   - [ ] M6-T01.4
   - [ ] M6-T01.5
   - [ ] M6-T01.6
 - [ ] **M6-T02** KPIs page
-  - [ ] M6-T02.1
-  - [ ] M6-T02.2
-  - [ ] M6-T02.3
-  - [ ] M6-T02.4
+  - [x] M6-T02.1
+  - [x] M6-T02.2
+  - [x] M6-T02.3
+  - [x] M6-T02.4
   - [ ] M6-T02.5
   - [ ] M6-T02.6
 - [ ] **M6-T03** Update a result
-  - [ ] M6-T03.1
-  - [ ] M6-T03.2
-  - [ ] M6-T03.3
-  - [ ] M6-T03.4
+  - [x] M6-T03.1
+  - [x] M6-T03.2
+  - [x] M6-T03.3
+  - [x] M6-T03.4
   - [ ] M6-T03.5
   - [ ] M6-T03.6
   - [ ] M6-T03.7
 - [ ] **M6-T04** Goal list, new goal, edit goal, reminder (waits for design: Goals, GoalForm, GoalReminder)
-  - [ ] M6-T04.1
-  - [ ] M6-T04.2
-  - [ ] M6-T04.3
-  - [ ] M6-T04.4
+  - [x] M6-T04.1
+  - [x] M6-T04.2
+  - [x] M6-T04.3
+  - [x] M6-T04.4
   - [ ] M6-T04.5
   - [ ] M6-T04.6
   - [ ] M6-T04.7
 - [ ] **M6-T05** Reports page
-  - [ ] M6-T05.1
-  - [ ] M6-T05.2
-  - [ ] M6-T05.3
-  - [ ] M6-T05.4
+  - [x] M6-T05.1
+  - [x] M6-T05.2
+  - [x] M6-T05.3
+  - [x] M6-T05.4
   - [ ] M6-T05.5
   - [ ] M6-T05.6
 - [ ] **M6-T06** Fixed copy of a report and its file (waits for design: ReportCopy)
-  - [ ] M6-T06.1
-  - [ ] M6-T06.2
-  - [ ] M6-T06.3
+  - [x] M6-T06.1
+  - [x] M6-T06.2
+  - [x] M6-T06.3
   - [ ] M6-T06.4
   - [ ] M6-T06.5
   - [ ] M6-T06.6
 - [ ] **M6-T07** Ask about tasks (waits for design: ReportQuestions)
-  - [ ] M6-T07.1
-  - [ ] M6-T07.2
-  - [ ] M6-T07.3
+  - [x] M6-T07.1
+  - [x] M6-T07.2
+  - [x] M6-T07.3
   - [ ] M6-T07.4
   - [ ] M6-T07.5
   - [ ] M6-T07.6
 - [ ] **M6-T08** Saved reports and automatic sending (waits for design: SavedReports)
-  - [ ] M6-T08.1
-  - [ ] M6-T08.2
-  - [ ] M6-T08.3
-  - [ ] M6-T08.7
+  - [x] M6-T08.1
+  - [x] M6-T08.2
+  - [x] M6-T08.3
+  - [x] M6-T08.7
   - [ ] M6-T08.4
   - [ ] M6-T08.5
   - [ ] M6-T08.6
 - [ ] **M6-T09** Server: open tasks, weeks, and goal progress
-  - [ ] M6-T09.1
-  - [ ] M6-T09.2
-  - [ ] M6-T09.3
+  - [x] M6-T09.1
+  - [x] M6-T09.2
+  - [x] M6-T09.3
   - [ ] M6-T09.4
 - [ ] **M6 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M7. Chat
 
 - [ ] **M7-T01** Take the logic out of the old conversation screen
-  - [ ] M7-T01.1
-  - [ ] M7-T01.2
-  - [ ] M7-T01.3
-  - [ ] M7-T01.4
-  - [ ] M7-T01.5
-  - [ ] M7-T01.6
-  - [ ] M7-T01.7
+  - [x] M7-T01.1
+  - [x] M7-T01.2
+  - [x] M7-T01.3
+  - [x] M7-T01.4
+  - [x] M7-T01.5
+  - [x] M7-T01.6
+  - [x] M7-T01.7
 - [ ] **M7-T02** Take the logic out of the message box, the files, the list and the actions
-  - [ ] M7-T02.1
-  - [ ] M7-T02.2
-  - [ ] M7-T02.3
-  - [ ] M7-T02.4
-  - [ ] M7-T02.5
-  - [ ] M7-T02.6
+  - [x] M7-T02.1
+  - [x] M7-T02.2
+  - [x] M7-T02.3
+  - [x] M7-T02.4
+  - [x] M7-T02.5
+  - [x] M7-T02.6
 - [ ] **M7-T03** Server work for chat
-  - [ ] M7-T03.1
-  - [ ] M7-T03.2
-  - [ ] M7-T03.3
-  - [ ] M7-T03.4
-  - [ ] M7-T03.5
-  - [ ] M7-T03.6
-  - [ ] M7-T03.7
+  - [x] M7-T03.1
+  - [x] M7-T03.2
+  - [x] M7-T03.3
+  - [x] M7-T03.4
+  - [x] M7-T03.5
+  - [x] M7-T03.6
+  - [x] M7-T03.7
 - [ ] **M7-T04** Parts of a conversation: bubbles and lines
-  - [ ] M7-T04.1
-  - [ ] M7-T04.2
-  - [ ] M7-T04.3
-  - [ ] M7-T04.4
-  - [ ] M7-T04.5
+  - [x] M7-T04.1
+  - [x] M7-T04.2
+  - [x] M7-T04.3
+  - [x] M7-T04.4
+  - [x] M7-T04.5
   - [ ] M7-T04.6
-  - [ ] M7-T04.7
+  - [x] M7-T04.7
 - [ ] **M7-T05** Message box and voice note
-  - [ ] M7-T05.1
-  - [ ] M7-T05.2
-  - [ ] M7-T05.3
-  - [ ] M7-T05.4
-  - [ ] M7-T05.5
+  - [x] M7-T05.1
+  - [x] M7-T05.2
+  - [x] M7-T05.3
+  - [x] M7-T05.4
+  - [x] M7-T05.5
   - [ ] M7-T05.6
   - [ ] M7-T05.7
 - [ ] **M7-T06** Conversation
-  - [ ] M7-T06.1
-  - [ ] M7-T06.2
-  - [ ] M7-T06.3
-  - [ ] M7-T06.4
-  - [ ] M7-T06.5
+  - [x] M7-T06.1
+  - [x] M7-T06.2
+  - [x] M7-T06.3
+  - [x] M7-T06.4
+  - [x] M7-T06.5
   - [ ] M7-T06.6
   - [ ] M7-T06.7
 - [ ] **M7-T07** Emoji drawer and reactions
-  - [ ] M7-T07.1
-  - [ ] M7-T07.2
-  - [ ] M7-T07.3
-  - [ ] M7-T07.4
-  - [ ] M7-T07.5
+  - [x] M7-T07.1
+  - [x] M7-T07.2
+  - [x] M7-T07.3
+  - [x] M7-T07.4
+  - [x] M7-T07.5
   - [ ] M7-T07.6
   - [ ] M7-T07.7
 - [ ] **M7-T08** Attach: photos, camera, files
-  - [ ] M7-T08.1
-  - [ ] M7-T08.2
-  - [ ] M7-T08.3
-  - [ ] M7-T08.4
-  - [ ] M7-T08.5
+  - [x] M7-T08.1
+  - [x] M7-T08.2
+  - [x] M7-T08.3
+  - [x] M7-T08.4
+  - [x] M7-T08.5
   - [ ] M7-T08.6
   - [ ] M7-T08.7
 - [ ] **M7-T09** Photo and file opened
-  - [ ] M7-T09.1
-  - [ ] M7-T09.2
-  - [ ] M7-T09.3
+  - [x] M7-T09.1
+  - [x] M7-T09.2
+  - [x] M7-T09.3
   - [ ] M7-T09.4
   - [ ] M7-T09.5
 - [ ] **M7-T10** Select, reply, forward, edit, delete
-  - [ ] M7-T10.1
-  - [ ] M7-T10.2
-  - [ ] M7-T10.3
-  - [ ] M7-T10.4
-  - [ ] M7-T10.5
+  - [x] M7-T10.1
+  - [x] M7-T10.2
+  - [x] M7-T10.3
+  - [x] M7-T10.4
+  - [x] M7-T10.5
   - [ ] M7-T10.6
   - [ ] M7-T10.7
 - [ ] **M7-T11** Chat list and search
-  - [ ] M7-T11.1
-  - [ ] M7-T11.2
-  - [ ] M7-T11.3
-  - [ ] M7-T11.4
-  - [ ] M7-T11.5
+  - [x] M7-T11.1
+  - [x] M7-T11.2
+  - [x] M7-T11.3
+  - [x] M7-T11.4
+  - [x] M7-T11.5
   - [ ] M7-T11.6
   - [ ] M7-T11.7
 - [ ] **M7-T12** New conversation: person and group (one part waits for design: NewGroup)
-  - [ ] M7-T12.1
-  - [ ] M7-T12.2
-  - [ ] M7-T12.3
+  - [x] M7-T12.1
+  - [x] M7-T12.2
+  - [x] M7-T12.3
   - [ ] M7-T12.4
   - [ ] M7-T12.5
 - [ ] **M7-T13** Chat details
-  - [ ] M7-T13.1
-  - [ ] M7-T13.2
-  - [ ] M7-T13.3
-  - [ ] M7-T13.4
-  - [ ] M7-T13.5
+  - [x] M7-T13.1
+  - [x] M7-T13.2
+  - [x] M7-T13.3
+  - [x] M7-T13.4
+  - [x] M7-T13.5
   - [ ] M7-T13.6
   - [ ] M7-T13.7
 - [ ] **M7-T14** Last seen and online
-  - [ ] M7-T14.1
-  - [ ] M7-T14.2
+  - [x] M7-T14.1
+  - [x] M7-T14.2
   - [ ] M7-T14.3
   - [ ] M7-T14.4
 - [ ] **M7-T15** Chat during a call
-  - [ ] M7-T15.1
-  - [ ] M7-T15.2
+  - [x] M7-T15.1
+  - [x] M7-T15.2
   - [ ] M7-T15.3
   - [ ] M7-T15.4
 - [ ] **M7-T16** Threads and topics (waits for design: ThreadList, ThreadPage)
-  - [ ] M7-T16.1
-  - [ ] M7-T16.2
-  - [ ] M7-T16.3
+  - [x] M7-T16.1
+  - [x] M7-T16.2
+  - [x] M7-T16.3
   - [ ] M7-T16.4
   - [ ] M7-T16.5
 - [ ] **M7-T17** Channels and spaces (waits for design: NewChannel, SpaceEdit)
-  - [ ] M7-T17.1
-  - [ ] M7-T17.2
-  - [ ] M7-T17.3
-  - [ ] M7-T17.4
+  - [x] M7-T17.1
+  - [x] M7-T17.2
+  - [x] M7-T17.3
+  - [x] M7-T17.4
   - [ ] M7-T17.5
   - [ ] M7-T17.6
 - [ ] **M7-T18** Saved, pinned, send later, polls and decisions (waits for design: SavedMessages, ScheduledMessages, ChatRequest)
-  - [ ] M7-T18.1
-  - [ ] M7-T18.2
-  - [ ] M7-T18.3
-  - [ ] M7-T18.4
+  - [x] M7-T18.1
+  - [x] M7-T18.2
+  - [x] M7-T18.3
+  - [x] M7-T18.4
   - [ ] M7-T18.5
   - [ ] M7-T18.6
 - [ ] **M7-T19** Work from a message and linked work (waits for design: MessageToWork, ChatWork)
-  - [ ] M7-T19.1
-  - [ ] M7-T19.2
-  - [ ] M7-T19.3
-  - [ ] M7-T19.4
+  - [x] M7-T19.1
+  - [x] M7-T19.2
+  - [x] M7-T19.3
+  - [x] M7-T19.4
   - [ ] M7-T19.5
   - [ ] M7-T19.6
 - [ ] **M7-T20** Settings of a chat and admin work (waits for design: ChatSettings, ChatAccess, ChatGuests, ChatAutomations, ChatExport)
-  - [ ] M7-T20.1
-  - [ ] M7-T20.2
-  - [ ] M7-T20.3
-  - [ ] M7-T20.4
-  - [ ] M7-T20.5
+  - [x] M7-T20.1
+  - [x] M7-T20.2
+  - [x] M7-T20.3
+  - [x] M7-T20.4
+  - [x] M7-T20.5
   - [ ] M7-T20.6
   - [ ] M7-T20.7
 - [ ] **M7-T21** Test with two people and delete the old chat
-  - [ ] M7-T21.1
+  - [x] M7-T21.1
   - [ ] M7-T21.2
   - [ ] M7-T21.3
-  - [ ] M7-T21.4
-  - [ ] M7-T21.5
+  - [x] M7-T21.4
+  - [x] M7-T21.5
   - [ ] M7-T21.6
 - [ ] **M7 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M8. Voice and video calls
 
 - [ ] **M8-T01** Call engine 1: start and join, without any screen
-  - [ ] M8-T01.1
-  - [ ] M8-T01.2
-  - [ ] M8-T01.3
-  - [ ] M8-T01.4
-  - [ ] M8-T01.5
+  - [x] M8-T01.1
+  - [x] M8-T01.2
+  - [x] M8-T01.3
+  - [x] M8-T01.4
+  - [x] M8-T01.5
 - [ ] **M8-T02** Call engine 2: the running call (room, reconnect, leave)
-  - [ ] M8-T02.1
-  - [ ] M8-T02.2
-  - [ ] M8-T02.3
-  - [ ] M8-T02.4
-  - [ ] M8-T02.5
+  - [x] M8-T02.1
+  - [x] M8-T02.2
+  - [x] M8-T02.3
+  - [x] M8-T02.4
+  - [x] M8-T02.5
 - [ ] **M8-T03** Call engine 3: facts of the call and the launcher
-  - [ ] M8-T03.1
-  - [ ] M8-T03.2
-  - [ ] M8-T03.3
-  - [ ] M8-T03.4
+  - [x] M8-T03.1
+  - [x] M8-T03.2
+  - [x] M8-T03.3
+  - [x] M8-T03.4
 - [ ] **M8-T04** Voice call, one to one
-  - [ ] M8-T04.1
-  - [ ] M8-T04.2
-  - [ ] M8-T04.3
-  - [ ] M8-T04.4
+  - [x] M8-T04.1
+  - [x] M8-T04.2
+  - [x] M8-T04.3
+  - [x] M8-T04.4
   - [ ] M8-T04.5
   - [ ] M8-T04.6
 - [ ] **M8-T05** Video call, one to one
-  - [ ] M8-T05.1
-  - [ ] M8-T05.2
-  - [ ] M8-T05.3
-  - [ ] M8-T05.4
+  - [x] M8-T05.1
+  - [x] M8-T05.2
+  - [x] M8-T05.3
+  - [x] M8-T05.4
   - [ ] M8-T05.5
   - [ ] M8-T05.6
 - [ ] **M8-T06** Calling: it rings at the other person
-  - [ ] M8-T06.1
-  - [ ] M8-T06.2
-  - [ ] M8-T06.3
+  - [x] M8-T06.1
+  - [x] M8-T06.2
+  - [x] M8-T06.3
   - [ ] M8-T06.4
   - [ ] M8-T06.5
 - [ ] **M8-T07** After the call: ended, no answer, busy, cut, blocked
-  - [ ] M8-T07.1
-  - [ ] M8-T07.2
-  - [ ] M8-T07.3
+  - [x] M8-T07.1
+  - [x] M8-T07.2
+  - [x] M8-T07.3
   - [ ] M8-T07.4
   - [ ] M8-T07.5
 - [ ] **M8-T08** Group call
-  - [ ] M8-T08.1
-  - [ ] M8-T08.2
-  - [ ] M8-T08.3
-  - [ ] M8-T08.4
+  - [x] M8-T08.1
+  - [x] M8-T08.2
+  - [x] M8-T08.3
+  - [x] M8-T08.4
   - [ ] M8-T08.5
   - [ ] M8-T08.6
 - [ ] **M8-T09** Incoming call in the open app
-  - [ ] M8-T09.1
-  - [ ] M8-T09.2
-  - [ ] M8-T09.3
-  - [ ] M8-T09.4
+  - [x] M8-T09.1
+  - [x] M8-T09.2
+  - [x] M8-T09.3
+  - [x] M8-T09.4
   - [ ] M8-T09.5
   - [ ] M8-T09.6
 - [ ] **M8-T10** The call goes on while you use other pages (waits for design: CallMini)
-  - [ ] M8-T10.1
-  - [ ] M8-T10.2
-  - [ ] M8-T10.3
-  - [ ] M8-T10.4
+  - [x] M8-T10.1
+  - [x] M8-T10.2
+  - [x] M8-T10.3
+  - [x] M8-T10.4
   - [ ] M8-T10.5
   - [ ] M8-T10.6
 - [ ] **M8-T11** More sheet, sound, recording and captions (waits for design: CallSound, CallCaptions)
-  - [ ] M8-T11.1
-  - [ ] M8-T11.2
-  - [ ] M8-T11.3
-  - [ ] M8-T11.4
-  - [ ] M8-T11.5
+  - [x] M8-T11.1
+  - [x] M8-T11.2
+  - [x] M8-T11.3
+  - [x] M8-T11.4
+  - [x] M8-T11.5
   - [ ] M8-T11.6
   - [ ] M8-T11.7
 - [ ] **M8-T12** Start or join a call from a chat, calls without internet
-  - [ ] M8-T12.1
-  - [ ] M8-T12.2
-  - [ ] M8-T12.3
-  - [ ] M8-T12.4
-  - [ ] M8-T12.5
+  - [x] M8-T12.1
+  - [x] M8-T12.2
+  - [x] M8-T12.3
+  - [x] M8-T12.4
+  - [x] M8-T12.5
   - [ ] M8-T12.6
   - [ ] M8-T12.7
 - [ ] **M8-T13** Huddle, voice room and push to talk (waits for design: VoiceRoom)
-  - [ ] M8-T13.1
-  - [ ] M8-T13.2
-  - [ ] M8-T13.3
+  - [x] M8-T13.1
+  - [x] M8-T13.2
+  - [x] M8-T13.3
   - [ ] M8-T13.4
   - [ ] M8-T13.5
 - [ ] **M8-T14** Recordings and transcripts (waits for design: CallRecordings, CallTranscripts)
-  - [ ] M8-T14.1
-  - [ ] M8-T14.2
+  - [x] M8-T14.1
+  - [x] M8-T14.2
   - [ ] M8-T14.3
   - [ ] M8-T14.4
   - [ ] M8-T14.5
   - [ ] M8-T14.6
 - [ ] **M8-T15** Server work for calls
-  - [ ] M8-T15.1
-  - [ ] M8-T15.2
-  - [ ] M8-T15.3
-  - [ ] M8-T15.4
-  - [ ] M8-T15.5
-  - [ ] M8-T15.6
+  - [x] M8-T15.1
+  - [x] M8-T15.2
+  - [x] M8-T15.3
+  - [x] M8-T15.4
+  - [x] M8-T15.5
+  - [x] M8-T15.6
 - [ ] **M8-T16** Connect the new server functions
-  - [ ] M8-T16.1
-  - [ ] M8-T16.2
-  - [ ] M8-T16.3
+  - [x] M8-T16.1
+  - [x] M8-T16.2
+  - [x] M8-T16.3
   - [ ] M8-T16.4
   - [ ] M8-T16.5
 - [ ] **M8-T17** Switch to the new call screens and delete the old ones
-  - [ ] M8-T17.1
-  - [ ] M8-T17.2
+  - [x] M8-T17.1
+  - [x] M8-T17.2
   - [ ] M8-T17.3
   - [ ] M8-T17.4
   - [ ] M8-T17.5
@@ -854,179 +854,179 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 ## M9. Calendar, meetings, share link, guest approval
 
 - [ ] **M9-T01** Server work for meetings
-  - [ ] M9-T01.1
-  - [ ] M9-T01.2
-  - [ ] M9-T01.3
-  - [ ] M9-T01.4
+  - [x] M9-T01.1
+  - [x] M9-T01.2
+  - [x] M9-T01.3
+  - [x] M9-T01.4
 - [ ] **M9-T02** Server work for guests
-  - [ ] M9-T02.1
-  - [ ] M9-T02.2
-  - [ ] M9-T02.3
-  - [ ] M9-T02.4
-  - [ ] M9-T02.5
-  - [ ] M9-T02.6
+  - [x] M9-T02.1
+  - [x] M9-T02.2
+  - [x] M9-T02.3
+  - [x] M9-T02.4
+  - [x] M9-T02.5
+  - [x] M9-T02.6
 - [ ] **M9-T03** Take the meeting logic out of the old screens
-  - [ ] M9-T03.1
-  - [ ] M9-T03.2
-  - [ ] M9-T03.3
-  - [ ] M9-T03.4
-  - [ ] M9-T03.5
-  - [ ] M9-T03.6
+  - [x] M9-T03.1
+  - [x] M9-T03.2
+  - [x] M9-T03.3
+  - [x] M9-T03.4
+  - [x] M9-T03.5
+  - [x] M9-T03.6
 - [ ] **M9-T04** Share link and guest list
-  - [ ] M9-T04.1
-  - [ ] M9-T04.2
-  - [ ] M9-T04.3
-  - [ ] M9-T04.4
+  - [x] M9-T04.1
+  - [x] M9-T04.2
+  - [x] M9-T04.3
+  - [x] M9-T04.4
   - [ ] M9-T04.5
   - [ ] M9-T04.6
   - [ ] M9-T04.7
 - [ ] **M9-T05** Meeting details
-  - [ ] M9-T05.1
-  - [ ] M9-T05.2
-  - [ ] M9-T05.3
-  - [ ] M9-T05.4
+  - [x] M9-T05.1
+  - [x] M9-T05.2
+  - [x] M9-T05.3
+  - [x] M9-T05.4
   - [ ] M9-T05.5
   - [ ] M9-T05.6
   - [ ] M9-T05.7
 - [ ] **M9-T06** New meeting and edit meeting
-  - [ ] M9-T06.1
-  - [ ] M9-T06.2
-  - [ ] M9-T06.3
-  - [ ] M9-T06.4
+  - [x] M9-T06.1
+  - [x] M9-T06.2
+  - [x] M9-T06.3
+  - [x] M9-T06.4
   - [ ] M9-T06.5
   - [ ] M9-T06.6
 - [ ] **M9-T07** List of meetings
-  - [ ] M9-T07.1
-  - [ ] M9-T07.2
-  - [ ] M9-T07.3
-  - [ ] M9-T07.4
+  - [x] M9-T07.1
+  - [x] M9-T07.2
+  - [x] M9-T07.3
+  - [x] M9-T07.4
   - [ ] M9-T07.5
   - [ ] M9-T07.6
 - [ ] **M9-T08** Calendar with meetings and deadlines
-  - [ ] M9-T08.1
-  - [ ] M9-T08.2
-  - [ ] M9-T08.3
-  - [ ] M9-T08.4
+  - [x] M9-T08.1
+  - [x] M9-T08.2
+  - [x] M9-T08.3
+  - [x] M9-T08.4
   - [ ] M9-T08.5
   - [ ] M9-T08.6
   - [ ] M9-T08.7
 - [ ] **M9-T09** Check before joining, and waiting to be let in
-  - [ ] M9-T09.1
-  - [ ] M9-T09.2
-  - [ ] M9-T09.3
-  - [ ] M9-T09.4
+  - [x] M9-T09.1
+  - [x] M9-T09.2
+  - [x] M9-T09.3
+  - [x] M9-T09.4
   - [ ] M9-T09.5
   - [ ] M9-T09.6
   - [ ] M9-T09.7
 - [ ] **M9-T10** In the meeting: pictures and people
-  - [ ] M9-T10.1
-  - [ ] M9-T10.2
-  - [ ] M9-T10.3
-  - [ ] M9-T10.4
-  - [ ] M9-T10.5
+  - [x] M9-T10.1
+  - [x] M9-T10.2
+  - [x] M9-T10.3
+  - [x] M9-T10.4
+  - [x] M9-T10.5
   - [ ] M9-T10.6
   - [ ] M9-T10.7
 - [ ] **M9-T11** Present the screen
-  - [ ] M9-T11.1
-  - [ ] M9-T11.2
-  - [ ] M9-T11.3
+  - [x] M9-T11.1
+  - [x] M9-T11.2
+  - [x] M9-T11.3
   - [ ] M9-T11.4
   - [ ] M9-T11.5
 - [ ] **M9-T12** Tools, chat and recording question in a meeting
-  - [ ] M9-T12.1
-  - [ ] M9-T12.2
-  - [ ] M9-T12.3
-  - [ ] M9-T12.4
-  - [ ] M9-T12.5
+  - [x] M9-T12.1
+  - [x] M9-T12.2
+  - [x] M9-T12.3
+  - [x] M9-T12.4
+  - [x] M9-T12.5
   - [ ] M9-T12.6
   - [ ] M9-T12.7
 - [ ] **M9-T13** Notes, reactions, polls and small groups (waits for design: MeetingToolsPlus, MeetingPolls, SmallGroups, MeetingNotes)
-  - [ ] M9-T13.1
-  - [ ] M9-T13.2
-  - [ ] M9-T13.3
-  - [ ] M9-T13.4
+  - [x] M9-T13.1
+  - [x] M9-T13.2
+  - [x] M9-T13.3
+  - [x] M9-T13.4
   - [ ] M9-T13.5
   - [ ] M9-T13.6
   - [ ] M9-T13.7
 - [ ] **M9-T14** A guest asks to join
-  - [ ] M9-T14.1
-  - [ ] M9-T14.2
-  - [ ] M9-T14.3
-  - [ ] M9-T14.4
+  - [x] M9-T14.1
+  - [x] M9-T14.2
+  - [x] M9-T14.3
+  - [x] M9-T14.4
   - [ ] M9-T14.5
   - [ ] M9-T14.6
 - [ ] **M9-T15** Result of a meeting (one part waits for design: RecapEdit)
-  - [ ] M9-T15.1
-  - [ ] M9-T15.2
-  - [ ] M9-T15.3
-  - [ ] M9-T15.4
+  - [x] M9-T15.1
+  - [x] M9-T15.2
+  - [x] M9-T15.3
+  - [x] M9-T15.4
   - [ ] M9-T15.5
   - [ ] M9-T15.6
   - [ ] M9-T15.7
 - [ ] **M9-T16** Webinar and stage (waits for design: WebinarRoom, StageRoom)
-  - [ ] M9-T16.1
-  - [ ] M9-T16.2
+  - [x] M9-T16.1
+  - [x] M9-T16.2
   - [ ] M9-T16.3
   - [ ] M9-T16.4
   - [ ] M9-T16.5
 - [ ] **M9-T17** Web guest page: join and all answers (web, not in the app)
-  - [ ] M9-T17.1
-  - [ ] M9-T17.2
-  - [ ] M9-T17.3
-  - [ ] M9-T17.4
+  - [x] M9-T17.1
+  - [x] M9-T17.2
+  - [x] M9-T17.3
+  - [x] M9-T17.4
   - [ ] M9-T17.5
   - [ ] M9-T17.6
   - [ ] M9-T17.7
 - [ ] **M9-T18** Web guest page: in the meeting (web, not in the app)
-  - [ ] M9-T18.1
-  - [ ] M9-T18.2
-  - [ ] M9-T18.3
+  - [x] M9-T18.1
+  - [x] M9-T18.2
+  - [x] M9-T18.3
   - [ ] M9-T18.4
   - [ ] M9-T18.5
   - [ ] M9-T18.6
 - [ ] **M9-T19** All cases with two people, and the end of the old meeting code
-  - [ ] M9-T19.1
+  - [x] M9-T19.1
   - [ ] M9-T19.2
   - [ ] M9-T19.3
   - [ ] M9-T19.4
   - [ ] M9-T19.5
-  - [ ] M9-T19.6
+  - [x] M9-T19.6
 - [ ] **M9 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M10. Notifications, and calls when the app is closed or the phone is locked
 
 - [ ] **M10-T01** Server: settings that are saved, and the right alerts
-  - [ ] M10-T01.1
-  - [ ] M10-T01.2
-  - [ ] M10-T01.3
-  - [ ] M10-T01.4
-  - [ ] M10-T01.5
+  - [x] M10-T01.1
+  - [x] M10-T01.2
+  - [x] M10-T01.3
+  - [x] M10-T01.4
+  - [x] M10-T01.5
 - [ ] **M10-T02** Server: words, buttons and sound for alerts
-  - [ ] M10-T02.1
-  - [ ] M10-T02.2
-  - [ ] M10-T02.3
-  - [ ] M10-T02.4
-  - [ ] M10-T02.5
-  - [ ] M10-T02.6
+  - [x] M10-T02.1
+  - [x] M10-T02.2
+  - [x] M10-T02.3
+  - [x] M10-T02.4
+  - [x] M10-T02.5
+  - [x] M10-T02.6
 - [ ] **M10-T03** Push logic in one place, groups, taps, first question
-  - [ ] M10-T03.1
-  - [ ] M10-T03.2
-  - [ ] M10-T03.3
-  - [ ] M10-T03.4
+  - [x] M10-T03.1
+  - [x] M10-T03.2
+  - [x] M10-T03.3
+  - [x] M10-T03.4
   - [ ] M10-T03.5
   - [ ] M10-T03.6
 - [ ] **M10-T04** Page Notifications
-  - [ ] M10-T04.1
-  - [ ] M10-T04.2
-  - [ ] M10-T04.3
-  - [ ] M10-T04.4
+  - [x] M10-T04.1
+  - [x] M10-T04.2
+  - [x] M10-T04.3
+  - [x] M10-T04.4
   - [ ] M10-T04.5
   - [ ] M10-T04.6
 - [ ] **M10-T05** Quiet hours, and alerts of one chat (waits for design: QuietHours)
-  - [ ] M10-T05.1
-  - [ ] M10-T05.2
-  - [ ] M10-T05.3
-  - [ ] M10-T05.4
+  - [x] M10-T05.1
+  - [x] M10-T05.2
+  - [x] M10-T05.3
+  - [x] M10-T05.4
   - [ ] M10-T05.5
   - [ ] M10-T05.6
   - [ ] M10-T05.7
@@ -1081,235 +1081,235 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 ## M11. More: account, settings, projects, people and the rest
 
 - [ ] **M11-T01** More page and Sign out sheet
-  - [ ] M11-T01.1
-  - [ ] M11-T01.2
-  - [ ] M11-T01.3
-  - [ ] M11-T01.4
+  - [x] M11-T01.1
+  - [x] M11-T01.2
+  - [x] M11-T01.3
+  - [x] M11-T01.4
   - [ ] M11-T01.5
   - [ ] M11-T01.6
   - [ ] M11-T01.7
 - [ ] **M11-T02** Two-step sign-in (waits for design: TwoStep)
-  - [ ] M11-T02.1
-  - [ ] M11-T02.2
-  - [ ] M11-T02.3
-  - [ ] M11-T02.4
+  - [x] M11-T02.1
+  - [x] M11-T02.2
+  - [x] M11-T02.3
+  - [x] M11-T02.4
   - [ ] M11-T02.5
   - [ ] M11-T02.6
 - [ ] **M11-T03** Change password and change email (one part waits for design: ChangeEmail)
-  - [ ] M11-T03.1
-  - [ ] M11-T03.2
-  - [ ] M11-T03.3
+  - [x] M11-T03.1
+  - [x] M11-T03.2
+  - [x] M11-T03.3
   - [ ] M11-T03.4
   - [ ] M11-T03.5
 - [ ] **M11-T04** My devices (waits for design: Devices)
-  - [ ] M11-T04.1
-  - [ ] M11-T04.2
+  - [x] M11-T04.1
+  - [x] M11-T04.2
   - [ ] M11-T04.3
   - [ ] M11-T04.4
 - [ ] **M11-T05** Account page
-  - [ ] M11-T05.1
-  - [ ] M11-T05.2
-  - [ ] M11-T05.3
+  - [x] M11-T05.1
+  - [x] M11-T05.2
+  - [x] M11-T05.3
   - [ ] M11-T05.4
   - [ ] M11-T05.5
   - [ ] M11-T05.6
 - [ ] **M11-T06** Chat and recording rules (waits for design: ChatRules)
-  - [ ] M11-T06.1
-  - [ ] M11-T06.2
-  - [ ] M11-T06.3
-  - [ ] M11-T06.4
+  - [x] M11-T06.1
+  - [x] M11-T06.2
+  - [x] M11-T06.3
+  - [x] M11-T06.4
   - [ ] M11-T06.5
   - [ ] M11-T06.6
 - [ ] **M11-T07** Activity record (waits for design: RecordExports)
-  - [ ] M11-T07.1
-  - [ ] M11-T07.2
-  - [ ] M11-T07.3
+  - [x] M11-T07.1
+  - [x] M11-T07.2
+  - [x] M11-T07.3
   - [ ] M11-T07.4
   - [ ] M11-T07.5
 - [ ] **M11-T08** Company settings and company details (one part waits for design: CompanyEdit)
-  - [ ] M11-T08.1
-  - [ ] M11-T08.2
+  - [x] M11-T08.1
+  - [x] M11-T08.2
   - [ ] M11-T08.3
   - [ ] M11-T08.4
   - [ ] M11-T08.5
   - [ ] M11-T08.6
 - [ ] **M11-T09** People list and person page
-  - [ ] M11-T09.1
-  - [ ] M11-T09.2
-  - [ ] M11-T09.3
-  - [ ] M11-T09.4
-  - [ ] M11-T09.5
+  - [x] M11-T09.1
+  - [x] M11-T09.2
+  - [x] M11-T09.3
+  - [x] M11-T09.4
+  - [x] M11-T09.5
   - [ ] M11-T09.6
   - [ ] M11-T09.7
 - [ ] **M11-T10** Departments and reporting lines (waits for design: Departments)
-  - [ ] M11-T10.1
-  - [ ] M11-T10.2
-  - [ ] M11-T10.3
+  - [x] M11-T10.1
+  - [x] M11-T10.2
+  - [x] M11-T10.3
   - [ ] M11-T10.4
   - [ ] M11-T10.5
 - [ ] **M11-T11** Change access of a person (waits for design: PersonAccess)
-  - [ ] M11-T11.1
-  - [ ] M11-T11.2
-  - [ ] M11-T11.3
+  - [x] M11-T11.1
+  - [x] M11-T11.2
+  - [x] M11-T11.3
   - [ ] M11-T11.4
   - [ ] M11-T11.5
 - [ ] **M11-T12** Invitations (waits for design: InvitePerson)
-  - [ ] M11-T12.1
-  - [ ] M11-T12.2
-  - [ ] M11-T12.3
+  - [x] M11-T12.1
+  - [x] M11-T12.2
+  - [x] M11-T12.3
   - [ ] M11-T12.4
   - [ ] M11-T12.5
 - [ ] **M11-T13** Add person in four steps (waits for design: AddPerson)
-  - [ ] M11-T13.1
-  - [ ] M11-T13.2
-  - [ ] M11-T13.3
-  - [ ] M11-T13.4
+  - [x] M11-T13.1
+  - [x] M11-T13.2
+  - [x] M11-T13.3
+  - [x] M11-T13.4
   - [ ] M11-T13.5
   - [ ] M11-T13.6
 - [ ] **M11-T14** Presets (waits for design: Presets)
-  - [ ] M11-T14.1
-  - [ ] M11-T14.2
-  - [ ] M11-T14.3
+  - [x] M11-T14.1
+  - [x] M11-T14.2
+  - [x] M11-T14.3
   - [ ] M11-T14.4
   - [ ] M11-T14.5
 - [ ] **M11-T15** Add many people from a file (waits for design: BulkImport)
-  - [ ] M11-T15.1
-  - [ ] M11-T15.2
-  - [ ] M11-T15.3
+  - [x] M11-T15.1
+  - [x] M11-T15.2
+  - [x] M11-T15.3
   - [ ] M11-T15.4
   - [ ] M11-T15.5
 - [ ] **M11-T16** Access review (waits for design: AccessReview)
-  - [ ] M11-T16.1
-  - [ ] M11-T16.2
-  - [ ] M11-T16.3
+  - [x] M11-T16.1
+  - [x] M11-T16.2
+  - [x] M11-T16.3
   - [ ] M11-T16.4
   - [ ] M11-T16.5
 - [ ] **M11-T17** Person leaves (waits for design: Departure)
-  - [ ] M11-T17.1
-  - [ ] M11-T17.2
-  - [ ] M11-T17.3
-  - [ ] M11-T17.4
+  - [x] M11-T17.1
+  - [x] M11-T17.2
+  - [x] M11-T17.3
+  - [x] M11-T17.4
   - [ ] M11-T17.5
   - [ ] M11-T17.6
 - [ ] **M11-T18** Delete the old people and rules files
-  - [ ] M11-T18.1
-  - [ ] M11-T18.2
+  - [x] M11-T18.1
+  - [x] M11-T18.2
   - [ ] M11-T18.3
   - [ ] M11-T18.4
   - [ ] M11-T18.5
 - [ ] **M11-T20** Project list and new project (one part waits for design: ProjectForm)
-  - [ ] M11-T20.1
-  - [ ] M11-T20.2
-  - [ ] M11-T20.3
-  - [ ] M11-T20.4
+  - [x] M11-T20.1
+  - [x] M11-T20.2
+  - [x] M11-T20.3
+  - [x] M11-T20.4
   - [ ] M11-T20.5
   - [ ] M11-T20.6
 - [ ] **M11-T21** Milestones (waits for design: Milestone, MilestoneForm)
-  - [ ] M11-T21.1
-  - [ ] M11-T21.2
-  - [ ] M11-T21.3
-  - [ ] M11-T21.4
+  - [x] M11-T21.1
+  - [x] M11-T21.2
+  - [x] M11-T21.3
+  - [x] M11-T21.4
   - [ ] M11-T21.5
   - [ ] M11-T21.6
 - [ ] **M11-T22** Project page and project settings
-  - [ ] M11-T22.1
-  - [ ] M11-T22.2
-  - [ ] M11-T22.3
-  - [ ] M11-T22.4
+  - [x] M11-T22.1
+  - [x] M11-T22.2
+  - [x] M11-T22.3
+  - [x] M11-T22.4
   - [ ] M11-T22.5
   - [ ] M11-T22.6
   - [ ] M11-T22.7
 - [ ] **M11-T23** Check the plan (waits for design: PlanningCheck)
-  - [ ] M11-T23.1
-  - [ ] M11-T23.2
-  - [ ] M11-T23.3
-  - [ ] M11-T23.4
+  - [x] M11-T23.1
+  - [x] M11-T23.2
+  - [x] M11-T23.3
+  - [x] M11-T23.4
   - [ ] M11-T23.5
   - [ ] M11-T23.6
 - [ ] **M11-T24** Planning, the next seven days
-  - [ ] M11-T24.1
-  - [ ] M11-T24.2
-  - [ ] M11-T24.3
+  - [x] M11-T24.1
+  - [x] M11-T24.2
+  - [x] M11-T24.3
   - [ ] M11-T24.4
   - [ ] M11-T24.5
   - [ ] M11-T24.6
 - [ ] **M11-T25** Team requests (one part waits for design: RequestForm, RequestTimeline)
-  - [ ] M11-T25.1
-  - [ ] M11-T25.2
-  - [ ] M11-T25.3
-  - [ ] M11-T25.4
+  - [x] M11-T25.1
+  - [x] M11-T25.2
+  - [x] M11-T25.3
+  - [x] M11-T25.4
   - [ ] M11-T25.5
   - [ ] M11-T25.6
   - [ ] M11-T25.7
 - [ ] **M11-T26** Requests from chat (waits for design: RequestFromChat)
-  - [ ] M11-T26.1
-  - [ ] M11-T26.2
-  - [ ] M11-T26.3
+  - [x] M11-T26.1
+  - [x] M11-T26.2
+  - [x] M11-T26.3
   - [ ] M11-T26.4
   - [ ] M11-T26.5
   - [ ] M11-T26.6
 - [ ] **M11-T27** Workload (one part waits for design: WorkloadFilters, WorkloadPerson)
-  - [ ] M11-T27.1
-  - [ ] M11-T27.2
-  - [ ] M11-T27.3
-  - [ ] M11-T27.4
+  - [x] M11-T27.1
+  - [x] M11-T27.2
+  - [x] M11-T27.3
+  - [x] M11-T27.4
   - [ ] M11-T27.5
   - [ ] M11-T27.6
   - [ ] M11-T27.7
 - [ ] **M11-T28** Read guides
-  - [ ] M11-T28.1
-  - [ ] M11-T28.2
-  - [ ] M11-T28.3
-  - [ ] M11-T28.4
+  - [x] M11-T28.1
+  - [x] M11-T28.2
+  - [x] M11-T28.3
+  - [x] M11-T28.4
   - [ ] M11-T28.5
   - [ ] M11-T28.6
 - [ ] **M11-T29** Write, check and ask guides (waits for design: GuideForm, GuideReview, GuideAnswer)
-  - [ ] M11-T29.1
-  - [ ] M11-T29.2
-  - [ ] M11-T29.3
-  - [ ] M11-T29.4
+  - [x] M11-T29.1
+  - [x] M11-T29.2
+  - [x] M11-T29.3
+  - [x] M11-T29.4
   - [ ] M11-T29.5
   - [ ] M11-T29.6
   - [ ] M11-T29.7
 - [ ] **M11-T30** Development plan (one part waits for design: DevelopmentForm, MentorFeedback)
-  - [ ] M11-T30.1
-  - [ ] M11-T30.2
-  - [ ] M11-T30.3
-  - [ ] M11-T30.4
+  - [x] M11-T30.1
+  - [x] M11-T30.2
+  - [x] M11-T30.3
+  - [x] M11-T30.4
   - [ ] M11-T30.5
   - [ ] M11-T30.6
   - [ ] M11-T30.7
 - [ ] **M11-T31** Files, boards and notes of a chat (waits for design: ChatBoards, BoardEditor, NotesEditor)
-  - [ ] M11-T31.1
-  - [ ] M11-T31.2
-  - [ ] M11-T31.3
+  - [x] M11-T31.1
+  - [x] M11-T31.2
+  - [x] M11-T31.3
   - [ ] M11-T31.4
   - [ ] M11-T31.5
   - [ ] M11-T31.6
   - [ ] M11-T31.7
 - [ ] **M11-T32** Move dates of several tasks (waits for design: MoveDates)
-  - [ ] M11-T32.1
-  - [ ] M11-T32.2
-  - [ ] M11-T32.3
+  - [x] M11-T32.1
+  - [x] M11-T32.2
+  - [x] M11-T32.3
   - [ ] M11-T32.4
   - [ ] M11-T32.5
 - [ ] **M11-T33** Server: numbers, start date and milestones of projects, and requests
-  - [ ] M11-T33.1
-  - [ ] M11-T33.2
-  - [ ] M11-T33.3
-  - [ ] M11-T33.4
-  - [ ] M11-T33.5
-  - [ ] M11-T33.6
+  - [x] M11-T33.1
+  - [x] M11-T33.2
+  - [x] M11-T33.3
+  - [x] M11-T33.4
+  - [x] M11-T33.5
+  - [x] M11-T33.6
   - [ ] M11-T33.7
 - [ ] **M11-T34** Server: main chat of a project, and a project on a meeting
-  - [ ] M11-T34.1
+  - [x] M11-T34.1
   - [ ] M11-T34.2
 - [ ] **M11-T35** Server: guides, steps of a plan, company details, wrong password
-  - [ ] M11-T35.1
-  - [ ] M11-T35.2
-  - [ ] M11-T35.3
-  - [ ] M11-T35.4
-  - [ ] M11-T35.5
+  - [x] M11-T35.1
+  - [x] M11-T35.2
+  - [x] M11-T35.3
+  - [x] M11-T35.4
+  - [x] M11-T35.5
   - [ ] M11-T35.6
 - [ ] **M11 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
