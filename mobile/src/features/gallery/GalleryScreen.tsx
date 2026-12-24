@@ -7,6 +7,7 @@ import { Screen } from "../../ui/Screen";
 import { icons } from "../../ui/icons";
 import { color, space, text } from "../../ui/theme";
 import { useTextSize } from "../../ui/useMotion";
+import { ChatPartsGallery } from "../chat/parts/ChatPartsGallery";
 import { BarsGroup } from "./BarsGroup";
 import { ButtonsGroup } from "./ButtonsGroup";
 import { CallsGroup } from "./CallsGroup";
@@ -29,6 +30,7 @@ const GROUPS: readonly Group[] = [
   { id: "messages", name: "Messages", Content: MessagesGroup },
   { id: "bars", name: "Bars and pages", Content: BarsGroup },
   { id: "calls", name: "Calls", Content: CallsGroup },
+  { id: "chat", name: "Chat", Content: ChatPartsGallery },
   { id: "colours", name: "Colours", Content: ColoursGroup },
   { id: "icons", name: "Icons", Content: IconsGroup },
 ];

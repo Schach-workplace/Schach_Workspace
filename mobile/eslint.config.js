@@ -50,6 +50,11 @@ const EXCEPTIONS = [
     reason: "The question field and its round button on charcoal exist only here.",
   },
   {
+    file: "src/features/chat/parts/*.tsx",
+    allow: ["Pressable"],
+    reason: "Bubbles, quotes, reactions and the voice bar are drawn only inside a conversation.",
+  },
+  {
     file: "src/features/home/HomePress.tsx",
     allow: ["Pressable"],
     reason: "Number, round shortcuts, meetings and team rings of Home have a drawing of their own.",
