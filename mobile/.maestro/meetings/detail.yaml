@@ -1,0 +1,68 @@
+# E2E-MEET-01 (M9-T05.7), now: everything about one meeting, for the organizer and for an invited person.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the reminder changes.
+# Needs QA_OWNER_EMAIL (the organizer), QA_GUEST_EMAIL (an invited person), one QA_PASSWORD, QA_COMPANY, QA_MEETING
+# (weekly, tomorrow, with a text, reminder not 10 minutes) and QA_DATE (its next occurrence).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: One meeting
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_MEETING === "string" && typeof QA_DATE === "string" && typeof QA_OWNER_EMAIL === "string" && typeof QA_GUEST_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.link = output.app + "meeting/" + encodeURIComponent(QA_MEETING) + "?company=" + encodeURIComponent(QA_COMPANY) + "&occurrence=" + encodeURIComponent(QA_DATE)}'
+
+# The organizer
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+- openLink: ${output.link}
+- extendedWaitUntil:
+    visible:
+      id: meeting-facts
+    timeout: 20000
+- assertVisible: 'When, Tomorrow, .*'
+- assertVisible: 'Repeats, Every week.*'
+- assertVisible: 'Host, .* [(]you[)]'
+- assertVisible: 'Chat, .*'
+- assertVisible: 'You can join from tomorrow, .*'
+- assertVisible:
+    id: meeting-edit
+- takeScreenshot: MeetingDetail
+- tapOn: 'Change, Remind.*'
+- extendedWaitUntil:
+    visible: 'For all people of this meeting'
+    timeout: 10000
+- tapOn: '10 minutes before'
+- extendedWaitUntil:
+    visible: 'Reminder saved.*'
+    timeout: 15000
+- assertVisible: 'Remind, 10 minutes before'
+- scrollUntilVisible:
+    element:
+      id: meeting-people
+    direction: DOWN
+- takeScreenshot: MeetingDetail-people
+
+# An invited person
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_GUEST_EMAIL}
+- openLink: ${output.link}
+- extendedWaitUntil:
+    visible:
+      id: meeting-facts
+    timeout: 20000
+- assertVisible: 'Remind, 10 minutes before'
+- assertVisible: 'Your answer, .*'
+- assertNotVisible:
+    id: meeting-edit
+- assertNotVisible:
+    id: meeting-invite
+- assertNotVisible:
+    id: meeting-link
+- assertNotVisible: 'Change, Remind.*'
+- takeScreenshot: MeetingDetail-invited

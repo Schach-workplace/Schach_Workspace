@@ -1,0 +1,89 @@
+# E2E-FIN-12 (M5-T06.6), now: finance writes down a payment. Without a reference nothing is saved.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the expense is paid then.
+# Needs QA_EMAIL (finance@schach.demo), QA_PASSWORD, QA_COMPANY and QA_EXPENSE (approved, not written by finance: EXP-0002).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Pay an expense
+tags: [finance, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_EXPENSE === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.reference = "UPI-" + Date.now()}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "expense/" + encodeURIComponent(QA_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: expense-page
+    timeout: 20000
+- assertVisible: 'Approved, not paid yet'
+- takeScreenshot: Expense-approved
+- tapOn:
+    id: expense-pay
+- extendedWaitUntil:
+    visible: 'Write down the payment'
+    timeout: 10000
+- takeScreenshot: RecordPayment
+
+# Without a reference
+- tapOn:
+    id: payment-save
+- scrollUntilVisible:
+    element: 'Reference, required, Write the reference of the payment[.]'
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: RecordPayment-missing
+- tapOn:
+    id: payment-reference
+- inputText: ${output.reference}
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'UPI'
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn: 'UPI'
+- scrollUntilVisible:
+    element: 'Today, .*'
+    direction: UP
+    centerElement: true
+    timeout: 20000
+- tapOn: 'Today, .*'
+- scrollUntilVisible:
+    element: 'I reviewed this amount, date and evidence'
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- tapOn: 'I reviewed this amount, date and evidence'
+- takeScreenshot: RecordPayment-filled
+- tapOn:
+    id: payment-save
+- extendedWaitUntil:
+    visible: 'Payment saved.*'
+    timeout: 15000
+
+# The page says it too
+- extendedWaitUntil:
+    visible: 'Paid'
+    timeout: 20000
+- assertNotVisible:
+    id: expense-pay
+- scrollUntilVisible:
+    element: 'Written down by, .*'
+    direction: DOWN
+    timeout: 20000
+- assertVisible: 'Paid on, .*'
+- assertVisible: 'How, UPI'
+- assertVisible: "${'Reference, ' + output.reference}"
+- scrollUntilVisible:
+    element: 'What happened, .*'
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+- tapOn: 'What happened, .*'
+- scrollUntilVisible:
+    element: 'Paid, .* paid; .*'
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: Expense-paid

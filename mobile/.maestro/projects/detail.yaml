@@ -1,0 +1,114 @@
+# E2E-PROJ-06 (M11-T22.6), now: open a project, change its end date, start a new task in it, and open Move dates.
+# Put the test data back after the run: it changes the end date of Phoenix Tower.
+# E2E-PROJ-07, before release: a person who may not see a project, and a viewer. It runs only with QA_VIEWER_EMAIL
+# (viewer@schach.demo), QA_VIEWER_PASSWORD, QA_COMPANY and QA_HIDDEN_PROJECT (the IDs of the company and of a project
+# that the viewer may not see).
+# Needs QA_EMAIL (head@schach.demo) and QA_PASSWORD, and the test data as it is after a reset.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Project page
+tags: [projects, now, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "project-list"}'
+- extendedWaitUntil:
+    visible: 'Phoenix Tower, .*'
+    timeout: 20000
+- tapOn: 'Phoenix Tower, .*'
+- tapOn: Open project Phoenix Tower
+- extendedWaitUntil:
+    visible:
+      id: project-delivery
+    timeout: 20000
+- assertVisible: 'Project(, [0-9]+% done)?'
+- assertVisible: 'Ends .*|End date .*|Past its end date.*|No end date'
+- takeScreenshot: ProjectDetail
+
+# No button leads nowhere: chat, meeting and call are not linked to a project yet
+- assertNotVisible: 'Open chat|Call group'
+
+# A new end date, still in the sheet of before
+- tapOn:
+    id: project-edit
+- extendedWaitUntil:
+    visible: Project settings
+    timeout: 10000
+- takeScreenshot: ProjectDetail-settings
+- scrollUntilVisible:
+    element: Project target date
+    direction: DOWN
+    centerElement: true
+- tapOn: Project target date
+- eraseText: 12
+- inputText: '2031-03-18'
+- hideKeyboard
+- scrollUntilVisible:
+    element: Save project settings
+    direction: DOWN
+- tapOn: Save project settings
+- extendedWaitUntil:
+    visible: Ends 18 March 2031
+    timeout: 20000
+- takeScreenshot: ProjectDetail-new-date
+
+# A new task has this project already
+- tapOn:
+    id: project-new-task
+- extendedWaitUntil:
+    visible: '.*Phoenix Tower.*'
+    timeout: 20000
+- takeScreenshot: ProjectDetail-new-task
+- back
+- extendedWaitUntil:
+    visible:
+      id: project-delivery
+    timeout: 20000
+
+# Move dates, still the sheet of before
+- tapOn:
+    id: project-more
+- tapOn:
+    id: project-move-dates
+- extendedWaitUntil:
+    visible: Project schedule
+    timeout: 10000
+- takeScreenshot: ProjectDetail-move-dates
+- back
+
+# E2E-PROJ-07
+- runFlow:
+    when:
+      true: '${typeof QA_VIEWER_EMAIL === "string" && typeof QA_HIDDEN_PROJECT === "string"}'
+    commands:
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_VIEWER_EMAIL}
+            QA_PASSWORD: ${QA_VIEWER_PASSWORD}
+            QA_SIGNED_IN: 'no'
+      - openLink: '${output.app + "project/" + encodeURIComponent(QA_HIDDEN_PROJECT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible: This project is not available to you
+          timeout: 20000
+      - takeScreenshot: ProjectDetail-not-available
+      - openLink: '${output.app + "project-list"}'
+      - extendedWaitUntil:
+          visible:
+            id: project-row
+            index: 0
+          timeout: 20000
+      - tapOn:
+          id: project-row
+          index: 0
+      - tapOn:
+          id: project-open
+      - extendedWaitUntil:
+          visible:
+            id: project-delivery
+          timeout: 20000
+      - assertNotVisible:
+          id: project-new-task
+      - assertNotVisible:
+          id: project-edit
+      - takeScreenshot: ProjectDetail-viewer

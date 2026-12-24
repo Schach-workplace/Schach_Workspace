@@ -1,0 +1,135 @@
+# E2E-WORK-01 and E2E-WORK-02 (M11-T27.6), now: who has too much work, another week, one department, and no internet.
+# It changes no data. Android only.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_PERSON: the full name of a person with too much work this week
+# (docs/mobile-redesign/TEST_DATA.md has one), and QA_DEPARTMENT: the plain name of a department.
+# The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch cuts the
+# requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Workload of one week
+tags: [workload, now, android]
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+---
+- assertTrue:
+    condition: '${QA_SERVER_HOST === "127.0.0.1:18090"}'
+    label: Use the fault switch of the test server
+- assertTrue:
+    condition: '${typeof QA_PERSON === "string" && QA_PERSON.length > 1 && typeof QA_DEPARTMENT === "string" && QA_DEPARTMENT.length > 1}'
+    label: The person and the department are set
+- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- runFlow: ../subflows/sign-in.yaml
+- runFlow:
+    file: ../subflows/open-module.yaml
+    env:
+      QA_MODULE: Workload
+- extendedWaitUntil:
+    visible:
+      id: workload-person
+    timeout: 20000
+
+# E2E-WORK-01: the red text, and the hours left against the own weekly hours
+- assertVisible: 'This week, [0-9.]+ h left'
+- assertVisible: '.* ha(s|ve) too much work this week[.]'
+- takeScreenshot: Workload
+- scrollUntilVisible:
+    element: '${QA_PERSON + ", [0-9.]+ hours? left, [0-9.]+ hours? a week, too much work"}'
+    direction: DOWN
+- tapOn: '${QA_PERSON + ", [0-9.]+ hours? left, [0-9.]+ hours? a week, too much work"}'
+# The tasks of the week say why
+- extendedWaitUntil:
+    visible:
+      id: workload-task
+    timeout: 20000
+- takeScreenshot: WorkloadPerson
+- tapOn:
+    id: workload-open-profile
+- extendedWaitUntil:
+    notVisible:
+      id: workload-next
+    timeout: 15000
+- extendedWaitUntil:
+    visible: '${".*" + QA_PERSON + ".*"}'
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: workload-next
+    timeout: 15000
+
+# Next week, and straight back
+- tapOn:
+    id: workload-next
+- extendedWaitUntil:
+    visible: 'Next week, [0-9.]+ h left'
+    timeout: 20000
+- takeScreenshot: Workload-next-week
+- scrollUntilVisible:
+    element:
+      id: workload-this-week
+    direction: UP
+- tapOn:
+    id: workload-this-week
+- extendedWaitUntil:
+    visible: 'This week, [0-9.]+ h left'
+    timeout: 20000
+
+# One department, then everybody again
+- tapOn:
+    id: workload-filter
+- extendedWaitUntil:
+    visible:
+      id: workload-filters-show
+    timeout: 20000
+- takeScreenshot: WorkloadFilters
+- tapOn: 'Department, All departments'
+- scrollUntilVisible:
+    element: ${QA_DEPARTMENT}
+    direction: DOWN
+- tapOn: ${QA_DEPARTMENT}
+- tapOn:
+    id: workload-filters-show
+- extendedWaitUntil:
+    visible:
+      id: workload-filtered
+    timeout: 20000
+- assertVisible: '${"Only " + QA_DEPARTMENT + "[.] Tap to show all departments"}'
+- takeScreenshot: Workload-filtered
+- tapOn: Clear all filters
+- extendedWaitUntil:
+    notVisible:
+      id: workload-filtered
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: workload-next
+    timeout: 15000
+
+# E2E-WORK-02: a week that is not on the phone, without internet
+- evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
+- evalScript: '${output.rule = http.post("http://127.0.0.1:18090/__test__/rules", output.cut).status}'
+- assertTrue:
+    condition: '${output.rule === 201}'
+    label: The fault switch cuts the requests
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible: No internet
+    timeout: 15000
+- tapOn:
+    id: workload-next
+- extendedWaitUntil:
+    visible: We could not load the workload
+    timeout: 30000
+- takeScreenshot: Workload-no-internet
+
+# On again. The page may already read by itself, then there is no Try again any more
+- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- setAirplaneMode: disabled
+- tapOn:
+    text: Try again
+    optional: true
+- extendedWaitUntil:
+    visible: 'Next week, [0-9.]+ h left'
+    timeout: 30000
+- assertNotVisible: We could not load the workload

@@ -12,13 +12,6 @@ appId: ${QA_APP_ID}
     file: ../base/start.yaml
     env:
       QA_CLEAR_STATE: "true"
-- runFlow:
-    when:
-      visible:
-        id: workspace-get-started
-    commands:
-      - tapOn:
-          id: workspace-get-started
 - extendedWaitUntil:
     visible: Sign in to Workspace
     timeout: 20000

@@ -1,0 +1,162 @@
+# E2E-MEET-34 (M9-T15.6), before release: write a recap with the AI, check it, approve it, another person only reads it,
+# and withdraw it.
+# Needs a finished transcript of a real test call with both people in it, and the local model of the test server.
+# Needs QA_AUTHOR_EMAIL, QA_READER_EMAIL and QA_READER_NAME (took part, not a company admin), one QA_PASSWORD, QA_COMPANY,
+# QA_CALL and QA_CHAT (the call and its chat). The failed draft (QA_MODEL_FAILS=yes) needs the model switched off once
+# before the run: then this flow stops after the failure, and a second run without the value goes on.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Write and withdraw a recap
+tags: [meetings, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CALL === "string" && typeof QA_CHAT === "string" && typeof QA_AUTHOR_EMAIL === "string" && typeof QA_READER_EMAIL === "string" && typeof QA_READER_NAME === "string"}'
+    label: The call and the two people of this test are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.page = output.app + "meeting/recap?company=" + encodeURIComponent(QA_COMPANY) + "&call=" + encodeURIComponent(QA_CALL) + "&chat=" + encodeURIComponent(QA_CHAT)}'
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_AUTHOR_EMAIL}
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: recap-write
+    timeout: 20000
+- tapOn:
+    id: recap-write
+
+# Nothing chosen: the page says so
+- extendedWaitUntil:
+    visible: Choose the parts
+    timeout: 20000
+- tapOn:
+    id: recap-draft
+- extendedWaitUntil:
+    visible: 'Choose at least one line.*'
+    timeout: 10000
+- tapOn:
+    id: recap-choose-all
+- takeScreenshot: RecapEdit-lines
+- tapOn:
+    id: recap-draft
+
+- runFlow:
+    when:
+      true: '${typeof QA_MODEL_FAILS === "string" && QA_MODEL_FAILS === "yes"}'
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: recap-again
+          timeout: 180000
+      - takeScreenshot: RecapEdit-failed
+      - tapOn:
+          id: recap-again
+      - extendedWaitUntil:
+          visible: Choose the parts
+          timeout: 10000
+
+- runFlow:
+    when:
+      true: '${typeof QA_MODEL_FAILS !== "string" || QA_MODEL_FAILS !== "yes"}'
+    commands:
+      - extendedWaitUntil:
+          visible: 'Written by AI, check every line.*'
+          timeout: 180000
+      - takeScreenshot: RecapEdit-check
+      # A step without a person is refused. The page needs at least one step for this
+      - tapOn:
+          id: recap-approve
+      - extendedWaitUntil:
+          visible: 'Choose who does step 1.*'
+          timeout: 10000
+      - scrollUntilVisible:
+          element: 'Remove point 1'
+          direction: DOWN
+          centerElement: true
+      - runFlow:
+          when:
+            visible: Remove point 2
+          commands:
+            - tapOn: Remove point 1
+      # Every step gets a person
+      - repeat:
+          times: 10
+          while:
+            visible: 'Choose who does step .*'
+          commands:
+            - scrollUntilVisible:
+                element: 'Who, required, nothing chosen.*'
+                direction: DOWN
+                centerElement: true
+            - tapOn: 'Who, required, nothing chosen.*'
+            - tapOn: "${QA_READER_NAME}"
+      - scrollUntilVisible:
+          element: 'People, .*'
+          direction: DOWN
+          centerElement: true
+      - tapOn: 'People, .*'
+      - tapOn: "${QA_READER_NAME}"
+      - tapOn: Done
+      - tapOn:
+          id: recap-approve
+      - extendedWaitUntil:
+          visible: 'Approve this recap[?]'
+          timeout: 20000
+      - assertVisible: "${'.*' + QA_READER_NAME + ' can read it then.*'}"
+      - takeScreenshot: RecapEdit-approve
+      - tapOn: Approve recap
+      - extendedWaitUntil:
+          visible: 'Recap approved.*'
+          timeout: 20000
+      - extendedWaitUntil:
+          visible: What we agreed
+          timeout: 20000
+
+      # The other person only reads
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_READER_EMAIL}
+      - openLink: ${output.page}
+      - extendedWaitUntil:
+          visible: What we agreed
+          timeout: 20000
+      - assertNotVisible:
+          id: recap-edit
+      - assertNotVisible:
+          id: recap-write
+      - assertNotVisible:
+          id: recap-make-task
+      - takeScreenshot: MeetingRecap-reader
+
+      # Withdrawn: gone for the other person
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_AUTHOR_EMAIL}
+      - openLink: ${output.page}
+      - extendedWaitUntil:
+          visible:
+            id: recap-more
+          timeout: 20000
+      - tapOn:
+          id: recap-more
+      - tapOn:
+          id: recap-withdraw
+      - extendedWaitUntil:
+          visible: 'Withdraw this recap[?]'
+          timeout: 10000
+      - tapOn: Withdraw recap
+      - extendedWaitUntil:
+          visible: 'Recap withdrawn.*'
+          timeout: 20000
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_READER_EMAIL}
+      - openLink: ${output.page}
+      - extendedWaitUntil:
+          visible: 'No recap|Nobody has shared a recap.*'
+          timeout: 20000
+      - assertNotVisible: What we agreed

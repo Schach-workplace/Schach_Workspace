@@ -1,0 +1,68 @@
+# E2E-FIN-22 (M5-T09.4), now: share the expenses of the page as a CSV file, the short list and the full list.
+# Start it with scripts/mobile-e2e/run.ps1. It changes nothing, and it sends the file to nobody.
+# Needs QA_EMAIL (finance@schach.demo), QA_PASSWORD, QA_COMPANY, and the share icon of the Finance page (M5-T07).
+# QA_SEARCH can hold a word that finds 5 expenses. The content of the file is checked by ExportExpensesSheet.test.tsx.
+# The share window belongs to Android, so it can look different on another phone.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Share expenses as a file
+tags: [finance, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "finance?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: 'Share expenses.*'
+    timeout: 20000
+- runFlow:
+    when:
+      true: '${typeof QA_SEARCH === "string" && QA_SEARCH.length > 0}'
+    commands:
+      - tapOn: 'Search.*'
+      - inputText: ${QA_SEARCH}
+      - hideKeyboard
+
+# The short list. Without the tick a text says what is missing
+- tapOn: 'Share expenses.*'
+- extendedWaitUntil:
+    visible: '.* your filter'
+    timeout: 10000
+- assertVisible: 'Short list, .*'
+- takeScreenshot: ExportExpenses
+- tapOn: Share file
+- extendedWaitUntil:
+    visible: 'Tick the box first.*'
+    timeout: 10000
+- scrollUntilVisible:
+    element: I checked who will get this
+    direction: DOWN
+- tapOn: I checked who will get this
+- tapOn: Share file
+- extendedWaitUntil:
+    visible: '.*workspace-expenses.*'
+    timeout: 30000
+- takeScreenshot: ExportExpenses-window
+- back
+- extendedWaitUntil:
+    visible: 'File is ready.*'
+    timeout: 15000
+
+# The full list
+- tapOn: 'Share expenses.*'
+- tapOn: 'Full list, .*'
+- assertVisible: 'Names of the people .*'
+- scrollUntilVisible:
+    element: I checked who will get this
+    direction: DOWN
+- tapOn: I checked who will get this
+- tapOn: Share file
+- extendedWaitUntil:
+    visible: '.*workspace-expense-ledger.*'
+    timeout: 60000
+- back
+- extendedWaitUntil:
+    visible: 'File is ready.*'
+    timeout: 15000

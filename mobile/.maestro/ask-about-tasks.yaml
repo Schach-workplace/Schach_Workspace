@@ -1,5 +1,8 @@
+# Smoke: a question in own words finds one of the ready questions, and only Show answer asks the server.
+# reports/questions.yaml opens a task and shares the table.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD and a test server with REPORT_QUESTIONS_ENABLED=true.
 appId: ${QA_APP_ID}
-name: Ask about tasks and run a confirmed scoped report
+name: Ask about tasks in own words
 tags: [ai, smoke]
 ---
 - runFlow: subflows/sign-in.yaml
@@ -7,20 +10,51 @@ tags: [ai, smoke]
     file: subflows/open-module.yaml
     env:
       QA_MODULE: Reports
-- tapOn: Ask about tasks
-- tapOn: Question
-- inputText: "Which tasks are pending?"
-- hideKeyboard
-- scrollUntilVisible:
-    element: Suggest report
-    direction: DOWN
-- tapOn: Suggest report
-- assertVisible: "Report type: Pending tasks"
-- scrollUntilVisible:
-    element: Review the suggested report and filters, then run it.
-    direction: DOWN
-- assertNotVisible: ".*matching tasks"
-- tapOn: Run report
 - extendedWaitUntil:
-    visible: ".*matching tasks"
+    visible:
+      id: reports-open
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: reports-questions
+    direction: DOWN
+- tapOn:
+    id: reports-questions
+- extendedWaitUntil:
+    visible:
+      id: report-question-words
     timeout: 15000
+
+# Words that nobody understands
+- tapOn:
+    id: report-question-words
+- inputText: Blue elephants
+- hideKeyboard
+- tapOn:
+    id: report-question-find
+- extendedWaitUntil:
+    visible: '.*We did not understand[.] Choose a question below, or write it in another way[.].*'
+    timeout: 15000
+
+# Words that fit one question
+- tapOn:
+    id: report-question-words
+- eraseText: 40
+- inputText: 'Which tasks are pending?'
+- hideKeyboard
+- tapOn:
+    id: report-question-find
+- extendedWaitUntil:
+    visible: 'What is not finished[?]'
+    timeout: 15000
+- assertNotVisible:
+    id: report-answer
+- scrollUntilVisible:
+    element:
+      id: report-question-show
+    direction: DOWN
+- tapOn:
+    id: report-question-show
+- extendedWaitUntil:
+    visible: '[0-9]+ tasks? (is|are) not finished[.].*'
+    timeout: 20000

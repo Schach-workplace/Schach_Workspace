@@ -1,0 +1,105 @@
+# E2E-KPI-01 (M6-T02.6, now) and E2E-KPI-02 (before release, only with QA_SHARE=yes): read the KPIs, open the late
+# tasks and a goal, and share the page as a PDF. It changes no data and sends nothing. Android only.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. Start it after a reset of the test data.
+# The dates of the test data move with the day of the reset, so the flow checks the form of the numbers, and that the
+# work due is the same number as on Home. The rule of the first deadline is tested in kpiNumbers.test.ts; for the task
+# with a moved deadline a person compares the picture with the test data.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: KPIs, late tasks, a goal and the PDF
+tags: [kpis, now, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible:
+      id: home-number
+    timeout: 20000
+- copyTextFrom:
+    id: home-number
+- evalScript: '${output.month = maestro.copiedText.match(/[0-9]+ of [0-9]+/)[0]}'
+
+- runFlow:
+    file: ../subflows/open-module.yaml
+    env:
+      QA_MODULE: KPIs
+- extendedWaitUntil:
+    visible: '[0-9]+% finished on time, [0-9]+ of [0-9]+ accepted tasks?'
+    timeout: 20000
+- assertVisible: '1 to [0-9]+ [A-Z][a-z]+ [0-9]+|1 [A-Z][a-z]+ [0-9]+'
+- assertVisible: 'Open tasks, [1-9][0-9]*, In [0-9]+ active projects?'
+- assertVisible: 'Late tasks, [1-9][0-9]*, [0-9]+ owners? to help'
+- assertVisible: 'To review, [0-9]+, .+'
+- assertVisible: 'Blocked, [0-9]+, .+'
+- takeScreenshot: KPIs
+
+# The tasks behind Late, and back to the same page
+- tapOn:
+    id: kpis-late
+- extendedWaitUntil:
+    visible:
+      id: task-row
+    timeout: 15000
+- assertVisible: 'Late tasks, [0-9]+ tasks?'
+- takeScreenshot: KPIs-late
+- back
+- extendedWaitUntil:
+    visible:
+      id: kpis-late
+    timeout: 15000
+
+# The work due this month is the number of Home
+- scrollUntilVisible:
+    element:
+      id: kpis-due-blocked
+    direction: DOWN
+- assertVisible: '${"Accepted, " + output.month + " tasks?"}'
+- assertVisible: 'Late, [0-9]+ of [0-9]+ tasks?'
+- assertVisible: 'Blocked, [0-9]+ of [0-9]+ tasks?'
+
+# The first goal
+- scrollUntilVisible:
+    element:
+      id: kpis-goal
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: KPIs-goals
+- tapOn:
+    id: kpis-goal
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: goal-page
+    timeout: 15000
+- assertVisible: 'Owner, .*'
+- takeScreenshot: KPIs-goal-page
+- back
+- extendedWaitUntil:
+    visible:
+      id: kpis-goal
+    timeout: 15000
+
+# E2E-KPI-02: the check, then the share page of the phone. Go back without sending it
+- runFlow:
+    when:
+      true: '${typeof QA_SHARE === "string" && QA_SHARE === "yes"}'
+    commands:
+      - tapOn:
+          id: kpis-share
+      - extendedWaitUntil:
+          visible: 'The KPIs, .+'
+          timeout: 5000
+      - scrollUntilVisible:
+          element: I checked what is in the file and who will get it
+          direction: DOWN
+      - tapOn: I checked what is in the file and who will get it
+      - takeScreenshot: KPIs-share-check
+      - tapOn: Share
+      - extendedWaitUntil:
+          visible: '.*[.]pdf.*'
+          timeout: 20000
+      - takeScreenshot: KPIs-share-page
+      - back
+      - extendedWaitUntil:
+          visible:
+            id: kpis-share
+          timeout: 15000

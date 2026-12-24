@@ -1,0 +1,67 @@
+# E2E-NOTIF-07 (M10-T04.6), before release: the three pages at 200% text. Start it with run.ps1 ... -Font 2.0, then look
+# at the pictures: no word is cut and no part covers another.
+# Run it as member@schach.demo. Needs QA_EMAIL and QA_PASSWORD.
+appId: ${QA_APP_ID}
+name: Notifications with large text
+tags: [notifications, release, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-more
+- scrollUntilVisible:
+    element:
+      id: module-notification-settings
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: module-notification-settings
+- extendedWaitUntil:
+    visible: Pause for 1 hour
+    timeout: 20000
+- takeScreenshot: NotifySettings-large-top
+- scrollUntilVisible:
+    element: 'Work, .*'
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: NotifySettings-large-middle
+- scrollUntilVisible:
+    element:
+      id: notify-sound
+    direction: DOWN
+- takeScreenshot: NotifySettings-large-end
+
+- scrollUntilVisible:
+    element:
+      id: notify-call-setup
+    direction: UP
+    centerElement: true
+- tapOn:
+    id: notify-call-setup
+- extendedWaitUntil:
+    visible:
+      id: call-setup-alerts
+    timeout: 20000
+- takeScreenshot: CallSetup-large-top
+- scrollUntilVisible:
+    element:
+      id: call-setup-camera
+    direction: DOWN
+- takeScreenshot: CallSetup-large-end
+- back
+
+- scrollUntilVisible:
+    element:
+      id: notify-quiet-hours
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: notify-quiet-hours
+- extendedWaitUntil:
+    visible: 'Quiet hours, .*'
+    timeout: 20000
+- takeScreenshot: QuietHours-large-top
+- scrollUntilVisible:
+    element: 'Tell someone else, .*'
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: QuietHours-large-end

@@ -1,20 +1,21 @@
 appId: ${QA_APP_ID}
-name: Old pages still work after the split
-tags: [shell]
+name: The main pages, a task, a project and a chat open and come back
+tags: [shell, now, android]
 ---
-# E2E-SHELL-01 (M2-T01.5). Android only: the old inner pages go back with the system Back.
-# QA_CONVERSATION is the exact name of one conversation the test account can open.
+# E2E-SHELL-01 (M2-T01.5): every page shows its data, and the system Back leads to the list before. Android only.
+# Needs QA_EMAIL, QA_PASSWORD and QA_CONVERSATION, the exact name of one conversation the test account can open.
+# The words of a page that did not load: "did not load", "could not load", "needs internet".
 - assertTrue:
     condition: '${typeof QA_CONVERSATION === "string" && /^[A-Za-z0-9 _-]{2,}$/.test(QA_CONVERSATION)}'
     label: Supply the plain name of one fixture conversation
 - runFlow: ../subflows/sign-in.yaml
 
-# The five main pages, each with its data and without an error line
+# The five main pages, each with its data and without an error
 - extendedWaitUntil:
     visible:
       id: workspace-today
     timeout: 15000
-- assertNotVisible: Dismiss error
+- assertNotVisible: '.*(did not load|could not load|needs internet).*'
 - tapOn:
     id: workspace-tab-work
 - extendedWaitUntil:
@@ -25,27 +26,27 @@ tags: [shell]
     element:
       id: task-row
     direction: DOWN
-- assertNotVisible: Dismiss error
+- assertNotVisible: '.*(did not load|could not load|needs internet).*'
 - tapOn:
     id: workspace-tab-connect
 - extendedWaitUntil:
     visible:
-      id: connect-conversation-filter
+      id: chat-row
     timeout: 15000
-- assertNotVisible: Dismiss error
+- assertNotVisible: '.*(did not load|could not load|needs internet).*'
 - tapOn:
     id: workspace-tab-inbox
 - extendedWaitUntil:
-    visible: Status
+    visible:
+      id: inbox-mark-all
     timeout: 15000
-- assertNotVisible: Dismiss error
+- assertNotVisible: '.*(did not load|could not load|needs internet).*'
 - tapOn:
     id: workspace-tab-more
 - extendedWaitUntil:
     visible:
       id: more-module-search
     timeout: 15000
-- assertNotVisible: Dismiss error
 
 # A task, and back to the list
 - tapOn:
@@ -62,7 +63,6 @@ tags: [shell]
     visible:
       id: task-overview
     timeout: 15000
-- assertNotVisible: Dismiss error
 - back
 - extendedWaitUntil:
     visible:
@@ -72,23 +72,30 @@ tags: [shell]
 # A project, and back to the list
 - tapOn:
     id: workspace-tab-home
-- tapOn: Projects
+- scrollUntilVisible:
+    element:
+      id: home-shortcut-projects
+    direction: DOWN
+- tapOn:
+    id: home-shortcut-projects
 - extendedWaitUntil:
     visible:
-      id: workspace-projects
-    timeout: 15000
+      id: project-row
+    timeout: 20000
+- tapOn:
+    id: project-row
+    index: 0
 - scrollUntilVisible:
-    element: 'Open project: .*'
+    element:
+      id: project-open
     direction: DOWN
     centerElement: true
 - tapOn:
-    text: 'Open project: .*'
-    index: 0
+    id: project-open
 - extendedWaitUntil:
     visible:
       id: project-delivery
     timeout: 15000
-- assertNotVisible: Dismiss error
 - back
 - extendedWaitUntil:
     visible:
@@ -98,24 +105,28 @@ tags: [shell]
 # A chat, and back to the list
 - tapOn:
     id: workspace-tab-connect
-- tapOn:
-    id: connect-conversation-filter
-- inputText: "${QA_CONVERSATION}"
-- hideKeyboard
-- scrollUntilVisible:
-    element: "${QA_CONVERSATION + ', .*'}"
-    direction: DOWN
-    centerElement: true
-- tapOn: "${QA_CONVERSATION + ', .*'}"
 - extendedWaitUntil:
     visible:
-      id: chat-conversation-menu
+      id: chat-list
+    timeout: 15000
+- tapOn: Find a chat or message
+- inputText: "${QA_CONVERSATION}"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: found-chat
+    timeout: 15000
+- tapOn:
+    id: found-chat
+    text: "${QA_CONVERSATION + '(, .*)?'}"
+- extendedWaitUntil:
+    visible:
+      id: chat-menu
     timeout: 15000
 - assertVisible: "${QA_CONVERSATION + '.*'}"
-- assertNotVisible: Dismiss error
+- assertNotVisible: '.*(did not load|could not load|needs internet).*'
 - back
 - extendedWaitUntil:
     visible:
-      id: connect-conversation-filter
+      id: chat-list
     timeout: 15000
-- assertNotVisible: Dismiss error

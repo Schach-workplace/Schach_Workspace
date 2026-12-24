@@ -1,0 +1,64 @@
+# E2E-NOTIF-04 (M10-T04.6), now: pause for 1 hour, and a switch that is still Off after the app was closed.
+# Run it as member@schach.demo. Needs QA_EMAIL and QA_PASSWORD, and a build with a test project for push, so that the
+# server knows the phone. The flow puts Messages back to On.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Notification settings
+tags: [notifications, now, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-more
+- scrollUntilVisible:
+    element:
+      id: module-notification-settings
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: module-notification-settings
+- extendedWaitUntil:
+    visible: 'Messages, .*'
+    timeout: 20000
+- takeScreenshot: NotifySettings
+
+# Pause, with the end time, and off again
+- tapOn: Pause for 1 hour
+- extendedWaitUntil:
+    visible: 'Paused until [0-9]+:[0-9][0-9] (am|pm)[.] .*'
+    timeout: 15000
+- takeScreenshot: NotifySettings-paused
+- tapOn: Not paused
+- extendedWaitUntil:
+    notVisible: 'Paused until .*'
+    timeout: 15000
+
+# Messages Off stays Off
+- tapOn: 'Messages, Every new message'
+- extendedWaitUntil:
+    visible: 'Messages, Only messages that mention you'
+    timeout: 15000
+- assertNotVisible: 'Your change was not saved.*'
+- stopApp
+- launchApp:
+    appId: ${QA_APP_ID}
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-more
+    timeout: 60000
+- tapOn:
+    id: workspace-tab-more
+- scrollUntilVisible:
+    element:
+      id: module-notification-settings
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: module-notification-settings
+- extendedWaitUntil:
+    visible: 'Messages, Only messages that mention you'
+    timeout: 20000
+- takeScreenshot: NotifySettings-messages-off
+- tapOn: 'Messages, Only messages that mention you'
+- extendedWaitUntil:
+    visible: 'Messages, Every new message'
+    timeout: 15000

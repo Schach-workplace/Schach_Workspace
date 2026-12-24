@@ -49,7 +49,7 @@ tags: [shell, now, android]
     id: workspace-tab-connect
 - extendedWaitUntil:
     visible:
-      id: connect-conversation-filter
+      id: chat-list
     timeout: 15000
 - takeScreenshot: tabs-chat
 - back
@@ -60,7 +60,8 @@ tags: [shell, now, android]
 - tapOn:
     id: workspace-tab-inbox
 - extendedWaitUntil:
-    visible: Mark all read
+    visible:
+      id: inbox-mark-all
     timeout: 15000
 - takeScreenshot: tabs-inbox
 - back
@@ -83,12 +84,15 @@ tags: [shell, now, android]
 
 # An inner page has the tab bar too
 - scrollUntilVisible:
-    element: Calendar
+    element:
+      id: home-shortcut-calendar
     direction: DOWN
     centerElement: true
-- tapOn: Calendar
+- tapOn:
+    id: home-shortcut-calendar
 - extendedWaitUntil:
-    visible: Deadline agenda
+    visible:
+      id: calendar-go-to
     timeout: 15000
 - assertVisible:
     id: workspace-tab-home
@@ -99,15 +103,19 @@ tags: [shell, now, android]
     visible:
       id: workspace-task-list
     timeout: 15000
-- assertNotVisible: Deadline agenda
+- assertNotVisible:
+    id: calendar-go-to
 
 # The two pages without a tab of their own open from a link
 - evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
 - openLink: '${output.app + "my-work"}'
 - extendedWaitUntil:
-    visible: My work
+    visible:
+      id: workspace-task-list
     timeout: 20000
-- assertNotVisible: All tasks
+- assertVisible:
+    text: My tasks
+    checked: true
 - assertVisible:
     id: workspace-tab-work
 - openLink: '${output.app + "project-list"}'

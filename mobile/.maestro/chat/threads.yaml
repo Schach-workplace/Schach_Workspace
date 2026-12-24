@@ -1,0 +1,92 @@
+# E2E-CHAT-24 (M7-T16), now: a topic gets an answer, is marked as resolved and leaves the list Open.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_FORUM (a forum channel where the founder can write).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Answer a topic and mark it as resolved
+tags: [chat, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_FORUM === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.run = String(Date.now())}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_FORUM) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+
+# A forum opens with its topics
+- extendedWaitUntil:
+    visible:
+      id: thread-list
+    timeout: 20000
+- takeScreenshot: ThreadList
+- tapOn: Back to chat
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- tapOn: 'Message .*'
+- inputText: "${'Which bolts for the podium ' + output.run}"
+- tapOn: Send
+- extendedWaitUntil:
+    visible: "${'You: Which bolts for the podium ' + output.run + '.*'}"
+    timeout: 15000
+- hideKeyboard
+
+# Answer in the topic
+- longPressOn: "${'You: Which bolts for the podium ' + output.run + '.*'}"
+- tapOn:
+    id: chat-more-actions
+- tapOn:
+    id: chat-open-thread
+- extendedWaitUntil:
+    visible:
+      id: thread
+    timeout: 15000
+- tapOn:
+    id: message-input
+    childOf:
+      id: thread
+- inputText: "${'M16 grade 8.8 ' + output.run}"
+- tapOn:
+    id: message-main
+    childOf:
+      id: thread
+- extendedWaitUntil:
+    visible:
+      text: "${'.*M16 grade 8.8 ' + output.run + '.*'}"
+      childOf:
+        id: thread
+    timeout: 15000
+- hideKeyboard
+- takeScreenshot: ThreadPage
+
+# Resolved
+- extendedWaitUntil:
+    visible:
+      id: thread-resolve
+    timeout: 15000
+- tapOn:
+    id: thread-resolve
+- extendedWaitUntil:
+    visible: Open again
+    timeout: 15000
+- takeScreenshot: ThreadPage-resolved
+
+# The list Open does not have it any more
+- stopApp
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_FORUM) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: "${'Which bolts for the podium ' + output.run + '.*'}"
+    timeout: 20000
+- tapOn:
+    id: threads-open
+- extendedWaitUntil:
+    notVisible: "${'Which bolts for the podium ' + output.run + '.*'}"
+    timeout: 15000
+- tapOn:
+    id: threads-resolved
+- extendedWaitUntil:
+    visible: "${'Which bolts for the podium ' + output.run + '.*'}"
+    timeout: 15000
+- takeScreenshot: ThreadList-resolved

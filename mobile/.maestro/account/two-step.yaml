@@ -1,0 +1,49 @@
+# E2E-ACCT-04 (now), M11-T02: a wrong password shows no key, and the page can be left. It does not turn anything on.
+# Needs QA_EMAIL (member@schach.demo) and QA_PASSWORD. The test server needs its key for two-step sign-in.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Two-step sign-in with a wrong password
+tags: [account, now]
+---
+- runFlow: ../subflows/sign-in.yaml
+- runFlow:
+    file: ../subflows/open-module.yaml
+    env:
+      QA_MODULE: Account
+- scrollUntilVisible:
+    element:
+      id: account-two-step
+    direction: DOWN
+- tapOn:
+    id: account-two-step
+- extendedWaitUntil:
+    visible:
+      id: two-step-password
+    timeout: 15000
+- takeScreenshot: TwoStep-off
+
+# Nothing typed
+- tapOn:
+    id: two-step-submit
+- assertVisible: '.*Enter your current password[.].*'
+
+# The wrong password
+- tapOn:
+    id: two-step-password
+- inputText: 'not-the-password'
+- hideKeyboard
+- tapOn:
+    id: two-step-submit
+- extendedWaitUntil:
+    visible: '.*The password is not right[.].*'
+    timeout: 15000
+- assertNotVisible:
+    id: two-step-key
+- takeScreenshot: TwoStep-wrong-password
+
+# Leave it: two-step sign-in stays off
+- tapOn: Back to Account
+- extendedWaitUntil:
+    visible:
+      id: account-two-step
+    timeout: 10000

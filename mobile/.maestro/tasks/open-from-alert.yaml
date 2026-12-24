@@ -50,10 +50,10 @@ tags: [tasks, release, android]
 - tapOn:
     id: workspace-tab-inbox
 - scrollUntilVisible:
-    element: '.*Review requested.*'
+    element: '.*Task to review.*'
     direction: DOWN
     centerElement: true
-- tapOn: '.*Review requested.*'
+- tapOn: '.*Task to review.*'
 - extendedWaitUntil:
     visible:
       id: task-review

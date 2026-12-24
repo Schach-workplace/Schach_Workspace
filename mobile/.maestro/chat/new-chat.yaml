@@ -1,0 +1,52 @@
+# E2E-CHAT-18 (M7-T12.5), now: write to a person. The second time the same chat opens.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the founder has no chat with Vikram.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.
+appId: ${QA_APP_ID}
+name: Write to a person
+tags: [chat, now, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-connect
+- extendedWaitUntil:
+    visible:
+      id: chat-new-button
+    timeout: 20000
+- repeat:
+    times: 2
+    commands:
+      - tapOn:
+          id: chat-new-button
+      - extendedWaitUntil:
+          visible:
+            id: new-chat-person
+          timeout: 15000
+      - takeScreenshot: NewChat
+      - tapOn: Find a person
+      - inputText: Vik
+      - hideKeyboard
+      - tapOn: 'Vikram Desai.*'
+      - extendedWaitUntil:
+          visible:
+            id: message-box
+          timeout: 20000
+      - assertVisible: '.*Vikram Desai.*'
+      - pressKey: Back
+      - extendedWaitUntil:
+          visible:
+            id: chat-new-button
+          timeout: 15000
+
+# One chat with Vikram, not two
+- tapOn: Find a chat or message
+- inputText: Vikram
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: found-chat
+      index: 0
+    timeout: 15000
+- assertNotVisible:
+    id: found-chat
+    index: 1
+- takeScreenshot: NewChat-one-chat

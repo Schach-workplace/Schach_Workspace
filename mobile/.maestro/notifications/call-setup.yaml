@@ -1,0 +1,62 @@
+# E2E-NOTIF-03 (M10-T06.5), before release: one setting is off, and the page Calls on this phone says which.
+# Run it as member@schach.demo, and again as viewer@schach.demo with QA_ROLE=viewer.
+# Needs QA_EMAIL and QA_PASSWORD, and a build with a test project for push. Android only. The microphone is off, because the shared start denies all permissions.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Calls on this phone
+tags: [notifications, release, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-more
+- scrollUntilVisible:
+    element:
+      id: module-call-setup
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: module-call-setup
+- extendedWaitUntil:
+    visible:
+      id: call-setup-microphone
+    timeout: 20000
+- assertVisible: 'Microphone, Off[.].*'
+- takeScreenshot: CallSetup-off
+
+- runFlow:
+    when:
+      true: '${typeof QA_ROLE === "string" && QA_ROLE === "viewer"}'
+    commands:
+      - assertVisible: 'With your role calls do not ring[.].*'
+
+- runFlow:
+    when:
+      true: '${typeof QA_ROLE !== "string" || QA_ROLE !== "viewer"}'
+    commands:
+      - assertVisible: '.*marked red[.]'
+      # Notifications come first: the app itself asks the phone for them
+      - tapOn: Turn on notifications
+      - runFlow:
+          when:
+            visible: '(Allow|ALLOW)'
+          commands:
+            - tapOn: '(Allow|ALLOW)'
+      - extendedWaitUntil:
+          visible: Open phone settings
+          timeout: 20000
+      - tapOn: Open phone settings
+      - extendedWaitUntil:
+          notVisible:
+            id: call-setup-microphone
+          timeout: 10000
+      # The switches of the phone settings differ on each phone, so Maestro allows the rest and comes back to the
+      # running app
+      - launchApp:
+          stopApp: false
+          permissions:
+            all: allow
+      - extendedWaitUntil:
+          visible: 'Microphone, On[.].*'
+          timeout: 30000
+      - assertVisible: 'Camera, On[.].*'
+      - takeScreenshot: CallSetup-on

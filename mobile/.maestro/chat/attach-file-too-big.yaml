@@ -1,0 +1,66 @@
+# E2E-CHAT-10 (M7-T08.7): a file over 25 MB and an Excel file are refused before the upload, a PDF arrives. "now".
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the chat gets a new message.
+# Needs QA_EMAIL (founder), QA_PASSWORD, QA_COMPANY and QA_CHAT (a direct chat where the founder can write).
+# In Downloads of the emulator: large.pdf (30 MB), rates.xlsx and site.pdf.
+# The file page belongs to Android, so its buttons can have other words on another phone.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Files that are too big or of the wrong kind
+tags: [chat, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: message-attach
+    timeout: 20000
+
+# 30 MB
+- tapOn:
+    id: message-attach
+- tapOn:
+    id: attach-file
+- tapOn: '.*large[.]pdf.*'
+- extendedWaitUntil:
+    visible: Choose a file up to 25 MB
+    timeout: 30000
+- takeScreenshot: ChatFiles-too-big
+- assertNotVisible:
+    id: preview-send
+
+# Excel, as long as D-CHAT-06 is open
+- tapOn:
+    id: message-attach
+- tapOn:
+    id: attach-file
+- tapOn: '.*rates[.]xlsx.*'
+- extendedWaitUntil:
+    visible: Excel files cannot be sent yet
+    timeout: 30000
+- takeScreenshot: ChatFiles-excel
+
+# The PDF arrives
+- tapOn:
+    id: message-attach
+- tapOn:
+    id: attach-file
+- tapOn: '.*site[.]pdf.*'
+- extendedWaitUntil:
+    visible:
+      id: preview-send
+    timeout: 30000
+- takeScreenshot: ChatFiles
+- tapOn:
+    id: preview-send
+- extendedWaitUntil:
+    visible: 'You: site[.]pdf.*'
+    timeout: 60000
+- extendedWaitUntil:
+    notVisible:
+      id: chat-parcel
+    timeout: 60000
+- takeScreenshot: ChatFiles-sent

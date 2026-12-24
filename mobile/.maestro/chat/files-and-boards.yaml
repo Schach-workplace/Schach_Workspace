@@ -1,0 +1,193 @@
+# M11-T31, files, boards and notes of a chat. Start it with scripts/mobile-e2e/run.ps1.
+# E2E-KNOW-07 (now): two people write on one notes page. E2E-KNOW-08 (before release): files, and a link in a message.
+#
+# The phone is Arjun, the second person is Meera, through the server.
+# Needs QA_EMAIL and QA_PASSWORD (the test user Arjun), QA_COMPANY, QA_GROUP (a group chat with Meera and Arjun), QA_API
+# (address of the test server with /api) and QA_SECOND_TOKEN (the session of Meera; never write it into a file).
+# QA_SERVER_HOST is the fault switch, 127.0.0.1:18090: it takes the internet of the notes away from the phone. So QA_API
+# must be the test server itself, not the address of the fault switch.
+# For 08: QA_PDF and QA_PICTURE (the plain file names of a PDF and a picture in the group) and QA_BOARD (the title of
+# its whiteboard) and QA_BOARD_LINK (the link that Share link gives for this whiteboard).
+# Step 5 of 07 (save as a file, then delete) is done by Meera, because she made the page.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Files, boards and notes of a chat
+tags: [chat, now, android]
+onFlowComplete:
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_GROUP === "string" && typeof QA_API === "string" && typeof QA_SECOND_TOKEN === "string" && QA_SERVER_HOST === "127.0.0.1:18090"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.run = String(Date.now())}'
+- evalScript: '${output.headers = Object.fromEntries([["Authorization", "Bearer " + QA_SECOND_TOKEN], ["Content-Type", "application/json"]])}'
+- evalScript: '${output.boards = QA_API + "/companies/" + encodeURIComponent(QA_COMPANY) + "/conversations/" + encodeURIComponent(QA_GROUP) + "/boards"}'
+
+# E2E-KNOW-07. Meera makes a notes page with two lines
+- evalScript: '${output.title = "Site notes " + output.run}'
+- evalScript: '${output.body = JSON.stringify(Object.fromEntries([["clientBoardId", "e2e-board-" + output.run], ["kind", "notes"], ["title", output.title]]))}'
+- evalScript: '${output.board = json(http.post(output.boards, Object.fromEntries([["headers", output.headers], ["body", output.body]])).body).board.id}'
+- evalScript: '${output.lines = [["line-one", "a", "Gate is open"], ["line-two", "b", "Crane at noon"]].map(one => Object.fromEntries([["op", "set"], ["id", one[0]], ["kind", "block"], ["baseVersion", 0], ["data", Object.fromEntries([["style", "p"], ["order", one[1]], ["text", one[2]]])]]))}'
+- evalScript: '${output.body = JSON.stringify(Object.fromEntries([["clientOpId", "e2e-lines-" + output.run], ["ops", output.lines]]))}'
+- evalScript: '${output.status = http.post(output.boards + "/" + output.board + "/ops", Object.fromEntries([["headers", output.headers], ["body", output.body]])).status}'
+- assertTrue:
+    condition: '${output.status === 200}'
+    label: Meera wrote two lines
+
+# Arjun opens it and adds a to-do
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_GROUP) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- tapOn:
+    id: chat-menu
+- tapOn: 'Chat details.*'
+- scrollUntilVisible:
+    element:
+      id: details-files
+- tapOn:
+    id: details-files
+- tapOn: Boards and notes
+- extendedWaitUntil:
+    visible: "${output.title + '.*'}"
+    timeout: 15000
+- takeScreenshot: ChatBoards
+- tapOn: "${output.title + '.*'}"
+- extendedWaitUntil:
+    visible: 'Gate is open.*'
+    timeout: 15000
+- assertVisible: 'Crane at noon.*'
+- tapOn:
+    id: notes-add
+- tapOn:
+    id: board-text
+- inputText: Call the vendor
+- hideKeyboard
+- scrollUntilVisible:
+    element: To-do
+- tapOn: To-do
+- tapOn: Close
+- extendedWaitUntil:
+    visible: 'Saved'
+    timeout: 15000
+- takeScreenshot: ChatNotes
+- evalScript: '${output.elements = json(http.get(output.boards + "/" + output.board, Object.fromEntries([["headers", output.headers]])).body).elements}'
+- assertTrue:
+    condition: '${output.elements.some(e => e.data.text === "Call the vendor" && e.data.style === "todo")}'
+    label: Meera has the to-do of Arjun
+
+# Both change the same line, Arjun without internet
+- tapOn: 'Crane at noon.*'
+- evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", "/boards/"], ["action", "refuse"], ["times", 1000]]))]])}'
+- evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
+- assertTrue:
+    condition: '${output.rule === 201}'
+    label: The fault switch takes the internet away from the notes
+- tapOn:
+    id: board-text
+- eraseText: 40
+- inputText: Crane at two
+- hideKeyboard
+- tapOn: Close
+- extendedWaitUntil:
+    visible: 'Not saved, no internet'
+    timeout: 15000
+- takeScreenshot: ChatNotes-offline
+- evalScript: '${output.two = output.elements.find(e => e.id === "line-two")}'
+- evalScript: '${output.body = JSON.stringify(Object.fromEntries([["clientOpId", "e2e-other-" + output.run], ["ops", [Object.fromEntries([["op", "set"], ["id", "line-two"], ["baseVersion", output.two.version], ["data", Object.fromEntries([["text", "Crane at four"]])]])]]]))}'
+- evalScript: '${output.status = http.post(output.boards + "/" + output.board + "/ops", Object.fromEntries([["headers", output.headers], ["body", output.body]])).status}'
+- assertTrue:
+    condition: '${output.status === 200}'
+    label: Meera changed the same line
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+- extendedWaitUntil:
+    visible:
+      id: board-use-mine
+    timeout: 20000
+- assertVisible:
+    id: board-use-other
+- assertVisible: 'Crane at two'
+- takeScreenshot: ChatNotes-two-versions
+- tapOn:
+    id: board-use-mine
+- extendedWaitUntil:
+    visible: 'Saved'
+    timeout: 15000
+- assertVisible: 'Crane at two.*'
+
+# Meera saves it as a file, then deletes the page
+- evalScript: '${output.body = JSON.stringify(Object.fromEntries([["format", "markdown"]]))}'
+- evalScript: '${output.status = http.post(output.boards + "/" + output.board + "/exports", Object.fromEntries([["headers", output.headers], ["body", output.body]])).status}'
+- assertTrue:
+    condition: '${output.status === 200 || output.status === 201}'
+    label: Meera saved the notes as a file
+- back
+- tapOn: "${output.title + '.*'}"
+- tapOn:
+    id: board-more
+- tapOn:
+    id: board-files
+- extendedWaitUntil:
+    visible: '.*[.]md.*'
+    timeout: 15000
+- takeScreenshot: ChatNotes-files
+- tapOn: Close
+- evalScript: '${output.status = http.delete(output.boards + "/" + output.board, Object.fromEntries([["headers", output.headers]])).status}'
+- assertTrue:
+    condition: '${output.status === 200}'
+    label: Meera deleted the page
+- extendedWaitUntil:
+    visible: 'This board is not available.*'
+    timeout: 20000
+- takeScreenshot: ChatNotes-gone
+
+# E2E-KNOW-08
+- runFlow:
+    when:
+      true: '${typeof QA_PDF === "string" && typeof QA_PICTURE === "string" && typeof QA_BOARD === "string" && typeof QA_BOARD_LINK === "string"}'
+    commands:
+      - openLink: '${output.app + "chat/" + encodeURIComponent(QA_GROUP) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: message-box
+          timeout: 20000
+      - tapOn:
+          id: chat-menu
+      - tapOn: 'Chat details.*'
+      - scrollUntilVisible:
+          element:
+            id: details-files
+      - tapOn:
+          id: details-files
+      - extendedWaitUntil:
+          visible: "${'.*' + QA_PICTURE + '.*'}"
+          timeout: 15000
+      - tapOn: Document
+      - assertNotVisible: "${'.*' + QA_PICTURE + '.*'}"
+      - tapOn: "${'.*' + QA_PDF + '.*'}"
+      - takeScreenshot: ChatFiles-document
+      - tapOn:
+          id: file-open
+      # The phone shows its own sheet to open or save the file
+      - extendedWaitUntil:
+          notVisible:
+            id: chat-boards
+          timeout: 20000
+      - back
+      # Meera sends the link of the whiteboard
+      - evalScript: '${output.body = JSON.stringify(Object.fromEntries([["body", "Look here " + QA_BOARD_LINK], ["clientMessageId", "e2e-link-" + output.run]]))}'
+      - evalScript: '${output.status = http.post(QA_API + "/companies/" + encodeURIComponent(QA_COMPANY) + "/conversations/" + encodeURIComponent(QA_GROUP) + "/messages", Object.fromEntries([["headers", output.headers], ["body", output.body]])).status}'
+      - openLink: '${output.app + "chat/" + encodeURIComponent(QA_GROUP) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: link-board
+          timeout: 20000
+      - tapOn:
+          id: link-board
+      - extendedWaitUntil:
+          visible: "${QA_BOARD}"
+          timeout: 15000
+      - takeScreenshot: ChatBoard-from-link

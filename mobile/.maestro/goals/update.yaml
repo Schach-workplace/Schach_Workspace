@@ -1,0 +1,253 @@
+# E2E-KPI-06 and E2E-KPI-05 (M6-T03.6), now: missing fields are told in red, then the owner saves a new result and
+# another person sees it.
+# E2E-KPI-08 and E2E-KPI-09, before release: two people update the same goal, and proof with a correction. They run
+# only when their data is given.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the goal gets new results.
+# Needs QA_OWNER_EMAIL (owner of the goal, in its department), QA_SECOND_EMAIL (founder@schach.demo), one QA_PASSWORD,
+# QA_COMPANY and QA_GOAL (a goal of a department, in percent, with two results or more).
+# For 08: QA_CONFLICT=yes, QA_API (address of the test server with /api) and QA_SECOND_TOKEN (a session of the second
+# person on the test server, given by the runner, never written into a file).
+# For 09: QA_PROOF_TASK (title of a task that the owner may open).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Update a result
+tags: [goals, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_GOAL === "string" && typeof QA_OWNER_EMAIL === "string" && typeof QA_SECOND_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.link = output.app + "goals/" + encodeURIComponent(QA_GOAL) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+
+# E2E-KPI-06: missing fields
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+- openLink: ${output.link}
+- extendedWaitUntil:
+    visible:
+      id: goal-page
+    timeout: 20000
+- tapOn:
+    id: goal-update
+- extendedWaitUntil:
+    visible:
+      id: result-value
+    timeout: 10000
+- takeScreenshot: GoalUpdate
+- tapOn:
+    id: result-save
+- extendedWaitUntil:
+    visible: 'Write the new result[.]'
+    timeout: 10000
+- assertVisible: 'Write why it changed[.]'
+- tapOn:
+    id: result-value
+- inputText: 'abc'
+- hideKeyboard
+- tapOn:
+    id: result-save
+- extendedWaitUntil:
+    visible: '(Write the new result[.]|Write only a number.*)'
+    timeout: 10000
+- tapOn:
+    id: result-value
+- eraseText: 10
+- inputText: '4.2'
+- hideKeyboard
+- tapOn:
+    id: result-save
+- assertVisible: 'Write why it changed[.]'
+- assertNotVisible: 'Result saved.*'
+- takeScreenshot: GoalUpdate-missing
+
+# E2E-KPI-05: save it, and the second person sees it
+- tapOn:
+    id: result-reason
+- inputText: 'Two panel types were corrected'
+- hideKeyboard
+- tapOn:
+    id: result-save
+- extendedWaitUntil:
+    visible: 'Result saved.*'
+    timeout: 20000
+- assertVisible: '.*Everyone who may open this goal can see it now[.].*'
+- takeScreenshot: MsgGoal
+- extendedWaitUntil:
+    visible: 'Now 4[.]2%, .*'
+    timeout: 15000
+- assertVisible: '.*of the way.*'
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_SECOND_EMAIL}
+- openLink: ${output.link}
+- extendedWaitUntil:
+    visible: 'Now 4[.]2%, .*'
+    timeout: 20000
+- openLink: '${output.app + "kpis?company=" + encodeURIComponent(QA_COMPANY)}'
+- scrollUntilVisible:
+    element: '.*4[.]2 ?%.*'
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: KPIs-new-result
+
+# E2E-KPI-08: the second person saves first, over the server. The typed words of the owner stay
+- runFlow:
+    when:
+      true: '${typeof QA_CONFLICT === "string" && QA_CONFLICT === "yes" && typeof QA_API === "string" && typeof QA_SECOND_TOKEN === "string"}'
+    commands:
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_OWNER_EMAIL}
+      - openLink: ${output.link}
+      - extendedWaitUntil:
+          visible:
+            id: goal-page
+          timeout: 20000
+      - tapOn:
+          id: goal-update
+      - extendedWaitUntil:
+          visible:
+            id: result-value
+          timeout: 10000
+      - tapOn:
+          id: result-value
+      - inputText: '4.1'
+      - tapOn:
+          id: result-reason
+      - inputText: 'The words of the owner'
+      - hideKeyboard
+      - evalScript: '${output.goalUrl = QA_API + "/companies/" + encodeURIComponent(QA_COMPANY) + "/goals/" + encodeURIComponent(QA_GOAL)}'
+      - evalScript: '${output.headers = Object.fromEntries([["Authorization", "Bearer " + QA_SECOND_TOKEN], ["Content-Type", "application/json"]])}'
+      - evalScript: '${output.version = json(http.get(output.goalUrl, Object.fromEntries([["headers", output.headers]])).body).goal.version}'
+      - evalScript: '${output.body = JSON.stringify(Object.fromEntries([["retryKey", "e2e-conflict-" + Date.now()], ["expectedVersion", output.version], ["value", 4], ["effectiveAt", new Date(Date.now() - 1000).toISOString()], ["reason", "The second person was faster"], ["evidence", []]]))}'
+      - evalScript: '${output.first = http.post(output.goalUrl + "/measurements", Object.fromEntries([["headers", output.headers], ["body", output.body]])).status}'
+      - assertTrue:
+          condition: '${output.first === 200}'
+          label: The second person saved a result
+      - tapOn:
+          id: result-save
+      - extendedWaitUntil:
+          visible: 'Someone changed this goal[.] Load it again[.]'
+          timeout: 20000
+      - assertVisible: '4[.]1'
+      - assertVisible: 'The words of the owner'
+      - takeScreenshot: GoalUpdate-conflict
+      - extendedWaitUntil:
+          visible:
+            id: result-load
+          timeout: 15000
+      - tapOn:
+          id: result-load
+      - extendedWaitUntil:
+          visible:
+            id: result-save
+          timeout: 15000
+      - assertVisible: '4[.]1'
+
+# E2E-KPI-09: a task as proof, then an old result is corrected
+- runFlow:
+    when:
+      true: '${typeof QA_PROOF_TASK === "string"}'
+    commands:
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_OWNER_EMAIL}
+      - openLink: ${output.link}
+      - extendedWaitUntil:
+          visible:
+            id: goal-page
+          timeout: 20000
+      - tapOn:
+          id: goal-update
+      - extendedWaitUntil:
+          visible:
+            id: result-value
+          timeout: 10000
+      - tapOn:
+          id: result-value
+      - eraseText: 10
+      - inputText: '3.9'
+      - tapOn:
+          id: result-reason
+      - eraseText: 60
+      - inputText: 'With a task as proof'
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: result-add-proof
+          direction: DOWN
+      - tapOn:
+          id: result-add-proof
+      - tapOn:
+          id: proof-kind-task
+      - extendedWaitUntil:
+          visible:
+            id: proof-option
+          timeout: 15000
+      - scrollUntilVisible:
+          element: ${QA_PROOF_TASK}
+          direction: DOWN
+      - takeScreenshot: Goal-choose-proof
+      - tapOn: ${QA_PROOF_TASK}
+      - extendedWaitUntil:
+          visible:
+            id: proof-use
+          timeout: 15000
+      - tapOn:
+          id: proof-use
+      - extendedWaitUntil:
+          visible: '${"Take out, " + QA_PROOF_TASK}'
+          timeout: 15000
+      - tapOn:
+          id: result-save
+      - extendedWaitUntil:
+          visible: 'Result saved.*'
+          timeout: 20000
+      # The proof opens the task
+      - scrollUntilVisible:
+          element: '3[.]9%, .*With a task as proof'
+          direction: DOWN
+      - tapOn: '3[.]9%, .*With a task as proof'
+      - extendedWaitUntil:
+          visible: '${"Proof, " + QA_PROOF_TASK}'
+          timeout: 10000
+      - tapOn: 'Open, Proof'
+      - extendedWaitUntil:
+          notVisible:
+            id: goal-page
+          timeout: 15000
+      - pressKey: Back
+      # The older result of 4.2 is corrected and stays visible
+      - scrollUntilVisible:
+          element: '4[.]2%, .*Two panel types were corrected'
+          direction: DOWN
+      - tapOn: '4[.]2%, .*Two panel types were corrected'
+      - tapOn:
+          id: goal-correct
+      - extendedWaitUntil:
+          visible:
+            id: result-value
+          timeout: 10000
+      - tapOn:
+          id: result-value
+      - eraseText: 10
+      - inputText: '4.3'
+      - tapOn:
+          id: result-reason
+      - inputText: 'One panel was missing'
+      - hideKeyboard
+      - tapOn:
+          id: result-save
+      - extendedWaitUntil:
+          visible: 'Result saved.*'
+          timeout: 20000
+      - scrollUntilVisible:
+          element: '4[.]2%, .*Corrected[.] Two panel types were corrected'
+          direction: DOWN
+      - assertVisible: '4[.]3%, .*One panel was missing'
+      - takeScreenshot: Goal-corrected

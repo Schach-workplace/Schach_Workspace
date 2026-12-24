@@ -1,0 +1,29 @@
+# E2E-MEET-11 (M9-T07.6), before release: the list of a company without meetings says what to do next.
+# Needs QA_EMAIL (maya@example.test, founder of the new and empty company), QA_PASSWORD and QA_COMPANY (the ID of
+# that company). It changes no data.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: List of meetings without meetings
+tags: [meetings, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The company is set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: No meetings planned
+    timeout: 20000
+- assertVisible: New meeting
+- takeScreenshot: Meetings-empty
+- tapOn: Past
+- extendedWaitUntil:
+    visible: No past meetings
+    timeout: 15000
+- assertVisible: 'There was none from .*'
+- takeScreenshot: Meetings-past-empty
+- tapOn: Show earlier
+- extendedWaitUntil:
+    visible: No past meetings
+    timeout: 15000

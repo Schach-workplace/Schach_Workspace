@@ -1,0 +1,64 @@
+# E2E-CHAT-17 (M7-T11.7), before release: Dev joins a private group, and a second invitation was taken back.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes two groups.
+# Needs QA_PASSWORD (dev@schach.demo has the same: start the test server with -OnePassword) and QA_COMPANY.
+# The founder invites through the server: QA_API (address of the test server with /api) and QA_FOUNDER_TOKEN (the
+# session of the founder; never write it into a file).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Accept an invitation
+tags: [chat, before-release, two-users, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_API === "string" && typeof QA_FOUNDER_TOKEN === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.run = String(Date.now())}'
+- evalScript: '${output.headers = Object.fromEntries([["Authorization", "Bearer " + QA_FOUNDER_TOKEN], ["Content-Type", "application/json"]])}'
+- evalScript: '${output.rooms = QA_API + "/companies/" + encodeURIComponent(QA_COMPANY) + "/conversations"}'
+- evalScript: '${output.guest = Object.fromEntries([["headers", output.headers], ["body", JSON.stringify(Object.fromEntries([["userId", "u-dev"]]))]])}'
+
+# Two private groups with an invitation for Dev
+- evalScript: '${output.body = JSON.stringify(Object.fromEntries([["kind", "group"], ["title", "First group " + output.run], ["public", false], ["participantIds", ["u-kabir"]]]))}'
+- evalScript: '${output.first = json(http.post(output.rooms, Object.fromEntries([["headers", output.headers], ["body", output.body]])).body).id}'
+- evalScript: '${output.status = http.post(output.rooms + "/" + output.first + "/invitations", output.guest).status}'
+- assertTrue:
+    condition: '${output.status === 200}'
+    label: Dev is invited to the first group
+- evalScript: '${output.body = JSON.stringify(Object.fromEntries([["kind", "group"], ["title", "Second group " + output.run], ["public", false], ["participantIds", ["u-kabir"]]]))}'
+- evalScript: '${output.second = json(http.post(output.rooms, Object.fromEntries([["headers", output.headers], ["body", output.body]])).body).id}'
+- evalScript: '${output.invitation = json(http.post(output.rooms + "/" + output.second + "/invitations", output.guest).body).invitation.id}'
+
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: dev@schach.demo
+- tapOn:
+    id: workspace-tab-connect
+- extendedWaitUntil:
+    visible: "${'Join Second group ' + output.run}"
+    timeout: 20000
+- takeScreenshot: Chats-invitation
+
+# The founder takes the second one back while Dev looks at the card
+- evalScript: '${output.status = http.delete(output.rooms + "/" + output.second + "/invitations/" + output.invitation, Object.fromEntries([["headers", output.headers]])).status}'
+- assertTrue:
+    condition: '${output.status === 200}'
+    label: The second invitation is taken back
+- tapOn: "${'Join Second group ' + output.run}"
+- extendedWaitUntil:
+    visible: '.*This invitation was used, taken back or is too old.*'
+    timeout: 15000
+- takeScreenshot: Chats-invitation-taken-back
+- extendedWaitUntil:
+    notVisible: "${'Join Second group ' + output.run}"
+    timeout: 10000
+
+- scrollUntilVisible:
+    element: "${'Join First group ' + output.run}"
+    direction: DOWN
+- tapOn: "${'Join First group ' + output.run}"
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- assertVisible: "${'.*First group ' + output.run + '.*'}"
+- takeScreenshot: Chats-invitation-joined

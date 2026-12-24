@@ -1,0 +1,88 @@
+# E2E-TASK-19 (M4-T07.6), before release: the owner of a task that somebody else gave out changes only what is allowed.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the task changes.
+# Needs QA_EMAIL (dev@schach.demo), QA_PASSWORD, QA_COMPANY and QA_TASK (open, made by the Founder for Dev, with
+# Independent approval on).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Change a task with few rights
+tags: [tasks, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "task/edit?id=" + encodeURIComponent(QA_TASK) + "&company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: edit-task
+    timeout: 20000
+- assertVisible:
+    id: task-locked-owner
+- takeScreenshot: EditTask-locked
+- scrollUntilVisible:
+    element:
+      id: task-group-people
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-group-people
+- scrollUntilVisible:
+    element:
+      id: task-locked-approval
+    direction: DOWN
+    centerElement: true
+- assertVisible:
+    id: task-locked-reviewer
+- takeScreenshot: EditTask-locked-people
+
+# Tags and effort are free
+- scrollUntilVisible:
+    element:
+      id: task-group-work
+    direction: UP
+    centerElement: true
+- tapOn:
+    id: task-group-work
+- scrollUntilVisible:
+    element:
+      id: task-row-tags
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-row-tags
+- tapOn:
+    id: task-tag
+- inputText: 'Own tag'
+- hideKeyboard
+- tapOn: Done
+- scrollUntilVisible:
+    element:
+      id: task-group-plan
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-group-plan
+- scrollUntilVisible:
+    element:
+      id: task-row-effort
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-row-effort
+- scrollUntilVisible:
+    element:
+      id: task-hours
+    direction: DOWN
+- tapOn:
+    id: task-hours
+- eraseText: 10
+- inputText: '3.5'
+- hideKeyboard
+- tapOn: Done
+- assertVisible: 'Estimated effort, 3.5 hours'
+- tapOn:
+    id: task-save
+- extendedWaitUntil:
+    visible: 'Changes saved.*'
+    timeout: 20000

@@ -1,0 +1,116 @@
+# E2E-COMP-03 (M11-T07.5), now: the founder asks for a file of the activity record, the Company admin agrees, and then the
+# founder shares it. The founder cannot agree to the own request.
+# Start it with scripts/mobile-e2e/run.ps1. Needs QA_OWNER_EMAIL (founder@schach.demo), QA_SECOND_EMAIL (the Company
+# admin of the test data), one QA_PASSWORD and QA_COMPANY. No other request is open. The Company admin may decide:
+# Who can change this, Activity record is "Founder, CEO and Company admin".
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Activity record
+tags: [company, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_OWNER_EMAIL === "string" && typeof QA_SECOND_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.link = (QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://") + "company/activity-record?company=" + encodeURIComponent(QA_COMPANY)}'
+- evalScript: '${output.purpose = "Yearly audit " + Date.now()}'
+# "17 Dec 2026", as the calendar says it
+- evalScript: '${output.day = ".* " + new Date(Date.now() - 7 * 86400000).toUTCString().slice(5, 16).replace(/^0/, "") + ".*"}'
+
+# The founder asks
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+- openLink: ${output.link}
+- extendedWaitUntil:
+    visible:
+      id: record-ask
+    timeout: 20000
+- assertVisible: 'A second administrator must agree[.].*'
+- tapOn:
+    id: record-ask
+- scrollUntilVisible:
+    element: 'Write what you need the file for[.]'
+    direction: DOWN
+# From: seven days ago. To stays today.
+- scrollUntilVisible:
+    element: 'A second administrator must agree[.].*'
+    direction: UP
+- tapOn:
+    text: 'Pick a date, opens a calendar'
+    index: 0
+- extendedWaitUntil:
+    visible: Pick the first day
+    timeout: 10000
+- runFlow:
+    when:
+      notVisible: ${output.day}
+    commands:
+      - tapOn: Month before
+- tapOn: ${output.day}
+- scrollUntilVisible:
+    element:
+      id: record-purpose
+    direction: DOWN
+- tapOn:
+    id: record-purpose
+- inputText: ${output.purpose}
+- hideKeyboard
+- takeScreenshot: ActivityRecord
+- tapOn:
+    id: record-ask
+- extendedWaitUntil:
+    visible: 'Request sent.*'
+    timeout: 20000
+- scrollUntilVisible:
+    element: "${'Cancel, ' + output.purpose}"
+    direction: DOWN
+- assertNotVisible: "${'Approve, ' + output.purpose}"
+- takeScreenshot: ActivityRecord-own-request
+
+# The Company admin agrees
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_SECOND_EMAIL}
+- openLink: ${output.link}
+- extendedWaitUntil:
+    visible:
+      id: record-ask
+    timeout: 20000
+- scrollUntilVisible:
+    element: "${'Approve, ' + output.purpose}"
+    direction: DOWN
+- tapOn: "${'Approve, ' + output.purpose}"
+- extendedWaitUntil:
+    visible: 'Approve this request[?]'
+    timeout: 10000
+- tapOn: Approve
+- extendedWaitUntil:
+    visible: 'Request approved.*'
+    timeout: 20000
+
+# The founder shares the file
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+- openLink: ${output.link}
+- extendedWaitUntil:
+    visible:
+      id: record-ask
+    timeout: 20000
+- scrollUntilVisible:
+    element: "${'Share file, ' + output.purpose}"
+    direction: DOWN
+- tapOn: "${'Share file, ' + output.purpose}"
+- extendedWaitUntil:
+    visible: 'Share this file[?]'
+    timeout: 10000
+- tapOn: Share file
+# The window of the phone, with the name of the file
+- extendedWaitUntil:
+    visible: '.*connect-audit[.]csv.*'
+    timeout: 30000
+- takeScreenshot: ActivityRecord-share
+- pressKey: Back

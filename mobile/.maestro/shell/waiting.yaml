@@ -1,5 +1,5 @@
 # M2-T06.6: write a message without internet, see it waiting, internet on, see it sent. Android only.
-# This is the old chat page and the old view of waiting messages; the sheet with all waiting items has no drawing yet.
+# This flow opens the chat from the list and stays in the app. chat/offline.yaml has two messages and closes the app.
 # The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch
 # (docs/mobile-redesign/TEST_DATA.md) cuts the requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
 # QA_CONVERSATION is the exact name of one conversation in which the test account can write.
@@ -12,25 +12,30 @@ onFlowComplete:
   - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 ---
 - assertTrue:
-    condition: '${typeof QA_CONVERSATION === "string" && QA_CONVERSATION.length > 1}'
-    label: Supply the plain name of one fixture conversation
+    condition: '${typeof QA_CONVERSATION === "string" && QA_CONVERSATION.length > 1 && QA_SERVER_HOST === "127.0.0.1:18090"}'
+    label: Supply the plain name of one fixture conversation and use the fault switch
 - runFlow: ../subflows/sign-in.yaml
 - evalScript: '${output.message = "Waiting test " + Date.now()}'
 - tapOn:
     id: workspace-tab-connect
-- tapOn:
-    id: connect-conversation-filter
-- inputText: "${QA_CONVERSATION}"
-- hideKeyboard
-- scrollUntilVisible:
-    element: "${QA_CONVERSATION + ', .*'}"
-    direction: DOWN
-    centerElement: true
-- tapOn: "${QA_CONVERSATION + ', .*'}"
 - extendedWaitUntil:
     visible:
-      id: chat-conversation-menu
+      id: chat-list
+    timeout: 20000
+- tapOn: Find a chat or message
+- inputText: "${QA_CONVERSATION}"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: found-chat
     timeout: 15000
+- tapOn:
+    id: found-chat
+    text: "${QA_CONVERSATION + '(, .*)?'}"
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
 
 # Off: the message waits on the phone
 - evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
@@ -39,22 +44,32 @@ onFlowComplete:
     condition: '${output.rule === 201}'
     label: The fault switch cuts the requests
 - setAirplaneMode: enabled
-- tapOn: Message
-- inputText: ${output.message}
-- tapOn: Send
 - extendedWaitUntil:
-    visible: 'Waiting for (internet|a connection).*'
+    visible: 'No internet.*'
     timeout: 30000
-- assertVisible: ${output.message}
+- tapOn:
+    id: message-input
+- inputText: ${output.message}
+- tapOn:
+    id: message-main
+- extendedWaitUntil:
+    visible: "${'You: ' + output.message + '.*Waiting for internet.*'}"
+    timeout: 30000
 - takeScreenshot: ChatWaiting
 
 # On again: it is sent by itself, at the latest after 30 seconds
 - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - setAirplaneMode: disabled
 - extendedWaitUntil:
-    notVisible: 'Waiting for (internet|a connection).*'
+    visible: '1 waiting message sent.*'
     timeout: 60000
 - extendedWaitUntil:
-    visible: '.*${output.message}.*'
+    notVisible:
+      id: chat-waiting
     timeout: 15000
-- assertNotVisible: 'Not sent.*'
+- assertVisible: "${'You: ' + output.message + '.*'}"
+- assertNotVisible:
+    text: "${'You: ' + output.message + '.*'}"
+    index: 1
+- assertNotVisible:
+    id: chat-not-sent

@@ -1,0 +1,83 @@
+# E2E-PEOPLE-03 (M11-T09.7), before release: Message opens the same chat every time, and the other person gets the text.
+# One phone is enough: the two people sign in one after the other. Put the test data back after the run.
+# Needs QA_A_EMAIL (founder@schach.demo), QA_B_EMAIL (member@schach.demo), one QA_PASSWORD, QA_COMPANY,
+# QA_A_NAME (Rohan Mehta), QA_B_NAME (Meera Iyer) and QA_TEXT: a text that is new in every run, such as "Hello 1042".
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Message a person
+tags: [people, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_A_EMAIL === "string" && typeof QA_B_EMAIL === "string" && typeof QA_A_NAME === "string" && typeof QA_B_NAME === "string" && typeof QA_TEXT === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+
+# A writes to B
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_A_EMAIL}
+- openLink: '${output.app + "people?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: people-row
+      index: 0
+    timeout: 20000
+- tapOn:
+    id: people-search
+- tapOn: Search people
+- inputText: ${QA_B_NAME}
+- hideKeyboard
+- tapOn: "${QA_B_NAME + ', .*'}"
+- tapOn:
+    id: person-message
+- extendedWaitUntil:
+    visible:
+      id: message-input
+    timeout: 20000
+- tapOn:
+    id: message-input
+- inputText: ${QA_TEXT}
+- tapOn:
+    id: message-main
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "${'.*' + QA_TEXT + '.*'}"
+    timeout: 15000
+- takeScreenshot: Person-chat
+
+# Back, and Message again: the same chat with the same text
+- back
+- extendedWaitUntil:
+    visible:
+      id: person-message
+    timeout: 15000
+- tapOn:
+    id: person-message
+- extendedWaitUntil:
+    visible: "${'.*' + QA_TEXT + '.*'}"
+    timeout: 20000
+
+# B gets it
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_B_EMAIL}
+- openLink: '${output.app + "people?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: people-row
+      index: 0
+    timeout: 20000
+- tapOn:
+    id: people-search
+- tapOn: Search people
+- inputText: ${QA_A_NAME}
+- hideKeyboard
+- tapOn: "${QA_A_NAME + ', .*'}"
+- tapOn:
+    id: person-message
+- extendedWaitUntil:
+    visible: "${'.*' + QA_TEXT + '.*'}"
+    timeout: 20000
+- takeScreenshot: Person-chat-other

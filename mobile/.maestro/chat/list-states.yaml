@@ -1,0 +1,79 @@
+# M7-T11.7, before release. E2E-CHAT-16: the chat list without internet. E2E-CHAT-15: the empty list.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. It signs in as nora@schach.demo too, with the same password:
+# start the test server with -OnePassword. The test server must answer offlineStorage "device".
+# The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch
+# (docs/mobile-redesign/TEST_DATA.md) cuts the requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Chat list, states
+tags: [chat, before-release, android]
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+---
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-connect
+- extendedWaitUntil:
+    visible:
+      id: chat-row
+    timeout: 20000
+# The first copy is saved at the second reading, 15 seconds after the first one
+- extendedWaitUntil:
+    visible: This text never comes
+    timeout: 20000
+    optional: true
+
+# E2E-CHAT-16
+- evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
+- evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
+- assertTrue:
+    condition: '${output.rule === 201}'
+    label: The fault switch cuts the requests
+- setAirplaneMode: enabled
+- launchApp:
+    appId: ${QA_APP_ID}
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-connect
+    timeout: 20000
+- tapOn:
+    id: workspace-tab-connect
+- extendedWaitUntil:
+    visible: No internet
+    timeout: 15000
+- assertVisible: 'Showing .* data[.]'
+- assertVisible: 'Phoenix site team.*'
+- assertNotVisible: We could not load the chats
+- takeScreenshot: Chats-no-internet
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    notVisible: No internet
+    timeout: 30000
+
+# E2E-CHAT-15
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: nora@schach.demo
+- tapOn:
+    id: workspace-tab-connect
+- extendedWaitUntil:
+    visible: No chats yet
+    timeout: 20000
+- assertVisible: New chat
+- takeScreenshot: Chats-empty
+- tapOn: Find a chat or message
+- inputText: zzqqxx
+- hideKeyboard
+- extendedWaitUntil:
+    visible: Nothing found
+    timeout: 15000
+- takeScreenshot: Chats-nothing-found
+- tapOn: Clear
+- extendedWaitUntil:
+    visible: No chats yet
+    timeout: 10000

@@ -3,7 +3,6 @@
 #   1. Needs QA_EMAIL, a Member of the test data: member@schach.demo. Asks for the link.
 #   2. Set QA_RESET_LINK to the link of the newest mail and QA_NEW_PASSWORD to a new password. Uses the link.
 # The link works once and for 30 minutes. Put the data back afterwards: scripts\mobile-e2e\reset-data.ps1
-# The page for the new password is the old one until NewPassword is drawn (M2-T11.3).
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 name: Forgot password from start to end
@@ -73,59 +72,58 @@ tags: [auth, now]
           label: QA_NEW_PASSWORD is set
       - tapOn: I have a link
       - assertVisible: Choose a new password
-      # A wrong link: a clear error, and nothing is sent
+      - takeScreenshot: NewPassword
+      # A wrong link and two different passwords: an error at each field, and nothing is sent
       - tapOn:
-          text: Emailed reset link
-          below: Emailed reset link
+          id: new-password-link
       - inputText: 'https://example.test/not-a-reset-link'
+      - hideKeyboard
       - tapOn:
-          text: New password
-          below: New password
+          id: new-password-new
       - inputText: ${QA_NEW_PASSWORD}
       - hideKeyboard
       - scrollUntilVisible:
-          element: Repeat new password
+          element:
+            id: new-password-repeat
           direction: DOWN
       - tapOn:
-          text: Repeat new password
-          below: Repeat new password
+          id: new-password-repeat
       - inputText: "${QA_NEW_PASSWORD + '-other'}"
       - hideKeyboard
-      - scrollUntilVisible:
-          element: Change password
-          direction: DOWN
-      - tapOn: Change password
-      - assertVisible: 'Paste the complete reset link from this Workspace server[.]'
-      # The right link with two different passwords
-      - scrollUntilVisible:
-          element: Emailed reset link
-          direction: UP
       - tapOn:
-          text: Emailed reset link
-          below: Emailed reset link
+          id: new-password-submit
+      - hideKeyboard
+      - scrollUntilVisible:
+          element: '.*The two passwords are not the same[.].*'
+          direction: DOWN
+      - scrollUntilVisible:
+          element:
+            id: new-password-link
+          direction: UP
+      - assertVisible: 'Reset link.*Paste the whole link from the email[.].*'
+      - takeScreenshot: NewPassword-errors
+      # Correct both
+      - tapOn:
+          id: new-password-link
       - eraseText: 80
       - inputText: ${QA_RESET_LINK}
       - hideKeyboard
       - scrollUntilVisible:
-          element: Change password
+          element:
+            id: new-password-repeat
           direction: DOWN
-      - tapOn: Change password
-      - assertVisible: 'The two passwords do not match[.]'
-      # Correct it
       - tapOn:
-          text: Repeat new password
-          below: Repeat new password
+          id: new-password-repeat
       - eraseText: 80
       - inputText: ${QA_NEW_PASSWORD}
       - hideKeyboard
-      - scrollUntilVisible:
-          element: Change password
-          direction: DOWN
-      - tapOn: Change password
+      - tapOn:
+          id: new-password-submit
       - extendedWaitUntil:
-          visible: Password changed
+          visible: 'Password changed[.].*'
           timeout: 15000
-      - tapOn: Sign in
+      - tapOn:
+          id: new-password-sign-in
       - tapOn:
           id: sign-in-email
       - inputText: ${QA_EMAIL}

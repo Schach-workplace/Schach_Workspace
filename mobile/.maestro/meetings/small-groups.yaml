@@ -1,0 +1,76 @@
+# E2E-MEET-32 (M9-T13.6), before release: two rooms, a message to all, move a person, close with a countdown.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY, QA_SECOND_NAME and QA_THIRD_NAME: two members who join in browsers
+# with test signals. The third person goes back to the main room early, by hand.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Small groups
+tags: [meetings, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_SECOND_NAME === "string" && typeof QA_THIRD_NAME === "string"}'
+    label: The names of the two other people are set
+- runFlow: steps/join.yaml
+- extendedWaitUntil:
+    visible: '.*3 people.*'
+    timeout: 90000
+- tapOn:
+    id: call-more
+- scrollUntilVisible:
+    element:
+      id: tool-groups
+- tapOn:
+    id: tool-groups
+- extendedWaitUntil:
+    visible:
+      id: groups-split
+    timeout: 10000
+- assertVisible: '2 rooms'
+- tapOn:
+    id: groups-split
+- takeScreenshot: SmallGroups-planned
+- tapOn:
+    id: groups-open
+- extendedWaitUntil:
+    visible: 'The rooms are open.*'
+    timeout: 20000
+- takeScreenshot: SmallGroups-open
+
+# A message to all rooms
+- tapOn:
+    id: groups-message
+- inputText: Five more minutes
+- hideKeyboard
+- tapOn:
+    id: groups-send
+- extendedWaitUntil:
+    visible: 'Message sent to all rooms.*'
+    timeout: 15000
+
+# Move the second person to the second room
+- scrollUntilVisible:
+    element: '${QA_SECOND_NAME + ", Choose another room"}'
+- tapOn: '${QA_SECOND_NAME + ", Choose another room"}'
+- tapOn: Room 2
+- extendedWaitUntil:
+    visible: '${QA_SECOND_NAME + " moves to Room 2.*"}'
+    timeout: 15000
+
+# Close with a countdown: after it everybody is in the main room again
+- tapOn:
+    id: groups-close
+- tapOn:
+    id: groups-close-60
+- extendedWaitUntil:
+    visible: 'Rooms close in .*'
+    timeout: 15000
+- takeScreenshot: SmallGroups-closing
+- tapOn: Close
+- assertVisible:
+    id: small-group-line
+- extendedWaitUntil:
+    notVisible:
+      id: small-group-line
+    timeout: 90000
+- extendedWaitUntil:
+    visible: '.*3 people.*'
+    timeout: 60000

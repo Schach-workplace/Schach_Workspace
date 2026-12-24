@@ -1,0 +1,71 @@
+# E2E-KPI-04 (M6-T01.5), now: a goal where lower is better, its facts, all its results and a task; then a goal
+# without a result.
+# Start it with scripts/mobile-e2e/run.ps1. It changes nothing.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and
+# QA_GOAL (lower is better, 12 results or more, with a department and a task),
+# QA_OLDEST_REASON (words of the reason of its oldest result), QA_GOAL_TASK (title of a task of this goal) and
+# QA_EMPTY_GOAL (no result yet).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: A goal and its results
+tags: [goals, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_GOAL === "string" && typeof QA_OLDEST_REASON === "string" && typeof QA_GOAL_TASK === "string" && typeof QA_EMPTY_GOAL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+
+# The numbers and the facts
+- openLink: '${output.app + "goals/" + encodeURIComponent(QA_GOAL) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: goal-page
+    timeout: 20000
+- assertVisible: 'Goal, lower is better'
+- assertVisible: 'Started at .*, now .*, target .*'
+- assertVisible: '.*% of the way[.] It .*'
+- takeScreenshot: KPIDetail
+- scrollUntilVisible:
+    element: 'Owner, .*'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'For, .*'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'Due, .*'
+    direction: DOWN
+
+# A task of the goal, and back
+- scrollUntilVisible:
+    element: '${QA_GOAL_TASK + ".*"}'
+    direction: DOWN
+    centerElement: true
+- tapOn: '${QA_GOAL_TASK + ".*"}'
+- extendedWaitUntil:
+    notVisible:
+      id: goal-page
+    timeout: 15000
+- pressKey: Back
+- extendedWaitUntil:
+    visible:
+      id: goal-page
+    timeout: 15000
+
+# All results, down to the oldest one
+- scrollUntilVisible:
+    element: '${".*" + QA_OLDEST_REASON + ".*"}'
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: Goal-past-results
+
+# A goal without a result: an honest text and no bar
+- openLink: '${output.app + "goals/" + encodeURIComponent(QA_EMPTY_GOAL) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: goal-no-result
+    timeout: 20000
+- assertVisible: 'No result yet[.]'
+- assertNotVisible: '.*of the way.*'
+- assertNotVisible: 'Started at .*, now .*'
+- takeScreenshot: Goal-no-result

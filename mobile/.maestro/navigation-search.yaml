@@ -1,41 +1,77 @@
+# Smoke: the five tabs, and a search without a result in Chat and in More.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. It changes nothing.
 appId: ${QA_APP_ID}
 name: Signed-in navigation and search recovery
 tags: [smoke, search]
 ---
 - runFlow: subflows/sign-in.yaml
-- assertVisible: Today
-- tapOn: Projects
-- assertVisible: Projects
+- extendedWaitUntil:
+    visible:
+      id: workspace-today
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: home-shortcut-projects
+    direction: DOWN
+- tapOn:
+    id: home-shortcut-projects
+- extendedWaitUntil:
+    visible:
+      id: workspace-projects
+    timeout: 20000
 - tapOn:
     id: workspace-tab-work
-- assertVisible: Search tasks
+- extendedWaitUntil:
+    visible:
+      id: workspace-task-list
+    timeout: 15000
+
+# Chat
 - tapOn:
     id: workspace-tab-connect
-- tapOn:
-    id: connect-conversation-filter
+- extendedWaitUntil:
+    visible:
+      id: chat-list
+    timeout: 20000
+- tapOn: Find a chat or message
 - inputText: no-match-maestro-conversation
 - hideKeyboard
-- scrollUntilVisible:
-    element: No matching conversations
-    direction: DOWN
-- assertVisible: No matching conversations
-- tapOn: Clear filters
-- assertNotVisible: No matching conversations
+- extendedWaitUntil:
+    visible: Nothing found
+    timeout: 15000
+- tapOn: Clear search
+- extendedWaitUntil:
+    visible:
+      id: chat-row
+    timeout: 15000
+- assertNotVisible: Nothing found
+
+# Inbox
 - tapOn:
     id: workspace-tab-inbox
-- assertVisible: Status
-- tapOn: Notifications
-- assertVisible: 'Unread \(\d+\)'
-- tapOn: Chat updates
-- assertNotVisible: 'Unread \(\d+\)'
+- extendedWaitUntil:
+    visible:
+      id: inbox-mark-all
+    timeout: 20000
+- assertVisible: 'Unread( [0-9]+[+]?)?'
+- tapOn: All
+- assertVisible:
+    id: inbox-list
+
+# More
 - tapOn:
     id: workspace-tab-more
-- assertVisible:
-    id: more-module-search
+- extendedWaitUntil:
+    visible:
+      id: more-module-search
+    timeout: 15000
 - tapOn:
     id: more-module-search
 - inputText: no-match-maestro-module
 - hideKeyboard
-- assertVisible: No matching modules
-- tapOn: Clear search
-- assertNotVisible: No matching modules
+- extendedWaitUntil:
+    visible: No page found
+    timeout: 5000
+- tapOn:
+    id: more-clear-search
+- assertNotVisible: No page found

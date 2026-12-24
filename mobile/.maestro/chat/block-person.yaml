@@ -1,0 +1,91 @@
+# E2E-CHAT-21 (M7-T13.7): block a person, look at the chat from both sides, unblock. "before release".
+# Start it with scripts/mobile-e2e/run.ps1. It ends as it began. When it stops in the middle, put the test data back.
+# One phone is enough: the two people sign in one after the other. Needs QA_OWNER_EMAIL (founder), QA_PEER_EMAIL
+# (dev@schach.demo), one QA_PASSWORD, QA_COMPANY and QA_CHAT (the direct chat of these two).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Block and unblock a person
+tags: [chat, before-release, two-users, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && typeof QA_OWNER_EMAIL === "string" && typeof QA_PEER_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+
+# The founder blocks, after one question
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: '.*Open chat details'
+    timeout: 20000
+- tapOn: '.*Open chat details'
+- extendedWaitUntil:
+    visible:
+      id: details-last-seen
+    timeout: 20000
+- takeScreenshot: ChatSeenInfo
+- scrollUntilVisible:
+    element:
+      id: details-block
+    direction: DOWN
+- tapOn:
+    id: details-block
+- extendedWaitUntil:
+    visible: 'Block .*[?]'
+    timeout: 5000
+- takeScreenshot: Block-question
+- tapOn: '^Block$'
+- extendedWaitUntil:
+    visible: '.* is blocked.*'
+    timeout: 15000
+- tapOn: Back to chat
+- extendedWaitUntil:
+    visible: 'Messaging and calls are unavailable in this conversation[.]'
+    timeout: 15000
+- takeScreenshot: Chat-blocked
+
+# The other person sees the same line, and no word about who did it
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_PEER_EMAIL}
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: 'Messaging and calls are unavailable in this conversation[.]'
+    timeout: 20000
+- assertNotVisible: '.*blocked.*'
+
+# The founder unblocks, then both can write
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: '.*Open chat details'
+    timeout: 20000
+- tapOn: '.*Open chat details'
+- scrollUntilVisible:
+    element:
+      id: details-block
+    direction: DOWN
+- tapOn:
+    id: details-block
+- extendedWaitUntil:
+    visible: '.* is not blocked now.*'
+    timeout: 15000
+- tapOn: Back to chat
+- extendedWaitUntil:
+    visible: Record a voice note
+    timeout: 15000
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_PEER_EMAIL}
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: Record a voice note
+    timeout: 20000

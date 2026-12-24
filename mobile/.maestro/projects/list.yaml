@@ -1,0 +1,117 @@
+# E2E-PROJ-01 (M11-T20.6), now: find and open a project. It changes no data.
+# E2E-PROJ-02, before release: the list without internet. It runs only with QA_OFFLINE=yes. For its part with very
+# large text start the same flow with run.ps1 ... -Font 2.0, then look at the pictures.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD, and the test data as it is after a reset.
+# The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch
+# (docs/mobile-redesign/TEST_DATA.md) cuts the requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Project list, search and filters
+tags: [projects, now, android]
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-more
+- scrollUntilVisible:
+    element:
+      id: module-project-list
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: module-project-list
+- extendedWaitUntil:
+    visible:
+      id: project-row
+      index: 0
+    timeout: 20000
+# The exact number is tested in src/features/projects/*.test.ts*. Compare it with the rows in the picture
+- assertVisible: '[0-9]+ active projects?'
+- takeScreenshot: Projects-closed
+
+# A row opens in its place
+- tapOn:
+    id: project-row
+    index: 0
+- assertVisible: 'Ends .*|No end date'
+- assertVisible: 'Owner: .*'
+- assertVisible: 'Department: .*'
+- assertVisible:
+    id: project-open
+- takeScreenshot: Projects
+
+# Search
+- tapOn:
+    id: project-list-search
+- tapOn: Find a project
+- inputText: Factory
+- hideKeyboard
+- assertVisible: 'Factory performance, .*'
+- assertVisible: 'Showing 1 of [0-9]+'
+- assertNotVisible: 'Phoenix Tower.*'
+- takeScreenshot: Projects-search
+- tapOn:
+    id: project-list-search
+
+# The test data has no completed project
+- tapOn:
+    id: project-list-completed
+- assertVisible: No project matches
+- takeScreenshot: Projects-no-match
+- tapOn: Clear filters
+- tapOn:
+    id: project-list-active
+- scrollUntilVisible:
+    element: 'Factory performance, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Factory performance, .*'
+- tapOn: Open project Factory performance
+- extendedWaitUntil:
+    visible:
+      id: project-delivery
+    timeout: 20000
+- assertVisible: '.*Factory performance.*'
+
+# E2E-PROJ-02
+- runFlow:
+    when:
+      true: '${typeof QA_OFFLINE === "string" && QA_OFFLINE === "yes"}'
+    commands:
+      - tapOn:
+          id: workspace-tab-more
+      - scrollUntilVisible:
+          element:
+            id: module-project-list
+          direction: DOWN
+          centerElement: true
+      - evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
+      - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
+      - assertTrue:
+          condition: '${output.rule === 201}'
+          label: The fault switch cuts the requests
+      - setAirplaneMode: enabled
+      # Without the tab in the memory of the app, the list has to be read now
+      - launchApp:
+          appId: ${QA_APP_ID}
+          stopApp: true
+      - evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+      - openLink: '${output.app + "project-list"}'
+      - extendedWaitUntil:
+          visible: 'Projects need internet|We could not check your access'
+          timeout: 30000
+      - takeScreenshot: Projects-no-internet
+      - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+      - setAirplaneMode: disabled
+      # The app may be faster and read the list by itself
+      - tapOn:
+          text: Try again
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            id: project-row
+            index: 0
+          timeout: 30000
+      - takeScreenshot: Projects-back-online

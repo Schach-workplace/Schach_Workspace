@@ -1,0 +1,134 @@
+# E2E-FIN-14 (M5-T07.6), now: find an expense, see what is to pay, filter the list, and the filters stay after going back.
+# E2E-FIN-15, before release: an account without expenses. It runs only with QA_EMPTY_EMAIL and QA_EMPTY_COMPANY.
+# Start it with scripts/mobile-e2e/run.ps1. It changes nothing.
+# Needs QA_FINANCE_EMAIL (finance@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CODE (the code of one expense: EXP-0007).
+# In the test data one expense must be approved, and one must wait for approval.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Find and filter expenses
+tags: [finance, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_FINANCE_EMAIL === "string" && typeof QA_CODE === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_FINANCE_EMAIL}
+- tapOn:
+    id: workspace-tab-more
+- scrollUntilVisible:
+    element:
+      id: module-finance
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: module-finance
+- extendedWaitUntil:
+    visible:
+      id: finance-waiting
+    timeout: 20000
+- takeScreenshot: Finance
+
+# Search, open, go back
+- tapOn: 'Search expenses'
+- inputText: ${QA_CODE}
+- hideKeyboard
+- extendedWaitUntil:
+    visible: '1 expense'
+    timeout: 10000
+- tapOn:
+    id: finance-expense
+- extendedWaitUntil:
+    visible:
+      id: expense-page
+    timeout: 20000
+- assertVisible: "${'.*' + QA_CODE + '.*'}"
+- back
+- extendedWaitUntil:
+    visible: '1 expense'
+    timeout: 10000
+- tapOn: 'Clear search'
+
+# To pay shows only approved expenses
+- tapOn:
+    id: finance-to-pay
+- extendedWaitUntil:
+    visible: '.*, Approved, not paid yet, .*'
+    timeout: 10000
+- assertNotVisible: '.*, Waiting for approval, .*'
+- assertNotVisible: '.*, Draft, .*'
+- takeScreenshot: Finance-to-pay
+- tapOn:
+    id: finance-to-pay
+
+# Filters: the first department and the newest year. The button has the number of rows
+- tapOn:
+    id: finance-filters
+- extendedWaitUntil:
+    visible:
+      id: finance-filters-show
+    timeout: 10000
+- takeScreenshot: FinanceFilters
+- tapOn: 'Department, .*'
+- tapOn:
+    below: All departments
+- tapOn: 'Year, .*'
+- tapOn:
+    below: All years
+- copyTextFrom:
+    id: finance-filters-show
+- evalScript: '${output.count = maestro.copiedText.replace("Show ", "")}'
+- tapOn:
+    id: finance-filters-show
+- assertVisible: 'Filters, 2 set'
+- runFlow:
+    when:
+      true: '${output.count !== "0 expenses"}'
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: finance-count
+          direction: DOWN
+          timeout: 60000
+      - assertVisible: ${output.count}
+      - tapOn:
+          id: finance-expense
+      - extendedWaitUntil:
+          visible:
+            id: expense-page
+          timeout: 20000
+      - back
+      - scrollUntilVisible:
+          element: 'Filters, 2 set'
+          direction: UP
+          timeout: 60000
+- takeScreenshot: Finance-filtered
+
+# E2E-FIN-15
+- runFlow:
+    when:
+      true: '${typeof QA_EMPTY_EMAIL === "string" && typeof QA_EMPTY_COMPANY === "string"}'
+    commands:
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_EMPTY_EMAIL}
+      - openLink: '${output.app + "finance?company=" + encodeURIComponent(QA_EMPTY_COMPANY)}'
+      - extendedWaitUntil:
+          visible: 'No expenses yet'
+          timeout: 20000
+      - assertVisible: 'New expense'
+      - takeScreenshot: Finance-empty
+      - tapOn: 'Search expenses'
+      - inputText: abc
+      - hideKeyboard
+      - extendedWaitUntil:
+          visible: 'Nothing found'
+          timeout: 10000
+      - takeScreenshot: Finance-nothing-found
+      - tapOn: 'Clear filters'
+      - extendedWaitUntil:
+          visible: 'No expenses yet'
+          timeout: 10000

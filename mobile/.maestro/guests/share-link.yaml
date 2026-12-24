@@ -1,0 +1,95 @@
+# E2E-GUEST-01 (M9-T04.6), now: make, share and stop a guest link.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes links.
+# Needs QA_EMAIL (the organizer), QA_PASSWORD, QA_COMPANY, QA_MEETING (tomorrow) and QA_DATE (its occurrence).
+# For the question that names a guest: let one guest join with the first link by hand before "Stop the first link".
+# No screenshot shows the address: a link gives access to the meeting.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Share and stop a guest link
+tags: [guests, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_MEETING === "string" && typeof QA_DATE === "string"}'
+    label: The values of the test data are set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meeting/" + encodeURIComponent(QA_MEETING) + "?company=" + encodeURIComponent(QA_COMPANY) + "&occurrence=" + encodeURIComponent(QA_DATE)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-link
+    timeout: 20000
+- tapOn:
+    id: meeting-link
+- extendedWaitUntil:
+    visible:
+      id: guest-link-make
+    timeout: 15000
+- takeScreenshot: HostLink-new
+- tapOn: '5 people'
+- tapOn:
+    id: guest-link-make
+- extendedWaitUntil:
+    visible:
+      id: guest-link-address
+    timeout: 15000
+- assertVisible: 'Copy it now, you cannot see it again[.]'
+- assertVisible: 'Until the meeting ends: .*'
+- tapOn:
+    id: guest-link-copy
+
+# The share sheet of the phone opens, and the link is still there after it
+- tapOn:
+    id: guest-link-other
+- back
+- extendedWaitUntil:
+    visible:
+      id: guest-link-address
+    timeout: 10000
+
+# Closed and opened: the address is gone, the link is in the list
+- back
+- extendedWaitUntil:
+    visible:
+      id: meeting-link
+    timeout: 10000
+- tapOn:
+    id: meeting-link
+- extendedWaitUntil:
+    visible:
+      id: guest-link-make
+    timeout: 15000
+- assertNotVisible:
+    id: guest-link-address
+- tapOn:
+    id: guest-link-make
+- extendedWaitUntil:
+    visible:
+      id: guest-link-address
+    timeout: 15000
+- tapOn:
+    id: guest-link-copy
+
+# Stop the first link
+- scrollUntilVisible:
+    element:
+      id: guest-link-others
+    direction: DOWN
+- tapOn:
+    id: guest-link-others
+- scrollUntilVisible:
+    element: 'Stop this link: .*'
+    direction: DOWN
+- tapOn:
+    text: 'Stop this link: .*'
+    index: 0
+- extendedWaitUntil:
+    visible: 'Stop this link[?]'
+    timeout: 10000
+- takeScreenshot: HostLink-stop
+- tapOn:
+    text: 'Stop this link'
+    index: 1
+- extendedWaitUntil:
+    visible: 'Link stopped.*'
+    timeout: 15000
+- assertVisible: '.*Stopped.*'

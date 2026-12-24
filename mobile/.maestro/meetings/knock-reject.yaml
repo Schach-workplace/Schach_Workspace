@@ -1,0 +1,63 @@
+# E2E-GUEST-03 (M9-T14.6), now: reject, undo, reject, asking again, blocked.
+# Start it at most 20 minutes after the start or the reset of the test server: then its first meeting is open.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY (the ID) and QA_GUEST (the name that the guest types).
+# The guest opens the working link of the test server in a browser, asks when the phone is in the meeting, and asks
+# again after the second Reject. At the end the browser must say that the guest cannot ask again.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Reject a guest
+tags: [meetings, guests, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_GUEST === "string"}'
+    label: The company and the guest are set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-join
+    timeout: 20000
+- tapOn:
+    id: meeting-join
+- runFlow: ../subflows/allow-devices.yaml
+- extendedWaitUntil:
+    visible: Join now
+    timeout: 20000
+- tapOn:
+    id: join-now
+- extendedWaitUntil:
+    visible:
+      id: knock-card
+    timeout: 120000
+
+# A no can be taken back
+- tapOn:
+    id: knock-reject
+- extendedWaitUntil:
+    visible: '.* was not let in'
+    timeout: 10000
+- takeScreenshot: Knock-rejected
+- tapOn: Undo
+- extendedWaitUntil:
+    visible:
+      id: knock-card
+    timeout: 15000
+- assertVisible: '${QA_GUEST + " wants to join"}'
+- tapOn:
+    id: knock-reject
+- extendedWaitUntil:
+    visible: '.* can ask one more time.'
+    timeout: 10000
+
+# The guest asks once more, and the second no is the last
+- extendedWaitUntil:
+    visible: '.*asking again'
+    timeout: 120000
+- takeScreenshot: Knock-asking-again
+- tapOn:
+    id: knock-reject
+- extendedWaitUntil:
+    visible: '.* cannot ask again with this link.'
+    timeout: 10000
+- takeScreenshot: Knock-blocked

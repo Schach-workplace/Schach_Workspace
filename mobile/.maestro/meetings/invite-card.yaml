@@ -1,0 +1,27 @@
+# E2E-MEET-04 (M9-T05.7), before release: the card of an invitation in a private chat.
+# Start it with scripts/mobile-e2e/run.ps1, 5 minutes before the start of the meeting. It changes no data.
+# Needs QA_EMAIL (the invited person), QA_PASSWORD, QA_COMPANY, QA_CHAT (the private chat with the invitation) and
+# QA_MEETING_TITLE. After the end of the meeting, open the chat again by hand: the card says Ended.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Meeting card in a chat
+tags: [meetings, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && typeof QA_MEETING_TITLE === "string"}'
+    label: The values of the test data are set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-card
+    timeout: 20000
+- assertVisible: "${'Meeting invitation, ' + QA_MEETING_TITLE + ', .*, Scheduled'}"
+- takeScreenshot: ChatMeetingCard
+- tapOn:
+    id: meeting-card-join
+- extendedWaitUntil:
+    visible: '(Ready to join|Join|Join now).*'
+    timeout: 20000
+- takeScreenshot: ChatMeetingCard-join

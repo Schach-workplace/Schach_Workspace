@@ -1,0 +1,70 @@
+# E2E-MEET-05 (M9-T06.6), now: a meeting with a group. Two fast taps make one meeting.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes a meeting.
+# Needs QA_EMAIL (the organizer, in three group chats), QA_PASSWORD, QA_COMPANY, QA_PERSON_1, QA_PERSON_2 and
+# QA_PERSON_3 (names), QA_CHAT_WITH (a chat with all three) and QA_CHAT_WITHOUT (a chat without one of them).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: New meeting with a group
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_PERSON_1 === "string" && typeof QA_PERSON_2 === "string" && typeof QA_PERSON_3 === "string" && typeof QA_CHAT_WITH === "string" && typeof QA_CHAT_WITHOUT === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.title = "Slab pour " + Date.now()}'
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: meetings-new
+    timeout: 20000
+- tapOn:
+    id: meetings-new
+- extendedWaitUntil:
+    visible:
+      id: new-meeting
+    timeout: 15000
+- takeScreenshot: NewMeeting-empty
+- tapOn: 'People, required, .*'
+- tapOn: "${QA_PERSON_1 + '.*'}"
+- tapOn: "${QA_PERSON_2 + '.*'}"
+- tapOn: "${QA_PERSON_3 + '.*'}"
+- tapOn: 'Done'
+- tapOn:
+    id: meeting-title
+- inputText: ${output.title}
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Tomorrow, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Tomorrow, .*'
+- scrollUntilVisible:
+    element: 'Meeting chat, required, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Meeting chat, required, .*'
+- extendedWaitUntil:
+    visible: 'All chosen people are in these chats[.]'
+    timeout: 15000
+- assertVisible: ${QA_CHAT_WITH}
+- assertNotVisible: ${QA_CHAT_WITHOUT}
+- takeScreenshot: NewMeeting-chat
+- tapOn: ${QA_CHAT_WITH}
+- assertVisible: '.*, 30 min'
+- takeScreenshot: NewMeeting
+- tapOn:
+    id: meeting-send
+    repeat: 2
+    delay: 60
+- extendedWaitUntil:
+    visible: 'Meeting scheduled.*'
+    timeout: 15000
+
+# One in the list, not two
+- extendedWaitUntil:
+    visible: "${'Details, ' + output.title + ', .*'}"
+    timeout: 15000
+- assertNotVisible:
+    text: "${'Details, ' + output.title + ', .*'}"
+    index: 1

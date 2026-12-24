@@ -1,0 +1,94 @@
+# E2E-NOTIF-08 (M10-T05.6), now: quiet hours, a missing day, another person, and the same values when the page opens again.
+# Run it as member@schach.demo with new test data: all three parts must be off. Put the test data back after the run.
+# Needs QA_EMAIL, QA_PASSWORD and QA_PERSON (the name of another active person).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Quiet hours
+tags: [notifications, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_PERSON === "string"}'
+    label: The values of the test data are set
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-more
+- scrollUntilVisible:
+    element:
+      id: module-notification-settings
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: module-notification-settings
+- scrollUntilVisible:
+    element:
+      id: notify-quiet-hours
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: notify-quiet-hours
+- extendedWaitUntil:
+    visible: 'Quiet hours, Alerts wait .*'
+    timeout: 20000
+- assertVisible: 'Nothing changed'
+
+- tapOn: 'Quiet hours, Alerts wait .*'
+- assertVisible: '.*10:00 pm.*'
+- assertVisible: '.*7:00 am.*'
+- scrollUntilVisible:
+    element: 'Work alerts only in working time, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Work alerts only in working time, .*'
+- assertVisible: 'One day is missing'
+- tapOn:
+    id: quiet-save
+- assertVisible: 'Choose at least one working day.*'
+- takeScreenshot: QuietHours-day-missing
+- scrollUntilVisible:
+    element: Monday
+    direction: DOWN
+    centerElement: true
+- tapOn: Monday
+
+- scrollUntilVisible:
+    element: 'Tell someone else, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Tell someone else, .*'
+- scrollUntilVisible:
+    element: 'After.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'After.*'
+- tapOn: 4 hours
+- scrollUntilVisible:
+    element: 'Who.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Who.*'
+- tapOn: "${QA_PERSON + '.*'}"
+- assertVisible: 'Not saved yet'
+- tapOn:
+    id: quiet-save
+- extendedWaitUntil:
+    visible: 'Quiet hours saved.*'
+    timeout: 15000
+- takeScreenshot: QuietHours-saved
+
+# Open it again
+- back
+- extendedWaitUntil:
+    visible:
+      id: notify-quiet-hours
+    timeout: 15000
+- tapOn:
+    id: notify-quiet-hours
+- extendedWaitUntil:
+    visible: '.*10:00 pm.*'
+    timeout: 20000
+- assertVisible: '.*7:00 am.*'
+- scrollUntilVisible:
+    element: "${'Who.*' + QA_PERSON + '.*'}"
+    direction: DOWN
+- assertVisible: 'After.*4 hours.*'
+- takeScreenshot: QuietHours-again

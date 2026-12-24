@@ -1,0 +1,51 @@
+# E2E-NOTIF-01 (M10-T03.6), now: after the first sign-in one sheet explains alerts, then the phone asks.
+# Needs QA_EMAIL (member@schach.demo) and QA_PASSWORD, and a build with a test project for push.
+# It signs in fresh, because the question comes once for each person. Not with sign-in.yaml: that step closes the sheet.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: The first question for alerts
+tags: [notifications, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_EMAIL === "string" && ["schach.demo", "meridian.demo", "example.test"].indexOf(QA_EMAIL.split("@")[1]) >= 0}'
+    label: QA_EMAIL is a person of the test data
+- runFlow: ../subflows/sign-in-fresh.yaml
+- extendedWaitUntil:
+    visible: Hear calls and messages
+    timeout: 30000
+- takeScreenshot: AskAlerts
+- tapOn:
+    id: ask-alerts-allow
+# The question of Android 13 and later. Older phones allow alerts without a question
+- runFlow:
+    when:
+      visible: '(Allow|ALLOW)'
+    commands:
+      - tapOn: '(Allow|ALLOW)'
+- extendedWaitUntil:
+    notVisible: Hear calls and messages
+    timeout: 20000
+
+# It does not come back. Without "permissions" Maestro keeps everything allowed
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-more
+    timeout: 90000
+- extendedWaitUntil:
+    visible: Hear calls and messages
+    timeout: 8000
+    optional: true
+- assertNotVisible: Hear calls and messages
+- tapOn:
+    id: workspace-tab-more
+- scrollUntilVisible:
+    element:
+      id: module-call-setup
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: module-call-setup
+- extendedWaitUntil:
+    visible: 'Notifications, On[.].*'
+    timeout: 20000

@@ -1,0 +1,88 @@
+# E2E-AI-06 (M3-T06.4, now): Ask AI, History, open the question with its answer, delete it. Another person sees an
+# empty list and never this question.
+# Needs QA_EMAIL (founder@schach.demo), QA_OTHER_EMAIL (member@schach.demo, who has asked nothing), one QA_PASSWORD and
+# a test server with REPORT_QUESTIONS_ENABLED=true (docs/mobile-redesign/TEST_DATA.md).
+# The founder may have other questions from ask.yaml, so the newest row is used: it stands on top.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: AI history
+tags: [ai, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_OTHER_EMAIL === "string"}'
+    label: The second person is set
+
+# The founder asks one question
+- runFlow: ../subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible:
+      id: workspace-ai-chat
+    timeout: 15000
+- tapOn:
+    id: workspace-ai-chat
+- extendedWaitUntil:
+    visible: 'What is late[?]'
+    timeout: 15000
+- tapOn: 'What is late[?]'
+- extendedWaitUntil:
+    visible: 'Source: .*'
+    timeout: 20000
+
+# The history has it on top, with the time of today
+- tapOn:
+    id: ask-ai-history
+- extendedWaitUntil:
+    visible: Only you can see this
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: ai-history-question
+      index: 0
+    timeout: 15000
+- assertVisible:
+    text: '.*Today, .*'
+    index: 0
+- takeScreenshot: AIHistory
+- tapOn:
+    id: ai-history-question
+    index: 0
+- extendedWaitUntil:
+    visible: Your question
+    timeout: 10000
+- assertVisible: 'Asked, Today, .*'
+- assertVisible: 'Deleted on, .*'
+- takeScreenshot: AIHistoryAnswer
+
+# Deleting asks first
+- tapOn:
+    id: ai-history-delete
+- extendedWaitUntil:
+    visible: You cannot undo this.
+    timeout: 10000
+- tapOn: Delete question
+- extendedWaitUntil:
+    visible: 'Question deleted.*'
+    timeout: 15000
+
+# Another person has an empty list
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OTHER_EMAIL}
+- tapOn: More
+- scrollUntilVisible:
+    element:
+      id: module-ai-history
+    direction: DOWN
+- tapOn:
+    id: module-ai-history
+- extendedWaitUntil:
+    visible: No AI requests yet
+    timeout: 15000
+- assertNotVisible:
+    id: ai-history-question
+- takeScreenshot: AIHistoryEmpty
+- tapOn: Ask AI
+- extendedWaitUntil:
+    visible: 'What do you want to know.*'
+    timeout: 15000

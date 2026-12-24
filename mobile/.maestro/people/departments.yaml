@@ -1,0 +1,75 @@
+# E2E-PEOPLE-06 (M11-T10.5), now: a department without a name, then a new one with a head, and the reporting lines.
+# Put the test data back after the run: one department comes in, and the head of it changes.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_HEAD_NAME (Meera Iyer).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Add and change a department
+tags: [people, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_HEAD_NAME === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.name = "Test department " + String(Date.now())}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "people?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: people-more
+    timeout: 20000
+- tapOn:
+    id: people-more
+- tapOn:
+    id: people-departments
+- extendedWaitUntil:
+    visible:
+      id: departments-new
+    timeout: 20000
+- takeScreenshot: Departments
+- tapOn:
+    id: departments-new
+- tapOn:
+    id: department-save
+- assertVisible: Give the department a name.
+- takeScreenshot: Department-missing
+- tapOn:
+    id: department-name
+- inputText: ${output.name}
+- hideKeyboard
+- extendedWaitUntil:
+    visible: 'Head, .*'
+    timeout: 20000
+- tapOn: 'Head, .*'
+- tapOn: "${QA_HEAD_NAME + '.*'}"
+- tapOn:
+    id: department-save
+- extendedWaitUntil:
+    visible: Department created
+    timeout: 20000
+- scrollUntilVisible:
+    element: "${output.name + ', Head: ' + QA_HEAD_NAME + '.*'}"
+    direction: DOWN
+- takeScreenshot: Department-new
+
+# Change it
+- tapOn: "${output.name + ', .*'}"
+- tapOn:
+    id: department-name
+- inputText: " B"
+- hideKeyboard
+- tapOn:
+    id: department-save
+- extendedWaitUntil:
+    visible: Department saved
+    timeout: 20000
+- scrollUntilVisible:
+    element: "${output.name + ' B, .*'}"
+    direction: DOWN
+
+- openLink: '${output.app + "people/departments?show=reporting&company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: reporting-person
+      index: 0
+    timeout: 20000
+- takeScreenshot: Reporting-lines

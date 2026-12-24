@@ -1,0 +1,42 @@
+# E2E-MEET-13 (M9-T07.6), before release: a viewer makes and joins no meeting, and cannot open one of others.
+# Needs QA_EMAIL (viewer@schach.demo), QA_PASSWORD, QA_COMPANY and QA_MEETING (the ID of a meeting without the viewer).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: A viewer looks at meetings
+tags: [meetings, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_MEETING === "string"}'
+    label: The values of the test data are set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: Coming up
+    timeout: 20000
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: meetings-new
+- assertNotVisible:
+    id: meetings-start
+- assertNotVisible:
+    id: meeting-join
+- assertNotVisible:
+    id: meeting-answer-accepted
+- takeScreenshot: Meetings-viewer
+- tapOn: Past
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: meetings-recordings
+- openLink: '${output.app + "calendar?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: calendar-go-to
+    timeout: 20000
+- assertNotVisible:
+    id: calendar-new
+- openLink: '${output.app + "meeting/" + encodeURIComponent(QA_MEETING) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: '.*not available any more.*'
+    timeout: 20000
+- takeScreenshot: Meetings-viewer-refused

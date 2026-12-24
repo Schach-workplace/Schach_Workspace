@@ -1,0 +1,106 @@
+# M8-T04, a voice call between two. Start it with scripts/mobile-e2e/run.ps1.
+# E2E-CALL-01 (now): call, talk, microphone, end. E2E-CALL-12 (before release): the same with font size 2.0 set with adb.
+# E2E-CALL-20 (before release): a phone call and the background during the call.
+#
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CHAT
+# (the direct chat with Aditi Rao).
+# QA_SECOND_CALLS=yes: Aditi (ceo@schach.demo) is signed in in a browser with a false microphone, and somebody or a
+# second script answers there. The flow waits 45 seconds for her.
+# QA_PHONE_CALL=yes: during the wait "Background" send a phone call with adb emu gsm call, and end it.
+appId: ${QA_APP_ID}
+name: Voice call between two
+tags: [calls, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && QA_SECOND_CALLS === "yes"}'
+    label: The values of the test data are set, and the second person is ready
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: chat-audio-call
+    timeout: 20000
+- tapOn:
+    id: chat-audio-call
+- runFlow:
+    when:
+      visible: 'While using the app'
+    commands:
+      - tapOn: 'While using the app'
+
+# E2E-CALL-01
+- extendedWaitUntil:
+    visible:
+      id: call-ringing
+    timeout: 20000
+- assertVisible: Ringing
+- takeScreenshot: CallRinging
+# Aditi answers in the browser
+- extendedWaitUntil:
+    visible: '[0-9]+:[0-9][0-9], voice call'
+    timeout: 45000
+- takeScreenshot: CallOne
+- assertVisible: 'People in the call, 2'
+- assertNotVisible:
+    id: call-camera
+- assertNotVisible:
+    id: call-present
+- tapOn: 'Mic on[.] Turn microphone off'
+- extendedWaitUntil:
+    visible: 'Your microphone is off[.] Aditi cannot hear you[.]'
+    timeout: 5000
+- takeScreenshot: CallOne-mic-off
+- tapOn: Turn on
+- extendedWaitUntil:
+    visible: 'Mic on[.] Turn microphone off'
+    timeout: 5000
+- tapOn:
+    id: call-sound
+- assertVisible:
+    id: call-panel-sound
+- tapOn: Close
+- tapOn: 'Back to chat[.] The call keeps running'
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 10000
+- tapOn: 'Return, Call with Aditi, .*'
+- extendedWaitUntil:
+    visible:
+      id: call-screen
+    timeout: 5000
+
+# E2E-CALL-20
+- runFlow:
+    when:
+      true: '${typeof QA_PHONE_CALL === "string" && QA_PHONE_CALL === "yes"}'
+    commands:
+      - pressKey: Home
+      - extendedWaitUntil:
+          visible: Never on this page
+          timeout: 30000
+          optional: true
+          label: Background
+      - launchApp:
+          stopApp: false
+      - extendedWaitUntil:
+          visible: 'Mic on[.] Turn microphone off'
+          timeout: 15000
+      - takeScreenshot: CallOne-after-background
+
+- tapOn:
+    id: call-end
+- extendedWaitUntil:
+    visible:
+      id: call-ended
+    timeout: 10000
+- assertVisible: Call ended
+- assertVisible: 'You talked with Aditi for [0-9]+:[0-9][0-9][.]'
+- takeScreenshot: CallEnded
+- tapOn:
+    id: call-message
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 10000

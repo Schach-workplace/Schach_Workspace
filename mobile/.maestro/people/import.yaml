@@ -1,0 +1,82 @@
+# E2E-PEOPLE-14 (M11-T15.5), now: a file with a problem, then a good file.
+# Start it with scripts/mobile-e2e/run.ps1. The test server must allow the import. Put the test data back after the run.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD and QA_COMPANY.
+# In Downloads of the emulator two files, each with this first line:
+#   email,department_name,role,title,weekly_capacity
+# people-bad.csv has one more line with a role that does not exist:
+#   import-bad@example.test,,nobody,Engineer,40
+# people-good.csv has one more line, and this person was never invited before:
+#   import-good@example.test,,member,Engineer,40
+# The file page belongs to Android, so it can look different on another phone.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Add many people from a file
+tags: [people, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "people/import?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: import-form
+    timeout: 20000
+- takeScreenshot: Import
+- tapOn: Two CSV files
+- scrollUntilVisible:
+    element:
+      id: import-choose-employees
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: import-choose-employees
+- tapOn: '.*people-bad[.]csv.*'
+- extendedWaitUntil:
+    visible: 'people-bad[.]csv, .*'
+    timeout: 20000
+- tapOn:
+    id: import-inspect
+- extendedWaitUntil:
+    visible:
+      id: import-check
+    timeout: 30000
+- scrollUntilVisible:
+    element: '.*People, row 2.*'
+    direction: DOWN
+- assertNotVisible:
+    id: import-start
+- takeScreenshot: Import-problem
+- tapOn:
+    id: import-change
+- scrollUntilVisible:
+    element:
+      id: import-choose-employees
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: import-choose-employees
+- tapOn: '.*people-good[.]csv.*'
+- extendedWaitUntil:
+    visible: 'people-good[.]csv, .*'
+    timeout: 20000
+- tapOn:
+    id: import-inspect
+- extendedWaitUntil:
+    visible:
+      id: import-start
+    timeout: 30000
+- takeScreenshot: Import-check
+- tapOn:
+    id: import-start
+- extendedWaitUntil:
+    visible:
+      id: import-done
+    timeout: 30000
+- takeScreenshot: Import-done
+- tapOn: Back to People
+- scrollUntilVisible:
+    element: 'import-good@example[.]test.*Invited'
+    direction: DOWN
+- takeScreenshot: Import-people

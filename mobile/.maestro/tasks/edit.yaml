@@ -1,0 +1,158 @@
+# E2E-TASK-18 (M4-T07.6), now: change a task, its checklist, its deadline with a reason, and the progress.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: two tasks change.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY, QA_TASK (open, with at least two checks, the first two
+# named by QA_CHECK_ONE and QA_CHECK_TWO), QA_TASK_PLAIN (open, without a checklist) and QA_CHECKLIST (the name of a
+# saved checklist).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Change a task
+tags: [tasks, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK === "string" && typeof QA_TASK_PLAIN === "string" && typeof QA_CHECK_ONE === "string" && typeof QA_CHECK_TWO === "string" && typeof QA_CHECKLIST === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.title = "Changed " + Date.now()}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "task/" + encodeURIComponent(QA_TASK) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- tapOn:
+    id: task-edit
+- extendedWaitUntil:
+    visible:
+      id: edit-task
+    timeout: 20000
+- assertVisible: 'Nothing changed'
+- takeScreenshot: EditTask
+
+# Title, priority, reviewer, tags
+- tapOn:
+    id: task-title
+- eraseText: 240
+- inputText: ${output.title}
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'High'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'High'
+- scrollUntilVisible:
+    element:
+      id: task-group-people
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-group-people
+- scrollUntilVisible:
+    element:
+      id: task-row-reviewer
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-row-reviewer
+- tapOn: 'Find a person'
+- inputText: 'Aditi'
+- hideKeyboard
+- tapOn: 'Aditi Rao.*'
+- assertVisible: 'Reviewer, Aditi Rao'
+- scrollUntilVisible:
+    element:
+      id: task-group-work
+    direction: UP
+    centerElement: true
+- tapOn:
+    id: task-group-work
+- scrollUntilVisible:
+    element:
+      id: task-row-tags
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-row-tags
+- tapOn:
+    id: task-tag
+- inputText: 'Night work'
+- hideKeyboard
+- tapOn: Done
+
+# The checklist: rename one, remove one, add a saved list
+- tapOn:
+    id: task-row-checklist
+- tapOn: '${"Rename " + QA_CHECK_ONE}'
+- tapOn:
+    id: task-check-words
+- inputText: ' again'
+- hideKeyboard
+- tapOn: 'Finish writing'
+- tapOn: '${"Remove " + QA_CHECK_TWO}'
+- takeScreenshot: EditTask-checklist
+- tapOn: 'Add a saved checklist'
+- tapOn: '${QA_CHECKLIST + ".*"}'
+- takeScreenshot: EditTask-saved-checklist
+- tapOn: Done
+
+# The deadline needs a reason
+- scrollUntilVisible:
+    element: 'In a week.*'
+    direction: UP
+    centerElement: true
+- tapOn: 'In a week.*'
+- tapOn:
+    id: task-save
+- extendedWaitUntil:
+    visible: '.*Reason is missing.*'
+    timeout: 10000
+- takeScreenshot: EditTask-reason-missing
+- scrollUntilVisible:
+    element:
+      id: task-deadline-reason
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-deadline-reason
+- inputText: 'The material comes later'
+- hideKeyboard
+- tapOn:
+    id: task-save
+- extendedWaitUntil:
+    visible: 'Changes saved.*'
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- assertVisible: "${'.*' + output.title + '.*'}"
+- takeScreenshot: TaskDetail-after-edit
+
+# Another task: half of it is ready
+- openLink: '${output.app + "task/edit?id=" + encodeURIComponent(QA_TASK_PLAIN) + "&company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: edit-task
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: task-group-plan
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-group-plan
+- scrollUntilVisible:
+    element:
+      id: task-row-progress
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-row-progress
+- tapOn: '50.*'
+- takeScreenshot: EditTask-progress
+- tapOn: Done
+- assertVisible: 'Progress, 50%'
+- tapOn:
+    id: task-save
+- extendedWaitUntil:
+    visible: 'Changes saved.*'
+    timeout: 20000

@@ -1,6 +1,6 @@
 # E2E-FIN-04 (M5-T05.6), now: a tick is needed, the founder approves, and the sender sees it.
 # E2E-FIN-10 and E2E-FIN-11, before release: more than the budget, and an expense without a receipt. They run only when
-# their data is given. Sending without a receipt (step 1 and 2 of E2E-FIN-11) belongs to the new form of M5-T04.
+# their data is given. Sending without a receipt (step 1 and 2 of E2E-FIN-11) is in new-expense-states.yaml.
 # Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the expenses change.
 # Needs QA_APPROVER_EMAIL (founder@schach.demo), QA_SENDER_EMAIL (vikram@schach.demo), one QA_PASSWORD, QA_COMPANY and
 # QA_EXPENSE (12,500 rupees, submitted by the sender, with a receipt, inside the budget).

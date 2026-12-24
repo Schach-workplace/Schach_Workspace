@@ -1,0 +1,116 @@
+# E2E-PEOPLE-09 (M11-T12.5), now: invite a person, the person joins, and the row is a normal one.
+# E2E-PEOPLE-10, before release: only with QA_RELEASE=yes. An empty form, then Send again and Withdraw.
+# Start it with scripts/mobile-e2e/run.ps1. The test server must send test mail. Put the test data back after the run.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_NEW_EMAIL: a test account at example.test with the
+# same password that is in no company. The person joins inside the app, so the link of the email is not needed.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Invite a person
+tags: [people, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_NEW_EMAIL === "string" && QA_NEW_EMAIL.endsWith("@example.test")}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.other = "withdraw-" + Date.now() + "@example.test"}'
+- runFlow: ../subflows/sign-in.yaml
+
+# E2E-PEOPLE-10
+- runFlow:
+    when:
+      true: '${typeof QA_RELEASE === "string" && QA_RELEASE === "yes"}'
+    commands:
+      - openLink: '${output.app + "people/invite?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: invite-form
+          timeout: 20000
+      - tapOn:
+          id: invite-send
+      - assertVisible: Write the email address of the person.
+      - takeScreenshot: Invite-missing
+      - tapOn:
+          id: invite-email
+      - inputText: ${output.other}
+      - hideKeyboard
+      - tapOn:
+          id: invite-send
+      - extendedWaitUntil:
+          visible: '.*Invitation sent.*'
+          timeout: 20000
+      - openLink: '${output.app + "people?company=" + encodeURIComponent(QA_COMPANY)}'
+      - scrollUntilVisible:
+          element: '${output.other + ".*Invited"}'
+          direction: DOWN
+      - tapOn: '${output.other + ".*Invited"}'
+      - extendedWaitUntil:
+          visible:
+            id: invitation-page
+          timeout: 20000
+      - tapOn:
+          id: invitation-again
+      - extendedWaitUntil:
+          visible: '.*Invitation sent again.*'
+          timeout: 20000
+      - tapOn:
+          id: invitation-withdraw
+      - assertVisible: 'Withdraw this invitation[?]'
+      - takeScreenshot: Invitation-withdraw
+      - tapOn:
+          text: Withdraw
+          rightOf: Go back
+      - extendedWaitUntil:
+          visible: '.*Invitation withdrawn.*'
+          timeout: 20000
+      - assertNotVisible: '${output.other + ".*Invited"}'
+
+# E2E-PEOPLE-09
+- openLink: '${output.app + "people/invite?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: invite-form
+    timeout: 20000
+- tapOn:
+    id: invite-email
+- inputText: ${QA_NEW_EMAIL}
+- hideKeyboard
+- takeScreenshot: Invite
+- tapOn:
+    id: invite-send
+- extendedWaitUntil:
+    visible: '.*Invitation sent.*'
+    timeout: 20000
+- openLink: '${output.app + "people?company=" + encodeURIComponent(QA_COMPANY)}'
+- scrollUntilVisible:
+    element: '${QA_NEW_EMAIL + ".*Invited"}'
+    direction: DOWN
+- takeScreenshot: People-invited
+
+# The person has no company yet, so there is no tab bar after the sign-in
+- runFlow:
+    file: ../subflows/sign-in-fresh.yaml
+    env:
+      QA_EMAIL: ${QA_NEW_EMAIL}
+- extendedWaitUntil:
+    visible:
+      id: no-company-invitation
+    timeout: 20000
+- tapOn: 'Join.*'
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 30000
+
+- runFlow: ../subflows/sign-in-fresh.yaml
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 20000
+- openLink: '${output.app + "people?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: people-row
+      index: 0
+    timeout: 20000
+- assertNotVisible: '${QA_NEW_EMAIL + ".*Invited"}'
+- takeScreenshot: People-joined

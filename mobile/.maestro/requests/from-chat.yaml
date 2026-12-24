@@ -1,0 +1,85 @@
+# E2E-REQ-05 (M11-T26), now: the head of the team gives a request from chat to a person, and it becomes a task.
+# E2E-REQ-06, before release: a link to a request of another team says that it is not available. It runs only with
+# QA_OTHER_EMAIL (dev@schach.demo) and QA_OTHER_REQUEST (the ID of a request for Engineering).
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes a task.
+# The test data needs an open request from chat for the team of QA_HEAD_EMAIL. Needs QA_HEAD_EMAIL (vikram@schach.demo),
+# QA_CHAT_REQUEST (the title of that request), QA_PASSWORD and QA_COMPANY.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Give a request from chat to a person
+tags: [requests, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_HEAD_EMAIL === "string" && typeof QA_CHAT_REQUEST === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+
+# E2E-REQ-05. The old address opens Team requests with From chat
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_HEAD_EMAIL}
+- openLink: '${output.app + "requests?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: chat-request-row
+    timeout: 20000
+- takeScreenshot: Requests-from-chat
+- scrollUntilVisible:
+    element: "${QA_CHAT_REQUEST + ', .*, Open'}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${QA_CHAT_REQUEST + ', .*, Open'}"
+- extendedWaitUntil:
+    visible:
+      id: intake-page
+    timeout: 20000
+- takeScreenshot: RequestFromChat
+- tapOn:
+    id: intake-assign
+# Nothing is sent without a deadline
+- tapOn:
+    id: assign-save
+- extendedWaitUntil:
+    visible: '.*Choose a deadline.*'
+    timeout: 10000
+- takeScreenshot: RequestFromChat-deadline-missing
+- scrollUntilVisible:
+    element: 'Tomorrow.*'
+    direction: DOWN
+- tapOn: 'Tomorrow.*'
+- tapOn:
+    id: assign-save
+- extendedWaitUntil:
+    visible: 'Task made.*'
+    timeout: 20000
+- extendedWaitUntil:
+    visible: With a person
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: intake-open-task
+    direction: DOWN
+- tapOn:
+    id: intake-open-task
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+
+# E2E-REQ-06
+- runFlow:
+    when:
+      true: '${typeof QA_OTHER_EMAIL === "string" && typeof QA_OTHER_REQUEST === "string"}'
+    commands:
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_OTHER_EMAIL}
+      - openLink: '${output.app + "intake/" + QA_OTHER_REQUEST + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible: This request is not available to you
+          timeout: 20000
+      - assertNotVisible:
+          id: intake-page
+      - takeScreenshot: RequestFromChat-not-available

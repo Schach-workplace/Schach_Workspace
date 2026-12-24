@@ -1,5 +1,5 @@
 # E2E-TASK-09 (M4-T04.6), now: the list stays without internet, also after the app was in the background. Android only.
-# Steps 2 and 3 of the test (create a task without internet, then try again) belong to the new form of M4-T01.
+# Creating a task when no answer comes is in tasks/create-lost-answer.yaml.
 # The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch
 # (docs/mobile-redesign/TEST_DATA.md) cuts the requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
 # The test server must answer offlineStorage "device". Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.

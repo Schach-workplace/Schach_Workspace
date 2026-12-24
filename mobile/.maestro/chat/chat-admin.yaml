@@ -1,0 +1,137 @@
+# E2E-CHAT-33 (M7-T20.7), before release: the admin pages of a chat as owner, then as member.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_ADMIN_CHANNEL: a private channel that the founder
+# owns, with forwarding on, two messages, automations switched on and an account that may write messages. For a plain member of
+# this channel QA_SECOND_EMAIL and QA_SECOND_PASSWORD.
+# The export ends in the share window of the phone. Close it by hand or with Back; nothing is sent to anybody.
+appId: ${QA_APP_ID}
+name: Admin pages of a chat
+tags: [chat, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_ADMIN_CHANNEL === "string" && typeof QA_SECOND_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.run = String(Date.now())}'
+- evalScript: '${output.end = "?company=" + encodeURIComponent(QA_COMPANY) + "&id=" + encodeURIComponent(QA_ADMIN_CHANNEL)}'
+- runFlow: ../subflows/sign-in.yaml
+
+- openLink: '${output.app + "chat/access" + output.end}'
+- extendedWaitUntil:
+    visible: Open invitations
+    timeout: 20000
+- takeScreenshot: ChatAccess
+- openLink: '${output.app + "chat/guests" + output.end}'
+- extendedWaitUntil:
+    visible: 'People from outside read this channel.*|Not switched on'
+    timeout: 20000
+- takeScreenshot: ChatGuests
+
+# An automation: make it, let it run, look at its run, pause it
+- openLink: '${output.app + "chat/automations" + output.end}'
+- extendedWaitUntil:
+    visible:
+      id: automation-new
+    timeout: 20000
+- tapOn:
+    id: automation-new
+- extendedWaitUntil:
+    visible:
+      id: automation-name
+    timeout: 15000
+- assertVisible: Name is missing
+- tapOn:
+    id: automation-name
+- inputText: "${'E2E robot ' + output.run}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: automation-message-1
+    direction: DOWN
+- tapOn:
+    id: automation-message-1
+- inputText: "${'Written by itself ' + output.run}"
+- hideKeyboard
+- tapOn:
+    id: automation-save
+- assertVisible: 'It works by itself.*'
+- takeScreenshot: ChatAutomations-question
+- tapOn: Start automation
+- extendedWaitUntil:
+    visible: "${'E2E robot ' + output.run + ', On.*'}"
+    timeout: 15000
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_ADMIN_CHANNEL) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- tapOn: 'Message .*'
+- inputText: "${'Hello robot ' + output.run}"
+- tapOn: Send
+- extendedWaitUntil:
+    visible: "${'.*Written by itself ' + output.run + '.*'}"
+    timeout: 30000
+- openLink: '${output.app + "chat/automations" + output.end}'
+- tapOn: "${'E2E robot ' + output.run + ', On.*'}"
+- tapOn: Show last runs
+- extendedWaitUntil:
+    visible: Done
+    timeout: 15000
+- takeScreenshot: ChatAutomations-runs
+- tapOn: Pause
+- extendedWaitUntil:
+    visible: Start again
+    timeout: 15000
+
+# Two messages with a purpose
+- openLink: '${output.app + "chat/export" + output.end}'
+- extendedWaitUntil:
+    visible: No message chosen
+    timeout: 20000
+- tapOn:
+    id: export-purpose
+- inputText: E2E test
+- hideKeyboard
+- tapOn: 'This copy leaves the app.*'
+- scrollUntilVisible:
+    element: "${'Hello robot ' + output.run + ',.*'}"
+    direction: DOWN
+- tapOn: "${'Hello robot ' + output.run + ',.*'}"
+- tapOn: "${'Written by itself ' + output.run + ',.*'}"
+- assertVisible: 2 messages chosen
+- takeScreenshot: ChatExport
+- tapOn:
+    id: export-send
+- tapOn: Export
+- extendedWaitUntil:
+    notVisible: Export 2 messages[?]
+    timeout: 15000
+- takeScreenshot: ChatExport-share
+- pressKey: Back
+
+# A member sees none of the pages
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_SIGNED_IN: "no"
+      QA_EMAIL: ${QA_SECOND_EMAIL}
+      QA_PASSWORD: ${QA_SECOND_PASSWORD}
+- openLink: '${output.app + "chat/settings" + output.end}'
+- extendedWaitUntil:
+    visible: You cannot change this
+    timeout: 20000
+- openLink: '${output.app + "chat/access" + output.end}'
+- extendedWaitUntil:
+    visible: You cannot change this
+    timeout: 20000
+- openLink: '${output.app + "chat/export" + output.end}'
+- extendedWaitUntil:
+    visible: You cannot change this
+    timeout: 20000
+- openLink: '${output.app + "chat/automations" + output.end}'
+- extendedWaitUntil:
+    visible: 'Automations.*'
+    timeout: 20000
+- assertNotVisible:
+    id: automation-new
+- takeScreenshot: ChatAdmin-member

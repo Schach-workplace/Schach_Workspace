@@ -1,0 +1,129 @@
+# E2E-COMP-01 (M11-T06.6), now: the founder sets how long a guest link works, and finds it again.
+# E2E-COMP-02, before release: deletion stops with a reason, then the hold ends. It runs with QA_HOLD=yes and needs a
+# company with no hold.
+# With QA_EMAIL = member@schach.demo: the address of the page opens nothing.
+# Start it with scripts/mobile-e2e/run.ps1, else QA_EMAIL = founder@schach.demo. Needs QA_PASSWORD and QA_COMPANY. Guests
+# may join, and a link does not work for 1 day yet. Put the test data back after the run.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Chat and recording rules
+tags: [company, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.link = (QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://") + "company/chat-rules?company=" + encodeURIComponent(QA_COMPANY)}'
+- runFlow: ../subflows/sign-in.yaml
+
+# A Member who opens the address
+- runFlow:
+    when:
+      true: '${QA_EMAIL.split("@")[0] === "member"}'
+    commands:
+      - openLink: ${output.link}
+      - extendedWaitUntil:
+          visible: You cannot open these rules
+          timeout: 20000
+      - assertNotVisible:
+          id: rules-keep-messages
+      - takeScreenshot: ChatRules-member
+
+- runFlow:
+    when:
+      true: '${QA_EMAIL.split("@")[0] !== "member"}'
+    commands:
+      # E2E-COMP-01
+      - tapOn: More
+      - scrollUntilVisible:
+          element:
+            id: module-company-settings
+          direction: DOWN
+      - tapOn:
+          id: module-company-settings
+      - scrollUntilVisible:
+          element:
+            id: company-chat-rules
+          direction: DOWN
+      - tapOn:
+          id: company-chat-rules
+      - extendedWaitUntil:
+          visible:
+            id: rules-keep-messages
+          timeout: 20000
+      - takeScreenshot: ChatRules
+      - scrollUntilVisible:
+          element:
+            id: rules-link-time
+          direction: DOWN
+      - tapOn:
+          id: rules-link-time
+      - extendedWaitUntil:
+          visible:
+            id: rule-save
+          timeout: 10000
+      - tapOn: '1 day'
+      - tapOn:
+          id: rule-save
+      - extendedWaitUntil:
+          visible: 'Rule saved.*'
+          timeout: 20000
+      - pressKey: Back
+      - scrollUntilVisible:
+          element:
+            id: company-chat-rules
+          direction: DOWN
+      - tapOn:
+          id: company-chat-rules
+      - extendedWaitUntil:
+          visible:
+            id: rules-keep-messages
+          timeout: 20000
+      - scrollUntilVisible:
+          element: 'A link works for, 1 day, Change'
+          direction: DOWN
+
+      # E2E-COMP-02
+      - runFlow:
+          when:
+            true: '${typeof QA_HOLD === "string" && QA_HOLD === "yes"}'
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: rules-stop
+                direction: DOWN
+            - assertVisible: Nothing is on hold
+            - tapOn:
+                id: rules-stop
+            - extendedWaitUntil:
+                visible:
+                  id: hold-save
+                timeout: 10000
+            - tapOn:
+                id: hold-save
+            - extendedWaitUntil:
+                visible: 'Write why nothing may be deleted[.]'
+                timeout: 10000
+            - tapOn:
+                id: hold-reason
+            - inputText: 'Audit of the year'
+            - hideKeyboard
+            - tapOn:
+                id: hold-save
+            - extendedWaitUntil:
+                visible: 'Deletion is stopped.*'
+                timeout: 20000
+            # Reason, person, day and time
+            - scrollUntilVisible:
+                element: '.*Audit of the year, .+, .+, .+ [ap]m'
+                direction: DOWN
+            - takeScreenshot: ChatRules-hold
+            - tapOn:
+                id: rules-hold-end
+            - extendedWaitUntil:
+                visible: End hold
+                timeout: 20000
+            - takeScreenshot: ChatRules-end-hold
+            - tapOn: End hold
+            - extendedWaitUntil:
+                visible: Nothing is on hold
+                timeout: 20000

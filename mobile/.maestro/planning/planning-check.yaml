@@ -1,0 +1,70 @@
+# E2E-PROJ-08 (M11-T23.6), now: a head opens Check the plan from Workload, filters one project, opens a warning, ticks
+# two tasks and comes to Move dates with them. It changes no data.
+# Needs QA_EMAIL (head@schach.demo) and QA_PASSWORD. QA_PROJECT_NAME is the full name of a project in which two open
+# tasks of the department have no date. QA_TASK_ONE and QA_TASK_TWO are their full titles.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Check the plan and choose tasks to move
+tags: [projects, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_PROJECT_NAME === "string" && typeof QA_TASK_ONE === "string" && typeof QA_TASK_TWO === "string"}'
+    label: The project and the two tasks are set
+- runFlow: ../subflows/sign-in.yaml
+- runFlow:
+    file: ../subflows/open-module.yaml
+    env:
+      QA_MODULE: Workload
+- scrollUntilVisible:
+    element:
+      id: workload-check-plan
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: workload-check-plan
+- extendedWaitUntil:
+    visible: 'Hours left, .*'
+    timeout: 30000
+- takeScreenshot: Planning-check
+
+# One project
+- tapOn:
+    id: plan-filter
+- scrollUntilVisible:
+    element: 'Project, All projects'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Project, All projects'
+- scrollUntilVisible:
+    element: ${QA_PROJECT_NAME}
+    direction: DOWN
+- tapOn: ${QA_PROJECT_NAME}
+- takeScreenshot: Planning-filters
+- tapOn:
+    id: plan-filters-show
+- extendedWaitUntil:
+    visible: '${".*, " + QA_PROJECT_NAME}'
+    timeout: 20000
+
+# A warning, and the tasks behind it
+- scrollUntilVisible:
+    element: '${QA_TASK_ONE + " has no date.*"}'
+    direction: DOWN
+    timeout: 30000
+- tapOn: '${QA_TASK_ONE + " has no date.*"}'
+- extendedWaitUntil:
+    visible: '${QA_TASK_ONE + ", no date"}'
+    timeout: 20000
+- tapOn: '${QA_TASK_ONE + ", no date"}'
+- scrollUntilVisible:
+    element: '${QA_TASK_TWO + ", no date"}'
+    direction: DOWN
+- tapOn: '${QA_TASK_TWO + ", no date"}'
+- takeScreenshot: Planning-tasks
+- tapOn: Move dates of 2
+- extendedWaitUntil:
+    visible:
+      id: move-choose
+    timeout: 20000
+- assertVisible: A date is missing
+- takeScreenshot: Planning-to-move-dates

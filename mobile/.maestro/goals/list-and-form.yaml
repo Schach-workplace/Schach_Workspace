@@ -1,0 +1,187 @@
+# E2E-KPI-10 (M6-T04.6), now: a head makes a goal: red texts first, then two tasks, and the search finds it.
+# E2E-KPI-11, before release: the same goal gets a new unit, which needs a new result. It runs with QA_EDIT=yes.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: there is one more goal.
+# Needs QA_EMAIL = head@schach.demo, QA_PASSWORD, QA_COMPANY, QA_TASK_ONE and QA_TASK_TWO (titles of two tasks that
+# this person may open).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Goals, new goal, edit goal
+tags: [goals, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK_ONE === "string" && typeof QA_TASK_TWO === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.goal = "Fewer late drawings " + Date.now()}'
+- runFlow: ../subflows/sign-in.yaml
+- tapOn: More
+- scrollUntilVisible:
+    element:
+      id: module-goals
+    direction: DOWN
+- tapOn:
+    id: module-goals
+- extendedWaitUntil:
+    visible:
+      id: goals-new
+    timeout: 20000
+- takeScreenshot: Goals
+
+# E2E-KPI-10: nothing is filled
+- tapOn:
+    id: goals-new
+- extendedWaitUntil:
+    visible:
+      id: goal-name
+    timeout: 15000
+- assertVisible: 'What you want to reach is missing'
+- takeScreenshot: GoalForm
+- tapOn:
+    id: goal-save
+- extendedWaitUntil:
+    visible: 'Write what you want to reach[.]'
+    timeout: 10000
+- takeScreenshot: GoalForm-missing
+- tapOn:
+    id: goal-name
+- inputText: ${output.goal}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: goal-baseline
+    direction: DOWN
+- tapOn:
+    id: goal-baseline
+- inputText: '20'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: goal-target
+    direction: DOWN
+- tapOn:
+    id: goal-target
+- inputText: '5'
+- hideKeyboard
+- assertVisible: 'Lower is better for this goal[.]'
+- scrollUntilVisible:
+    element: 'In a week, .*'
+    direction: DOWN
+- tapOn: 'In a week, .*'
+- scrollUntilVisible:
+    element: 'Tasks that move this number, .*'
+    direction: DOWN
+- tapOn: 'Tasks that move this number, .*'
+- scrollUntilVisible:
+    element: "${QA_TASK_ONE + '.*'}"
+    direction: DOWN
+- tapOn: "${QA_TASK_ONE + '.*'}"
+- scrollUntilVisible:
+    element: "${QA_TASK_TWO + '.*'}"
+    direction: DOWN
+- tapOn: "${QA_TASK_TWO + '.*'}"
+- tapOn: Done
+- scrollUntilVisible:
+    element:
+      id: goal-value
+    direction: DOWN
+- tapOn:
+    id: goal-value
+- inputText: '20'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: goal-source
+    direction: DOWN
+- tapOn:
+    id: goal-source
+- inputText: 'The list of drawings'
+- hideKeyboard
+- assertVisible: 'Ready to save'
+- tapOn:
+    id: goal-save
+- extendedWaitUntil:
+    visible: 'Goal created.*'
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: goal-page
+    timeout: 20000
+- assertVisible: ${output.goal}
+
+# The list has it, and the search finds it
+- openLink: '${(QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://") + "goals?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: Find a goal
+    timeout: 20000
+- tapOn: Find a goal
+- inputText: ${output.goal}
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "${output.goal + ', 20%, 0% of the way, .*'}"
+    timeout: 10000
+- takeScreenshot: Goals-search
+
+# E2E-KPI-11: a new unit needs a new result
+- runFlow:
+    when:
+      true: '${typeof QA_EDIT === "string" && QA_EDIT === "yes"}'
+    commands:
+      - tapOn: "${output.goal + ', .*'}"
+      - extendedWaitUntil:
+          visible:
+            id: goal-more
+          timeout: 20000
+      - tapOn:
+          id: goal-more
+      - tapOn:
+          id: goal-edit
+      - extendedWaitUntil:
+          visible:
+            id: goal-form
+          timeout: 20000
+      - scrollUntilVisible:
+          element:
+            id: goal-unit
+          direction: DOWN
+      - tapOn:
+          id: goal-unit
+      - eraseText: 10
+      - inputText: 'drawings'
+      - hideKeyboard
+      - tapOn:
+          id: goal-save
+      - scrollUntilVisible:
+          element: 'A new unit needs a new result[.] Write the value now[.]'
+          direction: DOWN
+      - takeScreenshot: GoalForm-new-unit
+      - scrollUntilVisible:
+          element:
+            id: goal-value
+          direction: DOWN
+      - tapOn:
+          id: goal-value
+      - inputText: '18'
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: goal-source
+          direction: DOWN
+      - tapOn:
+          id: goal-source
+      - inputText: 'Counted in the list'
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: goal-reason
+          direction: DOWN
+      - tapOn:
+          id: goal-reason
+      - inputText: 'We count drawings now'
+      - hideKeyboard
+      - tapOn:
+          id: goal-save
+      - extendedWaitUntil:
+          visible: 'Goal saved.*'
+          timeout: 20000
+      - extendedWaitUntil:
+          visible: 'Now 18 drawings, .*'
+          timeout: 20000

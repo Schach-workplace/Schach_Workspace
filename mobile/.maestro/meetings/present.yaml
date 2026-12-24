@@ -1,0 +1,104 @@
+# E2E-MEET-25 (M9-T11.5), now: present the screen, use another app, Stop; then the other person presents.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY. A second member is in the same meeting in a browser with test
+# signals. The script of the second person presents a test picture after the phone stopped presenting.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Present the screen
+tags: [meetings, now, android]
+---
+- runFlow: steps/join.yaml
+- extendedWaitUntil:
+    visible:
+      id: meeting-one-to-one
+    timeout: 60000
+
+# The app says what the others see, before the phone asks
+- tapOn:
+    id: call-present
+- extendedWaitUntil:
+    visible: 'Everybody sees your whole phone screen.*'
+    timeout: 10000
+- assertNotVisible: A file
+- takeScreenshot: WhoPresents
+- tapOn:
+    id: present-my-screen
+- extendedWaitUntil:
+    visible: 'Start now|Start|Share screen|Next'
+    timeout: 15000
+- tapOn:
+    text: 'Share one app|A single app'
+    optional: true
+- tapOn:
+    text: 'Share entire screen|Entire screen'
+    optional: true
+- tapOn: 'Start now|Start|Share screen|Next'
+- extendedWaitUntil:
+    visible: You are presenting to 1 person
+    timeout: 20000
+- takeScreenshot: MeetOneMe
+
+# Another app, then back: the share goes on, and Stop works
+- pressKey: Home
+- waitForAnimationToEnd:
+    timeout: 3000
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: meeting-stop-presenting
+    timeout: 15000
+- tapOn:
+    id: meeting-stop-presenting
+- extendedWaitUntil:
+    notVisible:
+      id: meeting-presenting-me
+    timeout: 10000
+
+# The other person presents
+- extendedWaitUntil:
+    visible:
+      id: meeting-presenting-other
+    timeout: 60000
+- assertNotVisible:
+    id: call-present
+- tapOn:
+    id: meeting-zoom-in
+- takeScreenshot: MeetOneShare-zoom
+- tapOn:
+    id: meeting-zoom-out
+- tapOn:
+    id: meeting-full
+- extendedWaitUntil:
+    visible:
+      id: meeting-full-screen
+    timeout: 5000
+- takeScreenshot: Meeting-full-screen
+- tapOn:
+    id: meeting-leave-full-screen
+
+# Present instead asks first
+- tapOn:
+    id: meeting-present-instead
+- extendedWaitUntil:
+    visible: 'Present instead of .*[?]'
+    timeout: 5000
+- tapOn: Present
+- extendedWaitUntil:
+    visible: 'Start now|Start|Share screen|Next'
+    timeout: 15000
+- tapOn:
+    text: 'Share one app|A single app'
+    optional: true
+- tapOn:
+    text: 'Share entire screen|Entire screen'
+    optional: true
+- tapOn: 'Start now|Start|Share screen|Next'
+- extendedWaitUntil:
+    visible: You are presenting to 1 person
+    timeout: 20000
+- tapOn:
+    id: call-present
+- extendedWaitUntil:
+    notVisible:
+      id: meeting-presenting-me
+    timeout: 10000

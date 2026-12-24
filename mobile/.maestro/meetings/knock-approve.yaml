@@ -1,0 +1,54 @@
+# E2E-GUEST-02 (M9-T14.6), now: a guest asks, the host approves.
+# Start it at most 20 minutes after the start or the reset of the test server: then its first meeting is open.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY (the ID) and QA_GUEST (the name that the guest types).
+# The guest opens the working link of the test server in a browser and asks when the phone is in the meeting.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Approve a guest
+tags: [meetings, guests, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_GUEST === "string"}'
+    label: The company and the guest are set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-join
+    timeout: 20000
+- tapOn:
+    id: meeting-join
+- runFlow: ../subflows/allow-devices.yaml
+- extendedWaitUntil:
+    visible: Join now
+    timeout: 20000
+- tapOn:
+    id: join-now
+- extendedWaitUntil:
+    visible:
+      id: knock-card
+    timeout: 120000
+- assertVisible: '${QA_GUEST + " wants to join"}'
+- assertVisible: 'Guest.*'
+- takeScreenshot: Knock
+- tapOn:
+    id: knock-approve
+- extendedWaitUntil:
+    visible: '.* is joining|.* joined'
+    timeout: 10000
+- takeScreenshot: Knock-joining
+- extendedWaitUntil:
+    visible: '.* joined'
+    timeout: 45000
+- assertVisible: 'Guest, microphone (on|off).'
+- takeScreenshot: Knock-joined
+
+# The guest is in the list, with the word Guest
+- tapOn:
+    id: meeting-people
+- extendedWaitUntil:
+    visible: '${QA_GUEST + ".*"}'
+    timeout: 10000
+- assertVisible: '${QA_GUEST + ", .*Guest.*"}'
+- takeScreenshot: Knock-people

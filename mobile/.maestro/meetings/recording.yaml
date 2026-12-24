@@ -1,0 +1,54 @@
+# E2E-MEET-29 (M9-T12.7), now: the host records. Everybody gets the notice with OK and Leave, the red sign stays.
+# The test server must be able to record.
+# Needs QA_EMAIL (the host), QA_PASSWORD and QA_COMPANY.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Recording a meeting
+tags: [meetings, now, android]
+---
+- runFlow: steps/join.yaml
+- tapOn:
+    id: call-more
+- extendedWaitUntil:
+    visible:
+      id: tool-record
+    timeout: 10000
+- tapOn:
+    id: tool-record
+- extendedWaitUntil:
+    visible: This meeting is being recorded
+    timeout: 30000
+- assertVisible:
+    id: recording-leave
+- takeScreenshot: RecordingNotice
+- tapOn:
+    id: recording-ok
+- extendedWaitUntil:
+    visible:
+      id: recording-sign
+    timeout: 10000
+- assertNotVisible: This meeting is being recorded
+
+# Who joins again is told again
+- tapOn:
+    id: call-end
+- tapOn:
+    id: call-leave
+    optional: true
+- extendedWaitUntil:
+    notVisible:
+      id: meeting-layer
+    timeout: 15000
+- runFlow:
+    file: steps/join.yaml
+    env:
+      QA_SIGNED_IN: 'yes'
+- extendedWaitUntil:
+    visible: This meeting is being recorded
+    timeout: 30000
+- tapOn:
+    id: recording-leave
+- extendedWaitUntil:
+    notVisible:
+      id: recording-sign
+    timeout: 15000

@@ -1,0 +1,92 @@
+# M8-T07, how a call ends. Start it with scripts/mobile-e2e/run.ps1.
+# E2E-CALL-04 (now): declined, then ended by the other person. E2E-CALL-06 (now): the network is cut.
+# E2E-CALL-05 (before release): nobody answers.
+#
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CHAT
+# (the direct chat with Aditi Rao).
+# QA_SECOND_CALLS=yes: Aditi (ceo@schach.demo) is signed in in a browser with a false microphone. Somebody or a second
+# script does there: 1. decline the first call, 2. answer the second one and hang up after 5 seconds, 3. answer the
+# third one and stay.
+# QA_NO_ANSWER=yes: only E2E-CALL-05; then nobody touches the browser.
+appId: ${QA_APP_ID}
+name: How a call ends
+tags: [calls, now, android]
+onFlowComplete:
+  - setAirplaneMode: disabled
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && QA_SECOND_CALLS === "yes"}'
+    label: The values of the test data are set, and the second person is ready
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.alone = typeof QA_NO_ANSWER === "string" && QA_NO_ANSWER === "yes"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: chat-audio-call
+    timeout: 20000
+- tapOn:
+    id: chat-audio-call
+- runFlow:
+    when:
+      visible: 'While using the app'
+    commands:
+      - tapOn: 'While using the app'
+
+# E2E-CALL-05
+- runFlow:
+    when:
+      true: '${output.alone}'
+    commands:
+      - extendedWaitUntil:
+          visible: 'Aditi did not answer'
+          timeout: 75000
+      - assertVisible: 'Try again later, or send a message[.]'
+      - takeScreenshot: CallNoAnswer
+
+- runFlow:
+    when:
+      true: '${!output.alone}'
+    commands:
+      # E2E-CALL-04
+      - extendedWaitUntil:
+          visible: 'Aditi is busy'
+          timeout: 45000
+      - assertVisible: 'The call was declined[.] You can send a message[.]'
+      - takeScreenshot: CallBusy
+      - tapOn:
+          id: call-again
+      - extendedWaitUntil:
+          visible: 'Aditi ended the call'
+          timeout: 60000
+      - assertVisible: 'You talked for [0-9]+:[0-9][0-9][.]'
+      - takeScreenshot: CallEnded-by-them
+      - tapOn:
+          id: call-message
+      - extendedWaitUntil:
+          visible:
+            id: message-box
+          timeout: 10000
+
+      # E2E-CALL-06
+      - tapOn:
+          id: chat-audio-call
+      - extendedWaitUntil:
+          visible: '[0-9]+:[0-9][0-9], voice call'
+          timeout: 45000
+      - setAirplaneMode: enabled
+      - extendedWaitUntil:
+          visible: 'Weak network[.] Connecting again…'
+          timeout: 20000
+      - takeScreenshot: CallWeakNetwork
+      - setAirplaneMode: disabled
+      - extendedWaitUntil:
+          visible: '[0-9]+:[0-9][0-9], voice call'
+          timeout: 30000
+      - setAirplaneMode: enabled
+      - extendedWaitUntil:
+          visible: 'The call was cut'
+          timeout: 60000
+      - assertVisible: 'The network dropped after [0-9]+:[0-9][0-9][.] Check Wi-Fi or mobile data, then call again[.]'
+      - takeScreenshot: CallCut
+      - setAirplaneMode: disabled

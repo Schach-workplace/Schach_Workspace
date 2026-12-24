@@ -1,0 +1,50 @@
+# M7-T14, last seen and online. Start it with scripts/mobile-e2e/run.ps1.
+# E2E-CHAT-22 (before release): both people see each other's last seen, and the page says that it is always on.
+#
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CHAT (the direct chat with Aditi Rao).
+# The second person (ceo@schach.demo) must have used the app before; with QA_SECOND_APP=yes she has it open now.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Last seen and online
+tags: [chat, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+
+# The other person is seen
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- runFlow:
+    when:
+      true: '${typeof QA_SECOND_APP === "string" && QA_SECOND_APP === "yes"}'
+    commands:
+      - extendedWaitUntil:
+          visible: '.*Online.*'
+          timeout: 30000
+- runFlow:
+    when:
+      true: '${typeof QA_SECOND_APP !== "string" || QA_SECOND_APP !== "yes"}'
+    commands:
+      - extendedWaitUntil:
+          visible: '.*Last seen.*'
+          timeout: 30000
+- takeScreenshot: LastSeen-in-chat
+
+# The page only explains
+- openLink: '${output.app + "last-seen?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: 'Who can see my last seen'
+    timeout: 20000
+- assertVisible: '.*All people in .*'
+- assertVisible: '.*always on for everyone in your company.*'
+- scrollUntilVisible:
+    element: '.*When you are away.*'
+- assertNotVisible: 'Nobody'
+- assertNotVisible: 'People I chat with'
+- takeScreenshot: LastSeen

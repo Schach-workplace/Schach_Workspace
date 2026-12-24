@@ -1,0 +1,103 @@
+# E2E-KPI-03 (M6-T02.6, now), and before release, only with QA_RELEASE=yes: E2E-KPI-20, a new company.
+# It changes no data. It signs in as different people with one QA_PASSWORD: start the test server with -OnePassword.
+# Needs QA_EMAIL (member@schach.demo), QA_PASSWORD, QA_COMPANY and QA_GOAL (ids of the company and of one company goal).
+# TESTS.md names the address /overview for the member. The page KPIs is at /kpis now, so the flow opens that one.
+# E2E-KPI-16: run kpis.yaml with run.ps1 -Width 360 -Font 2.0. The pictures show the large text: no number and no label
+# is cut, and the tiles stand below each other.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: KPIs for a member, a viewer and a new company
+tags: [kpis, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_GOAL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+
+# A member has no KPIs, but Goals
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-more
+- extendedWaitUntil:
+    visible:
+      id: more-module-search
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: module-goals
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: module-reports
+    direction: DOWN
+- assertNotVisible:
+    id: module-kpis
+- openLink: '${output.app + "kpis?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: This page is for managers
+    timeout: 20000
+- assertNotVisible:
+    id: kpis-late
+- assertNotVisible:
+    id: kpis-share
+- takeScreenshot: KPIs-member
+
+# A viewer sees the KPIs and a goal, and changes nothing
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: viewer@schach.demo
+- openLink: '${output.app + "kpis?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: kpis-late
+    timeout: 20000
+- openLink: '${output.app + "goals/" + encodeURIComponent(QA_GOAL) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: goal-page
+    timeout: 20000
+- assertNotVisible:
+    id: goal-update
+- assertNotVisible:
+    id: goal-remind
+- runFlow:
+    when:
+      visible:
+        id: goal-more
+    commands:
+      - tapOn:
+          id: goal-more
+- assertNotVisible:
+    id: goal-edit
+- takeScreenshot: Goal-viewer
+
+# E2E-KPI-20: the founder of a new company
+- runFlow:
+    when:
+      true: '${typeof QA_RELEASE === "string" && QA_RELEASE === "yes"}'
+    commands:
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: maya@example.test
+      - runFlow:
+          file: ../subflows/open-module.yaml
+          env:
+            QA_MODULE: KPIs
+      - extendedWaitUntil:
+          visible: No finished work yet
+          timeout: 20000
+      - assertNotVisible: '.*0%.*'
+      - takeScreenshot: KPIs-empty
+      - scrollUntilVisible:
+          element: No goals yet.
+          direction: DOWN
+      - tapOn:
+          id: kpis-all-goals
+      - extendedWaitUntil:
+          visible: No goals yet
+          timeout: 15000
+      - assertVisible:
+          id: goals-new
+      - takeScreenshot: Goals-empty

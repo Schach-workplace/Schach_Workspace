@@ -1,0 +1,197 @@
+# E2E-KNOW-05 and E2E-KNOW-06 (M11-T30.6, now): make a plan, get feedback from the mentor, and nobody else can read it.
+# One phone is enough: the people sign in one after the other. Put the test data back after the run: it makes a plan.
+# Needs QA_EMAIL (member@schach.demo), QA_MENTOR_EMAIL (head@schach.demo), QA_MENTOR (Arjun Shah), QA_PERSON (Meera Iyer),
+# QA_OTHER_EMAIL (founder@schach.demo), one QA_PASSWORD and QA_COMPANY (the ID of the company).
+# The test data already has one plan of this person, so New plan is the plus in the top bar. Without a plan it is the
+# button at the bottom: both have the ID development-new.
+# A server that saves finished steps shows ticks and a bar, an older one shows numbers: the flow accepts both.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Development plan and feedback of the mentor
+tags: [development, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_MENTOR_EMAIL === "string" && typeof QA_MENTOR === "string" && typeof QA_PERSON === "string" && typeof QA_OTHER_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.page = output.app + "growth?company=" + encodeURIComponent(QA_COMPANY)}'
+- evalScript: '${output.title = "Handover plan " + Date.now()}'
+
+# The person makes a plan
+- runFlow: ../subflows/sign-in.yaml
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: development-new
+    timeout: 20000
+- takeScreenshot: Development
+- tapOn:
+    id: development-new
+- extendedWaitUntil:
+    visible:
+      id: plan-title
+    timeout: 20000
+- tapOn:
+    id: plan-title
+- inputText: ${output.title}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: plan-goal
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: plan-goal
+- inputText: Lead a handover alone
+- hideKeyboard
+
+# The strip asks for skills
+- scrollUntilVisible:
+    element: I looked who can read it
+    direction: DOWN
+    centerElement: true
+- tapOn: I looked who can read it
+- assertVisible: Skills are missing
+- takeScreenshot: Development-form
+
+# Two skills, three steps and the mentor
+- scrollUntilVisible:
+    element: System design
+    direction: UP
+    centerElement: true
+- tapOn: Reliability
+- tapOn: System design
+- scrollUntilVisible:
+    element:
+      id: plan-step-1
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: plan-step-1
+- inputText: Watch one handover
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: plan-add-step
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: plan-add-step
+- tapOn:
+    id: plan-step-2
+- inputText: Prepare one handover
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: plan-add-step
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: plan-add-step
+- tapOn:
+    id: plan-step-3
+- inputText: Lead one handover
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Mentor, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Mentor, .*'
+- scrollUntilVisible:
+    element: ${QA_MENTOR}
+    direction: DOWN
+- tapOn: ${QA_MENTOR}
+- assertVisible: "${'Mentor, ' + QA_MENTOR + '.*'}"
+- scrollUntilVisible:
+    element: I looked who can read it
+    direction: DOWN
+    centerElement: true
+- tapOn: I looked who can read it
+- tapOn:
+    id: plan-save
+
+# The page: title in the second line. Ticks and the bar only together, numbers without them
+- extendedWaitUntil:
+    visible: '(Step 1, )?Watch one handover'
+    timeout: 20000
+- assertVisible: ${output.title}
+- assertVisible: '(Step 3, )?Lead one handover'
+- takeScreenshot: Development-new-plan
+- runFlow:
+    when:
+      visible: '0 of 3 steps done'
+    commands:
+      - tapOn: Watch one handover
+      - extendedWaitUntil:
+          visible: '1 of 3 steps done'
+          timeout: 20000
+      - takeScreenshot: Development-tick
+- scrollUntilVisible:
+    element: "${QA_MENTOR + '.*'}"
+    direction: DOWN
+- scrollUntilVisible:
+    element: Only you and your mentor can read this.
+    direction: DOWN
+
+# The mentor chooses the plan and writes feedback
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_MENTOR_EMAIL}
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible: "${QA_PERSON + ': ' + output.title}"
+    timeout: 20000
+- tapOn: "${QA_PERSON + ': ' + output.title}"
+- extendedWaitUntil:
+    visible:
+      id: development-feedback
+    timeout: 20000
+- assertVisible: Whose plan
+- assertNotVisible:
+    id: development-edit
+- takeScreenshot: Development-as-mentor
+- tapOn:
+    id: development-feedback
+- extendedWaitUntil:
+    visible:
+      id: feedback-words
+    timeout: 20000
+- takeScreenshot: Development-feedback-form
+- tapOn:
+    id: feedback-words
+- inputText: Clear and calm
+- hideKeyboard
+- tapOn:
+    id: feedback-next
+- inputText: Lead the next one
+- hideKeyboard
+- tapOn:
+    id: feedback-send
+- extendedWaitUntil:
+    visible: 'Feedback sent.*'
+    timeout: 20000
+
+# The person reads the feedback. The newest own plan is open
+- runFlow: ../subflows/sign-in.yaml
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible: ${output.title}
+    timeout: 20000
+- scrollUntilVisible:
+    element: 'Feedback, .*Clear and calm[\s\S]*Next step: Lead the next one'
+    direction: DOWN
+- takeScreenshot: Development-feedback
+
+# E2E-KNOW-06: the founder is not the mentor and finds nothing of it
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OTHER_EMAIL}
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible: No plan yet
+    timeout: 20000
+- assertNotVisible: "${'.*' + output.title + '.*'}"
+- assertNotVisible: "${QA_PERSON + ': .*'}"
+- takeScreenshot: Development-founder

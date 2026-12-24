@@ -1,6 +1,5 @@
 # E2E-SHELL-07 and -08 (M2-T05.7): read without internet, then sign out and check that nothing is left.
-# Android only. NOT READY TO PASS before the new pages read `saved` of the workspace (Home and Tasks, M3 and M4):
-# the old pages show nothing while the access is not checked. The step for KPIs comes with the new KPI page.
+# Android only. The step for KPIs without internet is in kpis/states.yaml.
 # The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch
 # (docs/mobile-redesign/TEST_DATA.md) cuts the requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
 # The test server must answer offlineStorage "device". Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.
@@ -8,7 +7,7 @@
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 name: Read without internet, and nothing left after sign-out
-tags: [shell, saved-data, android]
+tags: [shell, saved-data, now, android]
 onFlowComplete:
   - setAirplaneMode: disabled
   - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
@@ -66,13 +65,18 @@ onFlowComplete:
     file: ../subflows/open-module.yaml
     env:
       QA_MODULE: Account
-- tapOn: Security
 - scrollUntilVisible:
-    element: Sign out
+    element:
+      id: account-sign-out
     direction: DOWN
-- tapOn: Sign out
 - tapOn:
-    id: android:id/button1
+    id: account-sign-out
+- extendedWaitUntil:
+    visible: Stay signed in
+    timeout: 5000
+- tapOn:
+    text: Sign out
+    rightOf: Stay signed in
 - extendedWaitUntil:
     notVisible:
       id: workspace-tab-home

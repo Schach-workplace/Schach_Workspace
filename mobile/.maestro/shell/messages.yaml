@@ -2,8 +2,7 @@
 # Start it with scripts/mobile-e2e/run.ps1. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
 # Needs QA_EMAIL (member@schach.demo), QA_PASSWORD, QA_COMPANY (the ID) and QA_TASK: the ID of an open task
 # of this person that is not started. The task changes, so put the test data back after the run.
-# A red card has "Try again" only where the page can repeat the action. The old task page cannot, so its card has
-# the close button and the person taps the button of the page again.
+# The red card has Not now and Try again. Try again sends the same change once more, and then it works.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 name: An action works and an action fails
@@ -45,7 +44,7 @@ onFlowComplete:
     notVisible: 'Status saved.*'
     timeout: 8000
 
-# It fails: the red card stays until the person closes it
+# It fails: the red card stays until the person answers it
 - evalScript: '${output.fail = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "PATCH"], ["path", "/tasks/"], ["action", "fail"], ["status", 500], ["times", 1]]))]])}'
 - evalScript: '${output.rule = http.post("http://127.0.0.1:18090/__test__/rules", output.fail).status}'
 - assertTrue:
@@ -61,17 +60,19 @@ onFlowComplete:
     id: status-todo
 - tapOn: 'Save as To do'
 - extendedWaitUntil:
-    visible: Close message
+    visible: 'Status not saved.*'
     timeout: 15000
 - takeScreenshot: message-failed
 # Waits longer than a done card stays
 - extendedWaitUntil:
-    notVisible: Close message
+    notVisible: 'Status not saved.*'
     timeout: 8000
     optional: true
-- assertVisible: Close message
+- assertVisible: 'Status not saved.*'
+- assertVisible: Not now
 - assertNotVisible: 'Status saved.*'
-- tapOn: Close message
+- tapOn: Try again
 - extendedWaitUntil:
-    notVisible: Close message
-    timeout: 5000
+    visible: 'Status saved.*'
+    timeout: 15000
+- assertNotVisible: 'Status not saved.*'

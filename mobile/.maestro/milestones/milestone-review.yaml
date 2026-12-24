@@ -1,0 +1,227 @@
+# E2E-PROJ-04 and E2E-PROJ-05 (M11-T21.6), now: a head makes a milestone, cannot send it while a task is open, moves its
+# end date with a reason and sends it. The CEO sends it back, the head sends it again, the CEO approves it.
+# Needs QA_EMAIL (head@schach.demo) and QA_PASSWORD. It signs in as ceo@schach.demo too, with the same password.
+# QA_COMPANY and QA_PROJECT are the ids of the company and of a project that the head can change. QA_DONE_TASK and
+# QA_OPEN_TASK are the full titles of a finished and of an open task in this project.
+# Put the test data back after the run: it makes one milestone.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: A milestone from new to approved
+tags: [projects, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_PROJECT === "string" && typeof QA_DONE_TASK === "string" && typeof QA_OPEN_TASK === "string"}'
+    label: The company, the project and the two tasks are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.name = "Milestone " + Date.now()}'
+- evalScript: '${output.project = output.app + "project/" + encodeURIComponent(QA_PROJECT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- runFlow: ../subflows/sign-in.yaml
+
+# A new milestone. The strip says what is missing
+- openLink: '${output.app + "milestone/new?company=" + encodeURIComponent(QA_COMPANY) + "&project=" + encodeURIComponent(QA_PROJECT)}'
+- extendedWaitUntil:
+    visible:
+      id: milestone-title
+    timeout: 20000
+- assertVisible: '[0-9] things are missing'
+- tapOn:
+    id: milestone-title
+- inputText: ${output.name}
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Line 1.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Line 1, required.*'
+- inputText: The panels are tested
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Tasks, required.*|Choose the tasks'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Tasks, required.*|Choose the tasks'
+- scrollUntilVisible:
+    element: '${QA_DONE_TASK + ".*"}'
+    direction: DOWN
+- tapOn: '${QA_DONE_TASK + ".*"}'
+- scrollUntilVisible:
+    element: '${QA_OPEN_TASK + ".*"}'
+    direction: DOWN
+- tapOn: '${QA_OPEN_TASK + ".*"}'
+- tapOn: Done
+- scrollUntilVisible:
+    element: 'Reviewer, required.*|Who checks it[?]'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Reviewer, required.*|Who checks it[?]'
+- tapOn: 'Aditi.*'
+- scrollUntilVisible:
+    element: In a week.*
+    direction: DOWN
+    centerElement: true
+- tapOn: In a week.*
+- assertVisible: Ready to save
+- takeScreenshot: Milestone-form
+- tapOn:
+    id: milestone-save
+- extendedWaitUntil:
+    visible:
+      id: milestone-submit
+    timeout: 30000
+- takeScreenshot: Milestone-open
+
+# E2E-PROJ-05: an open task stops the review, and is named
+- tapOn:
+    id: milestone-submit
+- extendedWaitUntil:
+    visible: '${QA_OPEN_TASK + " is not finished yet.*"}'
+    timeout: 20000
+- takeScreenshot: Milestone-task-open
+
+# Another end date asks why. The open task goes out, so that the review can start
+- tapOn:
+    id: milestone-edit
+- extendedWaitUntil:
+    visible:
+      id: milestone-title
+    timeout: 20000
+- scrollUntilVisible:
+    element: 'Tasks, required.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Tasks, required.*'
+- scrollUntilVisible:
+    element: '${QA_OPEN_TASK + ".*"}'
+    direction: DOWN
+- tapOn: '${QA_OPEN_TASK + ".*"}'
+- tapOn: Done
+- scrollUntilVisible:
+    element: Tomorrow.*
+    direction: DOWN
+    centerElement: true
+- tapOn: Tomorrow.*
+- assertVisible: Reason is missing
+- scrollUntilVisible:
+    element:
+      id: milestone-date-reason
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: milestone-date-reason
+- inputText: The customer comes earlier
+- hideKeyboard
+- tapOn:
+    id: milestone-save
+- extendedWaitUntil:
+    visible:
+      id: milestone-submit
+    timeout: 30000
+- assertVisible: 'First end date.*'
+- assertVisible: '.*The customer comes earlier.*'
+
+# E2E-PROJ-04: every line needs its statement
+- tapOn:
+    id: milestone-submit
+- extendedWaitUntil:
+    visible: Send for review[?]
+    timeout: 20000
+- tapOn: 'The panels are tested, required.*'
+- inputText: Tested on Monday
+- hideKeyboard
+- takeScreenshot: Milestone-send
+- tapOn:
+    id: milestone-send
+- extendedWaitUntil:
+    visible: In review
+    timeout: 30000
+- assertNotVisible:
+    id: milestone-approve
+
+# The reviewer sends it back
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ceo@schach.demo
+      QA_SIGNED_IN: 'no'
+- openLink: ${output.project}
+- scrollUntilVisible:
+    element: '${".*" + output.name + ".*"}'
+    direction: DOWN
+    timeout: 30000
+- tapOn: '${".*" + output.name + ".*"}'
+- extendedWaitUntil:
+    visible:
+      id: milestone-approve
+    timeout: 20000
+- takeScreenshot: Milestone-review
+- tapOn:
+    id: milestone-send-back
+- tapOn: 'What should change[?].*'
+- inputText: Add the test report
+- hideKeyboard
+- tapOn:
+    text: Send back
+    index: 0
+- extendedWaitUntil:
+    notVisible:
+      id: milestone-approve
+    timeout: 30000
+
+# The owner sees why, and sends it again
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_SIGNED_IN: 'no'
+- openLink: ${output.project}
+- scrollUntilVisible:
+    element: '${".*" + output.name + ".*"}'
+    direction: DOWN
+    timeout: 30000
+- tapOn: '${".*" + output.name + ".*"}'
+- extendedWaitUntil:
+    visible:
+      id: milestone-submit
+    timeout: 20000
+- scrollUntilVisible:
+    element: 'Sent back.*Add the test report.*'
+    direction: DOWN
+- takeScreenshot: Milestone-sent-back
+- tapOn:
+    id: milestone-submit
+- extendedWaitUntil:
+    visible: Send for review[?]
+    timeout: 20000
+- tapOn: 'The panels are tested, required.*'
+- inputText: The report is in the task
+- hideKeyboard
+- tapOn:
+    id: milestone-send
+- extendedWaitUntil:
+    visible: In review
+    timeout: 30000
+
+# The reviewer approves
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ceo@schach.demo
+      QA_SIGNED_IN: 'no'
+- openLink: ${output.project}
+- scrollUntilVisible:
+    element: '${".*" + output.name + ".*"}'
+    direction: DOWN
+    timeout: 30000
+- tapOn: '${".*" + output.name + ".*"}'
+- extendedWaitUntil:
+    visible:
+      id: milestone-approve
+    timeout: 20000
+- tapOn:
+    id: milestone-approve
+- tapOn: Approve milestone
+- extendedWaitUntil:
+    visible: Accepted
+    timeout: 30000
+- assertNotVisible:
+    id: milestone-approve
+- takeScreenshot: Milestone-accepted

@@ -1,0 +1,56 @@
+# E2E-MEET-17 (M9-T09.6), now: check the devices, then join.# Start it at most 20 minutes after the start or the reset of the test server: then its first meeting is open.
+# Needs QA_EMAIL (founder), QA_PASSWORD and QA_COMPANY (the ID).
+# The real picture, the tone and the level of the microphone are checked by hand on a real phone.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Check and join a meeting
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The company is set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-join
+    timeout: 20000
+- tapOn:
+    id: meeting-join
+- runFlow: ../subflows/allow-devices.yaml
+- extendedWaitUntil:
+    visible: This is how you look
+    timeout: 20000
+- assertNotVisible: 'We can hear you.*'
+- takeScreenshot: Join-camera-on
+
+# Camera off
+- tapOn: 'Camera.*'
+- extendedWaitUntil:
+    visible: Your camera is off
+    timeout: 10000
+- assertVisible: 'Turn it on to check how you look.*'
+- takeScreenshot: Join-camera-off
+
+# The test starts only with a tap and can be stopped
+- tapOn:
+    id: join-test
+- extendedWaitUntil:
+    visible: 'You should hear a short tone now.*|Say something.*|We can hear you.*'
+    timeout: 10000
+- tapOn: Stop the test
+- extendedWaitUntil:
+    visible: Test sound and microphone
+    timeout: 10000
+
+- tapOn:
+    id: join-now
+- extendedWaitUntil:
+    visible:
+      id: meeting-layer
+    timeout: 30000
+# The microphone is as chosen before joining
+- assertVisible: Mic on
+- assertVisible: Video off
+- takeScreenshot: Join-in-the-meeting

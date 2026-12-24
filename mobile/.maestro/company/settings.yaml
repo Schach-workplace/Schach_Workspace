@@ -1,0 +1,145 @@
+# E2E-COMP-04 and E2E-COMP-05 (now), E2E-COMP-06 and E2E-COMP-07 (before release): Company settings (M11-T08.5).
+# Run it with QA_EMAIL = founder@schach.demo: change the industry, Currency is locked, a missing name, and saving
+# without internet. Run it with QA_EMAIL = member@schach.demo: only facts.
+# Needs QA_PASSWORD and the test data (docs/mobile-redesign/TEST_DATA.md). For the part without internet,
+# QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090. Put the test data back after the run.
+# E2E-COMP-07, largest text: run it again with the text size of the phone at 200%. Then a person looks at the pictures.
+# The form is still the one of before (CompanyEdit waits for its drawing). There Save stays off without a name, and
+# closing does not ask. The new form will ask: add that step of E2E-COMP-05 then.
+# A Member who opens the address of Chat and recording rules: company/chat-rules.yaml.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Company settings
+tags: [company, now, android]
+onFlowComplete:
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn: More
+- scrollUntilVisible:
+    element:
+      id: module-company-settings
+    direction: DOWN
+- tapOn:
+    id: module-company-settings
+- extendedWaitUntil:
+    visible: 'Name, .*'
+    timeout: 15000
+- assertVisible: 'Time zone, India, Asia/Kolkata'
+- takeScreenshot: CompanySettings
+
+# E2E-COMP-06: a Member only reads
+- runFlow:
+    when:
+      true: '${QA_EMAIL.split("@")[0] === "member"}'
+    commands:
+      - assertNotVisible:
+          id: company-change
+      - assertNotVisible: 'People, .* active'
+      - assertNotVisible:
+          id: company-chat-rules
+      - assertNotVisible: Manage
+
+- runFlow:
+    when:
+      true: '${QA_EMAIL.split("@")[0] !== "member"}'
+    commands:
+      # E2E-COMP-04: change the industry
+      - evalScript: '${output.industry = "Formwork " + Date.now()}'
+      - tapOn:
+          id: company-change
+      - extendedWaitUntil:
+          visible: Edit details
+          timeout: 15000
+      - tapOn: Edit details
+      - extendedWaitUntil:
+          visible: Edit company details
+          timeout: 10000
+      # The word above a field and the field itself say the same: the second one is the field
+      - tapOn:
+          text: Industry
+          index: 1
+      - eraseText: 160
+      - inputText: ${output.industry}
+      - hideKeyboard
+      - scrollUntilVisible:
+          element: 'Currency and financial year are locked.*'
+          direction: DOWN
+      - scrollUntilVisible:
+          element: Save company details
+          direction: DOWN
+      - tapOn: Save company details
+      - extendedWaitUntil:
+          visible: 'Company details saved.*'
+          timeout: 20000
+      - scrollUntilVisible:
+          element: Back to company settings
+          direction: DOWN
+      - tapOn: Back to company settings
+      - extendedWaitUntil:
+          visible: "${'Industry, ' + output.industry}"
+          timeout: 15000
+
+      # E2E-COMP-05: the name is missing
+      - tapOn:
+          id: company-change
+      - extendedWaitUntil:
+          visible: Edit details
+          timeout: 15000
+      - tapOn: Edit details
+      - extendedWaitUntil:
+          visible: Edit company details
+          timeout: 10000
+      - tapOn:
+          text: Company name
+          index: 1
+      - eraseText: 120
+      - hideKeyboard
+      - assertVisible: Type the name of the company.
+      - scrollUntilVisible:
+          element: Save company details
+          direction: DOWN
+      - assertVisible:
+          text: Save company details
+          enabled: false
+      - takeScreenshot: CompanyNameMissing
+      - tapOn: Close
+
+      # E2E-COMP-07: without internet the text stays, then it is saved
+      - evalScript: '${output.later = "Scaffolding " + Date.now()}'
+      - extendedWaitUntil:
+          visible: Edit details
+          timeout: 10000
+      - tapOn: Edit details
+      - extendedWaitUntil:
+          visible: Edit company details
+          timeout: 10000
+      - tapOn:
+          text: Industry
+          index: 1
+      - eraseText: 160
+      - inputText: ${output.later}
+      - hideKeyboard
+      - evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "PATCH"], ["path", "/companies/[^/]+"], ["action", "refuse"], ["times", 1]]))]])}'
+      - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
+      - assertTrue:
+          condition: '${output.rule === 201}'
+          label: The fault switch cuts the next save
+      - scrollUntilVisible:
+          element: Save company details
+          direction: DOWN
+      - tapOn: Save company details
+      - extendedWaitUntil:
+          notVisible: 'Saving.*'
+          timeout: 20000
+      - scrollUntilVisible:
+          element: "${output.later}"
+          direction: UP
+      - takeScreenshot: CompanySaveFailed
+      - scrollUntilVisible:
+          element: Save company details
+          direction: DOWN
+      - tapOn: Save company details
+      - extendedWaitUntil:
+          visible: 'Company details saved.*'
+          timeout: 20000

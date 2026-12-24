@@ -1,0 +1,72 @@
+# E2E-MEET-10 (M9-T07.6), now: the list of meetings: groups, Join, search, Past and Company recordings.
+# Start it at most 20 minutes after the start or the reset of the test server: then its first meeting is open.
+# Needs QA_EMAIL (admin@schach.demo), QA_PASSWORD and QA_COMPANY (the ID). It changes no data.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: List of meetings
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The company is set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-row
+    timeout: 20000
+- assertVisible: Today
+- assertVisible: 'Tomorrow, .*'
+- takeScreenshot: Meetings-coming-up
+
+# Only the meeting that starts soon has Join
+- assertVisible:
+    id: meeting-join
+    index: 0
+- assertNotVisible:
+    id: meeting-join
+    index: 1
+
+# Search says which days it looked at
+- tapOn:
+    id: meetings-search
+- tapOn: Find a meeting
+- inputText: zzzz
+- hideKeyboard
+- extendedWaitUntil:
+    visible: No meeting found
+    timeout: 10000
+- assertVisible: 'We searched .*'
+- assertVisible: Search later
+- takeScreenshot: Meetings-search
+- tapOn:
+    id: meetings-search
+
+# Past, with the recordings of the company
+- tapOn: Past
+- extendedWaitUntil:
+    visible:
+      id: meetings-recordings
+    timeout: 15000
+- takeScreenshot: Meetings-past
+- tapOn:
+    id: meetings-recordings
+- extendedWaitUntil:
+    notVisible:
+      id: meetings-recordings
+    timeout: 15000
+- takeScreenshot: Meetings-recordings
+- back
+
+# The calendar opens from the top bar
+- extendedWaitUntil:
+    visible:
+      id: meetings-calendar
+    timeout: 15000
+- tapOn:
+    id: meetings-calendar
+- extendedWaitUntil:
+    visible:
+      id: calendar-go-to
+    timeout: 15000

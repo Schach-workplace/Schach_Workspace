@@ -1,0 +1,90 @@
+# E2E-KPI-18 (M6-T07.3), now: ask a question about tasks, open a task and come back to the same answer, share the
+# table. It changes no data and sends nothing. Android only.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. The test data must have late tasks.
+# Second run: switch the questions off on the test server and set QA_QUESTIONS to off. Then Reports has no such row.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Ask about tasks
+tags: [reports, now, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- runFlow:
+    file: ../subflows/open-module.yaml
+    env:
+      QA_MODULE: Reports
+- extendedWaitUntil:
+    visible:
+      id: reports-open
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: reports-saved
+    direction: DOWN
+
+- runFlow:
+    when:
+      true: '${typeof QA_QUESTIONS === "string" && QA_QUESTIONS === "off"}'
+    commands:
+      - scroll
+      - assertNotVisible:
+          id: reports-questions
+      - takeScreenshot: Reports-without-questions
+
+- runFlow:
+    when:
+      true: '${typeof QA_QUESTIONS === "undefined" || QA_QUESTIONS !== "off"}'
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: reports-questions
+          direction: DOWN
+      - tapOn:
+          id: reports-questions
+      - extendedWaitUntil:
+          visible:
+            id: report-question-overdue
+          timeout: 15000
+      - takeScreenshot: ReportQuestions
+      - tapOn:
+          id: report-question-overdue
+      - tapOn:
+          id: report-question-show
+      - extendedWaitUntil:
+          visible: '[0-9]+ tasks? (is|are) late[.].*'
+          timeout: 20000
+      - takeScreenshot: ReportQuestions-answer
+
+      # One task, and back to the same answer
+      - scrollUntilVisible:
+          element:
+            id: task-row
+          direction: DOWN
+      - tapOn:
+          id: task-row
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            id: task-overview
+          timeout: 20000
+      - back
+      - extendedWaitUntil:
+          visible:
+            id: task-row
+          timeout: 15000
+
+      # The share page of the phone opens. Go back without sending it
+      - tapOn:
+          id: report-answer-share
+      - tapOn:
+          id: report-answer-table
+      - takeScreenshot: ReportQuestions-share-check
+      - tapOn: Share
+      - extendedWaitUntil:
+          visible: '.*workspace-tasks[.]csv.*'
+          timeout: 20000
+      - takeScreenshot: ReportQuestions-share-page
+      - back
+      - extendedWaitUntil:
+          visible:
+            id: report-answer-share
+          timeout: 15000

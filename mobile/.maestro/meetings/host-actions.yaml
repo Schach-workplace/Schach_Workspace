@@ -1,0 +1,108 @@
+# E2E-MEET-22 (M9-T10.7), now: what a host can do: mute, ask, mute all, stop the camera, remove, let back in, end.
+# It ends the first meeting of the test data: reset the data afterwards.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY, and QA_SECOND_NAME: a member who joins the same meeting in a
+# browser with test signals, camera and microphone on, and joins again after "Let back in".
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Actions of the host
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_SECOND_NAME === "string"}'
+    label: The name of the second person is set
+- runFlow: steps/join.yaml
+- extendedWaitUntil:
+    visible:
+      id: meeting-one-to-one
+    timeout: 60000
+
+# Mute one person, then ask
+- tapOn:
+    id: meeting-tile
+- extendedWaitUntil:
+    visible:
+      id: person-mute
+    timeout: 10000
+- takeScreenshot: Meeting-person-actions
+- tapOn:
+    id: person-mute
+- extendedWaitUntil:
+    visible: '.*, mic off, .*'
+    timeout: 15000
+- tapOn:
+    id: meeting-tile
+- extendedWaitUntil:
+    visible:
+      id: person-request_unmute
+    timeout: 10000
+- tapOn:
+    id: person-request_unmute
+
+# Stop the camera
+- extendedWaitUntil:
+    notVisible:
+      id: person-request_unmute
+    timeout: 10000
+- tapOn:
+    id: meeting-tile
+- tapOn:
+    id: person-stop_video
+- extendedWaitUntil:
+    visible: '.*, camera off.*'
+    timeout: 15000
+
+# Mute all: people may not turn it on again
+- tapOn:
+    id: meeting-people
+- scrollUntilVisible:
+    element:
+      id: meeting-mute-all
+- tapOn:
+    id: meeting-mute-all
+- tapOn: 'People may turn it on again.*'
+- takeScreenshot: Meeting-mute-all
+- tapOn:
+    id: meeting-mute-all-now
+- extendedWaitUntil:
+    visible: People cannot turn on their microphone
+    timeout: 15000
+
+# Remove asks first, then the person stands under Removed
+- tapOn: '${QA_SECOND_NAME + ".*More for.*"}'
+- scrollUntilVisible:
+    element:
+      id: person-remove
+- tapOn:
+    id: person-remove
+- assertVisible: '${"Remove " + QA_SECOND_NAME + "[?]"}'
+- tapOn: Remove from the meeting
+- extendedWaitUntil:
+    visible:
+      id: meeting-let-back-in
+    timeout: 15000
+- takeScreenshot: Meeting-removed
+- tapOn:
+    id: meeting-let-back-in
+- extendedWaitUntil:
+    notVisible:
+      id: meeting-let-back-in
+    timeout: 15000
+- extendedWaitUntil:
+    visible: 'In the meeting, 2'
+    timeout: 60000
+- tapOn: Close
+
+# End for everyone
+- tapOn:
+    id: call-end
+- extendedWaitUntil:
+    visible:
+      id: call-end-for-everyone
+    timeout: 10000
+- takeScreenshot: Meeting-leave
+- tapOn:
+    id: call-end-for-everyone
+- extendedWaitUntil:
+    notVisible:
+      id: meeting-layer
+    timeout: 20000

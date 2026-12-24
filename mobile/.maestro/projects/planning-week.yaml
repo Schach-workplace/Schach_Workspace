@@ -1,0 +1,71 @@
+# E2E-PROJ-09 (M11-T24.5), now: the next seven days, a meeting and a blocked task from there, and Check the plan.
+# It changes no data. Needs QA_EMAIL (ananya@schach.demo) and QA_PASSWORD, and the test data of today, with a meeting and
+# a blocked task in the next seven days that this person may see.
+# For very large text start the same flow with run.ps1 ... -Font 2.0, then look at the pictures.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Planning, the next seven days
+tags: [projects, now, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-more
+- scrollUntilVisible:
+    element:
+      id: module-planning
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: module-planning
+- extendedWaitUntil:
+    visible: 'Today, .*'
+    timeout: 20000
+- assertVisible: The next seven days
+- assertNotVisible: 'The (tasks|meetings) could not be .*'
+- takeScreenshot: Planning
+
+# A meeting opens
+- scrollUntilVisible:
+    element:
+      id: planning-meeting
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: planning-meeting
+    index: 0
+- extendedWaitUntil:
+    notVisible: The next seven days
+    timeout: 20000
+- takeScreenshot: Planning-meeting
+- back
+- extendedWaitUntil:
+    visible: The next seven days
+    timeout: 20000
+
+# The blocked task says so in words, and opens
+- scrollUntilVisible:
+    element: '.*, Blocked, .*'
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: Planning-blocked
+- tapOn:
+    text: '.*, Blocked, .*'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible: The next seven days
+    timeout: 20000
+
+# Check the plan opens on its own page. planning/planning-check.yaml goes on there
+- tapOn:
+    id: planning-check
+- extendedWaitUntil:
+    visible:
+      id: plan-period
+    timeout: 20000
+- assertVisible: Check the plan
+- takeScreenshot: Planning-check

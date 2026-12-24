@@ -1,0 +1,45 @@
+# E2E-MEET-06 (M9-T06.6), before release: a meeting with one person, now.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes a chat and a meeting.
+# Needs QA_EMAIL, QA_PASSWORD, QA_COMPANY and QA_PERSON (a name; no private chat with this person yet).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Start a meeting with one person
+tags: [meetings, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_PERSON === "string"}'
+    label: The values of the test data are set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: meetings-new
+    timeout: 20000
+- tapOn:
+    id: meetings-new
+- extendedWaitUntil:
+    visible:
+      id: new-meeting
+    timeout: 15000
+- tapOn: 'One to one'
+- tapOn: 'Person, required, .*'
+- tapOn: "${QA_PERSON + '.*'}"
+- assertVisible: "${'Call with ' + QA_PERSON}"
+- scrollUntilVisible:
+    element: 'Now'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Now'
+- assertVisible: 'Starts now, 30 min'
+- takeScreenshot: NewMeeting-one-now
+- tapOn:
+    id: meeting-send
+- extendedWaitUntil:
+    notVisible:
+      id: new-meeting
+    timeout: 20000
+- extendedWaitUntil:
+    visible: '.*Join.*'
+    timeout: 20000
+- takeScreenshot: NewMeeting-one-join

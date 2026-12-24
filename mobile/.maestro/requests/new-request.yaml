@@ -4,7 +4,6 @@
 # Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes requests and a task.
 # One phone is enough: the people sign in one after the other. Needs QA_ASKER_EMAIL (member@schach.demo, Engineering),
 # QA_HEAD_EMAIL (vikram@schach.demo, head of Manufacturing), one QA_PASSWORD and QA_COMPANY.
-# The form and the timeline are still the old ones: they wait for the drawings RequestForm and RequestTimeline.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 name: Ask another team and accept it
@@ -20,7 +19,6 @@ onFlowComplete:
     condition: '${typeof QA_COMPANY === "string" && typeof QA_ASKER_EMAIL === "string" && typeof QA_HEAD_EMAIL === "string"}'
     label: The values of the test data are set
 - evalScript: '${output.title = "Panels " + Date.now()}'
-- evalScript: '${output.needed = new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10)}'
 - evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
 
 # E2E-REQ-01: Meera asks
@@ -33,7 +31,7 @@ onFlowComplete:
     env:
       ASK_TEAM: Manufacturing
       ASK_TITLE: ${output.title}
-      ASK_DATE: ${output.needed}
+      ASK_WHEN: In a week
 - takeScreenshot: Requests-from-us
 
 # Vikram opens it from the notification
@@ -58,26 +56,30 @@ onFlowComplete:
 - tapOn: "${'Accept, ' + output.title}"
 
 # The sheet shows the work of each person. Rahul gets it
+- extendedWaitUntil:
+    visible:
+      id: timeline-form
+    timeout: 15000
 - scrollUntilVisible:
-    element: 'Rahul .* open .* h left.*'
+    element: 'Rahul .*open tasks?.*'
     direction: DOWN
     centerElement: true
-- takeScreenshot: Requests-timeline
-- tapOn: 'Rahul .* open .* h left.*'
+- takeScreenshot: RequestTimeline
+- tapOn: 'Rahul .*open tasks?.*'
 # With much open work the start moves, and then it can be later than needed: the note is allowed in both cases
 - scrollUntilVisible:
-    element: Timeline note
+    element:
+      id: timeline-reason
     direction: DOWN
     centerElement: true
-- tapOn: Timeline note
+- tapOn:
+    id: timeline-reason
 - inputText: 'Rahul has time for it'
 - hideKeyboard
-- scrollUntilVisible:
-    element: Commit timeline
-    direction: DOWN
-- tapOn: Commit timeline
+- tapOn:
+    id: timeline-accept
 - extendedWaitUntil:
-    visible: 'Timeline committed.*'
+    visible: 'Request accepted.*'
     timeout: 20000
 # Accept ends with a real task and a link to it
 - scrollUntilVisible:
@@ -123,32 +125,26 @@ onFlowComplete:
           id: requests-ask
       - extendedWaitUntil:
           visible:
-            text: Request work
-            enabled: true
+            id: request-form
           timeout: 20000
-      - tapOn: Request work
+      - tapOn: 'Which team, required.*'
       - tapOn: Manufacturing
       - tapOn:
-          text: 'What do you need[?]'
-          index: 1
+          id: request-title
       - inputText: ${output.lost}
       - hideKeyboard
-      - scrollUntilVisible:
-          element: Send request
-          direction: DOWN
-          centerElement: true
-      - tapOn: Send request
-      - waitForAnimationToEnd
-      # Not sent: the sheet is still open with the text
-      - assertVisible: Send request
-      - assertVisible: ${output.lost}
-      - takeScreenshot: Requests-new-not-sent
-      - tapOn: Send request
-      - extendedWaitUntil:
-          notVisible: Send request
-          timeout: 20000
       - tapOn:
-          id: requests-old-back
+          id: request-send
+      # Not sent: the red card stays, and the form is still open with the text
+      - extendedWaitUntil:
+          visible: Try again
+          timeout: 20000
+      - assertVisible: ${output.lost}
+      - takeScreenshot: RequestForm-not-sent
+      - tapOn: Try again
+      - extendedWaitUntil:
+          visible: 'Request sent.*'
+          timeout: 20000
       - extendedWaitUntil:
           visible: "${output.lost + ', .*'}"
           timeout: 20000

@@ -1,0 +1,17 @@
+# A step after the tap that starts a video call or opens the page before a meeting: the phone asks for the microphone, then
+# for the camera. Every start of the app takes both rights away (base/start.yaml), so a right given before the run is lost.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+---
+- repeat:
+    times: 2
+    commands:
+      - extendedWaitUntil:
+          visible: 'While using the app'
+          timeout: 5000
+          optional: true
+      - runFlow:
+          when:
+            visible: 'While using the app'
+          commands:
+            - tapOn: 'While using the app'

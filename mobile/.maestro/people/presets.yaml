@@ -1,0 +1,83 @@
+# E2E-PEOPLE-13 (M11-T14.5), before release: a new preset, archive it, and it is not a choice in Add person.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: one archived preset stays.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and at least one other preset that is in use.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Presets for new people
+tags: [people, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.number = String(Date.now())}'
+- evalScript: '${output.preset = "Test preset " + output.number}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "people/presets?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: preset-new
+    timeout: 20000
+- takeScreenshot: Presets
+- tapOn:
+    id: preset-new
+- extendedWaitUntil:
+    visible:
+      id: preset-name
+    timeout: 20000
+- tapOn:
+    id: preset-name
+- inputText: ${output.preset}
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Role, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Role, .*'
+- tapOn: Manager
+- takeScreenshot: Preset-form
+- tapOn:
+    id: preset-save
+- extendedWaitUntil:
+    visible: '${output.preset + ", Manager"}'
+    timeout: 20000
+- tapOn: '${output.preset + ", Manager"}'
+- scrollUntilVisible:
+    element:
+      id: preset-archive
+    direction: DOWN
+- tapOn:
+    id: preset-archive
+- scrollUntilVisible:
+    element: '${output.preset + ", Manager, Archived"}'
+    direction: DOWN
+- takeScreenshot: Presets-archived
+
+- openLink: '${output.app + "people/onboard?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: add-name
+    timeout: 20000
+- tapOn:
+    id: add-name
+- inputText: Test Person
+- tapOn:
+    id: add-email
+- inputText: '${"preset-" + output.number + "@example.test"}'
+- hideKeyboard
+- tapOn:
+    id: add-next
+- extendedWaitUntil:
+    visible: 'Preset, .*'
+    timeout: 20000
+- tapOn: 'Preset, .*'
+- assertVisible: No preset
+- runFlow:
+    when:
+      visible: Find a preset
+    commands:
+      - tapOn: Find a preset
+      - inputText: ${output.number}
+      - hideKeyboard
+- assertNotVisible: '${output.preset + ".*"}'
+- takeScreenshot: AddPerson-presets

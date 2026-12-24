@@ -1,23 +1,34 @@
+# Smoke: a wrong password, and the email stays. It needs no person of the test data. auth/sign-in.yaml has all steps.
 appId: ${QA_APP_ID}
 name: Rejected sign-in and input recovery
 tags: [auth, smoke]
 ---
 - runFlow: subflows/open-fixture-login.yaml
+- scrollUntilVisible:
+    element:
+      id: sign-in-email
+    direction: UP
 - tapOn:
-    text: Email or employee ID
-    below: Email or employee ID
+    id: sign-in-email
 - inputText: nonexistent-maestro-user@example.invalid
 - tapOn:
-    text: '(Password|Your password)'
-    below: Password
+    id: sign-in-password
 - inputText: fixture-rejected-password
+- hideKeyboard
 - tapOn: Show password
 - assertVisible: Hide password
 - tapOn: Hide password
-- hideKeyboard
-- tapOn: Sign in
+- scrollUntilVisible:
+    element:
+      id: sign-in-submit
+    direction: DOWN
+- tapOn:
+    id: sign-in-submit
 - extendedWaitUntil:
     visible: 'Email(, employee ID)? or password is incorrect[.]'
     timeout: 15000
-- assertVisible: Sign in to Workspace
-- assertVisible: nonexistent-maestro-user@example.invalid
+- assertVisible:
+    id: sign-in-submit
+- scrollUntilVisible:
+    element: nonexistent-maestro-user@example.invalid
+    direction: UP

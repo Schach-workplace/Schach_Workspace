@@ -1,0 +1,99 @@
+# E2E-MEET-31 (M9-T13.6), now: reactions with their limit, and a poll: refused with one answer, voted, closed.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY, and a second person in a browser with test signals, who votes for
+# Monday as soon as the poll is there.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Reactions and polls
+tags: [meetings, now, android]
+---
+- runFlow: steps/join.yaml
+- extendedWaitUntil:
+    visible:
+      id: meeting-one-to-one
+    timeout: 60000
+
+# The emoji stands on my tile and goes away
+- tapOn:
+    id: call-more
+- tapOn: 'React: Applause'
+- tapOn: Close
+- extendedWaitUntil:
+    visible: 'You: Applause'
+    timeout: 4000
+- takeScreenshot: MeetingReaction
+- extendedWaitUntil:
+    notVisible: 'You: Applause'
+    timeout: 10000
+- tapOn:
+    id: call-more
+- repeat:
+    times: 12
+    commands:
+      - tapOn:
+          text: 'React: Applause'
+          retryTapIfNoChange: false
+          waitToSettleTimeoutMs: 100
+- extendedWaitUntil:
+    visible: '.*Wait a few seconds.*'
+    timeout: 5000
+
+# One answer is refused before anything is sent
+- tapOn:
+    id: tool-polls
+- extendedWaitUntil:
+    visible:
+      id: poll-new
+    timeout: 10000
+- tapOn:
+    id: poll-new
+- tapOn:
+    id: poll-question
+- inputText: Which day fits
+- tapOn:
+    id: poll-option-1
+- inputText: Monday
+- hideKeyboard
+- tapOn:
+    id: poll-start
+- extendedWaitUntil:
+    visible: '.*Give 2 to 10 options.*'
+    timeout: 5000
+- tapOn:
+    id: poll-option-2
+- inputText: Tuesday
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: poll-add-option
+- tapOn:
+    id: poll-add-option
+- scrollUntilVisible:
+    element:
+      id: poll-option-3
+- tapOn:
+    id: poll-option-3
+- inputText: Friday
+- hideKeyboard
+- tapOn:
+    id: poll-start
+- extendedWaitUntil:
+    visible: 'Poll started.*'
+    timeout: 15000
+
+# Both vote, then the host closes it
+- tapOn: 'Friday, .*'
+- extendedWaitUntil:
+    visible: '2 of [0-9]+ voted.*'
+    timeout: 60000
+- takeScreenshot: MeetingPolls
+- tapOn: 'Close poll: Which day fits'
+- extendedWaitUntil:
+    visible: 'Close this poll[?]'
+    timeout: 10000
+- tapOn:
+    text: Close poll
+    index: 0
+- extendedWaitUntil:
+    visible: '.*voted[.] Closed.*'
+    timeout: 15000
+- takeScreenshot: MeetingPolls-closed

@@ -1,0 +1,123 @@
+# E2E-MEET-03 (M9-T05.7), now: move one date, cancel one date, cancel the meeting.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the meeting is cancelled.
+# Needs QA_OWNER_EMAIL (the organizer), QA_GUEST_EMAIL (invited), one QA_PASSWORD, QA_COMPANY, QA_MEETING (weekly),
+# QA_DATE and QA_DATE_2 (its next two occurrences, not at 4), QA_OTHER_MEETING and QA_OTHER_DATE (another meeting).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Move and cancel a meeting
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_MEETING === "string" && typeof QA_DATE === "string" && typeof QA_DATE_2 === "string" && typeof QA_OTHER_MEETING === "string" && typeof QA_OTHER_DATE === "string" && typeof QA_OWNER_EMAIL === "string" && typeof QA_GUEST_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.link = output.app + "meeting/" + encodeURIComponent(QA_MEETING) + "?company=" + encodeURIComponent(QA_COMPANY) + "&occurrence="}'
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+
+# Move the first date
+- openLink: '${output.link + encodeURIComponent(QA_DATE)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-more
+    timeout: 20000
+- tapOn:
+    id: meeting-more
+- takeScreenshot: MeetingDetail-more
+- tapOn:
+    id: meeting-more-move
+- tapOn: 'Starts.*'
+- tapOn: 'Hour 4'
+- tapOn: 'pm'
+- tapOn: 'Done, .*'
+- tapOn:
+    id: meeting-move-save
+- extendedWaitUntil:
+    visible: 'Move this date[?]'
+    timeout: 10000
+- tapOn: 'Move it'
+- extendedWaitUntil:
+    visible: 'Date moved.*'
+    timeout: 15000
+- assertVisible: 'This date was moved[.].*'
+
+# Cancel the second date
+- openLink: '${output.link + encodeURIComponent(QA_DATE_2)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-more
+    timeout: 20000
+- tapOn:
+    id: meeting-more
+- tapOn:
+    id: meeting-more-cancelDate
+- extendedWaitUntil:
+    visible: 'Cancel this date[?]'
+    timeout: 10000
+- takeScreenshot: MeetingDetail-cancel
+- tapOn: 'Cancel this date'
+- extendedWaitUntil:
+    visible: 'This date was cancelled[.].*'
+    timeout: 15000
+
+# The invited person sees both
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_GUEST_EMAIL}
+- openLink: '${output.link + encodeURIComponent(QA_DATE)}'
+- extendedWaitUntil:
+    visible: 'This date was moved[.].*'
+    timeout: 20000
+- openLink: '${output.link + encodeURIComponent(QA_DATE_2)}'
+- extendedWaitUntil:
+    visible: 'This date was cancelled[.].*'
+    timeout: 20000
+- assertNotVisible:
+    id: meeting-join
+
+# Cancel the whole meeting
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+- openLink: '${output.link + encodeURIComponent(QA_DATE)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-more
+    timeout: 20000
+- tapOn:
+    id: meeting-more
+- tapOn:
+    id: meeting-more-cancelMeeting
+- extendedWaitUntil:
+    visible: 'Cancel all coming dates[?]'
+    timeout: 10000
+- tapOn: 'Cancel meeting'
+- extendedWaitUntil:
+    visible: 'This meeting was cancelled[.]'
+    timeout: 15000
+
+# The old link of the invited person, then the calendar file of another meeting
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_GUEST_EMAIL}
+- openLink: '${output.link + encodeURIComponent(QA_DATE)}'
+- extendedWaitUntil:
+    visible: 'This meeting was cancelled[.]'
+    timeout: 20000
+- takeScreenshot: MeetingDetail-cancelled
+- openLink: '${output.app + "meeting/" + encodeURIComponent(QA_OTHER_MEETING) + "?company=" + encodeURIComponent(QA_COMPANY) + "&occurrence=" + encodeURIComponent(QA_OTHER_DATE)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-more
+    timeout: 20000
+- tapOn:
+    id: meeting-more
+- tapOn:
+    id: meeting-more-file
+- waitForAnimationToEnd
+- takeScreenshot: MeetingDetail-calendar-file

@@ -1,6 +1,6 @@
 # E2E-AI-01 (M3-T04.6), now: find a task, a person and a chat, then see all three under Opened recently.
 # Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD, and three things of docs/mobile-redesign/TEST_DATA.md:
-# QA_TASK_CODE (SCH-1005), QA_PERSON (a first name that only one person has) and QA_CHAT (the name of a group).
+# QA_TASK_CODE (SCH-1005), QA_PERSON (a first name that only one person has) and QA_CONVERSATION (the name of a group).
 #
 # E2E-AI-02, before release: nothing found, no internet, no right. It runs instead when QA_HIDDEN_TASK_CODE is
 # given. Then QA_EMAIL is a Member, QA_TASK_CODE an own task and QA_HIDDEN_TASK_CODE a task of another department.
@@ -46,7 +46,7 @@ onFlowComplete:
       true: '${typeof QA_HIDDEN_TASK_CODE !== "string"}'
     commands:
       - assertTrue:
-          condition: '${typeof QA_PERSON === "string" && typeof QA_CHAT === "string"}'
+          condition: '${typeof QA_PERSON === "string" && typeof QA_CONVERSATION === "string"}'
           label: Supply a person and a group of the test data
       - takeScreenshot: Search-task
       - tapOn:
@@ -66,7 +66,7 @@ onFlowComplete:
       - assertNotVisible: Search this company
       - pressKey: Back
       - tapOn: Clear search
-      - inputText: ${QA_CHAT}
+      - inputText: ${QA_CONVERSATION}
       - hideKeyboard
       - scrollUntilVisible:
           element:
@@ -77,7 +77,7 @@ onFlowComplete:
       - assertNotVisible: Search this company
       - pressKey: Back
       # Away from Search and back to it
-      - tapOn: Back
+      - tapOn: 'Back( to Home)?'
       - tapOn:
           id: workspace-search
       - assertVisible: Opened recently

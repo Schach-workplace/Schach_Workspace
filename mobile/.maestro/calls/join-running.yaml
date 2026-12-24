@@ -1,0 +1,88 @@
+# M8-T12, joining a running call. Start it with scripts/mobile-e2e/run.ps1. Two runs, both before release:
+# E2E-CALL-17, QA_CASE=no-right: QA_EMAIL viewer@schach.demo, QA_CHAT (a chat she can read). A second time with a
+#   member and an announcement channel in QA_CHAT. The old link to /calls needs CallsRouteScreen (M8-T17).
+# E2E-CALL-18, QA_CASE=join: QA_EMAIL founder@schach.demo, QA_GROUP (a group). A call runs there in the browsers with
+#   the manager and finance, and the founder is in it in a browser too.
+# Also QA_PASSWORD and QA_COMPANY.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Join a running call
+tags: [calls, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && ((QA_CASE === "no-right" && typeof QA_CHAT === "string") || (QA_CASE === "join" && typeof QA_GROUP === "string"))}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.room = encodeURIComponent(QA_CASE === "join" ? QA_GROUP : QA_CHAT)}'
+- evalScript: '${output.company = "company=" + encodeURIComponent(QA_COMPANY)}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + output.room + "?" + output.company}'
+- extendedWaitUntil:
+    visible: '.*Open chat details'
+    timeout: 20000
+
+# E2E-CALL-17
+- runFlow:
+    when:
+      true: '${QA_CASE === "no-right"}'
+    commands:
+      - assertNotVisible:
+          id: chat-audio-call
+      - assertNotVisible:
+          id: chat-video-call
+      - assertNotVisible: 'Join, .*'
+      - takeScreenshot: Conversation-no-call
+      - openLink: '${output.app + "calls?conversation=" + output.room + "&" + output.company}'
+      - extendedWaitUntil:
+          visible: '.*Open chat details'
+          timeout: 20000
+      - assertNotVisible: 'Something went wrong.*'
+
+# E2E-CALL-18
+- runFlow:
+    when:
+      true: '${QA_CASE === "join"}'
+    commands:
+      - extendedWaitUntil:
+          visible: 'Move here, .*'
+          timeout: 20000
+      - takeScreenshot: ChatOneInCall-move
+      - tapOn: 'Move here, .*'
+      - runFlow:
+          when:
+            visible: 'While using the app'
+          commands:
+            - tapOn: 'While using the app'
+      - extendedWaitUntil:
+          visible: '[0-9]+:[0-9][0-9], 3 people'
+          timeout: 30000
+      - tapOn:
+          id: call-end
+      - runFlow:
+          when:
+            visible:
+              id: call-leave
+          commands:
+            - tapOn:
+                id: call-leave
+      - extendedWaitUntil:
+          visible: 'Join, .*2 people'
+          timeout: 30000
+      - takeScreenshot: ChatOneInCall-join
+      - tapOn: 'Join, .*'
+      - extendedWaitUntil:
+          visible: '[0-9]+:[0-9][0-9], 3 people'
+          timeout: 30000
+      - tapOn:
+          id: call-end
+      - runFlow:
+          when:
+            visible:
+              id: call-leave
+          commands:
+            - tapOn:
+                id: call-leave
+      # Now the two others leave in their browsers
+      - extendedWaitUntil:
+          notVisible: 'Join, .*'
+          timeout: 60000

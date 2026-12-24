@@ -1,5 +1,4 @@
 # E2E-SHELL-11 (M2-T07): switch the company, and find it open again after a restart.
-# It needs the new Home with the new top bar (M3): the old header opens the old sheet.
 # Start it with scripts/mobile-e2e/run.ps1. Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}

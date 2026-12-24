@@ -1,0 +1,79 @@
+# E2E-MEET-07 (M9-T06.6), before release: every two weeks on Monday and Thursday, six times, on London time.
+# Start it with scripts/mobile-e2e/run.ps1 on a Monday or a Thursday: the first day must be one of the chosen days, and
+# the flow takes Today. The phone has the time of India. Put the test data back after the run: it makes a series.
+# Needs QA_EMAIL, QA_PASSWORD, QA_COMPANY and QA_CHAT (a private chat of this person).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: A meeting that repeats
+tags: [meetings, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && [1, 4].includes(new Date().getDay())}'
+    label: The values of the test data are set, and today is Monday or Thursday
+- evalScript: '${output.other = new Date().getDay() === 1 ? "Thu" : "Mon"}'
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meeting/new?company=" + encodeURIComponent(QA_COMPANY) + "&conversation=" + encodeURIComponent(QA_CHAT)}'
+- extendedWaitUntil:
+    visible:
+      id: new-meeting
+    timeout: 20000
+- scrollUntilVisible:
+    element: 'Repeats'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Repeats'
+- scrollUntilVisible:
+    element: 'Starts, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Starts, .*'
+- tapOn: 'Hour 11'
+- tapOn: 'pm'
+- tapOn: 'Done, .*'
+- scrollUntilVisible:
+    element:
+      id: meeting-every
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: meeting-every
+- eraseText: 2
+- inputText: '2'
+- hideKeyboard
+- tapOn: ${output.other}
+- scrollUntilVisible:
+    element:
+      id: meeting-count
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: meeting-count
+- eraseText: 3
+- inputText: '6'
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Every 2 weeks on Mon and Thu, 6 times'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'Time zone, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Time zone, .*'
+- tapOn: 'Find a city'
+- inputText: 'London'
+- hideKeyboard
+- tapOn: 'London.*'
+- scrollUntilVisible:
+    element: 'Your time: .*'
+    direction: UP
+- takeScreenshot: NewMeeting-repeats
+- tapOn:
+    id: meeting-send
+- extendedWaitUntil:
+    visible: 'Meeting scheduled.*'
+    timeout: 15000
+- openLink: '${output.app + "calendar?company=" + encodeURIComponent(QA_COMPANY)}'
+- waitForAnimationToEnd
+# Look at the six dates here: their times are the times of the phone
+- takeScreenshot: Calendar-repeats

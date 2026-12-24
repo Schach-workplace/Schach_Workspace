@@ -1,0 +1,65 @@
+# E2E-MEET-28 (M9-T12.7), now: the two chats of a meeting, Return, a message of a guest, the host removes it.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY, and QA_GUEST_TEXT: the words that a guest writes in the meeting chat
+# from a browser, after the message "Welcome to the meeting" was seen there.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Chat in a meeting
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_GUEST_TEXT === "string"}'
+    label: The words of the guest are set
+- runFlow: steps/join.yaml
+- tapOn:
+    id: meeting-chat
+- extendedWaitUntil:
+    visible:
+      id: meeting-chat-page
+    timeout: 10000
+- assertVisible: 'Everyone in the meeting can read this, also guests.*'
+- tapOn:
+    id: message-input
+- inputText: Welcome to the meeting
+- tapOn:
+    id: meeting-chat-send
+- extendedWaitUntil:
+    visible: '.*You: Welcome to the meeting.*'
+    timeout: 15000
+- hideKeyboard
+- takeScreenshot: MeetingChat
+
+# The group chat is another page with the orange line and the warning
+- tapOn: Group chat
+- extendedWaitUntil:
+    visible:
+      id: group-chat-return
+    timeout: 15000
+- assertVisible: '.*Guests of the meeting do not see it.*'
+- assertNotVisible: '.*Welcome to the meeting.*'
+- takeScreenshot: ChatInCall
+- tapOn: 'Return.*'
+- extendedWaitUntil:
+    visible:
+      id: meeting-layer
+    timeout: 15000
+
+# The guest writes: a sign on the chat button, then the host removes the line
+- extendedWaitUntil:
+    visible:
+      id: meeting-chat-news
+    timeout: 90000
+- tapOn:
+    id: meeting-chat
+- extendedWaitUntil:
+    visible: '${".*Guest: " + QA_GUEST_TEXT + ".*"}'
+    timeout: 15000
+- tapOn: '${".*Guest: " + QA_GUEST_TEXT + ".*"}'
+- tapOn:
+    id: meeting-chat-remove
+- extendedWaitUntil:
+    visible: 'Remove this message[?]'
+    timeout: 10000
+- tapOn: Remove for everyone
+- extendedWaitUntil:
+    notVisible: '${".*Guest: " + QA_GUEST_TEXT + ".*"}'
+    timeout: 15000

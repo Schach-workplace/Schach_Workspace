@@ -1,0 +1,129 @@
+# M8-T11, the tools of a call. Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# E2E-CALL-14 (now): record a call. E2E-CALL-15 (before release): sound, camera and captions.
+#
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_GROUP (a group with three more people).
+# QA_SECOND_CALLS=yes: two of them have the group open in browsers and join within 45 seconds.
+# QA_RECORDING_PART=yes: the test server records. In the wait "A fourth person joins" one browser taps OK, one taps
+# Leave, and the fourth person joins; that they read the notice is checked there.
+# QA_CAPTIONS=yes: the test server has the caption engine. Without it the tile must not be there.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Tools of a call
+tags: [calls, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_GROUP === "string" && QA_SECOND_CALLS === "yes"}'
+    label: The values of the test data are set, and the other people are ready
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_GROUP) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: chat-video-call
+    timeout: 20000
+- tapOn:
+    id: chat-video-call
+- runFlow:
+    when:
+      visible: 'While using the app'
+    commands:
+      - tapOn: 'While using the app'
+- extendedWaitUntil:
+    visible: '[0-9]+:[0-9][0-9], [2-9] people'
+    timeout: 45000
+
+# E2E-CALL-15: the sound
+- tapOn:
+    id: call-sound
+- tapOn: 'Speaker.*'
+- extendedWaitUntil:
+    notVisible: 'Phone at the ear.*'
+    timeout: 5000
+- tapOn:
+    id: call-sound
+- assertVisible: 'Speaker, In use'
+- takeScreenshot: CallSound
+- tapOn: 'Phone at the ear.*'
+- tapOn:
+    id: call-sound
+- extendedWaitUntil:
+    visible: 'Phone at the ear, In use'
+    timeout: 5000
+- tapOn: Close
+
+# The other camera. The other people see it in their browsers
+- tapOn:
+    id: call-more
+- takeScreenshot: MeetingTools-call
+- tapOn:
+    id: call-tool-switch-camera
+- assertNotVisible: 'Could not .*'
+
+# Captions
+- tapOn:
+    id: call-more
+- runFlow:
+    when:
+      true: '${typeof QA_CAPTIONS !== "string" || QA_CAPTIONS !== "yes"}'
+    commands:
+      - assertNotVisible:
+          id: call-tool-captions
+      - tapOn: Close
+- runFlow:
+    when:
+      true: '${typeof QA_CAPTIONS === "string" && QA_CAPTIONS === "yes"}'
+    commands:
+      - tapOn:
+          id: call-tool-captions
+      - assertVisible: Turn on captions[?]
+      - takeScreenshot: CallCaptions-start
+      - tapOn:
+          id: captions-start
+      - extendedWaitUntil:
+          visible:
+            id: call-captions
+          timeout: 15000
+      - takeScreenshot: CallCaptions
+
+# E2E-CALL-14: the recording starts at once, and everybody is told
+- runFlow:
+    when:
+      true: '${typeof QA_RECORDING_PART === "string" && QA_RECORDING_PART === "yes"}'
+    commands:
+      - tapOn:
+          id: call-more
+      - tapOn:
+          id: call-tool-record
+      - extendedWaitUntil:
+          visible: This call is being recorded
+          timeout: 15000
+      - assertVisible:
+          id: recording-leave
+      - takeScreenshot: RecordingNotice
+      - tapOn:
+          id: recording-ok
+      - assertVisible: 'Recording.*'
+      - extendedWaitUntil:
+          visible: Never on this page
+          timeout: 30000
+          optional: true
+          label: A fourth person joins
+      # Leave of one person did not end the call, and the notice comes once
+      - assertVisible: '[0-9]+:[0-9][0-9], [2-9] people'
+      - assertNotVisible: This call is being recorded
+      - tapOn:
+          id: call-more
+      - tapOn:
+          id: call-tool-stop-recording
+      - extendedWaitUntil:
+          notVisible: 'Recording.*'
+          timeout: 30000
+
+- tapOn:
+    id: call-end
+- tapOn:
+    id: call-end-for-everyone
+- extendedWaitUntil:
+    notVisible:
+      id: group-call
+    timeout: 15000

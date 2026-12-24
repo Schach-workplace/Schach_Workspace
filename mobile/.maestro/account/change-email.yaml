@@ -1,0 +1,84 @@
+# E2E-ACCT-08 (before release), M11-T03: change the email up to the code. The code is only in the log of the test
+# server (docker logs workplace-e2e-app-1), so it takes two runs:
+#   1. Needs QA_EMAIL (member@schach.demo), QA_PASSWORD and QA_NEW_EMAIL (an address of example.test). Asks for the code.
+#   2. Set QA_EMAIL_CODE to the code of the newest mail, within 15 minutes. Types a wrong code, then the right one.
+# The email of this person is different after the run. Put the data back: scripts\mobile-e2e\reset-data.ps1
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Change email
+tags: [account, before-release]
+---
+- assertTrue:
+    condition: '${typeof QA_NEW_EMAIL === "string" && QA_NEW_EMAIL.endsWith("@example.test")}'
+    label: QA_NEW_EMAIL is an address of example.test
+- runFlow: ../subflows/sign-in.yaml
+- runFlow:
+    file: ../subflows/open-module.yaml
+    env:
+      QA_MODULE: Account
+- extendedWaitUntil:
+    visible:
+      id: account-change-email
+    timeout: 15000
+- tapOn:
+    id: account-change-email
+
+# ---- First run: ask for the code ----
+- runFlow:
+    when:
+      true: '${typeof QA_EMAIL_CODE !== "string" || QA_EMAIL_CODE === ""}'
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: change-email-new
+          timeout: 15000
+      - takeScreenshot: ChangeEmail
+      - tapOn:
+          id: change-email-new
+      - inputText: ${QA_NEW_EMAIL}
+      - hideKeyboard
+      - tapOn:
+          id: change-email-password
+      - inputText: ${QA_PASSWORD}
+      - hideKeyboard
+      - tapOn:
+          id: change-email-submit
+      - extendedWaitUntil:
+          visible: "${'We sent a code to ' + QA_NEW_EMAIL.split('.').join('[.]') + '[.].*'}"
+          timeout: 15000
+      - takeScreenshot: ChangeEmail-code
+
+# ---- Second run: the waiting code opens step 2 ----
+- runFlow:
+    when:
+      true: '${typeof QA_EMAIL_CODE === "string" && QA_EMAIL_CODE !== ""}'
+    commands:
+      - assertTrue:
+          condition: '${QA_EMAIL_CODE.length === 6 && QA_EMAIL_CODE !== "000000"}'
+          label: QA_EMAIL_CODE has 6 digits
+      - extendedWaitUntil:
+          visible:
+            id: change-email-code
+          timeout: 15000
+      - tapOn:
+          id: change-email-code
+      - inputText: '000000'
+      - hideKeyboard
+      - tapOn:
+          id: change-email-submit
+      - extendedWaitUntil:
+          visible: '.*This code is wrong or too old[.].*'
+          timeout: 15000
+      - tapOn:
+          id: change-email-code
+      - inputText: ${QA_EMAIL_CODE}
+      - hideKeyboard
+      - tapOn:
+          id: change-email-submit
+      - extendedWaitUntil:
+          visible: Email changed
+          timeout: 15000
+      - extendedWaitUntil:
+          visible: "${'.*' + QA_NEW_EMAIL.split('.').join('[.]') + '.*'}"
+          timeout: 20000
+      - takeScreenshot: ChangeEmail-done

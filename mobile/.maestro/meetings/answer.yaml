@@ -1,0 +1,74 @@
+# E2E-MEET-02 (M9-T05.7), before release: answer for one date, then for all dates.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the answers change.
+# Needs QA_OWNER_EMAIL (the organizer), QA_GUEST_EMAIL (invited, no answer yet), one QA_PASSWORD, QA_GUEST_NAME,
+# QA_COMPANY, QA_MEETING (weekly), QA_DATE and QA_DATE_2 (its next two occurrences).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Answer one date and all dates
+tags: [meetings, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_MEETING === "string" && typeof QA_DATE === "string" && typeof QA_DATE_2 === "string" && typeof QA_OWNER_EMAIL === "string" && typeof QA_GUEST_EMAIL === "string" && typeof QA_GUEST_NAME === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.link = output.app + "meeting/" + encodeURIComponent(QA_MEETING) + "?company=" + encodeURIComponent(QA_COMPANY) + "&occurrence="}'
+
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_GUEST_EMAIL}
+
+# Maybe for the first date only
+- openLink: '${output.link + encodeURIComponent(QA_DATE)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-facts
+    timeout: 20000
+- tapOn: 'Change, Your answer.*'
+- tapOn: 'Maybe'
+- extendedWaitUntil:
+    visible:
+      id: meeting-answer-one
+    timeout: 10000
+- takeScreenshot: MeetingDetail-which-dates
+- tapOn:
+    id: meeting-answer-one
+- extendedWaitUntil:
+    visible: 'Your answer, Maybe'
+    timeout: 15000
+
+# Yes for all dates. The server keeps the own answer of the first date
+- openLink: '${output.link + encodeURIComponent(QA_DATE_2)}'
+- extendedWaitUntil:
+    visible: 'Your answer, No answer yet'
+    timeout: 20000
+- tapOn: 'Change, Your answer.*'
+- tapOn: 'Yes'
+- extendedWaitUntil:
+    visible:
+      id: meeting-answer-all
+    timeout: 10000
+- tapOn:
+    id: meeting-answer-all
+- extendedWaitUntil:
+    visible: 'Your answer, Going'
+    timeout: 15000
+- openLink: '${output.link + encodeURIComponent(QA_DATE)}'
+- extendedWaitUntil:
+    visible: 'Your answer, Maybe'
+    timeout: 20000
+
+# The organizer sees the answer for the first date
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+- openLink: '${output.link + encodeURIComponent(QA_DATE)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-facts
+    timeout: 20000
+- scrollUntilVisible:
+    element: "${QA_GUEST_NAME + ', Maybe'}"
+    direction: DOWN
+- takeScreenshot: MeetingDetail-answers

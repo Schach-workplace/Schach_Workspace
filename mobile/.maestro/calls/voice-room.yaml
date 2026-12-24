@@ -1,0 +1,75 @@
+# E2E-CALL-19 (M8-T13), now: a voice room with two people. Start it with scripts/mobile-e2e/run.ps1.
+#
+# Needs QA_EMAIL (founder@schach.demo, owner of the channel), QA_PASSWORD, QA_COMPANY, QA_CHANNEL (a channel with an
+# open voice room), QA_API (address of the test server with /api) and QA_OWNER_TOKEN (a session of the founder).
+# QA_SECOND_CALLS=yes: a member is in the voice room in a browser before the flow starts. That nobody's phone rings,
+# and that the member is out at the end, is also looked at there.
+# The flow archives the room: put the test data back after the run.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Voice room
+tags: [calls, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHANNEL === "string" && typeof QA_API === "string" && typeof QA_OWNER_TOKEN === "string" && QA_SECOND_CALLS === "yes"}'
+    label: The values of the test data are set, and the member is in the room
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.room = QA_API + "/companies/" + encodeURIComponent(QA_COMPANY) + "/conversations/" + encodeURIComponent(QA_CHANNEL)}'
+- evalScript: '${output.headers = Object.fromEntries([["Authorization", "Bearer " + QA_OWNER_TOKEN], ["Content-Type", "application/json"]])}'
+- evalScript: '${output.get = Object.fromEntries([["headers", output.headers]])}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHANNEL) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: voice-room-join
+    timeout: 20000
+- takeScreenshot: VoiceRoom
+- tapOn:
+    id: voice-room-join
+- runFlow:
+    when:
+      visible: 'While using the app'
+    commands:
+      - tapOn: 'While using the app'
+- extendedWaitUntil:
+    visible:
+      id: call-more
+    timeout: 30000
+
+# Both are listed, and nobody rings
+- evalScript: '${output.state = json(http.get(output.room + "/huddle", output.get).body)}'
+- assertTrue:
+    condition: '${output.state.session.occupied === 2}'
+    label: Two people are in the room
+- assertNotVisible: 'Calling .*'
+
+# Push to talk
+- tapOn:
+    id: call-more
+- tapOn: 'Push to talk.*'
+- tapOn: Close
+- extendedWaitUntil:
+    visible:
+      id: call-hold-to-talk
+    timeout: 5000
+- longPressOn:
+    id: call-hold-to-talk
+- takeScreenshot: VoiceRoom-talk
+
+# The owner closes the room: everybody is out
+- evalScript: '${output.body = JSON.stringify(Object.fromEntries([["expectedVersion", output.state.voiceRoom.version], ["archived", true]]))}'
+- evalScript: '${output.status = http.request(output.room + "/voice-room", Object.fromEntries([["method", "PATCH"], ["headers", output.headers], ["body", output.body]])).status}'
+- assertTrue:
+    condition: '${output.status === 200}'
+    label: The room is archived
+- extendedWaitUntil:
+    notVisible:
+      id: call-hold-to-talk
+    timeout: 20000
+- takeScreenshot: VoiceRoom-closed
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHANNEL) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: '.*This voice room is archived.*'
+    timeout: 20000
+- assertNotVisible:
+    id: voice-room-join

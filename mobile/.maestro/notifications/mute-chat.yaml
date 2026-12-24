@@ -1,0 +1,51 @@
+# E2E-NOTIF-09 (M10-T05.6), before release: mute one chat, and the Inbox of a person without any notification.
+# Needs QA_EMAIL (a member of the group), QA_NEW_EMAIL (the new person), one QA_PASSWORD, QA_COMPANY and QA_CHAT (a group).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Mute one chat
+tags: [notifications, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && typeof QA_NEW_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: '.*Open chat details'
+    timeout: 20000
+- tapOn: '.*Open chat details'
+- extendedWaitUntil:
+    visible: Mute
+    timeout: 20000
+- tapOn: Mute
+- extendedWaitUntil:
+    visible: Nothing
+    timeout: 15000
+- tapOn: Nothing
+- extendedWaitUntil:
+    visible: 'Alerts are off.*'
+    timeout: 15000
+- tapOn: Mute
+- extendedWaitUntil:
+    visible:
+      text: Nothing
+      checked: true
+    timeout: 15000
+- takeScreenshot: RoomAlerts-nothing
+# As before
+- tapOn: Same as in my settings
+- extendedWaitUntil:
+    visible: 'Alerts as in your settings.*'
+    timeout: 15000
+
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_NEW_EMAIL}
+- tapOn:
+    id: workspace-tab-inbox
+- extendedWaitUntil:
+    visible: 'Nothing waits for you'
+    timeout: 20000
+- takeScreenshot: Inbox-empty

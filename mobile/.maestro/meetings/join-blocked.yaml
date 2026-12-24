@@ -1,0 +1,84 @@
+# E2E-MEET-19 (M9-T09.6), now: microphone and camera are blocked, another call, another device.
+# Start it at most 20 minutes after the start or the reset of the test server: then its first meeting is open.
+# Needs QA_EMAIL (founder), QA_PASSWORD and QA_COMPANY (the ID).
+# Sign in with another flow first and run this one with QA_SIGNED_IN=yes: a new sign-in clears the app and forgets the block.
+# Block both for good directly before the run:
+#   adb shell pm revoke <app id> android.permission.RECORD_AUDIO      (the same for .CAMERA)
+#   adb shell pm set-permission-flags <app id> android.permission.RECORD_AUDIO user-fixed      (the same for .CAMERA)
+# Optional, each in a run of its own:
+#   QA_SECOND_MEETING (ID of another open meeting): the page offers "Leave the other call"
+#   QA_ELSEWHERE=yes: the same person is in the first meeting in a browser: the page offers "Move here"
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Join with blocked devices
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The company is set
+- evalScript: '${output.second = typeof QA_SECOND_MEETING === "string" ? QA_SECOND_MEETING : ""}'
+- evalScript: '${output.elsewhere = typeof QA_ELSEWHERE === "string" && QA_ELSEWHERE === "yes"}'
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-join
+    timeout: 20000
+- tapOn:
+    id: meeting-join
+
+# Both problems in words, each with the way to the settings
+- extendedWaitUntil:
+    visible: The microphone is off for this app
+    timeout: 20000
+- assertVisible: 'The phone does not allow the camera.*'
+- takeScreenshot: Join-blocked
+- tapOn:
+    text: Open Settings
+    index: 0
+- extendedWaitUntil:
+    notVisible: The microphone is off for this app
+    timeout: 10000
+- back
+- extendedWaitUntil:
+    visible: Join without microphone
+    timeout: 20000
+
+# Join without both
+- tapOn:
+    id: join-now
+- runFlow:
+    when:
+      true: '${output.elsewhere}'
+    commands:
+      - extendedWaitUntil:
+          visible: You are in this meeting on another device.
+          timeout: 20000
+      - takeScreenshot: Join-move-here
+      - tapOn:
+          id: join-move-here
+- extendedWaitUntil:
+    visible:
+      id: meeting-layer
+    timeout: 30000
+- takeScreenshot: Join-without-devices
+
+# One call at a time
+- runFlow:
+    when:
+      true: '${output.second !== ""}'
+    commands:
+      - openLink: '${output.app + "meeting/" + encodeURIComponent(output.second) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible: 'Join.*'
+          timeout: 20000
+      - tapOn: 'Join.*'
+      - extendedWaitUntil:
+          visible: You are in another call.
+          timeout: 20000
+      - takeScreenshot: Join-other-call
+      - tapOn: Leave the other call
+      - extendedWaitUntil:
+          visible: Join without microphone
+          timeout: 20000

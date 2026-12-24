@@ -1,0 +1,70 @@
+# E2E-CHAT-23 (M7-T15), now: writing in the chat while a voice call goes on.
+# Start it with scripts/mobile-e2e/run.ps1.
+# Needs LiveKit on the test server, QA_EMAIL (founder@schach.demo),
+# QA_PASSWORD, QA_COMPANY and QA_CHAT (the direct chat with Aditi Rao, with a voice note from her in view).
+# QA_SECOND_CALLS=yes: Aditi (ceo@schach.demo) is signed in in a browser with a false microphone, and somebody or a
+# second script answers there. The flow waits 45 seconds for her.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Chat during a call
+tags: [chat, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && QA_SECOND_CALLS === "yes"}'
+    label: The values of the test data are set, and the second person is ready
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.run = String(Date.now())}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: chat-audio-call
+    timeout: 20000
+- tapOn:
+    id: chat-audio-call
+- runFlow:
+    when:
+      visible: 'While using the app'
+    commands:
+      - tapOn: 'While using the app'
+# Aditi answers in the browser
+- extendedWaitUntil:
+    visible: '[0-9]+:[0-9][0-9], voice call'
+    timeout: 45000
+- tapOn: 'Back to chat[.] The call keeps running'
+- extendedWaitUntil:
+    visible: 'Return, Call with Aditi, You are still in this call'
+    timeout: 10000
+- takeScreenshot: ChatVoiceInCall
+
+# A voice note waits until the call is over
+- tapOn: 'Play voice note from Aditi.*'
+- extendedWaitUntil:
+    visible: '.*You can play voice notes after the call.*'
+    timeout: 5000
+- takeScreenshot: ChatVoiceInCall-refused
+
+# A message goes out, and the line stays
+- tapOn: 'Message .*'
+- inputText: "${'I send the drawing now ' + output.run}"
+- tapOn: Send
+- extendedWaitUntil:
+    visible: "${'You: I send the drawing now ' + output.run + '.*'}"
+    timeout: 15000
+- hideKeyboard
+- assertVisible: 'Return, Call with Aditi, You are still in this call'
+
+# The call did not stop
+- tapOn: 'Return, Call with Aditi, You are still in this call'
+- extendedWaitUntil:
+    visible:
+      id: call-screen
+    timeout: 5000
+- assertVisible: '[0-9]+:[0-9][0-9], voice call'
+- assertVisible: 'People in the call, 2'
+- tapOn:
+    id: call-end
+- extendedWaitUntil:
+    visible:
+      id: call-ended
+    timeout: 10000

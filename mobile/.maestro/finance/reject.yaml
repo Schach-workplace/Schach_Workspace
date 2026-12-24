@@ -1,6 +1,5 @@
-# E2E-FIN-05 (M5-T05.6), now: a short reason is refused, a real one rejects, and the sender reads it.
-# Correct and send again use the page of before until M5-T06. That task adds the last step: change the amount, tap Send
-# for approval, and the page says Waiting for approval.
+# E2E-FIN-05 (M5-T05.6, M5-T06.6), now: a short reason is refused, a real one rejects, the sender reads it, corrects the
+# amount and sends the expense again.
 # Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the expense changes.
 # Needs QA_APPROVER_EMAIL (founder@schach.demo), QA_SENDER_EMAIL (ananya@schach.demo), one QA_PASSWORD, QA_COMPANY and
 # QA_EXPENSE (submitted by the sender).
@@ -65,8 +64,33 @@ tags: [finance, now, android]
     id: expense-reject
 - takeScreenshot: Expense-rejected
 - tapOn:
-    id: expense-next-step
-- scrollUntilVisible:
-    element: 'Correct expense details'
-    direction: DOWN
-    timeout: 30000
+    id: expense-correct
+- extendedWaitUntil:
+    visible: 'Correct expense'
+    timeout: 20000
+- tapOn: 'Amount in rupees, required.*'
+- eraseText: 20
+- inputText: '950'
+- hideKeyboard
+- tapOn:
+    id: expense-check
+- extendedWaitUntil:
+    visible:
+      id: expense-send
+    timeout: 10000
+- assertVisible: 'Amount, .*950[.]00'
+- tapOn:
+    id: expense-send
+- extendedWaitUntil:
+    visible: 'Expense sent.*'
+    timeout: 60000
+- openLink: '${output.app + "expense/" + encodeURIComponent(QA_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: expense-page
+    timeout: 20000
+- assertVisible: '.*Waiting for approval.*'
+- assertVisible: '.*950[.]00.*'
+- assertVisible:
+    id: expense-take-back
+- takeScreenshot: Expense-sent-again

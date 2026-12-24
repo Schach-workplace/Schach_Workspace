@@ -1,0 +1,101 @@
+# M8-T16, video in a running voice call, and a person who is in another call. Start it with scripts/mobile-e2e/run.ps1.
+# E2E-CALL-22 (now): ask to unmute, then a tap on Video. E2E-CALL-23 (now): the other person is busy at once.
+#
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CHAT (the direct chat with Aditi Rao), and a
+# test server with LiveKit.
+# QA_SECOND_CALLS=yes: Aditi (ceo@schach.demo) is signed in in a browser with a false camera and microphone. Somebody or
+# a second script does there: 1. answer, 2. microphone off, 3. when the question for the microphone is there, count to
+# ten and turn it on, 4. when the call becomes a video call, check that it is told and leave the camera off.
+# QA_BUSY=yes: only E2E-CALL-23. Before the start Aditi talks with a third test user, in two browsers. After the flow
+# check there: their call goes on, and Aditi has a missed call when it is over.
+appId: ${QA_APP_ID}
+name: Voice call to video
+tags: [calls, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && QA_SECOND_CALLS === "yes"}'
+    label: The values of the test data are set, and the second person is ready
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.busy = typeof QA_BUSY === "string" && QA_BUSY === "yes"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: chat-audio-call
+    timeout: 20000
+- tapOn:
+    id: chat-audio-call
+- runFlow:
+    when:
+      visible: 'While using the app'
+    commands:
+      - tapOn: 'While using the app'
+
+# E2E-CALL-23
+- runFlow:
+    when:
+      true: '${output.busy}'
+    commands:
+      # At once: a call that rings would need up to 60 seconds
+      - extendedWaitUntil:
+          visible: 'Aditi is busy'
+          timeout: 10000
+      - assertVisible: 'Aditi is in another call[.] You can send a message[.]'
+      - assertNotVisible:
+          id: call-ringing
+      - takeScreenshot: CallBusy-in-another-call
+      - tapOn:
+          id: call-message
+      - extendedWaitUntil:
+          visible:
+            id: message-box
+          timeout: 10000
+      # The page says it, so no message says it again
+      - assertNotVisible: 'Could not call Aditi.*'
+
+- runFlow:
+    when:
+      true: '${!output.busy}'
+    commands:
+      # E2E-CALL-22: the microphone. The question goes out once in ten seconds
+      - extendedWaitUntil:
+          visible: '[0-9]+:[0-9][0-9], voice call'
+          timeout: 45000
+      - extendedWaitUntil:
+          visible:
+            id: call-ask-unmute
+          timeout: 45000
+      - takeScreenshot: CallOne-ask-unmute
+      - tapOn:
+          id: call-ask-unmute
+      - extendedWaitUntil:
+          visible: 'Aditi is asked to turn on the microphone[.]'
+          timeout: 5000
+      - tapOn:
+          id: call-ask-unmute
+      - extendedWaitUntil:
+          visible: 'Aditi was asked a moment ago[.]'
+          timeout: 5000
+      # Only Aditi turns it on
+      - extendedWaitUntil:
+          notVisible:
+            id: call-ask-unmute
+          timeout: 45000
+
+      # E2E-CALL-22: the video
+      - tapOn: 'Video off[.] Turn on video[.].*'
+      - runFlow: ../subflows/allow-devices.yaml
+      - extendedWaitUntil:
+          visible: '[0-9]+:[0-9][0-9], video call'
+          timeout: 20000
+      - extendedWaitUntil:
+          visible: 'Video on[.] Turn camera off'
+          timeout: 15000
+      # Nobody turned on the camera of Aditi
+      - assertVisible: 'Aditi’s camera is off'
+      - takeScreenshot: VideoOne-from-voice
+      - tapOn:
+          id: call-end
+      - extendedWaitUntil:
+          visible: Call ended
+          timeout: 10000

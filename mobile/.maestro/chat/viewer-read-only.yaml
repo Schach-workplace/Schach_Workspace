@@ -1,0 +1,43 @@
+# E2E-CHAT-05 (M7-T06), before release: a Viewer reads a group but cannot write in it.
+# Start it with scripts/mobile-e2e/run.ps1.
+# Needs QA_EMAIL (viewer@schach.demo), QA_PASSWORD, QA_COMPANY, QA_GROUP (the ID of the group the Viewer is in) and
+# QA_GROUP_NAME (its plain name).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: A Viewer reads a chat
+tags: [chat, release, android]
+---
+- assertTrue:
+    condition: '${QA_EMAIL === "viewer@schach.demo" && typeof QA_COMPANY === "string" && typeof QA_GROUP === "string" && typeof QA_GROUP_NAME === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-connect
+- extendedWaitUntil:
+    visible: "${'.*' + QA_GROUP_NAME + '.*'}"
+    timeout: 20000
+- assertNotVisible: New chat
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_GROUP) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: 'You can read this chat but not write in it[.]'
+    timeout: 20000
+- assertNotVisible:
+    id: message-box
+- assertNotVisible:
+    id: chat-video-call
+- assertNotVisible:
+    id: chat-audio-call
+- takeScreenshot: Conversation-read-only
+
+# The options of a message have no Reply and no reactions
+- longPressOn:
+    id: 'chat-message-.*'
+- extendedWaitUntil:
+    visible:
+      id: chat-more-actions
+    timeout: 5000
+- assertNotVisible:
+    id: chat-reply
+- assertNotVisible: '.*[Rr]eact.*'
+- takeScreenshot: Conversation-read-only-options

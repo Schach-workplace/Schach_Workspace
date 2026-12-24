@@ -1,0 +1,160 @@
+# E2E-PEOPLE-01 and E2E-PEOPLE-02 (M11-T09.7), now: find a person, and what a Member sees. They change no data.
+# E2E-PEOPLE-04, before release: People without internet. It runs only with QA_OFFLINE=yes.
+# E2E-PEOPLE-05, before release: start with run.ps1 ... -Width 360 -Font 2.0 and QA_LARGE=yes, then look at the pictures.
+# The test data has no inactive person yet: add one before the release run, or the picture Large-inactive shows nobody.
+# Needs QA_EMAIL (founder@schach.demo), QA_MEMBER_EMAIL (member@schach.demo), one QA_PASSWORD and QA_COMPANY.
+# The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch
+# (docs/mobile-redesign/TEST_DATA.md) cuts the requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: People list, person and the view of a Member
+tags: [people, now, android]
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_MEMBER_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+
+# E2E-PEOPLE-01
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-more
+- scrollUntilVisible:
+    element:
+      id: module-people
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: module-people
+- extendedWaitUntil:
+    visible:
+      id: people-row
+      index: 0
+    timeout: 20000
+- assertVisible: '[0-9]+ people in .*'
+- assertVisible:
+    id: people-add
+- takeScreenshot: People
+- tapOn:
+    id: people-search
+- tapOn: Search people
+- inputText: Meera
+- hideKeyboard
+- tapOn: 'Meera Iyer, .*'
+- extendedWaitUntil:
+    visible: 'Email, member@schach[.]demo'
+    timeout: 20000
+- assertVisible:
+    id: person-message
+- assertVisible:
+    id: person-audio
+- assertVisible:
+    id: person-video
+- extendedWaitUntil:
+    visible: 'This week, ([0-9.]+ of [0-9.]+ hours planned|No weekly hours set)'
+    timeout: 20000
+- assertVisible: 'Role, Member'
+- assertVisible: 'Department, .*'
+- takeScreenshot: Person
+- scrollUntilVisible:
+    element: Working on
+    direction: DOWN
+- takeScreenshot: Person-tasks
+
+# E2E-PEOPLE-05
+- runFlow:
+    when:
+      true: '${typeof QA_LARGE === "string" && QA_LARGE === "yes"}'
+    commands:
+      - openLink: '${output.app + "people?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: people-row
+            index: 0
+          timeout: 20000
+      - takeScreenshot: Large-people
+      - tapOn:
+          id: people-filters
+      - takeScreenshot: Large-filters
+      - tapOn: Inactive
+      - tapOn:
+          id: people-filters-show
+      - takeScreenshot: Large-inactive
+
+# E2E-PEOPLE-04
+- runFlow:
+    when:
+      true: '${typeof QA_OFFLINE === "string" && QA_OFFLINE === "yes"}'
+    commands:
+      - openLink: '${output.app + "people?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: people-row
+            index: 0
+          timeout: 20000
+      - tapOn:
+          id: people-search
+      - tapOn: Search people
+      - inputText: Meera
+      - hideKeyboard
+      - evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
+      - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
+      - assertTrue:
+          condition: '${output.rule === 201}'
+          label: The fault switch cuts the requests
+      - setAirplaneMode: enabled
+      - extendedWaitUntil:
+          visible: No internet
+          timeout: 15000
+      - takeScreenshot: People-no-internet
+      - tapOn: 'Meera Iyer, .*'
+      - tapOn:
+          id: person-message
+      # Without a chat of before the red card comes. With one, the chat opens and has its own words
+      - takeScreenshot: Person-no-internet
+      - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+      - setAirplaneMode: disabled
+      - tapOn:
+          text: Try again
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            id: message-box
+          timeout: 30000
+      - takeScreenshot: Person-back-online
+
+# E2E-PEOPLE-02
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_MEMBER_EMAIL}
+- openLink: '${output.app + "people?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: people-row
+      index: 0
+    timeout: 20000
+- assertVisible: '[0-9]+ (person|people) you work with'
+- assertNotVisible:
+    id: people-add
+- tapOn:
+    id: people-more
+- assertVisible:
+    id: people-departments
+- assertVisible:
+    id: people-reporting
+- assertNotVisible:
+    id: people-chat-rules
+- takeScreenshot: People-member
+- back
+# Add person by its address: the page says who can open it, and there is no field to fill
+- openLink: '${output.app + "people/onboard?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: Only the company leaders can open this
+    timeout: 20000
+- assertNotVisible:
+    id: add-name
+- takeScreenshot: People-member-refused

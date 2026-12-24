@@ -1,0 +1,84 @@
+# E2E-CHAT-11 (M7-T09.5): open a photo, zoom and save it, then open a PDF in the viewer of the phone. "now".
+# Start it with scripts/mobile-e2e/run.ps1. It changes nothing on the server. One photo stays in the folder
+# "Download" of the phone: delete it after the run.
+# Needs QA_EMAIL (founder), QA_PASSWORD, QA_COMPANY, QA_CHAT (the group with a photo and a PDF near its end).
+# The phone needs an app that shows PDF files.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Open a photo and a file
+tags: [chat, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: conversation
+    timeout: 20000
+
+# The photo
+- scrollUntilVisible:
+    element:
+      text: '.*Photo.*'
+    direction: UP
+    timeout: 60000
+- tapOn: '.*Photo.*'
+- extendedWaitUntil:
+    visible: Photo. Tap to zoom
+    timeout: 20000
+- takeScreenshot: ChatPhoto
+- tapOn: Photo. Tap to zoom
+- extendedWaitUntil:
+    visible: Photo. Tap to make it smaller
+    timeout: 5000
+- takeScreenshot: ChatPhoto-zoomed
+- tapOn: Photo. Tap to make it smaller
+- tapOn:
+    id: viewer-save
+
+# The phone asks for a folder. Its words are those of Android in English
+- extendedWaitUntil:
+    visible: '(?i)use this folder'
+    timeout: 15000
+- tapOn: '(?i)use this folder'
+- tapOn:
+    text: '(?i)allow'
+    optional: true
+- extendedWaitUntil:
+    visible: '.*Saved.*'
+    timeout: 30000
+- takeScreenshot: ChatPhoto-saved
+# The question for the folder put the app in the background, so the chat is open again and not the photo
+- extendedWaitUntil:
+    visible:
+      id: conversation
+    timeout: 20000
+
+# The PDF
+- scrollUntilVisible:
+    element:
+      text: '.*PDF.*'
+    direction: UP
+    timeout: 60000
+- tapOn: '.*PDF.*'
+- extendedWaitUntil:
+    visible:
+      id: chat-file-open
+    timeout: 10000
+- takeScreenshot: ChatFile
+- tapOn:
+    id: chat-file-open
+# Another app is in front now
+- extendedWaitUntil:
+    notVisible:
+      id: chat-file-open
+    timeout: 30000
+- takeScreenshot: ChatFile-in-the-viewer
+- back
+- extendedWaitUntil:
+    visible:
+      id: conversation
+    timeout: 20000

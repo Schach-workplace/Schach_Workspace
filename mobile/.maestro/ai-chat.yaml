@@ -1,26 +1,52 @@
+# Smoke: Ask AI about one project, open the source of the answer, and New chat. ai/ask.yaml has all steps.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD and a test server with REPORT_QUESTIONS_ENABLED=true.
+# It uses the project October financial close and its task SCH-1005 of the demo data.
 appId: ${QA_APP_ID}
-name: AI Chat, project scope and task source
+name: Ask AI, one project and the source of the answer
 tags: [ai, smoke]
 ---
 - runFlow: subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible:
+      id: workspace-ai-chat
+    timeout: 15000
 - tapOn:
     id: workspace-ai-chat
-- assertVisible: AI Chat
-- tapOn: "Scope: All visible work"
-- tapOn: October financial close
-- tapOn:
-    id: ai-chat-question
-- inputText: "Who owns SCH-1005?"
-- tapOn:
-    id: ai-chat-ask
 - extendedWaitUntil:
-    visible: "SCH-1005.*Reconcile October receivables"
+    visible:
+      id: ask-ai-project
     timeout: 15000
-- tapOn: "SCH-1005.*Reconcile October receivables"
-- assertVisible: Task source
+- tapOn:
+    id: ask-ai-project
+- scrollUntilVisible:
+    element: October financial close
+    direction: DOWN
+- tapOn: October financial close
 - extendedWaitUntil:
-    visible: ".*Dev Kulkarni.*"
-    timeout: 10000
+    visible: 'Ask about: October financial close[.] Change'
+    timeout: 15000
+- tapOn:
+    id: ask-ai-question
+- inputText: Who owns SCH-1005
+- tapOn:
+    id: ask-ai-send
+- extendedWaitUntil:
+    visible: 'Source: SCH-1005.*'
+    timeout: 15000
+- tapOn: 'Source: SCH-1005.*'
+- extendedWaitUntil:
+    visible:
+      id: ask-ai-open-task
+    timeout: 15000
+- assertVisible: 'Owner, Dev Kulkarni.*'
 - tapOn: Close
-- tapOn: New chat
-- assertNotVisible: "SCH-1005.*Reconcile October receivables"
+- extendedWaitUntil:
+    notVisible:
+      id: ask-ai-open-task
+    timeout: 10000
+- tapOn:
+    id: ask-ai-new-chat
+- extendedWaitUntil:
+    notVisible: 'Source: .*'
+    timeout: 10000
+- assertNotVisible: 'You asked: .*'

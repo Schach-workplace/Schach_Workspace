@@ -109,7 +109,13 @@ tags: [tasks, now, android]
 # The search finds a code
 - tapOn:
     id: workspace-search
-- tapOn: 'Search this company.s tasks'
+- extendedWaitUntil:
+    visible: Search this company
+    timeout: 15000
+- tapOn: Search this company
 - inputText: ${QA_TASK_CODE}
 - hideKeyboard
-- assertVisible: "${'.*' + QA_TASK_CODE + '.*'}"
+- extendedWaitUntil:
+    visible:
+      id: 'search-task-.*'
+    timeout: 15000

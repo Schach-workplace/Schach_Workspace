@@ -1,0 +1,67 @@
+# E2E-CHAT-19 (M7-T12.5), now: what is missing in a new group, and leaving the form. group-create.yaml makes the group.
+# Start it with scripts/mobile-e2e/run.ps1. It changes nothing. Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: A group without people is not made
+tags: [chat, now, android]
+---
+- evalScript: '${output.run = String(Date.now())}'
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-connect
+- extendedWaitUntil:
+    visible:
+      id: chat-new-button
+    timeout: 20000
+- tapOn:
+    id: chat-new-button
+- extendedWaitUntil:
+    visible: Group
+    timeout: 15000
+- tapOn: Group
+- extendedWaitUntil:
+    visible:
+      id: group-create
+    timeout: 10000
+
+# Nothing filled in
+- assertVisible: 0 people chosen
+- tapOn:
+    id: group-create
+- extendedWaitUntil:
+    visible: '.*Give the group a name[.].*'
+    timeout: 10000
+
+# A name, but nobody chosen
+- tapOn:
+    id: group-name
+- inputText: "${'E2E no people ' + output.run}"
+- hideKeyboard
+- tapOn:
+    id: group-create
+- extendedWaitUntil:
+    visible: '.*Choose one person or more[.].*'
+    timeout: 10000
+- assertVisible:
+    id: group-create
+- takeScreenshot: NewGroup-nobody-chosen
+
+# Leaving asks first, and the text stays
+- pressKey: Back
+- extendedWaitUntil:
+    visible: 'Leave this form[?]'
+    timeout: 5000
+- tapOn: Keep writing
+- assertVisible:
+    id: group-name
+    text: "${'E2E no people ' + output.run}"
+- pressKey: Back
+- extendedWaitUntil:
+    visible: 'Leave this form[?]'
+    timeout: 5000
+- tapOn: Leave
+- extendedWaitUntil:
+    visible:
+      id: chat-new-button
+    timeout: 15000
+- assertNotVisible: "${'E2E no people ' + output.run + '.*'}"

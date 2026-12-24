@@ -1,3 +1,5 @@
+# Smoke: a link that is not from this server is refused on the phone, and nothing is sent. It needs no person.
+# auth/forgot.yaml has the way from start to end.
 appId: ${QA_APP_ID}
 name: Password reset rejects a malformed link
 tags: [auth, validation, reset]
@@ -7,26 +9,41 @@ tags: [auth, validation, reset]
     element: 'Forgot password[?]'
     direction: DOWN
 - tapOn: 'Forgot password[?]'
-- assertVisible: Reset your password
-- tapOn: Use an emailed reset link
-- assertVisible: Choose a new password
+- extendedWaitUntil:
+    visible:
+      id: forgot-submit
+    timeout: 10000
+- tapOn: I have a link
+- extendedWaitUntil:
+    visible:
+      id: new-password-link
+    timeout: 10000
 - tapOn:
-    text: Emailed reset link
-    below: Emailed reset link
+    id: new-password-link
 - inputText: 'https://example.invalid/not-a-reset-link'
+- hideKeyboard
 - tapOn:
-    text: New password
-    below: New password
-- inputText: fictional-reset-pass
-- tapOn:
-    text: Repeat new password
-    below: Repeat new password
+    id: new-password-new
 - inputText: fictional-reset-pass
 - hideKeyboard
 - scrollUntilVisible:
-    element: Change password
+    element:
+      id: new-password-repeat
     direction: DOWN
-- tapOn: Change password
-- assertVisible: 'Paste the complete reset link from this Workspace server[.]'
-- tapOn: Sign in
-- assertVisible: Sign in to Workspace
+- tapOn:
+    id: new-password-repeat
+- inputText: fictional-reset-pass
+- hideKeyboard
+- tapOn:
+    id: new-password-submit
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Reset link.*Paste the whole link from the email[.].*'
+    direction: UP
+- assertVisible:
+    id: new-password-submit
+- tapOn: Back to Sign in
+- extendedWaitUntil:
+    visible:
+      id: sign-in-email
+    timeout: 10000

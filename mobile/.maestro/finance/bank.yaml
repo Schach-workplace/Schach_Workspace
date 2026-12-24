@@ -1,0 +1,207 @@
+# E2E-FIN-26 (M5-T11.8), before release: bring in a bank file, the same file again, then match, undo, set aside, share.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: two bank files come in.
+# Needs QA_EMAIL (finance@schach.demo), QA_PASSWORD, QA_COMPANY, QA_BANK_LINE (the text of an open bank line that is in
+# the Inbox and has exactly the amount of one paid expense) and QA_PAID_EXPENSE (the title of that expense).
+# In Downloads of the emulator: bank.csv, never brought in before, with a comma between the columns and these first lines:
+#   Date,Text,Amount
+#   21/12/2026,Sample bank fee,-59.00
+# The file page belongs to Android, so it can look different on another phone.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Bank file and bank matching
+tags: [finance, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_BANK_LINE === "string" && typeof QA_PAID_EXPENSE === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.round = 0}'
+- runFlow: ../subflows/sign-in.yaml
+
+# The same file two times. The second time the app asks why
+- repeat:
+    times: 2
+    commands:
+      - evalScript: '${output.round = output.round + 1}'
+      - openLink: '${output.app + "finance/assistance?tool=statement&company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: bank-choose-file
+          timeout: 20000
+      - tapOn:
+          id: bank-choose-file
+      - tapOn: '.*bank[.]csv.*'
+      - extendedWaitUntil:
+          visible:
+            id: bank-columns
+          timeout: 120000
+      - scrollUntilVisible: { element: 'First row has the names.*', direction: DOWN, centerElement: true }
+      - tapOn: 'First row has the names.*'
+      - tapOn: 'Yes.*'
+      - scrollUntilVisible: { element: 'Column with the date.*', direction: DOWN, centerElement: true }
+      - tapOn: 'Column with the date.*'
+      - tapOn: 'Column 1, .*'
+      - scrollUntilVisible: { element: 'How dates are written.*', direction: DOWN, centerElement: true }
+      - tapOn: 'How dates are written.*'
+      - tapOn: 'Day/month/year.*'
+      - scrollUntilVisible: { element: 'How amounts are written.*', direction: DOWN, centerElement: true }
+      - tapOn: 'How amounts are written.*'
+      - tapOn: 'One column.*'
+      - scrollUntilVisible: { element: 'Column with the amount.*', direction: DOWN, centerElement: true }
+      - tapOn: 'Column with the amount.*'
+      - tapOn: 'Column 3, .*'
+      - scrollUntilVisible: { element: 'Sign before the last two digits.*', direction: DOWN, centerElement: true }
+      - tapOn: 'Sign before the last two digits.*'
+      - tapOn: 'Dot.*'
+      - scrollUntilVisible: { element: 'Sign in large amounts.*', direction: DOWN, centerElement: true }
+      - tapOn: 'Sign in large amounts.*'
+      - tapOn: 'None.*'
+      - scrollUntilVisible: { element: 'Column with the text.*', direction: DOWN, centerElement: true }
+      - tapOn: 'Column with the text.*'
+      - tapOn: 'Column 2, .*'
+      - takeScreenshot: "${'BankFile-columns-' + output.round}"
+      - tapOn:
+          id: bank-check-rows
+      - extendedWaitUntil:
+          visible:
+            id: bank-rows
+          timeout: 60000
+      - extendedWaitUntil:
+          visible: 'Difference, .*'
+          timeout: 30000
+      - assertVisible: 'Out, .*'
+      - assertVisible: 'In, .*'
+      - scrollUntilVisible:
+          element: 'I checked the columns and all rows'
+          direction: DOWN
+      - tapOn: 'I checked the columns and all rows'
+      - takeScreenshot: "${'BankFile-rows-' + output.round}"
+      - tapOn:
+          id: bank-bring-in
+      - runFlow:
+          when:
+            true: '${output.round === 2}'
+          commands:
+            - extendedWaitUntil:
+                visible: 'Bring this file in again[?]'
+                timeout: 30000
+            - tapOn: 'Why do you bring it in again[?].*'
+            - inputText: 'Test of the same file'
+            - hideKeyboard
+            - takeScreenshot: BankFile-again
+            - tapOn: 'Bring in again'
+      - extendedWaitUntil:
+          visible:
+            id: bank-lines
+          timeout: 60000
+      - extendedWaitUntil:
+          visible:
+            id: bank-count
+          timeout: 30000
+      - takeScreenshot: "${'BankLines-' + output.round}"
+
+# Set one line of the new file aside
+- tapOn: 'Sample bank fee.*'
+- extendedWaitUntil:
+    visible:
+      id: bank-no-match
+    timeout: 10000
+- tapOn:
+    id: bank-no-match
+- extendedWaitUntil:
+    visible: 'Set this line aside[?]'
+    timeout: 10000
+- tapOn: 'Why does no expense belong to it[?].*'
+- inputText: 'Only a fee of the bank'
+- hideKeyboard
+- tapOn: 'Set aside'
+- extendedWaitUntil:
+    visible: 'Bank line set aside.*'
+    timeout: 20000
+
+# Share needs the tick, then the window of the phone opens over the app
+- tapOn:
+    id: bank-share
+- extendedWaitUntil:
+    visible: 'I checked the file and who gets it'
+    timeout: 10000
+- tapOn: 'I checked the file and who gets it'
+- takeScreenshot: BankFile-share
+- tapOn: 'Share'
+- extendedWaitUntil:
+    notVisible:
+      id: bank-lines
+    timeout: 30000
+- back
+
+# Match the line from the Inbox with a reason
+- openLink: '${output.app + "inbox?company=" + encodeURIComponent(QA_COMPANY)}'
+- scrollUntilVisible:
+    element: '.*Match a bank line.*'
+    direction: DOWN
+    timeout: 60000
+- tapOn: '.*Match a bank line.*'
+- runFlow:
+    when:
+      visible:
+        id: inbox-item-open
+    commands:
+      - tapOn:
+          id: inbox-item-open
+- extendedWaitUntil:
+    visible:
+      id: bank-line-page
+    timeout: 30000
+- assertVisible: "${'.*' + QA_BANK_LINE + '.*'}"
+- scrollUntilVisible:
+    element: "${QA_PAID_EXPENSE + '.*'}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${QA_PAID_EXPENSE + '.*'}"
+- tapOn:
+    id: bank-match
+- extendedWaitUntil:
+    visible: 'Match these two[?]'
+    timeout: 10000
+- tapOn: 'Why do they belong together[?].*'
+- inputText: 'Same amount and same day'
+- hideKeyboard
+- takeScreenshot: BankLine-match
+- tapOn:
+    text: 'Match'
+    below: 'Why do they belong together[?].*'
+- extendedWaitUntil:
+    visible: 'Bank line matched.*'
+    timeout: 20000
+
+# Undo it
+- openLink: '${output.app + "finance/assistance?tool=reconciliation&company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: bank-lines
+    timeout: 20000
+- tapOn: 'Matched'
+- scrollUntilVisible:
+    element: "${QA_BANK_LINE + '.*'}"
+    direction: DOWN
+    centerElement: true
+    timeout: 30000
+- tapOn: "${QA_BANK_LINE + '.*'}"
+- extendedWaitUntil:
+    visible:
+      id: bank-undo
+    timeout: 10000
+- tapOn:
+    id: bank-undo
+- extendedWaitUntil:
+    visible: 'Undo this match[?]'
+    timeout: 10000
+- tapOn: 'Why do you undo it[?].*'
+- inputText: 'Only a test of the match'
+- hideKeyboard
+- tapOn:
+    text: 'Undo match'
+    below: 'Why do you undo it[?].*'
+- extendedWaitUntil:
+    visible: 'Match undone.*'
+    timeout: 20000

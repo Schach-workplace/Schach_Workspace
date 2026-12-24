@@ -1,0 +1,360 @@
+# E2E-KNOW-03 and E2E-KNOW-04 (M11-T29.6, now): write a guide, send it back, change it, publish it, ask the guides and archive it.
+# One phone is enough: the people sign in one after the other. Put the test data back after the run: it makes a guide.
+# Needs one QA_PASSWORD, QA_COMPANY (the ID of the company), QA_EMAIL (the writer, ananya@schach.demo), QA_REVIEWER_EMAIL and
+# QA_REVIEWER (vikram@schach.demo and his name in the app), QA_READER_EMAIL (rahul@schach.demo), QA_ASKER_EMAIL
+# (member@schach.demo) and QA_GUIDE: the title of a second published guide that the asker may read (see read.yaml).
+# The reviewer may not be a viewer. A message can go away early when the rights are read again, so the flow looks at the pages.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Write a guide, check it and ask the guides
+tags: [knowledge, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_REVIEWER_EMAIL === "string" && typeof QA_REVIEWER === "string" && typeof QA_READER_EMAIL === "string" && typeof QA_ASKER_EMAIL === "string" && typeof QA_GUIDE === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.page = output.app + "knowledge?company=" + encodeURIComponent(QA_COMPANY)}'
+- evalScript: '${output.title = "Crane check " + Date.now()}'
+
+# The writer
+- runFlow: ../subflows/sign-in.yaml
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: guides-new
+    timeout: 20000
+- tapOn:
+    id: guides-new
+- extendedWaitUntil:
+    visible:
+      id: guide-title
+    timeout: 15000
+- takeScreenshot: Guide-form
+
+# The form says what is missing
+- tapOn:
+    id: guide-save
+- extendedWaitUntil:
+    visible: '.*things are left.*'
+    timeout: 5000
+- tapOn:
+    id: guide-title
+- inputText: ${output.title}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: guide-body
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: guide-body
+- inputText: '1. Look at the hook.'
+- pressKey: Enter
+- inputText: '2. Test the brake before the first load.'
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Who checks it, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Who checks it, .*'
+- scrollUntilVisible:
+    element: ${QA_REVIEWER}
+    direction: DOWN
+- tapOn: ${QA_REVIEWER}
+- scrollUntilVisible:
+    element: 'In a week, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'In a week, .*'
+- scrollUntilVisible:
+    element: 'Everybody in the company'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Everybody in the company'
+- scrollUntilVisible:
+    element: 'I looked who can read it'
+    direction: DOWN
+    centerElement: true
+- assertVisible: '.*Then everybody in the company can read it.*'
+- tapOn: 'I looked who can read it'
+- assertNotVisible: '.*Publish.*'
+- tapOn:
+    id: guide-save
+- extendedWaitUntil:
+    visible: 'Step 1, Look at the hook.'
+    timeout: 20000
+- assertVisible: 'Draft'
+- assertNotVisible:
+    id: guide-check
+- takeScreenshot: Guide-draft
+
+# A draft is not there for others
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_READER_EMAIL}
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: guides-list
+    timeout: 20000
+- tapOn:
+    id: guides-search
+- inputText: ${output.title}
+- hideKeyboard
+- extendedWaitUntil:
+    visible: 'No guide matches|No guides yet'
+    timeout: 15000
+
+# The reviewer sends it back with a reason
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_REVIEWER_EMAIL}
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: guides-mine
+    timeout: 20000
+- tapOn:
+    id: guides-mine
+- scrollUntilVisible:
+    element: "${output.title + ', Draft, .*'}"
+    direction: DOWN
+- tapOn: "${output.title + ', Draft, .*'}"
+- extendedWaitUntil:
+    visible:
+      id: guide-check
+    timeout: 20000
+- tapOn:
+    id: guide-check
+- extendedWaitUntil:
+    visible:
+      id: guide-decide
+    timeout: 10000
+- takeScreenshot: Guide-check
+- tapOn:
+    id: guide-decide
+- assertVisible: 'Write why you decide so.'
+- tapOn:
+    id: guide-reason
+- inputText: Say who tests the brake
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'I read the guide and looked who can read it'
+    direction: DOWN
+- tapOn: 'I read the guide and looked who can read it'
+- tapOn:
+    id: guide-decide
+- extendedWaitUntil:
+    notVisible:
+      id: guide-decide
+    timeout: 20000
+- scrollUntilVisible:
+    element: 'Sent back, .*Say who tests the brake.*'
+    direction: DOWN
+
+# The writer reads the reason and changes the guide
+- runFlow: ../subflows/sign-in.yaml
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: guides-mine
+    timeout: 20000
+- tapOn:
+    id: guides-mine
+- scrollUntilVisible:
+    element: "${output.title + ', Draft, .*'}"
+    direction: DOWN
+- tapOn: "${output.title + ', Draft, .*'}"
+- scrollUntilVisible:
+    element: 'Sent back, .*Say who tests the brake.*'
+    direction: DOWN
+- assertNotVisible:
+    id: guide-check
+- tapOn:
+    id: guide-edit
+- extendedWaitUntil:
+    visible:
+      id: guide-body
+    timeout: 15000
+- tapOn:
+    id: guide-body
+- pressKey: Enter
+- inputText: '3. The driver tests the brake.'
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'I looked who can read it'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'I looked who can read it'
+- tapOn:
+    id: guide-save
+- extendedWaitUntil:
+    notVisible:
+      id: guide-save
+    timeout: 20000
+
+# The reviewer publishes it
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_REVIEWER_EMAIL}
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: guides-mine
+    timeout: 20000
+- tapOn:
+    id: guides-mine
+- scrollUntilVisible:
+    element: "${output.title + ', Draft, .*'}"
+    direction: DOWN
+- tapOn: "${output.title + ', Draft, .*'}"
+- extendedWaitUntil:
+    visible:
+      id: guide-check
+    timeout: 20000
+- tapOn:
+    id: guide-check
+- tapOn: 'Publish, Others can read it at once'
+- tapOn:
+    id: guide-reason
+- inputText: Clear now
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'I read the guide and looked who can read it'
+    direction: DOWN
+- tapOn: 'I read the guide and looked who can read it'
+- tapOn:
+    id: guide-decide
+- extendedWaitUntil:
+    notVisible:
+      id: guide-decide
+    timeout: 20000
+- scrollUntilVisible:
+    element: 'Everybody in the company can read it.'
+    direction: DOWN
+
+# Now others can read it
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_READER_EMAIL}
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: guide-row
+    timeout: 20000
+- scrollUntilVisible:
+    element: "${output.title + ', .*'}"
+    direction: DOWN
+
+# E2E-KNOW-04: ask two guides, open the source, and a question that the guides may not decide
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_ASKER_EMAIL}
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: guide-row
+    timeout: 20000
+- tapOn:
+    id: guides-more
+- tapOn:
+    id: guides-ask
+- extendedWaitUntil:
+    visible: 'Guides to look in, .*'
+    timeout: 20000
+- tapOn: 'Guides to look in, .*'
+- scrollUntilVisible:
+    element: ${output.title}
+    direction: DOWN
+- tapOn: ${output.title}
+- scrollUntilVisible:
+    element: ${QA_GUIDE}
+    direction: UP
+- tapOn: ${QA_GUIDE}
+- tapOn: Done
+- extendedWaitUntil:
+    visible: 'Guides to look in, .*2 guides.*'
+    timeout: 5000
+- tapOn:
+    id: guides-question
+- inputText: Who tests the brake
+- hideKeyboard
+- tapOn:
+    id: guides-ask-send
+- extendedWaitUntil:
+    visible:
+      id: guides-answer-text
+    timeout: 20000
+- takeScreenshot: Guides-answer
+- scrollUntilVisible:
+    element: "${'Source .*, ' + output.title}"
+    direction: DOWN
+- tapOn: "${'Source .*, ' + output.title}"
+- extendedWaitUntil:
+    visible: 'Step 3, The driver tests the brake.'
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: guides-question
+    timeout: 15000
+- tapOn:
+    id: guides-question
+- eraseText
+- inputText: Should we raise the salary of the driver
+- hideKeyboard
+- tapOn:
+    id: guides-ask-send
+- extendedWaitUntil:
+    visible: 'The guides cannot decide about people, money, approvals or goals.*'
+    timeout: 20000
+- takeScreenshot: Guides-refused
+
+# The writer archives it
+- runFlow: ../subflows/sign-in.yaml
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: guides-mine
+    timeout: 20000
+- tapOn:
+    id: guides-mine
+- scrollUntilVisible:
+    element: "${output.title + ', .*'}"
+    direction: DOWN
+- tapOn: "${output.title + ', .*'}"
+- extendedWaitUntil:
+    visible:
+      id: guide-edit
+    timeout: 20000
+- tapOn:
+    id: guide-edit
+- scrollUntilVisible:
+    element:
+      id: guide-archive
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: guide-archive
+- extendedWaitUntil:
+    visible: 'Archive this guide[?]'
+    timeout: 5000
+# The page under the question has a button with the same words. Some phones list it too, then the last one is the answer
+- tapOn:
+    text: 'Archive guide'
+    index: 1
+    optional: true
+- runFlow:
+    when:
+      visible: 'Archive this guide[?]'
+    commands:
+      - tapOn: 'Archive guide'
+- extendedWaitUntil:
+    visible: 'Archived'
+    timeout: 20000
+- takeScreenshot: Guide-archived

@@ -1,0 +1,100 @@
+# E2E-CHAT-20 (M7-T13.7): the owner makes Neha a moderator and removes Vikram; Neha then sees her new rights. "now".
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the people of the group change.
+# One phone is enough: the people sign in one after the other. Needs QA_OWNER_EMAIL (the owner of the group),
+# QA_MEMBER_EMAIL and QA_MEMBER_NAME (a member, "Neha"), QA_REMOVED_EMAIL and QA_REMOVED_NAME (a member, "Vikram"),
+# one QA_PASSWORD, QA_COMPANY and QA_CHAT (the group).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Change the people of a group
+tags: [chat, now, two-users, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && typeof QA_OWNER_EMAIL === "string" && typeof QA_MEMBER_EMAIL === "string" && typeof QA_MEMBER_NAME === "string" && typeof QA_REMOVED_EMAIL === "string" && typeof QA_REMOVED_NAME === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+
+# The owner changes a role
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: '.*Open chat details'
+    timeout: 20000
+- tapOn: '.*Open chat details'
+- extendedWaitUntil:
+    visible:
+      id: details-add-people
+    timeout: 20000
+- takeScreenshot: ChatDetails
+- scrollUntilVisible:
+    element:
+      text: "${QA_MEMBER_NAME + '.*'}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${QA_MEMBER_NAME + '.*'}"
+- tapOn:
+    id: person-role
+- tapOn: 'Moderator.*'
+- extendedWaitUntil:
+    visible: 'Role changed.*'
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "${QA_MEMBER_NAME + '.*, Moderator'}"
+    timeout: 15000
+
+# The owner removes a person, after one question
+- scrollUntilVisible:
+    element:
+      text: "${QA_REMOVED_NAME + '.*'}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${QA_REMOVED_NAME + '.*'}"
+- tapOn:
+    id: person-remove
+- extendedWaitUntil:
+    visible: 'Remove .* from this chat[?]'
+    timeout: 5000
+- tapOn: '^Remove$'
+- extendedWaitUntil:
+    visible: '.* was removed.*'
+    timeout: 15000
+- takeScreenshot: ChatDetails-changed
+
+# The new moderator can add people but cannot hand the chat over
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_MEMBER_EMAIL}
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: '.*Open chat details'
+    timeout: 20000
+- tapOn: '.*Open chat details'
+- extendedWaitUntil:
+    visible:
+      id: details-add-people
+    timeout: 20000
+- assertVisible: 'You, Moderator'
+- tapOn:
+    text: '.*, Owner'
+- extendedWaitUntil:
+    visible:
+      id: person-message
+    timeout: 5000
+- assertNotVisible:
+    id: person-owner
+- assertNotVisible:
+    id: person-remove
+- takeScreenshot: ChatDetails-moderator
+
+# The removed person cannot open the chat any more
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_REMOVED_EMAIL}
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: 'You cannot open this chat'
+    timeout: 20000

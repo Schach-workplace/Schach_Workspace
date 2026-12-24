@@ -2,8 +2,6 @@
 # Start it with scripts/mobile-e2e/run.ps1 after a reset of the test data. Android: it uses the system Back.
 # Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. The second part signs in as the viewer and as finance
 # with the same password: start the test server with -OnePassword. It runs only with QA_ROLES=yes.
-# Until the pages New task, Expense, Meeting and KPIs are built, their addresses open the old pages, so the
-# steps wait for the words of both. That KPIs shows the same number can be checked only with M6-T02.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 name: Home, number, pictures and shortcuts
@@ -27,7 +25,7 @@ tags: [home, now, android]
     notVisible:
       id: home-number
     timeout: 15000
-- assertVisible: '(KPIs|Goals)'
+- assertVisible: KPIs
 - back
 - extendedWaitUntil:
     visible:
@@ -56,25 +54,10 @@ tags: [home, now, android]
 - tapOn:
     id: home-shortcut-task
 - extendedWaitUntil:
-    visible: '(Create task|New task|Task title.*)'
+    visible:
+      id: new-task
     timeout: 15000
-- assertNotVisible:
-    id: home-number
-- tapOn:
-    id: workspace-tab-home
-    optional: true
-- runFlow:
-    when:
-      notVisible:
-        id: home-number
-    commands:
-      - back
-- runFlow:
-    when:
-      notVisible:
-        id: home-number
-    commands:
-      - back
+- back
 - extendedWaitUntil:
     visible:
       id: home-shortcut-expense
@@ -82,7 +65,8 @@ tags: [home, now, android]
 - tapOn:
     id: home-shortcut-expense
 - extendedWaitUntil:
-    visible: 'New expense.*'
+    visible:
+      id: new-expense
     timeout: 15000
 - back
 - extendedWaitUntil:
@@ -92,7 +76,8 @@ tags: [home, now, android]
 - tapOn:
     id: home-shortcut-meeting
 - extendedWaitUntil:
-    visible: '(New meeting|Deadline agenda)'
+    visible:
+      id: new-meeting
     timeout: 15000
 - back
 - extendedWaitUntil:

@@ -1,0 +1,80 @@
+# E2E-CHAT-02 (M7-T06), now: two messages wait without internet, also after the app was closed, and are sent once.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run. Android only.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CHAT (the direct chat with Aditi Rao).
+# The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch cuts the
+# requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Messages wait without internet
+tags: [chat, now, android]
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && QA_SERVER_HOST === "127.0.0.1:18090"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.chat = output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- evalScript: '${output.run = String(Date.now())}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: ${output.chat}
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+
+# Off: both messages wait
+- evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
+- evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
+- assertTrue:
+    condition: '${output.rule === 201}'
+    label: The fault switch cuts the requests
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible: 'No internet.*'
+    timeout: 30000
+- tapOn: 'Message .*'
+- inputText: "${'First ' + output.run}"
+- tapOn: Send
+- extendedWaitUntil:
+    visible: "${'You: First ' + output.run + '.*Waiting for internet.*'}"
+    timeout: 15000
+- tapOn: 'Message .*'
+- inputText: "${'Second ' + output.run}"
+- tapOn: Send
+- extendedWaitUntil:
+    visible: "${'You: Second ' + output.run + '.*'}"
+    timeout: 15000
+- takeScreenshot: Conversation-waiting
+
+# The app is closed and opened: both still wait
+- stopApp
+- launchApp:
+    appId: ${QA_APP_ID}
+- openLink: ${output.chat}
+- extendedWaitUntil:
+    visible: "${'You: First ' + output.run + '.*'}"
+    timeout: 30000
+- assertVisible: "${'You: Second ' + output.run + '.*'}"
+- takeScreenshot: Conversation-waiting-after-restart
+
+# On: each message is there once
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible: '2 waiting messages sent.*'
+    timeout: 60000
+- extendedWaitUntil:
+    notVisible:
+      id: chat-waiting
+    timeout: 15000
+- assertVisible: "${'You: First ' + output.run + '.*'}"
+- assertNotVisible:
+    text: "${'You: First ' + output.run + '.*'}"
+    index: 1
+- assertVisible: "${'You: Second ' + output.run + '.*'}"
+- assertNotVisible:
+    text: "${'You: Second ' + output.run + '.*'}"
+    index: 1
+- takeScreenshot: Conversation-waiting-sent

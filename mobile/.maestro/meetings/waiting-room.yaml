@@ -1,0 +1,73 @@
+# E2E-MEET-23 (M9-T10.7), before release: who has to wait, seats, approve from the notice, lock and unlock.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY. Two members in browsers, controlled by a script, do:
+#   1. the first asks to join when "Everyone" has to wait   2. the second tries to join when the meeting is locked, and
+#   again after it is unlocked. With 2 seats the server must refuse the second: the script checks that answer.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Waiting room of a meeting
+tags: [meetings, before-release, android]
+---
+- runFlow: steps/join.yaml
+- tapOn:
+    id: meeting-people
+- scrollUntilVisible:
+    element:
+      id: meeting-who-waits
+- tapOn:
+    id: meeting-who-waits
+- tapOn: 'Everyone.*'
+# The seats go down to the smallest number: 10, then eight times less
+- tapOn: 10 seats
+- repeat:
+    times: 8
+    commands:
+      - tapOn: Less, seats
+- assertVisible: '2 seats'
+- tapOn:
+    id: meeting-save-seats
+- extendedWaitUntil:
+    notVisible:
+      id: meeting-save-seats
+    timeout: 15000
+- takeScreenshot: Meeting-who-waits
+- tapOn: Close
+- extendedWaitUntil:
+    visible: '.*Everyone[.] 2 seats.*'
+    timeout: 10000
+- tapOn: Close
+
+# The first colleague asks: the notice opens People
+- extendedWaitUntil:
+    visible: '1 person is waiting to join'
+    timeout: 60000
+- takeScreenshot: Meeting-notice-waiting
+- tapOn: See
+- extendedWaitUntil:
+    visible:
+      id: meeting-approve
+    timeout: 10000
+- tapOn:
+    id: meeting-approve
+- extendedWaitUntil:
+    visible: 'In the meeting, 2'
+    timeout: 60000
+
+# Locked: nobody new comes in, and nobody waits
+- scrollUntilVisible:
+    element:
+      id: meeting-lock
+- tapOn:
+    id: meeting-lock
+- extendedWaitUntil:
+    visible: Unlock meeting
+    timeout: 15000
+- extendedWaitUntil:
+    visible: 'Waiting to join, .*'
+    timeout: 20000
+    optional: true
+- assertNotVisible: 'Waiting to join, .*'
+- tapOn:
+    id: meeting-lock
+- extendedWaitUntil:
+    visible: Lock meeting
+    timeout: 15000

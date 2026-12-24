@@ -1,0 +1,48 @@
+# E2E-MEET-24 (M9-T10.7), before release: the host is away for more than two minutes; only some people can take over.
+# Run it twice: with QA_MAY_TAKE_OVER=yes and QA_EMAIL of the founder, and with QA_MAY_TAKE_OVER=no and QA_EMAIL of a
+# member. The host is in the meeting in a browser that a script controls: it closes the browser one minute after the
+# phone joined, without pressing Leave.
+# Needs also QA_PASSWORD and QA_COMPANY.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: The host is gone
+tags: [meetings, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_MAY_TAKE_OVER === "string" && ["yes", "no"].indexOf(QA_MAY_TAKE_OVER) >= 0}'
+    label: It is set who may take over
+- runFlow: steps/join.yaml
+- extendedWaitUntil:
+    visible: The host is gone
+    timeout: 300000
+- takeScreenshot: Meeting-host-gone
+- runFlow:
+    when:
+      true: '${QA_MAY_TAKE_OVER === "no"}'
+    commands:
+      - assertNotVisible: Take over
+      - tapOn:
+          id: meeting-people
+      - extendedWaitUntil:
+          visible: 'In the meeting, .*'
+          timeout: 10000
+      - assertVisible: The host is gone
+      - assertNotVisible: Take over
+      - assertNotVisible:
+          id: meeting-mute-all
+- runFlow:
+    when:
+      true: '${QA_MAY_TAKE_OVER === "yes"}'
+    commands:
+      - tapOn: Take over
+      - extendedWaitUntil:
+          notVisible: The host is gone
+          timeout: 20000
+      - tapOn:
+          id: meeting-people
+      - extendedWaitUntil:
+          visible: 'You, .*Host, .*'
+          timeout: 15000
+      - scrollUntilVisible:
+          element:
+            id: meeting-mute-all

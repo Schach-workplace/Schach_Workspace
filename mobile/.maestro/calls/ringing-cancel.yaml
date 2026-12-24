@@ -1,0 +1,50 @@
+# M8-T06, cancel while it rings. Start it with scripts/mobile-e2e/run.ps1.
+# E2E-CALL-03 (now).
+#
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CHAT
+# (the direct chat with Aditi Rao).
+# The second person is Aditi (ceo@schach.demo), through the server: QA_API (address of the test server with /api) and
+# QA_SECOND_TOKEN (her session; never write it into a file). Look into her browser too: it stops ringing in 3 seconds.
+appId: ${QA_APP_ID}
+name: Cancel while it rings
+tags: [calls, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && typeof QA_API === "string" && typeof QA_SECOND_TOKEN === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.headers = Object.fromEntries([["Authorization", "Bearer " + QA_SECOND_TOKEN]])}'
+- evalScript: '${output.incoming = QA_API + "/companies/" + encodeURIComponent(QA_COMPANY) + "/calls/incoming"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: chat-audio-call
+    timeout: 20000
+- tapOn:
+    id: chat-audio-call
+- runFlow:
+    when:
+      visible: 'While using the app'
+    commands:
+      - tapOn: 'While using the app'
+- extendedWaitUntil:
+    visible: Ringing
+    timeout: 20000
+- takeScreenshot: CallRinging
+- evalScript: '${output.before = http.get(output.incoming, Object.fromEntries([["headers", output.headers]])).body}'
+- assertTrue:
+    condition: '${output.before.indexOf(QA_CHAT) >= 0}'
+    label: It rings at the other person
+- tapOn: Cancel call
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 5000
+- assertNotVisible:
+    id: call-ended
+- evalScript: '${output.after = http.get(output.incoming, Object.fromEntries([["headers", output.headers]])).body}'
+- assertTrue:
+    condition: '${output.after.indexOf(QA_CHAT) < 0}'
+    label: It does not ring there any more
+- takeScreenshot: CallRinging-cancelled

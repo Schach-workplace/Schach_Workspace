@@ -1,0 +1,104 @@
+# E2E-KPI-17 (M6-T06.3), now: keep a copy of the report, make and share its file, compare it with an older copy, and
+# open Report ready in the Inbox. It adds two copies and one file to the test data and sends nothing. Android only.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. Start it after the 1st day of a month.
+# The server has no list of older copies, so the flow keeps the older one itself.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Fixed copy of a report and its file
+tags: [reports, now, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- runFlow:
+    file: ../subflows/open-module.yaml
+    env:
+      QA_MODULE: Reports
+- extendedWaitUntil:
+    visible:
+      id: reports-open
+    timeout: 20000
+
+# The older copy, then the newer one
+- scrollUntilVisible:
+    element:
+      id: reports-copies
+    direction: DOWN
+- tapOn:
+    id: reports-copies
+- takeScreenshot: ReportCopy-keep
+- tapOn:
+    id: report-keep
+- extendedWaitUntil:
+    visible: No file yet
+    timeout: 30000
+- extendedWaitUntil:
+    visible: Made on .*
+    timeout: 20000
+- back
+- scrollUntilVisible:
+    element:
+      id: reports-copies
+    direction: DOWN
+- tapOn:
+    id: reports-copies
+- tapOn:
+    id: report-keep
+- extendedWaitUntil:
+    visible: Made on .*
+    timeout: 30000
+- takeScreenshot: ReportCopy
+
+# The file: simple words for each state, then the share page of the phone. Go back without sending it
+- tapOn: Make the file
+- extendedWaitUntil:
+    visible: Ready
+    timeout: 90000
+- assertVisible: You can share it until .*
+- takeScreenshot: ReportCopy-ready
+- tapOn:
+    id: report-file-button
+- extendedWaitUntil:
+    visible: Check what you share
+    timeout: 5000
+- tapOn:
+    text: Share file
+    index: 1
+- extendedWaitUntil:
+    visible: '.*[.]csv.*'
+    timeout: 30000
+- takeScreenshot: ReportCopy-share-page
+- back
+- extendedWaitUntil:
+    visible:
+      id: report-file
+    timeout: 15000
+
+# Before, now and the difference
+- scrollUntilVisible:
+    element: Compare with an older copy.*
+    direction: DOWN
+    centerElement: true
+- tapOn: Compare with an older copy, .*
+- tapOn:
+    text: '.*Made on .*'
+    index: 0
+- scrollUntilVisible:
+    element:
+      id: report-copy-compared
+    direction: DOWN
+- assertVisible: '.*Before .*, now .*Difference: .*'
+- takeScreenshot: ReportCopy-compared
+
+# The Inbox opens the same page
+- tapOn:
+    id: workspace-tab-inbox
+- extendedWaitUntil:
+    visible: '.*Report ready.*'
+    timeout: 30000
+- tapOn:
+    text: '.*Report ready.*'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: report-file
+    timeout: 20000
+- takeScreenshot: ReportCopy-from-Inbox

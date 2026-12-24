@@ -1,0 +1,63 @@
+# E2E-CHAT-25 (M7-T17.6), now: the founder makes an announcement channel, Neha joins it and can only read.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY, and for Neha QA_SECOND_EMAIL and QA_SECOND_PASSWORD.
+appId: ${QA_APP_ID}
+name: Make and join a channel
+tags: [chat, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_SECOND_EMAIL === "string" && typeof QA_SECOND_PASSWORD === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.run = String(Date.now())}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/channel?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: channel-name
+    timeout: 20000
+- assertVisible: Name is missing
+- tapOn:
+    id: channel-name
+- inputText: "${'E2E news ' + output.run}"
+- hideKeyboard
+- tapOn: 'Announcement,.*'
+- takeScreenshot: NewChannel
+- tapOn:
+    id: channel-create
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- takeScreenshot: NewChannel-open
+
+# Neha
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_SIGNED_IN: "no"
+      QA_EMAIL: ${QA_SECOND_EMAIL}
+      QA_PASSWORD: ${QA_SECOND_PASSWORD}
+- tapOn:
+    id: workspace-tab-connect
+- tapOn: Find a chat or message
+- inputText: "${'E2E news ' + output.run}"
+- hideKeyboard
+- tapOn:
+    id: found-chat
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: channel-join
+    timeout: 20000
+- takeScreenshot: Channel-join
+- tapOn:
+    id: channel-join
+- extendedWaitUntil:
+    notVisible:
+      id: channel-join
+    timeout: 15000
+- assertNotVisible:
+    id: message-box
+- assertVisible: 'Only owners and moderators write here.*'
+- takeScreenshot: Channel-joined

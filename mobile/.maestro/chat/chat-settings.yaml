@@ -1,0 +1,78 @@
+# E2E-CHAT-32 (M7-T20.7), now: a new name, allow forwarding, archive and open again.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_OWN_GROUP (a group that the founder owns, with
+# forwarding off).
+appId: ${QA_APP_ID}
+name: Change and archive a chat
+tags: [chat, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_OWN_GROUP === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.run = String(Date.now())}'
+- evalScript: '${output.company = "?company=" + encodeURIComponent(QA_COMPANY)}'
+- evalScript: '${output.chat = output.app + "chat/" + encodeURIComponent(QA_OWN_GROUP) + output.company}'
+- evalScript: '${output.settings = output.app + "chat/settings" + output.company + "&id=" + encodeURIComponent(QA_OWN_GROUP)}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: ${output.settings}
+- extendedWaitUntil:
+    visible:
+      id: chat-name
+    timeout: 20000
+- takeScreenshot: ChatSettings
+- tapOn:
+    id: chat-name
+- eraseText: 120
+- assertVisible: Name is missing
+- inputText: "${'E2E name ' + output.run}"
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Messages may be forwarded,.*'
+    direction: DOWN
+- tapOn: 'Messages may be forwarded,.*'
+- tapOn:
+    id: chat-settings-save
+- extendedWaitUntil:
+    notVisible:
+      id: chat-settings-save
+    timeout: 15000
+- openLink: ${output.chat}
+- extendedWaitUntil:
+    visible: "${'.*E2E name ' + output.run + '.*'}"
+    timeout: 20000
+
+# Archive
+- openLink: ${output.settings}
+- scrollUntilVisible:
+    element:
+      id: chat-archive
+    direction: DOWN
+- tapOn:
+    id: chat-archive
+- takeScreenshot: ChatSettings-archive
+- tapOn:
+    text: Archive chat
+    index: 1
+- extendedWaitUntil:
+    visible: 'This chat is archived.*'
+    timeout: 15000
+- takeScreenshot: ChatSettings-archived
+- openLink: ${output.chat}
+- extendedWaitUntil:
+    notVisible:
+      id: message-box
+    timeout: 20000
+- assertVisible: '.*archived.*'
+
+# Open again
+- openLink: ${output.settings}
+- tapOn:
+    id: chat-archive
+- tapOn:
+    text: Open again
+    index: 1
+- extendedWaitUntil:
+    visible:
+      id: chat-name
+    timeout: 15000

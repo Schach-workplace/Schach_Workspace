@@ -1,0 +1,148 @@
+# E2E-MEET-36 (M9-T19.5), before release: a meeting from an alert of the phone, with the app closed and with the app open.
+# Needs QA_EMAIL (the host of QA_SOON), QA_PASSWORD, and the titles of four meetings, all different:
+#   QA_SOON (can be joined now), QA_INVITED, QA_MOVED (one date, moved after its alert was sent) and
+#   QA_CANCELLED (cancelled after its alert was sent).
+# QA_NEW_TIME is the new time of QA_MOVED, as "4:30". QA_WAITS is the name of a person who waits for QA_SOON the whole
+# time.
+# The phone allows alerts and shows their details. When the flow is on the home screen of the phone, a script sends the
+# alerts of the reminder, the waiting room, the invitation, QA_MOVED and QA_CANCELLED. It sends the first three once
+# more when the second part starts. An alert is gone after a tap, so each part needs its own.
+# killApp ends the app as Android does. Do not use stopApp here: after a forced stop Android gives the app no alerts.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Open a meeting from an alert
+tags: [meetings, notifications, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_SOON === "string" && typeof QA_INVITED === "string" && typeof QA_MOVED === "string" && typeof QA_CANCELLED === "string" && typeof QA_NEW_TIME === "string" && typeof QA_WAITS === "string"}'
+    label: The values of the test data are set
+- runFlow: ../subflows/sign-in.yaml
+
+# --- The app is closed ---
+# The reminder: its meeting opens, and Join opens the check of microphone and camera
+- pressKey: Home
+- killApp
+- swipe:
+    start: 50%, 0%
+    end: 50%, 80%
+- extendedWaitUntil:
+    visible: 'Starts in .*|Started already[.]'
+    timeout: 120000
+- takeScreenshot: Alert-reminder
+- tapOn: 'Starts in .*|Started already[.]'
+- extendedWaitUntil:
+    visible:
+      id: meeting-join
+    timeout: 45000
+- assertVisible: ${QA_SOON}
+- tapOn:
+    id: meeting-join
+- extendedWaitUntil:
+    visible:
+      id: join-meeting
+    timeout: 20000
+- takeScreenshot: Join-from-alert
+
+# The waiting room: People opens, with the person who waits
+- pressKey: Home
+- killApp
+- swipe:
+    start: 50%, 0%
+    end: 50%, 80%
+- extendedWaitUntil:
+    visible: '${QA_WAITS + " wants to join"}'
+    timeout: 120000
+- tapOn: '${QA_WAITS + " wants to join"}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-waiting
+    timeout: 45000
+- assertVisible: '${"Approve " + QA_WAITS}'
+- takeScreenshot: People-from-alert
+
+# The invitation
+- pressKey: Home
+- killApp
+- swipe:
+    start: 50%, 0%
+    end: 50%, 80%
+- extendedWaitUntil:
+    visible: ${QA_INVITED}
+    timeout: 120000
+- tapOn: ${QA_INVITED}
+- extendedWaitUntil:
+    visible: 'Your answer, .*'
+    timeout: 45000
+- assertVisible: ${QA_INVITED}
+
+# --- The app is open ---
+- swipe:
+    start: 50%, 0%
+    end: 50%, 80%
+- extendedWaitUntil:
+    visible: 'Starts in .*|Started already[.]'
+    timeout: 120000
+- tapOn: 'Starts in .*|Started already[.]'
+- extendedWaitUntil:
+    visible:
+      id: meeting-join
+    timeout: 20000
+- tapOn:
+    id: meeting-join
+- extendedWaitUntil:
+    visible:
+      id: join-meeting
+    timeout: 20000
+
+- swipe:
+    start: 50%, 0%
+    end: 50%, 80%
+- extendedWaitUntil:
+    visible: '${QA_WAITS + " wants to join"}'
+    timeout: 120000
+- tapOn: '${QA_WAITS + " wants to join"}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-waiting
+    timeout: 20000
+- tapOn: Close
+
+- swipe:
+    start: 50%, 0%
+    end: 50%, 80%
+- extendedWaitUntil:
+    visible: ${QA_INVITED}
+    timeout: 120000
+- tapOn: ${QA_INVITED}
+- extendedWaitUntil:
+    visible: 'Your answer, .*'
+    timeout: 20000
+
+# Moved: the new time and a line that says so
+- swipe:
+    start: 50%, 0%
+    end: 50%, 80%
+- extendedWaitUntil:
+    visible: ${QA_MOVED}
+    timeout: 30000
+- tapOn: ${QA_MOVED}
+- extendedWaitUntil:
+    visible: 'This date was moved[.] You see the new time[.]'
+    timeout: 20000
+- assertVisible: '${"When, .*" + QA_NEW_TIME + ".*"}'
+- takeScreenshot: MeetingDetail-moved
+
+# Cancelled: it says so, and nobody can join
+- swipe:
+    start: 50%, 0%
+    end: 50%, 80%
+- extendedWaitUntil:
+    visible: ${QA_CANCELLED}
+    timeout: 30000
+- tapOn: ${QA_CANCELLED}
+- extendedWaitUntil:
+    visible: 'This (date|meeting) was cancelled[.].*'
+    timeout: 20000
+- assertNotVisible:
+    id: meeting-join
+- takeScreenshot: MeetingDetail-cancelled

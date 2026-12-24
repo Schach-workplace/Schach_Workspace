@@ -1,0 +1,119 @@
+# E2E-PROJ-03 (M11-T20.6), now: a head makes a new project, and a member cannot.
+# The form is still the one of before, because ProjectForm waits for its drawing. It has no strip that says what is
+# missing: until then "Create project" cannot be pressed. Change these steps together with the new form.
+# Needs QA_EMAIL (head@schach.demo) and QA_PASSWORD. It signs in as member@schach.demo too, with the same password.
+# Put the test data back after the run: it makes one project.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Make a new project
+tags: [projects, now, android]
+---
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.name = "Handover " + Date.now()}'
+- evalScript: '${output.end = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "project-list"}'
+- extendedWaitUntil:
+    visible:
+      id: project-list-new
+    timeout: 20000
+- tapOn:
+    id: project-list-new
+
+# Without a name
+- extendedWaitUntil:
+    visible: Project name
+    timeout: 10000
+- scrollUntilVisible:
+    element: Create project
+    direction: DOWN
+- assertVisible:
+    text: Create project
+    enabled: false
+- scrollUntilVisible:
+    element: Choose project team
+    direction: UP
+    centerElement: true
+
+# Team of two. The owner and the department are filled in
+- tapOn: Choose project team
+- tapOn: 'Arjun Shah.*'
+- tapOn: 'Meera Iyer.*'
+- tapOn: Done
+- assertVisible: 'Project team .2.'
+- scrollUntilVisible:
+    element: Project target date
+    direction: DOWN
+    centerElement: true
+- tapOn: Project target date
+- inputText: ${output.end}
+- hideKeyboard
+
+# A review needs a reviewer
+- scrollUntilVisible:
+    element: Require independent task review
+    direction: DOWN
+    centerElement: true
+- tapOn: Require independent task review
+- scrollUntilVisible:
+    element: 'Default independent reviewer: .*'
+    direction: UP
+    centerElement: true
+- tapOn: 'Default independent reviewer: .*'
+- tapOn: 'Meera Iyer.*'
+
+# The name comes last: only now everything is there
+- scrollUntilVisible:
+    element: Create project
+    direction: DOWN
+- assertVisible:
+    text: Create project
+    enabled: false
+- scrollUntilVisible:
+    element: Description
+    direction: UP
+    centerElement: true
+- tapOn:
+    text: Project name
+    index: 1
+- inputText: ${output.name}
+- hideKeyboard
+- scrollUntilVisible:
+    element: Create project
+    direction: DOWN
+- takeScreenshot: Project-new-old-form
+- tapOn:
+    text: Create project
+    enabled: true
+- extendedWaitUntil:
+    visible:
+      id: project-delivery
+    timeout: 30000
+
+# It is in the list
+- openLink: '${output.app + "project-list"}'
+- extendedWaitUntil:
+    visible:
+      id: project-list-search
+    timeout: 20000
+- tapOn:
+    id: project-list-search
+- tapOn: Find a project
+- inputText: ${output.name}
+- hideKeyboard
+- assertVisible: "${output.name + ', No tasks yet, .*'}"
+- takeScreenshot: Projects-with-new
+
+# A member has no button
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: member@schach.demo
+      QA_SIGNED_IN: 'no'
+- openLink: '${output.app + "project-list"}'
+- extendedWaitUntil:
+    visible: 'Showing .*|[0-9]+ active projects?|No projects yet'
+    timeout: 20000
+- assertNotVisible:
+    id: project-list-new
+- takeScreenshot: Projects-member

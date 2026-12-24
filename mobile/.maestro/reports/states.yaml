@@ -1,0 +1,83 @@
+# E2E-KPI-15 (M6-T05.6), before release: a time without tasks. It changes no data.
+# The calendar goes back one month with each tap, so the flow chooses two days 18 months ago instead of the year 2020
+# of TESTS.md: the test data has no work there either.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.
+# With run.ps1 -Width 360 -Font 2.0 the pictures show the large text of E2E-KPI-16 for this page: no number and no
+# label is cut, and the tiles stand below each other.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Report of a time without tasks
+tags: [reports, release, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- runFlow:
+    file: ../subflows/open-module.yaml
+    env:
+      QA_MODULE: Reports
+- extendedWaitUntil:
+    visible:
+      id: reports-open
+    timeout: 20000
+- takeScreenshot: Reports-start
+- scrollUntilVisible:
+    element:
+      id: reports-saved
+    direction: DOWN
+- takeScreenshot: Reports-end
+- scrollUntilVisible:
+    element:
+      id: reports-change
+    direction: UP
+
+# The first day
+- tapOn:
+    id: reports-change
+- tapOn: Pick dates
+- tapOn:
+    text: Pick a date, opens a calendar
+    index: 0
+- repeat:
+    times: 18
+    commands:
+      - tapOn: Month before
+- tapOn: '[A-Z][a-z]+ 10 [A-Z][a-z]+ [0-9]+'
+
+# The last day. Before it is chosen the time is long, and that is no error
+- scrollUntilVisible:
+    element: Last day
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    text: Pick a date, opens a calendar
+    index: 1
+- repeat:
+    times: 18
+    commands:
+      - tapOn: Month before
+- tapOn: '[A-Z][a-z]+ 20 [A-Z][a-z]+ [0-9]+'
+- takeScreenshot: ReportFilters-dates
+- tapOn:
+    id: report-filters-show
+
+- extendedWaitUntil:
+    visible: No tasks in this time
+    timeout: 20000
+- assertNotVisible: '.*tasks? accepted'
+- assertNotVisible:
+    id: reports-late
+- assertNotVisible:
+    id: reports-share
+- takeScreenshot: Reports-empty
+
+# Change opens the filters again, and Clear brings the present month back
+- tapOn: Change
+- extendedWaitUntil:
+    visible:
+      id: report-filters-clear
+    timeout: 5000
+- tapOn:
+    id: report-filters-clear
+- extendedWaitUntil:
+    visible:
+      id: reports-open
+    timeout: 20000

@@ -1,0 +1,43 @@
+# E2E-CHAT-19 (M7-T12.5), now: make a group. new-group.yaml checks what is missing and leaving the form.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.
+appId: ${QA_APP_ID}
+name: Make a group
+tags: [chat, now, android]
+---
+- evalScript: '${output.run = String(Date.now())}'
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-connect
+- extendedWaitUntil:
+    visible:
+      id: chat-new-button
+    timeout: 20000
+- tapOn:
+    id: chat-new-button
+- extendedWaitUntil:
+    visible: Group
+    timeout: 15000
+- tapOn: Group
+- tapOn: 'Vikram Desai.*'
+- tapOn: 'Aditi Rao.*'
+- tapOn: 'Neha.*'
+- assertVisible: 3 people chosen
+- tapOn:
+    id: group-create
+- assertVisible: 'Name is missing.*'
+- takeScreenshot: NewGroup-name-missing
+- tapOn:
+    id: group-name
+- inputText: "${'E2E group ' + output.run}"
+- hideKeyboard
+- takeScreenshot: NewGroup
+- tapOn:
+    id: group-create
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- assertVisible: "${'.*E2E group ' + output.run + '.*'}"
+- assertVisible: '.*4 people.*'
+- takeScreenshot: NewGroup-open

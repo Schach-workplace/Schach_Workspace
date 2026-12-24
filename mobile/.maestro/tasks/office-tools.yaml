@@ -1,0 +1,175 @@
+# E2E-TASK-27 (M4-T10.6), before release: tasks from a file, and a template from new to archived.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes tasks and a template.
+# Needs QA_OWNER_EMAIL (founder@schach.demo), QA_VIEWER_EMAIL (viewer@schach.demo), one QA_PASSWORD and QA_COMPANY.
+# In Downloads of the emulator: tasks-wrong.csv (the third row has no valid date) and tasks-good.csv (two tasks, the
+# first is called "Imported task one").
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Tasks from a file and templates
+tags: [tasks, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_OWNER_EMAIL === "string" && typeof QA_VIEWER_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.name = "Template " + Date.now()}'
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+
+# The wrong file adds nothing
+- openLink: '${output.app + "task/import?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: import-choose
+    timeout: 20000
+- takeScreenshot: TaskImport
+- tapOn:
+    id: import-choose
+- tapOn: '.*tasks-wrong[.]csv.*'
+- extendedWaitUntil:
+    visible: '.*Row 3.*'
+    timeout: 20000
+- assertVisible: 'Nothing was added.*'
+- takeScreenshot: TaskImport-wrong
+
+# The good file
+- tapOn:
+    id: import-choose
+- tapOn: '.*tasks-good[.]csv.*'
+- extendedWaitUntil:
+    visible: '2 tasks in this file'
+    timeout: 20000
+- takeScreenshot: TaskImport-check
+- tapOn:
+    id: import-send
+- extendedWaitUntil:
+    visible: 'Imported 2 tasks[.]'
+    timeout: 20000
+- takeScreenshot: TaskImport-done
+- tapOn: 'See the tasks'
+- scrollUntilVisible:
+    element: 'Imported task one.*'
+    direction: DOWN
+    timeout: 60000
+
+# A new template
+- openLink: '${output.app + "task/templates?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: template-new
+    timeout: 20000
+- takeScreenshot: TaskTemplates
+- tapOn:
+    id: template-new
+- extendedWaitUntil:
+    visible:
+      id: template-form
+    timeout: 20000
+- tapOn:
+    id: template-save
+- extendedWaitUntil:
+    visible: '.*Name is missing.*'
+    timeout: 10000
+- tapOn:
+    id: template-name
+- inputText: ${output.name}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: template-title
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: template-title
+- inputText: 'Inspect the machine'
+- hideKeyboard
+- takeScreenshot: TaskTemplate-form
+- tapOn:
+    id: template-save
+- extendedWaitUntil:
+    visible: 'Template saved.*'
+    timeout: 20000
+
+# Change it
+- scrollUntilVisible:
+    element: "${output.name + '.*'}"
+    direction: DOWN
+- tapOn: "${output.name + '.*'}"
+- extendedWaitUntil:
+    visible:
+      id: template-days
+    timeout: 20000
+- tapOn:
+    id: template-days
+- inputText: '7'
+- hideKeyboard
+- tapOn:
+    id: template-save
+- extendedWaitUntil:
+    visible: 'Template saved.*'
+    timeout: 20000
+
+# Use it
+- openLink: '${output.app + "task/new?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: task-template
+    timeout: 20000
+- tapOn:
+    id: task-template
+- tapOn: 'Find a template'
+- inputText: ${output.name}
+- hideKeyboard
+- tapOn:
+    text: ${output.name}
+    index: 1
+- extendedWaitUntil:
+    visible: 'Inspect the machine'
+    timeout: 20000
+- takeScreenshot: NewTask-from-template
+
+# Archive it
+- openLink: '${output.app + "task/templates?company=" + encodeURIComponent(QA_COMPANY)}'
+- runFlow:
+    when:
+      visible: 'Leave this form[?]'
+    commands:
+      - tapOn: 'Leave'
+- extendedWaitUntil:
+    visible:
+      id: template-row
+    timeout: 20000
+- scrollUntilVisible:
+    element: "${output.name + '.*'}"
+    direction: DOWN
+- tapOn: "${output.name + '.*'}"
+- scrollUntilVisible:
+    element:
+      id: template-archive
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: template-archive
+- takeScreenshot: TaskTemplate-archive
+- tapOn: 'Archive'
+- extendedWaitUntil:
+    visible: 'Archived.*'
+    timeout: 20000
+
+# A viewer sees neither
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_VIEWER_EMAIL}
+- openLink: '${output.app + "task/import?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: 'You cannot add tasks.*'
+    timeout: 20000
+- openLink: '${output.app + "task/templates?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: 'You cannot change templates.*'
+    timeout: 20000
+- assertNotVisible:
+    id: template-new

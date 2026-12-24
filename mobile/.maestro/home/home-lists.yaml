@@ -58,7 +58,7 @@ onFlowComplete:
 - assertVisible: '.*In [0-9]+ minutes?.*'
 - takeScreenshot: Main-day
 
-# Late work. The old page Tasks does not know the filter Late: add its check with M4
+# Late work. See all opens Tasks with the filter Late only
 - scrollUntilVisible:
     element:
       id: home-late-all
@@ -75,6 +75,11 @@ onFlowComplete:
     visible:
       id: workspace-task-list
     timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: task-list-late
+      checked: true
+    timeout: 10000
 - tapOn:
     id: workspace-tab-home
 
@@ -91,7 +96,8 @@ onFlowComplete:
 - tapOn:
     id: home-workload
 - extendedWaitUntil:
-    visible: '(Workload|Workload summary)'
+    visible:
+      id: workload-week
     timeout: 15000
 - assertNotVisible:
     id: home-workload

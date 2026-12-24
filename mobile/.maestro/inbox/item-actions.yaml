@@ -1,0 +1,176 @@
+# M5-T02.5, the extra actions of an Inbox item. Start it with scripts/mobile-e2e/run.ps1, directly after a reset. Put the
+# test data back after the run: it hands an expense over.
+# E2E-INBOX-04 (before release): Remind me later, Tomorrow morning, and Show now.
+# E2E-INBOX-06 (before release): Remove needs a reason, and the expense still waits in Finance.
+# E2E-INBOX-05 (now): hand over to another person, who then has it.
+# 04 and 06 run only with QA_ALL=yes. The rows have three dots for the actions; there is no long press.
+# Needs one QA_PASSWORD, QA_EMAIL (founder@schach.demo), QA_SECOND_EMAIL (ceo@schach.demo), QA_SECOND_NAME (Aditi Rao),
+# QA_COMPANY, and two submitted expenses of the same sender: QA_EXPENSE with its title in QA_EXPENSE_TITLE for 04 and 05,
+# QA_OTHER_EXPENSE with QA_OTHER_TITLE for 06, and QA_SENDER_NAME. Titles without signs that mean something in a pattern.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Inbox, later, hand over and remove
+tags: [inbox, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_SECOND_EMAIL === "string" && typeof QA_SECOND_NAME === "string" && typeof QA_EXPENSE_TITLE === "string" && typeof QA_SENDER_NAME === "string"}'
+    label: The values of the test data are set
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-inbox
+- extendedWaitUntil:
+    visible: Needs your answer
+    timeout: 20000
+
+# E2E-INBOX-04
+- runFlow:
+    when:
+      true: '${typeof QA_ALL === "string" && QA_ALL === "yes"}'
+    commands:
+      - copyTextFrom:
+          text: 'Unread [0-9]+'
+      - evalScript: '${output.before = Number(maestro.copiedText.match(/[0-9]+/)[0])}'
+      - scrollUntilVisible:
+          element: '${"More for " + QA_EXPENSE_TITLE}'
+          direction: DOWN
+          centerElement: true
+      - tapOn: '${"More for " + QA_EXPENSE_TITLE}'
+      - extendedWaitUntil:
+          visible:
+            id: inbox-item-later
+          timeout: 15000
+      - takeScreenshot: InboxItem
+      - tapOn:
+          id: inbox-item-later
+      - takeScreenshot: InboxItem-later
+      - tapOn:
+          id: inbox-later-tomorrow
+      - extendedWaitUntil:
+          visible: 'Set to later.*'
+          timeout: 15000
+      - scrollUntilVisible:
+          element: '${"Unread " + (output.before - 1)}'
+          direction: UP
+      - assertNotVisible: '${QA_EXPENSE_TITLE + ", .*, Decide"}'
+      - tapOn: All
+      - scrollUntilVisible:
+          element: '${QA_EXPENSE_TITLE + ", Until tomorrow, 9:00 am, .*"}'
+          direction: DOWN
+          centerElement: true
+          timeout: 40000
+      - tapOn: '${"More for " + QA_EXPENSE_TITLE}'
+      - extendedWaitUntil:
+          visible:
+            id: inbox-item-now
+          timeout: 15000
+      - tapOn:
+          id: inbox-item-now
+      - extendedWaitUntil:
+          visible: 'Back in your Inbox.*'
+          timeout: 15000
+      - scrollUntilVisible:
+          element: 'Unread [0-9]+'
+          direction: UP
+          timeout: 40000
+      - tapOn: 'Unread [0-9]+'
+      - extendedWaitUntil:
+          visible: '${"Unread " + output.before}'
+          timeout: 15000
+      - scrollUntilVisible:
+          element: '${QA_EXPENSE_TITLE + ", .*, Decide"}'
+          direction: DOWN
+
+# E2E-INBOX-06
+- runFlow:
+    when:
+      true: '${typeof QA_ALL === "string" && QA_ALL === "yes" && typeof QA_OTHER_TITLE === "string"}'
+    commands:
+      - scrollUntilVisible:
+          element: '${"More for " + QA_OTHER_TITLE}'
+          direction: DOWN
+          centerElement: true
+      - tapOn: '${"More for " + QA_OTHER_TITLE}'
+      - extendedWaitUntil:
+          visible:
+            id: inbox-item-remove
+          timeout: 15000
+      - tapOn:
+          id: inbox-item-remove
+      - extendedWaitUntil:
+          visible: 'This does not approve or reject anything[.]'
+          timeout: 10000
+      - tapOn: Remove
+      - extendedWaitUntil:
+          visible: '.*Write a reason[.].*'
+          timeout: 10000
+      - takeScreenshot: InboxItem-remove
+      - tapOn: 'Why[?], required.*'
+      - inputText: 'We talked about it on the phone'
+      - hideKeyboard
+      - tapOn: Remove
+      - extendedWaitUntil:
+          visible: 'Removed from your Inbox.*'
+          timeout: 15000
+      - assertNotVisible: '${QA_OTHER_TITLE + ", .*, Decide"}'
+      # Nothing was decided: the expense still waits
+      - evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+      - openLink: '${output.app + "expense/" + encodeURIComponent(QA_OTHER_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: expense-approve
+          timeout: 20000
+      - back
+      - tapOn:
+          id: workspace-tab-inbox
+
+# E2E-INBOX-05, the first person
+- scrollUntilVisible:
+    element: '${"More for " + QA_EXPENSE_TITLE}'
+    direction: DOWN
+    centerElement: true
+- tapOn: '${"More for " + QA_EXPENSE_TITLE}'
+- extendedWaitUntil:
+    visible:
+      id: inbox-item-hand-over
+    timeout: 15000
+- tapOn:
+    id: inbox-item-hand-over
+- tapOn: 'Hand over to, required.*'
+- extendedWaitUntil:
+    visible: '${QA_SECOND_NAME}'
+    timeout: 10000
+# The person who sent the expense may not decide on it
+- assertNotVisible: '${QA_SENDER_NAME}'
+- takeScreenshot: InboxItem-people
+- tapOn: '${QA_SECOND_NAME}'
+- tapOn: 'Why do you hand it over[?], required.*'
+- inputText: 'I am on leave this week'
+- hideKeyboard
+- takeScreenshot: InboxItem-hand-over
+- tapOn:
+    id: inbox-hand-over-send
+- extendedWaitUntil:
+    visible: '${"Handed over to " + QA_SECOND_NAME + ".*"}'
+    timeout: 15000
+- assertNotVisible: '${QA_EXPENSE_TITLE + ", .*, Decide"}'
+- scrollUntilVisible:
+    element: All
+    direction: UP
+- tapOn: All
+- scrollUntilVisible:
+    element: '${QA_EXPENSE_TITLE + ", Handed over, .*"}'
+    direction: DOWN
+    timeout: 60000
+
+# The second person has it now
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_SECOND_EMAIL}
+- tapOn:
+    id: workspace-tab-inbox
+- scrollUntilVisible:
+    element: '${QA_EXPENSE_TITLE + ", .*, Decide"}'
+    direction: DOWN
+    timeout: 40000
+- takeScreenshot: InboxItem-second-person

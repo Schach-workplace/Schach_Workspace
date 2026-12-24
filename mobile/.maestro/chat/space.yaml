@@ -1,0 +1,75 @@
+# E2E-CHAT-26 (M7-T17.6), before release: make a space for a project with one category. A member cannot make one.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY, QA_PROJECT_NAME (a project without a space), and for a
+# member of the company QA_SECOND_EMAIL and QA_SECOND_PASSWORD.
+appId: ${QA_APP_ID}
+name: Make a space
+tags: [chat, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_PROJECT_NAME === "string" && typeof QA_SECOND_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.run = String(Date.now())}'
+- evalScript: '${output.spaces = output.app + "chat/spaces?company=" + encodeURIComponent(QA_COMPANY)}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: ${output.spaces}
+- tapOn:
+    id: spaces-more
+- tapOn: 'New space.*'
+- extendedWaitUntil:
+    visible: Project is missing
+    timeout: 15000
+- takeScreenshot: SpaceEdit-new
+- tapOn: 'Project, required.*'
+- tapOn: ${QA_PROJECT_NAME}
+- tapOn:
+    id: space-name
+- eraseText: 80
+- inputText: "${'E2E space ' + output.run}"
+- hideKeyboard
+- tapOn:
+    id: space-create
+- scrollUntilVisible:
+    element:
+      id: space-add-category
+    direction: DOWN
+- tapOn:
+    id: space-add-category
+- tapOn:
+    id: category-name
+- inputText: "${'Drawings ' + output.run}"
+- tapOn: Save category
+- extendedWaitUntil:
+    visible: "${'Drawings ' + output.run}"
+    timeout: 15000
+- takeScreenshot: SpaceEdit
+
+# The part closes with a tap
+- openLink: ${output.spaces}
+- scrollUntilVisible:
+    element: "${'E2E space ' + output.run + ', open'}"
+    direction: DOWN
+- assertVisible: "${'Drawings ' + output.run + ', open'}"
+- tapOn: "${'E2E space ' + output.run + ', open'}"
+- assertNotVisible: "${'Drawings ' + output.run + ', open'}"
+- takeScreenshot: Spaces-closed
+
+# A member
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_SIGNED_IN: "no"
+      QA_EMAIL: ${QA_SECOND_EMAIL}
+      QA_PASSWORD: ${QA_SECOND_PASSWORD}
+- openLink: ${output.spaces}
+- extendedWaitUntil:
+    visible:
+      id: spaces-list
+    timeout: 20000
+- assertNotVisible:
+    id: spaces-more
+- openLink: '${output.app + "chat/space?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: You cannot change this
+    timeout: 15000

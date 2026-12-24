@@ -1,0 +1,103 @@
+# E2E-PEOPLE-07 (M11-T11.5), now: a new job title, bring an inactive person back, and a password link.
+# E2E-PEOPLE-08, now: a Company admin cannot change the founder, and cannot give a higher role.
+# Put the test data back after the run. The test server needs its test mail, and one inactive person.
+# Needs QA_A_EMAIL (founder@schach.demo), QA_ADMIN_EMAIL (admin@schach.demo), one QA_PASSWORD, QA_COMPANY, the ids
+# QA_FOUNDER_ID, QA_PERSON_ID (a Member) and QA_INACTIVE_ID (somebody inactive), and QA_TITLE: a new job title.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Change the access of a person
+tags: [people, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_A_EMAIL === "string" && typeof QA_ADMIN_EMAIL === "string" && typeof QA_FOUNDER_ID === "string" && typeof QA_PERSON_ID === "string" && typeof QA_INACTIVE_ID === "string" && typeof QA_TITLE === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.end = "?company=" + encodeURIComponent(QA_COMPANY)}'
+
+# E2E-PEOPLE-07
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_A_EMAIL}
+- openLink: '${output.app + "people/" + encodeURIComponent(QA_PERSON_ID) + output.end}'
+- scrollUntilVisible:
+    element:
+      id: person-access
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: person-access
+- extendedWaitUntil:
+    visible:
+      id: access-title
+    timeout: 20000
+- takeScreenshot: Access
+- tapOn:
+    id: access-title
+- eraseText: 80
+- inputText: ${QA_TITLE}
+- hideKeyboard
+- tapOn:
+    id: access-save
+- extendedWaitUntil:
+    visible: Person saved
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ${QA_TITLE}
+    timeout: 20000
+- openLink: '${output.app + "people/access/" + encodeURIComponent(QA_INACTIVE_ID) + output.end}'
+- extendedWaitUntil:
+    visible: 'Can use this company.*'
+    timeout: 20000
+- tapOn: 'Can use this company.*'
+- tapOn:
+    id: access-save
+- assertVisible: 'Change access of .*'
+- takeScreenshot: Access-question
+- tapOn: Save access
+- extendedWaitUntil:
+    visible: Access changed
+    timeout: 20000
+- openLink: '${output.app + "people/" + encodeURIComponent(QA_INACTIVE_ID) + output.end}'
+- extendedWaitUntil:
+    visible: 'Role, .*'
+    timeout: 20000
+- assertNotVisible: Inactive
+- openLink: '${output.app + "people/access/" + encodeURIComponent(QA_PERSON_ID) + output.end}'
+- scrollUntilVisible:
+    element:
+      id: access-password-link
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: access-password-link
+- tapOn: Send link
+- extendedWaitUntil:
+    visible: '.*It works for 30 minutes[.].*'
+    timeout: 20000
+- takeScreenshot: Access-password-link
+
+# E2E-PEOPLE-08
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_ADMIN_EMAIL}
+- openLink: '${output.app + "people/" + encodeURIComponent(QA_FOUNDER_ID) + output.end}'
+- extendedWaitUntil:
+    visible: 'Role, .*'
+    timeout: 20000
+- scrollUntilVisible:
+    element: Working on
+    direction: DOWN
+- assertNotVisible:
+    id: person-access
+- openLink: '${output.app + "people/access/" + encodeURIComponent(QA_PERSON_ID) + output.end}'
+- extendedWaitUntil:
+    visible: 'Role, .*'
+    timeout: 20000
+- assertNotVisible: Sign-in email
+- tapOn: 'Role, .*'
+- assertVisible: Member
+- assertNotVisible: Founder
+- assertNotVisible: CEO
+- takeScreenshot: Access-admin-roles

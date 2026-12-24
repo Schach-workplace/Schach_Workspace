@@ -1,0 +1,86 @@
+# E2E-MEET-27 (M9-T12.7), now: Meeting tools: raise and lower the hand, the host lowers all, tools of a participant.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY, QA_MEMBER_EMAIL (a member of the same meeting who is no host), and
+# QA_SECOND_NAME: a person who joins in a browser with test signals and raises the hand when the phone is in the meeting.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Meeting tools
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_SECOND_NAME === "string" && typeof QA_MEMBER_EMAIL === "string"}'
+    label: The second person and the member are set
+- runFlow: steps/join.yaml
+- extendedWaitUntil:
+    visible:
+      id: meeting-hand
+    timeout: 60000
+
+# The host sees all tools, and the hand changes its word
+- tapOn:
+    id: call-more
+- extendedWaitUntil:
+    visible:
+      id: tool-hand
+    timeout: 10000
+- assertVisible:
+    id: tool-groups
+- assertVisible:
+    id: tool-invite
+- assertVisible:
+    id: tool-link
+- takeScreenshot: MeetingTools
+- tapOn:
+    id: tool-hand
+- extendedWaitUntil:
+    visible: 'Hand raised.*'
+    timeout: 15000
+- tapOn:
+    id: call-more
+- extendedWaitUntil:
+    visible: Lower hand
+    timeout: 10000
+- tapOn: Close
+
+# The host lowers all hands
+- tapOn:
+    id: meeting-people
+- scrollUntilVisible:
+    element:
+      id: meeting-lower-all
+- tapOn:
+    id: meeting-lower-all
+- extendedWaitUntil:
+    notVisible:
+      id: meeting-lower-all
+    timeout: 15000
+- tapOn: Close
+- extendedWaitUntil:
+    notVisible:
+      id: meeting-hand
+    timeout: 15000
+- tapOn:
+    id: call-end
+- tapOn:
+    id: call-leave
+    optional: true
+
+# A participant has no tool of the host
+- runFlow:
+    file: steps/join.yaml
+    env:
+      QA_EMAIL: ${QA_MEMBER_EMAIL}
+- tapOn:
+    id: call-more
+- extendedWaitUntil:
+    visible:
+      id: tool-hand
+    timeout: 10000
+- assertNotVisible:
+    id: tool-record
+- assertNotVisible:
+    id: tool-invite
+- assertNotVisible:
+    id: tool-link
+- assertNotVisible:
+    id: tool-groups
+- takeScreenshot: MeetingTools-participant

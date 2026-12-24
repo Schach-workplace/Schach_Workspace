@@ -1,0 +1,71 @@
+# E2E-MEET-21 (M9-T10.7), now: two people in a meeting: tiles, raised hand, People, co-host.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY, and QA_SECOND_NAME: the name of the second person, who joins the
+# same meeting in a browser with test signals. The script of the second person does, in this order:
+#   1. joins and speaks for 10 seconds   2. raises the hand   3. leaves after the word Co-host was seen
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Two people in a meeting
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_SECOND_NAME === "string"}'
+    label: The name of the second person is set
+- runFlow: steps/join.yaml
+- extendedWaitUntil:
+    visible:
+      id: meeting-one-to-one
+    timeout: 60000
+- assertVisible:
+    id: meeting-tile-me
+- assertVisible: '.*video call'
+- extendedWaitUntil:
+    visible: '.*, speaking, mic on.*|.*, speaking, .*'
+    timeout: 30000
+- takeScreenshot: MeetOne-speaking
+# The white edge is there only while somebody speaks
+- extendedWaitUntil:
+    notVisible: '.*, speaking, .*'
+    timeout: 30000
+
+# The hand is on the tile and first in the list
+- extendedWaitUntil:
+    visible:
+      id: meeting-hand
+    timeout: 60000
+- takeScreenshot: MeetOne-hand
+- tapOn:
+    id: meeting-people
+- extendedWaitUntil:
+    visible: 'In the meeting, 2'
+    timeout: 10000
+- assertVisible:
+    id: meeting-person
+    index: 0
+    text: '.*Hand raised.*'
+- takeScreenshot: MeetingPeople
+- tapOn:
+    id: meeting-person
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: person-promote_cohost
+    timeout: 10000
+- tapOn:
+    id: person-promote_cohost
+- extendedWaitUntil:
+    visible: '.*Co-host.*'
+    timeout: 15000
+- tapOn: Close
+- extendedWaitUntil:
+    visible:
+      id: meeting-layer
+    timeout: 10000
+- tapOn:
+    id: call-end
+- tapOn:
+    id: call-leave
+    optional: true
+- extendedWaitUntil:
+    notVisible:
+      id: meeting-layer
+    timeout: 15000

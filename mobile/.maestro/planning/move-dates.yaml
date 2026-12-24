@@ -1,0 +1,98 @@
+# E2E-PROJ-10 (M11-T32.5), now: a head moves two tasks of a project by three days. The old and the new dates show first,
+# and nothing moves before Move dates.
+# Needs QA_EMAIL (head@schach.demo) and QA_PASSWORD. QA_COMPANY and QA_PROJECT are the ids of the company and of a
+# project. QA_TASK_ONE and QA_TASK_TWO are the full titles of two open tasks in it that the head can change, both with
+# an end date and without a time.
+# Put the test data back after the run: it moves two tasks.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Move the dates of two tasks
+tags: [projects, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_PROJECT === "string" && typeof QA_TASK_ONE === "string" && typeof QA_TASK_TWO === "string"}'
+    label: The company, the project and the two tasks are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "move-dates?company=" + encodeURIComponent(QA_COMPANY) + "&project=" + encodeURIComponent(QA_PROJECT)}'
+- extendedWaitUntil:
+    visible:
+      id: move-choose
+    timeout: 20000
+- assertVisible: No task is chosen
+
+# Choose two tasks and three days
+- scrollUntilVisible:
+    element: '${QA_TASK_ONE + ", .*"}'
+    direction: DOWN
+- tapOn: '${QA_TASK_ONE + ", .*"}'
+- scrollUntilVisible:
+    element: '${QA_TASK_TWO + ", .*"}'
+    direction: DOWN
+- tapOn: '${QA_TASK_TWO + ", .*"}'
+- scrollUntilVisible:
+    element:
+      id: move-days
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: move-days
+- eraseText: 3
+- inputText: '3'
+- hideKeyboard
+
+# Without a reason it does not go on
+- tapOn:
+    id: move-show
+- extendedWaitUntil:
+    visible: '.*reason is missing.*'
+    timeout: 10000
+- scrollUntilVisible:
+    element: '${"Reason for " + QA_TASK_ONE + ".*"}'
+    direction: DOWN
+    centerElement: true
+- tapOn: '${"Reason for " + QA_TASK_ONE + ".*"}'
+- inputText: The hall is late
+- hideKeyboard
+- scrollUntilVisible:
+    element: Use this reason for all
+    direction: DOWN
+- tapOn:
+    text: Use this reason for all
+    index: 0
+- assertVisible: 2 tasks chosen
+- takeScreenshot: Move-dates-choose
+
+# Exactly what changes, before it happens
+- tapOn:
+    id: move-show
+- extendedWaitUntil:
+    visible:
+      id: move-preview
+    timeout: 30000
+- assertVisible: 2 tasks get new dates
+- assertVisible: Nothing is moved yet
+- assertVisible: '${QA_TASK_ONE + ", From .* to .*The hall is late"}'
+- takeScreenshot: Move-dates-preview
+
+# Back to change something: what was typed is still there
+- tapOn:
+    id: move-change-back
+- extendedWaitUntil:
+    visible: 2 tasks chosen
+    timeout: 10000
+- tapOn:
+    id: move-show
+- extendedWaitUntil:
+    visible:
+      id: move-preview
+    timeout: 30000
+- tapOn:
+    id: move-apply
+- extendedWaitUntil:
+    visible: '.*2 tasks moved.*'
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible:
+      id: move-preview
+    timeout: 15000

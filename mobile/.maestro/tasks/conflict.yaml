@@ -1,6 +1,6 @@
 # E2E-TASK-23 (M4-T09.6): somebody else changed the task first. The server answers once with its conflict, because a real
 # second person is not certain: the page can read the new version before the tap. useTaskDetail.test.tsx tests that part.
-# The part with Edit task comes with M4-T07, and the check with two phones is done by hand.
+# Edit task has its own part in tasks/edit.yaml, and the check with two phones is done by hand.
 # Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the task changes.
 # QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090. Needs QA_EMAIL (the reviewer of QA_REVIEW_TASK, who may also
 # change QA_TASK), QA_PASSWORD, QA_COMPANY, QA_TASK (open, not in Backlog) and QA_REVIEW_TASK (in review).

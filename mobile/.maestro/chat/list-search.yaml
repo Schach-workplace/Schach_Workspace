@@ -1,0 +1,86 @@
+# E2E-CHAT-14 (M7-T11.7), now: find a chat, a message and a person, filter by person, and the filters of the list.
+# Start it with scripts/mobile-e2e/run.ps1. Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD.
+# TESTS.md says "podium" and Neha. The test data has no message with that word and none of Neha, so the flow uses
+# "crane" (messages of the group Phoenix site team) and Kabir Patel, who writes there.
+appId: ${QA_APP_ID}
+name: Find a chat, a message and a person
+tags: [chat, now, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-connect
+- extendedWaitUntil:
+    visible:
+      id: chat-row
+    timeout: 20000
+- takeScreenshot: Chats
+
+# A chat, then a person, by the name
+- tapOn: Find a chat or message
+- inputText: Phoenix
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: found-chat
+    timeout: 15000
+- tapOn: Clear search
+- inputText: Neha
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: found-person
+    timeout: 15000
+
+# Messages. The chat opens at the message
+- tapOn: Clear search
+- inputText: crane
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: found-message
+    timeout: 15000
+- takeScreenshot: Chats-results
+- tapOn:
+    id: found-message
+    index: 0
+- extendedWaitUntil:
+    visible: '.*crane.*'
+    timeout: 20000
+- takeScreenshot: Chats-opened-message
+- pressKey: Back
+- extendedWaitUntil:
+    visible:
+      id: found-message
+    timeout: 15000
+
+# Only the messages of Kabir
+- tapOn:
+    id: chat-filters
+- tapOn: 'Person.*'
+- tapOn: 'Kabir Patel.*'
+- tapOn:
+    id: chat-filters-show
+- extendedWaitUntil:
+    visible: 'Filter: Kabir Patel'
+    timeout: 10000
+- extendedWaitUntil:
+    visible: '.*Kabir Patel: .*'
+    timeout: 15000
+- assertNotVisible: '.*Meera.*: .*'
+- takeScreenshot: Chats-filter-person
+- tapOn: 'Filter: Kabir Patel'
+- tapOn: Clear search
+- hideKeyboard
+
+# People are chats with one person, Groups are groups and channels
+- tapOn: People
+- extendedWaitUntil:
+    visible: 'Aditi Rao.*'
+    timeout: 10000
+- assertNotVisible: 'Phoenix site team.*'
+- tapOn: Groups
+- extendedWaitUntil:
+    visible: 'Phoenix site team.*'
+    timeout: 10000
+- assertNotVisible: 'Aditi Rao.*'
+- takeScreenshot: Chats-groups

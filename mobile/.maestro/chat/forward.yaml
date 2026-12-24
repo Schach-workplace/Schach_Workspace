@@ -1,0 +1,95 @@
+# E2E-CHAT-12 (M7-T10), now: two messages go to two chats, and a chat that does not allow it explains itself.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and
+# QA_GROUP: a group that allows forwarding, QA_CHAT: the direct chat with Aditi Rao, that does not allow it,
+# QA_FORWARD_ONE and QA_FORWARD_TWO: the IDs of two other chats where the founder may write, without outside people,
+# QA_FORWARD_ONE_NAME and QA_FORWARD_TWO_NAME: their plain names.
+# QA_API (address of the test server with /api) and QA_SECOND_TOKEN (the session of Aditi, who is in both chats; never
+# write it into a file) check the order.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Forward messages
+tags: [chat, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_GROUP === "string" && typeof QA_CHAT === "string" && typeof QA_FORWARD_ONE === "string" && typeof QA_FORWARD_TWO === "string" && typeof QA_FORWARD_ONE_NAME === "string" && typeof QA_FORWARD_TWO_NAME === "string" && typeof QA_API === "string" && typeof QA_SECOND_TOKEN === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.run = String(Date.now())}'
+- evalScript: '${output.headers = Object.fromEntries([["Authorization", "Bearer " + QA_SECOND_TOKEN]])}'
+- evalScript: '${output.rooms = QA_API + "/companies/" + encodeURIComponent(QA_COMPANY) + "/conversations/"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_GROUP) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- tapOn: 'Message .*'
+- inputText: "${'First part ' + output.run}"
+- tapOn: Send
+- extendedWaitUntil:
+    visible: "${'You: First part ' + output.run + '.*'}"
+    timeout: 15000
+- tapOn: 'Message .*'
+- inputText: "${'Second part ' + output.run}"
+- tapOn: Send
+- extendedWaitUntil:
+    visible: "${'You: Second part ' + output.run + '.*'}"
+    timeout: 15000
+- hideKeyboard
+
+# The second one is chosen first: the order of the chat counts, not the order of the taps
+- longPressOn: "${'You: Second part ' + output.run + '.*'}"
+- takeScreenshot: ChatSelect
+- tapOn: "${'You: First part ' + output.run + '.*'}"
+- assertNotVisible:
+    id: chat-reply
+- tapOn:
+    id: chat-forward
+- extendedWaitUntil:
+    visible:
+      id: forward-page
+    timeout: 5000
+- tapOn: Find a chat
+- inputText: '${QA_FORWARD_ONE_NAME}'
+- hideKeyboard
+- tapOn:
+    id: forward-chat
+- assertVisible: 1 chat chosen
+- tapOn: Clear search
+- inputText: '${QA_FORWARD_TWO_NAME}'
+- hideKeyboard
+- tapOn:
+    id: forward-chat
+- assertVisible: 2 chats chosen
+- takeScreenshot: ChatForward
+- tapOn:
+    id: forward-send
+- extendedWaitUntil:
+    visible: 'Forwarded to 2 chats.*'
+    timeout: 20000
+- takeScreenshot: MsgForwarded
+
+# Both chats have both messages once, the first one first
+- evalScript: '${output.one = json(http.get(output.rooms + encodeURIComponent(QA_FORWARD_ONE) + "/messages", Object.fromEntries([["headers", output.headers]])).body).messages.filter(m => m.body.endsWith(output.run)).sort((a, b) => a.sequence - b.sequence).map(m => m.body.split(" ")[0]).join()}'
+- evalScript: '${output.two = json(http.get(output.rooms + encodeURIComponent(QA_FORWARD_TWO) + "/messages", Object.fromEntries([["headers", output.headers]])).body).messages.filter(m => m.body.endsWith(output.run)).sort((a, b) => a.sequence - b.sequence).map(m => m.body.split(" ")[0]).join()}'
+- assertTrue:
+    condition: '${output.one === "First,Second" && output.two === "First,Second"}'
+    label: Both chats have the two messages in the right order
+
+# A chat that does not allow it
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- longPressOn:
+    id: 'chat-message-.*'
+- tapOn:
+    id: chat-forward
+- extendedWaitUntil:
+    visible: '.*The owner of this chat does not allow forwarding.*'
+    timeout: 5000
+- assertNotVisible:
+    id: forward-page
+- takeScreenshot: ChatForward-not-allowed

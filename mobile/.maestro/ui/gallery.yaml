@@ -8,17 +8,6 @@ name: All shared parts
 tags: [ui, now]
 ---
 - runFlow: ../base/start.yaml
-- runFlow:
-    when:
-      visible:
-        id: workspace-get-started
-    commands:
-      - tapOn:
-          id: workspace-get-started
-      - extendedWaitUntil:
-          notVisible:
-            id: workspace-get-started
-          timeout: 15000
 - evalScript: '${output.scheme = QA_APP_ID.endsWith(".staging") ? "workspace-staging" : "workspace"}'
 - evalScript: '${output.size = typeof QA_TEXT_SIZE === "string" ? QA_TEXT_SIZE : "100"}'
 - openLink: '${output.scheme}://ui-gallery'

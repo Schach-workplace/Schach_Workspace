@@ -1,0 +1,151 @@
+# E2E-MEET-35 (M9-T16.4), before release: sign up for a webinar with a note, ask a question, a moderator answers it, cancel
+# the place. Then ask to speak on the stage and be let on it.
+# The part about the stage runs only with QA_STAGE=yes, and the voice room of the channel is a stage. The moderator is on a
+# second test phone, or in a browser: joins the stage first, and taps Let speak when the listener asks.
+# Needs QA_EMAIL (a member of the channel), QA_MODERATOR_EMAIL, one QA_PASSWORD, QA_COMPANY and QA_CHANNEL (the ID of a
+# channel with an open webinar in which the person has no place). Put the test data back after the run.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Webinar and stage
+tags: [meetings, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHANNEL === "string" && typeof QA_MODERATOR_EMAIL === "string"}'
+    label: The webinar of this test is set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.page = output.app + "meeting/webinar?company=" + encodeURIComponent(QA_COMPANY) + "&id=" + encodeURIComponent(QA_CHANNEL)}'
+- evalScript: '${output.run = String(Date.now())}'
+- evalScript: '${output.note = "Note " + output.run}'
+- evalScript: '${output.question = "Question " + output.run}'
+- evalScript: '${output.member = QA_EMAIL}'
+
+# Sign up with a note
+- runFlow: ../subflows/sign-in.yaml
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: webinar-sign-up
+    timeout: 20000
+- tapOn:
+    id: webinar-note
+- inputText: ${output.note}
+- hideKeyboard
+- takeScreenshot: WebinarRoom-open
+- tapOn:
+    id: webinar-sign-up
+- extendedWaitUntil:
+    visible: 'You are signed up[.]'
+    timeout: 20000
+
+# Ask
+- scrollUntilVisible:
+    element:
+      id: webinar-question
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: webinar-question
+- inputText: ${output.question}
+- hideKeyboard
+- tapOn:
+    id: webinar-ask
+- extendedWaitUntil:
+    visible: 'You, Waiting for a host'
+    timeout: 20000
+- takeScreenshot: WebinarRoom-asked
+
+# The moderator sees the note and the question, and answers
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_MODERATOR_EMAIL}
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: webinar-people
+    timeout: 20000
+- tapOn:
+    id: webinar-people
+- extendedWaitUntil:
+    visible: "${'.*' + output.note + '.*'}"
+    timeout: 20000
+- takeScreenshot: WebinarRoom-people
+- tapOn: Close
+- scrollUntilVisible:
+    element: "${'Mark answered: ' + output.question}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${'Mark answered: ' + output.question}"
+- extendedWaitUntil:
+    visible: '.*, Answered'
+    timeout: 20000
+
+# The person sees the answer and gives the place back
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${output.member}
+- openLink: ${output.page}
+- extendedWaitUntil:
+    visible:
+      id: webinar-leave
+    timeout: 20000
+- scrollUntilVisible:
+    element: 'You, Answered'
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: webinar-leave
+    direction: UP
+- tapOn:
+    id: webinar-leave
+- extendedWaitUntil:
+    visible: 'Cancel your place[?]'
+    timeout: 10000
+- tapOn:
+    text: Cancel my place
+    index: 1
+- extendedWaitUntil:
+    visible:
+      id: webinar-sign-up
+    timeout: 20000
+
+# On the stage: ask, and the moderator on the other phone taps Let speak
+- runFlow:
+    when:
+      true: '${typeof QA_STAGE === "string" && QA_STAGE === "yes"}'
+    commands:
+      - openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHANNEL) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: voice-room-join
+          timeout: 20000
+      - tapOn:
+          id: voice-room-join
+      # On a stage the button People opens the sheet Stage
+      - extendedWaitUntil:
+          visible:
+            id: call-people
+          timeout: 30000
+      - tapOn:
+          id: call-people
+      - extendedWaitUntil:
+          visible:
+            id: stage-request
+          timeout: 60000
+      - takeScreenshot: StageRoom-listener
+      - tapOn:
+          id: stage-request
+      - extendedWaitUntil:
+          visible: 'You asked to speak.*'
+          timeout: 20000
+      - takeScreenshot: StageRoom-asked
+      - extendedWaitUntil:
+          visible: 'You are on stage.*'
+          timeout: 90000
+      - takeScreenshot: StageRoom-speaker
+      - tapOn:
+          id: stage-step_down
+      - extendedWaitUntil:
+          visible: 'You are listening.*'
+          timeout: 20000

@@ -45,14 +45,19 @@ tags: [base, now]
           env:
             QA_MODULE: Account
       - scrollUntilVisible:
-          element: Sign out
+          element:
+            id: account-sign-out
           direction: DOWN
-      - tapOn: Sign out
-      - assertVisible: 'Sign out of Workspace[?]'
-      # The right button of the Android question. The page behind it has a button with the same text.
       - tapOn:
-          id: 'android:id/button1'
+          id: account-sign-out
       - extendedWaitUntil:
-          visible: '(Get Started|Sign in to Workspace)'
+          visible: 'Sign out of this phone[?]'
+          timeout: 5000
+      # The right button of the sheet. The page behind it has a row with the same text.
+      - tapOn:
+          text: Sign out
+          rightOf: Stay signed in
+      - extendedWaitUntil:
+          visible: Sign in to Workspace
           timeout: 20000
       - evalScript: '${output.index = output.index + 1}'

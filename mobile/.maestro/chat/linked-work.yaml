@@ -1,0 +1,72 @@
+# M7-T19, linked work of a chat. Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# E2E-CHAT-31 (before release): both linked tasks are listed, one opens, a project is added and the second person has it.
+#
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY, QA_GROUP (a group with two tasks made from its messages),
+# QA_TASK_ONE and QA_TASK_TWO (their titles, plain words) and QA_PROJECT (the plain name of a project that is not on top
+# of the group yet and that the second person may open).
+# The second person is in the group: QA_API (address of the test server with /api) and QA_SECOND_TOKEN (the session;
+# never write it into a file).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Linked work of a chat
+tags: [chat, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_GROUP === "string" && typeof QA_TASK_ONE === "string" && typeof QA_TASK_TWO === "string" && typeof QA_PROJECT === "string" && typeof QA_API === "string" && typeof QA_SECOND_TOKEN === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.headers = Object.fromEntries([["Authorization", "Bearer " + QA_SECOND_TOKEN], ["Content-Type", "application/json"]])}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_GROUP) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- tapOn:
+    id: chat-menu
+- tapOn: 'Chat details.*'
+- scrollUntilVisible:
+    element:
+      id: details-work
+- tapOn:
+    id: details-work
+- extendedWaitUntil:
+    visible:
+      id: chat-work
+    timeout: 15000
+- scrollUntilVisible:
+    element: "${QA_TASK_ONE + '.*'}"
+- scrollUntilVisible:
+    element: "${QA_TASK_TWO + '.*'}"
+- takeScreenshot: ChatWork
+- tapOn: "${QA_TASK_TWO + '.*'}"
+- extendedWaitUntil:
+    notVisible:
+      id: chat-work
+    timeout: 15000
+- assertVisible: "${QA_TASK_TWO}"
+- back
+- extendedWaitUntil:
+    visible:
+      id: chat-work
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: chat-work-change
+    direction: UP
+- tapOn:
+    id: chat-work-change
+- tapOn:
+    id: chat-work-add-project
+- tapOn: "${QA_PROJECT + '.*'}"
+- extendedWaitUntil:
+    visible: 'Project added.*'
+    timeout: 15000
+- assertVisible: "${QA_PROJECT + '.*'}"
+- takeScreenshot: ChatWork-project
+
+# The second person has it too
+- evalScript: '${output.tabs = json(http.get(QA_API + "/companies/" + encodeURIComponent(QA_COMPANY) + "/conversations/" + encodeURIComponent(QA_GROUP) + "/tabs", Object.fromEntries([["headers", output.headers]])).body).tabs}'
+- assertTrue:
+    condition: '${output.tabs.some(t => t.project && t.project.name === QA_PROJECT)}'
+    label: The project is on top of the chat for the second person

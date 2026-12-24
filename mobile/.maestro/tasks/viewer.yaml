@@ -43,7 +43,17 @@ tags: [tasks, release, android]
 - assertNotVisible:
     id: task-discuss
 - takeScreenshot: TaskDetail-viewer
-- openLink: '${output.app + "work?create=1&company=" + encodeURIComponent(QA_COMPANY)}'
+- openLink: '${output.app + "task/new?company=" + encodeURIComponent(QA_COMPANY)}'
 - extendedWaitUntil:
     visible: 'You cannot create tasks.*'
     timeout: 15000
+- assertNotVisible:
+    id: task-title
+# The old address of the form leaves a viewer on the list
+- openLink: '${output.app + "work?create=1&company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: workspace-task-list
+    timeout: 15000
+- assertNotVisible:
+    id: new-task

@@ -1,0 +1,57 @@
+# E2E-HOME-06 (M3-T03.5, before release): the four numbers and all parts of Overview, the first late task, and back to
+# the same place. It changes no data. Android only.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. Start it after a reset of the test data.
+appId: ${QA_APP_ID}
+name: Overview, all parts and a late task
+tags: [home, before-release, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- runFlow:
+    file: ../subflows/open-module.yaml
+    env:
+      QA_MODULE: Overview
+- extendedWaitUntil:
+    visible: 'Open tasks, [0-9]+, In [0-9]+ active projects?'
+    timeout: 20000
+- assertVisible: 'Late tasks, [1-9][0-9]*, [0-9]+ owners? to help'
+- assertVisible: 'To review, [0-9]+, .+'
+- assertVisible: 'Finished on time, .+'
+- takeScreenshot: Overview
+
+# Late tasks stand first
+- scrollUntilVisible:
+    element: '.*(days? late|Late since).*'
+    direction: DOWN
+    centerElement: true
+- assertVisible: 'Needs attention'
+- tapOn:
+    id: task-row
+    index: 0
+- extendedWaitUntil:
+    notVisible: 'Needs attention'
+    timeout: 15000
+- back
+# The same place: no scrolling is needed to see the row again
+- extendedWaitUntil:
+    visible: '.*(days? late|Late since).*'
+    timeout: 15000
+- assertVisible: 'Needs attention'
+
+- scrollUntilVisible:
+    element: 'Finished in the last 7 days'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'Today, [0-9]+ tasks? finished'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'Departments'
+    direction: DOWN
+- scrollUntilVisible:
+    element: 'Projects'
+    direction: DOWN
+- takeScreenshot: Overview-parts
+- scrollUntilVisible:
+    element: 'Latest activity'
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: Overview-activity

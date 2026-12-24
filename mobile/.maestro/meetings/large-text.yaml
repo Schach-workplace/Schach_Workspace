@@ -1,0 +1,47 @@
+# E2E-MEET-14 (M9-T07.6), before release: Meetings and Calendar with 200% text on a phone 360 wide.
+# Start it with scripts/mobile-e2e/run.ps1 -Width 360 -Font 2.0. It saves nothing. A person compares the pictures:
+# nothing is cut off, nothing overlaps, and Join stands under its row.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD and QA_COMPANY.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Meetings and calendar with large text
+tags: [meetings, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The company is set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-row
+    timeout: 20000
+- takeScreenshot: Large-meetings
+- scrollUntilVisible:
+    element:
+      id: meetings-more
+    direction: DOWN
+- takeScreenshot: Large-meetings-end
+- openLink: '${output.app + "calendar?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: calendar-go-to
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: Large-calendar
+- scrollUntilVisible:
+    element: 'Today, .*'
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: Large-calendar-day
+- scrollUntilVisible:
+    element: List
+    direction: UP
+- tapOn: List
+- waitForAnimationToEnd
+- takeScreenshot: Large-calendar-list
+- tapOn:
+    id: calendar-filters
+- waitForAnimationToEnd
+- takeScreenshot: Large-calendar-filters

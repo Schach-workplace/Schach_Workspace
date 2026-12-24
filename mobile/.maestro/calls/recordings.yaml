@@ -1,0 +1,97 @@
+# M8-T14, recordings and transcripts. Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# E2E-CALL-21 (now).
+#
+# The test data has no recording and no transcript yet. Until then this flow stops at its first check. Needed:
+#   QA_GROUP: a group with one ready video recording and one transcript, both started by the founder
+#   QA_RECORDING and QA_TRANSCRIPT: their IDs
+# Also QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY, QA_API (address of the test server with /api),
+# QA_MEMBER_TOKEN (a session of a member of the group who was not in the call), QA_ADMIN_TOKEN (a session of an admin)
+# and QA_DIRECT_CALL (the call ID of a transcript of a direct call between two other people).
+# The member and the admin are checked through the server. That the film has sound is checked by hand.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Recordings and transcripts
+tags: [calls, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_GROUP === "string" && typeof QA_RECORDING === "string" && typeof QA_TRANSCRIPT === "string" && typeof QA_API === "string" && typeof QA_MEMBER_TOKEN === "string" && typeof QA_ADMIN_TOKEN === "string" && typeof QA_DIRECT_CALL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.company = QA_API + "/companies/" + encodeURIComponent(QA_COMPANY)}'
+- evalScript: '${output.member = Object.fromEntries([["Authorization", "Bearer " + QA_MEMBER_TOKEN]])}'
+- evalScript: '${output.admin = Object.fromEntries([["Authorization", "Bearer " + QA_ADMIN_TOKEN]])}'
+
+# The member was not in the call: no recording, and not the film either
+- evalScript: '${output.list = json(http.get(output.company + "/conversations/" + encodeURIComponent(QA_GROUP) + "/recordings", Object.fromEntries([["headers", output.member]])).body).recordings}'
+- assertTrue:
+    condition: '${output.list.length === 0}'
+    label: The member sees no recording
+- evalScript: '${output.status = http.get(output.company + "/recordings/" + encodeURIComponent(QA_RECORDING) + "/play", Object.fromEntries([["headers", output.member]])).status}'
+- assertTrue:
+    condition: '${output.status === 403 || output.status === 404}'
+    label: The member cannot play it
+
+# The admin reads all transcripts, but none of a direct call between two people
+- evalScript: '${output.list = json(http.get(output.company + "/transcripts", Object.fromEntries([["headers", output.admin]])).body).transcripts}'
+- assertTrue:
+    condition: '${output.list.some(t => t.id === QA_TRANSCRIPT)}'
+    label: The admin sees the transcript of the group
+- assertTrue:
+    condition: '${output.list.every(t => t.callId !== QA_DIRECT_CALL)}'
+    label: The admin sees no direct call
+
+# The founder
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_GROUP) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: '.*Open chat details'
+    timeout: 20000
+- tapOn: '.*Open chat details'
+- scrollUntilVisible:
+    element:
+      id: details-recordings
+- tapOn:
+    id: details-recordings
+- extendedWaitUntil:
+    visible:
+      id: "${'recording-' + QA_RECORDING}"
+    timeout: 20000
+- takeScreenshot: CallRecordings
+- tapOn:
+    id: "${'recording-' + QA_RECORDING}"
+- extendedWaitUntil:
+    visible: 'Video recording, .*'
+    timeout: 20000
+- assertNotVisible: 'The video did not play.*'
+- takeScreenshot: CallRecordings-player
+- tapOn: Close
+
+# A transcript
+- scrollUntilVisible:
+    element:
+      id: "${'transcript-' + QA_TRANSCRIPT}"
+- takeScreenshot: CallTranscripts
+- tapOn:
+    id: "${'transcript-' + QA_TRANSCRIPT}"
+- extendedWaitUntil:
+    visible: 'Written by the computer, it can be wrong.*'
+    timeout: 20000
+- takeScreenshot: CallTranscripts-page
+- tapOn: Close
+
+# Delete asks first
+- scrollUntilVisible:
+    element:
+      id: "${'recording-more-' + QA_RECORDING}"
+    direction: UP
+- tapOn:
+    id: "${'recording-more-' + QA_RECORDING}"
+- tapOn:
+    id: recording-delete
+- assertVisible: Delete this recording[?]
+- takeScreenshot: CallRecordings-delete
+- tapOn: Delete recording
+- extendedWaitUntil:
+    notVisible:
+      id: "${'recording-' + QA_RECORDING}"
+    timeout: 15000

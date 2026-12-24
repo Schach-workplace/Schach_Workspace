@@ -1,0 +1,84 @@
+# E2E-FIN-13 (M5-T06.6), before release: the sender takes an expense back, then cancels it with a reason.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the expense is cancelled then.
+# Needs QA_EMAIL (ananya@schach.demo), QA_PASSWORD, QA_COMPANY and QA_EXPENSE (sent by this person, not approved yet).
+# With QA_AI=yes the server must offer the explanation, with QA_AI=no it must not. Without QA_AI nobody looks.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Take back and cancel an expense
+tags: [finance, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_EXPENSE === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "expense/" + encodeURIComponent(QA_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: expense-page
+    timeout: 20000
+- assertVisible: '.*Waiting for approval.*'
+- tapOn:
+    id: expense-take-back
+- extendedWaitUntil:
+    visible: 'Take this expense back[?]'
+    timeout: 10000
+- takeScreenshot: ConfirmTakeBack
+# The button of the page has the same word. It lies under the sheet
+- tapOn:
+    text: 'Take back'
+    rightOf: 'Go back'
+- extendedWaitUntil:
+    visible: 'Expense taken back.*'
+    timeout: 15000
+- extendedWaitUntil:
+    visible: 'Draft'
+    timeout: 20000
+- assertVisible:
+    id: expense-correct
+- assertVisible:
+    id: expense-submit
+- takeScreenshot: Expense-draft
+
+- tapOn:
+    id: expense-more
+- extendedWaitUntil:
+    visible:
+      id: expense-cancel
+    timeout: 10000
+- takeScreenshot: Expense-more
+- runFlow:
+    when:
+      true: '${typeof QA_AI === "string" && QA_AI === "yes"}'
+    commands:
+      - assertVisible:
+          id: expense-explain
+- runFlow:
+    when:
+      true: '${typeof QA_AI === "string" && QA_AI === "no"}'
+    commands:
+      - assertNotVisible:
+          id: expense-explain
+- tapOn:
+    id: expense-cancel
+- extendedWaitUntil:
+    visible: 'Cancel this expense[?]'
+    timeout: 10000
+- tapOn: 'Why do you cancel it[?], required.*'
+- inputText: 'The same bill was sent twice'
+- hideKeyboard
+- takeScreenshot: ConfirmCancelExpense
+- tapOn: 'Cancel expense'
+- extendedWaitUntil:
+    visible: 'Expense cancelled.*'
+    timeout: 15000
+- extendedWaitUntil:
+    visible: 'Cancelled'
+    timeout: 20000
+- assertNotVisible:
+    id: expense-correct
+- assertNotVisible:
+    id: expense-submit
+- assertNotVisible:
+    id: expense-take-back
+- takeScreenshot: Expense-cancelled

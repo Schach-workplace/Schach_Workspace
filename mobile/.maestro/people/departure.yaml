@@ -1,0 +1,117 @@
+# E2E-PEOPLE-16 (M11-T17.6), now: a person with one task and one team member leaves, and the work is handed over.
+# E2E-PEOPLE-17, now: Stop access now, then the person cannot continue. One phone is enough: they sign in one after the other.
+# Put the test data back after the run: two people are inactive then.
+# Needs QA_A_EMAIL (founder@schach.demo, not a platform admin), one QA_PASSWORD, QA_COMPANY, QA_NEXT_NAME (who takes the
+# work over), QA_LEAVER_ID (one open task, one team member, no group chat of their own), QA_TASK_ID (that task),
+# QA_STOPPED_ID and QA_STOPPED_EMAIL (somebody else, only in this company).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Person leaves
+tags: [people, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_A_EMAIL === "string" && typeof QA_NEXT_NAME === "string" && typeof QA_LEAVER_ID === "string" && typeof QA_TASK_ID === "string" && typeof QA_STOPPED_ID === "string" && typeof QA_STOPPED_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.end = "?company=" + encodeURIComponent(QA_COMPANY)}'
+
+# E2E-PEOPLE-16
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_A_EMAIL}
+- openLink: '${output.app + "people/" + encodeURIComponent(QA_LEAVER_ID) + output.end}'
+- scrollUntilVisible:
+    element:
+      id: person-leaves
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: person-leaves
+- extendedWaitUntil:
+    visible:
+      id: departure-reason
+    timeout: 20000
+- tapOn:
+    id: departure-reason
+- inputText: New job
+- hideKeyboard
+- tapOn:
+    id: departure-look
+- extendedWaitUntil:
+    visible:
+      id: handover-card
+      index: 0
+    timeout: 20000
+- takeScreenshot: Departure-open-work
+- scrollUntilVisible:
+    element: 'New person, required, nothing chosen.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'New person, required, nothing chosen.*'
+- tapOn: "${QA_NEXT_NAME + '.*'}"
+- scrollUntilVisible:
+    element:
+      id: handover-nobody
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: handover-nobody
+- tapOn:
+    id: departure-check
+- extendedWaitUntil:
+    visible:
+      id: departure-finish
+    timeout: 20000
+- takeScreenshot: Departure-summary
+- tapOn:
+    id: departure-finish
+- assertVisible: 'End the access of .*'
+- takeScreenshot: Departure-question
+- tapOn: End access
+- extendedWaitUntil:
+    visible: '.* has left the company.*'
+    timeout: 30000
+- extendedWaitUntil:
+    visible: Inactive
+    timeout: 20000
+- openLink: '${output.app + "task/" + encodeURIComponent(QA_TASK_ID) + output.end}'
+- scrollUntilVisible:
+    element: "${'.*' + QA_NEXT_NAME + '.*'}"
+    direction: DOWN
+- takeScreenshot: Departure-task
+
+# E2E-PEOPLE-17
+- openLink: '${output.app + "people/departure/" + encodeURIComponent(QA_STOPPED_ID) + output.end}'
+- scrollUntilVisible:
+    element:
+      id: departure-stop
+    direction: DOWN
+    centerElement: true
+- assertNotVisible:
+    id: close-account
+- tapOn:
+    id: departure-stop
+- assertVisible: 'Stop the access of .*'
+- takeScreenshot: Departure-stop
+- tapOn: Stop access
+- extendedWaitUntil:
+    visible: '.*Access stopped.*'
+    timeout: 20000
+# The shared sign-in waits for Home, and this person has no company any more
+- runFlow: ../subflows/open-fixture-login.yaml
+- extendedWaitUntil:
+    visible:
+      id: sign-in-email
+    timeout: 5000
+- tapOn:
+    id: sign-in-email
+- inputText: ${QA_STOPPED_EMAIL}
+- tapOn:
+    id: sign-in-password
+- inputText: ${QA_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: Join a company
+    timeout: 20000
+- takeScreenshot: Departure-person-without-company

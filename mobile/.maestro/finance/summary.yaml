@@ -1,0 +1,125 @@
+# E2E-FIN-18 (M5-T08.6), now: the money summary of the year, for a finance person and for a head of a department.
+# E2E-FIN-21, before release: the history has the budget changes on top. It runs only with QA_HISTORY=yes, and only
+# after budgets.yaml has changed a budget on the same day.
+# Start it with scripts/mobile-e2e/run.ps1. It changes nothing.
+# Needs QA_EMAIL (finance@schach.demo), QA_OTHER_EMAIL (head@schach.demo), one QA_PASSWORD, and QA_COMPANY.
+# The department "People & Admin" is over its budget (docs/mobile-redesign/TEST_DATA.md).
+# Compare the five numbers in the first screenshot with the web page Finance: they must be the same.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Money summary
+tags: [finance, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_OTHER_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.summary = output.app + "finance/summary?company=" + encodeURIComponent(QA_COMPANY)}'
+# The financial year of the test company starts in April
+- evalScript: '${output.now = new Date()}'
+- evalScript: '${output.year = output.now.getMonth() < 3 ? output.now.getFullYear() - 1 : output.now.getFullYear()}'
+- evalScript: '${output.thisYear = output.year + " to " + (output.year + 1)}'
+- evalScript: '${output.lastYear = (output.year - 1) + " to " + output.year}'
+
+- runFlow: ../subflows/sign-in.yaml
+- openLink: ${output.summary}
+- extendedWaitUntil:
+    visible:
+      id: summary-pending
+    timeout: 20000
+- assertVisible: "${'Year, ' + output.thisYear}"
+- takeScreenshot: FinanceSummary
+- scrollUntilVisible:
+    element:
+      id: summary-approved
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: summary-paid
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: summary-budget
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: summary-left
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: budget-row
+    direction: DOWN
+- takeScreenshot: FinanceSummary-budgets
+
+# Another year and back
+- scrollUntilVisible:
+    element: 'Year, .*'
+    direction: UP
+    centerElement: true
+- tapOn: 'Year, .*'
+- tapOn: "${output.lastYear + ', .*'}"
+- extendedWaitUntil:
+    visible: "${'Year, ' + output.lastYear}"
+    timeout: 10000
+- tapOn: 'Year, .*'
+- tapOn: "${output.thisYear + ', .*'}"
+- extendedWaitUntil:
+    visible: "${'Year, ' + output.thisYear}"
+    timeout: 10000
+
+# The department that is over its budget
+- scrollUntilVisible:
+    element: 'People & Admin, .* approved or paid'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'People & Admin, .* approved or paid'
+- scrollUntilVisible:
+    element: 'Department, People & Admin'
+    direction: UP
+- assertVisible: '.* over the budget[.]'
+- takeScreenshot: FinanceSummary-over
+- scrollUntilVisible:
+    element: Show all departments
+    direction: DOWN
+    centerElement: true
+- tapOn: Show all departments
+- scrollUntilVisible:
+    element: 'Department, All departments'
+    direction: UP
+
+# E2E-FIN-21
+- runFlow:
+    when:
+      true: '${typeof QA_HISTORY === "string" && QA_HISTORY === "yes"}'
+    commands:
+      - openLink: '${output.app + "finance/history?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible: 'Budget (closed|changed|started|added), .*, .* (am|pm).*'
+          timeout: 20000
+      - takeScreenshot: FinanceHistory
+      - scrollUntilVisible:
+          element: 'Expense .*, .* (am|pm).*'
+          direction: DOWN
+          centerElement: true
+          timeout: 60000
+      - tapOn: 'Expense .*, .* (am|pm).*'
+      - extendedWaitUntil:
+          visible:
+            id: expense-page
+          timeout: 20000
+
+# The head sees only the own department: no choice of a department, and no form for budgets
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OTHER_EMAIL}
+- openLink: ${output.summary}
+- extendedWaitUntil:
+    visible:
+      id: summary-pending
+    timeout: 20000
+- assertVisible: My department
+- assertNotVisible: 'Department, .*'
+- assertNotVisible:
+    id: budget-new
+- takeScreenshot: FinanceSummary-head

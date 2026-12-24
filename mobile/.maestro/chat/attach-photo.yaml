@@ -1,0 +1,60 @@
+# E2E-CHAT-09 (M7-T08.7): two photos with one caption, percent and Cancel while they go up, one message in the chat. "now".
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the chat gets a new message.
+# Needs QA_EMAIL (founder), QA_PASSWORD, QA_COMPANY and QA_CHAT (a direct chat where the founder can write).
+# The emulator needs two test photos of some MB, so that the upload can be seen: adb push <photo> /sdcard/Pictures/
+# The page of the photos belongs to Android, so its buttons can have other words on another phone.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Send two photos with a caption
+tags: [chat, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: message-attach
+    timeout: 20000
+
+- tapOn:
+    id: message-attach
+- assertVisible:
+    id: attach-panel
+- takeScreenshot: ChatAttach
+- tapOn:
+    id: attach-photos
+
+# The photo page of Android
+- tapOn:
+    text: '.*(Photo taken|Photo).*'
+    index: 0
+- tapOn:
+    text: '.*(Photo taken|Photo).*'
+    index: 1
+- tapOn: '(Add|Done|Select).*'
+
+- extendedWaitUntil:
+    visible: 2 photos chosen
+    timeout: 30000
+- tapOn:
+    id: preview-caption
+- inputText: Slab of block B is ready
+- hideKeyboard
+- takeScreenshot: ChatPreview
+- tapOn:
+    id: preview-send
+- extendedWaitUntil:
+    visible:
+      id: chat-parcel
+    timeout: 10000
+- assertVisible: Cancel the upload
+- takeScreenshot: ChatAttach-uploading
+- extendedWaitUntil:
+    notVisible:
+      id: chat-parcel
+    timeout: 120000
+- assertVisible: '.*Slab of block B is ready.*'
+- takeScreenshot: ChatAttach-sent

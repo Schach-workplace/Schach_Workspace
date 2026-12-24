@@ -22,3 +22,16 @@ appId: ${QA_APP_ID}
     visible:
       id: workspace-tab-home
     timeout: 20000
+# The question about alerts comes once, a few seconds after the first sign-in on a phone
+- runFlow:
+    when:
+      true: '${typeof QA_KEEP_ALERT_QUESTION !== "string" && (typeof QA_SIGNED_IN !== "string" || QA_SIGNED_IN !== "yes")}'
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: ask-alerts-later
+          timeout: 6000
+          optional: true
+      - tapOn:
+          id: ask-alerts-later
+          optional: true

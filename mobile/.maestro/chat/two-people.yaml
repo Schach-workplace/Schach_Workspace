@@ -1,0 +1,257 @@
+# E2E-CHAT-34 (M7-T21.2), now: one day of two people: words, answer, reaction, photo, voice note, file, a muted chat with
+# a mention, and both apps start again. Before release once more by hand on a real iPhone and a real Android phone.
+# Phone A belongs to the founder, phone B to Aditi Rao. Start it five times with scripts/mobile-e2e/run.ps1, in this order,
+# with the same QA_RUN (only letters and numbers, new for each day):
+#   1. A, QA_PART=write       writes, sends a photo, a voice note and a file
+#   2. B, QA_PART=answer      sees all of it, answers, reacts, mutes the chat, goes to the home screen of the phone
+#   3. A, QA_PART=mention     sees the answer and the reaction, mentions Aditi
+#   4. B, QA_PART=read        gets the mention, starts the app again, checks the chat
+#   5. A, QA_PART=again       starts the app again, checks the chat
+# With one phone only it works too: then QA_ALERTS stays away.
+# Needs QA_EMAIL of the phone (founder@schach.demo or ceo@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CHAT (a group where
+# both can write, without muted alerts). QA_ALERTS=yes: the test server can send alerts and phone B shows their
+# details; then the alert of the phone is checked too. Without it only the Inbox is checked.
+# The phone of the founder needs one photo in Pictures and site.pdf in Downloads (see attach-photo.yaml and
+# attach-file-too-big.yaml). These pages belong to Android, so their buttons can have other words on another phone.
+# Put the test data back after the last part.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: One day of two people
+tags: [chat, now, two-phones, android]
+---
+- assertTrue:
+    condition: '${typeof QA_PART === "string" && ["write", "answer", "mention", "read", "again"].indexOf(QA_PART) >= 0}'
+    label: QA_PART is write, answer, mention, read or again
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && typeof QA_RUN === "string" && QA_RUN.length > 3}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.chat = output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- evalScript: '${output.alerts = typeof QA_ALERTS === "string" && QA_ALERTS === "yes"}'
+
+# 4, first half: the alert of the mention, although the chat is muted. The app is not started before
+- runFlow:
+    when:
+      true: '${QA_PART === "read" && output.alerts}'
+    commands:
+      - swipe:
+          start: 50%, 0%
+          end: 50%, 80%
+      - extendedWaitUntil:
+          visible: "${'.*(mentioned|Please look at the slab ' + QA_RUN + ').*'}"
+          timeout: 120000
+      - takeScreenshot: TwoPeople-alert
+      - back
+
+- runFlow: ../subflows/sign-in.yaml
+# The sign-in takes the rights of the phone away. A plain start gives them back: microphone and alerts
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 90000
+
+# 4, second half: the mention stands in the Inbox
+- runFlow:
+    when:
+      true: '${QA_PART === "read"}'
+    commands:
+      - tapOn:
+          id: workspace-tab-inbox
+      - extendedWaitUntil:
+          visible: '(.* mentioned you|You were mentioned in .*).*'
+          timeout: 30000
+      - takeScreenshot: TwoPeople-inbox
+
+- openLink: ${output.chat}
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 30000
+
+# 1
+- runFlow:
+    when:
+      true: '${QA_PART === "write"}'
+    commands:
+      - tapOn: 'Message .*'
+      - inputText: "${'Good morning ' + QA_RUN}"
+      - tapOn: Send
+      - extendedWaitUntil:
+          visible: "${'You: Good morning ' + QA_RUN + '.*(Sent|Received|Seen).*'}"
+          timeout: 20000
+      - hideKeyboard
+
+      - tapOn:
+          id: message-attach
+      - tapOn:
+          id: attach-photos
+      - tapOn:
+          text: '.*(Photo taken|Photo).*'
+          index: 0
+      - tapOn: '(Add|Done|Select).*'
+      - extendedWaitUntil:
+          visible:
+            id: preview-caption
+          timeout: 30000
+      - tapOn:
+          id: preview-caption
+      - inputText: "${'Slab from above ' + QA_RUN}"
+      - hideKeyboard
+      - tapOn:
+          id: preview-send
+      - extendedWaitUntil:
+          visible: "${'You: Photo.*Slab from above ' + QA_RUN + '.*(Sent|Received|Seen).*'}"
+          timeout: 120000
+
+      - tapOn: Record a voice note
+      - extendedWaitUntil:
+          visible: 'Recording, [3-9] seconds'
+          timeout: 15000
+      - tapOn: Send voice note
+      - extendedWaitUntil:
+          visible: 'You: Voice note.*(Sent|Received|Seen).*'
+          timeout: 60000
+
+      - tapOn:
+          id: message-attach
+      - tapOn:
+          id: attach-file
+      - tapOn: '.*site[.]pdf.*'
+      - extendedWaitUntil:
+          visible:
+            id: preview-send
+          timeout: 30000
+      - tapOn:
+          id: preview-send
+      - extendedWaitUntil:
+          visible: 'You: site[.]pdf.*(Sent|Received|Seen).*'
+          timeout: 60000
+      - takeScreenshot: TwoPeople-A-sent
+
+# 2
+- runFlow:
+    when:
+      true: '${QA_PART === "answer"}'
+    commands:
+      - extendedWaitUntil:
+          visible: '.*: site[.]pdf.*'
+          timeout: 30000
+      - takeScreenshot: TwoPeople-B-received
+      - scrollUntilVisible:
+          element: "${'.*: Good morning ' + QA_RUN + '.*'}"
+          direction: UP
+          centerElement: true
+      - longPressOn: "${'.*: Good morning ' + QA_RUN + '.*'}"
+      - tapOn: React with thumbs up
+      - extendedWaitUntil:
+          visible: Take away your thumbs up
+          timeout: 15000
+      - tapOn:
+          id: chat-reply
+      - tapOn: 'Message .*'
+      - inputText: "${'I come at ten ' + QA_RUN}"
+      - tapOn: Send
+      - extendedWaitUntil:
+          visible: "${'You: Answer to .*Good morning ' + QA_RUN + '.*I come at ten ' + QA_RUN + '.*'}"
+          timeout: 20000
+      - takeScreenshot: TwoPeople-B-answered
+      - hideKeyboard
+      - tapOn:
+          id: chat-menu
+      - tapOn:
+          id: chat-menu-mute
+      - tapOn: Nothing
+      - extendedWaitUntil:
+          visible: 'Alerts are off.*'
+          timeout: 15000
+      # The app must not be in front when the mention comes
+      - pressKey: Home
+
+# 3
+- runFlow:
+    when:
+      true: '${QA_PART === "mention"}'
+    commands:
+      - extendedWaitUntil:
+          visible: "${'.*: Answer to You.*I come at ten ' + QA_RUN + '.*'}"
+          timeout: 30000
+      - scrollUntilVisible:
+          element: "${'You: Good morning ' + QA_RUN + '.*'}"
+          direction: UP
+          centerElement: true
+      - longPressOn: "${'You: Good morning ' + QA_RUN + '.*'}"
+      - extendedWaitUntil:
+          visible: 'Reactions: 👍 1.*'
+          timeout: 15000
+      - takeScreenshot: TwoPeople-A-reaction
+      - back
+      - tapOn: 'Message .*'
+      - inputText: '@Adi'
+      - tapOn: 'Mention Aditi.*'
+      - inputText: "${'Please look at the slab ' + QA_RUN}"
+      - tapOn: Send
+      - extendedWaitUntil:
+          visible: "${'You: .*Please look at the slab ' + QA_RUN + '.*'}"
+          timeout: 20000
+      - takeScreenshot: TwoPeople-A-mention
+
+# 4 and 5: after a new start both see the same chat in the same order, and nothing is there twice
+- runFlow:
+    when:
+      true: '${QA_PART === "read" || QA_PART === "again"}'
+    commands:
+      - stopApp
+      - launchApp
+      - openLink: ${output.chat}
+      - extendedWaitUntil:
+          visible: "${'.*: .*Please look at the slab ' + QA_RUN + '.*'}"
+          timeout: 90000
+      - assertNotVisible:
+          text: "${'.*: .*Please look at the slab ' + QA_RUN + '.*'}"
+          index: 1
+      - assertVisible:
+          text: "${'.*: .*Please look at the slab ' + QA_RUN + '.*'}"
+          below: "${'.*: Answer to .*I come at ten ' + QA_RUN + '.*'}"
+      - assertNotVisible:
+          text: "${'.*: Answer to .*I come at ten ' + QA_RUN + '.*'}"
+          index: 1
+      - takeScreenshot: '${"TwoPeople-" + QA_PART + "-end"}'
+      - scrollUntilVisible:
+          element: '.*: Voice note.*'
+          direction: UP
+          centerElement: true
+      - assertVisible:
+          text: '.*: site[.]pdf.*'
+          below: '.*: Voice note.*'
+      - takeScreenshot: '${"TwoPeople-" + QA_PART + "-middle"}'
+      - scrollUntilVisible:
+          element: "${'.*: Photo.*Slab from above ' + QA_RUN + '.*'}"
+          direction: UP
+          centerElement: true
+      - assertNotVisible:
+          text: "${'.*: Photo.*Slab from above ' + QA_RUN + '.*'}"
+          index: 1
+      - scrollUntilVisible:
+          element: "${'.*: Good morning ' + QA_RUN + '.*'}"
+          direction: UP
+          centerElement: true
+      - assertNotVisible:
+          text: "${'.*: Good morning ' + QA_RUN + '.*'}"
+          index: 1
+      # A person compares these pictures of both phones: the same messages in the same order
+      - takeScreenshot: '${"TwoPeople-" + QA_PART + "-start"}'
+
+# Aditi gets her alerts of this chat back
+- runFlow:
+    when:
+      true: '${QA_PART === "read"}'
+    commands:
+      - tapOn:
+          id: chat-menu
+      - tapOn:
+          id: chat-menu-mute
+      - tapOn: Same as in my settings
+      - extendedWaitUntil:
+          visible: 'Alerts as in your settings.*'
+          timeout: 15000

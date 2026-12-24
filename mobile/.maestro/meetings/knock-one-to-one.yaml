@@ -1,0 +1,46 @@
+# E2E-GUEST-05 (M9-T14.6), before release: a guest asks before a one to one meeting starts.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY (the ID), QA_ONE_MEETING (the ID of a one to one meeting that opens
+# now and has a guest link) and QA_GUEST (the name that the guest types). The guest asks in a browser before the flow starts.
+# By hand: an ordinary call has no "Share link" in More.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: A guest in a one to one meeting
+tags: [meetings, guests, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_ONE_MEETING === "string" && typeof QA_GUEST === "string"}'
+    label: The company, the meeting and the guest are set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meeting/" + encodeURIComponent(QA_ONE_MEETING) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+
+# The page of the meeting tells it before the start
+- extendedWaitUntil:
+    visible: 1 person is waiting to join
+    timeout: 30000
+- takeScreenshot: Knock-before-the-start
+- tapOn: 'See who is waiting.*'
+- extendedWaitUntil:
+    visible: '${QA_GUEST + ", Guest.*"}'
+    timeout: 10000
+- tapOn: '${"Approve " + QA_GUEST}'
+- extendedWaitUntil:
+    notVisible: '${"Approve " + QA_GUEST}'
+    timeout: 15000
+- back
+
+# The guest is there after joining
+- extendedWaitUntil:
+    visible: 'Join.*'
+    timeout: 10000
+- tapOn: 'Join.*'
+- runFlow: ../subflows/allow-devices.yaml
+- extendedWaitUntil:
+    visible: 'One to one, start.*'
+    timeout: 20000
+- tapOn:
+    id: join-now
+- extendedWaitUntil:
+    visible: '${".*" + QA_GUEST.split(" ")[0] + ".*"}'
+    timeout: 45000
+- takeScreenshot: Knock-one-to-one

@@ -1,0 +1,68 @@
+# E2E-MEET-33 (M9-T15.6), now: the result of a meeting that is over: who and by when, the second part, a task from a next
+# step, and a meeting without a transcript that says why it has no recap.
+# The test data has no transcript, so a person prepares one first with a real test call: a meeting with captions and two
+# parts, and an approved recap by QA_EMAIL with the step QA_RECAP_STEP. See TEST_DATA.md.
+# Needs QA_EMAIL (the author), QA_PASSWORD, QA_COMPANY, QA_RECAP_MEETING, QA_RECAP_DATE (the ID of the date),
+# QA_RECAP_STEP (the title of the step, no task yet), QA_PLAIN_CALL and QA_PLAIN_CHAT (a call without captions).
+# It makes one task: put the test data back after the run.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Read the result of a meeting
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_RECAP_MEETING === "string" && typeof QA_RECAP_DATE === "string" && typeof QA_RECAP_STEP === "string" && typeof QA_PLAIN_CALL === "string" && typeof QA_PLAIN_CHAT === "string"}'
+    label: The meetings of this test are set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meeting/recap?company=" + encodeURIComponent(QA_COMPANY) + "&id=" + encodeURIComponent(QA_RECAP_MEETING) + "&occurrence=" + encodeURIComponent(QA_RECAP_DATE)}'
+- extendedWaitUntil:
+    visible: What we agreed
+    timeout: 20000
+- assertVisible: Next steps
+- assertVisible: 'Ended, .*'
+- takeScreenshot: MeetingRecap
+
+# The other part of the meeting, and back
+- tapOn: Second part
+- extendedWaitUntil:
+    notVisible: What we agreed
+    timeout: 15000
+- takeScreenshot: MeetingRecap-second-part
+- tapOn: First part
+- extendedWaitUntil:
+    visible: What we agreed
+    timeout: 15000
+
+# A task: first who can see it, then the yes
+- scrollUntilVisible:
+    element: "${'Make a task: ' + QA_RECAP_STEP}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${'Make a task: ' + QA_RECAP_STEP}"
+- extendedWaitUntil:
+    visible: Who can see the task
+    timeout: 15000
+- takeScreenshot: MeetingRecap-make-task
+- tapOn:
+    id: recap-task-confirm
+- extendedWaitUntil:
+    visible: 'Task (made|linked).*'
+    timeout: 20000
+
+# The second time the same task opens, there is no second one
+- assertNotVisible: "${'Make a task: ' + QA_RECAP_STEP}"
+- tapOn: 'Open the task: .*'
+- extendedWaitUntil:
+    visible: "${QA_RECAP_STEP}"
+    timeout: 20000
+- back
+
+# No captions, no recap, and the page says why
+- openLink: '${output.app + "meeting/recap?company=" + encodeURIComponent(QA_COMPANY) + "&call=" + encodeURIComponent(QA_PLAIN_CALL) + "&chat=" + encodeURIComponent(QA_PLAIN_CHAT)}'
+- extendedWaitUntil:
+    visible: 'There is no recap[.] Captions were off in this meeting[.]'
+    timeout: 20000
+- assertNotVisible:
+    id: recap-write
+- takeScreenshot: MeetingRecap-none

@@ -1,0 +1,41 @@
+# E2E-MEET-26 (M9-T11.5), before release: a host asks a person to present.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY, and QA_SECOND_NAME: a member in the same meeting, in a browser
+# with test signals. The script of the second person answers the first question with "Not now", and presents a test
+# picture 20 seconds later.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Ask somebody to present
+tags: [meetings, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_SECOND_NAME === "string"}'
+    label: The name of the second person is set
+- runFlow: steps/join.yaml
+- extendedWaitUntil:
+    visible:
+      id: meeting-one-to-one
+    timeout: 60000
+- tapOn:
+    id: call-present
+- extendedWaitUntil:
+    visible: Or ask someone else
+    timeout: 10000
+- assertNotVisible: A file
+- tapOn:
+    id: present-ask
+- extendedWaitUntil:
+    visible: '.* was asked to present.*'
+    timeout: 10000
+- takeScreenshot: WhoPresents-asked
+# Again at once: the server lets nobody be asked twice within 10 seconds
+- tapOn:
+    id: present-ask
+- extendedWaitUntil:
+    visible: 'You just asked this person.*'
+    timeout: 5000
+- tapOn: Close
+- extendedWaitUntil:
+    visible:
+      id: meeting-presenting-other
+    timeout: 60000
+- takeScreenshot: MeetOneShare-asked

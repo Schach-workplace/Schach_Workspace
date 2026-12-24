@@ -1,0 +1,67 @@
+# E2E-KPI-12 (M6-T04.6), before release: the owner of a goal sets a reminder and finds it again. Another leader has no
+# bell.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the reminder stays on.
+# Needs QA_OWNER_EMAIL (owner of the goal), QA_SECOND_EMAIL (another leader), one QA_PASSWORD, QA_COMPANY and QA_GOAL.
+# The reminder of the goal is off before the run, and its time is 9:00 am (the values of a new reminder).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Remind me about a goal
+tags: [goals, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_GOAL === "string" && typeof QA_OWNER_EMAIL === "string" && typeof QA_SECOND_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.link = output.app + "goals/" + encodeURIComponent(QA_GOAL) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OWNER_EMAIL}
+- openLink: ${output.link}
+- extendedWaitUntil:
+    visible:
+      id: goal-remind
+    timeout: 20000
+- tapOn:
+    id: goal-remind
+- extendedWaitUntil:
+    visible:
+      id: reminder-form
+    timeout: 15000
+- tapOn: 'Remind me to update the result, .*'
+- tapOn: Every week
+- tapOn:
+    id: reminder-day-1
+- assertVisible: 'Time, 9:00 am'
+- takeScreenshot: GoalReminder
+- tapOn:
+    id: reminder-save
+- extendedWaitUntil:
+    visible: 'Reminder is on.*'
+    timeout: 20000
+- assertVisible: '.*Every Monday at 9:00 am[.].*'
+
+# The choice is kept
+- tapOn:
+    id: goal-remind
+- extendedWaitUntil:
+    visible:
+      id: reminder-form
+    timeout: 15000
+- assertVisible:
+    id: reminder-day-1
+    checked: true
+- tapOn: Close
+
+# Another leader sees the goal, and no bell
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_SECOND_EMAIL}
+- openLink: ${output.link}
+- extendedWaitUntil:
+    visible:
+      id: goal-page
+    timeout: 20000
+- assertNotVisible:
+    id: goal-remind

@@ -1,16 +1,17 @@
+# Smoke: the app is closed and opened, and the person is still signed in. Needs QA_EMAIL and QA_PASSWORD.
+# base/start.yaml opens the app again: a development build then shows its list of servers first.
 appId: ${QA_APP_ID}
-name: A restored session continues to Today without a timed illustration
+name: A restored session continues to Home without a question
 tags: [smoke, welcome]
 ---
 - runFlow: subflows/sign-in.yaml
 - stopApp
-- launchApp
+- runFlow: base/start.yaml
 - extendedWaitUntil:
     visible:
-      id: workspace-tab-home
+      id: workspace-today
     timeout: 20000
-- assertVisible: Today
+- assertVisible:
+    id: workspace-tab-home
 - assertNotVisible:
-    id: workspace-get-started
-- assertNotVisible:
-    id: workspace-startup-illustration
+    id: sign-in-submit

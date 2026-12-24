@@ -1,5 +1,8 @@
+# Smoke: the rules for chat open from People, a rule is left without a change, and a request for the activity record
+# without a purpose is not sent. company/chat-rules.yaml and company/activity-record.yaml have all steps.
+# Needs QA_EMAIL (founder@schach.demo, who may change what is kept and may ask for the record) and QA_PASSWORD.
 appId: ${QA_APP_ID}
-name: Company controls and audit request validation
+name: Chat rules and the activity record, nothing changed
 tags: [smoke, policy]
 ---
 - runFlow: subflows/sign-in.yaml
@@ -7,28 +10,49 @@ tags: [smoke, policy]
     file: subflows/open-module.yaml
     env:
       QA_MODULE: People
-- tapOn: Manage people
-- scrollUntilVisible:
-    element: Connect policy
-    direction: DOWN
-- tapOn: Connect policy
-- assertVisible: 'Company settings, Retention'
-- tapOn: Edit retention
-- assertVisible: 'Messages \(days\)'
-- scrollUntilVisible:
-    element: Cancel
-    direction: DOWN
-- tapOn: Cancel
-- scrollUntilVisible:
-    element: 'Company settings, Retention'
-    direction: UP
-- tapOn: 'Company settings, Retention'
-- tapOn: Audit exports
-- scrollUntilVisible:
-    element: Request audit export
-    direction: DOWN
+- extendedWaitUntil:
+    visible:
+      id: people-more
+    timeout: 20000
+- tapOn:
+    id: people-more
+- tapOn:
+    id: people-chat-rules
+- extendedWaitUntil:
+    visible:
+      id: rules-keep-messages
+    timeout: 20000
+- tapOn:
+    id: rules-keep-messages
+- extendedWaitUntil:
+    visible:
+      id: keep-days
+    timeout: 10000
 - assertVisible:
-    text: Request audit export
-    enabled: false
+    id: keep-check
 - tapOn: Close
-- assertVisible: Manage people
+- extendedWaitUntil:
+    notVisible:
+      id: keep-days
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: rules-activity-record
+    direction: DOWN
+- tapOn:
+    id: rules-activity-record
+- extendedWaitUntil:
+    visible:
+      id: record-ask
+    timeout: 20000
+- tapOn:
+    id: record-ask
+- scrollUntilVisible:
+    element: '.*Write what you need the file for[.].*'
+    direction: DOWN
+- assertNotVisible: 'Request sent.*'
+- back
+- extendedWaitUntil:
+    visible:
+      id: rules-activity-record
+    timeout: 10000

@@ -1,0 +1,143 @@
+# M8-T09, a call while the app is open. Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# E2E-CALL-09 (now): voice, video and group call. E2E-CALL-10 (before release): reply with a message.
+# It needs the new incoming screen in app/_layout.tsx (M8-T09.4): on 24 December 2026 the old IncomingCall is still there.
+#
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY, QA_CHAT (the direct chat with the caller) and
+# QA_GROUP (a group with the founder, the caller and one viewer). The caller is another test user, through the server:
+# QA_API (address of the test server with /api) and QA_SECOND_TOKEN (never write it into a file).
+# For the two optional parts:
+#   QA_OTHER_TOKEN and QA_OTHER_DEVICE: a second session of the founder and its device ID, it answers the group call
+#   QA_VIEWER_TOKEN: a session of the viewer in the group
+# Nobody joins the calls of the caller with sound, so the words of the connection are not checked here.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Incoming call
+tags: [calls, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && typeof QA_GROUP === "string" && typeof QA_API === "string" && typeof QA_SECOND_TOKEN === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.run = String(Date.now())}'
+- evalScript: '${output.company = QA_API + "/companies/" + encodeURIComponent(QA_COMPANY)}'
+- evalScript: '${output.headers = Object.fromEntries([["Authorization", "Bearer " + QA_SECOND_TOKEN], ["Content-Type", "application/json"]])}'
+- evalScript: '${output.direct = output.company + "/conversations/" + encodeURIComponent(QA_CHAT) + "/calls"}'
+- evalScript: '${output.group = output.company + "/conversations/" + encodeURIComponent(QA_GROUP) + "/calls"}'
+- runFlow: ../subflows/sign-in.yaml
+
+# E2E-CALL-09, 1: a voice call, declined
+- evalScript: '${output.body = JSON.stringify(Object.fromEntries([["kind", "audio"], ["retryKey", "e2e-voice-" + output.run]]))}'
+- evalScript: '${output.status = http.post(output.direct, Object.fromEntries([["headers", output.headers], ["body", output.body]])).status}'
+- assertTrue:
+    condition: '${output.status >= 200 && output.status < 300}'
+    label: The voice call started
+- extendedWaitUntil:
+    visible:
+      id: incoming-call
+    timeout: 15000
+- assertVisible: Incoming voice call
+- takeScreenshot: IncomingCall
+# The back button of the phone does not decline
+- back
+- assertVisible:
+    id: incoming-call
+- tapOn:
+    id: incoming-decline
+- extendedWaitUntil:
+    notVisible:
+      id: incoming-call
+    timeout: 10000
+
+# E2E-CALL-09, 2: a video call, answered
+- evalScript: '${output.body = JSON.stringify(Object.fromEntries([["kind", "video"], ["retryKey", "e2e-video-" + output.run]]))}'
+- evalScript: '${output.answer = http.post(output.direct, Object.fromEntries([["headers", output.headers], ["body", output.body]]))}'
+- assertTrue:
+    condition: '${output.answer.status >= 200 && output.answer.status < 300}'
+    label: The video call started
+- extendedWaitUntil:
+    visible: Incoming video call
+    timeout: 15000
+- takeScreenshot: IncomingVideo
+- tapOn:
+    id: incoming-answer
+- runFlow: ../subflows/allow-devices.yaml
+- extendedWaitUntil:
+    notVisible:
+      id: incoming-call
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: call-end
+    timeout: 20000
+- tapOn:
+    id: call-end
+- extendedWaitUntil:
+    visible:
+      id: call-ended
+    timeout: 10000
+- tapOn:
+    id: 'call-(message|close)'
+
+# E2E-CALL-09, 3: a group call that is answered on another device
+- runFlow:
+    when:
+      true: '${typeof QA_OTHER_TOKEN === "string" && typeof QA_OTHER_DEVICE === "string"}'
+    commands:
+      - evalScript: '${output.body = JSON.stringify(Object.fromEntries([["kind", "video"], ["retryKey", "e2e-group-" + output.run]]))}'
+      - evalScript: '${output.answer = http.post(output.group, Object.fromEntries([["headers", output.headers], ["body", output.body]]))}'
+      - assertTrue:
+          condition: '${output.answer.status >= 200 && output.answer.status < 300}'
+          label: The group call started
+      - extendedWaitUntil:
+          visible: '.* started a group video call'
+          timeout: 15000
+      - takeScreenshot: IncomingGroup
+      # The phone of a viewer never rings
+      - runFlow:
+          when:
+            true: '${typeof QA_VIEWER_TOKEN === "string"}'
+          commands:
+            - evalScript: '${output.viewer = Object.fromEntries([["Authorization", "Bearer " + QA_VIEWER_TOKEN]])}'
+            - evalScript: '${output.list = json(http.get(output.company + "/calls/incoming", Object.fromEntries([["headers", output.viewer]])).body).calls}'
+            - assertTrue:
+                condition: '${output.list.length === 0}'
+                label: The viewer has no incoming call
+      - evalScript: '${output.other = Object.fromEntries([["Authorization", "Bearer " + QA_OTHER_TOKEN], ["Content-Type", "application/json"]])}'
+      - evalScript: '${output.mine = json(http.get(output.company + "/calls/incoming", Object.fromEntries([["headers", output.other]])).body).calls[0].id}'
+      - evalScript: '${output.body = JSON.stringify(Object.fromEntries([["deviceId", QA_OTHER_DEVICE], ["lifecycleReports", true]]))}'
+      - evalScript: '${output.status = http.post(output.company + "/calls/" + encodeURIComponent(output.mine) + "/answer", Object.fromEntries([["headers", output.other], ["body", output.body]])).status}'
+      - assertTrue:
+          condition: '${output.status >= 200 && output.status < 300}'
+          label: The other device took the call
+      - extendedWaitUntil:
+          notVisible:
+            id: incoming-call
+          timeout: 5000
+
+# E2E-CALL-10
+- evalScript: '${output.body = JSON.stringify(Object.fromEntries([["kind", "audio"], ["retryKey", "e2e-reply-" + output.run]]))}'
+- evalScript: '${output.status = http.post(output.direct, Object.fromEntries([["headers", output.headers], ["body", output.body]])).status}'
+- assertTrue:
+    condition: '${output.status >= 200 && output.status < 300}'
+    label: The call for the reply started
+- extendedWaitUntil:
+    visible:
+      id: incoming-reply
+    timeout: 15000
+- tapOn:
+    id: incoming-reply
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 15000
+- assertNotVisible:
+    id: incoming-call
+- tapOn: 'Message .*'
+- inputText: "${'I call you later ' + output.run}"
+- tapOn: Send
+- extendedWaitUntil:
+    visible: "${'You: .*I call you later ' + output.run + '.*'}"
+    timeout: 15000
+- evalScript: '${output.list = json(http.get(output.company + "/conversations/" + encodeURIComponent(QA_CHAT) + "/messages", Object.fromEntries([["headers", output.headers]])).body).messages}'
+- assertTrue:
+    condition: '${output.list.some(m => m.body === "I call you later " + output.run)}'
+    label: The caller has the message

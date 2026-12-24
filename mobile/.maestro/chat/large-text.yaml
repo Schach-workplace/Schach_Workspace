@@ -1,0 +1,114 @@
+# E2E-CHAT-35 (M7-T21.3), before release: chats with 200% text on a phone 360 wide.
+# Start it with scripts/mobile-e2e/run.ps1 -Width 360 -Font 2.0. It sends nothing; at the end it empties the message box.
+# A person compares the pictures: nothing is cut off or covered, every button can be pressed, and the message box and
+# Send stand above the keyboard. Once more by hand on a real iPhone.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CHAT (the direct chat with Aditi Rao).
+#
+# E2E-CHAT-36, before release, by hand on a real phone (TalkBack on Android, VoiceOver on an iPhone): move with one
+# finger through the list, a conversation and the emoji drawer. Each bubble is one sentence with name, words, time and
+# state, as "You: The slab is finished. 4:10 pm, Seen". Every icon says its name. Nothing is read twice.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Chats with large text
+tags: [chat, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+
+# Chats
+- tapOn:
+    id: workspace-tab-connect
+- extendedWaitUntil:
+    visible:
+      id: chat-new-button
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: Large-chats
+- tapOn:
+    id: chat-more
+- waitForAnimationToEnd
+- takeScreenshot: Large-chats-more
+- back
+
+# New conversation
+- tapOn:
+    id: chat-new-button
+- extendedWaitUntil:
+    visible:
+      id: new-chat-person
+    timeout: 15000
+- takeScreenshot: Large-new-chat
+- back
+- extendedWaitUntil:
+    visible:
+      id: chat-new-button
+    timeout: 15000
+
+# A conversation, with a message of three lines
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: Large-conversation
+- tapOn:
+    id: message-input
+- inputText: Please check the slab today and send me two photos
+- waitForAnimationToEnd
+# The keyboard is open: the box and Send must stand above it
+- assertVisible:
+    id: message-input
+- assertVisible: Send
+- takeScreenshot: Large-conversation-keyboard
+- eraseText: 60
+- hideKeyboard
+- extendedWaitUntil:
+    visible: Record a voice note
+    timeout: 5000
+
+# Attach
+- tapOn:
+    id: message-attach
+- assertVisible:
+    id: attach-panel
+- waitForAnimationToEnd
+- takeScreenshot: Large-attach
+- scrollUntilVisible:
+    element:
+      id: attach-file
+    direction: DOWN
+- back
+
+# Emoji
+- tapOn:
+    id: message-emoji
+- extendedWaitUntil:
+    visible:
+      id: emoji-drawer
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: Large-emoji
+- back
+
+# The menu and Chat details
+- tapOn:
+    id: chat-menu
+- waitForAnimationToEnd
+- takeScreenshot: Large-chat-menu
+- tapOn:
+    id: chat-menu-details
+- extendedWaitUntil:
+    visible:
+      id: chat-details
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: Large-chat-details
+- scrollUntilVisible:
+    element:
+      id: details-block
+    direction: DOWN
+- takeScreenshot: Large-chat-details-end

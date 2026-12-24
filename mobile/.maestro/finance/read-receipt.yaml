@@ -1,0 +1,169 @@
+# E2E-FIN-23 (M5-T10.6), now: a receipt is read, found again in the Inbox, and becomes a draft after the tick.
+# E2E-FIN-24, before release: the reading helper is switched off. Run it alone, with QA_HELPER=off.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes one draft.
+# Needs QA_EMAIL (ananya@schach.demo), QA_PASSWORD and QA_COMPANY. In Downloads of the emulator: receipt.jpg.
+# The test server reads with a fixed answer: vendor, amount and date are found, and only the title is uncertain.
+# The file page belongs to Android, so it can look different on another phone.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Read a receipt
+tags: [finance, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.off = typeof QA_HELPER === "string" && QA_HELPER === "off"}'
+- runFlow: ../subflows/sign-in.yaml
+
+# E2E-FIN-23
+- runFlow:
+    when:
+      true: '${!output.off}'
+    commands:
+      - openLink: '${output.app + "finance?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: finance-more
+          timeout: 20000
+      - tapOn:
+          id: finance-more
+      - tapOn:
+          id: finance-tool-receipt
+      - extendedWaitUntil:
+          visible:
+            id: receipt-reader
+          timeout: 20000
+      - takeScreenshot: ReadReceipt
+      - tapOn:
+          id: receipt-choose-file
+      - tapOn: '.*receipt[.]jpg.*'
+      # One line says what happens, then the found values open
+      - extendedWaitUntil:
+          visible:
+            id: receipt-result
+          timeout: 120000
+      - assertVisible: 'Found on the receipt'
+      - takeScreenshot: ReadReceipt-found
+
+      # Leave the page. It stands under Not finished yet, and in the Inbox
+      - openLink: '${output.app + "finance/assistance?company=" + encodeURIComponent(QA_COMPANY)}'
+      - scrollUntilVisible:
+          element: 'Not finished yet'
+          direction: DOWN
+      - scrollUntilVisible:
+          element:
+            id: unfinished-file
+          direction: DOWN
+          timeout: 30000
+      - takeScreenshot: ReadReceipt-unfinished
+      - openLink: '${output.app + "inbox?company=" + encodeURIComponent(QA_COMPANY)}'
+      - scrollUntilVisible:
+          element: '.*Check the receipt we read.*'
+          direction: DOWN
+          timeout: 60000
+      - tapOn: '.*Check the receipt we read.*'
+      - runFlow:
+          when:
+            visible:
+              id: inbox-item-open
+          commands:
+            - tapOn:
+                id: inbox-item-open
+      - extendedWaitUntil:
+          visible:
+            id: receipt-result
+          timeout: 30000
+
+      # Every value is taken by the person
+      - scrollUntilVisible:
+          element: 'Use this, Vendor .*'
+          direction: DOWN
+          centerElement: true
+      - tapOn: 'Use this, Vendor .*'
+      - scrollUntilVisible:
+          element: 'Use this, Amount .*'
+          direction: DOWN
+          centerElement: true
+      - tapOn: 'Use this, Amount .*'
+      - scrollUntilVisible:
+          element: 'Use this, Date .*'
+          direction: DOWN
+          centerElement: true
+      - tapOn: 'Use this, Date .*'
+      - scrollUntilVisible:
+          element:
+            id: receipt-title
+          direction: DOWN
+          centerElement: true
+      - tapOn:
+          id: receipt-title
+      - inputText: Material from a receipt
+      - hideKeyboard
+      - scrollUntilVisible:
+          element: 'Category, required.*'
+          direction: DOWN
+          centerElement: true
+      - tapOn: 'Category, required.*'
+      - tapOn: 'Travel.*'
+
+      # Without the tick nothing is made
+      - tapOn:
+          id: receipt-make-draft
+      - extendedWaitUntil:
+          visible: 'Tick that you checked.*'
+          timeout: 10000
+      - assertNotVisible: 'Make this draft[?]'
+      - scrollUntilVisible:
+          element: 'I checked this: .*'
+          direction: UP
+          centerElement: true
+      - assertVisible: 'Tick this first, then make the draft[.]'
+      - takeScreenshot: ReadReceipt-tick
+      - tapOn: 'I checked this: .*'
+      - tapOn:
+          id: receipt-make-draft
+      - extendedWaitUntil:
+          visible: '.*can see the expense and the receipt[.].*'
+          timeout: 20000
+      - takeScreenshot: ReadReceipt-who
+      - tapOn: 'Make the draft'
+      - extendedWaitUntil:
+          visible:
+            id: expense-page
+          timeout: 60000
+      - assertVisible: '.*Draft.*'
+      - scrollUntilVisible:
+          element:
+            id: expense-receipt
+          direction: DOWN
+      - takeScreenshot: ReadReceipt-draft
+
+# E2E-FIN-24
+- runFlow:
+    when:
+      true: '${output.off}'
+    commands:
+      - openLink: '${output.app + "finance/assistance?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: receipt-choose-file
+          timeout: 20000
+      - tapOn:
+          id: receipt-choose-file
+      # The server may say it before or after the file is chosen
+      - runFlow:
+          when:
+            visible: '.*receipt[.]jpg.*'
+          commands:
+            - tapOn: '.*receipt[.]jpg.*'
+      - extendedWaitUntil:
+          visible: 'Reading receipts is not switched on'
+          timeout: 30000
+      - assertVisible: 'Fill the form by hand[.]'
+      - takeScreenshot: ReadReceipt-off
+      - tapOn: 'New expense'
+      - extendedWaitUntil:
+          visible:
+            id: expense-title
+          timeout: 20000

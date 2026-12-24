@@ -1,0 +1,260 @@
+# E2E-FIN-19 (M5-T08.6), before release: make a budget, start it, a second one for the same days is refused, close it.
+# E2E-FIN-20, before release: add a category that needs a receipt, switch it off, and look at New expense.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes a budget in the next
+# financial year and two categories.
+# Needs QA_EMAIL (finance@schach.demo), QA_OTHER_EMAIL (ananya@schach.demo), one QA_PASSWORD, and QA_COMPANY.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Budgets and categories
+tags: [finance, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_OTHER_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.query = "?company=" + encodeURIComponent(QA_COMPANY)}'
+- evalScript: '${output.stamp = Date.now()}'
+- evalScript: '${output.budget = "Test budget " + output.stamp}'
+- evalScript: '${output.used = "Test tools " + output.stamp}'
+- evalScript: '${output.off = "Test old " + output.stamp}'
+# The 15th of the next April: the test company has a budget for each department in this year and the year before
+- evalScript: '${output.now = new Date()}'
+- evalScript: '${output.year = output.now.getMonth() < 3 ? output.now.getFullYear() : output.now.getFullYear() + 1}'
+- evalScript: '${output.months = (output.year - output.now.getFullYear()) * 12 + 3 - output.now.getMonth()}'
+- evalScript: '${output.week = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]}'
+- evalScript: '${output.first = output.week[new Date(output.year, 3, 15).getDay()] + " 15 Apr " + output.year}'
+- evalScript: '${output.last = output.week[new Date(output.year, 3, 20).getDay()] + " 20 Apr " + output.year}'
+
+- runFlow: ../subflows/sign-in.yaml
+- openLink: ${output.app + "finance/summary" + output.query}
+- extendedWaitUntil:
+    visible:
+      id: budget-new
+    timeout: 20000
+- tapOn:
+    id: budget-new
+- extendedWaitUntil:
+    visible:
+      id: budget-name
+    timeout: 20000
+- takeScreenshot: BudgetForm
+- tapOn:
+    id: budget-name
+- inputText: ${output.budget}
+- hideKeyboard
+- evalScript: '${output.step = 0}'
+- scrollUntilVisible:
+    element: 'Pick a date, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    text: 'Pick a date, .*'
+    index: 0
+- repeat:
+    while:
+      true: '${output.step < output.months}'
+    commands:
+      - tapOn: Next month
+      - evalScript: '${output.step = output.step + 1}'
+- tapOn: ${output.first}
+# The last day opens in the month of the first day. Only one date can be picked there: today is too early
+- scrollUntilVisible:
+    element: 'Ends, required.*'
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    text: 'Pick a date, .*'
+    below: 'Ends .*'
+- tapOn: ${output.last}
+- scrollUntilVisible:
+    element: 'Amount in rupees, required.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Amount in rupees, required.*'
+- inputText: '50000'
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Draft, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Draft, .*'
+- extendedWaitUntil:
+    visible: Ready to save
+    timeout: 10000
+- tapOn:
+    id: budget-save
+- extendedWaitUntil:
+    visible: 'Budget saved.*'
+    timeout: 30000
+
+# It stands in the list of the next year. Start it
+- extendedWaitUntil:
+    visible: 'Year, .*'
+    timeout: 20000
+- tapOn: 'Year, .*'
+- tapOn: "${output.year + ' to ' + (output.year + 1) + ', .*'}"
+- scrollUntilVisible:
+    element: "${output.budget + ', Draft, .*'}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${output.budget + ', Draft, .*'}"
+- scrollUntilVisible:
+    element: 'Active, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Active, .*'
+- tapOn:
+    id: budget-save
+- extendedWaitUntil:
+    visible: 'Budget started.*'
+    timeout: 30000
+
+# A second one for the same days is refused
+- tapOn:
+    id: budget-new
+- extendedWaitUntil:
+    visible:
+      id: budget-name
+    timeout: 20000
+- tapOn:
+    id: budget-name
+- inputText: "${output.budget + ' again'}"
+- hideKeyboard
+- evalScript: '${output.step = 0}'
+- scrollUntilVisible:
+    element: 'Pick a date, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    text: 'Pick a date, .*'
+    index: 0
+- repeat:
+    while:
+      true: '${output.step < output.months}'
+    commands:
+      - tapOn: Next month
+      - evalScript: '${output.step = output.step + 1}'
+- tapOn: ${output.first}
+- scrollUntilVisible:
+    element: 'Ends, required.*'
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    text: 'Pick a date, .*'
+    below: 'Ends .*'
+- tapOn: ${output.last}
+- scrollUntilVisible:
+    element: 'Amount in rupees, required.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Amount in rupees, required.*'
+- inputText: '100'
+- hideKeyboard
+- tapOn:
+    id: budget-save
+- extendedWaitUntil:
+    visible: 'Not saved yet.*'
+    timeout: 30000
+- scrollUntilVisible:
+    element: '.*already has a budget for these days.*'
+    direction: UP
+- takeScreenshot: BudgetForm-refused
+- back
+- tapOn: Leave
+
+# Close the first one: the department and the days are fixed, and a reason is needed
+- scrollUntilVisible:
+    element: "${output.budget + ', Active, .*'}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${output.budget + ', Active, .*'}"
+- extendedWaitUntil:
+    visible: The department and the days are fixed after the start.
+    timeout: 20000
+- scrollUntilVisible:
+    element: 'Closed, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Closed, .*'
+- extendedWaitUntil:
+    visible: Reason is missing
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: budget-reason
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: budget-reason
+- inputText: The test is finished
+- hideKeyboard
+- tapOn:
+    id: budget-save
+- extendedWaitUntil:
+    visible: 'Budget closed.*'
+    timeout: 30000
+
+# E2E-FIN-20
+- openLink: ${output.app + "finance/categories" + output.query}
+- extendedWaitUntil:
+    visible:
+      id: category-new
+    timeout: 20000
+- takeScreenshot: Categories
+- tapOn:
+    id: category-new
+- tapOn:
+    id: category-name
+- inputText: ${output.used}
+- hideKeyboard
+- tapOn: Teal
+# It is on in a new category
+- assertVisible: 'Needs a receipt, A receipt, .*'
+- takeScreenshot: CategoryForm
+- tapOn:
+    id: category-save
+- extendedWaitUntil:
+    visible: 'Category saved.*'
+    timeout: 30000
+- tapOn:
+    id: category-new
+- tapOn:
+    id: category-name
+- inputText: ${output.off}
+- hideKeyboard
+- tapOn:
+    id: category-save
+- scrollUntilVisible:
+    element: "${output.off + ', .*'}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${output.off + ', .*'}"
+- tapOn: 'Can be used, .*'
+- tapOn:
+    id: category-save
+- scrollUntilVisible:
+    element: "${output.off + ', .*Not used any more'}"
+    direction: DOWN
+
+# Another person can choose the new one, and not the one that is off
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_OTHER_EMAIL}
+- openLink: ${output.app + "expense/new" + output.query}
+- scrollUntilVisible:
+    element: 'Category, required.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Category, required.*'
+- scrollUntilVisible:
+    element: "${output.used + '.*'}"
+    direction: DOWN
+- assertNotVisible: "${output.off + '.*'}"
+- tapOn: Close
+- openLink: ${output.app + "finance/categories" + output.query}
+- extendedWaitUntil:
+    visible: You cannot change categories
+    timeout: 20000
+- assertNotVisible:
+    id: category-new

@@ -1,0 +1,177 @@
+# M7-T06, one chat. Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# E2E-CHAT-01 (now): two people write to each other. E2E-CHAT-04 (now): a message is not sent.
+# E2E-CHAT-07 (before release): the menu. E2E-CHAT-06 (before release): long history and a jump to a message.
+#
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CHAT (the direct chat with Aditi Rao).
+# The second person is Aditi (ceo@schach.demo), through the server: QA_API (address of the test server with /api) and
+# QA_SECOND_TOKEN (her session; never write it into a file).
+# "typing…" and the two ticks need her real app: with QA_SECOND_APP=yes she has the same chat open in a browser and
+# types when the flow waits for it.
+# QA_SERVER_HOST is the fault switch, 127.0.0.1:18090. For 04 it refuses the message (status 422): when the server is
+# only away, the message waits and is sent by itself, see offline.yaml.
+# For 06: QA_GROUP (a group with more than 120 messages, Aditi is in it), QA_OLD_MESSAGE and QA_OLD_WORDS (the ID and
+# plain first words of one of its oldest messages).
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: One chat
+tags: [chat, now, android]
+onFlowComplete:
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && typeof QA_API === "string" && typeof QA_SECOND_TOKEN === "string" && QA_SERVER_HOST === "127.0.0.1:18090"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.run = String(Date.now())}'
+- evalScript: '${output.headers = Object.fromEntries([["Authorization", "Bearer " + QA_SECOND_TOKEN], ["Content-Type", "application/json"]])}'
+- evalScript: '${output.rooms = QA_API + "/companies/" + encodeURIComponent(QA_COMPANY) + "/conversations/"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- takeScreenshot: ConversationDM
+
+# E2E-CHAT-01
+- runFlow:
+    when:
+      true: '${typeof QA_SECOND_APP === "string" && QA_SECOND_APP === "yes"}'
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: chat-typing
+          timeout: 60000
+      - takeScreenshot: ConversationDM-typing
+- evalScript: '${output.question = "Can you send the drawings " + output.run}'
+- evalScript: '${output.body = JSON.stringify(Object.fromEntries([["body", output.question], ["clientMessageId", "e2e-question-" + output.run]]))}'
+- evalScript: '${output.status = http.post(output.rooms + encodeURIComponent(QA_CHAT) + "/messages", Object.fromEntries([["headers", output.headers], ["body", output.body]])).status}'
+- assertTrue:
+    condition: '${output.status === 200}'
+    label: Aditi sent a message
+- extendedWaitUntil:
+    visible: "${'.*: ' + output.question + '.*'}"
+    timeout: 3000
+- longPressOn: "${'.*: ' + output.question + '.*'}"
+- tapOn:
+    id: chat-reply
+- tapOn: 'Message .*'
+- inputText: "${'Yes, today ' + output.run}"
+- tapOn: Send
+- extendedWaitUntil:
+    visible: "${'You: Answer to .*' + output.question + '.*Yes, today ' + output.run + '.*'}"
+    timeout: 15000
+- takeScreenshot: ConversationDM-reply
+- runFlow:
+    when:
+      true: '${typeof QA_SECOND_APP !== "string" || QA_SECOND_APP !== "yes"}'
+    commands:
+      # Aditi reads everything
+      - evalScript: '${output.list = json(http.get(output.rooms + encodeURIComponent(QA_CHAT) + "/messages", Object.fromEntries([["headers", output.headers]])).body).messages}'
+      - evalScript: '${output.body = JSON.stringify(Object.fromEntries([["sequence", Math.max.apply(null, output.list.map(m => m.sequence))]]))}'
+      - evalScript: '${output.status = http.post(output.rooms + encodeURIComponent(QA_CHAT) + "/read", Object.fromEntries([["headers", output.headers], ["body", output.body]])).status}'
+- extendedWaitUntil:
+    visible: "${'You: .*Yes, today ' + output.run + '.*Seen'}"
+    timeout: 30000
+- takeScreenshot: ConversationDM-seen
+
+# E2E-CHAT-04
+- evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/messages"], ["action", "fail"], ["status", 422], ["times", 1]]))]])}'
+- evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
+- assertTrue:
+    condition: '${output.rule === 201}'
+    label: The fault switch refuses the next message
+- tapOn: 'Message .*'
+- inputText: "${'Only once ' + output.run}"
+- tapOn: Send
+- extendedWaitUntil:
+    visible: 'Message not sent.*'
+    timeout: 15000
+- takeScreenshot: MsgNotSent
+# The card stays until a button is pressed
+- extendedWaitUntil:
+    notVisible: 'Message not sent.*'
+    timeout: 8000
+    optional: true
+- assertVisible: 'Message not sent.*'
+- tapOn: Try again
+- extendedWaitUntil:
+    visible: "${'You: Only once ' + output.run + '.*'}"
+    timeout: 15000
+- assertNotVisible: 'Message not sent.*'
+- assertNotVisible:
+    text: "${'You: Only once ' + output.run + '.*'}"
+    index: 1
+
+# E2E-CHAT-07
+- hideKeyboard
+- tapOn:
+    id: chat-menu
+- takeScreenshot: ConversationMenu
+- tapOn:
+    id: chat-menu-mute
+- tapOn: Nothing
+- extendedWaitUntil:
+    visible: 'Alerts are off.*'
+    timeout: 15000
+- tapOn:
+    id: chat-menu
+- extendedWaitUntil:
+    visible: 'Mute alerts, Alerts are off'
+    timeout: 15000
+- takeScreenshot: ConversationMenu-muted
+# Alerts back as they were
+- tapOn:
+    id: chat-menu-mute
+- tapOn: Same as in my settings
+- extendedWaitUntil:
+    visible: 'Alerts as in your settings.*'
+    timeout: 15000
+- tapOn:
+    id: chat-menu
+- tapOn:
+    id: chat-menu-meeting
+# New meeting opens
+- extendedWaitUntil:
+    visible:
+      id: new-meeting
+    timeout: 15000
+- takeScreenshot: ConversationMenu-new-meeting
+
+# E2E-CHAT-06
+- runFlow:
+    when:
+      true: '${typeof QA_GROUP === "string" && typeof QA_OLD_MESSAGE === "string" && typeof QA_OLD_WORDS === "string"}'
+    commands:
+      - openLink: '${output.app + "chat/" + encodeURIComponent(QA_GROUP) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: message-box
+          timeout: 20000
+      - repeat:
+          times: 12
+          commands:
+            - swipe:
+                from:
+                  id: chat-messages
+                direction: DOWN
+                duration: 300
+      - takeScreenshot: ConversationGroup-older
+      - evalScript: '${output.body = JSON.stringify(Object.fromEntries([["body", "New here " + output.run], ["clientMessageId", "e2e-new-" + output.run]]))}'
+      - evalScript: '${output.status = http.post(output.rooms + encodeURIComponent(QA_GROUP) + "/messages", Object.fromEntries([["headers", output.headers], ["body", output.body]])).status}'
+      - extendedWaitUntil:
+          visible: '1 new message[.] Go to the newest'
+          timeout: 15000
+      - takeScreenshot: ConversationGroup-new
+      - tapOn: '1 new message[.] Go to the newest'
+      - extendedWaitUntil:
+          visible: "${'.*: New here ' + output.run + '.*'}"
+          timeout: 15000
+      # The same address as an item of the inbox
+      - openLink: '${output.app + "chat/" + encodeURIComponent(QA_GROUP) + "?company=" + encodeURIComponent(QA_COMPANY) + "&messageId=" + encodeURIComponent(QA_OLD_MESSAGE)}'
+      - extendedWaitUntil:
+          visible:
+            id: chat-marked
+          timeout: 30000
+      - takeScreenshot: ConversationGroup-marked
+      - assertVisible: "${'.*: ' + QA_OLD_WORDS + '.*'}"

@@ -1,0 +1,63 @@
+# E2E-MEET-16 (M9-T08.6), before release: the deadlines filtered by department, person, project and finished tasks.
+# Needs QA_EMAIL (ananya@schach.demo, a manager), QA_PASSWORD, QA_COMPANY (the ID), and the plain names
+# QA_DEPARTMENT, QA_PERSON (somebody of this department) and QA_PROJECT. It changes no data.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Filters of the calendar
+tags: [meetings, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_DEPARTMENT === "string" && typeof QA_PERSON === "string" && typeof QA_PROJECT === "string"}'
+    label: The values of the test data are set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "calendar?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: calendar-go-to
+    timeout: 20000
+- assertNotVisible:
+    id: calendar-filter-on
+
+- tapOn:
+    id: calendar-filters
+- tapOn: Department, All departments
+- scrollUntilVisible:
+    element: ${QA_DEPARTMENT}
+    direction: DOWN
+- tapOn: ${QA_DEPARTMENT}
+- tapOn: Owner, Everyone
+- scrollUntilVisible:
+    element: ${QA_PERSON}
+    direction: DOWN
+- tapOn: ${QA_PERSON}
+- tapOn: Project, All projects
+- scrollUntilVisible:
+    element: ${QA_PROJECT}
+    direction: DOWN
+- tapOn: ${QA_PROJECT}
+- tapOn: Include finished tasks, .*
+- takeScreenshot: Calendar-filters
+- tapOn: Show deadlines
+- extendedWaitUntil:
+    visible:
+      id: calendar-filter-on
+    timeout: 15000
+- assertVisible: 'Filter deadlines, a filter is on'
+- takeScreenshot: Calendar-filtered
+
+# The calendar file cannot follow the project
+- tapOn:
+    id: calendar-share
+- extendedWaitUntil:
+    visible: The file cannot follow the project filter.*
+    timeout: 10000
+
+# Clear takes all of them away
+- tapOn:
+    id: calendar-filter-on
+- tapOn: Clear
+- extendedWaitUntil:
+    notVisible:
+      id: calendar-filter-on
+    timeout: 15000

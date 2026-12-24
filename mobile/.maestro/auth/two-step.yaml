@@ -1,0 +1,74 @@
+# E2E-AUTH-04 (now), M2-T10: sign in with a wrong code, then with the right one, or with a recovery code.
+# Needs QA_EMAIL (imran@schach.demo) and QA_PASSWORD, and one of these. They are in data/mobile-e2e/mfa.json, which is
+# not in git. Give them only for the run:
+#   QA_MFA_CODE       the 6 digits of now, made from the secret right before the run
+#   QA_RECOVERY_CODE  one recovery code. It works once
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Sign in with a code
+tags: [auth, now]
+---
+- assertTrue:
+    condition: '${QA_EMAIL === "imran@schach.demo"}'
+    label: QA_EMAIL is the person with two-step sign-in
+- assertTrue:
+    condition: '${(typeof QA_MFA_CODE === "string" && QA_MFA_CODE.length === 6) || (typeof QA_RECOVERY_CODE === "string" && QA_RECOVERY_CODE.length === 32)}'
+    label: QA_MFA_CODE or QA_RECOVERY_CODE is set
+- runFlow: ../subflows/open-fixture-login.yaml
+- extendedWaitUntil:
+    visible:
+      id: sign-in-email
+    timeout: 5000
+- tapOn:
+    id: sign-in-email
+- inputText: ${QA_EMAIL}
+- tapOn:
+    id: sign-in-password
+- inputText: ${QA_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: Enter your code
+    timeout: 20000
+- takeScreenshot: TwoStepCode
+
+# The code of now
+- runFlow:
+    when:
+      true: '${typeof QA_MFA_CODE === "string" && QA_MFA_CODE !== ""}'
+    commands:
+      # A wrong code first: the field is empty again
+      - tapOn:
+          id: two-step-code-field
+      - inputText: "${QA_MFA_CODE === '000000' ? '111111' : '000000'}"
+      - hideKeyboard
+      - tapOn:
+          id: two-step-code-submit
+      - extendedWaitUntil:
+          notVisible: 'Signing in…'
+          timeout: 15000
+      - assertVisible: Enter your code
+      - takeScreenshot: TwoStepCode-wrong
+      - tapOn:
+          id: two-step-code-field
+      - inputText: ${QA_MFA_CODE}
+
+# A recovery code
+- runFlow:
+    when:
+      true: '${typeof QA_MFA_CODE !== "string" || QA_MFA_CODE === ""}'
+    commands:
+      - scrollUntilVisible:
+          element: Use a recovery code
+          direction: DOWN
+      - tapOn: Use a recovery code
+      - tapOn:
+          id: two-step-code-field
+      - inputText: ${QA_RECOVERY_CODE}
+
+- hideKeyboard
+- tapOn:
+    id: two-step-code-submit
+- extendedWaitUntil:
+    visible:
+      id: workspace-tab-home
+    timeout: 20000

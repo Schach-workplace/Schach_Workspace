@@ -1,0 +1,116 @@
+# E2E-AI-07 (M3-T07.6, now): from a task to a summary with its source, then a suggestion becomes a real task.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_TASK_TITLE (the title of an open task that the founder can read)
+# and a test server with an AI service. Without one, only the component tests count.
+# What AI writes is different each time. When it suggests no task, the second part cannot pass: run it again.
+# It makes one task. Put the test data back after the run.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: AI help from a task
+tags: [ai, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_TASK_TITLE === "string"}'
+    label: The title of the task is set
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-work
+- scrollUntilVisible:
+    element: '.*${QA_TASK_TITLE}.*'
+    direction: DOWN
+    timeout: 60000
+- tapOn: '.*${QA_TASK_TITLE}.*'
+
+# A summary
+- scrollUntilVisible:
+    element:
+      id: task-ai
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-ai
+- extendedWaitUntil:
+    visible: What it may read
+    timeout: 15000
+- takeScreenshot: LocalHelp
+- tapOn: 'Summary.*'
+- tapOn: Selected task fields
+- scrollUntilVisible:
+    element: I agree that these records are read
+    direction: DOWN
+- tapOn: I agree that these records are read
+- tapOn:
+    id: local-help-start
+- extendedWaitUntil:
+    visible: 'Written by AI[.].*'
+    timeout: 180000
+- takeScreenshot: LocalHelpReview
+- tapOn:
+    text: 'Open the source, .*'
+    index: 0
+- extendedWaitUntil:
+    visible: '.*${QA_TASK_TITLE}.*'
+    timeout: 15000
+
+# Suggested tasks
+- scrollUntilVisible:
+    element:
+      id: task-ai
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: task-ai
+- extendedWaitUntil:
+    visible: What it may read
+    timeout: 15000
+- tapOn: 'Suggested tasks.*'
+- tapOn: Selected task fields
+- scrollUntilVisible:
+    element: I agree that these records are read
+    direction: DOWN
+- tapOn: I agree that these records are read
+- tapOn:
+    id: local-help-start
+- extendedWaitUntil:
+    visible:
+      id: local-help-review-0
+    timeout: 180000
+- tapOn:
+    id: local-help-review-0
+- extendedWaitUntil:
+    visible: Owner is missing
+    timeout: 15000
+- takeScreenshot: LocalHelpDraft
+- scrollUntilVisible:
+    element: 'Accountable owner, .*'
+    direction: DOWN
+- tapOn: 'Accountable owner, .*'
+- tapOn: 'Find a person'
+- inputText: 'Ananya'
+- hideKeyboard
+- tapOn: 'Ananya Nair.*'
+- scrollUntilVisible:
+    element: 'Reviewer, .*'
+    direction: DOWN
+- tapOn: 'Reviewer, .*'
+- tapOn: 'Find a person'
+- inputText: 'Aditi'
+- hideKeyboard
+- tapOn: 'Aditi Rao.*'
+- scrollUntilVisible:
+    element: 'In a week.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'In a week.*'
+- tapOn:
+    id: local-help-create
+- scrollUntilVisible:
+    element: I checked these fields and who can see them
+    direction: DOWN
+- takeScreenshot: LocalHelpDraft-check
+- tapOn: I checked these fields and who can see them
+- tapOn:
+    id: local-help-create
+- extendedWaitUntil:
+    visible: '.*Task created.*'
+    timeout: 20000
+- takeScreenshot: LocalHelpDraft-done

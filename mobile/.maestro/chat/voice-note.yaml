@@ -1,0 +1,64 @@
+# E2E-CHAT-03 (M7-T05.7): record a voice note with a pause, send it and play it. "now", after M7-T06.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the chat gets a new message.
+# Needs QA_EMAIL (founder), QA_PASSWORD, QA_COMPANY and QA_CHAT (a direct chat where the founder can write).
+# The sound itself is checked by hand on a real phone.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Record and send a voice note
+tags: [chat, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: Record a voice note
+    timeout: 20000
+
+# Record, then pause: the time stands still
+- tapOn: Record a voice note
+# The phone asks each time: every start of the app takes the right away
+- extendedWaitUntil:
+    visible: 'While using the app'
+    timeout: 10000
+- tapOn: 'While using the app'
+- extendedWaitUntil:
+    visible: 'Recording, [3-9] seconds'
+    timeout: 15000
+- takeScreenshot: ChatRecording
+- tapOn: Pause recording
+- assertVisible: 'Paused, .* seconds?'
+- copyTextFrom:
+    id: voice-time
+- evalScript: '${output.paused = maestro.copiedText}'
+- takeScreenshot: ChatRecording-paused
+# Nothing changes on the screen, so this only waits
+- extendedWaitUntil:
+    notVisible: 'Paused, .* seconds?'
+    timeout: 3000
+    optional: true
+- copyTextFrom:
+    id: voice-time
+- assertTrue:
+    condition: '${maestro.copiedText === output.paused}'
+    label: The time stops during the pause
+
+# Go on, send, play
+- tapOn: Go on recording
+- extendedWaitUntil:
+    visible: Pause recording
+    timeout: 5000
+- tapOn: Send voice note
+- extendedWaitUntil:
+    visible: Record a voice note
+    timeout: 60000
+- extendedWaitUntil:
+    visible: 'You: Voice note.*seconds?.*'
+    timeout: 30000
+- takeScreenshot: ChatRecording-sent
+- tapOn: Play your voice note
+- extendedWaitUntil:
+    visible: Pause your voice note
+    timeout: 15000

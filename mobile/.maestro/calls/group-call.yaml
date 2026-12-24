@@ -1,0 +1,98 @@
+# M8-T08, a group call with four people. Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
+# E2E-CALL-08 (now).
+#
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY, QA_GROUP (a group of exactly founder, manager,
+# finance and one member) and QA_API (address of the test server with /api).
+#   QA_SECOND_TOKEN: a session of finance, she declines through the server
+#   QA_MANAGER_NAME: the name of the manager. The manager has the group open in a browser and joins with
+#   QA_SECOND_APP=yes when the flow waits for it. Without it only the ringing, the decline and the end are checked.
+# The member does nothing.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Group call
+tags: [calls, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_GROUP === "string" && typeof QA_API === "string" && typeof QA_SECOND_TOKEN === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.company = QA_API + "/companies/" + encodeURIComponent(QA_COMPANY)}'
+- evalScript: '${output.headers = Object.fromEntries([["Authorization", "Bearer " + QA_SECOND_TOKEN], ["Content-Type", "application/json"]])}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_GROUP) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: message-box
+    timeout: 20000
+- tapOn:
+    id: chat-video-call
+- runFlow: ../subflows/allow-devices.yaml
+- extendedWaitUntil:
+    visible:
+      id: group-call
+    timeout: 30000
+- extendedWaitUntil:
+    visible: Calling 3 people
+    timeout: 15000
+- takeScreenshot: GroupRing
+
+# Finance declines. The call goes on
+- evalScript: '${output.call = json(http.get(output.company + "/calls/incoming", Object.fromEntries([["headers", output.headers]])).body).calls[0].id}'
+- evalScript: '${output.status = http.post(output.company + "/calls/" + encodeURIComponent(output.call) + "/decline", Object.fromEntries([["headers", output.headers], ["body", "null"]])).status}'
+- assertTrue:
+    condition: '${output.status >= 200 && output.status < 300}'
+    label: Finance declined
+- extendedWaitUntil:
+    visible: '.*, declined'
+    timeout: 8000
+- takeScreenshot: GroupRing-declined
+- assertVisible:
+    id: group-call
+
+# The manager joins from the browser
+- runFlow:
+    when:
+      true: '${typeof QA_SECOND_APP === "string" && QA_SECOND_APP === "yes" && typeof QA_MANAGER_NAME === "string"}'
+    commands:
+      - extendedWaitUntil:
+          visible: '[0-9]+:[0-9][0-9], 2 people'
+          timeout: 45000
+      - takeScreenshot: GroupCall
+      - tapOn: "${QA_MANAGER_NAME + ', .*'}"
+      - tapOn:
+          id: call-pin
+      - assertVisible: "${QA_MANAGER_NAME + ', .*pinned.*'}"
+      # The pin stays while the call is small
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            id: group-call
+          timeout: 5000
+      - tapOn: 'Return, .*You are still in this call'
+      - assertVisible: "${QA_MANAGER_NAME + ', .*pinned.*'}"
+
+# Everybody with their state
+- tapOn:
+    id: call-people
+- assertVisible: 'In the call, [0-9]+'
+- assertVisible: 'Declined'
+- takeScreenshot: GroupPeople
+- tapOn: Close
+
+# The founder started the call, so both choices are there
+- tapOn:
+    id: call-end
+- assertVisible:
+    id: call-leave
+- takeScreenshot: GroupLeave
+- tapOn:
+    id: call-end-for-everyone
+- extendedWaitUntil:
+    notVisible:
+      id: group-call
+    timeout: 15000
+# Nobody is called any more
+- evalScript: '${output.reason = json(http.get(output.company + "/calls/" + encodeURIComponent(output.call), Object.fromEntries([["headers", output.headers]])).body).call.endReason}'
+- assertTrue:
+    condition: '${output.reason === "ended_for_everyone"}'
+    label: The call is over for everyone

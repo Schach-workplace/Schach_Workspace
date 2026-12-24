@@ -1,5 +1,7 @@
+# Smoke: a new expense from Finance names what is missing, and leaving it saves nothing. finance/new-expense.yaml and
+# finance/new-expense-states.yaml have all steps. Needs QA_EMAIL (a person who may send expenses) and QA_PASSWORD.
 appId: ${QA_APP_ID}
-name: Finance requires complete draft details
+name: A new expense names what is missing
 tags: [finance, validation]
 ---
 - runFlow: subflows/sign-in.yaml
@@ -8,20 +10,40 @@ tags: [finance, validation]
     env:
       QA_MODULE: Finance
 - extendedWaitUntil:
-    visible: New expense
-    timeout: 15000
-- tapOn: New expense
-- assertVisible: New expense draft
+    visible:
+      id: finance-new-expense
+    timeout: 20000
 - tapOn:
-    text: '(Expense title|What was purchased[?])'
-    below: Expense title
+    id: finance-new-expense
+- extendedWaitUntil:
+    visible:
+      id: expense-save-draft
+    timeout: 20000
+- assertVisible: Amount is missing
+- scrollUntilVisible:
+    element:
+      id: expense-title
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: expense-title
 - inputText: Maestro fictional draft
 - hideKeyboard
-- scrollUntilVisible:
-    element: Save expense draft
-    direction: DOWN
-- assertVisible:
-    text: Save expense draft
-    enabled: false
-- tapOn: Close
-- assertVisible: New expense
+- tapOn:
+    id: expense-check
+- extendedWaitUntil:
+    visible: '.*Enter the amount[.].*'
+    timeout: 10000
+- hideKeyboard
+- assertNotVisible:
+    id: expense-send
+- back
+- extendedWaitUntil:
+    visible: 'Leave this form[?]'
+    timeout: 10000
+- tapOn: Leave
+- extendedWaitUntil:
+    visible:
+      id: finance-new-expense
+    timeout: 15000
+- assertNotVisible: 'Maestro fictional draft.*'

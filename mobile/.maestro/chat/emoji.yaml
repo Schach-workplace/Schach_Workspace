@@ -1,0 +1,59 @@
+# E2E-CHAT-08 (M7-T07.7): find an emoji, choose a skin colour, send only one emoji, react and take it away. "now".
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the chat gets a new message.
+# Needs QA_EMAIL (founder), QA_PASSWORD, QA_COMPANY, QA_CHAT (a direct chat with Aditi where the founder can write) and
+# QA_MESSAGE_TEXT (words of a message from Aditi that is in view when the chat opens, without a reaction).
+# That Aditi sees the reaction is checked by hand on the second phone.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Emoji and reactions
+tags: [chat, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && typeof QA_MESSAGE_TEXT === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: message-emoji
+    timeout: 20000
+
+# Find one
+- tapOn:
+    id: message-emoji
+- assertVisible: Site work
+- takeScreenshot: ChatEmoji
+- tapOn: Search emoji
+- inputText: crane
+- assertVisible: site crane
+- takeScreenshot: ChatEmojiSearch
+- tapOn: Clear search
+- hideKeyboard
+
+# The skin colour of the thumb
+- tapOn: Hands and people
+- tapOn:
+    id: emoji-skin-open
+- takeScreenshot: ChatEmojiSkin
+- tapOn: Medium
+- tapOn: thumbs up, medium
+
+# Only one emoji: it is large
+- tapOn: Send
+- extendedWaitUntil:
+    visible: 'You: 👍🏽.*'
+    timeout: 20000
+- takeScreenshot: ChatEmoji-sent
+
+# A reaction, and away again
+- longPressOn: '${".*" + QA_MESSAGE_TEXT + ".*"}'
+- tapOn: React with folded hands
+- extendedWaitUntil:
+    visible: Take away your folded hands
+    timeout: 15000
+- takeScreenshot: ChatReact
+- tapOn: Take away your folded hands
+- extendedWaitUntil:
+    visible: React with folded hands
+    timeout: 15000

@@ -1,0 +1,68 @@
+# E2E-MEET-30 (M9-T13.6), before release: my notes stay after closing, can be saved as a file, and leaving asks.
+# Needs QA_EMAIL, QA_PASSWORD and QA_COMPANY.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: My notes in a meeting
+tags: [meetings, release, android]
+---
+- runFlow: steps/join.yaml
+- tapOn:
+    id: call-more
+- tapOn:
+    id: tool-notes
+- extendedWaitUntil:
+    visible: 'Only you can see this.*'
+    timeout: 10000
+- tapOn:
+    id: notes-text
+- inputText: Ask for the new drawings
+- hideKeyboard
+- takeScreenshot: MeetingNotes
+- tapOn: Close
+- tapOn:
+    id: call-more
+- tapOn:
+    id: tool-notes
+- extendedWaitUntil:
+    visible: '.*Ask for the new drawings.*'
+    timeout: 10000
+- tapOn: Close
+
+# Leaving asks. Stay goes back to the meeting
+- tapOn:
+    id: call-end
+- tapOn:
+    id: call-leave
+    optional: true
+- extendedWaitUntil:
+    visible: You have notes
+    timeout: 10000
+- takeScreenshot: MeetingNotes-leave
+- tapOn:
+    id: leave-notes-stay
+- extendedWaitUntil:
+    visible:
+      id: meeting-layer
+    timeout: 10000
+
+# The share sheet of the phone has the file
+- tapOn:
+    id: call-end
+- tapOn:
+    id: call-leave
+    optional: true
+- tapOn:
+    id: leave-notes-save
+- extendedWaitUntil:
+    visible: '.*meeting-notes.*'
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible: 'Check that the file is saved.*'
+    timeout: 10000
+- tapOn:
+    id: leave-notes-leave
+- extendedWaitUntil:
+    notVisible:
+      id: meeting-layer
+    timeout: 15000

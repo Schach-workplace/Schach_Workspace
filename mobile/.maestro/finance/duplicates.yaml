@@ -1,0 +1,71 @@
+# E2E-FIN-25 (M5-T10.6), before release: two expenses that may be the same are answered with a reason.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the pair is answered.
+# Needs QA_EMAIL (finance@schach.demo), QA_PASSWORD and QA_COMPANY, and one open pair with the same vendor, amount and
+# date (M0 data). No other open pair may be there: at the end the list must be empty.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Possible duplicates
+tags: [finance, release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "inbox?company=" + encodeURIComponent(QA_COMPANY)}'
+- scrollUntilVisible:
+    element: '.*This expense may be entered twice.*'
+    direction: DOWN
+    timeout: 60000
+- tapOn: '.*This expense may be entered twice.*'
+- runFlow:
+    when:
+      visible:
+        id: inbox-item-open
+    commands:
+      - tapOn:
+          id: inbox-item-open
+- extendedWaitUntil:
+    visible:
+      id: duplicate-pair
+    timeout: 30000
+- assertVisible: 'Same vendor, amount and date[.].*'
+- takeScreenshot: Duplicate
+- scrollUntilVisible:
+    element:
+      id: duplicate-expense
+      index: 1
+    direction: DOWN
+
+# Without a reason nothing is sent
+- tapOn:
+    id: duplicate-dismiss
+- extendedWaitUntil:
+    visible: 'Not a duplicate[?]'
+    timeout: 10000
+- tapOn:
+    text: 'Not a duplicate'
+    below: 'Why are they not the same[?].*'
+- extendedWaitUntil:
+    visible: '.*Write a reason of 12 characters or more[.].*'
+    timeout: 10000
+- takeScreenshot: Duplicate-reason
+- tapOn: 'Why are they not the same[?].*'
+- inputText: 'Two separate orders'
+- hideKeyboard
+- tapOn:
+    text: 'Not a duplicate'
+    below: 'Why are they not the same[?].*'
+- extendedWaitUntil:
+    visible: '.*Both expenses stay as they are[.].*'
+    timeout: 20000
+
+# The item is gone
+- openLink: '${output.app + "finance/assistance?tool=duplicates&company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: 'Nothing found'
+    timeout: 20000
+- openLink: '${output.app + "inbox?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    notVisible: '.*This expense may be entered twice.*'
+    timeout: 30000

@@ -1,0 +1,100 @@
+# E2E-MEET-15 (M9-T08.6), now: the calendar as month and list, a day, a task, and the calendar file.
+# Android only: it looks at the share page of Android. It sends nothing and changes no data.
+# Needs QA_EMAIL (ananya@schach.demo), QA_PASSWORD and QA_COMPANY (the ID).
+# The deadlines of the test data move with the day of the reset. In the first and last days of a month they can be
+# in another month, so start it between the 6th and the 25th.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Calendar with meetings and deadlines
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The company is set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "calendar?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: '.*, [1-9][0-9]* items?.*'
+    timeout: 20000
+- takeScreenshot: Calendar-month
+
+# Today has the meeting that starts soon
+- scrollUntilVisible:
+    element:
+      id: calendar-meeting
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: Calendar-day
+
+# The list shows deadlines too. A deadline opens its task
+- scrollUntilVisible:
+    element: List
+    direction: UP
+- tapOn: List
+- scrollUntilVisible:
+    element:
+      id: 'deadline-.*'
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: Calendar-list
+- tapOn:
+    id: 'deadline-.*'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: 'deadline-.*'
+    timeout: 20000
+
+# Another month, then Today
+- scrollUntilVisible:
+    element: Month
+    direction: UP
+- tapOn: Month
+- tapOn: Next month
+- extendedWaitUntil:
+    visible:
+      id: calendar-today
+    timeout: 10000
+- tapOn:
+    id: calendar-today
+- extendedWaitUntil:
+    notVisible:
+      id: calendar-today
+    timeout: 10000
+
+# The calendar file: without the tick the page says what is missing
+- tapOn:
+    id: calendar-share
+- extendedWaitUntil:
+    visible: Share deadlines
+    timeout: 15000
+- tapOn: Share file
+- extendedWaitUntil:
+    visible: Tick the box first.*
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible: Tick the box first.*
+    timeout: 15000
+
+# With the tick the share page of the phone opens. Go back without sending it
+- scrollUntilVisible:
+    element: I checked what is in the file and who will get it
+    direction: DOWN
+    centerElement: true
+- tapOn: I checked what is in the file and who will get it
+- tapOn: Share file
+- extendedWaitUntil:
+    visible: '.*workspace-deadlines-.*'
+    timeout: 20000
+- takeScreenshot: Calendar-file-share
+- back
+- extendedWaitUntil:
+    visible:
+      id: calendar-go-to
+    timeout: 15000

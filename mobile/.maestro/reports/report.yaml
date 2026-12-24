@@ -1,0 +1,121 @@
+# E2E-KPI-13 and E2E-KPI-14 (M6-T05.6), now: change the time of the report, open the tasks behind a number, and share
+# the table, also when the list is out of date. It changes no data and sends nothing. Android only.
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD and QA_DEPARTMENT: the plain name of a department with work due in
+# the last 30 days. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090: it says once that the list is too old.
+# The deadlines of the test data move with the day of the reset, so start it between the 6th and the 25th.
+# That the list has as many tasks as the number is tested in ReportsScreen.test.tsx; here a person compares the pictures.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Report, its filters, tasks and file
+tags: [reports, now, android]
+onFlowComplete:
+  - evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+---
+- assertTrue:
+    condition: '${QA_SERVER_HOST === "127.0.0.1:18090"}'
+    label: Use the fault switch of the test server
+- assertTrue:
+    condition: '${typeof QA_DEPARTMENT === "string" && QA_DEPARTMENT.length > 1}'
+    label: The department is set
+- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- runFlow: ../subflows/sign-in.yaml
+- runFlow:
+    file: ../subflows/open-module.yaml
+    env:
+      QA_MODULE: Reports
+- extendedWaitUntil:
+    visible:
+      id: reports-late
+    timeout: 20000
+
+# E2E-KPI-13: four numbers and one bar for each week
+- assertVisible: 'Not finished yet, [0-9]+ tasks?'
+- assertVisible: 'Accepted, [0-9]+ tasks?'
+- assertVisible: 'Late, [1-9][0-9]* tasks?'
+- assertVisible: 'Blocked, [0-9]+ tasks?'
+- extendedWaitUntil:
+    notVisible: Loading the weeks
+    timeout: 15000
+- assertVisible: '.* [A-Z][a-z]+, [0-9]+ tasks? accepted'
+- takeScreenshot: Reports
+
+# The tasks behind Late, one task, and back to the same report
+- tapOn:
+    id: reports-late
+- extendedWaitUntil:
+    visible:
+      id: task-row
+    timeout: 15000
+- takeScreenshot: Reports-late
+- tapOn:
+    id: task-row
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: reports-late
+    timeout: 20000
+
+# Another time and one department: the filter stands under the title
+- tapOn:
+    id: reports-change
+- tapOn: Last 30 days
+- scrollUntilVisible:
+    element: Department, All departments
+    direction: DOWN
+- tapOn: Department, All departments
+- scrollUntilVisible:
+    element: ${QA_DEPARTMENT}
+    direction: DOWN
+- tapOn: ${QA_DEPARTMENT}
+- takeScreenshot: ReportFilters
+- tapOn:
+    id: report-filters-show
+- extendedWaitUntil:
+    visible:
+      id: reports-open
+    timeout: 20000
+- assertVisible:
+    id: reports-filter
+    text: ${QA_DEPARTMENT}
+- takeScreenshot: Reports-filtered
+
+# E2E-KPI-14: the server says once that the list is too old
+- evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "GET"], ["path", "/reports/tasks/rows"], ["action", "fail"], ["status", 409], ["body", Object.fromEntries([["error", Object.fromEntries([["code", "snapshot_expired"], ["message", "Generate a new report summary before continuing."]])]])], ["times", 1]]))]])}'
+- evalScript: '${output.rule = http.post("http://127.0.0.1:18090/__test__/rules", output.body).status}'
+- assertTrue:
+    condition: '${output.rule === 201}'
+    label: The fault switch has the rule
+- tapOn:
+    id: reports-share
+- tapOn:
+    id: report-share-table
+- extendedWaitUntil:
+    visible: The list is out of date.
+    timeout: 15000
+- takeScreenshot: Reports-out-of-date
+- tapOn: Load again
+- extendedWaitUntil:
+    notVisible: The list is out of date.
+    timeout: 20000
+
+# With the tick the share page of the phone opens. Go back without sending it
+- scrollUntilVisible:
+    element: I checked what is in the file and who will get it
+    direction: DOWN
+- tapOn: I checked what is in the file and who will get it
+- takeScreenshot: Reports-share-check
+- tapOn: Share
+- extendedWaitUntil:
+    visible: '.*workspace-report-.*[.]csv.*'
+    timeout: 20000
+- takeScreenshot: Reports-share-page
+- back
+- extendedWaitUntil:
+    visible:
+      id: reports-share
+    timeout: 15000

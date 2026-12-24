@@ -24,17 +24,18 @@ appId: ${QA_APP_ID}
     notVisible:
       id: sign-in-submit
     timeout: 20000
-# The old page for the two-step code
+# The page for the two-step code
 - runFlow:
     when:
-      visible: Verify your sign-in
+      visible:
+        id: two-step-code-field
     commands:
       - assertTrue:
           condition: '${typeof QA_MFA_CODE === "string" && QA_MFA_CODE.length === 6 && Number(QA_MFA_CODE) >= 0}'
           label: Supply a fresh fixture authenticator code when MFA is enabled
       - tapOn:
-          text: Authenticator code
-          below: Authenticator code
+          id: two-step-code-field
       - inputText: ${QA_MFA_CODE}
       - hideKeyboard
-      - tapOn: Verify and sign in
+      - tapOn:
+          id: two-step-code-submit

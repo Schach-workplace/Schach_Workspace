@@ -1,0 +1,90 @@
+# E2E-MEET-18 (M9-T09.6), now: wait, not let in, ask again, let in.# Start it at most 20 minutes after the reset of the test server. "Who has to wait" of the first meeting is Everyone.
+# Needs QA_EMAIL (a member, not the host), QA_PASSWORD and QA_COMPANY (the ID).
+# The host sits in a browser on the test server and answers while the flow waits:
+#   1. the first request: Reject   2. the second request: Approve
+# With QA_LIMIT=yes the host rejects all five requests: then the button is gone and the text says what to do.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Wait for the host
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The company is set
+- evalScript: '${output.limit = typeof QA_LIMIT === "string" && QA_LIMIT === "yes"}'
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-join
+    timeout: 20000
+- tapOn:
+    id: meeting-join
+- runFlow: ../subflows/allow-devices.yaml
+- extendedWaitUntil:
+    visible: Ask to join
+    timeout: 20000
+- tapOn:
+    id: join-now
+- extendedWaitUntil:
+    visible: 'Waiting for .* to let you in'
+    timeout: 15000
+- assertVisible: Stop waiting
+- takeScreenshot: Join-waiting
+
+# The host says no. The page counts, then the person asks again
+- extendedWaitUntil:
+    visible: The host did not let you in
+    timeout: 90000
+- assertVisible: 'You can ask again in .* seconds.'
+- takeScreenshot: Join-not-let-in
+
+- runFlow:
+    when:
+      true: '${!output.limit}'
+    commands:
+      - extendedWaitUntil:
+          notVisible: 'You can ask again in .* seconds.'
+          timeout: 40000
+      - tapOn:
+          id: join-ask-again
+      - extendedWaitUntil:
+          visible: 'Waiting for .* to let you in'
+          timeout: 15000
+      - extendedWaitUntil:
+          visible:
+            id: meeting-layer
+          timeout: 120000
+      - takeScreenshot: Join-let-in
+
+- runFlow:
+    when:
+      true: '${output.limit}'
+    commands:
+      - repeat:
+          times: 4
+          commands:
+            - extendedWaitUntil:
+                notVisible: 'You can ask again in .* seconds.'
+                timeout: 40000
+            - tapOn:
+                id: join-ask-again
+            - extendedWaitUntil:
+                visible: 'Waiting for .* to let you in'
+                timeout: 15000
+            - extendedWaitUntil:
+                visible: The host did not let you in
+                timeout: 90000
+      # The sixth request is refused by the server
+      - extendedWaitUntil:
+          notVisible: 'You can ask again in .* seconds.'
+          timeout: 40000
+      - tapOn:
+          id: join-ask-again
+      - extendedWaitUntil:
+          visible: 'You asked five times.*'
+          timeout: 15000
+      - assertNotVisible:
+          id: join-ask-again
+      - takeScreenshot: Join-five-times

@@ -5,7 +5,6 @@
 # One phone is enough: the people sign in one after the other. Needs QA_ASKER_EMAIL (member@schach.demo, Engineering),
 # QA_HEAD_EMAIL (vikram@schach.demo, head of Manufacturing), one QA_PASSWORD (start the test server with -OnePassword for
 # the Viewer) and QA_COMPANY.
-# The form and the timeline are still the old ones: they wait for the drawings RequestForm and RequestTimeline.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 name: Answer and withdraw requests between teams
@@ -19,8 +18,6 @@ tags: [requests, now, android]
 - evalScript: '${output.late = "Late " + output.run}'
 - evalScript: '${output.refused = "Refused " + output.run}'
 - evalScript: '${output.back = "Taken back " + output.run}'
-- evalScript: '${output.needed = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10)}'
-- evalScript: '${output.later = new Date(Date.now() + 200 * 86400000).toISOString().slice(0, 10)}'
 
 # Meera asks three times and takes one back
 - runFlow:
@@ -32,19 +29,19 @@ tags: [requests, now, android]
     env:
       ASK_TEAM: Manufacturing
       ASK_TITLE: ${output.late}
-      ASK_DATE: ${output.needed}
+      ASK_WHEN: Tomorrow
 - runFlow:
     file: steps/ask-team.yaml
     env:
       ASK_TEAM: Manufacturing
       ASK_TITLE: ${output.refused}
-      ASK_DATE: ${output.needed}
+      ASK_WHEN: Tomorrow
 - runFlow:
     file: steps/ask-team.yaml
     env:
       ASK_TEAM: Manufacturing
       ASK_TITLE: ${output.back}
-      ASK_DATE: ${output.needed}
+      ASK_WHEN: Tomorrow
 - tapOn: "${'Withdraw, ' + output.back}"
 - assertVisible: 'Withdraw this request[?]'
 - takeScreenshot: Requests-withdraw
@@ -90,36 +87,41 @@ tags: [requests, now, android]
     direction: DOWN
     centerElement: true
 - tapOn: "${'Accept, ' + output.late}"
+- extendedWaitUntil:
+    visible:
+      id: timeline-form
+    timeout: 15000
+# With the hours in view the quick days above them belong to Ready by
 - scrollUntilVisible:
-    element: Delivery date
+    element:
+      id: timeline-hours
+    direction: DOWN
+- tapOn:
+    text: 'In a week.*'
+    below: 'Ready by.*'
+- scrollUntilVisible:
+    element: 'Later than needed.*'
+    direction: DOWN
+- takeScreenshot: RequestTimeline-late
+- tapOn:
+    id: timeline-accept
+- extendedWaitUntil:
+    visible: '.*Say why it is later than needed.*'
+    timeout: 10000
+- assertNotVisible: 'Request accepted.*'
+- scrollUntilVisible:
+    element:
+      id: timeline-reason
     direction: DOWN
     centerElement: true
-- tapOn: Delivery date
-- eraseText: 10
-- inputText: ${output.later}
-- hideKeyboard
-- scrollUntilVisible:
-    element: 'Delivery is after the needed-by date.*'
-    direction: DOWN
-- takeScreenshot: Requests-timeline-late
-- scrollUntilVisible:
-    element: Commit timeline
-    direction: DOWN
-- tapOn: Commit timeline
-- assertVisible: Commit timeline
-- scrollUntilVisible:
-    element: Timeline note
-    direction: UP
-    centerElement: true
-- tapOn: Timeline note
+- tapOn:
+    id: timeline-reason
 - inputText: 'The hall is full until then'
 - hideKeyboard
-- scrollUntilVisible:
-    element: Commit timeline
-    direction: DOWN
-- tapOn: Commit timeline
+- tapOn:
+    id: timeline-accept
 - extendedWaitUntil:
-    visible: 'Timeline committed.*'
+    visible: 'Request accepted.*'
     timeout: 20000
 
 # Meera reads both answers

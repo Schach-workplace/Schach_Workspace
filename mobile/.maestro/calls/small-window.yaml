@@ -1,0 +1,92 @@
+# E2E-CALL-11 (M8-T10), now: work on while a voice call runs. Start it with scripts/mobile-e2e/run.ps1.
+#
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY, QA_CHAT (the direct chat with Aditi Rao) and QA_TASK
+# (an open task). The flow writes one comment: put the test data back after the run.
+# QA_SECOND_CALLS=yes: Aditi is signed in in a browser with a false microphone and answers there within 45 seconds.
+# That the sound never stops is heard by hand; the flow checks that the call goes on.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Small window of a call
+tags: [calls, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && typeof QA_TASK === "string" && QA_SECOND_CALLS === "yes"}'
+    label: The values of the test data are set, and the second person is ready
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.company = "company=" + encodeURIComponent(QA_COMPANY)}'
+- evalScript: '${output.comment = "Said in the call " + String(Date.now())}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?" + output.company}'
+- extendedWaitUntil:
+    visible:
+      id: chat-audio-call
+    timeout: 20000
+- tapOn:
+    id: chat-audio-call
+- runFlow:
+    when:
+      visible: 'While using the app'
+    commands:
+      - tapOn: 'While using the app'
+- extendedWaitUntil:
+    visible: '[0-9]+:[0-9][0-9], voice call'
+    timeout: 45000
+
+# The chat of the call has the orange line, not the small window
+- tapOn: 'Back to chat[.] The call keeps running'
+- extendedWaitUntil:
+    visible: 'Return, Call with .*'
+    timeout: 10000
+- assertNotVisible:
+    id: call-mini
+- takeScreenshot: ChatOneInCall
+
+# A task: the window is small, and a comment can be sent
+- openLink: '${output.app + "task/activity?id=" + encodeURIComponent(QA_TASK) + "&" + output.company}'
+- extendedWaitUntil:
+    visible:
+      id: task-comment-field
+    timeout: 20000
+- assertVisible:
+    id: call-mini
+- assertVisible: 'Open the call with .*'
+- takeScreenshot: CallMini-task
+- tapOn:
+    id: task-comment-field
+- inputText: ${output.comment}
+- tapOn:
+    id: task-comment-send
+- extendedWaitUntil:
+    visible: "${'.*' + output.comment + '.*'}"
+    timeout: 15000
+- hideKeyboard
+
+# The list of tasks: the window is not over the floating button
+- openLink: '${output.app + "tasks?" + output.company}'
+- extendedWaitUntil:
+    visible:
+      id: call-mini
+    timeout: 15000
+- takeScreenshot: CallMini-list
+
+# The microphone, and back to the full call
+- tapOn:
+    id: call-mini-microphone
+- extendedWaitUntil:
+    visible: 'Mic off[.] Turn microphone on'
+    timeout: 5000
+- tapOn:
+    id: call-mini-microphone
+- tapOn:
+    id: call-mini-open
+- extendedWaitUntil:
+    visible:
+      id: call-screen
+    timeout: 5000
+- assertVisible: '[0-9]+:[0-9][0-9], voice call'
+- tapOn:
+    id: call-end
+- extendedWaitUntil:
+    visible:
+      id: call-ended
+    timeout: 10000

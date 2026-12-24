@@ -1,5 +1,7 @@
+# Smoke: My account opens, its first page opens and comes back, and Sign out asks first. account/account.yaml opens every
+# row and needs the fault switch; this one does not. Needs QA_EMAIL and QA_PASSWORD. It changes nothing.
 appId: ${QA_APP_ID}
-name: Account security and canceling sign-out
+name: Account security and staying signed in
 tags: [smoke, account]
 ---
 - runFlow: subflows/sign-in.yaml
@@ -7,23 +9,37 @@ tags: [smoke, account]
     file: subflows/open-module.yaml
     env:
       QA_MODULE: Account
-- assertVisible: Profile
-- tapOn: Notifications
-- assertVisible: Notifications
-- tapOn: Devices
+- extendedWaitUntil:
+    visible:
+      id: account-password
+    timeout: 15000
+- tapOn:
+    id: account-password
+- extendedWaitUntil:
+    visible:
+      id: change-password-submit
+    timeout: 10000
+- tapOn: Back to Account
 - scrollUntilVisible:
-    element: Privacy and devices
+    element:
+      id: account-two-step
     direction: DOWN
-- assertVisible: Privacy and devices
-- tapOn: Security
 - scrollUntilVisible:
-    element: Authenticator protection
+    element:
+      id: account-devices
     direction: DOWN
-- assertVisible: Authenticator protection
 - scrollUntilVisible:
-    element: Sign out
+    element:
+      id: account-sign-out
     direction: DOWN
-- tapOn: Sign out
-- assertVisible: 'Sign out of Workspace[?]'
-- tapOn: Cancel
-- assertVisible: Sign out
+- tapOn:
+    id: account-sign-out
+- extendedWaitUntil:
+    visible: 'Sign out of this phone[?]'
+    timeout: 5000
+- tapOn: Stay signed in
+- extendedWaitUntil:
+    notVisible: 'Sign out of this phone[?]'
+    timeout: 5000
+- assertVisible:
+    id: account-sign-out

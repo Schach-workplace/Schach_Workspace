@@ -1,0 +1,80 @@
+# E2E-MEET-08 (M9-T06.6), now: the form says what is missing, refuses a time that is over and keeps the text.
+# Start it with scripts/mobile-e2e/run.ps1, after 1 in the morning. Needs QA_EMAIL, QA_PASSWORD and QA_COMPANY.
+# Nothing is sent, so it changes no data.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: New meeting with missing fields
+tags: [meetings, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string"}'
+    label: The company is set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: meetings-new
+    timeout: 20000
+- tapOn:
+    id: meetings-new
+- extendedWaitUntil:
+    visible:
+      id: meeting-send
+    timeout: 15000
+- assertVisible: 'People are missing'
+- tapOn:
+    id: meeting-send
+- extendedWaitUntil:
+    visible: '.*3 things are missing or wrong.*'
+    timeout: 10000
+- assertVisible: '.*Give the meeting a title[.].*'
+- takeScreenshot: NewMeeting-missing
+- tapOn:
+    id: meeting-title
+- inputText: 'Slab pour planning'
+- hideKeyboard
+
+# Today at 12:00 am is over
+- scrollUntilVisible:
+    element: 'Today, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Today, .*'
+- scrollUntilVisible:
+    element: 'Starts, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Starts, .*'
+- tapOn: 'Hour 12'
+- tapOn: 'Minutes 00'
+- tapOn: 'am'
+- tapOn: 'Done, 12:00 am'
+- extendedWaitUntil:
+    visible: '.*This time is over[.] Choose a later one[.].*'
+    timeout: 10000
+- tapOn:
+    id: meeting-send
+- assertNotVisible: 'Meeting scheduled.*'
+- takeScreenshot: NewMeeting-past
+
+# Going back asks first, and the text comes back
+- back
+- extendedWaitUntil:
+    visible: 'Leave this form[?]'
+    timeout: 10000
+- takeScreenshot: NewMeeting-leave
+- tapOn: 'Leave'
+- extendedWaitUntil:
+    visible:
+      id: meetings-new
+    timeout: 15000
+- tapOn:
+    id: meetings-new
+- extendedWaitUntil:
+    visible: 'You did not finish this meeting[.].*'
+    timeout: 15000
+- assertVisible: 'Slab pour planning'
+- takeScreenshot: NewMeeting-again
+- tapOn: 'Start a new meeting'
+- assertNotVisible: 'Slab pour planning'

@@ -1,0 +1,70 @@
+# M8-T07, the microphone is blocked. Start it with scripts/mobile-e2e/run.ps1.
+# E2E-CALL-07 (now).
+#
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CHAT
+# (the direct chat with Aditi Rao). Look into the browser of Aditi (ceo@schach.demo): it never rings before the end.
+# Before the run the phone forgets the answer about the microphone:
+#   adb shell pm revoke <app> android.permission.RECORD_AUDIO
+#   adb shell pm clear-permission-flags <app> android.permission.RECORD_AUDIO user-set user-fixed
+# Android 11 and later: after two refusals the phone does not ask any more.
+appId: ${QA_APP_ID}
+name: Microphone is blocked
+tags: [calls, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: chat-audio-call
+    timeout: 20000
+# Refuse until the phone stops asking
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: call-blocked
+    commands:
+      - tapOn:
+          id: chat-audio-call
+      - tapOn:
+          text: 'Don.t allow'
+          optional: true
+- extendedWaitUntil:
+    visible:
+      id: call-blocked
+    timeout: 10000
+- assertVisible: 'Microphone is blocked for this app'
+- assertNotVisible: Ringing
+- takeScreenshot: CallBlocked
+- tapOn:
+    id: call-settings
+- tapOn: 'Permissions|App permissions'
+- tapOn: Microphone
+- tapOn: 'Allow only while using the app'
+- launchApp:
+    stopApp: false
+# Android can start the app again after a change of its permissions. Then the call starts from the chat
+- runFlow:
+    when:
+      visible:
+        id: call-now
+    commands:
+      - takeScreenshot: CallBlocked-allowed
+      - tapOn:
+          id: call-now
+- runFlow:
+    when:
+      notVisible:
+        id: call-ringing
+    commands:
+      - openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - tapOn:
+          id: chat-audio-call
+- extendedWaitUntil:
+    visible: Ringing
+    timeout: 20000
+- tapOn: Cancel call

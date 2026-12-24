@@ -4,6 +4,7 @@
 # QA_DEPARTMENT and QA_PERSON: somebody of this department with one finished task whose deadline is in this month.
 # The deadlines of the test data move with the day of the reset. In the first and last days of a month they can be
 # in another month, so start it between the 6th and the 25th.
+# Month, Today and the share page without a filter: meetings/calendar.yaml.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 name: Task deadlines in the calendar and the calendar file
@@ -16,25 +17,34 @@ tags: [tasks, now, android]
 - evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
 - openLink: '${output.app + "calendar?company=" + encodeURIComponent(QA_COMPANY)}'
 - extendedWaitUntil:
-    visible: Deadline agenda
+    visible: '.*, [1-9][0-9]* items?(, today)?'
     timeout: 20000
 
-# A day with a deadline, and its task
-- tapOn: Month
-- scrollUntilVisible:
-    element: '.*, [1-9][0-9]* deadlines?, .*'
-    direction: DOWN
-    centerElement: true
+# A day with something on it: the day opens under the month
 - takeScreenshot: deadlines-month
 - tapOn:
-    text: '.*, [1-9][0-9]* deadlines?, .*'
+    text: '.*, [1-9][0-9]* items?(, today)?'
     index: 0
+- scrollUntilVisible:
+    element:
+      id: 'calendar-day-.*'
+    direction: DOWN
+- takeScreenshot: deadlines-day
+
+# The list from the first day of this month. A deadline opens its task
+- scrollUntilVisible:
+    element: List
+    direction: UP
+    centerElement: true
+- tapOn: List
+- tapOn:
+    id: calendar-go-to
+- tapOn: '[A-Z][a-z][a-z] 1 [A-Z][a-z][a-z] [0-9]+(, today)?'
 - scrollUntilVisible:
     element:
       id: 'deadline-.*'
     direction: DOWN
     centerElement: true
-- takeScreenshot: deadlines-day
 - tapOn:
     id: 'deadline-.*'
     index: 0
@@ -48,17 +58,9 @@ tags: [tasks, now, android]
       id: 'deadline-.*'
     timeout: 20000
 
-# The page starts new after going back. Filter by department and person: first only open tasks
-- scrollUntilVisible:
-    element: Month
-    direction: UP
-    centerElement: true
-- tapOn: Month
-- scrollUntilVisible:
-    element: Deadline filters
-    direction: DOWN
-    centerElement: true
-- tapOn: Deadline filters
+# Filter by department and person: first only open tasks
+- tapOn:
+    id: calendar-filters
 - tapOn: Department, All departments
 - scrollUntilVisible:
     element: ${QA_DEPARTMENT}
@@ -72,12 +74,13 @@ tags: [tasks, now, android]
 - takeScreenshot: deadlines-filters
 - tapOn: Show deadlines
 - extendedWaitUntil:
-    visible: Deadline filters applied
+    visible: 'Filter deadlines, a filter is on'
     timeout: 15000
 - assertNotVisible: '.*, Done, .*'
 
 # With finished tasks there is at least one more
-- tapOn: Deadline filters applied
+- tapOn:
+    id: calendar-filters
 - tapOn: Include finished tasks, .*
 - tapOn: Show deadlines
 - scrollUntilVisible:
@@ -86,15 +89,13 @@ tags: [tasks, now, android]
     centerElement: true
 - takeScreenshot: deadlines-finished
 
-# The calendar file: without the tick the page says what is missing
-- scrollUntilVisible:
-    element: Export month
-    direction: UP
-    centerElement: true
-- tapOn: Export month
+# The calendar file follows the filters. Without the tick the page says what is missing
+- tapOn:
+    id: calendar-share
 - extendedWaitUntil:
     visible: Share deadlines
     timeout: 15000
+- assertVisible: '.*Open, finished and cancelled tasks.*'
 - tapOn: Share file
 - extendedWaitUntil:
     visible: Tick the box first.*
@@ -118,5 +119,5 @@ tags: [tasks, now, android]
 - takeScreenshot: deadlines-file-share
 - back
 - extendedWaitUntil:
-    visible: Deadline filters applied
+    visible: 'Filter deadlines, a filter is on'
     timeout: 15000
