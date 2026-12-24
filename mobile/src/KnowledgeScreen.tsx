@@ -1,4 +1,6 @@
-import { useEffect, useEffectEvent, useState } from "react";
+// The old look of Knowledge. Nothing opens it any more: features/knowledge has all its pages (M11-T29).
+// It goes away with its test, which still proves the hooks of features/knowledge.
+import { useState } from "react";
 import { FlatList } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { Page, useWorkspace } from "./Workspace";
@@ -12,30 +14,24 @@ import {
   StatusNotice,
   mobileUI,
 } from "./MobileUI";
-import { useExecutionRead, useExecutionMutation } from "./execution";
-import { useRamInput } from "./ramInput";
+import { useExecutionRead } from "./execution";
 import PersonPicker from "./PersonPicker";
 import { ReportField } from "./ReportControls";
 import ReviewedFileExport from "./ReviewedFileExport";
-import {
-  knowledgeDraft,
-  knowledgeSubmission,
-  knowledgeMarkdown,
-} from "../../shared/knowledge/drafts";
+import { knowledgeMarkdown } from "../../shared/knowledge/drafts";
 import type {
   KnowledgeArticle,
   KnowledgeFields,
   KnowledgeDetail,
-  KnowledgeList,
   KnowledgeAnswer,
   KnowledgeAnswerInput,
-  KnowledgeMutationResult,
 } from "../../shared/knowledge/types";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
 import { formatWorkDate } from "./workDates";
+import { GUIDE_FILE, useGuide, useGuides } from "./features/knowledge/useGuides";
+import { useGuideForm, useGuideReview } from "./features/knowledge/useGuideForm";
 import { notAvailableText } from "./features/shell/accessRule";
-import { useUnsavedForm } from "./features/shell/unsavedForm";
 const pilots = ["engineering", "office", "field", "all"] as const;
 const guidanceStates = { draft: "Draft", published: "Published", archived: "Archived" };
 export default function KnowledgeScreen() {
@@ -57,23 +53,12 @@ function Home() {
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState(""),
     [creating, setCreating] = useState(false),
-    [citedOpen, setCitedOpen] = useState(false),
-    [sources, setSources] = useState<string[]>([]),
-    [question, setQuestion] = useState(""),
-    [answer, setAnswer] = useState<KnowledgeAnswerInput>();
-  const q = useExecutionRead<KnowledgeList>(
-    "/knowledge?" + new URLSearchParams({ query }),
-  );
-  const reload = useEffectEvent(() => q.retry());
-  useEffect(() => {
-    const timer = setInterval(() => reload(), 15000);
-    return () => clearInterval(timer);
-  }, []);
+    [citedOpen, setCitedOpen] = useState(false);
+  const q = useGuides({ query }).read;
   const rows = q.ready ? (q.data?.articles ?? []) : [];
   function applySearch() {
     setQuery(search.trim());
-    setAnswer(undefined);
-    setSources([]);
+    q.retry(); // also with the same words: a guide that is refused now goes away at once
   }
   return (
     <Page scroll={false} safeBottom>
@@ -134,8 +119,6 @@ function Home() {
                       onPress={() => {
                         setSearch("");
                         setQuery("");
-                        setAnswer(undefined);
-                        setSources([]);
                       }}
                     />
                   )}
@@ -147,45 +130,13 @@ function Home() {
                 onPress={() => setCitedOpen((open) => !open)}
               />
               {citedOpen && (
-                <Surface>
-                  <SectionHeading
-                    title="Cited answers"
-                    description="Choose up to eight published sources below. Answers quote matching passages and cite their sources."
-                  />
-                  <Text style={ui.metadata}>
-                    {sources.length} of 8 sources selected
-                  </Text>
-                  <Text style={mobileUI.filterLabel}>Guidance question</Text>
-                  <TextInput
-                    placeholderTextColor={colors.secondary}
-                    accessibilityLabel="Guidance question"
-                    maxLength={1000}
-                    value={question}
-                    onChangeText={(s) => {
-                      setQuestion(s);
-                      setAnswer(undefined);
-                    }}
-                    style={ui.input}
-                  />
-                  <Action
-                    title="Find cited guidance"
-                    primary
-                    disabled={!q.ready || !sources.length || !question.trim()}
-                    onPress={() =>
-                      setAnswer({ articleIds: [...sources], question })
-                    }
-                  />
-                </Surface>
-              )}
-              {citedOpen && answer && q.ready && (
-                <Answer key={JSON.stringify(answer)} input={answer}
-                  currentVersions={new Map(rows.filter((article) => article.state === "published")
-                    .map(({ id, version }) => [id, version]))}
+                <AskGuides
+                  key={query}
+                  articles={rows}
+                  ready={q.ready}
                   onRefresh={q.retry}
-                  onOpen={(id) => {
-                    setAnswer(undefined);
-                    setSelected(id);
-                  }} />
+                  onOpen={setSelected}
+                />
               )}
               {!!q.error && (
                 <StatusNotice
@@ -218,43 +169,19 @@ function Home() {
             )
           }
           renderItem={({ item: a }) => (
-            <Box>
-              <RecordCard
-                title={a.title}
-                label={"Open guidance: " + a.title}
-                status={guidanceStates[a.state]}
-                statusTone={a.state === "published" ? "success" : "neutral"}
-                detail={
-                  a.pilot +
-                  " · v" +
-                  a.version +
-                  (a.reviewDueDate ? ` · Review due ${formatWorkDate(a.reviewDueDate)}` : "")
-                }
-                onPress={() => {
-                  setAnswer(undefined);
-                  setSelected(a.id);
-                }}
-              />
-              {citedOpen && a.state === "published" && (
-                <Action
-                  title={
-                    (sources.includes(a.id)
-                      ? "✓ Selected source: "
-                      : "Select source: ") + a.title
-                  }
-                  selected={sources.includes(a.id)}
-                  disabled={!sources.includes(a.id) && sources.length >= 8}
-                  onPress={() => {
-                    setAnswer(undefined);
-                    setSources((s) =>
-                      s.includes(a.id)
-                        ? s.filter((id) => id !== a.id)
-                        : [...s, a.id],
-                    );
-                  }}
-                />
-              )}
-            </Box>
+            <RecordCard
+              title={a.title}
+              label={"Open guidance: " + a.title}
+              status={guidanceStates[a.state]}
+              statusTone={a.state === "published" ? "success" : "neutral"}
+              detail={
+                a.pilot +
+                " · v" +
+                a.version +
+                (a.reviewDueDate ? ` · Review due ${formatWorkDate(a.reviewDueDate)}` : "")
+              }
+              onPress={() => setSelected(a.id)}
+            />
           )}
         />
       </Box>
@@ -269,6 +196,72 @@ function Home() {
         />
       )}
     </Page>
+  );
+}
+type AskGuidesProps = {
+  articles: readonly KnowledgeArticle[];
+  ready: boolean;
+  onRefresh: () => void;
+  onOpen: (id: string) => void;
+};
+function AskGuides({ articles, ready, onRefresh, onOpen }: AskGuidesProps) {
+  const [chosen, setChosen] = useState<string[]>([]),
+    [question, setQuestion] = useState(""),
+    [answer, setAnswer] = useState<KnowledgeAnswerInput>();
+  const published = articles.filter((article) => article.state === "published");
+  // A chosen guide can go away while the page is open
+  const sources = chosen.filter((id) => published.some((article) => article.id === id));
+  return (
+    <Box style={copyStyle.stack}>
+      <Surface>
+        <SectionHeading
+          title="Cited answers"
+          description="Choose up to eight published sources below. Answers quote matching passages and cite their sources."
+        />
+        <Text style={ui.metadata}>
+          {sources.length} of 8 sources selected
+        </Text>
+        <Text style={mobileUI.filterLabel}>Guidance question</Text>
+        <TextInput
+          placeholderTextColor={colors.secondary}
+          accessibilityLabel="Guidance question"
+          maxLength={1000}
+          value={question}
+          onChangeText={(s) => {
+            setQuestion(s);
+            setAnswer(undefined);
+          }}
+          style={ui.input}
+        />
+        <Action
+          title="Find cited guidance"
+          primary
+          disabled={!ready || !sources.length || !question.trim()}
+          onPress={() => setAnswer({ articleIds: sources, question })}
+        />
+      </Surface>
+      {answer && ready && (
+        <Answer key={JSON.stringify(answer)} input={answer}
+          currentVersions={new Map(published.map(({ id, version }) => [id, version]))}
+          onRefresh={onRefresh}
+          onOpen={(id) => {
+            setAnswer(undefined);
+            onOpen(id);
+          }} />
+      )}
+      {published.map(({ id, title }) => (
+        <Action
+          key={id}
+          title={(sources.includes(id) ? "✓ Selected source: " : "Select source: ") + title}
+          selected={sources.includes(id)}
+          disabled={!sources.includes(id) && sources.length >= 8}
+          onPress={() => {
+            setAnswer(undefined);
+            setChosen(sources.includes(id) ? sources.filter((one) => one !== id) : [...sources, id]);
+          }}
+        />
+      ))}
+    </Box>
   );
 }
 function Answer({ input, currentVersions, onRefresh, onOpen }: {
@@ -318,7 +311,7 @@ function Answer({ input, currentVersions, onRefresh, onOpen }: {
   );
 }
 function Detail({ id }: { id: string }) {
-  const q = useExecutionRead<KnowledgeDetail>("/knowledge/" + id),
+  const q = useGuide(id).read,
     [edit, setEdit] = useState(false),
     [review, setReview] = useState(false),
     [exporting, setExporting] = useState(false);
@@ -327,11 +320,6 @@ function Detail({ id }: { id: string }) {
     setReview(false);
     setExporting(false);
   }
-  const reload = useEffectEvent(() => q.retry());
-  useEffect(() => {
-    const timer = setInterval(() => reload(), 15000);
-    return () => clearInterval(timer);
-  }, []);
   const d = q.ready ? q.data : undefined;
   return (
     <Box style={{ flex: 1 }}>
@@ -405,7 +393,7 @@ function Detail({ id }: { id: string }) {
         <ReviewedFileExport<KnowledgeDetail>
           title="Guidance document export"
           path={"/knowledge/" + id}
-          fileName="workspace-guidance.md"
+          fileName={GUIDE_FILE.name}
           description="Export this guidance title, body, version, publication state and review date."
           signature={(v) => v.article.id + ":" + v.article.version}
           summarize={(v) => [
@@ -414,11 +402,7 @@ function Detail({ id }: { id: string }) {
             "Publication audience: " + v.article.audience,
           ]}
           serialize={(v) => knowledgeMarkdown(v.article)}
-          options={{
-            mimeType: "text/markdown",
-            UTI: "public.plain-text",
-            dialogTitle: "Share reviewed guidance",
-          }}
+          options={GUIDE_FILE.options}
           onClose={() => setExporting(false)}
         />
       )}
@@ -483,61 +467,16 @@ function Editor({
   onSaved: (id: string) => void;
 }) {
   const w = useWorkspace(),
-    form = "$knowledge:" + (initialArticle?.id ?? "new") + ":edit",
-    [authored, setAuthored, retireAuthored] = useRamInput<{
-      source: KnowledgeArticle | undefined;
-      fields: KnowledgeFields;
-    }>(form, "boundDraft", () => ({
-      source: initialArticle,
-      fields: knowledgeDraft(initialArticle),
-    }));
-  const { source: article, fields: draft } = authored;
-  const setDraft = (update: (fields: KnowledgeFields) => KnowledgeFields) =>
-    setAuthored((d) => ({ ...d, fields: update(d.fields) }));
-  const sent = useUnsavedForm(
-    JSON.stringify(draft) !== JSON.stringify(knowledgeDraft(article)),
-  );
-
-  const action = useExecutionMutation(
-      form,
-      article ? ["/knowledge/" + article.id] : [],
-    ),
-    shown = knowledgeSubmission(draft, action.attempt),
-    locked = action.busy || !!action.attempt,
-    [confirmed, setConfirmed] = useState(false),
-    [error, setError] = useState("");
-  const set = (k: keyof KnowledgeFields, v: unknown) => {
-    setConfirmed(false);
-    setDraft((d) => ({ ...d, [k]: v }));
-  };
-  async function save() {
-    if (!confirmed && !action.attempt) return;
-    try {
-      setAuthored(authored);
-      const r = await action.execute<KnowledgeMutationResult>(
-        "/knowledge" + (article ? "/" + article.id : ""),
-        action.attempt?.payload ?? {
-          ...draft,
-          ...(article ? { expectedVersion: article.version } : {}),
-        },
-        article ? "PATCH" : "POST",
-        () => {
-          retireAuthored(authored);
-          sent();
-        },
-      );
-      retireAuthored(authored);
-      onSaved(r.id);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
+    form = useGuideForm({ article: initialArticle, onSaved });
+  const { source: article, shown, locked, confirmed, error } = form;
+  const set = (k: keyof KnowledgeFields, v: unknown) =>
+    form.set({ [k]: v } as Partial<KnowledgeFields>);
   const people = w.work?.people ?? [];
   return (
     <Sheet
       title={article ? "Edit guidance draft" : "New guidance"}
       onClose={onClose}
-      busy={action.busy}
+      busy={form.busy}
     >
       <Field
         label="Guidance title"
@@ -584,10 +523,7 @@ function Editor({
         title="Company publication audience"
         selected={shown.audience === "company"}
         disabled={locked}
-        onPress={() => {
-          set("audience", "company");
-          set("readerIds", []);
-        }}
+        onPress={() => form.set({ audience: "company", readerIds: [] })}
       />
       <Action
         title="Selected publication audience"
@@ -659,7 +595,7 @@ function Editor({
           conversation content without its explicit publication workflow.
         </Text>
       </Surface>
-      {!action.attempt && (
+      {!form.unknown && (
         <Action
           title={
             confirmed
@@ -667,40 +603,25 @@ function Editor({
               : "I reviewed this guidance and publication audience"
           }
           selected={confirmed}
-          disabled={action.busy}
-          onPress={() => setConfirmed((v) => !v)}
+          disabled={form.busy}
+          onPress={() => form.setConfirmed(!confirmed)}
         />
       )}
-      {!!(error || action.error) && (
-        <StatusNotice tone="error">{error || action.error}</StatusNotice>
-      )}
+      {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
       <Action
         title={
-          action.attempt
+          form.unknown
             ? "Retry original guidance submission"
             : "Save guidance draft"
         }
         primary
-        disabled={
-          action.busy ||
-          (!action.attempt &&
-            (!confirmed ||
-              !shown.title.trim() ||
-              !shown.body.trim() ||
-              !shown.reviewerId ||
-              !/^\d{4}-\d{2}-\d{2}$/.test(shown.reviewDueDate)))
-        }
-        onPress={() => void save()}
+        disabled={form.busy || !!form.problems.length}
+        onPress={() => void form.save()}
       />
-      {!!action.attempt && (
+      {form.unknown && (
         <Action
           title="Discard guidance attempt and review latest"
-          disabled={action.busy}
-          onPress={() => {
-            action.abandon();
-            retireAuthored(authored);
-            setConfirmed(false);
-          }}
+          onPress={form.discard}
         />
       )}
     </Sheet>
@@ -715,54 +636,16 @@ function Review({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const form = "$knowledge:" + initialArticle.id + ":review";
-  const action = useExecutionMutation(form, [
-    "/knowledge/" + initialArticle.id,
-  ]);
-  const [authored, setAuthored, retireAuthored] = useRamInput(
-    form,
-    "boundDraft",
-    () => ({
-      source: initialArticle,
-      fields: { decision: "return", reason: "" },
-    }),
-  );
-  const { source: article, fields: draft } = authored;
-  const setDraft = (update: (fields: typeof draft) => typeof draft) =>
-    setAuthored((d) => ({ ...d, fields: update(d.fields) }));
-  const shown = (action.attempt?.payload as typeof draft | undefined) ?? draft,
-    locked = action.busy || !!action.attempt;
-  const [confirmed, setConfirmed] = useState(false);
-  const sent = useUnsavedForm(!!draft.reason || draft.decision !== "return");
-  async function save() {
-    if (!confirmed && !action.attempt) return;
-    try {
-      setAuthored(authored);
-      await action.execute(
-        "/knowledge/" + article.id + "/review",
-        action.attempt?.payload ?? {
-          ...draft,
-          expectedVersion: article.version,
-        },
-        "POST",
-        () => {
-          retireAuthored(authored);
-          sent();
-        },
-      );
-      retireAuthored(authored);
-      onSaved();
-    } catch {}
-  }
+  const form = useGuideReview({ article: initialArticle, onSaved });
+  const { article, shown, locked, confirmed } = form;
   return (
     <Sheet
       title="Review guidance publication"
       onClose={onClose}
-      busy={action.busy}
+      busy={form.busy}
     >
       <Text style={ui.body}>
-        {article.title} · reviewed version{" "}
-        {(action.attempt?.payload.expectedVersion as number) ?? article.version}
+        {article.title} · reviewed version {article.version}
       </Text>
       <Text style={ui.subtitle}>
         Publishing shares exactly this guidance with{" "}
@@ -778,31 +661,22 @@ function Review({
         title="Return for revision"
         selected={shown.decision === "return"}
         disabled={locked}
-        onPress={() => {
-          setConfirmed(false);
-          setDraft((d) => ({ ...d, decision: "return" }));
-        }}
+        onPress={() => form.set({ decision: "return" })}
       />
       <Action
         title="Publish reviewed guidance"
         selected={shown.decision === "publish"}
         disabled={locked}
-        onPress={() => {
-          setConfirmed(false);
-          setDraft((d) => ({ ...d, decision: "publish" }));
-        }}
+        onPress={() => form.set({ decision: "publish" })}
       />
       <Field
         label="Guidance review reason"
         value={shown.reason}
         disabled={locked}
-        onChange={(reason) => {
-          setConfirmed(false);
-          setDraft((d) => ({ ...d, reason }));
-        }}
+        onChange={(reason) => form.set({ reason })}
         multiline
       />
-      {!action.attempt && (
+      {!form.unknown && (
         <Action
           title={
             confirmed
@@ -810,33 +684,26 @@ function Review({
               : "I reviewed this decision and publication audience"
           }
           selected={confirmed}
-          onPress={() => setConfirmed((v) => !v)}
+          onPress={() => form.setConfirmed(!confirmed)}
         />
       )}
-      {!!action.error && (
-        <StatusNotice tone="error">{action.error}</StatusNotice>
+      {!!form.error && (
+        <StatusNotice tone="error">{form.error}</StatusNotice>
       )}
       <Action
         title={
-          action.attempt
+          form.unknown
             ? "Retry original publication decision"
             : "Record guidance review"
         }
         primary
-        disabled={
-          action.busy || (!confirmed && !action.attempt) || !shown.reason.trim()
-        }
-        onPress={() => void save()}
+        disabled={!form.canSend}
+        onPress={() => void form.send()}
       />
-      {!!action.attempt && (
+      {form.unknown && (
         <Action
           title="Discard publication attempt and review latest"
-          disabled={action.busy}
-          onPress={() => {
-            action.abandon();
-            retireAuthored(authored);
-            setConfirmed(false);
-          }}
+          onPress={form.discard}
         />
       )}
     </Sheet>
