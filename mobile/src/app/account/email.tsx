@@ -1,6 +1,9 @@
-// Until M11-T03 fills this page, it opens Account (the email is on its first tab).
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect } from "expo-router";
+import { ChangeEmailScreen } from "../../features/account/security/ChangeEmailScreen";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
 
 export default function Route() {
-  return <Redirect href={{ pathname: "/account", params: useLocalSearchParams() }} />;
+  const w = useWorkspace();
+  if (!w.session && !w.restoring) return <Redirect href="/login" />;
+  return <ChangeEmailScreen />;
 }

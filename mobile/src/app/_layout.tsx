@@ -19,15 +19,14 @@ import IncomingCall from "../IncomingCall";
 import NativeCallHost from "../callsNative/NativeCallHost";
 import IosCallKitHost from "../callsNative/IosCallKitHost";
 import { colors } from "../mobileTheme";
-import LoginFrame, { LoginHeading } from "../LoginFrame";
-import ChangePassword from "../ChangePassword";
-import { Action } from "../ConnectUI";
-import { confirmAction } from "../confirmAction";
-import { signOutConfirmation } from "../../../shared/auth/confirmation";
 import { client } from "../client";
+import { FirstPasswordScreen } from "../features/auth/FirstPasswordScreen";
 import { homePieces } from "../features/home/homeParts";
+import { AskAlertsSheet } from "../features/notifications/AskAlertsSheet";
+import { useOpenChat } from "../features/notifications/usePush";
 import { useRememberOpened } from "../features/search/useRememberOpened";
 import { OpeningScreen } from "../features/shell/opening/OpeningScreen";
+import { splitSentence } from "../features/shell/messages";
 import { isOffline, PageWithTabs } from "../features/shell/PageFrame";
 import { CompanySwitched } from "../features/shell/SwitchCompanySheet";
 import { tabHref } from "../features/shell/tabs";
@@ -72,6 +71,7 @@ function AppMessages({ scope, enabled, children }: { scope: string | null; enabl
       <OldMessages scope={scope} enabled={enabled}>{children}</OldMessages>
       <CompanySwitched />
       <AccessChanged />
+      <AlertAnswered />
     </MessageProvider>
   );
 }
@@ -87,6 +87,24 @@ function AccessChanged() {
     router.dismissTo(tabHref("home"));
     say(accessChangedMessage);
   }, [accessChange, foreground, say]);
+  return null;
+}
+
+/** M10-T09: Approve, Reject and Answer on an alert work without the page, so the result is told here, once. */
+function AlertAnswered() {
+  const { alertResult, foreground } = useWorkspace();
+  const say = useMessage();
+  const told = useRef<typeof alertResult>(null);
+  useEffect(() => {
+    if (!foreground || !alertResult || alertResult === told.current) return;
+    told.current = alertResult;
+    const { ok, message, again } = alertResult;
+    say({
+      kind: ok ? "done" : "failed",
+      ...splitSentence(message),
+      action: again && { label: "Try again", onPress: again },
+    });
+  }, [alertResult, foreground, say]);
   return null;
 }
 
@@ -143,7 +161,8 @@ function Opening({ children }: { children: ReactNode }) {
 
 function WorkspaceRoutes() {
   useRememberOpened();
-  const { session, foreground, company, policyEpoch, reloadSession, signOut, setError } = useWorkspace();
+  useOpenChat();
+  const { session, foreground, company, policyEpoch, reloadSession } = useWorkspace();
   const locked = !!session?.passwordChangeRequired;
   const scope = session ? JSON.stringify([session.user.id, company, policyEpoch]) : null;
 
@@ -153,15 +172,7 @@ function WorkspaceRoutes() {
       <Box style={{ flex: 1, backgroundColor: colors.canvas }}>
         <Opening>
           {locked ? (
-            <LoginFrame key={session?.user.id}>
-              <LoginHeading title="Set your own password"
-                description="Enter your temporary password and choose a new one to open Workspace." />
-              <ChangePassword onRequiredChange={() => reloadSession()} />
-              <Action title="Sign out" onPress={async () => {
-                if (await confirmAction(signOutConfirmation))
-                  await signOut().catch((e) => setError(e.message));
-              }} />
-            </LoginFrame>
+            <FirstPasswordScreen key={session?.user.id} onSaved={() => reloadSession()} />
           ) : (
             <Stack screenLayout={pageLayout} screenOptions={{ headerShown: false, gestureEnabled: true }} />
           )}
@@ -172,6 +183,7 @@ function WorkspaceRoutes() {
         <IncomingCall />
         <NativeCallHost />
         <IosCallKitHost />
+        <AskAlertsSheet />
       </>}
     </AppMessages>
   );

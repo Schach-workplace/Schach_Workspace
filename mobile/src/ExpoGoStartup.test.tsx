@@ -45,14 +45,21 @@ vi.mock("@livekit/react-native", () => {
     },
   };
 });
-vi.mock("./Calls", () => {
+vi.mock("./features/calls/one/CallHost", () => {
   if (env.go) throw Error("Calls must not load in Expo Go");
   env.events.push("calls-module");
-  return {
-    default: () => createElement("div", {}, "Native calls"),
-    ActiveCall: () => createElement("div", {}, "Native active call"),
-  };
+  return { CallHost: () => createElement("div", {}, "Native active call") };
 });
+vi.mock("./features/calls/engine/connectCall", () => ({
+  connectNativeCall: vi.fn(),
+  requestCallPermissions: async () => ({ ok: true, blocking: "", audioOnly: false, warning: "" }),
+}));
+vi.mock("./features/calls/one/startCall", () => ({ startCallWithCard: vi.fn() }));
+vi.mock("./features/calls/incoming/ConsentSheet", () => ({ ConsentSheet: () => null }));
+vi.mock("./features/calls/incoming/IncomingCallHost", () => ({ IncomingCallHost: () => null }));
+vi.mock("./features/shell/WorkspaceProvider", () => ({
+  useWorkspace: () => ({ company: "company", session: { user: { id: "person" }, companies: [{ id: "company" }] }, restoring: false }),
+}));
 vi.mock("./reportClient", () => ({ initializeReportTemps: async () => {} }));
 vi.mock("expo-font", () => ({ useFonts: () => env.fonts }));
 vi.mock("expo-splash-screen", () => ({ preventAutoHideAsync: async () => true, hide: env.hideSplash }));
@@ -75,6 +82,8 @@ vi.mock("./features/shell/PageFrame", () => ({
   PageWithTabs: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("./features/search/useRememberOpened", () => ({ useRememberOpened: env.rememberOpened }));
+vi.mock("./features/notifications/AskAlertsSheet", () => ({ AskAlertsSheet: () => null }));
+vi.mock("./features/notifications/usePush", () => ({ useOpenChat: () => {} }));
 vi.mock("./features/shell/SwitchCompanySheet", () => ({ CompanySwitched: () => null }));
 vi.mock("./features/shell/useConnection", () => ({ useConnection: () => ({ strip: env.strip }) }));
 vi.mock("./features/shell/useWorkspaceController", () => ({
@@ -101,11 +110,9 @@ vi.mock("./features/shell/opening/OpeningScreen", async () => {
   };
 });
 vi.mock("./client", () => ({ client: env.client }));
-vi.mock("./LoginFrame", () => ({
-  default: ({ children }: any) => children,
-  LoginHeading: ({ title }: any) => createElement("span", {}, title),
+vi.mock("./features/auth/FirstPasswordScreen", () => ({
+  FirstPasswordScreen: () => createElement("form", {}, "Choose your password"),
 }));
-vi.mock("./ChangePassword", () => ({ default: () => createElement("form", {}, "Change password") }));
 vi.mock("./ConnectUI", () => ({
   Action: ({ title }: any) => createElement("button", {}, title),
   ui: {},
@@ -131,6 +138,7 @@ vi.mock("expo-router", () => ({
     Screen: () => null,
   }),
   useFocusEffect: (fn: () => void) => useEffect(fn, [fn]),
+  Redirect: ({ href }: { href: string | { pathname: string } }) => `to ${typeof href === "string" ? href : href.pathname}`,
   useLocalSearchParams: () => ({}),
   usePathname: () => env.path,
   router: { dismissTo: env.dismissTo },
@@ -203,9 +211,8 @@ it("keeps all protected routes and calls out of the restored temporary-password 
   env.locked = true;
   const { default: Layout } = await import("./app/_layout");
   const c = await render(Layout);
-  expect(c.textContent).toContain("Set your own password");
-  expect(c.textContent).toContain("Change password");
-  expect(c.textContent).toContain("Sign out");
+  // Its fields and Sign out are in FirstPasswordScreen.test.tsx
+  expect(c.textContent).toContain("Choose your password");
   expect(c.textContent).not.toContain("Workspace routes");
   // The opening must not wait for data that this person cannot get yet
   expect(env.opening).toMatchObject({ signedIn: true, ready: true });
@@ -248,11 +255,14 @@ it("reveals a restored destination immediately without an image or a timer", asy
   expect(container.querySelector("button")).toBeNull();
 });
 
-it("opens the Calls destination in Expo Go with an honest unavailable state", async () => {
+// There is no page Calls any more (D-CALL-PAGE). Every button for a call asks supportsNativeCalls()
+it("opens the chats for the old Calls destination in Expo Go, and says that calls do not work there", async () => {
   env.go = true;
   const { default: CallsRoute } = await import("./app/calls");
   const container = await render(CallsRoute);
-  expect(container.textContent).toContain("Calls are unavailable in Expo Go");
+  expect(container.textContent).toBe("to /(tabs)/chats");
+  const { supportsNativeCalls } = await import("./CallRuntime");
+  expect(supportsNativeCalls()).toBe(false);
   expect(env.events).toEqual([]);
 });
 
@@ -268,25 +278,35 @@ it("initializes and renders native calls outside Expo Go", async () => {
   expect(env.events).toEqual(["register", "calls-module"]);
 });
 
-it("does not load the call engine before opening Calls in a native build", async () => {
+it("does not load the call engine before the first call in a native build, then keeps its pages for the card after it", async () => {
   env.go = false;
   const { default: Layout } = await import("./app/_layout");
   const container = await render(Layout);
   expect(container.textContent).toContain("Workspace routes");
   expect(env.events).toEqual([]);
-});
-
-it("shows an unavailable state when the installed build lacks native calling modules", async () => {
-  env.go = false;
-  env.missingNativeCall = true;
-  const { default: CallsRoute } = await import("./app/calls");
-  const container = await render(CallsRoute);
+  // A call that could not begin has a card too, and there was never a running call
+  const { prejoinNativeCall } = await import("./CallRuntime");
   await act(async () => {
+    expect(await prejoinNativeCall("audio")).toMatchObject({ ok: true });
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
-  expect(container.textContent).toContain(
-    "This build could not start the call runtime.",
-  );
+  expect(env.events).toEqual(["register", "calls-module"]);
+  expect(container.textContent).toContain("Native active call");
+});
+
+it("says so when the installed build lacks native calling modules, and the app goes on", async () => {
+  env.go = false;
+  env.missingNativeCall = true;
+  const { default: Layout } = await import("./app/_layout");
+  const container = await render(Layout);
+  const { answerNativeCall, prejoinNativeCall, startChatCall } = await import("./CallRuntime");
+  const words = "This build could not start the call runtime.";
+  await act(async () => {
+    expect(await prejoinNativeCall("audio")).toMatchObject({ ok: false, blocking: words });
+    await expect(startChatCall("c", "chat", "phone", "audio", "key", () => true)).rejects.toThrow(words);
+    await expect(answerNativeCall("c", "phone", "call", "audio")).rejects.toThrow(words);
+  });
+  expect(container.textContent).toContain("Workspace routes");
 });
 
 it("loads the workspace while the font loads, and opens also without the font", async () => {

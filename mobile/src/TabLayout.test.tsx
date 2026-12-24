@@ -9,8 +9,10 @@ import Layout from "./app/(tabs)/_layout";
 const workspace = vi.hoisted(() => ({
   company: "fixture",
   foreground: true,
-  work: { company: { id: "fixture" }, notificationUnread: 8 },
+  work: { company: { id: "fixture" }, me: { id: "member" }, notificationUnread: 8 },
   policyEpoch: 1,
+  attentionEpoch: 0,
+  recordEpoch: 0,
   restoring: false,
   session: { user: { id: "member" }, companies: [{ id: "fixture" }] },
 }));
@@ -32,7 +34,22 @@ const nav = vi.hoisted(() => ({
 }));
 
 vi.mock("./Workspace", () => ({ useWorkspace: () => workspace }));
-vi.mock("./Invitations", () => ({ NoCompanyScreen: () => null }));
+// The number on the Inbox (useInboxCount) reads the real workspace and asks the server. Here the server
+// never answers, so the bar shows the number that came with the work.
+vi.mock("./features/shell/WorkspaceProvider", () => ({ useWorkspace: () => workspace }));
+vi.mock("./features/shell/savedData", () => ({ savedData: { save: async () => {}, remove: async () => {} } }));
+vi.mock("./client", () => ({
+  client: { endpoint: "https://fixture.test", generation: 1, request: () => new Promise(() => {}) },
+  NativeApiError: class extends Error {},
+}));
+vi.mock("./notifications", () => ({
+  loadNotificationCenter: () => new Promise(() => {}),
+  markNotificationsRead: async () => {},
+}));
+vi.mock("./realtime", () => ({ setRealtimeDnd: () => {} }));
+vi.mock("./appBadge", () => ({ applyAppBadge: () => {} }));
+vi.mock("./meetingLobbyNotice", () => ({ openActiveMeetingLobby: () => false }));
+vi.mock("./features/auth/NoCompanyScreen", () => ({ NoCompanyScreen: () => null }));
 vi.mock("./ui/icons", () => ({
   icons: new Proxy({}, {
     get: (_target, name) => ({ size }: { size: number }) =>

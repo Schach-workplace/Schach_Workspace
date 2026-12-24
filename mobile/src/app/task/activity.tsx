@@ -1,15 +1,13 @@
-// Comments, time and history in the old task page, until the new pages (M4-T08) have a picture. With part=links it
-// opens the linked tasks at once.
+// Comments and history of a task. With part=links the linked tasks open at once.
 import { useLocalSearchParams } from "expo-router";
-import TaskDetailScreen from "../../TaskDetailScreen";
+import { TaskActivityScreen } from "../../features/tasks/TaskActivityScreen";
 import { TaskGate } from "../../features/tasks/TaskGate";
 
 export default function TaskActivityRoute() {
   const { part } = useLocalSearchParams<{ part?: string }>();
-  const links = part === "links";
   return (
     <TaskGate page="/task/activity" title="Comments and history">
-      {(id) => <TaskDetailScreen id={id} openSection={links ? "details" : "activity"} openImpact={links} />}
+      {(id) => <TaskActivityScreen id={id} links={part === "links"} />}
     </TaskGate>
   );
 }

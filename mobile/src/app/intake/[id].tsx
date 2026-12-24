@@ -1,9 +1,11 @@
-import { Redirect, useLocalSearchParams, useFocusEffect } from "expo-router";
+// M11-T26: one request from chat (features/requests/RequestFromChatScreen.tsx). Inbox and pushes open it by its ID.
+import { Redirect, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
-import { Text } from "../../GluestackUI";
-import { Page, useWorkspace } from "../../Workspace";
-import IntakeQueue from "../../Intake";
-import { copy as copyStyle } from "../../copy";
+import { RequestFromChatScreen } from "../../features/requests/RequestFromChatScreen";
+import { PageFrame } from "../../features/shell/PageFrame";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
+import { Loading } from "../../ui/Loading";
+
 export default function IntakeRoute() {
   const w = useWorkspace();
   const p = useLocalSearchParams<{ id: string; company: string }>();
@@ -15,26 +17,14 @@ export default function IntakeRoute() {
     }, []),
   );
   if (!focused) return null;
-  if (w.restoring)
-    return (
-      <Text accessibilityRole="progressbar" style={copyStyle.text}>
-        Checking session…
-      </Text>
-    );
+  if (w.restoring) return <Loading label="Checking your session" />;
   if (!w.session) return <Redirect href="/login" />;
   if (w.company !== p.company) return <Redirect href="/(tabs)/work" />;
   if (!w.foreground || !w.work)
     return (
-      <Text accessibilityRole="progressbar" style={copyStyle.text}>
-        Checking current company access…
-      </Text>
+      <PageFrame page="/intake/[id]" id={p.id} title="Request from chat" offlineTitle="This request needs internet">
+        <Loading label="Checking your access" />
+      </PageFrame>
     );
-  return (
-    <Page safeBottom>
-      <IntakeQueue
-        key={[w.company, w.session.user.id, w.policyEpoch, p.id].join(":")}
-        initialId={p.id}
-      />
-    </Page>
-  );
+  return <RequestFromChatScreen key={[w.company, w.session.user.id, w.policyEpoch, p.id].join(":")} id={p.id} />;
 }

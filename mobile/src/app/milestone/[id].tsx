@@ -1,11 +1,23 @@
-// Until M11-T21 fills this page, it opens the project of the milestone.
-// A link should carry the project; without it only the project list can open.
+// M11-T21: a milestone. /milestone/<id>?company=... shows it, with &edit=1 it is the form.
+// /milestone/new?company=...&project=<id> makes a new one.
 import { Redirect, useLocalSearchParams } from "expo-router";
+import { MilestoneFormScreen } from "../../features/milestones/MilestoneFormScreen";
+import { MilestoneScreen } from "../../features/milestones/MilestoneScreen";
+import { useWorkspace } from "../../Workspace";
 
 export default function Route() {
-  const params = useLocalSearchParams();
-  if (!params.project) return <Redirect href={{ pathname: "/(tabs)/project-list", params }} />;
-  return (
-    <Redirect href={{ pathname: "/project/[id]", params: { ...params, id: params.project, milestone: params.id } }} />
-  );
+  const w = useWorkspace();
+  const { company, id, project, edit } = useLocalSearchParams<{
+    company?: string;
+    id: string;
+    project?: string;
+    edit?: string;
+  }>();
+  if (!w.session && !w.restoring) return <Redirect href="/login" />;
+  // A link of another company, for example after a switch
+  if (!w.restoring && company !== w.company) return <Redirect href="/(tabs)/chats" />;
+  if (id !== "new") return edit === "1" ? <MilestoneFormScreen milestone={id} /> : <MilestoneScreen id={id} />;
+  // A new milestone belongs to a project
+  if (!project) return <Redirect href={{ pathname: "/(tabs)/project-list", params: { company } }} />;
+  return <MilestoneFormScreen project={project} />;
 }

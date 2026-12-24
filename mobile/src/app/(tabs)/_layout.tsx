@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useRef } from "react";
 import { BackHandler, Platform, StyleSheet, View } from "react-native";
 import { TABS, activeTab, backTarget, plainAddress, type TabId } from "../../features/shell/tabs";
 import { useInboxCount } from "../../features/inbox/useInboxCount";
-import { NoCompanyScreen } from "../../Invitations";
+import { NoCompanyScreen } from "../../features/auth/NoCompanyScreen";
 import { useKeyboardOpen } from "../../ui/ActionStrip";
 import { Loading } from "../../ui/Loading";
 import { TabBar } from "../../ui/TabBar";

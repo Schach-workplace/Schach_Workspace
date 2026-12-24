@@ -1,22 +1,15 @@
-import { Redirect, useLocalSearchParams, useFocusEffect } from "expo-router";
-import { useState, useCallback } from "react";
-import { Text } from "../GluestackUI";
-import { useWorkspace } from "../Workspace";
-import Screen from "../OverviewScreen";
-import { copy as copyStyle } from "../copy";
-export default function Route() {
+// M3-T03: Overview, beside KPIs (D-HOME-03).
+import { Redirect, useIsFocused, useLocalSearchParams } from "expo-router";
+import { OverviewScreen } from "../features/overview/OverviewScreen";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
+
+export default function OverviewRoute() {
   const w = useWorkspace();
-  const p = useLocalSearchParams<{ company: string }>();
-  const [focused, setFocused] = useState(false);
-  useFocusEffect(
-    useCallback(() => {
-      setFocused(true);
-      return () => setFocused(false);
-    }, []),
-  );
-  if (!focused) return null;
-  if (w.restoring) return <Text style={copyStyle.text}>Checking session…</Text>;
+  const { company } = useLocalSearchParams<{ company?: string }>();
+  const focused = useIsFocused();
+  if (w.restoring) return <OverviewScreen />;
   if (!w.session) return <Redirect href="/login" />;
-  if (p.company !== w.company) return <Redirect href="/(tabs)/chats" />;
-  return <Screen key={w.company + ":" + w.session.user.id} />;
+  // A link of another company never shows the numbers of this one
+  if (focused && company && company !== w.company) return <Redirect href="/(tabs)/chats" />;
+  return <OverviewScreen />;
 }

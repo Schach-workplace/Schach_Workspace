@@ -55,6 +55,51 @@ const EXCEPTIONS = [
     reason: "Bubbles, quotes, reactions and the voice bar are drawn only inside a conversation.",
   },
   {
+    file: "src/features/chat/composer/BarButton.tsx",
+    allow: ["Pressable"],
+    reason: "The round buttons beside the message box have a drawing of their own.",
+  },
+  {
+    file: "src/features/chat/composer/MessageField.tsx",
+    allow: ["TextInput"],
+    reason: "The message box grows with the text and keeps the formats of a message.",
+  },
+  {
+    file: "src/features/chat/emoji/*.tsx",
+    allow: ["Pressable"],
+    reason: "The keys and tabs of the emoji drawer are drawn only there.",
+  },
+  {
+    file: "src/features/chat/attach/*.tsx",
+    allow: ["Pressable", "TextInput"],
+    reason: "Tiles, the camera and the words under a photo are drawn only there.",
+  },
+  {
+    file: "src/features/chat/viewer/{ViewerBar,ZoomPhoto}.tsx",
+    allow: ["Pressable"],
+    reason: "A photo on black has its own bar and its own tap to zoom.",
+  },
+  {
+    file: "src/features/calls/parts/CallSurface.tsx",
+    allow: ["Modal"],
+    reason: "A call lies over every page of the app, also over an open sheet.",
+  },
+  {
+    file: "src/features/calls/incoming/AnswerButton.tsx",
+    allow: ["Pressable"],
+    reason: "The big round button to answer a call is drawn only there.",
+  },
+  {
+    file: "src/features/calls/mini/CallMini.tsx",
+    allow: ["Pressable"],
+    reason: "The small call at the bottom is one big button with its own drawing.",
+  },
+  {
+    file: "src/features/calls/huddle/HoldToTalk.tsx",
+    allow: ["Pressable"],
+    reason: "Hold to talk works while a finger lies on it; the other buttons only know a tap.",
+  },
+  {
     file: "src/features/home/HomePress.tsx",
     allow: ["Pressable"],
     reason: "Number, round shortcuts, meetings and team rings of Home have a drawing of their own.",

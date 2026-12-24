@@ -1,9 +1,11 @@
+// /intelligence/history is AI history (M3-T06). The other addresses open one request for AI help (M3-T07).
 import { useCallback, useState } from "react";
-import { Redirect, router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { Text } from "../../GluestackUI";
-import { Page, useWorkspace } from "../../Workspace";
-import IntelligenceScreen, { IntelligenceHistory } from "../../IntelligenceScreen";
-import { copy as copyStyle } from "../../copy";
+import { Redirect, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { AIHistoryScreen } from "../../features/ai/AIHistoryScreen";
+import { LocalHelpReviewScreen } from "../../features/ai/localhelp/LocalHelpReviewScreen";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
+import { Loading } from "../../ui/Loading";
+
 export default function IntelligenceRoute() {
   const w = useWorkspace();
   const params = useLocalSearchParams<{ id: string; company: string }>();
@@ -14,27 +16,13 @@ export default function IntelligenceRoute() {
       return () => setFocused(false);
     }, []),
   );
-  if (w.restoring)
-    return <Text style={copyStyle.text}>Checking your session…</Text>;
+  if (w.restoring) return <Loading label="Checking your session" />;
   if (!w.session) return <Redirect href="/login" />;
   if (params.company !== w.company) return <Redirect href="/(tabs)/more" />;
+  // The page starts new each time it opens, so a new question or a finished request shows
   if (!focused) return null;
-  return (
-    <Page preserveMounted safeBottom>
-      {params.id === "history" ? (
-        <IntelligenceHistory
-          key={w.company + ":" + w.session.user.id + ":" + w.policyEpoch}
-          onOpen={(id) => router.push({
-            pathname: "/intelligence/[id]",
-            params: { company: w.company, id },
-          })}
-        />
-      ) : (
-        <IntelligenceScreen
-          key={w.company + ":" + w.session.user.id + ":" + w.policyEpoch + ":" + params.id}
-          initialJob={params.id === "new" ? "" : params.id}
-        />
-      )}
-    </Page>
-  );
+  const access = w.company + ":" + w.session.user.id + ":" + w.policyEpoch;
+  // AI help starts from a record, so an old link to "new" has no page of its own
+  if (params.id === "history" || params.id === "new") return <AIHistoryScreen key={access} />;
+  return <LocalHelpReviewScreen key={access + ":" + params.id} jobId={params.id} />;
 }

@@ -1,4 +1,6 @@
-import PeopleRoute from "../../PeopleRoute";
+import { AddPersonScreen } from "../../features/people/add/AddPersonScreen";
+import { PeopleGate } from "../../features/people/PeopleGate";
+
 export default function Route() {
-  return <PeopleRoute flow="onboard" />;
+  return <PeopleGate>{() => <AddPersonScreen />}</PeopleGate>;
 }

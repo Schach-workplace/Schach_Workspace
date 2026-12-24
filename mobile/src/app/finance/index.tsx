@@ -1,19 +1,14 @@
-import { Text } from "../../GluestackUI";
+// Finance (features/finance/FinanceScreen.tsx).
 import { Redirect, useLocalSearchParams } from "expo-router";
-import { copy as copyStyle } from "../../copy";
-import { useWorkspace } from "../../Workspace";
-import FinanceScreen from "../../FinanceScreen";
-export default function Route() {
+import { FinanceScreen } from "../../features/finance/FinanceScreen";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
+import { Loading } from "../../ui/Loading";
+
+export default function FinanceRoute() {
   const w = useWorkspace();
-  const p = useLocalSearchParams<{ company?: string }>();
-  if (w.restoring)
-    return (
-      <Text accessibilityRole="progressbar" style={copyStyle.text}>
-        Checking your session…
-      </Text>
-    );
+  const { company } = useLocalSearchParams<{ company?: string }>();
+  if (w.restoring) return <Loading label="Checking your session" />;
   if (!w.session) return <Redirect href="/login" />;
-  if (p.company && p.company !== w.company)
-    return <Redirect href="/(tabs)/more" />;
+  if (company && company !== w.company) return <Redirect href="/(tabs)/more" />;
   return <FinanceScreen />;
 }

@@ -8,37 +8,32 @@ const h = vi.hoisted(() => ({
   foreground: true,
   company: "company",
   policyEpoch: 1,
-  session: { user: { id: "fictional-user" } },
+  session: { user: { id: "fictional-user" }, companies: [{ id: "company", name: "Fictional Works" }] },
   push: vi.fn(),
 }));
-vi.mock("expo-router", () => ({ router: { push: h.push } }));
-vi.mock("./Workspace", () => ({
-  useWorkspace: () => h,
-  Page: ({ children }: any) => createElement("div", {}, children),
-  styles: {},
+vi.mock("expo-router", () => ({
+  router: { push: h.push, dismissTo: vi.fn() },
+  useIsFocused: () => true,
 }));
-vi.mock("react-native", () => ({
-  StyleSheet: { create: <T,>(s: T) => s },
-  View: ({ children }: any) => createElement("div", {}, children),
-  Text: ({ children, accessibilityRole }: any) =>
-    createElement("span", { role: accessibilityRole }, children),
-  TextInput: ({ accessibilityLabel, value, onChangeText }: any) =>
-    createElement("input", {
-      "aria-label": accessibilityLabel,
-      value,
-      onInput: (e: any) => onChangeText(e.target.value),
+vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
+vi.mock("./features/shell/WorkspaceProvider", () => ({ useWorkspace: () => h }));
+vi.mock("./features/shell/useConnection", () => ({
+  useConnection: () => ({ strip: null, retry: async () => {} }),
+}));
+vi.mock("./features/shell/PageFrame", () => ({
+  PageFrame: ({ children }: any) => createElement("main", {}, children),
+}));
+vi.mock("./ui/Screen", () => ({ Screen: ({ children }: any) => createElement("main", {}, children) }));
+vi.mock("./features/shell/SwitchCompanySheet", () => ({ SwitchCompanySheet: () => null }));
+vi.mock("./features/more/SignOutSheet", () => ({ SignOutSheet: () => null }));
+vi.mock("./ui/icons", () => {
+  const made: Record<string, unknown> = {};
+  return {
+    icons: new Proxy({}, {
+      get: (_target, name) => (made[String(name)] ??= () => createElement("i", { "data-icon": String(name) })),
     }),
-  Pressable: ({ children, onPress, accessibilityLabel, accessibilityRole, accessibilityState }: any) =>
-    createElement(
-      "button",
-      { onClick: onPress, role: accessibilityRole, "aria-label": accessibilityLabel, "aria-selected": accessibilityState?.selected },
-      children,
-    ),
-}));
-vi.mock("./ConnectUI", () => ({
-  Action: ({ title, onPress }: any) =>
-    createElement("button", { onClick: onPress, "aria-label": title }, title),
-}));
+  };
+});
 let cleanup = async () => {};
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -47,16 +42,20 @@ beforeEach(() => {
     foreground: true,
     company: "company",
     policyEpoch: 1,
-    session: { user: { id: "fictional-user" } },
+    session: { user: { id: "fictional-user" }, companies: [{ id: "company", name: "Fictional Works" }] },
   });
   h.push.mockReset();
 });
 afterEach(async () => cleanup());
 async function render() {
   const c = document.createElement("div");
+  document.body.appendChild(c);
   const r = createRoot(c);
   const update = async () => act(async () => r.render(createElement(More)));
-  cleanup = async () => act(async () => r.unmount());
+  cleanup = async () => {
+    await act(async () => r.unmount());
+    c.remove();
+  };
   await update();
   const press = async (label: string) =>
     act(async () =>
@@ -65,7 +64,7 @@ async function render() {
   const search = async (value: string) =>
     act(async () => {
       const input = c.querySelector(
-        '[aria-label="Search modules"]',
+        '[aria-label="Find a page"]',
       ) as HTMLInputElement;
       Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
@@ -77,27 +76,30 @@ async function render() {
 }
 it("retains every existing destination and makes calendar/workload findable with company-qualified routes", async () => {
   const { c, press, search } = await render();
-  for (const [title, path] of [
-    ["Finance", "/finance"],
-    ["People", "/people"],
-    ["Planning", "/planning"],
-    ["Goals", "/goals"],
-    ["Development", "/growth"],
-    ["Knowledge", "/knowledge"],
-    ["Chat", "/(tabs)/chats"],
-    ["My tasks", "/(tabs)/my-work"],
-    ["All tasks", "/(tabs)/work"],
-    ["Projects", "/(tabs)/project-list"],
-    ["Inbox", "/(tabs)/inbox"],
-    ["Calls", "/calls"],
-    ["Company settings", "/company-settings"],
-    ["Reports", "/reports"],
-    ["Team requests", "/team-requests"],
-    ["Requests to review", "/requests"],
-    ["Calendar", "/calendar"],
-    ["Workload", "/workload"],
+  // The words that a person typed in the old menu, the name now, and the page
+  for (const [words, title, path] of [
+    ["Finance", "Finance", "/finance"],
+    ["department", "People", "/people"],
+    ["Planning", "Planning", "/planning"],
+    ["Goals", "Goals", "/goals"],
+    ["Development", "Development", "/growth"],
+    ["Knowledge", "Knowledge", "/knowledge"],
+    ["Connect", "Chat", "/(tabs)/chats"],
+    ["My tasks", "My tasks", "/(tabs)/my-work"],
+    ["All tasks", "All tasks", "/(tabs)/work"],
+    ["Projects", "Projects", "/(tabs)/project-list"],
+    ["Inbox", "Inbox", "/(tabs)/inbox"],
+    ["Calls", "Calls", "/calls"],
+    ["Company settings", "Company settings", "/company-settings"],
+    ["Reports", "Reports", "/reports"],
+    ["Team requests", "Team requests", "/team-requests"],
+    // D-ACCT-01: this name opens the tasks to review. The old page has a name of its own
+    ["Requests to review", "Requests to review", "/task/review-list"],
+    ["Requests to review", "Requests from chat", "/requests"],
+    ["Calendar", "Calendar", "/calendar"],
+    ["Workload", "Workload", "/workload"],
   ]) {
-    await search(title === "Chat" ? "Connect" : title === "People" ? "department" : title);
+    await search(words);
     expect(c.querySelector(`[aria-label="${title}"]`)).not.toBeNull();
     await press(title);
     expect(h.push).toHaveBeenLastCalledWith({
@@ -105,14 +107,28 @@ it("retains every existing destination and makes calendar/workload findable with
       params: { company: "company" },
     });
   }
-  await search("");
-  await press("Local assistance history");
+  await search("Local assistance history");
+  await press("AI history");
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/intelligence/[id]",
     params: { company: "company", id: "history" },
   });
-  await press("Account");
+  await search("Account");
+  await press("My account");
   expect(h.push).toHaveBeenLastCalledWith("/account");
+});
+it("opens every tile with the page of its name", async () => {
+  h.work = { me: { role: "manager" } }; // a member has no KPIs
+  const { press } = await render();
+  for (const [title, path] of [
+    ["Meetings", "/meetings"],
+    ["Calls on this phone", "/call-setup"],
+    ["KPIs", "/kpis"],
+    ["Notifications", "/notification-settings"],
+  ]) {
+    await press(title);
+    expect(h.push).toHaveBeenLastCalledWith({ pathname: path, params: { company: "company" } });
+  }
 });
 it("finds modules by purpose or group and recovers from an empty search", async () => {
   const { c, search, press } = await render();
@@ -122,21 +138,21 @@ it("finds modules by purpose or group and recovers from an empty search", async 
   await search("workspace");
   expect(c.querySelector('[aria-label="Calendar"]')).not.toBeNull();
   await search("no-such-fictional-module");
-  expect(c.textContent).toContain("No matching modules");
+  expect(c.textContent).toContain("No page found");
   await press("Clear search");
   expect(c.querySelector('[aria-label="Finance"]')).not.toBeNull();
 });
-it("combines category selection with search and can clear both filters", async () => {
-  const { c, press, search } = await render();
-  await press("Categories");
-  await press("Personal");
-  expect(c.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Personal");
-  expect(c.querySelector('[aria-label="Account"]')).not.toBeNull();
+// The group tabs of the old menu are three section titles now (G-ACCT-C04)
+it("has a title for each section and needs every word of the search", async () => {
+  const { c, search } = await render();
+  const titles = () => [...c.querySelectorAll('[role="heading"], h1, h2')].map((one) => one.textContent);
+  expect(titles()).toEqual(["My work", "Company", "Settings"]);
+  await search("personal");
+  expect(titles()).toEqual(["Settings"]);
+  expect(c.querySelector('[aria-label="My account"]')).not.toBeNull();
   expect(c.querySelector('[aria-label="Finance"]')).toBeNull();
-  await search("capacity");
-  expect(c.textContent).toContain("No matching modules");
-  await press("Clear module filters");
-  expect(c.querySelector('[aria-label="Finance"]')).not.toBeNull();
+  await search("personal capacity");
+  expect(c.textContent).toContain("No page found");
   await search("capacity workload");
   expect(c.querySelector('[aria-label="Workload"]')).not.toBeNull();
   expect(c.querySelector('[aria-label="Finance"]')).toBeNull();
@@ -146,14 +162,16 @@ it("preserves role-based discovery and does not infer authority from missing wor
   const { c, update } = await render();
   expect(c.querySelector('[aria-label="Finance"]')).toBeNull();
   expect(c.querySelector('[aria-label="Overview"]')).not.toBeNull();
+  h.work = { me: { role: "member" } };
+  await update();
+  expect(c.querySelector('[aria-label="Finance"]')).not.toBeNull();
+  expect(c.querySelector('[aria-label="Overview"]')).toBeNull();
   h.work = null;
   await update();
   for (const title of ["Finance", "People", "Overview", "Reports"])
     expect(c.querySelector(`[aria-label="${title}"]`)).toBeNull();
-  expect(c.querySelector('[aria-label="Account"]')).not.toBeNull();
-  expect(
-    c.querySelector('[aria-label="Local assistance history"]'),
-  ).not.toBeNull();
+  expect(c.querySelector('[aria-label="My account"]')).not.toBeNull();
+  expect(c.querySelector('[aria-label="AI history"]')).not.toBeNull();
 });
 it.each(["company", "actor", "policy"])(
   "resets directory search after a %s change",
@@ -161,11 +179,11 @@ it.each(["company", "actor", "policy"])(
     const { c, search, update, press } = await render();
     await search("capacity");
     if (change === "company") h.company = "next-company";
-    if (change === "actor") h.session = { user: { id: "next-user" } };
+    if (change === "actor") h.session = { ...h.session, user: { id: "next-user" } };
     if (change === "policy") h.policyEpoch++;
     await update();
     expect(
-      (c.querySelector('[aria-label="Search modules"]') as HTMLInputElement)
+      (c.querySelector('[aria-label="Find a page"]') as HTMLInputElement)
         .value,
     ).toBe("");
     await press("Finance");

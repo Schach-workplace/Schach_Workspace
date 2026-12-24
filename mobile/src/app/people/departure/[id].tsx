@@ -1,4 +1,6 @@
-import PeopleRoute from "../../../PeopleRoute";
+import { DepartureScreen } from "../../../features/people/leave/DepartureScreen";
+import { PeopleGate } from "../../../features/people/PeopleGate";
+
 export default function Route() {
-  return <PeopleRoute flow="departure" />;
+  return <PeopleGate>{(id) => <DepartureScreen id={id} />}</PeopleGate>;
 }

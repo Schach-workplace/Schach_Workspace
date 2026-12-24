@@ -1,6 +1,10 @@
-// Until M10-T06 fills this page, it opens Account: its tab Notifications registers this phone.
-import { Redirect, useLocalSearchParams } from "expo-router";
+// M10-T06: Calls on this phone.
+import { Redirect } from "expo-router";
+import { CallSetupScreen } from "../features/notifications/CallSetupScreen";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 
-export default function Route() {
-  return <Redirect href={{ pathname: "/account", params: useLocalSearchParams() }} />;
+export default function CallSetupRoute() {
+  const w = useWorkspace();
+  if (!w.session && !w.restoring) return <Redirect href="/login" />;
+  return <CallSetupScreen />;
 }

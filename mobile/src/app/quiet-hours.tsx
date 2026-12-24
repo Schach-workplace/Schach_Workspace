@@ -1,6 +1,10 @@
-// Until M10-T05 fills this page, it opens Account (Quiet hours are on its tab Notifications).
-import { Redirect, useLocalSearchParams } from "expo-router";
+// M10-T05: Quiet hours.
+import { Redirect } from "expo-router";
+import { QuietHoursScreen } from "../features/notifications/settings/QuietHoursScreen";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 
-export default function Route() {
-  return <Redirect href={{ pathname: "/account", params: useLocalSearchParams() }} />;
+export default function QuietHoursRoute() {
+  const w = useWorkspace();
+  if (!w.session && !w.restoring) return <Redirect href="/login" />;
+  return <QuietHoursScreen />;
 }

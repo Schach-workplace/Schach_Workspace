@@ -1,10 +1,12 @@
-import { Redirect, useLocalSearchParams, useFocusEffect } from "expo-router";
-import { useState, useCallback } from "react";
-import { Text } from "../../GluestackUI";
+// One goal (features/goals/GoalScreen.tsx).
+import { Redirect, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useState } from "react";
+import { GoalScreen } from "../../features/goals/GoalScreen";
+import { PageFrame } from "../../features/shell/PageFrame";
+import { Loading } from "../../ui/Loading";
 import { useWorkspace } from "../../Workspace";
-import Screen from "../../GoalScreen";
-import { copy as copyStyle } from "../../copy";
-export default function Route() {
+
+export default function GoalRoute() {
   const w = useWorkspace();
   const p = useLocalSearchParams<{ company: string; id: string }>();
   const [focused, setFocused] = useState(false);
@@ -15,8 +17,14 @@ export default function Route() {
     }, []),
   );
   if (!focused) return null;
-  if (w.restoring) return <Text style={copyStyle.text}>Checking session…</Text>;
+  if (w.restoring) return <Loading label="Checking your session" />;
   if (!w.session) return <Redirect href="/login" />;
   if (p.company !== w.company) return <Redirect href="/(tabs)/more" />;
-  return <Screen key={w.company + ":" + w.session.user.id} id={p.id} />;
+  if (!w.foreground || !w.work)
+    return (
+      <PageFrame page="/goals/[id]" id={p.id} title="Goal" offlineTitle="This goal needs internet">
+        <Loading label="Checking your access" />
+      </PageFrame>
+    );
+  return <GoalScreen key={[w.company, w.session.user.id, p.id].join(":")} id={p.id} />;
 }

@@ -1,6 +1,9 @@
-// Until M6-T07 fills this page, it opens Reports (its tab Ask about tasks, when the server offers it).
-import { Redirect, useLocalSearchParams } from "expo-router";
+// Questions about tasks (features/reports/ReportQuestionsScreen.tsx).
+import { Redirect } from "expo-router";
+import { ReportQuestionsScreen } from "../../features/reports/ReportQuestionsScreen";
+import { useWorkspace } from "../../Workspace";
 
-export default function Route() {
-  return <Redirect href={{ pathname: "/reports", params: useLocalSearchParams() }} />;
+export default function ReportQuestionsRoute() {
+  const w = useWorkspace();
+  return !w.session && !w.restoring ? <Redirect href="/login" /> : <ReportQuestionsScreen />;
 }

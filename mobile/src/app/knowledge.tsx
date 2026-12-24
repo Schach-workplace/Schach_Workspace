@@ -1,24 +1,15 @@
-import { Redirect, useLocalSearchParams, useFocusEffect } from "expo-router";
-import { useState, useCallback } from "react";
-import { Text } from "../GluestackUI";
-import { useWorkspace } from "../Workspace";
-import Screen from "../KnowledgeScreen";
-import { copy as copyStyle } from "../copy";
+// M11-T28: the list of guides (features/knowledge/KnowledgeListScreen.tsx).
+import { Redirect, useLocalSearchParams } from "expo-router";
+import { KnowledgeListScreen } from "../features/knowledge/KnowledgeListScreen";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
+import { Loading } from "../ui/Loading";
+
 export default function Route() {
   const w = useWorkspace();
-  const p = useLocalSearchParams<{ company: string; id: string }>();
-  const [focused, setFocused] = useState(false);
-  useFocusEffect(
-    useCallback(() => {
-      setFocused(true);
-      return () => setFocused(false);
-    }, []),
-  );
-  if (!focused) return null;
-  if (w.restoring) return <Text style={copyStyle.text}>Checking session…</Text>;
+  const { company } = useLocalSearchParams<{ company?: string }>();
+  if (w.restoring) return <Loading label="Checking your session" />;
   if (!w.session) return <Redirect href="/login" />;
-  if (p.company !== w.company) return <Redirect href="/(tabs)/more" />;
-  return (
-    <Screen key={w.company + ":" + w.session.user.id + ":" + w.policyEpoch} />
-  );
+  if (company !== w.company) return <Redirect href="/(tabs)/more" />;
+  // Another company, person or right: the search and the sheets of before go away
+  return <KnowledgeListScreen key={`${w.company}:${w.session.user.id}:${w.policyEpoch}`} />;
 }

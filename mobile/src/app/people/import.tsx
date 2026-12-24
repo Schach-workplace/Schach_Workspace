@@ -1,5 +1,6 @@
-import PeopleRoute from "../../PeopleRoute";
+import { BulkImportScreen } from "../../features/people/bulk/BulkImportScreen";
+import { PeopleGate } from "../../features/people/PeopleGate";
 
 export default function Route() {
-  return <PeopleRoute flow="import" />;
+  return <PeopleGate>{() => <BulkImportScreen />}</PeopleGate>;
 }

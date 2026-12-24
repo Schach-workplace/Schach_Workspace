@@ -1,6 +1,18 @@
-// Until M6-T08 fills this page, it opens Reports (its tab Saved reports).
+// Saved reports (features/reports/SavedReportsScreen.tsx). With ?id= one of them, with ?form=new a new one: both
+// addresses belong to one page of tabs.ts.
 import { Redirect, useLocalSearchParams } from "expo-router";
+import { SavedReportFormScreen } from "../../features/reports/SavedReportFormScreen";
+import { SavedReportsScreen } from "../../features/reports/SavedReportsScreen";
+import { useWorkspace } from "../../Workspace";
 
-export default function Route() {
-  return <Redirect href={{ pathname: "/reports", params: useLocalSearchParams() }} />;
+export default function SavedReportsRoute() {
+  const w = useWorkspace();
+  const { id = "", form } = useLocalSearchParams<{ id?: string; form?: string }>();
+  if (!w.session && !w.restoring) return <Redirect href="/login" />;
+  const owner = [w.company, w.session?.user.id].join(":");
+  return id || form === "new" ? (
+    <SavedReportFormScreen key={`${owner}:${id || "new"}`} id={id} />
+  ) : (
+    <SavedReportsScreen key={owner} />
+  );
 }

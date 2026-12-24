@@ -1,6 +1,6 @@
-// Until M11-T10 fills this page, it opens People, where the departments open as a sheet.
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { DepartmentsScreen } from "../../features/people/departments/DepartmentsScreen";
+import { PeopleGate } from "../../features/people/PeopleGate";
 
 export default function Route() {
-  return <Redirect href={{ pathname: "/people", params: useLocalSearchParams() }} />;
+  return <PeopleGate>{() => <DepartmentsScreen />}</PeopleGate>;
 }

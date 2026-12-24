@@ -1,22 +1,12 @@
-import { Redirect, useLocalSearchParams, useFocusEffect } from "expo-router";
-import { useState, useCallback } from "react";
-import { Text } from "../GluestackUI";
-import { useWorkspace } from "../Workspace";
-import Screen from "../WorkloadScreen";
-import { copy as copyStyle } from "../copy";
-export default function Route() {
+// M11-T27: Workload (features/workload/WorkloadScreen.tsx).
+import { Redirect, useLocalSearchParams } from "expo-router";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
+import { WorkloadScreen } from "../features/workload/WorkloadScreen";
+
+export default function WorkloadRoute() {
   const w = useWorkspace();
   const p = useLocalSearchParams<{ company: string }>();
-  const [focused, setFocused] = useState(false);
-  useFocusEffect(
-    useCallback(() => {
-      setFocused(true);
-      return () => setFocused(false);
-    }, []),
-  );
-  if (!focused) return null;
-  if (w.restoring) return <Text style={copyStyle.text}>Checking session…</Text>;
-  if (!w.session) return <Redirect href="/login" />;
-  if (p.company !== w.company) return <Redirect href="/(tabs)/chats" />;
-  return <Screen key={w.company + ":" + w.session.user.id} />;
+  if (!w.session && !w.restoring) return <Redirect href="/login" />;
+  if (!w.restoring && p.company !== w.company) return <Redirect href="/(tabs)/chats" />;
+  return <WorkloadScreen />;
 }
