@@ -82,7 +82,8 @@ Take the nearest screen in the design and follow its pattern. If it is a real de
 - Members get the same Home, with their own numbers.
 - Last seen and online are always visible to everyone in the company. The page LastSeen only explains it, without the choices in its picture. The row in Account says "Always on in your company".
 - A recording starts at once and everyone is told. RecordingConsent is a notice, "This call is being recorded", with OK and Leave, for everyone, also guests and people who join later. The red Recording sign stays visible. Live captions still ask for consent.
-- Every tool that works in the app today stays in the app. Pages without a picture are drawn by the owner's designer. Do not invent them: the old screen stays until the picture is there.
+- Every tool that works in the app today stays in the app. Pages without a picture are built in the style of the nearest existing screen, from their description in `docs/mobile-redesign/GAPS.md` (the owner's decision of 24 December 2026). The old screen stays until the new page has everything that it could do.
+- Long lists load by themselves (the owner's decision of 24 December 2026): the next rows come about one screen before the end, with `useAutoMore`, `useRowsInSteps` and `LoadMore` of `mobile/src/ui/loadMore.tsx`, or `onEndReachedThreshold={1}` in a FlatList. After a failure the list waits for "Try again". Search, counts and totals always use all rows. A button "Show more" stays only where other content stands below the list.
 - Light theme only, also when the phone is in dark mode.
 
 ## Before saying it is done

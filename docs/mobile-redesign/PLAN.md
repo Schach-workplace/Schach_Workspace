@@ -32,7 +32,7 @@ There is also one old stash (`On mobile-uiux-transformation: Untracked workspace
 11. **Installs:** the packages of the plan may be installed. Check the free disk space first and stop if less than 15 GB would be left. The Android system image is not downloaded. The owner's Android phone over USB is the test device. Anything else: ask the owner first.
 12. **Phone not connected:** go on, and list the open visual checks and E2E runs in PROGRESS.md. A check that did not run is never marked as passed.
 13. **Impeccable** gives design advice through hooks. If it goes against our design, our design wins.
-14. **Pages without a drawing:** the owner's designer draws them. Nobody draws or builds one before the owner hands it over. Only in M0 to M2 the nearest existing screen is the pattern, and the owner sees the result at the stop after M2.
+14. **Pages without a drawing:** Claude builds them in the approved style, after the nearest existing screen and the description in GAPS.md (the owner's decision of 24 December 2026; before, the owner's designer drew them). The designer may look at them later. Each one is named in the evidence as "no drawing".
 
 ## New folders
 
@@ -103,7 +103,7 @@ Inside M1, T13 comes before T11. Everything else fits.
 - **Old screens keep working** until their new screen has passed. Goals and reports keep their old pages until M6; links to them from Home, Inbox and chat open the old pages.
 - **At most 2 builders at the same time** (see Team). M0, M1 and M2 are built by the main agent.
 - **Server and web tasks:** M2-T14, M3-T08, M4-T12, M5-T12, M6-T09, M7-T03, M8-T15, M9-T01, M9-T02, M10-T01, M10-T02, M11-T33, M11-T34 and M11-T35 change the backend; M9-T17 and M9-T18 the web guest page. The owner said yes (decision 16). They may run beside app tasks, but **never two backend tasks at the same time**, because they share server files. The main agent gives out the numbers of new database changes.
-- **New drawings:** a task that needs a new screen waits until the owner hands over the drawing of the designer. All other tasks of the milestone go on.
+- **New drawings:** a task that needs a new screen does not wait for a drawing any more, see rule 14.
 - **New addresses:** all new route files are made once in M2-T13. A builder only fills its own route file.
 
 
