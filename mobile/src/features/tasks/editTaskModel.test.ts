@@ -1,7 +1,16 @@
 // U-TASK-09: only changed fields are sent, and a new deadline needs its reason.
 import { describe, expect, it } from "vitest";
 import type { WorkTask } from "../shell/workspaceTypes";
-import { editChange, editLocks, editProblems, editStart, type EditTaskValues } from "./editTaskModel";
+import {
+  editChange,
+  editedFields,
+  editLanded,
+  editLocks,
+  editProblems,
+  editStart,
+  rebaseEdit,
+  type EditTaskValues,
+} from "./editTaskModel";
 
 const zone = "Asia/Kolkata";
 const today = "2026-12-24";
@@ -65,6 +74,54 @@ describe("what is wrong", () => {
       "recurrence",
     ]);
   });
+});
+
+describe("somebody else saved first", () => {
+  const rebase = (more: Partial<EditTaskValues>, now: Partial<WorkTask>, who = "boss", of = task) => {
+    const fresh = { ...of, version: 5, ...now };
+    return rebaseEdit(edited(more, of), { before: of, now: fresh, locks: editLocks(as(who), fresh), zone });
+  };
+  it("keeps what was typed and takes the rest", () => {
+    const { values, theirs } = rebase({ title: "Mine" }, { title: "Theirs", priority: "high" });
+    expect([values.title, values.priority]).toEqual(["Mine", "high"]);
+    expect(theirs).toEqual(["title", "priority"]);
+  });
+  it("marks nothing for a comment, or when both wrote the same", () => {
+    expect(rebase({ title: "Mine" }, {}).theirs).toEqual([]);
+    expect(rebase({ title: "Same" }, { title: "Same" }).theirs).toEqual([]);
+  });
+  it("keeps day and time together, with the reason", () => {
+    const { values, theirs } = rebase({ dueDate: "2026-12-28", deadlineReason: "Late" }, { dueDate: "2026-12-30" });
+    expect([values.dueDate, values.dueTime, values.deadlineReason]).toEqual(["2026-12-28", "", "Late"]);
+    expect(theirs).toEqual(["dueDate"]);
+  });
+  it("puts two checklists together and never takes a tick away", () => {
+    const item = (id: string, text: string, done = false) => ({ id, text, done });
+    const listed = { ...task, checklist: [item("1", "One"), item("2", "Two"), item("3", "Three")] };
+    const { values } = rebase(
+      { checklist: [item("1", "One more"), item("2", "Two"), item("9", "Mine")] },
+      { checklist: [item("1", "One", true), item("3", "Three"), item("4", "Theirs")] },
+      "boss",
+      listed,
+    );
+    expect(values.checklist).toEqual([item("1", "One more", true), item("9", "Mine"), item("4", "Theirs")]);
+  });
+  it("does not keep a value in a field that is locked now", () => {
+    expect(rebase({ requiresApproval: false, title: "Mine" }, { requiresApproval: true }).values.requiresApproval).toBe(true);
+  });
+});
+
+it("knows its own change after a lost answer", () => {
+  expect(editLanded({ title: "New", tags: ["a"] }, { ...task, title: "New", tags: ["a"] })).toBe(true);
+  expect(editLanded({ dueAt: "2026-12-28T10:30:00.000Z" }, { ...task, dueAt: "2026-12-28T10:30:00Z" })).toBe(true);
+  expect(editLanded({ title: "New" }, task)).toBe(false);
+});
+
+it("counts the day and the time as one change", () => {
+  expect(editedFields(edited({ dueDate: "2026-12-28", dueTime: "16:00", title: "New", deadlineReason: "x" }), task, zone)).toEqual([
+    "title",
+    "dueDate",
+  ]);
 });
 
 it("says who can change a locked field", () => {

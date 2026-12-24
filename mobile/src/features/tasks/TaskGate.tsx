@@ -7,12 +7,21 @@ import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 
 export type TaskGateProps = {
-  page: "/task/[id]" | "/task/edit" | "/task/activity" | "/task/proof" | "/task/review-list";
+  page:
+    | "/task/[id]"
+    | "/task/edit"
+    | "/task/activity"
+    | "/task/proof"
+    | "/task/review-list"
+    | "/task/import"
+    | "/task/templates";
   title: string; // while the access is checked
   children: (id: string) => ReactNode;
 };
 
 const TASKS = "/(tabs)/work";
+/** Pages of the company, not of one task. */
+const LISTS: readonly TaskGateProps["page"][] = ["/task/review-list", "/task/import", "/task/templates"];
 
 export function TaskGate({ page, title, children }: TaskGateProps) {
   const w = useWorkspace();
@@ -24,7 +33,7 @@ export function TaskGate({ page, title, children }: TaskGateProps) {
     }, []),
   );
   const { id = "", company } = useLocalSearchParams<{ id?: string; company?: string }>();
-  const list = page === "/task/review-list";
+  const list = LISTS.includes(page);
   if (!focused) return null;
   if (w.restoring) return <Loading label="Checking your session" />;
   if (!w.session) return <Redirect href="/login" />;

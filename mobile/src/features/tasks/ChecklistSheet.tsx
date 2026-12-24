@@ -16,14 +16,18 @@ type Values = Pick<TaskCreateDraft, "checklist" | "criterion">;
 
 export type ChecklistSheetProps = Values & {
   open: boolean;
+  canRename?: boolean; // on Edit task: a pencil on every check
+  problem?: string; // what is wrong with the list
   onChange: (change: Partial<Values>) => void;
   onClose: () => void;
 };
 
 const MOST = 100;
 
-/** The checks of a new task. A text that is not added yet stays in the form, so that it is never lost. */
-export function ChecklistSheet({ open, checklist, criterion, onChange, onClose }: ChecklistSheetProps) {
+/** The checks of a task. A text that is not added yet stays in the form, so that it is never lost. */
+export function ChecklistSheet({
+  open, checklist, criterion, canRename = false, problem = "", onChange, onClose,
+}: ChecklistSheetProps) {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false); // the list of saved checklists is open
   const { templates } = useTaskTemplates("checklist", open);
@@ -99,6 +103,11 @@ export function ChecklistSheet({ open, checklist, criterion, onChange, onClose }
               key={id}
               words={words}
               onRemove={() => onChange({ checklist: checklist.filter((one) => one.id !== id) })}
+              onRename={
+                canRename
+                  ? (next) => onChange({ checklist: checklist.map((one) => (one.id === id ? { ...one, text: next } : one)) })
+                  : undefined
+              }
             />
           ))}
           <AddLine
@@ -109,7 +118,7 @@ export function ChecklistSheet({ open, checklist, criterion, onChange, onClose }
               onChange({ criterion: words });
             }}
             onAdd={add}
-            error={error}
+            error={error || problem}
             testID="task-check"
           />
           {templates?.length ? (

@@ -1,5 +1,5 @@
 // M4-T10.1: tasks as a table file (CSV). useShareTasks shares the shown tasks from the new list.
-// useTaskFile holds the export and the import of the old page TaskCsv, until TaskImport is drawn.
+// useTaskFile holds the import, for the page TaskImport and for the old TaskCsv.
 // The file itself is made by taskCsvModel.ts, the same as on the website.
 import { randomUUID } from "expo-crypto";
 import * as DocumentPicker from "expo-document-picker";
@@ -12,6 +12,7 @@ import {
   businessKey,
   clearAttemptScope,
   markAttemptCommitted,
+  readAttempt,
   retireAttempt,
   useBusinessAttempt,
 } from "../../businessAttempts";
@@ -188,7 +189,8 @@ export function useTaskFile(tasks: TaskCsvTask[]) {
     });
   const choose = () =>
     guarded(async (current) => {
-      if (!directory || !editable || business.attempt) return;
+      // Asked anew: an import that was refused can be given up in the same tap
+      if (!directory || !editable || readAttempt(business.scope)) return;
       setRows([]);
       const picked = await DocumentPicker.getDocumentAsync({
         type: ["text/csv", "text/comma-separated-values", "application/csv", "text/plain"],

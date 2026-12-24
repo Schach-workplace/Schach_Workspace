@@ -11,6 +11,8 @@ import { readTask } from "./useTaskDetail";
 
 export const NOT_KNOWN_YET =
   "We do not know yet if this was saved. Try again: the app looks first and saves nothing twice.";
+/** A comment that is not sent yet stays in the memory of the app under this name. */
+export const commentForm = (company: string, taskId: string) => `task/comment:${company}:${taskId}`;
 export const ASKED_NOT_KNOWN = "No answer came. Look at the history before you ask again.";
 
 export interface TaskPost {

@@ -1,13 +1,10 @@
-import { useState } from "react";
-import { StyleSheet, View } from "react-native";
-import { NativeTemplates } from "../../ExecutionControls";
-import TaskCsv from "../../TaskCsv";
+import { router } from "expo-router";
 import { icons } from "../../ui/icons";
 import { MenuRow } from "../../ui/MenuRow";
 import { useMessage } from "../../ui/Message";
 import { Sheet } from "../../ui/Sheet";
-import { space } from "../../ui/theme";
 import { notSentMessage } from "../shell/keepForm";
+import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkTask } from "../shell/workspaceTypes";
 import { useShareTasks } from "./useTaskFile";
 
@@ -20,13 +17,16 @@ export type TaskToolsSheetProps = {
 
 const counted = (tasks: readonly unknown[]) => (tasks.length === 1 ? "1 task" : `${tasks.length} tasks`);
 
-// M4-T10.2: the More icon of the task list. Import and templates open the old parts inside this sheet
-// until TaskImport and TaskTemplates are drawn (D-TASK-03).
+// M4-T10.2: the More icon of the task list. Import and templates have their own pages.
 export function TaskToolsSheet({ open, onClose, tasks, canCreate }: TaskToolsSheetProps) {
-  const [tool, setTool] = useState<"import" | "templates" | null>(null);
+  const { company } = useWorkspace();
   const { busy, share } = useShareTasks();
   const say = useMessage();
-  if (!open && tool) setTool(null);
+
+  function go(pathname: "/task/import" | "/task/templates") {
+    onClose();
+    router.push({ pathname, params: { company } });
+  }
 
   async function shareList() {
     if (!tasks.length) {
@@ -58,28 +58,17 @@ export function TaskToolsSheet({ open, onClose, tasks, canCreate }: TaskToolsShe
             label="Add tasks from a file"
             detail="Up to 200 tasks from a table"
             testID="task-list-import"
-            onPress={() => setTool("import")}
+            onPress={() => go("/task/import")}
           />
           <MenuRow
             icon={icons.template}
             label="Task templates"
             detail="Use, make or change a template"
             testID="task-list-templates"
-            onPress={() => setTool("templates")}
+            onPress={() => go("/task/templates")}
           />
         </>
       ) : null}
-      {/* Inside this sheet: an iPhone does not open a second window beside one that is closing */}
-      {tool === "import" && canCreate ? <TaskCsv tasks={tasks} onClose={() => setTool(null)} /> : null}
-      <Sheet open={tool === "templates" && canCreate} title="Task templates" onClose={() => setTool(null)}>
-        <View style={styles.old}>
-          <NativeTemplates onDone={onClose} />
-        </View>
-      </Sheet>
     </Sheet>
   );
 }
-
-const styles = StyleSheet.create({
-  old: { paddingHorizontal: space.lg, paddingBottom: space.lg },
-});

@@ -37,11 +37,11 @@ export type TaskFormProps = {
 const TITLE_MOST = 240;
 const COUNT_FROM = 200; // the counter comes only near the limit
 
-const DEADLINE_TYPES = [
+export const DEADLINE_TYPES = [
   { value: "all_day", label: "All day" },
   { value: "timed", label: "Specific time" },
 ] as const;
-const PRIORITIES = [
+export const PRIORITIES = [
   { value: "critical", label: "Critical" },
   { value: "high", label: "High" },
   { value: "medium", label: "Medium" },

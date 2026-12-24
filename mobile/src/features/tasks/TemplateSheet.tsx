@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
 import { icons } from "../../ui/icons";
 import { Loading } from "../../ui/Loading";
+import { MenuRow } from "../../ui/MenuRow";
 import { RadioRow } from "../../ui/RadioRow";
 import { ScreenState } from "../../ui/ScreenState";
 import { SearchField } from "../../ui/SearchField";
@@ -16,11 +17,12 @@ export type TemplateSheetProps = {
   hasText: boolean; // something in the form would be replaced: ask first
   onUse: (id: string) => Promise<void>; // "" for no template. Throws when the template did not load
   onClose: () => void;
+  onManage?: () => void; // the page where templates are made and changed
 };
 
 const SEARCH_FROM = 9;
 
-export function TemplateSheet({ open, used, hasText, onUse, onClose }: TemplateSheetProps) {
+export function TemplateSheet({ open, used, hasText, onUse, onClose, onManage }: TemplateSheetProps) {
   const { templates, failed, retry } = useTaskTemplates("task", open);
   const [query, setQuery] = useState("");
   const [asked, setAsked] = useState<string | null>(null); // the choice that waits for "Replace"
@@ -91,6 +93,19 @@ export function TemplateSheet({ open, used, hasText, onUse, onClose }: TemplateS
       ) : (
         <Loading label="Loading the templates" />
       )}
+      {onManage && templates ? (
+        <MenuRow
+          icon={icons.edit}
+          label="Make or change templates"
+          detail="What you typed stays in the form"
+          testID="task-template-manage"
+          onPress={() => {
+            close();
+            retry(); // the list is read again after that page
+            onManage();
+          }}
+        />
+      ) : null}
       {/* Inside the sheet: an iPhone does not open a second window beside an open one */}
       <ConfirmSheet
         open={asked !== null}

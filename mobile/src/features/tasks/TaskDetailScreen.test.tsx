@@ -12,6 +12,7 @@ import type { ActCallbacks, TaskDetail } from "./useTaskDetail";
 const env = vi.hoisted(() => ({
   w: {} as any,
   say: vi.fn(),
+  request: vi.fn(),
   router: { push: vi.fn(), dismissTo: vi.fn() },
   extras: { sources: [] as any[], aiOffered: false },
   files: { phase: "none", file: null, failure: "", cameraOff: false, add: vi.fn(), send: vi.fn(), discard: vi.fn(), closeCameraOff: vi.fn() },
@@ -19,7 +20,7 @@ const env = vi.hoisted(() => ({
   openSettings: vi.fn(),
 }));
 vi.mock("expo-router", () => ({ router: env.router }));
-vi.mock("../../client", () => ({ client: { generation: 1, request: vi.fn() } }));
+vi.mock("../../client", () => ({ client: { generation: 1, request: env.request } }));
 vi.mock("../../IntelligenceLauncher", () => ({
   IntelligenceSheet: ({ choices }: any) => createElement("p", {}, `AI with ${choices.length} choices`),
 }));
@@ -198,16 +199,43 @@ describe("the page", () => {
     expect(host.textContent).toContain("No glass");
   });
 
-  it("opens the old page for editing, comments and links", async () => {
+  it("opens the pages for editing and comments", async () => {
     await show();
     await press("Edit");
     await press("Open comments and history");
-    await press("Show linked tasks");
     expect(env.router.push.mock.calls.map(([to]) => to)).toEqual([
       { pathname: "/task/edit", params: { id: "t", company: "c" } },
       { pathname: "/task/activity", params: { id: "t", company: "c" } },
-      { pathname: "/task/activity", params: { id: "t", company: "c", part: "links" } },
     ]);
+  });
+
+  it("shows the linked tasks in groups, and opens one", async () => {
+    env.request.mockResolvedValue({
+      nodes: [
+        {
+          id: "w1", code: "SCH-1", title: "Order the glass", status: "todo", ownerId: "ana",
+          currentCommitment: { deadlineMode: "all_day", dueDate: "2026-12-28", dueAt: "" },
+          originalCommitment: { deadlineMode: "all_day", dueDate: "2026-12-26", dueAt: "" },
+        },
+      ],
+      edges: [{ from: "w1", to: "t" }], nextCursor: "",
+    });
+    await show();
+    await press("Show linked tasks");
+    expect(host.textContent).toContain("Must be finished first");
+    expect(host.textContent).toContain("Only tasks you may open are shown.");
+    await press("Order the glass, To do, Ananya Nair, due 28 Dec, First 26 Dec");
+    expect(env.router.push).toHaveBeenCalledWith({ pathname: "/task/[id]", params: { id: "w1", company: "c" } });
+  });
+
+  it("offers Try again when the linked tasks did not load, and says when there are none", async () => {
+    env.request.mockRejectedValueOnce(Object.assign(new Error("x"), { status: 0 }));
+    env.request.mockResolvedValue({ nodes: [], edges: [], nextCursor: "" });
+    await show();
+    await press("Show linked tasks");
+    expect(host.textContent).toContain("The linked tasks did not load");
+    await press("Try again");
+    expect(host.textContent).toContain("No linked tasks");
   });
 
   it("lets a viewer only look", async () => {

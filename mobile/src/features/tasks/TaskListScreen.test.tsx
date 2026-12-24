@@ -37,11 +37,6 @@ vi.mock("../shell/PageFrame", () => ({
     ),
 }));
 vi.mock("./useTaskFile", () => ({ useShareTasks: () => ({ busy: false, share: env.share }) }));
-vi.mock("../../TaskCsv", () => ({
-  default: ({ tasks, onClose }: any) =>
-    createElement("button", { "aria-label": "Old import", onClick: onClose }, String(tasks.length)),
-}));
-vi.mock("../../ExecutionControls", () => ({ NativeTemplates: () => createElement("p", {}, "Old templates") }));
 vi.mock("../../ui/Message", () => ({ useMessage: () => env.say, MessageLayer: () => null }));
 vi.mock("../../ui/icons", () => {
   const made: Record<string, unknown> = {};
@@ -397,15 +392,15 @@ describe("more for tasks", () => {
     expect(said()).toMatchObject({ kind: "missing", title: "No tasks to share" });
   });
 
-  it("opens the old import and the old templates", async () => {
+  it("opens the pages for the import and for the templates, and closes", async () => {
     await show();
     await press("More for tasks");
     await press("Add tasks from a file, Up to 200 tasks from a table");
-    expect(find("Old import")?.textContent).toBe("5");
-    await press("Old import");
-    expect(find("Old import")).toBeUndefined();
+    expect(env.push).toHaveBeenLastCalledWith({ pathname: "/task/import", params: { company: "c" } });
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    await press("More for tasks");
     await press("Task templates, Use, make or change a template");
-    expect(host.textContent).toContain("Old templates");
+    expect(env.push).toHaveBeenLastCalledWith({ pathname: "/task/templates", params: { company: "c" } });
   });
 
   it("lets a viewer share, but not import or change templates", async () => {

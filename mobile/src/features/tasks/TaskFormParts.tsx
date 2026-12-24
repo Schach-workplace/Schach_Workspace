@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions } from "react-native";
 import { usePressOnce } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { fieldEdge, spokenField } from "../../ui/Field";
+import { FieldFrame, fieldEdge, spokenField } from "../../ui/Field";
 import { icons, type AppIcon } from "../../ui/icons";
 import { border, color, radius, size, space, stroke, text, tone } from "../../ui/theme";
 import { useTextSize } from "../../ui/useMotion";
@@ -53,11 +53,12 @@ export type FormRowProps = {
   value: string; // "" while nothing is set
   empty: string; // "No reviewer"
   error?: string;
+  note?: string; // a sentence under the row
   onPress: () => void;
   testID?: string;
 };
 
-export function FormRow({ icon: Icon, label, value, empty, error, onPress, testID }: FormRowProps) {
+export function FormRow({ icon: Icon, label, value, empty, error, note, onPress, testID }: FormRowProps) {
   const press = usePressOnce(onPress);
   return (
     <View style={styles.rowBox}>
@@ -75,8 +76,49 @@ export function FormRow({ icon: Icon, label, value, empty, error, onPress, testI
         </View>
         <icons.open size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
       </Pressable>
+      {note ? <Text style={styles.note}>{note}</Text> : null}
       <ErrorLine error={error} inside />
     </View>
+  );
+}
+
+/** A row that this person cannot change: plain text, a lock, and the sentence that says who can. */
+export function LockedRow({ label, value, reason, note, testID }: {
+  label: string;
+  value: string;
+  reason: string;
+  note?: string;
+  testID?: string;
+}) {
+  return (
+    <View style={styles.rowBox}>
+      <View accessible accessibilityLabel={spokenField(label, value, reason)} testID={testID} style={styles.row}>
+        <icons.lock size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
+        <View style={styles.words}>
+          <Text style={styles.quiet}>{label}</Text>
+          <Text style={styles.empty}>{value}</Text>
+          <Text style={styles.quiet}>{reason}</Text>
+        </View>
+      </View>
+      {note ? <Text style={styles.note}>{note}</Text> : null}
+    </View>
+  );
+}
+
+/** The same for a field that stands alone, with its label above. */
+export function LockedField({ label, value, reason, testID }: {
+  label: string;
+  value: string;
+  reason: string;
+  testID?: string;
+}) {
+  return (
+    <FieldFrame label={label} help={reason}>
+      <View accessible accessibilityLabel={spokenField(label, value, reason)} testID={testID} style={styles.locked}>
+        <icons.lock size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
+        <Text style={styles.lockedWords}>{value}</Text>
+      </View>
+    </FieldFrame>
   );
 }
 
@@ -183,12 +225,34 @@ export function AddLine({ label, value, onChange, onAdd, error, testID }: {
   );
 }
 
-/** One check of the list, with a cross to take it out. */
-export function CheckLine({ words, onRemove }: { words: string; onRemove: () => void }) {
+/** One check of the list, with a cross to take it out, and with onRename a pencil to write it anew. */
+export function CheckLine({ words, onRemove, onRename }: {
+  words: string;
+  onRemove: () => void;
+  onRename?: (words: string) => void;
+}) {
+  const [writing, setWriting] = useState(false);
+  const Pencil = writing ? icons.check : icons.edit;
   return (
     <View style={styles.check}>
       <icons.checkEmpty size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
-      <Text style={styles.checkWords}>{words}</Text>
+      {writing && onRename ? (
+        <View style={[styles.words, styles.renamed]}>
+          <SheetText label="Text of this check" value={words} onChange={onRename} testID="task-check-words" />
+        </View>
+      ) : (
+        <Text style={styles.checkWords}>{words}</Text>
+      )}
+      {onRename ? (
+        <Pressable
+          onPress={() => setWriting(!writing)}
+          accessibilityRole="button"
+          accessibilityLabel={writing ? "Finish writing" : `Rename ${words}`}
+          style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
+        >
+          <Pencil size={size.fieldIcon} color={color.ink} strokeWidth={stroke.icon} />
+        </Pressable>
+      ) : null}
       <Pressable
         onPress={onRemove}
         accessibilityRole="button"
@@ -226,6 +290,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: space.md,
   },
+  note: { ...text.meta, color: color.sub, paddingHorizontal: space.wide, paddingBottom: space.near },
+  locked: {
+    minHeight: size.field,
+    paddingHorizontal: space.wide,
+    paddingVertical: space.sm,
+    borderRadius: radius.field,
+    backgroundColor: color.soft,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.near,
+  },
+  lockedWords: { ...text.value, color: color.ink, flex: 1, minWidth: 0 },
+  renamed: { paddingVertical: space.snug },
   error: { flexDirection: "row", alignItems: "center", gap: space.snug, marginTop: space.snug },
   errorInside: { marginTop: 0, paddingHorizontal: space.wide, paddingBottom: space.near },
   errorText: { ...text.label, color: tone.red[0], flexShrink: 1 },

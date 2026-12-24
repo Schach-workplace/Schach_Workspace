@@ -43,7 +43,7 @@ export type NewTaskRowsProps = {
   onPlace: OnPlace;
 };
 
-const GROUP_ICON: Record<TaskGroupId, AppIcon> = {
+export const GROUP_ICON: Record<TaskGroupId, AppIcon> = {
   work: icons.tasks,
   links: icons.links,
   plan: icons.planDates,
@@ -51,7 +51,7 @@ const GROUP_ICON: Record<TaskGroupId, AppIcon> = {
 };
 
 // The row of each field. Independent approval is a switch and not in this list
-const ROWS: Record<Exclude<DetailField, "approval">, { icon: AppIcon; label: string; empty: string }> = {
+export const ROWS: Record<Exclude<DetailField, "approval">, { icon: AppIcon; label: string; empty: string }> = {
   outcome: { icon: icons.description, label: "Outcome and context", empty: "Nothing written" },
   checklist: { icon: icons.checklist, label: "Checklist", empty: "No checks" },
   tags: { icon: icons.tag, label: "Tags", empty: "No tags" },

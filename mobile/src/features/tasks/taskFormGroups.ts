@@ -55,8 +55,15 @@ const counted = (count: number, one: string, many: string) => `${count} ${count 
 const someOf = (names: readonly string[]) =>
   names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(", ");
 
+/** What the rows show. The form Edit task has the same rows, but another draft. */
+export type DetailValues = Pick<
+  TaskCreateDraft,
+  | "description" | "checklist" | "tags" | "departmentId" | "projectId" | "parentId" | "dependencies" | "status"
+  | "startDate" | "estimatedHours" | "recurrence" | "reviewerId" | "requiresApproval" | "collaborators"
+>;
+
 /** The words of every row; "" for a field that is not filled. */
-export function detailWords(draft: TaskCreateDraft, work: WorkData): Record<DetailField, string> {
+export function detailWords(draft: DetailValues, work: WorkData): Record<DetailField, string> {
   const personName = (id: string) => work.people.find((person) => person.id === id)?.name ?? "";
   const taskTitle = (id: string) => work.tasks.find((task) => task.id === id)?.title ?? "A task that is not in the list";
   const hours = taskEffort(draft.estimatedHours);

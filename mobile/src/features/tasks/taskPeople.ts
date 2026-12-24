@@ -36,6 +36,15 @@ export function allowedDepartments(work: WorkData, chosen = "") {
 /** A head creates tasks only in the own department, so there it cannot be left out. */
 export const needsDepartment = (work: WorkData) => work.me.role === "head" && !!work.me.departmentId;
 
+/** Who may change a template that is for this person and department: the rule for creating a task there. */
+export function mayManageTemplate(work: WorkData, ownerId: string, departmentId: string): boolean {
+  const { me } = work;
+  if (me.role === "viewer") return false;
+  if (canAdmin(work)) return true;
+  if (me.role === "head") return !!departmentId && departmentId === me.departmentId && ownsScope(work, ownerId);
+  return ownsScope(work, ownerId) && (!departmentId || departmentId === me.departmentId);
+}
+
 /** People for the shared list: the own name says "(you)", the detail tells two equal names apart. */
 export function asChoices(work: WorkData, people: readonly Person[]): PickPerson[] {
   return people.map(({ id, name, title, departmentId }) => ({

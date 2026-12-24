@@ -40,7 +40,7 @@ vi.mock("./features/shell/unsavedForm", () => ({
     return form.sent;
   },
 }));
-vi.mock("./AttentionInbox", () => ({ default: () => null }));
+vi.mock("./features/inbox/TaskBlockers", () => ({ TaskBlockers: () => null }));
 vi.mock("@react-native-community/datetimepicker", () => ({
   default: () => null,
 }));

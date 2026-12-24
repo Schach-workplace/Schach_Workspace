@@ -1,6 +1,5 @@
 // M4-T05.3 to .5 and M4-T06.2: the page of one task: status, facts, checks, what to do, files, details, and one
-// button for the next step. Editing, comments, links and reminders open the page of before (/task/edit and
-// /task/activity) until their pictures are there.
+// button for the next step. Editing, comments and reminders have their own pages (/task/edit and /task/activity).
 import { router } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -46,6 +45,7 @@ import {
 } from "./taskDetailWords";
 import { changedMessage, failedMessage, lookFirstMessage } from "./taskErrors";
 import { TaskFiles } from "./TaskFiles";
+import { TaskLinksSheet } from "./TaskLinksSheet";
 import { repeat } from "./taskRepeat";
 import { isClosed, taskRights } from "./taskRights";
 import { TimeEntriesSheet } from "./TimeEntriesSheet";
@@ -62,7 +62,7 @@ export type TaskDetailScreenProps = {
   onReview?: () => void;
 };
 
-type OpenSheet = "status" | "reopen" | "time" | "entries" | "ai" | null;
+type OpenSheet = "status" | "reopen" | "time" | "entries" | "links" | "ai" | null;
 
 export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenProps) {
   const w = useWorkspace();
@@ -88,8 +88,8 @@ export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenPro
   const closeSheet = () => setSheet(null);
   const close = (which: OpenSheet) => () => setSheet((shown) => (shown === which ? null : shown));
 
-  const go = (pathname: "/task/edit" | "/task/activity", part?: "links") =>
-    router.push({ pathname, params: { id: task.id, company, ...(part ? { part } : {}) } });
+  const go = (pathname: "/task/edit" | "/task/activity") =>
+    router.push({ pathname, params: { id: task.id, company } });
   const openTasks = () => router.dismissTo({ pathname: "/(tabs)/work", params: { company } });
 
   function lookFirst() {
@@ -252,7 +252,7 @@ export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenPro
         label: "Links",
         spokenLabel: "Show linked tasks",
         testID: "task-links",
-        onPress: () => go("/task/activity", "links"),
+        onPress: () => setSheet("links"),
       },
     },
     { icon: icons.tag, label: "Tags", value: task.tags?.join(", ") || "None" },
@@ -543,6 +543,16 @@ export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenPro
         today={today}
         onLogTime={rights.logTime ? () => setSheet("time") : undefined}
         onClose={close("entries")}
+      />
+      <TaskLinksSheet
+        open={sheet === "links"}
+        company={company}
+        task={task}
+        tasks={work.tasks}
+        nameOf={nameOf}
+        zone={zone}
+        now={now}
+        onClose={close("links")}
       />
       {sheet === "ai" ? (
         <IntelligenceSheet

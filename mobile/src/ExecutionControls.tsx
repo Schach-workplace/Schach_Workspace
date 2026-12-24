@@ -5,7 +5,7 @@ import { useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import PersonPicker, { ProjectTeamPicker } from "./PersonPicker";
 import DeadlinePicker from "./DeadlinePicker";
-import AttentionInbox from "./AttentionInbox";
+import { TaskBlockers } from "./features/inbox/TaskBlockers";
 import { client } from "./client";
 import { clearConversationDrafts } from "./conversationDrafts";
 import { useRamInput } from "./ramInput";
@@ -44,7 +44,8 @@ import {
 } from "./MobileUI";
 import { colors, space } from "./mobileTheme";
 import { projectStatus, projectStatusOptions } from "./projectPresentation";
-import { canAdmin, ownsScope } from "./taskCollaboration";
+import { useProjectForm } from "./features/projects/useProjectForm";
+import { useProjects } from "./features/projects/useProjects";
 import { isRefused, notAvailableText } from "./features/shell/accessRule";
 import { useUnsavedForm } from "./features/shell/unsavedForm";
 export function ExecutionField({
@@ -191,28 +192,10 @@ export function NativeDeadline({
 }
 export function NativeProjects() {
   const w = useWorkspace();
-  const q = useExecutionRead<{ projects: ExecutionProject[] }>("/projects");
   const [creating, setCreating] = useState(false);
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-  const [departmentId, setDepartmentId] = useState("");
-  const query = search.trim().toLocaleLowerCase();
-  const people = w.work?.people ?? [];
-  const departments = w.work?.departments ?? [];
-  const projects = (q.data?.projects ?? []).map((project) => ({
-    project,
-    owner: people.find((person) => person.id === project.ownerId)?.name,
-    department: departments.find((department) => department.id === project.departmentId)?.name,
-  }));
-  const visible = projects.filter(({ project, owner, department }) =>
-    (!status || project.status === status) &&
-    (!departmentId || project.departmentId === departmentId) &&
-    [project.name, owner, department].filter(Boolean).join(" ").toLocaleLowerCase().includes(query),
-  );
-  const manage =
-    w.foreground &&
-    w.work &&
-    ["founder", "ceo", "admin", "head", "manager"].includes(w.work.me.role);
+  const list = useProjects();
+  const { read: q, visible, departments, mayCreate: manage, change } = list;
+  const { search, status, departmentId } = list.filters;
   return (
     <Box style={copyStyle.stack} testID="workspace-projects">
       <ScreenHeading
@@ -228,7 +211,7 @@ export function NativeProjects() {
         }
       />
       <ExecutionStatus query={q} />
-      {!!projects.length && (
+      {!!list.all?.length && (
         <>
           <Box style={{ gap: space.xs }}>
             <Text accessible={false} style={mobileUI.filterLabel}>Search projects</Text>
@@ -238,13 +221,13 @@ export function NativeProjects() {
               placeholderTextColor={colors.secondary}
               returnKeyType="search"
               value={search}
-              onChangeText={setSearch}
+              onChangeText={(search) => change({ search })}
               style={[ui.input, { marginVertical: 0 }]}
             />
           </Box>
           <FilterBar label="Project status" value={status}
             options={[{ value: "", label: "All" }, ...projectStatusOptions]}
-            onChange={setStatus} />
+            onChange={(status) => change({ status })} />
           {departments.length > 0 && (
             <FilterBar
               label="Project department"
@@ -252,7 +235,7 @@ export function NativeProjects() {
               options={[{ value: "", label: "All departments" }, ...departments.map((department) => ({
                 value: department.id, label: department.name,
               }))]}
-              onChange={setDepartmentId}
+              onChange={(departmentId) => change({ departmentId })}
             />
           )}
           <Text style={mobileUI.filterLabel} accessibilityLiveRegion="polite">
@@ -272,11 +255,7 @@ export function NativeProjects() {
             })}
             {!visible.length && (
               <EmptyState title="No matching projects" description="Try a different search, department or status."
-                action={<Action title="Clear project filters" onPress={() => {
-                  setSearch("");
-                  setStatus("");
-                  setDepartmentId("");
-                }} />} />
+                action={<Action title="Clear project filters" onPress={list.clear} />} />
             )}
           </Box>
         </>
@@ -308,7 +287,8 @@ export function NativeProjects() {
   );
 }
 
-function NewProject({
+// Also the way to a new project from the new list, until ProjectForm is drawn
+export function NewProject({
   onClose,
   onCreated,
 }: {
@@ -317,49 +297,8 @@ function NewProject({
 }) {
   const w = useWorkspace();
   const work = w.work!;
-  const authority = canAdmin(work);
-  const baseline = {
-    name: "",
-    description: "",
-    ownerId: work.me.id,
-    memberIds: [] as string[],
-    departmentId: work.me.departmentId ?? "",
-    dueDate: "",
-    color: "#F97316",
-    status: "active",
-    taskOwnerPolicy: "actor",
-    defaultTaskOwnerId: "",
-    defaultReviewerId: "",
-    defaultRequiresApproval: false,
-  };
-  const [draft, setDraft, retire] = useRamInput(
-    "$project-new",
-    "form",
-    baseline,
-  );
-  const sent = useUnsavedForm(JSON.stringify(draft) !== JSON.stringify(baseline));
-  const action = useExecutionMutation("project-create");
-  const locked = action.busy || !!action.attempt;
-  const set = (patch: Partial<typeof baseline>) => {
-    if (!locked) setDraft((old) => ({ ...old, ...patch }));
-  };
-  const people = work.people.filter((person) => ownsScope(work, person.id));
-  const departments = work.departments.filter(
-    (department) => authority || department.id === work.me.departmentId,
-  );
-  const independentOf =
-    draft.taskOwnerPolicy === "fixed"
-      ? draft.defaultTaskOwnerId
-      : draft.ownerId;
-  const valid =
-    draft.name.trim() &&
-    draft.name.trim().length <= 160 &&
-    draft.description.length <= 8000 &&
-    draft.ownerId &&
-    (work.me.role !== "head" || draft.departmentId) &&
-    /^#[0-9a-fA-F]{6}$/.test(draft.color) &&
-    (draft.taskOwnerPolicy !== "fixed" || draft.defaultTaskOwnerId) &&
-    (!draft.defaultRequiresApproval || draft.defaultReviewerId);
+  const { draft, set, valid, locked, action, submit, people, departments, departmentRequired, independentOf } =
+    useProjectForm(work, onCreated);
   const choices = (values: [string, string][]) =>
     values.map(([value, label]) => ({ value, label }));
 
@@ -397,9 +336,9 @@ function NewProject({
         disabled={locked}
         value={draft.departmentId}
         options={[
-          ...(work.me.role !== "head"
-            ? [{ value: "", label: "No department" }]
-            : []),
+          ...(departmentRequired
+            ? []
+            : [{ value: "", label: "No department" }]),
           ...departments.map((department) => ({
             value: department.id,
             label: department.name,
@@ -478,27 +417,7 @@ function NewProject({
         primary
         busy={action.busy}
         disabled={!action.attempt && !valid}
-        onPress={() => {
-          void action
-            .execute<{ id: string }>(
-              "/projects",
-              {
-                ...draft,
-                name: draft.name.trim(),
-                defaultTaskOwnerId:
-                  draft.taskOwnerPolicy === "fixed"
-                    ? draft.defaultTaskOwnerId
-                    : "",
-              },
-              "POST",
-              () => {
-                sent();
-                retire(draft);
-              },
-            )
-            .then((result) => onCreated(result.id))
-            .catch(() => {});
-        }}
+        onPress={() => void submit()}
       />
       <ExecutionAttempt action={action} />
     </Sheet>
@@ -532,7 +451,7 @@ export function NativeImpact({ id }: { id: string }) {
               {q.data!.nodes.find((n) => n.id === e.to)?.title}
             </Text>
           ))}
-          <AttentionInbox sourceTaskId={id} />
+          <TaskBlockers taskId={id} />
         </>
       )}
     </Box>

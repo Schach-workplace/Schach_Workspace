@@ -1,10 +1,10 @@
 // M4-T07.1: the values of the form "Edit task", which fields are locked for this person, what is wrong, and what is
 // sent. Only changed fields go to the server: the server leaves out dependencies that this person cannot see, so
-// sending an unchanged list would delete them. The page itself waits for its drawing (EditTask).
+// sending an unchanged list would delete them.
 import { canEditTaskDefinition } from "../../../../shared/taskDefinition";
 import { taskEffort, taskFieldsError, taskTitleError } from "../../../../shared/taskValidation";
 import { canStructureTask, type CollaborationData } from "../../taskCollaboration";
-import { deadlineLocalTime, workDeadline } from "../../workDates";
+import { DeadlineChoiceError, deadlineLocalTime, workDeadline } from "../../workDates";
 import type { WorkTask } from "../shell/workspaceTypes";
 import { canRepeat, REPEAT_NEEDS_ALL_DAY } from "./taskRepeat";
 import type { TaskChange } from "./types";
@@ -33,6 +33,8 @@ export interface EditTaskValues {
   requiresApproval: boolean;
   recurrence: string;
 }
+/** What was typed stays in the memory of the app under this name until it is saved. */
+export const editForm = (company: string, taskId: string) => `task/edit:${company}:${taskId}`;
 export type EditField = keyof EditTaskValues;
 export type EditLocks = Partial<Record<EditField, string>>;
 export interface EditProblem {
@@ -112,9 +114,81 @@ export function deadlineChanged(values: EditTaskValues, task: WorkTask, zone: st
   );
 }
 
+const DEADLINE: readonly EditField[] = ["dueDate", "dueTime", "dueTimezone"];
+
+/** The fields that this person changed. The day, the time and the time zone are one change. */
+export function editedFields(values: EditTaskValues, task: WorkTask, zone: string): EditField[] {
+  const start = editStart(task, zone);
+  const fields = (Object.keys(start) as EditField[]).filter(
+    (field) =>
+      field !== "deadlineReason" &&
+      !DEADLINE.includes(field) &&
+      !(field === "progress" && values.checklist.length) &&
+      !same(values[field], start[field]),
+  );
+  return deadlineChanged(values, task, zone) ? [...fields, "dueDate"] : fields;
+}
+
+const wordsOf = (items: EditTaskValues["checklist"]) => items.map(({ id, text }) => [id, text]);
+
+/** Both lists count: what was added, renamed and removed here and there. A tick is always the one of the server. */
+function mergeChecks(
+  mine: EditTaskValues["checklist"],
+  before: EditTaskValues["checklist"],
+  now: EditTaskValues["checklist"],
+): EditTaskValues["checklist"] {
+  const was = new Map(before.map(({ id, text }) => [id, text]));
+  const is = new Map(now.map((item) => [item.id, item]));
+  return [
+    ...mine.flatMap((item) => {
+      const theirs = is.get(item.id);
+      const untouched = was.get(item.id) === item.text;
+      if (theirs) return [untouched ? theirs : { ...item, done: theirs.done }];
+      return untouched ? [] : [item];
+    }),
+    ...now.filter(({ id }) => !was.has(id)),
+  ];
+}
+
+/**
+ * Somebody else saved the task while this form was open. What was typed here stays, everything else becomes new.
+ * theirs: the fields that the other person changed, to mark them.
+ */
+export function rebaseEdit(
+  values: EditTaskValues,
+  { before, now, locks, zone }: { before: WorkTask; now: WorkTask; locks: EditLocks; zone: string },
+): { values: EditTaskValues; theirs: EditField[] } {
+  const old = editStart(before, zone);
+  const fresh = editStart(now, zone);
+  const next: EditTaskValues = { ...fresh, deadlineReason: values.deadlineReason };
+  const keep = <F extends EditField>(field: F) => {
+    if (!locks[field]) next[field] = values[field];
+  };
+  for (const field of editedFields(values, before, zone)) {
+    if (field === "checklist") next.checklist = mergeChecks(values.checklist, old.checklist, fresh.checklist);
+    else if (field === "dueDate") for (const part of DEADLINE) keep(part);
+    else keep(field);
+  }
+  const theirs = editedFields(fresh, before, zone).filter((field) => {
+    if (field === "checklist") return !same(wordsOf(old.checklist), wordsOf(fresh.checklist));
+    // After a lost answer the new value can be the own one
+    return field === "dueDate" ? deadlineChanged(next, now, zone) || !deadlineChanged(values, before, zone) : !same(values[field], fresh[field]);
+  });
+  return { values: next, theirs };
+}
+
+/** Is this change in the task now? For an answer that got lost. */
+export const editLanded = (change: TaskChange, task: WorkTask): boolean =>
+  (Object.keys(change) as (keyof TaskChange)[]).every((field) =>
+    field === "dueAt"
+      ? (Date.parse(change.dueAt ?? "") || 0) === (Date.parse(task.dueAt) || 0)
+      : same(change[field], task[field]),
+  );
+
 export const REASON_LIMIT = 4000;
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const TIME_TWICE = "Choose one of the two times.";
+const NO_SUCH_TIME = "This time does not exist on that day. Choose another time.";
 
 /**
  * What is wrong, the first thing first. Empty: the change may be sent.
@@ -129,8 +203,10 @@ export function editProblems(
   const check = (field: EditField, text: string) => {
     if (text) problems.push({ field, text });
   };
-  check("title", taskTitleError(values.title));
-  check("description", taskFieldsError({ description: values.description }));
+  // The shared rules decide; their sentences name bytes, so the form has its own
+  if (taskTitleError(values.title))
+    check("title", values.title.trim() ? "Use at most 240 characters." : "Give the task a title.");
+  check("description", taskFieldsError({ description: values.description }) && "Make this text shorter.");
   const moved = deadlineChanged(values, task, zone);
   if (moved) {
     if (values.dueDate && values.dueDate !== task.dueDate && values.dueDate < today)
@@ -140,7 +216,8 @@ export function editProblems(
       try {
         workDeadline(values.dueDate, values.dueTime, values.dueTimezone, selectedInstant);
       } catch (error) {
-        check(values.dueTime ? "dueTime" : "dueDate", messageOf(error));
+        if (!values.dueTime) check("dueDate", "Pick a day.");
+        else check("dueTime", error instanceof DeadlineChoiceError ? TIME_TWICE : NO_SUCH_TIME);
       }
     if (!values.deadlineReason.trim()) check("deadlineReason", "Write why the deadline changes.");
     else if (new TextEncoder().encode(values.deadlineReason.trim()).length > REASON_LIMIT)
@@ -148,9 +225,13 @@ export function editProblems(
   }
   if (values.startDate && values.dueDate && values.startDate > values.dueDate)
     check("startDate", "The start date cannot be after the deadline.");
-  check("effort", taskFieldsError({ estimatedHours: taskEffort(values.effort) }));
-  check("tags", taskFieldsError({ tags: values.tags }));
-  check("checklist", taskFieldsError({ checklist: values.checklist }));
+  check("effort", taskFieldsError({ estimatedHours: taskEffort(values.effort) }) && "Write a number from 0 to 100,000.");
+  check("tags", taskFieldsError({ tags: values.tags }) && "Use at most 30 short tags.");
+  check(
+    "checklist",
+    taskFieldsError({ checklist: values.checklist }) &&
+      (values.checklist.length > 100 ? "A task can have at most 100 checks." : "Every check needs a short text."),
+  );
   if (!values.checklist.length) {
     const progress = taskEffort(values.progress);
     if (!(progress >= 0 && progress <= 100)) check("progress", "Write a number from 0 to 100.");

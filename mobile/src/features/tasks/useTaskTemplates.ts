@@ -8,7 +8,11 @@ type Kind = TaskTemplateView["kind"];
 type Page = { templates: TaskTemplateView[]; nextCursor?: string };
 
 /** The server gives 50 at a time. Archived templates are for the page that manages them, not for a new task. */
-export async function readTemplates(company: string, kind: Kind): Promise<TaskTemplateView[]> {
+export async function readTemplates(
+  company: string,
+  kind: Kind,
+  { withArchived = false } = {},
+): Promise<TaskTemplateView[]> {
   const found = new Map<string, TaskTemplateView>();
   const asked = new Set<string>();
   let cursor = "";
@@ -20,8 +24,13 @@ export async function readTemplates(company: string, kind: Kind): Promise<TaskTe
     for (const template of page.templates) found.set(template.id, template);
     cursor = page.nextCursor ?? "";
   } while (cursor && !asked.has(cursor));
-  return [...found.values()].filter(({ archived }) => !archived);
+  return [...found.values()].filter(({ archived }) => withArchived || !archived);
 }
+
+/** One template as it is now. */
+export const readOneTemplate = async (company: string, id: string): Promise<TaskTemplateView> =>
+  (await client.request<{ template: TaskTemplateView }>(`/companies/${company}/task-templates/${encodeURIComponent(id)}`))
+    .template;
 
 /** What the server makes of a template, with today as its first day. `unresolved` names what it could not decide. */
 export async function readTemplate(
@@ -46,8 +55,11 @@ export async function readTemplate(
   return { template, preview };
 }
 
-/** @param wanted the list is read when it is needed for the first time, and then kept while the page is open. */
-export function useTaskTemplates(kind: Kind, wanted: boolean) {
+/**
+ * @param wanted the list is read when it is needed for the first time, and then kept while the page is open.
+ * @param withArchived for the page that manages the templates.
+ */
+export function useTaskTemplates(kind: Kind, wanted: boolean, withArchived = false) {
   const { company } = useWorkspace();
   const [answer, setAnswer] = useState<TaskTemplateView[] | "failed" | null>(null);
   const waiting = wanted && !answer;
@@ -59,11 +71,11 @@ export function useTaskTemplates(kind: Kind, wanted: boolean) {
     const take = (next: TaskTemplateView[] | "failed") => {
       if (current && client.generation === generation) setAnswer(next);
     };
-    readTemplates(company, kind).then(take, () => take("failed"));
+    readTemplates(company, kind, { withArchived }).then(take, () => take("failed"));
     return () => {
       current = false;
     };
-  }, [company, kind, waiting]);
+  }, [company, kind, waiting, withArchived]);
 
   return {
     /** null while they are on their way, or when that failed. */

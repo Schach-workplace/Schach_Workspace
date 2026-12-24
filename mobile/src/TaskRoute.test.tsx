@@ -30,9 +30,11 @@ vi.mock("./features/shell/PageFrame", () => ({
 vi.mock("./client", () => ({ client: { generation: 1, endpoint: "https://x.test", request: vi.fn() } }));
 vi.mock("./capture", () => ({ captureOwner: () => ({ clear: env.clear }) }));
 vi.mock("./features/tasks/useTaskDetail", () => ({ useTaskDetail: () => env.detail, readTask: vi.fn() }));
-vi.mock("./TaskDetailScreen", () => ({
-  default: ({ id, openSection = "details", openImpact = false }: any) =>
-    createElement("span", {}, `Old page ${id} ${openSection}${openImpact ? " with links" : ""}`),
+vi.mock("./features/tasks/EditTaskScreen", () => ({
+  EditTaskScreen: ({ id }: any) => createElement("span", {}, `Edit ${id}`),
+}));
+vi.mock("./features/tasks/TaskActivityScreen", () => ({
+  TaskActivityScreen: ({ id, links }: any) => createElement("span", {}, `Activity of ${id}${links ? " with links" : ""}`),
 }));
 vi.mock("./features/tasks/TaskDetailScreen", () => ({
   TaskDetailScreen: ({ task, onReview }: any) =>
@@ -196,11 +198,11 @@ it("offers Try again without internet", async () => {
   expect(env.clear).not.toHaveBeenCalled();
 });
 
-it("keeps everything of the old page in reach", async () => {
-  expect(await open(EditRoute)).toBe("Old page outside-list details");
-  expect(await open(ActivityRoute)).toBe("Old page outside-list activity");
+it("opens the pages for editing, comments, linked tasks and a file", async () => {
+  expect(await open(EditRoute)).toBe("Edit outside-list");
+  expect(await open(ActivityRoute)).toBe("Activity of outside-list");
   env.params = { part: "links" };
-  expect(await open(ActivityRoute)).toBe("Old page outside-list details with links");
+  expect(await open(ActivityRoute)).toBe("Activity of outside-list with links");
   env.params = { file: "f1" };
   expect(await open(ProofRoute)).toBe("File f1 of outside-list");
 });

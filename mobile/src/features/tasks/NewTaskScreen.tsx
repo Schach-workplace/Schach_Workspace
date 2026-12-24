@@ -301,6 +301,7 @@ function NewTaskPage({ work, project, prefilled, onPrefilled }: NewTaskPageProps
         }
         onUse={fillFrom}
         onClose={() => setTemplates(false)}
+        onManage={() => router.push({ pathname: "/task/templates", params: { company } })}
       />
       <ConfirmSheet
         open={!!leaving}

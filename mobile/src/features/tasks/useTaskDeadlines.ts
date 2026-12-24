@@ -28,22 +28,28 @@ export interface DeadlineDay {
   rows: Deadline[];
 }
 
+/** M9-T08.4: the server can also filter by project. */
+export type DeadlineFilters = AgendaFilters & { projectId?: string };
+
 export interface TaskDeadlinesOptions {
   from: string; // "2026-12-01". For a month: calendarMonth(date) of deadlineAgenda.ts
   to: string;
-  filters?: AgendaFilters;
+  filters?: DeadlineFilters;
 }
+
+const noFilters: DeadlineFilters = defaultAgendaFilters;
 
 /**
  * Deadlines are shown only when the server says that the list is complete: half a list would look like free days.
  * incomplete and error are said on the page, with retry when it is not denied.
  */
-export function useTaskDeadlines({ from, to, filters = defaultAgendaFilters }: TaskDeadlinesOptions) {
+export function useTaskDeadlines({ from, to, filters = noFilters }: TaskDeadlinesOptions) {
   const { work } = useWorkspace();
   const zone = work?.company.timezone || "Asia/Kolkata";
   const length = daysInRange(from, to);
   const allowed = length >= 1 && length <= MAX_DEADLINE_DAYS;
-  const read = useExecutionRead<AgendaView>(agendaPath(from, to, filters), allowed);
+  const project = filters.projectId ? `&projectId=${encodeURIComponent(filters.projectId)}` : "";
+  const read = useExecutionRead<AgendaView>(agendaPath(from, to, filters) + project, allowed);
   const complete = allowed && read.ready && read.data?.complete === true;
   const tasks = complete ? read.data?.tasks : undefined;
   const days = useMemo<DeadlineDay[]>(() => (tasks ? groupAgenda(tasks, zone) : []), [tasks, zone]);
