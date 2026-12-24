@@ -43,7 +43,7 @@ vi.mock("./Workspace", () => ({
   Page: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
 }));
-vi.mock("./AttentionInbox", () => ({ default: () => null }));
+vi.mock("./features/inbox/TaskBlockers", () => ({ TaskBlockers: () => null }));
 vi.mock("@react-native-community/datetimepicker", () => ({
   default: () => null,
 }));
