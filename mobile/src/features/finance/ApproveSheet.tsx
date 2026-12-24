@@ -9,6 +9,7 @@ import { Notice } from "../../ui/Notice";
 import { reasonProblem } from "../../ui/ReasonSheet";
 import { color, text } from "../../ui/theme";
 import { expenseLimits } from "../expenses/expenseRules";
+import { BigAmount } from "./BigAmount";
 
 export type ApproveSheetProps = {
   open: boolean;
@@ -74,7 +75,7 @@ export function ApproveSheet({
       onClose={onClose}
     >
       <View>
-        <Text style={styles.amount}>{amount}</Text>
+        <BigAmount value={amount} />
         <Text style={styles.about}>{about}</Text>
       </View>
       {budgetProblem ? (
@@ -113,6 +114,5 @@ export function ApproveSheet({
 }
 
 const styles = StyleSheet.create({
-  amount: { ...text.amount, color: color.ink },
   about: { ...text.longText, color: color.sub },
 });

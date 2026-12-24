@@ -4,6 +4,7 @@ import { icons } from "../../ui/icons";
 import { ReasonSheet } from "../../ui/ReasonSheet";
 import { color, text } from "../../ui/theme";
 import { expenseLimits } from "../expenses/expenseRules";
+import { BigAmount } from "./BigAmount";
 
 export type RejectSheetProps = {
   open: boolean;
@@ -49,7 +50,7 @@ export function RejectSheet({
       onClose={onClose}
     >
       <View>
-        <Text style={styles.amount}>{amount}</Text>
+        <BigAmount value={amount} small />
         <Text style={styles.about}>{about}</Text>
       </View>
     </ReasonSheet>
@@ -57,6 +58,5 @@ export function RejectSheet({
 }
 
 const styles = StyleSheet.create({
-  amount: { ...text.amountSmall, color: color.ink },
   about: { ...text.longText, color: color.sub },
 });

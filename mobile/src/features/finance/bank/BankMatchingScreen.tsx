@@ -20,13 +20,15 @@ import { Notice } from "../../../ui/Notice";
 import { RadioRow } from "../../../ui/RadioRow";
 import { ReasonSheet } from "../../../ui/ReasonSheet";
 import { ScreenState } from "../../../ui/ScreenState";
+import { BigAmount } from "../BigAmount";
 import { InsetTitle } from "../InsetTitle";
 import { SelectField } from "../../../ui/SelectField";
 import { ShareCheckSheet } from "../../../ui/ShareCheckSheet";
 import { TextButton } from "../../../ui/TextButton";
-import { color, space, text } from "../../../ui/theme";
+import { border, color, space, text } from "../../../ui/theme";
 import { Tick } from "../../../ui/Tick";
 import { Timeline } from "../../../ui/Timeline";
+import { useTextSize } from "../../../ui/useMotion";
 import { formatWorkDate } from "../../../workDates";
 import { expenseLimits } from "../../expenses/expenseRules";
 import { notAvailableText } from "../../shell/accessRule";
@@ -71,6 +73,7 @@ export type BankMatchingScreenProps = {
 
 export function BankMatchingScreen({ work, importId = "", rowId = "" }: BankMatchingScreenProps) {
   const { company } = useWorkspace();
+  const { large } = useTextSize();
   const say = useMessage();
   const [file, setFile] = useState(importId);
   // The line of a link can be matched already, so then every line is read
@@ -220,16 +223,21 @@ export function BankMatchingScreen({ work, importId = "", rowId = "" }: BankMatc
         }
         renderItem={({ item, index }) => {
           const { row } = item;
+          const sum = <Text style={styles.amount}>{formatExactMoney(row.signedAmountMinor, row.currency)}</Text>;
           return (
             <ListRow
               first={index === 0}
               title={lineName(item)}
               second={
-                <Text style={styles.second}>
-                  {`${formatWorkDate(row.bookedDate)}, ${STATE_WORD[lineState(item, allocations)]}`}
-                </Text>
+                <>
+                  <Text style={styles.second}>
+                    {`${formatWorkDate(row.bookedDate)}, ${STATE_WORD[lineState(item, allocations)]}`}
+                  </Text>
+                  {large ? sum : null}
+                </>
               }
-              trail={<Text style={styles.amount}>{formatExactMoney(row.signedAmountMinor, row.currency)}</Text>}
+              // Large words leave no room beside them, as on Finance
+              trail={large ? undefined : sum}
               spokenLabel={`${lineName(item)}, ${formatExactMoney(row.signedAmountMinor, row.currency)}, ${formatWorkDate(row.bookedDate)}, ${STATE_WORD[lineState(item, allocations)]}`}
               testID="bank-line"
               onPress={() => setOpened(row.id)}
@@ -292,7 +300,9 @@ function ShareFile({ statement, open, onClose }: ShareFileProps) {
         close();
       }}
     >
-      <Tick label="I checked the file and who gets it" on={ticked} onChange={setTicked} />
+      <View style={styles.tick}>
+        <Tick label="I checked the file and who gets it" on={ticked} onChange={setTicked} />
+      </View>
     </ShareCheckSheet>
   );
 }
@@ -391,14 +401,14 @@ function LinePage({ line, bank, work, zone, now, onBack, onDone }: LinePageProps
         ) : null}
         {decision.error && !asking ? <Notice kind="red" text={decision.error} /> : null}
         <View>
-          <Text style={styles.big}>{amount}</Text>
+          <BigAmount value={amount} />
           <Text style={styles.count}>{`${moneyIn ? "Money in" : "Money out"}, ${STATE_WORD[state].toLowerCase()}`}</Text>
         </View>
-        <Card>
+        <View style={styles.wide}>
           <FactRow icon={icons.date} label="Date" value={formatWorkDate(row.bookedDate)} />
           <FactRow icon={icons.description} label="Text" value={row.description || "None"} />
           <FactRow icon={icons.tag} label="Reference" value={row.reference || "None"} />
-        </Card>
+        </View>
         {match ? (
           <Card>
             <Text style={styles.name}>{matched?.title ?? "A paid expense"}</Text>
@@ -412,18 +422,20 @@ function LinePage({ line, bank, work, zone, now, onBack, onDone }: LinePageProps
         ) : fits.length ? (
           <View>
             <InsetTitle title="Paid expenses with this amount" tight />
-            {fits.map((one) => {
-              const why = suggestions.find(({ expenseId }) => expenseId === one.id)?.reason;
-              return (
-                <RadioRow
-                  key={one.id}
-                  label={one.title}
-                  detail={why ? (SUGGESTED[why] ?? "Suggested") : formatExactMoney(one.amountMinor, one.currency)}
-                  selected={one.id === decision.selected}
-                  onPress={() => decision.setSelected(one.id)}
-                />
-              );
-            })}
+            <View style={styles.wide}>
+              {fits.map((one) => {
+                const why = suggestions.find(({ expenseId }) => expenseId === one.id)?.reason;
+                return (
+                  <RadioRow
+                    key={one.id}
+                    label={one.title}
+                    detail={why ? (SUGGESTED[why] ?? "Suggested") : formatExactMoney(one.amountMinor, one.currency)}
+                    selected={one.id === decision.selected}
+                    onPress={() => decision.setSelected(one.id)}
+                  />
+                );
+              })}
+            </View>
           </View>
         ) : (
           <Notice
@@ -527,7 +539,9 @@ const styles = StyleSheet.create({
   second: { ...text.meta, color: color.sub },
   amount: { ...text.rowTitle, color: color.ink },
   page: { padding: space.lg, paddingBottom: space.xxl, gap: space.lg },
-  big: { ...text.amount, color: color.ink },
+  tick: { marginHorizontal: -space.lg }, // the row has its own sides
+  // White rows go from side to side, as on the page of an expense
+  wide: { marginHorizontal: -space.lg, borderBottomWidth: border.line, borderBottomColor: color.line },
   name: { ...text.rowTitle, color: color.ink },
   link: { alignSelf: "flex-start", marginTop: space.sm },
 });

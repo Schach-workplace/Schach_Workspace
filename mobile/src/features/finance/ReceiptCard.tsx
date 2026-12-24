@@ -79,14 +79,18 @@ export function ReceiptCard({
             ))}
           </View>
         ) : null}
-        {photos
-          .filter((one) => !isPhoto(one))
-          .map(({ id, file }) => (
-            <FileRow key={id} name={file.name} type={file.mime} size={file.size} onRemove={() => onRemove(id)} />
-          ))}
-        {receipts.map(({ id, fileName }) => (
-          <FileRow key={id} name={fileName} type={ANY_FILE} />
-        ))}
+        {photos.length + receipts.length > pictures.length ? (
+          <View style={styles.files}>
+            {photos
+              .filter((one) => !isPhoto(one))
+              .map(({ id, file }) => (
+                <FileRow key={id} name={file.name} type={file.mime} size={file.size} onRemove={() => onRemove(id)} />
+              ))}
+            {receipts.map(({ id, fileName }) => (
+              <FileRow key={id} name={fileName} type={ANY_FILE} />
+            ))}
+          </View>
+        ) : null}
         {/* Together: the empty place for the error would add a gap of the card under the buttons */}
         <View>
           <View style={styles.buttons}>
@@ -146,6 +150,7 @@ const styles = StyleSheet.create({
   title: { ...text.rowTitleHeavy, color: color.ink },
   detail: { ...text.meta, color: color.sub },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  files: { marginHorizontal: -space.lg }, // a file row brings its own space at the sides
   buttons: { flexDirection: "row", flexWrap: "wrap", gap: space.near },
   half: { flexGrow: 1, flexBasis: 0, alignSelf: "stretch" },
   wide: { flexGrow: 1, flexBasis: "100%" },

@@ -20,7 +20,7 @@ import { Notice } from "../../../ui/Notice";
 import { ReasonSheet } from "../../../ui/ReasonSheet";
 import { ScreenState } from "../../../ui/ScreenState";
 import { TextButton } from "../../../ui/TextButton";
-import { color, space, text } from "../../../ui/theme";
+import { color, size, space, text } from "../../../ui/theme";
 import { formatWorkDate } from "../../../workDates";
 import { expenseLimits } from "../../expenses/expenseRules";
 import { notAvailableText } from "../../shell/accessRule";
@@ -435,8 +435,8 @@ const styles = StyleSheet.create({
   second: { ...text.meta, color: color.sub },
   page: { padding: space.lg, paddingBottom: space.xxl, gap: space.lg },
   name: { ...text.rowTitle, color: color.ink },
-  fact: { flexDirection: "row", flexWrap: "wrap", columnGap: space.md, paddingVertical: space.xs },
-  label: { ...text.note, color: color.sub },
+  fact: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space.md, paddingVertical: space.xs },
+  label: { ...text.note, color: color.sub, minWidth: size.factLabel }, // the facts stand below each other
   same: { ...text.body, color: color.ink, flexShrink: 1 },
   differs: { ...text.rowTitleHeavy, color: color.ink, flexShrink: 1 },
   link: { alignSelf: "flex-start", marginTop: space.sm },

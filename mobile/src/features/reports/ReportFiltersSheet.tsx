@@ -150,7 +150,7 @@ export function ReportFiltersSheet({
         <NamedField
           label="Department"
           all="All departments"
-          icon={icons.people}
+          icon={icons.place}
           rows={departments}
           value={draft.departmentId}
           onChange={(departmentId) => set({ departmentId })}

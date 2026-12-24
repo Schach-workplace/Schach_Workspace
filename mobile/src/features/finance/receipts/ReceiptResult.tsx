@@ -19,6 +19,7 @@ import { icons } from "../../../ui/icons";
 import { useMessage } from "../../../ui/Message";
 import { Notice } from "../../../ui/Notice";
 import { PhotoTile } from "../../../ui/PhotoTile";
+import { BigAmount } from "../BigAmount";
 import { InsetTitle } from "../InsetTitle";
 import { SelectField } from "../../../ui/SelectField";
 import { TextButton } from "../../../ui/TextButton";
@@ -235,7 +236,7 @@ function Review({ extraction, work, onBack }: ReviewProps) {
         }}
         onClose={review.stopLooking}
       >
-        <Text style={styles.amount}>{moneyOf(draft.amount, currency)}</Text>
+        <BigAmount value={moneyOf(draft.amount, currency)} small />
         <Text style={styles.name}>{`${draft.title}, ${draft.vendor}`}</Text>
       </ConfirmSheet>
     </PageFrame>
@@ -456,6 +457,5 @@ const styles = StyleSheet.create({
   none: { ...text.note, color: color.sub },
   doubt: { flexDirection: "row", alignItems: "center", gap: space.snug, marginTop: space.xs },
   doubtWords: { ...text.metaStrong, color: tone.red[0], flex: 1 },
-  amount: { ...text.amountSmall, color: color.ink },
   name: { ...text.workTitle, color: color.ink },
 });

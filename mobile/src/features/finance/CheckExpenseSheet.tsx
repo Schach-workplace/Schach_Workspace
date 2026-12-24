@@ -61,7 +61,7 @@ export function CheckExpenseSheet({
       <FactRow check icon={icons.bought} label="Bought" value={draft.title.trim()} />
       <FactRow check icon={icons.vendor} label="Vendor" value={draft.vendor.trim()} />
       <FactRow check icon={icons.date} label="Date" value={dayWords(draft.expenseDate, today)} />
-      <FactRow check icon={icons.place} label="For" value={department} />
+      <FactRow check icon={icons.factory} label="For" value={department} />
       <FactRow check icon={icons.tag} label="Category" value={category} />
     </Sheet>
   );

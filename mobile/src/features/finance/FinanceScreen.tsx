@@ -29,6 +29,7 @@ import { isOffline, PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { NativeExpense, WorkData } from "../shell/workspaceTypes";
+import { BigAmount } from "./BigAmount";
 import { FinanceFiltersSheet } from "./FinanceFiltersSheet";
 import { FinanceToolsSheet, openSummary } from "./FinanceToolsSheet";
 import { ExportExpensesSheet } from "./summary/ExportExpensesSheet";
@@ -185,7 +186,7 @@ function ExpenseList({ work, userId, list, refreshing, onRefresh }: ExpenseListP
               <Card testID="finance-waiting">
                 <View>
                   <Text style={styles.waitingLabel}>Waiting for approval</Text>
-                  {waiting.amount ? <Text style={styles.waitingAmount}>{waiting.amount}</Text> : null}
+                  {waiting.amount ? <BigAmount value={waiting.amount} inCard /> : null}
                   <Text style={styles.waitingLabel}>{counted(waiting.count)}</Text>
                 </View>
                 <TextButton
@@ -330,7 +331,6 @@ const styles = StyleSheet.create({
   underButton: { paddingBottom: FLOATING_SPACE },
   head: { paddingVertical: space.wide, paddingHorizontal: space.lg, gap: space.wide },
   waitingLabel: { ...text.note, color: color.sub },
-  waitingAmount: { ...text.reportNumber, color: color.ink },
   summary: { alignSelf: "flex-start" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   second: { ...text.meta, color: color.sub },

@@ -249,7 +249,7 @@ function Filters({ state }: { state: ReportQuestionState }) {
         <NamedField
           label="Department"
           all={state.askDepartment ? undefined : "All departments"}
-          icon={icons.people}
+          icon={icons.place}
           rows={state.departments}
           value={draft.departmentId}
           error={problem("departmentId")}

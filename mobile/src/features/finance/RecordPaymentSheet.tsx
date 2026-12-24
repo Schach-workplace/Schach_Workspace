@@ -14,6 +14,7 @@ import { color, space, text } from "../../ui/theme";
 import { Tick } from "../../ui/Tick";
 import { companyDate } from "../../workDates";
 import { expenseLimits, paymentMethods, paymentProblems, type Payment } from "../expenses/expenseRules";
+import { BigAmount } from "./BigAmount";
 
 export type RecordPaymentSheetProps = {
   open: boolean;
@@ -93,7 +94,7 @@ export function RecordPaymentSheet({
     >
       <View style={styles.content}>
         <View>
-          <Text style={styles.amount}>{amount}</Text>
+          <BigAmount value={amount} />
           <Text style={styles.about}>{about}</Text>
         </View>
         <Notice text="This only writes down a payment that was already made. It does not send money." />
@@ -159,7 +160,6 @@ export function RecordPaymentSheet({
 
 const styles = StyleSheet.create({
   content: { paddingTop: space.xs, paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.wide },
-  amount: { ...text.amount, color: color.ink },
   about: { ...text.longText, color: color.sub },
   rows: { marginHorizontal: -space.lg }, // the rows go from edge to edge
   tick: { paddingBottom: space.md },

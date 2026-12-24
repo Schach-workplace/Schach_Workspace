@@ -48,6 +48,7 @@ import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { NativeExpense, WorkData } from "../shell/workspaceTypes";
 import { instantDay } from "../tasks/taskDetailWords";
 import { ApproveSheet } from "./ApproveSheet";
+import { BigAmount } from "./BigAmount";
 import { budgetEffect, type BudgetEffect } from "./budgetEffect";
 import { CheckExpenseSheet } from "./CheckExpenseSheet";
 import { ExpenseHistory } from "./ExpenseHistory";
@@ -563,7 +564,7 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
           {expense.status === "rejected" && rights.mine ? (
             <Text style={styles.under}>Correct it and send it again.</Text>
           ) : null}
-          <Text style={styles.amount}>{amount}</Text>
+          <BigAmount value={amount} />
         </View>
 
         {expense.status === "rejected" && expense.reviewNote ? (
@@ -578,6 +579,7 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
             return (
               <ListRow
                 key={receipt.id}
+                look="tight"
                 title={title}
                 second={expense.receipts.length === 1 ? undefined : receipt.fileName}
                 lead={<IconBox icon={icons.expense} />}
@@ -743,7 +745,7 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
           onClose={() => setSheet("list")}
         >
           <View>
-            <Text style={styles.sheetAmount}>{amount}</Text>
+            <BigAmount value={amount} small />
             <Text style={styles.about}>{about}</Text>
           </View>
         </ReasonSheet>
@@ -782,8 +784,6 @@ const styles = StyleSheet.create({
   top: { paddingVertical: space.md, paddingHorizontal: space.lg, gap: space.snug },
   status: { ...text.rowTitle, color: color.ink },
   under: { ...text.note, color: color.sub },
-  amount: { ...text.amount, color: color.ink },
-  sheetAmount: { ...text.amountSmall, color: color.ink },
   about: { ...text.longText, color: color.sub },
   notice: { paddingVertical: space.md, paddingHorizontal: space.lg },
   // The last line of a row and the first line of the facts are one line

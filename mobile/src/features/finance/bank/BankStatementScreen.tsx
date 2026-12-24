@@ -380,12 +380,12 @@ function Rows({ bank, work, onBack }: RowsProps) {
           unsure ? null : <Loading label="Loading the rows" />
         ) : (
           <>
-            <Card>
+            <View style={styles.wide}>
               <FactRow icon={icons.amount} label="Out" value={formatExactMoney(totals.debit, currency)} />
               <FactRow icon={icons.amount} label="In" value={formatExactMoney(totals.credit, currency)} />
               <FactRow icon={icons.amount} label="Difference" value={formatExactMoney(totals.net, currency)} />
               <FactRow icon={icons.sheetFile} label="Rows" value={String(preview.rowCount)} />
-            </Card>
+            </View>
             {errors.length ? (
               <View style={styles.list}>
                 <InsetTitle title="Rows with a mistake" tight />
@@ -419,7 +419,9 @@ function Rows({ bank, work, onBack }: RowsProps) {
             ) : null}
             {errors.length || steps.more ? null : (
               <View>
-                <Tick label="I checked the columns and all rows" on={bank.confirmed} onChange={bank.setConfirmed} />
+                <View style={[styles.wide, styles.tick]}>
+                  <Tick label="I checked the columns and all rows" on={bank.confirmed} onChange={bank.setConfirmed} />
+                </View>
                 {tried && !bank.confirmed ? <Text style={styles.wrong}>Tick this first, then bring the file in.</Text> : null}
               </View>
             )}
@@ -474,6 +476,9 @@ const styles = StyleSheet.create({
   column: { paddingVertical: space.xs },
   columnName: { ...text.metaStrong, color: color.sub },
   columnWords: { ...text.body, color: color.ink },
+  // White rows go from side to side, as on the page of an expense
+  wide: { marginHorizontal: -space.lg, borderBottomWidth: border.line, borderBottomColor: color.line },
+  tick: { borderTopWidth: border.line, borderTopColor: color.line, borderBottomWidth: 0 }, // the line below is in the row
   row: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -485,7 +490,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: border.line,
     borderBottomColor: color.line,
   },
-  rowWords: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  rowWords: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: "45%" }, // the amount goes below only with large text,
   rowTitle: { ...text.rowTitle, color: color.ink },
   empty: { ...text.note, color: color.sub, padding: space.lg },
   pages: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.md },

@@ -319,7 +319,7 @@ function What({ state, value: { config } }: PartProps) {
       <NamedField
         label="Department"
         all="All departments"
-        icon={icons.people}
+        icon={icons.place}
         rows={work?.departments ?? []}
         value={filters.departmentId}
         onChange={(departmentId) => setFilter({ departmentId })}
