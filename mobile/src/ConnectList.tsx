@@ -1,72 +1,36 @@
-import { attributedAuthor, automatedLabel, type MessageAutomation } from "../../shared/communication/attribution";
+import { attributedAuthor, automatedLabel } from "../../shared/communication/attribution";
 import { connectStyle, conversationType } from "./ConnectPresentation";
 import { conversationDisplayName as conversationName } from "../../shared/communication/identity";
-import { useCallback, useEffect, useEffectEvent, useState, useRef } from "react";
+import { useState } from "react";
 import { FlatList, RefreshControl, type ViewStyle } from "react-native";
 import { Text, TextInput, Box, Pressable } from "./GluestackUI";
-import { router, useFocusEffect } from "expo-router";
-import { client } from "./client";
-import { searchDirectoryPage, searchMessagesPage, type SearchTransport } from "./searchClient";
-import {
-  highlightSegments,
-  mergeSearchPage,
-  parseSearchQuery,
-  recentSearches,
-  recentSearchKey,
-  rememberSearch,
-  searchSnippet,
-  searchTerms,
-  type MessageSearchHit,
-  type SearchPerson,
-  type SearchRoom,
-} from "../../shared/communication/search";
+import { router } from "expo-router";
+import { highlightSegments, searchSnippet } from "../../shared/communication/search";
 import { EXTERNAL_CHANNEL_BADGE, externalAuthorName } from "../../shared/communication/externalChannels";
-import { acquireRealtime } from "./realtime";
-import { syncChanges } from "../../shared/communication/receipts";
-import type { RealtimeSync } from "../../shared/communication/realtime";
-import { Page, useWorkspace, type Conversation } from "./Workspace";
+import { Page, useWorkspace } from "./Workspace";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
 import { colors, metrics, space } from "./mobileTheme";
-import { useConnectNav } from "./navStore";
 import { CreateSpaceSheet, ManageSpaceSheet } from "./SpaceSheets";
 import {
-  buildConnectNav,
   CHANNEL_TYPE_HINTS,
   CHANNEL_TYPE_LABELS,
-  channelTypeRequest,
-  compareCategories,
-  compareSpaces,
-  flattenNav,
   roomSubtitle,
-  withFavoriteRooms,
-  type ChannelType,
-  type NavRoom,
   type NavSection,
   type NavSnapshot,
 } from "../../shared/communication/spaces";
-import { parseTagText } from "../../shared/communication/threads";
+import { CHAT_FILTERS, useChatList } from "./features/chat/logic/useChatList";
+import { useChatSearch } from "./features/chat/logic/useChatSearch";
+import { useNewChat, type NewChatPlace } from "./features/chat/logic/useNewChat";
 import { FilterBar, ScreenHeading } from "./MobileUI";
 import { RoomInvitationsInbox } from "./RoomMembership";
-import {
-  applyAttention,
-  includeInUnreadFilter,
-  loadAttention,
-} from "../../shared/communication/pagination";
 import { OfflineNotices } from "./QueuedMessages";
 import { ScheduledOverviewSheet } from "./ScheduledList";
 import { useConnectCapabilities } from "./messageFormat";
 
-const conversationFilters = [
-  { value: "all", label: "All" },
-  { value: "unread", label: "Unread" },
-  { value: "chats", label: "Chats" },
-  { value: "channels", label: "Channels" },
-] as const;
-
+// The logic is in features/chat/logic (useChatList, useNewChat, useChatSearch); this is only the old view.
 // T019: rooms grouped by the shared navigation order (favorites, spaces and
 // their categories, channels, groups, direct messages).
-type NavConversation = Conversation & NavRoom;
 const navStyle = {
   section: {
     flexDirection: "row",
@@ -82,15 +46,6 @@ const navStyle = {
 };
 const roomCount = (s: NavSection): number =>
   s.rooms.length + s.children.reduce((n, c) => n + roomCount(c), 0);
-
-type ConversationSummary = {
-  conversationId: string;
-  unread: number;
-  latestText?: string;
-  latestSenderId?: string;
-  /** T050: the latest message was posted by a workflow. */
-  latestAutomation?: MessageAutomation;
-};
 
 export { conversationName };
 export default function ConnectList() {
@@ -111,11 +66,11 @@ export default function ConnectList() {
 }
 function List() {
   const w = useWorkspace();
-  const [q, setQ] = useState("");
-  const [filter, setFilter] = useState<(typeof conversationFilters)[number]["value"]>("all");
+  const list = useChatList(w);
+  const { nav, reloadNav, query, filter, filtering, unread, summaries, attempted } = list;
   const [creating, setCreating] = useState(false);
   // T019: "New channel" from a space or category header preselects it.
-  const [target, setTarget] = useState<{ spaceId?: string; categoryId?: string } | null>(null);
+  const [target, setTarget] = useState<NewChatPlace | null>(null);
   const [search, setSearch] = useState(false);
   // T027: every room's scheduled messages (also rooms the user lost).
   const [scheduled, setScheduled] = useState(false);
@@ -123,123 +78,7 @@ function List() {
   // T019 review item 5: space administration on mobile.
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [managing, setManaging] = useState("");
-  const [summaries, setSummaries] = useState<Record<string, ConversationSummary>>({});
-  // Until the first summary request answers, a missing count is "loading",
-  // not "unavailable", and is not announced (T009 minor).
-  const [attempted, setAttempted] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const canStartConversation = !!w.work && w.work.me.role !== "viewer";
-  const alive = useRef(true);
-  const refreshSummaries = useRef<(() => Promise<void>) | null>(null);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  const { company, foreground, setError } = w;
-  const navState = useConnectNav(
-    company,
-    w.session?.user.id ?? "",
-    foreground,
-    w.conversations as NavConversation[],
-  );
-  const reloadNav = navState.reload;
-  // Returning to the list (for example after changing a favorite in a
-  // room's details) re-reads the navigation snapshot; the first focus is
-  // the hook's own initial load.
-  const firstFocus = useRef(true);
-  useFocusEffect(
-    useCallback(() => {
-      if (firstFocus.current) {
-        firstFocus.current = false;
-        return;
-      }
-      void reloadNav().catch(() => {});
-    }, [reloadNav]),
-  );
-  // Favorites past the loaded list pages come from the snapshot (and get
-  // their unread counts like every listed room).
-  const listed = withFavoriteRooms(w.conversations as NavConversation[], navState.nav);
-  const conversationIds = listed.map((c) => c.id).join(",");
-  useFocusEffect(
-    useCallback(() => {
-      if (!company || !foreground || !conversationIds) return;
-      let disposed = false;
-      let loading = false;
-      let again = false;
-      const ids = conversationIds.split(",");
-      async function checkAttention() {
-        if (disposed) return;
-        // A sync frame during a load asks again once the load ends, so a
-        // read on another device is never lost to an in-flight older answer.
-        if (loading) {
-          again = true;
-          return;
-        }
-        loading = true;
-        try {
-          const result = await loadAttention(
-            ids,
-            (query) =>
-              client.request<{ conversations: ConversationSummary[] }>(
-                `/companies/${company}/communication/attention?conversationIds=${query}`,
-              ),
-            () => disposed,
-          );
-          if (disposed) return;
-          // Rooms in unanswered batches become unknown (not zero); their old
-          // previews are dropped rather than kept past a failed read.
-          setSummaries(applyAttention(ids, result));
-          setAttempted(true);
-          if (result.error) setError((result.error as Error).message);
-        } finally {
-          loading = false;
-          if (again && !disposed) {
-            again = false;
-            void checkAttention();
-          }
-        }
-      }
-      refreshSummaries.current = checkAttention;
-      void checkAttention();
-      const timer = setInterval(() => void checkAttention(), 15000);
-      // T017.04: a read on another device of this user (phone or web) moves
-      // the read revision; refetch the counts at once instead of waiting
-      // for the poll. A shared socket may already have seen frames (it
-      // lingers after release), so the baseline is its last frame. Without
-      // one, the first frame refetches: it may be the first read ever.
-      const lease = acquireRealtime(company);
-      let last: RealtimeSync | null = lease?.connection.sync ?? null;
-      const stopSync = lease?.connection.onSync((sync) => {
-        const changed = syncChanges(last, sync);
-        last = sync;
-        if (changed.read) void checkAttention();
-      });
-      return () => {
-        disposed = true;
-        refreshSummaries.current = null;
-        clearInterval(timer);
-        stopSync?.();
-        lease?.release();
-      };
-    }, [company, foreground, conversationIds, setError]),
-  );
-  // Pull-to-refresh reuses the workspace reload, which re-reads the current
-  // company's conversation pages and drops results after a company/session
-  // change. This list is keyed by company, so a stale completion never lands.
-  async function pullToRefresh() {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      await w.refresh();
-      if (alive.current) await refreshSummaries.current?.();
-    } catch (e) {
-      if (alive.current) w.setError((e as Error).message);
-    } finally {
-      if (alive.current) setRefreshing(false);
-    }
-  }
+  const canStartConversation = list.canStart;
   function open(id: string, messageId?: string) {
     w.select(id);
     router.push({
@@ -247,35 +86,7 @@ function List() {
       params: { id, company: w.company, messageId },
     });
   }
-  const query = q.trim().toLowerCase();
-  // Undefined means the count has not loaded: never shown or announced as zero.
-  const unread = (id: string): number | undefined => summaries[id]?.unread;
-  const unreadCount = listed.filter((c) => (unread(c.id) ?? 0) > 0).length;
-  const rows = listed.filter(
-    (c) =>
-      conversationName(c, w.work?.people ?? [])
-        .toLowerCase()
-        .includes(query) &&
-      (filter === "all" ||
-        (filter === "unread" && includeInUnreadFilter(unread(c.id))) ||
-        (filter === "channels" && c.kind === "channel") ||
-        (filter === "chats" && c.kind !== "channel")),
-  );
-  // While filtering, every section is expanded and empty ones are hidden,
-  // so a match is never inside a collapsed section.
-  const filtering = !!query || filter !== "all";
-  const items = flattenNav(
-    buildConnectNav(rows, navState.nav, {
-      expandAll: filtering,
-      hideEmpty: filtering,
-    }),
-  );
-  const managedSpace = managing ? navState.nav.spaces.find((s) => s.id === managing) : undefined;
-  function toggleSection(section: NavSection) {
-    void navState
-      .toggleSection(section.key, !section.collapsed)
-      .catch((e) => alive.current && setError((e as Error).message));
-  }
+  const managedSpace = managing ? nav.spaces.find((s) => s.id === managing) : undefined;
   function renderSection(section: NavSection, depth: 0 | 1) {
     const count = roomCount(section);
     const expanded = filtering || !section.collapsed;
@@ -292,7 +103,7 @@ function List() {
           }
           accessibilityState={{ expanded, disabled: filtering }}
           disabled={filtering}
-          onPress={() => toggleSection(section)}
+          onPress={() => list.toggleSection(section)}
           style={({ pressed }) => [
             navStyle.sectionRow,
             { flex: 1 },
@@ -304,7 +115,7 @@ function List() {
           </Text>
         </Pressable>
         {section.kind === "space" &&
-          navState.nav.spaces.find((s) => s.id === section.spaceId)?.canManage && (
+          nav.spaces.find((s) => s.id === section.spaceId)?.canManage && (
             <Action
               quiet
               title="Manage"
@@ -361,16 +172,16 @@ function List() {
                 placeholder="Name or channel"
                 returnKeyType="search"
                 autoCorrect={false}
-                value={q}
-                onChangeText={setQ}
+                value={list.search}
+                onChangeText={list.setSearch}
               />
             </Box>
             <FilterBar
               tabs
               label="Conversation filter"
-              options={conversationFilters}
+              options={CHAT_FILTERS}
               value={filter}
-              onChange={setFilter}
+              onChange={list.setFilter}
             />
             <Box style={connectStyle.summary}>
               <Box style={connectStyle.field}>
@@ -380,11 +191,11 @@ function List() {
                     : query
                       ? "Search results"
                       : "Conversations"}{" "}
-                  · {rows.length}
+                  · {list.found}
                 </Text>
-                {unreadCount > 0 && filter !== "unread" && (
+                {list.unreadCount > 0 && filter !== "unread" && (
                   <Text style={connectStyle.support}>
-                    {unreadCount} with unread messages
+                    {list.unreadCount} with unread messages
                   </Text>
                 )}
               </Box>
@@ -396,13 +207,13 @@ function List() {
               {capabilities?.scheduledSend && (
                 <Action title="Scheduled messages" quiet onPress={() => setScheduled(true)} />
               )}
-              {navState.nav.canCreateSpace && (
+              {nav.canCreateSpace && (
                 <Action title="New space" quiet onPress={() => setCreatingSpace(true)} />
               )}
             </Box>
           </Box>
         }
-        data={items}
+        data={list.items}
         keyExtractor={(item) => item.key}
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
@@ -410,7 +221,7 @@ function List() {
         showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} />
+          <RefreshControl refreshing={list.refreshing} onRefresh={list.refresh} />
         }
         renderItem={({ item }) => {
           if (item.type === "section") return renderSection(item.section, item.depth);
@@ -465,7 +276,7 @@ function List() {
         }}
         ListFooterComponent={
           <Box style={copyStyle.stack}>
-            {!rows.length && (
+            {!list.found && (
               <Box style={ui.empty}>
                 <Text accessibilityRole="header" style={ui.title}>
                   {query || filter !== "all" || !canStartConversation
@@ -482,10 +293,7 @@ function List() {
                 {!!(query || filter !== "all") && (
                   <Action
                     title="Clear filters"
-                    onPress={() => {
-                      setQ("");
-                      setFilter("all");
-                    }}
+                    onPress={list.clearFilters}
                   />
                 )}
                 {canStartConversation && !query && filter === "all" && (
@@ -532,7 +340,7 @@ function List() {
       />
       {creating && (
         <NewChat
-          nav={navState.nav}
+          nav={nav}
           initial={target}
           onClose={() => {
             setCreating(false);
@@ -541,7 +349,7 @@ function List() {
           onOpen={(id) => {
             setCreating(false);
             setTarget(null);
-            void reloadNav().catch(() => {});
+            void reloadNav();
             open(id);
           }}
         />
@@ -551,15 +359,15 @@ function List() {
           onClose={() => setCreatingSpace(false)}
           onCreated={() => {
             setCreatingSpace(false);
-            void reloadNav().catch(() => {});
+            void reloadNav();
           }}
         />
       )}
       {managedSpace && (
         <ManageSpaceSheet
           space={managedSpace}
-          nav={navState.nav}
-          onChanged={() => reloadNav().catch(() => {})}
+          nav={nav}
+          onChanged={reloadNav}
           onClose={() => setManaging("")}
         />
       )}
@@ -595,87 +403,13 @@ function NewChat({
   onOpen,
 }: {
   nav: NavSnapshot;
-  initial: { spaceId?: string; categoryId?: string } | null;
+  initial: NewChatPlace | null;
   onClose: () => void;
   onOpen: (id: string) => void;
 }) {
   const w = useWorkspace();
-  const [kind, setKind] = useState(initial ? "channel" : "dm");
-  const [title, setTitle] = useState("");
-  const [q, setQ] = useState("");
-  const [ids, setIds] = useState<string[]>([]);
-  // T019: standard (company-visible), private or announcement channel,
-  // optional topic, and placement in a space and category. The server
-  // decides whether this user may create a channel there.
-  const [channelKind, setChannelKind] = useState<ChannelType>("private");
-  const [topic, setTopic] = useState("");
-  // T022.03: a forum channel lists its top-level messages as topics.
-  const [forum, setForum] = useState(false);
-  const [tagText, setTagText] = useState("");
-  const [spaceId, setSpaceId] = useState(initial?.spaceId ?? "");
-  const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
-  const spaces = nav.spaces
-    .filter((s) => !s.archived && (s.canCreateChannel || s.id === initial?.spaceId))
-    .sort(compareSpaces);
-  const categories = nav.categories
-    .filter((c) => c.spaceId === spaceId)
-    .sort(compareCategories);
-  const publicChannel = kind === "channel" && channelTypeRequest(channelKind).public;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const alive = useRef(true);
-  const creating = useRef(false);
-  const query = q.trim().toLowerCase();
-  const people = (w.work?.people ?? []).filter(
-    (person) =>
-      person.active &&
-      person.id !== w.session?.user.id &&
-      person.name.toLowerCase().includes(query),
-  );
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  async function create(participantIds = ids) {
-    if (creating.current) return;
-    const tags = parseTagText(tagText);
-    if (kind === "channel" && forum && tags.error) {
-      setError(tags.error);
-      return;
-    }
-    creating.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const result = await client.request<{ id: string }>(
-        `/companies/${w.company}/conversations`,
-        "POST",
-        {
-          kind,
-          ...(kind !== "dm" ? { title: title.trim() } : {}),
-          public: kind === "channel" && publicChannel,
-          participantIds,
-          ...(kind === "channel" && channelKind === "announcement"
-            ? { postingPolicy: "announcement" }
-            : {}),
-          ...(kind === "channel" && spaceId ? { spaceId } : {}),
-          ...(kind === "channel" && spaceId && categoryId ? { categoryId } : {}),
-          ...(kind === "channel" && topic.trim() ? { topic: topic.trim() } : {}),
-          ...(kind === "channel" && forum ? { layout: "forum", forumTags: tags.tags } : {}),
-        },
-      );
-      if (!alive.current) return;
-      await w.refresh();
-      if (alive.current) onOpen(result.id);
-    } catch (e) {
-      if (alive.current) setError((e as Error).message);
-    } finally {
-      creating.current = false;
-      if (alive.current) setBusy(false);
-    }
-  }
+  const chat = useNewChat(w, { nav, initial, onOpen });
+  const { kind, ids, channelKind, publicChannel, forum, spaces, spaceId, categories, categoryId, people, busy, error } = chat;
   return (
     <Sheet
       busy={busy}
@@ -690,29 +424,23 @@ function NewChat({
               ? `Create ${CHANNEL_TYPE_LABELS[channelKind].toLowerCase()}`
               : "Create conversation"
           }
-          disabled={
-            !title.trim() ||
-            (!publicChannel && !ids.length)
-          }
-          onPress={() => void create()}
+          disabled={!chat.ready}
+          onPress={() => void chat.create()}
         />
       )}
     >
       <Box style={ui.row}>
-        {[
+        {([
           ["dm", "Direct message"],
           ["group", "Group"],
           ["channel", "Channel"],
-        ].map(([value, label]) => (
+        ] as const).map(([value, label]) => (
           <Action
             key={value}
             title={label}
             disabled={busy}
             selected={kind === value}
-            onPress={() => {
-              setKind(value);
-              setIds([]);
-            }}
+            onPress={() => chat.setKind(value)}
           />
         ))}
       </Box>
@@ -730,8 +458,8 @@ function NewChat({
             maxLength={120}
             style={[ui.input, connectStyle.search]}
             editable={!busy}
-            value={title}
-            onChangeText={setTitle}
+            value={chat.title}
+            onChangeText={chat.setTitle}
           />
         </Box>
       )}
@@ -745,7 +473,7 @@ function NewChat({
                 title={CHANNEL_TYPE_LABELS[type]}
                 selected={channelKind === type}
                 disabled={busy}
-                onPress={() => setChannelKind(type)}
+                onPress={() => chat.setChannelKind(type)}
               />
             ))}
           </Box>
@@ -760,7 +488,7 @@ function NewChat({
             accessibilityLabel="Forum: each new message starts a topic with replies, tags and a resolved status"
             selected={forum}
             disabled={busy}
-            onPress={() => setForum(!forum)}
+            onPress={() => chat.setForum(!forum)}
           />
           {forum && (
             <TextInput
@@ -770,8 +498,8 @@ function NewChat({
               maxLength={600}
               style={[ui.input, connectStyle.search]}
               editable={!busy}
-              value={tagText}
-              onChangeText={setTagText}
+              value={chat.tagText}
+              onChangeText={chat.setTagText}
             />
           )}
           <Text style={connectStyle.sectionTitle}>Topic (optional)</Text>
@@ -782,8 +510,8 @@ function NewChat({
             maxLength={250}
             style={[ui.input, connectStyle.search]}
             editable={!busy}
-            value={topic}
-            onChangeText={setTopic}
+            value={chat.topic}
+            onChangeText={chat.setTopic}
           />
           {spaces.length > 0 && (
             <>
@@ -793,10 +521,7 @@ function NewChat({
                   title="No space"
                   selected={!spaceId}
                   disabled={busy}
-                  onPress={() => {
-                    setSpaceId("");
-                    setCategoryId("");
-                  }}
+                  onPress={() => chat.setSpaceId("")}
                 />
                 {spaces.map((s) => (
                   <Action
@@ -804,10 +529,7 @@ function NewChat({
                     title={s.name}
                     selected={spaceId === s.id}
                     disabled={busy}
-                    onPress={() => {
-                      setSpaceId(s.id);
-                      setCategoryId("");
-                    }}
+                    onPress={() => chat.setSpaceId(s.id)}
                   />
                 ))}
               </Box>
@@ -821,7 +543,7 @@ function NewChat({
                   title="Uncategorized"
                   selected={!categoryId}
                   disabled={busy}
-                  onPress={() => setCategoryId("")}
+                  onPress={() => chat.setCategoryId("")}
                 />
                 {categories.map((c) => (
                   <Action
@@ -829,7 +551,7 @@ function NewChat({
                     title={c.name}
                     selected={categoryId === c.id}
                     disabled={busy}
-                    onPress={() => setCategoryId(c.id)}
+                    onPress={() => chat.setCategoryId(c.id)}
                   />
                 ))}
               </Box>
@@ -844,9 +566,9 @@ function NewChat({
           accessibilityLabel="Find a person"
           placeholder="Search by name"
           style={[ui.input, connectStyle.search]}
-          value={q}
+          value={chat.search}
           editable={!busy}
-          onChangeText={setQ}
+          onChangeText={chat.setSearch}
         />
       </Box>
       {kind !== "dm" && (
@@ -866,7 +588,7 @@ function NewChat({
       )}
       {people.length === 0 && (
         <Text style={ui.subtitle}>
-          {query ? "No people match your search." : "No people are available to add."}
+          {chat.searching ? "No people match your search." : "No people are available to add."}
         </Text>
       )}
       {people.map((p) => (
@@ -882,15 +604,7 @@ function NewChat({
               ids.includes(p.id) && ui.selected,
               pressed && connectStyle.pressed,
             ]}
-            onPress={() =>
-              kind === "dm"
-                ? void create([p.id])
-                : setIds((old) =>
-                    old.includes(p.id)
-                      ? old.filter((id) => id !== p.id)
-                      : [...old, p.id],
-                  )
-            }
+            onPress={() => (kind === "dm" ? void chat.create([p.id]) : chat.toggle(p.id))}
           >
             <PersonAvatar name={p.name} />
             <Box style={connectStyle.conversationText}>
@@ -919,153 +633,8 @@ export function SearchSheet({
 }) {
   const w = useWorkspace();
   const people = w.work?.people ?? [];
-  const [q, setQ] = useState("");
-  const [mode, setMode] = useState<SearchMode>("messages");
-  // What the results below show: a search kind, saved items or pins.
-  const [view, setView] = useState<"" | SearchMode | "saved" | "pins">("");
-  const [asked, setAsked] = useState("");
-  const [onlyHere, setOnlyHere] = useState(false);
-  const [rows, setRows] = useState<ListedMessage[]>([]);
-  const [hits, setHits] = useState<MessageSearchHit[]>([]);
-  const [rooms, setRooms] = useState<SearchRoom[]>([]);
-  const [found, setFound] = useState<SearchPerson[]>([]);
-  const [next, setNext] = useState("");
-  const [terms, setTerms] = useState<string[]>([]);
-  const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  const [searching, setSearching] = useState(false);
-  const sequence = useRef(0);
-  const pages = useRef(0);
-  const retry = useRef<() => void>(() => {});
-  // Recent searches live in memory per server, company and user, and are
-  // dropped by every scope reset ("recent_searches").
-  const recentKey = recentSearchKey({
-    serverOrigin: client.endpoint,
-    companyId: w.company,
-    userId: w.session?.user.id ?? "",
-  });
-  const [recent, setRecent] = useState(() => recentSearches(recentKey));
-  const transport: SearchTransport = {
-    search: <T,>(path: string) => client.requestSearch<T>(path),
-    request: <T,>(path: string) => client.request<T>(path),
-  };
-  async function guarded(
-    background: boolean,
-    work: (current: () => boolean) => Promise<void>,
-  ) {
-    const request = ++sequence.current;
-    const generation = client.generation;
-    const current = () =>
-      request === sequence.current && generation === client.generation;
-    if (!background) {
-      setError("");
-      setNote("");
-      setSearching(true);
-    }
-    try {
-      await work(current);
-      if (current()) setError("");
-    } catch (e) {
-      if (!current()) return;
-      // Never keep results that may no longer be visible.
-      setRows([]);
-      setHits([]);
-      setRooms([]);
-      setFound([]);
-      setNext("");
-      setError((e as Error).message);
-    } finally {
-      if (request === sequence.current) setSearching(false);
-    }
-  }
-  function openList(kind: "saved" | "pins", background = false) {
-    const path =
-      kind === "saved"
-        ? `/companies/${w.company}/communication/saved`
-        : `/companies/${w.company}/conversations/${conversation}/pins`;
-    retry.current = () => openList(kind);
-    if (!background) {
-      setView(kind);
-      setRows([]);
-    }
-    void guarded(background, async (current) => {
-      const v = await client.request<{ messages: ListedMessage[] }>(path);
-      if (current()) setRows(v.messages);
-    });
-  }
-  function searchFor(kind: SearchMode, text: string, cursor = "", background = false) {
-    const value = text.trim();
-    if (!value) return;
-    // A failure clears the list, so a retry starts from the first page.
-    retry.current = () => searchFor(kind, value);
-    if (!cursor && !background) {
-      setView(kind);
-      setAsked(value);
-      setHits([]);
-      setRooms([]);
-      setFound([]);
-      setNext("");
-      setRecent(rememberSearch(recentKey, value));
-    }
-    void guarded(background, async (current) => {
-      if (kind === "messages") {
-        const page = await searchMessagesPage(
-          transport,
-          w.company,
-          value,
-          people,
-          cursor,
-          onlyHere && conversation ? { roomId: conversation } : {},
-        );
-        if (!current()) return;
-        const more = !!cursor && !page.restarted;
-        pages.current = more ? pages.current + 1 : 1;
-        setTerms(searchTerms(parseSearchQuery(value).text));
-        setHits((old) => (more ? mergeSearchPage(old, page.results) : page.results));
-        setNext(page.nextCursor ?? "");
-        setNote(
-          page.restarted
-            ? "Results changed while you were reading, so the search started again."
-            : page.legacy
-              ? "This server shows the first 100 matches."
-              : "",
-        );
-        return;
-      }
-      const page = await searchDirectoryPage(transport, w.company, kind, value, cursor);
-      if (!current()) return;
-      const more = !!cursor && !page.restarted;
-      setTerms(searchTerms(value));
-      if (kind === "rooms")
-        setRooms((old) => (more ? mergeSearchPage(old, page.items as SearchRoom[]) : (page.items as SearchRoom[])));
-      else
-        setFound((old) => (more ? mergeSearchPage(old, page.items as SearchPerson[]) : (page.items as SearchPerson[])));
-      setNext(page.nextCursor ?? "");
-      if (page.restarted) setNote("Results changed while you were reading, so the search started again.");
-    });
-  }
-  // Refresh what is on screen every 15 s so an edit, removal or lost access
-  // does not leave a stale result: saved items, pins and a single page of
-  // message results (later pages are kept until the next search).
-  const recheck = useEffectEvent(() => {
-    if (searching) return;
-    if (view === "saved" || view === "pins") openList(view, true);
-    else if (view === "messages" && pages.current <= 1) searchFor("messages", asked, "", true);
-  });
-  useEffect(() => {
-    if (!view || view === "rooms" || view === "people") return;
-    const timer = setInterval(() => recheck(), 15000);
-    return () => clearInterval(timer);
-  }, [view]);
-  function submit(text = q) {
-    if (!text.trim() || searching) return;
-    searchFor(mode, text);
-  }
-  const count =
-    view === "messages" ? hits.length
-      : view === "rooms" ? rooms.length
-      : view === "people" ? found.length
-      : rows.length;
+  const search = useChatSearch(w, conversation);
+  const { text: q, mode, view, onlyHere, rows, hits, rooms, found, count, terms, note, error, searching, recent, hasMore } = search;
   const noun =
     view === "rooms" ? (count === 1 ? "room" : "rooms")
       : view === "people" ? (count === 1 ? "person" : "people")
@@ -1104,7 +673,7 @@ export function SearchSheet({
             title={kind === "messages" ? "Messages" : kind === "rooms" ? "Rooms" : "People"}
             primary={mode === kind}
             disabled={searching}
-            onPress={() => setMode(kind)}
+            onPress={() => search.setMode(kind)}
           />
         ))}
       </Box>
@@ -1131,8 +700,8 @@ export function SearchSheet({
           returnKeyType="search"
           maxLength={200}
           value={q}
-          onChangeText={setQ}
-          onSubmitEditing={() => submit()}
+          onChangeText={search.setText}
+          onSubmitEditing={() => search.submit()}
         />
       </Box>
       <Box style={ui.row}>
@@ -1140,25 +709,25 @@ export function SearchSheet({
           title="Search"
           primary
           disabled={!q.trim() || searching}
-          onPress={() => submit()}
+          onPress={() => search.submit()}
         />
         {mode === "messages" && !!conversation && (
           <Action
             title={onlyHere ? "This conversation only ✓" : "This conversation only"}
             disabled={searching}
-            onPress={() => setOnlyHere((v) => !v)}
+            onPress={search.toggleOnlyHere}
           />
         )}
         <Action
           title="Saved & reminders"
           disabled={searching}
-          onPress={() => openList("saved")}
+          onPress={search.openSaved}
         />
         {!!conversation && (
           <Action
             title="Pins"
             disabled={searching}
-            onPress={() => openList("pins")}
+            onPress={search.openPins}
           />
         )}
       </Box>
@@ -1172,10 +741,7 @@ export function SearchSheet({
               <Action
                 key={text}
                 title={text}
-                onPress={() => {
-                  setQ(text);
-                  submit(text);
-                }}
+                onPress={() => search.searchAgain(text)}
               />
             ))}
           </Box>
@@ -1185,11 +751,11 @@ export function SearchSheet({
         <Box style={connectStyle.field}>
           <Text
             accessibilityRole="header"
-            accessibilityLabel={`${resultHeading}: ${count}${next ? " or more" : ""} ${noun}`}
+            accessibilityLabel={`${resultHeading}: ${count}${hasMore ? " or more" : ""} ${noun}`}
             style={connectStyle.sectionTitle}
           >
             {resultHeading} · {count}
-            {next ? "+" : ""}
+            {hasMore ? "+" : ""}
           </Text>
           <Text style={ui.subtitle}>
             {view === "saved" ? "Only you can see your saves and reminders."
@@ -1284,12 +850,7 @@ export function SearchSheet({
           <Pressable
             key={p.id}
             style={rowStyle}
-            onPress={() => {
-              const text = `from:"${p.name}"`;
-              setMode("messages");
-              setQ(text);
-              searchFor("messages", text);
-            }}
+            onPress={() => search.searchPerson(p.name)}
             accessibilityRole="button"
             accessibilityLabel={`${p.name}${p.title ? `, ${p.title}` : ""}`}
             accessibilityHint="Finds their messages."
@@ -1301,10 +862,10 @@ export function SearchSheet({
             </Box>
           </Pressable>
         ))}
-      {!!next && !searching && !error && (
+      {hasMore && !searching && !error && (
         <Action
           title="Load more results"
-          onPress={() => searchFor(view as SearchMode, asked, next)}
+          onPress={search.loadMore}
         />
       )}
       {searching && (
@@ -1326,12 +887,10 @@ export function SearchSheet({
           >
             {error}
           </Text>
-          <Action title="Retry message search" onPress={() => retry.current()} />
+          <Action title="Retry message search" onPress={search.retry} />
         </Box>
       )}
     </Sheet>
   );
 }
-type SearchMode = "messages" | "rooms" | "people";
-type ListedMessage = { id: string; body: string; conversationId: string; automation?: MessageAutomation };
 const searchMark = { fontWeight: "700" as const, backgroundColor: colors.accentSoft, color: colors.text };

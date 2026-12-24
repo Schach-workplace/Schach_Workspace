@@ -67,12 +67,10 @@ vi.mock("./ConnectUI", () => ({
       title,
     ),
 }));
-vi.mock("./Media", () => ({
-  default: {
-    downloadPath: vi.fn(async (path: string) => {
-      env.downloads.push(path);
-    }),
-  },
+vi.mock("./features/chat/logic/mediaDownload", () => ({
+  downloadPath: vi.fn(async (path: string) => {
+    env.downloads.push(path);
+  }),
 }));
 vi.mock("./client", () => ({
   client: {

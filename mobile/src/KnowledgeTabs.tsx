@@ -19,7 +19,7 @@ import { Box, Pressable, Text, TextInput } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import { colors, metrics, space } from "./mobileTheme";
 import { client } from "./client";
-import Media from "./Media";
+import { downloadPath } from "./features/chat/logic/mediaDownload";
 import { isRefused, notAvailableText } from "./features/shell/accessRule";
 import {
   BLOCK_STYLES,
@@ -101,7 +101,7 @@ function safeName(id: string, fileName: string) {
 const defaultDownload =
   (companyId: string): KnowledgeDownload =>
   (path, fileName) =>
-    Media.downloadPath(`/companies/${encodeURIComponent(companyId)}${path}`, safeName(String(Date.now()), fileName));
+    downloadPath(`/companies/${encodeURIComponent(companyId)}${path}`, safeName(String(Date.now()), fileName));
 
 const defaultShare: KnowledgeShare = async (message) => {
   await Share.share({ message });

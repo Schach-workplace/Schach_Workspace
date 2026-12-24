@@ -1,10 +1,8 @@
-import { useRef, useState } from "react";
-import { Share } from "react-native";
+import { useState } from "react";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { conversationParticipantNames } from "../../shared/communication/identity";
 import { confirmAction } from "./confirmAction";
 import { Action as Button, PersonAvatar, ui } from "./ConnectUI";
-import { client } from "./client";
 import {
   useWorkspace,
   type Message,
@@ -13,18 +11,8 @@ import {
 import { colors } from "./mobileTheme";
 import { connectStyle } from "./ConnectPresentation";
 import MessageInteractions from "./MessageInteractions";
-import { messageEdit } from "../../shared/communication/messageEdit";
-import { messageLink } from "../../shared/communication/messageLink";
-import {
-  applyRichFormat,
-  insertAtSelection,
-  messageBodyProblem,
-  messageMentionTargets,
-  messagePlainText,
-  type RichFormat,
-} from "../../shared/communication/richText";
+import { EDIT_MAX_LENGTH, messageRights, useMessageActions } from "./features/chat/logic/useMessageActions";
 import { EmojiSheet, FormatBar } from "./RichComposerTools";
-import { roomAllows } from "../../shared/communication/spaces";
 import { historyRuleText } from "../../shared/communication/membership";
 import { RoomMembership } from "./RoomMembership";
 export interface Member {
@@ -53,60 +41,29 @@ export default function ChatControls({
   onClose: () => void;
 }) {
   const w = useWorkspace();
-  const [edit, setEdit] = useState(message?.body ?? "");
   const [remind, setRemind] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [editSelection, setEditSelection] = useState<{ start: number; end: number }>();
-  const selection = useRef({ start: edit.length, end: edit.length });
-  function changeEdit(result: { body: string; end: number }) {
-    if (result.body.length > 20000) return;
-    setEdit(result.body);
-    selection.current = { start: result.end, end: result.end };
-    setEditSelection({ start: result.end, end: result.end });
-  }
-  const formatEdit = (kind: RichFormat) =>
-    changeEdit(applyRichFormat(edit, selection.current.start, selection.current.end, kind));
-  const insertEmoji = (emoji: string) => {
-    changeEdit(insertAtSelection(edit, selection.current.start, selection.current.end, emoji));
-    setEmojiOpen(false);
-  };
-  /** T021.03: share through the system sheet (copy is one of its targets). */
-  async function share(text: string) {
-    if (!text) return;
-    try {
-      await Share.share({ message: text });
-    } catch (e) {
-      w.setError((e as Error).message);
-    }
-  }
   const mine = members.find((m) => m.userId === w.session?.user.id);
-  const readOnly =
-    w.work?.me.role === "viewer" ||
-    mine?.role === "viewer" ||
-    conversation.archived ||
-    conversation.postingBlocked;
-  // T019 (review item 6): in an announcement channel readers may not send
-  // (or edit), but may react and remove their own earlier messages. The
-  // server's room permissions decide; older servers omit react/removeOwn.
-  const permissions = conversation.permissions;
-  const canSend = !readOnly && roomAllows(permissions, "post");
-  const canReact = !readOnly && roomAllows(permissions, "react");
-  const canRemoveOwn = !readOnly && roomAllows(permissions, "removeOwn");
-  const manage =
-    w.work?.me.role !== "viewer" &&
-    ["owner", "moderator"].includes(mine?.role ?? "");
+  const { canManage: manage, canEdit, canRemove, canReact, canPin } = messageRights({
+    conversation,
+    message,
+    members,
+    me: w.session?.user.id,
+    companyRole: w.work?.me.role,
+  });
   const [role, setRole] = useState("member");
   const names = conversationParticipantNames(conversation, w.work?.people ?? []);
-  const root = `/companies/${w.company}/conversations/${conversation.id}`;
-  async function act(path: string, body: unknown, method = "POST") {
-    try {
-      await client.request(path, method, body);
-      await onRefresh();
-      onClose();
-    } catch (e) {
-      w.setError((e as Error).message);
-    }
-  }
+  const actions = useMessageActions({
+    company: w.company,
+    conversationId: conversation.id,
+    message,
+    format,
+    names,
+    onRefresh,
+    onDone: onClose,
+    onError: w.setError,
+  });
+  const { root, act } = actions;
   return (
     <Box style={connectStyle.sheetSection}>
       {message ? (
@@ -115,46 +72,40 @@ export default function ChatControls({
             Message revision {message.revision}
           </Text>
           {/* T050: a workflow's words cannot be rewritten, only removed. */}
-          {message.senderId === w.session?.user.id && canSend && !message.automation && (
+          {canEdit && (
             <>
               <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Edit your message</Text>
               <FormatBar
                 formatting={!!format}
                 disabled={false}
                 emojiOpen={emojiOpen}
-                onFormat={formatEdit}
+                onFormat={actions.applyFormat}
                 onEmoji={() => setEmojiOpen((open) => !open)}
               />
-              {emojiOpen && <EmojiSheet onPick={insertEmoji} onClose={() => setEmojiOpen(false)} />}
+              {emojiOpen && (
+                <EmojiSheet
+                  onPick={(emoji) => {
+                    actions.insertEmoji(emoji);
+                    setEmojiOpen(false);
+                  }}
+                  onClose={() => setEmojiOpen(false)}
+                />
+              )}
               <TextInput
                 placeholderTextColor={colors.secondary}
                 accessibilityLabel="Edit selected message"
                 multiline
                 style={[ui.input, connectStyle.composerInput]}
-                maxLength={20000}
-                value={edit}
-                selection={editSelection}
-                onSelectionChange={({ nativeEvent }) => {
-                  selection.current = nativeEvent.selection;
-                  setEditSelection(undefined);
-                }}
-                onChangeText={setEdit}
+                maxLength={EDIT_MAX_LENGTH}
+                value={actions.text}
+                selection={actions.selection}
+                onSelectionChange={({ nativeEvent }) => actions.onSelectionChange(nativeEvent.selection)}
+                onChangeText={actions.setText}
               />
-              <Button
-                title="Save edited revision"
-                onPress={() => {
-                  const payload = messageEdit(message, edit, format, names);
-                  const problem = messageBodyProblem(payload.body, format ?? message.format ?? "");
-                  if (problem) {
-                    w.setError(problem);
-                    return;
-                  }
-                  void act(root + "/messages/" + message.id, payload, "PATCH");
-                }}
-              />
+              <Button title="Save edited revision" onPress={() => void actions.saveEdit()} />
             </>
           )}
-          {message.senderId === w.session?.user.id && canRemoveOwn && (
+          {canRemove && (
             <>
               <Button
                 title="Remove selected message"
@@ -168,14 +119,7 @@ export default function ChatControls({
                     }))
                   )
                     return;
-                  await act(
-                    root + "/messages/" + message.id,
-                    {
-                      expectedRevision: message.revision,
-                      removed: true,
-                    },
-                    "PATCH",
-                  );
+                  await actions.remove();
                 }}
               />
             </>
@@ -183,33 +127,15 @@ export default function ChatControls({
           {!message.removed && (
             <Box style={connectStyle.field}>
               <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Share</Text>
-              <Button title="Share message text" onPress={() =>
-                  void share(
-                    messagePlainText(message.body, {
-                      format: message.format,
-                      mentions: messageMentionTargets(message, names),
-                    }),
-                  )
-                } />
-              <Button
-                title="Share message link"
-                onPress={() =>
-                  void share(
-                    messageLink(client.endpoint, {
-                      companyId: w.company,
-                      conversationId: conversation.id,
-                      messageId: message.id,
-                    }),
-                  )
-                }
-              />
+              <Button title="Share message text" onPress={() => void actions.shareText()} />
+              <Button title="Share message link" onPress={() => void actions.shareLink()} />
             </Box>
           )}
           <MessageInteractions
             root={root}
             message={message}
             canReact={canReact}
-            canPin={manage && canSend}
+            canPin={canPin}
           />
           <Box style={connectStyle.field}>
             <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Private reminder</Text>
@@ -226,21 +152,9 @@ export default function ChatControls({
           <Button
             title="Save with private reminder"
             disabled={!remind}
-            onPress={() =>
-              void act(root + "/messages/" + message.id + "/save", {
-                saved: true,
-                remindAt: remind,
-              })
-            }
+            onPress={() => void actions.saveWithReminder(remind)}
           />
-          <Button
-            title="Remove private save"
-            onPress={() =>
-              void act(root + "/messages/" + message.id + "/save", {
-                saved: false,
-              })
-            }
-          />
+          <Button title="Remove private save" onPress={() => void actions.unsave()} />
         </>
       ) : (
         <>
