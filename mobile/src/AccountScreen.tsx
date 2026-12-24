@@ -25,7 +25,8 @@ import PasswordInput from "./PasswordInput";
 import { confirmAction } from "./confirmAction";
 import { signOutConfirmation } from "../../shared/auth/confirmation";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
-type AuthenticatorStatus = { enabled: boolean; configured: boolean };
+import { useDevices } from "./features/account/security/useDevices";
+import { useTwoStep } from "./features/account/security/useTwoStep";
 
 const accountTabs = [
   { value: "profile", label: "Profile" },
@@ -61,87 +62,34 @@ export default function AccountScreen() {
     if (current.current !== captured) throw Error("Account access changed.");
     return value;
   }
-  const [devices, setDevices] = useState<
-    { id: string; name: string; active: boolean; platform: string }[]
-  >([]);
-  const [devicesLoaded, setDevicesLoaded] = useState(false);
   const [showAttention, setShowAttention] = useState(false);
   const [muted, setMuted] = useState(false);
   const [quietStart, setQuietStart] = useState("");
   const [quietEnd, setQuietEnd] = useState("");
-  const [password, setPassword] = useState("");
-  const [secret, setSecret] = useState("");
-  const [code, setCode] = useState("");
-  const [recovery, setRecovery] = useState<string[]>([]);
-  const [mfa, setMfa] = useState<AuthenticatorStatus | null>(null);
-  const [mfaError, setMfaError] = useState("");
-  const [mfaBusy, setMfaBusy] = useState(false);
-  const mfaPending = useRef(false);
-  function loadAuthenticator() {
-    const captured = scope;
-    setMfaError("");
-    void guardedRequest<AuthenticatorStatus>("/auth/mfa")
-      .then(setMfa)
-      .catch((e: Error) => {
-        if (current.current === captured) setMfaError(e.message);
-      });
-  }
-  const loadAuthenticatorEvent = useEffectEvent(loadAuthenticator);
+  // The logic of both sections is shared with the new pages (M11-T02, M11-T04)
+  const access = { userId: w.session?.user.id, scope, foreground: w.foreground };
+  const twoStep = useTwoStep(access);
+  const { password, secret, code, recoveryCodes: recovery, status: mfa, busy: mfaBusy } = twoStep;
+  const mfaError = twoStep.message || (mfa ? "" : (twoStep.loadError?.message ?? ""));
+  const deviceList = useDevices({ ...access, thisDevice: w.device });
+  const devices = deviceList.devices ?? [];
   const scrubFetched = useEffectEvent(() => {
     setTab("profile");
-    setDevices([]);
-    setDevicesLoaded(false);
     setShowAttention(false);
-    setSecret("");
-    setRecovery([]);
-    setPassword("");
-    setCode("");
-    setMfa(null);
-    setMfaError("");
   });
   useEffect(() => {
     void Promise.resolve().then(() => {
       scrubFetched();
       setDisclosedScope(scope);
-      if (w.foreground) loadAuthenticatorEvent();
     });
-  }, [scope, w.foreground]);
-  async function changeAuthenticator(action: "setup" | "confirm" | "disable") {
-    if (mfaPending.current || !mfa?.configured) return;
-    const captured = scope;
-    const generation = client.generation;
-    const stillCurrent = () => current.current === captured && client.generation === generation;
-    mfaPending.current = true;
-    setMfaBusy(true);
-    setMfaError("");
-    try {
-      if (action === "setup") {
-        const result = await guardedRequest<{ secret: string }>("/auth/mfa/setup", "POST", { password });
-        setSecret(result.secret);
-      } else if (action === "confirm") {
-        const result = await guardedRequest<{ recoveryCodes: string[] }>("/auth/mfa/confirm", "POST", { code });
-        setRecovery(result.recoveryCodes);
-        setSecret("");
-        setMfa({ enabled: true, configured: true });
-      } else {
-        const confirmed = await confirmAction({
-          title: "Disable authenticator protection?",
-          description: "Other sessions will be signed out and existing recovery codes will stop working.",
-          confirmLabel: "Disable authenticator",
-        });
-        if (!confirmed || !stillCurrent()) return;
-        await guardedRequest("/auth/mfa/disable", "POST", { password, code });
-        setRecovery([]);
-        setMfa({ enabled: false, configured: true });
-      }
-      setPassword("");
-      setCode("");
-    } catch (e) {
-      if (stillCurrent()) setMfaError((e as Error).message);
-    } finally {
-      mfaPending.current = false;
-      setMfaBusy(false);
-    }
+  }, [scope]);
+  async function disableAuthenticator() {
+    const confirmed = await confirmAction({
+      title: "Disable authenticator protection?",
+      description: "Other sessions will be signed out and existing recovery codes will stop working.",
+      confirmLabel: "Disable authenticator",
+    });
+    if (confirmed) await twoStep.turnOff();
   }
   if (!w.foreground || disclosedScope !== scope)
     return (
@@ -184,7 +132,7 @@ export default function AccountScreen() {
           {!!mfaError && (
             <Box style={accountStyles.field}>
               <Text style={copyStyle.text} accessibilityLiveRegion="polite">{mfaError}</Text>
-              {!mfa && <Action title="Retry authenticator status" onPress={loadAuthenticator} />}
+              {!mfa && <Action title="Retry authenticator status" onPress={twoStep.readAgain} />}
             </Box>
           )}
           {mfa?.configured && !secret && (
@@ -196,13 +144,13 @@ export default function AccountScreen() {
                 autoComplete="current-password"
                 textContentType="password"
                 value={password}
-                onChangeText={setPassword}
+                onChangeText={twoStep.setPassword}
               />
             </Box>
           )}
           {mfa?.configured && !mfa.enabled && !secret && (
             <Action title="Set up authenticator" busy={mfaBusy} disabled={!password}
-              onPress={() => void changeAuthenticator("setup")} />
+              onPress={() => void twoStep.setUp()} />
           )}
           {!!secret && (
             <Box style={accountStyles.securityDetail}>
@@ -224,13 +172,13 @@ export default function AccountScreen() {
                 keyboardType="number-pad"
                 maxLength={6}
                 value={code}
-                onChangeText={(value) => setCode(value.replace(/\D/g, ""))}
+                onChangeText={twoStep.setCode}
               />
               <Action
                 title={mfa.enabled ? "Disable authenticator" : "Confirm authenticator"}
                 busy={mfaBusy}
                 disabled={code.length !== 6 || (mfa.enabled && !password)}
-                onPress={() => void changeAuthenticator(mfa.enabled ? "disable" : "confirm")}
+                onPress={() => void (mfa.enabled ? disableAuthenticator() : twoStep.confirm())}
               />
             </Box>
           )}
@@ -246,7 +194,7 @@ export default function AccountScreen() {
               ))}
               <Action
                 title="I stored my recovery codes"
-                onPress={() => setRecovery([])}
+                onPress={twoStep.codesSaved}
               />
             </Box>
           )}
@@ -384,16 +332,9 @@ export default function AccountScreen() {
           </Text>
           <Action
             title="List my registered devices"
-            onPress={() =>
-              void guardedRequest<{ devices: typeof devices }>("/devices")
-                .then((v) => {
-                  setDevices(v.devices);
-                  setDevicesLoaded(true);
-                })
-                .catch((e) => w.setError(e.message))
-            }
+            onPress={() => void deviceList.read().catch((e: Error) => w.setError(e.message))}
           />
-          {devicesLoaded && devices.length === 0 && (
+          {deviceList.devices?.length === 0 && (
             <Text style={mobileUI.secondary} accessibilityLiveRegion="polite">
               No devices are registered to this account.
             </Text>
@@ -403,7 +344,7 @@ export default function AccountScreen() {
               <Text style={accountStyles.label}>{d.name}</Text>
               <Text style={mobileUI.secondary}>
                 {d.platform} · {d.active ? "Active" : "Revoked"}
-                {d.id === w.device ? " · This device" : ""}
+                {d.thisPhone ? " · This device" : ""}
               </Text>
               {d.active && (
                 <Action
@@ -414,29 +355,19 @@ export default function AccountScreen() {
                       !(await confirmAction({
                         title: "Revoke this device session?",
                         description:
-                          d.id === w.device
+                          d.thisPhone
                             ? "Revoking this device will sign you out of Workspace here."
                             : `${d.name} will be signed out of Workspace in every company.`,
                         confirmLabel:
-                          d.id === w.device
+                          d.thisPhone
                             ? "Revoke and sign out"
                             : "Revoke session",
                       }))
                     )
                       return;
-                    await guardedRequest(
-                      "/devices/" + d.id + "/revoke",
-                      "POST",
-                      {},
-                    )
-                      .then(() => {
-                        if (d.id === w.device) return w.signOut();
-                        setDevices((rows) =>
-                          rows.map((row) =>
-                            row.id === d.id ? { ...row, active: false } : row,
-                          ),
-                        );
-                      })
+                    await deviceList
+                      .signOut(d.id)
+                      .then(() => (d.thisPhone ? w.signOut() : undefined))
                       .catch((e) => w.setError(e.message));
                   }}
                 />
