@@ -3,7 +3,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ProjectListScreen, type NewProjectForm } from "./ProjectListScreen";
+import { ProjectListScreen } from "./ProjectListScreen";
 
 const env = vi.hoisted(() => ({
   w: {} as any,
@@ -107,12 +107,10 @@ const workspace = (role = "manager") => ({
 
 let root: Root;
 let host: HTMLElement;
-let form: NewProjectForm | undefined;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers({ now: new Date("2026-12-24T12:00:00Z") });
   vi.clearAllMocks();
-  form = undefined;
   env.strip = null;
   env.w = workspace();
   env.read = answer(projects);
@@ -126,11 +124,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const newProject = (one: NewProjectForm) => {
-  form = one;
-  return createElement("p", {}, "Old form");
-};
-const show = () => act(async () => root.render(<ProjectListScreen page="/projects" newProject={newProject} />));
+const show = () => act(async () => root.render(<ProjectListScreen page="/projects" />));
 const find = (label: string) =>
   [...host.querySelectorAll<HTMLElement>("[aria-label]")].filter((one) => one.getAttribute("aria-label") === label).at(-1);
 const press = (label: string) =>
@@ -282,13 +276,26 @@ describe("new project", () => {
     expect(find("New project")).toBeUndefined();
   });
 
-  it("opens the form, and after saving the list is read again and the project opens", async () => {
+  // What happens after saving is in ProjectFormScreen.test.tsx. The new list comes with the news of the app
+  it("opens the page with the form, from the button and from the empty list", async () => {
     await show();
     await press("New project");
-    expect(host.textContent).toContain("Old form");
-    await act(async () => form!.onCreated("new"));
-    expect(host.textContent).not.toContain("Old form");
-    expect(env.read.retry).toHaveBeenCalledOnce();
-    expect(env.push).toHaveBeenCalledWith({ pathname: "/project/[id]", params: { id: "new", company: "c" } });
+    expect(env.push.mock.calls).toEqual([[{ pathname: "/project-form", params: { company: "c" } }]]);
+    env.read = answer([]);
+    await show();
+    await act(async () => {
+      const button = [...host.querySelectorAll<HTMLElement>('[aria-label="New project"]')][0];
+      button.click();
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(env.push).toHaveBeenCalledTimes(2);
+    expect(env.push).toHaveBeenLastCalledWith({ pathname: "/project-form", params: { company: "c" } });
+  });
+
+  it("shows a project that came with the news", async () => {
+    await show();
+    env.read = answer([...projects, project("p4", "New bridge")]);
+    await show();
+    expect(rows()).toContain("New bridge, No tasks yet, details closed");
   });
 });

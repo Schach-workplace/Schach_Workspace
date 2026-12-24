@@ -1,5 +1,5 @@
 // M11-T24.2 and .3: Planning, the next seven days with tasks, milestones and meetings. The page with the hours and the
-// dates of before is behind the icon Check the plan, until that page is drawn (M11-T23).
+// warnings is behind the icon Check the plan (M11-T23, G-PROJ-D01).
 import { router, useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
@@ -110,7 +110,7 @@ export function PlanningWeekScreen() {
           icon: icons.workload,
           label: "Check the plan",
           testID: "planning-check",
-          onPress: () => router.push({ pathname: "/planning", params: { company, check: "1" } }),
+          onPress: () => router.push({ pathname: "/planning-check", params: { company } }),
         },
       ]}
     >

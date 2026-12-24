@@ -53,15 +53,8 @@ const old = [
 const answeredBy: Record<string, string> = { "/intelligence/history": "/intelligence/[id]" };
 
 type Load = () => Promise<{ default: () => ReactNode }>;
-/**
- * The new addresses without a page yet and the old place that each opens. When a task builds the
- * page of an address, its row moves to `built`.
- */
-const redirects: [address: string, load: Load, place: string][] = [
-  ["/project-form", () => import("./app/project-form"), "/project/[id]"],
-];
 /** New addresses that show a page of their own. */
-const built = ["/company/activity-record", "/company/chat-rules", "/goals/form", "/meeting/join", "/meeting/new", "/meeting/recap", "/meeting/webinar", "/notification-settings", "/people/access/[id]", "/people/departments", "/people/invite", "/quiet-hours", "/report/questions", "/report/saved", "/chat/spaces", "/chat/space", "/chat/channel", "/chat/settings", "/chat/access", "/chat/guests", "/chat/automations", "/chat/automation", "/chat/export", "/task/import", "/task/templates", "/account/password", "/account/devices", "/account/email", "/account/two-step", "/meetings", "/milestone/[id]", "/move-dates", "/planning-check", "/call-setup", "/chat/new", "/company/edit", "/finance/budget", "/finance/categories", "/finance/history", "/finance/summary", "/expense/new", "/expense/receipt", "/knowledge/[id]", "/kpis", "/last-seen", "/search", "/task/activity", "/task/edit", "/task/new", "/task/proof", "/task/review-list"];
+const built = ["/company/activity-record", "/company/chat-rules", "/goals/form", "/meeting/join", "/meeting/new", "/meeting/recap", "/meeting/webinar", "/notification-settings", "/people/access/[id]", "/people/departments", "/people/invite", "/quiet-hours", "/report/questions", "/report/saved", "/chat/spaces", "/chat/space", "/chat/channel", "/chat/settings", "/chat/access", "/chat/guests", "/chat/automations", "/chat/automation", "/chat/export", "/task/import", "/task/templates", "/account/password", "/account/devices", "/account/email", "/account/two-step", "/meetings", "/milestone/[id]", "/project-form", "/move-dates", "/planning-check", "/call-setup", "/chat/new", "/company/edit", "/finance/budget", "/finance/categories", "/finance/history", "/finance/summary", "/expense/new", "/expense/receipt", "/knowledge/[id]", "/kpis", "/last-seen", "/search", "/task/activity", "/task/edit", "/task/new", "/task/proof", "/task/review-list"];
 
 /** The routes here have no state of their own, so they can be called like a function. */
 async function open(load: Load, params: Params): Promise<ReactElement<{ href?: Target | string }>> {
@@ -75,7 +68,6 @@ async function targetOf(load: Load, params: Params): Promise<Target> {
   if (!href || typeof href === "string") throw new Error("The route does not open another page with its parameters.");
   return href;
 }
-const loadOf = (address: string) => redirects.find(([key]) => key === address)![1];
 
 beforeEach(() => {
   env.params = {};
@@ -94,7 +86,7 @@ describe("route files and the list of pages", () => {
   });
 
   it("keeps every old address and has the 52 new ones, and one page for developers", () => {
-    const added = [...redirects.map(([address]) => address), ...built];
+    const added = built;
     expect(added).toHaveLength(52);
     expect([...addresses].sort()).toEqual([...old, ...added, "/ui-gallery"].sort());
   });
@@ -104,25 +96,7 @@ describe("route files and the list of pages", () => {
   });
 });
 
-describe("new addresses without their page yet", () => {
-  it.each(redirects)("%s opens the old place and keeps every parameter", async (_address, load, place) => {
-    const params = { company: "c", id: "x_1", note: "kept" };
-    const target = await targetOf(load, params);
-    expect(target.pathname).toBe(place);
-    expect(target.params).toMatchObject(params);
-    // Straight to an old page: no second jump and no circle.
-    expect(old).toContain(plainAddress(place));
-  });
-
-  it("opens a list when the link has no record", async () => {
-    for (const [address, place] of [
-      ["/project-form", "/(tabs)/project-list"],
-    ]) {
-      const target = await targetOf(loadOf(address), { company: "c" });
-      expect([address, target]).toEqual([address, { pathname: place, params: { company: "c" } }]);
-    }
-  });
-
+describe("addresses that need a record or a person", () => {
   // The dates of tasks are moved on their own page now. Without tasks and without a project, Check the plan can choose some.
   it("opens Check the plan when a link to Move dates names no task", async () => {
     expect(await targetOf(() => import("./app/move-dates"), { company: "c" })).toEqual({
@@ -167,6 +141,6 @@ describe("links and notifications", () => {
   });
 
   it("does not take a new address for the ID of a record", () => {
-    for (const [address] of redirects) expect(pageOf(address).key).toBe(address);
+    for (const address of built) expect(pageOf(address).key).toBe(address);
   });
 });

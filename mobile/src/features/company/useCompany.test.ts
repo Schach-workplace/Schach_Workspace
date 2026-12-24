@@ -174,7 +174,7 @@ describe("the logo", () => {
     picked({ size: 2 * 1024 * 1024 + 1 });
     const outcome = await during(() => actions.logo.choose());
     expect(companyProblem(outcome.state === "failed" && outcome.error).text).toBe(
-      "Choose a nonempty logo no larger than 2 MB.",
+      "Choose a logo file of 2 MB or less.",
     );
     picked({ size: 0 });
     expect((await during(() => actions.logo.choose())).state).toBe("failed");

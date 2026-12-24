@@ -1,6 +1,7 @@
-// Company details: the form of before, until CompanyEdit has a picture (M11-T08.3). new=1 opens it for a new company.
-import { Redirect, router, useLocalSearchParams } from "expo-router";
-import CompanySettingsScreen from "../../CompanySettingsScreen";
+// M11-T08.3: Company details (features/company/CompanyEditScreen.tsx). new=1 opens it for a new company. It stays mounted
+// while the access is checked again: the phone shows its files over the app when a logo is chosen.
+import { Redirect, useLocalSearchParams } from "expo-router";
+import { CompanyEditScreen } from "../../features/company/CompanyEditScreen";
 import { Loading } from "../../ui/Loading";
 import { useWorkspace } from "../../Workspace";
 
@@ -10,10 +11,5 @@ export default function CompanyEditRoute() {
   if (w.restoring) return <Loading label="Checking your session" />;
   if (!w.session) return <Redirect href="/login" />;
   if (p.company && p.company !== w.company) return <Redirect href="/(tabs)/more" />;
-  return (
-    <CompanySettingsScreen
-      adding={p.new === "1"}
-      onBack={() => router.dismissTo({ pathname: "/company-settings", params: { company: w.company } })}
-    />
-  );
+  return <CompanyEditScreen key={[w.company, w.session.user.id].join(":")} adding={p.new === "1"} />;
 }

@@ -166,7 +166,7 @@ it("opens the meeting, the task, the milestone and Check the plan", async () => 
     { pathname: "/meeting/[id]", params: { company: "c", id: "m-o1", occurrence: "o1" } },
     { pathname: "/task/[id]", params: { company: "c", id: "t2" } },
     { pathname: "/milestone/[id]", params: { company: "c", id: "s", project: "p" } },
-    { pathname: "/planning", params: { company: "c", check: "1" } },
+    { pathname: "/planning-check", params: { company: "c" } },
   ]);
 });
 

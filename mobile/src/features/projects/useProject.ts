@@ -13,7 +13,7 @@ import { useWorkspace } from "../../Workspace";
 export type DatedProject = ExecutionProject & { startDate?: string };
 export type DatedDetail = Omit<ProjectDetail, "project"> & { project: DatedProject };
 
-/** The sheets of before that the page opens, until they are drawn (ProjectTools in ProjectScreen.tsx). */
+/** Only for the sheets of before (ProjectTools in ProjectScreen.tsx). No page opens them any more: they go together. */
 export type ProjectTool =
   | { kind: "settings" | "moveDates" | "newMilestone" }
   | { kind: "milestone"; id: string };

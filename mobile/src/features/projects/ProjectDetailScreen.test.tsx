@@ -4,7 +4,6 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectDetailScreen } from "./ProjectDetailScreen";
-import type { ProjectToolsProps } from "./useProject";
 
 const env = vi.hoisted(() => ({
   w: {} as any,
@@ -14,9 +13,10 @@ const env = vi.hoisted(() => ({
   strip: null as null | { state: string },
   say: vi.fn(),
   push: vi.fn(),
+  setParams: vi.fn(),
   client: { generation: 1 },
 }));
-vi.mock("expo-router", () => ({ router: { push: env.push }, useIsFocused: () => true }));
+vi.mock("expo-router", () => ({ router: { push: env.push, setParams: env.setParams }, useIsFocused: () => true }));
 vi.mock("../../client", () => ({
   client: env.client,
   NativeApiError: class extends Error {
@@ -116,16 +116,10 @@ const workspace = (role = "founder") => ({
 
 let root: Root;
 let host: HTMLElement;
-let tool: ProjectToolsProps | undefined;
-const tools = (props: ProjectToolsProps) => {
-  tool = props;
-  return createElement("p", { id: "tool" }, props.tool.kind);
-};
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers({ now: new Date("2026-12-24T12:00:00Z") });
   vi.clearAllMocks();
-  tool = undefined;
   env.strip = null;
   env.ai = { capabilities: { enabled: true, projectChat: true } };
   env.w = workspace();
@@ -142,7 +136,7 @@ afterEach(async () => {
 });
 
 const show = (opened?: string) =>
-  act(async () => root.render(<ProjectDetailScreen id="p1" milestone={opened} tools={tools} />));
+  act(async () => root.render(<ProjectDetailScreen id="p1" milestone={opened} />));
 const find = (label: string) =>
   [...host.querySelectorAll<HTMLElement>("[aria-label]")].filter((one) => one.getAttribute("aria-label") === label).at(-1);
 const press = (label: string) =>
@@ -155,7 +149,7 @@ const press = (label: string) =>
   });
 const labels = (testId: string) =>
   [...host.querySelectorAll(`[data-testid="${testId}"]`)].map((row) => row.getAttribute("aria-label"));
-const openTool = () => host.querySelector("#tool")?.textContent;
+const milestonePage = (id: string) => ({ pathname: "/milestone/[id]", params: { company: "c", id } });
 
 describe("what the page says", () => {
   it("shows how far the project is, its dates and its facts", async () => {
@@ -212,7 +206,7 @@ describe("what the page says", () => {
       "Foundation, Accepted, 1 December", "Slab pour, In review, Monday 28 December", "Roof, Open, Late, 18 December",
     ]);
     await press("Slab pour, In review, Monday 28 December");
-    expect(tool?.tool).toEqual({ kind: "milestone", id: "m2" });
+    expect(env.push.mock.calls).toEqual([[milestonePage("m2")]]);
   });
 
   it("has no part for milestones without milestones, and says when they fail", async () => {
@@ -227,20 +221,30 @@ describe("what the page says", () => {
 });
 
 describe("what a person may do", () => {
-  it("opens settings, dates and a new milestone in the sheets of before", async () => {
+  it("opens the pages for the project, its dates and a new milestone", async () => {
     await show();
     await press("Edit project");
-    expect(openTool()).toBe("settings");
-    await act(async () => tool!.onDone());
-    expect(openTool()).toBeUndefined();
-    expect(env.project.retry).toHaveBeenCalledOnce();
+    expect(env.push).toHaveBeenLastCalledWith({ pathname: "/project-form", params: { company: "c", id: "p1" } });
     await press("More");
     await press("Move dates, See what changes before you save");
-    expect(openTool()).toBe("moveDates");
-    await act(async () => tool!.onClose());
+    expect(env.push).toHaveBeenLastCalledWith({ pathname: "/move-dates", params: { company: "c", project: "p1" } });
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
     await press("More");
     await press("New milestone");
-    expect(openTool()).toBe("newMilestone");
+    expect(env.push).toHaveBeenLastCalledWith({
+      pathname: "/milestone/[id]", params: { company: "c", id: "new", project: "p1" },
+    });
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(env.push).toHaveBeenCalledTimes(3);
+  });
+
+  it("offers Move dates without the right to change the project, but not Edit or New milestone", async () => {
+    env.project = answer(detail({}, false));
+    await show();
+    expect(find("Edit project")).toBeUndefined();
+    await press("More");
+    expect(find("Move dates, See what changes before you save")).toBeTruthy();
+    expect(find("New milestone")).toBeUndefined();
   });
 
   it("starts a new task in this project", async () => {
@@ -273,19 +277,19 @@ describe("what a person may do", () => {
 });
 
 describe("states", () => {
-  it("keeps the page and an open sheet while the project is read again, and drops both when it is refused", async () => {
+  it("keeps the page and the open menu while the project is read again, and drops both when it is refused", async () => {
     await show();
-    await press("Edit project");
+    await press("More");
     env.project = answer(undefined, { loading: true });
     await show();
     expect(host.querySelector("h1")?.textContent).toBe("Phoenix Tower");
-    expect(openTool()).toBe("settings");
-    expect(tool?.ready).toBe(false);
+    expect(find("New milestone")).toBeTruthy();
     env.project = answer(undefined, { denied: true, error: "Gone" });
     await show();
     expect(host.textContent).not.toContain("Phoenix");
     expect(host.textContent).toContain("This project is not available to you");
-    expect(openTool()).toBeUndefined();
+    expect(find("New milestone")).toBeUndefined();
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(find("New task")).toBeUndefined();
   });
 
@@ -303,12 +307,16 @@ describe("states", () => {
     expect(host.textContent).toContain("This project needs internet");
   });
 
-  it("opens the milestone of a link, and only the project when it is not there any more", async () => {
+  it("opens the milestone of a link once, and only the project when it is not there any more", async () => {
     await show("m9");
-    expect(openTool()).toBeUndefined();
+    expect(env.push).not.toHaveBeenCalled();
     env.milestones = answer({ milestones: [milestone("m9", "Roof", "draft", "2027-01-18")] });
     await show("m9");
-    expect(tool?.tool).toEqual({ kind: "milestone", id: "m9" });
+    expect(env.push.mock.calls).toEqual([[milestonePage("m9")]]);
+    // The address forgets it: coming back from the milestone shows the project
+    expect(env.setParams.mock.calls).toEqual([[{ milestone: "" }]]);
+    await show();
+    expect(env.push).toHaveBeenCalledOnce();
   });
 
   it("tells it when pulling down fails", async () => {

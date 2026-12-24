@@ -21,7 +21,9 @@ export interface ProjectEntry {
 type Status = ExecutionProject["status"] | "";
 
 const CREATORS = ["founder", "ceo", "admin", "head", "manager"];
-const noFilters: ProjectFilters = { search: "", status: "", departmentId: "" };
+/** Who may make a project (G-PROJ-C01). */
+export const mayCreateProject = (role: string) => CREATORS.includes(role);
+const noFilters:ProjectFilters = { search: "", status: "", departmentId: "" };
 
 /** @param counts also ask for the numbers of tasks in each project */
 export function useProjects(startStatus: Status = "", { counts = false } = {}) {
@@ -71,6 +73,6 @@ export function useProjects(startStatus: Status = "", { counts = false } = {}) {
     /** Every status and every department. */
     clear: () => setFilters(noFilters),
     departments: departments ?? [],
-    mayCreate: !!live && CREATORS.includes(live.me.role),
+    mayCreate: !!live && mayCreateProject(live.me.role),
   };
 }

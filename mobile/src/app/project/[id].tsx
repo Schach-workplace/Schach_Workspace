@@ -1,10 +1,9 @@
-// M11-T22: one project. ?milestone=... opens a milestone of it. Its settings, milestones and dates are still the old sheets.
+// M11-T22: one project. ?milestone=... opens the page of a milestone of it.
 import { Redirect, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 import { ProjectDetailScreen } from "../../features/projects/ProjectDetailScreen";
 import { PageFrame } from "../../features/shell/PageFrame";
 import { useWorkspace } from "../../features/shell/WorkspaceProvider";
-import { ProjectTools } from "../../ProjectScreen";
 import { Loading } from "../../ui/Loading";
 
 export default function ProjectRoute() {
@@ -32,7 +31,6 @@ export default function ProjectRoute() {
       key={[w.company, w.session.user.id, w.policyEpoch, id, milestone].join(":")}
       id={id}
       milestone={milestone || undefined}
-      tools={(props) => <ProjectTools {...props} />}
     />
   );
 }

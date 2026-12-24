@@ -43,6 +43,10 @@ const PLACES: Readonly<Record<string, string>> = {
   "Australia/Sydney": "Australia",
 };
 const own = (table: Readonly<Record<string, string>>, key: string) => (Object.hasOwn(table, key) ? table[key] : "");
+/** "Indian rupee, ₹" */
+export const currencyWords = (code: string) => own(CURRENCIES, code) || code;
+/** "India, Asia/Kolkata" */
+export const zoneWords = (zone: string) => [own(PLACES, zone), zone].filter(Boolean).join(", ");
 
 /** These see everybody. The others get only a part of the people, so their number would be too low. */
 const SEES_EVERYBODY = ["founder", "ceo", "admin", "viewer"];
@@ -80,13 +84,12 @@ function Settings() {
   const leads = canAdmin(work);
   const approves = hasMoneyRights(me.role) || (me.role === "head" && !!me.departmentId);
 
-  const place = own(PLACES, values.timezone);
   const facts: Fact[] = [
     { icon: "place", label: "Name", value: values.name },
     { icon: "tag", label: "Short name", value: values.slug },
     { icon: "factory", label: "Industry", value: values.industry },
-    { icon: "time", label: "Time zone", value: place ? `${place}, ${values.timezone}` : values.timezone },
-    { icon: "amount", label: "Currency", value: own(CURRENCIES, values.currency) || values.currency },
+    { icon: "time", label: "Time zone", value: zoneWords(values.timezone) },
+    { icon: "amount", label: "Currency", value: currencyWords(values.currency) },
     { icon: "date", label: "Year starts", value: fiscalMonthLabel(values.fiscalYearStartMonth) },
     {
       icon: "people",
@@ -105,7 +108,7 @@ function Settings() {
 
   return (
     <>
-      <Logo logoId={work.company.logoId} name={values.name} />
+      <CompanyLogo logoId={work.company.logoId} name={values.name} />
       <SectionTitle
         title="Company details"
         end={
@@ -217,7 +220,7 @@ function ExpensesRow() {
 }
 
 /** Without a logo, or when it does not load, there is no empty box: the name stands in the top bar. */
-function Logo({ logoId, name }: { logoId?: string; name: string }) {
+export function CompanyLogo({ logoId, name }: { logoId?: string; name: string }) {
   const { company } = useWorkspace();
   const [broken, setBroken] = useState("");
   if (!logoId || logoId === broken || !client.token) return null;

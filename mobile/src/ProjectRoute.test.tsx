@@ -19,12 +19,9 @@ vi.mock("./features/shell/PageFrame", () => ({
 vi.mock("./ui/Loading", () => ({
   Loading: ({ label }: { label: string }) => createElement("span", {}, label),
 }));
-vi.mock("./ProjectScreen", () => ({
-  ProjectTools: () => createElement("span", {}, "Old sheet"),
-}));
 vi.mock("./features/projects/ProjectDetailScreen", () => ({
-  ProjectDetailScreen: ({ id, milestone, tools }: { id: string; milestone?: string; tools: (props: object) => ReactNode }) =>
-    createElement("span", {}, "Independent current project " + id, milestone ? " milestone " + milestone : "", tools({})),
+  ProjectDetailScreen: ({ id, milestone }: { id: string; milestone?: string }) =>
+    createElement("span", {}, "Independent current project " + id, milestone ? " milestone " + milestone : ""),
 }));
 let r: Root, c: HTMLDivElement;
 beforeEach(() => {
@@ -46,7 +43,6 @@ afterEach(async () => {
 it("opens a company-qualified project independently of bootstrap lists", async () => {
   await act(() => r.render(createElement(ProjectRoute)));
   expect(c.textContent).toContain("Independent current project beyond-page");
-  expect(c.textContent).toContain("Old sheet");
   expect(c.textContent).not.toContain("milestone");
 });
 it("opens the milestone of a link", async () => {

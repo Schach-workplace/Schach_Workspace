@@ -18,8 +18,9 @@ import { ScreenState } from "../../../ui/ScreenState";
 import { SectionTitle } from "../../../ui/SectionTitle";
 import type { StatusName } from "../../../ui/StatusBox";
 import { StatusWord } from "../../../ui/StatusWord";
+import { timeLabel } from "../../../ui/TimeField";
 import { border, color, space, text } from "../../../ui/theme";
-import { companyDate } from "../../../workDates";
+import { companyDate, deadlineLocalTime } from "../../../workDates";
 import { isOffline, PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
@@ -89,6 +90,8 @@ export function RecordExportsScreen() {
   const today = companyDate(new Date(), "UTC");
   const zone = work?.company.timezone || "Asia/Kolkata";
   const moment = (at: string) => deadlineText({ deadlineMode: "timed", dueAt: at }, zone, now);
+  // The server counts days in UTC. People read when such a day starts on their own clock
+  const dayStart = timeLabel(deadlineLocalTime(`${today}T00:00:00Z`, zone));
   const missing = problems.dates ?? problems.prefix ?? problems.purpose;
 
   async function ask() {
@@ -127,7 +130,7 @@ export function RecordExportsScreen() {
       <>
         <View style={styles.form}>
           <Text style={styles.quiet}>
-            A second administrator must agree. Private messages are never in the file. The days are days in UTC.
+            {`A second administrator must agree. Private messages are never in the file. A day in the file starts at ${dayStart}.`}
           </Text>
           {unsure ? (
             <Notice
@@ -164,7 +167,7 @@ export function RecordExportsScreen() {
             />
             <Field
               label="Kind of action"
-              help="Leave it empty for everything. For example: connect_policy"
+              help="Leave it empty for everything."
               autoCapitalize="none"
               autoCorrect={false}
               maxLength={60}

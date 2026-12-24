@@ -1,5 +1,5 @@
 // M11-T08.1: what can be done with a company: change its details and logo, add one, and run the repeating tasks now.
-// Without a look, so Company settings and the form for the details (until CompanyEdit is drawn: the old one) share it.
+// Without a look, so Company settings and the form for the details (CompanyEditScreen) share it.
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -21,7 +21,7 @@ export function companyFields(company: WorkCompany, name = "") {
     name: company.name ?? name,
     slug: company.slug ?? "",
     industry: company.industry ?? "",
-    color: company.color ?? "#F97316", // the first colour of the server
+    color: company.color ?? "#F97316", // the first colour of the server: data of the company, not of the design. check-ui-ok
     timezone: company.timezone,
     currency: company.currency,
     fiscalYearStartMonth: company.fiscalYearStartMonth ?? 4,
@@ -157,7 +157,7 @@ export const LOGO_TYPES = ["image/png", "image/jpeg"];
 const LOGO_BYTES = 2 * 1024 * 1024;
 /** Said before anything is sent. The server checks the kind and the 2,048 pixels itself. */
 export const logoProblem = (bytes: number | null | undefined) =>
-  !bytes || bytes > LOGO_BYTES ? "Choose a nonempty logo no larger than 2 MB." : "";
+  !bytes || bytes > LOGO_BYTES ? "Choose a logo file of 2 MB or less." : "";
 
 /**
  * Use it in the part of the page that stays while the phone shows its files: the app is in the background then, and

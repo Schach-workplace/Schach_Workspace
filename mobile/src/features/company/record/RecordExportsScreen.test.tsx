@@ -102,6 +102,12 @@ it.each([
   expect(find("record-request")?.textContent).toMatch(/17 Dec 2026 to .*24 Dec 2026/);
 });
 
+it("says when a day of the file starts, without codes", async () => {
+  await open();
+  expect(host.textContent).toContain("A day in the file starts at 5:30 am.");
+  expect(host.textContent).not.toMatch(/UTC|connect_/);
+});
+
 it("needs a purpose before it asks", async () => {
   await open();
   expect(host.textContent).toContain("No requests yet");

@@ -1,7 +1,7 @@
 // M11-T22.2: one project: how far it is, dates, facts, milestones and tasks. What a person may not do is not shown.
 // The server links no chat, meeting or call to a project yet, so these buttons are not here (G-PROJ-B03 to B05).
 import { router, useIsFocused } from "expo-router";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { isTaskLate } from "../../../../shared/taskFilters";
 import { client } from "../../client";
@@ -14,6 +14,7 @@ import { IconBox } from "../../ui/IconBox";
 import { icons } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
 import { Loading } from "../../ui/Loading";
+import { LoadMore, useRowsInSteps } from "../../ui/loadMore";
 import { MenuRow } from "../../ui/MenuRow";
 import { useMessage } from "../../ui/Message";
 import { Meta } from "../../ui/Meta";
@@ -38,7 +39,7 @@ import { taskRights } from "../tasks/taskRights";
 import { TaskRow } from "../tasks/TaskRow";
 import { longDay } from "./planWords";
 import { percentDone } from "./projectProgress";
-import { useProject, type DatedDetail, type ProjectTool, type ProjectToolsProps } from "./useProject";
+import { useProject, type DatedDetail } from "./useProject";
 
 const PAGE = "/project/[id]";
 const NEEDS_INTERNET = "This project needs internet";
@@ -50,11 +51,10 @@ const zoneOf = (work: WorkData) => work.company.timezone || "Asia/Kolkata";
 
 export type ProjectDetailScreenProps = {
   id: string;
-  milestone?: string; // opens this milestone
-  tools: (props: ProjectToolsProps) => ReactNode; // settings, milestones and dates, until they are drawn
+  milestone?: string; // opens the page of this milestone
 };
 
-export function ProjectDetailScreen({ id, milestone, tools }: ProjectDetailScreenProps) {
+export function ProjectDetailScreen({ id, milestone }: ProjectDetailScreenProps) {
   const w = useWorkspace();
   const { company, work } = w;
   const page = useProject(id);
@@ -62,7 +62,6 @@ export function ProjectDetailScreen({ id, milestone, tools }: ProjectDetailScree
   const ai = useReportQuestionCapabilities(!!detail);
   const now = useClock(useIsFocused() && !!work);
   const say = useMessage();
-  const [tool, setTool] = useState<ProjectTool | null>(milestone ? { kind: "milestone", id: milestone } : null);
   const [menu, setMenu] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const alive = useRef(true);
@@ -72,19 +71,26 @@ export function ProjectDetailScreen({ id, milestone, tools }: ProjectDetailScree
       alive.current = false;
     };
   }, []);
+  const openMilestone = (one: string) =>
+    router.push({ pathname: "/milestone/[id]", params: { company, id: one } });
+  // A link can name a milestone that is not there any more. Then only the project opens
+  const linked = !read.denied && !!milestone && !!page.milestoneList?.some((one) => one.id === milestone);
+  const openLinked = useEffectEvent(() => {
+    if (!milestone) return;
+    // Used once: the way back from the milestone ends at the project and does not open it again
+    router.setParams({ milestone: "" });
+    openMilestone(milestone);
+  });
+  useEffect(() => {
+    if (linked) openLinked();
+  }, [linked]);
   // The project is gone for this person: nothing of it stays open
-  if (read.denied && (tool || menu)) {
-    setTool(null);
-    setMenu(false);
-  }
+  if (read.denied && menu) setMenu(false);
   if (!work) return null; // the check of the access stands in front of this page
 
   const tasks = work.tasks.filter((task) => task.projectId === id);
   const canEdit = !!detail?.canEdit;
   const canMove = tasks.some((task) => taskRights(work, task).edit);
-  // A link can name a milestone that is not there any more. Then only the project opens
-  const toolOpen =
-    !!tool && !read.denied && (tool.kind !== "milestone" || !!page.milestoneList?.some((one) => one.id === tool.id));
   const percent = detail ? percentDone(detail.summary.total, detail.summary.accepted) : null;
 
   const actions: TopBarAction[] = [];
@@ -100,15 +106,10 @@ export function ProjectDetailScreen({ id, milestone, tools }: ProjectDetailScree
       icon: icons.edit,
       label: "Edit project",
       testID: "project-edit",
-      onPress: () => setTool({ kind: "settings" }),
+      onPress: () => router.push({ pathname: "/project-form", params: { company, id } }),
     });
   if (detail && (canEdit || canMove))
     actions.push({ icon: icons.moreActions, label: "More", testID: "project-more", onPress: () => setMenu(true) });
-
-  const choose = (next: ProjectTool) => {
-    setMenu(false);
-    setTool(next);
-  };
 
   async function refresh() {
     const generation = client.generation;
@@ -150,7 +151,7 @@ export function ProjectDetailScreen({ id, milestone, tools }: ProjectDetailScree
       {detail ? (
         <>
           <ProjectTop detail={detail} work={work} tasks={tasks} percent={percent} now={now} failed={read} />
-          <Milestones page={page} work={work} now={now} onOpen={(one) => setTool({ kind: "milestone", id: one })} />
+          <Milestones page={page} work={work} now={now} onOpen={openMilestone} />
           <ProjectTasks work={work} tasks={tasks} now={now} company={company} />
         </>
       ) : (
@@ -163,7 +164,10 @@ export function ProjectDetailScreen({ id, milestone, tools }: ProjectDetailScree
             label="Move dates"
             detail="See what changes before you save"
             testID="project-move-dates"
-            onPress={() => choose({ kind: "moveDates" })}
+            onPress={() => {
+              setMenu(false);
+              router.push({ pathname: "/move-dates", params: { company, project: id } });
+            }}
           />
         ) : null}
         {canEdit ? (
@@ -171,23 +175,13 @@ export function ProjectDetailScreen({ id, milestone, tools }: ProjectDetailScree
             icon={icons.emojiSite}
             label="New milestone"
             testID="project-new-milestone"
-            onPress={() => choose({ kind: "newMilestone" })}
+            onPress={() => {
+              setMenu(false);
+              router.push({ pathname: "/milestone/[id]", params: { company, id: "new", project: id } });
+            }}
           />
         ) : null}
       </Sheet>
-      {tool && toolOpen
-        ? tools({
-            tool,
-            id,
-            detail,
-            ready: read.ready,
-            onClose: () => setTool(null),
-            onDone: () => {
-              setTool(null);
-              read.retry();
-            },
-          })
-        : null}
     </PageFrame>
   );
 }
@@ -370,17 +364,18 @@ function Milestones({ page, work, now, onOpen }: MilestonesProps) {
 type ProjectTasksProps = { work: WorkData; tasks: Tasks; now: Date; company: string };
 
 function ProjectTasks({ work, tasks, now, company }: ProjectTasksProps) {
-  if (!tasks.length) return null; // the top of the page says it
-  const people = new Map(work.people.map(({ id, name }) => [id, name]));
   // Open tasks first, the next date first
   const sorted = [...tasks].sort(
     (a, b) =>
       Number(isFinished(a)) - Number(isFinished(b)) || (a.dueDate || "9999").localeCompare(b.dueDate || "9999"),
   );
+  const { rows, more, showMore } = useRowsInSteps(sorted);
+  if (!tasks.length) return null; // the top of the page says it
+  const people = new Map(work.people.map(({ id, name }) => [id, name]));
   return (
     <View testID="project-work">
       <SectionTitle title="Tasks" />
-      {sorted.map((task, at) => {
+      {rows.map((task, at) => {
         const due = dueWords(task, zoneOf(work), now);
         return (
           <TaskRow
@@ -396,6 +391,7 @@ function ProjectTasks({ work, tasks, now, company }: ProjectTasksProps) {
           />
         );
       })}
+      <LoadMore more={more} load={showMore} testID="project-tasks-more" />
     </View>
   );
 }

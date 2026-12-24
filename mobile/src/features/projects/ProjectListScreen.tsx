@@ -1,6 +1,6 @@
 // M11-T20.3: the list of projects, at /projects and in the hidden tab /project-list. A row opens in its place.
 import { router, useIsFocused } from "expo-router";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View, type ListRenderItemInfo } from "react-native";
 import { client } from "../../client";
 import { projectStatusOptions } from "../../projectPresentation";
@@ -24,10 +24,8 @@ import { progressByProject } from "./projectProgress";
 import { ProjectRow } from "./ProjectRow";
 import { useProjects, type ProjectEntry } from "./useProjects";
 
-export type NewProjectForm = { onClose: () => void; onCreated: (id: string) => void };
 export type ProjectListScreenProps = {
   page: "/projects" | "/project-list"; // the address that shows it
-  newProject: (form: NewProjectForm) => ReactNode; // the form of before, until ProjectForm is drawn
 };
 
 // Another company, person or right: the filters of before go away
@@ -38,7 +36,7 @@ export function ProjectListScreen(props: ProjectListScreenProps) {
 
 const keyOf = ({ project }: ProjectEntry) => project.id;
 
-function ProjectListPage({ page, newProject }: ProjectListScreenProps) {
+function ProjectListPage({ page }: ProjectListScreenProps) {
   const w = useWorkspace();
   const { company } = w;
   const live = w.foreground ? w.work : null;
@@ -50,7 +48,6 @@ function ProjectListPage({ page, newProject }: ProjectListScreenProps) {
   const [openId, setOpenId] = useState("");
   const [searching, setSearching] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const [creating, setCreating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -70,7 +67,7 @@ function ProjectListPage({ page, newProject }: ProjectListScreenProps) {
   );
 
   const openProject = (id: string) => router.push({ pathname: "/project/[id]", params: { id, company } });
-  const create = () => setCreating(true);
+  const create = () => router.push({ pathname: "/project-form", params: { company } });
 
   async function refresh() {
     const generation = client.generation;
@@ -251,16 +248,6 @@ function ProjectListPage({ page, newProject }: ProjectListScreenProps) {
         onChange={([departmentId = ""]) => change({ departmentId })}
         onClose={() => setChoosing(false)}
       />
-      {creating && mayCreate
-        ? newProject({
-            onClose: () => setCreating(false),
-            onCreated: (id) => {
-              setCreating(false);
-              read.retry();
-              openProject(id);
-            },
-          })
-        : null}
     </PageFrame>
   );
 }
