@@ -12,7 +12,6 @@
 #   7. A link that has ended: opened with test data of its own, any time in the run.
 #   8. The meeting ends: QA_GUEST reads it.
 # On no page may a button stand that does nothing: the script presses each one.
-# Give both rights before the run: adb shell pm grant <app id> android.permission.RECORD_AUDIO, and .CAMERA
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 name: All answers for a guest
@@ -38,6 +37,8 @@ tags: [guests, meetings, before-release, android]
     timeout: 360000
 - tapOn:
     id: meeting-join
+# The page before the meeting asks for the microphone and the camera when it opens
+- runFlow: ../subflows/allow-devices.yaml
 - extendedWaitUntil:
     visible: Join now
     timeout: 20000

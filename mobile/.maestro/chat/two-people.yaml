@@ -9,8 +9,9 @@
 #   5. A, QA_PART=again       starts the app again, checks the chat
 # With one phone only it works too: then QA_ALERTS stays away.
 # Needs QA_EMAIL of the phone (founder@schach.demo or ceo@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CHAT (a group where
-# both can write, without muted alerts). QA_ALERTS=yes: the test server can send alerts and phone B shows their
-# details; then the alert of the phone is checked too. Without it only the Inbox is checked.
+# both can write, without muted alerts). QA_ALERTS=yes: the test server can send alerts and the app is a build with a test
+# project for push; then the alert of the phone is checked too. Part 2 allows alerts on phone B and shows their details.
+# Without it only the Inbox is checked.
 # The phone of the founder needs one photo in Pictures and site.pdf in Downloads (see attach-photo.yaml and
 # attach-file-too-big.yaml). These pages belong to Android, so their buttons can have other words on another phone.
 # Put the test data back after the last part.
@@ -43,9 +44,16 @@ tags: [chat, now, two-phones, android]
       - takeScreenshot: TwoPeople-alert
       - back
 
-- runFlow: ../subflows/sign-in.yaml
-# The sign-in takes the rights of the phone away. A plain start gives them back: microphone and alerts
-- launchApp
+# Every start of a sign-in takes the rights of the phone away. Phone B needs the one for alerts, because the mention of
+# part 3 must reach it. Phone A gives the microphone when the phone asks for it
+- runFlow:
+    when:
+      true: '${QA_PART === "answer" && output.alerts}'
+    file: ../subflows/allow-alerts.yaml
+- runFlow:
+    when:
+      true: '${QA_PART !== "answer" || !output.alerts}'
+    file: ../subflows/sign-in.yaml
 - extendedWaitUntil:
     visible:
       id: workspace-tab-home
@@ -105,6 +113,11 @@ tags: [chat, now, two-phones, android]
           timeout: 120000
 
       - tapOn: Record a voice note
+      # The phone asks each time: every start of the app takes the right away
+      - extendedWaitUntil:
+          visible: 'While using the app'
+          timeout: 10000
+      - tapOn: 'While using the app'
       - extendedWaitUntil:
           visible: 'Recording, [3-9] seconds'
           timeout: 15000

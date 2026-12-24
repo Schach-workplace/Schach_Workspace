@@ -1,5 +1,6 @@
 # E2E-MEET-30 (M9-T13.6), before release: my notes stay after closing, can be saved as a file, and leaving asks.
-# Needs QA_EMAIL, QA_PASSWORD and QA_COMPANY.
+# Needs QA_EMAIL (the host of the meeting: only the host is asked a second time, whether the meeting ends for everyone),
+# QA_PASSWORD and QA_COMPANY.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 name: My notes in a meeting
@@ -28,12 +29,9 @@ tags: [meetings, release, android]
     timeout: 10000
 - tapOn: Close
 
-# Leaving asks. Stay goes back to the meeting
+# Leaving asks. The question about the notes comes first, for everybody. Stay goes back to the meeting
 - tapOn:
     id: call-end
-- tapOn:
-    id: call-leave
-    optional: true
 - extendedWaitUntil:
     visible: You have notes
     timeout: 10000
@@ -49,9 +47,6 @@ tags: [meetings, release, android]
 - tapOn:
     id: call-end
 - tapOn:
-    id: call-leave
-    optional: true
-- tapOn:
     id: leave-notes-save
 - extendedWaitUntil:
     visible: '.*meeting-notes.*'
@@ -62,6 +57,13 @@ tags: [meetings, release, android]
     timeout: 10000
 - tapOn:
     id: leave-notes-leave
+# Now the host chooses: leave alone, or end the meeting for everyone
+- extendedWaitUntil:
+    visible:
+      id: call-end-for-everyone
+    timeout: 10000
+- tapOn:
+    id: call-leave
 - extendedWaitUntil:
     notVisible:
       id: meeting-layer

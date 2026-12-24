@@ -4,9 +4,10 @@
 #   QA_CANCELLED (cancelled after its alert was sent).
 # QA_NEW_TIME is the new time of QA_MOVED, as "4:30". QA_WAITS is the name of a person who waits for QA_SOON the whole
 # time.
-# The phone allows alerts and shows their details. When the flow is on the home screen of the phone, a script sends the
-# alerts of the reminder, the waiting room, the invitation, QA_MOVED and QA_CANCELLED. It sends the first three once
-# more when the second part starts. An alert is gone after a tap, so each part needs its own.
+# Needs a build with a test project for push. The flow itself allows alerts and shows their details. When it is on the
+# home screen of the phone, a script sends the alerts of the reminder, the waiting room, the invitation, QA_MOVED and
+# QA_CANCELLED. It sends the first three once more when the second part starts. An alert is gone after a tap, so each part
+# needs its own.
 # killApp ends the app as Android does. Do not use stopApp here: after a forced stop Android gives the app no alerts.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
@@ -16,7 +17,8 @@ tags: [meetings, notifications, before-release, android]
 - assertTrue:
     condition: '${typeof QA_SOON === "string" && typeof QA_INVITED === "string" && typeof QA_MOVED === "string" && typeof QA_CANCELLED === "string" && typeof QA_NEW_TIME === "string" && typeof QA_WAITS === "string"}'
     label: The values of the test data are set
-- runFlow: ../subflows/sign-in.yaml
+# Signs in as well. The right for alerts stays when the app is closed
+- runFlow: ../subflows/allow-alerts.yaml
 
 # --- The app is closed ---
 # The reminder: its meeting opens, and Join opens the check of microphone and camera
@@ -37,6 +39,8 @@ tags: [meetings, notifications, before-release, android]
 - assertVisible: ${QA_SOON}
 - tapOn:
     id: meeting-join
+# The first time the phone asks for the microphone and the camera. The answer stays for the second part
+- runFlow: ../subflows/allow-devices.yaml
 - extendedWaitUntil:
     visible:
       id: join-meeting

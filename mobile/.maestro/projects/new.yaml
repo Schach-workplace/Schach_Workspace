@@ -1,6 +1,6 @@
 # E2E-PROJ-03 (M11-T20.6), now: a head makes a new project, and a member cannot.
-# The form is still the one of before, because ProjectForm waits for its drawing. It has no strip that says what is
-# missing: until then "Create project" cannot be pressed. Change these steps together with the new form.
+# The form is the page /project-form. "Create project" can always be pressed: the strip at the bottom says what is missing,
+# and a press names it in red under its field and makes no project.
 # Needs QA_EMAIL (head@schach.demo) and QA_PASSWORD. It signs in as member@schach.demo too, with the same password.
 # Put the test data back after the run: it makes one project.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
@@ -10,7 +10,15 @@ tags: [projects, now, android]
 ---
 - evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
 - evalScript: '${output.name = "Handover " + Date.now()}'
-- evalScript: '${output.end = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)}'
+# The end date is the 18th of the next month, in the time of the test company (India): once as the calendar says it
+# ("Mon 18 Jan 2027") and once as the project page says it ("Ends 18 January 2027", the year only when it is another one)
+- evalScript: '${output.week = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]}'
+- evalScript: '${output.months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]}'
+- evalScript: '${output.today = new Date(Date.now() + 19800000).toISOString().slice(0, 10)}'
+- evalScript: '${output.end = new Date(Date.UTC(Number(output.today.slice(0, 4)), Number(output.today.slice(5, 7)), 18)).toISOString().slice(0, 10)}'
+- evalScript: '${output.month = output.months[Number(output.end.slice(5, 7)) - 1]}'
+- evalScript: '${output.day = output.week[new Date(output.end).getUTCDay()] + " 18 " + output.month.slice(0, 3) + " " + output.end.slice(0, 4)}'
+- evalScript: '${output.ends = "Ends 18 " + output.month + (output.end.slice(0, 4) === output.today.slice(0, 4) ? "" : " " + output.end.slice(0, 4))}'
 - runFlow: ../subflows/sign-in.yaml
 - openLink: '${output.app + "project-list"}'
 - extendedWaitUntil:
@@ -20,75 +28,122 @@ tags: [projects, now, android]
 - tapOn:
     id: project-list-new
 
-# Without a name
+# Without a name: the strip says it before the first press, and the press makes no project
 - extendedWaitUntil:
-    visible: Project name
+    visible:
+      id: project-form
+    timeout: 20000
+- assertVisible: Project name is missing
+- assertNotVisible: 'Project name, required, Give the project a name[.]'
+- tapOn:
+    id: project-save
+- extendedWaitUntil:
+    visible: 'Project name, required, Give the project a name[.]'
     timeout: 10000
-- scrollUntilVisible:
-    element: Create project
-    direction: DOWN
+- takeScreenshot: Project-new-missing
 - assertVisible:
-    text: Create project
-    enabled: false
-- scrollUntilVisible:
-    element: Choose project team
-    direction: UP
-    centerElement: true
+    id: project-form
+- assertNotVisible:
+    id: project-delivery
+# The same words stand in the message at the top. It lies over the form, so wait until only the strip is left
+- extendedWaitUntil:
+    notVisible:
+      text: Project name is missing
+      index: 1
+    timeout: 20000
+- assertVisible: Project name is missing
 
 # Team of two. The owner and the department are filled in
-- tapOn: Choose project team
-- tapOn: 'Arjun Shah.*'
-- tapOn: 'Meera Iyer.*'
-- tapOn: Done
-- assertVisible: 'Project team .2.'
+- assertVisible: 'Department, required, .*'
+- assertNotVisible: 'Department, required, nothing chosen.*'
 - scrollUntilVisible:
-    element: Project target date
+    element: 'Owner, required, Arjun Shah.*'
     direction: DOWN
     centerElement: true
-- tapOn: Project target date
-- inputText: ${output.end}
-- hideKeyboard
+- scrollUntilVisible:
+    element: 'Team, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Team, .*'
+- scrollUntilVisible:
+    element: 'Arjun Shah.*'
+    direction: DOWN
+- tapOn: 'Arjun Shah.*'
+- scrollUntilVisible:
+    element: 'Meera Iyer.*'
+    direction: DOWN
+- tapOn: 'Meera Iyer.*'
+- tapOn: Done
+- extendedWaitUntil:
+    visible: 'Team, Arjun Shah .you., Meera Iyer'
+    timeout: 10000
+
+# The end date comes from the calendar
+- scrollUntilVisible:
+    element: 'Pick a date, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Pick a date, .*'
+- tapOn: Next month
+- tapOn: ${output.day}
+- extendedWaitUntil:
+    visible: Remove the end date
+    timeout: 10000
+- assertVisible: ${output.day}
 
 # A review needs a reviewer
 - scrollUntilVisible:
-    element: Require independent task review
+    element: 'Reviewer, No reviewer'
     direction: DOWN
     centerElement: true
-- tapOn: Require independent task review
+- tapOn: A reviewer must accept the work
+- extendedWaitUntil:
+    visible: 'Reviewer, required, nothing chosen'
+    timeout: 10000
+- tapOn:
+    id: project-save
+- extendedWaitUntil:
+    visible: 2 things are missing
+    timeout: 10000
+- assertVisible: 'Reviewer, required, nothing chosen, Choose who accepts the work[.]'
+- extendedWaitUntil:
+    notVisible: 2 things are missing
+    timeout: 20000
+- tapOn: 'Reviewer, required, .*'
 - scrollUntilVisible:
-    element: 'Default independent reviewer: .*'
-    direction: UP
-    centerElement: true
-- tapOn: 'Default independent reviewer: .*'
+    element: 'Meera Iyer.*'
+    direction: DOWN
 - tapOn: 'Meera Iyer.*'
+- extendedWaitUntil:
+    visible: Reviewer, required, Meera Iyer
+    timeout: 10000
 
 # The name comes last: only now everything is there
+- assertVisible: Project name is missing
+- assertNotVisible: Ready to create
 - scrollUntilVisible:
-    element: Create project
-    direction: DOWN
-- assertVisible:
-    text: Create project
-    enabled: false
-- scrollUntilVisible:
-    element: Description
+    element:
+      id: project-name
     direction: UP
     centerElement: true
 - tapOn:
-    text: Project name
-    index: 1
+    id: project-name
 - inputText: ${output.name}
 - hideKeyboard
-- scrollUntilVisible:
-    element: Create project
-    direction: DOWN
-- takeScreenshot: Project-new-old-form
+- extendedWaitUntil:
+    visible: Ready to create
+    timeout: 10000
+- takeScreenshot: Project-new
 - tapOn:
-    text: Create project
-    enabled: true
+    id: project-save
+- extendedWaitUntil:
+    visible: Project created
+    timeout: 30000
 - extendedWaitUntil:
     visible:
       id: project-delivery
     timeout: 30000
+- assertVisible: ${output.ends}
 
 # It is in the list
 - openLink: '${output.app + "project-list"}'

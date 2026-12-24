@@ -57,8 +57,10 @@ tags: [calls, now, android]
     timeout: 5000
 - tapOn:
     id: call-sound
-- assertVisible:
-    id: call-panel-sound
+# Only the open sheet says which way of the sound is in use, for example "Speaker, In use"
+- extendedWaitUntil:
+    visible: '.*, In use'
+    timeout: 5000
 - tapOn: Close
 - tapOn: 'Back to chat[.] The call keeps running'
 - extendedWaitUntil:

@@ -90,12 +90,24 @@ tags: [calls, now, android]
       - extendedWaitUntil:
           visible: 'Present[.] Present your screen'
           timeout: 15000
-      # Aditi presents
+      # Aditi presents. The same button stays, but it now says that it takes her place, and it asks first
       - extendedWaitUntil:
           visible: 'Aditi is presenting[.]'
           timeout: 45000
-      - assertNotVisible:
+      - extendedWaitUntil:
+          visible: 'Present instead[.] Present your screen in the place of the other one'
+          timeout: 10000
+      - assertNotVisible: 'Present[.] Present your screen'
+      - takeScreenshot: VideoOne-other-presents
+      - tapOn:
           id: call-present
+      - extendedWaitUntil:
+          visible: 'Present instead of Aditi[?]'
+          timeout: 10000
+      - tapOn: Not now
+      - extendedWaitUntil:
+          visible: 'Aditi is presenting[.]'
+          timeout: 10000
 
 - tapOn:
     id: call-end

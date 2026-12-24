@@ -1,6 +1,5 @@
 # M8-T09, a call while the app is open. Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run.
 # E2E-CALL-09 (now): voice, video and group call. E2E-CALL-10 (before release): reply with a message.
-# It needs the new incoming screen in app/_layout.tsx (M8-T09.4): on 24 December 2026 the old IncomingCall is still there.
 #
 # Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY, QA_CHAT (the direct chat with the caller) and
 # QA_GROUP (a group with the founder, the caller and one viewer). The caller is another test user, through the server:

@@ -87,7 +87,7 @@ The values (`QA_*`) and the test data that is still missing are in `docs/mobile-
 | 14 | `chat/chat-settings.yaml` | S | own group, forwarding off |
 | 15 | `chat/new-chat.yaml` | S | no chat with Vikram yet |
 | 16 | `chat/group-create.yaml` | S | |
-| 17 | `calls/incoming.yaml` | S | session of the caller. See "Cannot pass yet" |
+| 17 | `calls/incoming.yaml` | S | session of the caller |
 | 18 | `tasks/create-all-fields.yaml` | S | |
 | 19 | `tasks/create-template.yaml` | S | |
 | 20 | `tasks/edit.yaml` | S | two tasks, a saved checklist |
@@ -266,10 +266,8 @@ The seed has no recording and no transcript, and a reset deletes them. Make them
 
 ## Cannot pass yet
 
-- `calls/incoming.yaml`: `mobile/src/app/_layout.tsx` still draws the old `IncomingCall`. The IDs `incoming-call`, `incoming-answer`, `incoming-decline` and `incoming-reply` are only in the new `IncomingCallHost`.
-- `chat/two-people.yaml`, part "write": it does not answer the question of the phone for the microphone (see `chat/voice-note.yaml`).
 - Flows whose data is missing stop at their first check and name what is missing. See `flows-missing-data.md`.
-- `projects/new.yaml`, `projects/detail.yaml` and `company/settings.yaml` use forms of before the redesign. They must change together with the new forms.
+- `chat/two-people.yaml` with `QA_ALERTS` and `meetings/from-notice.yaml` need a build with a test project for push.
 
 ## Not in this run
 

@@ -1,4 +1,5 @@
 # E2E-PROJ-06 (M11-T22.6), now: open a project, change its end date, start a new task in it, and open Move dates.
+# "Edit" opens the page /project-form, "Move dates" opens the page /move-dates (more of it in planning/move-dates.yaml).
 # Put the test data back after the run: it changes the end date of Phoenix Tower.
 # E2E-PROJ-07, before release: a person who may not see a project, and a viewer. It runs only with QA_VIEWER_EMAIL
 # (viewer@schach.demo), QA_VIEWER_PASSWORD, QA_COMPANY and QA_HIDDEN_PROJECT (the IDs of the company and of a project
@@ -9,47 +10,77 @@ appId: ${QA_APP_ID}
 name: Project page
 tags: [projects, now, android]
 ---
+# The new end date is the 22nd of the next month, in the time of the test company (India): once as the calendar says it
+# ("Fri 22 Jan 2027") and once as the project page says it ("Ends 22 January 2027", the year only when it is another one).
+# In the test data the project ends 18 days after today, so it is never that day already
+- evalScript: '${output.week = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]}'
+- evalScript: '${output.months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]}'
+- evalScript: '${output.today = new Date(Date.now() + 19800000).toISOString().slice(0, 10)}'
+- evalScript: '${output.end = new Date(Date.UTC(Number(output.today.slice(0, 4)), Number(output.today.slice(5, 7)), 22)).toISOString().slice(0, 10)}'
+- evalScript: '${output.month = output.months[Number(output.end.slice(5, 7)) - 1]}'
+- evalScript: '${output.day = output.week[new Date(output.end).getUTCDay()] + " 22 " + output.month.slice(0, 3) + " " + output.end.slice(0, 4)}'
+- evalScript: '${output.ends = "Ends 22 " + output.month + (output.end.slice(0, 4) === output.today.slice(0, 4) ? "" : " " + output.end.slice(0, 4))}'
 - runFlow: ../subflows/sign-in.yaml
 - evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
 - openLink: '${output.app + "project-list"}'
 - extendedWaitUntil:
-    visible: 'Phoenix Tower, .*'
+    visible: 'Phoenix Tower.*, details closed'
     timeout: 20000
-- tapOn: 'Phoenix Tower, .*'
-- tapOn: Open project Phoenix Tower
+- tapOn: 'Phoenix Tower.*, details closed'
+- tapOn: 'Open project Phoenix Tower.*'
 - extendedWaitUntil:
     visible:
       id: project-delivery
     timeout: 20000
 - assertVisible: 'Project(, [0-9]+% done)?'
 - assertVisible: 'Ends .*|End date .*|Past its end date.*|No end date'
+- assertNotVisible: ${output.ends}
 - takeScreenshot: ProjectDetail
 
 # No button leads nowhere: chat, meeting and call are not linked to a project yet
 - assertNotVisible: 'Open chat|Call group'
 
-# A new end date, still in the sheet of before
+# A new end date, in the form
 - tapOn:
     id: project-edit
 - extendedWaitUntil:
-    visible: Project settings
-    timeout: 10000
+    visible:
+      id: project-form
+    timeout: 20000
+- assertVisible: Edit project
+- assertVisible: Ready to save
 - takeScreenshot: ProjectDetail-settings
 - scrollUntilVisible:
-    element: Project target date
+    element: Remove the end date
     direction: DOWN
     centerElement: true
-- tapOn: Project target date
-- eraseText: 12
-- inputText: '2031-03-18'
-- hideKeyboard
-- scrollUntilVisible:
-    element: Save project settings
-    direction: DOWN
-- tapOn: Save project settings
+# Without a date the calendar opens in the month of today
+- tapOn: Remove the end date
 - extendedWaitUntil:
-    visible: Ends 18 March 2031
+    notVisible: Remove the end date
+    timeout: 10000
+- tapOn:
+    text: 'Pick a date, .*'
+    below: End date
+- extendedWaitUntil:
+    visible: Pick the end date
+    timeout: 10000
+- tapOn: Next month
+- tapOn: ${output.day}
+- extendedWaitUntil:
+    visible: Remove the end date
+    timeout: 10000
+- assertVisible: ${output.day}
+- tapOn:
+    id: project-save
+- extendedWaitUntil:
+    visible: Project saved
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ${output.ends}
     timeout: 20000
+- assertVisible:
+    id: project-delivery
 - takeScreenshot: ProjectDetail-new-date
 
 # A new task has this project already
@@ -65,16 +96,25 @@ tags: [projects, now, android]
       id: project-delivery
     timeout: 20000
 
-# Move dates, still the sheet of before
+# Move dates opens its page with this project. Nothing is chosen yet
 - tapOn:
     id: project-more
 - tapOn:
     id: project-move-dates
 - extendedWaitUntil:
-    visible: Project schedule
-    timeout: 10000
+    visible:
+      id: move-choose
+    timeout: 20000
+- assertVisible: 'Phoenix Tower.*'
+- assertVisible: No task is chosen
+- assertVisible:
+    id: move-show
 - takeScreenshot: ProjectDetail-move-dates
 - back
+- extendedWaitUntil:
+    visible:
+      id: project-delivery
+    timeout: 20000
 
 # E2E-PROJ-07
 - runFlow:
