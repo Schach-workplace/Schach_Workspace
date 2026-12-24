@@ -20,7 +20,8 @@ vi.mock("./client", () => {
 });
 vi.mock("./CallRuntime", () => ({ prejoinNativeCall: h.prejoin, supportsNativeCalls: () => true, answerNativeCall: h.answer }));
 vi.mock("./Workspace", () => ({ useWorkspace: () => ({ company: "co", device: "phone", session: { user: { id: "me" } }, setCall: h.setCall }) }));
-vi.mock("./RecordingConsent", () => ({ useRecordingConsentPrompt: () => ({ ask: h.consent, sheet: null }) }));
+vi.mock("./features/calls/engine/useRecordingConsent", () => ({ useRecordingConsent: () => ({ ask: h.consent, view: null, answer: () => {}, dismiss: () => {} }) }));
+vi.mock("./features/calls/incoming/ConsentSheet", () => ({ ConsentSheet: () => null }));
 vi.mock("./GluestackUI", () => ({
   Text: ({ children }: any) => createElement("span", {}, children),
   Box: ({ children, accessibilityLabel }: any) => createElement("div", { "aria-label": accessibilityLabel }, children),

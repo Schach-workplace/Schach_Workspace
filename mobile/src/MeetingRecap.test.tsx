@@ -3,7 +3,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MeetingRecap from "./MeetingRecap";
-import ChatCallHistory, { type ChatCall } from "./ChatCallHistory";
+import { CallLine } from "./features/chat/parts/CallLine";
+import type { ChatCall } from "./features/chat/parts/chatEntries";
 import { recapApprovedAnswer, recapDraftAnswer, recapExistingTaskAnswer, recapSourcesAnswer } from "../../shared/communication/meetingRecap.cases";
 
 const env = vi.hoisted(() => ({ requestRecap: vi.fn() }));
@@ -16,6 +17,14 @@ vi.mock("./features/shell/unsavedForm", () => ({
   },
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "stable-key" }));
+vi.mock("./ui/icons", () => {
+  const made: Record<string, unknown> = {};
+  return {
+    icons: new Proxy({}, {
+      get: (_target, name) => (made[String(name)] ??= () => createElement("i", { "data-icon": String(name) })),
+    }),
+  };
+});
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
     company: "c",
@@ -260,11 +269,13 @@ it("says while a selection or a review is not sent", async () => {
 it("offers a recap only for a completed call", () => {
   const call: ChatCall = { id: "call", kind: "audio", state: "ended", answered: true, createdBy: "me", createdAt: "2026-12-17T10:00:00Z" };
   const onRecap = vi.fn();
-  act(() => root.render(createElement(ChatCallHistory, { call, user: "me", onRecap })));
-  act(() => named("Recap of this voice call")!.click());
+  const line = { user: "me", name: "Founder", time: "3:30 pm" };
+  const recap = "Recap of the voice call, 3:30 pm";
+  act(() => root.render(<CallLine {...line} call={call} onRecap={onRecap} />));
+  act(() => named(recap)!.click());
   expect(onRecap).toHaveBeenCalledOnce();
-  act(() => root.render(createElement(ChatCallHistory, { call: { ...call, state: "missed", answered: false }, user: "me", onRecap })));
-  expect(named("Recap of this voice call")).toBeUndefined();
-  act(() => root.render(createElement(ChatCallHistory, { call, user: "me" })));
-  expect(named("Recap of this voice call")).toBeUndefined();
+  act(() => root.render(<CallLine {...line} call={{ ...call, state: "missed", answered: false }} onRecap={onRecap} />));
+  expect(host.textContent).not.toContain("Recap");
+  act(() => root.render(<CallLine {...line} call={call} />));
+  expect(host.textContent).not.toContain("Recap");
 });

@@ -8,9 +8,9 @@
 // for this and following meetings), move or cancel one occurrence and invite
 // room members through /invite; a refusal because the meeting changed
 // meanwhile offers Refresh.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+// M9-T03: the rules live in the hooks of features/meetings. This file only draws.
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { AccessibilityInfo } from "react-native";
-import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
@@ -18,93 +18,43 @@ import { SectionHeading, StatusNotice, Surface } from "./MobileUI";
 import DeadlinePicker from "./DeadlinePicker";
 import { DropdownOptions } from "./InlinePicker";
 import { useWorkspace } from "./Workspace";
-import { client, NativeApiError } from "./client";
-import { acquireRealtime } from "./realtime";
-import { shareDocument } from "./shareDocument";
-import MeetingGuestsSheet from "./MeetingGuestsSheet";
+import { HostLinkSheet } from "./features/guests/HostLinkSheet";
 import MeetingLiveSheet from "./MeetingLiveSheet";
 import MeetingLobbySheet from "./MeetingLobbySheet";
 import MeetingPrejoinSheet from "./MeetingPrejoinSheet";
 import type { PrejoinDevices } from "../../shared/communication/meetingLobby";
 import MeetingModerationSheet from "./MeetingModerationSheet";
 import CallRecordings from "./CallRecordings";
-import { moderationPaths } from "../../shared/communication/meetingModeration";
 import { copy as copyStyle } from "./copy";
-import { isRefused, notAvailableText } from "./features/shell/accessRule";
-import { useUnsavedForm } from "./features/shell/unsavedForm";
+import type { MeetingProblem } from "./features/meetings/meetingProblem";
+import { useMeeting } from "./features/meetings/useMeeting";
+import { useInvitePeople, useMeetingActions, useMoveMeeting } from "./features/meetings/useMeetingActions";
+import { deviceTimeZone, useMeetingCalendar as useCalendarOf } from "./features/meetings/useMeetingCalendar";
+import { useEditMeeting, useMeetingForm } from "./features/meetings/useMeetingForm";
+import { MEETING_INVITE_LIMIT, type RoomMember } from "./features/meetings/useRoomMembers";
 import {
   MEETING_REMINDER_CHOICES,
   MEETING_WEEKDAYS,
   canJoinNow,
   canRespondToOccurrence,
-  editScopeNote,
-  editRecurrencePreview,
-  emptyMeetingForm,
-  forgetMeetingDraft,
-  meetingDraftKey,
-  meetingDurationProblem,
-  meetingEditForm,
-  meetingEditRequest,
-  meetingErrorText,
-  meetingFormProblem,
-  meetingScheduleProblem,
   meetingPersonLabels,
-  meetingRoomLabels,
-  meetingNeedsRefresh,
   meetingRecurrencePreview,
-  loadMeetingCalendar,
-  meetingPaths,
-  nextMeetingBoundary,
   occurrenceStatus,
-  meetingRequest,
-  meetingRetryKey,
-  occurrenceDays,
   occurrenceLabel,
   organizerTimeLabel,
-  occurrenceMoveRequest,
-  parseMeeting,
-  recallMeetingDraft,
   reminderLabel,
   resolutionNote,
   resolveWallTime,
   responseLabels,
   wallTimeIn,
   type Meeting,
-  type MeetingCalendar,
   type MeetingForm,
   type MeetingOccurrence,
   type MeetingResponse,
-  type MeetingRoom,
 } from "../../shared/communication/meetings";
 const MeetingRecap = lazy(() => import("./MeetingRecap"));
 
-/** The device's own IANA zone (an attendee abroad sees their local times). */
-export function deviceTimeZone(fallback: string) {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function errorText(e: unknown, fallback: string) {
-  if (e instanceof NativeApiError) return meetingErrorText(e.code, e.message || fallback);
-  return (e as Error)?.message || fallback;
-}
-
-/** A refusal, and whether a refresh resolves it (the meeting changed meanwhile). */
-interface Problem {
-  text: string;
-  refresh: boolean;
-}
-function problemOf(e: unknown, fallback: string): Problem {
-  return { text: errorText(e, fallback), refresh: e instanceof NativeApiError && meetingNeedsRefresh(e.code) };
-}
-/** For reading a meeting: a refusal means that it is gone for this person. */
-function readProblemOf(e: unknown, fallback: string): Problem {
-  return isRefused(e) ? { text: notAvailableText, refresh: false } : problemOf(e, fallback);
-}
-function ProblemNotice({ problem, onRefresh }: { problem: Problem | null; onRefresh: () => void }) {
+function ProblemNotice({ problem, onRefresh }: { problem: MeetingProblem | null; onRefresh: () => void }) {
   if (!problem) return null;
   return (
     <StatusNotice tone="error" action={problem.refresh ? <Action title="Refresh" onPress={onRefresh} /> : undefined}>
@@ -120,72 +70,7 @@ type Editing = { kind: "edit" | "move" | "invite"; occurrence: MeetingOccurrence
 /** The month grid and meeting list use the same read, including partial and stale results. */
 export function useMeetingCalendar(from: string, to: string, fallbackZone: string, now = Date.now) {
   const { company } = useWorkspace();
-  const zone = deviceTimeZone(fallbackZone);
-  const [calendar, setCalendar] = useState<MeetingCalendar | null>(null);
-  const [error, setError] = useState("");
-  const [refused, setRefused] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const pending = useRef<Promise<MeetingCalendar> | null>(null);
-  const rangeBlocked = useRef(false);
-  const load = useCallback(async (background = false) => {
-    if (!company) return;
-    if (!background) setLoading(true);
-    rangeBlocked.current = false;
-    const request = loadMeetingCalendar(company, from, to, zone, (path) => client.request<unknown>(path));
-    pending.current = request;
-    try {
-      const next = await request;
-      if (pending.current === request) {
-        setCalendar(next);
-        setError("");
-        setRefused(false);
-      }
-    } catch (e) {
-      if (pending.current === request) {
-        rangeBlocked.current = e instanceof NativeApiError && e.code === "range_too_large";
-        setRefused(isRefused(e));
-        if (isRefused(e) || (e instanceof NativeApiError && e.status === 401)) {
-          setCalendar(null);
-          setError(isRefused(e) ? notAvailableText : "Meeting access could not be verified.");
-        } else {
-          setError(errorText(e, "Meetings could not be loaded. Retry.") + " Previously loaded meetings may be out of date.");
-        }
-      }
-    } finally {
-      if (pending.current === request) setLoading(false);
-    }
-  }, [company, from, to, zone]);
-  useEffect(() => {
-    setCalendar(null);
-    setError("");
-    setRefused(false);
-    void load();
-    // Answers given on another device appear within a minute.
-    const timer = setInterval(() => { if (!rangeBlocked.current) void load(true); }, 60_000);
-    return () => { pending.current = null; clearInterval(timer); };
-  }, [load]);
-  useEffect(() => {
-    const current = now();
-    const boundaries = (calendar?.occurrences ?? []).map((o) => nextMeetingBoundary(o, current)).filter((n): n is number => n !== null);
-    if (!boundaries.length) return;
-    const next = boundaries.reduce((earliest, boundary) => Math.min(earliest, boundary), Infinity);
-    const timer = setTimeout(() => { if (!rangeBlocked.current) void load(true); }, Math.max(1, Math.min(2_147_483_647, next - current + 1)));
-    return () => clearTimeout(timer);
-  }, [calendar, load, now]);
-  const days = useMemo(() => {
-    const out = new Map<string, MeetingOccurrence[]>();
-    for (const o of calendar?.occurrences ?? []) {
-      // A meeting over midnight is listed on every day it spans.
-      for (const day of occurrenceDays(o, zone)) {
-        if (day < from || day > to) continue;
-        const rows = out.get(day);
-        if (rows) rows.push(o);
-        else out.set(day, [o]);
-      }
-    }
-    return out;
-  }, [calendar, zone, from, to]);
-  return { from, zone, days, calendar, error, refused, loading, load, now };
+  return useCalendarOf({ company, from, to, fallbackZone, now });
 }
 
 export default function MeetingsSection({
@@ -218,8 +103,8 @@ export function CalendarMeetings({
   const w = useWorkspace();
   const company = w.company;
   const { from, zone, calendar, error, loading, load, now } = view;
-  const [notice, setNotice] = useState<Problem | null>(null);
-  const [busy, setBusy] = useState("");
+  const actions = useMeetingActions({ company, userId: w.session?.user.id, onSettled: () => void load() });
+  const { busy, problem: notice, setProblem: setNotice } = actions;
   const [scheduling, setScheduling] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [recapCall, setRecapCall] = useState("");
@@ -251,19 +136,6 @@ export function CalendarMeetings({
     setJoiningCallId(undefined);
     setLobbyFor(null);
     setControlsFor(null);
-  }
-  async function act(key: string, run: () => Promise<unknown>, after?: () => void) {
-    setBusy(key);
-    setNotice(null);
-    try {
-      await run();
-      after?.();
-    } catch (e) {
-      setNotice(problemOf(e, "The meeting could not be updated. Retry."));
-    } finally {
-      setBusy("");
-      void load();
-    }
   }
   const days = [...view.days.entries()]
     .filter(([day]) => !selectedDay || day === selectedDay)
@@ -326,19 +198,13 @@ export function CalendarMeetings({
                         title={responseLabels[r]}
                         selected={o.response === r}
                         disabled={!!busy}
-                        onPress={() =>
-                          void act(o.id + r, () =>
-                            client.request(meetingPaths.rsvp(company, o.meetingId), "POST", {
-                              response: r,
-                              ...(seriesResponse === o.meetingId ? { expectedVersion: o.meetingVersion ?? 0 } : { occurrenceId: o.id, expectedVersion: o.version }),
-                            }),
-                          )
-                        }
+                        onPress={() => void actions.answer(o, r, seriesResponse === o.meetingId)}
                       />
                     ))}
                     {canJoinNow(o, now()) && <Action primary title={o.callKind === "audio" ? "Join voice meeting" : "Join"} disabled={!!busy} onPress={() => setJoining(o)} />}
                     {canJoinNow(o, now()) && <Action title="Lobby" disabled={!!busy} onPress={() => setLobbyFor(o)} />}
-                    {!ended && <Action title="Guests" disabled={!!busy} onPress={() => setGuestsFor(o)} />}
+                    {/* Only the organizer shares links here (G-GUEST-D01). The host of a running meeting does it in the call */}
+                    {!ended && o.canManage && <Action title="Guests" disabled={!!busy} onPress={() => setGuestsFor(o)} />}
                     {!ended && <Action title="People & controls" disabled={!!busy} onPress={() => setControlsFor(o)} />}
                     <Action title="Meeting chat" disabled={!!busy} onPress={() => setLiveFor(o)} />
                     {ended && (o.callIds ?? (o.callId ? [o.callId] : [])).map((id, index, ids) => <Action key={id} title={ids.length > 1 ? `Recap · session ${index + 1}` : "Recap"} onPress={() => setRecapCall(id)} />)}
@@ -376,17 +242,7 @@ export function CalendarMeetings({
                 <Action
                   title="Share calendar file"
                   disabled={!!busy}
-                  onPress={() =>
-                    void act(o.id + "ics", async () => {
-                      const text = await client.requestMeetingIcs(company, o.meetingId);
-                      const key = company;
-                      await shareDocument("meeting.ics", text, () => key === w.company, {
-                        mimeType: "text/calendar",
-                        UTI: "com.apple.ical.ics",
-                        dialogTitle: "Share meeting",
-                      });
-                    })
-                  }
+                  onPress={() => void actions.shareFile(o)}
                 />
               </Box>
             );
@@ -411,10 +267,7 @@ export function CalendarMeetings({
         <Text style={copyStyle.text}>{`Take over ${takeoverFor.title || "this meeting"}? You will become its organizer and manage future meeting dates and invitations.`}</Text>
         <ProblemNotice problem={notice} onRefresh={() => { setTakeoverFor(null); setNotice(null); void load(); }} />
         <Action title="Confirm takeover" primary disabled={!!busy || !takeoverFor.canTakeOver} onPress={() => {
-          const target = takeoverFor;
-          void act(target.id + "takeover", () => client.request(moderationPaths.organizer(company, target.meetingId), "POST", {
-            expectedVersion: target.meetingVersion ?? 0, userId: w.session?.user.id ?? "",
-          }), () => setTakeoverFor(null));
+          void actions.takeOver(takeoverFor).then((saved) => { if (saved) setTakeoverFor(null); });
         }} />
         <Action title="Cancel" onPress={() => setTakeoverFor(null)} disabled={!!busy} />
       </Sheet>}
@@ -425,9 +278,7 @@ export function CalendarMeetings({
           <Action title="Confirm cancellation" disabled={!!busy} onPress={() => {
             const { occurrence, series } = cancelFor;
             setCancelFor(null);
-            void act(occurrence.id + "cancel", () => client.request(meetingPaths.cancel(company, occurrence.meetingId), "POST", series
-              ? { expectedVersion: occurrence.meetingVersion ?? 0 }
-              : { occurrenceId: occurrence.id, expectedVersion: occurrence.version }));
+            void actions.cancel(occurrence, series);
           }} />
         </Sheet>
       )}
@@ -461,12 +312,12 @@ export function CalendarMeetings({
         />
       )}
       {guestsFor && (
-        <MeetingGuestsSheet
+        <HostLinkSheet
           company={company}
           meetingId={guestsFor.meetingId}
           occurrenceId={guestsFor.id}
           title={guestsFor.title ?? "Meeting"}
-          canManage={!!guestsFor.canManage}
+          endAt={guestsFor.endAt}
           onClose={() => setGuestsFor(null)}
         />
       )}
@@ -514,36 +365,6 @@ export function CalendarMeetings({
       )}
     </Surface>
   );
-}
-
-interface Member {
-  userId: string;
-  displayName?: string;
-  active?: boolean;
-}
-
-/** Active members of a room, without `exclude` (the signed-in person when scheduling). */
-function useRoomMembers(company: string, conversationId: string, exclude: string) {
-  const key = `${company}:${conversationId}:${exclude}`;
-  const [result, setResult] = useState<{ key: string; members: Member[]; error: string } | null>(null);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (!conversationId) return;
-    let live = true;
-    setResult(null);
-    client
-      .request<{ members?: Member[] }>(`/companies/${encodeURIComponent(company)}/conversations/${encodeURIComponent(conversationId)}`)
-      .then((b) => {
-        if (!Array.isArray(b.members)) throw new Error("The conversation members could not be read.");
-        if (live) setResult({ key, members: b.members.filter((m) => m && !!m.userId && m.userId !== exclude && m.active !== false), error: "" });
-      })
-      .catch(() => { if (live) setResult({ key, members: [], error: "Conversation members could not be loaded. Retry." }); });
-    return () => {
-      live = false;
-    };
-  }, [company, conversationId, exclude, key, retry]);
-  const current = result?.key === key ? result : null;
-  return { members: current?.members ?? [], error: current?.error ?? "", loading: !!conversationId && !current, retry: () => setRetry((n) => n + 1) };
 }
 
 function MeetingNumber({ label, value, onChange }: {
@@ -686,84 +507,10 @@ export function EditMeetingSheet({
   onSaved: () => void;
 }) {
   const w = useWorkspace();
-  const company = w.company;
-  const [meeting, setMeeting] = useState<Meeting | null>(null);
-  const [initial, setInitial] = useState<MeetingForm | null>(null);
-  const [form, setForm] = useState<MeetingForm | null>(null);
-  const [problem, setProblem] = useState<Problem | null>(null);
-  const [busy, setBusy] = useState(false);
-  const roster = useRoomMembers(company, meeting?.conversationId ?? "", meeting?.organizerId ?? "");
-  const [transferTo, setTransferTo] = useState("");
-  const sent = useUnsavedForm(!!form && JSON.stringify(form) !== JSON.stringify(initial));
-  const clock = useRef(now);
-  useEffect(() => {
-    clock.current = now;
-  }, [now]);
-  const load = useCallback(async () => {
-    setProblem(null);
-    try {
-      const m = parseMeeting(await client.request<unknown>(meetingPaths.one(company, meetingId)));
-      if (!m) throw new Error("This meeting is no longer available.");
-      const f = meetingEditForm(m, clock.current());
-      setMeeting(m);
-      setInitial(f);
-      setForm(f);
-    } catch (e) {
-      setProblem(readProblemOf(e, "The meeting could not be loaded. Retry."));
-      if (!isRefused(e)) return;
-      setMeeting(null);
-      setInitial(null);
-      setForm(null);
-      setTransferTo("");
-    }
-  }, [company, meetingId]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  const set = (patch: Partial<MeetingForm>) => setForm((f) => (f ? { ...f, ...patch } : f));
-  async function submit() {
-    if (!meeting || !initial || !form) return;
-    const issue = meetingFormProblem(form);
-    if (issue) {
-      setProblem({ text: issue, refresh: false });
-      return;
-    }
-    setBusy(true);
-    setProblem(null);
-    try {
-      await client.request(meetingPaths.one(company, meeting.id), "PATCH", meetingEditRequest(meeting, initial, form));
-      sent();
-      onSaved();
-    } catch (e) {
-      setProblem(problemOf(e, "The meeting could not be saved. Retry."));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function transferOrganizer() {
-    if (!meeting || !transferTo || busy) return;
-    setBusy(true);
-    setProblem(null);
-    try {
-      await client.request(moderationPaths.organizer(company, meeting.id), "POST", { expectedVersion: meeting.version, userId: transferTo });
-      sent();
-      onSaved();
-    } catch (e) {
-      setProblem(problemOf(e, "The organizer could not be transferred. Retry."));
-    } finally { setBusy(false); }
-  }
-  const scope = meeting ? editScopeNote(meeting, now()) : "";
-  const former = meeting?.invitees.filter((i) => i.role === "attendee" && !roster.loading && !roster.error && !roster.members.some((member) => member.userId === i.userId)) ?? [];
-  const labels = meetingPersonLabels([
-    ...roster.members.map((member) => {
-      const person = w.work?.people.find((p) => p.id === member.userId);
-      return { id: member.userId, name: member.displayName || person?.name || "Member", employeeId: person?.employeeId };
-    }),
-    ...former.map((member) => {
-      const person = w.work?.people.find((p) => p.id === member.userId);
-      return { id: member.userId, name: person?.name ?? "Former room member", employeeId: person?.employeeId };
-    }),
-  ]);
+  const {
+    meeting, form, set, load, scope, repeatPreview, roster, former, labels, successors,
+    toggleInvitee, removeInvitee, transferTo, setTransferTo, transfer, busy, problem, submit,
+  } = useEditMeeting({ company: w.company, meetingId, people: w.work?.people, now, onSaved });
   return (
     <Sheet title={meeting?.kind === "recurring" ? "Edit series" : "Edit meeting"} onClose={onClose} busy={busy}>
       <Text style={copyStyle.text}>Invitees see the change in their calendar.</Text>
@@ -778,17 +525,17 @@ export function EditMeetingSheet({
           <TextInput style={ui.input} accessibilityLabel="Title" placeholder="Title" value={form.title} onChangeText={(title: string) => set({ title })} />
           <Text style={ui.subtitle}>Description (optional)</Text>
           <TextInput style={ui.input} accessibilityLabel="Description" placeholder="Meeting description" value={form.description} multiline onChangeText={(description: string) => set({ description })} />
-          <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === "recurring"} repeatPreview={meeting && initial ? editRecurrencePreview(meeting, initial, form, now()) : undefined} />
+          <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === "recurring"} repeatPreview={repeatPreview} />
           {meeting?.canManage && <>
             <Text style={ui.subtitle}>Manage invitees</Text>
             {roster.loading && <Text style={copyStyle.text}>Loading conversation members…</Text>}
             {!!roster.error && <StatusNotice tone="error" action={<Action title="Retry members" onPress={roster.retry} />}>{roster.error}</StatusNotice>}
-            {roster.members.map((member) => <Action key={member.userId} title={labels.get(member.userId) ?? "Member"} selected={form.inviteeIds.includes(member.userId)} onPress={() => set({ inviteeIds: form.inviteeIds.includes(member.userId) ? form.inviteeIds.filter((id) => id !== member.userId) : [...form.inviteeIds, member.userId] })} />)}
-            {former.map((i) => <Action key={i.userId} title={labels.get(i.userId) ?? "Former room member"} selected={form.inviteeIds.includes(i.userId)} onPress={() => set({ inviteeIds: form.inviteeIds.filter((id) => id !== i.userId) })} />)}
+            {roster.members.map((member) => <Action key={member.userId} title={labels.get(member.userId) ?? "Member"} selected={form.inviteeIds.includes(member.userId)} onPress={() => toggleInvitee(member.userId)} />)}
+            {former.map((i) => <Action key={i.userId} title={labels.get(i.userId) ?? "Former room member"} selected={form.inviteeIds.includes(i.userId)} onPress={() => removeInvitee(i.userId)} />)}
             <Text style={copyStyle.text}>Changing invitations affects scheduled meeting access. Conversation membership is managed separately.</Text>
             <Text style={ui.subtitle}>Transfer organizer</Text>
-            {roster.members.filter((member) => meeting.invitees.some((i) => i.role === "attendee" && i.userId === member.userId)).map((member) => <Action key={member.userId} title={`Transfer to ${labels.get(member.userId) ?? "member"}`} disabled={busy} onPress={() => setTransferTo(member.userId)} />)}
-            {!!transferTo && <><Text style={copyStyle.text}>{`Transfer ownership to ${labels.get(transferTo) ?? "the selected member"}? The new organizer will manage future invitations.`}</Text><Action title="Confirm organizer transfer" disabled={busy} onPress={() => void transferOrganizer()} /><Action title="Keep current organizer" onPress={() => setTransferTo("")} /></>}
+            {successors.map((member) => <Action key={member.userId} title={`Transfer to ${labels.get(member.userId) ?? "member"}`} disabled={busy} onPress={() => setTransferTo(member.userId)} />)}
+            {!!transferTo && <><Text style={copyStyle.text}>{`Transfer ownership to ${labels.get(transferTo) ?? "the selected member"}? The new organizer will manage future invitations.`}</Text><Action title="Confirm organizer transfer" disabled={busy} onPress={() => void transfer()} /><Action title="Keep current organizer" onPress={() => setTransferTo("")} /></>}
           </>}
         </>
       )}
@@ -808,48 +555,14 @@ export function MoveOccurrenceSheet({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const w = useWorkspace();
-  const company = w.company;
-  const [opened] = useState(() => ({
-    date: occurrence.localStart.slice(0, 10),
-    time: occurrence.localStart.slice(11, 16),
-    duration: String(Math.round((Date.parse(occurrence.endAt) - Date.parse(occurrence.startAt)) / 60000)),
-  }));
-  const [date, setDate] = useState(opened.date);
-  const [time, setTime] = useState(opened.time);
-  const [duration, setDuration] = useState(opened.duration);
-  const sent = useUnsavedForm(date !== opened.date || time !== opened.time || duration !== opened.duration);
-  const [problem, setProblem] = useState<Problem | null>(null);
-  const [busy, setBusy] = useState(false);
-  const preview = resolveWallTime(`${date}T${time}`, occurrence.timeZone);
-  async function submit() {
-    const issue = !preview ? "Choose a valid date and time." : meetingDurationProblem(duration);
-    if (issue) {
-      setProblem({ text: issue, refresh: false });
-      return;
-    }
-    setBusy(true);
-    setProblem(null);
-    try {
-      await client.request(
-        meetingPaths.occurrence(company, occurrence.meetingId, occurrence.id),
-        "PATCH",
-        occurrenceMoveRequest(occurrence, date, time, Number(duration)),
-      );
-      sent();
-      onSaved();
-    } catch (e) {
-      setProblem(problemOf(e, "The meeting could not be moved. Retry."));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { company } = useWorkspace();
+  const { date, time, duration, set, busy, problem, submit } = useMoveMeeting({ company, occurrence, onSaved });
   return (
     <Sheet title="Move this meeting" onClose={onClose} busy={busy}>
       <Text style={copyStyle.text}>{`Only this meeting moves. Time in ${occurrence.timeZone}.`}</Text>
       <MeetingStart date={date} time={time} timeZone={occurrence.timeZone}
-        onChange={(value) => { setDate(value.date); setTime(value.time); }} />
-      <MeetingNumber label="Duration (minutes)" value={duration} onChange={setDuration} />
+        onChange={set} />
+      <MeetingNumber label="Duration (minutes)" value={duration} onChange={(duration) => set({ duration })} />
       <MeetingPreview local={`${date}T${time}`} timeZone={occurrence.timeZone} zone={deviceTimeZone(occurrence.timeZone)} />
       <ProblemNotice problem={problem} onRefresh={onSaved} />
       <Action primary busy={busy} disabled={busy} title="Move" onPress={() => void submit()} />
@@ -858,7 +571,7 @@ export function MoveOccurrenceSheet({
 }
 
 function InviteePicker({ members, selected, onChange, disabled, invited, existing = 0, capacity, ready = true }: {
-  members: Member[];
+  members: RoomMember[];
   invited?: ReadonlySet<string>;
   selected: string[];
   onChange: (ids: string[]) => void;
@@ -884,7 +597,7 @@ function InviteePicker({ members, selected, onChange, disabled, invited, existin
   const pageSize = 10;
   const current = Math.min(page, Math.max(0, Math.ceil(results.length / pageSize) - 1));
   const start = current * pageSize;
-  const remaining = Math.max(0, 100 - existing - selected.length);
+  const remaining = Math.max(0, MEETING_INVITE_LIMIT - existing - selected.length);
   return (
     <>
       {ready && <>
@@ -931,75 +644,16 @@ export function InviteSheet(props: InviteProps) {
 }
 
 function InviteEditor({ company, meetingId, conversationId, capacity, onClose, onSaved }: InviteProps & { company: string }) {
-  const [meeting, setMeeting] = useState<Meeting | null>(null);
-  const [retry, setRetry] = useState(0);
-  const [chosen, setChosen] = useState<string[]>([]);
-  const sent = useUnsavedForm(chosen.length > 0);
-  const [refused, setRefused] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(null);
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
+  const {
+    meeting, roster, invited, existing, candidates, ready, allowed, refused, chosen, setChosen,
+    outdated, dropOutdated, tooMany, disabled, canSend, busy, problem, refresh, submit,
+  } = useInvitePeople({ company, meetingId, conversationId, onSaved });
   const errorRef = useRef<ComponentRef<typeof Box>>(null);
-  const roster = useRoomMembers(company, conversationId, "");
-  useEffect(() => {
-    let current = true;
-    void client.request<unknown>(meetingPaths.one(company, meetingId)).then((raw) => {
-      const next = parseMeeting(raw);
-      if (!next || next.id !== meetingId || next.conversationId !== conversationId)
-        throw new Error("This meeting is no longer available.");
-      if (current) setMeeting(next);
-    }).catch((e) => {
-      if (!current) return;
-      setProblem(readProblemOf(e, "The meeting could not be loaded."));
-      if (!isRefused(e)) return;
-      setRefused(true);
-      setMeeting(null);
-      setChosen([]);
-    });
-    return () => { current = false; };
-  }, [company, meetingId, conversationId, retry]);
   useEffect(() => {
     if (!problem || !errorRef.current) return;
     errorRef.current.focus();
     AccessibilityInfo.sendAccessibilityEvent?.(errorRef.current, "focus");
   }, [problem]);
-
-  function refresh() {
-    if (meeting) roster.retry();
-    setMeeting(null);
-    setProblem(null);
-    setRefused(false);
-    setRetry((n) => n + 1);
-  }
-  const invited = new Set(meeting?.invitees.map((i) => i.userId));
-  if (meeting?.organizerId) invited.add(meeting.organizerId);
-  const existing = meeting?.invitees.filter((i) => i.role === "attendee").length ?? 0;
-  const candidates = roster.members.filter((m) => !invited.has(m.userId));
-  const ready = !!meeting && !roster.loading && !roster.error;
-  const allowed = meeting?.canManage && meeting.state === "scheduled";
-  const eligible = chosen.filter((id) => candidates.some((member) => member.userId === id));
-  const outdated = ready && eligible.length !== chosen.length;
-  const disabled = busy || !ready || !allowed || !!problem?.refresh;
-  const canSend = !disabled && !outdated && chosen.length > 0 && existing + chosen.length <= 100;
-
-  async function submit() {
-    if (!meeting || !canSend || pending.current) return;
-    pending.current = true;
-    setBusy(true);
-    setProblem(null);
-    try {
-      await client.request(meetingPaths.invite(company, meeting.id), "POST", { expectedVersion: meeting.version, inviteeIds: chosen });
-      sent();
-      onSaved();
-    } catch (e) {
-      const issue = problemOf(e, "People could not be invited. Retry.");
-      if (e instanceof NativeApiError && e.status === 403) issue.refresh = true;
-      setProblem(issue);
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }
   return (
     <Sheet title="Invite people" onClose={onClose} busy={busy}>
       <Text style={copyStyle.text}>Only members of the meeting&apos;s conversation can be invited.</Text>
@@ -1012,10 +666,10 @@ function InviteEditor({ company, meetingId, conversationId, capacity, onClose, o
         {ready && !candidates.length && <Text style={copyStyle.text}>Everyone in this conversation is invited.</Text>}
         <InviteePicker members={roster.members} invited={invited} selected={chosen} onChange={setChosen} ready={ready}
           disabled={disabled} existing={existing} capacity={capacity ?? meeting?.capacity} />
-        {outdated && <StatusNotice tone="error" action={<Action title="Remove unavailable selections" onPress={() => setChosen(eligible)} />}>
+        {outdated && <StatusNotice tone="error" action={<Action title="Remove unavailable selections" onPress={dropOutdated} />}>
           Some selections are already invited or no longer in the conversation.
         </StatusNotice>}
-        {existing + chosen.length > 100 && <StatusNotice tone="error">Deselect people to stay within the 100-invitee limit.</StatusNotice>}
+        {tooMany && <StatusNotice tone="error">Deselect people to stay within the 100-invitee limit.</StatusNotice>}
       </>}
       {problem && <>
         <Box ref={errorRef} accessible focusable accessibilityRole="alert" accessibilityLiveRegion="assertive">
@@ -1048,64 +702,22 @@ export function MeetingOccurrenceScreen({
 }) {
   const w = useWorkspace();
   const company = w.company;
-  const zone = deviceTimeZone(fallbackZone);
-  const [meeting, setMeeting] = useState<Meeting | null>(null);
-  const [problem, setProblem] = useState<Problem | null>(null);
+  const view = useMeeting({ company, meetingId, occurrenceId, fallbackZone, foreground: w.foreground, now });
+  const { zone, occurrence, problem, cancelled, ended, open, load } = view;
+  // This page shows nothing of a meeting that could not be read again
+  const meeting = view.stale ? null : view.meeting;
   const [joining, setJoining] = useState(false);
   const [lobby, setLobby] = useState(false);
-  const requestedPanel = useRef(initialPanel);
-  const [clock, setClock] = useState(0);
-  const generation = useRef(0);
-  const load = useCallback(async () => {
-    const current = ++generation.current;
-    setProblem(null);
-    try {
-      const next = parseMeeting(await client.request<unknown>(`${meetingPaths.one(company, meetingId)}?${new URLSearchParams({ timeZone: zone })}`));
-      if (current !== generation.current) return;
-      if (!next) throw new Error("This meeting is no longer available.");
-      setMeeting(next);
-    } catch (e) {
-      if (current === generation.current) {
-        setProblem(readProblemOf(e, "This meeting is no longer available."));
-        setMeeting(null);
-        if (isRefused(e)) {
-          setJoining(false);
-          setLobby(false);
-        }
-      }
-    }
-  }, [company, meetingId, zone]);
-  useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), 30_000);
-    return () => { clearInterval(timer); generation.current++; };
-  }, [load]);
-  const occurrence = meeting?.occurrences.find((o) => o.id === occurrenceId);
-  useEffect(() => {
-    if (!meeting?.conversationId || w.foreground === false) return;
-    const lease = acquireRealtime(company);
-    const stop = lease?.connection.subscribe(meeting.conversationId, (hint) => {
-      if (hint.kind === "refetch_required" || (hint.kind === "changed" && hint.eventKind === "meeting_updated")) void load();
-    });
-    return () => { stop?.(); lease?.release(); };
-  }, [company, meeting?.conversationId, w.foreground, load]);
-  const time = now();
-  const status = occurrence && occurrenceStatus({ ...occurrence, meetingState: meeting?.state }, time);
-  const cancelled = !occurrence || status === "cancelled";
-  const ended = status === "ended";
-  const open = !!occurrence && !cancelled && !ended && canJoinNow(occurrence, time);
-  const boundary = occurrence && nextMeetingBoundary(occurrence, time);
-  useEffect(() => {
-    if (boundary == null) return;
-    const timer = setTimeout(() => { setClock((n) => n + 1); void load(); }, Math.min(Math.max(1, boundary - time + 1), 2_147_483_647));
-    return () => clearTimeout(timer);
-  }, [boundary, clock, load, time]);
-  useEffect(() => {
-    if (!meeting || !occurrence || !requestedPanel.current) return;
-    if (requestedPanel.current === "lobby" && !cancelled && !ended) setLobby(true);
-    else if (requestedPanel.current === "join" && open && meeting.canJoin) setJoining(true);
-    requestedPanel.current = undefined;
-  }, [meeting, occurrence, cancelled, ended, open]);
+  const [requestedPanel, setRequestedPanel] = useState(initialPanel);
+  if (view.refused && (joining || lobby)) {
+    setJoining(false);
+    setLobby(false);
+  }
+  if (requestedPanel && meeting && occurrence) {
+    setRequestedPanel(undefined);
+    if (requestedPanel === "lobby" && !cancelled && !ended) setLobby(true);
+    else if (requestedPanel === "join" && open && meeting.canJoin) setJoining(true);
+  }
   return (
     <Surface>
       <SectionHeading title={meeting?.title ?? "Meeting"} description="Meeting reminder" />
@@ -1157,83 +769,29 @@ export function ScheduleMeetingSheet({
   onScheduled: (conversationId: string, callId: string | undefined, meeting: Meeting) => void;
 }) {
   const w = useWorkspace();
-  const company = w.company;
-  const userId = w.session?.user.id ?? "";
-  const draftKey = meetingDraftKey({ companyId: company, userId });
-  const [form, setForm] = useState<MeetingForm>(() => recallMeetingDraft(draftKey) ?? emptyMeetingForm(zone, date));
-  const [restored, setRestored] = useState(() => !!recallMeetingDraft(draftKey));
-  const [initial, setInitial] = useState(form);
-  const sent = useUnsavedForm(restored || JSON.stringify(form) !== JSON.stringify(initial));
-  const [rooms, setRooms] = useState<MeetingRoom[] | null>(null);
-  const [roomError, setRoomError] = useState(false);
-  const [roomRetry, setRoomRetry] = useState(0);
-  const [pendingRoom, setPendingRoom] = useState("");
-  const labels = useMemo(() => meetingRoomLabels(rooms ?? [], w.work?.people), [rooms, w.work?.people]);
-  const roster = useRoomMembers(company, form.conversationId, userId);
-  const [problem, setProblem] = useState("");
-  const [busy, setBusy] = useState(false);
-  const set = (patch: Partial<MeetingForm>) => setForm((f) => ({ ...f, ...patch }));
-  useEffect(() => {
-    let current = true;
-    setRoomError(false);
-    setRooms(null);
-    void client.request<{ conversations?: MeetingRoom[] }>(`/companies/${encodeURIComponent(company)}/conversations`)
-      .then(({ conversations }) => {
-        if (!Array.isArray(conversations)) throw new Error("Invalid conversation list.");
-        if (current) setRooms(conversations.filter((r) => r && typeof r.id === "string" && r.id));
-      })
-      .catch(() => { if (current) setRoomError(true); });
-    return () => { current = false; };
-  }, [company, roomRetry]);
-  function switchRoom(id: string) {
-    setPendingRoom("");
-    set({ conversationId: id, inviteeIds: [] });
-  }
-  const eligible = form.inviteeIds.filter((id) => roster.members.some((m) => m.userId === id));
-  const unavailable = !roster.error && !roster.loading && eligible.length !== form.inviteeIds.length;
-  const disabled = busy || !!pendingRoom || !labels.has(form.conversationId) || roster.loading || !!roster.error || unavailable;
-  async function submit() {
-    if (disabled) return;
-    const issue = meetingScheduleProblem(form);
-    if (issue) {
-      setProblem(issue);
-      return;
-    }
-    setBusy(true);
-    setProblem("");
-    try {
-      const retryKey = meetingRetryKey(draftKey, form, randomUUID);
-      const meeting = parseMeeting(
-        await client.request<unknown>(meetingPaths.create(company), "POST", { ...meetingRequest(form), retryKey }),
-      );
-      if (!meeting) throw new Error("The meeting could not be confirmed. Retry; your request will be reused.");
-      forgetMeetingDraft(draftKey);
-      sent();
+  const {
+    form, set, restored, discard, keep, rooms, roomError, retryRooms, labels, chooseRoom, pendingRoom, confirmRoom,
+    keepRoom, roster, unavailable, dropUnavailable, disabled, busy, problem, submit,
+  } = useMeetingForm({
+    company: w.company,
+    userId: w.session?.user.id ?? "",
+    people: w.work?.people,
+    zone,
+    date,
+    onScheduled: (meeting) => {
       onScheduled(meeting.conversationId, meeting.callId, meeting);
       onClose();
-    } catch (e) {
-      setProblem(errorText(e, "The meeting could not be scheduled. Retry; it will not be created twice."));
-    } finally {
-      setBusy(false);
-    }
-  }
+    },
+  });
   return (
     <Sheet title="Schedule meeting" onClose={() => {
       if (busy) return;
-      if (restored || JSON.stringify(form) !== JSON.stringify(initial)) meetingRetryKey(draftKey, form, randomUUID);
+      keep();
       onClose();
     }} busy={busy}>
-      {restored && <StatusNotice action={<Action title="Discard draft" onPress={() => {
-        forgetMeetingDraft(draftKey);
-        const fresh = emptyMeetingForm(zone, date);
-        setInitial(fresh);
-        setForm(fresh);
-        setRestored(false);
-        setPendingRoom("");
-        setProblem("");
-      }} />}>Your saved meeting draft has been restored.</StatusNotice>}
+      {restored && <StatusNotice action={<Action title="Discard draft" onPress={discard} />}>Your saved meeting draft has been restored.</StatusNotice>}
       <Text style={ui.subtitle}>Conversation</Text>
-      {roomError ? <StatusNotice tone="error" action={<Action title="Retry conversations" onPress={() => setRoomRetry((n) => n + 1)} />}>
+      {roomError ? <StatusNotice tone="error" action={<Action title="Retry conversations" onPress={retryRooms} />}>
         Conversations could not be loaded.
       </StatusNotice> : !rooms ? <Text style={copyStyle.text} accessibilityRole="progressbar">Loading conversations…</Text>
         : rooms.length === 0 ? <Text style={copyStyle.text}>Start a conversation in Connect to schedule a meeting.</Text>
@@ -1241,16 +799,12 @@ export function ScheduleMeetingSheet({
       <Box style={ui.row}>
         {Array.from(labels, ([id, label]) => (
           <Action key={id} title={label} selected={form.conversationId === id} disabled={busy}
-            onPress={() => {
-              if (form.conversationId === id) return;
-              if (form.inviteeIds.length) setPendingRoom(id);
-              else switchRoom(id);
-            }} />
+            onPress={() => chooseRoom(id)} />
         ))}
       </Box>
       {!!pendingRoom && <StatusNotice action={<Box style={ui.row}>
-        <Action title="Change conversation" onPress={() => switchRoom(pendingRoom)} />
-        <Action title="Keep current conversation" onPress={() => setPendingRoom("")} />
+        <Action title="Change conversation" onPress={confirmRoom} />
+        <Action title="Keep current conversation" onPress={keepRoom} />
       </Box>}>
         {`Changing to ${labels.get(pendingRoom)} will clear ${form.inviteeIds.length} selected invitee${form.inviteeIds.length === 1 ? "" : "s"}.`}
       </StatusNotice>}
@@ -1272,7 +826,7 @@ export function ScheduleMeetingSheet({
       <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === "recurring"} />
       {roster.loading && <Text style={copyStyle.text}>Loading conversation members…</Text>}
       {!!roster.error && <StatusNotice tone="error" action={<Action title="Retry members" onPress={roster.retry} />}>{roster.error}</StatusNotice>}
-      {unavailable && <StatusNotice tone="error" action={<Action title="Remove unavailable invitees" onPress={() => set({ inviteeIds: eligible })} />}>
+      {unavailable && <StatusNotice tone="error" action={<Action title="Remove unavailable invitees" onPress={dropUnavailable} />}>
         Some selected invitees are no longer members of this conversation.
       </StatusNotice>}
       {labels.has(form.conversationId) && !roster.error && !roster.loading && <>

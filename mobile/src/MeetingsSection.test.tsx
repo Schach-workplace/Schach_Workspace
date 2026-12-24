@@ -49,7 +49,8 @@ vi.mock("./CallRuntime", () => ({
   prejoinNativeCall: async () => ({ ok: true, blocking: "", audioOnly: false, warning: "" }),
   answerNativeCall: h.answer,
 }));
-vi.mock("./RecordingConsent", () => ({ useRecordingConsentPrompt: () => ({ ask: h.consent, sheet: null }) }));
+vi.mock("./features/calls/engine/useRecordingConsent", () => ({ useRecordingConsent: () => ({ ask: h.consent, view: null, answer: () => {}, dismiss: () => {} }) }));
+vi.mock("./features/calls/incoming/ConsentSheet", () => ({ ConsentSheet: () => null }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
     company: "co",
@@ -79,6 +80,14 @@ vi.mock("./MobileUI", () => ({
   StatusNotice: ({ children, action }: any) => createElement("p", { role: "alert" }, children, action),
 }));
 vi.mock("./copy", () => ({ copy: {} }));
+// M9-T04.4: the sheet has its own tests. Here: what the old pages give it
+vi.mock("./features/guests/HostLinkSheet", () => ({
+  HostLinkSheet: ({ reconnecting, onInvitePeople, onRetryPeople, endAt }: any) =>
+    createElement("section", { "aria-label": "Share meeting link", "data-end": endAt },
+      reconnecting ? null : createElement("button", {}, "Make a link"),
+      onInvitePeople ? createElement("button", { onClick: onInvitePeople }, "Invite people of this chat") : null,
+      onRetryPeople ? createElement("button", { onClick: onRetryPeople }, "Retry meeting") : null),
+}));
 
 function meetingDetail() {
   return {
@@ -668,25 +677,25 @@ it("refreshes an open reminder as it crosses the join window and later ends", as
 it.each([true, false])("checks organizer rights separately inside live invitations (organizer %s)", async canManage => {
   const closed = vi.fn();
   h.request.mockImplementation(async (path: string, method?: string) => {
-    if (path.includes("/guest-links")) return { links: [] };
-    if (path.includes("/guests")) return { guests: [] };
     if (path.endsWith("/room-1")) return { members: [{ userId: "peer", displayName: "Peer" }] };
     if (method === "POST") return {};
     return { ...meetingDetail(), canManage };
   });
   const props = { company: "co", meetingId: "meet-1", occurrenceId: "occ-2", capacity: 50, title: "Sync", onClose: closed };
   await act(async () => root.render(<LiveMeetingInvites {...props} reconnecting={false} />));
-  expect(button("Create and share guest link")).toBeDefined();
-  expect(!!button("Invite conversation members")).toBe(canManage);
+  expect(button("Make a link")).toBeDefined();
+  // No link may be chosen that is longer than the meeting
+  expect(node.querySelector("[data-end]")?.getAttribute("data-end")).toBe("2027-03-17T14:30:00Z");
+  expect(!!button("Invite people of this chat")).toBe(canManage);
   if (canManage) {
-    await click("Invite conversation members");
+    await click("Invite people of this chat");
     await click("Peer");
     await click("Send invitations");
     expect(posts().map(([, , body]) => body.inviteeIds)).toEqual([["peer"]]);
     expect(closed).toHaveBeenCalledOnce();
   } else {
     await act(async () => root.render(<LiveMeetingInvites {...props} reconnecting />));
-    expect(button("Create and share guest link")).toBeUndefined();
+    expect(button("Make a link")).toBeUndefined();
     expect(posts()).toHaveLength(0);
   }
 });
@@ -708,8 +717,7 @@ it("keeps private notes across panel changes, exports only on request and clears
 });
 
 it("recovers member invitations in a live call without recreating a guest link", async () => {
-  h.request.mockImplementation(async (path: string) => path.includes("/guest-links") ? {links:[]} :
-    path.includes("/guests") ? {guests:[]} : meetingDetail());
+  h.request.mockImplementation(async () => meetingDetail());
   const original = h.request.getMockImplementation()!;
   let offline = true;
   h.request.mockImplementation(async (path: string) => {
@@ -718,10 +726,19 @@ it("recovers member invitations in a live call without recreating a guest link",
   });
   await act(async () => root.render(<LiveMeetingInvites company="co" meetingId="meet-1" occurrenceId="occ-2"
     capacity={50} title="Sync" onClose={vi.fn()} reconnecting={false} />));
-  expect(button("Create and share guest link")).toBeDefined();
-  expect(button("Invite conversation members")).toBeUndefined();
+  expect(button("Make a link")).toBeDefined();
+  expect(button("Invite people of this chat")).toBeUndefined();
   offline = false;
   await click("Retry meeting");
-  expect(button("Invite conversation members")).toBeDefined();
+  expect(button("Invite people of this chat")).toBeDefined();
   expect(posts()).toEqual([]);
+});
+
+it.each([true, false])("opens the guest links only for the organizer (%s)", async (canManage) => {
+  h.occurrences = [occurrence({ canManage })];
+  await act(async () => root.render(<MeetingsSection from="2027-03-01" to="2027-03-31" fallbackZone="UTC" now={() => Date.parse("2027-03-01T00:00:00Z")} />));
+  expect(!!button("Guests")).toBe(canManage);
+  if (!canManage) return;
+  await click("Guests");
+  expect(button("Make a link")).toBeDefined();
 });

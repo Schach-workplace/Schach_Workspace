@@ -3,7 +3,7 @@ import { meetingPaths, parseMeeting } from "../../shared/communication/meetings"
 import { client } from "./client";
 import { Text } from "./GluestackUI";
 import { Sheet } from "./ConnectUI";
-import MeetingGuestsSheet from "./MeetingGuestsSheet";
+import { HostLinkSheet } from "./features/guests/HostLinkSheet";
 
 // Load the calendar editor only when the host requests it. In particular,
 // call startup must not require the OS calendar or document sharing modules.
@@ -22,6 +22,7 @@ export default function LiveMeetingInvites(props: {
 }) {
   const { company, meetingId, occurrenceId, reconnecting } = props;
   const [conversation, setConversation] = useState("");
+  const [endAt, setEndAt] = useState<string>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [members, setMembers] = useState(false);
@@ -36,10 +37,12 @@ export default function LiveMeetingInvites(props: {
         .request<unknown>(meetingPaths.one(company, meetingId))
         .then((raw) => {
           const meeting = parseMeeting(raw);
-          if (!meeting || meeting.id !== meetingId || !meeting.occurrences.some((o) => o.id === occurrenceId))
+          const occurrence = meeting?.occurrences.find((o) => o.id === occurrenceId);
+          if (!meeting || meeting.id !== meetingId || !occurrence)
             throw new Error("Meeting details unavailable");
           if (active) {
             setFailed(false);
+            setEndAt(occurrence.endAt);
             setConversation(meeting.canManage ? meeting.conversationId : "");
           }
         })
@@ -74,10 +77,15 @@ export default function LiveMeetingInvites(props: {
     );
   }
   return (
-    <MeetingGuestsSheet
-      {...props}
-      canManage
-      retryMembers={
+    <HostLinkSheet
+      company={company}
+      meetingId={meetingId}
+      occurrenceId={occurrenceId}
+      title={props.title}
+      endAt={endAt}
+      reconnecting={reconnecting}
+      onClose={props.onClose}
+      onRetryPeople={
         failed
           ? () => {
               setFailed(false);
@@ -85,7 +93,7 @@ export default function LiveMeetingInvites(props: {
             }
           : undefined
       }
-      onInviteMembers={conversation ? () => setMembers(true) : undefined}
+      onInvitePeople={conversation ? () => setMembers(true) : undefined}
     />
   );
 }

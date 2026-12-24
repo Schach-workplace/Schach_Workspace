@@ -31,7 +31,8 @@ import {
 import { nativePrejoinDevices } from "./prejoinDevices";
 import { answerNativeCall, supportsNativeCalls } from "./CallRuntime";
 import { useWorkspace } from "./Workspace";
-import { useRecordingConsentPrompt } from "./RecordingConsent";
+import { useRecordingConsent } from "./features/calls/engine/useRecordingConsent";
+import { ConsentSheet } from "./features/calls/incoming/ConsentSheet";
 import { canOfferHandoff } from "../../shared/communication/callReconnect";
 import {
   createLobbyWithdrawal,
@@ -78,7 +79,7 @@ export default function MeetingPrejoinSheet({
     policyEpoch,
     setCall,
   } = useWorkspace();
-  const consent = useRecordingConsentPrompt();
+  const consent = useRecordingConsent();
   const devices = useRef<PrejoinDevices>(given ?? nativePrejoinDevices());
   const [camera, setCamera] = useState(roomKind === "video");
   const [muted, setMuted] = useState(false);
@@ -416,7 +417,7 @@ export default function MeetingPrejoinSheet({
     setBusy(true);
     devices.current.release();
     setCheck(null);
-    consent.dismiss?.();
+    consent.dismiss();
     void withdrawal
       .withdraw(leave)
       .then(onClose, (error) => {
@@ -573,7 +574,7 @@ export default function MeetingPrejoinSheet({
             onPress={() => void (direct ? enter() : ask())}
           />
         ))}
-      {consent.sheet}
+      <ConsentSheet view={consent.view} onAnswer={consent.answer} />
     </Sheet>
   );
 }
