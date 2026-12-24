@@ -1,0 +1,118 @@
+# E2E-INBOX-02 (M5-T01.6, now): open updates, and mark all as read. E2E-INBOX-03 (before release): pause alerts.
+# Needs QA_EMAIL (member@schach.demo) and QA_PASSWORD, directly after a reset. The first part signs in as
+# neha@schach.demo, whose work request was declined: start the test server with -OnePassword.
+# The plan wants 120 updates for the scrolling. The test data has fewer, so the flow only goes to the end of the list.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Inbox, updates and alerts
+tags: [inbox, now, android]
+---
+# The declined request opens Team requests
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: neha@schach.demo
+- tapOn:
+    id: workspace-tab-inbox
+- extendedWaitUntil:
+    visible: Mark all read
+    timeout: 20000
+# It can be read already, then it stands only in All
+- tapOn: All
+- scrollUntilVisible:
+    element: 'Your work request was declined, .*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Your work request was declined, .*'
+- scrollUntilVisible:
+    element: '.*New colour for the crane model.*'
+    direction: DOWN
+- assertNotVisible:
+    id: inbox-list
+- takeScreenshot: Inbox-declined-request
+
+# An update of a task
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-inbox
+- extendedWaitUntil:
+    visible: Mark all read
+    timeout: 20000
+- scrollUntilVisible:
+    element: Updates
+    direction: DOWN
+- scrollUntilVisible:
+    element: '(Task assigned|New comment|Update requested|Changes requested|Task approved|.* marked a task as Blocked), .*, Open'
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    text: '(Task assigned|New comment|Update requested|Changes requested|Task approved|.* marked a task as Blocked), .*, Open'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible:
+      id: inbox-list
+    timeout: 15000
+- takeScreenshot: Inbox-updates
+
+# To the end: older updates load by themselves
+- repeat:
+    times: 6
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+- assertNotVisible: Older updates could not be loaded.
+
+# Mark all read. Work stays until it is done, also a late task: the message says how much
+- scrollUntilVisible:
+    element:
+      id: inbox-mark-all
+    direction: UP
+- tapOn:
+    id: inbox-mark-all
+- extendedWaitUntil:
+    visible: Updates are read
+    timeout: 15000
+- takeScreenshot: Inbox-all-read
+- assertNotVisible: '(New comment|Update requested|Changes requested|Task approved), .*'
+
+# E2E-INBOX-03
+- tapOn:
+    id: inbox-pause
+- assertVisible: Until I turn it on again
+- takeScreenshot: Inbox-pause
+- tapOn:
+    id: inbox-pause-1
+- extendedWaitUntil:
+    visible: 'Alerts paused until .*'
+    timeout: 15000
+- tapOn:
+    id: inbox-pause
+- extendedWaitUntil:
+    visible:
+      id: inbox-pause-off
+    timeout: 10000
+# The same setting on the page Notifications
+- tapOn:
+    id: inbox-pause-settings
+- extendedWaitUntil:
+    notVisible:
+      id: inbox-list
+    timeout: 15000
+- takeScreenshot: Inbox-pause-settings
+- back
+- extendedWaitUntil:
+    visible: 'Alerts paused until .*'
+    timeout: 15000
+- tapOn:
+    id: inbox-pause
+- tapOn:
+    id: inbox-pause-off
+- extendedWaitUntil:
+    visible: Pause alerts
+    timeout: 15000

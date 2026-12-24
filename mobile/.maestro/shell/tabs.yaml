@@ -60,7 +60,7 @@ tags: [shell, now, android]
 - tapOn:
     id: workspace-tab-inbox
 - extendedWaitUntil:
-    visible: Status
+    visible: Mark all read
     timeout: 15000
 - takeScreenshot: tabs-inbox
 - back

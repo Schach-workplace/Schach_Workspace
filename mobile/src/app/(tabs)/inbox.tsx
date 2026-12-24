@@ -1,52 +1,40 @@
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
-import { RefreshControl, ScrollView } from "react-native";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { Page, useWorkspace } from "../../Workspace";
+// M5-T01: the tab Inbox. Old links and push notifications come with ?view=..., and the one list has it all.
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
+import { BackHandler, Platform, ScrollView } from "react-native";
 import AttentionInbox from "../../AttentionInbox";
+import { InboxScreen } from "../../features/inbox/InboxScreen";
 import { mobileUI } from "../../MobileUI";
-export default function Inbox() {
+import { icons } from "../../ui/icons";
+import { TextButton } from "../../ui/TextButton";
+import { Page, useWorkspace } from "../../Workspace";
+
+export default function InboxRoute() {
   const w = useWorkspace();
-  const { view } = useLocalSearchParams<{ view?: string }>();
-  const [refreshing, setRefreshing] = useState(false);
-  const [focused, setFocused] = useState(false);
+  const scope = `${w.company}:${w.session?.user.id}`;
+  // Whose tools are open: after a switch of the company the new Inbox opens
+  const [tools, setTools] = useState("");
+  if (tools !== scope) return <InboxScreen onOpenTools={() => setTools(scope)} />;
+  return <InboxTools key={scope} onClose={() => setTools("")} />;
+}
+
+/** Later, Hand over and Remove are still on the old page. M5-T02 replaces it with a sheet. */
+function InboxTools({ onClose }: { onClose: () => void }) {
   useFocusEffect(
     useCallback(() => {
-      setFocused(true);
-      return () => setFocused(false);
-    }, []),
+      if (Platform.OS !== "android") return;
+      const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+        onClose();
+        return true;
+      });
+      return () => listener.remove();
+    }, [onClose]),
   );
-  async function reload() {
-    try {
-      await w.refresh("attention");
-    } catch (e) {
-      w.setError((e as Error).message);
-    }
-  }
-  const reloadOnFocus = useEffectEvent(reload);
-  // Re-read attention (and the unread badge source) whenever Inbox is shown.
-  useEffect(() => {
-    if (focused) void reloadOnFocus();
-  }, [focused]);
-  async function pull() {
-    setRefreshing(true);
-    try {
-      await reload();
-    } finally {
-      setRefreshing(false);
-    }
-  }
   return (
     <Page scroll={false}>
-      <ScrollView
-        contentContainerStyle={mobileUI.listContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={pull} />
-        }
-      >
-        <AttentionInbox key={w.company + ":" + w.session?.user.id}
-          view={view === "notifications" || view === "chat" ? view : "actions"}
-          onViewChange={value => router.setParams({ view: value })} />
+      <ScrollView contentContainerStyle={mobileUI.listContent} showsVerticalScrollIndicator={false}>
+        <TextButton label="Back to Inbox" icon={icons.back} onPress={onClose} testID="inbox-tools-back" />
+        <AttentionInbox view="actions" onViewChange={(view) => (view === "actions" ? undefined : onClose())} />
       </ScrollView>
     </Page>
   );

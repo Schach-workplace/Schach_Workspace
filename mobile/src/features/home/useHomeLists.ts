@@ -121,13 +121,6 @@ export function useHomeLists(source: HomeSource | null, now: Date, visible: bool
       client.request<{ items?: AttentionView[] | null; hasMore?: boolean }>(
         `${root}/attention?state=open&decisionsOnly=true&limit=100`,
       ),
-    save: ({ items, hasMore }) =>
-      void savedData.save(
-        "inbox",
-        { rows: (items ?? []).map((item) => ({ ...item, link: item.link ?? "" })) },
-        "",
-        hasMore,
-      ),
   });
 
   const zone = meetingZone(source?.zone ?? "UTC");

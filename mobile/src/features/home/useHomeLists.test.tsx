@@ -314,9 +314,9 @@ describe("the three answers", () => {
     expect([lists.needs.state, lists.day.state, lists.team.state]).toEqual(["loading", "loading", "loading"]);
   });
 
-  it("keeps a copy of what waits and of today for the time without internet, but not of an old company", async () => {
+  // The copy of what waits is written by the Inbox, which loads all of it for its number (features/inbox/useInbox.ts)
+  it("keeps a copy of today for the time without internet, but not of an old company", async () => {
     await show();
-    expect(env.save).toHaveBeenCalledWith("inbox", { rows: [expect.objectContaining({ id: "a" })] }, "", false);
     expect(env.save).toHaveBeenCalledWith("calendar", { rows: [], from: "2026-12-23", to: "2026-12-23", timeZone: expect.any(String) });
     env.save.mockClear();
     let late!: (value: unknown) => void;

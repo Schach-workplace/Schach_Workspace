@@ -1,0 +1,132 @@
+# E2E-INBOX-01 (M5-T01.6, now): what waits for an answer opens the right page, and Back returns to the same place.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD, directly after a reset. It decides nothing.
+# The test data has an expense and a task to review. It does not have one item of each other kind yet
+# (docs/mobile-redesign/TEST_DATA.md): those steps run only when the row is there, and the log shows them as skipped.
+# E2E-INBOX-12 (before release): answer an invitation to a company. It runs only with QA_INVITED_EMAIL, a person who
+# has a company and an open invitation to another one, and QA_INVITED_COMPANY, the name of that other company.
+# This part joins the company, so reset the data after it.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Inbox, what needs your answer
+tags: [inbox, now, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-inbox
+- extendedWaitUntil:
+    visible: Needs your answer
+    timeout: 20000
+- assertVisible: 'Unread ([0-9]+|99[+])'
+- assertVisible: Mark all read
+- takeScreenshot: Inbox
+
+# The expense: title, amount, person, Decide
+- scrollUntilVisible:
+    element: '.*₹[0-9,.]+.*, Decide'
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    text: '.*₹[0-9,.]+.*, Decide'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: expense-page
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible: '.*₹[0-9,.]+.*, Decide'
+    timeout: 15000
+
+# The task: title, person, Review
+- scrollUntilVisible:
+    element: '.*, Task to review, .*, Review'
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    text: '.*, Task to review, .*, Review'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: task-review
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible: '.*, Task to review, .*, Review'
+    timeout: 15000
+
+# Decision, question, request, receipt, two entries of one expense, bank line, goal
+- evalScript: '${output.kinds = [".*, Decision.*, Decide", ".*, Question in .*, Answer", ".*, Request, no person chosen yet, Assign", "Check the receipt we read, .*", "This expense may be entered twice, .*", "Match a bank line, .*", ".*, Time to enter the new result, Update"]}'
+- evalScript: '${output.kind = 0}'
+- repeat:
+    while:
+      true: '${output.kind < output.kinds.length}'
+    commands:
+      - scrollUntilVisible:
+          element: '${output.kinds[output.kind]}'
+          direction: UP
+          timeout: 8000
+          optional: true
+      - scrollUntilVisible:
+          element: '${output.kinds[output.kind]}'
+          direction: DOWN
+          timeout: 12000
+          optional: true
+      - runFlow:
+          when:
+            visible: '${output.kinds[output.kind]}'
+          commands:
+            - tapOn:
+                text: '${output.kinds[output.kind]}'
+                index: 0
+            - extendedWaitUntil:
+                notVisible:
+                  id: inbox-mark-all
+                timeout: 15000
+            - extendedWaitUntil:
+                notVisible: '${output.kinds[output.kind]}'
+                timeout: 15000
+            - takeScreenshot: 'Inbox-kind-${output.kind}'
+            - back
+            - extendedWaitUntil:
+                visible: '${output.kinds[output.kind]}'
+                timeout: 15000
+      - evalScript: '${output.kind = output.kind + 1}'
+
+# E2E-INBOX-12
+- runFlow:
+    when:
+      true: '${typeof QA_INVITED_EMAIL === "string" && QA_INVITED_EMAIL !== ""}'
+    commands:
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_INVITED_EMAIL}
+      - tapOn:
+          id: workspace-tab-inbox
+      - extendedWaitUntil:
+          visible:
+            id: inbox-row
+            text: "${'Join ' + QA_INVITED_COMPANY + ', .*, Answer'}"
+            index: 0
+          timeout: 20000
+      - tapOn: "${'Join ' + QA_INVITED_COMPANY + ', .*, Answer'}"
+      - assertVisible: "${'Join ' + QA_INVITED_COMPANY + '.'}"
+      - assertVisible: 'Your role: .*'
+      - takeScreenshot: Inbox-invitation
+      - tapOn:
+          id: inbox-invitation-accept
+      # The app opens the new company
+      - extendedWaitUntil:
+          notVisible:
+            id: inbox-invitation-accept
+          timeout: 30000
+      - extendedWaitUntil:
+          visible:
+            id: workspace-tab-inbox
+          timeout: 20000
+      - tapOn:
+          id: workspace-tab-inbox
+      - extendedWaitUntil:
+          visible: Mark all read
+          timeout: 20000
+      - assertNotVisible: "${'Join ' + QA_INVITED_COMPANY + ', .*'}"

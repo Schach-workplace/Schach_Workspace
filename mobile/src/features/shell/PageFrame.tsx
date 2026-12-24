@@ -6,7 +6,7 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { BackHandler, Platform, StyleSheet, View } from "react-native";
 import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
-import { unreadNotificationCount } from "../../tabBadges";
+import { useInboxCount } from "../inbox/useInboxCount";
 import { useKeyboardOpen } from "../../ui/ActionStrip";
 import type { ConnectionStripProps } from "../../ui/ConnectionStrip";
 import { icons } from "../../ui/icons";
@@ -235,10 +235,10 @@ export function PageWithTabs({ name, children }: { name: string; children: React
   const w = useWorkspace();
   const insets = useSafeAreaInsets();
   const keyboardOpen = useKeyboardOpen();
+  const inboxCount = useInboxCount();
   const page = pageOf(addressOf(name));
   // "/" is the start page and the tab layout, which has its own bar
   if (page.key === "/" || !page.known || !page.bar) return children;
-  const inboxCount = unreadNotificationCount(w.foreground && w.work?.company.id === w.company ? w.work : null);
   return (
     <View style={styles.fill}>
       {/* The bar holds the space of the home bar, so an old page must not add it again. Its sheets

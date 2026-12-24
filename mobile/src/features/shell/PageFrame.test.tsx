@@ -22,6 +22,8 @@ vi.mock("./useConnection", () => ({
   useConnection: () => ({ strip: env.strip, retry: env.retry }),
   openNetworkSettings: async () => {},
 }));
+// The number has its own tests in features/inbox
+vi.mock("../inbox/useInboxCount", () => ({ useInboxCount: () => 8 }));
 vi.mock("../../useReportQuestionCapabilities", () => ({
   useReportQuestionCapabilities: (enabled: boolean) => (enabled ? env.ai : {}),
 }));

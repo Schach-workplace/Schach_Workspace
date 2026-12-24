@@ -3,8 +3,8 @@ import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { BackHandler, Platform, StyleSheet, View } from "react-native";
 import { TABS, activeTab, backTarget, plainAddress, type TabId } from "../../features/shell/tabs";
+import { useInboxCount } from "../../features/inbox/useInboxCount";
 import { NoCompanyScreen } from "../../Invitations";
-import { unreadNotificationCount } from "../../tabBadges";
 import { useKeyboardOpen } from "../../ui/ActionStrip";
 import { Loading } from "../../ui/Loading";
 import { TabBar } from "../../ui/TabBar";
@@ -15,9 +15,7 @@ export const unstable_settings = { anchor: "home" };
 
 export default function Layout() {
   const w = useWorkspace();
-  const inboxCount = unreadNotificationCount(
-    w.foreground && w.work?.company.id === w.company ? w.work : null,
-  );
+  const inboxCount = useInboxCount();
   if (w.restoring)
     return (
       <View style={styles.page}>

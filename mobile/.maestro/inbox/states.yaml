@@ -1,0 +1,134 @@
+# E2E-INBOX-08 (M5-T01.6, now): one part of the Inbox fails. Before release: E2E-INBOX-07 without internet,
+# E2E-INBOX-09 nothing waits, E2E-INBOX-11 people without the right.
+# E2E-INBOX-10 is the same flow with very large text: run.ps1 ... -Font 2.0, then look at the pictures.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. It signs in as nora@schach.demo, viewer@schach.demo and
+# ananya@schach.demo too, with the same password: start the test server with -OnePassword.
+# The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch
+# (docs/mobile-redesign/TEST_DATA.md) cuts the requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Inbox, states
+tags: [inbox, now, android]
+onFlowComplete:
+  - setAirplaneMode: disabled
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+---
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+
+# E2E-INBOX-08: the updates from chats fail. The rule is there before the first load
+- evalScript: '${output.part = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "GET"], ["path", "/communication/notifications([?].*)?" + String.fromCharCode(36)], ["action", "fail"], ["status", 500], ["times", 1000]]))]])}'
+- evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.part).status}'
+- assertTrue:
+    condition: '${output.rule === 201}'
+    label: The fault switch refuses the chat updates
+- runFlow: ../subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-inbox
+- extendedWaitUntil:
+    visible: Needs your answer
+    timeout: 20000
+- takeScreenshot: Inbox-large-or-normal
+- scrollUntilVisible:
+    element: Updates from chats and calls could not be loaded.
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: Inbox-part-failed
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+- tapOn: 'Try again. Updates from chats and calls could not be loaded.'
+- extendedWaitUntil:
+    notVisible: Updates from chats and calls could not be loaded.
+    timeout: 15000
+
+# E2E-INBOX-07: the last list stays, and nothing changes
+- scrollUntilVisible:
+    element:
+      id: inbox-mark-all
+    direction: UP
+- evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
+- evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
+- assertTrue:
+    condition: '${output.rule === 201}'
+    label: The fault switch cuts the requests
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible: No internet
+    timeout: 15000
+- assertVisible:
+    id: inbox-row
+    index: 0
+- takeScreenshot: Inbox-no-internet
+- tapOn:
+    id: inbox-mark-all
+- extendedWaitUntil:
+    visible: This needs internet
+    timeout: 15000
+- assertVisible: Nothing was changed.
+- tapOn: Not now
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    notVisible: No internet
+    timeout: 30000
+- extendedWaitUntil:
+    visible: 'Unread ([0-9]+|99[+])'
+    timeout: 20000
+
+# E2E-INBOX-09
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: nora@schach.demo
+- tapOn:
+    id: workspace-tab-inbox
+- extendedWaitUntil:
+    visible: Nothing waits for you
+    timeout: 20000
+- assertNotVisible: 'Unread [0-9].*'
+- takeScreenshot: Inbox-empty
+- tapOn: All
+- extendedWaitUntil:
+    notVisible: Loading your Inbox
+    timeout: 15000
+- assertNotVisible: '.*could not be loaded.*'
+
+# E2E-INBOX-11: a viewer decides nothing
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: viewer@schach.demo
+- tapOn:
+    id: workspace-tab-inbox
+- extendedWaitUntil:
+    visible: Mark all read
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible: Loading your Inbox
+    timeout: 15000
+- repeat:
+    times: 3
+    commands:
+      - assertNotVisible: '.*, (Decide|Assign)'
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+
+# Nobody decides the own expense. Ananya sent it, so no row to decide has her name
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ananya@schach.demo
+- tapOn:
+    id: workspace-tab-inbox
+- extendedWaitUntil:
+    visible: Mark all read
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible: Loading your Inbox
+    timeout: 15000
+- repeat:
+    times: 3
+    commands:
+      - assertNotVisible: '.*₹.*, Ananya Nair, Decide'
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
