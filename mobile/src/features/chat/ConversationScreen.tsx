@@ -4,7 +4,8 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { EXTERNAL_CHANNEL_NOTICE, withExternalNames } from "../../../../shared/communication/externalChannels";
 import { conversationDisplayName, conversationParticipantNames } from "../../../../shared/communication/identity";
-import { roomAllows } from "../../../../shared/communication/spaces";
+import { navCacheKey, readNavCache, roomAllows } from "../../../../shared/communication/spaces";
+import { client } from "../../client";
 import { useConnectCapabilities, useMessageFormat } from "../../messageFormat";
 import { RecordingConsentModal, useRecordingConsentPrompt } from "../../RecordingConsent";
 import { copyText } from "../../ui/copyText";
@@ -34,6 +35,7 @@ import { MessageReactions } from "./emoji/MessageReactions";
 import { ForwardScreen } from "./forward/ForwardScreen";
 import { whyNoForward } from "./forward/forwardWords";
 import { ScheduleSheet } from "./later/ScheduleSheet";
+import { chatPicture } from "./list/chatPicture";
 import { conversationRights, readOnlyText, type ReadOnlyReason } from "./logic/conversationRights";
 import { useActivity } from "./logic/useActivity";
 import { useChatBack } from "./logic/useChatBack";
@@ -151,6 +153,9 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
   const names = withExternalNames(conversationParticipantNames(conversation, people, members), messages);
   const listed = conversation ?? w.conversations.find(({ id }) => id === w.selected);
   const title = listed && error !== notAvailableText ? conversationDisplayName(listed, people) : "Chat";
+  // The spaces that the list has read already: they say if the chat belongs to a project
+  const spaces = readNavCache(navCacheKey({ serverOrigin: client.endpoint, companyId: w.company, userId }))?.spaces;
+  const picture = listed && error !== notAvailableText ? chatPicture(listed, spaces) : undefined;
   const activity = useActivity({
     company: w.company,
     room: conversation && !readOnly ? draftScope.conversationId : "",
@@ -426,6 +431,7 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
               name={title}
               peerId={listed?.peerId}
               direct={listed?.kind === "dm"}
+              picture={picture}
               people={members.length}
               outside={conversation?.externalShared}
               offline={offline}

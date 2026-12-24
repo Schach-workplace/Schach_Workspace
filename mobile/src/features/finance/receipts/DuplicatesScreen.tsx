@@ -183,6 +183,7 @@ function DuplicateList({ work, onOpen }: { work: WorkData; onOpen: (id: string) 
         testID="duplicates"
         data={read.error ? [] : (list?.items ?? [])}
         keyExtractor={(one) => one.id}
+        initialNumToRender={12}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           compare.error ? (

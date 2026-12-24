@@ -6,6 +6,7 @@ import { nativeCaptionApi } from "../../../callCaptionsClient";
 import { Button } from "../../../ui/Button";
 import { icons } from "../../../ui/icons";
 import { Loading } from "../../../ui/Loading";
+import { useAutoMore } from "../../../ui/loadMore";
 import { Notice } from "../../../ui/Notice";
 import { Sheet } from "../../../ui/Sheet";
 import { color, space, text } from "../../../ui/theme";
@@ -66,6 +67,7 @@ function Lines({ company, id }: { company: string; id: string }) {
     setBusy(true);
     void load(lines ? next : 0);
   };
+  useAutoMore({ more: !!lines && !!next, busy, failed: !!problem, load: again });
 
   return (
     <View style={styles.content}>

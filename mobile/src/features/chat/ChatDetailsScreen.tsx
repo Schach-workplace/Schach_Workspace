@@ -12,6 +12,7 @@ import { useMessage } from "../../ui/Message";
 import { Notice } from "../../ui/Notice";
 import { Screen } from "../../ui/Screen";
 import { SectionTitle } from "../../ui/SectionTitle";
+import { TextButton } from "../../ui/TextButton";
 import { avatar, border, color, radius, size, space, stroke, text } from "../../ui/theme";
 import { Tile } from "../../ui/Tile";
 import { useTextSize } from "../../ui/useMotion";
@@ -45,6 +46,9 @@ export type ChatDetailsScreenProps = {
   onLastSeen: () => void; // the page that says who can see it
 };
 
+// The other rows of the page stand under the people, so the rest comes with a tap and not by itself
+const FIRST_PEOPLE = 30;
+
 type OpenSheet = "mute" | "add" | "leave" | "archive" | "block" | null;
 
 /** When the person was there: "Yesterday at 5:40 pm". */
@@ -66,6 +70,7 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
   const { conversation, members, names, rights, direct, me, busy, error } = details;
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const [personId, setPersonId] = useState("");
+  const [everyone, setEveryone] = useState(false);
   const nameOf = (id: string) => names[id] ?? "Company member";
 
   const open = (next: OpenSheet) => {
@@ -171,25 +176,37 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
             <MenuRow icon={icons.invite} label="Add people" onPress={() => open("add")} testID="details-add-people" />
           ) : null}
           {details.ready ? (
-            members.map((member, index) => {
-              const role = ROLE_WORDS[member.role];
-              const mine = member.userId === me;
-              const title = mine ? "You" : nameOf(member.userId);
-              return (
-                <ListRow
-                  key={member.userId}
-                  first={index === 0}
-                  title={title}
-                  lead={
-                    <Avatar person={{ id: member.userId, name: nameOf(member.userId) }} size={avatar.row} decorative />
-                  }
-                  trail={role ? <Text style={styles.role}>{role}</Text> : undefined}
-                  spokenLabel={[title, role].filter(Boolean).join(", ")}
-                  onPress={mine ? undefined : () => choosePerson(member.userId)}
-                  testID="details-person"
-                />
-              );
-            })
+            <>
+              {(everyone ? members : members.slice(0, FIRST_PEOPLE)).map((member, index) => {
+                const role = ROLE_WORDS[member.role];
+                const mine = member.userId === me;
+                const title = mine ? "You" : nameOf(member.userId);
+                return (
+                  <ListRow
+                    key={member.userId}
+                    first={index === 0}
+                    title={title}
+                    lead={
+                      <Avatar person={{ id: member.userId, name: nameOf(member.userId) }} size={avatar.row} decorative />
+                    }
+                    trail={role ? <Text style={styles.role}>{role}</Text> : undefined}
+                    spokenLabel={[title, role].filter(Boolean).join(", ")}
+                    onPress={mine ? undefined : () => choosePerson(member.userId)}
+                    testID="details-person"
+                  />
+                );
+              })}
+              {!everyone && members.length > FIRST_PEOPLE ? (
+                <View style={styles.everyone}>
+                  <TextButton
+                    label={`Show all ${members.length}`}
+                    spokenLabel={`Show all ${members.length} people`}
+                    onPress={() => setEveryone(true)}
+                    testID="details-all-people"
+                  />
+                </View>
+              ) : null}
+            </>
           ) : details.failed ? (
             <View style={styles.notice}>
               <Notice
@@ -347,6 +364,7 @@ const styles = StyleSheet.create({
   tile: { flex: 1 },
   wideTile: { flexGrow: 1, flexBasis: "45%" },
   notice: { padding: space.lg },
+  everyone: { paddingHorizontal: space.lg, alignItems: "flex-start" },
   role: { ...text.metaSemi, color: color.sub, textAlign: "right" },
   last: { marginTop: space.block, marginBottom: space.block, borderBottomWidth: border.line, borderBottomColor: color.line },
 });

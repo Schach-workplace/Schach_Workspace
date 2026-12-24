@@ -66,8 +66,17 @@ it("has no empty place without a time, and never says zero for a number that is 
   await show({ chat: info({}, { unread: 3, latestSenderId: "u2", latestText: "The  slab\nis ready" }) });
   expect(words()).toBe("Site teamMeera: The slab is ready3 new");
   expect(spoken()).toBe("Site team, 3 new messages, Meera: The slab is ready");
-  await show({ chat: info({}, { unread: 120 }), time: "10:42" });
-  expect(words()).toContain("10:4299+ new");
+});
+
+it("shows the time of the last message, which the server sends with the summary", async () => {
+  const today = new Date();
+  today.setHours(10, 42, 0, 0);
+  const sent = { latestSenderId: "u2", latestText: "Ready", latestAt: today.toISOString() };
+  await show({ chat: info({}, { ...sent, unread: 120 }) });
+  expect(words()).toBe("Site teamMeera: Ready10:42 am99+ new");
+  expect(spoken()).toBe("Site team, 99+ new messages, 10:42 am, Meera: Ready");
+  await show({ chat: info({}, sent) });
+  expect(words()).toBe("Site teamMeera: Ready10:42 am");
 });
 
 it("shows Draft in front of the unsent text", async () => {
@@ -97,7 +106,15 @@ it("has the right picture for a person, a group, a channel and a project", async
   expect(words()).not.toContain("#");
 });
 
-it("puts new messages first, and keeps a chat with an unknown number under Unread", () => {
+it("puts the newest message on top, and chats without a time below", () => {
+  const chats = ["a", "b", "c", "d", "e"].map((id) => ({ id, title: id, kind: "group" }));
+  // Go leaves out the zeros at the end of a second, so these times cannot be compared as words
+  const times = new Map([["a", "2026-12-24T06:00:05Z"], ["c", "2026-12-24T06:00:05.25Z"], ["d", "2026-12-23T06:00:00Z"]]);
+  const unread = (id: string) => (id === "d" || id === "e" ? 2 : 0);
+  expect(listChats(chats, "all", unread, (id) => times.get(id)).map(({ id }) => id)).toEqual(["c", "a", "d", "e", "b"]);
+});
+
+it("without any time puts new messages first, and keeps a chat with an unknown number under Unread", () => {
   const chats = [
     { id: "a", title: "A", kind: "dm" },
     { id: "b", title: "B", kind: "channel" },

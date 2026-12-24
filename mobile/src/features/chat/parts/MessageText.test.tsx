@@ -154,8 +154,11 @@ describe("the quote of an answer", () => {
       </Bubble>,
     );
     expect(host.querySelector('[aria-label="Aditi Rao: Answer to Dev Kulkarni. Yes, 4:10 pm"]')).not.toBeNull();
-    const quote = host.querySelector<HTMLElement>('[aria-label="Answer to Dev Kulkarni: Is the slab ready?"]');
+    const quote = host.querySelector<HTMLElement>('[data-testid="reply-quote"]');
     expect(quote?.textContent).toBe("Dev KulkarniIs the slab ready?");
+    // The bubble is the button. A second one inside it is wrong for a screen reader
+    expect(host.querySelector("button button")).toBeNull();
+    expect(quote?.getAttribute("aria-label")).toBeNull();
     await act(async () => quote?.click());
     expect(onPress).toHaveBeenCalledTimes(1);
     expect(onOptions).not.toHaveBeenCalled();

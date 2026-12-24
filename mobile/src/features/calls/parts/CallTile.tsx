@@ -1,9 +1,9 @@
 // M8-T05.2: a VideoTile with the live picture of LiveKit. Without a picture it shows the initials, never black.
 import { StyleSheet, type StyleProp, type ViewStyle } from "react-native";
-import { VideoTrack, isTrackReference, type TrackReferenceOrPlaceholder } from "@livekit/react-native";
 import type { StagePerson } from "../../../../../shared/communication/callLayout";
 import type { CallPerson } from "../../../ui/CallerCard";
 import { VideoTile, type VideoTileSize } from "../../../ui/VideoTile";
+import { VideoTrack, isTrackReference, type TrackReferenceOrPlaceholder } from "./livePicture";
 
 export type CallTileProps = {
   /** From useNativeStage: people.get(key) and refs.get(key). */

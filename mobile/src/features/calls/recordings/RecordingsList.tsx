@@ -20,6 +20,7 @@ import { IconBox } from "../../../ui/IconBox";
 import { icons } from "../../../ui/icons";
 import { ListRow } from "../../../ui/ListRow";
 import { Loading } from "../../../ui/Loading";
+import { useAutoMore } from "../../../ui/loadMore";
 import { MenuRow } from "../../../ui/MenuRow";
 import { useMessage } from "../../../ui/Message";
 import { Notice } from "../../../ui/Notice";
@@ -34,7 +35,10 @@ import { useRecordings, type RecordingsOf } from "./useRecordings";
 
 export type RecordingsListProps = RecordingsOf & {
   onRecap?: (callId: string) => void; // opens the recaps of the call. The server decides what is in them
+  last?: boolean; // false: something stands under the list, so the next part comes only with the button
 };
+
+const nothing = () => {};
 
 /** It has no list of its own to scroll: put it into a page or a sheet that scrolls. */
 export function RecordingsList(props: RecordingsListProps) {
@@ -46,8 +50,9 @@ export function RecordingsList(props: RecordingsListProps) {
 const kindWords = ({ mimeType }: CallRecordingView) =>
   mimeType?.startsWith("audio/") ? "Voice recording" : mimeType?.startsWith("video/") ? "Video recording" : "Call recording";
 
-function Recordings({ onRecap, ...of }: RecordingsListProps) {
+function Recordings({ onRecap, last = true, ...of }: RecordingsListProps) {
   const { rows, loading, problem, unavailable, more, retry, remove } = useRecordings(of);
+  useAutoMore({ more: last && !!more, busy: loading, failed: !!problem, load: more ?? nothing });
   const say = useMessage();
   const [now] = useState(() => Date.now());
   const [sheet, setSheet] = useState<{ id: string; show: "player" | "menu" | "delete" } | null>(null);

@@ -99,6 +99,7 @@ export const text = {
   rowTitle: { fontFamily: font.bold, fontSize: 17, lineHeight: 22 },
   body: { fontFamily: font.medium, fontSize: 17, lineHeight: 24 },
   label: { fontFamily: font.bold, fontSize: 16, lineHeight: 21 }, // field labels, buttons
+  tileWord: { fontFamily: font.bold, fontSize: 16, lineHeight: 18 }, // page tiles of More
   meta: { fontFamily: quiet, fontSize: 15, lineHeight: 20 }, // second line of a row
   tab: { fontFamily: font.medium, fontSize: 14, lineHeight: 16 }, // smallest text in the app
 
@@ -133,6 +134,7 @@ export const text = {
   numberOf: { fontFamily: font.bold, fontSize: 26, lineHeight: 29 }, // "of 18" beside the big number
   reportNumber: { fontFamily: font.heavy, fontSize: 32, lineHeight: 35 }, // tiles of Reports
   amountSmall: { fontFamily: font.heavy, fontSize: 34, lineHeight: 37 }, // amount while rejecting
+  tileNumberSmall: { fontFamily: font.heavy, fontSize: 32, lineHeight: 35 }, // tiles of Reports
   tileNumber: { fontFamily: font.heavy, fontSize: 36, lineHeight: 39 }, // tiles of KPIs
   amount: { fontFamily: font.heavy, fontSize: 40, lineHeight: 44 }, // amount of an expense
   stepperNumber: { fontFamily: font.heavy, fontSize: 48, lineHeight: 52 }, // hours in the effort sheet
@@ -202,6 +204,9 @@ export const size = {
   // Top bar: one size on all screens, decided by the owner
   topBar: 52, // height of the row, directly under the status bar
   topBarBottom: 6, // space under the row
+  topBarBottomMain: 8, // the same on the main pages, with the large title
+  topBarLine: 1, // charcoal line that closes the bar
+  topBarSeam: 2, // the bar goes on behind the page, so that no light gap shows
   topBarBack: 48, // width of the back area
   topBarBackIcon: 26,
   topBarAction: 46, // width of an icon at the right

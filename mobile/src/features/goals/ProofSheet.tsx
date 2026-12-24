@@ -160,6 +160,7 @@ export function ProofSheet({ open, goalId, onChoose, onClose }: ProofSheetProps)
                 keyboardShouldPersistTaps="handled"
                 data={found}
                 keyExtractor={(one) => one.sourceId}
+                initialNumToRender={12}
                 renderItem={({ item }) => (
                   <ListRow
                     title={item.label}

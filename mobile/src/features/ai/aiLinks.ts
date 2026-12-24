@@ -59,15 +59,9 @@ export function destinationLink(destination: Destination, company: string): Dest
 }
 
 // The server answers from a fixed list of questions (backend/platform/workspace_chat.go and
-// project_chat.go). Three questions of the design are not in it yet (BE-AI-01), so the buttons use the
-// words that it knows for the same thing. aiLinks.test.ts reads the list.
-const WORKLOAD_QUESTION = "Who is overloaded?"; // in the design: Who has too much work?
-const WORK_QUESTIONS = [
-  "What is late?",
-  "What needs my attention?", // What needs my answer?
-  WORKLOAD_QUESTION,
-  "What should I do today?", // What is next today?
-];
+// project_chat.go). Since BE-AI-01 the questions of the design are in it. aiLinks.test.ts reads the list.
+const WORKLOAD_QUESTION = "Who has too much work?";
+const WORK_QUESTIONS = ["What is late?", "What needs my answer?", WORKLOAD_QUESTION, "What is next today?"];
 const PROJECT_QUESTIONS = ["What is late?", "Which tasks are pending?", "Who is working on this project?"];
 
 /** The server refuses the workload to a viewer, so that question is not offered. */

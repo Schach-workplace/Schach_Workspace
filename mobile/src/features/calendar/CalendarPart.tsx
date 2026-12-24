@@ -23,9 +23,10 @@ export type CalendarPartProps = {
   day?: string; // the open day: gives the month. Without it all the days stand in a list
   onDay?: (day: string) => void;
   onMonth?: (month: string) => void;
+  onMonthName?: () => void; // choose any date
 };
 
-export function CalendarPart({ from, to, filters, now, again, day, onDay, onMonth }: CalendarPartProps) {
+export function CalendarPart({ from, to, filters, now, again, day, onDay, onMonth, onMonthName }: CalendarPartProps) {
   const { work, conversations, session } = useWorkspace();
   const calendar = useCalendarDays({ from, to, filters, again });
   useOnReturn(calendar.reloadMeetings);
@@ -50,7 +51,15 @@ export function CalendarPart({ from, to, filters, now, again, day, onDay, onMont
     <View>
       {day && onDay ? (
         <View style={styles.month}>
-          <MonthGrid month={from.slice(0, 7)} value={day} onSelect={onDay} onMonth={onMonth} marks={marks} today={today} />
+          <MonthGrid
+            month={from.slice(0, 7)}
+            value={day}
+            onSelect={onDay}
+            onMonth={onMonth}
+            onName={onMonthName}
+            marks={marks}
+            today={today}
+          />
         </View>
       ) : null}
       {missing.length ? (

@@ -86,7 +86,7 @@ it("shows every goal with its value, its way and for whom it is", async () => {
   expect(host.querySelector("h2")?.textContent).toBe("3 goals");
   expect(rows()).toEqual([
     "Reduce manufacturing rework, 4.8%, 64% of the way, Started at 8%, Target 3%, For Manufacturing",
-    "More partners, 7 partners, 58% of the way, Started at 0 partners, Target 12 partners, For Company",
+    "More partners, 7 partners, 58% of the way, Started at 0, Target 12, For Company",
     "Fewer accidents, No result yet, Started at 8%, Target 3%, For Manufacturing",
   ]);
   await act(async () => host.querySelector<HTMLElement>('[data-testid="goals-row"]')!.click());

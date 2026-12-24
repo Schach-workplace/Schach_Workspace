@@ -12,6 +12,7 @@ export type SelectFieldProps = {
   icon?: AppIcon;
   help?: string;
   error?: string;
+  loose?: boolean; // 8 instead of 6 under the label, as on New task
   onPress: () => void;
   ref?: Ref<HostInstance>;
 };
@@ -25,12 +26,13 @@ export function SelectField({
   icon: Icon,
   help,
   error,
+  loose,
   onPress,
   ref,
 }: SelectFieldProps) {
   const Down = icons.expand;
   return (
-    <FieldFrame label={label} required={required} help={help} error={error}>
+    <FieldFrame label={label} required={required} help={help} error={error} loose={loose}>
       <Pressable
         ref={ref}
         onPress={onPress}

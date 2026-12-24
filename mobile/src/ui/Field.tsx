@@ -19,7 +19,7 @@ export type FieldFrameProps = {
   help?: string;
   error?: string; // a sentence that says what to do: "Give the task a title."
   onDark?: boolean; // the field stands on charcoal, as on Sign in
-  loose?: boolean; // 8 instead of 6 under the label, when chips follow instead of a box
+  loose?: boolean; // 8 instead of 6 under the label: when chips follow instead of a box, and on New task
   children: ReactNode;
 };
 
@@ -60,7 +60,7 @@ export const fieldEdge = (error?: string, focused = false) =>
   error ? tone.red[0] : focused ? color.ink : color.control;
 
 export type FieldProps = Omit<TextInputProps, "style" | "placeholderTextColor"> &
-  Omit<FieldFrameProps, "children" | "loose"> & {
+  Omit<FieldFrameProps, "children"> & {
     icon?: AppIcon;
     tight?: boolean; // corners of 10, as on Sign in, Forgot, Join and Log time
     ref?: Ref<TextInputInstance>; // to move to the first field with an error: ref.current?.focus()
@@ -75,6 +75,7 @@ export function Field({
   help,
   error,
   onDark,
+  loose,
   icon: Icon,
   tight,
   ref,
@@ -88,7 +89,7 @@ export function Field({
   const [shown, setShown] = useState(false);
   const Eye = shown ? icons.hidden : icons.review;
   return (
-    <FieldFrame label={label} required={required} help={help} error={error} onDark={onDark}>
+    <FieldFrame label={label} required={required} help={help} error={error} onDark={onDark} loose={loose}>
       <View
         style={[
           styles.box,

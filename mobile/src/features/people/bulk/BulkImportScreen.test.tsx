@@ -177,6 +177,23 @@ it("says that old links stop, imports, and keeps the result in the address", asy
   expect(env.router.setParams).toHaveBeenCalledWith({ departments: "1", invitations: "2", ids: "0" });
 });
 
+it("draws a long file in steps, but counts and imports all of it", async () => {
+  const employees = Array.from({ length: 45 }, (_, at) => ({
+    ...person, row: at + 2, name: `Person ${at + 1}.`, action: "invite" as const,
+  }));
+  env.form.preview = { ...good, employees };
+  await show();
+  // One department and 29 people make the first 30
+  expect(host.textContent).toContain("Person 29.");
+  expect(host.textContent).not.toContain("Person 30.");
+  expect(host.textContent).toContain("45");
+  await press("Import");
+  expect(env.form.apply).toHaveBeenCalledOnce();
+  await press("Show more");
+  expect(host.textContent).toContain("Person 45.");
+  expect(find("Show more")).toBeUndefined();
+});
+
 it("offers only Check again and Discard after a lost answer", async () => {
   env.form.unknown = true;
   env.form.preview = good;

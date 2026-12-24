@@ -40,6 +40,12 @@ export const hasResult = (
   goal: Pick<MeasuredGoal, "currentMeasurementId" | "legacyObservedCurrent" | "measurementCoverageFrom">,
 ) => !!goal.currentMeasurementId || goal.legacyObservedCurrent !== null || !goal.measurementCoverageFrom;
 
+/** Start or target in a row. The value above says the unit already: "Started at 0". Without a result only this says it. */
+export const endText = (
+  value: number,
+  goal: Pick<MeasuredGoal, "unit" | "currentMeasurementId" | "legacyObservedCurrent" | "measurementCoverageFrom">,
+) => (hasResult(goal) && !isPercent(goal.unit) ? numberText(value) : valueText(value, goal.unit));
+
 const reached = ({ baseline, target, current }: GoalNumbers) =>
   target < baseline ? current <= target : current >= target;
 

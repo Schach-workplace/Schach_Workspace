@@ -118,7 +118,7 @@ it("speaks each person as one sentence and opens the page", async () => {
     "Dev Kulkarni, Engineer", "Vani Shah, Engineer, Inactive", "Rohan Mehta (you), Engineer",
     "new@schach.demo, Member, Invited",
   ]);
-  expect(host.querySelector("h2")?.textContent).toBe("2 people in Schach Engineers");
+  expect(host.querySelector("h2")?.textContent).toBe("2 people");
   await press("Dev Kulkarni, Engineer");
   expect(env.push).toHaveBeenCalledWith({ pathname: "/people/[id]", params: { id: "dev", company: "c" } });
   await press("new@schach.demo, Member, Invited");

@@ -87,7 +87,7 @@ export function MessageList({
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
         viewabilityConfig={{ itemVisiblePercentThreshold: 60 }}
-        onEndReachedThreshold={0.2}
+        onEndReachedThreshold={1} // older messages come one screen before the end
         scrollEventThrottle={16}
         {...scrolling}
         ListHeaderComponent={filled ? <>{after}</> : undefined}

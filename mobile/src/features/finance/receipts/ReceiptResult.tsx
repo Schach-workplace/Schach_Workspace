@@ -19,7 +19,7 @@ import { icons } from "../../../ui/icons";
 import { useMessage } from "../../../ui/Message";
 import { Notice } from "../../../ui/Notice";
 import { PhotoTile } from "../../../ui/PhotoTile";
-import { SectionTitle } from "../../../ui/SectionTitle";
+import { InsetTitle } from "../InsetTitle";
 import { SelectField } from "../../../ui/SelectField";
 import { TextButton } from "../../../ui/TextButton";
 import { color, size, space, stroke, text, tone } from "../../../ui/theme";
@@ -181,7 +181,7 @@ function Review({ extraction, work, onBack }: ReviewProps) {
         ) : null}
         {photo ? <PhotoTile source={photo} spokenLabel="Receipt, open the photo" onPress={() => setPhotoOpen(true)} /> : null}
         <View>
-          <SectionTitle title="Found on the receipt" tight />
+          <InsetTitle title="Found on the receipt" tight />
           <Text style={styles.intro}>These are suggestions. Compare each one with the photo.</Text>
         </View>
         {rows.map((row) => (
@@ -196,7 +196,7 @@ function Review({ extraction, work, onBack }: ReviewProps) {
             onTick={(on) => review.tick(row, on)}
           />
         ))}
-        <SectionTitle title="Your expense" tight />
+        <InsetTitle title="Your expense" tight />
         <View pointerEvents={locked ? "none" : "auto"} style={styles.fields}>
           <Fields review={review} work={work} currency={currency} tried={tried} />
           {photo ? (

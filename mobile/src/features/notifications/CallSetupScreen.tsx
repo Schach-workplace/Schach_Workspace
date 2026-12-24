@@ -123,8 +123,12 @@ function Checks({ readiness, onFix }: { readiness: Readiness; onFix: (row: Readi
             key={row.id}
             title={title}
             second={words}
-            // The design draws this box 46 wide
-            lead={<IconBox icon={icon} of={shade} box={size.button} />}
+            // The design draws this box 46 wide, with 14 above and below
+            lead={
+              <View style={styles.box}>
+                <IconBox icon={icon} of={shade} box={size.button} />
+              </View>
+            }
             trail={<StateWord state={row.state} of={shade} />}
             spokenLabel={`${title}, ${word}. ${words}`}
             onPress={row.state === "off" && !quiet ? () => onFix(row) : undefined}
@@ -159,7 +163,9 @@ function StateWord({ state, of }: { state: ReadinessRow["state"]; of: Tone }) {
 
 const styles = StyleSheet.create({
   notice: { padding: space.lg },
-  state: { flexDirection: "row", alignItems: "center", gap: space.snug },
+  box: { paddingVertical: space.xxs },
+  // The word ends 16 from the edge, an arrow would end at 12
+  state: { flexDirection: "row", alignItems: "center", gap: space.snug, marginRight: space.xs },
   word: { ...text.label, flexShrink: 1 },
   note: { ...text.note, color: color.sub, padding: space.lg },
   more: { paddingTop: 0 },

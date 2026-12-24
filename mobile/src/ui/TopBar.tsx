@@ -55,8 +55,9 @@ export function TopBar({
         <Text
           accessibilityRole="header"
           numberOfLines={textSize.large ? undefined : onTitle ? 1 : 2}
-          // InboxLarge draws this title at 39, that is 1.5 times. It is larger than all other text also then
-          maxFontSizeMultiplier={large ? 1.5 : undefined} // check-ui-ok
+          // InboxLarge draws this title at 39, that is 1.5 times. It is larger than all other text also then.
+          // In a chat three icons stand beside the name: larger than 1.5 a name such as "Phoenix" breaks in two
+          maxFontSizeMultiplier={large || beside ? 1.5 : undefined} // check-ui-ok
           style={[titleStyle, styles.title]}
         >
           {title}
@@ -72,7 +73,7 @@ export function TopBar({
     </>
   );
   return (
-    <View style={[styles.bar, { paddingTop: top, paddingLeft: onBack ? space.xxs : beside ? space.lg : space.md }]}>
+    <View style={[styles.bar, large && styles.main, { paddingTop: top, paddingLeft: onBack ? space.xxs : beside ? space.lg : space.md }]}>
       {onBack ? <IconButton icon={icons.back} label={backLabel} onPress={onBack} back /> : null}
       {onTitle ? (
         <Pressable
@@ -87,7 +88,9 @@ export function TopBar({
         <View style={styles.words}>{words}</View>
       )}
       {actions.map((action) => (
-        <IconButton key={action.label} {...action} />
+        <View key={action.label} style={large && styles.mainAction}>
+          <IconButton {...action} />
+        </View>
       ))}
     </View>
   );
@@ -135,9 +138,12 @@ const styles = StyleSheet.create({
     backgroundColor: color.bar,
     paddingRight: space.xs,
     paddingBottom: size.topBarBottom,
+    borderBottomWidth: size.topBarLine,
+    borderBottomColor: color.bar,
     flexDirection: "row",
     alignItems: "center",
   },
+  main: { paddingRight: space.sm, paddingBottom: size.topBarBottomMain },
   words: { flex: 1, minWidth: 0, minHeight: size.topBar, flexDirection: "row", alignItems: "center", gap: space.sm },
   person: { gap: space.snug },
   names: { flex: 1, minWidth: 0, justifyContent: "center", paddingHorizontal: space.xs },
@@ -157,6 +163,7 @@ const styles = StyleSheet.create({
   },
   companyName: { flexShrink: 1 },
   icon: { width: size.topBarAction, height: size.topBar, alignItems: "center", justifyContent: "center" },
+  mainAction: { marginLeft: space.xs },
   back: { width: size.topBarBack },
   pressed: { opacity: 0.6 },
 });

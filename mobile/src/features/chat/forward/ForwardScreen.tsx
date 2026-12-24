@@ -134,6 +134,7 @@ export function ForwardScreen({ conversation, messages, words, onBack, onSent }:
           testID="forward-chats"
           data={shown}
           keyExtractor={({ id }) => id}
+          initialNumToRender={12}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           extraData={chosen}

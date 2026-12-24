@@ -6,6 +6,7 @@ import { StyleSheet, View } from "react-native";
 import { formatExactMoney } from "../../../../shared/finance/money";
 import { icons } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
+import { LoadMore, useRowsInSteps } from "../../ui/loadMore";
 import { useMessage } from "../../ui/Message";
 import { Meta } from "../../ui/Meta";
 import { ScreenState } from "../../ui/ScreenState";
@@ -39,13 +40,19 @@ export function waitingWords(tasks: number, expenses: number): string {
   return count ? `${count} ${count === 1 ? `${word} is` : `${word}s are`} waiting for you` : "";
 }
 
+const NOTHING: ReturnType<typeof waitingForMe> = { tasks: [], expenses: [] };
+
 export function ReviewListScreen() {
   const w = useWorkspace();
   const say = useMessage();
   const [refreshing, setRefreshing] = useState(false);
   const { company, work } = w;
+  const { tasks, expenses } = work ? waitingForMe(work) : NOTHING;
+  // One count for both lists, so that new rows always come at the end of the page
+  const steps = useRowsInSteps([...tasks, ...expenses]);
   if (!work) return null; // the check of the access stands in front of this page
-  const { tasks, expenses } = waitingForMe(work);
+  const shownTasks = tasks.slice(0, steps.rows.length);
+  const shownExpenses = expenses.slice(0, steps.rows.length - shownTasks.length);
   const nameOf = (id: string) => work.people.find((person) => person.id === id)?.name;
 
   async function refresh() {
@@ -69,7 +76,7 @@ export function ReviewListScreen() {
     >
       {tasks.length || expenses.length ? (
         <View style={styles.page}>
-          {tasks.map((task, at) => {
+          {shownTasks.map((task, at) => {
             const owner = nameOf(task.ownerId);
             return (
               <ListRow
@@ -84,10 +91,10 @@ export function ReviewListScreen() {
               />
             );
           })}
-          {expenses.length ? (
+          {shownExpenses.length ? (
             <>
               <SectionTitle title="Expenses" />
-              {expenses.map((expense, at) => {
+              {shownExpenses.map((expense, at) => {
                 const owner = nameOf(expense.createdBy);
                 const amount = formatExactMoney(expense.amountMinor, expense.currency);
                 return (
@@ -110,6 +117,7 @@ export function ReviewListScreen() {
               })}
             </>
           ) : null}
+          <LoadMore more={steps.more} load={steps.showMore} testID="review-more" />
         </View>
       ) : (
         <ScreenState

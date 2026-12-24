@@ -33,6 +33,7 @@ export function TaskDetailRows({ rows }: TaskDetailRowsProps) {
               spokenLabel={action.spokenLabel}
               onPress={action.onPress}
               testID={action.testID}
+              style={styles.action}
             />
           ) : null}
         </View>
@@ -60,6 +61,7 @@ const styles = StyleSheet.create({
   wrap: { flexWrap: "wrap" },
   next: { borderTopWidth: border.line, borderTopColor: color.line },
   fact: { flex: 1, minWidth: 160, flexDirection: "row", alignItems: "center", gap: space.md },
+  action: { justifyContent: "flex-end" }, // short words ("Ask") end at the same edge as long ones
   words: { flex: 1, minWidth: 0 },
   label: { ...text.meta, color: color.sub },
   value: { ...text.rowTitle, color: color.ink },

@@ -11,6 +11,7 @@ import { Field } from "../../ui/Field";
 import { icons } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
 import { Loading } from "../../ui/Loading";
+import { LoadMore, useRowsInSteps } from "../../ui/loadMore";
 import { MenuRow } from "../../ui/MenuRow";
 import { useMessage } from "../../ui/Message";
 import { Notice } from "../../ui/Notice";
@@ -93,6 +94,7 @@ function MilestonePage({ milestone, decisions }: { milestone: DatedMilestone; de
   const [changes, setChanges] = useState<string[] | null>(null);
   const [pulled, setPulled] = useState(false);
   if (pulled && !decisions.loading) setPulled(false);
+  const steps = useRowsInSteps(milestone.taskIds);
   if (!work) return null;
 
   const { detail, words, busy, unknown } = decisions;
@@ -292,7 +294,7 @@ function MilestonePage({ milestone, decisions }: { milestone: DatedMilestone; de
       </View>
 
       <SectionTitle title="Tasks" />
-      {tasks.map(({ id, task }, index) =>
+      {tasks.slice(0, steps.rows.length).map(({ id, task }, index) =>
         task ? (
           <ListRow
             key={id}
@@ -315,7 +317,9 @@ function MilestonePage({ milestone, decisions }: { milestone: DatedMilestone; de
         ),
       )}
 
-      {history.length ? (
+      <LoadMore more={steps.more} load={steps.showMore} testID="milestone-tasks-more" />
+      {/* Only under the last task, so that new rows push nothing away */}
+      {history.length && !steps.more ? (
         <>
           <SectionTitle title="What happened" />
           <Timeline items={history} />

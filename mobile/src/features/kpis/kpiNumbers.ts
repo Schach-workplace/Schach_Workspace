@@ -4,7 +4,7 @@
 import type { MeasuredGoal } from "../../../../shared/goals/types";
 import { compareTasks, isTaskLate } from "../../../../shared/taskFilters";
 import { companyDate } from "../../workDates";
-import { hasResult, noResultText, noWayText, percentOfWay, percentText, valueText } from "../goals/goalMath";
+import { endText, hasResult, noResultText, noWayText, percentOfWay, percentText, valueText } from "../goals/goalMath";
 import { isFinished } from "../tasks/taskGroups";
 
 /** What the page needs of GET /reports/tasks/summary. */
@@ -115,8 +115,8 @@ export type GoalWords = {
 };
 export function goalWords(goal: MeasuredGoal): GoalWords {
   const ends = {
-    start: `Started at ${valueText(goal.baseline, goal.unit)}`,
-    target: `Target ${valueText(goal.target, goal.unit)}`,
+    start: `Started at ${endText(goal.baseline, goal)}`,
+    target: `Target ${endText(goal.target, goal)}`,
   };
   if (!hasResult(goal)) return { ...ends, value: "", percent: null, way: noResultText };
   const percent = percentOfWay(goal);

@@ -1,15 +1,18 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { color, radius, size, space, text } from "./theme";
+import { useTextSize } from "./useMotion";
 
 export type ChoiceSwitchProps<T extends string> = {
   label: string; // spoken name of the group: "Priority"
   options: readonly { value: T; label: string; spokenLabel?: string }[]; // 2 to 4 short words. More: open a sheet
   value: T;
   onChange: (value: T) => void;
+  equal?: boolean; // parts of the same width, as on New task. With large text each is as wide as its word
 };
 
 // One soft track, the chosen part is filled. For filters (All, Unread) and small choices (Priority).
-export function ChoiceSwitch<T extends string>({ label, options, value, onChange }: ChoiceSwitchProps<T>) {
+export function ChoiceSwitch<T extends string>({ label, options, value, onChange, equal = false }: ChoiceSwitchProps<T>) {
+  const { large } = useTextSize();
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.track}>
       {options.map((option) => {
@@ -23,7 +26,7 @@ export function ChoiceSwitch<T extends string>({ label, options, value, onChange
             accessibilityRole="radio"
             accessibilityLabel={option.spokenLabel ?? option.label}
             aria-checked={chosen}
-            style={({ pressed }) => [styles.part, chosen ? styles.chosen : pressed && styles.pressed]}
+            style={({ pressed }) => [styles.part, equal && !large && styles.equal, chosen ? styles.chosen : pressed && styles.pressed]}
           >
             <Text style={[styles.label, chosen && styles.chosenLabel]}>{option.label}</Text>
           </Pressable>
@@ -47,6 +50,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  equal: { flexBasis: 0, paddingHorizontal: space.xs },
   chosen: { backgroundColor: color.ink },
   pressed: { backgroundColor: color.line },
   label: { ...text.label, color: color.ink, textAlign: "center" },

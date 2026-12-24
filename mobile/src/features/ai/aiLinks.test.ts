@@ -61,12 +61,12 @@ describe("suggested questions", () => {
 
   it("offers four questions, and a viewer does not get the one about too much work", () => {
     expect(suggestedQuestions({ role: "founder", project: false })).toEqual([
-      "What is late?", "What needs my attention?", "Who is overloaded?", "What should I do today?",
+      "What is late?", "What needs my answer?", "Who has too much work?", "What is next today?",
     ]);
     expect(suggestedQuestions({ role: "viewer", project: false })).toEqual([
-      "What is late?", "What needs my attention?", "What should I do today?",
+      "What is late?", "What needs my answer?", "What is next today?",
     ]);
-    expect(suggestedQuestions({ role: undefined, project: false })).not.toContain("Who is overloaded?");
+    expect(suggestedQuestions({ role: undefined, project: false })).not.toContain("Who has too much work?");
   });
 
   it("uses only words that the server knows", () => {

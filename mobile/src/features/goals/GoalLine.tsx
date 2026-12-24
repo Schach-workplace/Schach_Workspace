@@ -19,7 +19,8 @@ import {
   waySentence,
 } from "./goalMath";
 
-export type GoalLineProps = { goal: MeasuredGoal };
+/** measureName: "Rework now", only when somebody wrote one (G-KPI-B01). */
+export type GoalLineProps = { goal: MeasuredGoal & { measureName?: string } };
 
 export function GoalLine({ goal }: GoalLineProps) {
   const percent = percentOfWay(goal);
@@ -32,20 +33,25 @@ export function GoalLine({ goal }: GoalLineProps) {
     );
   const lower = lowerIsBetter(goal);
   const percentUnit = goal.unit.trim() === "%";
+  const name = goal.measureName?.trim() ?? "";
+  const gap = gapText(goal);
+  // As in the design: above the gap when lower is better, under the percent when higher is better
+  const nameFirst = percent === null || lower;
+  const nowWords = name || (percentUnit ? "Now" : `${goal.unit.trim()} now`.trim());
   return (
     <View>
       <View
         accessible
-        accessibilityLabel={`Now ${valueText(goal.current, goal.unit)}, ${gapText(goal)}`}
+        accessibilityLabel={`${name ? `${name},` : "Now"} ${valueText(goal.current, goal.unit)}, ${gap}`}
         style={styles.now}
       >
         {/* A long unit does not fit beside the big number. The words at the right say it */}
         <Text style={styles.number}>{percentUnit ? valueText(goal.current, goal.unit) : numberText(goal.current)}</Text>
         <View style={styles.beside}>
           <Text style={[styles.words, styles.strong]}>
-            {percent === null || lower ? (percentUnit ? "Now" : `${goal.unit.trim()} now`.trim()) : `${percentText(percent)} of the way`}
+            {percent === null || nameFirst ? nowWords : `${percentText(percent)} of the way`}
           </Text>
-          <Text style={styles.words}>{gapText(goal)}</Text>
+          <Text style={styles.words}>{nameFirst || gap === "Target reached" ? gap : name || gap}</Text>
         </View>
       </View>
       {percent === null ? (
@@ -150,7 +156,8 @@ const styles = StyleSheet.create({
   group: { gap: space.md },
   none: { ...text.sheetTitle, color: color.ink },
   now: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", columnGap: space.wide, rowGap: space.xs },
-  number: { ...text.goalNumber, color: color.ink },
+  // The design sets this line 8 lower than the number is high. The theme has it whole, so the space is less
+  number: { ...text.goalNumber, color: color.ink, marginVertical: -space.xs },
   beside: { flexGrow: 1, flexShrink: 1, flexBasis: 120 }, // large text goes under the number
   words: { ...text.longText, lineHeight: text.rowTitle.lineHeight, color: color.ink },
   strong: { fontFamily: font.bold },

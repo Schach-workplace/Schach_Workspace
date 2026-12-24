@@ -56,6 +56,7 @@ function NewChatPage() {
 
   const renderItem = ({ item, index }: ListRenderItemInfo<Person>) => (
     <ListRow
+      look="tight"
       title={item.name}
       second={item.title || undefined}
       lead={<Avatar person={item} size={avatar.people} decorative />}

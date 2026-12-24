@@ -29,6 +29,18 @@ export function dayWords(at: Moment, now: Date): string {
   return `${DAYS[date.getDay()]}, ${date.getDate()} ${MONTHS[date.getMonth()]}${year}`;
 }
 
+/** In the list of chats: "12:26 pm", "Yesterday", "Mon 21 Dec", in another year "Sun 21 Dec 2025". */
+export function listTimeWords(at: string | undefined, now: Date): string {
+  const clock = at ? clockWords(at) : "";
+  if (!at || !clock) return "";
+  const day = dayWords(at, now);
+  if (day === "Today") return clock;
+  if (day === "Yesterday") return day;
+  const date = new Date(at);
+  const year = date.getFullYear() === now.getFullYear() ? "" : ` ${date.getFullYear()}`;
+  return `${DAYS[date.getDay()].slice(0, 3)} ${date.getDate()} ${MONTHS[date.getMonth()].slice(0, 3)}${year}`;
+}
+
 /** "Last seen 4:02 pm", on another day "Last seen yesterday, 4:02 pm". */
 export function lastSeenWords(at: string | undefined, now: Date): string {
   const clock = at ? clockWords(at) : "";

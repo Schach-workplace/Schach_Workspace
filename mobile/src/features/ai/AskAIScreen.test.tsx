@@ -190,7 +190,7 @@ describe("empty page", () => {
     await show();
     expect(host.textContent).toContain("What do you want to know, Rohan?");
     expect(host.textContent).toContain("It can be wrong. Check the source.");
-    for (const question of ["What is late?", "What needs my attention?", "Who is overloaded?", "What should I do today?"])
+    for (const question of ["What is late?", "What needs my answer?", "Who has too much work?", "What is next today?"])
       expect(find(question), question).not.toBeNull();
     expect(find("New chat")).toBeNull();
   });
@@ -199,7 +199,7 @@ describe("empty page", () => {
     env.w = workspace("viewer");
     await show();
     expect(find("What is late?")).not.toBeNull();
-    expect(find("Who is overloaded?")).toBeNull();
+    expect(find("Who has too much work?")).toBeNull();
   });
 
   it("opens the history of the AI help requests", async () => {

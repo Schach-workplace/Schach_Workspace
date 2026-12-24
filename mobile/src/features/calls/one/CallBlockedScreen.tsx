@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "../../../ui/Button";
 import { icons } from "../../../ui/icons";
 import { avatar, color, size, space, stroke, text } from "../../../ui/theme";
-import { microphoneBlocked } from "./startCall";
+import { microphoneBlocked } from "./microphoneBlocked";
 
 export type CallBlockedScreenProps = {
   /** First name. */

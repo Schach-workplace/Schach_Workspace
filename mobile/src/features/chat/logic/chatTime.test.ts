@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { clockWords, dayWords, lastSeenWords } from "./chatTime";
+import { clockWords, dayWords, lastSeenWords, listTimeWords } from "./chatTime";
 
 // Written without a zone: the time of the computer that runs the test
 const now = new Date("2026-12-24T18:00:00");
@@ -17,6 +17,15 @@ it.each([
   ["2026-12-21T09:00:00", "Monday, 21 December"],
   ["2025-12-21T09:00:00", "Sunday, 21 December 2025"],
 ])("says the day of %s", (at, words) => expect(dayWords(at, now)).toBe(words));
+
+it.each([
+  ["2026-12-24T12:26:00", "12:26 pm"],
+  ["2026-12-23T23:59:00", "Yesterday"],
+  ["2026-12-21T09:00:00", "Mon 21 Dec"],
+  ["2025-12-21T09:00:00", "Sun 21 Dec 2025"],
+  ["nothing", ""],
+  [undefined, ""],
+])("says the time in the list of chats: %s", (at, words) => expect(listTimeWords(at, now)).toBe(words));
 
 it.each([
   ["2026-12-24T16:02:00", "Last seen 4:02 pm"],

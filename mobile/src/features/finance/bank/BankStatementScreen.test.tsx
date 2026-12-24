@@ -312,6 +312,26 @@ it("goes through all pages of a long file", async () => {
   expect(text()).toContain("Steel plates");
 });
 
+it("has the tick and the next page only under the last row, and counts all rows", async () => {
+  env.server["GET /finance/statement-previews/p1"] = () => ({
+    ...preview(),
+    rows: Array.from({ length: 45 }, (_, at) => row(at + 1, `Line ${at + 1}.`, -100)),
+    rowCount: 145, hasMore: true, nextPageCursor: "two",
+  });
+  await show("i1");
+  await fillColumns();
+  await press("Check the rows");
+  expect(text()).toContain("145");
+  expect(text()).toContain("Line 30.");
+  expect(text()).not.toContain("Line 31.");
+  expect(all("I checked the columns and all rows")).toHaveLength(0);
+  expect(all("More rows")).toHaveLength(0);
+  await press("Show more");
+  expect(text()).toContain("Line 45.");
+  expect(all("I checked the columns and all rows")).toHaveLength(1);
+  expect(all("More rows")).toHaveLength(1);
+});
+
 it("shows nothing of a file that is not available any more", async () => {
   env.server["GET /finance/intakes/i1"] = () => {
     throw new NativeApiError(404, "not_found", "Not found");

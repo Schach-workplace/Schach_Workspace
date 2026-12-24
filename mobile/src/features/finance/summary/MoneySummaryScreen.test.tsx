@@ -4,7 +4,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FinanceHistoryScreen } from "./FinanceHistoryScreen";
-import { changeWords } from "./historyWords";
+import { changeWords, withoutTitle } from "./historyWords";
 import { MoneySummaryScreen } from "./MoneySummaryScreen";
 
 const env = vi.hoisted(() => ({
@@ -292,5 +292,27 @@ describe("history", () => {
       "Amount: Rs 100 → Rs 200; Department changed; Needs a receipt: No",
     );
     expect(changeWords("Created Travel.", money)).toBe("Created Travel.");
+    expect(changeWords('expenseDate: "2026-12-01" → "2026-12-02"', money)).toBe("Date: 1 Dec 2026 → 2 Dec 2026");
+  });
+
+  it("shows no code, state, raw amount or raw date of the server", () => {
+    const money = (minor: string, currency?: string) => `${currency}/${minor}`;
+    expect(changeWords("EXP-0020: submitted → approved; INR 520000.00. Note: Seen on paper. Budget override: The law asks for it", money))
+      .toBe("INR/52000000. Note: Seen on paper. Over the budget: The law asks for it");
+    const added = changeWords(
+      "EXP-0020 · Training week · INR 520000.00. Vendor: Lotus Training Centre. Invoice: LTC-2093. Expense date: 2026-12-23.",
+      money,
+    );
+    expect(added).toBe("Training week. INR/52000000. Vendor: Lotus Training Centre. Invoice: LTC-2093. Date: 23 Dec 2026.");
+    expect(withoutTitle(added, "Training week")).toMatch(/^INR\/52000000\. Vendor/);
+    expect(withoutTitle(added, "Training")).toBe(added);
+    expect(withoutTitle(changeWords("EXP-0012 · Controls workshop", money), "Controls workshop")).toBe("");
+    expect(
+      changeWords(
+        "EXP-0004: approved → paid; INR 5.00. External payment recorded: 2026-12-23, bank_transfer, reference UTR 7. Expense-date budget attribution is unchanged.",
+        money,
+      ),
+    ).toBe("INR/500. Paid on 23 Dec 2026. Bank transfer, reference UTR 7.");
+    expect(changeWords("bill.pdf (1200 bytes) appended to EXP-0004; financial fields remain unchanged.", money)).toBe("bill.pdf");
   });
 });

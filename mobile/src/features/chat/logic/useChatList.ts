@@ -37,6 +37,8 @@ export type ChatSummary = {
   unread: number;
   latestText?: string;
   latestSenderId?: string;
+  /** When the latest message was sent. Left out in an empty chat and by an older server. */
+  latestAt?: string;
   /** T050: the latest message was posted by a workflow. */
   latestAutomation?: MessageAutomation;
 };

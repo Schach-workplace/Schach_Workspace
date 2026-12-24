@@ -151,6 +151,7 @@ export function SavedMessagesScreen({ chat, start = "saved", onBack, onOpen }: S
       <FlatList
         data={rows}
         keyExtractor={(one) => one.id}
+        initialNumToRender={12}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           chat ? (

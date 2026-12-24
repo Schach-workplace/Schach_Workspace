@@ -205,7 +205,9 @@ function ImportPage() {
           {rows.length > SHOWN ? <Text style={styles.count}>{`And ${rows.length - SHOWN} more`}</Text> : null}
         </>
       ) : !error && !lost ? (
-        <Text style={styles.count}>The tasks of your file show here before anything is added.</Text>
+        <View style={styles.part}>
+          <Text style={styles.words}>The tasks of your file show here before anything is added.</Text>
+        </View>
       ) : null}
 
       <ConfirmSheet

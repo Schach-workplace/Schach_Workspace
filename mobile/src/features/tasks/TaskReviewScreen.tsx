@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
   owner: { ...text.note, color: color.sub },
   lined: { borderTopWidth: border.line, borderTopColor: color.line },
   sign: {
-    minHeight: size.tickRow,
+    minHeight: size.tickRow + 2 * space.xs + border.line, // 65 in the design
     paddingVertical: space.xs,
     paddingHorizontal: space.lg,
     borderBottomWidth: border.line,

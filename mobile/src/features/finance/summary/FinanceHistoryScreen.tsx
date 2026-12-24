@@ -8,6 +8,7 @@ import { useExecutionRead } from "../../../execution";
 import { Button } from "../../../ui/Button";
 import { icons } from "../../../ui/icons";
 import { Loading } from "../../../ui/Loading";
+import { useAutoMore } from "../../../ui/loadMore";
 import { ScreenState } from "../../../ui/ScreenState";
 import { color, space, text } from "../../../ui/theme";
 import { Timeline } from "../../../ui/Timeline";
@@ -15,7 +16,7 @@ import { notAvailableText } from "../../shell/accessRule";
 import { PageFrame } from "../../shell/PageFrame";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { deadlineText } from "../../tasks/taskDetailWords";
-import { actionLook, changeWords } from "./historyWords";
+import { actionLook, changeWords, withoutTitle } from "./historyWords";
 
 interface FinanceEvent {
   id: string;
@@ -118,7 +119,8 @@ function History({ departmentId = "", personal: asked = false }: FinanceHistoryS
             items={events.slice(0, limit).map((one) => {
               const { title, icon, of } = actionLook(one.action);
               const expense = one.entityType === "expense" ? expenses.get(one.entityId) : undefined;
-              const words = changeWords(one.detail, (minor) => formatExactMoney(minor, expense?.currency ?? currency));
+              const words = changeWords(one.detail, (minor, named) =>
+                formatExactMoney(minor, FINANCE_CURRENCIES.find((known) => known === named) ?? expense?.currency ?? currency));
               return {
                 id: one.id,
                 title,
@@ -126,7 +128,7 @@ function History({ departmentId = "", personal: asked = false }: FinanceHistoryS
                 of,
                 person: names.get(one.userId) ?? "Someone",
                 time: deadlineText({ deadlineMode: "timed", dueAt: one.createdAt }, zone, now),
-                detail: [expense?.title, words].filter(Boolean).join(". "),
+                detail: [expense?.title, withoutTitle(words, expense?.title)].filter(Boolean).join(". "),
                 onPress: expense
                   ? () => router.push({ pathname: "/expense/[id]", params: { company: w.company, id: expense.id } })
                   : undefined,
@@ -135,7 +137,7 @@ function History({ departmentId = "", personal: asked = false }: FinanceHistoryS
           />
           <View style={styles.end}>
             {events.length > limit ? (
-              <Button label="Show more" icon={icons.expand} testID="history-more" onPress={() => setLimit(limit + STEP)} />
+              <More load={() => setLimit((count) => count + STEP)} />
             ) : (
               <Text style={styles.note}>The app shows the last 1,000 changes at most.</Text>
             )}
@@ -144,6 +146,12 @@ function History({ departmentId = "", personal: asked = false }: FinanceHistoryS
       )}
     </PageFrame>
   );
+}
+
+/** Stands inside the page, because only there it knows where the end is. */
+function More({ load }: { load: () => void }) {
+  useAutoMore({ more: true, busy: false, failed: false, load });
+  return <Button label="Show more" icon={icons.expand} testID="history-more" onPress={load} />;
 }
 
 const styles = StyleSheet.create({

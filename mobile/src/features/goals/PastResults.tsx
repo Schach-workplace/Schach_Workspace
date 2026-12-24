@@ -7,6 +7,7 @@ import type { GoalEvidenceView, MeasuredGoal } from "../../../../shared/goals/ty
 import { FactRow } from "../../ui/FactRow";
 import { icons } from "../../ui/icons";
 import { Loading } from "../../ui/Loading";
+import { useAutoMore } from "../../ui/loadMore";
 import { Notice } from "../../ui/Notice";
 import { SectionTitle } from "../../ui/SectionTitle";
 import { Sheet } from "../../ui/Sheet";
@@ -81,6 +82,8 @@ export function PastResults({ goal, page, company, zone, now, onCorrect }: PastR
     onPress: () => setOpened(one.id),
   }));
   const more = results.length > shown;
+  const showOlder = () => setShown((count) => count + STEP);
+  useAutoMore({ more: !!page.measurements && more, busy: false, failed: false, load: showOlder });
   const old = goal.legacyObservedCurrent ?? (goal.currentMeasurementId || goal.measurementCoverageFrom ? null : goal.current);
   if (page.measurements && !more && old !== null)
     items.push({
@@ -118,7 +121,7 @@ export function PastResults({ goal, page, company, zone, now, onCorrect }: PastR
                   label="Show older results"
                   icon={icons.expand}
                   testID="goal-older-results"
-                  onPress={() => setShown((count) => count + STEP)}
+                  onPress={showOlder}
                 />
               </View>
             ) : null}

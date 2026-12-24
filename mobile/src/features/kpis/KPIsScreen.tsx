@@ -143,7 +143,10 @@ function KPIsPage() {
           <Missing part={summary} what="the work due this month" />
         )}
 
-        <SectionTitle title="Goals" end={<TextButton label="All goals" testID="kpis-all-goals" onPress={openGoals} />} />
+        <SectionTitle
+          title="Goals"
+          end={<TextButton label="All goals" testID="kpis-all-goals" onPress={openGoals} />}
+        />
         {!goals.data ? (
           <Missing part={goals} what="the goals" />
         ) : goals.data.length ? (
@@ -325,6 +328,7 @@ const styles = StyleSheet.create({
   tiles: { paddingTop: space.wide, paddingHorizontal: space.lg, flexDirection: "row", flexWrap: "wrap", gap: space.near },
   tile: { flexGrow: 1, flexBasis: "40%" },
   tileWide: { flexGrow: 1, flexBasis: "100%" },
+  // 44 to press, but the title keeps the height of a title without a word beside it
   around: { paddingHorizontal: space.lg },
   panel: {
     paddingVertical: space.md,

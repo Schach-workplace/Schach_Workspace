@@ -88,6 +88,7 @@ function ExportPage({ room }: { room: ReadyRoom }) {
   const say = useMessage();
   const { busy, send } = useSend();
   const history = useExportMessages(root);
+  const [olderFailed, setOlderFailed] = useState(false); // then only the button asks again
   const [selection, setSelection] = useState<ExportSelection>({});
   const [purpose, setPurpose] = useState("");
   const [leaves, setLeaves] = useState(false); // the tick
@@ -146,7 +147,9 @@ function ExportPage({ room }: { room: ReadyRoom }) {
     setSelection(next);
   }
   async function loadOlder() {
-    if (!(await history.older()))
+    const came = await history.older();
+    setOlderFailed(!came);
+    if (!came)
       say({ kind: "failed", title: "Older messages did not load", detail: "Check your internet, then try again." });
   }
 
@@ -279,6 +282,9 @@ function ExportPage({ room }: { room: ReadyRoom }) {
         extraData={selection}
         keyExtractor={keyOf}
         renderItem={renderItem}
+        initialNumToRender={12}
+        onEndReached={history.hasMore && !history.olderBusy && !olderFailed && !locked ? () => void loadOlder() : undefined}
+        onEndReachedThreshold={1}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         ListHeaderComponent={

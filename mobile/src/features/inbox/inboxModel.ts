@@ -203,6 +203,8 @@ function money(amountMinor: number, currency: string): string {
     return ""; // a currency that the app does not know
   }
 }
+/** An amount inside the words of the server: "EXP-0020 · Training week · INR 520000.00". */
+const EXACT_AMOUNT = /\b([A-Z]{3}) (\d+)\.(\d{2})\b/g;
 /** The loaded expense, or the summary of a newer server: "INR 12500.00". */
 function amountOf(item: InboxItem, { expenses }: InboxMoment): string {
   const expense = expenses.find(({ id }) => id === item.sourceId);
@@ -335,7 +337,7 @@ function workRow(one: WorkUpdate, moment: InboxMoment): InboxRow {
     own<Look>(WORK_KINDS, kind) ??
     { icon: one.expenseId ? "expense" : one.taskId ? "tasks" : "inbox", tone: "grey" };
   let { title } = one;
-  let detail = firstWords(one.body);
+  let detail = firstWords(one.body?.replace(EXACT_AMOUNT, (words, currency, whole, part) => money(Number(whole) * 100 + Number(part), currency) || words));
   // "Vikram Shah marked T-12 as blocked · Review the causes"
   const blocked = kind === "blocker" ? /^(.+) marked \S+ as blocked · (.+)$/.exec(detail) : null;
   if (blocked) {

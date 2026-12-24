@@ -108,6 +108,7 @@ export type PersonPickerProps = PersonListProps & {
   icon?: AppIcon;
   help?: string;
   error?: string;
+  loose?: boolean; // 8 instead of 6 under the label, as on New task
 };
 
 // A field that opens a sheet with people. One person: the tap closes the sheet. Several: Done closes it.
@@ -118,6 +119,7 @@ export function PersonPicker({
   icon,
   help,
   error,
+  loose,
   ...list
 }: PersonPickerProps) {
   const { people, value, multiple = false, onChange, none } = list;
@@ -134,6 +136,7 @@ export function PersonPicker({
         icon={icon ?? (multiple ? icons.people : icons.person)}
         help={help}
         error={error}
+        loose={loose}
         onPress={() => setOpen(true)}
       />
       <Sheet

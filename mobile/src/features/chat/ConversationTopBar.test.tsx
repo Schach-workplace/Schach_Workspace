@@ -71,6 +71,16 @@ describe("the bar", () => {
     expect(byLabel("More")).toBeTruthy();
   });
 
+  it("has the same picture for a group, a project and a channel as the list", async () => {
+    const icon = () => host.querySelector("[data-testid^='chat-mark'] [data-icon]")?.getAttribute("data-icon");
+    await show({ direct: false });
+    expect(icon()).toBe("people");
+    await show({ direct: false, picture: { type: "project" } });
+    expect(icon()).toBe("place");
+    await show({ direct: false, picture: { type: "channel" } });
+    expect(host.querySelector("[data-testid='chat-mark-channel']")?.textContent).toBe("#");
+  });
+
   it("calls, and opens the details from the name", async () => {
     const onCall = vi.fn();
     const onDetails = vi.fn();

@@ -30,11 +30,11 @@ const STATUS: Record<string, StatusName | undefined> = {
 };
 
 /** Leaders and viewers get everybody from the server, the others only people linked to their work. */
-export function countWords(work: WorkData, companyName: string): string {
+export function countWords(work: WorkData): string {
   const people = work.people.filter(({ active }) => active);
   const words = (count: number) => (count === 1 ? "1 person" : `${count} people`);
   if (isLeader(work.me.role) || work.me.role === "viewer")
-    return `${words(people.length)}${companyName ? ` in ${companyName}` : ""}`;
+    return words(people.length); // three icons in the top bar leave no room for the name of the company
   return `${words(people.filter(({ id }) => id !== work.me.id).length)} you work with`;
 }
 
@@ -84,8 +84,6 @@ export function usePeopleList() {
       };
     });
 
-  const companyName =
-    work?.company.name || w.session?.companies.find(({ id }) => id === w.company)?.name || "";
   return {
     /** null: nothing to show yet. */
     work,
@@ -93,7 +91,7 @@ export function usePeopleList() {
     /** Everybody, for the old sheets that open from the menu. */
     directory,
     rows,
-    count: work ? countWords(work, companyName) : "",
+    count: work ? countWords(work) : "",
     search,
     setSearch,
     filters,

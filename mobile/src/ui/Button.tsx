@@ -37,6 +37,7 @@ export type ButtonProps = {
   kind?: ButtonKind;
   icon?: AppIcon;
   iconAfter?: boolean; // only for "go on" arrows
+  tight?: boolean; // 15 instead of 18 at the sides: two decisions side by side, as Decline and Accept
   busy?: boolean;
   busyLabel?: string; // "Saving…"
   spokenLabel?: string; // when the visible word needs more context: "Join Podium drawings review"
@@ -51,6 +52,7 @@ export function Button({
   kind = "line",
   icon: Icon,
   iconAfter = false,
+  tight = false,
   busy = false,
   busyLabel,
   spokenLabel,
@@ -74,6 +76,7 @@ export function Button({
       testID={testID}
       style={({ pressed }) => [
         styles.button,
+        tight && styles.tight,
         { backgroundColor: pressed && !busy ? look.pressed : look.fill, borderColor: look.edge },
         style,
       ]}
@@ -99,5 +102,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: space.sm,
   },
+  tight: { paddingHorizontal: space.lg - border.line }, // 15 in the design
   label: { ...text.label, flexShrink: 1 },
 });

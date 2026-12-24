@@ -195,6 +195,12 @@ describe("updates about work", () => {
     expect(look(work("Something new", { kind: "new_kind", taskId: "" }))).toEqual(["inbox", "grey", undefined]);
   });
 
+  it("writes an amount in the words of the server like everywhere else", () => {
+    const words = (body: string) => rows({ updates: [work("Expense update", { expenseId: "e", body })] }).updates[0].lines[0].text;
+    expect(words("EXP-0020 · Training week · INR 520000.00")).toBe("EXP-0020 · Training week · ₹5,20,000.00");
+    expect(words("Order ABC 12.50 is here")).toBe("Order ABC 12.50 is here");
+  });
+
   it("says who marked a task as Blocked", () => {
     const [row] = rows({
       updates: [work("Task blocked", { kind: "blocker", body: "Vikram Shah marked T-12 as blocked · Review rework causes" })],

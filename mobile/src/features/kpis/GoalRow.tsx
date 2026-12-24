@@ -37,9 +37,9 @@ export function GoalRow({ goal, onPress }: GoalRowProps) {
 
 const styles = StyleSheet.create({
   row: {
-    paddingVertical: space.md,
+    paddingVertical: space.md + 1, // 13 and 7 in the design
     paddingHorizontal: space.lg,
-    gap: space.snug,
+    gap: space.snug + 1,
     backgroundColor: color.card,
     borderBottomWidth: border.line,
     borderBottomColor: color.line,
@@ -53,7 +53,7 @@ const styles = StyleSheet.create({
     columnGap: space.md,
   },
   name: { ...text.rowTitle, color: color.ink, flexGrow: 1, flexShrink: 1, flexBasis: "50%" },
-  value: { ...text.section, color: color.ink, maxWidth: "100%" }, // 20 in the design
+  value: { ...text.section, lineHeight: space.xxl, color: color.ink, maxWidth: "100%" }, // 20 on a line of 28 in the design
   end: { ...text.meta, color: color.sub },
   way: { ...text.meta, fontFamily: font.bold, color: color.ink },
 });

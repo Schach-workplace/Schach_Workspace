@@ -214,9 +214,11 @@ function RequestsPage({ start }: RequestsScreenProps) {
           testID="requests-list"
           data={rows}
           keyExtractor={keyOf}
-          renderItem={({ item }) => (
+          initialNumToRender={12}
+          renderItem={({ item, index }) => (
             <RequestRow
               request={item}
+              first={index === 0}
               own={view === "from"}
               open={opened === item.id}
               zone={zone}

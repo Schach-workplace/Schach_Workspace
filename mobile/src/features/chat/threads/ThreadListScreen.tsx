@@ -45,6 +45,7 @@ const SHOWN = [
   { value: "all", label: "All" },
   { value: "following", label: "Following" },
 ] as const;
+const keyOf = ({ rootId }: ThreadListRow<Message>) => rootId;
 
 // M7-T16.1: the threads of a chat, or the topics of a forum channel
 export function ThreadListScreen(props: ThreadListScreenProps) {
@@ -139,8 +140,12 @@ export function ThreadListScreen(props: ThreadListScreenProps) {
     >
       <FlatList
         data={rows}
-        keyExtractor={(item) => item.rootId}
+        keyExtractor={keyOf}
         renderItem={({ item, index }) => row(item, index === 0)}
+        initialNumToRender={12}
+        // After an error only the button asks again
+        onEndReached={hasMore && !busy && !error ? () => void more() : undefined}
+        onEndReachedThreshold={1}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <View style={styles.filters}>

@@ -3,7 +3,6 @@
 import { router, useIsFocused } from "expo-router";
 import { useMemo, useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { describeActivity } from "../../../../shared/taskActivity";
 import { overview, overviewAvailable, percent, type OverviewSource } from "../../overviewModel";
 import { BarRow } from "../../ui/BarRow";
 import { icons } from "../../ui/icons";
@@ -15,7 +14,7 @@ import { ProgressBar } from "../../ui/ProgressBar";
 import { ScreenState } from "../../ui/ScreenState";
 import { SectionTitle } from "../../ui/SectionTitle";
 import { TextButton } from "../../ui/TextButton";
-import { border, color, space, text } from "../../ui/theme";
+import { border, color, size, space, text } from "../../ui/theme";
 import { Tile } from "../../ui/Tile";
 import { Timeline } from "../../ui/Timeline";
 import { useTextSize } from "../../ui/useMotion";
@@ -27,6 +26,7 @@ import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { dueWords } from "../tasks/taskGroups";
 import { TaskRow } from "../tasks/TaskRow";
+import { activityWords } from "./activityWords";
 import { NeedsAttentionSheet } from "./NeedsAttentionSheet";
 
 const SHOWN = 5; // rows under Needs attention. See all has the rest
@@ -161,17 +161,12 @@ function OverviewPage() {
         {view.activities.length ? (
           <View testID="overview-activity">
             <Timeline
-              items={view.activities.map(({ id, userId, action, detail: words, createdAt }) => {
-                const { label, detail } = describeActivity(action, words);
-                const more = detail.trim();
-                const repeats = more.replace(/\.$/, "").toLowerCase() === label.toLowerCase();
-                return {
-                  id,
-                  title: `${personName(userId)} ${label}`,
-                  time: whenWords(createdAt, { zone, now }),
-                  detail: repeats ? undefined : more,
-                };
-              })}
+              items={view.activities.map(({ id, userId, action, detail, createdAt }) => ({
+                id,
+                // Without a person the server did it by itself, for example the next task of a series
+                ...activityWords(action, detail, userId ? personName(userId) : "The app"),
+                time: whenWords(createdAt, { zone, now }),
+              }))}
             />
           </View>
         ) : (

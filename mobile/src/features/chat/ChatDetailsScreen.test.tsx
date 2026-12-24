@@ -180,6 +180,24 @@ describe("a group", () => {
     ]);
   });
 
+  it("shows the first 30 of many people and counts all of them, then everybody with one tap", async () => {
+    await show("owner");
+    const members = Array.from({ length: 45 }, (_, at) => ({
+      userId: at ? `u${at}` : "me", role: at ? "member" : "owner", epoch: 1,
+    }));
+    env.meta = { ...env.meta, conversation: { ...group, id: "many" }, members };
+    await act(async () =>
+      root.render(<ChatDetailsScreen key="many" conversation={{ ...group, id: "many" }} name="Many" {...go} />),
+    );
+    const rows = () => host.querySelectorAll('[data-testid="details-person"]').length;
+    expect(host.textContent).toContain("People, 45");
+    expect(rows()).toBe(30);
+    expect(byId("details-leave")).toBeTruthy(); // nobody scrolls past everybody to leave
+    await tap("details-all-people");
+    expect(rows()).toBe(45);
+    expect(byId("details-all-people")).toBeNull();
+  });
+
   it("calls, searches and goes back", async () => {
     await show("owner");
     await tap("details-audio");

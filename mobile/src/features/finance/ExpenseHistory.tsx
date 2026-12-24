@@ -1,11 +1,13 @@
 // M5-T06.4: the closed group "What happened" at the end of an expense, in the order of the server (G-FIN-C16).
 import { useState } from "react";
+import { formatExactMoney } from "../../../../shared/finance/money";
 import { FoldCard } from "../../ui/FoldCard";
 import { icons, type AppIcon } from "../../ui/icons";
 import { Notice } from "../../ui/Notice";
 import { Timeline } from "../../ui/Timeline";
 import type { ExpenseEvent } from "../expenses/useExpense";
 import { deadlineText } from "../tasks/taskDetailWords";
+import { changeWords, withoutTitle } from "./summary/historyWords";
 
 const EVENTS: Readonly<Record<string, readonly [title: string, icon: AppIcon]>> = {
   expense_created: ["Written", icons.edit],
@@ -28,12 +30,14 @@ const readable = (action: string) => {
 
 export type ExpenseHistoryProps = {
   events: readonly ExpenseEvent[];
+  expenseTitle: string; // the page says it already
+  currency: string;
   nameOf: (person: string) => string;
   zone: string;
   now: Date;
 };
 
-export function ExpenseHistory({ events, nameOf, zone, now }: ExpenseHistoryProps) {
+export function ExpenseHistory({ events, expenseTitle, currency, nameOf, zone, now }: ExpenseHistoryProps) {
   const [open, setOpen] = useState(false);
   const count = events.length;
   return (
@@ -53,7 +57,10 @@ export function ExpenseHistory({ events, nameOf, zone, now }: ExpenseHistoryProp
               icon: known?.[1],
               person: nameOf(event.userId) || "Unknown person",
               time: deadlineText({ deadlineMode: "timed", dueAt: event.createdAt }, zone, now),
-              detail: event.detail,
+              detail: withoutTitle(
+                changeWords(event.detail, (minor) => formatExactMoney(minor, currency)),
+                expenseTitle,
+              ),
             };
           })}
         />

@@ -64,13 +64,18 @@ export function ChatRequestsList({ chat, header, room, zone, now, nameOf, onOpen
       testID="chat-requests-list"
       data={rows}
       keyExtractor={keyOf}
-      renderItem={({ item }) => {
+      initialNumToRender={12}
+      // After a failure only the button asks again
+      onEndReached={hasOlder && readingOlder === "no" ? chat.readOlder : undefined}
+      onEndReachedThreshold={1}
+      renderItem={({ item, index }) => {
         const asker = nameOf(item.createdBy);
         const from = [asker && `From ${asker}`, instantDay(item.createdAt, zone, now)].filter(Boolean).join(", ");
         return (
           <ListRow
             testID="chat-request-row"
             title={item.title}
+            first={index === 0}
             lead={<IconBox icon={icons.message} of="blue" box={size.fileBox} />}
             second={
               <View style={styles.words}>

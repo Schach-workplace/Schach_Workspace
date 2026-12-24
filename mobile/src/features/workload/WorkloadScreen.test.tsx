@@ -161,7 +161,7 @@ describe("one week", () => {
     expect(find(ANANYA)?.querySelector('[data-icon="failed"]')).not.toBeNull();
     expect(host.textContent).toContain("No working hours saved");
     expect(host.textContent).toContain("People without open tasks are not in this list.");
-    expect(host.textContent).toContain("Numbers from 24 Dec 2026");
+    expect(host.textContent).toContain("Numbers from 24 Dec, 5:30 pm");
   });
 
   it("has no red text when nobody has too much work", async () => {
@@ -299,9 +299,9 @@ describe("missing hours and large text", () => {
     const hours = [...row.querySelectorAll<HTMLElement>("*")].find(
       (one) => one.childElementCount === 0 && one.textContent === "46 of 44 h",
     )!;
-    // The hours come first, on a line of their own. With normal text they stand behind the bar
+    // The hours have a line of their own between the name and the bar. With normal text they stand beside the name
     const line = hours.parentElement!;
-    expect(line.previousElementSibling).toBeNull();
+    expect(line.previousElementSibling?.textContent).toBe("Venkatanarasimharajuvaripeta Subramaniam");
     expect(line.nextElementSibling).not.toBeNull();
     expect(host.textContent).toContain("1 task has no date, so the real work is more.");
   });

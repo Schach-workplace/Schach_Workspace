@@ -185,6 +185,10 @@ export function AIHistoryScreen() {
         data={rows}
         keyExtractor={keyOf}
         renderItem={renderItem}
+        initialNumToRender={12}
+        // With requests under them the older questions come only with the button: the page must not jump
+        onEndReached={older?.state === "" && !jobs.length ? () => void history.loadOlder() : undefined}
+        onEndReachedThreshold={1}
         ListHeaderComponent={
           history.problem ? (
             <View style={styles.notice}>

@@ -25,7 +25,7 @@ export type BubbleProps = {
   automated?: boolean | string; // written by an automation, with its name if it is known
   guest?: boolean | string; // a person from outside, with the organisation
   forwarded?: string; // "Forwarded from Site team"
-  quote?: Omit<ReplyQuoteProps, "own">; // the first message, when this is an answer
+  quote?: Omit<ReplyQuoteProps, "own" | "silent">; // the first message, when this is an answer
   bare?: boolean; // without a bubble around it, for big emoji
   controls?: boolean; // the content has its own buttons (voice note, meeting card), so it is not one big button
   follows?: boolean; // right after another message of the same person
@@ -166,7 +166,7 @@ export function Bubble({
           </SignLine>
         ))}
       </View>
-      {quote && !removed ? <ReplyQuote {...quote} own={dark} /> : null}
+      {quote && !removed ? <ReplyQuote {...quote} own={dark} silent={!controls} /> : null}
       {removed ? (
         <SignLine icon={icons.remove} own={dark}>
           Message removed

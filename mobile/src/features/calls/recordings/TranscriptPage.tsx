@@ -13,6 +13,7 @@ import { ConfirmSheet } from "../../../ui/ConfirmSheet";
 import { Field } from "../../../ui/Field";
 import { icons } from "../../../ui/icons";
 import { Loading } from "../../../ui/Loading";
+import { LoadMore, useRowsInSteps } from "../../../ui/loadMore";
 import { MenuRow } from "../../../ui/MenuRow";
 import { useMessage } from "../../../ui/Message";
 import { Notice } from "../../../ui/Notice";
@@ -36,6 +37,7 @@ export type TranscriptPageProps = {
 
 export function TranscriptPage({ view, title, api, version, onDeleted, onClose }: TranscriptPageProps) {
   const { data: lines, loading, problem, unavailable, retry, correct, remove } = useTranscript(api, view.id, version);
+  const steps = useRowsInSteps(lines ?? []); // a long call has thousands of lines
   const say = useMessage();
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -73,9 +75,10 @@ export function TranscriptPage({ view, title, api, version, onDeleted, onClose }
               />
             ) : null}
           </View>
-          {lines.map((line) => (
+          {steps.rows.map((line) => (
             <Line key={line.segmentId} line={line} onCorrect={(words) => correct(line, words)} />
           ))}
+          <LoadMore more={steps.more} load={steps.showMore} testID="transcript-more" />
           {lines.length === 0 ? <Text style={styles.nothing}>Nothing was written down in this call.</Text> : null}
         </>
       ) : loading ? (

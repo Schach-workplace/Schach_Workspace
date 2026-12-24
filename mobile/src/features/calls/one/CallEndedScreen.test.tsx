@@ -18,7 +18,7 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock("../../../client", () => ({ client: { token: "token", requestCall: env.requestCall } }));
 vi.mock("../../../realtime", () => ({ acquireRealtime: () => undefined }));
-vi.mock("./startCall", () => ({ microphoneBlocked: async () => env.blocked }));
+vi.mock("./microphoneBlocked", () => ({ microphoneBlocked: async () => env.blocked }));
 vi.mock("../../../ui/icons", () => {
   const made: Record<string, unknown> = {};
   return {

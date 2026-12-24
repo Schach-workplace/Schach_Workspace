@@ -18,6 +18,7 @@ import { FieldFrame } from "../../../ui/Field";
 import { FileRow } from "../../../ui/FileRow";
 import { icons } from "../../../ui/icons";
 import { ListRow } from "../../../ui/ListRow";
+import { LoadMore, useRowsInSteps } from "../../../ui/loadMore";
 import { useMessage } from "../../../ui/Message";
 import { Notice } from "../../../ui/Notice";
 import { ScreenState } from "../../../ui/ScreenState";
@@ -343,8 +344,13 @@ function ImportForm() {
 
 const SHEET: Record<PeopleImportFile, string> = { departments: "Departments", employees: "People" };
 
+/** Only what is drawn: the numbers above and the import itself use the whole file. */
 function CheckRows({ preview }: { preview: PeopleImportPreview }) {
-  const { issues, departments, employees } = preview;
+  // One count for the three lists, so that new rows always come at the end of the page
+  const steps = useRowsInSteps([...preview.issues, ...preview.departments, ...preview.employees]);
+  const issues = preview.issues.slice(0, steps.rows.length);
+  const departments = preview.departments.slice(0, steps.rows.length - issues.length);
+  const employees = preview.employees.slice(0, steps.rows.length - issues.length - departments.length);
   return (
     <>
       {issues.length ? <SectionTitle title="Problems" /> : null}
@@ -397,6 +403,7 @@ function CheckRows({ preview }: { preview: PeopleImportPreview }) {
           </Card>
         );
       })}
+      <LoadMore more={steps.more} load={steps.showMore} testID="import-rows-more" />
     </>
   );
 }

@@ -17,7 +17,7 @@ import { Notice } from "../../../ui/Notice";
 import { PermissionCard } from "../../../ui/PermissionCard";
 import { PhotoTile } from "../../../ui/PhotoTile";
 import { ScreenState } from "../../../ui/ScreenState";
-import { SectionTitle } from "../../../ui/SectionTitle";
+import { InsetTitle } from "../InsetTitle";
 import { SelectField } from "../../../ui/SelectField";
 import { color, size, space, text } from "../../../ui/theme";
 import { allowedDepartments, canWriteExpense, hasMoneyRights } from "../../expenses/expenseRules";
@@ -237,7 +237,7 @@ function Start({ work, onFile, onReading }: StartProps) {
         )}
         <Unfinished unfinished={unfinished} onFile={onFile} onReading={onReading} />
         <View>
-          <SectionTitle title="More finance tools" />
+          <InsetTitle title="More finance tools" />
           <Card flush>
             <MenuRow
               icon={icons.copy}
@@ -290,7 +290,7 @@ function Unfinished({ unfinished: { rows, failed, denied, reload }, onFile, onRe
   if (denied) return null;
   return (
     <View style={styles.list}>
-      <SectionTitle title="Not finished yet" />
+      <InsetTitle title="Not finished yet" />
       {rows?.map(({ key, name, state, intake, job }) => (
         <UnfinishedRow
           key={key}

@@ -12,6 +12,7 @@ import { IconBox } from "../../../ui/IconBox";
 import { icons } from "../../../ui/icons";
 import { ListRow } from "../../../ui/ListRow";
 import { Loading } from "../../../ui/Loading";
+import { LoadMore, useRowsInSteps } from "../../../ui/loadMore";
 import { Notice } from "../../../ui/Notice";
 import { OnOff } from "../../../ui/OnOff";
 import { ScreenState } from "../../../ui/ScreenState";
@@ -43,6 +44,7 @@ function Transcripts({ company, conversationId }: TranscriptsListProps) {
 
   const { data, loading, problem, unavailable, retry } = everywhere ? all : here;
   const rows = data ?? [];
+  const steps = useRowsInSteps(rows);
   // Read from the list each time: a transcript that is gone closes its page
   const chosen = rows.find(({ id }) => id === open);
   const placeOf = (view: TranscriptView) => view.meetingTitle || view.roomTitle;
@@ -90,7 +92,7 @@ function Transcripts({ company, conversationId }: TranscriptsListProps) {
           />
         </View>
       ) : null}
-      {rows.map((view, index) => {
+      {steps.rows.map((view, index) => {
         const facts = [placeOf(view), view.complete ? "" : "Still being written", deletedIn(view.expiresAt, now)];
         const title = titleOf(view);
         return (
@@ -118,6 +120,7 @@ function Transcripts({ company, conversationId }: TranscriptsListProps) {
           />
         );
       })}
+      <LoadMore more={steps.more} load={steps.showMore} testID="transcripts-more" />
       {rows.length > 0 ? null : loading ? (
         <Loading label="Loading transcripts" />
       ) : unavailable ? (

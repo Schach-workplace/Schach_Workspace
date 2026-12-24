@@ -14,11 +14,12 @@ import { FactRow } from "../../../ui/FactRow";
 import { IconBox } from "../../../ui/IconBox";
 import { icons } from "../../../ui/icons";
 import { Loading } from "../../../ui/Loading";
+import { LoadMore, useRowsInSteps } from "../../../ui/loadMore";
 import { useMessage } from "../../../ui/Message";
 import { Notice } from "../../../ui/Notice";
 import { ReasonSheet } from "../../../ui/ReasonSheet";
 import { ScreenState } from "../../../ui/ScreenState";
-import { SectionTitle } from "../../../ui/SectionTitle";
+import { InsetTitle } from "../InsetTitle";
 import { SelectField } from "../../../ui/SelectField";
 import { TextButton } from "../../../ui/TextButton";
 import { border, color, size, space, text } from "../../../ui/theme";
@@ -108,7 +109,7 @@ function Start({ onFile }: { onFile: (id: string) => void }) {
           onPress={() => router.push({ pathname: "/finance/assistance", params: { company, tool: "reconciliation" } })}
         />
         <View style={styles.list}>
-          <SectionTitle title="Your files on the server" tight />
+          <InsetTitle title="Your files on the server" tight />
           {files?.map((intake) => (
             <UnfinishedRow
               key={intake.id}
@@ -245,7 +246,7 @@ function Columns({ intake, work, onBack }: ColumnsProps) {
       }
     >
       <View testID="bank-columns" style={styles.page}>
-        <SectionTitle title="How the file looks" tight />
+        <InsetTitle title="How the file looks" tight />
         {!bank.fileReady ? (
           <Loading label="Loading the first rows" />
         ) : rows.length ? (
@@ -266,7 +267,7 @@ function Columns({ intake, work, onBack }: ColumnsProps) {
           <Notice text="We cannot show the first rows. Choose the columns by their number, and check the rows after it." />
         )}
         {bank.error ? <Notice kind="red" text={bank.error} /> : null}
-        <SectionTitle title="Which column is what" tight />
+        <InsetTitle title="Which column is what" tight />
         {mappingFields(choices).map((field) => (
           <SelectField
             key={field.key}
@@ -300,6 +301,7 @@ type RowsProps = { bank: BankStatement; work: WorkData; onBack?: () => void };
 function Rows({ bank, work, onBack }: RowsProps) {
   const say = useMessage();
   const { preview, unsure, bringing } = bank;
+  const steps = useRowsInSteps(preview?.rows ?? []);
   const [tried, setTried] = useState(false);
   const [why, setWhy] = useState(false);
   const [wasUsed, setWasUsed] = useState(bank.usedBefore);
@@ -386,7 +388,7 @@ function Rows({ bank, work, onBack }: RowsProps) {
             </Card>
             {errors.length ? (
               <View style={styles.list}>
-                <SectionTitle title="Rows with a mistake" tight />
+                <InsetTitle title="Rows with a mistake" tight />
                 {errors.slice(0, SHOWN_ERRORS).map((one) => (
                   <Notice key={`${one.row} ${one.message}`} kind="red" text={`Row ${one.row}: ${one.message}`} />
                 ))}
@@ -395,14 +397,16 @@ function Rows({ bank, work, onBack }: RowsProps) {
                 ) : null}
               </View>
             ) : null}
-            <SectionTitle title="All rows" tight />
+            <InsetTitle title="All rows" tight />
             <Card flush>
-              {preview.rows.map((row) => (
+              {steps.rows.map((row) => (
                 <Row key={row.recordOrdinal} row={row} />
               ))}
+              <LoadMore more={steps.more} load={steps.showMore} testID="bank-rows-more" />
               {preview.rows.length ? null : <Text style={styles.empty}>There is no row on this page.</Text>}
             </Card>
-            {bank.page > 1 || preview.hasMore ? (
+            {/* The pages and the tick stand under the last row: nobody ticks rows that were not shown */}
+            {!steps.more && (bank.page > 1 || preview.hasMore) ? (
               <View style={styles.pages}>
                 {bank.page > 1 ? (
                   <TextButton label="Earlier rows" icon={icons.previous} onPress={bank.previousPage} />
@@ -413,7 +417,7 @@ function Rows({ bank, work, onBack }: RowsProps) {
                 ) : null}
               </View>
             ) : null}
-            {errors.length ? null : (
+            {errors.length || steps.more ? null : (
               <View>
                 <Tick label="I checked the columns and all rows" on={bank.confirmed} onChange={bank.setConfirmed} />
                 {tried && !bank.confirmed ? <Text style={styles.wrong}>Tick this first, then bring the file in.</Text> : null}

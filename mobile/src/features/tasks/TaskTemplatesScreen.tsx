@@ -8,6 +8,7 @@ import { IconBox } from "../../ui/IconBox";
 import { icons } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
 import { Loading } from "../../ui/Loading";
+import { LoadMore, useRowsInSteps } from "../../ui/loadMore";
 import { Meta } from "../../ui/Meta";
 import { ScreenState } from "../../ui/ScreenState";
 import { SectionTitle } from "../../ui/SectionTitle";
@@ -59,6 +60,10 @@ export function TaskTemplatesScreen({ kind, onKind }: TaskTemplatesScreenProps) 
 function TemplateList({ kind }: { kind: TemplateKind }) {
   const { company, work } = useWorkspace();
   const { templates, failed, retry } = useTaskTemplates(kind, true, true);
+  const active = templates?.filter((one) => !one.archived) ?? [];
+  const archived = templates?.filter((one) => one.archived) ?? [];
+  // One count for both lists, so that new rows always come at the end of the page
+  const steps = useRowsInSteps([...active, ...archived]);
   if (failed)
     return (
       <ScreenState
@@ -101,16 +106,17 @@ function TemplateList({ kind }: { kind: TemplateKind }) {
       />
     );
   };
-  const archived = templates.filter((one) => one.archived);
+  const shownArchived = archived.slice(0, Math.max(0, steps.rows.length - active.length));
   return (
     <>
-      {templates.filter((one) => !one.archived).map(row)}
-      {archived.length ? (
+      {active.slice(0, steps.rows.length).map(row)}
+      {shownArchived.length ? (
         <>
           <SectionTitle title="Archived" />
-          {archived.map(row)}
+          {shownArchived.map(row)}
         </>
       ) : null}
+      <LoadMore more={steps.more} load={steps.showMore} testID="templates-more" />
     </>
   );
 }

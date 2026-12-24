@@ -51,6 +51,10 @@ function CalendarPage() {
     setParts(1);
     setOpen("");
   };
+  const chooseDate = () => {
+    setDateMonth(day.slice(0, 7));
+    setOpen("date");
+  };
   const month = calendarMonth(day);
   const [from, to] =
     view === "month" ? [month.from, month.to] : [day, shiftDate(day, parts * AGENDA_DAYS - 1)];
@@ -111,15 +115,10 @@ function CalendarPage() {
         />
         <View style={styles.tools}>
           {day === today ? null : <Button label="Today" onPress={() => goTo(today)} testID="calendar-today" />}
-          <Button
-            label="Go to a date"
-            icon={icons.date}
-            onPress={() => {
-              setDateMonth(day.slice(0, 7));
-              setOpen("date");
-            }}
-            testID="calendar-go-to"
-          />
+          {/* In the month the name of the month does this */}
+          {view === "list" ? (
+            <Button label="Go to a date" icon={icons.date} onPress={chooseDate} testID="calendar-go-to" />
+          ) : null}
           {filtered ? (
             <Button label="Filter is on" icon={icons.filters} onPress={() => setOpen("filters")} testID="calendar-filter-on" />
           ) : null}
@@ -134,6 +133,7 @@ function CalendarPage() {
           again={again}
           day={day}
           onDay={goTo}
+          onMonthName={chooseDate}
           onMonth={(next) => goTo(next === today.slice(0, 7) ? today : `${next}-01`)}
         />
       ) : (

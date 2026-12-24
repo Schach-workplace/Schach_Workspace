@@ -2,13 +2,13 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { VideoTrack, isTrackReference, type TrackReferenceOrPlaceholder } from "@livekit/react-native";
 import { Button } from "../../../ui/Button";
 import { icons } from "../../../ui/icons";
 import { color, radius, size, space, stroke, text } from "../../../ui/theme";
 import { IconButton } from "../../../ui/TopBar";
 import { useTextSize } from "../../../ui/useMotion";
 import { firstName } from "../../calls/parts/callTime";
+import { VideoTrack, isTrackReference, type TrackReferenceOrPlaceholder } from "../../calls/parts/livePicture";
 import { peopleCount } from "./meetingPeople";
 import { nextZoom, ZoomArea } from "./ZoomArea";
 

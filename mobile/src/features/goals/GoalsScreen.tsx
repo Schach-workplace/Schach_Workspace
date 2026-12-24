@@ -17,7 +17,7 @@ import { HomePress } from "../home/HomePress";
 import { isOffline, PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
-import { hasResult, noResultText, noWayText, percentOfWay, percentText, valueText } from "./goalMath";
+import { endText, hasResult, noResultText, noWayText, percentOfWay, percentText, valueText } from "./goalMath";
 
 /** attainment: from a new server, by the same rule as percentOfWay. A server of before does not send it. */
 type ListedGoal = MeasuredGoal & { attainment?: number | null };
@@ -140,8 +140,8 @@ function OneGoal({ goal, forWords, onPress }: OneGoalProps) {
   const value = result ? valueText(goal.current, goal.unit) : "";
   const percent = result ? (goal.attainment ?? percentOfWay(goal)) : null;
   const way = !result ? noResultText : percent === null ? noWayText : `${percentText(percent)} of the way`;
-  const start = `Started at ${valueText(goal.baseline, goal.unit)}`;
-  const target = `Target ${valueText(goal.target, goal.unit)}`;
+  const start = `Started at ${endText(goal.baseline, goal)}`;
+  const target = `Target ${endText(goal.target, goal)}`;
   return (
     <HomePress
       label={[goal.name, value, way.replace(/\.$/, ""), start, target, `For ${forWords}`].filter(Boolean).join(", ")}
@@ -174,9 +174,9 @@ const styles = StyleSheet.create({
   nothing: { ...text.note, color: color.sub, paddingHorizontal: space.lg, paddingVertical: space.wide },
   // The rows of KPIs (features/kpis/GoalRow.tsx)
   row: {
-    paddingVertical: space.md,
+    paddingVertical: space.md + 1,
     paddingHorizontal: space.lg,
-    gap: space.snug,
+    gap: space.snug + 1,
     backgroundColor: color.card,
     borderBottomWidth: border.line,
     borderBottomColor: color.line,
@@ -189,7 +189,7 @@ const styles = StyleSheet.create({
     columnGap: space.md,
   },
   name: { ...text.rowTitle, color: color.ink, flexGrow: 1, flexShrink: 1, flexBasis: "50%" },
-  value: { ...text.section, color: color.ink, maxWidth: "100%" },
+  value: { ...text.section, lineHeight: space.xxl, color: color.ink, maxWidth: "100%" },
   end: { ...text.meta, color: color.sub },
   way: { ...text.meta, fontFamily: font.bold, color: color.ink },
 });

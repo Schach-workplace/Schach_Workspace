@@ -14,6 +14,7 @@ import { DateChoice } from "../../../ui/DateChoice";
 import { Field } from "../../../ui/Field";
 import { icons } from "../../../ui/icons";
 import { Loading } from "../../../ui/Loading";
+import { useAutoMore } from "../../../ui/loadMore";
 import { useMessage } from "../../../ui/Message";
 import { Notice } from "../../../ui/Notice";
 import { PersonPicker } from "../../../ui/PersonPicker";
@@ -211,7 +212,14 @@ const leftOut = (count: number) =>
 
 /** Step 1: the lines of the transcript. */
 function Lines({ state }: { state: RecapState }) {
-  const { sources, chosen, choose, size, fits, working } = state;
+  const { sources, chosen, choose, size, fits, linesState } = state;
+  const more = () => void state.more();
+  useAutoMore({
+    more: sources?.nextOffset !== undefined,
+    busy: linesState === "loading",
+    failed: linesState === "failed",
+    load: more,
+  });
   if (!sources) return null;
   return (
     <>
@@ -248,7 +256,7 @@ function Lines({ state }: { state: RecapState }) {
       )}
       {sources.nextOffset !== undefined ? (
         <View style={styles.after}>
-          <Button label="Show more lines" busy={working === "more"} busyLabel="Loading…" onPress={() => void state.more()} />
+          <Button label="Show more lines" busy={linesState === "loading"} busyLabel="Loading…" onPress={more} />
         </View>
       ) : null}
     </>

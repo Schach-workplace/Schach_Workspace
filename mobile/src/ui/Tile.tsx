@@ -17,11 +17,16 @@ export type TileProps = {
   of?: Tone; // colour of the icon box of a number
   kind?: TileKind; // number when there is a value, page when there is none
   spokenLabel?: string;
+  small?: boolean; // a number without a second line, as on Reports
   style?: StyleProp<ViewStyle>; // position only, such as flex: 1 in a line of two
   testID?: string;
 };
 
 const nothing = () => undefined;
+const amountRoom = (value?: string | number) => {
+  const { length } = String(value ?? "");
+  return length > 6 ? Math.max(13 / length, 1) : undefined;
+};
 
 export function Tile({
   label,
@@ -32,6 +37,7 @@ export function Tile({
   of = "grey",
   kind = value === undefined ? "page" : "number",
   spokenLabel,
+  small = false,
   style,
   testID,
 }: TileProps) {
@@ -42,7 +48,14 @@ export function Tile({
     kind === "number" ? (
       <>
         <View style={styles.top}>
-          <Text style={styles.value}>{value}</Text>
+          <Text
+            // An amount is one long word. It is drawn at twice the size of other text, so it stays the largest also when
+            // it grows only as far as the tile is wide (13 characters on a phone of 360). Otherwise it breaks in two
+            maxFontSizeMultiplier={amountRoom(value)} // check-ui-ok
+            style={[styles.value, small && styles.valueSmall]}
+          >
+            {value}
+          </Text>
           {Icon ? <IconBox icon={Icon} of={of} box={size.messageBadge} /> : null}
         </View>
         <View>
@@ -60,13 +73,13 @@ export function Tile({
           />
         ) : null}
         <View style={kind === "page" && styles.pageWords}>
-          <Text style={kind === "action" ? styles.actionWord : styles.label}>{label}</Text>
+          <Text style={kind === "action" ? styles.actionWord : styles.pageLabel}>{label}</Text>
           {detail ? <Text style={[styles.detail, kind === "action" && styles.centred]}>{detail}</Text> : null}
         </View>
       </>
     );
 
-  const look = [styles.tile, styles[kind], style];
+  const look = [styles.tile, styles[kind], small && styles.small, style];
   if (!onPress) {
     return (
       <View accessible accessibilityLabel={spoken} testID={testID} style={look}>
@@ -101,6 +114,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: space.snug,
   },
+  small: { minHeight: size.row + space.block }, // 96 in the design
   page: {
     minHeight: size.menuRow - space.xxs, // 58 in the design
     paddingVertical: space.snug,
@@ -109,7 +123,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.field,
     flexDirection: "row",
     alignItems: "center",
-    gap: space.near,
+    gap: space.near + border.line, // 11 in the design
   },
   action: {
     minHeight: size.tile,
@@ -123,7 +137,9 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: color.soft },
   top: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.xs },
   value: { ...text.tileNumber, color: color.ink, flexShrink: 1 },
+  valueSmall: text.tileNumberSmall,
   label: { ...text.label, color: color.ink },
+  pageLabel: { ...text.tileWord, color: color.ink },
   detail: { ...text.meta, color: color.sub },
   pageWords: { flex: 1, minWidth: 0 },
   actionWord: { ...text.metaStrong, color: color.ink, textAlign: "center" },

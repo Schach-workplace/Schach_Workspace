@@ -4,7 +4,11 @@ import { conversationDisplayName } from "../../../../../shared/communication/ide
 import { includeInUnreadFilter } from "../../../../../shared/communication/pagination";
 import type { NavSnapshot } from "../../../../../shared/communication/spaces";
 import { chatWords } from "../../search/useOpenedRows";
+import { listTimeWords } from "../logic/chatTime";
 import type { ChatSummary } from "../logic/useChatList";
+import { chatPicture, type ChatPicture } from "./chatPicture";
+
+export { chatPicture };
 
 /** What a chat of the server, a saved chat and a found chat have in common. */
 export type AnyChat = {
@@ -19,28 +23,16 @@ export type AnyChat = {
   externalShared?: boolean;
 };
 
-export type ChatPicture =
-  | { type: "person"; id: string }
-  | { type: "emoji"; emoji: string }
-  | { type: "project" | "channel" | "group" };
-
 export type ChatRowInfo = {
   id: string;
   name: string;
   picture: ChatPicture;
   words: string; // the last message, or what kind of chat it is
+  time: string; // of the last message: "12:26 pm", "Yesterday". "" when there is none or it is not known
   unread?: number; // left out when it is not known. Never show or say that as zero
 };
 
 type NamedPeople = readonly { id: string; name: string }[];
-
-export function chatPicture(chat: AnyChat, spaces: NavSnapshot["spaces"] = []): ChatPicture {
-  if (chat.kind === "dm") return { type: "person", id: chat.peerId ?? chat.id };
-  const emoji = chat.icon?.trim();
-  if (emoji) return { type: "emoji", emoji };
-  if (chat.spaceId && spaces.some(({ id, kind }) => id === chat.spaceId && kind === "project")) return { type: "project" };
-  return { type: chat.kind === "channel" ? "channel" : "group" };
-}
 
 export function chatRowInfo(
   chat: AnyChat,
@@ -58,6 +50,7 @@ export function chatRowInfo(
     words: [chat.externalShared ? EXTERNAL_CHANNEL_BADGE : "", lastMessage(chat, summary, people, me)]
       .filter(Boolean)
       .join(", "),
+    time: listTimeWords(summary?.latestAt, new Date()),
     unread: summary?.unread,
   };
 }
@@ -86,15 +79,21 @@ const fits = (kind: string, unread: number | undefined, filter: ListFilter) =>
   filter === "all" ||
   (filter === "unread" ? includeInUnreadFilter(unread) : filter === "people" ? kind === "dm" : kind !== "dm");
 
-/** The chats of a filter: those with new messages first, then the order of the server (G-CHAT-B05). */
+/**
+ * The chats of a filter, the newest message on top (G-CHAT-B05). Chats without a known time stand below: those with
+ * new messages first, then the order of the server.
+ */
 export function listChats<T extends AnyChat>(
   chats: readonly T[],
   filter: ListFilter,
   unread: (id: string) => number | undefined,
+  latestAt: (id: string) => string | undefined = () => undefined,
 ): T[] {
-  const shown = chats.filter((chat) => fits(chat.kind, unread(chat.id), filter));
-  const isNew = (chat: T) => (unread(chat.id) ?? 0) > 0;
-  return [...shown.filter(isNew), ...shown.filter((chat) => !isNew(chat))];
+  return chats
+    .filter((chat) => fits(chat.kind, unread(chat.id), filter))
+    .map((chat) => ({ chat, at: Date.parse(latestAt(chat.id) ?? "") || 0, isNew: (unread(chat.id) ?? 0) > 0 }))
+    .sort((a, b) => b.at - a.at || Number(b.isNew) - Number(a.isNew))
+    .map(({ chat }) => chat);
 }
 
 /** Chats on the phone whose name has the typed words. The server knows no names of chats with one person. */

@@ -10,6 +10,7 @@ import { Card } from "../../../ui/Card";
 import { ConfirmSheet } from "../../../ui/ConfirmSheet";
 import { icons } from "../../../ui/icons";
 import { Loading } from "../../../ui/Loading";
+import { useAutoMore } from "../../../ui/loadMore";
 import { useMessage } from "../../../ui/Message";
 import { Meta } from "../../../ui/Meta";
 import { Notice } from "../../../ui/Notice";
@@ -250,6 +251,9 @@ type ResultProps = {
 function Result({ job, made, onMade, onSource, onReview, onSummary }: ResultProps) {
   const [shown, setShown] = useState(AT_ONCE);
   const { result, sources = [], publication } = job;
+  const more = result?.operation === "transcript" && result.segments.length > shown;
+  const showMore = () => setShown((count) => count + AT_ONCE);
+  useAutoMore({ more, busy: false, failed: false, load: showMore });
   if (!result) return null;
 
   const links = (keys: readonly string[]) => (
@@ -301,9 +305,7 @@ function Result({ job, made, onMade, onSource, onReview, onSummary }: ResultProp
               : empty}
           </View>
           <View style={styles.end}>
-            {result.segments.length > shown ? (
-              <Button label="Show more" icon={icons.expand} onPress={() => setShown(shown + AT_ONCE)} />
-            ) : null}
+            {more ? <Button label="Show more" icon={icons.expand} onPress={showMore} /> : null}
             <Button label="Make a summary of it" icon={icons.askAi} onPress={onSummary} testID="local-help-summary" />
           </View>
         </>

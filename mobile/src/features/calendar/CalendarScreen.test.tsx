@@ -183,7 +183,7 @@ describe("month", () => {
     expect(host.querySelector("h1")?.textContent).toBe("January 2027");
     await press("Today");
     expect(range()[0]).toBe("2026-12-01");
-    await press("Go to a date");
+    await press("December 2026. Go to a date");
     await press("Month before");
     await press("Mon 9 Nov 2026");
     expect(range()[0]).toBe("2026-11-01");

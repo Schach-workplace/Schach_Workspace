@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { color, space, text } from "./theme";
+import { useTextSize } from "./useMotion";
 
 export type SectionTitleProps = {
   title: string;
@@ -9,12 +10,14 @@ export type SectionTitleProps = {
 };
 
 export function SectionTitle({ title, end, tight = false }: SectionTitleProps) {
+  const { large } = useTextSize();
   return (
     <View style={[styles.line, tight && styles.tight]}>
       <Text accessibilityRole="header" style={styles.title}>
         {title}
       </Text>
-      {end}
+      {/* A link is 44 high to press, but does not make the title higher */}
+      {end ? <View style={!large && styles.end}>{end}</View> : null}
     </View>
   );
 }
@@ -30,6 +33,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     columnGap: space.md,
   },
+  end: { marginVertical: -space.near },
   tight: { paddingTop: space.sm },
   title: { ...text.section, color: color.ink, flexShrink: 1 },
 });

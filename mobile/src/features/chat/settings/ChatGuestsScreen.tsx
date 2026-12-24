@@ -23,6 +23,7 @@ import { Field, FieldFrame } from "../../../ui/Field";
 import { icons } from "../../../ui/icons";
 import { ListRow } from "../../../ui/ListRow";
 import { Loading } from "../../../ui/Loading";
+import { LoadMore, useRowsInSteps } from "../../../ui/loadMore";
 import { useMessage } from "../../../ui/Message";
 import { Notice } from "../../../ui/Notice";
 import { ScreenState } from "../../../ui/ScreenState";
@@ -103,6 +104,7 @@ function GuestsPage({ room }: { room: ReadyRoom }) {
   const { busy, send } = useSend();
   const guests = useExternalGuests(company, conversation.id);
   const { list } = guests;
+  const steps = useRowsInSteps(list?.guests ?? []);
 
   const [name, setName] = useState("");
   const [organization, setOrganization] = useState("");
@@ -263,7 +265,7 @@ function GuestsPage({ room }: { room: ReadyRoom }) {
         ) : null}
         <SectionTitle title="People" />
         {list.guests.length ? (
-          list.guests.map((guest, index) => {
+          steps.rows.map((guest, index) => {
             const { of, word } = LOOK[guest.state];
             const until = guest.expiresAt && guest.state !== "ended" ? `until ${formatWorkDate(guest.expiresAt, timeZone)}` : "";
             const second = [guest.organization, [word, until].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
@@ -290,6 +292,7 @@ function GuestsPage({ room }: { room: ReadyRoom }) {
         ) : (
           <Text style={styles.empty}>Nobody from outside yet.</Text>
         )}
+        <LoadMore more={steps.more} load={steps.showMore} testID="guests-more" />
       </View>
       <ConfirmSheet
         open={asking}

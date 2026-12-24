@@ -92,7 +92,7 @@ function MorePage() {
                   />
                 ))}
                 {/* The last tile alone stays as wide as the others */}
-                {line.length < columns ? <View style={styles.tile} /> : null}
+                {line.length < columns ? <View style={styles.rest} /> : null}
               </View>
             ))}
           </View>
@@ -182,5 +182,7 @@ const styles = StyleSheet.create({
   grid: { paddingHorizontal: space.lg, gap: space.near },
   line: { flexDirection: "row", gap: space.near },
   tile: { flex: 1 },
+  // As wide as a tile: a tile shares only the room beside its own edge and padding (24 together)
+  rest: { flex: 1, paddingHorizontal: space.near + border.control },
   end: { height: space.fields },
 });

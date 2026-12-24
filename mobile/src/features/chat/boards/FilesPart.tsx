@@ -13,6 +13,7 @@ import { FileRow } from "../../../ui/FileRow";
 import { FilterChip } from "../../../ui/FilterChip";
 import { icons } from "../../../ui/icons";
 import { Loading } from "../../../ui/Loading";
+import { useAutoMore } from "../../../ui/loadMore";
 import { MenuRow } from "../../../ui/MenuRow";
 import { useMessage } from "../../../ui/Message";
 import { Notice } from "../../../ui/Notice";
@@ -37,6 +38,7 @@ export function FilesPart({ room }: { room: KnowledgeRoom }) {
   // Closing keeps the file, so that the words do not change while the sheet goes down
   const [menu, setMenu] = useState<{ file: ChannelFile; open: boolean } | null>(null);
   const [now] = useState(() => new Date());
+  useAutoMore({ more: !!page?.nextCursor, busy: loading, failed: !!problem, load: loadMore });
 
   const files = page?.files ?? [];
   const shown = filterChannelFiles(files, kind, query);

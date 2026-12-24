@@ -627,7 +627,14 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
       ) : null}
 
       <View testID="expense-history" style={styles.notice}>
-        <ExpenseHistory events={detail.financeEvents ?? []} nameOf={nameOf} zone={zone} now={now} />
+        <ExpenseHistory
+          events={detail.financeEvents ?? []}
+          expenseTitle={expense.title}
+          currency={expense.currency}
+          nameOf={nameOf}
+          zone={zone}
+          now={now}
+        />
       </View>
 
       <ApproveSheet

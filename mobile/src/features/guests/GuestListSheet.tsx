@@ -8,6 +8,7 @@ import { ConfirmSheet } from "../../ui/ConfirmSheet";
 import { icons } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
 import { Loading } from "../../ui/Loading";
+import { useAutoMore } from "../../ui/loadMore";
 import { Notice } from "../../ui/Notice";
 import { Sheet } from "../../ui/Sheet";
 import { avatar, color, space, text } from "../../ui/theme";
@@ -47,8 +48,8 @@ function Guests({ company, meetingId, occurrenceId, reconnecting = false, onClos
     <Sheet
       open
       title="Guests"
-      busy={!!busy && busy !== "earlier"}
-      error={asked ? undefined : list.problem || undefined}
+      busy={!!busy}
+      error={asked ? undefined : list.problem || list.earlierProblem || undefined}
       onClose={onClose}
     >
       <View style={styles.body}>
@@ -94,15 +95,7 @@ function Guests({ company, meetingId, occurrenceId, reconnecting = false, onClos
         </View>
       ))}
       {ready && list.loadEarlier ? (
-        <View style={styles.earlier}>
-          <Button
-            label="Load earlier guests"
-            icon={icons.history}
-            busy={busy === "earlier"}
-            busyLabel="Loading…"
-            onPress={list.loadEarlier}
-          />
-        </View>
+        <Earlier busy={list.earlierBusy} failed={!!list.earlierProblem} load={list.loadEarlier} />
       ) : null}
       {ready ? (
         <Text style={[styles.note, styles.foot]}>
@@ -128,6 +121,17 @@ function Guests({ company, meetingId, occurrenceId, reconnecting = false, onClos
         }}
       />
     </Sheet>
+  );
+}
+
+/** Stands inside the sheet, because only there it knows where the end is. */
+function Earlier({ busy, failed, load }: { busy: boolean; failed: boolean; load: () => unknown }) {
+  const ask = () => void load();
+  useAutoMore({ more: true, busy, failed, load: ask });
+  return (
+    <View style={styles.earlier}>
+      <Button label="Load earlier guests" icon={icons.history} busy={busy} busyLabel="Loading…" onPress={ask} />
+    </View>
   );
 }
 

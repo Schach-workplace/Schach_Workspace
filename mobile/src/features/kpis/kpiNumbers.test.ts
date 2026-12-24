@@ -140,6 +140,16 @@ describe("a goal", () => {
     });
   });
 
+  it("says a long unit once: with the value, or at both ends without a result", () => {
+    const partners = { ...goal, unit: "partners", baseline: 0, target: 12, current: 7 };
+    expect(goalWords(partners)).toMatchObject({ value: "7 partners", start: "Started at 0", target: "Target 12" });
+    expect(goalWords({ ...partners, current: 0, currentMeasurementId: "" })).toMatchObject({
+      value: "",
+      start: "Started at 0 partners",
+      target: "Target 12 partners",
+    });
+  });
+
   it("has no value and no bar without a result", () => {
     expect(goalWords({ ...goal, current: 8, currentMeasurementId: "" })).toMatchObject({
       value: "",

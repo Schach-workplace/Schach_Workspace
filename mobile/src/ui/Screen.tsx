@@ -18,8 +18,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeyboardOpen } from "./ActionStrip";
 import { ConnectionStrip, type ConnectionStripProps } from "./ConnectionStrip";
 import { FLOATING_SPACE } from "./FloatingButton";
+import { ScrollEndProvider, useScrollEnd } from "./loadMore";
 import { TopBar, type TopBarProps } from "./TopBar";
-import { color, space } from "./theme";
+import { color, size, space } from "./theme";
 import { useReduceMotion } from "./useMotion";
 
 export type ScreenProps = {
@@ -66,6 +67,7 @@ export function Screen({
       {offlineAware ? <ConnectionStrip {...offlineAware} /> : null}
       <AboveKeyboard>
         <View style={styles.fill}>
+          {title && !isValidElement(topBar) ? <View style={styles.seam} /> : null}
           {scroll ? (
             <ScrollingContent
               onRefresh={onRefresh}
@@ -104,6 +106,7 @@ function ScrollingContent({ children, onRefresh, refreshing, contentStyle }: Scr
   const view = useRef<ViewInstance>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const position = useRef(0);
+  const end = useScrollEnd();
   const reduceMotion = useReduceMotion();
 
   // The keyboard makes the page lower. iOS does not move the field that is written in back into view.
@@ -130,7 +133,10 @@ function ScrollingContent({ children, onRefresh, refreshing, contentStyle }: Scr
         scrollEventThrottle={16}
         onScroll={(event) => {
           position.current = event.nativeEvent.contentOffset.y;
+          end.scrolled(event);
         }}
+        onLayout={end.laidOut}
+        onContentSizeChange={end.resized}
         refreshControl={
           onRefresh ? (
             <RefreshControl
@@ -142,7 +148,7 @@ function ScrollingContent({ children, onRefresh, refreshing, contentStyle }: Scr
           ) : undefined
         }
       >
-        {children}
+        <ScrollEndProvider value={end}>{children}</ScrollEndProvider>
       </ScrollView>
     </View>
   );
@@ -207,5 +213,6 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.page },
   fill: { flex: 1 },
   content: { flexGrow: 1 }, // an empty state can stand in the middle
+  seam: { position: "absolute", top: 0, left: 0, right: 0, height: size.topBarSeam, backgroundColor: color.bar },
   over: { position: "absolute", top: 0, left: 0, right: 0 },
 });

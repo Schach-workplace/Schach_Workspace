@@ -293,6 +293,7 @@ function ReviewPage() {
         style={styles.fill}
         data={shownPeople}
         keyExtractor={({ userId }) => userId}
+        initialNumToRender={12}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.page}
         ListHeaderComponent={

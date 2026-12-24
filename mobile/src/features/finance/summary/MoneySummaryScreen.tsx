@@ -18,7 +18,7 @@ import { SelectField } from "../../../ui/SelectField";
 import { statusLook, type StatusName } from "../../../ui/StatusBox";
 import { StatusWord } from "../../../ui/StatusWord";
 import { TextButton } from "../../../ui/TextButton";
-import { border, color, space, text } from "../../../ui/theme";
+import { border, color, size, space, text } from "../../../ui/theme";
 import { Tile } from "../../../ui/Tile";
 import { hasMoneyRights } from "../../expenses/expenseRules";
 import { PageFrame } from "../../shell/PageFrame";
@@ -273,7 +273,7 @@ const styles = StyleSheet.create({
   around: { paddingTop: space.lg, paddingHorizontal: space.lg, alignItems: "flex-start" },
   // An amount is long, so each number has a line of its own
   tiles: { paddingTop: space.lg, paddingHorizontal: space.lg, gap: space.near },
-  tile: { alignSelf: "stretch" },
+  tile: { alignSelf: "stretch", minHeight: size.row + space.block }, // 96, as on Reports: three of them have no second line
   bars: {
     paddingVertical: space.snug,
     paddingHorizontal: space.lg,

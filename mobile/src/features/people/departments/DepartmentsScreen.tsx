@@ -110,6 +110,7 @@ export function DepartmentsScreen() {
           style={styles.fill}
           data={departments}
           keyExtractor={({ id }) => id}
+          initialNumToRender={12}
           contentContainerStyle={listStyle}
           ListHeaderComponent={head}
           renderItem={({ item, index }) => {
@@ -149,6 +150,7 @@ export function DepartmentsScreen() {
           style={styles.fill}
           data={lines}
           keyExtractor={keyOf}
+          initialNumToRender={12}
           contentContainerStyle={listStyle}
           ListHeaderComponent={head}
           renderItem={({ item: { title, person, first } }) =>

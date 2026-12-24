@@ -13,6 +13,7 @@ export type BarRowProps = {
   icon?: AppIcon;
   tone?: Tone; // grey draws the bar in ink
   valueText?: string; // instead of the number: "46 h", an amount
+  small?: boolean; // 34 high with quiet words, as the weeks of Reports
   onPress?: () => void; // shows the records behind the number
   spokenLabel?: string;
   testID?: string;
@@ -28,6 +29,7 @@ export function BarRow({
   icon: Icon,
   tone = "grey",
   valueText,
+  small = false,
   onPress,
   spokenLabel,
   testID,
@@ -42,18 +44,18 @@ export function BarRow({
     <>
       <View style={[styles.name, !large && styles.nameBeside]}>
         {Icon ? <Icon size={size.metaIcon + space.xxs} color={ink} strokeWidth={stroke.icon} /> : null}
-        <Text style={styles.label}>{label}</Text>
+        <Text style={[styles.label, small && styles.labelSmall]}>{label}</Text>
       </View>
       <View style={[styles.measure, !large && styles.measureBeside]}>
         <View style={styles.track}>
           <View style={[styles.fill, { width: `${Math.min(100, percentOf(value, max))}%`, backgroundColor: ink }]} />
         </View>
-        <Text style={styles.value}>{shown}</Text>
+        <Text style={[styles.value, small && styles.valueSmall]}>{shown}</Text>
       </View>
     </>
   );
 
-  const look = [styles.row, large && styles.stacked];
+  const look = [styles.row, small && styles.rowSmall, large && styles.stacked];
   if (!onPress) {
     return (
       <View accessible accessibilityLabel={spoken} testID={testID} style={look}>
@@ -81,6 +83,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: space.near,
   },
+  rowSmall: { minHeight: size.onOffHeight - space.xxs }, // 34 in the design
+  labelSmall: text.note,
+  valueSmall: { ...text.label, minWidth: size.fieldIcon },
   stacked: { flexDirection: "column", alignItems: "stretch", gap: space.xs, paddingVertical: space.snug },
   touch: { minHeight: size.touch },
   pressed: { backgroundColor: color.soft },

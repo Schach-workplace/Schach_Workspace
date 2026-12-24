@@ -16,10 +16,11 @@ import { ScreenState } from "../../ui/ScreenState";
 import { SectionTitle } from "../../ui/SectionTitle";
 import { TextButton } from "../../ui/TextButton";
 import { border, color, space, text } from "../../ui/theme";
-import { formatWorkDate } from "../../workDates";
+import { clockWords } from "../projects/planWords";
 import { periodWords } from "../reports/reportWeeks";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
+import { instantDay } from "../tasks/taskDetailWords";
 import { PlanningFiltersSheet } from "./PlanningFiltersSheet";
 import { PlanningTasksSheet, type PlanningTasksOpen } from "./PlanningTasksSheet";
 import { onceEach, planningWarningText, warningKey } from "./planningWarningText";
@@ -173,28 +174,32 @@ function PlanningCheckPage({ project }: { project?: string }) {
           )}
 
           <SectionTitle title="Weeks" />
-          {view.weeks.map((week) => {
-            const label = periodWords({ from: week.selectedFrom, to: week.selectedTo }, { short: true });
-            const tooMuch = week.positiveCapacityEffort > week.positiveCapacityHours;
-            const hours = `${hoursOf(week.remainingHours)} of ${hoursOf(week.positiveCapacityHours)} h`;
-            return (
-              <BarRow
-                key={week.from}
-                label={label}
-                value={week.remainingHours}
-                max={most}
-                icon={tooMuch ? icons.failed : undefined}
-                tone={tooMuch ? "red" : "grey"}
-                valueText={hours}
-                spokenLabel={[label, `${hours} planned`, tooMuch && "too much work", "Show the tasks"]
-                  .filter(Boolean)
-                  .join(", ")}
-                testID="plan-week"
-                onPress={() => setOpen({ title: `Tasks, ${label}`, drill: week.drill })}
-              />
-            );
-          })}
-          <Text style={styles.note}>{`Numbers from ${formatWorkDate(view.generatedAt, view.timezone)}`}</Text>
+          <View style={styles.weeks}>
+            {view.weeks.map((week) => {
+              const label = periodWords({ from: week.selectedFrom, to: week.selectedTo }, { short: true });
+              const tooMuch = week.positiveCapacityEffort > week.positiveCapacityHours;
+              const hours = `${hoursOf(week.remainingHours)} of ${hoursOf(week.positiveCapacityHours)} h`;
+              return (
+                <BarRow
+                  key={week.from}
+                  label={label}
+                  value={week.remainingHours}
+                  max={most}
+                  icon={tooMuch ? icons.failed : undefined}
+                  tone={tooMuch ? "red" : "grey"}
+                  valueText={hours}
+                  spokenLabel={[label, `${hours} planned`, tooMuch && "too much work", "Show the tasks"]
+                    .filter(Boolean)
+                    .join(", ")}
+                  testID="plan-week"
+                  onPress={() => setOpen({ title: `Tasks, ${label}`, drill: week.drill })}
+                />
+              );
+            })}
+          </View>
+          <Text style={styles.note}>
+            {`Numbers from ${instantDay(view.generatedAt, view.timezone, now)}, ${clockWords(Date.parse(view.generatedAt), view.timezone)}`}
+          </Text>
         </>
       )}
 
@@ -267,5 +272,14 @@ const styles = StyleSheet.create({
   },
   explain: { alignSelf: "flex-start" },
   around: { paddingHorizontal: space.lg, paddingVertical: space.sm },
+  // A BarRow has no space at its sides: the same block as in the summary of Finance
+  weeks: {
+    paddingVertical: space.snug,
+    paddingHorizontal: space.lg,
+    backgroundColor: color.card,
+    borderTopWidth: border.line,
+    borderBottomWidth: border.line,
+    borderColor: color.line,
+  },
   note: { ...text.meta, color: color.sub, padding: space.lg },
 });

@@ -20,7 +20,7 @@ import { SectionTitle } from "../../ui/SectionTitle";
 import { ShareCheckSheet } from "../../ui/ShareCheckSheet";
 import { Sheet } from "../../ui/Sheet";
 import { TextButton } from "../../ui/TextButton";
-import { border, color, space, text } from "../../ui/theme";
+import { border, color, size, space, text } from "../../ui/theme";
 import { useReportQuestionCapabilities } from "../../useReportQuestionCapabilities";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
@@ -105,7 +105,10 @@ function Questions({ capabilities, scope }: { capabilities: ReportQuestionCapabi
     >
       {selection ? (
         <>
-          <SectionTitle title={QUESTION_WORDS[selection]} end={<TextButton label="Other question" onPress={() => state.choose(null)} />} />
+          <SectionTitle
+            title={QUESTION_WORDS[selection]}
+            end={<TextButton label="Other question" onPress={() => state.choose(null)} />}
+          />
           <Filters state={state} />
           {error ? (
             <View style={styles.around}>

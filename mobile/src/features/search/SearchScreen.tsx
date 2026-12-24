@@ -396,7 +396,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.bar,
     paddingLeft: space.xxs,
     paddingRight: space.near,
-    paddingBottom: size.topBarBottom,
+    paddingBottom: size.topBarBottomMain, // 8 in the design
     flexDirection: "row",
     alignItems: "center",
   },

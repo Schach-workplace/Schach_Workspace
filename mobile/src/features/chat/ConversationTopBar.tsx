@@ -1,16 +1,18 @@
-import { StyleSheet, View } from "react-native";
 import type { CallKind } from "../../../../shared/communication/meetings";
 import { typingLabel, type PresenceEntry } from "../../../../shared/communication/presence";
 import { Avatar } from "../../ui/Avatar";
 import { icons } from "../../ui/icons";
-import { avatar, color, radius, size, stroke } from "../../ui/theme";
+import { avatar } from "../../ui/theme";
 import { TopBar } from "../../ui/TopBar";
+import { ChatMark } from "./list/ChatMark";
+import type { ChatPicture } from "./list/chatPicture";
 import { lastSeenWords } from "./logic/chatTime";
 
 export type ConversationTopBarProps = {
   name: string;
   peerId?: string; // the other person of a chat between two
   direct: boolean;
+  picture?: ChatPicture; // of a group or channel, the same as in the list
   people: number; // members of a group or channel
   outside?: boolean; // people from outside the company can read it
   offline: boolean;
@@ -50,7 +52,8 @@ export function statusLine({
 
 // The bar of a chat: picture, name and what the person does now
 export function ConversationTopBar({
-  name, peerId, direct, people, outside, offline, typists, presence, onBack, backLabel, onDetails, onCall, onMenu,
+  name, peerId, direct, picture = { type: "group" }, people, outside, offline, typists, presence, onBack, backLabel,
+  onDetails, onCall, onMenu,
 }: ConversationTopBarProps) {
   const reachable = !offline && !!presence && ["online", "in_call", "dnd"].includes(presence.status);
   return (
@@ -71,9 +74,7 @@ export function ConversationTopBar({
             decorative
           />
         ) : (
-          <View style={styles.place}>
-            <icons.place size={size.fieldIcon} color={color.onBar} strokeWidth={stroke.icon} />
-          </View>
+          <ChatMark picture={picture} name={name} onBar />
         )
       }
       actions={[
@@ -88,14 +89,3 @@ export function ConversationTopBar({
     />
   );
 }
-
-const styles = StyleSheet.create({
-  place: {
-    width: avatar.bar,
-    height: avatar.bar,
-    borderRadius: radius.pill,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: color.barRaised,
-  },
-});

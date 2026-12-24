@@ -31,7 +31,7 @@ import type { RecapEdit, StepEdit } from "./recapWords";
 
 /** none: this person never had a recap or a transcript here. refused: it was taken away. */
 export type RecapStatus = "loading" | "ready" | "none" | "refused" | "failed";
-export type RecapWork = "open" | "more" | "create" | "check" | "approve" | "discard" | "checkTask" | "makeTask";
+export type RecapWork = "open" | "create" | "check" | "approve" | "discard" | "checkTask" | "makeTask";
 
 export interface RecapOptions {
   company: string;
@@ -78,6 +78,8 @@ export function useRecap({ company, call, foreground, pick }: RecapOptions) {
   const [task, setTask] = useState<{ item: RecapItem; preview: RecapTaskPreview } | null>(null);
   const [problem, setProblem] = useState("");
   const [working, setWorking] = useState<RecapWork | null>(null);
+  const [linesState, setLinesState] = useState<"" | "loading" | "failed">("");
+  const moreRunning = useRef(false);
   const alive = useRef(true);
   const running = useRef(false);
   const reading = useRef(0);
@@ -136,6 +138,7 @@ export function useRecap({ company, call, foreground, pick }: RecapOptions) {
       setProblem("");
       setRecaps(next);
       setSources(parseRecapSources(available));
+      setLinesState((now) => (now === "failed" ? "" : now));
       const id = pick(next);
       const opened = id ? await read(id) : null;
       if (!current()) return;
@@ -214,6 +217,33 @@ export function useRecap({ company, call, foreground, pick }: RecapOptions) {
     }
   }
 
+  /** The next lines. Not in `act`: the page asks by itself, and a tap on "Write a draft" must work meanwhile. */
+  async function more(): Promise<void> {
+    if (!sources || sources.nextOffset === undefined || moreRunning.current) return;
+    const { transcriptId, nextOffset } = sources;
+    moreRunning.current = true;
+    if (linesState === "failed") setProblem("");
+    setLinesState("loading");
+    try {
+      const next = parseRecapSources(await ask(recapSourcesPath(call, transcriptId, nextOffset)));
+      if (!alive.current) return;
+      // Only under the lines that it belongs to: the page may have been read again meanwhile
+      setSources((now) =>
+        now?.transcriptId === transcriptId && now.nextOffset === nextOffset
+          ? { ...next, segments: [...now.segments, ...next.segments] }
+          : now,
+      );
+      setLinesState("");
+    } catch (e) {
+      if (!alive.current) return;
+      setLinesState("failed");
+      if (isRefused(e)) dropAll();
+      else setProblem(wordsOf(e));
+    } finally {
+      moreRunning.current = false;
+    }
+  }
+
   const selectable = sources?.segments.filter((one) => one.selectable) ?? [];
   const picked = selectable.filter((one) => chosen.includes(one.segmentId));
   const size = selectionSize(picked);
@@ -240,17 +270,8 @@ export function useRecap({ company, call, foreground, pick }: RecapOptions) {
     chooseAll: () => sources && choose(chooseThatFit(selectable, sources.limits).map((one) => one.segmentId)),
     size,
     fits: !!sources && selectionFits(size, sources.limits),
-    more: () =>
-      act("more", async () => {
-        if (!sources) return;
-        try {
-          const next = parseRecapSources(await ask(recapSourcesPath(call, sources.transcriptId, sources.nextOffset)));
-          if (alive.current) setSources({ ...next, segments: [...sources.segments, ...next.segments] });
-        } catch (e) {
-          if (!isRefused(e)) throw e;
-          if (alive.current) dropAll();
-        }
-      }),
+    more,
+    linesState,
     create: () =>
       act("create", async () => {
         if (!sources || !picked.length) return;

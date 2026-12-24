@@ -25,6 +25,7 @@ export function LateWork({ list, onOpen, onAll }: LateWorkProps) {
       {rows.map(({ id, title: task, owner, bad, who }, i) => (
         <ListRow
           key={id}
+          look="tight"
           title={task}
           lead={owner ? <Avatar person={owner} size={avatar.row} decorative /> : undefined}
           second={

@@ -9,6 +9,7 @@ import { IconBox } from "../../../ui/IconBox";
 import { icons } from "../../../ui/icons";
 import { ListRow } from "../../../ui/ListRow";
 import { Loading } from "../../../ui/Loading";
+import { LoadMore, useRowsInSteps } from "../../../ui/loadMore";
 import { ScreenState } from "../../../ui/ScreenState";
 import { StatusWord } from "../../../ui/StatusWord";
 import { PageFrame } from "../../shell/PageFrame";
@@ -40,6 +41,7 @@ function PresetList() {
   const open = (id: string) => router.push({ pathname: "/people/presets", params: { company, id } });
   // The ones to use first
   const rows = known && [...known].sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name));
+  const steps = useRowsInSteps(rows ?? []);
 
   return (
     <PageFrame
@@ -64,7 +66,7 @@ function PresetList() {
         <Loading label="Loading the presets" />
       ) : rows.length ? (
         <View style={styles.list}>
-          {rows.map(({ id, name, membership, archived }, index) => (
+          {steps.rows.map(({ id, name, membership, archived }, index) => (
             <ListRow
               key={id}
               title={name}
@@ -77,6 +79,7 @@ function PresetList() {
               onPress={() => open(id)}
             />
           ))}
+          <LoadMore more={steps.more} load={steps.showMore} testID="presets-more" />
         </View>
       ) : (
         <ScreenState

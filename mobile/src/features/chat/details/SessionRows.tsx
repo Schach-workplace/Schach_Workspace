@@ -25,7 +25,7 @@ export function SessionRows({ conversation, names }: SessionRowsProps) {
         testID="details-files"
       />
       <ToolRow icon={icons.record} label="Recordings" mayBeEmpty testID="details-recordings">
-        <RecordingsList company={w.company} conversationId={id} />
+        <RecordingsList company={w.company} conversationId={id} last={false} />
         <TranscriptsList company={w.company} conversationId={id} />
       </ToolRow>
       {sessions ? (

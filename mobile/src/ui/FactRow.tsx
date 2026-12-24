@@ -19,7 +19,7 @@ export function FactRow({ icon: Icon, label, value, action, onPress, check = fal
   return (
     <View style={[styles.row, check && styles.checkRow]}>
       <View accessible accessibilityLabel={`${label}, ${value}`} style={styles.fact}>
-        <Icon size={size.fieldIcon} color={color.ink} strokeWidth={stroke.icon} />
+        <Icon size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
         <View style={[styles.words, large && styles.stacked]}>
           <Text style={[styles.label, !large && (check ? styles.wideColumn : styles.column)]}>{label}</Text>
           <Text style={[styles.value, !large && styles.rest]}>{value}</Text>

@@ -2,23 +2,27 @@
 // The filter icon opens WorkloadFiltersSheet, a row opens the tasks of this person: WorkloadPersonSheet (D-WORK-01).
 import { router } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+// eslint-disable-next-line no-restricted-imports -- the row of a person: hours beside the name, one bar under both. No part of src/ui is like it
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Avatar } from "../../ui/Avatar";
+import { usePressOnce } from "../../ui/Button";
 import { FilterChip } from "../../ui/FilterChip";
 import { icons } from "../../ui/icons";
-import { ListRow } from "../../ui/ListRow";
 import { Loading } from "../../ui/Loading";
+import { LoadMore, useRowsInSteps } from "../../ui/loadMore";
 import { MenuRow } from "../../ui/MenuRow";
 import { Notice } from "../../ui/Notice";
 import { ProgressBar } from "../../ui/ProgressBar";
 import { ScreenState } from "../../ui/ScreenState";
 import { TextButton } from "../../ui/TextButton";
-import { color, size, space, stroke, text, tone } from "../../ui/theme";
+import { border, color, size, space, stroke, text, tone } from "../../ui/theme";
 import { useTextSize } from "../../ui/useMotion";
-import { formatWorkDate, shiftDate } from "../../workDates";
+import { shiftDate } from "../../workDates";
+import { clockWords } from "../projects/planWords";
 import { periodWords } from "../reports/reportWeeks";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
+import { instantDay } from "../tasks/taskDetailWords";
 import { missingText, tooMuchText, workloadRows, type WorkloadRow } from "./tooMuchWork";
 import { useWorkload } from "./useWorkload";
 import { WorkloadFiltersSheet } from "./WorkloadFiltersSheet";
@@ -52,6 +56,7 @@ function WorkloadPage() {
   const { title, inText } = weekWords(from, thisWeek);
   const week = view?.weeks[0];
   const rows = workloadRows(week?.people ?? []);
+  const steps = useRowsInSteps(rows);
   const tooMuch = tooMuchText(rows, inText);
   const missing = view ? missingText(view.coverage) : "";
   const person = week?.people.find(({ id }) => id === chosen.id);
@@ -149,7 +154,7 @@ function WorkloadPage() {
                 </View>
               ) : null}
               <View style={!tooMuch && from === thisWeek && styles.listAlone}>
-                {rows.map((row, index) => (
+                {steps.rows.map((row, index) => (
                   <PersonRow
                     key={row.id}
                     row={row}
@@ -158,6 +163,7 @@ function WorkloadPage() {
                   />
                 ))}
               </View>
+              <LoadMore more={steps.more} load={steps.showMore} testID="workload-more" />
             </>
           ) : (
             <ScreenState
@@ -175,18 +181,22 @@ function WorkloadPage() {
               <Notice text={missing} />
             </View>
           ) : null}
-          <MenuRow
-            icon={icons.planning}
-            label="Check the plan"
-            detail="Missing dates, missing hours and too much work"
-            testID="workload-check-plan"
-            onPress={() => router.push({ pathname: "/planning-check", params: { company } })}
-          />
+          <View style={styles.menu}>
+            <MenuRow
+              icon={icons.planning}
+              label="Check the plan"
+              detail="Missing dates, missing hours and too much work"
+              testID="workload-check-plan"
+              onPress={() => router.push({ pathname: "/planning-check", params: { company } })}
+            />
+          </View>
           <View style={styles.notes}>
             <Text style={styles.note}>
               {"A task over two weeks counts in both weeks. People without open tasks are not in this list."}
             </Text>
-            <Text style={styles.note}>{`Numbers from ${formatWorkDate(view.generatedAt, view.timezone)}`}</Text>
+            <Text style={styles.note}>
+              {`Numbers from ${instantDay(view.generatedAt, view.timezone, now)}, ${clockWords(Date.parse(view.generatedAt), view.timezone)}`}
+            </Text>
           </View>
         </>
       )}
@@ -221,35 +231,47 @@ function WorkloadPage() {
 function PersonRow({ row, first, onPress }: { row: WorkloadRow; first: boolean; onPress: () => void }) {
   const { large } = useTextSize();
   const { id, name, hours, left, weekly, red, spoken } = row;
+  const press = usePressOnce(onPress);
+  const title = <Text style={[styles.name, !large && styles.nameBeside]}>{name}</Text>;
   const number = (
-    <View style={[styles.hours, !large && styles.hoursBeside]}>
-      {red ? <icons.failed size={size.buttonIcon} color={tone.red[0]} strokeWidth={stroke.icon} /> : null}
+    <View style={styles.hours}>
+      {red ? <icons.failed size={size.metaIcon + space.xxs} color={tone.red[0]} strokeWidth={stroke.icon} /> : null}
       <Text style={[styles.number, red && styles.red]}>{hours}</Text>
     </View>
   );
+  // Not a ListRow: the hours stand on the line of the name, and the bar has the whole width under both
   return (
-    <ListRow
-      title={name}
-      first={first}
-      lead={<Avatar person={{ id, name }} decorative />}
-      second={
-        <View style={[styles.second, large && styles.stacked]}>
-          {large ? number : null}
-          <View style={!large && styles.measure}>
-            {weekly === null ? (
-              <Text style={[styles.noHours, red && styles.red]}>No working hours saved</Text>
-            ) : (
-              // Full is the whole week of this person
-              <ProgressBar decorative value={left} max={weekly} of={red ? "red" : "grey"} spokenLabel={name} />
-            )}
-          </View>
-          {large ? null : number}
-        </View>
-      }
-      spokenLabel={spoken}
+    <Pressable
+      onPress={press}
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
       testID="workload-person"
-      onPress={onPress}
-    />
+      style={({ pressed }) => [styles.row, first && styles.first, pressed && styles.pressed]}
+    >
+      <Avatar person={{ id, name }} decorative />
+      <View style={styles.words}>
+        {large ? (
+          <>
+            {title}
+            {number}
+          </>
+        ) : (
+          <View style={styles.head}>
+            {title}
+            {number}
+          </View>
+        )}
+        {weekly === null ? (
+          <Text style={[styles.noHours, red && styles.red]}>No working hours saved</Text>
+        ) : (
+          // Full is the whole week of this person
+          <ProgressBar decorative value={left} max={weekly} of={red ? "red" : "grey"} spokenLabel={name} />
+        )}
+      </View>
+      <View aria-hidden>
+        <icons.open size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
+      </View>
+    </Pressable>
   );
 }
 
@@ -274,15 +296,27 @@ const styles = StyleSheet.create({
   },
   around: { padding: space.lg },
   listAlone: { paddingTop: space.lg },
-  second: { width: "100%", flexDirection: "row", alignItems: "center", gap: space.near },
-  stacked: { flexDirection: "column", alignItems: "stretch", gap: space.snug },
-  measure: { flex: 1, minWidth: 0 },
+  row: {
+    paddingVertical: space.md,
+    paddingHorizontal: space.lg,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    backgroundColor: color.card,
+    borderBottomWidth: border.line,
+    borderBottomColor: color.line,
+  },
+  first: { borderTopWidth: border.line, borderTopColor: color.line },
+  pressed: { backgroundColor: color.soft },
+  words: { flex: 1, minWidth: 0, gap: space.sm }, // 7 in the design
+  head: { flexDirection: "row", gap: space.sm },
+  name: { ...text.rowTitle, color: color.ink },
+  nameBeside: { flex: 1, minWidth: 0 },
   hours: { flexDirection: "row", alignItems: "center", gap: space.snug },
-  // The same width in every row, so that the bars can be compared
-  hoursBeside: { minWidth: size.factLabelWide, justifyContent: "flex-end" },
   number: { ...text.rowTitle, color: color.ink, flexShrink: 1 },
   noHours: { ...text.meta, color: color.sub },
   red: { color: tone.red[0] },
+  menu: { borderBottomWidth: border.line, borderBottomColor: color.line },
   notes: { paddingTop: space.md, paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.xs },
   note: { ...text.meta, color: color.sub },
 });

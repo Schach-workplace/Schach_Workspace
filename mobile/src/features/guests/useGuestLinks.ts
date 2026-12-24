@@ -120,6 +120,30 @@ export function useGuestLinks({ company, meetingId, occurrenceId, withLinks, rec
   }
   const post = (path: string, body: object) => client.request<unknown>(path, "POST", body);
 
+  // Not in `act`: the list asks for earlier guests by itself, and a tap on Approve must work meanwhile
+  const reading = useRef(false);
+  const [earlierBusy, setEarlierBusy] = useState(false);
+  const [earlierProblem, setEarlierProblem] = useState("");
+  async function readEarlier(from: string) {
+    if (!ready || reading.current) return;
+    reading.current = true;
+    setEarlierBusy(true);
+    setEarlierProblem("");
+    try {
+      const page = parseGuestHistoryPage(
+        await client.request<unknown>(guestLinkPaths.guests(company, meetingId, occurrenceId, from)),
+      );
+      setOlder((before) => mergeMeetingGuestPages(before, page.guests));
+      setCursor(page.nextHistoryCursor);
+    } catch (e) {
+      setEarlierProblem(words(e, "The guests did not load. Try again."));
+    } finally {
+      reading.current = false;
+      setEarlierBusy(false);
+      void refresh();
+    }
+  }
+
   return {
     guests: data ? mergeMeetingGuestPages(data.guests, older) : [],
     /** All links of this date, the newest first. */
@@ -176,16 +200,10 @@ export function useGuestLinks({ company, meetingId, occurrenceId, withLinks, rec
       act("remove" + guest.id, () =>
         post(guestLinkPaths.remove(company, meetingId, guest.id), { expectedVersion: guest.version }),
       ),
-    loadEarlier: next
-      ? () =>
-          act("earlier", async () => {
-            const page = parseGuestHistoryPage(
-              await client.request<unknown>(guestLinkPaths.guests(company, meetingId, occurrenceId, next)),
-            );
-            setOlder((before) => mergeMeetingGuestPages(before, page.guests));
-            setCursor(page.nextHistoryCursor);
-          })
-      : null,
+    /** null: there are no earlier guests. */
+    loadEarlier: next ? () => readEarlier(next) : null,
+    earlierBusy,
+    earlierProblem,
   };
 }
 

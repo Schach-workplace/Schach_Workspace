@@ -96,7 +96,7 @@ function ChatListPage({ room, onOpenSpaces }: ChatListScreenProps) {
     startChat: room,
   });
   const { filters, active } = search;
-  const rows = active ? [] : listChats(chats, filter, list.unread);
+  const rows = active ? [] : listChats(chats, filter, list.unread, (id) => list.summaries[id]?.latestAt);
 
   function open(id: string, messageId?: string) {
     setTool("");

@@ -10,6 +10,7 @@ import { IconBox } from "../../ui/IconBox";
 import { icons, type AppIcon } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
 import { Loading } from "../../ui/Loading";
+import { LoadMore, useRowsInSteps } from "../../ui/loadMore";
 import { MenuRow } from "../../ui/MenuRow";
 import { ScreenState } from "../../ui/ScreenState";
 import { SectionTitle } from "../../ui/SectionTitle";
@@ -35,6 +36,7 @@ export function PersonScreen({ id }: PersonScreenProps) {
   const { company, session, work } = useWorkspace();
   const { ready, person, self, row, hours, tasks, contacts, start, busy, consentSheet, rights } = usePerson(id);
   const [allTasks, setAllTasks] = useState(false);
+  const steps = useRowsInSteps(tasks); // after "Show all"
 
   if (!person || !row)
     return (
@@ -72,7 +74,7 @@ export function PersonScreen({ id }: PersonScreenProps) {
     },
     { icon: icons.tag, label: "Employee ID", value: person.employeeId },
   ];
-  const shown = allTasks ? tasks : tasks.slice(0, FIRST_TASKS);
+  const shown = allTasks ? steps.rows : tasks.slice(0, FIRST_TASKS);
 
   return (
     <PageFrame
@@ -134,7 +136,9 @@ export function PersonScreen({ id }: PersonScreenProps) {
               onPress={() => router.push({ pathname: "/task/[id]", params: { id: task.id, company } })}
             />
           ))}
-          {shown.length < tasks.length ? (
+          {allTasks ? (
+            <LoadMore more={steps.more} load={steps.showMore} testID="person-tasks-more" />
+          ) : shown.length < tasks.length ? (
             <View style={styles.more}>
               <TextButton
                 label={`Show all ${tasks.length}`}

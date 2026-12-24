@@ -8,6 +8,7 @@ import { Button } from "../../ui/Button";
 import { ChoiceSwitch } from "../../ui/ChoiceSwitch";
 import { Field } from "../../ui/Field";
 import { icons } from "../../ui/icons";
+import { LoadMore, useRowsInSteps } from "../../ui/loadMore";
 import { useMessage } from "../../ui/Message";
 import { Meta } from "../../ui/Meta";
 import { Notice } from "../../ui/Notice";
@@ -88,6 +89,7 @@ function ActivityPage({ form, task, work, detail, links }: ActivityPageProps) {
   const nameOf = (id: string) => [...work.people, ...detail.people].find((person) => person.id === id)?.name;
   const list = commentsOf(task, { nameOf, zone, now });
   const history = historyOf(work.activities, task.id, { nameOf, zone, now });
+  const steps = useRowsInSteps(history.lines);
   const owner = (nameOf(task.ownerId) ?? "The owner").split(" ")[0];
 
   function write(next: string) {
@@ -225,11 +227,12 @@ function ActivityPage({ form, task, work, detail, links }: ActivityPageProps) {
       ) : (
         <>
           {history.lines.length ? (
-            <Timeline items={history.lines} />
+            <Timeline items={steps.rows} />
           ) : (
             <ScreenState icon={icons.history} title="No history here" detail="Older history is not on this phone." />
           )}
-          {history.lines.length && !history.complete ? (
+          <LoadMore more={steps.more} load={steps.showMore} testID="task-history-more" />
+          {history.lines.length && !history.complete && !steps.more ? (
             <Text style={styles.older}>Older history is not on this phone.</Text>
           ) : null}
         </>

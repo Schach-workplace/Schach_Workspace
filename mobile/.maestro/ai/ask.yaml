@@ -33,10 +33,10 @@ onFlowComplete:
       true: '${QA_EMAIL.split("@")[0] === "viewer"}'
     commands:
       - assertVisible: 'What is late[?]'
-      - assertNotVisible: 'Who is overloaded[?]'
+      - assertNotVisible: 'Who has too much work[?]'
       - tapOn:
           id: ask-ai-question
-      - inputText: Who is overloaded
+      - inputText: Who has too much work
       - tapOn:
           id: ask-ai-send
       - extendedWaitUntil:

@@ -68,6 +68,7 @@ export function TaskForm({ form, work, errors, open, onToggle, onTemplate, onPla
       <View ref={(view) => onPlace("title", view)} collapsable={false}>
         <Field
           ref={titleRef}
+          loose
           label="Task title"
           required
           placeholder="What needs to be done?"
@@ -82,7 +83,7 @@ export function TaskForm({ form, work, errors, open, onToggle, onTemplate, onPla
 
       <View ref={(view) => onPlace("owner", view)} collapsable={false}>
         {onlyOwnTasks(work, owners) && draft.ownerId === work.me.id ? (
-          <FieldFrame label="Accountable owner" required help="You can create tasks for yourself.">
+          <FieldFrame loose label="Accountable owner" required help="You can create tasks for yourself.">
             <View style={styles.fixed}>
               <icons.person size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
               <Text style={styles.fixedName}>{owner.name}</Text>
@@ -90,6 +91,7 @@ export function TaskForm({ form, work, errors, open, onToggle, onTemplate, onPla
           </FieldFrame>
         ) : (
           <PersonPicker
+            loose
             label="Accountable owner"
             required
             people={asChoices(work, owners)}
@@ -117,6 +119,7 @@ export function TaskForm({ form, work, errors, open, onToggle, onTemplate, onPla
       <View ref={(view) => onPlace("time", view)} collapsable={false}>
         <Text style={styles.label}>Deadline type</Text>
         <ChoiceSwitch
+          equal
           label="Deadline type"
           options={DEADLINE_TYPES}
           value={draft.deadlineMode}
@@ -187,6 +190,7 @@ export function TaskForm({ form, work, errors, open, onToggle, onTemplate, onPla
       <View>
         <Text style={styles.label}>Priority</Text>
         <ChoiceSwitch<string>
+          equal
           label="Priority"
           options={PRIORITIES}
           value={draft.priority}

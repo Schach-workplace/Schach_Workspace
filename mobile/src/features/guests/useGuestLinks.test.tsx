@@ -215,6 +215,23 @@ it("adds earlier guests under the ones that are here", async () => {
   expect(latest.loadEarlier).toBeNull();
 });
 
+it("approves while earlier guests load, and says when those did not come", async () => {
+  answers.guests = { guests: [sam], nextHistoryCursor: "older" };
+  await mount();
+  let refuse!: (reason: unknown) => void;
+  const usual = env.request.getMockImplementation()!;
+  env.request.mockImplementation((path: string, method?: string) =>
+    path.includes("historyCursor=older") ? new Promise((_, no) => (refuse = no)) : usual(path, method));
+  // The list asks by itself, so nobody waits for it
+  act(() => void latest.loadEarlier!());
+  expect(latest).toMatchObject({ earlierBusy: true, busy: "" });
+  await act(async () => expect(await latest.admit(latest.guests[0])).toBe(true));
+  expect(posts()).toHaveLength(1);
+  await act(async () => refuse(new Error("")));
+  expect(latest).toMatchObject({ earlierBusy: false, earlierProblem: "The guests did not load. Try again.", problem: "" });
+  expect(latest.loadEarlier).not.toBeNull();
+});
+
 it("opens the app that was chosen, and the list of the phone when it is not there", async () => {
   env.openURL.mockResolvedValue(undefined);
   expect(await shareAddress("message", address, "Review")).toBe(true);

@@ -215,6 +215,47 @@ describe("choose the parts", () => {
   });
 });
 
+describe("more lines", () => {
+  const MORE = "GET /companies/co/calls/call/recap-sources?transcript=cap_1&offset=3";
+  beforeEach(() => {
+    answers["GET /companies/co/calls/call/recap-sources"] = recapSourcesAnswer({ nextOffset: 3 });
+  });
+
+  it("writes a draft while more lines load by themselves", async () => {
+    let come!: () => void;
+    answers[MORE] = () => recapSourcesAnswer();
+    const usual = env.ask.getMockImplementation()!;
+    env.ask.mockImplementation(async (path: string, ...rest: unknown[]) => {
+      if (path.includes("offset=3")) await new Promise<void>((resolve) => (come = resolve));
+      return usual(path, ...rest);
+    });
+    answers[`POST ${BASE}`] = { recap: { id: "rcp_1", state: "generating", mine: true } };
+    await show();
+    const lines = state.sources!.segments.length;
+    await settle(() => {
+      void state.more();
+      void state.more(); // never two at once
+    });
+    expect(state.linesState).toBe("loading");
+    await settle(() => state.choose(["s1"]));
+    await settle(() => state.create());
+    expect(calls(`POST ${BASE}`)).toHaveLength(1);
+    await settle(() => come());
+    expect(calls(MORE)).toHaveLength(1);
+    expect(state.linesState).toBe("");
+    expect(state.sources!.segments).toHaveLength(2 * lines);
+  });
+
+  it("keeps the lines and the choice when the next ones do not come", async () => {
+    answers[MORE] = refuse(503);
+    await show();
+    await settle(() => state.choose(["s1"]));
+    await settle(() => state.more());
+    expect(state).toMatchObject({ status: "ready", linesState: "failed", chosen: ["s1"], problem: "Words of the server" });
+    expect(state.sources?.nextOffset).toBe(3);
+  });
+});
+
 describe("check and approve", () => {
   it("names what is missing, and approves exactly what was checked", async () => {
     await withRecap(recapDraftAnswer());

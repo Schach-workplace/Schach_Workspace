@@ -29,6 +29,7 @@ export type RequestRowProps = {
   request: WorkRequest;
   own: boolean; // in "From us": the person asked for it
   open: boolean;
+  first?: boolean; // the first row of the list has a line above it
   zone: string;
   now: Date;
   onToggle: (id: string) => void;
@@ -36,7 +37,7 @@ export type RequestRowProps = {
   onOpenTask: (id: string) => void;
 };
 
-export function RequestRow({ request, own, open, zone, now, onToggle, onAction, onOpenTask }: RequestRowProps) {
+export function RequestRow({ request, own, open, first, zone, now, onToggle, onAction, onOpenTask }: RequestRowProps) {
   const { title, taskId } = request;
   const status = STATUS[request.state];
   const answers = !own && mayAnswer(request);
@@ -62,8 +63,10 @@ export function RequestRow({ request, own, open, zone, now, onToggle, onAction, 
   return (
     <View>
       <ListRow
+        look="roomy"
         testID="request-row"
         title={title}
+        first={first}
         lead={<IconBox icon={icons.requests} of="blue" box={size.fileBox} />}
         second={
           <View style={styles.words}>
@@ -104,6 +107,7 @@ export function RequestRow({ request, own, open, zone, now, onToggle, onAction, 
           {answers ? (
             <>
               <Button
+                tight
                 label="Decline"
                 icon={icons.close}
                 spokenLabel={`Decline, ${title}`}
@@ -112,6 +116,7 @@ export function RequestRow({ request, own, open, zone, now, onToggle, onAction, 
               />
               <Button
                 kind="dark"
+                tight
                 label="Accept"
                 icon={icons.check}
                 spokenLabel={`Accept, ${title}`}
@@ -146,7 +151,6 @@ const styles = StyleSheet.create({
   },
   notice: { paddingHorizontal: space.lg, paddingBottom: space.md },
   buttons: {
-    paddingTop: space.xxs, // 14 under the words, with the space of the row
     paddingHorizontal: space.lg,
     paddingBottom: space.lg,
     flexDirection: "row",

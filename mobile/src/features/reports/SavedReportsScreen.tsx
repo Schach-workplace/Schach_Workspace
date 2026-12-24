@@ -46,6 +46,7 @@ export function SavedReportsScreen() {
         testID="saved-reports"
         data={reports}
         keyExtractor={({ id }) => id}
+        initialNumToRender={12}
         contentContainerStyle={styles.list}
         renderItem={({ item, index }) => (
           <SavedRow

@@ -184,7 +184,7 @@ describe("the count", () => {
   it("counts the active people of the company when the reader sees all of them", async () => {
     for (const role of ["founder", "ceo", "admin", "viewer"]) {
       await show(role);
-      expect(list.count).toBe("3 people in Schach Engineers");
+      expect(list.count).toBe("3 people");
     }
   });
 

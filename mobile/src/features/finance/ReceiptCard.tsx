@@ -87,23 +87,26 @@ export function ReceiptCard({
         {receipts.map(({ id, fileName }) => (
           <FileRow key={id} name={fileName} type={ANY_FILE} />
         ))}
-        <View style={styles.buttons}>
-          <Button
-            label="Take photo"
-            icon={icons.photo}
-            style={button}
-            testID="expense-take-photo"
-            onPress={() => onAdd("camera")}
-          />
-          <Button
-            label="Choose file"
-            icon={icons.upload}
-            style={button}
-            testID="expense-choose-file"
-            onPress={() => onAdd("file")}
-          />
+        {/* Together: the empty place for the error would add a gap of the card under the buttons */}
+        <View>
+          <View style={styles.buttons}>
+            <Button
+              label="Take photo"
+              icon={icons.photo}
+              style={button}
+              testID="expense-take-photo"
+              onPress={() => onAdd("camera")}
+            />
+            <Button
+              label="Choose file"
+              icon={icons.upload}
+              style={button}
+              testID="expense-choose-file"
+              onPress={() => onAdd("file")}
+            />
+          </View>
+          <ErrorLine error={error} />
         </View>
-        <ErrorLine error={error} />
       </Card>
       {cameraOff ? (
         <PermissionCard
@@ -140,7 +143,7 @@ const styles = StyleSheet.create({
   all: { gap: space.sm },
   head: { flexDirection: "row", alignItems: "center", gap: space.md },
   words: { flex: 1, minWidth: 0 },
-  title: { ...text.rowTitle, color: color.ink },
+  title: { ...text.rowTitleHeavy, color: color.ink },
   detail: { ...text.meta, color: color.sub },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   buttons: { flexDirection: "row", flexWrap: "wrap", gap: space.near },

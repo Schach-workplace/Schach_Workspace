@@ -15,7 +15,7 @@ import { Notice } from "../../ui/Notice";
 import { ScreenState } from "../../ui/ScreenState";
 import { SectionTitle } from "../../ui/SectionTitle";
 import { TextButton } from "../../ui/TextButton";
-import { border, color, space, text } from "../../ui/theme";
+import { border, color, size, space, text } from "../../ui/theme";
 import { Tile } from "../../ui/Tile";
 import { useTextSize } from "../../ui/useMotion";
 import { useReportQuestionCapabilities } from "../../useReportQuestionCapabilities";
@@ -190,6 +190,7 @@ function ReportsPage() {
                   label={name}
                   value={count}
                   max={most}
+                  small
                   spokenLabel={`${name}, ${countWords(count)} accepted`}
                   testID="reports-week"
                 />
@@ -335,6 +336,7 @@ function Numbers({ report, onOpen }: { report: TaskReport; onOpen: (group: Repor
               key={group}
               label={title}
               value={number}
+              small
               icon={icon}
               of={of}
               spokenLabel={`${title}, ${countWords(number)}`}
@@ -364,8 +366,9 @@ const styles = StyleSheet.create({
   },
   filterWords: { ...text.meta, color: color.sub, flexShrink: 1 },
   tiles: { paddingTop: space.xs, paddingHorizontal: space.lg, flexDirection: "row", flexWrap: "wrap", gap: space.near },
-  tile: { flexGrow: 1, flexBasis: "40%" },
-  tileWide: { flexGrow: 1, flexBasis: "100%" },
+  // 96 in the design: these tiles have no second line, on KPIs they are 112
+  tile: { flexGrow: 1, flexBasis: "40%", minHeight: size.row + space.block },
+  tileWide: { flexGrow: 1, flexBasis: "100%", minHeight: size.row + space.block },
   note: { ...text.meta, color: color.sub, paddingTop: space.sm, paddingHorizontal: space.lg },
   around: { paddingHorizontal: space.lg },
   quiet: { ...text.note, color: color.sub },

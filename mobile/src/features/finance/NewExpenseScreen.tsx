@@ -581,6 +581,7 @@ function ExpenseFields({ edit, work, currency, errors, more, onMore, receipt, on
         <Field
           ref={(input) => onInput("vendor", input)}
           label="Vendor"
+          icon={icons.vendor}
           required
           value={draft.vendor}
           onChangeText={(vendor) => update({ vendor })}
@@ -610,10 +611,18 @@ function ExpenseFields({ edit, work, currency, errors, more, onMore, receipt, on
           </FieldFrame>
         ) : onlyOne ? (
           // Nothing to choose, so it is not a list
-          <Field label="Department" required value={department} editable={false} error={errors.departmentId} />
+          <Field
+            label="Department"
+            icon={icons.factory}
+            required
+            value={department}
+            editable={false}
+            error={errors.departmentId}
+          />
         ) : (
           <SelectField
             label="Department"
+            icon={icons.factory}
             required
             value={department}
             error={errors.departmentId}
@@ -626,6 +635,7 @@ function ExpenseFields({ edit, work, currency, errors, more, onMore, receipt, on
         usable.length ? (
           <SelectField
             label="Category"
+            icon={icons.tag}
             required
             value={categories.find((one) => one.id === draft.categoryId)?.name}
             error={errors.categoryId}

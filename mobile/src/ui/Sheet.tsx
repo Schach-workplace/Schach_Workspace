@@ -20,6 +20,7 @@ import { CallOutlet } from "../calls/stage/callOutlet";
 import { ActionStrip } from "./ActionStrip";
 import { usePressOnce } from "./Button";
 import { icons } from "./icons";
+import { ScrollEndProvider, useScrollEnd } from "./loadMore";
 import { MessageLayer } from "./Message";
 import { Notice } from "./Notice";
 import { color, motion, radius, size, space, stroke, text } from "./theme";
@@ -62,6 +63,7 @@ export function Sheet({
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
+  const end = useScrollEnd();
   // The window stays a moment longer than `open`, so that the sheet can go down
   const [shown, setShown] = useState(open);
   if (open && !shown) setShown(true);
@@ -182,8 +184,15 @@ export function Sheet({
             )}
           </View>
           {scroll ? (
-            <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
-              {children}
+            <ScrollView
+              style={styles.body}
+              keyboardShouldPersistTaps="handled"
+              scrollEventThrottle={16}
+              onScroll={end.scrolled}
+              onLayout={end.laidOut}
+              onContentSizeChange={end.resized}
+            >
+              <ScrollEndProvider value={end}>{children}</ScrollEndProvider>
             </ScrollView>
           ) : (
             <View style={styles.body}>{children}</View>

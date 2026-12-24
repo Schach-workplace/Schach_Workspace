@@ -14,6 +14,7 @@ export type ListRowProps = {
   onPress?: () => void; // without it the row only shows something
   spokenLabel?: string; // one sentence: title, status, date, person. Without it the phone reads the words in order
   chosen?: boolean; // the row that is chosen now, in a list of choices: grey
+  look?: "tight" | "roomy"; // tight: late work on Home, 68 high. roomy: a request, with a larger title
   first?: boolean; // the first row of a list has a line above it
   testID?: string;
 };
@@ -21,7 +22,7 @@ export type ListRowProps = {
 const nothing = () => undefined;
 
 // One record in a list. The row is one thing to press; only `end` has a press of its own.
-export function ListRow({ title, lead, second, trail, end, onPress, spokenLabel, chosen = false, first = false, testID }: ListRowProps) {
+export function ListRow({ title, lead, second, trail, end, onPress, spokenLabel, chosen = false, look, first = false, testID }: ListRowProps) {
   const press = usePressOnce(onPress ?? nothing);
   const { large } = useTextSize();
   // Large words leave no room beside them, so the button moves under the row
@@ -30,8 +31,8 @@ export function ListRow({ title, lead, second, trail, end, onPress, spokenLabel,
   const inside = (
     <>
       {lead ? <View aria-hidden>{lead}</View> : null}
-      <View style={styles.words}>
-        <Text style={styles.title}>{title}</Text>
+      <View style={[styles.words, look === "tight" && styles.tightWords]}>
+        <Text style={[styles.title, look === "roomy" && styles.roomyTitle]}>{title}</Text>
         {typeof second === "string" ? (
           <Text style={styles.secondWords}>{second}</Text>
         ) : second ? (
@@ -58,12 +59,12 @@ export function ListRow({ title, lead, second, trail, end, onPress, spokenLabel,
           accessibilityRole="button"
           accessibilityLabel={spokenLabel}
           testID={testID}
-          style={({ pressed }) => [styles.main, !below && styles.wide, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.main, look && styles[look], !below && styles.wide, pressed && styles.pressed]}
         >
           {inside}
         </Pressable>
       ) : (
-        <View accessible accessibilityLabel={spokenLabel} testID={testID} style={[styles.main, !below && styles.wide]}>
+        <View accessible accessibilityLabel={spokenLabel} testID={testID} style={[styles.main, look && styles[look], !below && styles.wide]}>
           {inside}
         </View>
       )}
@@ -84,7 +85,7 @@ const styles = StyleSheet.create({
   chosen: { backgroundColor: color.soft },
   stacked: { flexDirection: "column", alignItems: "stretch" },
   main: {
-    minHeight: size.row,
+    minHeight: size.row - border.line, // 72 together with the line below
     paddingVertical: space.md,
     paddingLeft: space.lg,
     paddingRight: space.md,
@@ -92,10 +93,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: space.md,
   },
+  tight: { minHeight: size.row - space.xs, paddingVertical: space.near, paddingRight: space.wide },
+  tightWords: { gap: 0 },
+  roomy: { paddingVertical: space.lg, paddingRight: space.lg },
   wide: { flex: 1 },
   pressed: { backgroundColor: color.soft },
   words: { flex: 1, minWidth: 0, gap: space.xs },
   title: { ...text.rowTitle, color: color.ink },
+  roomyTitle: text.workTitle,
   second: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.wide, rowGap: space.xxs },
   secondWords: { ...text.meta, color: color.sub },
   trail: { maxWidth: "45%", alignItems: "flex-end" },

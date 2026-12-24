@@ -1,18 +1,8 @@
 // M8-T07: starts a call like connectCall.ts, and shows a card for the two reasons that have a page of their own:
 // the other person is in a call, and the microphone is blocked. The error goes on to the caller in both cases.
-import { getRecordingPermissionsAsync } from "expo-audio";
 import { startNativeChatCall } from "../engine/connectCall";
 import { showErrorAsCard } from "./callCards";
-
-/** The phone does not ask any more: only its Settings can allow the microphone. */
-export async function microphoneBlocked(): Promise<boolean> {
-  try {
-    const right = await getRecordingPermissionsAsync();
-    return !right.granted && right.canAskAgain === false;
-  } catch {
-    return false;
-  }
-}
+import { microphoneBlocked } from "./microphoneBlocked";
 
 export const startCallWithCard: typeof startNativeChatCall = async (company, conversation, device, kind, retryKey, isCurrent, consent) => {
   try {

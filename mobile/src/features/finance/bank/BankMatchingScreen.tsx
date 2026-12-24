@@ -20,7 +20,7 @@ import { Notice } from "../../../ui/Notice";
 import { RadioRow } from "../../../ui/RadioRow";
 import { ReasonSheet } from "../../../ui/ReasonSheet";
 import { ScreenState } from "../../../ui/ScreenState";
-import { SectionTitle } from "../../../ui/SectionTitle";
+import { InsetTitle } from "../InsetTitle";
 import { SelectField } from "../../../ui/SelectField";
 import { ShareCheckSheet } from "../../../ui/ShareCheckSheet";
 import { TextButton } from "../../../ui/TextButton";
@@ -181,6 +181,7 @@ export function BankMatchingScreen({ work, importId = "", rowId = "" }: BankMatc
         testID="bank-lines"
         data={failed ? [] : (lines ?? [])}
         keyExtractor={(one) => one.row.id}
+        initialNumToRender={12}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           files?.length ? (
@@ -410,7 +411,7 @@ function LinePage({ line, bank, work, zone, now, onBack, onDone }: LinePageProps
           </Card>
         ) : fits.length ? (
           <View>
-            <SectionTitle title="Paid expenses with this amount" tight />
+            <InsetTitle title="Paid expenses with this amount" tight />
             {fits.map((one) => {
               const why = suggestions.find(({ expenseId }) => expenseId === one.id)?.reason;
               return (

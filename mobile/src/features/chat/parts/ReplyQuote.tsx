@@ -7,12 +7,14 @@ export type ReplyQuoteProps = {
   words: string; // its words in one line, "Photo", or "Message removed"
   own?: boolean; // the quote stands in my own bubble
   onPress?: () => void; // jumps to the first message
+  // The whole bubble is one button: it says the quote and offers the jump as an action. A finger can still press here
+  silent?: boolean;
 };
 
 const nothing = () => undefined;
 
 // The first message in short, on top of the answer. No drawing shows it: it follows G-CHAT-D03
-export function ReplyQuote({ name, words, own = false, onPress }: ReplyQuoteProps) {
+export function ReplyQuote({ name, words, own = false, onPress, silent = false }: ReplyQuoteProps) {
   const jump = usePressOnce(onPress ?? nothing);
   const look = [styles.quote, own && styles.quoteOwn];
   const inside = (
@@ -27,9 +29,14 @@ export function ReplyQuote({ name, words, own = false, onPress }: ReplyQuoteProp
   return (
     <Pressable
       onPress={jump}
-      accessibilityRole="button"
-      accessibilityLabel={`Answer to ${name}: ${words}`}
-      accessibilityHint="Goes to that message"
+      {...(silent
+        ? { accessible: false, focusable: false }
+        : {
+            accessibilityRole: "button" as const,
+            accessibilityLabel: `Answer to ${name}: ${words}`,
+            accessibilityHint: "Goes to that message",
+          })}
+      testID="reply-quote"
       style={({ pressed }) => [look, pressed && styles.pressed]}
     >
       {inside}

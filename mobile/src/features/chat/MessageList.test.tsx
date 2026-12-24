@@ -139,7 +139,9 @@ it("quotes the first message of an answer and goes to it", async () => {
     entries: [message({ id: "m2", replyToId: "m1", body: "Yes" })],
     tools: { ...tools, original: () => message({ body: "Is it ready?" }) },
   });
-  await press("Answer to Aditi Rao: Is it ready?");
+  const quote = host.querySelector<HTMLElement>('[data-testid="reply-quote"]')!;
+  expect(quote.textContent).toBe("Aditi RaoIs it ready?");
+  await act(async () => quote.click());
   expect(tools.onGoTo).toHaveBeenCalledWith("m1");
 });
 

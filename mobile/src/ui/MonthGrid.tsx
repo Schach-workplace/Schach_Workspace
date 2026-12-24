@@ -37,6 +37,7 @@ export type MonthGridProps = {
   value?: string; // the chosen day, "2026-12-30"
   onSelect: (day: string) => void;
   onMonth?: (month: string) => void; // gives the line with the name of the month and two arrows
+  onName?: () => void; // a press on the name of the month, to choose any date
   marks?: Readonly<Record<string, number>>; // how many things a day has. With marks the days are larger
   today?: string; // companyDate(new Date(), timeZone)
   min?: string; // days before it cannot be chosen
@@ -44,7 +45,7 @@ export type MonthGridProps = {
 };
 
 // One month, Monday first. Used to choose a date, and with marks as the calendar.
-export function MonthGrid({ month, value, onSelect, onMonth, marks, today, min, max }: MonthGridProps) {
+export function MonthGrid({ month, value, onSelect, onMonth, onName, marks, today, min, max }: MonthGridProps) {
   const { large } = useTextSize();
   const { from, days } = calendarMonth(month);
   const before = (noon(from).getUTCDay() + 6) % 7;
@@ -67,9 +68,22 @@ export function MonthGrid({ month, value, onSelect, onMonth, marks, today, min, 
           >
             <Before size={size.topBarIcon} color={color.ink} strokeWidth={stroke.icon} />
           </Pressable>
-          <Text accessibilityLiveRegion="polite" style={styles.month}>
-            {monthLabel(from)}
-          </Text>
+          {onName ? (
+            <Pressable
+              onPress={onName}
+              accessibilityRole="button"
+              accessibilityLabel={`${monthLabel(from)}. Go to a date`}
+              accessibilityLiveRegion="polite"
+              testID="calendar-go-to"
+              style={({ pressed }) => [styles.name, pressed && styles.pressed]}
+            >
+              <Text style={styles.month}>{monthLabel(from)}</Text>
+            </Pressable>
+          ) : (
+            <Text accessibilityLiveRegion="polite" style={styles.month}>
+              {monthLabel(from)}
+            </Text>
+          )}
           <Pressable
             onPress={() => move(1)}
             accessibilityRole="button"
@@ -150,9 +164,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  name: { minHeight: size.topBarBack, flexShrink: 1, paddingHorizontal: space.md, borderRadius: radius.pill, justifyContent: "center" },
   month: { ...text.workTitle, color: color.ink, flexShrink: 1, textAlign: "center" },
   week: { flexDirection: "row" },
-  weekday: { ...text.metaStrong, color: color.sub, flex: 1, textAlign: "center", paddingVertical: space.snug },
+  weekday: { ...text.metaSemi, color: color.sub, flex: 1, textAlign: "center", paddingVertical: space.snug },
   cell: { flex: 1, minWidth: 0 },
   off: { minHeight: size.button, alignItems: "center", justifyContent: "center" },
   offLarge: { minHeight: size.field },
