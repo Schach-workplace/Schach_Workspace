@@ -3,6 +3,7 @@
 // person in one company, and forgets it with that person, company or right.
 import { router } from "expo-router";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
+import type { AttentionTransitionInput } from "../../../../shared/attention/types";
 import type { NotificationCenter } from "../../../../shared/communication/notifications";
 import { registerScopeReset } from "../../../../shared/communication/scopeStores";
 import {
@@ -524,6 +525,14 @@ export function useInbox(view: InboxView, visible: boolean, now: Date) {
       return !sources.some((source) => inboxStore.read().failed.has(source));
     },
     readAgain: (source: "chat" | "invitations") => inboxStore.again(source),
+    /** After Later, Hand over or Remove. What cannot be read now comes with the next beat. */
+    itemsChanged(row: InboxRow, action?: AttentionTransitionInput["action"]) {
+      // Its update was hidden behind the item. Without the mark it would come up as something new
+      if (action === "resolve" || action === "route") void mark(row.marks);
+      void inboxStore.again("items");
+      if (data.done) void inboxStore.again("done");
+      void w.refresh("attention").catch(() => undefined);
+    },
     async reload() {
       if (!work) return w.retryCompanyAccess();
       await Promise.all([

@@ -49,7 +49,7 @@ export type InboxMoment = HomeMoment & {
 
 export type InboxRoute =
   | AttentionRoute
-  | { pathname: "/team-requests"; params: { company: string } }
+  | { pathname: "/team-requests" | "/(tabs)/project-list"; params: { company: string } }
   | {
       pathname: "/meeting/[id]";
       params: { company: string; id: string; occurrence: string; panel?: "lobby" };
@@ -68,6 +68,8 @@ export type InboxRow = {
   route?: InboxRoute;
   /** The row opens the sheet of this invitation. */
   invitation?: string;
+  /** The ID of an open work item: it can be put off, handed over or removed. */
+  item?: string;
   /** What is marked as read when the row opens, also the hidden double of an item. */
   marks: { work: string[]; chat: string[] };
   /** An update that nobody opened yet. */
@@ -266,6 +268,7 @@ const WORK_KINDS = {
   work_request: { icon: "requests", tone: "grey" },
   finance: { icon: "expense", tone: "grey" },
   blocker: { icon: "blocked", tone: "red" },
+  milestone: { icon: "priority", tone: "grey" }, // the flag
 } as const satisfies Record<string, Look>;
 type WorkKind = keyof typeof WORK_KINDS;
 
@@ -292,6 +295,10 @@ const TITLE_KIND: Record<string, WorkKind> = {
   "Expense paid": "finance",
   "Expense void": "finance",
   "Task blocked": "blocker",
+  "Milestone sent for review": "milestone",
+  "Milestone approved": "milestone",
+  "Milestone sent back": "milestone",
+  "Milestone reopened": "milestone",
 };
 /** A result has its own shape and colour. The title says the word. */
 const TITLE_LOOK: Record<string, Look> = {
@@ -301,15 +308,24 @@ const TITLE_LOOK: Record<string, Look> = {
   "Expense paid": { icon: "done", tone: "green" },
   "Expense rejected": { icon: "refused", tone: "red" },
   "Your work request was declined": { icon: "refused", tone: "red" },
+  "Milestone approved": { icon: "done", tone: "green" },
+  "Milestone sent back": { icon: "undo", tone: "grey" },
 };
 const own = <T>(table: Record<string, T>, key: string): T | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
 
 const kindOf = ({ kind, title }: WorkUpdate): string => kind || (own(TITLE_KIND, title) ?? "");
 
+/** The server names no record in these, only its words do. So a tap opens the list. */
+const LIST_OF_KIND: Record<string, { pathname: "/team-requests" | "/(tabs)/project-list"; icon: IconName }> = {
+  work_request: { pathname: "/team-requests", icon: "requests" },
+  milestone: { pathname: "/(tabs)/project-list", icon: "projects" },
+};
+
 function updateRoute(one: WorkUpdate, company: string): InboxRoute | undefined {
   if (one.expenseId) return attentionRoute(company, "expense", one.expenseId);
   if (one.taskId) return attentionRoute(company, "task", one.taskId);
-  return kindOf(one) === "work_request" ? { pathname: "/team-requests", params: { company } } : undefined;
+  const page = own(LIST_OF_KIND, kindOf(one));
+  return page && { pathname: page.pathname, params: { company } };
 }
 
 function workRow(one: WorkUpdate, moment: InboxMoment): InboxRow {
@@ -326,7 +342,7 @@ function workRow(one: WorkUpdate, moment: InboxMoment): InboxRow {
     title = `${firstName(blocked[1])} marked a task as Blocked`;
     detail = blocked[2];
   }
-  const about: IconName = one.expenseId ? "expense" : one.taskId ? "tasks" : kind === "work_request" ? "requests" : "info";
+  const about: IconName = one.expenseId ? "expense" : one.taskId ? "tasks" : (own(LIST_OF_KIND, kind)?.icon ?? "info");
   return {
     key: `work:${one.id}`,
     ...look,
@@ -525,6 +541,7 @@ function itemRow(item: InboxItem, moment: InboxMoment, doubles: ReadonlyMap<stri
     lines: found(info.lines(item, moment)),
     word,
     route: attentionRoute(moment.company, item.sourceKind, item.sourceId, item.link),
+    ...(isOpen(item) ? { item: item.id } : {}),
     marks: { work: doubles.get(eventOfItem(item)) ?? [], chat: [] },
     unread: false,
   };

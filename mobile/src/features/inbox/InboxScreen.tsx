@@ -20,19 +20,16 @@ import { notSentMessage } from "../shell/keepForm";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { leftWords, untilWords, type InboxRow as Row, type InboxView } from "./inboxModel";
+import { InboxItemSheet } from "./InboxItemSheet";
 import { InboxRow } from "./InboxRow";
 import { InvitationSheet } from "./InvitationSheet";
 import { PauseAlertsSheet } from "./PauseAlertsSheet";
 import { useInbox, type Inbox, type InboxPart } from "./useInbox";
 
-export type InboxScreenProps = {
-  onOpenTools: () => void; // Later, Hand over and Remove: the old page, until M5-T02 has their sheet
-};
-
 // Another company, person or right: the choices of before go away, and the sheets close
-export function InboxScreen({ onOpenTools }: InboxScreenProps) {
+export function InboxScreen() {
   const w = useWorkspace();
-  return <InboxPage key={`${w.company}:${w.session?.user.id}:${w.policyEpoch}`} onOpenTools={onOpenTools} />;
+  return <InboxPage key={`${w.company}:${w.session?.user.id}:${w.policyEpoch}`} />;
 }
 
 type Entry =
@@ -70,7 +67,7 @@ function entriesOf({ rows, broken }: Pick<Inbox, "rows" | "broken">): Entry[] {
   return entries;
 }
 
-function InboxPage({ onOpenTools }: InboxScreenProps) {
+function InboxPage() {
   const w = useWorkspace();
   const visible = useIsFocused() && w.appActive;
   const now = useClock(visible);
@@ -80,6 +77,7 @@ function InboxPage({ onOpenTools }: InboxScreenProps) {
   const say = useMessage();
   const [pausing, setPausing] = useState(false);
   const [invitation, setInvitation] = useState<Invitation | null>(null);
+  const [more, setMore] = useState<Row | null>(null); // whose extra actions are open
   const [refreshing, setRefreshing] = useState(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -142,7 +140,10 @@ function InboxPage({ onOpenTools }: InboxScreenProps) {
 
   const entries = status === "ready" ? entriesOf(inbox) : [];
   const renderItem = ({ item }: ListRenderItemInfo<Entry>) => {
-    if ("row" in item) return <InboxRow row={item.row} view={view} first={item.first} onOpen={openRow} />;
+    if ("row" in item)
+      return (
+        <InboxRow row={item.row} view={view} first={item.first} onOpen={openRow} onMore={live ? setMore : undefined} />
+      );
     if ("title" in item) return <SectionTitle title={item.title} tight={item.tight} />;
     return (
       <View style={styles.notice}>
@@ -189,8 +190,6 @@ function InboxPage({ onOpenTools }: InboxScreenProps) {
       );
     return <ScreenState icon={icons.inbox} title="Nothing waits for you" detail="New work and updates stand here." />;
   }
-
-  const hasItems = [...rows.answer, ...rows.updates, ...rows.later].some(({ key }) => key.startsWith("item:"));
 
   return (
     <PageFrame page="/inbox" title="Inbox" saved="inbox" offlineTitle="Inbox needs internet" scroll={false}>
@@ -274,16 +273,6 @@ function InboxPage({ onOpenTools }: InboxScreenProps) {
                   />
                 </View>
               ) : null}
-              {live && hasItems ? (
-                <TextButton
-                  small
-                  label="Later, hand over or remove"
-                  icon={icons.moreActions}
-                  onPress={onOpenTools}
-                  style={styles.tools}
-                  testID="inbox-tools"
-                />
-              ) : null}
             </>
           ) : undefined
         }
@@ -307,6 +296,16 @@ function InboxPage({ onOpenTools }: InboxScreenProps) {
           }}
         />
       ) : null}
+      {more?.item && live ? (
+        <InboxItemSheet
+          key={more.item}
+          item={{ id: more.item, title: more.title, lines: more.lines }}
+          now={now}
+          onOpen={more.route ? () => inbox.open(more) : undefined}
+          onClose={() => setMore(null)}
+          onChanged={(action) => inbox.itemsChanged(more, action)}
+        />
+      ) : null}
     </PageFrame>
   );
 }
@@ -322,5 +321,4 @@ const styles = StyleSheet.create({
     columnGap: space.xl + space.xxs, // 22 in the design
   },
   notice: { paddingVertical: space.sm, paddingHorizontal: space.lg },
-  tools: { alignSelf: "flex-start", marginTop: space.md, marginHorizontal: space.lg },
 });

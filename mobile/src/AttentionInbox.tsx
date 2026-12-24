@@ -22,7 +22,7 @@ import {
 import { MyInvitations } from "./Invitations";
 import { useWorkspace, styles, type WorkData } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
-import { conversationName } from "./ConnectList";
+import { conversationDisplayName as conversationName } from "../../shared/communication/identity";
 import PersonPicker from "./PersonPicker";
 import DeadlinePicker from "./DeadlinePicker";
 import { useRamInput } from "./ramInput";

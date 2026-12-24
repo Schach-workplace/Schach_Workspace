@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-// C-FIN-01 (the part of M5-T05): every person and every status gets only the allowed buttons, no decision without a tick,
-// a reason or internet, and "approved" only after the server said it. Also the receipts of an expense.
+// C-FIN-01: every person and every status gets only the allowed buttons, no decision without a tick, a reason or internet,
+// and "approved", "sent" or "saved" only after the server said it. Also the receipts of an expense. Has the cases of
+// src/ExpenseDecision.test.tsx.
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,9 @@ const env = vi.hoisted(() => ({
   w: {} as any,
   strip: null as any,
   expense: {} as any,
+  events: [] as any[],
+  explain: false,
+  waiting: { state: { file: null as any }, tell: () => {}, subscribe: (_tell: () => void) => () => {} },
   read: (() => {}) as () => void, // throws: the expense cannot be read
   send: (async () => ({})) as (method: string, body: any) => Promise<unknown>,
   request: vi.fn(),
@@ -32,6 +36,17 @@ vi.mock("../../client", () => ({
   },
 }));
 vi.mock("../../Media", () => ({ default: { downloadPath: env.download } }));
+vi.mock("../../capture", () => ({ captureOwner: () => env.waiting }));
+vi.mock("../../CaptureControl", () => ({
+  default: ({ onUploaded }: any) => createElement("button", { "aria-label": "Old upload", onClick: onUploaded }),
+}));
+vi.mock("../../ExpenseReceiptAssistance", () => ({
+  default: ({ expenseId, receiptId }: any) => createElement("p", {}, `Old reader ${expenseId} ${receiptId}`),
+}));
+vi.mock("../../IntelligenceLauncher", () => ({
+  IntelligenceSheet: ({ choices, operation }: any) => createElement("p", {}, `${operation} ${choices[0].source.kind}`),
+}));
+vi.mock("../goals/useGoal", () => ({ useExplainOffered: () => env.explain }));
 vi.mock("../../ramInput", async () => {
   const { useState } = await import("react");
   return {
@@ -147,12 +162,22 @@ beforeEach(() => {
   keptForms.clear();
   env.typed.clear();
   env.strip = null;
+  env.events = [];
+  env.explain = false;
+  env.waiting = {
+    state: { file: null },
+    tell: () => {},
+    subscribe: (tell) => {
+      env.waiting.tell = tell;
+      return () => {};
+    },
+  };
   env.read = () => {};
   env.send = async () => ({});
   env.request.mockImplementation(async (_path: string, method = "GET", body?: unknown) => {
     if (method !== "GET") return env.send(method, body);
     env.read();
-    return { expense: structuredClone(env.expense), people: Object.values(people) };
+    return { expense: structuredClone(env.expense), people: Object.values(people), financeEvents: env.events };
   });
   env.expense = {
     id: "e", code: "EXP-0007", title: "Safety training", description: "", status: "submitted", version: 3,
@@ -193,16 +218,31 @@ describe("what the page shows", () => {
       expect(host.textContent).toContain(words);
   });
 
-  it("opens the receipt, and the page of before for everything else", async () => {
+  it("opens the receipt", async () => {
     await open();
     await press("Receipt, bill.jpg");
     expect(env.router.push).toHaveBeenCalledWith({
       pathname: "/expense/receipt", params: { id: "e", company: "c", receipt: "r1" },
     });
-    await settle(() => host.querySelector<HTMLElement>('[data-testid="expense-more"]')!.click());
-    expect(env.router.push).toHaveBeenLastCalledWith({
-      pathname: "/expense/[id]", params: { id: "e", company: "c", view: "old" },
+  });
+
+  it("shows who approved it, the payment, and what happened", async () => {
+    Object.assign(env.expense, {
+      status: "paid", reviewedBy: "founder", reviewedAt: "2026-12-22T09:00:00Z", reviewNote: "Verified",
+      paidBy: "finance", paidAt: "2026-12-23T09:00:00Z", paidDate: "2026-12-23", paymentMethod: "cash",
+      paymentReference: "QA-PAID-10",
     });
+    env.events = [
+      { id: "1", userId: "sender", action: "expense_submitted", detail: "EXP-0007 was sent", createdAt: "2026-12-22T06:00:00Z" },
+      { id: "2", userId: "finance", action: "payment_recorded", detail: "Fixture payment", createdAt: "2026-12-23T09:00:00Z" },
+    ];
+    await open();
+    for (const words of ["Rohan Mehta, 22 Dec", "Verified", "Cash", "QA-PAID-10", "Priya Menon, 23 Dec"])
+      expect(host.textContent).toContain(words);
+    expect(host.textContent).not.toContain("Fixture payment");
+    await press("What happened, 2 steps");
+    for (const words of ["Sent for approval", "EXP-0007 was sent", "Payment recorded", "Fixture payment"])
+      expect(host.textContent).toContain(words);
   });
 
   it("says Rejected with the reason, and what the sender does then", async () => {
@@ -212,8 +252,8 @@ describe("what the page shows", () => {
     expect(host.textContent).toContain("Rejected");
     expect(host.textContent).toContain("Correct it and send it again.");
     expect(host.textContent).toContain("The bill is not readable.");
-    expect(all("Correct or send")).toHaveLength(1);
-    await press("Correct or send");
+    expect(all("Send for approval")).toHaveLength(1);
+    await press("Correct");
     expect(env.router.push).toHaveBeenLastCalledWith({ pathname: "/expense/new", params: { id: "e", company: "c" } });
   });
 
@@ -251,21 +291,51 @@ describe("who gets which button", () => {
     ["head", "submitted", ["Approve", "Reject"]],
     ["sender", "submitted", ["Take back"]],
     ["viewer", "submitted", []],
-    ["sender", "draft", ["Correct or send"]],
-    ["sender", "rejected", ["Correct or send"]],
+    ["sender", "draft", ["Correct", "Send for approval"]],
+    ["sender", "rejected", ["Correct", "Send for approval"]],
     ["founder", "draft", []],
-    ["finance", "approved", ["Record payment"]],
+    ["finance", "approved", ["Pay"]],
     ["head", "approved", []],
+    ["sender", "approved", []],
+    ["viewer", "approved", []],
     ["finance", "paid", []],
+    ["sender", "paid", []],
     ["founder", "void", []],
+    ["sender", "void", []],
   ] as const)("%s, %s", async (me, status, buttons) => {
     env.expense.status = status;
     signIn(me);
     await open();
-    const shown = ["Approve", "Reject", "Take back", "Correct or send", "Record payment"].filter(
+    const shown = ["Approve", "Reject", "Take back", "Correct", "Send for approval", "Pay"].filter(
       (label) => all(label).length > 0,
     );
     expect(shown).toEqual(buttons);
+  });
+
+  it.each([
+    ["sender", "draft", true],
+    ["sender", "submitted", true],
+    ["sender", "approved", false],
+    ["founder", "approved", true],
+    ["head", "approved", true],
+    ["finance", "submitted", false],
+    ["finance", "paid", false],
+    ["viewer", "approved", false],
+  ] as const)("may cancel: %s, %s, %s", async (me, status, allowed) => {
+    env.expense.status = status;
+    signIn(me);
+    await open();
+    if (all("More for this expense").length) await press("More for this expense");
+    expect(all("Cancel this expense").length > 0).toBe(allowed);
+  });
+
+  it("does not let finance pay or cancel the own expense", async () => {
+    Object.assign(env.expense, { status: "approved", createdBy: "finance" });
+    signIn("finance");
+    await open();
+    expect(all("Pay")).toEqual([]);
+    await press("More for this expense");
+    expect(all("Cancel this expense")).toEqual([]);
   });
 
   it("never lets a founder decide about the own expense", async () => {
@@ -469,6 +539,212 @@ describe("reject", () => {
     expect(lastMessage().title).toBe("Could not reject");
     await press("Reject");
     expect((all("Tell Ananya why").at(-1) as HTMLTextAreaElement).value).toBe("The bill is not readable");
+  });
+});
+
+describe("the sender", () => {
+  beforeEach(() => {
+    env.expense.status = "draft";
+    signIn("sender");
+  });
+
+  it("looks at everything once more, then sends it", async () => {
+    await open();
+    await press("Send for approval");
+    expect(host.textContent).toContain("Check and send");
+    expect(sent()).toEqual([]);
+    await press("Send for approval");
+    expect(sent()).toEqual([
+      ["/companies/c/expenses/e/transition", "POST", { version: 3, action: "submit", note: "", overrideReason: "" }],
+    ]);
+    expect(lastMessage()).toEqual({ kind: "done", title: "Expense sent", detail: "It is waiting for approval." });
+    expect(env.router.replace).not.toHaveBeenCalled();
+    expect(all("Send for approval")).toEqual([]); // not a second time
+  });
+
+  it("says what is missing before it sends", async () => {
+    env.expense.receipts = [];
+    env.w.work.expenseCategories[0].receiptRequired = true;
+    await open();
+    await press("Send for approval");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(lastMessage()).toMatchObject({ kind: "missing", detail: "Tap Correct to change it." });
+    expect(lastMessage().title).toContain("needs a receipt");
+  });
+
+  it("takes it back only after a question", async () => {
+    env.expense.status = "submitted";
+    await open();
+    await press("Take back");
+    expect(host.textContent).toContain("Take this expense back?");
+    expect(sent()).toEqual([]);
+    await press("Take back");
+    expect(sent()[0][2]).toEqual({ version: 3, action: "withdraw", note: "", overrideReason: "" });
+    expect(lastMessage()).toEqual({ kind: "done", title: "Expense taken back", detail: "It is a draft again." });
+  });
+
+  it("sends nothing without internet and says so", async () => {
+    env.strip = { state: "off" };
+    await open();
+    await press("Send for approval");
+    expect(sent()).toEqual([]);
+    expect(lastMessage()).toMatchObject({ kind: "failed", title: "Sending needs internet", detail: "Nothing was sent." });
+  });
+});
+
+describe("pay", () => {
+  beforeEach(() => {
+    env.expense.status = "approved";
+    signIn("finance");
+  });
+  const fill = async () => {
+    await press("Pay");
+    await press("Today");
+    await press("UPI");
+    await write("Reference", "  UPI-42  ");
+    await press(TICK);
+  };
+
+  it("sends exactly what was written", async () => {
+    await open();
+    await fill();
+    expect(sent()).toEqual([]);
+    expect(keptForms.unsaved).toBe(true);
+    await press("Save payment");
+    expect(sent()).toEqual([
+      [
+        "/companies/c/expenses/e/transition", "POST",
+        {
+          version: 3, action: "pay", note: "", overrideReason: "", paidDate: "2026-12-24", paymentMethod: "upi",
+          paymentReference: "UPI-42",
+        },
+      ],
+    ]);
+    expect(lastMessage()).toEqual({ kind: "done", title: "Payment saved" });
+    expect(keptForms.unsaved).toBe(false);
+    expect(all("Pay")).toEqual([]);
+  });
+
+  it("only looks after a lost answer, and never pays twice", async () => {
+    env.send = async () => {
+      env.read = () => {
+        throw refusal(0, "network");
+      };
+      throw refusal(0, "network");
+    };
+    await open();
+    await fill();
+    await press("Save payment");
+    expect(lastMessage().title).toBe("We do not know yet if it was saved");
+    expect(all("Pay")).toEqual([]);
+    env.read = () => {};
+    Object.assign(env.expense, { version: 4, status: "paid", paidBy: "finance" });
+    await press("Check again");
+    expect(sent()).toHaveLength(1);
+    expect(lastMessage().title).toBe("Payment saved");
+  });
+
+  it("keeps the words when nothing was saved, and shows the sheet again before it sends again", async () => {
+    env.send = async () => {
+      throw refusal(0, "network");
+    };
+    await open();
+    await fill();
+    await press("Save payment");
+    const failed = lastMessage();
+    expect(failed).toMatchObject({ title: "Payment not saved", detail: "Nothing was changed. Check your connection." });
+    await settle(() => failed.action.onPress());
+    expect(sent()).toHaveLength(1);
+    expect((all("Reference").at(-1) as HTMLInputElement).value).toBe("  UPI-42  ");
+  });
+
+  it("shows a refusal at the field where it belongs", async () => {
+    env.send = async () => {
+      throw refusal(400, "invalid", "Payment date must be on or after the expense date.");
+    };
+    await open();
+    await fill();
+    await press("Save payment");
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Choose a day from the day of the expense to today.",
+    );
+    expect(env.say).not.toHaveBeenCalled();
+  });
+});
+
+describe("the three dots", () => {
+  const cancel = async () => {
+    await press("More for this expense");
+    await press("Cancel this expense");
+    await write("Why do you cancel it?", "Duplicate supplier invoice");
+  };
+
+  it("cancels with a reason, which counts as unsaved until it is sent", async () => {
+    env.expense.status = "approved";
+    await open();
+    await press("More for this expense");
+    await press("Cancel this expense");
+    await press("Cancel expense");
+    expect(sent()).toEqual([]);
+    await write("Why do you cancel it?", "Duplicate supplier invoice");
+    expect(keptForms.has(decisionForm("c", "e"))).toBe(true);
+    await press("Cancel expense");
+    expect(sent()[0][2]).toEqual({
+      version: 3, action: "void", note: "Duplicate supplier invoice", overrideReason: "",
+    });
+    expect(lastMessage()).toEqual({ kind: "done", title: "Expense cancelled" });
+    expect(keptForms.unsaved).toBe(false);
+  });
+
+  it.each([403, 404])("shows nothing when a decision is refused with %i and it cannot be read any more", async (status) => {
+    env.expense.status = "approved";
+    env.send = async () => {
+      env.read = () => {
+        throw refusal(status);
+      };
+      throw refusal(status);
+    };
+    await open();
+    await cancel();
+    await press("Cancel expense");
+    expect(host.textContent).toContain("You cannot open this expense");
+    expect(host.textContent).not.toContain("₹12,500.00");
+    expect(host.textContent).not.toContain("Safety training");
+    expect(sent()).toHaveLength(1);
+    expect(keptForms.unsaved).toBe(false);
+  });
+
+  it("adds a receipt, and reads the expense again", async () => {
+    await open();
+    await press("More for this expense");
+    await press("Add a receipt");
+    const reads = env.request.mock.calls.length;
+    await press("Old upload");
+    expect(env.w.refresh).toHaveBeenCalledWith("finance");
+    expect(env.request.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it("opens the photo that the camera brought back", async () => {
+    await open();
+    expect(all("Old upload")).toEqual([]);
+    await settle(() => {
+      env.waiting.state = { file: { name: "photo.jpg" } };
+      env.waiting.tell();
+    });
+    expect(all("Old upload")).toHaveLength(1);
+  });
+
+  it("reads a receipt, and explains the expense only when the server offers it", async () => {
+    await open();
+    await press("More for this expense");
+    expect(all("Explain this expense")).toEqual([]);
+    await press("Read the receipt");
+    expect(host.textContent).toContain("Old reader e r1");
+    env.explain = true;
+    await open();
+    await press("Close");
+    await press("Explain this expense");
+    expect(host.textContent).toContain("report_explanation expense_fields");
   });
 });
 

@@ -1,14 +1,16 @@
-// M5-T05.2 and .3: the page of one expense, for the approver, the sender and everybody who may read it. Approve and
-// Reject are here. All other actions (correct, send, take back, pay, cancel, receipts, history) open the page of before,
-// "view: old" of the same address, until M5-T06.
+// M5-T05.2 and .3, M5-T06: the page of one expense, for the sender, the approver, finance and everybody who may read it.
+// The strip has the one next step. The three dots have the rest: a receipt, the explanation, cancel.
 import { router } from "expo-router";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { formatExactMoney } from "../../../../shared/finance/money";
 import { backOrReplace } from "../../backNavigation";
+import { captureOwner, type CaptureScope } from "../../capture";
+import { client } from "../../client";
 import { useRamInput } from "../../ramInput";
 import { ActionStrip } from "../../ui/ActionStrip";
 import { Button } from "../../ui/Button";
+import { ConfirmSheet } from "../../ui/ConfirmSheet";
 import { FactRow, type FactRowProps } from "../../ui/FactRow";
 import { IconBox } from "../../ui/IconBox";
 import { icons } from "../../ui/icons";
@@ -16,17 +18,30 @@ import { ListRow } from "../../ui/ListRow";
 import { Loading } from "../../ui/Loading";
 import { useMessage } from "../../ui/Message";
 import { Notice } from "../../ui/Notice";
+import { ReasonSheet } from "../../ui/ReasonSheet";
 import { ScreenState } from "../../ui/ScreenState";
+import { SectionTitle } from "../../ui/SectionTitle";
 import { StatusWord } from "../../ui/StatusWord";
 import { border, color, space, text } from "../../ui/theme";
 import { Tick } from "../../ui/Tick";
-import { formatWorkDate } from "../../workDates";
-import { budgetWords, expenseStatusName, refusalWords } from "../expenses/expenseWords";
+import { companyDate, formatWorkDate } from "../../workDates";
+import {
+  allowedDepartments,
+  draftOf,
+  expenseLimits,
+  paymentMethods,
+  type DecisionInput,
+  type ExpenseAction,
+  type Payment,
+} from "../expenses/expenseRules";
+import { budgetWords, expenseStatusName, refusalWords, type RefusalField } from "../expenses/expenseWords";
 import { useExpense, type ExpenseDetail } from "../expenses/useExpense";
 import { useExpenseAction, type ExpenseResult } from "../expenses/useExpenseAction";
+import { useExplainOffered } from "../goals/useGoal";
 import { firstName } from "../home/homeParts";
 import { isRefused, notAvailableText } from "../shell/accessRule";
 import { keptForms } from "../shell/keepForm";
+import type { AppMessage } from "../shell/messages";
 import { isOffline, PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
@@ -34,19 +49,38 @@ import type { NativeExpense, WorkData } from "../shell/workspaceTypes";
 import { instantDay } from "../tasks/taskDetailWords";
 import { ApproveSheet } from "./ApproveSheet";
 import { budgetEffect, type BudgetEffect } from "./budgetEffect";
+import { CheckExpenseSheet } from "./CheckExpenseSheet";
+import { ExpenseHistory } from "./ExpenseHistory";
+import { ExpenseMoreSheet, type ExpenseMore } from "./ExpenseMoreSheet";
+import { RecordPaymentSheet } from "./RecordPaymentSheet";
 import { RejectSheet } from "./RejectSheet";
+import { draftProblems } from "./useExpenseDraft";
 
 /** What the server sends on top of the shared type. */
-type FullExpense = NativeExpense & { submittedAt?: string };
-type Decision = "approve" | "reject";
+type FullExpense = NativeExpense & { submittedAt?: string; paidAt?: string };
+type OpenSheet = ExpenseAction | ExpenseMore;
 
 const PAGE = "/expense/[id]";
-const WORDS = {
+const WORDS: Record<ExpenseAction, { offline: string; nothing: string; failed: string; done: string }> = {
+  submit: { offline: "Sending needs internet", nothing: "Nothing was sent.", failed: "Expense not sent", done: "sent" },
+  withdraw: { offline: "Taking back needs internet", nothing: "Nothing was changed.", failed: "Could not take it back", done: "taken back" },
   approve: { offline: "Approving needs internet", nothing: "Nothing was approved.", failed: "Could not approve", done: "approved" },
   reject: { offline: "Rejecting needs internet", nothing: "Nothing was rejected.", failed: "Could not reject", done: "rejected" },
-} as const;
+  pay: { offline: "Saving needs internet", nothing: "Nothing was saved.", failed: "Payment not saved", done: "saved" },
+  void: { offline: "Cancelling needs internet", nothing: "Nothing was cancelled.", failed: "Could not cancel", done: "cancelled" },
+};
+// The fields that a sheet has. A refusal about one of them is shown there and not as a message
+const FIELDS: Partial<Record<ExpenseAction, readonly RefusalField[]>> = {
+  approve: ["note", "overrideReason"],
+  reject: ["note"],
+  pay: ["paidDate", "paymentReference"],
+  void: ["note"],
+};
+const MORE: readonly OpenSheet[] = ["list", "receipt", "read", "explain", "void"] satisfies ExpenseMore[];
+const isMore = (sheet: OpenSheet | null): sheet is ExpenseMore => !!sheet && MORE.includes(sheet);
+const NO_PAYMENT: Payment = { paidDate: "", paymentMethod: "", paymentReference: "" };
 
-/** The name of the typed reasons in the list of unsaved forms. */
+/** The name of the typed words in the list of unsaved forms. */
 export const decisionForm = (company: string, id: string) => `expense/decide:${company}:${id}`;
 
 /** True only when the phone itself has no internet, not when the server does not answer. */
@@ -127,10 +161,12 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
   const offline = useOffline();
   const expense: FullExpense = detail.expense;
   const { rights, busy, decide } = useExpenseAction(expense);
+  const explainOffered = useExplainOffered();
   const [ticked, setTicked] = useState(false);
-  const [sheet, setSheet] = useState<Decision | null>(null);
-  const [asked, setAsked] = useState<{ field: "note" | "overrideReason"; text: string } | null>(null); // by the server
-  const [unsure, setUnsure] = useState<Decision | null>(null); // sent, but no answer came
+  const [sheet, setSheet] = useState<OpenSheet | null>(null);
+  const [asked, setAsked] = useState<{ field: RefusalField; text: string } | null>(null); // by the server
+  const [unsure, setUnsure] = useState<ExpenseAction | null>(null); // sent, but no answer came
+  const [finished, setFinished] = useState(false); // saved, and the new version is not read yet
   const [pulled, setPulled] = useState(false);
   if (pulled && !page.loading) setPulled(false);
   const [now] = useState(() => new Date());
@@ -140,9 +176,13 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
   const [rejectReason, setRejectReason, dropRejectReason] = useRamInput(draft, "rejectReason", "");
   const [budgetReason, setBudgetReason, dropBudgetReason] = useRamInput(draft, "overBudgetReason", "");
   const [receiptReason, setReceiptReason, dropReceiptReason] = useRamInput(draft, "noReceiptReason", "");
+  const [payment, setPayment, dropPayment] = useRamInput<Payment>(draft, "payment", NO_PAYMENT);
+  const [cancelReason, setCancelReason, dropCancelReason] = useRamInput(draft, "cancelReason", "");
   const { company } = w;
   const form = decisionForm(company, expense.id);
-  const typed = !!(rejectReason || budgetReason || receiptReason);
+  const typedReview = !!(rejectReason || budgetReason || receiptReason);
+  const typedPayment = Object.values(payment).some(Boolean);
+  const typed = typedReview || typedPayment || !!cancelReason;
   useEffect(() => {
     // The question before a company switch counts them as typed text
     if (typed) keptForms.keep(form, true);
@@ -152,18 +192,45 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
     dropRejectReason();
     dropBudgetReason();
     dropReceiptReason();
+    dropPayment();
+    dropCancelReason();
     keptForms.drop(form);
   }
+  const { canReview, canPay, canVoid } = rights;
   const forgetOld = useEffectEvent(() => {
-    if (typed) forget();
+    if (!canReview && typedReview) {
+      dropRejectReason();
+      dropBudgetReason();
+      dropReceiptReason();
+    }
+    if (!canPay && typedPayment) dropPayment();
+    if (!canVoid && cancelReason) dropCancelReason();
   });
   // Somebody else decided: the words have no use any more
   useEffect(() => {
-    if (!rights.canReview) forgetOld();
-  }, [rights.canReview]);
+    forgetOld();
+  }, [canReview, canPay, canVoid]);
+
+  // A new receipt waits in the memory of the app. The camera closes this page, so the photo opens its sheet again
+  const receiptScope: CaptureScope = {
+    serverOrigin: client.endpoint,
+    companyId: company,
+    userId: w.session?.user.id ?? "",
+    targetKind: "expense",
+    targetId: expense.id,
+  };
+  const owner = captureOwner(receiptScope);
+  const waiting = useSyncExternalStore(owner.subscribe, () => owner.state.file);
+  const [seen, setSeen] = useState<typeof waiting>(null);
+  if (waiting !== seen) {
+    setSeen(waiting);
+    if (waiting && rights.canManageReceipts) setSheet("receipt");
+  }
 
   // What a button of a message may do. Empty as soon as the page is closed or shows another version
-  const steps = useRef<{ ask: (action: Decision) => void; send: (action: Decision) => Promise<void> } | null>(null);
+  const steps = useRef<{ ask: (action: ExpenseAction) => void; send: (action: ExpenseAction) => Promise<void> } | null>(
+    null,
+  );
 
   const zone = work.company.timezone || "Asia/Kolkata";
   const nameOf = (person?: string) =>
@@ -185,15 +252,13 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
         : "There is no receipt. Why is this all right?"
       : undefined;
 
-  const openOld = () => router.push({ pathname: PAGE, params: { id: expense.id, company, view: "old" } });
-
   /** The button of a red card. Nothing is sent after the person left this page or the expense changed. */
   const later = (step: (open: NonNullable<typeof steps.current>) => void) => () => {
     if (steps.current) return step(steps.current);
     say({ kind: "info", title: "Not sent again yet", detail: "Look at the expense, then try again." });
     router.dismissTo({ pathname: PAGE, params: { id: expense.id, company } });
   };
-  function sayOffline(action: Decision) {
+  function sayOffline(action: ExpenseAction) {
     say({
       kind: "failed",
       title: WORDS[action].offline,
@@ -202,52 +267,74 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
     });
   }
 
-  function ask(action: Decision) {
+  const today = companyDate(now, zone);
+  /** The first thing that the server would refuse, before the sheet "Check and send" opens. */
+  const missingToSend = () =>
+    draftProblems(
+      draftOf(expense),
+      {
+        departments: allowedDepartments(work.departments, work.me),
+        categories: work.expenseCategories,
+        today: companyDate(new Date(), zone),
+        zone,
+      },
+      { hasReceipt: expense.receipts.length > 0, noReceipt: !!expense.receiptExceptionReason },
+      "send",
+    )[0];
+
+  function ask(action: ExpenseAction) {
     if (busy) return;
     if (offline) return sayOffline(action);
     if (action === "approve" && !ticked)
       return say({ kind: "missing", title: "Tick the box to say you reviewed it" });
+    const missing = action === "submit" ? missingToSend() : undefined;
+    if (missing) return say({ kind: "missing", title: missing.text, detail: "Tap Correct to change it." });
     setAsked(null);
     setSheet(action);
   }
 
-  async function send(action: Decision) {
+  function inputOf(action: ExpenseAction): DecisionInput {
+    if (action === "reject") return { note: rejectReason.trim() };
+    if (action === "void") return { note: cancelReason.trim() };
+    if (action === "pay") return { ...payment, paymentReference: payment.paymentReference.trim() };
+    if (action !== "approve") return {};
+    return {
+      note: receiptQuestion ? receiptReason.trim() : "",
+      overrideReason: budgetProblem ? budgetReason.trim() : "",
+    };
+  }
+
+  async function send(action: ExpenseAction) {
     if (offline && !unsure) {
       setSheet(null);
       return sayOffline(action);
     }
     // After a lost answer the next press only looks what happened to the first one
     const sent = unsure ?? action;
-    const result = await decide(
-      sent,
-      sent === "reject"
-        ? { note: rejectReason.trim() }
-        : {
-            note: receiptQuestion ? receiptReason.trim() : "",
-            overrideReason: budgetProblem ? budgetReason.trim() : "",
-          },
-      () => saved(sent),
-    );
+    const result = await decide(sent, inputOf(sent), () => saved(sent));
     if (result.kind === "nothing") return;
     setUnsure(result.kind === "unknown" ? sent : null);
     if (result.kind !== "done") tell(sent, result);
   }
 
   /** The server said yes. */
-  function saved(action: Decision) {
+  function saved(action: ExpenseAction) {
     forget();
     setSheet(null);
-    if (action === "approve") say({ kind: "done", title: "Expense approved", detail: "Finance can pay it now." });
-    else say({ kind: "refused", title: "Expense rejected", detail: `${sender || "The sender"} can see your reason.` });
-    if (steps.current) backOrReplace({ pathname: "/(tabs)/inbox", params: { company } });
+    setFinished(true);
+    say(savedMessage(action, sender));
+    if (!steps.current) return;
+    // The approver goes on with the next thing. The others look at what they did
+    if (action === "approve" || action === "reject") backOrReplace({ pathname: "/(tabs)/inbox", params: { company } });
+    else page.reload();
   }
 
-  function tell(action: Decision, result: Exclude<ExpenseResult, { kind: "nothing" | "done" }>) {
+  function tell(action: ExpenseAction, result: Exclude<ExpenseResult, { kind: "nothing" | "done" }>) {
     const words = WORDS[action];
     if (result.kind === "refused") {
       const refusal = refusalWords(result.error);
       const field = refusal?.field;
-      if (refusal && (field === "note" || (field === "overrideReason" && action === "approve"))) {
+      if (refusal && field && FIELDS[action]?.includes(field)) {
         setAsked({ field, text: refusal.text });
         setSheet(action); // it is closed when the decision was sent again from a message
         return;
@@ -277,11 +364,13 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
     }
     page.show(result.detail);
     const noAnswer = (result.error as { status?: unknown } | null)?.status === 0;
+    const reviewing = action === "approve" || action === "reject";
     say({
       kind: "failed",
       title: words.failed,
       detail: `Nothing was changed. ${noAnswer ? "Check your connection." : "Try again in a moment."}`,
-      action: { label: "Try again", onPress: again },
+      // Sending, paying and cancelling show their sheet again, so that the person sees what is sent
+      action: { label: "Try again", onPress: reviewing ? again : later((open) => open.ask(action)) },
     });
   }
 
@@ -352,10 +441,35 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
       },
   ];
 
-  const old = (label: string, icon: typeof icons.edit, kind: "primary" | "line" = "primary") => (
-    <Button kind={kind} label={label} icon={icon} testID="expense-next-step" onPress={openOld} />
-  );
-  const strip = unsure ? (
+  const paymentFacts: (FactRowProps | false)[] =
+    expense.status === "paid"
+      ? [
+          !!expense.paidDate && { icon: icons.date, label: "Paid on", value: formatWorkDate(expense.paidDate) },
+          !!expense.paymentMethod && {
+            icon: icons.finance,
+            label: "How",
+            value:
+              paymentMethods.find((one) => one.value === expense.paymentMethod)?.label ??
+              expense.paymentMethod.replaceAll("_", " "),
+          },
+          !!expense.paymentReference && {
+            icon: icons.document,
+            label: "Reference",
+            value: expense.paymentReference,
+          },
+          !!expense.paidBy && {
+            icon: icons.person,
+            label: "Written down by",
+            value: withDay(nameOf(expense.paidBy), expense.paidAt),
+          },
+        ]
+      : [];
+
+  const mayExplain = explainOffered && work.me.role !== "viewer";
+  const mayRead = work.me.role !== "viewer" && expense.receipts.length > 0;
+  const hasMore = !unsure && !finished && (rights.canManageReceipts || mayRead || mayExplain || canVoid);
+
+  const strip = finished ? undefined : unsure ? (
     <ActionStrip aboveTabs note="We do not know yet if it was saved" noteIcon={icons.question}>
       <Button
         kind="primary"
@@ -389,19 +503,29 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
   ) : rights.canSubmit ? (
     <ActionStrip aboveTabs>
       <Button
-        kind="primary"
-        label="Correct or send"
+        label="Correct"
         icon={icons.edit}
         testID="expense-correct"
         onPress={() => router.push({ pathname: "/expense/new", params: { id: expense.id, company } })}
       />
+      <Button
+        kind="primary"
+        label="Send for approval"
+        icon={icons.send}
+        busy={busy}
+        busyLabel="Sending…"
+        testID="expense-submit"
+        onPress={() => ask("submit")}
+      />
     </ActionStrip>
   ) : rights.canWithdraw ? (
     <ActionStrip aboveTabs note="Waiting for approval" noteIcon={icons.info}>
-      {old("Take back", icons.undo, "line")}
+      <Button label="Take back" icon={icons.undo} testID="expense-take-back" onPress={() => ask("withdraw")} />
     </ActionStrip>
-  ) : rights.canPay ? (
-    <ActionStrip aboveTabs>{old("Record payment", icons.finance)}</ActionStrip>
+  ) : canPay ? (
+    <ActionStrip aboveTabs>
+      <Button kind="primary" label="Pay" icon={icons.finance} testID="expense-pay" onPress={() => ask("pay")} />
+    </ActionStrip>
   ) : undefined;
 
   return (
@@ -411,6 +535,18 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
       title={expense.title}
       subtitle={expense.code ? `Expense, ${expense.code}` : "Expense"}
       offlineTitle="This expense needs internet"
+      actions={
+        hasMore
+          ? [
+              {
+                icon: icons.moreActions,
+                label: "More for this expense",
+                testID: "expense-more",
+                onPress: () => setSheet("list"),
+              },
+            ]
+          : undefined
+      }
       onRefresh={refresh}
       refreshing={pulled}
       strip={strip}
@@ -483,20 +619,15 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
         </View>
       ) : null}
 
-      <View style={styles.block}>
-        <ListRow
-          title="History and more"
-          second={[
-            "What happened",
-            expense.status === "paid" && "the payment",
-            rights.canManageReceipts && "add a receipt",
-            rights.canVoid && "cancel this expense",
-          ]
-            .filter(Boolean)
-            .join(", ")}
-          testID="expense-more"
-          onPress={openOld}
-        />
+      {paymentFacts.length ? (
+        <View testID="expense-payment">
+          <SectionTitle title="Payment" />
+          {paymentFacts.map((fact) => (fact ? <FactRow key={fact.label} {...fact} /> : null))}
+        </View>
+      ) : null}
+
+      <View testID="expense-history" style={styles.notice}>
+        <ExpenseHistory events={detail.financeEvents ?? []} nameOf={nameOf} zone={zone} now={now} />
       </View>
 
       <ApproveSheet
@@ -526,8 +657,109 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
         onReject={() => void send("reject")}
         onClose={() => setSheet(null)}
       />
+      <CheckExpenseSheet
+        open={sheet === "submit" && rights.canSubmit}
+        draft={draftOf(expense)}
+        currency={expense.currency}
+        department={department ?? ""}
+        category={work.expenseCategories.find((one) => one.id === expense.categoryId)?.name ?? "None"}
+        today={today}
+        onSend={() => {
+          setSheet(null); // the button of the page shows that it is sending
+          void send("submit");
+        }}
+        onClose={() => setSheet(null)}
+      />
+      <ConfirmSheet
+        open={sheet === "withdraw" && rights.canWithdraw}
+        title="Take this expense back?"
+        detail="It is a draft again. Nobody can approve it until you send it again."
+        detailIcon={icons.undo}
+        confirmLabel="Take back"
+        confirmIcon={icons.undo}
+        busy={busy}
+        busyLabel="Taking back…"
+        onConfirm={() => void send("withdraw")}
+        onClose={() => setSheet(null)}
+      />
+      <RecordPaymentSheet
+        open={sheet === "pay" && canPay}
+        amount={amount}
+        about={about}
+        expenseDate={expense.expenseDate}
+        zone={zone}
+        payment={payment}
+        onPayment={(part) => {
+          setAsked(null);
+          setPayment({ ...payment, ...part });
+        }}
+        busy={busy}
+        refused={{
+          paidDate: asked?.field === "paidDate" ? asked.text : undefined,
+          paymentReference: asked?.field === "paymentReference" ? asked.text : undefined,
+        }}
+        onSave={() => void send("pay")}
+        onClose={() => setSheet(null)}
+      />
+      <ExpenseMoreSheet
+        shown={isMore(sheet) && hasMore ? sheet : null}
+        onShow={setSheet}
+        expense={expense}
+        scope={receiptScope}
+        canAddReceipt={rights.canManageReceipts}
+        canRead={mayRead}
+        canExplain={mayExplain}
+        canCancel={canVoid}
+        onReceiptAdded={async () => {
+          setTicked(false);
+          page.reload();
+          await w.refresh("finance");
+        }}
+        onCancel={() => ask("void")}
+      >
+        <ReasonSheet
+          open={sheet === "void" && canVoid}
+          title="Cancel this expense?"
+          label="Why do you cancel it?"
+          detail="You cannot undo this. The expense stays in the list as cancelled."
+          help={`Write at least ${expenseLimits.reasonMin} letters.`}
+          minLength={expenseLimits.reasonMin}
+          maxLength={expenseLimits.reasonMax}
+          confirmLabel="Cancel expense"
+          confirmIcon={icons.close}
+          busy={busy}
+          busyLabel="Cancelling…"
+          error={asked?.text}
+          draft={cancelReason}
+          onDraft={setCancelReason}
+          onConfirm={() => void send("void")}
+          onClose={() => setSheet("list")}
+        >
+          <View>
+            <Text style={styles.sheetAmount}>{amount}</Text>
+            <Text style={styles.about}>{about}</Text>
+          </View>
+        </ReasonSheet>
+      </ExpenseMoreSheet>
     </PageFrame>
   );
+}
+
+function savedMessage(action: ExpenseAction, sender: string): AppMessage {
+  switch (action) {
+    case "submit":
+      return { kind: "done", title: "Expense sent", detail: "It is waiting for approval." };
+    case "withdraw":
+      return { kind: "done", title: "Expense taken back", detail: "It is a draft again." };
+    case "approve":
+      return { kind: "done", title: "Expense approved", detail: "Finance can pay it now." };
+    case "reject":
+      return { kind: "refused", title: "Expense rejected", detail: `${sender || "The sender"} can see your reason.` };
+    case "pay":
+      return { kind: "done", title: "Payment saved" };
+    case "void":
+      return { kind: "done", title: "Expense cancelled" };
+  }
 }
 
 function budgetText(budget: BudgetEffect, currency: string): string {
@@ -544,6 +776,8 @@ const styles = StyleSheet.create({
   status: { ...text.rowTitle, color: color.ink },
   under: { ...text.note, color: color.sub },
   amount: { ...text.amount, color: color.ink },
+  sheetAmount: { ...text.amountSmall, color: color.ink },
+  about: { ...text.longText, color: color.sub },
   notice: { paddingVertical: space.md, paddingHorizontal: space.lg },
   // The last line of a row and the first line of the facts are one line
   receipts: { borderTopWidth: border.line, borderTopColor: color.line, marginBottom: -border.line },

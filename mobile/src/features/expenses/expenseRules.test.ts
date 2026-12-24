@@ -13,6 +13,7 @@ import {
   expenseRights,
   mayDo,
   missingForDecision,
+  paymentProblems,
   prepareExpense,
   tasksForExpense,
   withDepartment,
@@ -196,6 +197,25 @@ describe("what is missing", () => {
     expect(missingForDecision("pay", { paymentReference: "UTR 1" })).toBe("paidDate");
     expect(missingForDecision("pay", { paidDate: "2026-10-11" })).toBe("paymentReference");
     expect(missingForDecision("pay", { paidDate: "2026-10-11", paymentReference: "UTR 1" })).toBeNull();
+  });
+  it("says at each field of a payment what is missing", () => {
+    const days = { expenseDate: "2026-10-10", today: "2026-10-12" };
+    const paid = { paidDate: "2026-10-10", paymentMethod: "upi", paymentReference: "UTR 1" };
+    expect(paymentProblems(paid, days)).toEqual({});
+    expect(paymentProblems({ ...paid, paidDate: "2026-10-12" }, days)).toEqual({});
+    expect(paymentProblems({ paidDate: "", paymentMethod: "", paymentReference: "  " }, days)).toEqual({
+      paidDate: "Choose the day of the payment.",
+      paymentMethod: "Choose how it was paid.",
+      paymentReference: "Write the reference of the payment.",
+    });
+    for (const paidDate of ["2026-10-09", "2026-10-13"])
+      expect(paymentProblems({ ...paid, paidDate }, days)).toEqual({
+        paidDate: "Choose a day from the day of the expense to today.",
+      });
+    expect(paymentProblems({ ...paid, paymentReference: "😀".repeat(240) }, days)).toEqual({});
+    expect(paymentProblems({ ...paid, paymentReference: "a".repeat(241) }, days)).toEqual({
+      paymentReference: "Use at most 240 characters.",
+    });
   });
 });
 

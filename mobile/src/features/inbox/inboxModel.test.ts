@@ -175,6 +175,17 @@ describe("updates about work", () => {
     expect(look(work("New work request for your team", { taskId: undefined }))).toEqual(["requests", "grey", "/team-requests"]);
   });
 
+  it.each([
+    ["Milestone sent for review", "priority", "grey"],
+    ["Milestone approved", "done", "green"],
+    ["Milestone sent back", "undo", "grey"],
+    ["Milestone reopened", "priority", "grey"],
+  ])("shows %s and opens the projects, also from the saved copy", (title, icon, tone) => {
+    // The server names neither the milestone nor the project
+    for (const kind of ["milestone", undefined])
+      expect(look(work(title, { kind, taskId: "" }))).toEqual([icon, tone, "/(tabs)/project-list"]);
+  });
+
   it("gives a result its own shape", () => {
     expect(look(work("Task approved", { kind: "review" }))).toEqual(["done", "green", "/task/[id]"]);
     expect(look(work("Expense rejected", { kind: "finance", taskId: "", expenseId: "e" }))).toEqual(["refused", "red", "/expense/[id]"]);
@@ -299,6 +310,17 @@ describe("the tab All", () => {
     expect(all.updates).toMatchObject([{ title: "Old one", unread: false, marks: { work: [] } }]);
     expect(all.done.map(({ lines, word }) => [lines[0].text, word])).toEqual([["Done", ""], ["Handed over", ""]]);
     expect(rows({ done }).done).toEqual([]);
+  });
+
+  it("offers more actions only for an open item", () => {
+    const later = { ...EVERY.blocker, id: "l", snoozedUntil: "2026-12-25T03:30:00Z" };
+    const all = rows({
+      items: [EVERY.task_review, later],
+      done: [{ ...EVERY.decision, id: "d", state: "resolved" }],
+      updates: [work("New comment")],
+    }, "all");
+    expect([all.answer[0].item, all.later[0].item, all.done[0].item, all.updates[0].item])
+      .toEqual([EVERY.task_review.id, "l", undefined, undefined]);
   });
 
   it("sorts work and chat by time, and keeps older chat back until its page is there", () => {

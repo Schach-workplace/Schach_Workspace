@@ -73,10 +73,35 @@ export const expenseLimits = {
   description: 8000,
   reasonMin: 12,
   reasonMax: 4000,
+  paymentReference: 240,
 } as const;
 
 // The server counts characters, so one emoji is one
 const characters = (text: string) => Array.from(text).length;
+
+export interface Payment {
+  paidDate: string; // "2026-12-24", or "" while nothing is chosen
+  paymentMethod: string;
+  paymentReference: string;
+}
+
+/** M5-T06.3: what is missing or wrong at each field of a payment. Empty: the server may be asked. */
+export function paymentProblems(
+  payment: Payment,
+  { expenseDate, today }: { expenseDate: string; today: string }, // today: in the time zone of the company
+): Partial<Record<keyof Payment, string>> {
+  const { paidDate, paymentMethod } = payment;
+  const reference = characters(payment.paymentReference.trim());
+  const problems: Partial<Record<keyof Payment, string>> = {};
+  if (!paidDate) problems.paidDate = "Choose the day of the payment.";
+  else if (!validFinanceDate(paidDate) || paidDate < expenseDate || paidDate > today)
+    problems.paidDate = "Choose a day from the day of the expense to today.";
+  if (!paymentMethods.some((one) => one.value === paymentMethod)) problems.paymentMethod = "Choose how it was paid.";
+  if (!reference) problems.paymentReference = "Write the reference of the payment.";
+  else if (reference > expenseLimits.paymentReference)
+    problems.paymentReference = `Use at most ${expenseLimits.paymentReference} characters.`;
+  return problems;
+}
 
 /** The first thing that is missing or too long before this decision can be sent, or null. */
 export function missingForDecision(

@@ -4,7 +4,8 @@ import { IconBox } from "../../ui/IconBox";
 import { icons } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
 import { Meta } from "../../ui/Meta";
-import { color, text } from "../../ui/theme";
+import { TextButton } from "../../ui/TextButton";
+import { color, size, stroke, text } from "../../ui/theme";
 import { useTextSize } from "../../ui/useMotion";
 import { spokenRow, type InboxRow as Row, type InboxView } from "./inboxModel";
 
@@ -13,9 +14,11 @@ export type InboxRowProps = {
   view: InboxView;
   first: boolean;
   onOpen: (row: Row) => void;
+  /** Later, Hand over and Remove. Left out without internet. */
+  onMore?: (row: Row) => void;
 };
 
-export function InboxRow({ row, view, first, onOpen }: InboxRowProps) {
+export function InboxRow({ row, view, first, onOpen, onMore }: InboxRowProps) {
   const { large } = useTextSize();
   // Without a place to go a tap still marks an update as read
   const acts = !!row.route || !!row.invitation || row.marks.work.length > 0 || row.marks.chat.length > 0;
@@ -36,8 +39,27 @@ export function InboxRow({ row, view, first, onOpen }: InboxRowProps) {
           </>
         ) : undefined
       }
-      // Large words leave no room at the end of the row, so there is the arrow
-      trail={row.word && !large ? row.word : undefined}
+      // Large words leave no room at the end of the row, so there is the arrow. The shared row draws it
+      // only when nothing else stands at the end
+      trail={
+        !large ? (
+          row.word || undefined
+        ) : row.word && acts && row.item && onMore ? (
+          <icons.open size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
+        ) : undefined
+      }
+      end={
+        row.item && onMore ? (
+          // Three dots without a word. The shared row has no long press
+          <TextButton
+            label=""
+            icon={icons.moreActions}
+            spokenLabel={`More for ${row.title}`}
+            onPress={() => onMore(row)}
+            testID="inbox-row-more"
+          />
+        ) : undefined
+      }
       onPress={acts ? () => onOpen(row) : undefined}
       spokenLabel={spokenRow(row, view)}
       first={first}

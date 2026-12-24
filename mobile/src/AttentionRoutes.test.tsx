@@ -8,22 +8,43 @@ import FinanceAssistanceRoute from "./app/finance/assistance";
 import IntakeRoute from "./app/intake/[id]";
 import ProjectsRoute from "./app/projects";
 import RequestsRoute from "./app/requests";
-const env = vi.hoisted(() => ({ w: {} as any, company: "c", focused: true }));
+import ReceiptRoute from "./app/expense/receipt";
+const env = vi.hoisted(() => ({
+  w: {} as any,
+  company: "c",
+  focused: true,
+}));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => env.w,
   Page: ({ children }: any) => createElement("div", {}, children),
 }));
-vi.mock("./ExpenseDecision", () => ({
-  default: ({ expense, onClose }: any) =>
-    createElement("button", { onClick: onClose }, "Exact expense " + expense.id),
+vi.mock("./features/finance/ExpenseScreen", () => ({
+  ExpenseScreen: ({ id }: any) => createElement("span", {}, "New expense page " + id),
 }));
-vi.mock("./Intake", () => ({
-  default: ({ initialId }: any) =>
-    createElement("span", {}, "Exact published intake " + initialId),
+vi.mock("./features/finance/ReceiptScreen", () => ({
+  ReceiptScreen: ({ id, receiptId }: any) =>
+    createElement("span", {}, `Receipt ${receiptId} of ${id}`),
 }));
-vi.mock("./FinanceScreen", () => ({ default: () => <span>Finance body</span> }));
-vi.mock("./FinanceAssistanceScreen", () => ({
-  default: () => <span>Finance assistance body</span>,
+vi.mock("./features/projects/ProjectListScreen", () => ({
+  ProjectListScreen: () => <span>Projects body</span>,
+}));
+vi.mock("./features/shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
+vi.mock("./features/shell/PageFrame", () => ({
+  PageFrame: ({ children }: any) => createElement("div", {}, children),
+}));
+vi.mock("./ui/Loading", () => ({
+  Loading: ({ label }: any) => createElement("span", {}, label),
+}));
+vi.mock("./features/requests/RequestFromChatScreen", () => ({
+  RequestFromChatScreen: ({ id }: any) =>
+    createElement("span", {}, "Exact published intake " + id),
+}));
+vi.mock("./features/requests/RequestsScreen", () => ({
+  RequestsScreen: ({ start }: any) => createElement("span", {}, "Team requests, " + start),
+}));
+vi.mock("./features/finance/FinanceScreen", () => ({ FinanceScreen: () => <span>Finance body</span> }));
+vi.mock("./features/finance/receipts/FinanceHelperScreen", () => ({
+  FinanceHelperScreen: () => <span>Finance assistance body</span>,
 }));
 vi.mock("./ExecutionControls", () => ({
   NativeProjects: () => <span>Projects body</span>,
@@ -38,12 +59,14 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({
     id: "outside-first-100",
     company: env.company,
+    view: "old", // a link from before M5-T06 opens the same page
+    receipt: "r1",
   }),
   Redirect: ({ href }: any) => createElement("span", {}, "Redirect " + href),
   useFocusEffect: (fn: any) =>
     useEffect(() => (env.focused ? fn() : undefined), [fn]),
 }));
-it.each(["expense", "intake"])(
+it.each(["expense", "receipt", "intake"])(
   "opens exact %s independently of initial lists with current focus/company/access guards",
   async (kind) => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -58,9 +81,12 @@ it.each(["expense", "intake"])(
     };
     const host = document.createElement("div");
     const root = createRoot(host);
-    const Component = kind === "expense" ? ExpenseRoute : IntakeRoute;
+    const Component =
+      kind === "intake" ? IntakeRoute : kind === "receipt" ? ReceiptRoute : ExpenseRoute;
     await act(async () => root.render(<Component />));
     expect(host.textContent).toContain("outside-first-100");
+    if (kind === "expense") expect(host.textContent).toContain("New expense page");
+    if (kind === "receipt") expect(host.textContent).toContain("Receipt r1");
     env.w = { ...env.w, foreground: false };
     await act(async () => root.render(<Component />));
     expect(host.textContent).not.toContain("outside-first-100");
@@ -72,38 +98,11 @@ it.each(["expense", "intake"])(
   },
 );
 
-it("opens the current company's Finance when the expense starts the stack", async () => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  env.company = "finance-company";
-  env.focused = true;
-  env.w = {
-    company: env.company,
-    session: { user: { id: "u" } },
-    foreground: true,
-    work: {},
-    policyEpoch: 1,
-  };
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  const { router } = await import("expo-router");
-  try {
-    await act(async () => root.render(<ExpenseRoute />));
-    await act(async () => host.querySelector("button")!.click());
-    expect(router.replace).toHaveBeenCalledWith({
-      pathname: "/finance",
-      params: { company: "finance-company" },
-    });
-    expect(router.back).not.toHaveBeenCalled();
-  } finally {
-    await act(async () => root.unmount());
-  }
-});
-
 it.each([
   ["Finance", FinanceRoute, "Finance body"],
   ["Finance assistance", FinanceAssistanceRoute, "Finance assistance body"],
   ["Projects", ProjectsRoute, "Projects body"],
-  ["Requests", RequestsRoute, "Exact published intake"],
+  ["Requests", RequestsRoute, "Team requests, chat"],
 ] as const)("restores the session before resolving a direct %s link", async (_name, Component, body) => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement("div");

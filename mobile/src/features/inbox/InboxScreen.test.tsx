@@ -13,7 +13,6 @@ const env = vi.hoisted(() => ({
   w: {} as any,
   say: vi.fn(),
   push: vi.fn(),
-  tools: vi.fn(),
   request: vi.fn(),
   center: vi.fn(),
   markRead: vi.fn(),
@@ -24,6 +23,7 @@ const env = vi.hoisted(() => ({
   client: { endpoint: "https://fixture.test", generation: 1, request: (..._all: unknown[]): unknown => undefined },
 }));
 vi.mock("expo-router", () => ({ router: { push: env.push }, useIsFocused: () => true }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "key" }));
 vi.mock("../../client", () => ({
   client: env.client,
   NativeApiError: class extends Error {
@@ -159,6 +159,9 @@ beforeEach(() => {
     if (path === "/invitations") return server.invitations();
     if (path.startsWith("/invitations/")) return server.answer();
     if (method === "POST" && path === "/companies/c/notifications/read") return server.read();
+    if (path === "/companies/c/attention/i1")
+      return { item: { ...expense, version: 7, actions: ["resolve", "snooze", "unsnooze"], canRoute: false, routePeople: [] } };
+    if (method === "POST" && path === "/companies/c/attention/i1/transition") return {};
     if (path.includes("/attention?")) return path.includes("state=open") ? server.items() : server.all();
     if (path.includes("cursor=")) return server.older();
     if (path.includes("/notifications?")) return path.includes("filter=unread") ? server.unread() : server.history();
@@ -188,7 +191,7 @@ function Tab() {
 }
 const wait = (ms = 20) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 async function show() {
-  await act(async () => root.render(createElement("div", {}, <InboxScreen onOpenTools={env.tools} />, <Tab />)));
+  await act(async () => root.render(createElement("div", {}, <InboxScreen />, <Tab />)));
   await wait();
 }
 const labels = () => [...host.querySelectorAll<HTMLElement>("[aria-label]")];
@@ -265,10 +268,37 @@ describe("the list", () => {
     expect(rows()).toContain(COMMENT_ROW);
   });
 
-  it("opens the old page for Later, Hand over and Remove", async () => {
+  it("has more actions for work items only, also for what is set to later", async () => {
     await show();
-    await press("Later, hand over or remove");
-    expect(env.tools).toHaveBeenCalledTimes(1);
+    await press("All");
+    const more = labels().map((one) => one.getAttribute("aria-label")).filter((label) => label?.startsWith("More for"));
+    expect(more).toEqual(["More for Blue Orbit Travels", "More for Reconcile receivables", "More for Load test"]);
+  });
+
+  it("removes an item, and does not bring its hidden update up as something new", async () => {
+    const double = { ...comment, id: "w3", kind: "finance", title: "Expense awaiting approval", taskId: "", expenseId: "e" };
+    server.unread = () => ({ items: [comment, double], snapshot: "s", nextCursor: "" });
+    env.w.work.notificationUnread = 2;
+    await show();
+    expect(tab()).toBe("4");
+    await press("More for Blue Orbit Travels");
+    await press("Remove from my Inbox, The work itself does not change");
+    const field = host.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Why?"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "Paid in cash");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    server.items = () => ({ items: [late, putOff] });
+    await press("Remove");
+    await wait();
+    expect(posts()).toEqual([
+      ["/companies/c/attention/i1/transition", { expectedVersion: 7, retryKey: "key", action: "resolve", reason: "Paid in cash" }],
+      ["/companies/c/notifications/read", { ids: ["w3"] }],
+    ]);
+    expect(said()).toEqual({ kind: "done", title: "Removed from your Inbox" });
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(rows()).toEqual([LATE_ROW, COMMENT_ROW, REPLY_ROW]);
+    expect(tab()).toBe("3");
   });
 });
 
@@ -397,7 +427,7 @@ describe("without internet", () => {
     expect(rows()).toEqual(["Reconcile receivables, Due soon or late, Open", COMMENT_ROW]);
     expect(switchWords()[0]).toBe("Unread");
     expect(host.textContent).toContain("They need internet.");
-    expect(find("Later, hand over or remove")).toBeUndefined();
+    expect(find("More for Reconcile receivables")).toBeUndefined();
     expect(env.request).not.toHaveBeenCalled();
   });
 
