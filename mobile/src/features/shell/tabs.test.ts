@@ -24,8 +24,11 @@ function routeAddresses(directory: string, base = ""): string[] {
   });
 }
 const old = routeAddresses(join(import.meta.dirname, "../../app"));
-// The 38 new addresses of M2-T13.
+// The 52 new addresses: those of M2-T13 and those that came with the pages of chat, tasks and meetings.
 const added = [
+  "/chat/new", "/chat/spaces", "/chat/space", "/chat/channel", "/chat/settings", "/chat/access", "/chat/guests",
+  "/chat/automations", "/chat/automation", "/chat/export", "/task/import", "/task/templates", "/meeting/join",
+  "/meeting/webinar",
   "/account/devices", "/account/email", "/account/password", "/account/two-step", "/call-setup",
   "/company/activity-record", "/company/chat-rules", "/company/edit", "/expense/new", "/expense/receipt",
   "/finance/budget", "/finance/categories", "/finance/history", "/finance/summary", "/goals/form",
@@ -37,7 +40,7 @@ const added = [
 
 describe("every address", () => {
   it("has a row in the list", () => {
-    expect(added).toHaveLength(38);
+    expect(added).toHaveLength(52);
     expect(old.length).toBeGreaterThan(40);
     for (const address of [...old, ...added]) expect([address, Object.hasOwn(PAGES, address)]).toEqual([address, true]);
   });
@@ -126,6 +129,28 @@ describe("back", () => {
     expect(backTarget("/task/proof")?.label).toBe("Back to Requests to review");
     expect(backTarget("/account/password")?.label).toBe("Back to Account");
     expect(backTarget("/notification-settings")?.label).toBe("Back to My account");
+  });
+
+  it("knows the pages of chat, tasks and meetings that came later", () => {
+    expect(backTarget("/meeting/join", { id: "m_1" })).toEqual({
+      history: false, pathname: "/meeting/[id]", params: { id: "m_1" }, label: FORM_BACK_LABEL,
+    });
+    expect(backTarget("/meeting/join")).toMatchObject({ pathname: "/meetings", params: {} });
+    expect(backTarget("/meeting/webinar", { id: "r_1" })).toMatchObject({ pathname: "/chat/[id]", params: { id: "r_1" } });
+    expect(backTarget("/task/import")).toMatchObject({ pathname: "/(tabs)/work", label: FORM_BACK_LABEL });
+    expect(backTarget("/task/templates")?.label).toBe("Back to Tasks");
+    expect(backTarget("/chat/spaces")?.label).toBe("Back to chats");
+    expect(backTarget("/chat/channel", { from: "/chat/spaces" })).toMatchObject({ history: true, label: FORM_BACK_LABEL });
+    expect(backTarget("/chat/space")?.pathname).toBe("/chat/spaces");
+    expect(backTarget("/chat/automation")?.pathname).toBe("/chat/automations");
+    for (const address of ["/chat/settings", "/chat/access", "/chat/guests", "/chat/automations", "/chat/export"]) {
+      // A fixed address wins over the ID of a chat
+      expect(pageOf(address).key).toBe(address);
+      expect(backTarget(address, { id: "r_1" })).toMatchObject({ pathname: "/chat/[id]", params: { id: "r_1" } });
+      expect([address, showsTabBar(address)]).toEqual([address, false]);
+    }
+    expect(showsTabBar("/chat/spaces")).toBe(true);
+    expect(activeTab("/meeting/webinar")).toBe("chats");
   });
 
   it("goes back to the page the person came from and names it", () => {

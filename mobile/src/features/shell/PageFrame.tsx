@@ -23,6 +23,7 @@ import type { SavedPage } from "./savedData";
 import { SwitchCompanySheet } from "./SwitchCompanySheet";
 import { TABS, backTarget, pageOf, plainAddress, tabHref } from "./tabs";
 import { useConnection } from "./useConnection";
+import { WaitingItemsSheet } from "./WaitingItemsSheet";
 import { useWorkspace } from "./WorkspaceProvider";
 
 export type PageFrameProps = Pick<
@@ -65,6 +66,7 @@ export function PageFrame({
   const connection = useConnection(saved);
   const focused = useIsFocused();
   const [switching, setSwitching] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   useActionErrors();
 
   const main = isMain(page);
@@ -125,7 +127,7 @@ export function PageFrame({
           backLabel: label,
           actions: [...actions, ...mainActions],
         }}
-        offlineAware={connection.strip ?? false}
+        offlineAware={connection.strip ? { ...connection.strip, onOpenKept: () => setWaiting(true) } : false}
         aboveTabs={pageOf(page).bar}
         scroll={scroll}
         floating={visible ? floating : undefined}
@@ -147,6 +149,7 @@ export function PageFrame({
         )}
       </Screen>
       {main ? <SwitchCompanySheet open={switching} onClose={() => setSwitching(false)} /> : null}
+      {waiting ? <WaitingItemsSheet open onClose={() => setWaiting(false)} /> : null}
     </>
   );
 }

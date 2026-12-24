@@ -16,7 +16,6 @@ const env = vi.hoisted(() => ({
   error: "",
   setError: vi.fn(),
   back: null as (() => boolean) | null,
-  actions: new Map<string, () => void>(),
   publicRequest: vi.fn(async (..._args: unknown[]): Promise<any> => ({
     available: false,
   })),
@@ -51,23 +50,8 @@ vi.mock("./client", async (original) => ({
     publicRequest: env.publicRequest,
   },
 }));
-vi.mock("./ConnectUI", () => ({
-  ui: {},
-  Action: ({ title, onPress, disabled, busy, centered }: any) => {
-    env.actions.set(title, onPress);
-    return createElement(
-      "button",
-      { onClick: onPress, disabled: disabled || busy, "data-centered": centered },
-      title,
-    );
-  },
-}));
 vi.mock("react-native-safe-area-context", () => ({
-  SafeAreaView: ({ children }: any) => createElement("main", {}, children),
   useSafeAreaInsets: () => ({ top: 44, right: 0, bottom: 26, left: 0 }),
-}));
-vi.mock("./KeyboardFrame", () => ({
-  default: ({ children }: any) => children,
 }));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ accessLink: env.accessLink }),
@@ -106,7 +90,6 @@ beforeEach(() => {
   env.signIn.mockReset().mockResolvedValue(undefined);
   env.setError.mockReset();
   env.back = null;
-  env.actions.clear();
   env.error = "";
   env.session = null;
   env.signInReason = null;
@@ -175,17 +158,25 @@ function receiveLink(route: string) {
   vi.stubEnv("EXPO_PUBLIC_ACCESS_LINKS", "1");
   vi.useFakeTimers();
   env.accessLink = routeAccessLink(server + "/access-link" + hash).split("=")[1];
-  return { server, link: server + "/" + hash };
+  return { server };
 }
 
 it("prepares an HTTPS reset-password handoff on the selected server without submitting it", async () => {
-  const { link } = receiveLink("reset-password");
-  const { c, unmount } = await render();
+  const { server } = receiveLink("reset-password");
+  const { c, press, unmount } = await render();
   try {
-    const input = c.querySelector<HTMLInputElement>('[aria-label="Emailed reset link"]');
-    expect(input?.type).toBe("password");
-    expect(input?.value).toBe(link);
+    expect(c.textContent).toContain("Choose a new password");
+    // The page has the link and does not show it: it is as good as a password
+    expect(c.querySelector('[data-testid="new-password-link"]')).toBeNull();
+    expect(c.innerHTML).not.toContain("ab".repeat(32));
     expect(env.publicRequest).not.toHaveBeenCalled();
+    await fill(c, "New password, required", "new-qa-password");
+    await fill(c, "Repeat new password, required", "new-qa-password");
+    await press("Save password");
+    expect(env.publicRequest).toHaveBeenLastCalledWith(server, "/auth/password-reset/confirm", "POST", {
+      token: "ab".repeat(32),
+      password: "new-qa-password",
+    });
   } finally {
     vi.useRealTimers();
     await unmount();
@@ -367,7 +358,7 @@ it("challenges for only one factor after valid credentials and guards duplicate 
   await fill(c, "Email or employee ID", "fictional@example.invalid");
   await fill(c, "Password", "Wrong password");
   await press("Sign in");
-  expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
+  expect(c.querySelector('[aria-label="Code"]')).toBeNull();
   await fill(c, "Password", "Fictional secret");
   await enter(c, "Password");
   expect(env.signIn.mock.calls[1]).toEqual([
@@ -375,19 +366,21 @@ it("challenges for only one factor after valid credentials and guards duplicate 
   ]);
   expect(c.querySelector('[aria-label="Password"]')).toBeNull();
   expect(c.querySelector('[aria-label="Recovery code"]')).toBeNull();
-  expect(c.querySelector('[aria-label="Authenticator code"]')?.getAttribute("autocomplete"))
+  expect(c.querySelector('[aria-label="Code"]')?.getAttribute("autocomplete"))
     .toBe("one-time-code");
-  await fill(c, "Authenticator code", "123 456");
-  await press("Verify and sign in");
+  await fill(c, "Code", "123 456");
+  await press("Sign in");
   expect(env.signIn.mock.calls[2]?.slice(-2)).toEqual(["123456", ""]);
-  expect((c.querySelector('[aria-label="Authenticator code"]') as HTMLInputElement).value).toBe("");
+  expect((c.querySelector('[aria-label="Code"]') as HTMLInputElement).value).toBe("");
   await press("Use a recovery code");
-  expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
+  expect(c.querySelector('[aria-label="Code"]')).toBeNull();
   await fill(c, "Recovery code", " ABCDEF0123 ");
-  const submit = env.actions.get("Verify and sign in")!;
   await act(async () => {
-    submit();
-    submit();
+    // Go on the keyboard has no guard of its own, as the button has: only the hook can stop the second one
+    for (let time = 0; time < 2; time++)
+      c.querySelector('[aria-label="Recovery code"]')!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
   });
   expect(env.signIn).toHaveBeenCalledTimes(4);
   expect(env.signIn).toHaveBeenLastCalledWith(
@@ -397,11 +390,7 @@ it("challenges for only one factor after valid credentials and guards duplicate 
     "",
     "abcdef0123",
   );
-  expect(
-    [...c.querySelectorAll("button")].find(
-      (b) => b.textContent === "Signing in…",
-    )?.disabled,
-  ).toBe(true);
+  expect(c.querySelector('[aria-label="Signing in…"]')?.getAttribute("aria-busy")).toBe("true");
   await press("Signing in…");
   expect(env.signIn).toHaveBeenCalledTimes(4);
   await act(async () => resolve());
@@ -427,15 +416,15 @@ it("clears the password and factor when leaving verification", async () => {
   vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://work.example.test");
   env.signIn.mockRejectedValueOnce(new NativeApiError(401, "mfa_required", "Verify"));
   const { c, press, unmount } = await render();
-  expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
+  expect(c.querySelector('[aria-label="Code"]')).toBeNull();
   expect(c.querySelector('[aria-label="Recovery code"]')).toBeNull();
   await fillSignIn(c);
   await press("Sign in");
-  expect(c.querySelector('[aria-label="Authenticator code"]')).not.toBeNull();
-  await fill(c, "Authenticator code", "123456");
-  await press("Back to sign in");
+  expect(c.querySelector('[aria-label="Code"]')).not.toBeNull();
+  await fill(c, "Code", "123456");
+  await press("Back to Sign in");
   expect((c.querySelector('[aria-label="Password"]') as HTMLInputElement).value).toBe("");
-  expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
+  expect(c.querySelector('[aria-label="Code"]')).toBeNull();
   await unmount();
 });
 
@@ -479,10 +468,10 @@ it("returns from verification with Android Back and clears the sign-in secrets",
   const { c, press, unmount } = await render();
   await fillSignIn(c);
   await press("Sign in");
-  await fill(c, "Authenticator code", "123456");
+  await fill(c, "Code", "123456");
   expect(env.back).not.toBeNull();
   await act(async () => { expect(env.back?.()).toBe(true); });
-  expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
+  expect(c.querySelector('[aria-label="Code"]')).toBeNull();
   expect((c.querySelector('[aria-label="Password"]') as HTMLInputElement).value).toBe("");
   expect(env.back).toBeNull();
   await unmount();
@@ -499,33 +488,32 @@ it("resets a password inside Workspace and only accepts a link from the current 
     await act(async () => vi.advanceTimersByTimeAsync(500));
     await press("Forgot password?");
     await press("I have a link");
-    expect(c.querySelector('button[data-centered="true"]')?.textContent).toBe(
-      "Sign in",
-    );
-    await fill(
-      c,
-      "Emailed reset link",
-      "https://other.example.test/#/reset-password?token=" + token,
-    );
-    await fill(c, "New password", "tiny");
-    await fill(c, "Repeat new password", "tiny");
-    await press("Change password");
-    expect(c.textContent).toContain(
-      "Paste the complete reset link from this Workspace server.",
-    );
-    await fill(
-      c,
-      "Emailed reset link",
-      endpoint + "/#/reset-password?token=" + token,
-    );
-    await press("Change password");
-    expect(c.textContent).toContain("Use at least 8 characters.");
-    await fill(c, "New password", "new-qa-password");
-    await press("Change password");
-    expect(c.textContent).toContain("The two passwords do not match.");
+    expect(c.querySelector('[aria-label="Back to Sign in"]')).not.toBeNull();
+    // A field with an error also speaks the error, so the fields are found by their test ID
+    const type = async (name: string, value: string) => {
+      const label = c.querySelector(`[data-testid="new-password-${name}"]`)!.getAttribute("aria-label")!;
+      await fill(c, label, value);
+    };
+    const save = async () => {
+      vi.advanceTimersByTime(1000); // not a double tap
+      await press("Save password");
+    };
+    await type("link", "https://other.example.test/#/reset-password?token=" + token);
+    await type("new", "tiny");
+    await type("repeat", "tiny");
+    await save();
+    expect(c.querySelector('[data-testid="new-password-link"]')?.getAttribute("aria-label"))
+      .toContain("Paste the whole link from the email.");
+    await type("link", endpoint + "/#/reset-password?token=" + token);
+    await save();
+    expect(c.querySelector('[data-testid="new-password-new"]')?.getAttribute("aria-label"))
+      .toContain("Use at least 8 characters.");
+    await type("new", "new-qa-password");
+    await save();
+    expect(c.textContent).toContain("The two passwords are not the same.");
     expect(env.publicRequest).toHaveBeenCalledTimes(1);
-    await fill(c, "Repeat new password", "new-qa-password");
-    await press("Change password");
+    await type("repeat", "new-qa-password");
+    await save();
     expect(env.publicRequest).toHaveBeenLastCalledWith(
       endpoint,
       "/auth/password-reset/confirm",
@@ -536,10 +524,9 @@ it("resets a password inside Workspace and only accepts a link from the current 
       },
     );
     expect(c.textContent).toContain("Password changed");
-    expect(c.querySelector('[aria-label="Emailed reset link"]')).toBeNull();
-    expect(c.querySelector('[aria-label="New password"]')).toBeNull();
+    expect(c.querySelector("input")).toBeNull();
     await press("Sign in");
-    expect(c.textContent).toContain("Sign in");
+    expect(c.querySelector('[data-testid="sign-in-email"]')).not.toBeNull();
   } finally {
     vi.useRealTimers();
     await unmount();

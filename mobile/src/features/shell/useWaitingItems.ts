@@ -86,6 +86,23 @@ function waitingItems(conversationId: string, threadRootId: string): WaitingItem
   return items;
 }
 
+/** One of all chats: the sheet "Waiting to send" also names the chat. */
+export type PlacedWaitingItem = WaitingItem & { conversationId: string };
+const placed = new WeakMap<WaitingItem, PlacedWaitingItem>();
+let all: PlacedWaitingItem[] = [];
+
+function allWaitingItems(): PlacedWaitingItem[] {
+  const next = offlineStore.items().flatMap(({ id, conversationId, threadRootId }) => {
+    const item = waitingItems(conversationId, threadRootId).find((one) => one.id === id);
+    if (!item) return [];
+    const known = placed.get(item) ?? { ...item, conversationId };
+    placed.set(item, known);
+    return [known];
+  });
+  if (next.length !== all.length || next.some((item, at) => item !== all[at])) all = next;
+  return all;
+}
+
 const subscribe = (listener: () => void) => offlineStore.subscribe(listener);
 const readOffline = () => offlineStore.offline;
 const readCount = () => offlineStore.items().length;
@@ -95,9 +112,18 @@ const readNotices = () => offlineStore.notices();
 export function useWaitingItems(conversationId: string, threadRootId = "") {
   const read = useCallback(() => waitingItems(conversationId, threadRootId), [conversationId, threadRootId]);
   const items = useSyncExternalStore(subscribe, read);
+  return { items, ...useWaitingActions() };
+}
+
+/** The same for all chats of the company, the first written first. */
+export function useAllWaitingItems() {
+  const items = useSyncExternalStore(subscribe, allWaitingItems);
+  return { items, ...useWaitingActions() };
+}
+
+function useWaitingActions() {
   const [problem, setProblem] = useState("");
   return {
-    items,
     /** Why the last action did nothing. */
     problem,
     share: (text: string) => {

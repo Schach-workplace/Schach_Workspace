@@ -30,6 +30,7 @@ vi.mock("../../useReportQuestionCapabilities", () => ({
 vi.mock("./SwitchCompanySheet", () => ({
   SwitchCompanySheet: ({ open }: { open: boolean }) => (open ? createElement("dialog", {}, "Choose a company") : null),
 }));
+vi.mock("./WaitingItemsSheet", () => ({ WaitingItemsSheet: () => createElement("dialog", {}, "What waits") }));
 vi.mock("../../ui/Message", () => ({ useMessage: () => env.say }));
 vi.mock("../../ui/icons", () => {
   const made: Record<string, unknown> = {};
@@ -247,6 +248,17 @@ describe("connection and access", () => {
     await frame();
     expect(host.textContent).toContain("Slow network");
     expect(host.textContent).toContain("The list");
+  });
+
+  it("opens what waits on this phone with a tap on the strip, only when something waits", async () => {
+    env.strip = { state: "noSignal", workKept: false };
+    await frame();
+    const words = () => [...host.querySelectorAll<HTMLElement>("button,[role=button]")].find((one) => one.textContent?.startsWith("No signal here"));
+    expect(words()).toBeUndefined();
+    env.strip = { state: "noSignal", workKept: true };
+    await frame({ subtitle: "again" });
+    await act(async () => words()!.click());
+    expect(host.textContent).toContain("What waits");
   });
 
   it("hides the page while the access is checked and keeps what was typed", async () => {

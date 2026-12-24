@@ -3,18 +3,7 @@ import {
   sameBusinessActorBasis,
   type BusinessActorBasis,
 } from "../../../../shared/business/attempts";
-import { router } from "expo-router";
-import { openActiveMeetingLobby } from "../../meetingLobbyNotice";
-import {
-  AuthorizedNotificationTarget,
-  type AttentionTarget,
-} from "../../notificationTarget";
-import {
-  notificationsChanged,
-  reportNotificationReceipt,
-  resolveNotificationTarget,
-  useAppBadgeSync,
-} from "../../notifications";
+import { useAppBadgeSync } from "../../notifications";
 import {
   useCallback,
   useEffect,
@@ -26,8 +15,6 @@ import {
 } from "react";
 import { AppState, Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
-import type * as NotificationTypes from "expo-notifications";
-import { isRunningInExpoGo } from "expo";
 import {
   readWorkPages,
   nativeEventScope,
@@ -44,8 +31,7 @@ import { configureSavedData, savedData, type SavedCopy, type SavedPage } from ".
 import { LastCompany, companyToOpen } from "./lastCompany";
 import type { SignInReason } from "../auth/useSignIn";
 import type { AppMessage } from "./messages";
-import { ANDROID_TELECOM_DELIVERY, nativeCallDelivery, nativeCalls } from "../../callsNative/bridge";
-import { rememberPushEnabled, shouldResumePush } from "../../callsNative/pushResume";
+import { usePush, type AlertButtonResult } from "../notifications/usePush";
 import type {
   CallConnection,
   Conversation,
@@ -73,7 +59,6 @@ const lastCompany = new LastCompany({
 });
 
 export function useWorkspaceController() {
-  const expoGo = isRunningInExpoGo();
   const [recordEpoch, setRecordEpoch] = useState(0);
   const [attentionEpoch, setAttentionEpoch] = useState(0);
   const [executionEpoch, setExecutionEpoch] = useState(0);
@@ -85,12 +70,13 @@ export function useWorkspaceController() {
   // (M2-T03.3); an error of the background reading is in the connection strip.
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
+  // What came of a button on an alert ("Request approved"). The app layout says it once
+  const [alertResult, setAlertResult] = useState<AlertButtonResult | null>(null);
   const setPageError = useCallback((next: SetStateAction<string>) => {
     setError(next);
     setActionError(next);
   }, []);
   const clearActionError = useCallback(() => setActionError(""), []);
-  const [device, setDevice] = useState("");
   const [listPages, setListPages] = useState(1);
   const [listMore, setListMore] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -128,14 +114,7 @@ export function useWorkspaceController() {
   const restoreSequence = useRef(0);
   const restoreRun = useRef<Promise<void> | null>(null);
   const restoreFailure = useRef("");
-  const deviceRegistration = useRef<{
-    userId: string;
-    endpoint: string;
-    sessionToken: string;
-    id: string;
-    pushEnabled: boolean;
-    pending: Promise<void>;
-  } | null>(null);
+  const restored = useRef<Promise<void> | null>(null);
   const pollFailure = useRef("");
   const sessionAuthorized = useRef(false);
   // Unlike foreground authorization, this gate also applies while the OS
@@ -497,123 +476,29 @@ export function useWorkspaceController() {
       controller.abort();
     }
   }
-  /**
-   * Registers this device session. `push`:
-   * - `true`: the user explicitly asked for notification hints (Account action),
-   *   so permission may be requested and the token is attached;
-   * - `false`: register without touching the stored push token. Sign-in uses
-   *   this, so a shared phone never attaches push for a user who did not opt in.
-   * `rotated` carries a token delivered by the push token change listener; it
-   * is only passed for the user who opted in during this session.
-   */
-  async function registerDevice(
-    push = false,
-    rotated?: NotificationTypes.DevicePushToken,
-  ) {
-    // A browser preview has no Android/iOS device token or native call surface.
-    if (Platform.OS === "web") {
-      if (push || rotated) throw new Error("Push notifications require the mobile app.");
-      return;
-    }
-    if (expoGo && (push || rotated))
-      throw new Error("Push notifications are unavailable in Expo Go.");
-    const userId = session?.user.id;
-    if (!userId || session?.passwordChangeRequired) return;
-    const { token: sessionToken, endpoint } = client;
-    // System permission prompts can outlive a sign-out or server change.
-    const current = () =>
-      currentScope.current.sessionId === userId &&
-      client.token === sessionToken &&
-      client.endpoint === endpoint;
-    if (!current()) return;
-    let token = rotated;
-    if (push && !token) {
-      const Notifications = await import("expo-notifications");
-      if (!current()) return;
-      if (Platform.OS === "android")
-        await Notifications.setNotificationChannelAsync("schach-updates", {
-          name: "Company updates",
-          importance: Notifications.AndroidImportance.DEFAULT,
-        });
-      if (!current()) return;
-      const permission = await Notifications.requestPermissionsAsync();
-      if (!current()) return;
-      if (!permission.granted)
-        throw new Error(
-          permission.canAskAgain === false
-            ? "Notifications are disabled for Workspace. Enable them in device Settings."
-            : "Notifications are disabled on this device.",
-        );
-      token = await Notifications.getDevicePushTokenAsync();
-    }
-    if (!current()) return;
-    const platform = Platform.OS === "ios" ? "ios" : "android";
-    const pushData = token?.data;
-    if (
-      token &&
-      (token.type !== platform ||
-        typeof pushData !== "string" ||
-        !pushData.trim())
-    )
-      throw new Error(
-        "This build did not provide a valid device notification token.",
-      );
-    if (
-      deviceRegistration.current?.userId !== userId ||
-      deviceRegistration.current.endpoint !== endpoint ||
-      deviceRegistration.current.sessionToken !== sessionToken
-    ) {
-      deviceRegistration.current = {
-        userId, endpoint, sessionToken, id: "", pushEnabled: false, pending: Promise.resolve(),
-      };
-    }
-    const registration = deviceRegistration.current;
-    // Sign-in registration and permission approval may finish together. Reuse
-    // the first acknowledged device ID for the next request in this session.
-    const next = registration.pending.catch(() => {}).then(async () => {
-      if (!current()) return;
-      const id = registration.id || await SecureStore.getItemAsync("schach.device." + userId);
-      if (!current()) return;
-      // T030: the native call capability of this build (omitted where none exists).
-      const callDelivery = await nativeCallDelivery();
-      if (!current()) return;
-      const result = await client.request<{ id: string }>("/devices", "POST", {
-        ...(id ? { deviceId: id } : {}),
-        platform,
-        name: "Workspace mobile",
-        ...(token
-          ? {
-              pushProvider: platform === "ios" ? "apns" : "fcm",
-              pushToken: pushData,
-            }
-          : {}),
-        ...(callDelivery !== undefined ? { callDelivery } : {}),
-      });
-      if (!current()) return;
-      if (callDelivery === ANDROID_TELECOM_DELIVERY) await nativeCalls()?.arm().catch(() => {});
-      registration.id = result.id;
-      if (push && token) {
-        registration.pushEnabled = true;
-        await rememberPushEnabled(userId);
-      }
-      setDevice(result.id);
-      await SecureStore.setItemAsync("schach.device." + userId, result.id);
-    });
-    registration.pending = next;
-    await next;
-  }
   function invalidatePrivateViews() {
     client.clearGeneration();
     setPolicyEpoch((p) => p + 1);
   }
   const restoreEvent = useEffectEvent(restore);
   const refreshEvent = useEffectEvent(refresh);
-  const registerEvent = useEffectEvent(registerDevice);
   const clearEvent = useEffectEvent(clearPrivate);
-  const enterCompanyEvent = useEffectEvent(enterCompany);
   const showSavedEvent = useEffectEvent(showSaved);
   const forgetSavedEvent = useEffectEvent(forgetSaved);
   const sessionId = session?.passwordChangeRequired ? undefined : session?.user.id;
+  const { device, registerDevice, forgetDevice } = usePush({
+    sessionId,
+    answered,
+    scope: currentScope,
+    passwordRequired,
+    restored,
+    onReceived: () => void restore(),
+    enterCompany,
+    selectChat: setSelected,
+    onError: setError,
+    onTapError: setPageError,
+    onButtonResult: setAlertResult,
+  });
   useEffect(() => {
     client.openCompany = () => currentScope.current.company;
     client.onPolicyChange = (status, required) => {
@@ -625,19 +510,17 @@ export function useWorkspaceController() {
         setSession((s) => s && { ...s, passwordChangeRequired: true });
         setCompany("");
         setCall(null);
-        deviceRegistration.current = null;
-        setDevice("");
+        forgetDevice();
       }
       if (status === 401) {
-        deviceRegistration.current = null;
-        setDevice("");
+        forgetDevice();
         setCall(null);
         setSession(null);
         // A wrong password also answers 401; then nothing has ended.
         if (!signingIn.current) setSignInReason("session_ended");
       }
     };
-    const restored = client
+    restored.current = client
       .restore()
       .then(async () => {
         if (!client.token) return;
@@ -668,180 +551,12 @@ export function useWorkspaceController() {
           .catch((e) => setError(e.message));
       }
     });
-    let disposed = false;
-    let stopNotifications = () => {};
-    if (Platform.OS !== "web" && !expoGo) {
-      void import("expo-notifications")
-        .then((Notifications) => {
-          if (disposed) return;
-          if (Platform.OS === "android" && "setNotificationChannelAsync" in Notifications) {
-            void Notifications.setNotificationChannelAsync("schach-incoming-calls", {
-              name: "Incoming calls",
-              importance: Notifications.AndroidImportance.HIGH,
-              vibrationPattern: [0, 350, 250, 350],
-            }).catch(() => {});
-          }
-          // Foreground hints contain fixed event categories and no record content.
-          Notifications.setNotificationHandler({
-            handleNotification: async (notification) => {
-              const incoming = typeof notification.request?.content.data?.callId === "string";
-              return {
-                shouldShowBanner: !incoming,
-                shouldShowList: !incoming,
-                shouldPlaySound: false,
-                shouldSetBadge: false,
-              };
-            },
-          });
-          // T026.04: "displayed" and "opened" are reported for this device
-          // separately from the provider's acceptance. Only ids are sent.
-          const receipt = (data: unknown, state: "displayed" | "opened") => {
-            const hint = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
-            const id = deviceRegistration.current?.id;
-            if (
-              client.token && id && !passwordRequired.current &&
-              typeof hint.eventId === "string" && typeof hint.companyId === "string" &&
-              typeof hint.attentionId !== "string"
-            )
-              void reportNotificationReceipt(hint.companyId, hint.eventId, id, state).then(() => {
-                // Opening marks the notification read: refresh the icon badge.
-                if (state === "opened") notificationsChanged();
-              });
-          };
-          const received = Notifications.addNotificationReceivedListener((notification) => {
-            receipt(notification.request?.content.data, "displayed");
-            notificationsChanged();
-            if (client.token) void restoreEvent();
-          });
-          const tokenChange = Notifications.addPushTokenListener((token) => {
-            const registration = deviceRegistration.current;
-            if (registration?.pushEnabled &&
-              registration.userId === currentScope.current.sessionId &&
-              registration.sessionToken === client.token &&
-              registration.endpoint === client.endpoint)
-              void registerEvent(false, token).catch((e) =>
-                setError(e.message),
-              );
-          });
-          const notificationTarget = new AuthorizedNotificationTarget(
-            () => client.request<Session>("/auth/session"),
-            (company, id) =>
-              client.request(`/companies/${company}/conversations/${id}`),
-            (target) => {
-              if (
-                target.companyId &&
-                currentScope.current.company !== target.companyId
-              ) {
-                // Same path as a manual switch: ends any call from the old company.
-                enterCompanyEvent(target.companyId);
-              }
-              if ("inbox" in target) {
-                router.push({ pathname: "/(tabs)/inbox", params: { view: "notifications" } });
-                return;
-              }
-              if ("route" in target) {
-                if (target.route.pathname === "/chat/[id]") setSelected(target.route.params.id);
-                router.push(target.route);
-                return;
-              }
-              if ("taskId" in target) {
-                router.push({
-                  pathname: "/task/[id]",
-                  params: { id: target.taskId, company: target.companyId },
-                });
-                return;
-              }
-              if ("expenseId" in target) {
-                router.push({
-                  pathname: "/expense/[id]",
-                  params: { id: target.expenseId, company: target.companyId },
-                });
-                return;
-              }
-              setSelected(target.conversationId);
-              if (target.meetingId && target.occurrenceId) {
-                if (target.panel === "lobby" && openActiveMeetingLobby({ company: target.companyId, meetingId: target.meetingId, occurrenceId: target.occurrenceId })) return;
-                // T036: a meeting reminder opens its occurrence with Join.
-                router.push({
-                  pathname: "/meeting/[id]",
-                  params: { id: target.meetingId, occurrence: target.occurrenceId, company: target.companyId, ...(target.panel ? { panel: target.panel } : {}) },
-                });
-                return;
-              }
-              router.push({
-                pathname: "/chat/[id]",
-                params: {
-                  id: target.conversationId,
-                  company: target.companyId,
-                  ...(target.messageId ? { messageId: target.messageId } : {}),
-                },
-              });
-            },
-            () => client.generation,
-            // Single-item endpoint re-authorizes the item for the current session.
-            (company, id) =>
-              client
-                .request<{ item: AttentionTarget }>(
-                  `/companies/${company}/attention/${encodeURIComponent(id)}`,
-                )
-                .then((r) => r.item),
-            // T026.03: the notification event is re-authorized at open time.
-            resolveNotificationTarget,
-          );
-          const openResponse = (
-            response: NotificationTypes.NotificationResponse | null,
-          ) => {
-            if (!disposed && response && client.token && !passwordRequired.current) {
-              receipt(response.notification.request.content.data, "opened");
-              void notificationTarget
-                .open(
-                  response.notification.request.content.data,
-                  response.notification.request.identifier,
-                )
-                .catch((e) => {
-                  if (!disposed) setPageError(e.message);
-                });
-            }
-          };
-          const response =
-            Notifications.addNotificationResponseReceivedListener(openResponse);
-          void restored
-            .then(() =>
-              disposed
-                ? null
-                : Notifications.getLastNotificationResponseAsync(),
-            )
-            .then(openResponse)
-            .catch((e) => {
-              if (!disposed) setError(e.message);
-            });
-          stopNotifications = () => {
-            received.remove();
-            tokenChange.remove();
-            response.remove();
-            Notifications.setNotificationHandler(null);
-          };
-        })
-        .catch((e) => {
-          if (!disposed) setError(e.message);
-        });
-    }
     return () => {
-      disposed = true;
       client.onPolicyChange = undefined;
       client.openCompany = () => "";
       subscription.remove();
-      stopNotifications();
     };
-  }, [expoGo, setPageError]);
-  useEffect(() => {
-    if (deviceRegistration.current?.userId !== sessionId) deviceRegistration.current = null;
-    if (sessionId && answered && Platform.OS !== "web")
-      // T030: sign-out cleared the push token; resume pushes the person enabled.
-      void shouldResumePush(sessionId, expoGo)
-        .then((push) => registerEvent(push))
-        .catch((e) => setError(e.message));
-  }, [sessionId, answered]);
+  }, [forgetDevice]);
   useEffect(() => {
     if (sessionId && company) void lastCompany.remember(sessionId, company);
   }, [sessionId, company]);
@@ -904,11 +619,10 @@ export function useWorkspaceController() {
     currentScope.current.company = "";
     restoreSequence.current++;
     setCall(null);
-    deviceRegistration.current = null;
+    forgetDevice();
     clearPrivate("logout");
     setSession(null);
     setCompany("");
-    setDevice("");
     setSignInReason(null);
     setPageError("");
     const revocation = client.logout();
@@ -1009,6 +723,7 @@ export function useWorkspaceController() {
     /** For a page: says what went wrong with an action of the person. */
     setError: setPageError,
     actionError,
+    alertResult,
     clearActionError,
     /** Reads the session again after a start without internet. Never throws. */
     restore: restoreAgain,

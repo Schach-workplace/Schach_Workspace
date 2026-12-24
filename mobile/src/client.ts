@@ -409,7 +409,7 @@ export class NativeClient {
   async requestCallKit<T>(path: string, method = "GET", body?: unknown): Promise<T> {
     if (!callKitPath.test(path)) throw Error("Choose a CallKit path.");
     const { token, endpoint } = this;
-    if (!token) throw new NativeApiError(401, "unauthenticated", "Sign in to Workspace to answer calls.");
+    if (!token) throw new NativeApiError(401, "unauthenticated", "Sign in to Workplace to answer calls.");
     const abort = new AbortController();
     this.callKitRequests.add(abort);
     const timer = setTimeout(() => abort.abort(), callKitRequestMs);

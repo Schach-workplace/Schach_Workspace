@@ -71,9 +71,21 @@ export const PAGES: Readonly<Record<string, PageRow>> = {
   "/task/activity": page("work", "Comments and history", "/task/[id]"),
   "/task/review-list": page("work", "Requests to review", "/work"),
   "/task/proof": alone("work", "report", "/task/review-list"),
+  "/task/import": form("work", "Add tasks from a file", "/work"),
+  "/task/templates": page("work", "Task templates", "/work"),
 
   // Chat and calls
+  "/chat/new": form("chats", "New conversation", "/chats"),
+  "/chat/spaces": page("chats", "Spaces and channels", "/chats"),
+  "/chat/space": form("chats", "Space", "/chat/spaces"),
+  "/chat/channel": form("chats", "New channel", "/chat/spaces"),
   "/chat/[id]": alone("chats", "chat", "/chats"),
+  "/chat/settings": alone("chats", "Chat settings", "/chat/[id]"),
+  "/chat/access": alone("chats", "Who can join", "/chat/[id]"),
+  "/chat/guests": alone("chats", "People from outside", "/chat/[id]"),
+  "/chat/automations": alone("chats", "Automations", "/chat/[id]"),
+  "/chat/automation": form("chats", "Automation", "/chat/automations"),
+  "/chat/export": form("chats", "Export messages", "/chat/[id]"),
   "/calls": alone("chats", "calls", "/chats"),
 
   // Inbox and expenses
@@ -100,6 +112,8 @@ export const PAGES: Readonly<Record<string, PageRow>> = {
   "/meeting/[id]": page("more", "meeting", "/meetings"),
   "/meeting/recap": page("more", "After the meeting", "/meetings"),
   "/meeting/new": form("more", "New meeting", "/meetings"),
+  "/meeting/join": form("more", "Join meeting", "/meeting/[id]"),
+  "/meeting/webinar": alone("chats", "Webinar", "/chat/[id]"),
   "/reports": page("more", "Reports", "/more"),
   "/report/[id]": page("more", "report", "/reports"),
   "/report/questions": page("more", "Ask about tasks", "/reports"),

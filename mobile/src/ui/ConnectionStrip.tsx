@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { stripText, type StripKind, type StripText } from "../features/shell/connection";
 import { TextButton } from "./TextButton";
 import { icons, type AppIcon } from "./icons";
@@ -23,6 +23,7 @@ export type ConnectionStripProps = {
   onAction?: (kind: "settings" | "tryAgain") => void;
   server?: true; // with "off": the phone is connected, but Workplace does not answer
   workKept?: boolean; // something really waits on this phone
+  onOpenKept?: () => void; // a tap on the words shows what waits
 };
 
 const words = ({ state, server, savedAt, workKept }: ConnectionStripProps): StripText | null =>
@@ -37,7 +38,7 @@ let said: string | null = null;
 
 // One line under the top bar that says how the internet is. It stays until the network is back.
 export function ConnectionStrip(props: ConnectionStripProps) {
-  const { state, onAction } = props;
+  const { state, onAction, workKept, onOpenKept } = props;
   const reduceMotion = useReduceMotion();
   const shown = words(props);
   const title = shown?.title ?? null;
@@ -50,21 +51,37 @@ export function ConnectionStrip(props: ConnectionStripProps) {
   }, [title, sentence]);
 
   if (!shown || state === "none") return null;
-  return <Card key={shown.title} state={state} shown={shown} onAction={onAction} still={reduceMotion} />;
+  return (
+    <Card
+      key={shown.title}
+      state={state}
+      shown={shown}
+      onAction={onAction}
+      onOpenKept={workKept ? onOpenKept : undefined}
+      still={reduceMotion}
+    />
+  );
 }
 
 type CardProps = {
   state: ShownKind;
   shown: StripText;
   onAction: ConnectionStripProps["onAction"];
+  onOpenKept: ConnectionStripProps["onOpenKept"];
   still: boolean;
 };
 
-function Card({ state, shown, onAction, still }: CardProps) {
+function Card({ state, shown, onAction, onOpenKept, still }: CardProps) {
   const { large } = useTextSize();
   const [opacity] = useState(() => new Animated.Value(still ? 1 : 0));
   const { action } = shown;
   const back = state === "back";
+  const words = (
+    <>
+      <Text style={styles.title}>{shown.title}</Text>
+      {shown.detail ? <Text style={[styles.detail, back && styles.backDetail]}>{shown.detail}</Text> : null}
+    </>
+  );
 
   useEffect(() => {
     const fade = Animated.timing(opacity, { toValue: 1, duration: motion.fade, useNativeDriver: true });
@@ -76,10 +93,20 @@ function Card({ state, shown, onAction, still }: CardProps) {
     <View style={styles.under}>
       <Animated.View style={[styles.strip, large && styles.stripLarge, back && styles.back, { opacity }]}>
         <Mark icon={ICON[state]} turns={state === "trying" && !still} />
-        <View accessible style={styles.words}>
-          <Text style={styles.title}>{shown.title}</Text>
-          {shown.detail ? <Text style={[styles.detail, back && styles.backDetail]}>{shown.detail}</Text> : null}
-        </View>
+        {onOpenKept ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint="Shows what waits on this phone"
+            onPress={onOpenKept}
+            style={[styles.words, styles.wordsOpen]}
+          >
+            {words}
+          </Pressable>
+        ) : (
+          <View accessible style={styles.words}>
+            {words}
+          </View>
+        )}
         {action && onAction ? (
           <TextButton
             label={action.label}
@@ -133,6 +160,7 @@ const styles = StyleSheet.create({
   stripLarge: { flexWrap: "wrap" },
   back: { backgroundColor: color.answer },
   words: { flex: 1, minWidth: 0 },
+  wordsOpen: { minHeight: size.touch, justifyContent: "center" },
   title: { ...text.label, color: color.onBar },
   detail: { ...text.meta, color: color.messageDetail },
   backDetail: { color: color.onBar },

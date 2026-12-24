@@ -204,8 +204,8 @@ function PageLink({ icon: Icon, label, onPress }: { icon: AppIcon; label: string
   );
 }
 
-// The skill's assets/brand/logo-on-charcoal.svg, the same drawing as in the opening
-function Logo() {
+// The skill's assets/brand/logo-on-charcoal.svg, the same drawing as in the opening. Also on TwoStepCode
+export function Logo() {
   return (
     <View accessible accessibilityRole="image" accessibilityLabel="Schach Engineers" style={styles.logo}>
       <Svg width="100%" height="100%" viewBox="0 0 1500 435">
