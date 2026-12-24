@@ -1,0 +1,157 @@
+# E2E-REQ-01 (M11-T25.6), now: one team asks, the head of the other team accepts, and the first person sees the plan.
+# E2E-REQ-04, before release: the request does not reach the server. The text stays and only one request is made. This part
+# runs only when QA_SERVER_HOST is the fault switch, 127.0.0.1:18090 (docs/mobile-redesign/TEST_DATA.md).
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes requests and a task.
+# One phone is enough: the people sign in one after the other. Needs QA_ASKER_EMAIL (member@schach.demo, Engineering),
+# QA_HEAD_EMAIL (vikram@schach.demo, head of Manufacturing), one QA_PASSWORD and QA_COMPANY.
+# The form and the timeline are still the old ones: they wait for the drawings RequestForm and RequestTimeline.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Ask another team and accept it
+tags: [requests, now, android]
+onFlowComplete:
+  - runFlow:
+      when:
+        true: '${typeof QA_SERVER_HOST === "string" && QA_SERVER_HOST === "127.0.0.1:18090"}'
+      commands:
+        - evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_ASKER_EMAIL === "string" && typeof QA_HEAD_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.title = "Panels " + Date.now()}'
+- evalScript: '${output.needed = new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10)}'
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+
+# E2E-REQ-01: Meera asks
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_ASKER_EMAIL}
+- runFlow:
+    file: steps/ask-team.yaml
+    env:
+      ASK_TEAM: Manufacturing
+      ASK_TITLE: ${output.title}
+      ASK_DATE: ${output.needed}
+- takeScreenshot: Requests-from-us
+
+# Vikram opens it from the notification
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_HEAD_EMAIL}
+- tapOn:
+    id: workspace-tab-inbox
+- scrollUntilVisible:
+    element: 'New work request for your team.*'
+    direction: DOWN
+    centerElement: true
+    timeout: 30000
+- tapOn:
+    text: 'New work request for your team.*'
+    index: 0
+- extendedWaitUntil:
+    visible: "${output.title + ', Engineering asks Manufacturing, From Meera.*'}"
+    timeout: 20000
+- takeScreenshot: Requests
+- tapOn: "${'Accept, ' + output.title}"
+
+# The sheet shows the work of each person. Rahul gets it
+- scrollUntilVisible:
+    element: 'Rahul .* open .* h left.*'
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: Requests-timeline
+- tapOn: 'Rahul .* open .* h left.*'
+# With much open work the start moves, and then it can be later than needed: the note is allowed in both cases
+- scrollUntilVisible:
+    element: Timeline note
+    direction: DOWN
+    centerElement: true
+- tapOn: Timeline note
+- inputText: 'Rahul has time for it'
+- hideKeyboard
+- scrollUntilVisible:
+    element: Commit timeline
+    direction: DOWN
+- tapOn: Commit timeline
+- extendedWaitUntil:
+    visible: 'Timeline committed.*'
+    timeout: 20000
+# Accept ends with a real task and a link to it
+- scrollUntilVisible:
+    element: "${'Open task, ' + output.title}"
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: Requests-planned
+- tapOn: "${'Open task, ' + output.title}"
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+
+# Meera sees the plan
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_ASKER_EMAIL}
+- openLink: '${output.app + "team-requests?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: "${output.title + ', Engineering asks Manufacturing, Planned, Show details'}"
+    timeout: 20000
+- tapOn: "${output.title + ', Engineering asks Manufacturing, Planned, Show details'}"
+- assertVisible: 'Who, Rahul.*'
+- assertVisible: 'Ready by, .*'
+- scrollUntilVisible:
+    element: "${'Open task, ' + output.title}"
+    direction: DOWN
+    centerElement: true
+
+# E2E-REQ-04
+- runFlow:
+    when:
+      true: '${typeof QA_SERVER_HOST === "string" && QA_SERVER_HOST === "127.0.0.1:18090"}'
+    commands:
+      - evalScript: '${output.lost = "Lost " + Date.now()}'
+      - evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/work-requests"], ["action", "refuse"], ["times", 1]]))]])}'
+      - evalScript: '${output.rule = http.post("http://127.0.0.1:18090/__test__/rules", output.body).status}'
+      - assertTrue:
+          condition: '${output.rule === 201}'
+          label: The fault switch has the rule
+      - tapOn:
+          id: requests-ask
+      - extendedWaitUntil:
+          visible:
+            text: Request work
+            enabled: true
+          timeout: 20000
+      - tapOn: Request work
+      - tapOn: Manufacturing
+      - tapOn:
+          text: 'What do you need[?]'
+          index: 1
+      - inputText: ${output.lost}
+      - hideKeyboard
+      - scrollUntilVisible:
+          element: Send request
+          direction: DOWN
+          centerElement: true
+      - tapOn: Send request
+      - waitForAnimationToEnd
+      # Not sent: the sheet is still open with the text
+      - assertVisible: Send request
+      - assertVisible: ${output.lost}
+      - takeScreenshot: Requests-new-not-sent
+      - tapOn: Send request
+      - extendedWaitUntil:
+          notVisible: Send request
+          timeout: 20000
+      - tapOn:
+          id: requests-old-back
+      - extendedWaitUntil:
+          visible: "${output.lost + ', .*'}"
+          timeout: 20000
+      - assertNotVisible:
+          text: "${output.lost + ', .*'}"
+          index: 1

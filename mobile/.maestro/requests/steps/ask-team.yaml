@@ -1,0 +1,46 @@
+# A step of the flows in this folder, not a test. The person is signed in. Asks a team for work and ends on the list.
+# Needs QA_COMPANY, ASK_TEAM (name of the team), ASK_TITLE and ASK_DATE (2026-12-31).
+# The form is still the old one: it waits for the drawing RequestForm. Then only this file changes.
+appId: ${QA_APP_ID}
+---
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "team-requests?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: requests-ask
+    timeout: 20000
+- tapOn:
+    id: requests-ask
+- extendedWaitUntil:
+    visible:
+      text: Request work
+      enabled: true
+    timeout: 20000
+- tapOn: Request work
+- tapOn: ${ASK_TEAM}
+# The first one is the words above the field
+- tapOn:
+    text: 'What do you need[?]'
+    index: 1
+- inputText: ${ASK_TITLE}
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Needed by [(]optional[)]'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Needed by [(]optional[)]'
+- inputText: ${ASK_DATE}
+- hideKeyboard
+- scrollUntilVisible:
+    element: Send request
+    direction: DOWN
+    centerElement: true
+- tapOn: Send request
+- extendedWaitUntil:
+    notVisible: Send request
+    timeout: 20000
+- tapOn:
+    id: requests-old-back
+- extendedWaitUntil:
+    visible: "${ASK_TITLE + ', .* asks ' + ASK_TEAM + ', Waiting, Show details'}"
+    timeout: 20000

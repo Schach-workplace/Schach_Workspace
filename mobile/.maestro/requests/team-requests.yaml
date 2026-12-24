@@ -1,0 +1,174 @@
+# E2E-REQ-02 (M11-T25.6), now: later than needed asks for a reason, decline asks for a reason, and an own request can be
+# withdrawn. E2E-REQ-03, before release: without the right there are no buttons. It runs only with QA_MEMBER_EMAIL
+# (rahul@schach.demo, member of Manufacturing) and QA_VIEWER_EMAIL (viewer@schach.demo).
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes three requests and a task.
+# One phone is enough: the people sign in one after the other. Needs QA_ASKER_EMAIL (member@schach.demo, Engineering),
+# QA_HEAD_EMAIL (vikram@schach.demo, head of Manufacturing), one QA_PASSWORD (start the test server with -OnePassword for
+# the Viewer) and QA_COMPANY.
+# The form and the timeline are still the old ones: they wait for the drawings RequestForm and RequestTimeline.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Answer and withdraw requests between teams
+tags: [requests, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_ASKER_EMAIL === "string" && typeof QA_HEAD_EMAIL === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- evalScript: '${output.run = String(Date.now())}'
+- evalScript: '${output.late = "Late " + output.run}'
+- evalScript: '${output.refused = "Refused " + output.run}'
+- evalScript: '${output.back = "Taken back " + output.run}'
+- evalScript: '${output.needed = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10)}'
+- evalScript: '${output.later = new Date(Date.now() + 200 * 86400000).toISOString().slice(0, 10)}'
+
+# Meera asks three times and takes one back
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_ASKER_EMAIL}
+- runFlow:
+    file: steps/ask-team.yaml
+    env:
+      ASK_TEAM: Manufacturing
+      ASK_TITLE: ${output.late}
+      ASK_DATE: ${output.needed}
+- runFlow:
+    file: steps/ask-team.yaml
+    env:
+      ASK_TEAM: Manufacturing
+      ASK_TITLE: ${output.refused}
+      ASK_DATE: ${output.needed}
+- runFlow:
+    file: steps/ask-team.yaml
+    env:
+      ASK_TEAM: Manufacturing
+      ASK_TITLE: ${output.back}
+      ASK_DATE: ${output.needed}
+- tapOn: "${'Withdraw, ' + output.back}"
+- assertVisible: 'Withdraw this request[?]'
+- takeScreenshot: Requests-withdraw
+- tapOn: Withdraw request
+- extendedWaitUntil:
+    visible: 'Request withdrawn.*'
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "${output.back + ', .*, Withdrawn, Show details'}"
+    timeout: 20000
+
+# Vikram does not see the withdrawn one
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_HEAD_EMAIL}
+- openLink: '${output.app + "team-requests?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: "${output.refused + ', .*'}"
+    timeout: 20000
+- assertNotVisible: "${output.back + ', .*'}"
+- takeScreenshot: Requests
+
+# Decline without a reason, then with a reason
+- tapOn: "${'Decline, ' + output.refused}"
+- tapOn: Decline request
+- extendedWaitUntil:
+    visible: '.*Write a reason[.].*'
+    timeout: 10000
+- takeScreenshot: Requests-decline-missing
+- assertNotVisible: 'Request declined.*'
+- tapOn: 'Tell Meera why.*required.*'
+- inputText: 'No free machine this week'
+- hideKeyboard
+- tapOn: Decline request
+- extendedWaitUntil:
+    visible: 'Request declined.*'
+    timeout: 20000
+
+# Accept with a date that is later than needed: nothing is sent without the reason
+- scrollUntilVisible:
+    element: "${'Accept, ' + output.late}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${'Accept, ' + output.late}"
+- scrollUntilVisible:
+    element: Delivery date
+    direction: DOWN
+    centerElement: true
+- tapOn: Delivery date
+- eraseText: 10
+- inputText: ${output.later}
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Delivery is after the needed-by date.*'
+    direction: DOWN
+- takeScreenshot: Requests-timeline-late
+- scrollUntilVisible:
+    element: Commit timeline
+    direction: DOWN
+- tapOn: Commit timeline
+- assertVisible: Commit timeline
+- scrollUntilVisible:
+    element: Timeline note
+    direction: UP
+    centerElement: true
+- tapOn: Timeline note
+- inputText: 'The hall is full until then'
+- hideKeyboard
+- scrollUntilVisible:
+    element: Commit timeline
+    direction: DOWN
+- tapOn: Commit timeline
+- extendedWaitUntil:
+    visible: 'Timeline committed.*'
+    timeout: 20000
+
+# Meera reads both answers
+- runFlow:
+    file: ../subflows/sign-in.yaml
+    env:
+      QA_EMAIL: ${QA_ASKER_EMAIL}
+- openLink: '${output.app + "team-requests?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible: "${output.refused + ', .*, Declined, Show details'}"
+    timeout: 20000
+- tapOn: "${output.refused + ', .*, Declined, Show details'}"
+- assertVisible: 'Reason, No free machine this week'
+- scrollUntilVisible:
+    element: "${output.late + ', .*, Planned, Show details'}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${output.late + ', .*, Planned, Show details'}"
+- scrollUntilVisible:
+    element: 'Later than needed'
+    direction: DOWN
+    centerElement: true
+- assertVisible: 'Note, The hall is full until then'
+- takeScreenshot: Requests-later-than-needed
+
+# E2E-REQ-03
+- runFlow:
+    when:
+      true: '${typeof QA_MEMBER_EMAIL === "string" && typeof QA_VIEWER_EMAIL === "string"}'
+    commands:
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_MEMBER_EMAIL}
+      - openLink: '${output.app + "team-requests?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: requests-ask
+          timeout: 20000
+      - assertNotVisible: 'Accept, .*'
+      - assertNotVisible: 'Decline, .*'
+      - runFlow:
+          file: ../subflows/sign-in.yaml
+          env:
+            QA_EMAIL: ${QA_VIEWER_EMAIL}
+      - openLink: '${output.app + "team-requests?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible: 'No requests from you yet'
+          timeout: 20000
+      - assertNotVisible:
+          id: requests-ask
+      - assertNotVisible: 'Accept, .*'
