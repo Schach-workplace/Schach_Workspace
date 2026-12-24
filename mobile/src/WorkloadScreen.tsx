@@ -9,91 +9,41 @@ import {
 import { useState } from "react";
 import { RefreshControl, ScrollView } from "react-native";
 import { Text, Box } from "./GluestackUI";
-import { Page, useWorkspace } from "./Workspace";
+import { Page } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
-import { useExecutionRead } from "./execution";
+import { useWorkload, weekOf, type WorkloadFilters } from "./features/workload/useWorkload";
 import { companyDate, formatWorkDate, shiftDate } from "./workDates";
-import type { PlanningView } from "../../shared/planning/types";
-// Read-only Workload: the same /planning/summary read the browser Workload
-// (PlanningView) uses. It shows exactly what the server returns for the
-// current role; a denial is surfaced, never worked around.
-export function weekOf(date: string) {
-  return shiftDate(date, -((new Date(date + "T12:00Z").getUTCDay() + 6) % 7));
-}
-// Same params, order and allowed values as the browser PlanningView
-// (`new URLSearchParams(period)`); empty means "all authorized".
-export function workloadQuery(period: {
-  from: string;
-  to: string;
-  ownerId: string;
-  departmentId: string;
-}) {
-  return new URLSearchParams({
-    from: period.from,
-    to: period.to,
-    ownerId: period.ownerId,
-    departmentId: period.departmentId,
-  }).toString();
-}
-const noFilters = { ownerId: "", departmentId: "" };
+// The Workload page of before. It opens from the filter icon of the new page until
+// WorkloadFilters is drawn (M11-T27.4). Week, filters and reading are in useWorkload.
 const hours = (n: number) => (Math.round(n * 10) / 10).toString() + "h";
 const utilization = (u: number | null) =>
   u === null ? "utilization unavailable" : u + "% utilization";
 export default function WorkloadScreen() {
-  const w = useWorkspace();
-  const zone = w.work?.company.timezone ?? "UTC";
-  const currentWeek = weekOf(companyDate(new Date(), zone));
-  // Do not freeze the UTC fallback while current company data is still loading.
-  // Once initialized, retain the inspected range through transient clears and
-  // preserve any week the person explicitly selected before loading completed.
-  const [chosenFrom, setFrom] = useState<string | null>(() =>
-    w.work ? currentWeek : null,
-  );
-  const from = chosenFrom ?? currentWeek;
-  if (chosenFrom === null && w.work) setFrom(currentWeek);
   const [weeks, setWeeks] = useState(2);
   const [pulled, setPulled] = useState(false);
-  // Filters belong to one company/user/policy scope; any change resets them.
-  const scope = `${w.company}:${w.session?.user.id}:${w.policyEpoch}`;
-  const [filters, setFilters] = useState({ ...noFilters, scope });
-  if (filters.scope !== scope) setFilters({ ...noFilters, scope });
   const [choosing, setChoosing] = useState<"" | "owner" | "department">("");
-  // Choices come only from the directory the server returned for this role.
-  const owners = (w.work?.people ?? []).filter((p) => p.active);
-  const departments = w.work?.departments ?? [];
-  const owner = owners.find((p) => p.id === filters.ownerId);
-  const department = departments.find((d) => d.id === filters.departmentId);
-  const choose = (next: Partial<typeof noFilters>) => {
-    setFilters((f) => ({ ...f, ...next }));
+  const workload = useWorkload(weeks);
+  const { zone, from, to, setFrom, owners, departments, owner, department, view } = workload;
+  const choose = (next: Partial<WorkloadFilters>) => {
+    workload.choose(next);
     setChoosing("");
   };
-  const to = shiftDate(from, weeks * 7 - 1);
-  const summary = useExecutionRead<PlanningView>(
-    "/planning/summary?" +
-      workloadQuery({
-        from,
-        to,
-        ownerId: owner?.id ?? "",
-        departmentId: department?.id ?? "",
-      }),
-  );
-  const view = summary.ready ? summary.data : undefined;
   const people = view?.weeks.flatMap((x) => x.people) ?? [];
   const content = () => {
-    if (summary.denied)
+    if (workload.denied)
       return (
         <StatusNotice tone="error">
           {"Access denied: your current role cannot view workload for this scope. " +
-            (summary.error ?? "")}
+            (workload.error ?? "")}
         </StatusNotice>
       );
-    if (summary.error)
+    if (workload.error)
       return (
         <StatusNotice
           tone="error"
-          action={<Action title="Retry workload" onPress={summary.retry} />}
+          action={<Action title="Retry workload" onPress={workload.reload} />}
         >
-          {summary.error}
+          {workload.error}
         </StatusNotice>
       );
     if (!view)
@@ -174,10 +124,10 @@ export default function WorkloadScreen() {
         contentContainerStyle={mobileUI.listContent}
         refreshControl={
           <RefreshControl
-            refreshing={pulled && summary.loading}
+            refreshing={pulled && workload.loading}
             onRefresh={() => {
               setPulled(true);
-              summary.retry();
+              workload.reload();
             }}
           />
         }
@@ -270,7 +220,13 @@ export default function WorkloadScreen() {
                     .filter(Boolean)
                     .join(" · ")}
               </Text>
-              <Action title="Clear filters" onPress={() => choose(noFilters)} />
+              <Action
+                title="Clear filters"
+                onPress={() => {
+                  workload.clearFilters();
+                  setChoosing("");
+                }}
+              />
             </Box>
           )}
         </Surface>

@@ -20,9 +20,9 @@ const STATUS: Record<WorkRequest["state"], StatusName> = {
   cancelled: "withdrawn",
 };
 
-/** "Engineering asks Manufacturing". A person without a department asks alone. */
+/** "Phoenix Tower asks Manufacturing". Without a project the team asks, without a team the person. */
 export const whoAsks = (request: WorkRequest) =>
-  `${request.fromDepartmentName || request.requestedByName} asks ${request.departmentName}`;
+  `${request.projectName || request.fromDepartmentName || request.requestedByName} asks ${request.departmentName}`;
 
 export type RequestAction = "accept" | "decline" | "withdraw";
 export type RequestRowProps = {

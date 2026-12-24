@@ -95,7 +95,7 @@ const settle = (step: () => void = () => {}) =>
     step();
     await vi.advanceTimersByTimeAsync(500);
   });
-const show = () => settle(() => root.render(<RequestsScreen onAsk={() => {}} timeline={() => null} />));
+const show = () => settle(() => root.render(<RequestsScreen />));
 const all = (label: string) =>
   [...host.querySelectorAll<HTMLElement>("[aria-label]")].filter((one) => one.getAttribute("aria-label")?.startsWith(label));
 const press = (label: string) =>

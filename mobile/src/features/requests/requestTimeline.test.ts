@@ -18,6 +18,10 @@ describe("start values", () => {
   it("gives a week when no date is needed, and nobody when the team is empty", () => {
     expect(firstTimeline([], "", TODAY)).toMatchObject({ personId: "", due: "2026-12-31" });
   });
+
+  it("is never ready before it starts, also when the needed date is over", () => {
+    expect(firstTimeline([], "2026-12-01", TODAY)).toMatchObject({ start: TODAY, due: TODAY });
+  });
 });
 
 describe("the start moves with the load", () => {

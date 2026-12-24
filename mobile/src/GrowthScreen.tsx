@@ -1,4 +1,6 @@
-import { useEffect, useEffectEvent, useState } from "react";
+// The page of before. Nothing opens it any more: features/development has all its pages (M11-T30). It goes away with its
+// test, which still proves the hooks of features/development.
+import { useState } from "react";
 import { FlatList } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { Page, useWorkspace } from "./Workspace";
@@ -11,30 +13,28 @@ import {
   StatusNotice,
   mobileUI,
 } from "./MobileUI";
-import { useExecutionRead, useExecutionMutation } from "./execution";
-import { useRamInput } from "./ramInput";
 import PersonPicker from "./PersonPicker";
-import {
-  developmentDraft,
-  developmentSubmission,
-  learningLines,
-} from "../../shared/growth/drafts";
-import type {
-  DevelopmentCatalogResult,
-  DevelopmentListResult,
-  DevelopmentDetailResult,
-  DevelopmentFields,
-  DevelopmentPilot,
-  DevelopmentPlan,
-  DevelopmentMutationResult,
-} from "../../shared/growth/types";
+import type { DevelopmentPilot, DevelopmentPlan } from "../../shared/growth/types";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
 import { formatWorkDate } from "./workDates";
+import {
+  useDevelopmentPlan,
+  useDevelopmentPlans,
+  useMentorFeedback,
+  usePlanForm,
+  type DevelopmentForm,
+} from "./features/development/useDevelopment";
 import { notAvailableText } from "./features/shell/accessRule";
-import { useUnsavedForm } from "./features/shell/unsavedForm";
 
-export default function GrowthScreen() {
+type GrowthScreenProps = {
+  /** Open this form at once. The page goes away with it. */
+  form?: DevelopmentForm;
+  onCommitted?: (plan: string) => void;
+  onClose?: () => void;
+};
+
+export default function GrowthScreen(props: GrowthScreenProps) {
   const w = useWorkspace();
   return (
     <GrowthHome
@@ -44,30 +44,16 @@ export default function GrowthScreen() {
         w.policyEpoch,
         w.work?.readBasis,
       ].join(":")}
+      {...props}
     />
   );
 }
-function GrowthHome() {
+function GrowthHome({ form, onCommitted, onClose }: GrowthScreenProps) {
   const w = useWorkspace(),
-    catalog = useExecutionRead<DevelopmentCatalogResult>("/growth/catalog"),
-    list = useExecutionRead<DevelopmentListResult>("/growth/plans");
-  const [selected, setSelected] = useState(""),
-    [creating, setCreating] = useState(false);
-  const refreshPlans = useEffectEvent(() => list.retry());
-  useEffect(() => {
-    const timer = setInterval(() => refreshPlans(), 15000);
-    return () => clearInterval(timer);
-  }, []);
-  const pilots = catalog.data?.pilots ?? [];
-  // The ordinary refresh re-proves access and briefly withholds the catalog.
-  // An open authoring sheet keeps the last catalog this mount loaded (the key
-  // above remounts on company/user/policy/basis change) with submission locked.
-  const [editorPilots, setEditorPilots] = useState<DevelopmentPilot[]>([]);
-  if (pilots.length && pilots !== editorPilots) setEditorPilots(pilots);
-  if (catalog.denied && editorPilots.length) {
-    setEditorPilots([]);
-    setCreating(false);
-  }
+    { catalog, list, pilots, formPilots: editorPilots } = useDevelopmentPlans();
+  const [selected, setSelected] = useState(form && form.kind !== "new" ? form.plan : ""),
+    [creating, setCreating] = useState(form?.kind === "new");
+  if (catalog.denied && creating) setCreating(false);
   return (
     <Page scroll={false} safeBottom>
       {!!selected && (
@@ -78,9 +64,16 @@ function GrowthHome() {
           onClose={() => {
             setSelected("");
             list.retry();
+            onClose?.();
           }}
         >
-          <GrowthDetail id={selected} pilots={pilots} />
+          <GrowthDetail
+            id={selected}
+            pilots={pilots}
+            start={form?.kind}
+            onCommitted={onCommitted}
+            onDone={onClose}
+          />
         </Sheet>
       )}
       <Box style={{ flex: 1 }}>
@@ -158,9 +151,14 @@ function GrowthHome() {
         <PlanEditor
           pilots={editorPilots}
           checking={!catalog.ready}
-          onClose={() => setCreating(false)}
+          onCommitted={onCommitted}
+          onClose={() => {
+            setCreating(false);
+            onClose?.();
+          }}
           onSaved={(id) => {
             setCreating(false);
+            if (onClose) return onClose();
             setSelected(id);
             list.retry();
           }}
@@ -172,23 +170,24 @@ function GrowthHome() {
 function GrowthDetail({
   id,
   pilots,
+  start,
+  onCommitted,
+  onDone,
 }: {
   id: string;
   pilots: DevelopmentPilot[];
+  start?: DevelopmentForm["kind"];
+  onCommitted?: (plan: string) => void;
+  onDone?: () => void;
 }) {
   const w = useWorkspace();
-  const q = useExecutionRead<DevelopmentDetailResult>("/growth/plans/" + id);
-  const [edit, setEdit] = useState(false),
-    [review, setReview] = useState(false);
+  const q = useDevelopmentPlan(id);
+  const [edit, setEdit] = useState(start === "edit"),
+    [review, setReview] = useState(start === "feedback");
   if (q.denied && (edit || review)) {
     setEdit(false);
     setReview(false);
   }
-  const refreshPlan = useEffectEvent(() => q.retry());
-  useEffect(() => {
-    const timer = setInterval(() => refreshPlan(), 15000);
-    return () => clearInterval(timer);
-  }, []);
   return (
     <Box style={{ flex: 1 }}>
       {!q.ready || !q.data ? (
@@ -272,20 +271,30 @@ function GrowthDetail({
           key={id}
           plan={q.data.plan}
           pilots={pilots}
-          onClose={() => setEdit(false)}
+          onCommitted={onCommitted}
+          onClose={() => {
+            setEdit(false);
+            onDone?.();
+          }}
           onSaved={() => {
             setEdit(false);
             q.retry();
+            onDone?.();
           }}
         />
       )}
       {review && q.ready && q.data?.canReview && (
         <MentorReview
           plan={q.data.plan}
-          onClose={() => setReview(false)}
+          onCommitted={onCommitted}
+          onClose={() => {
+            setReview(false);
+            onDone?.();
+          }}
           onSaved={() => {
             setReview(false);
             q.retry();
+            onDone?.();
           }}
         />
       )}
@@ -324,103 +333,28 @@ function PlanEditor({
   plan: latestPlan,
   pilots,
   checking = false,
+  onCommitted,
   onClose,
   onSaved,
 }: {
   plan?: DevelopmentPlan;
   pilots: DevelopmentPilot[];
   checking?: boolean;
+  onCommitted?: (id: string) => void;
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
-  const w = useWorkspace(),
-    form = "$growth:" + (latestPlan?.id ?? "new") + ":edit";
-  const [authored, setAuthored, retireAuthored] = useRamInput<{
-    source: DevelopmentPlan | undefined;
-    fields: DevelopmentFields;
-    learning: string;
-  }>(form, "boundDraft", () => ({
-    source: latestPlan,
-    fields: developmentDraft(
-      pilots.find((p) => p.id === latestPlan?.pilot) ?? pilots[0],
-      latestPlan,
-    ),
-    learning: latestPlan?.learningActions.join("\n") ?? "",
-  }));
-  const { source: plan, fields: draft, learning } = authored;
-  const setDraft = (
-    update:
-      DevelopmentFields | ((fields: DevelopmentFields) => DevelopmentFields),
-  ) =>
-    setAuthored((d) => ({
-      ...d,
-      fields: typeof update === "function" ? update(d.fields) : update,
-    }));
-  const setLearning = (learning: string) =>
-    setAuthored((d) => ({ ...d, learning }));
-  const action = useExecutionMutation(
-    form,
-    plan ? ["/growth/plans/" + plan.id] : [],
-  );
-  const shown = developmentSubmission(draft, action.attempt),
-    locked = action.busy || !!action.attempt || checking;
-  const [confirmed, setConfirmed] = useState(false),
-    [error, setError] = useState("");
-  const sent = useUnsavedForm(
-    learning !== (plan?.learningActions.join("\n") ?? "") ||
-      JSON.stringify(draft) !==
-        JSON.stringify(
-          developmentDraft(
-            pilots.find((p) => p.id === draft.pilot) ?? pilots[0],
-            plan,
-          ),
-        ),
-  );
-  const pilot = pilots.find((p) => p.id === shown.pilot)!;
-  const set = (key: keyof DevelopmentFields, value: unknown) => {
-    setConfirmed(false);
-    setDraft((d) => ({ ...d, [key]: value }));
-  };
+  const w = useWorkspace();
+  const form = usePlanForm({ plan: latestPlan, pilots, checking, onCommitted, onSaved });
+  const { plan, pilot, shown, locked, set, confirmed } = form;
   const mentor =
     w.work?.people.find((p) => p.id === shown.mentorId)?.name ??
     (shown.mentorId ? "Previously selected mentor" : "Only you");
-  async function save() {
-    if (!confirmed && !action.attempt) return;
-    try {
-      setAuthored(authored);
-      const { state, ...create } = {
-        ...draft,
-        learningActions: learningLines(learning),
-      };
-      const payload =
-        action.attempt?.payload ??
-        (plan
-          ? {
-              ...draft,
-              learningActions: learningLines(learning),
-              expectedVersion: plan.version,
-            }
-          : create);
-      const r = await action.execute<DevelopmentMutationResult>(
-        "/growth/plans" + (plan ? "/" + plan.id : ""),
-        payload,
-        plan ? "PATCH" : "POST",
-        () => {
-          retireAuthored(authored);
-          sent();
-        },
-      );
-      retireAuthored(authored);
-      onSaved(r.id);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
   return (
     <Sheet
       title={plan ? "Edit development plan" : "New development plan"}
       onClose={onClose}
-      busy={action.busy}
+      busy={form.busy}
     >
       {!plan && (
         <Box style={ui.row}>
@@ -430,11 +364,7 @@ function PlanEditor({
               title={p.label}
               selected={p.id === shown.pilot}
               disabled={locked}
-              onPress={() => {
-                setConfirmed(false);
-                setDraft(developmentDraft(p));
-                setLearning("");
-              }}
+              onPress={() => form.choosePilot(p)}
             />
           ))}
         </Box>
@@ -470,14 +400,7 @@ function PlanEditor({
           title={c.label}
           selected={shown.competencyIds.includes(c.id)}
           disabled={locked}
-          onPress={() =>
-            set(
-              "competencyIds",
-              shown.competencyIds.includes(c.id)
-                ? shown.competencyIds.filter((v) => v !== c.id)
-                : [...shown.competencyIds, c.id],
-            )
-          }
+          onPress={() => form.toggleSkill(c.id)}
         />
       ))}
       <Field
@@ -492,13 +415,10 @@ function PlanEditor({
       </Text>
       <Field
         label="Learning actions (one per line)"
-        value={action.attempt ? shown.learningActions.join("\n") : learning}
+        value={form.learning}
         disabled={locked}
         multiline
-        onChange={(s) => {
-          setConfirmed(false);
-          setLearning(s);
-        }}
+        onChange={form.setLearning}
       />
       <Field
         label="Evidence note shared with your mentor"
@@ -543,7 +463,7 @@ function PlanEditor({
           private conversations are copied automatically.
         </Text>
       </Surface>
-      {!action.attempt && (
+      {!form.unknown && (
         <Action
           title={
             confirmed
@@ -551,48 +471,35 @@ function PlanEditor({
               : "I reviewed this plan and audience"
           }
           selected={confirmed}
-          disabled={action.busy}
-          onPress={() => setConfirmed((v) => !v)}
+          disabled={form.busy}
+          onPress={form.toggleConfirmed}
         />
       )}
-      {!!action.attempt && (
+      {form.unknown && (
         <Text style={ui.body}>
           Result unknown. The original plan, audience and retry identity are
           frozen. Retry the same submission or discard it and review current
           information.
         </Text>
       )}
-      {!!(error || action.error) && (
-        <StatusNotice tone="error">{error || action.error}</StatusNotice>
+      {!!(form.limit || form.error) && (
+        <StatusNotice tone="error">{form.limit || form.error}</StatusNotice>
       )}
       <Action
         title={
-          action.attempt
+          form.unknown
             ? "Retry original plan submission"
             : "Save development plan"
         }
         primary
-        disabled={
-          action.busy ||
-          (!action.attempt &&
-            (!confirmed ||
-              !shown.title.trim() ||
-              !shown.objective.trim() ||
-              !shown.careerRole.trim() ||
-              !shown.competencyIds.length))
-        }
-        onPress={() => void save()}
+        disabled={!form.canSave}
+        onPress={() => void form.save()}
       />
-      {!!action.attempt && (
+      {form.unknown && (
         <Action
           title="Discard attempt and review current plan"
-          disabled={action.busy}
-          onPress={() => {
-            action.abandon();
-            retireAuthored(authored);
-            setConfirmed(false);
-            setError("");
-          }}
+          disabled={form.busy}
+          onPress={form.discard}
         />
       )}
     </Sheet>
@@ -600,46 +507,19 @@ function PlanEditor({
 }
 function MentorReview({
   plan: latestPlan,
+  onCommitted,
   onClose,
   onSaved,
 }: {
   plan: DevelopmentPlan;
+  onCommitted?: (id: string) => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const form = "$growth:" + latestPlan.id + ":review",
-    action = useExecutionMutation(form, ["/growth/plans/" + latestPlan.id]);
-  const [authored, setAuthored, retireAuthored] = useRamInput(
-    form,
-    "boundDraft",
-    () => ({
-      source: latestPlan,
-      fields: { feedback: "", nextStep: "" },
-    }),
-  );
-  const { source: plan, fields: draft } = authored;
-  const setDraft = (update: (fields: typeof draft) => typeof draft) =>
-    setAuthored((d) => ({ ...d, fields: update(d.fields) }));
-  const shown = (action.attempt?.payload as typeof draft | undefined) ?? draft;
-  const sent = useUnsavedForm(!!(draft.feedback || draft.nextStep));
-  async function save() {
-    try {
-      setAuthored(authored);
-      await action.execute(
-        "/growth/plans/" + plan.id + "/reviews",
-        action.attempt?.payload ?? { ...draft, expectedVersion: plan.version },
-        "POST",
-        () => {
-          retireAuthored(authored);
-          sent();
-        },
-      );
-      retireAuthored(authored);
-      onSaved();
-    } catch {}
-  }
+  const form = useMentorFeedback({ plan: latestPlan, onCommitted, onSaved });
+  const { plan, shown } = form;
   return (
-    <Sheet title="Mentor feedback" onClose={onClose} busy={action.busy}>
+    <Sheet title="Mentor feedback" onClose={onClose} busy={form.busy}>
       <Text style={ui.body}>
         {plan.title} · reviewed version {plan.version} · Employee {plan.ownerId}{" "}
         · Mentor {plan.mentorId}
@@ -663,40 +543,35 @@ function MentorReview({
       <Field
         label="Mentor observations"
         value={shown.feedback}
-        disabled={action.busy || !!action.attempt}
+        disabled={form.locked}
         multiline
-        onChange={(feedback) => setDraft((d) => ({ ...d, feedback }))}
+        onChange={(words) => form.set("feedback", words)}
       />
       <Field
         label="Next development step"
         value={shown.nextStep}
-        disabled={action.busy || !!action.attempt}
+        disabled={form.locked}
         multiline
-        onChange={(nextStep) => setDraft((d) => ({ ...d, nextStep }))}
+        onChange={(words) => form.set("nextStep", words)}
       />
-      {!!action.error && (
-        <StatusNotice tone="error">{action.error}</StatusNotice>
+      {!!form.error && (
+        <StatusNotice tone="error">{form.error}</StatusNotice>
       )}
       <Action
         title={
-          action.attempt
+          form.unknown
             ? "Retry original mentor feedback"
             : "Publish mentor feedback"
         }
         primary
-        disabled={
-          action.busy || !shown.feedback.trim() || !shown.nextStep.trim()
-        }
-        onPress={() => void save()}
+        disabled={!form.canSend}
+        onPress={() => void form.send()}
       />
-      {!!action.attempt && (
+      {form.unknown && (
         <Action
           title="Discard feedback attempt and review latest"
-          disabled={action.busy}
-          onPress={() => {
-            action.abandon();
-            retireAuthored(authored);
-          }}
+          disabled={form.busy}
+          onPress={form.discard}
         />
       )}
     </Sheet>

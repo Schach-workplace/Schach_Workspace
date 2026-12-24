@@ -1,37 +1,18 @@
-import { workDeadline, DeadlineChoiceError } from "./workDates";
 import { Action } from "./ConnectUI";
 import PersonPicker from "./PersonPicker";
 import DeadlinePicker from "./DeadlinePicker";
-import { useRamInput } from "./ramInput";
-import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { Button } from "./ButtonCompat";
-import * as Crypto from "expo-crypto";
-import { client } from "./client";
 import {
   useWorkspace,
   styles,
   type Message,
   type Conversation,
 } from "./Workspace";
-import { exactMinor } from "./publication";
 import { copy as copyStyle } from "./copy";
+import { usePublication } from "./features/chat/work/usePublication";
 import WorkActionDeclaration from "./WorkActionDeclaration";
-// Mirrors backend previewTaskConversion. "existing" means this instruction
-// action already has a task: no new task is created, the message links to
-// that task and the audience listed is the existing task's audience.
-interface Preview {
-  outcome?: "created" | "existing";
-  existingTaskId?: string;
-  existingTaskTitle?: string;
-  audienceUserIds: string[];
-  notice: string;
-}
-interface WorkAction {
-  id: string;
-  title: string;
-  sourceRevision: number;
-}
+// The check and the sending live in features/chat/work/usePublication.ts (M7-T19.1). This is only the old look.
 export default function Publication({
   source,
   conversation,
@@ -46,280 +27,12 @@ export default function Publication({
   only?: "task";
 }) {
   const w = useWorkspace();
-  // Task conversion keeps its own frozen key/attempt, separate from the
-  // request/expense publication of the same message.
-  const form =
-    conversation.id +
-    (only ? ":task-conversion:" : ":publication:") +
-    source.id;
-  const [storedMode, setMode, retireMode] = useRamInput(
-    form,
-    "mode",
-    only ? "task" : "request",
-  );
-  // Tasks are created only through the explicit task disclosure flow.
-  const mode = only ?? storedMode;
-  const [title, setTitle, retireTitle] = useRamInput(
-    form,
-    "title",
-    source.body.slice(0, 200),
-  );
-  const [excerpt, setExcerpt, retireExcerpt] = useRamInput(form, "excerpt", "");
-  const [owner, setOwner, retireOwner] = useRamInput(
-    form,
-    "owner",
-    w.session!.user.id,
-  );
-  const [reviewer, setReviewer, retireReviewer] = useRamInput(
-    form,
-    "reviewer",
-    "",
-  );
-  const [department, setDepartment, retireDepartment] = useRamInput(
-    form,
-    "department",
-    w.work?.me.departmentId ?? "",
-  );
-  const [dueDate, setDueDate, retireDueDate] = useRamInput(form, "dueDate", "");
-  const [timed, setTimed, retireTimed] = useRamInput(form, "timed", false);
-  const [instant, setInstant, retireInstant] = useRamInput(form, "instant", "");
-  const [zone] = useRamInput(
-    form,
-    "zone",
-    w.work?.company.timezone ?? "Asia/Kolkata",
-  );
-  const [vendor, setVendor, retireVendor] = useRamInput(form, "vendor", "");
-  const [amount, setAmount, retireAmount] = useRamInput(form, "amount", "");
-  const [category, setCategory, retireCategory] = useRamInput(
-    form,
-    "category",
-    "",
-  );
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [ack, setAck] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [key, , retireKey] = useRamInput(form, "key", () =>
-    Crypto.randomUUID(),
-  );
-  const [pending, setPending, retirePending] = useRamInput<{
-    path: string;
-    body: unknown;
-  } | null>(form, "pending", null);
-  const [error, setError] = useState("");
-  const [localTime, setLocalTime, retireLocalTime] = useRamInput(
-    form,
-    "localTime",
-    "",
-  );
-  const [choices, setChoices] = useState<string[]>([]);
-  const [actionId, setActionId, retireActionId] = useRamInput(
-    form,
-    "actionId",
-    "primary",
-  );
-  const [workActions, setWorkActions] = useState<WorkAction[]>([]);
-  const [actionListVersion, refreshActionList] = useState(0);
-  const active = useRef(true);
-  const attemptBusy = useRef(false);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const root = `/companies/${w.company}/conversations/${conversation.id}`;
-  useEffect(() => {
-    if (!only) return;
-    let alive = true;
-    const generation = client.generation;
-    // Only current server-issued split identifiers may be selected.
-    client
-      .request<{ actions: WorkAction[] }>(
-        `${root}/work-actions?anchorMessageId=${encodeURIComponent(source.id)}`,
-      )
-      .then((v) => {
-        if (alive && generation === client.generation)
-          setWorkActions(
-            v.actions.filter((a) => a.sourceRevision === source.revision),
-          );
-      })
-      .catch(() => {
-        if (alive) setWorkActions([]);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [only, root, source.id, source.revision, actionListVersion]);
-  const ownerKey = JSON.stringify([
-    root,
-    source.id,
-    source.revision,
-    conversation.version,
-  ]);
-  const [previewOwner, setPreviewOwner] = useState(ownerKey);
-  if (previewOwner !== ownerKey) {
-    setPreviewOwner(ownerKey);
-    setPreview(null);
-    setAck(false);
-  }
-  const ownership = useRef({
-    root,
-    source: source.id,
-    revision: source.revision,
-    version: conversation.version,
-  });
-  const previewRequest = useRef(0);
-  useLayoutEffect(() => {
-    ownership.current = {
-      root,
-      source: source.id,
-      revision: source.revision,
-      version: conversation.version,
-    };
-    previewRequest.current++;
-  }, [root, source.id, source.revision, conversation.version]);
-  function change() {
-    previewRequest.current++;
-    setPreview(null);
-    setAck(false);
-  }
-  function input() {
-    const common = {
-      retryKey: key,
-      anchorMessageId: source.id,
-      expectedPolicyVersion: conversation.version,
-    };
-    if (mode === "request")
-      return {
-        path: root + "/requests",
-        body: {
-          ...common,
-          sourceRevision: source.revision,
-          departmentId: department,
-          title,
-          summary: excerpt,
-        },
-      };
-    const publication = { excerpt, attachmentIds: [] };
-    const sources = [{ messageId: source.id, revision: source.revision }];
-    if (mode === "expense")
-      return {
-        path: root + "/expense-conversions",
-        body: {
-          ...common,
-          sources,
-          publication,
-          expense: {
-            departmentId: department,
-            categoryId: category,
-            title,
-            description: "",
-            vendor,
-            invoiceNumber: "",
-            expenseDate: dueDate,
-            amountMinor: exactMinor(amount),
-            projectId: "",
-            taskId: "",
-            receiptExceptionReason: "",
-          },
-        },
-      };
-    return {
-      path: root + "/task-conversions",
-      body: {
-        ...common,
-        sources,
-        publication,
-        actionId: only ? actionId : "primary",
-        task: {
-          title,
-          description: "",
-          ownerId: owner,
-          reviewerId: reviewer,
-          departmentId:
-            w.work?.people.find((p) => p.id === owner)?.departmentId ?? "",
-          projectId: "",
-          parentId: "",
-          priority: "medium",
-          status: "todo",
-          ...workDeadline(dueDate, timed ? localTime : "", zone, instant),
-          startDate: "",
-          estimatedHours: 0,
-          tags: [],
-          checklist: [],
-          dependencies: [],
-          collaborators: [],
-          recurrence: "none",
-          requiresApproval: !!reviewer,
-        },
-      },
-    };
-  }
-  async function perform(create: boolean) {
-    if (attemptBusy.current) return;
-    attemptBusy.current = true;
-    setBusy(true);
-    setError("");
-    const generation = client.generation;
-    const target = ownership.current;
-    const request = ++previewRequest.current;
-    const current = () =>
-      active.current &&
-      target === ownership.current &&
-      generation === client.generation;
-    try {
-      const attempt = pending ?? input();
-      if (create) {
-        setPending(attempt);
-        await client.request(attempt.path, "POST", attempt.body);
-        if (generation !== client.generation) return;
-        if (retirePending(attempt)) {
-          retireMode();
-          retireTitle();
-          retireExcerpt();
-          retireOwner();
-          retireReviewer();
-          retireDepartment();
-          retireDueDate();
-          retireTimed();
-          retireInstant();
-          retireVendor();
-          retireAmount();
-          retireCategory();
-          retireLocalTime();
-          retireActionId();
-          retireKey();
-          if (current()) {
-            setPreview(null);
-            setAck(false);
-            onClose();
-          }
-        }
-        await w.refresh();
-      } else {
-        // A new preview always needs a fresh confirmation.
-        setAck(false);
-        const result = await client.request<Preview>(
-          attempt.path + "/preview",
-          "POST",
-          attempt.body,
-        );
-        if (current() && request === previewRequest.current) {
-          setAck(false);
-          setPreview(result);
-        }
-      }
-    } catch (e) {
-      if (current()) {
-        if (e instanceof DeadlineChoiceError) setChoices(e.candidates);
-        setError((e as Error).message);
-      }
-    } finally {
-      attemptBusy.current = false;
-      if (active.current) setBusy(false);
-    }
-  }
-  const locked = !!pending || busy;
+  const {
+    mode, setMode, title, setTitle, excerpt, setExcerpt, owner, setOwner, reviewer, setReviewer,
+    department, setDepartment, dueDate, setDueDate, timed, setTimed, setInstant, localTime, setLocalTime, zone,
+    vendor, setVendor, amount, setAmount, category, setCategory, actionId, setActionId, choices, setChoices,
+    workActions, reloadActions, ownerKey, preview, ack, setAck, pending, busy, error, locked, change, perform,
+  } = usePublication({ w, source, conversation, only, onClose });
   const existing = preview?.outcome === "existing";
   const existingNotice =
     "No new task will be created. This message links to the existing task \u201c" +
@@ -355,7 +68,7 @@ export default function Publication({
       {w.foreground && w.work && w.work.me.role !== "viewer" && !conversation.postingBlocked &&
         !conversation.archived && conversation.permissions?.post !== false && !source.removed && !locked && (
         <WorkActionDeclaration key={ownerKey} conversation={conversation} source={source}
-          onDeclared={() => refreshActionList((old) => old + 1)} />
+          onDeclared={reloadActions} />
       )}
       {(only ? [] : ["request", "expense"]).map((m) => (
         <Button

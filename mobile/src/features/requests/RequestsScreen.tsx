@@ -1,8 +1,7 @@
 // M11-T25.2 and .3: Team requests. "For us" is work that another team asks for, "From us" is what this person asked for.
-// The form for a new request and the timeline after Accept wait for their drawings (RequestForm, RequestTimeline):
-// the route gives the old ones in.
+// M11-T26.2: "From chat" is what somebody made out of a chat message. It stands here only when there is something.
 import { router } from "expo-router";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { ChoiceSwitch } from "../../ui/ChoiceSwitch";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
@@ -18,20 +17,16 @@ import { keptForms } from "../shell/keepForm";
 import { spokenMessage } from "../shell/messages";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
+import { ChatRequestsList } from "./ChatRequestsList";
 import { RequestRow, whoAsks, type RequestAction } from "./RequestRow";
+import type { Timeline } from "./requestTimeline";
+import { RequestTimelineSheet, timelineForm } from "./RequestTimelineSheet";
+import { useChatRequests } from "./useChatRequests";
 import { mayAnswer, useWorkRequests, type RequestPerson, type RequestResult, type WorkRequest } from "./useWorkRequests";
 
-export type RequestsView = "for" | "from";
-export type TimelineOpen = {
-  request: WorkRequest;
-  people: RequestPerson[];
-  onClose: () => void;
-  onDone: (words: string) => void; // "Timeline committed and shared with the requester"
-};
+export type RequestsView = "for" | "from" | "chat";
 export type RequestsScreenProps = {
   start?: RequestsView;
-  onAsk: () => void;
-  timeline: (open: TimelineOpen) => ReactNode;
 };
 
 // Another company, person or right: open rows and sheets of before go away
@@ -44,23 +39,50 @@ export function RequestsScreen(props: RequestsScreenProps) {
 const declineForm = (company: string, id: string) => `requests/decline:${company}:${id}`;
 const keyOf = ({ id }: WorkRequest) => id;
 
-function RequestsPage({ start, onAsk, timeline }: RequestsScreenProps) {
+function RequestsPage({ start }: RequestsScreenProps) {
   const w = useWorkspace();
   const { company } = w;
   const requests = useWorkRequests();
-  const { status, hasTeam, busy } = requests;
+  const { status, busy, sent } = requests;
+  const chat = useChatRequests();
   const say = useMessage();
   const [chosen, setChosen] = useState(start);
   const [opened, setOpened] = useState("");
-  // Closing keeps the request, so that the words do not change while the sheet goes down
-  const [sheet, setSheet] = useState<{ action: RequestAction; request: WorkRequest; open: boolean } | null>(null);
+  // The form over this page sent a request: it stands in "From us"
+  const [shownSent, setShownSent] = useState(sent);
+  if (shownSent !== sent) {
+    setShownSent(sent);
+    setChosen("from");
+  }
+  // It stays while the list is read again
+  const [hasChat, setHasChat] = useState(start === "chat");
+  const nowChat = start === "chat" || chat.rows.length > 0;
+  if (chat.status !== "loading" && chat.status !== "failed" && nowChat !== hasChat) setHasChat(nowChat);
+  // Closing keeps the request and its people, so that the words do not change while the sheet goes down
+  const [sheet, setSheet] = useState<{
+    action: RequestAction;
+    request: WorkRequest;
+    people: RequestPerson[];
+    open: boolean;
+  } | null>(null);
   const [error, setError] = useState("");
   const [now] = useState(() => new Date());
 
   const zone = w.work?.company.timezone || HOME_ZONE;
-  const view: RequestsView = hasTeam ? (chosen ?? "for") : "from";
+  const hasTeam = requests.hasTeam && status !== "refused";
+  const lists: { value: RequestsView; label: string }[] = [
+    ...(hasTeam ? [{ value: "for" as const, label: "For us" }] : []),
+    { value: "from", label: "From us" },
+    ...(hasChat ? [{ value: "chat" as const, label: "From chat" }] : []),
+  ];
+  const view = lists.find(({ value }) => value === chosen)?.value ?? lists[0].value;
   const rows = view === "for" ? requests.forUs : requests.fromUs;
   const canAsk = status === "ready" && !!w.work && w.work.me.role !== "viewer";
+  const onAsk = () => router.push({ pathname: "/team-requests", params: { company, view: "new" } });
+  function reload() {
+    requests.reload();
+    chat.reload();
+  }
 
   const request = sheet?.request;
   // Only while the server still says the same: another version was answered or changed by somebody else
@@ -75,7 +97,7 @@ function RequestsPage({ start, onAsk, timeline }: RequestsScreenProps) {
 
   function ask(action: RequestAction, about: WorkRequest) {
     setError("");
-    setSheet({ action, request: about, open: true });
+    setSheet({ action, request: about, people: requests.peopleOf(about.departmentId), open: true });
   }
 
   /** true: the server did it. Everything that did not work is told here. */
@@ -90,6 +112,17 @@ function RequestsPage({ start, onAsk, timeline }: RequestsScreenProps) {
       say({ kind: "info", title: "Somebody already answered this request", detail: "The list is new now." });
     else if (result.kind === "gone") say({ kind: "failed", title: "This request is not available any more" });
     return result.kind === "done";
+  }
+
+  async function accept(timeline: Timeline) {
+    if (!sheet || !request) return;
+    setError("");
+    const person = sheet.people.find(({ id }) => id === timeline.personId)?.name;
+    const result = await requests.accept(request, timeline);
+    if (result.kind !== "nothing" && result.kind !== "failed") keptForms.drop(timelineForm(company, request.id));
+    if (!worked(result)) return;
+    setOpened(request.id); // its facts have the link to the new task
+    say({ kind: "done", title: "Request accepted", detail: person ? `${person} has a new task.` : undefined });
   }
 
   async function decline(reason: string) {
@@ -129,7 +162,7 @@ function RequestsPage({ start, onAsk, timeline }: RequestsScreenProps) {
           icon={icons.failed}
           title="We could not load the requests"
           detail="Check your internet, then try again."
-          action={{ label: "Try again", icon: icons.retry, onPress: requests.reload }}
+          action={{ label: "Try again", icon: icons.retry, onPress: reload }}
         />
       );
     if (view === "for")
@@ -150,6 +183,13 @@ function RequestsPage({ start, onAsk, timeline }: RequestsScreenProps) {
     );
   }
 
+  const header =
+    lists.length > 1 ? (
+      <View style={styles.switch}>
+        <ChoiceSwitch<RequestsView> label="Which requests" value={view} onChange={setChosen} options={lists} />
+      </View>
+    ) : undefined;
+
   return (
     <PageFrame
       page="/team-requests"
@@ -159,61 +199,57 @@ function RequestsPage({ start, onAsk, timeline }: RequestsScreenProps) {
       scroll={false}
       floating={canAsk ? <FloatingButton main={{ ...askButton, testID: "requests-ask" }} /> : undefined}
     >
-      <FlatList
-        testID="requests-list"
-        data={rows}
-        keyExtractor={keyOf}
-        renderItem={({ item }) => (
-          <RequestRow
-            request={item}
-            own={view === "from"}
-            open={opened === item.id}
-            zone={zone}
-            now={now}
-            onToggle={(id) => setOpened(opened === id ? "" : id)}
-            onAction={ask}
-            onOpenTask={(id) => router.push({ pathname: "/task/[id]", params: { company, id } })}
-          />
-        )}
-        contentContainerStyle={[styles.list, canAsk && styles.underButton]}
-        refreshControl={
-          // The list itself says that it loads
-          <RefreshControl refreshing={false} onRefresh={requests.reload} tintColor={color.sub} colors={[color.ink]} />
-        }
-        ListHeaderComponent={
-          hasTeam && status !== "refused" ? (
-            <View style={styles.switch}>
-              <ChoiceSwitch<RequestsView>
-                label="Which requests"
-                value={view}
-                onChange={setChosen}
-                options={[
-                  { value: "for", label: "For us" },
-                  { value: "from", label: "From us" },
-                ]}
-              />
-            </View>
-          ) : undefined
-        }
-        ListEmptyComponent={empty()}
-      />
-      {request && isOpen("accept")
-        ? timeline({
-            request,
-            people: requests.peopleOf(request.departmentId),
-            onClose: () => {
-              close();
-              // The old sheet does not say if somebody else was faster
-              requests.reload();
-            },
-            onDone: (words) => {
-              close();
-              setOpened(request.id); // its facts have the link to the new task
-              say({ kind: "done", title: words });
-              requests.reload();
-            },
-          })
-        : null}
+      {view === "chat" ? (
+        <ChatRequestsList
+          chat={chat}
+          header={header}
+          room={canAsk ? FLOATING_SPACE : 0}
+          zone={zone}
+          now={now}
+          nameOf={(id) => w.work?.people.find((person) => person.id === id)?.name}
+          onOpen={(id) => router.push({ pathname: "/intake/[id]", params: { company, id } })}
+        />
+      ) : (
+        <FlatList
+          testID="requests-list"
+          data={rows}
+          keyExtractor={keyOf}
+          renderItem={({ item }) => (
+            <RequestRow
+              request={item}
+              own={view === "from"}
+              open={opened === item.id}
+              zone={zone}
+              now={now}
+              onToggle={(id) => setOpened(opened === id ? "" : id)}
+              onAction={ask}
+              onOpenTask={(id) => router.push({ pathname: "/task/[id]", params: { company, id } })}
+            />
+          )}
+          contentContainerStyle={[styles.list, canAsk && styles.underButton]}
+          refreshControl={
+            // The list itself says that it loads
+            <RefreshControl refreshing={false} onRefresh={reload} tintColor={color.sub} colors={[color.ink]} />
+          }
+          ListHeaderComponent={header}
+          ListEmptyComponent={empty()}
+        />
+      )}
+      {request && sheet?.action === "accept" ? (
+        <RequestTimelineSheet
+          key={request.id}
+          open={isOpen("accept")}
+          request={request}
+          people={sheet.people}
+          form={timelineForm(company, request.id)}
+          zone={zone}
+          now={now}
+          busy={busy}
+          error={error}
+          onAccept={(timeline) => void accept(timeline)}
+          onClose={close}
+        />
+      ) : null}
       <ReasonSheet
         open={isOpen("decline")}
         title="Decline this request?"

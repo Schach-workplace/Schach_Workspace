@@ -45,6 +45,8 @@ import { copy as copyStyle } from "./copy";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
 import { milestoneStatus, projectStatus, projectStatusOptions } from "./projectPresentation";
 import { taskStatus } from "./taskPresentation";
+import type { DatedProject, ProjectToolsProps } from "./features/projects/useProject";
+import { useProjectSettings } from "./features/projects/useProjectForm";
 import { useUnsavedForm } from "./features/shell/unsavedForm";
 
 const taskOwnerLabels: Record<ExecutionProject["taskOwnerPolicy"], string> = {
@@ -229,72 +231,62 @@ const projectStyles = StyleSheet.create({
   facts: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   fact: { flexBasis: 125, flexGrow: 1, minWidth: 0, gap: space.xs, padding: space.md, borderRadius: metrics.radius, backgroundColor: colors.canvas },
 });
+
+/** The sheets that the new project page still opens from here, until they are drawn. */
+export function ProjectTools({ tool, id, detail, ready, onClose, onDone }: ProjectToolsProps) {
+  const w = useWorkspace();
+  if (tool.kind === "newMilestone")
+    return (
+      <Sheet keyboard title="Milestone criteria" onClose={onClose}>
+        <MilestoneForm project={{ id, version: detail?.project.version ?? 0 }}
+          sourceReady={ready && !!detail?.canEdit} onDone={onDone} />
+      </Sheet>
+    );
+  if (!detail) return null;
+  if (tool.kind === "milestone")
+    return (
+      <Sheet keyboard title="Milestone review" onClose={onClose}>
+        <MilestoneDetail project={detail.project} id={tool.id} />
+      </Sheet>
+    );
+  if (tool.kind === "settings")
+    return !detail.canEdit ? null : (
+      <Sheet keyboard title="Project settings" onClose={onClose}>
+        <ProjectDefaults project={detail.project} onDone={onDone} />
+      </Sheet>
+    );
+  return (
+    <Sheet keyboard title="Project schedule" onClose={onClose}>
+      <NativeSchedule project={detail.project} onDone={onDone}
+        tasks={w.work?.tasks.filter((task) => task.projectId === id) ?? []} />
+    </Sheet>
+  );
+}
+
 function ProjectDefaults({
   project,
   onDone,
 }: {
-  project: ExecutionProject;
+  project: DatedProject;
   onDone: () => void;
 }) {
+  // A new key builds the form new, with the newest values
+  const [round, setRound] = useState(0);
+  return <ProjectSettingsForm key={round} project={project} onDone={onDone} onReload={() => setRound(round + 1)} />;
+}
+
+function ProjectSettingsForm({ project, onDone, onReload }: {
+  project: DatedProject;
+  onDone: () => void;
+  onReload: () => void;
+}) {
   const w = useWorkspace();
-  const { basis: version, freeze: freezeBasis } = useExecutionBasis(
-    "$project:" + project.id,
-    project.version,
-  );
-  const [policy, setPolicy] = useRamInput(
-    "$project:" + project.id,
-    "policy",
-    project.taskOwnerPolicy,
-  );
-  const [owner, setOwner] = useRamInput(
-    "$project:" + project.id,
-    "owner",
-    project.defaultTaskOwnerId,
-  );
-  const [reviewer, setReviewer] = useRamInput(
-    "$project:" + project.id,
-    "reviewer",
-    project.defaultReviewerId,
-  );
-  const [required, setRequired] = useRamInput(
-    "$project:" + project.id,
-    "required",
-    project.defaultRequiresApproval,
-  );
-  const [memberIds, setMemberIds] = useRamInput(
-    "$project:" + project.id,
-    "memberIds",
-    project.memberIds ?? [],
-  );
-  const savedDetails = {
-    name: project.name,
-    description: project.description,
-    ownerId: project.ownerId,
-    departmentId: project.departmentId,
-    dueDate: project.dueDate,
-    color: project.color,
-    status: project.status,
-  };
-  const [details, setDetails] = useRamInput("$project:" + project.id, "details", savedDetails);
-  const sent = useUnsavedForm(
-    JSON.stringify([policy, owner, reviewer, required, memberIds, details]) !==
-      JSON.stringify([
-        project.taskOwnerPolicy, project.defaultTaskOwnerId, project.defaultReviewerId,
-        project.defaultRequiresApproval, project.memberIds ?? [], savedDetails,
-      ]),
-  );
+  const form = useProjectSettings(project, { onSaved: onDone, onReload });
+  const { details, changeDetails, memberIds, policy, owner, reviewer, required, locked, action } = form;
   const work = w.work;
   const teamOptions = work ? work.people.filter(
     (person) => memberIds.includes(person.id) || ownsScope(work, person.id),
   ) : [];
-  const retire = useAuthoredRetirement("$project:" + project.id);
-  const action = useExecutionMutation("project-defaults:" + project.id);
-  const locked = action.busy || !!action.attempt;
-  const changeDetails = (patch: Partial<typeof details>) => {
-    if (locked) return;
-    freezeBasis();
-    setDetails((previous) => ({ ...previous, ...patch }));
-  };
   const mayChooseAnyDepartment = !!work && (canAdmin(work) || work.me.role !== "head");
   const departments = work?.departments?.filter((department) =>
     mayChooseAnyDepartment || department.id === work.me.departmentId ||
@@ -303,11 +295,17 @@ function ProjectDefaults({
   const eligibleOwners = work?.people.filter((person) =>
     person.id === details.ownerId || (person.active && ownsScope(work, person.id)),
   ) ?? [];
-  const valid = !!details.name.trim() && details.name.trim().length <= 160 &&
-    details.description.length <= 8000 && !!details.ownerId &&
-    /^#[0-9a-f]{6}$/i.test(details.color);
   return (
     <Box style={copyStyle.stack}>
+      {form.conflict && (
+        <>
+          <Text accessibilityRole="alert" style={copyStyle.text}>
+            This project was changed after you opened it. What you typed stays here until you load the newest version.
+            Then make your change again.
+          </Text>
+          <Action title="Load the newest version" onPress={form.loadNewest} />
+        </>
+      )}
       <SectionHeading title="Project details" />
       <ExecutionField label="Project name" value={details.name} disabled={locked}
         onChange={(name) => changeDetails({ name })} />
@@ -321,6 +319,11 @@ function ProjectDefaults({
           ...departments.map(({ id, name }) => ({ value: id, label: name })),
         ]}
         onChange={(departmentId) => changeDetails({ departmentId })} />
+      {form.startDate !== undefined && (
+        <DeadlinePicker calendarOnly label="Start date" dateLabel="Project start date"
+          date={form.startDate} time="" timezone={work?.company.timezone ?? "UTC"} disabled={locked}
+          onChange={({ date }) => form.setStartDate(date)} />
+      )}
       <DeadlinePicker calendarOnly label="Target date" dateLabel="Project target date"
         date={details.dueDate} time="" timezone={work?.company.timezone ?? "UTC"} disabled={locked}
         onChange={({ date }) => changeDetails({ dueDate: date })} />
@@ -333,10 +336,7 @@ function ProjectDefaults({
         people={teamOptions}
         value={memberIds}
         disabled={locked}
-        onChange={(members) => {
-          freezeBasis();
-          setMemberIds(members);
-        }}
+        onChange={form.setMemberIds}
       />
       {(["actor", "project_owner", "fixed"] as const).map((p) => (
         <Action
@@ -344,10 +344,7 @@ function ProjectDefaults({
           title={"Owner policy: " + p}
           selected={policy === p}
           disabled={locked}
-          onPress={() => {
-            freezeBasis();
-            setPolicy(p);
-          }}
+          onPress={() => form.setPolicy(p)}
         />
       ))}
       {policy === "fixed" && (
@@ -355,10 +352,7 @@ function ProjectDefaults({
           label="Default task owner"
           people={w.work?.people ?? []}
           value={owner}
-          onChange={(v) => {
-            freezeBasis();
-            setOwner(v);
-          }}
+          onChange={form.setOwner}
           disabled={locked}
         />
       )}
@@ -366,18 +360,9 @@ function ProjectDefaults({
         label="Default independent reviewer"
         people={w.work?.people ?? []}
         value={reviewer}
-        excludeIds={[
-          policy === "fixed"
-            ? owner
-            : policy === "project_owner"
-              ? details.ownerId
-              : w.session!.user.id,
-        ]}
+        excludeIds={[form.independentOf]}
         allowNone
-        onChange={(v) => {
-          freezeBasis();
-          setReviewer(v);
-        }}
+        onChange={form.setReviewer}
         disabled={locked}
       />
       <Action
@@ -388,10 +373,7 @@ function ProjectDefaults({
         }
         selected={required}
         disabled={locked}
-        onPress={() => {
-          freezeBasis();
-          setRequired((v) => !v);
-        }}
+        onPress={() => form.setRequired(!required)}
       />
       <Action
         title={
@@ -400,37 +382,8 @@ function ProjectDefaults({
             : "Save project settings"
         }
         primary
-        disabled={action.busy || (!action.attempt && !valid)}
-        onPress={() =>
-          void action
-            .execute(
-              `/projects/${project.id}`,
-              {
-                ...details,
-                memberIds,
-                version,
-                taskOwnerPolicy: policy,
-                defaultTaskOwnerId: owner,
-                defaultReviewerId: reviewer,
-                defaultRequiresApproval: required,
-              },
-              "PATCH",
-              () => {
-                sent();
-                retire({
-                  policy,
-                  owner,
-                  reviewer,
-                  required,
-                  memberIds,
-                  details,
-                  expectedBasis: version,
-                });
-              },
-            )
-            .then(onDone)
-            .catch(() => {})
-        }
+        disabled={action.busy || form.conflict || (!action.attempt && !form.valid)}
+        onPress={() => void form.submit()}
       />
       <ExecutionAttempt action={action} />
     </Box>

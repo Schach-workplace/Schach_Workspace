@@ -1,5 +1,5 @@
-// M11-T25.1: the requests between teams: reading, decline and withdraw. The server says who may answer (canTriage) and
-// checks the version, so two people cannot both answer.
+// M11-T25.1: the requests between teams: reading, accept, decline and withdraw. The server says who may answer
+// (canTriage) and checks the version, so two people cannot both answer.
 import { useEffect, useRef, useState } from "react";
 import { client } from "../../client";
 import { useExecutionRead } from "../../execution";
@@ -7,6 +7,8 @@ import { isRefused } from "../shell/accessRule";
 import { notSentMessage } from "../shell/keepForm";
 import type { AppMessage } from "../shell/messages";
 import { useWorkspace } from "../shell/WorkspaceProvider";
+import { useRequestsSent } from "./requestsSent";
+import { timelineBody, type Timeline } from "./requestTimeline";
 
 export interface WorkRequest {
   id: string;
@@ -29,6 +31,7 @@ export interface WorkRequest {
   declineReason: string;
   canTriage: boolean;
   laterThanNeeded: boolean;
+  projectName?: string; // only of a project that this person can open. An older server has none
 }
 /** A person of the receiving team, with the work that is still open. */
 export interface RequestPerson {
@@ -45,7 +48,14 @@ interface Listing {
   incoming?: WorkRequest[];
   mine?: WorkRequest[];
   pipelines?: Record<string, RequestPerson[]>;
+  departments?: RequestTeam[];
 }
+/** A team that can be asked. */
+export interface RequestTeam {
+  id: string;
+  name: string;
+}
+const LISTING = "/work-requests?limit=100";
 
 export type RequestResult =
   | { kind: "nothing" } // a second tap, or the page is not the same any more
@@ -56,10 +66,24 @@ export type RequestResult =
 
 export const mayAnswer = (request: WorkRequest) => request.state === "open" && request.canTriage;
 
+/** The teams that the form offers. Nobody asks the own team: that is a task. */
+export function useRequestTeams() {
+  const { work } = useWorkspace();
+  // Every page of the list names all teams, so one is enough
+  const { data, ready, error, denied, retry } = useExecutionRead<Listing>("/work-requests?limit=1", true, undefined, {
+    paginate: false,
+    refreshOnWorkspaceUpdate: false,
+  });
+  const own = work?.me.departmentId;
+  return { ready, error, denied, retry, teams: (data?.departments ?? []).filter(({ id }) => id !== own) };
+}
+
 export function useWorkRequests() {
   const { company } = useWorkspace();
-  const listing = useExecutionRead<Listing>("/work-requests?limit=100", true, undefined, {
+  const sent = useRequestsSent();
+  const listing = useExecutionRead<Listing>(LISTING, true, undefined, {
     refreshOnWorkspaceUpdate: false,
+    readVersion: String(sent), // the form over this page sent one: read again
   });
   const { data } = listing;
   // Who may answer for a team, or got work from one. It stays while the list loads again
@@ -79,7 +103,7 @@ export function useWorkRequests() {
 
   async function answer(
     request: WorkRequest,
-    action: "decline" | "cancel",
+    action: "schedule" | "decline" | "cancel",
     body: object,
     failedTitle: string,
   ): Promise<RequestResult> {
@@ -119,7 +143,10 @@ export function useWorkRequests() {
     peopleOf: (departmentId: string) => data?.pipelines?.[departmentId] ?? [],
     hasTeam,
     busy,
+    sent,
     reload: listing.retry,
+    accept: (request: WorkRequest, timeline: Timeline) =>
+      answer(request, "schedule", timelineBody(timeline, request.version), "Request not accepted"),
     decline: (request: WorkRequest, reason: string) =>
       answer(request, "decline", { reason }, "Request not declined"),
     withdraw: (request: WorkRequest) => answer(request, "cancel", {}, "Request not withdrawn"),

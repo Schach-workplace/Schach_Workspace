@@ -1,6 +1,4 @@
-// M11-T25.1: the start values and the rules of "Set a timeline". No request and no look.
-// The sheet that uses them (RequestTimeline) waits for its drawing. Until then ScheduleSheet of WorkRequestsScreen.tsx
-// opens after Accept, with the same start values and rules.
+// M11-T25.1: the start values and the rules of "Set a timeline" (RequestTimelineSheet.tsx). No request and no look.
 import { shiftDate } from "../../workDates";
 import type { RequestPerson } from "./useWorkRequests";
 
@@ -24,7 +22,8 @@ export function firstTimeline(people: readonly RequestPerson[], neededBy: string
   return {
     personId: people[0]?.id ?? "",
     start: today,
-    due: neededBy || shiftDate(today, 7),
+    // A needed date that is over cannot be kept any more. The sheet then asks for the reason
+    due: !neededBy ? shiftDate(today, 7) : neededBy < today ? today : neededBy,
     hours: "4",
     reason: "",
     requesterChecks: true,
