@@ -157,6 +157,53 @@ describe("bindNativeCallSession", () => {
   });
 });
 
+describe("the locked page and the notice (U-NOTIF-14)", () => {
+  it("mutes in the room, and both places show what the room says", async () => {
+    const room = fakeRoom();
+    let act: (a: NativeCallAction) => void = () => {};
+    let mic = true;
+    let others = ["Aditi Rao"];
+    const reports: unknown[] = [];
+    const hangUp = vi.fn();
+    const stop = bindNativeCallSession(room, "call_1", hangUp, {
+      setActive: () => {},
+      setMicrophone: async (enabled) => void (mic = enabled),
+      microphoneEnabled: () => mic,
+      onAction: (l) => {
+        act = l;
+        return () => {};
+      },
+      onAudio: () => () => {},
+      others: () => others,
+      report: (state) => void reports.push(state),
+    });
+    room.emit("connected");
+    expect(reports.at(-1)).toEqual({ name: "Aditi Rao", microphoneOff: false, weakNetwork: false });
+    act({ action: "mute", callId: "other", companyId: "co_1" });
+    expect(mic).toBe(true);
+    act({ action: "mute", callId: "call_1", companyId: "co_1" });
+    await vi.waitFor(() => expect(reports.at(-1)).toMatchObject({ microphoneOff: true }));
+    act({ action: "unmute", callId: "call_1", companyId: "co_1" });
+    await vi.waitFor(() => expect(reports.at(-1)).toMatchObject({ microphoneOff: false }));
+    // Muted in the app: the locked page hears it too.
+    mic = false;
+    room.emit("trackMuted");
+    expect(reports.at(-1)).toMatchObject({ microphoneOff: true });
+    room.emit("reconnecting");
+    expect(reports.at(-1)).toMatchObject({ weakNetwork: true });
+    room.emit("reconnected");
+    expect(reports.at(-1)).toMatchObject({ weakNetwork: false });
+    // With several people there is not one name.
+    others = ["Aditi Rao", "Neha Kulkarni"];
+    room.emit("participantConnected");
+    expect(reports.at(-1)).toMatchObject({ name: "" });
+    act({ action: "hangup", callId: "call_1", companyId: "co_1" });
+    expect(hangUp).toHaveBeenCalledTimes(1);
+    stop();
+    expect(room.count()).toBe(0);
+  });
+});
+
 describe("OS audio events never un-mute the person (fix round 1, I6)", () => {
   function bind(initialMic: boolean) {
     let audio: (s: NativeAudioState) => void = () => {};

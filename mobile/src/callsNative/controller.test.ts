@@ -52,6 +52,18 @@ describe("validateNativeCall", () => {
     expect(nativeCallMirror.get("call_1")?.state).toBe("ringing");
   });
 
+  it("U-NOTIF-13: tells the chat of a call only after it rings with its names", async () => {
+    const native = fakeNative();
+    const describe = vi.fn((call: { conversationId?: string }) => void native.calls.push(`describe:${call.conversationId}`));
+    const row = { id: "call_1", kind: "video", callerName: "Alice", conversationName: "Board", conversationId: "room_1" };
+    const s = server({ "GET /companies/co_1/calls/incoming": () => ({ calls: [row] }) });
+    await validateNativeCall({ native, request: s.request, userId: "bob", deviceId: "dev_phone", now: () => 1000, describe }, action);
+    expect(native.calls).toEqual(["confirm:call_1:Alice:Board:video", "describe:room_1"]);
+    const gone = server({ "GET /companies/co_1/calls/incoming": () => ({ calls: [] }), "GET /companies/co_1/calls/call_1": () => { throw new ApiError(404); } });
+    await validateNativeCall({ native, request: gone.request, userId: "bob", deviceId: "dev_phone", now: () => 1000, describe }, action);
+    expect(describe).toHaveBeenCalledTimes(1);
+  });
+
   it("dismisses a call answered on another device of the person (T028 reservation)", async () => {
     const native = fakeNative();
     nativeCallMirror.set({ callId: "call_1", companyId: "co_1", state: "ringing" });

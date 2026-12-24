@@ -3,10 +3,11 @@
 // MainApplication changes, the rendered Kotlin package, and that the Kotlin
 // templates expose exactly what the JS bridge calls and parse exactly the
 // payload the server sends.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { alertGroups } from "../features/notifications/alertGroups";
 
 const require = createRequire(import.meta.url);
 const plugin = require("../../plugins/withNativeCalls.js");
@@ -45,6 +46,20 @@ describe("withNativeCalls", () => {
     expect(activity.$).toMatchObject({ "android:exported": "false", "android:showWhenLocked": "true", "android:turnScreenOn": "true" });
   });
 
+  it("M10-T08, M10-T09: declares the locked page and the parts of an alert once, for this app only", () => {
+    const app = plugin.applyManifest(plugin.applyManifest(manifest())).manifest.application[0];
+    const named = (list: { $: Record<string, string> }[], name: string) => list.filter((entry) => entry.$["android:name"] === name);
+    for (const name of [".SchachIncomingCallActivity", ".SchachLockedCallActivity", ".SchachAlertActivity"]) {
+      expect(named(app.activity, name)).toHaveLength(1);
+      expect(named(app.activity, name)[0].$["android:exported"]).toBe("false");
+    }
+    expect(named(app.receiver, ".SchachAlertActionReceiver")).toEqual([
+      { $: { "android:name": ".SchachAlertActionReceiver", "android:exported": "false" } },
+    ]);
+    // A tap on an alert never shows anything over the lock.
+    expect(named(app.activity, ".SchachAlertActivity")[0].$["android:showWhenLocked"]).toBeUndefined();
+  });
+
   it("adds the Gradle dependencies once and fails loudly on an unknown build file", () => {
     const gradle = "android {\n}\ndependencies {\n    implementation(\"com.facebook.react:react-android\")\n}\n";
     const once = plugin.applyGradle(gradle);
@@ -64,12 +79,31 @@ describe("withNativeCalls", () => {
 
   it("renders every template into the app package, escaping Kotlin keywords", () => {
     const files = plugin.renderTemplates("com.schachengineers.workspace");
-    expect(Object.keys(files)).toHaveLength(7);
+    // Every template of the folder is put into the build.
+    expect(Object.keys(files).sort()).toEqual(readdirSync(templates).filter((file) => file.endsWith(".kt")).sort());
+    expect(Object.keys(files)).toHaveLength(11);
     for (const source of Object.values(files) as string[]) {
       expect(source.startsWith("package com.schachengineers.workspace\n")).toBe(true);
       expect(source).not.toContain("__PACKAGE__");
     }
     expect((plugin.renderTemplates("com.example.object") as Record<string, string>)["NativeCallStore.kt"]).toContain("package com.example.`object`");
+  });
+
+  it("U-NOTIF-12: puts the page, the font, the helmet and the icons into the build, and everything that the code names", () => {
+    const files = plugin.renderResources() as Record<string, Buffer | string>;
+    for (const name of ["layout/schach_incoming_call.xml", "drawable-nodpi/schach_mark.png", "font/schach_regular.ttf", "font/schach_bold.ttf", "font/schach_extrabold.ttf"])
+      expect(files[name]?.length, name).toBeGreaterThan(100);
+    // Android takes only these letters in the name of a file.
+    for (const name of Object.keys(files)) expect(name).toMatch(/^(layout|drawable|drawable-nodpi|font)\/[a-z][a-z0-9_]*\.(xml|png|ttf)$/);
+    const page = files["layout/schach_incoming_call.xml"]!.toString();
+    const sources = [...Object.values(plugin.renderTemplates("com.example.app") as Record<string, string>), page].join("\n");
+    const made = Object.keys(files).map((name) => name.replace(/-nodpi/, "").replace(/\.\w+$/, ""));
+    const named = [...sources.matchAll(/(?:R\.|@)(drawable|font|layout)[./](schach_\w+)/g)].map((m) => `${m[1]}/${m[2]}`);
+    expect(named.length).toBeGreaterThan(10);
+    for (const name of named) expect(made).toContain(name);
+    const ids = [...page.matchAll(/@\+id\/(\w+)/g)].map((m) => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const [, id] of sources.matchAll(/R\.id\.(\w+)/g)) expect(ids).toContain(id);
   });
 });
 
@@ -84,6 +118,20 @@ describe("Kotlin templates agree with the JS bridge and the server payload", () 
     expect(declared.length).toBeGreaterThan(10);
     expect([...exposed].sort()).toEqual([...declared].sort());
     expect(module).toContain('override fun getName() = "SchachNativeCalls"');
+  });
+
+  it("M10-T06: reads the phone settings of calls and opens the page for each", () => {
+    const engine = kotlin("NativeCallEngine.kt");
+    const read = engine.slice(engine.indexOf("fun callSettings("), engine.indexOf("fun openCallSettings("));
+    for (const key of ["alerts", "callGroup", "lockScreen", "callSystem"]) expect(read).toContain(`"${key}"`);
+    // Android 14 brought the switch for the lock screen; before that there is nothing to say.
+    expect(read).toMatch(/SDK_INT < Build\.VERSION_CODES\.UPSIDE_DOWN_CAKE\) return ""/);
+    expect(read).toContain("canUseFullScreenIntent()");
+    // Reading must not make a group or arm the ringing.
+    expect(read).not.toMatch(/channels\(context\)|setArmed/);
+    const open = engine.slice(engine.indexOf("fun openCallSettings("), engine.indexOf("// ---- incoming"));
+    for (const page of ["ACTION_APP_NOTIFICATION_SETTINGS", "ACTION_CHANNEL_NOTIFICATION_SETTINGS", "ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT", "ACTION_APPLICATION_DETAILS_SETTINGS"])
+      expect(open).toContain(page);
   });
 
   it("parses exactly the keys the server sends (backend/platform/call_native_delivery.go)", () => {
@@ -149,8 +197,61 @@ describe("Kotlin templates agree with the JS bridge and the server payload", () 
     expect(engine.match(/areNotificationsEnabled\(\)/g)?.length).toBeGreaterThanOrEqual(3);
     // Startup waits for Telecom's registration before reporting ownership (I7).
     expect(engine).toMatch(/withTimeoutOrNull\(REGISTER_TIMEOUT_MS\) \{ registered\.await\(\) \} == true/);
-    const activity = kotlin("SchachIncomingCallActivity.kt");
-    expect(activity).toMatch(/NativeCallEngine\.locked\(this@SchachIncomingCallActivity\) -> "Unlock to see who is calling"/);
+    // D-NOTIF-01: a locked phone says who calls. Only the name of a group follows "Show details", and nothing shows
+    // before the server confirmed the call.
+    const name = engine.slice(engine.indexOf("fun shownName("), engine.indexOf("fun shownLine("));
+    expect(name).toContain('call.state == "provisional" -> "Workplace"');
+    expect(name).toContain('locked(context) && phoneHidesNames(context) -> "Workplace call"');
+    expect(name).toContain('locked(context) && hidesGroup(call) -> "Group call"');
+    expect(engine).toContain("private fun hidesGroup(call: NativeCall) = call.groupName.isNotEmpty() && !call.showDetails");
+    expect(kotlin("SchachIncomingCallActivity.kt")).toContain("NativeCallEngine.shownName(this, call)");
+  });
+
+  it("M10-T07: declines without unlocking, and unlocks before a reply or a joined call", () => {
+    const page = kotlin("SchachIncomingCallActivity.kt");
+    const decline = page.slice(page.indexOf("red.setOnClickListener"), page.indexOf("val (green"));
+    expect(decline).toContain("NativeCallEngine.decline(");
+    expect(decline).not.toContain("unlocked(");
+    expect(page).toMatch(/unlocked\(call\) \{\s*NativeCallEngine\.reply\(/);
+    expect(page).toContain("unlocked(call) { proceed(call) }");
+    // The reply is queued after the decline, which drops what waits for the call.
+    const engine = kotlin("NativeCallEngine.kt");
+    const reply = engine.slice(engine.indexOf("fun reply("), engine.indexOf("fun later("));
+    expect(reply.indexOf("decline(context, callId)")).toBeGreaterThan(-1);
+    expect(reply.indexOf("decline(context, callId)")).toBeLessThan(reply.indexOf('actionJson("reply", call)'));
+  });
+
+  it("M10-T08: only a voice call may go on without unlocking, on its own page", () => {
+    const engine = kotlin("NativeCallEngine.kt");
+    const rule = engine.slice(engine.indexOf("fun canTalkLocked("), engine.indexOf("fun answerLocked("));
+    for (const part of ["TALK_WHILE_LOCKED", 'call.kind == "audio"', "roomReady", "locked(context)", "RECORD_AUDIO"]) expect(rule).toContain(part);
+    const page = kotlin("SchachLockedCallActivity.kt");
+    // The app itself opens only after the unlock.
+    const unlock = page.slice(page.indexOf("private fun unlock()"), page.indexOf("companion object"));
+    expect(unlock).toContain("override fun onDismissSucceeded() = openApp()");
+    expect(page.match(/launchIntent/g)).toHaveLength(1);
+  });
+
+  it("M10-T09: alerts use the groups of the app, wait 5 seconds, and lock Reply, Approve and Reject", () => {
+    const alerts = kotlin("SchachAlerts.kt");
+    const groups = [...alerts.matchAll(/Group\("([\w-]+)", "(\w+)", NotificationManager\.IMPORTANCE_(\w+)\)/g)].map(([, id, name, importance]) => ({ id, name, importance }));
+    const byId = (a: { id?: string }, b: { id?: string }) => (a.id ?? "").localeCompare(b.id ?? "");
+    expect(groups.sort(byId)).toEqual(Object.values(alertGroups).map(({ id, name, importance }) => ({ id, name, importance })).sort(byId));
+    expect(alerts).toContain("const val WORDS_WAIT_MS = 5_000L");
+    expect(alerts).toContain('NEEDS_UNLOCK = setOf("reply", "retry", "approve", "reject")');
+    expect(alerts).toContain(".setAuthenticationRequired(id in NEEDS_UNLOCK)");
+    // Details off: a locked phone gets the general text, and the words are off every lock screen.
+    expect(alerts).toMatch(/hide && !alert\.optBoolean\("showDetails"\)\) plain\(context, alert\)/);
+    expect(alerts).toContain("NotificationCompat.VISIBILITY_PRIVATE else NotificationCompat.VISIBILITY_SECRET");
+    const plain = alerts.slice(alerts.indexOf("private fun plain("), alerts.indexOf("private fun full("));
+    expect(plain).not.toMatch(/"(title|text|person)"|addAction/);
+    // Signing out takes every alert away and lets none in.
+    const engine = kotlin("NativeCallEngine.kt");
+    expect(engine.slice(engine.indexOf("fun reset("), engine.indexOf("// ---- Telecom"))).toContain("SchachAlerts.reset(");
+    expect(alerts.slice(alerts.indexOf("fun reset("), alerts.indexOf("// ---- arriving"))).toMatch(/putBoolean\(ARMED, false\)[\s\S]*cancel\(context, tag\)/);
+    // The name of the event that the app listens to.
+    expect(readFileSync(path.join(__dirname, "bridge.ts"), "utf8")).toContain('"SchachAlertOpened"');
+    expect(alerts).toContain('OPENED_EVENT = "SchachAlertOpened"');
   });
 
   it("fix round 2 (N1, N2): queued answers die with their call; audio state is kept per call", () => {

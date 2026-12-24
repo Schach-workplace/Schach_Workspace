@@ -19,6 +19,16 @@ export type CxEndedReason = (typeof CX_ENDED)[keyof typeof CX_ENDED];
 /** How often a ringing call is revalidated while it rings. */
 export const CALLKIT_REVALIDATE_MS = 4000;
 
+/** Shown when there is no name (the same words as in SchachCallKitController.swift). */
+export const GENERAL_CALL_NAME = "Workplace call";
+/**
+ * The iPhone may be locked while it rings, and the app does not know here
+ * whether this phone may show names of groups. The VoIP push brings the name
+ * that is allowed (backend voipGroupName), so a ring that the app finds first
+ * has these words.
+ */
+export const GENERAL_GROUP_NAME = "Group call";
+
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 export interface CallKitInvitation {
@@ -29,6 +39,8 @@ export interface CallKitInvitation {
   deviceId: string;
   kind: "audio" | "video";
   callerName: string;
+  /** What the iPhone shows for a group call; absent between two people. */
+  groupName?: string;
   /** Ring expiry, unix milliseconds. */
   expiresAt: number;
 }
@@ -43,14 +55,16 @@ export function parseInvitation(raw: unknown): CallKitInvitation | null {
   const deviceId = id("deviceId");
   const expiresAt = typeof v.expiresAt === "number" && Number.isFinite(v.expiresAt) ? v.expiresAt : 0;
   if (!callId || !companyId || !deviceId || expiresAt <= 0) return null;
-  const name = typeof v.callerName === "string" ? v.callerName.trim().slice(0, 64) : "";
+  const name = (key: string) => (typeof v[key] === "string" ? v[key].trim().slice(0, 64) : "");
+  const groupName = name("groupName");
   return {
     callId,
     companyId,
     conversationId: id("conversationId"),
     deviceId,
     kind: v.kind === "video" ? "video" : "audio",
-    callerName: name || "Workspace call",
+    callerName: name("callerName") || GENERAL_CALL_NAME,
+    ...(groupName ? { groupName } : {}),
     expiresAt,
   };
 }
@@ -158,12 +172,17 @@ export function answerFailureReason(error: unknown): CxEndedReason {
   return CX_ENDED.failed;
 }
 
-/** The explanation shown in Workspace afterwards (no content, caller name only). */
+export const SIGN_IN_TO_ANSWER = "Sign in to Workplace to answer calls.";
+
+/** The explanation shown in the app afterwards (no content, caller name only). */
 export function answerFailureMessage(error: unknown, callerName: string) {
   const { code, status } = errorFacts(error);
   if (code === "answered_elsewhere") return `The call from ${callerName} was answered on another device.`;
-  if (code === "call_expired" || code === "call_ended" || status === 404 || status === 410 || status === 403)
-    return `The call from ${callerName} is no longer available.`;
-  if (status === 401) return "Sign in to Workspace to answer calls.";
-  return error instanceof Error && error.message ? error.message : `The call from ${callerName} could not be connected.`;
+  if (code === "call_expired" || code === "call_ended" || status === 410) return `The call from ${callerName} has ended.`;
+  if (status === 404 || status === 403) return `The call from ${callerName} is no longer available.`;
+  if (status === 401) return SIGN_IN_TO_ANSWER;
+  // The words of fetch ("Network request failed") help nobody.
+  if (error instanceof TypeError || ((error as { status?: unknown } | null)?.status === 0 && code !== "account_changed"))
+    return `The call from ${callerName} could not connect. Check your internet and call back.`;
+  return error instanceof Error && error.message ? error.message : `The call from ${callerName} could not connect.`;
 }

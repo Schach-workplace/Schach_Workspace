@@ -68,7 +68,8 @@ const splash: NonNullable<ExpoConfig["plugins"]> = installed(
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: staging ? "Workspace Staging" : "Workspace",
+  // The visible name only (D-NOTIF-05). The identifiers keep the old word, so updates keep working.
+  name: staging ? "Workplace Staging" : "Workplace",
   slug: "workspace",
   owner: "nishantjaiswals-team",
   extra: {
@@ -160,6 +161,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-asset",
     "expo-image",
     "./plugins/withCallService",
+    // M10-T11: the iPhone helper that puts names and words into an alert. Expo changes the Xcode project in
+    // reverse order, so this target comes after the one of withScreenShare, as in the test of the plugin.
+    "./plugins/withAlertContent",
     // T032.02: screen sharing (Android projection checks, iOS broadcast extension).
     "./plugins/withScreenShare",
     // T030: Android native call delivery (Telecom, FCM data messages).

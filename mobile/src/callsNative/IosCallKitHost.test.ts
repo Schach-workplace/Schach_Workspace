@@ -10,7 +10,8 @@ vi.mock("../client", () => ({ client }));
 vi.mock("../Workspace", () => ({ useWorkspace: () => ({ restoring: true }) }));
 vi.mock("../realtime", () => ({ acquireRealtime: () => undefined }));
 // The consent sheet is UI; the join's consent step is tested through connectCallKitCall.
-vi.mock("../RecordingConsent", () => ({ useRecordingConsentPrompt: () => ({ ask: async () => "dismissed", sheet: null }), RecordingConsentModal: () => null }));
+vi.mock("../features/calls/engine/useRecordingConsent", () => ({ useRecordingConsent: () => ({ ask: async () => "dismissed", view: null, answer: () => {} }) }));
+vi.mock("../features/calls/incoming/ConsentSheet", () => ({ ConsentSheet: () => null }));
 vi.mock("../callPrejoin", () => ({
   nativePrejoin: vi.fn(async (kind: string) => ({ ok: kind === "audio", blocking: kind === "audio" ? "" : "Camera is off.", audioOnly: false, warning: "Weak network", extra: 1 })),
 }));

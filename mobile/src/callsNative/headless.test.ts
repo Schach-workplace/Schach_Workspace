@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../client", () => ({ client: { token: "", restore: vi.fn(), request: vi.fn() } }));
-vi.mock("../notifications", () => ({ reportNotificationReceipt: vi.fn(async () => undefined) }));
+vi.mock("../notifications", () => ({ reportNotificationReceipt: vi.fn(async () => undefined), notificationsChanged: vi.fn() }));
+vi.mock("../features/notifications/usePush", () => ({ chatIsOpen: () => false }));
 vi.mock("expo-secure-store", () => ({ getItemAsync: vi.fn(async () => null) }));
 
 import { nativeCallMirror, resetNativeCalls } from "../../../shared/communication/nativeCallMirror";
@@ -24,6 +25,9 @@ function deps(routes: Record<string, () => unknown>, overrides: Partial<Headless
       return true;
     }),
     dismissIncoming: vi.fn(async (id: string, reason: string) => void native.log.push(`dismiss:${id}:${reason}`)),
+    describeCall: vi.fn(async (id: string, chat: string, show: boolean) => void native.log.push(`describe:${id}:${chat}:${show}`)),
+    showAlert: vi.fn(async (id: string, content: string) => void native.log.push(`alert:${id}:${content && (JSON.parse(content) as { title: string }).title}`)),
+    callState: vi.fn(async () => ""),
     markAnswered: vi.fn(),
     startCall: vi.fn(),
     setCallActive: vi.fn(),
@@ -69,7 +73,7 @@ describe("runNativeCallTask", () => {
       "GET /companies/co_1/calls/incoming": () => ({ calls: [{ id: "call_1", kind: "audio", callerName: "Alice" }] }),
     });
     await runNativeCallTask(validate, t.d);
-    expect(t.native.log).toEqual(["confirm:call_1:Alice"]);
+    await vi.waitFor(() => expect(t.native.log).toEqual(["confirm:call_1:Alice", "describe:call_1::false"]));
     expect(t.d.receipt).toHaveBeenCalledWith("co_1", "evt_1", "dev_phone");
   });
 
@@ -117,6 +121,46 @@ describe("runNativeCallTask", () => {
     await runNativeCallTask({ ...validate, action: "decline" }, t.d);
     expect(t.native.log).toEqual(["dismiss:call_1:declined"]);
     expect(t.requests).toContain("POST /companies/co_1/calls/call_1/decline");
+  });
+
+  it.each([
+    ["on", () => ({ showDetails: true }), true],
+    ["off", () => ({ showDetails: false }), false],
+    ["not known by an older server", () => { throw new ApiError(404); }, false],
+  ])("M10-T07: a group is named on a locked phone only with Show details (%s)", async (_, preferences, show) => {
+    const t = deps({
+      "GET /auth/session": session,
+      "GET /companies/co_1/calls/incoming": () => ({ calls: [{ id: "call_1", kind: "audio", callerName: "Alice", conversationName: "Board", conversationId: "room_1" }] }),
+      "GET /companies/co_1/devices/dev_phone/preferences": preferences,
+    });
+    await runNativeCallTask(validate, t.d);
+    await vi.waitFor(() => expect(t.native.log).toEqual(["confirm:call_1:Alice", `describe:call_1:room_1:${show}`]));
+  });
+
+  it("U-NOTIF-14: keeps the timers going until a call that was answered on the locked phone is joined", async () => {
+    const t = deps({});
+    const states = ["answering", "connecting", "active"];
+    t.native.callState.mockImplementation(async () => states.shift() ?? "active");
+    await runNativeCallTask({ ...validate, action: "keep" }, t.d);
+    expect(t.d.sleep).toHaveBeenCalledTimes(2);
+    // Never for ever
+    t.native.callState.mockImplementation(async () => "answering");
+    await runNativeCallTask({ ...validate, action: "keep" }, t.d);
+    expect((t.d.sleep as ReturnType<typeof vi.fn>).mock.calls.length).toBeLessThan(60);
+    expect(t.requests).toEqual([]);
+  });
+
+  it("M10-T09: gets the words of an alert and says that this phone showed it", async () => {
+    const t = deps({
+      "GET /auth/session": session,
+      "GET /companies/co_1/communication/notifications/evt_1/preview": () => ({
+        companyId: "co_1", eventId: "evt_1", type: "message", kind: "message", general: "New message", title: "Aditi Rao", text: "Hello",
+        count: 1, showDetails: true, actions: ["reply", "mark_read"], conversationId: "room_1", group: false,
+      }),
+    });
+    await runNativeCallTask({ action: "alert_words", alert: JSON.stringify({ eventId: "evt_1", companyId: "co_1" }) }, t.d);
+    expect(t.native.log).toEqual(["alert:evt_1:Aditi Rao"]);
+    expect(t.d.receipt).toHaveBeenCalledWith("co_1", "evt_1", "dev_phone");
   });
 
   it("ignores malformed actions and actions answered in the app", async () => {

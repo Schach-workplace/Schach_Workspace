@@ -31,7 +31,10 @@ class SchachNativeCallsModule(private val context: ReactApplicationContext) : Re
 
   override fun onHostPause() {}
 
-  override fun onHostDestroy() {}
+  override fun onHostDestroy() {
+    // Without its page the app cannot take an answer: Answer asks to unlock again.
+    NativeCallEngine.roomReady = false
+  }
 
   override fun getName() = "SchachNativeCalls"
 
@@ -65,8 +68,51 @@ class SchachNativeCallsModule(private val context: ReactApplicationContext) : Re
     null
   }
 
-  @ReactMethod fun confirmIncoming(callId: String, callerName: String, @Suppress("UNUSED_PARAMETER") conversationName: String, kind: String, promise: Promise) =
-    onMain(promise) { NativeCallEngine.confirm(context, callId, callerName, kind) }
+  @ReactMethod fun confirmIncoming(callId: String, callerName: String, conversationName: String, @Suppress("UNUSED_PARAMETER") kind: String, promise: Promise) =
+    onMain(promise) { NativeCallEngine.confirm(context, callId, callerName, conversationName) }
+
+  /** What may come later than the ring: the chat, and whether a locked phone may name the group (M10-T07). */
+  @ReactMethod fun describeCall(callId: String, conversationId: String, showDetails: Boolean, promise: Promise) = onMain(promise) {
+    NativeCallEngine.describe(context, callId, conversationId, showDetails)
+    null
+  }
+
+  /** What the call room knows about the running call (M10-T08). */
+  @ReactMethod fun updateCall(callId: String, name: String, microphoneOff: Boolean, weakNetwork: Boolean, promise: Promise) = onMain(promise) {
+    NativeCallEngine.update(context, callId, name, microphoneOff, weakNetwork)
+    null
+  }
+
+  @ReactMethod fun roomReady(ready: Boolean, promise: Promise) = onMain(promise) {
+    NativeCallEngine.roomReady = ready
+    null
+  }
+
+  // ---- alerts (M10-T09) ----------------------------------------------------
+
+  @ReactMethod fun armAlerts(promise: Promise) = onMain(promise) {
+    SchachAlerts.arm(context)
+    null
+  }
+
+  @ReactMethod fun showAlert(eventId: String, content: String, promise: Promise) = onMain(promise) {
+    SchachAlerts.words(context, eventId, content)
+    null
+  }
+
+  @ReactMethod fun alertDone(eventId: String, result: String, text: String, promise: Promise) = onMain(promise) {
+    SchachAlerts.done(context, eventId, result, text)
+    null
+  }
+
+  @ReactMethod fun shownAlerts(promise: Promise) = onMain(promise) { SchachAlerts.shown(context).toString() }
+
+  @ReactMethod fun clearChatAlerts(conversationId: String, promise: Promise) = onMain(promise) {
+    SchachAlerts.clearChat(context, conversationId)
+    null
+  }
+
+  @ReactMethod fun takeOpenedAlert(promise: Promise) = onMain(promise) { SchachAlerts.takeOpened(context) }
 
   @ReactMethod fun dismissIncoming(callId: String, reason: String, promise: Promise) = onMain(promise) {
     NativeCallEngine.dismiss(context, callId, reason)
@@ -94,7 +140,7 @@ class SchachNativeCallsModule(private val context: ReactApplicationContext) : Re
   }
 
   @ReactMethod fun setCallActive(callId: String, promise: Promise) = onMain(promise) {
-    NativeCallEngine.setActive(callId)
+    NativeCallEngine.setActive(context, callId)
     null
   }
 
@@ -112,6 +158,14 @@ class SchachNativeCallsModule(private val context: ReactApplicationContext) : Re
     // An answer that came too late: dismiss its call (Telecom, service, notification).
     NativeCallEngine.dropAnswers(context, pending.expiredAnswers)
     pending.actions.toString()
+  }
+
+  /** What the settings of the phone allow (M10-T06). Changes nothing. */
+  @ReactMethod fun callSettings(promise: Promise) = onMain(promise) { NativeCallEngine.callSettings(context) }
+
+  @ReactMethod fun openCallSettings(page: String, promise: Promise) = onMain(promise) {
+    NativeCallEngine.openCallSettings(context, page)
+    null
   }
 
   // NativeEventEmitter bookkeeping (events are emitted only while JS runs).

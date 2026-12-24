@@ -10,10 +10,11 @@ import { useWorkspace, type CallConnection } from "../Workspace";
 import { isCallEventKind } from "../../../shared/communication/events";
 import { IosCallKitCoordinator, type IosCallKitApi, type IosCallKitHooks, type IosCallKitPrejoin } from "./iosCallKitCoordinator";
 import { iosCallKitNative, type IosCallKitNative } from "./iosCallKitNative";
-import type { CallKitInvitation, CallView } from "./iosCallKitPolicy";
+import { GENERAL_CALL_NAME, GENERAL_GROUP_NAME, type CallKitInvitation, type CallView } from "./iosCallKitPolicy";
 import { setActiveIosCallKit, useIosCallKitPresentsCalls } from "./iosCallKitState";
 import { withRecordingConsent, type RecordingConsentAsk } from "../callRecordingClient";
-import { RecordingConsentModal, useRecordingConsentPrompt } from "../RecordingConsent";
+import { useRecordingConsent } from "../features/calls/engine/useRecordingConsent";
+import { ConsentSheet } from "../features/calls/incoming/ConsentSheet";
 
 const POLL_MS = 3000;
 const HINTED_POLL_MS = 15000;
@@ -96,7 +97,7 @@ function Host({ native }: { native: IosCallKitNative }) {
   const presents = useIosCallKitPresentsCalls();
   // T044: a CallKit answer asks for recording consent over the app when the
   // token waits for it (declining keeps the person out of the call).
-  const recordingConsent = useRecordingConsentPrompt();
+  const recordingConsent = useRecordingConsent();
   const ask = recordingConsent.ask;
 
   useEffect(() => {
@@ -148,7 +149,7 @@ function Host({ native }: { native: IosCallKitNative }) {
   useEffect(() => {
     const current = latest.current.call;
     coordinator.current?.syncActiveCall(
-      current && activeCallId ? { id: activeCallId, kind: current.call.kind, name: "Workspace call" } : null,
+      current && activeCallId ? { id: activeCallId, kind: current.call.kind, name: GENERAL_CALL_NAME } : null,
     );
   }, [activeCallId]);
 
@@ -166,7 +167,7 @@ function Host({ native }: { native: IosCallKitNative }) {
       pending = true;
       try {
         const { calls } = await client.request<{
-          calls: Array<{ id: string; kind: string; createdAt: string; conversationId?: string; callerName?: string }>;
+          calls: Array<{ id: string; kind: string; createdAt: string; conversationId?: string; callerName?: string; conversationName?: string }>;
         }>(`/companies/${company}/calls/incoming`);
         if (!current) return;
         for (const call of calls) {
@@ -178,7 +179,8 @@ function Host({ native }: { native: IosCallKitNative }) {
             conversationId: call.conversationId ?? "",
             deviceId: device,
             kind: call.kind === "video" ? "video" : "audio",
-            callerName: call.callerName || "Workspace call",
+            callerName: call.callerName || GENERAL_CALL_NAME,
+            ...(call.conversationName ? { groupName: GENERAL_GROUP_NAME } : {}),
             expiresAt: created + RING_WINDOW_MS,
           });
         }
@@ -215,5 +217,5 @@ function Host({ native }: { native: IosCallKitNative }) {
     };
   }, [polling, company, device]);
 
-  return <RecordingConsentModal sheet={recordingConsent.sheet} />;
+  return <ConsentSheet view={recordingConsent.view} onAnswer={recordingConsent.answer} />;
 }

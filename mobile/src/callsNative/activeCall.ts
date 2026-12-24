@@ -17,7 +17,7 @@ export async function beginNativeCallAudio(companyId: string, callId: string, ki
   const module = nativeCalls();
   if (!module) return false;
   try {
-    const owned = await module.startCall(callId, companyId, kind === "video" ? "video" : "audio", "Workspace call", outgoing);
+    const owned = await module.startCall(callId, companyId, kind === "video" ? "video" : "audio", "Workplace call", outgoing);
     owner = owned ? callId : null;
     if (owned) nativeCallMirror.set({ callId, companyId, state: "active" });
     return owned;
@@ -52,11 +52,27 @@ export interface SessionDeps {
   microphoneEnabled(): boolean;
   onAction: typeof onNativeCallAction;
   onAudio: typeof onNativeAudio;
+  /** M10-T08: tells the locked page and the notice what the room knows. The room decides, they only show it. */
+  report?(state: RoomReport): void;
+  /** The names of the other people in the call. */
+  others?(): string[];
+}
+
+export interface RoomReport {
+  /** The other person; "" with nobody or with several. */
+  name: string;
+  microphoneOff: boolean;
+  weakNetwork: boolean;
 }
 
 // LiveKit RoomEvent values (plain strings, as in shared/communication).
 const CONNECTED = "connected";
 const LOCAL_TRACK_PUBLISHED = "localTrackPublished";
+const RECONNECTING = "reconnecting";
+const RECONNECTED = "reconnected";
+const REPORTED = [
+  CONNECTED, LOCAL_TRACK_PUBLISHED, RECONNECTING, RECONNECTED, "trackMuted", "trackUnmuted", "participantConnected",
+];
 
 /**
  * Mirrors the call room onto the Telecom call: active once connected with
@@ -76,8 +92,27 @@ export function bindNativeCallSession(room: SessionRoom, callId: string, hangUp:
   };
   room.on(CONNECTED, markActive);
   room.on(LOCAL_TRACK_PUBLISHED, markActive);
+  let weakNetwork = false;
+  const report = () => {
+    if (!deps.report) return;
+    const others = deps.others?.() ?? [];
+    deps.report({
+      name: others.length === 1 ? others[0]! : "",
+      microphoneOff: !deps.microphoneEnabled(),
+      weakNetwork,
+    });
+  };
+  const weak = () => void (weakNetwork = true);
+  const strong = () => void (weakNetwork = false);
+  room.on(RECONNECTING, weak);
+  room.on(RECONNECTED, strong);
+  for (const event of REPORTED) room.on(event, report);
   const stopActions = deps.onAction((action) => {
-    if (action.callId === callId && action.action === "hangup") hangUp();
+    if (action.callId !== callId) return;
+    if (action.action === "hangup") hangUp();
+    // The locked page asks; the room mutes and tells the result, so both places always show the same.
+    if (action.action === "mute" || action.action === "unmute")
+      void deps.setMicrophone(action.action === "unmute").then(report, report);
   });
   let osMuted: boolean | undefined;
   const stopAudio = deps.onAudio((state) => {
@@ -96,6 +131,9 @@ export function bindNativeCallSession(room: SessionRoom, callId: string, hangUp:
   return () => {
     room.off(CONNECTED, markActive);
     room.off(LOCAL_TRACK_PUBLISHED, markActive);
+    room.off(RECONNECTING, weak);
+    room.off(RECONNECTED, strong);
+    for (const event of REPORTED) room.off(event, report);
     stopActions();
     stopAudio();
   };

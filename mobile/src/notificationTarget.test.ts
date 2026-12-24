@@ -82,7 +82,7 @@ it("T026.03: resolves the event itself and opens nothing once it no longer resol
   ]);
   // Removed or offboarded: the server answers 404 (null) and nothing opens.
   await expect(n.open({ eventId: "gone", companyId: "c", conversationId: "room" })).rejects.toThrow(
-    "no longer available",
+    "This is no longer there.",
   );
   // A hint whose room does not match the resolved event is refused.
   await expect(n.open({ eventId: "e3", companyId: "c", conversationId: "room" })).rejects.toThrow();

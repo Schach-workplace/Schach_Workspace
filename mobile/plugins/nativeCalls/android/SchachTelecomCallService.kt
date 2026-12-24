@@ -85,14 +85,18 @@ class SchachTelecomCallService : Service() {
     try {
       ServiceCompat.startForeground(this, NativeCallEngine.notificationId(call.callId), NativeCallEngine.ongoingNotification(this, call, microphoneBlocked = false).second, type(true))
       microphone = true
+      call.microphoneBlocked = false
+      SchachLockedCallActivity.refresh()
     } catch (e: Exception) {
       // Keep the phoneCall service running: the call stays up and the
-      // notification asks the person to open Workspace to enable the microphone.
+      // notification asks the person to open Workplace to enable the microphone.
       blocked(call)
     }
   }
 
   private fun blocked(call: NativeCall) {
+    call.microphoneBlocked = true
+    SchachLockedCallActivity.refresh()
     try {
       NotificationManagerCompat.from(this).notify(NativeCallEngine.notificationId(call.callId), NativeCallEngine.ongoingNotification(this, call, microphoneBlocked = true).second)
     } catch (_: SecurityException) {
@@ -157,7 +161,7 @@ class SchachTelecomCallService : Service() {
     private fun intent(context: Context, action: String, callId: String) =
       Intent(context, SchachTelecomCallService::class.java).setAction(action).putExtra(EXTRA_CALL, callId)
 
-    /** True while a Workspace activity is visible (the microphone type may start). */
+    /** True while a page of the app is visible (the microphone type may start). */
     fun appInForeground(context: Context): Boolean {
       val state = ActivityManager.RunningAppProcessInfo()
       ActivityManager.getMyMemoryState(state)
@@ -200,7 +204,7 @@ class SchachTelecomCallService : Service() {
 
     /**
      * Asks the running service to add the microphone type. From the
-     * background the service keeps phoneCall and shows "open Workspace to
+     * background the service keeps phoneCall and shows "open Workplace to
      * enable the microphone"; the app asks again when it is resumed.
      */
     fun microphone(context: Context, callId: String) {

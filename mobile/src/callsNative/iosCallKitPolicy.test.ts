@@ -23,8 +23,14 @@ describe("parseInvitation", () => {
   it("accepts the VoIP ring payload and bounds the caller name", () => {
     expect(parseInvitation(ring)).toEqual({ ...ring, callerName: "Alice" });
     expect(parseInvitation({ ...ring, callerName: "x".repeat(200) })?.callerName).toHaveLength(64);
-    expect(parseInvitation({ ...ring, callerName: "" })?.callerName).toBe("Workspace call");
+    expect(parseInvitation({ ...ring, callerName: "" })?.callerName).toBe("Workplace call");
     expect(parseInvitation({ ...ring, kind: "screen" })?.kind).toBe("audio");
+  });
+
+  it("keeps the group name of a group call, and has none between two people (M10-T10)", () => {
+    expect(parseInvitation({ ...ring, groupName: " Phoenix Tower " })).toMatchObject({ callerName: "Alice", groupName: "Phoenix Tower" });
+    expect(parseInvitation({ ...ring, groupName: "x".repeat(200) })?.groupName).toHaveLength(64);
+    for (const groupName of ["", "  ", 4, undefined]) expect(parseInvitation({ ...ring, groupName })).not.toHaveProperty("groupName");
   });
 
   it("rejects anything that is not opaque ids and a ring expiry", () => {
@@ -112,8 +118,19 @@ describe("cancel pushes and answer failures", () => {
     expect(answerFailureReason({ status: 404 })).toBe(CX_ENDED.remoteEnded);
     expect(answerFailureReason(new Error("offline"))).toBe(CX_ENDED.failed);
     expect(answerFailureMessage({ code: "answered_elsewhere" }, "Alice")).toBe("The call from Alice was answered on another device.");
-    expect(answerFailureMessage({ status: 410, code: "call_ended" }, "Alice")).toBe("The call from Alice is no longer available.");
-    expect(answerFailureMessage({ status: 401 }, "Alice")).toBe("Sign in to Workspace to answer calls.");
+    expect(answerFailureMessage({ status: 410, code: "call_ended" }, "Alice")).toBe("The call from Alice has ended.");
+    expect(answerFailureMessage({ status: 410, code: "call_expired" }, "Alice")).toBe("The call from Alice has ended.");
+    expect(answerFailureMessage({ status: 404 }, "Alice")).toBe("The call from Alice is no longer available.");
+    expect(answerFailureMessage({ status: 401 }, "Alice")).toBe("Sign in to Workplace to answer calls.");
+  });
+
+  it("says in simple words that the internet is missing (M10-T10)", () => {
+    const words = "The call from Alice could not connect. Check your internet and call back.";
+    expect(answerFailureMessage(new TypeError("Network request failed"), "Alice")).toBe(words);
+    expect(answerFailureMessage({ status: 0, code: "cancelled" }, "Alice")).toBe(words);
+    // The server's own words stay, and nothing is empty.
+    expect(answerFailureMessage(new Error("Calling is not configured."), "Alice")).toBe("Calling is not configured.");
+    expect(answerFailureMessage({ status: 503 }, "Alice")).toBe("The call from Alice could not connect.");
   });
 });
 

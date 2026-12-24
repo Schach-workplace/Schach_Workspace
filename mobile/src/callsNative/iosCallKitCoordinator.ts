@@ -16,6 +16,7 @@ import type { IosCallKitEventName, IosCallKitNative } from "./iosCallKitNative";
 import {
   CALLKIT_REVALIDATE_MS,
   CX_ENDED,
+  SIGN_IN_TO_ANSWER,
   answerFailureMessage,
   answerFailureReason,
   decideFromCallView,
@@ -297,7 +298,7 @@ export class IosCallKitCoordinator {
       }
       if (message) this.hooks.notify(message);
     };
-    if (!this.hooks.signedIn()) return fail(CX_ENDED.failed, "Sign in to Workspace to answer calls.");
+    if (!this.hooks.signedIn()) return fail(CX_ENDED.failed, SIGN_IN_TO_ANSWER);
     let prejoin: IosCallKitPrejoin;
     try {
       prejoin = await this.hooks.prejoin(invitation.kind);

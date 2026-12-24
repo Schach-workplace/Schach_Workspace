@@ -48,7 +48,7 @@ export class AuthorizedNotificationTarget {
     /**
      * T026.03: resolves the notification event itself for this session
      * (GET .../notifications/{event}/target). Null means it no longer opens
-     * (removed, offboarded, history hidden), and nothing is shown.
+     * (removed, offboarded, history hidden): nothing opens, and a message says it.
      */
     private resolveEvent?: (
       company: string,
@@ -104,7 +104,7 @@ export class AuthorizedNotificationTarget {
           target.companyId !== companyId ||
           target.conversationId !== hint.conversationId
         )
-          throw Error("This notification is no longer available.");
+          throw Error("This is no longer there.");
         const messageId = target.threadRootId ?? target.messageId;
         show({
           companyId,

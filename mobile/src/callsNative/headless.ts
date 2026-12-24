@@ -2,9 +2,11 @@
 // action while the app may not be running (locked phone, background, cold
 // start): re-validate a pushed invitation, or decline. Answering needs the
 // call room UI and is handled by NativeCallHost once the app opens.
+// M10-T09: the same task asks for the words of an alert and does its buttons.
 import * as SecureStore from "expo-secure-store";
 import { client } from "../client";
-import { nativeCallMirror } from "../../../shared/communication/nativeCallMirror";
+import { parseAlertTask, runAlertTask, type AlertDeps } from "../features/notifications/alertActions";
+import { nativeCallMirror, type IncomingInvitation } from "../../../shared/communication/nativeCallMirror";
 import { reportNotificationReceipt } from "../notifications";
 import { nativeCalls, parseNativeCallAction, type NativeCallAction, type SchachNativeCallsModule } from "./bridge";
 import { declineFromNative, validateNativeCall, type NativeCallContext } from "./controller";
@@ -12,6 +14,9 @@ import { declineFromNative, validateNativeCall, type NativeCallContext } from ".
 /** While the server cannot be reached, re-check this often until the ring expires. */
 export const VALIDATE_RETRY_MS = 3000;
 const VALIDATE_ATTEMPTS = 8;
+/** M10-T08: an answer on the locked phone has 30 seconds to join; after that nothing needs the timers. */
+const KEEP_CHECKS = 45;
+const KEEP_CHECK_MS = 1000;
 
 export interface HeadlessDeps {
   native: SchachNativeCallsModule;
@@ -31,7 +36,7 @@ function defaultDeps(native: SchachNativeCallsModule): HeadlessDeps {
     token: () => client.token,
     // Call paths are contextual and outside the read generation (see requestCall).
     request: (path, method, body) =>
-      path.startsWith("/companies/") ? client.requestCall(path, method, body) : client.request(path, method, body),
+      /^\/companies\/[^/]+\/calls\//.test(path) ? client.requestCall(path, method, body) : client.request(path, method, body),
     deviceFor: (userId) => SecureStore.getItemAsync("schach.device." + userId),
     receipt: (companyId, eventId, deviceId) => reportNotificationReceipt(companyId, eventId, deviceId, "displayed"),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -41,13 +46,51 @@ function defaultDeps(native: SchachNativeCallsModule): HeadlessDeps {
 
 /** Entry point registered with AppRegistry.registerHeadlessTask (index.ts). */
 export async function runNativeCallTask(data: unknown, deps?: HeadlessDeps): Promise<void> {
-  const action = parseNativeCallAction(data);
   const native = deps?.native ?? nativeCalls();
-  if (!action || !native) return;
-  await handleNativeCallAction(action, deps ?? defaultDeps(native));
+  if (!native) return;
+  const alert = parseAlertTask(data);
+  if (alert) return runAlertTask(alert, alertDeps(deps ?? defaultDeps(native)));
+  const action = parseNativeCallAction(data);
+  if (action) await handleNativeCallAction(action, deps ?? defaultDeps(native));
+}
+
+function alertDeps(deps: HeadlessDeps): AlertDeps {
+  return {
+    ...deps,
+    displayed: async (companyId, eventId) => {
+      const { user } = await deps.request<{ user?: { id?: string } }>("/auth/session");
+      const deviceId = user?.id ? await deps.deviceFor(user.id) : null;
+      if (deviceId) await deps.receipt(companyId, eventId, deviceId);
+    },
+    changed: async () => (await import("../notifications")).notificationsChanged(),
+    // Loaded on use: a call that rings must not wait for the pages of the app.
+    chatIsOpen: async (id) => (await import("../features/notifications/usePush")).chatIsOpen(id),
+  };
+}
+
+/**
+ * M10-T07.3: the chat of the call, and whether a locked phone may name its group. It runs next to the ringing. An
+ * older server, or no answer, leaves the group hidden.
+ */
+async function describeCall(deps: HeadlessDeps, companyId: string, deviceId: string, call: IncomingInvitation & { conversationId?: string }) {
+  let show = false;
+  if (call.conversationName)
+    show = await deps
+      .request<{ showDetails?: boolean }>(`/companies/${encodeURIComponent(companyId)}/devices/${encodeURIComponent(deviceId)}/preferences`)
+      .then((preferences) => preferences?.showDetails === true)
+      .catch(() => false);
+  await deps.native.describeCall?.(call.id, call.conversationId ?? "", show);
 }
 
 export async function handleNativeCallAction(action: NativeCallAction, deps: HeadlessDeps): Promise<void> {
+  if (action.action === "keep") {
+    for (let check = 0; check < KEEP_CHECKS; check++) {
+      const state = await deps.native.callState(action.callId).catch(() => "");
+      if (state !== "answering" && state !== "connecting") return;
+      await deps.sleep(KEEP_CHECK_MS);
+    }
+    return;
+  }
   if (action.action !== "validate" && action.action !== "decline") return;
   // The app's in-app ringing (IncomingCall) yields to the native ring at once.
   if (action.action === "validate" && !nativeCallMirror.get(action.callId))
@@ -88,7 +131,10 @@ export async function handleNativeCallAction(action: NativeCallAction, deps: Hea
     await deps.native.dismissIncoming(action.callId, "unavailable").catch(() => {});
     return;
   }
-  const ctx: NativeCallContext = { native: deps.native, request: deps.request, userId, deviceId, now: deps.now };
+  const ctx: NativeCallContext = {
+    native: deps.native, request: deps.request, userId, deviceId, now: deps.now,
+    describe: (call) => void describeCall(deps, action.companyId, deviceId, call).catch(() => {}),
+  };
   if (action.action === "decline") {
     await declineFromNative(ctx, action);
     return;

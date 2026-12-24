@@ -2,14 +2,17 @@
 // IncomingCall. It answers calls taken on the native surface (the call room
 // needs the app UI), drains actions queued while JS was not running, and
 // keeps natively ringing calls in step with the server while the app runs.
+import { randomUUID } from "expo-crypto";
+import { router } from "expo-router";
 import { useEffect, useRef } from "react";
 import { client } from "../client";
-import { answerNativeCall, supportsNativeCalls } from "../CallRuntime";
+import { answerNativeCall, startChatCall, supportsNativeCalls } from "../CallRuntime";
 import { useWorkspace } from "../Workspace";
 import { nativeCallMirror } from "../../../shared/communication/nativeCallMirror";
 import { dismissNative, nativeCalls, onNativeCallAction, onNativeCallPending, takePendingNativeActions, type NativeCallAction } from "./bridge";
 import { answerFromNative, validateNativeCall, type AnswerContext } from "./controller";
-import { RecordingConsentModal, useRecordingConsentPrompt } from "../RecordingConsent";
+import { useRecordingConsent } from "../features/calls/engine/useRecordingConsent";
+import { ConsentSheet } from "../features/calls/incoming/ConsentSheet";
 
 /** How often natively ringing calls are re-checked while the app runs. */
 export const NATIVE_RECONCILE_MS = 3000;
@@ -45,7 +48,7 @@ function Host() {
   latest.current = w;
   // T044: a call answered on the native surface asks for recording consent
   // over the app when the token waits for it (declining keeps the person out).
-  const recordingConsent = useRecordingConsentPrompt();
+  const recordingConsent = useRecordingConsent();
 
   async function answer(action: NativeCallAction) {
     const ws = latest.current;
@@ -101,10 +104,47 @@ function Host() {
     }
   }
 
+  /** M10-T07.4, M10-T09.3: "Reply with a message" and the buttons of a missed call. The phone is unlocked. */
+  async function openChat(action: NativeCallAction) {
+    const { conversationId, companyId } = action;
+    const ws = latest.current;
+    const userId = ws.session?.user.id;
+    if (!conversationId || !userId) return;
+    if (!ws.device && action.action === "call_back") {
+      queued.current.push(action);
+      return;
+    }
+    const mine = () => latest.current.session?.user.id === userId && latest.current.company === companyId;
+    if (ws.company !== companyId) {
+      if (!ws.session?.companies.some((c) => c.id === companyId)) {
+        latest.current.setError("This is no longer there.");
+        return;
+      }
+      ws.switchCompany(companyId);
+      if (!(await settle(mine, SWITCH_SETTLE_MS))) return;
+    }
+    latest.current.select(conversationId);
+    router.push({
+      pathname: "/chat/[id]",
+      params: { id: conversationId, company: companyId, ...(action.action === "reply" ? { write: "1" } : {}) },
+    });
+    if (action.action !== "call_back" || latest.current.call) return;
+    try {
+      const kind = action.kind === "video" ? "video" : "audio";
+      const connection = await startChatCall(
+        companyId, conversationId, latest.current.device, kind, randomUUID(), mine, recordingConsent.ask,
+      );
+      if (mine()) latest.current.setCall(connection);
+    } catch (e) {
+      if (mine()) latest.current.setError(e instanceof Error ? e.message : "The call could not start.");
+    }
+  }
+
   // Answers arrive only through the native queue (one drain path); the
   // event stream carries dismissals and hang-ups.
   function handle(action: NativeCallAction) {
     if (action.action === "answer") void answer(action);
+    else if (action.action === "reply" || action.action === "call_back") void openChat(action);
     else if (action.action === "dismissed") {
       // A dismissed call (the native answer timeout, a cancel) is never
       // answered later from a queue; an answer already in flight sees the
@@ -121,7 +161,11 @@ function Host() {
     const stopActions = onNativeCallAction(handle);
     const stopPending = onNativeCallPending(drain);
     drain();
+    // M10-T08: only while this page is there can a call be taken without opening the app.
+    const ready = (on: boolean) => void nativeCalls()?.roomReady?.(on).catch(() => {});
+    ready(true);
     return () => {
+      ready(false);
       stopActions();
       stopPending();
     };
@@ -154,5 +198,5 @@ function Host() {
     }, NATIVE_RECONCILE_MS);
     return () => clearInterval(timer);
   }, [w.session?.user.id, w.device]);
-  return <RecordingConsentModal sheet={recordingConsent.sheet} />;
+  return <ConsentSheet view={recordingConsent.view} onAnswer={recordingConsent.answer} />;
 }

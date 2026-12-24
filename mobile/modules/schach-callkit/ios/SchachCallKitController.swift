@@ -39,6 +39,7 @@ final class SchachCallKitController: NSObject {
     var deviceId: String
     var kind: String
     var callerName: String
+    var groupName = "" // empty between two people
     var expiresAt: Double // unix milliseconds
     var phase: Phase
   }
@@ -47,6 +48,8 @@ final class SchachCallKitController: NSObject {
   private static let idPattern = try! NSRegularExpression(pattern: "^[A-Za-z0-9_-]{1,100}$")
   private static let answerTimeout: TimeInterval = 20
   private static let pendingLimit = 64
+  /// Shown when the push has no usable name.
+  private static let generalName = "Workplace call"
 
   private let provider: CXProvider
   private let controller = CXCallController()
@@ -69,11 +72,22 @@ final class SchachCallKitController: NSObject {
     configuration.maximumCallGroups = 1
     configuration.maximumCallsPerCallGroup = 1
     configuration.supportedHandleTypes = [.generic]
-    // Workspace calls cannot be redialled from the Phone app's Recents.
+    // Our calls cannot be redialled from the Phone app's Recents.
     configuration.includesCallsInRecents = false
+    // The name of the app beside the call is the display name of the app, and
+    // without ringtoneSound the iPhone plays its standard ringtone (M10-T10).
+    configuration.iconTemplateImageData = Self.callIcon()
     provider = CXProvider(configuration: configuration)
     super.init()
     provider.setDelegate(self, queue: nil)
+  }
+
+  /// The helmet, 40 x 40 points as CallKit wants it. CallKit uses only its
+  /// shape. plugins/withCallKit.js puts the picture into the app.
+  private static func callIcon() -> Data? {
+    guard let image = UIImage(named: "CallKitIcon") else { return nil }
+    let size = CGSize(width: 40, height: 40)
+    return UIGraphicsImageRenderer(size: size).pngData { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
   }
 
   // MARK: launch and JavaScript bridge
@@ -205,7 +219,8 @@ final class SchachCallKitController: NSObject {
     let update = CXCallUpdate()
     // An opaque handle: CallKit shows the localized caller name instead.
     update.remoteHandle = CXHandle(type: .generic, value: "workspace-call-" + call.callId)
-    update.localizedCallerName = call.callerName
+    // CallKit has one line for a name: the group for a group call.
+    update.localizedCallerName = call.groupName.isEmpty ? call.callerName : call.groupName
     update.hasVideo = call.kind == "video"
     update.supportsHolding = false
     update.supportsGrouping = false
@@ -216,16 +231,27 @@ final class SchachCallKitController: NSObject {
 
   private func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
 
+  private func name(_ body: [String: Any], _ key: String) -> String? {
+    (body[key] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(64)) }
+  }
+
   /// Reports a ring (from a VoIP push or from the app's own polling) and calls
   /// completion once CallKit answered. Always reports something.
   func reportRing(_ body: [String: Any], fromPush: Bool, completion: @escaping (Error?) -> Void) {
     onMain {
       guard let callId = self.valid(body["callId"]), let companyId = self.valid(body["companyId"]) else {
-        self.reportAndEnd(name: "Workspace call", reason: .failed, completion: completion)
+        self.reportAndEnd(name: Self.generalName, reason: .failed, completion: completion)
         return
       }
       let expiresAt = (body["expiresAt"] as? NSNumber)?.doubleValue ?? 0
-      if let existing = self.calls[callId], existing.phase != .ended {
+      if var existing = self.calls[callId], existing.phase != .ended {
+        // The app itself shows only a general group name; the push has the one
+        // that the person allows on the lock screen.
+        if fromPush, existing.phase == .ringing, let group = self.name(body, "groupName"), group != existing.groupName {
+          existing.groupName = group
+          self.calls[callId] = existing
+          self.provider.reportCall(with: existing.uuid, updated: self.update(for: existing))
+        }
         // Already shown (push and polling raced, or a duplicate push): report
         // the same UUID again, which CallKit answers with "already exists".
         self.provider.reportNewIncomingCall(with: existing.uuid, update: self.update(for: existing)) { _ in completion(nil) }
@@ -233,15 +259,15 @@ final class SchachCallKitController: NSObject {
       }
       if self.ended.contains(callId) || expiresAt <= self.nowMs() {
         // A late or repeated ring for a call that is over here.
-        self.reportAndEnd(name: (body["callerName"] as? String) ?? "Workspace call", reason: expiresAt <= self.nowMs() ? .unanswered : .remoteEnded, completion: completion)
+        self.reportAndEnd(name: self.name(body, "groupName") ?? self.name(body, "callerName") ?? Self.generalName, reason: expiresAt <= self.nowMs() ? .unanswered : .remoteEnded, completion: completion)
         return
       }
-      let name = (body["callerName"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(64)) } ?? "Workspace call"
       let call = Call(uuid: UUID(), callId: callId, companyId: companyId,
                       conversationId: self.valid(body["conversationId"]) ?? "",
                       deviceId: self.valid(body["deviceId"]) ?? "",
                       kind: (body["kind"] as? String) == "video" ? "video" : "audio",
-                      callerName: name, expiresAt: expiresAt, phase: .ringing)
+                      callerName: self.name(body, "callerName") ?? Self.generalName,
+                      groupName: self.name(body, "groupName") ?? "", expiresAt: expiresAt, phase: .ringing)
       self.track(call)
       self.provider.reportNewIncomingCall(with: call.uuid, update: self.update(for: call)) { error in
         self.onMain {
@@ -269,7 +295,7 @@ final class SchachCallKitController: NSObject {
     onMain {
       let reason = Self.cancelReason(body["reason"] as? String)
       guard let callId = self.valid(body["callId"]) else {
-        self.reportAndEnd(name: "Workspace call", reason: .failed) { _ in completion() }
+        self.reportAndEnd(name: Self.generalName, reason: .failed) { _ in completion() }
         return
       }
       if let call = self.calls[callId], call.phase != .ended {
@@ -291,7 +317,7 @@ final class SchachCallKitController: NSObject {
         return
       }
       // The ring never arrived (collapsed by APNs) or already ended here.
-      self.reportAndEnd(name: "Workspace call", reason: reason) { _ in
+      self.reportAndEnd(name: Self.generalName, reason: reason) { _ in
         self.emit("cancelPush", ["callId": callId, "reason": reason.rawValue, "handled": "reported_and_ended"])
         completion()
       }
@@ -395,7 +421,7 @@ final class SchachCallKitController: NSObject {
     onMain {
       guard self.valid(callId) != nil, self.calls[callId] == nil else { return }
       let call = Call(uuid: UUID(), callId: callId, companyId: "", conversationId: "", deviceId: "", kind: kind == "video" ? "video" : "audio",
-                      callerName: displayName.isEmpty ? "Workspace call" : String(displayName.prefix(64)), expiresAt: 0, phase: .outgoing)
+                      callerName: displayName.isEmpty ? Self.generalName :String(displayName.prefix(64)), expiresAt: 0, phase: .outgoing)
       self.track(call)
       let action = CXStartCallAction(call: call.uuid, handle: CXHandle(type: .generic, value: "workspace-call-" + callId))
       action.isVideo = call.kind == "video"

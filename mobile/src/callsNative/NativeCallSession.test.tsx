@@ -13,13 +13,29 @@ const h = vi.hoisted(() => ({
   raw: { owned: true, current: "earpiece", available: ["earpiece", "speaker", "bluetooth"], muted: false } as unknown,
   fallbackMounts: 0,
   routes: [] as string[],
+  said: [] as unknown[][],
+  room: {
+    remoteParticipants: new Map([["a", { name: "Aditi Rao" }]]),
+    listeners: new Map<string, Set<() => void>>(),
+    on(event: string, listener: () => void) {
+      this.listeners.set(event, (this.listeners.get(event) ?? new Set()).add(listener));
+    },
+    off(event: string, listener: () => void) {
+      this.listeners.get(event)?.delete(listener);
+    },
+  },
+  person: { isMicrophoneEnabled: true, setMicrophoneEnabled: async () => {} },
 }));
 
 vi.mock("./bridge", async (importActual) => {
   const actual = await importActual<typeof import("./bridge")>();
   return {
     ...actual,
-    nativeCalls: () => ({ audioState: async () => h.raw }),
+    nativeCalls: () => ({
+      audioState: async () => h.raw,
+      setCallActive: async () => {},
+      updateCall: async (...said: unknown[]) => void h.said.push(said),
+    }),
     onNativeAudio: (listener: (state: unknown) => void) => {
       h.audio = listener;
       return () => {};
@@ -34,13 +50,13 @@ vi.mock("./activeCall", async (importActual) => {
     requestNativeRoute: async (route: string) => void h.routes.push(route),
   };
 });
-vi.mock("@livekit/react-native", () => ({ useRoomContext: () => ({}), useLocalParticipant: () => ({ localParticipant: {} }) }));
+vi.mock("@livekit/react-native", () => ({ useRoomContext: () => h.room, useLocalParticipant: () => ({ localParticipant: h.person }) }));
 vi.mock("../ConnectPresentation", () => ({
   CallIconButton: ({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) =>
     createElement("button", { "aria-label": label, "data-testid": testID, onClick: onPress }, label),
 }));
 
-import { TelecomAudioRoutes } from "./NativeCallSession";
+import { NativeCallSession, TelecomAudioRoutes } from "./NativeCallSession";
 
 function Fallback() {
   useEffect(() => {
@@ -92,6 +108,20 @@ it("shows Telecom's endpoints and never mounts the AudioSession controls while T
   await render({ callId: "call_1", visible: false });
   expect(container.querySelectorAll("button").length).toBe(0);
   expect(h.fallbackMounts).toBe(0);
+});
+
+it("U-NOTIF-14: says the name and the microphone of the room to the locked page, and stops with the call", async () => {
+  h.owner = "call_1";
+  h.said = [];
+  const hangUp = () => {};
+  await act(async () => root.render(createElement(NativeCallSession, { callId: "call_1", onHangUp: hangUp })));
+  const emit = (event: string) => h.room.listeners.get(event)?.forEach((listener) => listener());
+  emit("connected");
+  h.person.isMicrophoneEnabled = false;
+  emit("trackMuted");
+  expect(h.said).toEqual([["call_1", "Aditi Rao", false, false], ["call_1", "Aditi Rao", true, false]]);
+  await act(async () => root.render(null));
+  expect([...h.room.listeners.values()].every((set) => set.size === 0)).toBe(true);
 });
 
 it("shows nothing (not the AudioSession controls) until the OS reports its endpoints", async () => {

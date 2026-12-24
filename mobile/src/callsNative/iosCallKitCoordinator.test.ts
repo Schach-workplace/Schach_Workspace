@@ -401,6 +401,19 @@ describe("CallKit end, mute and the app's own call", () => {
     await t.coordinator.reportLocalInvitation(invitation);
     expect(t.native.reportIncomingCall).toHaveBeenCalledTimes(1);
   });
+
+  it("tells the iPhone that a ring is a group call, and names the caller in the app (M10-T10)", async () => {
+    const t = setup();
+    t.coordinator.start();
+    const invitation = { callId: "call_1", companyId: "co_1", conversationId: "cv_1", deviceId: "dev_phone", kind: "video" as const, callerName: "Alice", groupName: "Group call", expiresAt: 60_000 };
+    await t.coordinator.reportLocalInvitation(invitation);
+    await t.flush();
+    expect(t.native.reportIncomingCall).toHaveBeenCalledWith(invitation);
+    t.api.answer.mockRejectedValueOnce({ status: 410, code: "call_ended" });
+    t.native.emit("answer", { callId: "call_1" });
+    await t.flush();
+    expect(t.hooks.notify).toHaveBeenCalledWith("The call from Alice has ended.");
+  });
 });
 
 describe("VoIP token lifecycle and sign-out (T031.01)", () => {

@@ -13,14 +13,23 @@ const h = vi.hoisted(() => {
     onAction: undefined as undefined | ((action: unknown) => void),
     isCurrent: undefined as undefined | (() => boolean),
     consent: undefined as unknown,
+    refused: "",
+    ready: [] as boolean[],
     ask: async () => "dismissed" as const,
   };
   return s;
 });
 
 vi.mock("../Workspace", () => ({ useWorkspace: () => h.workspace }));
+vi.mock("expo-router", () => ({ router: { push: (to: { pathname: string; params: object }) => void h.log.push(`open:${to.pathname}:${JSON.stringify(to.params)}`) } }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "retry-key" }));
 vi.mock("../CallRuntime", () => ({
   supportsNativeCalls: () => true,
+  startChatCall: vi.fn(async (company: string, chat: string, device: string, kind: string) => {
+    h.log.push(`start:${company}:${chat}:${device}:${kind}`);
+    if (h.refused) throw new Error(h.refused);
+    return { call: { id: "call_new" } };
+  }),
   answerNativeCall: vi.fn(async (company: string, _device: string, id: string, kind: string, check: unknown, isCurrent?: () => boolean, consent?: unknown) => {
     h.isCurrent = isCurrent;
     h.consent = consent;
@@ -28,8 +37,9 @@ vi.mock("../CallRuntime", () => ({
     return { call: { id } };
   }),
 }));
-// T044: the host's consent prompt (the sheet itself is RecordingConsent's).
-vi.mock("../RecordingConsent", () => ({ useRecordingConsentPrompt: () => ({ ask: h.ask, sheet: null }), RecordingConsentModal: () => null }));
+// T044: the host's consent prompt (the sheet itself is ConsentSheet's).
+vi.mock("../features/calls/engine/useRecordingConsent", () => ({ useRecordingConsent: () => ({ ask: h.ask, view: null, answer: () => {} }) }));
+vi.mock("../features/calls/incoming/ConsentSheet", () => ({ ConsentSheet: () => null }));
 vi.mock("../callPrejoin", () => ({
   nativePrejoin: vi.fn(async (kind: string) => {
     h.log.push(`prejoin:${kind}`);
@@ -55,6 +65,7 @@ vi.mock("./bridge", () => {
     markAnswered: vi.fn(async (id: string) => void h.log.push(`answered:${id}`)),
     confirmIncoming: vi.fn(async () => true),
     callState: vi.fn(async () => "answering"),
+    roomReady: vi.fn(async (on: boolean) => void h.ready.push(on)),
   };
   return {
     nativeCalls: () => module,
@@ -87,6 +98,7 @@ function workspace(company: string) {
       h.workspace = { ...h.workspace, company: id };
       rerender();
     }),
+    select: vi.fn(),
     setCall: vi.fn((c: { call: { id: string } }) => void h.log.push(`setCall:${c.call.id}`)),
     setError: vi.fn((m: string) => void h.log.push(`error:${m}`)),
   };
@@ -103,6 +115,8 @@ async function flush(times = 20) {
 beforeEach(() => {
   h.log = [];
   h.pending = [];
+  h.refused = "";
+  h.ready = [];
   h.answerGate = undefined;
   resetNativeCalls("logout");
   container = document.createElement("div");
@@ -183,6 +197,56 @@ it("joins with a scope that follows the company and the person", async () => {
   h.workspace = { ...h.workspace, company: "co_2" };
   act(() => rerender());
   expect(h.isCurrent?.()).toBe(false);
+});
+
+// M10-T07.4 (U-NOTIF-13): the native part declined the call already.
+it("Reply opens the chat with the keyboard, in the company of the call, and answers nothing", async () => {
+  workspace("co_2");
+  h.pending = [{ action: "reply", callId: "call_1", companyId: "co_1", conversationId: "room_1", kind: "audio" }];
+  act(() => rerender());
+  await flush();
+  expect(h.log).toEqual(["switch:co_1", 'open:/chat/[id]:{"id":"room_1","company":"co_1","write":"1"}']);
+});
+
+// M10-T09.3 (U-NOTIF-15)
+it("Call back opens the chat and starts one call once this phone is registered", async () => {
+  workspace("co_1");
+  h.workspace = { ...h.workspace, device: "" };
+  h.pending = [{ action: "call_back", callId: "call_1", companyId: "co_1", conversationId: "room_1", kind: "video" }];
+  act(() => rerender());
+  await flush(4);
+  expect(h.log).toEqual([]);
+  h.workspace = { ...h.workspace, device: "dev_phone" };
+  act(() => rerender());
+  await flush();
+  expect(h.log).toEqual(['open:/chat/[id]:{"id":"room_1","company":"co_1"}', "start:co_1:room_1:dev_phone:video", "setCall:call_new"]);
+});
+
+it("Call back never starts a second call, and says why a call did not start", async () => {
+  workspace("co_1");
+  const back = { action: "call_back", callId: "call_1", companyId: "co_1", conversationId: "room_1", kind: "audio" };
+  h.workspace = { ...h.workspace, call: { call: { id: "running" } } };
+  h.pending = [back];
+  act(() => rerender());
+  await flush();
+  expect(h.log).toEqual(['open:/chat/[id]:{"id":"room_1","company":"co_1"}']);
+  h.log = [];
+  h.refused = "Aditi is in another call.";
+  h.workspace = { ...h.workspace, call: null };
+  act(() => rerender());
+  h.pending = [back];
+  await act(async () => h.onPending?.());
+  await flush();
+  expect(h.log.at(-1)).toBe("error:Aditi is in another call.");
+});
+
+it("M10-T08: says that the app can take a call only while this page is there", async () => {
+  workspace("co_1");
+  act(() => rerender());
+  await flush(2);
+  expect(h.ready).toEqual([true]);
+  act(() => root?.render(null));
+  expect(h.ready).toEqual([true, false]);
 });
 
 // T044 integration: an answer taken on the native surface asks for recording

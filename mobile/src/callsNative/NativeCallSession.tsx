@@ -23,6 +23,9 @@ export function NativeCallSession({ callId, onHangUp }: { callId: string; onHang
       microphoneEnabled: () => localParticipant.isMicrophoneEnabled,
       onAction: onNativeCallAction,
       onAudio: onNativeAudio,
+      others: () => [...room.remoteParticipants.values()].map(({ name }) => name ?? ""),
+      report: ({ name, microphoneOff, weakNetwork }) =>
+        void nativeCalls()?.updateCall?.(callId, name, microphoneOff, weakNetwork).catch(() => {}),
     });
     // Bound once per call: the mute state is read live, and onHangUp is stable
     // (useCallback in the call room), so the OS mute history is kept.

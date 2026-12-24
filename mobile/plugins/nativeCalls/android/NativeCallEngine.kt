@@ -8,6 +8,7 @@ package __PACKAGE__
 // phoneCall foreground service that keeps the process alive while it rings
 // or talks. The server (T028) decides every outcome; this only mirrors it.
 
+import android.Manifest
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -17,6 +18,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
@@ -24,12 +26,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.telecom.DisconnectCause
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallControlScope
 import androidx.core.telecom.CallEndpointCompat
@@ -81,6 +85,7 @@ object NativeCallEngine {
    */
   const val ANSWER_TIMEOUT_MS = 30_000L
   private const val REGISTER_TIMEOUT_MS = 5_000L
+  private const val HANG_UP_WAIT_MS = 4_000L
   private var react: WeakReference<ReactApplicationContext>? = null
   private var manager: CallsManager? = null
   private var telecomReady = false
@@ -147,6 +152,51 @@ object NativeCallEngine {
     return if (telecom(context) != null) CAPABILITY else ""
   }
 
+  // ---- settings of the phone (M10-T06) -------------------------------------
+
+  /** What the phone lets a call do. Only reads: the person changes it in the phone settings. */
+  fun callSettings(context: Context): WritableMap = Arguments.createMap().apply {
+    putBoolean("alerts", NotificationManagerCompat.from(context).areNotificationsEnabled())
+    putBoolean("callGroup", ringGroupOn(context))
+    putString("lockScreen", lockScreen(context))
+    putBoolean("callSystem", telecom(context) != null)
+  }
+
+  /** The group of ringing calls may still make a sound. Before its first use it does not exist, so it is not off. */
+  private fun ringGroupOn(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+    val ring = context.getSystemService(NotificationManager::class.java).getNotificationChannel(RING_CHANNEL) ?: return true
+    return ring.importance >= NotificationManager.IMPORTANCE_DEFAULT
+  }
+
+  /** Since Android 14 the person can switch off calls on the lock screen. "": the phone has no such setting. */
+  private fun lockScreen(context: Context): String {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return ""
+    return if (context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()) "on" else "off"
+  }
+
+  fun openCallSettings(context: Context, page: String) {
+    val app = Uri.fromParts("package", context.packageName, null)
+    val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
+    val wanted = when {
+      page == "alerts" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+      page == "calls" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
+        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+          .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+          .putExtra(Settings.EXTRA_CHANNEL_ID, RING_CHANNEL)
+      page == "lockScreen" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+        Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, app)
+      else -> details
+    }
+    try {
+      context.startActivity(wanted.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: Exception) {
+      // Some phone brands leave a page out
+      context.startActivity(details.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+  }
+
   // ---- incoming ----------------------------------------------------------
 
   /** A pushed invitation: ring provisionally and ask the app to re-validate. */
@@ -168,8 +218,8 @@ object NativeCallEngine {
     SchachCallTaskService.start(context, action("validate", call))
   }
 
-  /** The app confirmed the invitation with the server: show the caller. */
-  fun confirm(context: Context, callId: String, callerName: String, kind: String): Boolean {
+  /** The app confirmed the invitation with the server: show the caller, or the group. */
+  fun confirm(context: Context, callId: String, callerName: String, groupName: String): Boolean {
     val call = NativeCallStore.get(callId) ?: return false
     if (call.state != "provisional" && call.state != "ringing") return call.state == "answering"
     // The ring cannot be shown (notifications turned off meanwhile): stop it
@@ -179,9 +229,20 @@ object NativeCallEngine {
       return false
     }
     call.callerName = callerName.take(80)
+    call.groupName = groupName.take(80)
     call.state = "ringing"
     notify(context, ringingNotification(context, call))
+    SchachIncomingCallActivity.refresh(callId)
     return true
+  }
+
+  /** What comes after the ring is confirmed, so that it never waits for it: the chat and the setting of this phone. */
+  fun describe(context: Context, callId: String, conversationId: String, showDetails: Boolean) {
+    val call = NativeCallStore.get(callId) ?: return
+    if (NativeCallStore.validId(conversationId)) call.conversationId = conversationId
+    call.showDetails = showDetails
+    if (call.state == "ringing") notify(context, ringingNotification(context, call))
+    SchachIncomingCallActivity.refresh(callId)
   }
 
   /** The invitation is gone: stop ringing and tell Telecom why. */
@@ -203,7 +264,7 @@ object NativeCallEngine {
     val call = NativeCallStore.get(callId) ?: return null
     if (call.state != "provisional" && call.state != "ringing") return if (call.state == "answering") call else null
     if (NativeCallStore.all().any { it.callId != callId && (it.state == "answering" || it.state == "active") }) {
-      Toast.makeText(context.applicationContext, "Finish the current Workspace call first.", Toast.LENGTH_LONG).show()
+      Toast.makeText(context.applicationContext, "Finish the current Workplace call first.", Toast.LENGTH_LONG).show()
       return null
     }
     call.state = "answering"
@@ -269,6 +330,80 @@ object NativeCallEngine {
     disconnect(callId, DisconnectCause.REJECTED)
     finish(context, call, "declined")
     SchachCallTaskService.start(context, action("decline", call))
+  }
+
+  /** "Reply with a message", after unlocking: declines, and the app opens the chat with the keyboard. */
+  fun reply(context: Context, callId: String) {
+    val call = NativeCallStore.get(callId) ?: return
+    decline(context, callId)
+    // Queued after the decline, which drops everything that waits for this call.
+    later(context, actionJson("reply", call).apply {
+      put("conversationId", call.conversationId)
+      remove("expiresAt")
+    })
+  }
+
+  /** Something the app does once it is open. */
+  fun later(context: Context, action: JSONObject) {
+    NativeCallStore.enqueue(context, action)
+    emit(PENDING_EVENT, Arguments.createMap())
+  }
+
+  // ---- a voice call without unlocking (M10-T08) ----------------------------
+
+  /**
+   * Off until the try on a phone (M10-T08.1) shows that Android 14 gives a
+   * locked phone the microphone and that the call connects. While it is off,
+   * Answer asks to unlock, as before.
+   */
+  const val TALK_WHILE_LOCKED = false
+
+  /** The app runs and its call room can take an answer. After a cold start only unlocking opens it. */
+  @Volatile var roomReady = false
+
+  fun canTalkLocked(context: Context, call: NativeCall): Boolean =
+    TALK_WHILE_LOCKED && call.kind == "audio" && roomReady && locked(context) &&
+      ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+  fun answerLocked(context: Context, callId: String): NativeCall? {
+    val call = NativeCallStore.get(callId) ?: return null
+    call.talkLocked = true
+    val taken = answering(context, callId, fromTelecom = false)
+    if (taken == null) call.talkLocked = false
+    // The timers of the app stand still behind a locked screen; the task keeps them going until the call is joined.
+    else SchachCallTaskService.start(context, action("keep", call))
+    return taken
+  }
+
+  /** End on the locked page. The call room leaves; without an answer from it the call ends here. */
+  fun hangUp(source: Context, callId: String) {
+    val context = source.applicationContext
+    val call = NativeCallStore.get(callId) ?: return
+    if (call.state != "active") {
+      dismiss(context, callId, "failed")
+      return
+    }
+    emit(ACTION_EVENT, actionMap("hangup", call))
+    main.postDelayed({ endActive(context, callId, "ended") }, HANG_UP_WAIT_MS)
+  }
+
+  /** Mute on the locked page: the call room does it and says the result with [update]. */
+  fun askMicrophone(callId: String, on: Boolean) {
+    val call = NativeCallStore.get(callId) ?: return
+    emit(ACTION_EVENT, actionMap(if (on) "unmute" else "mute", call))
+  }
+
+  /** What the call room says about the running call. */
+  fun update(context: Context, callId: String, name: String, microphoneOff: Boolean, weakNetwork: Boolean) {
+    val call = NativeCallStore.get(callId) ?: return
+    call.microphoneOff = microphoneOff
+    call.weakNetwork = weakNetwork
+    // A call that this phone started has no caller: the other person names it.
+    if (call.callerName.isEmpty() && name.isNotEmpty()) {
+      call.callerName = name.take(80)
+      if (call.state == "active") notify(context, ongoingNotification(context, call, call.microphoneBlocked))
+    }
+    SchachLockedCallActivity.refresh()
   }
 
   /**
@@ -345,8 +480,14 @@ object NativeCallEngine {
     SchachTelecomCallService.microphone(context.applicationContext, owner)
   }
 
-  fun setActive(callId: String) {
+  fun setActive(context: Context, callId: String) {
     commands[callId]?.trySend(TelecomCommand.SetActive)
+    val call = NativeCallStore.get(callId) ?: return
+    if (call.activeAt != 0L) return
+    // The talking starts now: the notice and the locked page count from here.
+    call.activeAt = System.currentTimeMillis()
+    if (call.state == "active") notify(context, ongoingNotification(context, call, call.microphoneBlocked))
+    SchachLockedCallActivity.refresh()
   }
 
   fun endActive(context: Context, callId: String, reason: String) {
@@ -378,7 +519,9 @@ object NativeCallEngine {
       cancelAnswerTimeout(call.callId)
       NotificationManagerCompat.from(context).cancel(notificationId(call.callId))
       SchachIncomingCallActivity.close(call.callId)
+      SchachLockedCallActivity.ended(call.callId)
     }
+    SchachAlerts.reset(context.applicationContext)
     registrations.clear()
     audio.clear()
     stopAwaitingUnlock(context.applicationContext)
@@ -398,7 +541,7 @@ object NativeCallEngine {
     val state = CallAudio()
     audio[call.callId] = state
     val attributes = CallAttributesCompat(
-      displayName = if (call.callerName.isNotEmpty()) call.callerName else "Workspace",
+      displayName = if (call.callerName.isNotEmpty()) call.callerName else "Workplace",
       address = Uri.parse("workspace:call/" + call.callId),
       direction = if (incoming) CallAttributesCompat.DIRECTION_INCOMING else CallAttributesCompat.DIRECTION_OUTGOING,
       callType = if (call.kind == "video") CallAttributesCompat.CALL_TYPE_VIDEO_CALL else CallAttributesCompat.CALL_TYPE_AUDIO_CALL,
@@ -514,6 +657,7 @@ object NativeCallEngine {
     NativeCallStore.purgePending(context, call.callId)
     if (audioOwner == call.callId) audioOwner = null
     SchachIncomingCallActivity.close(call.callId)
+    SchachLockedCallActivity.ended(call.callId)
     if (NativeCallStore.all().none { it.awaitingUnlock }) stopAwaitingUnlock(context)
     if (NativeCallStore.all().isEmpty()) SchachTelecomCallService.stop(context)
   }
@@ -552,6 +696,7 @@ object NativeCallEngine {
     }
     emit(ACTION_EVENT, actionMap("dismissed", call).apply { putString("reason", reason) })
     SchachIncomingCallActivity.close(call.callId)
+    SchachLockedCallActivity.ended(call.callId)
     if (NativeCallStore.all().isEmpty()) SchachTelecomCallService.stop(context)
   }
 
@@ -605,12 +750,40 @@ object NativeCallEngine {
     manager.createNotificationChannel(connecting)
   }
 
-  private fun person(call: NativeCall) = Person.Builder()
-    .setName(if (call.callerName.isNotEmpty()) call.callerName else "Workspace")
-    .setImportant(true)
-    .build()
+  /** The person told the phone itself to keep private words off the lock screen. */
+  private fun phoneHidesNames(context: Context): Boolean = try {
+    Settings.Secure.getInt(context.contentResolver, "lock_screen_allow_private_notifications", 1) == 0
+  } catch (e: Exception) {
+    false
+  }
 
-  private fun title(call: NativeCall) = if (call.kind == "video") "Incoming Workspace video call" else "Incoming Workspace voice call"
+  /** The person never asked to show the group on a locked phone. */
+  private fun hidesGroup(call: NativeCall) = call.groupName.isNotEmpty() && !call.showDetails
+
+  /** Who calls. A locked phone says the name of a person (D-NOTIF-01), of a group only with "Show details". */
+  fun shownName(context: Context, call: NativeCall): String = when {
+    call.state == "provisional" -> "Workplace"
+    locked(context) && phoneHidesNames(context) -> "Workplace call"
+    call.groupName.isEmpty() -> call.callerName.ifEmpty { "Workplace call" }
+    locked(context) && hidesGroup(call) -> "Group call"
+    else -> call.groupName
+  }
+
+  /** The line below the name. */
+  fun shownLine(context: Context, call: NativeCall): String {
+    val kind = if (call.kind == "video") "video" else "voice"
+    if (call.state == "provisional") return "Checking the call…"
+    if (call.groupName.isEmpty()) return "Incoming $kind call"
+    val first = call.callerName.trim().substringBefore(' ')
+    return if (first.isEmpty() || locked(context) && phoneHidesNames(context)) "Incoming group $kind call" else "$first started a group $kind call"
+  }
+
+  private fun person(context: Context, call: NativeCall, name: String): Person {
+    val group = call.groupName.isNotEmpty()
+    // Letters only for the name of a person that shows anyway.
+    val picture = CallLook.picture(context, if (!group && name == call.callerName) name else "", if (group) R.drawable.schach_ic_group else R.drawable.schach_ic_phone)
+    return Person.Builder().setName(name).setIcon(IconCompat.createWithBitmap(picture)).setImportant(true).build()
+  }
 
   fun ringingNotification(context: Context, call: NativeCall): Pair<Int, Notification> {
     channels(context)
@@ -618,18 +791,22 @@ object NativeCallEngine {
     val answer = SchachIncomingCallActivity.answerIntent(context, call.callId, id)
     val decline = SchachTelecomCallService.declineIntent(context, call.callId, id)
     val full = SchachIncomingCallActivity.showIntent(context, call.callId, id)
-    // The lock screen shows fixed copy only; the caller's name after unlock.
+    // For a phone that hides private words on the lock screen: fixed copy, no name.
     val public = NotificationCompat.Builder(context, RING_CHANNEL)
-      .setSmallIcon(android.R.drawable.sym_call_incoming)
-      .setContentTitle(title(call))
+      .setSmallIcon(R.drawable.schach_mark)
+      .setContentTitle("Workplace")
+      .setContentText(if (call.kind == "video") "Incoming video call" else "Incoming voice call")
       .build()
+    val name = shownName(context, call)
+    // The real name of a group that a locked phone must not say: off the lock screen, if the phone locks now.
+    val offLock = hidesGroup(call) && name == call.groupName
     val builder = NotificationCompat.Builder(context, RING_CHANNEL)
-      .setSmallIcon(android.R.drawable.sym_call_incoming)
-      .setContentTitle(title(call))
-      .setContentText(if (call.state == "provisional") "Checking the call…" else call.callerName)
+      .setSmallIcon(R.drawable.schach_mark)
+      .setContentTitle(name)
+      .setContentText(shownLine(context, call))
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_MAX)
-      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setVisibility(if (offLock) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
       .setPublicVersion(public)
       .setOngoing(true)
       .setAutoCancel(false)
@@ -638,7 +815,7 @@ object NativeCallEngine {
       .setTimeoutAfter(maxOf(1_000L, call.expiresAt - System.currentTimeMillis()))
       .setFullScreenIntent(full, true)
       .setContentIntent(full)
-      .setStyle(NotificationCompat.CallStyle.forIncomingCall(person(call), decline, answer))
+      .setStyle(NotificationCompat.CallStyle.forIncomingCall(person(context, call, name), decline, answer).setIsVideo(call.kind == "video"))
     val notification = builder.build()
     // Repeat the channel's ringtone until answered, declined or dismissed.
     notification.flags = notification.flags or Notification.FLAG_INSISTENT
@@ -648,12 +825,19 @@ object NativeCallEngine {
   fun connectingNotification(context: Context, call: NativeCall): Pair<Int, Notification> {
     channels(context)
     val id = notificationId(call.callId)
-    val open = SchachIncomingCallActivity.answerIntent(context, call.callId, id)
+    // Joined without unlocking: a tap shows the locked page, and nothing opens by itself.
+    val open = if (call.talkLocked) SchachLockedCallActivity.openIntent(context, call.callId, id) else SchachIncomingCallActivity.answerIntent(context, call.callId, id)
     return id to NotificationCompat.Builder(context, CONNECTING_CHANNEL)
-      .setSmallIcon(android.R.drawable.sym_call_outgoing)
-      .setContentTitle("Connecting your Workspace call")
+      .setSmallIcon(R.drawable.schach_mark)
+      .setContentTitle("Connecting your Workplace call")
       // Fixed copy (no caller name): it can show above the keyguard.
-      .setContentText(if (call.awaitingUnlock) "Unlock your phone to join the call" else "Open Workspace to continue")
+      .setContentText(
+        when {
+          call.awaitingUnlock -> "Unlock your phone to join the call"
+          call.talkLocked -> "Joining the call"
+          else -> "Open Workplace to continue"
+        },
+      )
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -661,7 +845,7 @@ object NativeCallEngine {
       .setOnlyAlertOnce(true)
       .setTimeoutAfter(ANSWER_TIMEOUT_MS)
       .setContentIntent(open)
-      .setFullScreenIntent(open, true)
+      .apply { if (!call.talkLocked) setFullScreenIntent(open, true) }
       .build()
   }
 
@@ -669,8 +853,8 @@ object NativeCallEngine {
   fun placeholderNotification(context: Context): Pair<Int, Notification> {
     channels(context)
     return NOTIFICATION_BASE - 1 to NotificationCompat.Builder(context, ONGOING_CHANNEL)
-      .setSmallIcon(android.R.drawable.sym_call_incoming)
-      .setContentTitle("Workspace call")
+      .setSmallIcon(R.drawable.schach_mark)
+      .setContentTitle("Workplace call")
       .setOnlyAlertOnce(true)
       .build()
   }
@@ -678,19 +862,35 @@ object NativeCallEngine {
   fun ongoingNotification(context: Context, call: NativeCall, microphoneBlocked: Boolean = false): Pair<Int, Notification> {
     channels(context)
     val id = notificationId(call.callId)
-    val open = PendingIntent.getActivity(
+    val open = if (call.talkLocked) SchachLockedCallActivity.openIntent(context, call.callId, id) else PendingIntent.getActivity(
       context, id, launchIntent(context), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     val hangUp = SchachTelecomCallService.hangUpIntent(context, call.callId, id)
+    // The phone may lock at any time during a call, so a hidden group is never named here.
+    val name = if (hidesGroup(call)) "Group call" else shownName(context, call)
     return id to NotificationCompat.Builder(context, ONGOING_CHANNEL)
-      .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-      .setContentTitle("Workspace call in progress")
-      .setContentText(if (microphoneBlocked) "Tap to open Workspace to enable the microphone" else "Open Workspace to manage or leave the call")
+      .setSmallIcon(R.drawable.schach_mark)
+      .setContentTitle(name)
+      .setContentText(
+        when {
+          microphoneBlocked -> "Tap to open Workplace to enable the microphone"
+          call.kind == "video" -> "Video call"
+          else -> "Voice call"
+        },
+      )
       .setOnlyAlertOnce(true)
       .setCategory(NotificationCompat.CATEGORY_CALL)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setOngoing(true)
+      .setColor(CallLook.GREEN)
+      .setColorized(true)
+      // Android counts the running time itself, from the moment the talking started.
+      .setShowWhen(call.activeAt > 0)
+      .setUsesChronometer(call.activeAt > 0)
+      .setWhen(if (call.activeAt > 0) call.activeAt else System.currentTimeMillis())
       .setContentIntent(open)
-      .setStyle(NotificationCompat.CallStyle.forOngoingCall(person(call), hangUp))
+      .setStyle(NotificationCompat.CallStyle.forOngoingCall(person(context, call, name), hangUp).setIsVideo(call.kind == "video"))
+      .addAction(0, "Return", open)
       .build()
   }
 
@@ -721,7 +921,13 @@ object NativeCallEngine {
     if (call.expiresAt > 0) put("expiresAt", call.expiresAt.toString())
   }
 
-  private fun emitAudio() = emit(AUDIO_EVENT, audioState())
+  private fun emitAudio() {
+    emit(AUDIO_EVENT, audioState())
+    SchachLockedCallActivity.refresh()
+  }
+
+  /** The route that is used now, for the locked page. */
+  fun currentRoute(): String = ownerAudio()?.route ?: ""
 
   fun emit(name: String, data: WritableMap) {
     val context = react?.get() ?: return

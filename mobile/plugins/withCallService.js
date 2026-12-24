@@ -36,7 +36,7 @@ class SchachCallService : Service() {
   val manager = getSystemService(NotificationManager::class.java)
   manager.createNotificationChannel(NotificationChannel("schach-active-call", "Active company calls", NotificationManager.IMPORTANCE_LOW))
   val open = PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-  val notice = Notification.Builder(this,"schach-active-call").setContentTitle("Workspace call in progress").setContentText("Open Workspace to manage or leave the call").setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentIntent(open).setOngoing(true).build()
+  val notice = Notification.Builder(this,"schach-active-call").setContentTitle("Workplace call").setContentText("Open Workplace to manage or leave the call").setSmallIcon(R.drawable.schach_mark).setContentIntent(open).setOngoing(true).build()
   if (android.os.Build.VERSION.SDK_INT >= 29) startForeground(4107,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(4107,notice)
   return START_NOT_STICKY
  }

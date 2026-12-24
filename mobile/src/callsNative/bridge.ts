@@ -7,7 +7,7 @@
 // what this module tells it after the server (T028) was asked. Every method
 // is optional at runtime: an older development build, iOS, web and Expo Go
 // have no module and keep the in-app ringing (IncomingCall).
-import { NativeEventEmitter, NativeModules, Platform } from "react-native";
+import { Linking, NativeEventEmitter, NativeModules, Platform } from "react-native";
 import { setNativeCallSurface, type NativeDismissReason } from "../../../shared/communication/nativeCallMirror";
 
 /** The capability this build declares when it registers its device. */
@@ -30,13 +30,32 @@ export interface NativeAudioState {
 
 /** An action taken on the native surface, delivered once. */
 export interface NativeCallAction {
-  action: "answer" | "decline" | "validate" | "hangup" | "dismissed";
+  action:
+    | "answer" | "decline" | "validate" | "hangup" | "dismissed"
+    /** Opens the chat with the keyboard; the call was declined, or it was missed (M10-T07). */
+    | "reply"
+    | "call_back"
+    /** The buttons of the locked page; the call room does it (M10-T08). */
+    | "mute" | "unmute"
+    /** Keeps the timers of the app going until a call that was answered on the locked phone is joined. */
+    | "keep";
   callId: string;
   companyId: string;
+  conversationId?: string;
   eventId?: string;
   kind?: "audio" | "video";
   expiresAt?: number;
   reason?: string;
+}
+
+export interface PhoneCallSettings {
+  alerts: boolean;
+  /** The Android group of ringing calls may make a sound. */
+  callGroup: boolean;
+  /** "" where the phone has no such setting (before Android 14). */
+  lockScreen: "on" | "off" | "";
+  /** Telecom can ring for this app. */
+  callSystem: boolean;
 }
 
 export interface SchachNativeCallsModule {
@@ -66,6 +85,29 @@ export interface SchachNativeCallsModule {
   audioState(): Promise<NativeAudioState>;
   /** Actions queued while JS was not running (JSON array of NativeCallAction). */
   takePendingActions(): Promise<string>;
+  /** What the settings of the phone allow (M10-T06). Changes nothing. */
+  callSettings(): Promise<PhoneCallSettings>;
+  /** Opens one page of the phone settings: "alerts", "calls" or "lockScreen". */
+  openCallSettings(page: string): Promise<void>;
+  // M10-T07 to T09. A build from before has none of these: call them with `?.()`.
+  /** The chat of a ringing call, and whether a locked phone may name its group. */
+  describeCall(callId: string, conversationId: string, showDetails: boolean): Promise<void>;
+  /** What the call room knows; the locked page and the notice show it. */
+  updateCall(callId: string, name: string, microphoneOff: boolean, weakNetwork: boolean): Promise<void>;
+  /** The app runs and can take an answer without being opened. */
+  roomReady(ready: boolean): Promise<void>;
+  /** From now on alerts of this person may show; `reset` stops it and takes every alert away. */
+  armAlerts(): Promise<void>;
+  /** The words of an alert (JSON of AlertContent). An empty text takes the alert away. */
+  showAlert(eventId: string, content: string): Promise<void>;
+  /** The result of a button: "done", "failed" (the words stay) or "said" (only a sentence is left). */
+  alertDone(eventId: string, result: string, text: string): Promise<void>;
+  /** The alerts that show now: JSON array of {eventId, companyId, conversationId}. */
+  shownAlerts(): Promise<string>;
+  /** The chat is open: its messages are read. */
+  clearChatAlerts(conversationId: string): Promise<void>;
+  /** The alert that the person tapped (JSON), once; "" when there is none. */
+  takeOpenedAlert(): Promise<string>;
   addListener(event: string): void;
   removeListeners(count: number): void;
 }
@@ -74,6 +116,8 @@ export const NATIVE_CALL_ACTION_EVENT = "SchachNativeCallAction";
 export const NATIVE_CALL_AUDIO_EVENT = "SchachNativeCallAudio";
 /** Actions were queued (an answer): take them with takePendingNativeActions. */
 export const NATIVE_CALL_PENDING_EVENT = "SchachNativeCallPending";
+/** The person tapped an alert: take it with takeOpenedAlert. */
+export const NATIVE_ALERT_OPENED_EVENT = "SchachAlertOpened";
 
 /** The native module on Android builds that include it, else undefined. */
 export function nativeCalls(): SchachNativeCallsModule | undefined {
@@ -113,8 +157,15 @@ export function onNativeAudio(listener: (state: NativeAudioState) => void): () =
   return () => subscription?.remove();
 }
 
+export function onNativeAlertOpened(listener: () => void): () => void {
+  const subscription = events()?.addListener(NATIVE_ALERT_OPENED_EVENT, () => listener());
+  return () => subscription?.remove();
+}
+
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
-const ACTIONS = ["answer", "decline", "validate", "hangup", "dismissed"] as const;
+const ACTIONS = [
+  "answer", "decline", "validate", "hangup", "dismissed", "reply", "call_back", "mute", "unmute", "keep",
+] as const;
 
 /** Validates an action from the native layer (event, queue or headless task). */
 export function parseNativeCallAction(raw: unknown): NativeCallAction | null {
@@ -123,6 +174,7 @@ export function parseNativeCallAction(raw: unknown): NativeCallAction | null {
   if (!(ACTIONS as readonly unknown[]).includes(r.action)) return null;
   if (typeof r.callId !== "string" || !ID.test(r.callId) || typeof r.companyId !== "string" || !ID.test(r.companyId)) return null;
   const out: NativeCallAction = { action: r.action as NativeCallAction["action"], callId: r.callId, companyId: r.companyId };
+  if (typeof r.conversationId === "string" && ID.test(r.conversationId)) out.conversationId = r.conversationId;
   if (typeof r.eventId === "string" && ID.test(r.eventId)) out.eventId = r.eventId;
   if (r.kind === "audio" || r.kind === "video") out.kind = r.kind;
   const expires = typeof r.expiresAt === "string" ? Number(r.expiresAt) : r.expiresAt;
@@ -171,6 +223,26 @@ export async function nativeCallDelivery(): Promise<string | undefined> {
   } catch {
     return "";
   }
+}
+
+/** Null where the phone cannot say it: iPhone, Expo Go, an older build. */
+export async function phoneCallSettings(): Promise<PhoneCallSettings | null> {
+  try {
+    return (await nativeCalls()?.callSettings()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Opens the page of the phone settings; without the native part, the page of this app. */
+export async function openPhoneSettings(page: "alerts" | "calls" | "lockScreen" | "app") {
+  const module = nativeCalls();
+  try {
+    if (module && page !== "app") return await module.openCallSettings(page);
+  } catch {
+    // An older build, or a phone without this page
+  }
+  await Linking.openSettings();
 }
 
 /** Installs the OS call surface into the shared scope reset (sign-out, denial). */
