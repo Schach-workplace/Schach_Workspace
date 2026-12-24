@@ -28,6 +28,10 @@ The reviewer (mobile-reviewer) reads each milestone once. The findings were fixe
 
 ## Open checks
 
+- **Server fault found on 24 December 2026, older than this branch:** two requests of one company at the same moment can block each other on PostgreSQL ("deadlock detected", the person reads "The operation could not be completed"). Seen with guest links and the start of a meeting while a task or expense changes. The website has it too. Being repaired: the small company lock is taken first. Open until `company_lock_order_test.go` and all server tests are green on PostgreSQL.
+- `verification/runtime/guest_page_smoke.mjs`: the part `join` is green, `answers` and `call` wait for this repair.
+- Phone: scroll far up in a long chat with the finger. Older messages must come before the top.
+
 Nothing here has passed. Each line waits for the phone, the owner or a person.
 
 | Check | Task | Waits for |
@@ -983,7 +987,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M9-T18.3
   - [ ] M9-T18.4
   - [ ] M9-T18.5
-  - [ ] M9-T18.6
+  - [x] M9-T18.6 (GuestMeeting.tsx is the new page, the old one was replaced in it)
 - [ ] **M9-T19** All cases with two people, and the end of the old meeting code
   - [x] M9-T19.1
   - [ ] M9-T19.2
@@ -1031,31 +1035,31 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M10-T05.6
   - [ ] M10-T05.7
 - [ ] **M10-T06** Page Calls on this phone
-  - [ ] M10-T06.1
-  - [ ] M10-T06.2
-  - [ ] M10-T06.3
+  - [x] M10-T06.1
+  - [x] M10-T06.2
+  - [x] M10-T06.3
   - [ ] M10-T06.4
   - [ ] M10-T06.5
 - [ ] **M10-T07** Android: ringing on a locked phone and in use
-  - [ ] M10-T07.1
-  - [ ] M10-T07.2
-  - [ ] M10-T07.3
-  - [ ] M10-T07.4
-  - [ ] M10-T07.5
+  - [x] M10-T07.1 (compiled for Android)
+  - [x] M10-T07.2 (compiled for Android)
+  - [x] M10-T07.3 (compiled for Android)
+  - [x] M10-T07.4 (compiled for Android)
+  - [x] M10-T07.5 (compiled for Android)
   - [ ] M10-T07.6
   - [ ] M10-T07.7
 - [ ] **M10-T08** Android: talking while locked, and the running call (one part waits for design: AndroidCallLocked)
   - [ ] M10-T08.1
-  - [ ] M10-T08.2
-  - [ ] M10-T08.3
-  - [ ] M10-T08.4
+  - [x] M10-T08.2 (compiled for Android)
+  - [x] M10-T08.3 (compiled for Android)
+  - [x] M10-T08.4 (compiled for Android)
   - [ ] M10-T08.5
   - [ ] M10-T08.6
 - [ ] **M10-T09** Android: messages, meetings, missed calls and guests
-  - [ ] M10-T09.1
-  - [ ] M10-T09.2
-  - [ ] M10-T09.3
-  - [ ] M10-T09.4
+  - [x] M10-T09.1 (compiled for Android)
+  - [x] M10-T09.2 (compiled for Android)
+  - [x] M10-T09.3 (compiled for Android)
+  - [x] M10-T09.4 (compiled for Android)
   - [ ] M10-T09.5
   - [ ] M10-T09.6
 - [ ] **M10-T10** iPhone: ringing and the running call
@@ -1074,7 +1078,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M10-T12.1
   - [ ] M10-T12.2
   - [ ] M10-T12.3
-  - [ ] M10-T12.4
+  - [x] M10-T12.4 (text in evidence/M10-T12/call-rules.md)
   - [ ] M10-T12.5
 - [ ] **M10 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
@@ -1129,7 +1133,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 - [ ] **M11-T08** Company settings and company details (one part waits for design: CompanyEdit)
   - [x] M11-T08.1
   - [x] M11-T08.2
-  - [ ] M11-T08.3
+  - [x] M11-T08.3
   - [ ] M11-T08.4
   - [ ] M11-T08.5
   - [ ] M11-T08.6
