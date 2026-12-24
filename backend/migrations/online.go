@@ -131,6 +131,9 @@ var OnlineConstraints = []OnlineConstraint{
 	// Migration 104 widens the format checks first installed by migration 72.
 	{104, "messages", "messages_format_check"},
 	{104, "message_revisions", "message_revisions_format_check"},
+	// Migration 127 lets a repeating task have a time of day: the deadline rule
+	// of migration 5 without its last condition.
+	{127, "tasks", "task_deadline_tuple"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the

@@ -150,7 +150,12 @@ func TestMobileKPIWeekEdges(t *testing.T) {
 func TestMobileKPIGoalListProgress(t *testing.T) {
 	f := newMobileTaskCompany(t)
 	id := createMeasuredGoal(t, f.s, f.founder, f.cid, f.memberID)
+	want, empty := 5, []string{"same", "huge"}
 	for name, v := range map[string][3]float64{"same": {5, 5, 5}, "huge": {-1e308, 1e308, 1e308}, "over": {0, 10, 25}, "under": {0, 10, -3}} {
+		if v[0] == v[1] && f.db.Dialector.Name() == "postgres" {
+			want, empty = 4, []string{"huge"}
+			continue // PostgreSQL refuses such a goal itself (goals_check)
+		}
 		if e := f.db.Create(&Goal{ID: name, CompanyID: f.cid, Name: name, OwnerID: f.founderID, Unit: "items", Baseline: v[0], Target: v[1], Current: v[2], TaskIDs: []string{}}).Error; e != nil {
 			t.Fatal(e)
 		}
@@ -164,7 +169,7 @@ func TestMobileKPIGoalListProgress(t *testing.T) {
 		return out
 	}
 	goals := list(f.base, f.founder)
-	if len(goals) != 5 {
+	if len(goals) != want {
 		t.Fatal(goals)
 	}
 	if n, ok := goals[id]["attainment"].(float64); !ok || math.Abs(n-64) > 1e-9 {
@@ -173,7 +178,7 @@ func TestMobileKPIGoalListProgress(t *testing.T) {
 	if goals["over"]["attainment"] != float64(100) || goals["under"]["attainment"] != float64(0) {
 		t.Fatal(goals["over"], goals["under"])
 	}
-	for _, name := range []string{"same", "huge"} {
+	for _, name := range empty {
 		if n, found := goals[name]["attainment"]; !found || n != nil {
 			t.Fatal(name, goals[name])
 		}

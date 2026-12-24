@@ -292,10 +292,12 @@ func TestMobileProjectChatMeetingSplit(t *testing.T) {
 	}
 }
 
-// Migration 126 is the same file for both migration owners.
+// Migrations 126 and 127 are the same files for both migration owners.
 func TestMobileProjectChatMigrationMirror(t *testing.T) {
-	for _, direction := range []string{"up", "down"} {
-		name := "126_mobile_project_chat." + direction + ".sql"
+	for _, name := range []string{
+		"126_mobile_project_chat.up.sql", "126_mobile_project_chat.down.sql",
+		"127_mobile_task_repeat_time.up.sql", "127_mobile_task_repeat_time.down.sql",
+	} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
 		if e1 != nil || e2 != nil || string(a) != string(b) {
