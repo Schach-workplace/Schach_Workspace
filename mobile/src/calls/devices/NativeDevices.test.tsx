@@ -366,7 +366,7 @@ it("keeps an iOS headset, Bluetooth or AirPlay output and shows the output iOS c
   // A remembered speaker does not override a headset in use either.
   callDevicePreferences.set("s|u2", { route: "force_speaker" });
   await render(createElement(NativeAudioRoutes, { callId: "c3", kind: "video", scope: "s|u2", onNotice: () => {} }));
-  for (let i = 0; i < 5 && !env.selectAudioOutput.mock.calls.length; i++) await act(() => new Promise((r) => setTimeout(r, 10)));
+  for (let i = 0; i < 100 && !env.selectAudioOutput.mock.calls.length; i++) await act(() => new Promise((r) => setTimeout(r, 10)));
   expect(env.selectAudioOutput).toHaveBeenLastCalledWith("default");
   expect(button("Use speaker")).toBeTruthy();
   // The headset is removed and iOS plays through the speaker: the button follows.

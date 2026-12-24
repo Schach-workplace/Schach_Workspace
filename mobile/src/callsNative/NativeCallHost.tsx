@@ -13,6 +13,7 @@ import { dismissNative, nativeCalls, onNativeCallAction, onNativeCallPending, ta
 import { answerFromNative, validateNativeCall, type AnswerContext } from "./controller";
 import { useRecordingConsent } from "../features/calls/engine/useRecordingConsent";
 import { ConsentSheet } from "../features/calls/incoming/ConsentSheet";
+import { isShownAsCard } from "../features/calls/one/callCards";
 
 /** How often natively ringing calls are re-checked while the app runs. */
 export const NATIVE_RECONCILE_MS = 3000;
@@ -136,7 +137,7 @@ function Host() {
       );
       if (mine()) latest.current.setCall(connection);
     } catch (e) {
-      if (mine()) latest.current.setError(e instanceof Error ? e.message : "The call could not start.");
+      if (mine() && !isShownAsCard(e)) latest.current.setError(e instanceof Error ? e.message : "The call could not start.");
     }
   }
 

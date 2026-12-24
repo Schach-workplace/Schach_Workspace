@@ -12,6 +12,7 @@ import { peopleDirectory } from "../../peopleDirectory";
 import { useRecordingConsentPrompt } from "../../RecordingConsent";
 import { useMessage } from "../../ui/Message";
 import { companyDate, shiftDate } from "../../workDates";
+import { isShownAsCard } from "../calls/one/callCards";
 import { firstName } from "../home/homeParts";
 import { notSentMessage } from "../shell/keepForm";
 import { useWorkspace } from "../shell/WorkspaceProvider";
@@ -161,7 +162,8 @@ export function usePerson(id: string) {
       if (same()) latest.current.setCall(connection);
       attempt.current = null;
     } catch (error) {
-      if (!same()) return;
+      // Busy, no answer or no connection has its own card on the screen already
+      if (!same() || isShownAsCard(error)) return;
       if ((error as { status?: number }).status === 403)
         say({
           kind: "refused",

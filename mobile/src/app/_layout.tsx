@@ -15,7 +15,7 @@ import { StatusBar } from "expo-status-bar";
 import { WorkspaceProvider, useWorkspace } from "../Workspace";
 import { FeedbackProvider } from "../FeedbackBanner";
 import { ActiveCall } from "../CallRuntime";
-import IncomingCall from "../IncomingCall";
+import { IncomingCallHost } from "../features/calls/incoming/IncomingCallHost";
 import NativeCallHost from "../callsNative/NativeCallHost";
 import IosCallKitHost from "../callsNative/IosCallKitHost";
 import { colors } from "../mobileTheme";
@@ -180,7 +180,7 @@ function WorkspaceRoutes() {
       </Box>
       {!locked && <>
         <ActiveCall />
-        <IncomingCall />
+        <IncomingCallHost />
         <NativeCallHost />
         <IosCallKitHost />
         <AskAlertsSheet />

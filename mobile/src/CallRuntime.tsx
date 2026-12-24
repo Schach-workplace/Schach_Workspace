@@ -1,46 +1,47 @@
-import { lazy, Suspense, type ComponentType } from "react";
+import { lazy, Suspense, useSyncExternalStore, type ComponentType } from "react";
 import { isRunningInExpoGo } from "expo";
 import { Platform } from "react-native";
-import { Text, Box } from "./GluestackUI";
-import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
 import { useWorkspace } from "./Workspace";
-import type { CallKind } from "./Calls";
+import type { CallKind } from "./features/calls/engine/callTypes";
 import type { PrejoinResult } from "../../shared/communication/callMedia";
 import type { RecordingConsentAsk } from "./callRecordingClient";
 
 // Expo Go does not contain LiveKit's native WebRTC modules. Never evaluate
-// either module there, including when the root active-call host is mounted.
-type CallScreenProps = { focused?: boolean; initialConversation?: string; initialKind?: CallKind };
+// a module that needs them there, including when the root active-call host is mounted.
 type NativeCallRuntime = {
-  default: ComponentType<CallScreenProps>;
   ActiveCall: ComponentType;
-  connectNativeCall?: typeof import("./Calls").connectNativeCall;
-  requestCallPermissions?: typeof import("./Calls").requestCallPermissions;
-  startNativeChatCall?: typeof import("./Calls").startNativeChatCall;
+  connectNativeCall?: typeof import("./features/calls/engine/connectCall").connectNativeCall;
+  requestCallPermissions?: typeof import("./features/calls/engine/connectCall").requestCallPermissions;
+  startNativeChatCall?: typeof import("./features/calls/one/startCall").startCallWithCard;
 };
 let nativeCalls: Promise<NativeCallRuntime> | undefined;
+const waiting = new Set<() => void>();
+const onLoad = (listener: () => void) => {
+  waiting.add(listener);
+  return () => void waiting.delete(listener);
+};
+const isLoaded = () => !!nativeCalls;
+
+/** The call engine and the call pages. They load with the first call of this app start, not before. */
 function loadNativeCalls(): Promise<NativeCallRuntime> {
-  return (nativeCalls ??= (async () => {
+  if (nativeCalls) return nativeCalls;
+  nativeCalls = (async () => {
     try {
       const { registerGlobals } = await import("@livekit/react-native");
       registerGlobals();
-      return await import("./Calls");
+      const [{ connectNativeCall, requestCallPermissions }, { CallHost }, { startCallWithCard }] = await Promise.all([
+        import("./features/calls/engine/connectCall"),
+        import("./features/calls/one/CallHost"),
+        import("./features/calls/one/startCall"),
+      ]);
+      return { ActiveCall: CallHost, connectNativeCall, requestCallPermissions, startNativeChatCall: startCallWithCard };
     } catch {
-      return { default: MissingNativeCalls, ActiveCall: () => null };
+      return { ActiveCall: () => null };
     }
-  })());
-}
-
-function MissingNativeCalls() {
-  return (
-    <Box>
-      <ScreenHeading title="Calls" />
-      <StatusNotice tone="error">
-        This build could not start the call runtime. Install a Workspace Android
-        or iOS build with calling support.
-      </StatusNotice>
-    </Box>
-  );
+  })();
+  // Later, because the first one to ask may be a component that is being drawn
+  void Promise.resolve().then(() => waiting.forEach((listener) => listener()));
+  return nativeCalls;
 }
 
 function nativePlatform() {
@@ -94,36 +95,18 @@ export async function startChatCall(company: string, conversation: string, devic
   if (!startNativeChatCall) throw new Error("This build could not start the call runtime.");
   return startNativeChatCall(company, conversation, device, kind, retryKey, isCurrent, consent);
 }
-const NativeCalls = lazy(loadNativeCalls);
 const NativeActiveCall = lazy(async () => ({
   default: (await loadNativeCalls()).ActiveCall,
 }));
 
 export function ActiveCall() {
   const { call } = useWorkspace();
-  if (!call || isRunningInExpoGo() || !nativePlatform()) return null;
+  // The pages also draw the card after a call, and the one for a call that did not begin
+  const loaded = useSyncExternalStore(onLoad, isLoaded);
+  if ((!call && !loaded) || isRunningInExpoGo() || !nativePlatform()) return null;
   return (
     <Suspense fallback={null}>
       <NativeActiveCall />
-    </Suspense>
-  );
-}
-
-export default function Calls(props: CallScreenProps) {
-  if (isRunningInExpoGo())
-    return (
-      <Box>
-        <ScreenHeading title={props.initialKind === "audio" ? "Audio call" : props.initialKind === "video" ? "Video call" : "Calls"} />
-        <EmptyState
-          title="Calls are unavailable in Expo Go"
-          description="Audio and video calls require a Workspace development or release build."
-        />
-      </Box>
-    );
-  if (!nativePlatform()) return <MissingNativeCalls />;
-  return (
-    <Suspense fallback={<Text>Loading calls…</Text>}>
-      <NativeCalls {...props} />
     </Suspense>
   );
 }

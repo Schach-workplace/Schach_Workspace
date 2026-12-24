@@ -33,6 +33,17 @@ const freshWindow = (callId: string | undefined) => ({
 });
 type CallWindow = ReturnType<typeof freshWindow>;
 
+/** The last layout of one call, and the one way to change it. */
+function createLayoutMemory() {
+  const memory: LayoutMemory = { current: undefined };
+  return {
+    memory,
+    remember: (layout: CallLayout) => {
+      memory.current = layout;
+    },
+  };
+}
+
 /** The stage view, the card's corner and whether the call is minimized, per call (T041.01). */
 export function useCallWindow(callId: string | undefined) {
   const [state, setState] = useState(() => freshWindow(callId));
@@ -52,8 +63,8 @@ export function useCallWindow(callId: string | undefined) {
     [update],
   );
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a new call starts with a new memory
-  const memory = useMemo<LayoutMemory>(() => ({ current: undefined }), [callId]);
-  return { minimized, view, corner, memory, setMinimized, setCorner, dispatch };
+  const { memory, remember } = useMemo(() => createLayoutMemory(), [callId]);
+  return { minimized, view, corner, memory, remember, setMinimized, setCorner, dispatch };
 }
 
 export interface NativeStageState {

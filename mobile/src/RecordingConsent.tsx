@@ -1,6 +1,6 @@
 // T044: the recording consent sheet, in the call and before joining. Two
 // explicit choices; nothing is recorded with this person without "granted".
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Modal } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Box, Text } from "./GluestackUI";
@@ -9,10 +9,9 @@ import {
   RECORDING_AUDIENCE_TEXT,
   RECORDING_RETENTION_DAYS,
   RECORDING_WITHDRAW_TEXT,
-  type CallRecordingStatus,
   type CallRecordingView,
 } from "../../shared/communication/callRecording";
-import type { RecordingConsentAnswer, RecordingConsentAsk } from "./callRecordingClient";
+import { useRecordingConsent } from "./features/calls/engine/useRecordingConsent";
 import { colors, space, typeScale } from "./mobileTheme";
 
 export function RecordingConsentSheet({ view, joining, busy, onAnswer }: {
@@ -52,33 +51,9 @@ export function RecordingConsentSheet({ view, joining, busy, onAnswer }: {
  * dismisses it without a decision.
  */
 export function useRecordingConsentPrompt() {
-  const pending = useRef<((answer: RecordingConsentAnswer) => void) | null>(null);
-  const [view, setView] = useState<CallRecordingView | null>(null);
-  const ask: RecordingConsentAsk = useCallback(
-    (status: CallRecordingStatus) =>
-      new Promise<RecordingConsentAnswer>((resolve) => {
-        pending.current?.("dismissed");
-        pending.current = resolve;
-        setView(status.recording);
-      }),
-    [],
-  );
-  const answer = useCallback((value: RecordingConsentAnswer) => {
-    const resolve = pending.current;
-    pending.current = null;
-    setView(null);
-    resolve?.(value);
-  }, []);
-  useEffect(
-    () => () => {
-      const resolve = pending.current;
-      pending.current = null;
-      resolve?.("dismissed");
-    },
-    [],
-  );
+  const { view, ask, answer, dismiss } = useRecordingConsent();
   const sheet = view ? <RecordingConsentSheet view={view} joining onAnswer={answer} /> : null;
-  return { ask, sheet, dismiss: () => answer("dismissed") };
+  return { ask, sheet, dismiss };
 }
 
 /**

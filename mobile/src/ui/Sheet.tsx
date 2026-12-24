@@ -16,6 +16,7 @@ import {
   type HostInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CallOutlet } from "../calls/stage/callOutlet";
 import { ActionStrip } from "./ActionStrip";
 import { usePressOnce } from "./Button";
 import { icons } from "./icons";
@@ -199,6 +200,8 @@ export function Sheet({
           )}
         </Animated.View>
       </KeyboardAvoidingView>
+      {/* A running call draws its small card in the window on top, which is this one */}
+      {shown ? <CallOutlet sheet /> : null}
       {/* A message that comes together with closing belongs to the page under it */}
       {open ? <MessageLayer /> : null}
     </Modal>

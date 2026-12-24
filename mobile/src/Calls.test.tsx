@@ -92,6 +92,7 @@ const realtime = vi.hoisted(() => {
     },
   };
 });
+vi.mock("./features/guests/HostLinkSheet", () => ({ HostLinkSheet: () => null }));
 vi.mock("./realtime", () => ({
   acquireRealtime: () => ({
     connection: {
@@ -110,6 +111,8 @@ vi.mock("./realtime", () => ({
   }),
 }));
 vi.mock("./Workspace", () => ({ useWorkspace: () => env.w }));
+// The call engine reads the workspace from its new home.
+vi.mock("./features/shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("./confirmAction", () => ({ confirmAction: env.confirmMeeting }));
 // T033: the realtime call_moved frames, driven by the test.
 const moved = vi.hoisted(() => {
@@ -184,7 +187,7 @@ vi.mock("@livekit/react-native", async () => ({
   useRoomContext: () => env.room,
 }));
 vi.mock("react-native", () => ({
-  Platform: { get OS() { return env.platform; } },
+  Platform: { get OS() { return env.platform; }, select: (one: any) => one[env.platform] ?? one.native ?? one.default },
   AccessibilityInfo: { addEventListener: () => ({ remove() {} }), isReduceMotionEnabled: async () => true },
   Animated: { Value: class {}, View: () => createElement("span", { "data-testid": "recording-dot" }) },
   NativeModules: {},
@@ -810,7 +813,7 @@ it("says why a minimized call went away, but not after Leave", async () => {
   workspace({ call: { ...call, call: { ...call.call, id: "gone-2" } } });
   await render(screen());
   await act(async () => env.roomProps.onDisconnected(3));
-  expect(env.w.setError).toHaveBeenCalledWith("You were disconnected from the call in Alpha. You can join again from Calls.");
+  expect(env.w.setError).toHaveBeenCalledWith("You were disconnected from the call in Alpha. You can join again in its chat.");
   workspace({ call: { ...call, call: { ...call.call, id: "gone-3" } } });
   await render(screen());
   await press("Leave call");
@@ -1749,7 +1752,7 @@ it("says why a call went away when its renewal cannot bring it back (T033/T041)"
   await act(async () => env.roomProps.onDisconnected(9));
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(env.w.setCall).toHaveBeenCalledWith(null);
-  expect(shown).toEqual([["You were disconnected from the call in Alpha. You can join again from Calls.", "warning"]]);
+  expect(shown).toEqual([["You were disconnected from the call in Alpha. You can join again in its chat.", "warning"]]);
 });
 
 const stageRoom = () => voiceRoomState({ voiceRoom: { ...voiceRoomState().voiceRoom, stage: true, audienceCap: 50 } });

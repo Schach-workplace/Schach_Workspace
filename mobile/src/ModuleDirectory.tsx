@@ -12,7 +12,6 @@ export type ModulePath =
   | "/(tabs)/work"
   | "/(tabs)/project-list"
   | "/(tabs)/inbox"
-  | "/calls"
   | "/overview"
   | "/calendar"
   | "/workload"
@@ -117,12 +116,6 @@ const workEntries: Entry[] = [
     title: "Company settings",
     description: "Company details, branding, financial year and workflow",
     path: "/company-settings",
-    group: "Tools",
-  },
-  {
-    title: "Calls",
-    description: "Start or join an audio or video call",
-    path: "/calls",
     group: "Tools",
   },
   {

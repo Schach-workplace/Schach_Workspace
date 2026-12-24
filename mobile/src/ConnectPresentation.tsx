@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Action } from "./ConnectUI";
 import { colors, mediaColors, leading, metrics, space, typeScale } from "./mobileTheme";
 import type { Conversation } from "./Workspace";
-import type { CallKind } from "./Calls";
+import type { CallKind } from "./features/calls/engine/callTypes";
 import phoneIcon from "../assets/tabs/phone.png";
 import videoIcon from "../assets/tabs/video.png";
 import moreIcon from "../assets/tabs/ellipsis.png";
