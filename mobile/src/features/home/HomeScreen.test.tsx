@@ -173,6 +173,13 @@ describe("the page", () => {
     expect(asked.some((path) => path.includes("/reports"))).toBe(false);
   });
 
+  it("opens the goals from the number for a member, who may not see KPIs", async () => {
+    env.w = workspace("member");
+    await show();
+    await press(NUMBER);
+    expect(env.push).toHaveBeenLastCalledWith({ pathname: "/goals", params: { company: "c" } });
+  });
+
   it.each([
     ["New task", "/task/new"],
     ["Expense", "/expense/new"],

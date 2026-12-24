@@ -3,7 +3,8 @@ import { act, Children, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import OverviewScreen from "./OverviewScreen";
-import WorkloadScreen, { workloadQuery } from "./WorkloadScreen";
+import { workloadQuery } from "./features/workload/useWorkload";
+import WorkloadScreen from "./WorkloadScreen";
 const env = vi.hoisted(() => ({
   work: null as any,
   refresh: vi.fn(),
@@ -22,16 +23,18 @@ function container({ children, accessibilityRole, accessibilityLabel, testID }: 
       throw Error("Raw native container text: " + JSON.stringify(child));
   return createElement("div", { role: accessibilityRole, "aria-label": accessibilityLabel, "data-testid": testID }, children);
 }
-vi.mock("./Workspace", () => ({
-  Page: container,
-  useWorkspace: () => ({
+function workspace() {
+  return {
     company: env.company,
     session: { user: { id: "me" } },
+    foreground: true,
     policyEpoch: 0,
     work: env.work,
     refresh: env.refresh,
-  }),
-}));
+  };
+}
+vi.mock("./Workspace", () => ({ Page: container, useWorkspace: workspace }));
+vi.mock("./features/shell/WorkspaceProvider", () => ({ useWorkspace: workspace }));
 vi.mock("expo-router", () => ({ router: { push: env.push } }));
 vi.mock("./execution", () => ({
   useExecutionRead: (path: string) => {

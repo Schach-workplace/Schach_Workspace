@@ -51,7 +51,7 @@ vi.mock("./reportClient", () => ({
     share = vi.fn();
   },
 }));
-vi.mock("./AttentionInbox", () => ({ default: () => null }));
+vi.mock("./features/inbox/TaskBlockers", () => ({ TaskBlockers: () => null }));
 vi.mock("@react-native-community/datetimepicker", () => ({
   default: () => null,
 }));

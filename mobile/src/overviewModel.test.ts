@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { overview, overviewAvailable, type OverviewTask } from "./overviewModel";
+import { overview, overviewAvailable, percent, type OverviewTask } from "./overviewModel";
 const now = new Date("2026-10-12T06:00:00Z"); // 11:30 in Asia/Kolkata
 const task = (p: Partial<OverviewTask>): OverviewTask => ({
   id: "t",
@@ -61,6 +61,22 @@ describe("native Overview projection", () => {
     expect(v.cards.map((c) => c.value)).toEqual(["0", "0", "0", "—"]);
     expect(v.projects).toEqual([]);
     expect(v.activities).toEqual([]);
+  });
+  // U-HOME-04
+  it("divides nothing by zero in a new company, a company without departments and an empty project", () => {
+    const empty = overview(source([]), now);
+    expect(empty.cards[3]).toMatchObject({ value: "—", detail: "No accepted tasks with deadlines", progress: undefined });
+    expect(empty.pulse.map(({ accepted }) => accepted)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(empty.departments).toEqual([{ id: "d", name: "Design", open: 0, overdue: 0, accepted: 0, total: 0 }]);
+    expect(empty.projects).toEqual([{ id: "p", name: "Tower", risk: 0, accepted: 0, total: 0 }]);
+    expect(JSON.stringify(empty)).not.toMatch(/NaN|Infinity/);
+    expect([percent(0, 0), percent(3, 0), percent(2, 3)]).toEqual([0, 0, 67]);
+    expect(overview({ ...source([task({ departmentId: "gone" })]), departments: [] }, now).departments).toEqual([]);
+  });
+  it("gives no percent when the finished tasks had no deadline", () => {
+    const v = overview(source([task({ status: "done", completedAt: "2026-10-11T20:00:00Z" })]), now);
+    expect([v.cards[3].value, v.cards[3].progress]).toEqual(["—", undefined]);
+    expect(v.pulse.at(-1)?.accepted).toBe(1);
   });
   it("mirrors the browser: members do not get the leadership overview", () => {
     expect(overviewAvailable("member")).toBe(false);

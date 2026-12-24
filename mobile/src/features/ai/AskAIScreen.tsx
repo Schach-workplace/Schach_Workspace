@@ -71,7 +71,6 @@ export function AskAIScreen({ initialProject = "" }: AskAIScreenProps) {
   const history: TopBarAction = {
     icon: icons.history,
     label: "History",
-    // The old page, until AI history is built (M3-T06)
     onPress: () => router.push({ pathname: "/intelligence/[id]", params: { id: "history", company: w.company } }),
     testID: "ask-ai-history",
   };

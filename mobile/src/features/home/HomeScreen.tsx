@@ -9,6 +9,7 @@ import { Loading } from "../../ui/Loading";
 import { ScreenState } from "../../ui/ScreenState";
 import { color, space, text } from "../../ui/theme";
 import { useTextSize } from "../../ui/useMotion";
+import { overviewAvailable } from "../../overviewModel";
 import { isOffline, PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
@@ -99,7 +100,8 @@ export function HomeScreen() {
           period={monthPeriod(now, zone)}
           userId={me.id}
           visible={visible}
-          onOpenKpis={() => router.push({ pathname: "/kpis", params })}
+          // Who may not see KPIs (useKpis.ts) has the goals
+          onOpenKpis={() => router.push({ pathname: overviewAvailable(me.role) ? "/kpis" : "/goals", params })}
         />
         {me.role === "viewer" ? <Text style={styles.readOnly}>You can read, but not change.</Text> : null}
         <HomeShortcuts

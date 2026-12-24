@@ -40,7 +40,7 @@ vi.mock("./reportClient", () => ({
     share = vi.fn();
   },
 }));
-vi.mock("./AttentionInbox", () => ({ default: () => null }));
+vi.mock("./features/inbox/TaskBlockers", () => ({ TaskBlockers: () => null }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
   Action: ({ title, onPress, disabled }: any) =>

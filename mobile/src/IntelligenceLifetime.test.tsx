@@ -9,8 +9,39 @@ import { client, NativeApiError } from "./client";
 import { clearAllDrafts } from "./conversationDrafts";
 import { clearAllBusinessAttempts } from "../../shared/business/attempts";
 
+// M3-T07: the launcher opens the new sheet now (tests in features/ai/localhelp). These tests hold the old page
+// until it is deleted, so they get the old launcher here.
+vi.mock("./IntelligenceLauncher", async () => {
+  const { useState } = await import("react");
+  const { Action, Sheet } = await import("./ConnectUI");
+  const { default: OldScreen } = await import("./IntelligenceScreen");
+  const { useWorkspace: useOwner } = await import("./Workspace");
+  function OldLauncher({ choices, operation, sourceRead }: any) {
+    const [open, setOpen] = useState(false);
+    const w = useOwner();
+    return createElement(
+      "div",
+      {},
+      createElement(Action, { title: "Local assistance", onPress: () => setOpen(true) }),
+      open
+        ? createElement(
+            Sheet,
+            { title: "Local assistance", onClose: () => setOpen(false) } as any,
+            createElement(OldScreen, {
+              key: w.company + ":" + w.session?.user.id + ":" + w.policyEpoch,
+              choices,
+              sourceRead,
+              initialOperation: operation,
+            }),
+          )
+        : null,
+    );
+  }
+  return { default: OldLauncher };
+});
+
 // Only native adapters and HTTP are replaced. Workspace, the report read,
-// launcher, Sheet, Source anchor/ReportChoice, and job polling are real owners.
+// Sheet, Source anchor/ReportChoice, and job polling are real owners.
 const native = vi.hoisted(() => ({ state: (_s: string) => {} }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async () => null,

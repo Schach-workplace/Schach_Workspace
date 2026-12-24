@@ -1,21 +1,21 @@
-import { useState } from "react";
-import { Action, Sheet } from "./ConnectUI";
-import { useWorkspace } from "./Workspace";
-import IntelligenceScreen from "./IntelligenceScreen";
-import type { IntelligenceChoice } from "./IntelligenceSelection";
-import type { IntelligenceOperation } from "./intelligenceClient";
-export default function IntelligenceLauncher({
-  choices = [],
-  operation = "summary",
-  label = "Local assistance",
-  sourceRead,
-}: {
-  choices?: IntelligenceChoice[];
-  operation?: IntelligenceOperation;
-  label?: string;
-  sourceRead?: { ready: boolean; denied: boolean };
-}) {
+// M3-T07: the pages open the new AI help sheet through this file, with the same names as before.
+import { lazy, Suspense, useState } from "react";
+import { Action } from "./ConnectUI";
+import type { LocalHelpSheetProps } from "./features/ai/localhelp/LocalHelpSheet";
+import { useOfferedKinds } from "./features/ai/localhelp/useOfferedKinds";
+
+// Loaded when it opens: most visits to a page do not need it
+const LocalHelpSheet = lazy(async () => ({
+  default: (await import("./features/ai/localhelp/LocalHelpSheet")).LocalHelpSheet,
+}));
+
+type Launcher = Partial<Omit<LocalHelpSheetProps, "onClose">> & { label?: string };
+
+/** The button of the old pages. Without any kind of help on this server there is no button. */
+export default function IntelligenceLauncher({ choices = [], operation, label = "AI help", sourceRead }: Launcher) {
   const [open, setOpen] = useState(false);
+  const { kinds, failed } = useOfferedKinds();
+  if (!kinds?.length && !failed && !open) return null;
   return (
     <>
       <Action title={label} onPress={() => setOpen(true)} />
@@ -26,21 +26,10 @@ export default function IntelligenceLauncher({
   );
 }
 
-export function IntelligenceSheet({ choices, sourceRead, operation = "summary", onClose }: {
-  choices: IntelligenceChoice[];
-  sourceRead?: { ready: boolean; denied: boolean };
-  operation?: IntelligenceOperation;
-  onClose: () => void;
-}) {
-  const w = useWorkspace();
+export function IntelligenceSheet(props: LocalHelpSheetProps) {
   return (
-    <Sheet title="Local assistance" onClose={onClose}>
-      <IntelligenceScreen
-        key={w.company + ":" + w.session?.user.id + ":" + w.policyEpoch}
-        choices={choices}
-        sourceRead={sourceRead}
-        initialOperation={operation}
-      />
-    </Sheet>
+    <Suspense fallback={null}>
+      <LocalHelpSheet {...props} />
+    </Suspense>
   );
 }
