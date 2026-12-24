@@ -30,6 +30,7 @@ The reviewer (mobile-reviewer) reads each milestone once. The findings were fixe
 
 - **Server fault found on 24 December 2026, older than this branch:** two requests of one company at the same moment can block each other on PostgreSQL ("deadlock detected", the person reads "The operation could not be completed"). Seen with guest links and the start of a meeting while a task or expense changes. The website has it too. Being repaired: the small company lock is taken first. Open until `company_lock_order_test.go` and all server tests are green on PostgreSQL.
 - `verification/runtime/guest_page_smoke.mjs`: the part `join` is green, `answers` and `call` wait for this repair.
+- Phone at 200% text: big amounts of money (Expense, the sheets, Money summary) must stay on one line or break cleanly. In the browser they break between digits, because it ignores the limit of growth.
 - Phone: scroll far up in a long chat with the finger. Older messages must come before the top.
 
 Nothing here has passed. Each line waits for the phone, the owner or a person.
@@ -433,13 +434,13 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M5-T01.2
   - [x] M5-T01.3
   - [x] M5-T01.4
-  - [ ] M5-T01.5
+  - [x] M5-T01.5
   - [x] M5-T01.6
 - [ ] **M5-T02** Later, hand over, remove, and the task blockers list (waits for design: InboxItem)
   - [x] M5-T02.1
   - [x] M5-T02.2
   - [x] M5-T02.3
-  - [ ] M5-T02.4
+  - [x] M5-T02.4
   - [ ] M5-T02.5
   - [ ] M5-T02.6
 - [ ] **M5-T03** Take the expense rules out of the old pages
@@ -452,21 +453,21 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M5-T04.2
   - [x] M5-T04.3
   - [x] M5-T04.4
-  - [ ] M5-T04.5
+  - [x] M5-T04.5
   - [x] M5-T04.6
 - [ ] **M5-T05** Expense page: look at it, approve or reject
   - [x] M5-T05.1
   - [x] M5-T05.2
   - [x] M5-T05.3
   - [x] M5-T05.4
-  - [ ] M5-T05.5
+  - [x] M5-T05.5
   - [x] M5-T05.6
 - [ ] **M5-T06** Correct, send again, take back, pay, cancel, history (waits for design: RecordPayment)
   - [x] M5-T06.1
   - [x] M5-T06.2
   - [x] M5-T06.3
   - [x] M5-T06.4
-  - [ ] M5-T06.5
+  - [x] M5-T06.5
   - [ ] M5-T06.6
   - [ ] M5-T06.7
 - [ ] **M5-T07** Finance page: list, search, filters (waits for design: Finance, FinanceFilters)
@@ -474,7 +475,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M5-T07.2
   - [x] M5-T07.3
   - [x] M5-T07.4
-  - [ ] M5-T07.5
+  - [x] M5-T07.5
   - [ ] M5-T07.6
   - [ ] M5-T07.7
 - [ ] **M5-T08** Money summary, budgets, categories, history (waits for design: FinanceSummary, FinanceHistory, BudgetForm, CategoryForm)
@@ -482,13 +483,13 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M5-T08.2
   - [x] M5-T08.3
   - [x] M5-T08.4
-  - [ ] M5-T08.5
+  - [x] M5-T08.5
   - [ ] M5-T08.6
   - [ ] M5-T08.7
 - [ ] **M5-T09** Share expenses as a file (waits for design: ExportExpenses)
   - [x] M5-T09.1
   - [x] M5-T09.2
-  - [ ] M5-T09.3
+  - [x] M5-T09.3
   - [ ] M5-T09.4
   - [ ] M5-T09.5
 - [ ] **M5-T10** Read a receipt, and possible duplicates (waits for design: ReceiptReader, Duplicates)
@@ -496,7 +497,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M5-T10.2
   - [x] M5-T10.3
   - [x] M5-T10.4
-  - [ ] M5-T10.5
+  - [x] M5-T10.5
   - [ ] M5-T10.6
   - [ ] M5-T10.7
 - [ ] **M5-T11** Bank files and bank matching (waits for design: BankStatement, BankMatching)
@@ -504,7 +505,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M5-T11.6
   - [x] M5-T11.7
   - [x] M5-T11.2
-  - [ ] M5-T11.3
+  - [x] M5-T11.3
   - [ ] M5-T11.4
   - [ ] M5-T11.5
 - [ ] **M5-T12** Server: Inbox number, amount, blocked task, pay this expense
@@ -522,7 +523,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M6-T01.1
   - [x] M6-T01.2
   - [x] M6-T01.3
-  - [ ] M6-T01.4
+  - [x] M6-T01.4
   - [ ] M6-T01.5
   - [ ] M6-T01.6
 - [ ] **M6-T02** KPIs page
@@ -530,14 +531,14 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M6-T02.2
   - [x] M6-T02.3
   - [x] M6-T02.4
-  - [ ] M6-T02.5
+  - [x] M6-T02.5
   - [ ] M6-T02.6
 - [ ] **M6-T03** Update a result
   - [x] M6-T03.1
   - [x] M6-T03.2
   - [x] M6-T03.3
   - [x] M6-T03.4
-  - [ ] M6-T03.5
+  - [x] M6-T03.5
   - [ ] M6-T03.6
   - [ ] M6-T03.7
 - [ ] **M6-T04** Goal list, new goal, edit goal, reminder (waits for design: Goals, GoalForm, GoalReminder)
@@ -545,7 +546,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M6-T04.2
   - [x] M6-T04.3
   - [x] M6-T04.4
-  - [ ] M6-T04.5
+  - [x] M6-T04.5
   - [ ] M6-T04.6
   - [ ] M6-T04.7
 - [ ] **M6-T05** Reports page
@@ -553,20 +554,20 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M6-T05.2
   - [x] M6-T05.3
   - [x] M6-T05.4
-  - [ ] M6-T05.5
+  - [x] M6-T05.5
   - [ ] M6-T05.6
 - [ ] **M6-T06** Fixed copy of a report and its file (waits for design: ReportCopy)
   - [x] M6-T06.1
   - [x] M6-T06.2
   - [x] M6-T06.3
-  - [ ] M6-T06.4
+  - [x] M6-T06.4
   - [ ] M6-T06.5
   - [ ] M6-T06.6
 - [ ] **M6-T07** Ask about tasks (waits for design: ReportQuestions)
   - [x] M6-T07.1
   - [x] M6-T07.2
   - [x] M6-T07.3
-  - [ ] M6-T07.4
+  - [x] M6-T07.4
   - [ ] M6-T07.5
   - [ ] M6-T07.6
 - [ ] **M6-T08** Saved reports and automatic sending (waits for design: SavedReports)
@@ -574,7 +575,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M6-T08.2
   - [x] M6-T08.3
   - [x] M6-T08.7
-  - [ ] M6-T08.4
+  - [x] M6-T08.4
   - [ ] M6-T08.5
   - [ ] M6-T08.6
 - [ ] **M6-T09** Server: open tasks, weeks, and goal progress
