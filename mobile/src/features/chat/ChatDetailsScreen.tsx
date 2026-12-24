@@ -116,6 +116,7 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
     { label: "Mute", icon: icons.pauseAlerts, onPress: () => open("mute") },
   ];
 
+  const meFirst = [...members].sort((a, b) => Number(b.userId === me) - Number(a.userId === me));
   const person = members.find(({ userId }) => userId === personId) ?? null;
   const changes = rights.manage && !!person && person.role !== "owner";
   const mayOwn = rights.owner && details.nextOwners.some(({ userId }) => userId === personId);
@@ -177,13 +178,14 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
           ) : null}
           {details.ready ? (
             <>
-              {(everyone ? members : members.slice(0, FIRST_PEOPLE)).map((member, index) => {
+              {(everyone ? meFirst : meFirst.slice(0, FIRST_PEOPLE)).map((member, index) => {
                 const role = ROLE_WORDS[member.role];
                 const mine = member.userId === me;
                 const title = mine ? "You" : nameOf(member.userId);
                 return (
                   <ListRow
                     key={member.userId}
+                    look="tight"
                     first={index === 0}
                     title={title}
                     lead={
@@ -224,7 +226,7 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
       <KeptFor company={details.company} conversation={conversation.id} />
 
       <SectionTitle title="More in this chat" />
-      <SessionRows conversation={conversation} names={names} />
+      <SessionRows conversation={conversation} />
       <WorkRows onMessage={onMessage} />
       <ThreadRows conversation={conversation.id} forum={conversation.layout === "forum"} />
       <ToolRows conversation={conversation} />

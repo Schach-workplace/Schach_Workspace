@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { canSeeSessions } from "../../../sessionAccess";
 import { icons } from "../../../ui/icons";
 import { RecordingsList } from "../../calls/recordings/RecordingsList";
@@ -8,13 +9,12 @@ import { openChatPage } from "../work/chatPages";
 import { ChatSessions } from "./ChatSessions";
 import { ToolRow } from "./ToolRow";
 
-export type SessionRowsProps = { conversation: Conversation; names: Record<string, string> };
+export type SessionRowsProps = { conversation: Conversation };
 
-// M7-T13.5: files, boards, recordings, voice room and webinar. They open the tools of today until M8, M9 and M11
-export function SessionRows({ conversation, names }: SessionRowsProps) {
+// M7-T13.5: files, boards, recordings, voice room and webinar
+export function SessionRows({ conversation }: SessionRowsProps) {
   const w = useWorkspace();
   const { id, kind, archived, historyVisibility, permissions } = conversation;
-  const me = w.session?.user.id ?? "";
   const sessions = kind === "channel" && !archived && !w.call && canSeeSessions(historyVisibility, permissions?.joined);
   return (
     <>
@@ -30,13 +30,17 @@ export function SessionRows({ conversation, names }: SessionRowsProps) {
       </ToolRow>
       {sessions ? (
         <ToolRow icon={icons.speaking} label="Voice room and webinar" mayBeEmpty testID="details-sessions">
-          <ChatSessions
-            company={w.company}
-            conversation={id}
-            userId={me}
-            foreground={w.foreground}
-            nameOf={(userId) => names[userId] ?? "Company member"}
-          />
+          {(close) => (
+            <ChatSessions
+              company={w.company}
+              conversation={id}
+              foreground={w.foreground}
+              onWebinar={() => {
+                close();
+                router.push({ pathname: "/meeting/webinar", params: { company: w.company, id } });
+              }}
+            />
+          )}
         </ToolRow>
       ) : null}
     </>

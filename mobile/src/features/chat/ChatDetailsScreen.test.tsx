@@ -43,7 +43,10 @@ vi.mock("../../RetentionEditor", () => ({ RetentionEditor: () => null }));
 // The tools of today
 vi.mock("../calls/recordings/RecordingsList", () => ({ RecordingsList: () => "Recordings of today." }));
 vi.mock("../calls/recordings/TranscriptsList", () => ({ TranscriptsList: () => "Transcripts of today." }));
-vi.mock("./details/ChatSessions", () => ({ ChatSessions: () => "Sessions of today." }));
+vi.mock("./details/ChatSessions", () => ({
+  ChatSessions: ({ onWebinar }: { onWebinar: () => void }) =>
+    createElement("button", { "data-testid": "details-webinar", onClick: onWebinar }, "Sessions of today."),
+}));
 vi.mock("../../ReceiptSettings", () => env.tool("Receipts of today."));
 vi.mock("expo-router", () => ({ router: { push: env.push } }));
 vi.mock("./work/chatPages", () => ({ openChatPage: env.openPage, useCanOpenChatPages: () => true }));
@@ -261,6 +264,14 @@ describe("the parts of the old details sheet", () => {
     expect(host.textContent).not.toContain(words);
     await tap(row);
     expect(host.textContent).toContain(words);
+  });
+
+  it("closes the sheet of the sessions and opens the page of the webinar", async () => {
+    await show("owner", channel);
+    await tap("details-sessions");
+    await tap("details-webinar");
+    expect(env.push).toHaveBeenLastCalledWith({ pathname: "/meeting/webinar", params: { company: "c", id: "r" } });
+    expect(host.textContent).not.toContain("Sessions of today.");
   });
 
   it.each(["settings", "access", "automations", "guests", "export"])("opens the page %s of the channel", async (name) => {

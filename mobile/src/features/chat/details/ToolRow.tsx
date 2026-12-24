@@ -10,7 +10,8 @@ export type ToolRowProps = {
   label: string;
   second?: string;
   onPress?: () => void; // goes to another page
-  children?: ReactNode; // or: the tool of today, in a sheet. It is made only while the sheet is open
+  /** Or: the tool in a sheet. It is made only while the sheet is open. The function gets what closes the sheet. */
+  children?: ReactNode | ((close: () => void) => ReactNode);
   mayBeEmpty?: boolean; // the tool of today shows nothing when there is nothing
   testID?: string;
 };
@@ -30,7 +31,7 @@ export function ToolRow({ icon: Icon, label, second, onPress, children, mayBeEmp
       {children ? (
         <Sheet open={open} title={label} onClose={() => setOpen(false)}>
           <View style={styles.tool}>
-            {open ? children : null}
+            {open ? (typeof children === "function" ? children(() => setOpen(false)) : children) : null}
             {mayBeEmpty ? <Text style={styles.note}>An empty list means that this chat has none yet.</Text> : null}
           </View>
         </Sheet>

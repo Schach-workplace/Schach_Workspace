@@ -74,7 +74,7 @@ export const RECORDING_DECLINED_MESSAGE =
   "You declined the recording, so you did not join. You cannot join this call while it is being recorded without your consent.";
 export const RECORDING_DISMISSED_MESSAGE = "You did not join the call. It is being recorded and needs your consent first.";
 export const RECORDING_CONSENT_ELSEWHERE_MESSAGE =
-  "This call is being recorded. Join it from Calls to answer the recording consent first.";
+  "This call is being recorded. Join it from its chat, so that you can answer the question about the recording first.";
 
 export class RecordingJoinRefused extends Error {
   constructor(message: string, public code: string) {
