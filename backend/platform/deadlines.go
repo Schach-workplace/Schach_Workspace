@@ -54,9 +54,6 @@ func validateDeadline(t *Task) error {
 	if t.DeadlineMode != "timed" {
 		return invalid("Choose all_day or timed deadline mode.")
 	}
-	if t.Recurrence != "" && t.Recurrence != "none" {
-		return invalid("Timed recurrence requires a separate wall-clock recurrence policy; use an all-day recurring commitment.")
-	}
 	location, e := time.LoadLocation(t.DueTimezone)
 	if e != nil || t.DueTimezone == "" {
 		return invalid("Choose an IANA commitment timezone.")
@@ -80,6 +77,29 @@ func validateDeadline(t *Task) error {
 	}
 	t.DueAt = DeadlineInstant(instant.UTC().Format(time.RFC3339Nano))
 	return nil
+}
+
+// nextTimedDeadline moves a timed deadline to another date and keeps the time
+// on the clock in its own time zone: 4 pm stays 4 pm when summer time changes.
+// A time that does not exist or exists twice on that date follows the same
+// rule as meetings (resolveWallTime).
+func nextTimedDeadline(t Task, date string) (DeadlineInstant, error) {
+	zone, e := time.LoadLocation(t.DueTimezone)
+	if e != nil {
+		return "", e
+	}
+	due, e := time.Parse(time.RFC3339Nano, string(t.DueAt))
+	if e != nil {
+		return "", e
+	}
+	day, e := time.Parse("2006-01-02", date)
+	if e != nil {
+		return "", e
+	}
+	local := due.In(zone)
+	at, _ := resolveWallTime(wallTime{day.Year(), day.Month(), day.Day(), local.Hour(), local.Minute()}, zone)
+	at = at.Add(time.Duration(local.Second())*time.Second + time.Duration(local.Nanosecond()))
+	return DeadlineInstant(at.UTC().Format(time.RFC3339Nano)), nil
 }
 func deadlineChanged(a, b Task) bool {
 	return a.DueDate != b.DueDate || a.DeadlineMode != b.DeadlineMode || a.DueAt != b.DueAt || a.DueTimezone != b.DueTimezone

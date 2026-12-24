@@ -20,6 +20,36 @@ func attentionMissing(e error) bool {
 	var a *apiError
 	return errors.As(e, &a) && a.Status == 404 || errors.Is(e, gorm.ErrRecordNotFound)
 }
+
+// countOpenAttention counts every open item of the person that is not snoozed
+// now. Each item passes the same source check as in the list, so the number
+// never counts something the person may not see.
+func countOpenAttention(tx *gorm.DB, a *access) (int, error) {
+	count, last := 0, ""
+	now := time.Now()
+	for {
+		var rows []AttentionItem
+		if e := attentionCandidates(tx, a).Where("state=? AND id>?", "open", last).Order("id").Limit(100).Find(&rows).Error; e != nil {
+			return 0, e
+		}
+		for _, item := range rows {
+			if item.SnoozedUntil != nil && item.SnoozedUntil.After(now) {
+				continue
+			}
+			if _, e := attentionSource(tx, a, item); e != nil {
+				if attentionMissing(e) {
+					continue
+				}
+				return 0, e
+			}
+			count++
+		}
+		if len(rows) < 100 {
+			return count, nil
+		}
+		last = rows[len(rows)-1].ID
+	}
+}
 func (s *Server) listAttention(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)
 	if e != nil {
@@ -40,6 +70,12 @@ func (s *Server) listAttention(w http.ResponseWriter, r *http.Request) error {
 	if !in(decision, "", "false", "true") {
 		return invalid("Invalid decisions filter.")
 	}
+	// The count is only made when a client asks for it: older clients get the
+	// same answer as before and cause no extra work.
+	withCount := r.URL.Query().Get("count")
+	if !in(withCount, "", "false", "true") {
+		return invalid("Invalid count option.")
+	}
 	sourceKind, sourceID, kind := r.URL.Query().Get("sourceKind"), r.URL.Query().Get("sourceId"), r.URL.Query().Get("kind")
 	if sourceKind != "" || sourceID != "" || kind != "" {
 		if !((sourceKind == "task" && kind == "blocker") || (sourceKind == "goal" && kind == "update")) || sourceID == "" || len(sourceID) > 100 || state != "open" || decision == "true" {
@@ -50,11 +86,17 @@ func (s *Server) listAttention(w http.ResponseWriter, r *http.Request) error {
 	cursor := ""
 	more := false
 	basis := ""
+	openCount := 0
 	e = s.withAccessTransaction(r, a, func(tx *gorm.DB) error {
 		var err error
 		a, err = currentAttentionActorLocked(tx, a.Company.ID, a.User.ID)
 		if err != nil {
 			return err
+		}
+		if withCount == "true" {
+			if openCount, err = countOpenAttention(tx, a); err != nil {
+				return err
+			}
 		}
 		basis = payloadHash([]string{accessBasis(a), "attention", state, decision, sourceKind, sourceID, kind})
 		last := readCursor{Basis: basis}
@@ -125,7 +167,11 @@ func (s *Server) listAttention(w http.ResponseWriter, r *http.Request) error {
 	if !more {
 		cursor = ""
 	}
-	return respond(w, 200, map[string]any{"items": views, "cursor": cursor, "hasMore": more, "readBasis": accessBasis(a)})
+	out := map[string]any{"items": views, "cursor": cursor, "hasMore": more, "readBasis": accessBasis(a)}
+	if withCount == "true" {
+		out["openCount"] = openCount
+	}
+	return respond(w, 200, out)
 }
 func (s *Server) getAttention(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)

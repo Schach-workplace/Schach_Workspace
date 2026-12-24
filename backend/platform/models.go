@@ -126,6 +126,8 @@ type Task struct {
 	RequiresApproval     bool            `json:"requiresApproval"`
 	BlockerReason        string          `json:"blockerReason"`
 	DeadlineChangeReason string          `json:"deadlineChangeReason"`
+	SubmissionNote       string          `json:"submissionNote" gorm:"not null;default:''"`
+	SubmittedAt          string          `json:"submittedAt" gorm:"not null;default:''"`
 	CompletedAt          string          `json:"completedAt"`
 	CreatedAt            string          `json:"createdAt"`
 	UpdatedAt            string          `json:"updatedAt"`

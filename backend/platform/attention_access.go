@@ -121,11 +121,24 @@ func projectAttentionSource(tx *gorm.DB, a *access, item AttentionItem, replay b
 		if item.Kind == "expense_review" && ((!replay && e.Status != "submitted") || !a.canApproveExpense(e)) {
 			return v, missing()
 		}
+		if item.Kind == "expense_payment" && ((!replay && e.Status != "approved") || !a.canPayExpense(e)) {
+			return v, missing()
+		}
 		v.Title = e.Title
 		v.SourceVersion = e.Version
 		v.OwnerName = a.Users[e.CreatedBy].Name
+		// Only people who may approve or pay this expense get this far with
+		// one of these two kinds.
+		if in(item.Kind, "expense_review", "expense_payment") {
+			v.Summary = moneyLabel(e.Currency, e.AmountMinor)
+		}
 		v.CanDecide = e.Status == "submitted" && a.canApproveExpense(e)
 		v.CanRoute = v.CanDecide || replay && a.canApproveExpense(e)
+		if item.Kind == "expense_payment" {
+			// A payment waits for an answer too, so Decisions only shows it.
+			v.CanDecide = e.Status == "approved"
+			v.CanRoute = v.CanDecide || replay
+		}
 		v.Link = "#finance?expense=" + url.QueryEscape(e.ID)
 	case "intake":
 		var i CommunicationRequest

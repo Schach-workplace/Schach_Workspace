@@ -459,6 +459,57 @@ func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) error {
 	meta["people"] = taskEvidencePeople(a, t)
 	return respond(w, 200, meta)
 }
+
+// taskHistory reads every history line of one task, newest first, in pages.
+// Each page checks again that the person may still open the task, and a cursor
+// of an earlier access is refused.
+func (s *Server) taskHistory(w http.ResponseWriter, r *http.Request) error {
+	a, e := s.access(r)
+	if e != nil {
+		return e
+	}
+	db := s.db.WithContext(r.Context())
+	t, e := scopedTask(db, a, r.PathValue("id"))
+	if e != nil {
+		return e
+	}
+	limit, e := pageLimit(r)
+	if e != nil {
+		return e
+	}
+	basis := accessBasis(a) + ":task:" + t.ID + ":history"
+	query := db.Where("company_id = ? AND task_id = ?", a.Company.ID, t.ID)
+	if v := r.URL.Query().Get("cursor"); v != "" {
+		c, e := decodeReadCursor(v, basis)
+		if e != nil {
+			return e
+		}
+		query = query.Where("created_at < ? OR (created_at = ? AND id < ?)", c.Created, c.Created, c.ID)
+	}
+	rows := []Activity{}
+	if e = query.Order("created_at DESC, id DESC").Limit(limit + 1).Find(&rows).Error; e != nil {
+		return e
+	}
+	more := len(rows) > limit
+	cursor := ""
+	if more {
+		rows = rows[:limit]
+		last := rows[limit-1]
+		cursor = encodeReadCursor(readCursor{basis, last.CreatedAt, last.ID})
+	}
+	ids := map[string]bool{}
+	for _, v := range rows {
+		ids[v.UserID] = true
+	}
+	people := []Person{}
+	for id := range ids {
+		if m, ok := a.Members[id]; ok {
+			people = append(people, person(a.Users[id], m, a.Company.PermissionEpoch))
+		}
+	}
+	sort.Slice(people, func(i, j int) bool { return people[i].ID < people[j].ID })
+	return respond(w, 200, map[string]any{"activities": rows, "people": people, "cursor": cursor, "hasMore": more})
+}
 func (s *Server) expenseEvidence(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)
 	if e != nil {

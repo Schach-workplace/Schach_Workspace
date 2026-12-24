@@ -141,6 +141,8 @@ func nativePushTitle(hint PushHint) string {
 		return "Task blocked"
 	case "expense:expense_review":
 		return "Expense review requested"
+	case "expense:expense_payment":
+		return "Expense ready to pay"
 	case "report_export:report_ready":
 		return "Report ready"
 	case "goal:update":

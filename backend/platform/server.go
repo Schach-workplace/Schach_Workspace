@@ -430,6 +430,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectReleaseCohort{}, &ConnectReleaseTenant{}, &ConnectReleaseAudit{}, &ConnectReleaseSample{}, &ConnectReleaseFailure{}); err != nil {
 		return err
 	}
+	// History of AI questions and answers (migration 115).
+	if err := db.AutoMigrate(&ChatHistoryEntry{}); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -677,6 +681,7 @@ func (s *Server) routes() {
 	s.route("GET /api/companies/{cid}/tasks", s.taskList)
 	s.route("GET /api/companies/{cid}/tasks/{id}", s.taskDetail)
 	s.route("GET /api/companies/{cid}/tasks/{id}/{kind}", s.taskEvidence)
+	s.route("GET /api/companies/{cid}/tasks/{id}/history", s.taskHistory)
 	s.route("GET /api/companies/{cid}/finance/events", s.financeEvents)
 	s.route("POST /api/companies/{cid}/finance/expense-export", s.expenseExport)
 	s.route("GET /api/companies/{cid}/expenses", s.expenseList)
@@ -691,6 +696,9 @@ func (s *Server) routes() {
 	s.route("POST /api/companies/{cid}/reports/questions/route", s.proposeReportQuestion)
 	s.route("POST /api/companies/{cid}/projects/{projectId}/chat", s.projectChat)
 	s.route("POST /api/companies/{cid}/chat", s.workspaceChat)
+	s.route("GET /api/companies/{cid}/chat/history", s.chatHistory)
+	s.route("DELETE /api/companies/{cid}/chat/history", s.deleteChatHistory)
+	s.route("DELETE /api/companies/{cid}/chat/history/{entryId}", s.deleteChatHistory)
 	s.route("POST /api/companies/{cid}/departments", s.saveDepartment)
 	s.route("PATCH /api/companies/{cid}/departments/{id}", s.saveDepartment)
 	s.route("POST /api/companies/{cid}/people", s.addPerson)
@@ -725,6 +733,7 @@ func (s *Server) routes() {
 	s.route("POST /api/companies/{cid}/tasks", s.createTask)
 	s.route("PATCH /api/companies/{cid}/tasks/{id}", s.patchTask)
 	s.route("POST /api/companies/{cid}/tasks/import", s.importTasks)
+	s.route("POST /api/companies/{cid}/tasks/{id}/take-back", s.takeBackTask)
 	s.route("POST /api/companies/{cid}/tasks/{id}/comments", s.addComment)
 	s.route("POST /api/companies/{cid}/tasks/{id}/time", s.addTime)
 	s.route("POST /api/companies/{cid}/tasks/{id}/review", s.reviewTask)

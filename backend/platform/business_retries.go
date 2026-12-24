@@ -104,6 +104,34 @@ func businessMutation(tx *gorm.DB, a *access, operation, key string, intent any,
 	}
 	return out, nil
 }
+
+// retryKeyField reads the optional retryKey of a typed JSON body.
+func retryKeyField(raw json.RawMessage) (string, error) {
+	if raw == nil {
+		return "", nil
+	}
+	return optionalBusinessKey(map[string]json.RawMessage{"retryKey": raw})
+}
+
+// taskEntryMutation adds one entry to a task and returns its ID. With a retry
+// key a second try gets the ID of the first one. Without a key it works as
+// before: each call adds an entry. authorize always runs, also for a second try.
+func taskEntryMutation(tx *gorm.DB, a *access, operation, key, taskID string, content any, authorize func() error, apply func() (string, error)) (string, error) {
+	if key == "" {
+		if e := authorize(); e != nil {
+			return "", e
+		}
+		return apply()
+	}
+	result, e := businessMutation(tx, a, operation, key, []any{taskID, content}, authorize, func(BusinessResult) error { return nil }, func() (BusinessResult, error) {
+		id, e := apply()
+		return BusinessResult{Kind: operation, IDs: []string{id}, Versions: []int64{}}, e
+	})
+	if e != nil {
+		return "", e
+	}
+	return result.IDs[0], nil
+}
 func authorizeTaskResults(tx *gorm.DB, a *access, result BusinessResult) error {
 	for _, id := range result.IDs {
 		if _, e := scopedTask(tx, a, id); e != nil {

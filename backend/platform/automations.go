@@ -159,7 +159,16 @@ func (s *Server) runCompanyAutomations(ctx context.Context, c Company, actorID s
 					newTask.ID = newID("tsk")
 					newTask.Code = ""
 					newTask.DueDate = next
+					if t.DeadlineMode == "timed" {
+						if newTask.DueAt, e = nextTimedDeadline(t, next); e != nil {
+							return e
+						}
+					}
+					// The new task starts with its own first deadline.
 					newTask.OriginalDueDate = next
+					newTask.OriginalDeadlineMode = newTask.DeadlineMode
+					newTask.OriginalDueAt = newTask.DueAt
+					newTask.OriginalDueTimezone = newTask.DueTimezone
 					if t.StartDate != "" {
 						newTask.StartDate = advanceDate(t.StartDate, t.Recurrence)
 					}
@@ -169,6 +178,8 @@ func (s *Server) runCompanyAutomations(ctx context.Context, c Company, actorID s
 					newTask.Version = 1
 					newTask.BlockerReason = ""
 					newTask.DeadlineChangeReason = ""
+					newTask.SubmissionNote = ""
+					newTask.SubmittedAt = ""
 					newTask.CompletedAt = ""
 					newTask.CreatedAt = nowString()
 					newTask.UpdatedAt = nowString()

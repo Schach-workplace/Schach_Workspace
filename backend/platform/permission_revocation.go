@@ -168,6 +168,10 @@ func invalidatePeopleOutputs(tx *gorm.DB, cid string, before, after map[string]M
 		if e := invalidateIntelligenceOwner(tx, cid, uid); e != nil {
 			return e
 		}
+		// Kept AI answers were made under the old access.
+		if e := tx.Where("company_id=? AND user_id=?", cid, uid).Delete(&ChatHistoryEntry{}).Error; e != nil {
+			return e
+		}
 		if e := tx.Model(&CommunicationInbox{}).Where("company_id=? AND user_id=?", cid, uid).Update("read", true).Error; e != nil {
 			return e
 		}

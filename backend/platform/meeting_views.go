@@ -58,6 +58,10 @@ type meetingOccurrenceView struct {
 	// clients ignore it and use canManage. Always present (false for held
 	// rows), so a client can tell it from a server without the field.
 	CanManageOccurrence bool `json:"canManageOccurrence"`
+	// InvitedCount (calendar listing only) is the number of people on the
+	// meeting's invitation list, the organizer included: the length of
+	// invitees in the detail. Guests with a link are not counted.
+	InvitedCount *int `json:"invitedCount,omitempty"`
 }
 
 type meetingView struct {
@@ -324,6 +328,86 @@ func (s *Server) getMeeting(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, out)
 }
 
+// recoverableMeetings returns which candidates the caller could take over
+// (meetingCanTakeOver), as a set and as a list of ids. It fills scopes with the
+// room access it resolved; a room the caller cannot open is stored as nil.
+// Shared by the calendar and the meeting search.
+func recoverableMeetings(tx *gorm.DB, a *conversationScope, candidates []ConnectMeeting, scopes map[string]*conversationScope) (map[string]bool, []string, error) {
+	recoverable := map[string]bool{}
+	var ids []string
+	for _, m := range candidates {
+		scope, known := scopes[m.ConversationID]
+		if !known {
+			var e error
+			scope, e = conversationAccess(tx, a.UserID, a.CompanyID, m.ConversationID)
+			if e != nil {
+				var api *apiError
+				if !errors.As(e, &api) {
+					return nil, nil, e
+				}
+				scope = nil
+			}
+			scopes[m.ConversationID] = scope
+		}
+		if scope == nil {
+			continue
+		}
+		ok, e := meetingCanTakeOver(tx, scope, m)
+		if e != nil {
+			return nil, nil, e
+		}
+		if ok {
+			recoverable[m.ID] = true
+			ids = append(ids, m.ID)
+		}
+	}
+	return recoverable, ids, nil
+}
+
+// readableMeetingRooms keeps the rooms whose meetings the caller may see right
+// now and stores their access in scopes. Shared by the calendar and the
+// meeting search.
+func readableMeetingRooms(tx *gorm.DB, a *conversationScope, rooms []string, scopes map[string]*conversationScope) ([]string, error) {
+	readable := []string{}
+	for _, room := range rooms {
+		scope, e := conversationAccess(tx, a.UserID, a.CompanyID, room)
+		if e != nil {
+			var api *apiError
+			if !errors.As(e, &api) {
+				return nil, e
+			}
+			continue // no longer readable: its meetings are not listed
+		}
+		if scope.previewOnly() {
+			continue
+		}
+		scopes[room] = scope
+		readable = append(readable, room)
+	}
+	return readable, nil
+}
+
+// invitedCounts counts the invited people per meeting. The caller passes only
+// meetings that the person may see.
+func invitedCounts(tx *gorm.DB, companyID string, meetings []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(meetings) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		MeetingID string
+		People    int
+	}
+	if e := tx.Model(&ConnectMeetingInvitee{}).Select("meeting_id, COUNT(*) AS people").
+		Where("company_id=? AND meeting_id IN ?", companyID, meetings).Group("meeting_id").Scan(&rows).Error; e != nil {
+		return nil, e
+	}
+	for _, row := range rows {
+		out[row.MeetingID] = row.People
+	}
+	return out, nil
+}
+
 type calendarRow struct {
 	ConnectMeetingOccurrence
 	EndedAt       *time.Time
@@ -390,34 +474,10 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 			a.CompanyID, meetingScheduled, a.UserID, meetingScheduled, windowEnd, windowStart, now).Find(&candidates).Error; e != nil {
 			return e
 		}
-		recoverable := map[string]bool{}
-		var recoveryIDs []string
 		scopes := map[string]*conversationScope{}
-		for _, m := range candidates {
-			scope, known := scopes[m.ConversationID]
-			if !known {
-				var e error
-				scope, e = conversationAccess(tx, a.UserID, a.CompanyID, m.ConversationID)
-				if e != nil {
-					var api *apiError
-					if !errors.As(e, &api) {
-						return e
-					}
-					scope = nil
-				}
-				scopes[m.ConversationID] = scope
-			}
-			if scope == nil {
-				continue
-			}
-			ok, e := meetingCanTakeOver(tx, scope, m)
-			if e != nil {
-				return e
-			}
-			if ok {
-				recoverable[m.ID] = true
-				recoveryIDs = append(recoveryIDs, m.ID)
-			}
+		recoverable, recoveryIDs, e := recoverableMeetings(tx, a, candidates, scopes)
+		if e != nil {
+			return e
 		}
 		invited := func() *gorm.DB {
 			return tx.Table("connect_meeting_occurrences AS o").
@@ -429,21 +489,9 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 		if e := invited().Distinct("o.conversation_id").Order("o.conversation_id").Pluck("o.conversation_id", &rooms).Error; e != nil {
 			return e
 		}
-		readable := []string{}
-		for _, room := range rooms {
-			scope, e := conversationAccess(tx, a.UserID, a.CompanyID, room)
-			if e != nil {
-				var api *apiError
-				if !errors.As(e, &api) {
-					return e
-				}
-				continue // no longer readable: its meetings are not listed
-			}
-			if scope.previewOnly() {
-				continue
-			}
-			scopes[room] = scope
-			readable = append(readable, room)
+		readable, e := readableMeetingRooms(tx, a, rooms, scopes)
+		if e != nil {
+			return e
 		}
 		var rows []calendarRow
 		if len(readable) > 0 {
@@ -494,12 +542,22 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
+		meetingIDs := make([]string, 0, len(rows))
+		for _, row := range rows {
+			meetingIDs = append(meetingIDs, row.MeetingID)
+		}
+		people, e := invitedCounts(tx, a.CompanyID, meetingIDs)
+		if e != nil {
+			return e
+		}
 		for _, row := range rows {
 			scope := scopes[row.ConversationID]
 			if scope == nil {
 				continue
 			}
 			v := occurrenceView(row.ConnectMeetingOccurrence, viewer)
+			count := people[row.MeetingID]
+			v.InvitedCount = &count
 			v.CallIDs = calls[row.ID]
 			v.Capacity = min(s.callCapacity(), row.LobbyCapacity)
 			v.Response = effectiveResponse(row.Response, mine, row.ID)

@@ -120,6 +120,7 @@ func (s *Server) projectChat(w http.ResponseWriter, r *http.Request) error {
 		payload := encodeReadCursor(readCursor{Basis: snapshot.basis, Created: snapshot.asOf.Format(time.RFC3339Nano), ID: followUp})
 		answer.Context = payload + "." + s.signReportQuestionCursor(payload)
 	}
+	s.keepChatHistory(r.Context(), snapshot.access, snapshot.project.ID, input.Question, answer)
 	return respond(w, http.StatusOK, answer)
 }
 

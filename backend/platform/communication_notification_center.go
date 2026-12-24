@@ -22,6 +22,9 @@ type notificationItem struct {
 	Reason         string `json:"reason"`
 	MessageID      string `json:"messageId,omitempty"`
 	ThreadRootID   string `json:"threadRootId,omitempty"`
+	// The person who wrote the message. Absent when a workflow posted it and
+	// for calls and meetings.
+	SenderID string `json:"senderId,omitempty"`
 	// Meeting notifications name their meeting and occurrence.
 	MeetingID    string `json:"meetingId,omitempty"`
 	OccurrenceID string `json:"occurrenceId,omitempty"`
@@ -163,6 +166,9 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 				item.Reason = classifyMessage(m, a.UserID, row.ConversationKind == "dm", followedReply(followed[row.ConversationID], m.ReplyToID, m.Sequence))
 				item.MessageID = m.ID
 				item.Automated = automations[m.ID] != nil
+				if !item.Automated {
+					item.SenderID = m.SenderID
+				}
 				if m.ReplyToID != "" {
 					item.ThreadRootID = m.ReplyToID
 				}

@@ -23,6 +23,7 @@ import (
 //	GET /api/companies/{cid}/connect/v2/search/messages?q=&sender=&room=&from=&to=&hasFile=&limit=&cursor=
 //	GET /api/companies/{cid}/connect/v2/search/rooms?q=&limit=&cursor=
 //	GET /api/companies/{cid}/connect/v2/search/people?q=&limit=&cursor=
+//	GET /api/companies/{cid}/connect/v2/search/meetings?q=&limit=&cursor=
 //
 // Authority. Every request passes the fail-closed read boundary
 // (withCommunicationRead: session, company membership, user state) and reads
@@ -751,6 +752,164 @@ func (s *Server) searchPeopleV2(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, out)
 }
 
+// meetingSearchHit is one meeting (a series is one hit) with the date to show:
+// the running or next one, else the last one.
+type meetingSearchHit struct {
+	ID             string `json:"id"`
+	OccurrenceID   string `json:"occurrenceId"`
+	ConversationID string `json:"conversationId"`
+	Title          string `json:"title"`
+	Kind           string `json:"kind"`
+	CallKind       string `json:"callKind"`
+	Recurring      bool   `json:"recurring"`
+	OrganizerID    string `json:"organizerId"`
+	StartAt        string `json:"startAt"`
+	EndAt          string `json:"endAt"`
+	TimeZone       string `json:"timeZone"`
+	Status         string `json:"status"`
+	InvitedCount   int    `json:"invitedCount"`
+}
+
+// searchMeetingsV2 finds meetings by the words of their title. It shows what
+// the calendar (listMeetings) shows and uses the same checks: the caller is
+// invited, or could take over a meeting that lost its organizer, and can open
+// the room right now. A meeting the caller only could see in a room is not
+// found, exactly as it is not in their calendar.
+func (s *Server) searchMeetingsV2(w http.ResponseWriter, r *http.Request) error {
+	terms, e := searchQueryText(r.URL.Query().Get("q"))
+	if e != nil {
+		return e
+	}
+	if len(terms) == 0 {
+		return invalid("Enter words to search for.")
+	}
+	limit, e := searchLimit(r.URL.Query().Get("limit"), searchDefaultLimit)
+	if e != nil {
+		return e
+	}
+	canonical := "meetings\x1f" + strings.Join(terms, " ")
+	now := s.meetingNow()
+	hits := []meetingSearchHit{}
+	next := ""
+	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		after, e := s.parseSearchCursor(a, r.URL.Query().Get("cursor"), "meetings", canonical)
+		if e != nil {
+			return e
+		}
+		titled := func(q *gorm.DB, column string) *gorm.DB {
+			for _, t := range terms {
+				q = q.Where("lower("+column+") LIKE ? ESCAPE '\\'", "%"+escapeLike(t)+"%")
+			}
+			return q
+		}
+		// The recovery rule of the calendar: meetings of someone else that
+		// still have a date to come.
+		var candidates []ConnectMeeting
+		if e := titled(tx, "title").Where("company_id=? AND state=? AND next_series_id='' AND organizer_id<>? AND EXISTS (SELECT 1 FROM connect_meeting_occurrences o WHERE o.company_id=connect_meetings.company_id AND o.meeting_id=connect_meetings.id AND o.state=? AND o.end_at>? AND NOT EXISTS (SELECT 1 FROM connect_meeting_controls c WHERE c.company_id=o.company_id AND c.occurrence_id=o.id AND c.ended_at IS NOT NULL))",
+			a.CompanyID, meetingScheduled, a.UserID, meetingScheduled, now).Find(&candidates).Error; e != nil {
+			return e
+		}
+		scopes := map[string]*conversationScope{}
+		_, recoveryIDs, e := recoverableMeetings(tx, a, candidates, scopes)
+		if e != nil {
+			return e
+		}
+		matching := func() *gorm.DB {
+			return titled(tx.Table("connect_meetings AS m"), "m.title").
+				Where("m.company_id=? AND (m.id IN ? OR EXISTS (SELECT 1 FROM connect_meeting_invitees i WHERE i.company_id=m.company_id AND i.meeting_id=m.id AND i.user_id=?))", a.CompanyID, recoveryIDs, a.UserID).
+				Where("EXISTS (SELECT 1 FROM connect_meeting_occurrences o WHERE o.company_id=m.company_id AND o.meeting_id=m.id AND o.state<>?)", meetingRemoved)
+		}
+		var rooms []string
+		if e := matching().Distinct("m.conversation_id").Order("m.conversation_id").Pluck("m.conversation_id", &rooms).Error; e != nil {
+			return e
+		}
+		readable, e := readableMeetingRooms(tx, a, rooms, scopes)
+		if e != nil || len(readable) == 0 {
+			return e
+		}
+		type meetingRow struct {
+			ConnectMeeting
+			SortKey string
+		}
+		q := matching().Select("m.*, lower(m.title) AS sort_key").Where("m.conversation_id IN ?", readable)
+		if after != nil {
+			q = q.Where("(lower(m.title) > ? OR (lower(m.title) = ? AND m.id > ?))", after.Key, after.Key, after.ID)
+		}
+		rows := []meetingRow{}
+		if e := q.Order("lower(m.title), m.id").Limit(limit + 1).Scan(&rows).Error; e != nil {
+			return e
+		}
+		if len(rows) > limit {
+			rows = rows[:limit]
+			last := rows[len(rows)-1]
+			next = s.signSearchCursor(a, "meetings", canonical, searchPosition{last.SortKey, last.ID})
+		}
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.ID)
+		}
+		dates, e := meetingSearchDates(tx, a.CompanyID, ids, now)
+		if e != nil {
+			return e
+		}
+		people, e := invitedCounts(tx, a.CompanyID, ids)
+		if e != nil {
+			return e
+		}
+		for _, row := range rows {
+			date := dates[row.ID]
+			hits = append(hits, meetingSearchHit{ID: row.ID, OccurrenceID: date.ID, ConversationID: row.ConversationID, Title: row.Title, Kind: row.Kind, CallKind: row.CallKind,
+				Recurring: row.RRule != "", OrganizerID: row.OrganizerID, StartAt: date.StartAt.UTC().Format(time.RFC3339), EndAt: date.EndAt.UTC().Format(time.RFC3339),
+				TimeZone: date.TimeZone, Status: date.status, InvitedCount: people[row.ID]})
+		}
+		return nil
+	})
+	if e != nil {
+		return e
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	out := map[string]any{"meetings": hits}
+	if next != "" {
+		out["nextCursor"] = next
+	}
+	return respond(w, 200, out)
+}
+
+type meetingSearchDate struct {
+	ConnectMeetingOccurrence
+	status string
+}
+
+// meetingSearchDates picks one date per meeting: the first that is not over or
+// cancelled, else the last one.
+func meetingSearchDates(tx *gorm.DB, companyID string, meetings []string, now time.Time) (map[string]meetingSearchDate, error) {
+	out := map[string]meetingSearchDate{}
+	if len(meetings) == 0 {
+		return out, nil
+	}
+	var controls []ConnectMeetingControl
+	if e := tx.Where("company_id=? AND meeting_id IN ? AND ended_at IS NOT NULL", companyID, meetings).Find(&controls).Error; e != nil {
+		return nil, e
+	}
+	ended := map[string]*time.Time{}
+	for _, control := range controls {
+		ended[control.OccurrenceID] = control.EndedAt
+	}
+	var occurrences []ConnectMeetingOccurrence
+	if e := tx.Where("company_id=? AND meeting_id IN ? AND state<>?", companyID, meetings, meetingRemoved).Order("start_at, id").Find(&occurrences).Error; e != nil {
+		return nil, e
+	}
+	found := map[string]bool{}
+	for _, o := range occurrences {
+		if found[o.MeetingID] {
+			continue
+		}
+		found[o.MeetingID] = occurrenceActive(o, ended[o.ID], now)
+		out[o.MeetingID] = meetingSearchDate{o, occurrenceLifecycle(o, ended[o.ID], now)}
+	}
+	return out, nil
+}
+
 func escapeLike(s string) string {
 	return strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(s)
 }
@@ -841,4 +1000,5 @@ func (s *Server) searchRoutes() {
 	s.route("GET /api/companies/{cid}/connect/v2/search/messages", s.searchMessagesV2)
 	s.route("GET /api/companies/{cid}/connect/v2/search/rooms", s.searchRoomsV2)
 	s.route("GET /api/companies/{cid}/connect/v2/search/people", s.searchPeopleV2)
+	s.route("GET /api/companies/{cid}/connect/v2/search/meetings", s.searchMeetingsV2)
 }

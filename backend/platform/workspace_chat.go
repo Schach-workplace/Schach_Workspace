@@ -2,9 +2,12 @@ package platform
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"sort"
@@ -40,7 +43,7 @@ var workspaceChatGroups = []struct {
 }{
 	{"summary", []string{"workspace summary", "how is work going", "delivery summary", "report summary", "give me a report", "current report"}},
 	{"my_pending", []string{"my work", "my tasks", "what are my tasks", "my pending tasks", "my open tasks", "what should i work on"}},
-	{"my_today", []string{"what should i do today", "my next actions today", "my tasks today"}},
+	{"my_today", []string{"what should i do today", "what is next today", "what's next today", "my next actions today", "my tasks today"}},
 	{"my_reviews", []string{"my reviews", "reviews assigned to me", "which reviews are waiting for me", "which tasks do i need to review"}},
 	{"today", []string{"due today", "what is due today", "what's due today", "which tasks are due today", "calendar today", "what is on the calendar today"}},
 	{"projects", []string{"projects", "project list", "what projects can i see"}},
@@ -52,9 +55,9 @@ var workspaceChatGroups = []struct {
 	{"budgets", []string{"budgets", "budget summary", "active budgets", "what are our budgets"}},
 	{"goals", []string{"goals", "goal progress", "how are our goals doing", "which goals are on track", "what are the goals"}},
 	{"requests", []string{"requests", "work requests", "open work requests", "what work requests are open", "what requests need attention"}},
-	{"workload", []string{"workload", "workload this week", "show workload", "who is overloaded", "how much work is left this week"}},
+	{"workload", []string{"workload", "workload this week", "show workload", "who is overloaded", "who has too much work", "how much work is left this week"}},
 	{"people", []string{"people", "team", "who is on my team", "who is in the workspace", "team directory"}},
-	{"inbox", []string{"inbox", "what is in my inbox", "what's in my inbox", "what needs my attention", "my open inbox items"}},
+	{"inbox", []string{"inbox", "what is in my inbox", "what's in my inbox", "what needs my attention", "what needs my answer", "my open inbox items"}},
 	{"connect", []string{"connect", "channels", "my channels", "conversations", "what channels can i see", "which conversations can i see"}},
 }
 
@@ -125,7 +128,236 @@ func (s *Server) workspaceChat(w http.ResponseWriter, r *http.Request) error {
 		token := encodeReadCursor(readCursor{Basis: basis, Created: now.Format(time.RFC3339Nano), ID: followUp})
 		answer.Context = token + "." + s.signReportQuestionCursor(token)
 	}
+	s.keepChatHistory(r.Context(), a, "", input.Question, answer)
 	return respond(w, http.StatusOK, answer)
+}
+
+// --- History of questions and answers ---------------------------------------
+//
+// Only the person who asked can list or delete the entries; there is no route
+// for an admin, and audit exports do not contain them. The text is stored like
+// a queued email (encrypted when the deployment has its key) and is never
+// logged. RunChatHistoryCleanup deletes entries after 30 days.
+// invalidatePeopleOutputs deletes them when the person leaves the company or
+// their access changes, like other personal outputs made under the old access.
+
+const chatHistoryDays = 30
+
+// ChatHistoryEntry is one question with its answer (migration 115).
+type ChatHistoryEntry struct {
+	ID        string    `gorm:"primaryKey;size:80;index:ai_question_history_owner,priority:4"`
+	CompanyID string    `gorm:"size:80;not null;index:ai_question_history_owner,priority:1"`
+	UserID    string    `gorm:"size:80;not null;index:ai_question_history_owner,priority:2"`
+	ProjectID string    `gorm:"size:80;not null;default:''"`
+	State     string    `gorm:"size:20;not null"`
+	Body      []byte    `gorm:"not null"`
+	Sealed    bool      `gorm:"not null"`
+	CreatedAt time.Time `gorm:"not null;index:ai_question_history_owner,priority:3"`
+	ExpiresAt time.Time `gorm:"not null;index:ai_question_history_expiry"`
+}
+
+func (ChatHistoryEntry) TableName() string { return "ai_question_history" }
+
+// chatHistoryText is the content of ChatHistoryEntry.Body.
+type chatHistoryText struct {
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
+}
+
+type chatHistoryView struct {
+	ID        string `json:"id"`
+	Question  string `json:"question"`
+	Answer    string `json:"answer"`
+	State     string `json:"state"`
+	ProjectID string `json:"projectId,omitempty"`
+	AskedAt   string `json:"askedAt"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
+// binding ties the encrypted text to its row, so it opens nowhere else.
+func (h ChatHistoryEntry) binding() []byte {
+	return []byte("ai_question:" + h.CompanyID + ":" + h.UserID + ":" + h.ID)
+}
+
+func (s *Server) sealChatHistory(row *ChatHistoryEntry, text chatHistoryText) error {
+	body, err := json.Marshal(text)
+	if err != nil {
+		return err
+	}
+	if len(s.opts.MFAEncryptionKey) == 32 {
+		aead, err := s.mfaCipher()
+		if err != nil {
+			return err
+		}
+		nonce := make([]byte, aead.NonceSize())
+		if _, err = rand.Read(nonce); err != nil {
+			return err
+		}
+		body, row.Sealed = aead.Seal(nonce, nonce, body, row.binding()), true
+	}
+	row.Body = body
+	return nil
+}
+
+func (s *Server) openChatHistory(row ChatHistoryEntry) (chatHistoryText, error) {
+	var text chatHistoryText
+	body := row.Body
+	if row.Sealed {
+		aead, err := s.mfaCipher()
+		if err != nil {
+			return text, err
+		}
+		if len(body) < aead.NonceSize() {
+			return text, errors.New("sealed AI question is truncated")
+		}
+		if body, err = aead.Open(nil, body[:aead.NonceSize()], body[aead.NonceSize():], row.binding()); err != nil {
+			return text, err
+		}
+	}
+	return text, json.Unmarshal(body, &text)
+}
+
+// keepChatHistory stores one answered question. The person has the answer
+// already, so a failure here never fails the request.
+func (s *Server) keepChatHistory(parent context.Context, a *access, projectID, question string, answer projectChatResponse) {
+	ctx, cancel := context.WithTimeout(parent, reportQuestionReadTimeout)
+	defer cancel()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	row := ChatHistoryEntry{ID: newID("aiq"), CompanyID: a.Company.ID, UserID: a.User.ID, ProjectID: projectID,
+		State: answer.State, CreatedAt: now, ExpiresAt: now.AddDate(0, 0, chatHistoryDays)}
+	err := s.sealChatHistory(&row, chatHistoryText{Question: question, Answer: answer.Answer})
+	if err == nil {
+		err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			// The lock orders this write before or after a removal of the person.
+			// After it the access epoch differs, and nothing is stored.
+			var member Membership
+			err := lockCommunicationRow(tx, "SHARE").Where("company_id = ? AND user_id = ? AND active = ? AND access_epoch = ?",
+				a.Company.ID, a.User.ID, true, a.Member.AccessEpoch).First(&member).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			return tx.Create(&row).Error
+		})
+	}
+	if err != nil && parent.Err() == nil {
+		// Without the error itself: it could carry parts of the text.
+		slog.Warn("AI question not kept", "code", "history_unavailable")
+	}
+}
+
+// chatHistory: GET /api/companies/{cid}/chat/history?limit=&cursor=, the own
+// entries, newest first.
+func (s *Server) chatHistory(w http.ResponseWriter, r *http.Request) error {
+	limit, err := searchLimit(r.URL.Query().Get("limit"), searchDefaultLimit)
+	if err != nil {
+		return err
+	}
+	entries, next := []chatHistoryView{}, ""
+	err = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		basis := payloadHash([]any{"chat_history", a.CompanyID, a.UserID})
+		query := tx.Where("company_id = ? AND user_id = ? AND expires_at > ?", a.CompanyID, a.UserID, time.Now().UTC())
+		if raw := r.URL.Query().Get("cursor"); raw != "" {
+			after, err := decodeReadCursor(raw, basis)
+			if err != nil {
+				return err
+			}
+			at, err := time.Parse(time.RFC3339Nano, after.Created)
+			if err != nil {
+				return invalid("Invalid read cursor.")
+			}
+			query = query.Where("(created_at < ? OR (created_at = ? AND id < ?))", at.UTC(), at.UTC(), after.ID)
+		}
+		var rows []ChatHistoryEntry
+		if err := query.Order("created_at DESC, id DESC").Limit(limit + 1).Find(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) > limit {
+			rows = rows[:limit]
+			last := rows[len(rows)-1]
+			next = encodeReadCursor(readCursor{Basis: basis, Created: last.CreatedAt.UTC().Format(time.RFC3339Nano), ID: last.ID})
+		}
+		for _, row := range rows {
+			text, err := s.openChatHistory(row)
+			if err != nil {
+				// The deployment key changed: the entry cannot be read any more
+				// and the cleanup removes it at its end date.
+				continue
+			}
+			entries = append(entries, chatHistoryView{ID: row.ID, Question: text.Question, Answer: text.Answer, State: row.State, ProjectID: row.ProjectID,
+				AskedAt: row.CreatedAt.UTC().Format(time.RFC3339), ExpiresAt: row.ExpiresAt.UTC().Format(time.RFC3339)})
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	out := map[string]any{"entries": entries, "keptDays": chatHistoryDays}
+	if next != "" {
+		out["nextCursor"] = next
+	}
+	return respond(w, http.StatusOK, out)
+}
+
+// deleteChatHistory: DELETE /api/companies/{cid}/chat/history/{entryId} deletes
+// one own entry, DELETE /api/companies/{cid}/chat/history all of them. Someone
+// else's entry answers like one that does not exist.
+func (s *Server) deleteChatHistory(w http.ResponseWriter, r *http.Request) error {
+	id := r.PathValue("entryId")
+	err := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+		query := tx.Where("company_id = ? AND user_id = ?", a.CompanyID, a.UserID)
+		if id != "" {
+			query = query.Where("id = ?", id)
+		}
+		result := query.Delete(&ChatHistoryEntry{})
+		if result.Error == nil && id != "" && result.RowsAffected == 0 {
+			return missing()
+		}
+		return result.Error
+	})
+	if err != nil {
+		return err
+	}
+	return ok(w, id)
+}
+
+// RunChatHistoryCleanup deletes expired entries, and entries of people who are
+// no longer active in the company (an older server version that removed the
+// person did not know this table).
+func (s *Server) RunChatHistoryCleanup(ctx context.Context, now time.Time) (int, error) {
+	total := 0
+	for _, due := range []struct {
+		where string
+		args  []any
+	}{
+		{"expires_at <= ?", []any{now.UTC()}},
+		{"EXISTS (SELECT 1 FROM memberships m WHERE m.company_id = ai_question_history.company_id AND m.user_id = ai_question_history.user_id AND m.active = ?)", []any{false}},
+	} {
+		for {
+			if err := ctx.Err(); err != nil {
+				return total, err
+			}
+			var ids []string
+			if err := s.db.WithContext(ctx).Model(&ChatHistoryEntry{}).Where(due.where, due.args...).Limit(500).Pluck("id", &ids).Error; err != nil {
+				return total, err
+			}
+			if len(ids) == 0 {
+				break
+			}
+			result := s.db.WithContext(ctx).Where("id IN ?", ids).Delete(&ChatHistoryEntry{})
+			if result.Error != nil {
+				return total, result.Error
+			}
+			total += int(result.RowsAffected)
+			if len(ids) < 500 {
+				break
+			}
+		}
+	}
+	return total, nil
 }
 
 func workspaceChatModeAllowed(mode string) bool {

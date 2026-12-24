@@ -14,7 +14,10 @@ import (
 )
 
 var createTaskFields = []string{"title", "description", "ownerId", "reviewerId", "departmentId", "projectId", "parentId", "priority", "status", "dueDate", "deadlineMode", "dueAt", "dueTimezone", "startDate", "estimatedHours", "tags", "checklist", "dependencies", "collaborators", "recurrence", "requiresApproval"}
-var taskColumns = []string{"project_id", "department_id", "parent_id", "title", "description", "owner_id", "reviewer_id", "status", "priority", "start_date", "due_date", "deadline_mode", "due_at", "due_timezone", "progress", "estimated_hours", "tags", "checklist", "dependencies", "collaborators", "recurrence", "requires_approval", "blocker_reason", "deadline_change_reason", "completed_at", "updated_at", "version"}
+var taskColumns = []string{"project_id", "department_id", "parent_id", "title", "description", "owner_id", "reviewer_id", "status", "priority", "start_date", "due_date", "deadline_mode", "due_at", "due_timezone", "progress", "estimated_hours", "tags", "checklist", "dependencies", "collaborators", "recurrence", "requires_approval", "blocker_reason", "deadline_change_reason", "submission_note", "submitted_at", "completed_at", "updated_at", "version"}
+
+// A person can take back a new task for this long, by the clock of the server.
+const takeBackWindow = time.Minute
 
 func makeTask(a *access, f map[string]json.RawMessage) (Task, error) {
 	t := Task{ID: newID("tsk"), CompanyID: a.Company.ID, CreatedBy: a.User.ID, Priority: "medium", Status: "todo", Recurrence: "none", Tags: []string{}, Checklist: []ChecklistItem{}, Dependencies: []string{}, Collaborators: []string{}, Comments: []Comment{}, TimeEntries: []TimeEntry{}, Attachments: []Attachment{}, Version: 1, CreatedAt: nowString(), UpdatedAt: nowString()}
@@ -244,6 +247,9 @@ func setWorkflow(tx *gorm.DB, t *Task, oldStatus string, review bool) error {
 			return e
 		}
 		t.Progress = 100
+		if oldStatus != "in_review" {
+			t.SubmittedAt = nowString()
+		}
 	}
 	if t.Status == "done" {
 		if t.RequiresApproval && !review && oldStatus != "done" {
@@ -383,12 +389,33 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) error {
 func structuralChanged(a, b Task) bool {
 	return a.OwnerID != b.OwnerID || a.ReviewerID != b.ReviewerID || a.RequiresApproval != b.RequiresApproval || a.DepartmentID != b.DepartmentID || a.ProjectID != b.ProjectID || a.ParentID != b.ParentID || a.Recurrence != b.Recurrence || !reflect.DeepEqual(a.Dependencies, b.Dependencies)
 }
+
+// prepareSubmissionNote keeps the note for the reviewer together with the
+// moment the task is sent. Sending again without a note removes the old one.
+func prepareSubmissionNote(old Task, next *Task, f map[string]json.RawMessage) error {
+	_, given := f["submissionNote"]
+	if old.Status == "in_review" || next.Status != "in_review" {
+		if given && next.SubmissionNote != old.SubmissionNote {
+			return invalid("Write the note for the reviewer when you send the task for review.")
+		}
+		return nil
+	}
+	if !given {
+		next.SubmissionNote = ""
+		return nil
+	}
+	next.SubmissionNote = strings.TrimSpace(next.SubmissionNote)
+	if utf8.RuneCountInString(next.SubmissionNote) > 4000 {
+		return invalid("The note for the reviewer can have up to 4,000 characters.")
+	}
+	return nil
+}
 func (s *Server) patchTask(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)
 	if e != nil {
 		return e
 	}
-	allowed := append(append([]string{}, createTaskFields...), "version", "progress", "blockerReason", "deadlineChangeReason")
+	allowed := append(append([]string{}, createTaskFields...), "version", "progress", "blockerReason", "deadlineChangeReason", "submissionNote")
 	f, e := readFields(w, r, allowed...)
 	if e != nil {
 		return e
@@ -413,7 +440,93 @@ func (s *Server) patchTask(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
+		if e = prepareSubmissionNote(old, &next, f); e != nil {
+			return e
+		}
 		return commitTaskPatch(tx, a, old, next, f)
+	})
+	if e != nil {
+		return e
+	}
+	return ok(w, r.PathValue("id"))
+}
+
+// countTaskActivity counts history lines of a task, of one person or of all.
+func countTaskActivity(tx *gorm.DB, t Task, uid string, actions ...string) (int64, error) {
+	q := tx.Model(&Activity{}).Where("company_id = ? AND task_id = ? AND action IN ?", t.CompanyID, t.ID, actions)
+	if uid != "" {
+		q = q.Where("user_id = ?", uid)
+	}
+	var n int64
+	e := q.Count(&n).Error
+	return n, e
+}
+
+// takeBackTask is Undo for a new task. Tasks are never deleted, so the task
+// becomes cancelled and its history stays. The company lock puts two requests
+// one after the other; the second one gets the same good answer.
+func (s *Server) takeBackTask(w http.ResponseWriter, r *http.Request) error {
+	a, e := s.access(r)
+	if e != nil {
+		return e
+	}
+	e = s.withAccessTransaction(r, a, func(tx *gorm.DB) error {
+		if a.Member.Role == "viewer" {
+			return denied()
+		}
+		t, e := scopedTask(tx, a, r.PathValue("id"))
+		if e != nil {
+			return e
+		}
+		if t.CreatedBy != a.User.ID {
+			return denied()
+		}
+		// The next task of a repeating one carries the same creator, but the
+		// server made it.
+		created, e := countTaskActivity(tx, t, a.User.ID, "task_created")
+		if e != nil {
+			return e
+		}
+		if created == 0 {
+			return denied()
+		}
+		if t.Status == "cancelled" && t.Version == 2 {
+			done, e := countTaskActivity(tx, t, a.User.ID, "task_taken_back")
+			if e != nil {
+				return e
+			}
+			if done > 0 {
+				return nil
+			}
+		}
+		// Comments and update requests do not raise the version.
+		answered, e := countTaskActivity(tx, t, "", "comment_added", "owner_nudged")
+		if e != nil {
+			return e
+		}
+		if t.Version != 1 || answered > 0 {
+			return &apiError{Status: 409, Code: "take_back_changed", Message: "Somebody already worked on this task. Open it to see what changed."}
+		}
+		at, e := time.Parse(time.RFC3339Nano, t.CreatedAt)
+		if e != nil {
+			return e
+		}
+		if time.Since(at) > takeBackWindow {
+			return &apiError{Status: 409, Code: "take_back_expired", Message: "A new task can be taken back within one minute. You can still set it to Cancelled."}
+		}
+		f := map[string]json.RawMessage{"status": json.RawMessage(`"cancelled"`)}
+		next, e := prepareTaskPatch(tx, a, t, t.Version, f, nil)
+		if e != nil {
+			return e
+		}
+		if e = commitTaskPatch(tx, a, t, next, f); e != nil {
+			return e
+		}
+		if e = audit(tx, t.CompanyID, t.ID, a.User.ID, "task_taken_back", t.Code+" was taken back right after it was created."); e != nil {
+			return e
+		}
+		// Nobody has to look at this task any more. The messages stay as read.
+		return tx.Model(&Notification{}).Where("company_id = ? AND task_id = ? AND read = ?", t.CompanyID, t.ID, false).Update("read", true).Error
 	})
 	if e != nil {
 		return e

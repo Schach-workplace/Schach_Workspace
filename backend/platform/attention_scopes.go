@@ -21,6 +21,10 @@ func attentionCandidates(tx *gorm.DB, a *access) *gorm.DB {
 	if !(financeAuthority(a.Member.Role) || a.Member.Role == "head") {
 		expenseReviews = expenseReviews.Where("1=0")
 	}
+	expensePayments := expenseReadQuery(tx, a).Select("id").Where("status=? AND created_by<>?", "approved", a.User.ID)
+	if !financeAuthority(a.Member.Role) {
+		expensePayments = expensePayments.Where("1=0")
+	}
 	intake := tx.Model(&CommunicationRequest{}).Select("id").Where("company_id=?", a.Company.ID)
 	if !leadership(a.Member.Role) {
 		if a.Member.Role == "head" && a.Member.DepartmentID != "" {
@@ -39,7 +43,7 @@ func attentionCandidates(tx *gorm.DB, a *access) *gorm.DB {
 	financeExtractions := financeExtractionReadQuery(tx, a).Select("id").Where("status='ready' AND result_id<>''")
 	financeDuplicates := financeDuplicateReadQuery(tx, a).Select("id").Where("state='open'")
 	financeRows := financeReconciliationAttentionQuery(tx, a).Select("id")
-	q := tx.Model(&AttentionItem{}).Where(`company_id=? AND recipient_id=? AND ((source_kind='task' AND source_id IN (?) AND (kind<>'task_review' OR source_id IN (?)) AND (kind<>'blocker' OR source_id IN (?))) OR (source_kind='expense' AND source_id IN (?) AND (kind<>'expense_review' OR source_id IN (?))) OR (source_kind='intake' AND source_id IN (?)) OR (source_kind='record' AND `+record+`) OR (source_kind='bookmark' AND `+bookmark+`)) OR (company_id=? AND recipient_id=? AND ((source_kind='finance_extraction' AND source_id IN (?)) OR (source_kind='finance_duplicate' AND source_id IN (?)) OR (source_kind='finance_reconciliation' AND source_id IN (?))))`, a.Company.ID, a.User.ID, tasks, reviews, blockers, expenses, expenseReviews, intake, a.User.ID, true, a.User.ID, false, true, true, a.User.ID, a.User.ID, a.User.ID, a.User.ID, true, a.User.ID, false, true, true, a.Company.ID, a.User.ID, financeExtractions, financeDuplicates, financeRows).Or("id IN (?)", goalAttentionCandidates(tx, a).Select("id"))
+	q := tx.Model(&AttentionItem{}).Where(`company_id=? AND recipient_id=? AND ((source_kind='task' AND source_id IN (?) AND (kind<>'task_review' OR source_id IN (?)) AND (kind<>'blocker' OR source_id IN (?))) OR (source_kind='expense' AND source_id IN (?) AND (kind<>'expense_review' OR source_id IN (?)) AND (kind<>'expense_payment' OR source_id IN (?))) OR (source_kind='intake' AND source_id IN (?)) OR (source_kind='record' AND `+record+`) OR (source_kind='bookmark' AND `+bookmark+`)) OR (company_id=? AND recipient_id=? AND ((source_kind='finance_extraction' AND source_id IN (?)) OR (source_kind='finance_duplicate' AND source_id IN (?)) OR (source_kind='finance_reconciliation' AND source_id IN (?))))`, a.Company.ID, a.User.ID, tasks, reviews, blockers, expenses, expenseReviews, expensePayments, intake, a.User.ID, true, a.User.ID, false, true, true, a.User.ID, a.User.ID, a.User.ID, a.User.ID, true, a.User.ID, false, true, true, a.Company.ID, a.User.ID, financeExtractions, financeDuplicates, financeRows).Or("id IN (?)", goalAttentionCandidates(tx, a).Select("id"))
 	// Only current recipient-bound ready jobs enter candidate batches. Full source,
 	// definition and schedule authority remains a projection-time check.
 	reports := tx.Model(&ReportExportJob{}).Select("report_export_jobs.id").

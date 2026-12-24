@@ -186,6 +186,7 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"call stats retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallStatsRetention(c, now())) }},
 		{"meeting hand sweep", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingHandSweep(c)) }},
 		{"call transition retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallTransitionRetention(c, now())) }},
+		{"AI question cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunChatHistoryCleanup(c, now())) }},
 		// T044 recordings and T045 transcripts expire through the T051 retention
 		// job (90 days at most, audited holds keep them).
 		{"communication media cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunMediaCleanup(c)) }},
