@@ -84,6 +84,9 @@ All can be changed later.
 | The test app has its own id, so it never replaces your real app |
 | Grey second lines are a little bolder than in the drawings, so that they can be read in sunlight |
 | Words in the top bar and tab bar stop growing at 1.5 times. All other text can grow to 200% |
+| Some shared parts had no drawing, so I followed the nearest one: fold card, microphone level, share check, "cannot show this file", time field. Your designer can look at them |
+| A message card can be swiped away, as today |
+| No extra package for emojis. The website already has the full list, and the app can use it |
 | When an admin removes a person from one of two companies, the person is signed out everywhere. The server works like this today |
 | You allowed more than 2 helpers, so I used more. They only read and wrote code |
 
@@ -97,6 +100,7 @@ All can be changed later.
 4. When does your designer draw the missing pages? M5 and later need them.
 5. The store check needs `google-services.json`. Where should it come from?
 6. When somebody changes what a task depends on, the server replaces the whole list. Links to tasks that this person cannot see can get lost. Shall I fix that on the server?
+7. When the server refuses to show a board, the old page shows it as "read only". Should the board disappear instead?
 
 ## Time
 
