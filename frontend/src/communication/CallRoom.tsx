@@ -77,6 +77,7 @@ import './ConnectCall.css';
 import { MeetingAdmissionPrompt } from './MeetingAdmissionPrompt';
 import { MeetingRoomInvite, MeetingRoomPanel, useMeetingInvitation, type MeetingRoomTab } from './MeetingRoomPanel';
 import { ConnectCallPanel, type ConnectCallTab } from './ConnectCallPanel';
+import { CallRequestButtons, CallRequestNotices, type CallAnswer } from './CallRequests';
 
 export interface CallSummary {
   id: string;
@@ -678,6 +679,20 @@ export default function CallRoom({
   const onCallConfirmed = useRef(closeConfirmed);
   onCallConfirmed.current = closeConfirmed;
   const callId = connection.call.id;
+  // M8-T15.6: the last read of this call (what the person may ask for, who
+  // presents). A voice call that became a video call stays one; the room and
+  // its media setup keep the kind they were joined with.
+  const [callRead, setCallRead] = useState<{ of: string; answer: CallAnswer } | null>(null);
+  const answer = callRead?.of === callId ? callRead.answer : undefined;
+  const mergeAnswer = useCallback((change: Partial<CallAnswer>) => {
+    setCallRead((last) => {
+      const known: CallAnswer = last?.of === callId ? last.answer : {};
+      const next = { of: callId, answer: { ...known, ...change } };
+      // A read that was under way during the change still says voice.
+      if (known.call?.kind === 'video') next.answer.call = known.call;
+      return JSON.stringify(next) === JSON.stringify(last) ? last : next;
+    });
+  }, [callId]);
   useEffect(() => {
     if (!company || !userId) return;
     const abort = new AbortController();
@@ -686,11 +701,17 @@ export default function CallRoom({
       if (pending || abort.signal.aborted || closing.current) return;
       pending = true;
       try {
-        const { call } = await communicationRequest<{ call: CallSummary }>(
+        const read = await communicationRequest<CallAnswer & { call: CallSummary }>(
           company, `/calls/${encodeURIComponent(callId)}`, { signal: abort.signal },
         );
+        const { call } = read;
         if (!abort.signal.aborted && call && (isTerminalCallPhase(call.state) || isTerminalCallPhase(call.phase))) {
           onCallConfirmed.current('ended');
+        } else if (!abort.signal.aborted && call) {
+          mergeAnswer({
+            call: { kind: call.kind }, participants: read.participants?.map(({ userId: id, state }) => ({ userId: id, state })),
+            can: read.can, publish: read.publish, presenterId: read.presenterId, unmuteRequest: read.unmuteRequest,
+          });
         }
       } catch (error) {
         if (!abort.signal.aborted && error instanceof ApiError) {
@@ -707,7 +728,7 @@ export default function CallRoom({
     const realtime = acquireRealtime(company, userId);
     const remove = realtime?.connection.onHint((hint) => {
       if (hint.kind === 'refetch_required' ||
-        (hint.kind === 'changed' && (hint.eventKind === 'call_ended' || hint.eventKind === 'call_missed'))) void check();
+        (hint.kind === 'changed' && ['call_ended', 'call_missed', 'call_state_changed', 'call_invitation_changed'].includes(hint.eventKind ?? ''))) void check();
     });
     // Outbox hints can arrive late. The summary also covers an ended call
     // whose media room has not yet been deleted. Also check immediately on
@@ -727,7 +748,7 @@ export default function CallRoom({
       remove?.();
       realtime?.release();
     };
-  }, [connectPresentation, company, userId, callId]);
+  }, [connectPresentation, company, userId, callId, mergeAnswer]);
   onEndRef.current = (end) => {
     setRenewing(false);
     if (end === 'handed_off') {
@@ -798,7 +819,10 @@ export default function CallRoom({
   const reportMedia = useRef(onMedia);
   reportMedia.current = onMedia;
   const onLocalMedia = useCallback((next: CallMedia) => reportMedia.current?.(next), []);
-  const video = connection.call.kind === 'video';
+  const video = connection.call.kind === 'video' || (connectPresentation && answer?.call?.kind === 'video');
+  // Only in ordinary calls, and only from a server that knows the requests.
+  const requests = connectPresentation && company && answer?.can ? { company, answer } : undefined;
+  const otherPresents = !!requests?.answer.presenterId && requests.answer.presenterId !== userId;
   // T034: a huddle or voice room session rings nobody and belongs to the
   // room: it never shows Ringing, and only the server's canEnd offers End.
   const [canEndMeeting, setCanEndMeeting] = useState(false);
@@ -908,10 +932,15 @@ export default function CallRoom({
       )}
     </>
   );
-  const share = (
+  const requestProps = requests && {
+    ...requests, callId, userId, peerName: direct ? name : undefined, onAnswer: mergeAnswer, onError: setError,
+  };
+  // One presenter at a time: no share button while someone else presents. A
+  // share that was taken over ends with its button.
+  const share = !otherPresents && (
     <CallShareControl
-      kind={connection.call.kind}
-      publish={onStage ? { sources: stageSources } : sources ? { sources } : grant.publish}
+      kind={video ? 'video' : connection.call.kind}
+      publish={onStage ? { sources: stageSources } : requests?.answer.publish ?? (sources ? { sources } : grant.publish)}
       connected={connected && !renewing && !reconnectEnd}
       direct={compact}
     />
@@ -1149,9 +1178,9 @@ export default function CallRoom({
         {/* T043: a listener has nothing to publish: no share, no controls. */}
         {compact ? (
           <footer className="connect-direct-dock">
-            <div className="connect-direct-notices">{notices}</div>
+            <div className="connect-direct-notices">{notices}{connected && requestProps && <CallRequestNotices {...requestProps} />}</div>
             <div className="connect-direct-actions" role="group" aria-label="In-call controls">
-              {!listening && <>{controls}{share}</>}
+              {!listening && <>{controls}{connected && requestProps && <CallRequestButtons {...requestProps} />}{share}</>}
               {company && meetingPresentation && (
                 <>
                   {([{ tab: 'activity', label: 'Hands, reactions and polls', text: 'Activity', Icon: Hand },
