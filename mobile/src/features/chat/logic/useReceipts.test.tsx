@@ -94,6 +94,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   Object.assign(history, {
     conversation: room, members: [], mine: undefined, messages: [row(1), row(2)], hasMore: false, olderBusy: false,
+    accessKey: "key",
   });
   env.client.request.mockResolvedValue({});
   env.client.requestReceipt.mockResolvedValue({ available: true, members: [{ userId: "dev", read: 1, delivered: 1 }] });
@@ -227,6 +228,23 @@ it("reads who has seen the own messages, and again when it changed", async () =>
   await act(async () => receipts.refresh());
   expect(seenByReads()).toBe(2);
   act(() => receipts.forget());
+  expect(receipts.receiptView).toBeNull();
+});
+
+it("hides who has seen what after the access changed, until the server says it again", async () => {
+  history.messages = [row(1, "me")];
+  await show();
+  expect(receipts.receiptView).not.toBeNull();
+  let answer!: (view: object) => void;
+  env.client.requestReceipt.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  history.accessKey = "newer key";
+  await show();
+  expect(receipts.receiptView).toBeNull();
+  await act(async () => answer({ available: true, members: [{ userId: "dev", read: 0, delivered: 1 }] }));
+  expect(receipts.receiptView).toMatchObject({ members: [{ userId: "dev", read: 0 }] });
+  // Blocked meanwhile: the old state does not stay
+  history.conversation = { ...room, postingBlocked: true };
+  await show();
   expect(receipts.receiptView).toBeNull();
 });
 

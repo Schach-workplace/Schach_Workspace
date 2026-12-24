@@ -4,31 +4,23 @@
 // Every action is checked again by the server; the controls only reflect the
 // reader's summary (canFollow, canEdit) and the server's scoped list.
 import { attributedAuthor } from "../../shared/communication/attribution";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Pressable, Text, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import {
   DEFAULT_THREAD_FILTER,
-  THREAD_CHANGED_TEXT,
   THREAD_LIST_INCOMPLETE_TEXT,
-  appendThreadPage,
   followControl,
   followStateLabel,
-  parseThreadList,
-  parseThreadSummary,
   replyCountLabel,
-  threadActionPath,
-  threadListPath,
   threadUnreadLabel,
-  toggleTopicTag,
   type ThreadFilter,
-  type ThreadListRow,
   type ThreadSummary,
 } from "../../shared/communication/threads";
 import { externalAuthorName } from "../../shared/communication/externalChannels";
+import { useThreadActions } from "./features/chat/threads/useThreadActions";
+import { useThreadList, type ThreadCommand as Command } from "./features/chat/threads/useThreadList";
 import type { Message } from "./Workspace";
-
-type Command = <T>(path: string, method: string, body?: unknown) => Promise<T>;
 
 const row = { flexDirection: "row", flexWrap: "wrap", gap: 8 } as const;
 
@@ -44,41 +36,12 @@ export function NativeThreadControls({
   command: Command;
   onSummary: (summary: ThreadSummary) => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const actions = useThreadActions(summary, command, onSummary);
+  const { busy, error } = actions;
   if (!summary) return null;
   const follow = followControl(summary);
   const unread = threadUnreadLabel(summary.unread);
   const state = followStateLabel(summary);
-  const rootId = summary.rootId;
-  async function act(path: string, method: string, body: unknown) {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const result = await command<{ thread?: unknown }>(path, method, body);
-      const next = parseThreadSummary(result?.thread);
-      if (next) onSummary(next);
-    } catch (e) {
-      setError((e as Error).message);
-      // Someone else changed the topic first: show its current state so the
-      // next action starts from the latest revision (web parity).
-      if ((e as { status?: number }).status === 409) {
-        try {
-          const latest = await command<{ thread?: unknown }>(threadActionPath(rootId), "GET");
-          const next = parseThreadSummary(latest?.thread);
-          if (next) {
-            onSummary(next);
-            setError(THREAD_CHANGED_TEXT);
-          }
-        } catch {
-          // Keep the conflict message; the periodic refresh catches up.
-        }
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <Box accessibilityLabel="Thread status" style={{ gap: 6, marginBottom: 8 }}>
       <Text style={ui.subtitle}>
@@ -97,9 +60,7 @@ export function NativeThreadControls({
             title={follow.label}
             selected={follow.pressed}
             busy={busy}
-            onPress={() =>
-              void act(threadActionPath(rootId, "follow"), "POST", { following: follow.next })
-            }
+            onPress={() => void actions.follow(follow.next)}
           />
         )}
         {summary.forum && summary.canEdit && (
@@ -107,12 +68,7 @@ export function NativeThreadControls({
             title={summary.resolved ? "Reopen topic" : "Mark resolved"}
             selected={summary.resolved}
             busy={busy}
-            onPress={() =>
-              void act(threadActionPath(rootId), "PATCH", {
-                expectedRevision: summary.revision,
-                resolved: !summary.resolved,
-              })
-            }
+            onPress={() => void actions.toggleResolved()}
           />
         )}
       </Box>
@@ -128,12 +84,7 @@ export function NativeThreadControls({
                     accessibilityLabel={`Topic tag ${tag}${on ? ", applied" : ""}`}
                     selected={on}
                     busy={busy}
-                    onPress={() =>
-                      void act(threadActionPath(rootId), "PATCH", {
-                        expectedRevision: summary.revision,
-                        tags: toggleTopicTag(summary.tags, tag, offeredTags),
-                      })
-                    }
+                    onPress={() => void actions.toggleTag(tag, offeredTags)}
                   />
                 );
               })
@@ -169,42 +120,7 @@ export function NativeThreadList({
   onOpen: (root: Message) => void;
 }) {
   const [filter, setFilter] = useState<ThreadFilter>(DEFAULT_THREAD_FILTER);
-  const [rows, setRows] = useState<ThreadListRow<Message>[]>([]);
-  const [cursor, setCursor] = useState("");
-  const [hasMore, setHasMore] = useState(false);
-  const [complete, setComplete] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState("");
-  const request = useRef(0);
-  const load = useRef<(next: ThreadFilter, after?: string) => Promise<void>>(async () => {});
-  load.current = async (next, after = "") => {
-    const id = ++request.current;
-    setBusy(true);
-    setError("");
-    try {
-      const page = parseThreadList<Message>(await command(threadListPath(next, after), "GET"));
-      if (id !== request.current) return;
-      setRows((current) => (after ? appendThreadPage(current, page) : page.threads));
-      setCursor(page.cursor ?? "");
-      setHasMore(!!page.hasMore);
-      setComplete(page.complete !== false);
-      setLoaded(true);
-    } catch (e) {
-      if (id !== request.current) return;
-      // A failed first page shows nothing stale.
-      if (!after) setRows([]);
-      setError((e as Error).message);
-    } finally {
-      if (id === request.current) setBusy(false);
-    }
-  };
-  useEffect(() => {
-    void load.current(filter);
-    return () => {
-      request.current++;
-    };
-  }, [filter]);
+  const { rows, hasMore, complete, busy, loaded, error, more } = useThreadList(command, filter);
   const noun = forum ? "topics" : "threads";
   return (
     <Box style={{ gap: 8 }}>
@@ -300,7 +216,7 @@ export function NativeThreadList({
         <Action
           title={busy ? `Loading more ${noun}…` : `Load more ${noun}`}
           disabled={busy}
-          onPress={() => void load.current(filter, cursor)}
+          onPress={() => void more()}
         />
       )}
     </Box>

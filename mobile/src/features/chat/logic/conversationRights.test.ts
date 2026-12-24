@@ -31,7 +31,7 @@ it("allows nothing while the access is checked", () => {
 it("says why nobody can write", () => {
   expect(line(rights({ archived: true }))).toContain("archived");
   expect(line(rights({ postingBlocked: true }))).toContain("unavailable");
-  expect(line(rights({ postingPolicy: "announcement", permissions: readers }))).toContain("announcement channel");
+  expect(line(rights({ postingPolicy: "announcement", permissions: readers }))).toBe("Only owners and moderators write here");
   expect(line(rights({}, { companyRole: "viewer" }))).toBe("You have read-only access.");
   expect(line(rights({}, { mine: { userId: "me", role: "viewer", epoch: 1 } }))).toBe("You have read-only access.");
   for (const value of [

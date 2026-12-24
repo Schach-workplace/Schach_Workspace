@@ -13,14 +13,39 @@
 // items (add, text, color, nudge, delete): the same ops as the web canvas.
 // Links carry IDs only; opening one always goes through the reader's own
 // access to the source room (a 404 shows the neutral denied text).
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { AppState, Share, type TextStyle, type ViewStyle } from "react-native";
+import { useMemo, useState } from "react";
+import type { TextStyle, ViewStyle } from "react-native";
 import { Box, Pressable, Text, TextInput } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import { colors, metrics, space } from "./mobileTheme";
 import { client } from "./client";
-import { downloadPath } from "./features/chat/logic/mediaDownload";
-import { isRefused, notAvailableText } from "./features/shell/accessRule";
+import {
+  LINK_SHARED,
+  SHARE_FAILED,
+  knowledgeTransport,
+  phoneDownload,
+  phoneShare,
+  shareLinkTo,
+  type KnowledgeDownload,
+  type KnowledgeRoom,
+  type KnowledgeShare,
+} from "./features/chat/boards/boardTransport";
+import {
+  ADDABLE,
+  NUDGE,
+  boardOverview,
+  capital,
+  clampCoord,
+  elementLabel,
+  fillOf,
+  newItem,
+  showText,
+  useBoard,
+  useDraft,
+  type Change,
+} from "./features/chat/boards/useBoard";
+import { useBoardExports, useBoardList, useLinkedFile, useOpenFile, useRoomFiles } from "./features/chat/boards/useRoomKnowledge";
+import { notAvailableText } from "./features/shell/accessRule";
 import {
   BLOCK_STYLES,
   BLOCK_STYLE_LABELS,
@@ -28,166 +53,40 @@ import {
   BOARD_ELEMENT_LABELS,
   BOARD_LIMITS,
   BOARD_LINK_DENIED_TEXT,
-  DraftField,
-  boardExportDownloadPath,
-  boardExportPath,
-  boardExportsPath,
-  boardPath,
-  canDeleteBoard,
   canDeleteExport,
   draftGuard,
+  boardExportDownloadPath,
   boardRefusalText,
-  boardReplicas,
-  boardTitleProblem,
-  boardsPath,
-  newBoardKey,
   newElementId,
   type Board,
   type BoardElement,
-  type BoardElementData,
   type BoardElementKind,
   type BoardExport,
   type BoardKind,
-  type BoardPermissions,
   type BoardReplica,
   type BoardTransport,
 } from "../../shared/communication/boards";
 import {
   CHANNEL_FILE_KIND_LABELS,
   LINK_DENIED_TEXT,
-  channelFileDownloadPath,
-  channelFilesPath,
-  channelFilesStore,
   filterChannelFiles,
   findKnowledgeLinks,
   formatFileSize,
-  knowledgeLink,
-  resolveFileLink,
   type ChannelFile,
   type ChannelFileKind,
-  type ChannelFilesPage,
-  type JsonGet,
   type KnowledgeLinkTarget,
-  type LinkedFile,
 } from "../../shared/communication/channelFiles";
 
-// --- Transport and device actions ---------------------------------------------------
+// The logic lives in features/chat/boards (M11-T31.1). This is only the old look, until nothing opens it any more.
+export { boardOverview, knowledgeTransport };
+export type { KnowledgeDownload, KnowledgeShare };
 
-/** A BoardTransport over the signed-in client; a network failure is status 0. */
-export function knowledgeTransport(companyId: string): BoardTransport {
-  return (method, path, body) => client.requestKnowledge(companyId, method, path, body);
-}
-
-/** A throwing JSON read over a transport (for resolveFileLink). */
-function jsonGet(transport: BoardTransport): JsonGet {
-  return async <T,>(path: string) => {
-    const r = await transport("GET", path);
-    if (r.status >= 200 && r.status < 300) return r.body as T;
-    const message =
-      r.status === 0 ? "The file could not be checked. Check the connection and try again." : r.body?.error?.message || "";
-    throw Object.assign(new Error(message), { status: r.status });
-  };
-}
-
-/** Downloads a company path (relative to /companies/{cid}) and opens it in the system share sheet. */
-export type KnowledgeDownload = (companyPath: string, fileName: string) => Promise<void>;
-export type KnowledgeShare = (message: string) => Promise<void>;
-
-function safeName(id: string, fileName: string) {
-  const name = fileName.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._]+/, "").slice(0, 80);
-  return name ? `${id}-${name}` : id;
-}
-
-const defaultDownload =
-  (companyId: string): KnowledgeDownload =>
-  (path, fileName) =>
-    downloadPath(`/companies/${encodeURIComponent(companyId)}${path}`, safeName(String(Date.now()), fileName));
-
-const defaultShare: KnowledgeShare = async (message) => {
-  await Share.share({ message });
-};
-
-function refusal(r: { status: number; body: any }, offline: string) {
-  if (r.status === 0) return offline;
-  return boardRefusalText(r.status, r.body?.error?.code, r.body?.error?.message);
-}
-
-const LINK_SHARED = "Link ready to share. Only people who can read this conversation can open it.";
-const SHARE_FAILED = "Sharing is not available on this device.";
 const BOARD_DENIED_TEXT = boardRefusalText(404);
 
 function shortDate(value: string) {
   const d = new Date(value);
   return !value || Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString();
 }
-
-function useLive() {
-  const live = useRef(true);
-  useEffect(() => {
-    live.current = true;
-    return () => {
-      live.current = false;
-    };
-  }, []);
-  return live;
-}
-
-/**
- * A local draft committed on blur, after a pause in typing and on unmount
- * (shared DraftField): only a draft that differs from what the field showed
- * when editing began is committed, with the element version from then, so
- * focusing and leaving a field never writes a stale copy over someone
- * else's change.
- */
-function useDraft(
-  value: string,
-  version: number,
-  commit: (next: string, focus: { value: string; version: number }) => void,
-  delay = 800,
-) {
-  const field = useRef<DraftField | null>(null);
-  if (!field.current) field.current = new DraftField(value, version);
-  const [draft, setDraft] = useState(value);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const latest = useRef(commit);
-  latest.current = commit;
-  useEffect(() => {
-    // Someone else's change shows unless the reader is editing here.
-    setDraft(field.current!.sync(value, version));
-  }, [value, version]);
-  const run = useCallback((c: ReturnType<DraftField["end"]>) => {
-    if (c) latest.current(c.value, c.focus);
-  }, []);
-  useEffect(
-    () => () => {
-      // Unmounting (the item was deselected, the sheet closed) commits the
-      // pending edit instead of dropping it.
-      clearTimeout(timer.current);
-      run(field.current!.end());
-    },
-    [run],
-  );
-  return {
-    value: draft,
-    onFocus: () => field.current!.begin(),
-    onBlur: () => {
-      clearTimeout(timer.current);
-      run(field.current!.end());
-      setDraft(field.current!.draft);
-    },
-    onChangeText: (next: string) => {
-      field.current!.edit(next);
-      setDraft(next);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => {
-        run(field.current!.pause());
-        setDraft(field.current!.draft);
-      }, delay);
-    },
-  };
-}
-
-const showText = (d: BoardElementData) => d.text ?? "";
 
 function Notice({ error, notice }: { error?: string; notice?: string }) {
   return (
@@ -225,15 +124,7 @@ export interface KnowledgeTabsProps {
   pollInterval?: number;
 }
 
-interface Shared {
-  companyId: string;
-  userId: string;
-  conversationId: string;
-  origin: string;
-  transport: BoardTransport;
-  download: KnowledgeDownload;
-  share: KnowledgeShare;
-}
+type Shared = KnowledgeRoom;
 
 export default function KnowledgeTabs({
   companyId,
@@ -256,8 +147,8 @@ export default function KnowledgeTabs({
       conversationId,
       origin: serverOrigin ?? client.endpoint,
       transport: transport ?? knowledgeTransport(companyId),
-      download: download ?? defaultDownload(companyId),
-      share: share ?? defaultShare,
+      download: download ?? phoneDownload(companyId),
+      share: share ?? phoneShare,
     }),
     [companyId, userId, conversationId, serverOrigin, transport, download, share],
   );
@@ -278,82 +169,25 @@ export default function KnowledgeTabs({
 
 // --- Files -------------------------------------------------------------------------
 
-const NOT_AVAILABLE_FILES = "Not available: this server does not offer the files of this conversation.";
-const NOT_AVAILABLE_BOARDS = "Not available: this server does not offer boards and notes for this conversation.";
-
-function FilesTab({ companyId, userId, conversationId, origin, transport, download, share }: Shared) {
-  const key = channelFilesStore.key(origin, companyId, userId, conversationId);
-  const [page, setPage] = useState<ChannelFilesPage | undefined>(() => channelFilesStore.get(key));
-  const [loading, setLoading] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
-  const [error, setError] = useState("");
+function FilesTab(room: Shared) {
+  const { conversationId, download } = room;
+  const { page, loading, problem, loadMore } = useRoomFiles(room);
+  const { opening, openFile } = useOpenFile(download);
+  const [openError, setOpenError] = useState("");
   const [notice, setNotice] = useState("");
   const [kind, setKind] = useState<ChannelFileKind | "all">("all");
   const [query, setQuery] = useState("");
-  const [opening, setOpening] = useState("");
-  const live = useLive();
-  const failed = useCallback((r: { status: number; body: any }) => {
-    // Files were shown here before: the room is gone for this person, not the feature.
-    const shown = !!channelFilesStore.get(key);
-    if (isRefused(r)) {
-      channelFilesStore.clear();
-      setPage(undefined);
-      setNotice("");
-    }
-    if (isRefused(r) && shown) setError(notAvailableText);
-    else if (r.status === 404) setUnavailable(true);
-    else if (r.status === 403) setError("The files of this conversation are not available to you.");
-    else if (r.status === 0) setError("Files could not be loaded. Check the connection and try again.");
-    else setError(r.body?.error?.message || "Files could not be loaded. Try again.");
-  }, [key]);
-  useEffect(() => {
-    let current = true;
-    setPage(channelFilesStore.get(key));
-    setLoading(true);
-    setError("");
-    setUnavailable(false);
-    void transport("GET", channelFilesPath(conversationId)).then((r) => {
-      if (!current) return;
-      setLoading(false);
-      if (r.status !== 200) return failed(r);
-      channelFilesStore.set(key, { files: r.body?.files ?? [], nextCursor: r.body?.nextCursor });
-      setPage(channelFilesStore.get(key));
-    });
-    return () => {
-      current = false;
-    };
-  }, [key, transport, conversationId, failed]);
-  function loadMore() {
-    const cursor = page?.nextCursor;
-    if (!cursor || loading) return;
-    setLoading(true);
-    setError("");
-    void transport("GET", channelFilesPath(conversationId, cursor)).then((r) => {
-      if (!live.current) return;
-      setLoading(false);
-      if (r.status !== 200) return failed(r);
-      channelFilesStore.append(key, { files: r.body?.files ?? [], nextCursor: r.body?.nextCursor });
-      setPage(channelFilesStore.get(key));
-    });
-  }
+  const error = openError || problem?.text;
   async function open(f: ChannelFile) {
     if (opening) return;
-    setOpening(f.id);
-    setError("");
-    try {
-      await download(channelFileDownloadPath(conversationId, f.id), f.fileName);
-    } catch (e) {
-      if (live.current) setError((e as Error)?.message || "The file could not be opened. Try again.");
-    } finally {
-      if (live.current) setOpening("");
-    }
+    setOpenError("");
+    setOpenError(await openFile(conversationId, f));
   }
   async function shareLink(f: ChannelFile) {
-    const link = knowledgeLink(origin, companyId, { kind: "file", conversationId, mediaId: f.id });
-    const ok = !!link && (await share(link).then(() => true, () => false));
-    if (live.current) setNotice(ok ? LINK_SHARED : SHARE_FAILED);
+    const ok = await shareLinkTo(room, { kind: "file", conversationId, mediaId: f.id });
+    setNotice(ok ? LINK_SHARED : SHARE_FAILED);
   }
-  if (unavailable) return <Text style={ui.subtitle}>{NOT_AVAILABLE_FILES}</Text>;
+  if (problem?.kind === "unsupported") return <Text style={ui.subtitle}>{problem.text}</Text>;
   const files = page?.files ?? [];
   const shown = filterChannelFiles(files, kind, query);
   return (
@@ -414,70 +248,29 @@ interface BoardsTabProps extends Shared {
 }
 
 function BoardsTab(props: BoardsTabProps) {
-  const { companyId, conversationId, origin, transport, share, initialBoardId } = props;
-  const [boards, setBoards] = useState<Board[] | null>(null);
-  const [permissions, setPermissions] = useState<BoardPermissions>({ edit: false, export: false });
-  const [unavailable, setUnavailable] = useState(false);
-  const [error, setError] = useState("");
+  const { conversationId, initialBoardId } = props;
   const [notice, setNotice] = useState("");
   const [openId, setOpenId] = useState(initialBoardId);
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<BoardKind>("board");
   const [problem, setProblem] = useState("");
-  const [busy, setBusy] = useState(false);
-  // One key per create attempt: a retry after a lost answer creates once.
-  const createKey = useRef(newBoardKey());
-  const shown = useRef(false);
-  const live = useLive();
-  const load = useCallback(async () => {
-    const r = await transport("GET", boardsPath(conversationId));
-    if (!live.current) return;
-    if (r.status === 200) {
-      shown.current = true;
-      setBoards(r.body?.boards ?? []);
-      setPermissions(r.body?.permissions ?? { edit: false, export: false });
-      setError("");
-      setUnavailable(false);
-    } else if (isRefused(r) && shown.current) {
-      setBoards(null);
-      setPermissions({ edit: false, export: false });
-      setTitle("");
-      setNotice("");
-      setError(notAvailableText);
-    } else if (r.status === 404) {
-      setUnavailable(true);
-    } else {
-      setError(refusal(r, "Boards could not be loaded. Check the connection and try again."));
-    }
-  }, [transport, conversationId, live]);
-  useEffect(() => {
-    if (!openId) void load();
-  }, [openId, load]);
+  const list = useBoardList(props, !openId);
+  const { boards, permissions, creating: busy } = list;
+  const error = list.problem?.text;
   async function create() {
-    const p = boardTitleProblem(title);
-    setProblem(p);
-    if (p || busy) return;
-    setBusy(true);
-    const r = await transport("POST", boardsPath(conversationId), { clientBoardId: createKey.current, kind, title: title.trim() });
-    if (!live.current) return;
-    setBusy(false);
-    if ((r.status === 200 || r.status === 201) && r.body?.board) {
-      const board = r.body.board as Board;
-      createKey.current = newBoardKey();
-      setTitle("");
-      setBoards((prev) => [board, ...(prev ?? []).filter((b) => b.id !== board.id)]);
-      setOpenId(board.id);
-    } else {
-      setProblem(refusal(r, "The board could not be created. Check the connection and try again."));
-    }
+    setProblem("");
+    const made = await list.create(kind, title);
+    if (!made) return;
+    if ("problem" in made) return setProblem(made.problem);
+    setTitle("");
+    setOpenId(made.board.id);
   }
   async function shareLink(board: Board) {
-    const link = knowledgeLink(origin, companyId, { kind: "board", conversationId, boardId: board.id });
-    const ok = !!link && (await share(link).then(() => true, () => false));
-    if (live.current) setNotice(ok ? LINK_SHARED : SHARE_FAILED);
+    const ok = await shareLinkTo(props, { kind: "board", conversationId, boardId: board.id });
+    setNotice(ok ? LINK_SHARED : SHARE_FAILED);
   }
   if (openId) return <BoardEditor {...props} boardId={openId} onBack={() => setOpenId("")} />;
-  if (unavailable) return <Text style={ui.subtitle}>{NOT_AVAILABLE_BOARDS}</Text>;
+  if (list.problem?.kind === "unsupported") return <Text style={ui.subtitle}>{list.problem.text}</Text>;
   return (
     <Box style={styles.stack} accessibilityLabel="Boards and notes">
       <Notice error={error} notice={notice} />
@@ -548,117 +341,24 @@ function syncText(r: BoardReplica) {
   return "Saved";
 }
 
-type Change = (fn: () => void) => boolean;
-
-function foreground() {
-  let state: string | null | undefined;
-  try {
-    state = AppState.currentState;
-  } catch {
-    state = undefined;
-  }
-  // No app state source (a test renderer) counts as the foreground.
-  return (state ?? "active") === "active";
-}
-
-function BoardEditor({
-  companyId,
-  userId,
-  conversationId,
-  boardId,
-  origin,
-  transport,
-  download,
-  share,
-  flushDelay,
-  pollInterval,
-  onBack,
-}: BoardsTabProps & { boardId: string; onBack: () => void }) {
-  const replica = useMemo(
-    () => boardReplicas.get(boardReplicas.key(origin, companyId, userId, conversationId, boardId), conversationId, boardId),
-    [origin, companyId, userId, conversationId, boardId],
-  );
-  const [, rerender] = useReducer((n: number) => n + 1, 0);
-  const [localError, setLocalError] = useState("");
+function BoardEditor(props: BoardsTabProps & { boardId: string; onBack: () => void }) {
+  const { conversationId, boardId, flushDelay, pollInterval, onBack } = props;
+  const { replica, board, denied, editable, deletable, localError, change, deleting, remove } = useBoard(props, boardId, {
+    flushDelay,
+    pollInterval,
+  });
   const [notice, setNotice] = useState("");
-  const flushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => replica.subscribe(rerender), [replica]);
-  useEffect(() => {
-    let live = true;
-    let polling = false;
-    void replica.open(transport).then((ok) => {
-      if (live && ok && replica.hasUnsaved) void replica.flush(transport);
-    });
-    const tick = async () => {
-      if (polling || !live || !foreground()) return;
-      polling = true;
-      try {
-        await replica.poll(transport);
-        if (live && replica.hasUnsaved) await replica.flush(transport);
-      } finally {
-        polling = false;
-      }
-    };
-    const timer = setInterval(() => void tick(), pollInterval);
-    let subscription: { remove(): void } | undefined;
-    try {
-      subscription = AppState.addEventListener("change", (state) => {
-        if (state === "active") void tick();
-      });
-    } catch {
-      // No app state source: the interval still polls.
-    }
-    return () => {
-      live = false;
-      clearInterval(timer);
-      subscription?.remove();
-      clearTimeout(flushTimer.current);
-      // Unsent edits leave with the sheet: send them now (they stay in the
-      // scoped replica if the server cannot be reached).
-      if (replica.hasUnsaved) void replica.flush(transport);
-    };
-  }, [replica, transport, pollInterval]);
-  const change: Change = useCallback(
-    (fn) => {
-      try {
-        fn();
-      } catch (e) {
-        setLocalError((e as Error).message || "That change is not possible.");
-        return false;
-      }
-      setLocalError("");
-      clearTimeout(flushTimer.current);
-      flushTimer.current = setTimeout(() => void replica.flush(transport), flushDelay);
-      return true;
-    },
-    [replica, transport, flushDelay],
-  );
+  const [confirmDelete, setConfirmDelete] = useState(false);
   async function shareLink() {
-    const link = knowledgeLink(origin, companyId, { kind: "board", conversationId, boardId });
-    const ok = !!link && (await share(link).then(() => true, () => false));
+    const ok = await shareLinkTo(props, { kind: "board", conversationId, boardId });
     setNotice(ok ? LINK_SHARED : SHARE_FAILED);
   }
-  const denied = replica.state === "denied";
-  const board = denied ? null : replica.board;
-  const editable = replica.loaded && replica.permissions.edit && !denied;
-  // The replica still knows a board that was shown before the refusal.
   const error = localError || (denied && replica.board ? notAvailableText : replica.error);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   async function deleteBoard() {
-    if (deleting) return;
-    setDeleting(true);
-    const r = await transport("DELETE", boardPath(conversationId, boardId));
-    setDeleting(false);
+    const gone = await remove();
     setConfirmDelete(false);
-    if (r.status === 200) {
-      replica.reset();
-      onBack();
-    } else {
-      setLocalError(refusal(r, "The board could not be deleted. Check the connection and try again."));
-    }
+    if (gone) onBack();
   }
-  const deletable = !denied && !!board && canDeleteBoard(board, replica.permissions, userId);
   return (
     <Box style={styles.stack} accessibilityLabel={board ? board.title : "Board"}>
       <Box style={styles.row}>
@@ -698,17 +398,7 @@ function BoardEditor({
           ) : (
             <BoardItems replica={replica} editable={editable} change={change} />
           )}
-          <BoardExports
-            userId={userId}
-            replica={replica}
-            transport={transport}
-            companyId={companyId}
-            conversationId={conversationId}
-            boardId={boardId}
-            origin={origin}
-            download={download}
-            share={share}
-          />
+          <BoardExports room={props} boardId={boardId} replica={replica} />
         </>
       )}
     </Box>
@@ -717,71 +407,13 @@ function BoardEditor({
 
 // --- Whiteboard items ----------------------------------------------------------------
 
-const NEW_SIZES: Record<string, { w: number; h: number; color: string }> = {
-  sticky: { w: 160, h: 120, color: "yellow" },
-  text: { w: 200, h: 48, color: "gray" },
-  rect: { w: 160, h: 100, color: "blue" },
-  ellipse: { w: 140, h: 100, color: "green" },
-};
-const COLOR_VALUES: Record<string, string> = {
-  yellow: "#fef3c7",
-  orange: "#ffedd5",
-  red: "#fee2e2",
-  pink: "#fce7f3",
-  purple: "#ede9fe",
-  blue: "#dbeafe",
-  green: "#dcfce7",
-  gray: "#f3f4f6",
-};
-const fillOf = (c?: string) => (c && COLOR_VALUES[c]) || (c && /^#[0-9a-f]{6}$/i.test(c) ? c + "33" : COLOR_VALUES.gray);
-const clampCoord = (n: number) => Math.round(Math.max(-BOARD_LIMITS.coord, Math.min(BOARD_LIMITS.coord, n)));
-const ADDABLE: BoardElementKind[] = ["sticky", "text", "rect", "ellipse"];
-const NUDGE = 20;
-const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
-
-function elementLabel(e: BoardElement) {
-  const text = (e.data.text ?? "").trim();
-  return `${BOARD_ELEMENT_LABELS[e.kind]}${text ? `: ${text.slice(0, 60)}` : ""}`;
-}
-
-// Use one scale for both axes. Fit negative positions and large boards without
-// moving the underlying elements or making small shapes into touch targets.
-export function boardOverview(elements: BoardElement[]) {
-  if (!elements.length) return [];
-  const rects = elements.map(({ id, kind, data }) => ({
-    id, kind, x: data.x ?? 0, y: data.y ?? 0, w: Math.max(1, data.w ?? 160),
-    h: Math.max(1, data.h ?? 100), color: fillOf(data.color),
-  }));
-  const left = Math.min(...rects.map(r => r.x));
-  const top = Math.min(...rects.map(r => r.y));
-  const width = Math.max(...rects.map(r => r.x + r.w)) - left;
-  const height = Math.max(...rects.map(r => r.y + r.h)) - top;
-  const scale = Math.min(184 / width, 88 / height);
-  return rects.map(r => ({
-    id: r.id,
-    style: {
-      left: `${(200 - width * scale) / 4 + (r.x - left) * scale / 2}%` as const,
-      top: `${(100 - height * scale) / 2 + (r.y - top) * scale}%` as const,
-      width: `${r.w * scale / 2}%` as const, height: `${r.h * scale}%` as const,
-      borderRadius: r.kind === "ellipse" ? 999 : 2, backgroundColor: r.color,
-    },
-  }));
-}
-
 function BoardItems({ replica, editable, change }: { replica: BoardReplica; editable: boolean; change: Change }) {
   const elements = replica.view();
   const [selected, setSelected] = useState("");
   const current = elements.find((e) => e.id === selected);
   function add(kind: BoardElementKind) {
-    const n = elements.length % 12;
-    const size = NEW_SIZES[kind];
     const id = newElementId();
-    if (
-      change(() =>
-        replica.insert(id, kind, { x: 40 + n * 24, y: 40 + n * 24, w: size.w, h: size.h, text: "", color: size.color }),
-      )
-    )
-      setSelected(id);
+    if (change(() => replica.insert(id, kind, newItem(kind, elements.length)))) setSelected(id);
   }
   return (
     <Box style={styles.stack}>
@@ -1021,82 +653,25 @@ function BlockEditor({
 
 // --- Exports -----------------------------------------------------------------------------
 
-function BoardExports({
-  userId,
-  replica,
-  transport,
-  companyId,
-  conversationId,
-  boardId,
-  origin,
-  download,
-  share,
-}: {
-  userId: string;
-  replica: BoardReplica;
-  transport: BoardTransport;
-  companyId: string;
-  conversationId: string;
-  boardId: string;
-  origin: string;
-  download: KnowledgeDownload;
-  share: KnowledgeShare;
-}) {
-  const [exports, setExports] = useState<BoardExport[]>([]);
-  const [busy, setBusy] = useState("");
-  const [opening, setOpening] = useState("");
-  const [error, setError] = useState("");
+function BoardExports({ room, boardId, replica }: { room: Shared; boardId: string; replica: BoardReplica }) {
+  const { userId, conversationId, download } = room;
+  const list = useBoardExports(room, boardId, replica);
+  const { exports, busy, error, create } = list;
+  const { opening, openExport } = useOpenFile(download);
   const [notice, setNotice] = useState("");
-  const live = useLive();
-  useEffect(() => {
-    void transport("GET", boardExportsPath(conversationId, boardId)).then((r) => {
-      if (live.current && r.status === 200) setExports(r.body?.exports ?? []);
-    });
-  }, [transport, conversationId, boardId, live]);
-  async function create(format: "json" | "markdown") {
-    if (busy) return;
-    setBusy(format);
-    setError("");
-    // The export reads the server's board: send this user's edits first.
-    if (replica.hasUnsaved) await replica.flush(transport);
-    const r = await transport("POST", boardExportsPath(conversationId, boardId), { format });
-    if (!live.current) return;
-    setBusy("");
-    if ((r.status === 200 || r.status === 201) && r.body?.export) {
-      const created = r.body.export as BoardExport;
-      setExports((prev) => [created, ...prev.filter((x) => x.id !== created.id)]);
-    } else {
-      setError(refusal(r, "The export could not be requested. Check the connection and try again."));
-    }
-  }
+  const [confirming, setConfirming] = useState("");
   async function open(x: BoardExport) {
     if (opening) return;
-    setOpening(x.id);
-    setError("");
-    try {
-      await download(boardExportDownloadPath(conversationId, boardId, x.id), x.fileName);
-    } catch (e) {
-      if (live.current) setError((e as Error)?.message || "The export could not be opened. Try again.");
-    } finally {
-      if (live.current) setOpening("");
-    }
+    list.setError("");
+    list.setError(await openExport(conversationId, boardId, x));
   }
-  const [confirming, setConfirming] = useState("");
   async function remove(x: BoardExport) {
-    if (busy) return;
-    setBusy("delete");
-    setError("");
-    const r = await transport("DELETE", boardExportPath(conversationId, boardId, x.id));
-    if (!live.current) return;
-    setBusy("");
+    await list.remove(x);
     setConfirming("");
-    if (r.status === 200 || r.status === 404) setExports((prev) => prev.filter((e) => e.id !== x.id));
-    else setError(refusal(r, "The export could not be deleted. Check the connection and try again."));
   }
   async function shareLink(x: BoardExport) {
-    const link = knowledgeLink(origin, companyId, { kind: "export", conversationId, boardId, exportId: x.id });
-    const ok = !!link && (await share(link).then(() => true, () => false));
-    if (live.current) setNotice(ok ? LINK_SHARED : SHARE_FAILED);
+    const ok = await shareLinkTo(room, { kind: "export", conversationId, boardId, exportId: x.id });
+    setNotice(ok ? LINK_SHARED : SHARE_FAILED);
   }
   if (!replica.permissions.export && !exports.length) return null;
   return (
@@ -1185,7 +760,7 @@ export function KnowledgeLinkCards({
   const origin = serverOrigin ?? client.endpoint;
   const targets = useMemo(() => (body && origin ? findKnowledgeLinks(body, origin, companyId) : []), [body, origin, companyId]);
   const send = useMemo(() => transport ?? knowledgeTransport(companyId), [transport, companyId]);
-  const open = useMemo(() => download ?? defaultDownload(companyId), [download, companyId]);
+  const open = useMemo(() => download ?? phoneDownload(companyId), [download, companyId]);
   if (!targets.length) return null;
   return (
     <Box style={styles.cards}>
@@ -1215,30 +790,14 @@ function FileLinkCard({
   transport: BoardTransport;
   download: KnowledgeDownload;
 }) {
-  const [state, setState] = useState<LinkedFile | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [error, setError] = useState("");
-  const [opening, setOpening] = useState(false);
   const { conversationId, mediaId } = target;
-  useEffect(() => {
-    let live = true;
-    setState(null);
-    void resolveFileLink(jsonGet(transport), { conversationId, mediaId }).then((r) => live && setState(r));
-    return () => {
-      live = false;
-    };
-  }, [transport, conversationId, mediaId, attempt]);
+  const { file: state, retry } = useLinkedFile(transport, conversationId, mediaId);
+  const { opening, openFile } = useOpenFile(download);
+  const [error, setError] = useState("");
   async function open(file: ChannelFile) {
     if (opening) return;
-    setOpening(true);
     setError("");
-    try {
-      await download(channelFileDownloadPath(file.conversationId || conversationId, file.id || mediaId), file.fileName);
-    } catch (e) {
-      setError((e as Error)?.message || "The file could not be opened. Try again.");
-    } finally {
-      setOpening(false);
-    }
+    setError(await openFile(file.conversationId || conversationId, { ...file, id: file.id || mediaId }));
   }
   return (
     <Box style={styles.linkCard} accessibilityLabel="Linked file">
@@ -1247,7 +806,7 @@ function FileLinkCard({
       {state?.state === "error" && (
         <>
           <Text style={ui.metadata}>{state.message}</Text>
-          <Action title="Retry" accessibilityLabel="Retry linked file" quiet onPress={() => setAttempt((n) => n + 1)} />
+          <Action title="Retry" accessibilityLabel="Retry linked file" quiet onPress={retry} />
         </>
       )}
       {state?.state === "ok" && (
@@ -1263,7 +822,7 @@ function FileLinkCard({
               title="Open"
               accessibilityLabel={`Open ${state.file.fileName}`}
               quiet
-              busy={opening}
+              busy={!!opening}
               onPress={() => void open(state.file)}
             />
           )}

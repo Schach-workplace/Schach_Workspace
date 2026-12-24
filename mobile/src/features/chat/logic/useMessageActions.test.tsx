@@ -63,6 +63,18 @@ describe("messageRights", () => {
       canReact: true,
     });
   });
+  it("never lets anyone rewrite the words of an automation, only remove them", () => {
+    const automation = { workflowId: "w", workflowName: "Intake" };
+    expect(rights({ message: { senderId: "me", automation } })).toMatchObject({ canEdit: false, canRemove: true });
+  });
+  it("allows no reaction and no removing when an older server does not name them", () => {
+    const permissions = { post: false, manage: false, editDetails: false, setPostingPolicy: false };
+    expect(rights({ conversation: { archived: false, permissions } })).toMatchObject({
+      canEdit: false,
+      canRemove: false,
+      canReact: false,
+    });
+  });
   it.each([
     { companyRole: "viewer" },
     { members: [{ userId: "me", role: "viewer" }] },
@@ -78,13 +90,13 @@ describe("useMessageActions", () => {
   const onRefresh = vi.fn(async () => {});
   const onDone = vi.fn();
   const onError = vi.fn();
-  function Probe({ format }: { format?: string }) {
+  function Probe({ format, changes }: { format?: string; changes?: Partial<Message> }) {
     const actions = useMessageActions({
       company: "c",
       conversationId: "room",
-      message,
+      message: { ...message, ...changes },
       format,
-      names: {},
+      names: { alex: "Alex Roy", sam: "Sam Lee" },
       onRefresh,
       onDone,
       onError,
@@ -94,7 +106,27 @@ describe("useMessageActions", () => {
     });
     return null;
   }
-  const render = (format?: string) => act(async () => root.render(createElement(Probe, { format })));
+  const render = (format?: string, changes?: Partial<Message>) =>
+    act(async () => root.render(createElement(Probe, { format, changes })));
+
+  it("mentions only the people whose names are still in the edited text", async () => {
+    await render(RICH_TEXT_FORMAT, { body: "Hi @Alex Roy and @Sam Lee", mentionIds: ["alex", "sam"] });
+    await act(async () => state.setText("Hi @Sam Lee"));
+    await act(async () => state.saveEdit());
+    expect(env.request).toHaveBeenCalledWith(path, "PATCH", {
+      expectedRevision: 3,
+      body: "Hi @Sam Lee",
+      format: RICH_TEXT_FORMAT,
+      mentionIds: ["sam"],
+    });
+  });
+
+  it("sends an older server only the words", async () => {
+    await render();
+    await act(async () => state.setText("Hello all"));
+    await act(async () => state.saveEdit());
+    expect(env.request).toHaveBeenCalledWith(path, "PATCH", { expectedRevision: 3, body: "Hello all" });
+  });
 
   it("saves the edited text with the revision that was read", async () => {
     await render(RICH_TEXT_FORMAT);

@@ -1497,7 +1497,7 @@ it("shows an announcement channel read-only when the server denies posting (T019
   expect(container.textContent).toContain("Announcement channel");
   expect(container.textContent).toContain("Company news");
   expect(container.textContent).toContain(
-    "This is an announcement channel. Only its owner and moderators post here.",
+    "Only owners and moderators write here",
   );
   expect(container.querySelector('[aria-label="Audio call"]')).toBeNull();
 });

@@ -9,30 +9,30 @@ import { useVoiceRecorder } from "./useVoiceRecorder";
 const env = vi.hoisted(() => {
   const log: string[] = [];
   const state = { recording: false, playing: false, granted: true };
+  const recorder = {
+    get isRecording() {
+      return state.recording;
+    },
+    uri: "file:///note.m4a",
+    prepareToRecordAsync: async () => void log.push("prepare"),
+    record: () => {
+      state.recording = true;
+      log.push("record");
+    },
+    // Like the phone: a paused recorder says that it does not record.
+    pause: () => {
+      state.recording = false;
+      log.push("pause");
+    },
+    stop: async () => {
+      state.recording = false;
+      log.push("stop");
+    },
+  };
   return {
     log,
     state,
-    recorder: {
-      get isRecording() {
-        return state.recording;
-      },
-      uri: "file:///note.m4a",
-      prepareToRecordAsync: async () => void log.push("prepare"),
-      record: () => {
-        state.recording = true;
-        log.push("record");
-      },
-      // Like the phone: a paused recorder says that it does not record.
-      pause: () => {
-        state.recording = false;
-        log.push("pause");
-      },
-      stop: async () => {
-        state.recording = false;
-        log.push("stop");
-      },
-    },
-    options: undefined as unknown,
+    recorderWith: vi.fn((_options: unknown) => recorder),
     player: {
       currentTime: 0,
       duration: 4,
@@ -143,7 +143,7 @@ it("says when the phone does not allow the microphone", async () => {
 });
 
 it("measures the sound for the bars, and plays a note from the start again after its end", async () => {
-  expect(env.options).toMatchObject({ isMeteringEnabled: true });
+  expect(env.recorderWith).toHaveBeenLastCalledWith(expect.objectContaining({ isMeteringEnabled: true }));
   await act(async () => state.playPreview());
   expect(env.log).toEqual(["play"]);
   env.player.currentTime = env.player.duration;

@@ -10,6 +10,7 @@ const env = vi.hoisted(() => ({
   recording: false,
   permission: undefined as undefined | (() => Promise<unknown>),
   file: undefined as unknown,
+  say: vi.fn(),
 }));
 vi.mock("expo-audio", () => ({
   AudioModule: { requestRecordingPermissionsAsync: () => env.permission!() },
@@ -40,43 +41,47 @@ vi.mock("expo-image-picker", () => ({}));
 vi.mock("./client", () => ({ client: { generation: 1, endpoint: "https://s", userId: "u", token: "t" } }));
 vi.mock("./mediaUploads", () => ({ listenForUploadResume: () => {} }));
 vi.mock("./communicationReadiness", () => ({ useCommunicationReadiness: () => ({ readiness: undefined, admit: async () => true }) }));
-vi.mock("./VoiceWaveforms", () => ({ useVoiceWaveform: () => ({ duration: 4, bars: [1] }) }));
-vi.mock("./RecordingVideo", () => ({ default: () => null }));
-vi.mock("react-native", () => {
-  const box = ({ children }: any) => createElement("div", {}, children);
+vi.mock("./features/chat/parts/VoiceWaveforms", () => ({ useVoiceWaveform: () => ({ duration: 4, bars: [1] }) }));
+vi.mock("./ui/Message", () => ({ useMessage: () => env.say }));
+vi.mock("./ui/icons", () => {
+  const made: Record<string, unknown> = {};
   return {
-    Platform: { OS: "ios" },
-    StyleSheet: { create: (style: unknown) => style },
-    ActivityIndicator: () => null,
-    Image: () => null,
-    View: box,
-    Text: ({ children }: any) => createElement("span", {}, children),
-    Pressable: ({ children, onPress, accessibilityLabel, disabled }: any) =>
-      createElement("button", { onClick: onPress, disabled, "aria-label": accessibilityLabel }, typeof children === "function" ? null : children),
+    icons: new Proxy({}, {
+      get: (_target, name) => (made[String(name)] ??= () => createElement("i", { "data-icon": String(name) })),
+    }),
   };
+});
+vi.mock("./RecordingVideo", () => ({ default: () => null }));
+vi.mock("react-native", async () => {
+  const web = await vi.importActual<typeof import("react-native")>("react-native-web");
+  return { ...web, Platform: { ...web.Platform, OS: "ios" } };
 });
 const plain = ({ title, onPress, disabled }: any) => createElement("button", { onClick: onPress, disabled }, title);
 vi.mock("./ButtonCompat", () => ({ Button: (props: any) => plain(props) }));
 vi.mock("./ConnectUI", () => ({ ui: {}, Action: (props: any) => plain(props) }));
 
-import ChatVoiceNote from "./ChatVoiceNote";
-import Media from "./Media";
 import { CALL_AUDIO_PLAY, CALL_AUDIO_RECORD, callHoldsAudio, holdCallAudio, releaseCallAudio } from "./callAudio";
+import { VoiceNote } from "./features/chat/VoiceNote";
+import { splitSentence } from "./features/shell/messages";
+import Media from "./Media";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let container: HTMLDivElement;
 let root: Root;
 const press = (label: string) =>
   act(async () =>
-    [...container.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)!.click(),
+    [...container.querySelectorAll<HTMLElement>("button,[role=button]")]
+      .find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)!
+      .click(),
   );
+const PLAY = "Play voice note from Test Person";
 let active = false;
 const note = () =>
   act(async () =>
     root.render(
-      createElement(ChatVoiceNote, {
+      createElement(VoiceNote, {
         recording: { id: "r", fileName: "note", kind: "audio", size: 9 } as any,
-        uri: "u", headers: {}, token: "t", active, onDownload: () => {}, onPlay: () => void (active = true),
+        name: "Test Person", time: "10:04 am", company: "c", conversation: "v", active, onPlay: () => void (active = true),
       }),
     ),
   );
@@ -86,28 +91,33 @@ const media = () =>
   );
 beforeEach(() => {
   Object.assign(env, { log: [], playing: false, recording: false, permission: async () => ({ granted: true }) });
+  env.say.mockReset();
   active = false;
   container = document.createElement("div");
   root = createRoot(container);
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.restoreAllMocks(); // the clock
   releaseCallAudio(Promise.resolve());
   await Promise.resolve();
   expect(callHoldsAudio()).toBe(false);
 });
 
 it("never touches the audio session for a voice note during a call, and says why", async () => {
+  // Every look at the clock is one second later, so that no tap counts as a double tap
+  let clock = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => (clock += 1000));
   await holdCallAudio();
   await note();
-  await press("Play note");
+  await press(PLAY);
   expect(env.log).toEqual([]);
   expect(active).toBe(false);
-  expect(container.textContent).toContain(CALL_AUDIO_PLAY);
+  expect(env.say).toHaveBeenCalledExactlyOnceWith({ kind: "info", ...splitSentence(CALL_AUDIO_PLAY) });
   // After the call it plays.
   await act(async () => releaseCallAudio(Promise.resolve()));
-  expect(container.textContent).not.toContain(CALL_AUDIO_PLAY);
-  await press("Play note");
+  await press(PLAY);
+  expect(env.say).toHaveBeenCalledOnce();
   await note();
   expect(env.log).toEqual(["mode:false", "play"]);
 });
@@ -129,7 +139,7 @@ it("stops a playing note before the call's session starts, and does not resume i
   await act(async () => releaseCallAudio(Promise.resolve()));
   await note();
   expect(env.log.filter((entry) => entry === "play").length).toBe(1);
-  await press("Play note");
+  await press(PLAY);
   expect(env.log.filter((entry) => entry === "play").length).toBe(2);
 });
 

@@ -6,13 +6,7 @@ import DeadlinePicker from "./DeadlinePicker";
 import { workDeadline, DeadlineChoiceError } from "./workDates";
 import { Action, ui } from "./ConnectUI";
 import IntelligenceLauncher from "./IntelligenceLauncher";
-import {
-  useEffect,
-  useEffectEvent,
-  useState,
-  useRef,
-  useLayoutEffect,
-} from "react";
+import { useState, useRef } from "react";
 import { FlatList } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { Button } from "./ButtonCompat";
@@ -20,26 +14,8 @@ import * as Crypto from "expo-crypto";
 import { client } from "./client";
 import { useWorkspace, styles, type Message } from "./Workspace";
 import { copy as copyStyle } from "./copy";
-import { isRefused, notAvailableText } from "./features/shell/accessRule";
+import { useChatRequests, type ChatRequest } from "./features/chat/polls/useChatRequests";
 import { useUnsavedForm } from "./features/shell/unsavedForm";
-interface RecordItem {
-  anchorMessageId: string;
-  id: string;
-  title: string;
-  body: string;
-  revision: number;
-  kind: string;
-  options: string[];
-  state: string;
-  createdBy: string;
-  dueAt: string;
-}
-interface Response {
-  recordId: string;
-  revision: number;
-  userId: string;
-  response: string;
-}
 export default function Structured({
   source,
   onClose,
@@ -68,13 +44,10 @@ export default function Structured({
   const [offsets, setOffsets] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const creating = useRef(false);
-  const [records, setRecords] = useState<RecordItem[]>([]);
-  const [responses, setResponses] = useState<Response[]>([]);
   const [key] = useState(() => Crypto.randomUUID());
   const [pending, setPending] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [editing, setEditing] = useState<RecordItem | null>(null);
+  const [editing, setEditing] = useState<ChatRequest | null>(null);
   const [revisionBody, setRevisionBody] = useState("");
   const [reason, setReason] = useState("");
   const recordSent = useUnsavedForm(
@@ -82,86 +55,23 @@ export default function Structured({
       (!!title || !!body || options !== "Yes\nNo" || recipients.length > 0 || !!reviewer || !!dueDate || !!dueTime),
   );
   const revisionSent = useUnsavedForm(!!editing && (revisionBody !== editing.body || !!reason));
-  const root = `/companies/${w.company}/conversations/${w.selected}/records`;
-  const scope = [
-    root,
+  const requests = useChatRequests({
+    place: {
+      company: w.company,
+      conversation: w.selected,
+      userId: w.session?.user.id,
+      foreground: w.foreground,
+      basis: [w.recordEpoch, w.attentionEpoch, w.work?.readBasis].join(":"),
+    },
     recordId,
-    w.recordEpoch,
-    w.attentionEpoch,
-    w.work?.readBasis,
-    w.foreground,
-    w.session?.user.id,
-    client.generation,
-    source?.id,
-    source?.revision,
-  ].join(":");
-  const current = useRef(scope);
-  const request = useRef(0);
-  useLayoutEffect(() => {
-    current.current = scope;
-    request.current++;
-    return () => {
-      current.current = "";
-    };
-  }, [scope]);
-  const [confirmed, setConfirmed] = useState("");
-  async function refresh() {
-    if (!w.foreground || current.current !== scope) return;
-    const attempt = ++request.current;
-    const generation = client.generation;
-    setConfirmed("");
-    setError("");
-    try {
-      const v = recordId
-        ? await client
-            .request<{ record: RecordItem; responses: Response[] }>(
-              root + "/" + recordId,
-            )
-            .then((v) => ({ records: [v.record], responses: v.responses }))
-        : await client.request<{
-            records: RecordItem[];
-            responses: Response[];
-          }>(root);
-      if (
-        current.current === scope &&
-        attempt === request.current &&
-        generation === client.generation
-      ) {
-        setRecords(v.records);
-        setResponses(v.responses);
-        setConfirmed(scope);
-        setError("");
-      }
-    } catch (e) {
-      if (
-        current.current === scope &&
-        attempt === request.current &&
-        generation === client.generation
-      ) {
-        if (!isRefused(e)) throw e;
-        setRecords([]);
-        setResponses([]);
-        setEditing(null);
-        setRevisionBody("");
-        setReason("");
-        throw new Error(notAvailableText);
-      }
-    }
-  }
-  const load = useEffectEvent(
-    () =>
-      void refresh().catch((e) => {
-        if (current.current === scope) {
-          setRecords([]);
-          setResponses([]);
-          setConfirmed("");
-          setError(e.message);
-        }
-      }),
-  );
-  useEffect(() => {
-    void Promise.resolve().then(() => load());
-  }, [scope]);
+    source,
+    onRefused() {
+      setEditing(null);
+      setRevisionBody("");
+      setReason("");
+    },
+  });
+  const { root, records, answers: responses, error, setError } = requests;
   const sourceCurrent =
     sourceReady &&
     w.foreground &&
@@ -193,9 +103,7 @@ export default function Structured({
       (!pending && !selectionReady)
     )
       return;
-    const generation = client.generation;
-    const valid = () =>
-      current.current === scope && generation === client.generation;
+    const valid = requests.stillHere();
     creating.current = true;
     setBusy(true);
     setError("");
@@ -236,34 +144,10 @@ export default function Structured({
       if (valid()) setBusy(false);
     }
   }
-  async function respond(item: RecordItem, response: string) {
-    try {
-      await client.request(root + `/${item.id}/respond`, "POST", {
-        expectedRevision: item.revision,
-        response,
-      });
-      await refresh();
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
   async function revise() {
-    if (!editing) return;
-    try {
-      await client.request(root + "/" + editing.id, "PATCH", {
-        expectedRevision: editing.revision,
-        title: editing.title,
-        body: revisionBody,
-        options: editing.options,
-        dueAt: editing.dueAt,
-        reason,
-      });
-      revisionSent();
-      setEditing(null);
-      await refresh();
-    } catch (e) {
-      setError((e as Error).message);
-    }
+    if (!editing || !(await requests.revise(editing, { body: revisionBody, reason }))) return;
+    revisionSent();
+    setEditing(null);
   }
   const locked = busy || !!pending;
   return (
@@ -418,7 +302,7 @@ export default function Structured({
         </>
       )}
       <IntelligenceLauncher
-        choices={(w.foreground && confirmed === scope ? records : []).flatMap(
+        choices={records.flatMap(
           (item) =>
             ["content", "content_responses"].map((selectedFieldSet) => ({
               label:
@@ -437,7 +321,7 @@ export default function Structured({
             })),
         )}
       />
-      {(w.foreground && confirmed === scope ? records : []).map((item) => {
+      {records.map((item) => {
         const mine = responses.find(
           (r) =>
             r.recordId === item.id &&
@@ -467,7 +351,7 @@ export default function Structured({
                 <Button
                   key={response}
                   title={response}
-                  onPress={() => void respond(item, response)}
+                  onPress={() => void requests.respond(item, response)}
                 />
               ))}
             {item.createdBy === w.session?.user.id && (

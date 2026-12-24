@@ -1,19 +1,22 @@
+// One chat (features/chat/ConversationScreen.tsx). A link can open it at a message (messageId) or with a poll
+// or decision (recordId) on top.
+import { Redirect, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import {
-  Redirect,
-  useFocusEffect,
-  useLocalSearchParams,
-} from "expo-router";
-import { Text, Box } from "../../GluestackUI";
+import { ConversationScreen } from "../../features/chat/ConversationScreen";
+import { PageFrame } from "../../features/shell/PageFrame";
+import { icons } from "../../ui/icons";
+import { Loading } from "../../ui/Loading";
+import { ScreenState } from "../../ui/ScreenState";
 import { useWorkspace } from "../../Workspace";
-import NativeConversation from "../../NativeConversation";
-import { copy as copyStyle } from "../../copy";
+
 export default function ConversationRoute() {
   const w = useWorkspace();
   const params = useLocalSearchParams<{
     id: string;
     company: string;
     messageId?: string;
+    recordId?: string;
+    write?: string; // "1": the message box is ready to type
   }>();
   const [focused, setFocused] = useState(false);
   const latest = useRef(w);
@@ -38,39 +41,27 @@ export default function ConversationRoute() {
       return () => setFocused(false);
     }, [userId, company, foreground, routeId, routeCompany]),
   );
-  if (w.restoring)
-    return <Text style={copyStyle.text}>Checking your session…</Text>;
+  if (w.restoring) return <Loading label="Checking your session" />;
   if (!focused) return null;
   if (!w.session) return <Redirect href="/login" />;
   if (w.company !== params.company) return <Redirect href="/(tabs)/chats" />;
-  if (!w.foreground)
+  if (!w.foreground || w.selected !== params.id)
     return (
-      <Text style={copyStyle.text}>
-        Return to the app to check conversation access.
-      </Text>
+      <PageFrame page="/chat/[id]" id={params.id} title="Chat" offlineTitle="This chat needs internet">
+        <ScreenState
+          icon={icons.lock}
+          title="Your access to this chat changed"
+          detail="Open the chat again from the list."
+        />
+      </PageFrame>
     );
-  if (w.selected !== params.id)
-    return (
-      <Box style={copyStyle.stack}>
-        <Text style={copyStyle.text}>
-          Conversation access changed. Open a conversation from the current
-          company list.
-        </Text>
-      </Box>
-    );
+  const key = [w.company, w.session.user.id, w.selected, w.foreground, w.policyEpoch].join(":");
   return (
-    <NativeConversation
-      key={
-        w.company +
-        ":" +
-        w.session.user.id +
-        ":" +
-        w.selected +
-        ":" +
-        w.foreground +
-        ":" +
-        w.policyEpoch
-      }
+    <ConversationScreen
+      key={key}
+      messageId={params.messageId}
+      recordId={params.recordId}
+      write={params.write === "1"}
     />
   );
 }

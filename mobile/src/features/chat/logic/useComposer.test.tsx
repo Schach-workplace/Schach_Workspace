@@ -156,6 +156,57 @@ it("tries again with the same message, or gives its text back", async () => {
   expect(onSend.mock.calls[2][0].clientMessageId).not.toBe(first.clientMessageId);
 });
 
+it("keeps a failed message with its answer and names while another chat is open", async () => {
+  onSend.mockRejectedValueOnce(new Error("Something went wrong."));
+  await render({ reply: { id: "m1" } });
+  await act(async () => state.onFocus());
+  await type("Hi @al");
+  await act(async () => state.chooseMention("Alex Roy", "alex"));
+  await send();
+  await render({ scope: other });
+  expect(state).toMatchObject({ body: "", pending: false });
+  // The answer was closed meanwhile: the failed message still belongs to it
+  await render();
+  expect(state).toMatchObject({ body: "Hi @Alex Roy ", pending: true, error: "Something went wrong." });
+  await send();
+  const [first, second] = onSend.mock.calls.map(([input]) => input);
+  expect(first).toMatchObject({ replyToId: "m1", mentionIds: ["alex"] });
+  expect(second).toEqual(first);
+});
+
+it("takes hidden signs out of a formatted message, and says when it has too many lines", async () => {
+  await render({ format: RICH_TEXT_FORMAT });
+  await type("ok \u202Eexe");
+  await send();
+  expect(onSend.mock.calls[0][0]).toMatchObject({ body: "ok exe", format: RICH_TEXT_FORMAT });
+  await type("a\n".repeat(1001));
+  await send();
+  expect(onSend).toHaveBeenCalledOnce();
+  expect(state.error).toContain("Messages can have at most 1,000 lines.");
+  expect(state).toMatchObject({ pending: false, busy: false });
+});
+
+it("sends plain words without a format to an older server", async () => {
+  await render();
+  await type("**as typed**");
+  await send();
+  expect(onSend.mock.calls[0][0].body).toBe("**as typed**");
+  expect(onSend.mock.calls[0][0]).not.toHaveProperty("format");
+});
+
+it("does not suggest people who left the chat, and takes the call to everyone back with its word", async () => {
+  await render({ canMentionAll: true, members: [{ userId: "me", active: true }, { userId: "alex", active: false }] });
+  await act(async () => state.onFocus());
+  await type("@al");
+  expect(state.suggestions).toEqual([]);
+  await type("@ev");
+  await act(async () => state.chooseMention("everyone"));
+  expect(readDraft(room).mentionAll).toBe(true);
+  await type("Only you");
+  await send();
+  expect(onSend.mock.calls[0][0]).toMatchObject({ body: "Only you", mentionAll: false });
+});
+
 it("lets a message wait without internet and sends nothing", async () => {
   const onClearReply = vi.fn();
   offlineStore.setOffline(true);

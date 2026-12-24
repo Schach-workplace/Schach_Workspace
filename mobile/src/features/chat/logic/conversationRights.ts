@@ -20,7 +20,7 @@ export type ReadOnlyReason = "archived" | "blocked" | "announcement" | "viewer";
 export const readOnlyText: Record<ReadOnlyReason, string> = {
   archived: "This conversation is archived. Reopen it in details to send messages.",
   blocked: "Messaging and calls are unavailable in this conversation.",
-  announcement: "This is an announcement channel. Only its owner and moderators post here.",
+  announcement: "Only owners and moderators write here",
   viewer: "You have read-only access.",
 };
 

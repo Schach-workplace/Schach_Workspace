@@ -1,11 +1,10 @@
 // Connect 2.0 T027.01–02 on mobile: the sender's schedules, of one room
 // (above the composer, also read-only rooms) or of every room (overview).
 // Free of expo-crypto so the conversation list can import it.
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import { Share } from "react-native";
 import { Box, Text } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
-import { client, NativeApiError } from "./client";
 import { messagePreview } from "../../shared/communication/richText";
 import {
   describeScheduleTime,
@@ -14,39 +13,14 @@ import {
   roomSchedules,
   scheduledOverview,
   scheduledRoomLabel,
-  scheduleConflictText,
-  scheduleEditRequest,
   scheduleFailureText,
-  scheduledCancelPath,
-  scheduledDismissPath,
-  scheduledEditPath,
-  scheduledListPath,
-  scheduledStore,
   type ScheduledMessage,
 } from "../../shared/communication/scheduling";
+import { scheduleActions, useScheduledMessages } from "./features/chat/later/useSchedule";
 import type { Conversation } from "./Workspace";
 import { ScheduleSheet } from "./ScheduleSheet";
 
-const companyPath = (company: string, path: string) => `/companies/${encodeURIComponent(company)}${path}`;
-
-/** Loads the signed-in user's schedules into the shared store. */
-export function useScheduledMessages(company: string, userId: string, enabled: boolean) {
-  const key = scheduledStore.key(company, userId);
-  const rows = useSyncExternalStore(scheduledStore.subscribe, () => scheduledStore.get(key));
-  const reload = useCallback(async () => {
-    const answer = await client.request<{ scheduledMessages: ScheduledMessage[] }>(
-      companyPath(company, scheduledListPath()),
-    );
-    scheduledStore.set(key, answer.scheduledMessages ?? []);
-  }, [company, key]);
-  useEffect(() => {
-    if (!enabled || !company || !userId) return;
-    void reload().catch(() => {});
-    const timer = setInterval(() => void reload().catch(() => {}), 30_000);
-    return () => clearInterval(timer);
-  }, [enabled, company, userId, reload]);
-  return { key, rows, reload };
-}
+export { useScheduledMessages };
 
 /** The room's pending and failed schedules, above the composer. */
 export function ScheduledMessages({
@@ -78,14 +52,7 @@ export function ScheduledMessages({
   const [editing, setEditing] = useState<ScheduledMessage | null>(null);
   const [notice, setNotice] = useState("");
   if (!mine.length && !notice && !editing) return emptyText ? <Text style={ui.subtitle}>{emptyText}</Text> : null;
-  async function lostRace(e: unknown) {
-    if (e instanceof NativeApiError && e.status === 409) {
-      setNotice(scheduleConflictText(e.code));
-      await reload().catch(() => {});
-      return;
-    }
-    throw e;
-  }
+  const actions = scheduleActions(company, storeKey, reload);
   return (
     <Box accessibilityLabel="Scheduled messages">
       {mine.map((row) => (
@@ -111,15 +78,7 @@ export function ScheduledMessages({
                   title="Cancel schedule"
                   onPress={() => {
                     setNotice("");
-                    client
-                      .request<{ scheduledMessage: ScheduledMessage }>(companyPath(company, scheduledCancelPath(row.id)), "POST", {
-                        expectedVersion: row.version,
-                      })
-                      .then((answer) => {
-                        scheduledStore.upsert(storeKey, answer.scheduledMessage);
-                        setNotice("Scheduled message cancelled.");
-                      })
-                      .catch((e) => lostRace(e).catch((err: Error) => setNotice(err.message)));
+                    void actions.cancel(row).then(({ text }) => setNotice(text));
                   }}
                 />
               </>
@@ -136,10 +95,9 @@ export function ScheduledMessages({
                   quiet
                   title="Dismiss"
                   onPress={() => {
-                    client
-                      .request(companyPath(company, scheduledDismissPath(row.id)), "POST", {})
-                      .then(() => scheduledStore.remove(storeKey, row.id))
-                      .catch((e: Error) => setNotice(e.message));
+                    void actions.hide(row).then(({ ok, text }) => {
+                      if (!ok) setNotice(text);
+                    });
                   }}
                 />
               </>
@@ -157,17 +115,8 @@ export function ScheduledMessages({
           row={editing}
           onClose={() => setEditing(null)}
           onSubmit={async (value, body) => {
-            try {
-              const answer = await client.request<{ scheduledMessage: ScheduledMessage }>(
-                companyPath(company, scheduledEditPath(editing.conversationId, editing.id)),
-                "PATCH",
-                scheduleEditRequest(editing, { body, local: value.local, zone: value.zone, choice: value.choice }),
-              );
-              scheduledStore.upsert(storeKey, answer.scheduledMessage);
-              setNotice("Scheduled message updated.");
-            } catch (e) {
-              await lostRace(e);
-            }
+            const { text } = await actions.edit(editing, value, body);
+            setNotice(text);
             setEditing(null);
           }}
         />
