@@ -11,7 +11,8 @@ param(
     [string]$AppId = '',
     [int]$MetroPort = 8081,
     [int]$WaitMinutes = 60,
-    [int]$TimeoutMinutes = 20
+    [int]$TimeoutMinutes = 20,
+    [switch]$KeepDriver   # the two helper apps of Maestro are on the phone already: saves about 90 seconds over Wi-Fi
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'tools.ps1')
@@ -97,7 +98,9 @@ try {
         $program = $script:JavaPath
         $arguments += '--enable-native-access=ALL-UNNAMED', '-classpath', "$($script:MaestroHome)\lib\*", 'maestro.cli.AppKt'
     }
-    $arguments += '--platform', 'android', '--device', $serial, 'test', '--no-ansi', "--test-output-dir=$runDir", "--debug-output=$runDir"
+    $arguments += '--platform', 'android', '--device', $serial, 'test', '--no-ansi'
+    if ($KeepDriver) { $arguments += '--no-reinstall-driver' }
+    $arguments += "--test-output-dir=$runDir", "--debug-output=$runDir"
     foreach ($name in ($values.Keys | Sort-Object)) { $arguments += '-e', "$name=$($values[$name])" }
     $arguments += $flowPath
     $line = ($arguments | ForEach-Object { ConvertTo-ProcessArgument $_ }) -join ' '

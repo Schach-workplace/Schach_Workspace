@@ -8,42 +8,16 @@ appId: ${QA_APP_ID}
 - assertTrue:
     condition: '${typeof QA_PASSWORD === "string" && QA_PASSWORD.length >= 8}'
     label: QA_PASSWORD is set
-- runFlow: open-fixture-login.yaml
-- scrollUntilVisible:
-    element:
-      id: sign-in-email
-    direction: DOWN
-- tapOn:
-    id: sign-in-email
-- inputText: ${QA_EMAIL}
-- tapOn:
-    id: sign-in-password
-- inputText: ${QA_PASSWORD}
-- hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: sign-in-submit
-    direction: DOWN
-- tapOn:
-    id: sign-in-submit
-- extendedWaitUntil:
-    notVisible:
-      id: sign-in-submit
-    timeout: 20000
-# The old page for the two-step code
+# QA_SIGNED_IN=yes: the runner knows that this person is signed in from the flow before. Then the app only starts again.
 - runFlow:
     when:
-      visible: Verify your sign-in
+      true: '${typeof QA_SIGNED_IN === "string" && QA_SIGNED_IN === "yes"}'
     commands:
-      - assertTrue:
-          condition: '${typeof QA_MFA_CODE === "string" && QA_MFA_CODE.length === 6 && Number(QA_MFA_CODE) >= 0}'
-          label: Supply a fresh fixture authenticator code when MFA is enabled
-      - tapOn:
-          text: Authenticator code
-          below: Authenticator code
-      - inputText: ${QA_MFA_CODE}
-      - hideKeyboard
-      - tapOn: Verify and sign in
+      - runFlow: ../base/start.yaml
+- runFlow:
+    when:
+      true: '${typeof QA_SIGNED_IN !== "string" || QA_SIGNED_IN !== "yes"}'
+    file: sign-in-fresh.yaml
 - extendedWaitUntil:
     visible:
       id: workspace-tab-home

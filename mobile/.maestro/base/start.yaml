@@ -28,8 +28,17 @@ tags: [base, now]
           permissions:
             all: deny
 - extendedWaitUntil:
-    visible: '(DEVELOPMENT SERVERS|Get Started|Sign in to Workspace|Sign in|Home|Home, .*)'
-    timeout: 30000
+    visible: '(Don.t allow|DEVELOPMENT SERVERS|Get Started|Sign in to Workspace|Sign in|Home|Home, .*)'
+    timeout: 90000 # over Wi-Fi the development build loads its code slowly
+# Since Android 17 the launcher of the development build asks for devices nearby. The real app has no launcher.
+- runFlow:
+    when:
+      visible: Don.t allow
+    commands:
+      - tapOn: Don.t allow
+      - extendedWaitUntil:
+          visible: '(DEVELOPMENT SERVERS|Get Started|Sign in to Workspace|Sign in|Home|Home, .*)'
+          timeout: 90000
 # A development build first shows a list of servers. The link opens the app from Metro.
 - runFlow:
     when:
@@ -42,4 +51,22 @@ tags: [base, now]
 - extendedWaitUntil:
     visible: '(Get Started|Sign in to Workspace|Sign in|Home|Home, .*)'
     timeout: 90000
+# After its data was cleared, a development build opens its own menu over the app, a moment after the first page.
+# The real app has no such menu.
+- runFlow:
+    when:
+      true: '${typeof QA_CLEAR_STATE === "string" && QA_CLEAR_STATE === "true"}'
+    commands:
+      - extendedWaitUntil:
+          visible: Toggle performance monitor
+          timeout: 8000
+          optional: true
+- runFlow:
+    when:
+      visible: Toggle performance monitor
+    commands:
+      - back
+      - extendedWaitUntil:
+          notVisible: Toggle performance monitor
+          timeout: 10000
 - takeScreenshot: start
