@@ -11,3 +11,15 @@ export const getItem = (key) => store.getItem(name(key));
 export const setItemAsync = async (key, value) => store.setItem(name(key), value);
 export const setItem = (key, value) => store.setItem(name(key), value);
 export const deleteItemAsync = async (key) => store.removeItem(name(key));
+
+// The browser knows no text size of a phone. A picture script sets __FONT_SCALE = 2 before the app starts.
+const scale = globalThis.__FONT_SCALE;
+if (scale) {
+  const { Dimensions } = require("react-native");
+  const get = Dimensions.get.bind(Dimensions);
+  const listen = Dimensions.addEventListener.bind(Dimensions);
+  const larger = (one) => ({ ...one, fontScale: scale });
+  Dimensions.get = (which) => larger(get(which));
+  Dimensions.addEventListener = (name, tell) =>
+    listen(name, (all) => tell({ window: larger(all.window), screen: larger(all.screen) }));
+}
