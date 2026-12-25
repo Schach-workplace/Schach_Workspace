@@ -150,7 +150,7 @@ onFlowComplete:
       - setAirplaneMode: disabled
       # The strip has a button Try again too. Wait until only the one of the question is left
       - extendedWaitUntil:
-          notVisible: No internet
+          notVisible: '(No internet|No signal here|Wi-Fi has no internet|We cannot reach Workplace|Connecting again).*'
           timeout: 30000
       - extendedWaitUntil:
           notVisible: Back online

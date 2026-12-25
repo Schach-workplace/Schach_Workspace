@@ -123,9 +123,13 @@ onFlowComplete:
     timeout: 30000
 - takeScreenshot: Workload-no-internet
 
-# On again. The page may already read by itself, then there is no Try again any more
+# On again. The page mostly reads by itself, and then a person stands where Try again was. So wait first
 - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible: 'Next week, [0-9.]+ h left'
+    timeout: 20000
+    optional: true
 - tapOn:
     text: Try again
     optional: true

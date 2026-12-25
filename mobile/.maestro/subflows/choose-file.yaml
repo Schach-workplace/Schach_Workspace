@@ -14,10 +14,15 @@ tags: [subflow]
     when:
       notVisible: ${QA_FILE}
     commands:
-      - tapOn: Show roots
-      - tapOn:
-          text: 'Downloads?'
-          index: 0
+      # In the folder already: its title has the same name as the line of the menu
+      - runFlow:
+          when:
+            notVisible: 'Downloads?'
+          commands:
+            - tapOn: Show roots
+            - tapOn:
+                text: 'Downloads?'
+                index: 0
       - scrollUntilVisible:
           element: ${QA_FILE}
           direction: DOWN
