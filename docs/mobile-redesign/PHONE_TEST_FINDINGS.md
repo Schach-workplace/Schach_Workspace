@@ -47,6 +47,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 36 | `chat/attach-file-too-big` | Stopped by me when the realme was disconnected. To repeat on the emulator | Test | open |
 | 37 | `workload/week` | The emulator itself stood still (System UI is not responding): it has to translate the app for phones. A build for the emulator follows | Test | repaired |
 | 38 | `calls/no-internet` | The first permission question loses the call (like number 1 of the app faults). Repaired in code. To repeat with the new build | App | repaired |
+| 39 | `company/chat-rules` | The rule was saved, but its short message was gone before the slow emulator looked. To repeat with the build for the emulator, after new data (the test needs another value than 1 day before) | Test | open |
 
 ## New failures, not looked at yet
 

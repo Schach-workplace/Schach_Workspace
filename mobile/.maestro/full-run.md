@@ -200,6 +200,8 @@ Each of 2, 3, 4 and 1 needs its own expense.
 
 ## Round 7: one phone, and other people in a browser on this computer
 
+The program `scripts/mobile-e2e/partner.mjs` can be the other person: a Chrome on this computer with a pretend camera and microphone, for example `node scripts/mobile-e2e/partner.mjs ceo answer wait:20 mic:off`. Its steps stand at the top of the file. Start it just before the flow.
+
 A person or a script plays the other side in `http://127.0.0.1:18080`, with test signals for camera and microphone. What it must do stands at the top of each flow. For calls the phone is in the same Wi-Fi as this computer.
 
 **Calls.** Founder, `QA_SECOND_CALLS=yes`, no time limit.

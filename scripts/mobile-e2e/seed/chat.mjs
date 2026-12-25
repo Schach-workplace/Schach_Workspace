@@ -145,7 +145,7 @@ export async function seedFlowChats({ step, as, founder }) {
   const chat = async (body, key, text, allowed) => {
     const id = await findOrCreate(founder, body);
     await send(founder, id, `${key}-1`, text);
-    await send(ceo, id, `${key}-2`, "Thank you, I will look at it today.");
+    if (body.participantIds.includes("u-ceo")) await send(ceo, id, `${key}-2`, "Thank you, I will look at it today.");
     const { conversation } = await founder.get(`${C}/conversations/${id}`);
     if (allowed && conversation.forwarding === "deny") await founder.patch(`${C}/conversations/${id}`, { expectedVersion: conversation.version, forwarding: "selected" });
     return id;
@@ -160,6 +160,10 @@ export async function seedFlowChats({ step, as, founder }) {
     await chat(group("Paint shop team"), "to-2", "The second coat is dry."),
   ]);
   await step("flows", "a group without forwarding", () => chat(group("Budget talks"), "own", "The numbers of December are ready."));
+  // Exactly the founder, a manager, finance and one member (calls/group-call and calls/tools)
+  await step("flows", "a group for calls", () =>
+    chat({ kind: "group", title: "Crane morning call", public: false, participantIds: ["u-ananya", "u-finance", "u-member"] }, "calls", "We talk at 9 every morning."),
+  );
   await step("flows", "a preset for a new person", async () => {
     const { items } = await founder.get(`${C}/people/presets`);
     if (items.some(({ name }) => name === "Site engineer")) return "there";
