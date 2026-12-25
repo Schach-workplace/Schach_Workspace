@@ -69,6 +69,10 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 58 | `tasks/edit` | After choosing a person the keyboard came back and covered the choice, because the title still had the cursor. Now a sheet takes the cursor away when it opens | App | repaired, needs the next build |
 | 59 | `people/departments` | The list stays open now, but the person is further down and the test did not scroll | Test | repaired, repeat |
 | 60 | `reports/copy` | The comparison works now. In a full Inbox, Report ready is further down and the test did not scroll | Test | repaired, repeat |
+| 61 | `people/departments` | A founder saves a new department, and the app jumps to Home as if the own rights had changed. The department is saved | App | repaired, needs the next build |
+| 62 | `people/add-person` | My local server ran without the key for new accounts. The app says so correctly | Test | server gets the key, repeat |
+| 63 | `people/access-review` | Imran Qureshi was already without access from an earlier run, so Stop access is not offered | Test | repeat after the reset of the test data |
+| 64 | `people/import` | The file chooser of the phone only marked the file and waited for Select | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 

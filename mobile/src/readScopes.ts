@@ -33,26 +33,41 @@ type RightsData = {
   me: RightsPerson & { companyPermissionEpoch?: number };
   company: { timezone?: string };
   people?: RightsPerson[];
+  departments?: { id: string; headId?: string }[];
+  projects?: { id: string; memberIds?: string[] | null }[];
 };
 /** Only what decides who may see what: no name, no email, no data. */
-export type Rights = { own: string; epoch?: number; seesAll: boolean; people: Map<string, string> };
+export type Rights = {
+  own: string;
+  epoch?: number;
+  seesAll: boolean;
+  people: Map<string, string>;
+  heads: Map<string, string>; // of departments
+  teams: Map<string, string>; // of projects
+};
 const personRights = ({ role, departmentId, managerId, memberAccessEpoch, active }: RightsPerson) =>
   JSON.stringify([role, departmentId, managerId, memberAccessEpoch, active]);
-export const rightsOf = ({ me, company, people }: RightsData): Rights => ({
+export const rightsOf = ({ me, company, people, departments, projects }: RightsData): Rights => ({
   own: JSON.stringify([personRights(me), company.timezone]),
   epoch: me.companyPermissionEpoch,
   seesAll: ["founder", "ceo", "admin"].includes(me.role),
   people: new Map((people ?? []).map((person) => [person.id, personRights(person)])),
+  heads: new Map((departments ?? []).map(({ id, headId }) => [id, headId ?? ""])),
+  teams: new Map((projects ?? []).map(({ id, memberIds }) => [id, [...(memberIds ?? [])].sort().join()])),
 });
+/** One is new with somebody in it, or has other people now. One that went away explains nothing. */
+const changedIn = (before: Map<string, string>, now: Map<string, string>) =>
+  [...now].some(([id, who]) => (before.get(id) ?? "") !== who);
 /**
  * The basis of the server covers every person of the company, so it changes for everybody when one person is added or
  * gets a new job title. True when nothing that this person sees can have become forbidden: the own rights and the rights
  * of all people that they see are the same. The server sends everybody whom a manager or a head leads, so a change that
  * is not in the list has nothing to do with this person. New people only add something.
  *
- * The epoch of the company goes up by one for each change of rights: of people, but also of private development plans and
- * of articles with chosen readers. Founder, CEO and admin see all work and get all people, whoever has which role. So for
- * them one step is harmless when the list shows the person that it belongs to. Every other step can hide something.
+ * The epoch of the company goes up by one for each change of rights: of people, of the head of a department and of the
+ * team of a project, but also of private development plans and of articles with chosen readers. Founder, CEO and admin
+ * see all work and get all people, whoever has which role. So for them one step is harmless when the lists show the
+ * person, the department or the project that it belongs to. Every other step can hide something.
  */
 export function keepsRights(before: Rights, now: Rights): boolean {
   // A server that does not count the changes: nobody knows what changed, so nothing may stay
@@ -60,7 +75,8 @@ export function keepsRights(before: Rights, now: Rights): boolean {
   const same = [...before.people].every(([id, rights]) => now.people.get(id) === rights);
   if (before.epoch === now.epoch) return same;
   const personChanged = !same || now.people.size !== before.people.size;
-  return now.seesAll && personChanged && now.epoch === (before.epoch ?? NaN) + 1;
+  const explained = personChanged || changedIn(before.heads, now.heads) || changedIn(before.teams, now.teams);
+  return now.seesAll && explained && now.epoch === (before.epoch ?? NaN) + 1;
 }
 export function confirmedNativeWork<T extends NativeReadProjection>(
   previous: T | null,
