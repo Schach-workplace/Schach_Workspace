@@ -26,13 +26,13 @@ class SampleHandler: RPBroadcastSampleHandler {
 
   override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
     guard !appGroup.isEmpty, let connection = SocketConnection(filePath: socketPath) else {
-      finish("Open a Workspace call and start sharing from there.")
+      finish("Open a Workplace call and start sharing from there.")
       return
     }
     self.connection = connection
     uploader = SampleUploader(connection: connection)
     connection.didClose = { [weak self] error in
-      self?.finish(error == nil ? "Screen sharing stopped in Workspace." : "Workspace stopped receiving your screen.")
+      self?.finish(error == nil ? "Screen sharing stopped in Workplace." : "Workplace stopped receiving your screen.")
     }
     DarwinNotification.post("\(appGroup).broadcast.started")
     connect()
@@ -56,7 +56,7 @@ class SampleHandler: RPBroadcastSampleHandler {
     if connection.open() { return }
     connectAttempts += 1
     if connectAttempts > 100 {
-      finish("Workspace did not start sharing. Try again from the call.")
+      finish("Workplace did not start sharing. Try again from the call.")
       return
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.connect() }

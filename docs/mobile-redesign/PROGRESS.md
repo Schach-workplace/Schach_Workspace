@@ -447,7 +447,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M5-T02.4
   - [ ] M5-T02.5
   - [x] M5-T02.6
-- [ ] **M5-T03** Take the expense rules out of the old pages
+- [x] **M5-T03** Take the expense rules out of the old pages
   - [x] M5-T03.1
   - [x] M5-T03.2
   - [x] M5-T03.3
@@ -591,7 +591,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 
 ## M7. Chat
 
-- [ ] **M7-T01** Take the logic out of the old conversation screen
+- [x] **M7-T01** Take the logic out of the old conversation screen
   - [x] M7-T01.1
   - [x] M7-T01.2
   - [x] M7-T01.3
@@ -599,14 +599,14 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M7-T01.5
   - [x] M7-T01.6
   - [x] M7-T01.7
-- [ ] **M7-T02** Take the logic out of the message box, the files, the list and the actions
+- [x] **M7-T02** Take the logic out of the message box, the files, the list and the actions
   - [x] M7-T02.1
   - [x] M7-T02.2
   - [x] M7-T02.3
   - [x] M7-T02.4
   - [x] M7-T02.5
   - [x] M7-T02.6
-- [ ] **M7-T03** Server work for chat
+- [x] **M7-T03** Server work for chat
   - [x] M7-T03.1
   - [x] M7-T03.2
   - [x] M7-T03.3
@@ -614,7 +614,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M7-T03.5
   - [x] M7-T03.6
   - [x] M7-T03.7
-- [ ] **M7-T04** Parts of a conversation: bubbles and lines
+- [x] **M7-T04** Parts of a conversation: bubbles and lines
   - [x] M7-T04.1
   - [x] M7-T04.2
   - [x] M7-T04.3
@@ -746,19 +746,19 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 
 ## M8. Voice and video calls
 
-- [ ] **M8-T01** Call engine 1: start and join, without any screen
+- [x] **M8-T01** Call engine 1: start and join, without any screen
   - [x] M8-T01.1
   - [x] M8-T01.2
   - [x] M8-T01.3
   - [x] M8-T01.4
   - [x] M8-T01.5
-- [ ] **M8-T02** Call engine 2: the running call (room, reconnect, leave)
+- [x] **M8-T02** Call engine 2: the running call (room, reconnect, leave)
   - [x] M8-T02.1
   - [x] M8-T02.2
   - [x] M8-T02.3
   - [x] M8-T02.4
   - [x] M8-T02.5
-- [ ] **M8-T03** Call engine 3: facts of the call and the launcher
+- [x] **M8-T03** Call engine 3: facts of the call and the launcher
   - [x] M8-T03.1
   - [x] M8-T03.2
   - [x] M8-T03.3
@@ -839,7 +839,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [ ] M8-T14.4
   - [ ] M8-T14.5
   - [x] M8-T14.6
-- [ ] **M8-T15** Server work for calls
+- [x] **M8-T15** Server work for calls
   - [x] M8-T15.1
   - [x] M8-T15.2
   - [x] M8-T15.3
@@ -862,19 +862,19 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 
 ## M9. Calendar, meetings, share link, guest approval
 
-- [ ] **M9-T01** Server work for meetings
+- [x] **M9-T01** Server work for meetings
   - [x] M9-T01.1
   - [x] M9-T01.2
   - [x] M9-T01.3
   - [x] M9-T01.4
-- [ ] **M9-T02** Server work for guests
+- [x] **M9-T02** Server work for guests
   - [x] M9-T02.1
   - [x] M9-T02.2
   - [x] M9-T02.3
   - [x] M9-T02.4
   - [x] M9-T02.5
   - [x] M9-T02.6
-- [ ] **M9-T03** Take the meeting logic out of the old screens
+- [x] **M9-T03** Take the meeting logic out of the old screens
   - [x] M9-T03.1
   - [x] M9-T03.2
   - [x] M9-T03.3
@@ -1004,13 +1004,13 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 
 ## M10. Notifications, and calls when the app is closed or the phone is locked
 
-- [ ] **M10-T01** Server: settings that are saved, and the right alerts
+- [x] **M10-T01** Server: settings that are saved, and the right alerts
   - [x] M10-T01.1
   - [x] M10-T01.2
   - [x] M10-T01.3
   - [x] M10-T01.4
   - [x] M10-T01.5
-- [ ] **M10-T02** Server: words, buttons and sound for alerts
+- [x] **M10-T02** Server: words, buttons and sound for alerts
   - [x] M10-T02.1
   - [x] M10-T02.2
   - [x] M10-T02.3

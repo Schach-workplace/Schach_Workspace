@@ -99,7 +99,7 @@ The app explicitly registers a **native APNs device token** after the user opts 
 
 ```bash
 # Mac only: use the actual signed .app from your own build/archive.
-codesign -d --entitlements :- /absolute/path/to/Workspace.app
+codesign -d --entitlements :- /absolute/path/to/Workplace.app
 ```
 
 For an IPA, unpack your own build outside the repository and inspect its `Payload/*.app`; keep provisioning/device data private. `development` means sandbox; `production` means production APNs. Missing/mismatched entitlement or profile blocks push acceptance. See [Apple APNs entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/aps-environment) and the [backend routing](../../backend/platform/push_providers.go).

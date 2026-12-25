@@ -19,7 +19,7 @@ Calls, push messages and the new font need a real app build. Expo Go is not enou
 `adb` is in `D:\SchachMobileQA\android-sdk\platform-tools`. The script `scripts\mobile-e2e\tools.ps1` finds it.
 
 - **The real app stays.** The test build has its own app id `com.schachengineers.workspace.qa`, so both can be on one phone. The tests delete the data of the app they start, so they refuse the id of the real app.
-- **Both apps have the name Workspace.** The test build shows the version `1.0.0-qa` in the app info.
+- **Both apps can look alike.** The new app is called Workplace. The test build shows the version `1.0.0-qa` in the app info.
 - **No real server.** The build only knows `127.0.0.1:18090`. On the phone that is this computer over USB.
 - **Short folder.** The build runs in `D:\wm`, because long paths break the C++ parts on Windows. It is a copy. Change nothing there. It needs about 8 GB, and 15 GB must stay free.
 - A new build is only needed when packages, `app.config.ts`, `plugins/` or `modules/` change. All other changes come from the code server.
