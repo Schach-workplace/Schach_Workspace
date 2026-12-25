@@ -175,6 +175,12 @@ describe("updates about work", () => {
     expect(look(work("New work request for your team", { taskId: undefined }))).toEqual(["requests", "grey", "/team-requests"]);
   });
 
+  it("opens the own request under From us, and the one of another team under For us", () => {
+    const params = (title: string) => rows({ updates: [work(title, { taskId: "" })] }).updates[0].route?.params;
+    expect(params("Your work request was declined")).toMatchObject({ view: "from" });
+    expect(params("New work request for your team")).not.toHaveProperty("view");
+  });
+
   it.each([
     ["Milestone sent for review", "priority", "grey"],
     ["Milestone approved", "done", "green"],

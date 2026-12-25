@@ -49,7 +49,7 @@ export type InboxMoment = HomeMoment & {
 
 export type InboxRoute =
   | AttentionRoute
-  | { pathname: "/team-requests" | "/(tabs)/project-list"; params: { company: string } }
+  | { pathname: "/team-requests" | "/(tabs)/project-list"; params: { company: string; view?: "from" } }
   | {
       pathname: "/meeting/[id]";
       params: { company: string; id: string; occurrence: string; panel?: "lobby" };
@@ -327,7 +327,9 @@ function updateRoute(one: WorkUpdate, company: string): InboxRoute | undefined {
   if (one.expenseId) return attentionRoute(company, "expense", one.expenseId);
   if (one.taskId) return attentionRoute(company, "task", one.taskId);
   const page = own(LIST_OF_KIND, kindOf(one));
-  return page && { pathname: page.pathname, params: { company } };
+  // What this person asked for stands under "From us", not under "For us"
+  const mine = page?.pathname === "/team-requests" && one.title.startsWith("Your ");
+  return page && { pathname: page.pathname, params: mine ? { company, view: "from" } : { company } };
 }
 
 function workRow(one: WorkUpdate, moment: InboxMoment): InboxRow {

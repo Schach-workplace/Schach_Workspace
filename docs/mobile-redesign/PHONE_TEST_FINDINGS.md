@@ -84,6 +84,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 73 | `people/departments` | Finding 61 is repaired: the page stays open. The test typed B into the middle of the name | Test | repaired, repeat |
 | 74 | `people/departments` | A link to the reporting lines did nothing while the page Departments was open already | App | repaired, needs the next build |
 | 75 | `chat/attach-file-too-big` | **After a page of the phone (files, photos, camera) a message could be lost.** The app checks the access again when the person comes back, and what was said in that moment was thrown away. So a file over 25 MB got no answer at all. The message waits now until the same person, company and access are confirmed | App | repaired, needs the next build |
+| 76 | `inbox/updates` | Your work request was declined opened the list For us, but the own request stands under From us, so the person saw an empty page | App | repaired, needs the next build |
 
 ## New failures, not looked at yet
 
