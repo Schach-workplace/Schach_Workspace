@@ -43,6 +43,7 @@ $lock = $null
 $process = $null
 $serial = ''
 $screenTouched = $false
+$ownRelease = $false
 if ($script:TestDir) { Write-Host 'TEST MODE: no real phone and no real Maestro. This is not a test result.' }
 try {
     $missing = @(Test-MobileTools)
@@ -64,7 +65,7 @@ try {
         # The store app has the same name. Flows clear the data of the app, so only a debug build is allowed, or the
         # release build of build-android.ps1: its id ends with .qa and its version with -qa, the store app has neither.
         $flags = Invoke-Adb -Serial $serial -Arguments @('shell', "dumpsys package $AppId | grep -E 'lags=\[|versionName='")
-        $ownRelease = $AppId.EndsWith('.workspace.qa') -and ($flags.Lines -match '^\s*versionName=\S+-qa$')
+        $ownRelease = (-not ($flags.Lines -match '\bDEBUGGABLE\b')) -and $AppId.EndsWith('.workspace.qa') -and ($flags.Lines -match '^\s*versionName=\S+-qa$')
         if (-not ($flags.Lines -match '\bDEBUGGABLE\b') -and -not $ownRelease) { throw (New-NotRun "$AppId on the phone is not a development build. It could be the real app of the owner, so it is not touched") }
         if (-not (Test-LocalPort $MetroPort)) { Write-Host "Note: Metro does not answer on port $MetroPort. A development build needs it." }
     }
@@ -87,6 +88,7 @@ try {
     Get-ChildItem Env: | Where-Object { $_.Name -like 'QA_*' } | ForEach-Object { $values[$_.Name] = $_.Value }
     $values['QA_APP_ID'] = $AppId
     $values['QA_SERVER_HOST'] = $serverHost
+    $values['QA_RELEASE'] = $(if ($ownRelease) { 'yes' } else { 'no' })
     $metro = [Uri]::EscapeDataString("http://127.0.0.1:$MetroPort")
     $values['QA_DEV_URL'] = "exp+workspace://expo-development-client/?url=$metro&disableOnboarding=1"
 

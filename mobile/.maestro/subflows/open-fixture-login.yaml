@@ -16,20 +16,26 @@ appId: ${QA_APP_ID}
     visible: Sign in to Workplace
     timeout: 20000
 # The app must show the test server before a password is typed. This part stands below the first view.
-- scrollUntilVisible:
-    element: '(Use a different server|Company server|Staging · .*)'
-    direction: DOWN
+# A release build shows no server. run.ps1 sets QA_RELEASE only for the build of build-android.ps1 -Release, and that
+# one has the test server of this computer built in.
 - runFlow:
     when:
-      visible: Use a different server
+      true: '${typeof QA_RELEASE !== "string" || QA_RELEASE !== "yes"}'
     commands:
-      - tapOn: Use a different server
-- scrollUntilVisible:
-    element:
-      text: "${'(Staging · )?https?://' + QA_SERVER_HOST.split('.').join('[.]') + '/?( · Use fictional accounts only[.])?'}"
-    direction: DOWN
-- assertVisible:
-    text: "${'(Staging · )?https?://' + QA_SERVER_HOST.split('.').join('[.]') + '/?( · Use fictional accounts only[.])?'}"
-- scrollUntilVisible:
-    element: Sign in to Workplace
-    direction: UP
+      - scrollUntilVisible:
+          element: '(Use a different server|Company server|Staging · .*)'
+          direction: DOWN
+      - runFlow:
+          when:
+            visible: Use a different server
+          commands:
+            - tapOn: Use a different server
+      - scrollUntilVisible:
+          element:
+            text: "${'(Staging · )?https?://' + QA_SERVER_HOST.split('.').join('[.]') + '/?( · Use fictional accounts only[.])?'}"
+          direction: DOWN
+      - assertVisible:
+          text: "${'(Staging · )?https?://' + QA_SERVER_HOST.split('.').join('[.]') + '/?( · Use fictional accounts only[.])?'}"
+      - scrollUntilVisible:
+          element: Sign in to Workplace
+          direction: UP

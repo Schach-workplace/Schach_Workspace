@@ -10,7 +10,7 @@
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { assertDemoSession, assertLocalTarget, COMPANIES, FOUNDER, SERVER_URL } from "./guard.mjs";
-import { seedChat, seedMeetings } from "./seed/chat.mjs";
+import { seedChat, seedFlowChats, seedMeetings } from "./seed/chat.mjs";
 import { signIn } from "./seed/client.mjs";
 import { seedMoney } from "./seed/money.mjs";
 import { requestPasswordMail, seedPeople } from "./seed/people.mjs";
@@ -108,6 +108,7 @@ export async function main(argv = process.argv.slice(2)) {
     await seedMoney(ctx);
     console.log("Chat");
     await seedChat(ctx);
+    await seedFlowChats(ctx);
   }
   console.log("Meetings");
   const group = groupStep(progress.state.done);

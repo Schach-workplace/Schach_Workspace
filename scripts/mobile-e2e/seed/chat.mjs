@@ -139,6 +139,46 @@ export async function seedChat({ step, as, founder, log }) {
   });
 }
 
+/** What the phone flows of round 2 write in (mobile/.maestro/full-run.md), so that they do not disturb each other. */
+export async function seedFlowChats({ step, as, founder }) {
+  const ceo = await as("ceo");
+  const chat = async (body, key, text, allowed) => {
+    const id = await findOrCreate(founder, body);
+    await send(founder, id, `${key}-1`, text);
+    await send(ceo, id, `${key}-2`, "Thank you, I will look at it today.");
+    const { conversation } = await founder.get(`${C}/conversations/${id}`);
+    if (allowed && conversation.forwarding === "deny") await founder.patch(`${C}/conversations/${id}`, { expectedVersion: conversation.version, forwarding: "selected" });
+    return id;
+  };
+  const group = (title) => ({ kind: "group", title, public: false, participantIds: ["u-ceo", "u-head"] });
+  await step("flows", "a forum with one topic", () =>
+    chat({ kind: "channel", title: "Site questions", public: true, participantIds: ["u-ceo", "u-head", "u-neha"], layout: "forum", forumTags: ["Safety", "Material"] }, "forum", "Which gloves do we use at the paint shop?"),
+  );
+  await step("flows", "a group that allows forwarding", () => chat(group("Lift plan team"), "forward", "The crane comes at 7 on Monday.", true));
+  await step("flows", "two chats to forward to", async () => [
+    await chat(group("Safety team"), "to-1", "New helmets are in the store."),
+    await chat(group("Paint shop team"), "to-2", "The second coat is dry."),
+  ]);
+  await step("flows", "a group without forwarding", () => chat(group("Budget talks"), "own", "The numbers of December are ready."));
+  await step("flows", "a preset for a new person", async () => {
+    const { items } = await founder.get(`${C}/people/presets`);
+    if (items.some(({ name }) => name === "Site engineer")) return "there";
+    const { templates } = await founder.get(`${C}/task-templates`);
+    const first = templates.find(({ name }) => name === "Machine inspection");
+    if (!first) throw new Error("the template Machine inspection is missing");
+    return (
+      await founder.post(`${C}/people/presets`, {
+        retryKey: "e2e-preset",
+        name: "Site engineer",
+        description: "For new people on a site.",
+        membership: { role: "member", departmentId: "d-eng", managerId: "", title: "Site engineer", capacityHours: 40 },
+        templateIds: [first.id],
+        archived: false,
+      })
+    ).id;
+  });
+}
+
 /** Also used after a reset: then "in 10 minutes" must be new. */
 export async function seedMeetings({ step, founder }, group) {
   const now = Date.now();

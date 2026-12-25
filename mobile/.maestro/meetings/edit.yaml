@@ -1,92 +1,93 @@
-# E2E-MEET-05b (M9-T06.6), now: Edit meeting. A missing title is told, a change is saved and is there again afterwards,
-# and leaving with changes asks first.
-# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it changes the meeting.
-# Needs QA_EMAIL (the organizer of the meeting), QA_PASSWORD, QA_COMPANY, QA_MEETING and QA_OCCURRENCE (a meeting that
-# has not ended).
+# E2E-MEET-09 (M9-T06.6), before release: change a running series, invite, take back, give it to another person.
+# Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the meeting changes.
+# Needs QA_EMAIL (the organizer), QA_PASSWORD, QA_COMPANY, QA_MEETING (a weekly series that has started, with 4 people
+# and 3 seats), QA_DATE (its next occurrence), QA_NEW_1 and QA_NEW_2 (names in the chat, not invited), QA_INVITED (a
+# name that is invited) and QA_NEXT (the invited person who gets the meeting).
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
-name: Edit a meeting
-tags: [meetings, now, android]
+name: Change a meeting
+tags: [meetings, before-release, android]
 ---
 - assertTrue:
-    condition: '${typeof QA_COMPANY === "string" && typeof QA_MEETING === "string" && typeof QA_OCCURRENCE === "string"}'
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_MEETING === "string" && typeof QA_DATE === "string" && typeof QA_NEW_1 === "string" && typeof QA_NEW_2 === "string" && typeof QA_INVITED === "string" && typeof QA_NEXT === "string"}'
     label: The values of the test data are set
-- evalScript: '${output.title = "Slab pour, new time " + Date.now()}'
-- evalScript: '${output.about = "Bring the checked drawing " + Date.now()}'
 - runFlow: ../subflows/sign-in.yaml
 - evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
-- openLink: '${output.app + "meeting/" + encodeURIComponent(QA_MEETING) + "?company=" + encodeURIComponent(QA_COMPANY) + "&occurrence=" + encodeURIComponent(QA_OCCURRENCE)}'
+- openLink: '${output.app + "meeting/" + encodeURIComponent(QA_MEETING) + "?company=" + encodeURIComponent(QA_COMPANY) + "&occurrence=" + encodeURIComponent(QA_DATE)}'
 - extendedWaitUntil:
     visible:
       id: meeting-edit
     timeout: 20000
+
+# The title
 - tapOn:
     id: meeting-edit
 - extendedWaitUntil:
     visible:
       id: edit-meeting
     timeout: 15000
+- assertVisible: 'The change is for the next dates[.]'
 - takeScreenshot: EditMeeting
-
-# The title is missing: the form stays and says it
 - tapOn:
     id: meeting-title
-- eraseText: 200
+- eraseText: 100
+- inputText: 'Site walk, block B'
 - hideKeyboard
-- tapOn:
-    id: meeting-save
-- assertVisible:
-    id: meeting-save
-- takeScreenshot: EditMeeting-missing
-
-# A new title and a new text are saved
-- tapOn:
-    id: meeting-title
-- inputText: ${output.title}
-- hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: meeting-about
-    direction: DOWN
-    centerElement: true
-- tapOn:
-    id: meeting-about
-- eraseText: 300
-- inputText: ${output.about}
-- hideKeyboard
-- takeScreenshot: EditMeeting-filled
 - tapOn:
     id: meeting-save
 - extendedWaitUntil:
     visible: 'Meeting saved.*'
-    timeout: 20000
+    timeout: 15000
 - extendedWaitUntil:
-    visible: ${output.title}
+    visible: 'Site walk, block B'
+    timeout: 15000
+
+# Two more people: now there are too few seats
+- tapOn:
+    id: meeting-invite
+- tapOn: "${QA_NEW_1 + '.*'}"
+- tapOn: "${QA_NEW_2 + '.*'}"
+- tapOn:
+    id: meeting-invite-send
+- extendedWaitUntil:
+    visible: 'People invited.*'
     timeout: 15000
 - scrollUntilVisible:
-    element: ${output.about}
+    element: 'This meeting has 3 seats.*'
     direction: DOWN
+- takeScreenshot: MeetingDetail-seats
 
-# Opened again: the form has what was saved. Leaving with a change asks first and saves nothing
+# Take one invitation back
+- scrollUntilVisible:
+    element: "${QA_INVITED + ', .*'}"
+    direction: DOWN
+    centerElement: true
+- tapOn: "${QA_INVITED + ', .*'}"
 - tapOn:
-    id: meeting-edit
+    id: meeting-take-back
 - extendedWaitUntil:
-    visible:
-      id: edit-meeting
-    timeout: 15000
-- assertVisible:
-    id: meeting-title
-    text: ${output.title}
-- tapOn:
-    id: meeting-title
-- inputText: ' X'
-- hideKeyboard
-- back
-- extendedWaitUntil:
-    visible: 'Leave.*'
+    visible: 'Take back the invitation of .*'
     timeout: 10000
-- takeScreenshot: EditMeeting-leave
-- tapOn: Leave
+- tapOn: 'Take back'
 - extendedWaitUntil:
-    visible: ${output.title}
+    visible: 'Invitation taken back.*'
     timeout: 15000
+
+# Give the meeting to another person
+- tapOn:
+    id: meeting-more
+- tapOn:
+    id: meeting-more-organizer
+- tapOn: "${QA_NEXT + '.*'}"
+- extendedWaitUntil:
+    visible: 'Give the meeting to .*'
+    timeout: 10000
+- tapOn: 'Give it'
+- extendedWaitUntil:
+    visible: 'Organizer changed.*'
+    timeout: 15000
+- extendedWaitUntil:
+    notVisible:
+      id: meeting-edit
+    timeout: 15000
+- takeScreenshot: MeetingDetail-given-away
