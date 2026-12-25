@@ -66,6 +66,10 @@ tags: [reports, now, android]
 # Send it on Mondays at 9:00 am: the choice that a new one starts with
 # The form still slides away when the row can be read already
 - waitForAnimationToEnd
+# The card that says it lies over the first row for a few seconds
+- extendedWaitUntil:
+    notVisible: 'Report saved.*'
+    timeout: 20000
 - tapOn: QA Monday report[.] On[.] Last week
 - extendedWaitUntil:
     visible:
@@ -87,6 +91,10 @@ tags: [reports, now, android]
     visible: QA Monday report[.] On[.] Last week[.] Next time. .* 9:00 am
     timeout: 20000
 - takeScreenshot: SavedReports-next-time
+# The card that says it lies over the first row for a few seconds
+- extendedWaitUntil:
+    notVisible: 'Report saved.*'
+    timeout: 20000
 
 # Make now opens a copy
 - tapOn: QA Monday report[.] On[.] Last week.*

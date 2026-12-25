@@ -92,8 +92,13 @@ tags: [reports, now, android]
 - tapOn:
     id: workspace-tab-inbox
 - extendedWaitUntil:
-    visible: '.*Report ready.*'
-    timeout: 30000
+    visible: Needs your answer
+    timeout: 20000
+- scrollUntilVisible:
+    element: '.*Report ready.*'
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
 - tapOn:
     text: '.*Report ready.*'
     index: 0
