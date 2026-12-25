@@ -6,7 +6,7 @@ import { useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 import { Avatar } from "../../../ui/Avatar";
 import { ChoiceSwitch } from "../../../ui/ChoiceSwitch";
-import { FloatingButton, FLOATING_SPACE } from "../../../ui/FloatingButton";
+import { FloatingButton, useFloatingSpace } from "../../../ui/FloatingButton";
 import { icons } from "../../../ui/icons";
 import { ListRow } from "../../../ui/ListRow";
 import { Loading } from "../../../ui/Loading";
@@ -27,6 +27,7 @@ type Line = { key: string; person?: DirectoryRow; title?: string; first?: boolea
 const keyOf = ({ key }: Line) => key;
 
 export function DepartmentsScreen() {
+  const underButton = { paddingBottom: useFloatingSpace() };
   const { show: asked } = useLocalSearchParams<{ show?: string }>();
   const { company, error, refresh } = useWorkspace();
   const list = useDepartments();
@@ -66,7 +67,7 @@ export function DepartmentsScreen() {
       ) : null}
     </View>
   );
-  const listStyle = [styles.list, leader && show === "departments" && styles.underButton];
+  const listStyle = [styles.list, leader && show === "departments" && underButton];
 
   return (
     <PageFrame
@@ -196,7 +197,6 @@ export function DepartmentsScreen() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   list: { flexGrow: 1 }, // an empty state can stand in the middle
-  underButton: { paddingBottom: FLOATING_SPACE },
   head: { padding: space.lg, gap: space.md },
   dot: {
     width: size.icon,

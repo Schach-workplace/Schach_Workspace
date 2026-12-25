@@ -19,6 +19,7 @@ import { Tile } from "../../ui/Tile";
 import { useTextSize } from "../../ui/useMotion";
 import { useReportQuestionCapabilities } from "../../useReportQuestionCapabilities";
 import { LocalHelp } from "../ai/localhelp/LocalHelp";
+import { useExplainOffered } from "../goals/useGoal";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { KeepCopySheet } from "./KeepCopySheet";
@@ -52,6 +53,7 @@ function ReportsPage() {
   const state = useReport();
   const { filters, report, problem, weeks, today } = state;
   const { capabilities } = useReportQuestionCapabilities();
+  const explainOffered = useExplainOffered();
   const [sheet, setSheet] = useState<"filters" | "share" | "copy" | "explain" | null>(null);
   const [pulled, setPulled] = useState(false);
   if (pulled && !state.loading) setPulled(false);
@@ -261,7 +263,7 @@ function ReportsPage() {
             onPress={() => router.push({ pathname: "/report/questions", params: { company } })}
           />
         ) : null}
-        {report ? (
+        {report && explainOffered ? (
           <MenuRow
             icon={icons.askAi}
             label="Explain this report"

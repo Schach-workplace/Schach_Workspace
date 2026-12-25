@@ -5,7 +5,7 @@ import { useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { ChoiceSwitch } from "../../ui/ChoiceSwitch";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
-import { FloatingButton, FLOATING_SPACE } from "../../ui/FloatingButton";
+import { FloatingButton, useFloatingSpace } from "../../ui/FloatingButton";
 import { icons } from "../../ui/icons";
 import { Loading } from "../../ui/Loading";
 import { useMessage } from "../../ui/Message";
@@ -40,6 +40,7 @@ const declineForm = (company: string, id: string) => `requests/decline:${company
 const keyOf = ({ id }: WorkRequest) => id;
 
 function RequestsPage({ start }: RequestsScreenProps) {
+  const underButton = { paddingBottom: useFloatingSpace() };
   const w = useWorkspace();
   const { company } = w;
   const requests = useWorkRequests();
@@ -203,7 +204,7 @@ function RequestsPage({ start }: RequestsScreenProps) {
         <ChatRequestsList
           chat={chat}
           header={header}
-          room={canAsk ? FLOATING_SPACE : 0}
+          room={canAsk ? underButton.paddingBottom : 0}
           zone={zone}
           now={now}
           nameOf={(id) => w.work?.people.find((person) => person.id === id)?.name}
@@ -228,7 +229,7 @@ function RequestsPage({ start }: RequestsScreenProps) {
               onOpenTask={(id) => router.push({ pathname: "/task/[id]", params: { company, id } })}
             />
           )}
-          contentContainerStyle={[styles.list, canAsk && styles.underButton]}
+          contentContainerStyle={[styles.list, canAsk && underButton]}
           refreshControl={
             // The list itself says that it loads
             <RefreshControl refreshing={false} onRefresh={reload} tintColor={color.sub} colors={[color.ink]} />
@@ -306,7 +307,6 @@ function About({ request }: { request: WorkRequest }) {
 
 const styles = StyleSheet.create({
   list: { flexGrow: 1 }, // an empty state can stand in the middle
-  underButton: { paddingBottom: FLOATING_SPACE },
   switch: { paddingVertical: space.wide, paddingHorizontal: space.lg },
   name: { ...text.workTitle, color: color.ink },
   asks: { ...text.note, color: color.sub },

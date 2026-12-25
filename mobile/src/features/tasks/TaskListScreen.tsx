@@ -5,7 +5,7 @@ import { FlatList, RefreshControl, StyleSheet, View, type ListRenderItemInfo } f
 import { client } from "../../client";
 import { ChoiceSwitch } from "../../ui/ChoiceSwitch";
 import { FilterChip } from "../../ui/FilterChip";
-import { FloatingButton, FLOATING_SPACE } from "../../ui/FloatingButton";
+import { FloatingButton, useFloatingSpace } from "../../ui/FloatingButton";
 import { icons } from "../../ui/icons";
 import { Loading } from "../../ui/Loading";
 import { useMessage } from "../../ui/Message";
@@ -43,6 +43,7 @@ export function TaskListScreen({ start = "all", late = false }: TaskListScreenPr
 const keyOf = (entry: TaskListEntry) => entry.key;
 
 function TaskListPage({ start, onlyLate }: { start: TaskView; onlyLate: boolean }) {
+  const underButton = { paddingBottom: useFloatingSpace() };
   const w = useWorkspace();
   const { company } = w;
   const list = useTaskList(start, onlyLate ? { ...noFilters, due: "overdue" } : noFilters);
@@ -157,7 +158,7 @@ function TaskListPage({ start, onlyLate }: { start: TaskView; onlyLate: boolean 
           renderItem={renderItem}
           // More than one screen, so that the first picture is complete
           initialNumToRender={12}
-          contentContainerStyle={[styles.list, canCreate && styles.underButton]}
+          contentContainerStyle={[styles.list, canCreate && underButton]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -261,7 +262,6 @@ function TaskListPage({ start, onlyLate }: { start: TaskView; onlyLate: boolean 
 
 const styles = StyleSheet.create({
   list: { flexGrow: 1 }, // an empty state can stand in the middle
-  underButton: { paddingBottom: FLOATING_SPACE },
   head: {
     paddingTop: space.wide,
     paddingHorizontal: space.lg,

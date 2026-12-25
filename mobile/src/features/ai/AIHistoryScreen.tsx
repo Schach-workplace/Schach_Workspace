@@ -6,7 +6,7 @@ import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { Button } from "../../ui/Button";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
 import { FactRow } from "../../ui/FactRow";
-import { FloatingButton, FLOATING_SPACE } from "../../ui/FloatingButton";
+import { FloatingButton, useFloatingSpace } from "../../ui/FloatingButton";
 import { IconBox } from "../../ui/IconBox";
 import { icons } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
@@ -34,6 +34,7 @@ type Row =
 const keyOf = (row: Row) => row.key;
 
 export function AIHistoryScreen() {
+  const underButton = { paddingBottom: useFloatingSpace() };
   const w = useWorkspace();
   const { company } = w;
   const history = useAIHistory();
@@ -181,7 +182,7 @@ export function AIHistoryScreen() {
       <FlatList
         testID="ai-history-list"
         style={styles.fill}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={underButton}
         data={rows}
         keyExtractor={keyOf}
         renderItem={renderItem}
@@ -299,7 +300,6 @@ export function AIHistoryScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  list: { paddingBottom: FLOATING_SPACE },
   notice: { paddingVertical: space.md, paddingHorizontal: space.lg },
   older: { padding: space.lg, gap: space.md },
   olderButton: { alignSelf: "center" },

@@ -5,7 +5,7 @@ import { FlatList, RefreshControl, StyleSheet, View, type ListRenderItemInfo } f
 import type { MeetingResponse } from "../../../../../shared/communication/meetings";
 import { Button } from "../../../ui/Button";
 import { ChoiceSwitch } from "../../../ui/ChoiceSwitch";
-import { FloatingButton, FLOATING_SPACE } from "../../../ui/FloatingButton";
+import { FloatingButton, useFloatingSpace } from "../../../ui/FloatingButton";
 import { IconBox } from "../../../ui/IconBox";
 import { icons } from "../../../ui/icons";
 import { ListRow } from "../../../ui/ListRow";
@@ -121,6 +121,7 @@ type MeetingListProps = {
 };
 
 function MeetingList({ side, onSide, search, onSearch, onNew }: MeetingListProps) {
+  const underButton = { paddingBottom: useFloatingSpace(2) };
   const w = useWorkspace();
   const { company, work, conversations } = w;
   const me = w.session?.user.id ?? "";
@@ -310,7 +311,7 @@ function MeetingList({ side, onSide, search, onSearch, onNew }: MeetingListProps
         renderItem={renderItem}
         initialNumToRender={12}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.list, onNew && styles.underButton]}
+        contentContainerStyle={[styles.list, onNew && underButton]}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => void pull()} tintColor={color.sub} colors={[color.ink]} />
         }
@@ -369,7 +370,6 @@ function answerOf(busy: string, id: string): MeetingResponse | null {
 
 const styles = StyleSheet.create({
   list: { flexGrow: 1 }, // an empty state can stand in the middle
-  underButton: { paddingBottom: FLOATING_SPACE },
   head: { paddingTop: space.wide, paddingHorizontal: space.lg, gap: space.near },
   recordings: { paddingTop: space.wide },
   foot: { padding: space.lg },

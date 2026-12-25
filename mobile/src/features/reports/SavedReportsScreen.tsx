@@ -6,7 +6,7 @@ import { FlatList, StyleSheet } from "react-native";
 import type { SavedDefinition } from "../../../../shared/reports/types";
 import { useExecutionRead } from "../../execution";
 import { FeedbackContext } from "../../feedback";
-import { FloatingButton, FLOATING_SPACE } from "../../ui/FloatingButton";
+import { FloatingButton, useFloatingSpace } from "../../ui/FloatingButton";
 import { IconBox } from "../../ui/IconBox";
 import { icons } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
@@ -23,6 +23,7 @@ import type { SavedReportAnswer } from "./useSavedReport";
 const PAGE = "/report/saved";
 
 export function SavedReportsScreen() {
+  const underButton = { paddingBottom: useFloatingSpace() };
   const { company, work } = useWorkspace();
   const offline = useOffline();
   const list = useExecutionRead<{ definitions: SavedDefinition[] | null }>("/reports/definitions");
@@ -47,7 +48,7 @@ export function SavedReportsScreen() {
         data={reports}
         keyExtractor={({ id }) => id}
         initialNumToRender={12}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={underButton}
         renderItem={({ item, index }) => (
           <SavedRow
             report={item}
@@ -107,5 +108,4 @@ function SavedRow({ report, first, onOpen }: { report: SavedDefinition; first: b
 }
 
 const styles = StyleSheet.create({
-  list: { paddingBottom: FLOATING_SPACE }, // the last row stays free of the button
 });

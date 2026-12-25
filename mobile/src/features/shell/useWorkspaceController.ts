@@ -648,7 +648,7 @@ export function useWorkspaceController() {
     if (!confirmed && generation === client.generation) {
       setSignInReason("server_not_told");
       // The old sign-in page shows this text.
-      setError("Signed out on this device. Workspace could not confirm server sign-out.");
+      setError("Signed out on this device. Workplace could not confirm server sign-out.");
     }
   }
   /** Re-reads the account's companies (after accepting an invitation) and
@@ -668,7 +668,7 @@ export function useWorkspaceController() {
       setCall(null);
       setCompany("");
       sessionAuthorized.current = false;
-      throw Error("Workspace still requires a password change. Check your session again or sign out.");
+      throw Error("Workplace still requires a password change. Check your session again or sign out.");
     }
     sessionAuthorized.current = true;
     const next = companyToOpen(value.companies, { open: company, last: wanted });

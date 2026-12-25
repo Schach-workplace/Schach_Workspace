@@ -85,7 +85,7 @@ export function SignInScreen({ form, error = "" }: SignInScreenProps) {
         ]}
       >
         <Logo />
-        <Text accessibilityRole="header" accessibilityLabel="Sign in to Workspace" style={styles.title}>
+        <Text accessibilityRole="header" accessibilityLabel="Sign in to Workplace" style={styles.title}>
           Sign in
         </Text>
         <Text style={styles.lead}>Use your work email or employee ID.</Text>

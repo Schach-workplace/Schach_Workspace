@@ -67,7 +67,7 @@ tags: [auth, now]
       - takeScreenshot: JoinInvite-known
       - tapOn:
           id: join-submit
-      - assertVisible: Sign in to Workspace
+      - assertVisible: Sign in to Workplace
       - assertVisible: ${QA_KNOWN_EMAIL}
       - scrollUntilVisible:
           element: Use an invitation link

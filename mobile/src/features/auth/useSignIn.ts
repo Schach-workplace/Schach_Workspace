@@ -57,7 +57,7 @@ export const serverSilentText = "The server does not answer. Try again in a few 
 // What Workspace.signOut says today. It is the only sign that the server was
 // not told, until the workspace gives the reason itself (M2-T09.3).
 const signedOutUnconfirmed =
-  "Signed out on this device. Workspace could not confirm server sign-out.";
+  "Signed out on this device. Workplace could not confirm server sign-out.";
 
 async function phoneHasNoInternet() {
   try {

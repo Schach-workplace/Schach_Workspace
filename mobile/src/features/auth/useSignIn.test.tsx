@@ -272,7 +272,7 @@ it("says why the page opened", async () => {
   expect(hook.reasonText).toBe(signInReasonTexts.session_ended);
   await act(async () => root?.unmount());
   await open({ newPage: true }, {
-    error: "Signed out on this device. Workspace could not confirm server sign-out.",
+    error: "Signed out on this device. Workplace could not confirm server sign-out.",
   });
   expect(hook.reason).toBe("server_not_told");
 });

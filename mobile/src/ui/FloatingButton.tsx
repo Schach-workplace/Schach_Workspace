@@ -21,12 +21,13 @@ export type FloatingButtonProps = {
 export const FLOATING_SPACE = size.floating + 2 * space.wide;
 
 // The same for the text size of the phone. With larger text the button is higher, and its words can need two lines.
-// Screen adds it by itself. A page with its own list puts it in contentContainerStyle.
-export function useFloatingSpace(): number {
+// Two buttons then stand under each other. Screen adds the space by itself. A page with its own list puts it in contentContainerStyle.
+export function useFloatingSpace(buttons: 1 | 2 = 1): number {
   const { scale } = useTextSize();
   if (!(scale > 1)) return FLOATING_SPACE;
   const twoLines = 2 * text.label.lineHeight * scale + 2 * space.sm + 2 * border.button;
-  return Math.ceil(Math.max(size.floating, twoLines)) + 2 * space.wide;
+  const height = Math.max(size.floating, twoLines);
+  return Math.ceil(buttons * height + (buttons - 1) * space.near) + 2 * space.wide;
 }
 
 // The main action of a LIST page: New task, New chat, New meeting. Give it to <Screen floating>.

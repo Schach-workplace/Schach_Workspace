@@ -223,7 +223,7 @@ it("blames the server and not the internet when only the server is silent", asyn
 it.each([
   [{ options: { reason: "session_ended" } }, "Your sign-in has ended. Please sign in again."],
   [
-    { workspace: { error: "Signed out on this device. Workspace could not confirm server sign-out." } },
+    { workspace: { error: "Signed out on this device. Workplace could not confirm server sign-out." } },
     "You are signed out on this phone. We could not tell the server.",
   ],
 ] satisfies [PageProps, string][])("says why the page opened", async (props, words) => {

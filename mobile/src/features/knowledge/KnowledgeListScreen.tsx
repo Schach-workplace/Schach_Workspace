@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import type { KnowledgePilot } from "../../../../shared/knowledge/types";
 import { FilterChip } from "../../ui/FilterChip";
-import { FloatingButton, FLOATING_SPACE } from "../../ui/FloatingButton";
+import { FloatingButton, useFloatingSpace } from "../../ui/FloatingButton";
 import { icons } from "../../ui/icons";
 import { Loading } from "../../ui/Loading";
 import { MenuRow } from "../../ui/MenuRow";
@@ -29,6 +29,7 @@ const AREAS: readonly { value: KnowledgePilot; label: string }[] = [
 ];
 
 export function KnowledgeListScreen() {
+  const underButton = { paddingBottom: useFloatingSpace() };
   const w = useWorkspace();
   const { company } = w;
   const say = useMessage();
@@ -175,7 +176,7 @@ export function KnowledgeListScreen() {
         initialNumToRender={12}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={[styles.list, canWrite && styles.underButton]}
+        contentContainerStyle={[styles.list, canWrite && underButton]}
         refreshControl={
           <RefreshControl
             refreshing={list.refreshing}
@@ -229,7 +230,6 @@ export function KnowledgeListScreen() {
 
 const styles = StyleSheet.create({
   list: { flexGrow: 1 }, // an empty state can stand in the middle
-  underButton: { paddingBottom: FLOATING_SPACE },
   head: { paddingVertical: space.wide, paddingHorizontal: space.lg, gap: space.near },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
 });

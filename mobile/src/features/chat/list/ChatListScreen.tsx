@@ -8,7 +8,7 @@ import { client } from "../../../client";
 import { useConnectCapabilities } from "../../../messageFormat";
 import { ChoiceSwitch } from "../../../ui/ChoiceSwitch";
 import { FilterChip } from "../../../ui/FilterChip";
-import { FLOATING_SPACE, FloatingButton } from "../../../ui/FloatingButton";
+import { useFloatingSpace, FloatingButton } from "../../../ui/FloatingButton";
 import { icons } from "../../../ui/icons";
 import { Loading } from "../../../ui/Loading";
 import { useMessage } from "../../../ui/Message";
@@ -53,6 +53,7 @@ export function ChatListScreen(props: ChatListScreenProps) {
 }
 
 function ChatListPage({ room, onOpenSpaces }: ChatListScreenProps) {
+  const underButton = { paddingBottom: useFloatingSpace() };
   const w = useWorkspace();
   const { company } = w;
   const userId = w.session?.user.id ?? "";
@@ -272,7 +273,7 @@ function ChatListPage({ room, onOpenSpaces }: ChatListScreenProps) {
         initialNumToRender={12}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={[styles.list, list.canStart && styles.underButton]}
+        contentContainerStyle={[styles.list, list.canStart && underButton]}
         onEndReached={() => {
           if (ready && w.listMore && !active) w.loadMoreConversations();
         }}
@@ -330,7 +331,6 @@ const styles = StyleSheet.create({
   over: { ...StyleSheet.absoluteFill }, // a page over the list
   fill: { flex: 1 },
   list: { flexGrow: 1 }, // an empty state can stand in the middle
-  underButton: { paddingBottom: FLOATING_SPACE },
   head: { paddingTop: space.wide, paddingHorizontal: space.lg, paddingBottom: space.md, gap: space.md },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   recent: { gap: space.sm },

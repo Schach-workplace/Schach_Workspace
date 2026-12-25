@@ -10,6 +10,7 @@ import { Screen } from "../../../ui/Screen";
 import { ScreenState } from "../../../ui/ScreenState";
 import { space } from "../../../ui/theme";
 import { LocalHelp } from "../../ai/localhelp/LocalHelp";
+import { useOfferedKinds } from "../../ai/localhelp/useOfferedKinds";
 import { LeaveForm } from "../../shell/LeaveForm";
 import { NeedsInternet } from "../../shell/NeedsInternet";
 import { isOffline } from "../../shell/PageFrame";
@@ -43,6 +44,7 @@ export function ChatRequestsScreen(props: ChatRequestsScreenProps) {
   useBackKey(onBack);
   const [shown, setShown] = useState<"open" | "closed">("open");
   const [asking, setAsking] = useState(false);
+  const { kinds = [] } = useOfferedKinds();
   const [refused, setRefused] = useState(0); // how often the rights were gone: nothing typed stays then
   const requests = useChatRequests({
     place: {
@@ -75,7 +77,7 @@ export function ChatRequestsScreen(props: ChatRequestsScreenProps) {
       title="Polls and decisions"
       topBar={{
         onBack,
-        actions: records.length
+        actions: records.length && kinds.length
           ? [{ icon: icons.askAi, label: "Ask AI about them", onPress: () => setAsking(true), testID: "requests-ai" }]
           : [],
       }}

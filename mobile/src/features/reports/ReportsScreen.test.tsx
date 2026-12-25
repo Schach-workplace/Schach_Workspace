@@ -9,6 +9,7 @@ import type { AppMessage } from "../shell/messages";
 import { ReportsScreen } from "./ReportsScreen";
 
 const env = vi.hoisted(() => ({
+  explain: true,
   w: {} as any,
   say: vi.fn(),
   push: vi.fn(),
@@ -54,6 +55,7 @@ vi.mock("../../execution", () => ({
   },
   useExecutionMutation: () => ({ busy: false, error: "", abandon: vi.fn(), execute: env.capture }),
 }));
+vi.mock("../goals/useGoal", () => ({ useExplainOffered: () => env.explain }));
 vi.mock("../ai/localhelp/LocalHelp", () => ({
   LocalHelp: ({ choices, operation }: any) =>
     createElement("p", {}, `${operation}: ${choices.map((one: any) => `${one.label} ${one.source.id}`).join()}`),
@@ -634,5 +636,12 @@ describe("other tools", () => {
     await show();
     await press("Explain this report");
     expect(host.textContent).toContain("report_explanation: Current month report facts r1");
+  });
+
+  it("has no AI help when the server does not offer it", async () => {
+    env.explain = false;
+    await show();
+    expect(host.textContent).not.toContain("Explain this report");
+    env.explain = true;
   });
 });

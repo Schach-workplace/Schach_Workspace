@@ -302,7 +302,7 @@ it("gives the sign-in form a named heading and supports the password keyboard ac
     const heading = c.querySelector('[role="heading"]');
     expect(heading?.textContent).toBe("Sign in");
     expect(heading?.getAttribute("aria-label")).toBe(
-      "Sign in to Workspace",
+      "Sign in to Workplace",
     );
     await fill(c, "Email or employee ID", "OPS/12-A");
     await fill(c, "Password", "example-password");

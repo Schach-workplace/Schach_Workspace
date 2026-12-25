@@ -58,6 +58,6 @@ tags: [base, now]
           text: Sign out
           rightOf: Stay signed in
       - extendedWaitUntil:
-          visible: Sign in to Workspace
+          visible: Sign in to Workplace
           timeout: 20000
       - evalScript: '${output.index = output.index + 1}'

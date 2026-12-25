@@ -127,7 +127,7 @@ export function useChangeEmail({ userId, company, foreground, onChanged }: Chang
         try {
           await onChanged();
         } catch {
-          const text = "Email changed. Reopen Workspace to refresh your account details.";
+          const text = "Email changed. Reopen Workplace to refresh your account details.";
           setMessage(text);
           setFormError(text);
         }

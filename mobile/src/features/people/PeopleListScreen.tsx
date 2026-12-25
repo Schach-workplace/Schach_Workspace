@@ -5,7 +5,7 @@ import { FlatList, RefreshControl, StyleSheet, View, type ListRenderItemInfo } f
 import { client } from "../../client";
 import { Avatar } from "../../ui/Avatar";
 import { FilterChip } from "../../ui/FilterChip";
-import { FloatingButton, FLOATING_SPACE } from "../../ui/FloatingButton";
+import { FloatingButton, useFloatingSpace } from "../../ui/FloatingButton";
 import { icons } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
 import { Loading } from "../../ui/Loading";
@@ -25,6 +25,7 @@ import { usePeopleList, type PeopleRow } from "./usePeopleList";
 const keyOf = (row: PeopleRow) => row.key;
 
 export function PeopleListScreen() {
+  const underButton = { paddingBottom: useFloatingSpace() };
   const w = useWorkspace();
   const { company } = w;
   const list = usePeopleList();
@@ -181,7 +182,7 @@ export function PeopleListScreen() {
             initialNumToRender={12}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
-            contentContainerStyle={[styles.list, leader && styles.underButton]}
+            contentContainerStyle={[styles.list, leader && underButton]}
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
@@ -242,7 +243,6 @@ export function PeopleListScreen() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   list: { flexGrow: 1 }, // an empty state can stand in the middle
-  underButton: { paddingBottom: FLOATING_SPACE },
   head: { paddingVertical: space.md, paddingHorizontal: space.lg, gap: space.near },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
 });

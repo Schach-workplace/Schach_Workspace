@@ -21,6 +21,7 @@ import { color, space, text } from "../../../ui/theme";
 import { TimeField } from "../../../ui/TimeField";
 import { companyDate, shiftDate } from "../../../workDates";
 import { isOffline } from "../../shell/PageFrame";
+import { answerLost } from "../../tasks/taskErrors";
 import { useUnsavedForm } from "../../shell/unsavedForm";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
@@ -149,7 +150,8 @@ export function ChatRequestForm({ conversation, members, names, source, onSent, 
       say({ kind: "done", title: `${KINDS[kind].name} is sent` });
       onSent();
     } catch (e) {
-      setError((e as Error).message);
+      // The first try may be in the chat. The same words are never sent twice, changed ones could be
+      setError(answerLost(e) ? "We do not know if it was sent. Send it again without a change, or look in the chat first." : (e as Error).message);
       setBusy(false);
     }
   }

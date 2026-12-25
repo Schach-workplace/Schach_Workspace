@@ -7,7 +7,7 @@ import { formatExactMoney } from "../../../../shared/finance/money";
 import { client } from "../../client";
 import { Card } from "../../ui/Card";
 import { FilterChip } from "../../ui/FilterChip";
-import { FloatingButton, FLOATING_SPACE } from "../../ui/FloatingButton";
+import { FloatingButton, useFloatingSpace } from "../../ui/FloatingButton";
 import { IconBox } from "../../ui/IconBox";
 import { icons } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
@@ -123,6 +123,7 @@ type ExpenseListProps = {
 };
 
 function ExpenseList({ work, userId, list, refreshing, onRefresh }: ExpenseListProps) {
+  const underButton = { paddingBottom: useFloatingSpace() };
   const { company } = useWorkspace();
   const [sheet, setSheet] = useState<"filters" | "tools" | "share" | null>(null);
   const [now] = useState(() => new Date());
@@ -176,7 +177,7 @@ function ExpenseList({ work, userId, list, refreshing, onRefresh }: ExpenseListP
         initialNumToRender={12}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={[styles.list, canCreate && styles.underButton]}
+        contentContainerStyle={[styles.list, canCreate && underButton]}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={color.sub} colors={[color.ink]} />
         }
@@ -328,7 +329,6 @@ function ExpenseRow({ expense, first, onPress }: ExpenseRowProps) {
 
 const styles = StyleSheet.create({
   list: { flexGrow: 1 }, // an empty state can stand in the middle
-  underButton: { paddingBottom: FLOATING_SPACE },
   head: { paddingVertical: space.wide, paddingHorizontal: space.lg, gap: space.wide },
   waitingLabel: { ...text.note, color: color.sub },
   summary: { alignSelf: "flex-start" },

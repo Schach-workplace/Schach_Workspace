@@ -2,9 +2,9 @@
 // M11-T14.2 (G-PEOPLE-06): the list of the presets. Address: /people/presets, and ?id=new or ?id=<preset> for the form.
 import { router } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { usePeopleRead, type PeoplePreset } from "../../../people";
-import { FloatingButton, FLOATING_SPACE } from "../../../ui/FloatingButton";
+import { FloatingButton, useFloatingSpace } from "../../../ui/FloatingButton";
 import { IconBox } from "../../../ui/IconBox";
 import { icons } from "../../../ui/icons";
 import { ListRow } from "../../../ui/ListRow";
@@ -34,6 +34,7 @@ export function PresetsScreen({ id }: PresetsScreenProps) {
 }
 
 function PresetList() {
+  const underButton = { paddingBottom: useFloatingSpace() };
   const { company } = useWorkspace();
   const list = usePeopleRead<{ items: PeoplePreset[] }>("/people/presets");
   const [known, setKnown] = useState(list.data?.items);
@@ -65,7 +66,7 @@ function PresetList() {
       ) : !rows ? (
         <Loading label="Loading the presets" />
       ) : rows.length ? (
-        <View style={styles.list}>
+        <View style={underButton}>
           {steps.rows.map(({ id, name, membership, archived }, index) => (
             <ListRow
               key={id}
@@ -91,5 +92,3 @@ function PresetList() {
     </PageFrame>
   );
 }
-
-const styles = StyleSheet.create({ list: { paddingBottom: FLOATING_SPACE } });

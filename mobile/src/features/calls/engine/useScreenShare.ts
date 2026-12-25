@@ -185,12 +185,12 @@ export function useScreenShare({ kind, publish, connected }: ScreenShareOptions)
   // Android: the ongoing notice with "Stop sharing" follows the share.
   useEffect(() => {
     if (platform !== "android") return;
-    if (state.status === "sharing") callMediaCall("showShareNotice", "You are sharing your screen in a Workspace call");
+    if (state.status === "sharing") callMediaCall("showShareNotice", "You are sharing your screen in a Workplace call");
     else if (state.status === "idle") callMediaCall("hideShareNotice");
   }, [platform, state.status]);
 
   const guidance = platform === "ios" && capability.supported && !pickerReady
-    ? (pickerFailed || !pickerAvailable ? "Screen broadcast is unavailable. Update Workspace and try again." : "Preparing screen broadcast…")
+    ? (pickerFailed || !pickerAvailable ? "Screen broadcast is unavailable. Update Workplace and try again." : "Preparing screen broadcast…")
     : platform === "android" && capability.supported && !callMediaModule()?.showShareNotice
       ? "To stop sharing, return to this call and tap Stop sharing."
       : "";

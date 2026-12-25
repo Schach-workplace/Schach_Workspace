@@ -45,7 +45,7 @@ tags: [auth, now]
           timeout: 15000
       - assertVisible: 'If this email has an account, a link is on its way[.]'
       - takeScreenshot: MsgReset
-      - assertVisible: Sign in to Workspace
+      - assertVisible: Sign in to Workplace
       # An address without an account gets the same words
       - extendedWaitUntil:
           notVisible: Check your email

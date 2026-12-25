@@ -86,7 +86,7 @@ export function ThreadScreen({
     <Screen
       title={forum ? "Topic" : "Thread"}
       topBar={{ onBack }}
-      offlineAware={strip ? { ...strip, savedAt: null } : false}
+      offlineAware={strip ? { ...strip, savedAt: null, chat: true } : false}
       scroll={false}
       strip={
         <MessageBox

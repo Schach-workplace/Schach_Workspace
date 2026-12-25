@@ -11,7 +11,7 @@ import {
   type NavSection,
 } from "../../../../../shared/communication/spaces";
 import { client } from "../../../client";
-import { FLOATING_SPACE, FloatingButton } from "../../../ui/FloatingButton";
+import { useFloatingSpace, FloatingButton } from "../../../ui/FloatingButton";
 import { icons } from "../../../ui/icons";
 import { ListRow } from "../../../ui/ListRow";
 import { Loading } from "../../../ui/Loading";
@@ -43,6 +43,7 @@ export function SpacesScreen() {
 }
 
 function SpacesPage() {
+  const underButton = { paddingBottom: useFloatingSpace() };
   const w = useWorkspace();
   const { company } = w;
   const userId = w.session?.user.id ?? "";
@@ -121,7 +122,7 @@ function SpacesPage() {
       <FlatList<Row>
         testID="spaces-list"
         style={styles.fill}
-        contentContainerStyle={[styles.list, canStart && styles.underButton]}
+        contentContainerStyle={[styles.list, canStart && underButton]}
         data={items}
         keyExtractor={keyOf}
         renderItem={renderItem}
@@ -204,5 +205,4 @@ function SpacesPage() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   list: { flexGrow: 1 }, // an empty state can stand in the middle
-  underButton: { paddingBottom: FLOATING_SPACE },
 });
