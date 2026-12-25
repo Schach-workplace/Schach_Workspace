@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 import { CallNotice } from "../../../ui/CallNotice";
-import { color, space } from "../../../ui/theme";
+import { color } from "../../../ui/theme";
 import { PresentQuestion } from "../../meetings/room/PresentQuestion";
 import { StageSheet } from "../../meetings/webinar/StageSheet";
 import type { StageState } from "../../meetings/webinar/useStage";
@@ -145,6 +145,7 @@ export function GroupCallScreen({ group, requests, tools, stageState }: GroupCal
           trackOf={stage.trackOf}
           shown={stage.shown}
           facing={room.facing}
+          myName={myName}
         />
         <CallNotice notices={notices} low />
       </View>
@@ -230,5 +231,5 @@ export function GroupCallScreen({ group, requests, tools, stageState }: GroupCal
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.bar },
-  stage: { flex: 1, paddingTop: space.sm },
+  stage: { flex: 1 },
 });

@@ -51,7 +51,7 @@ export function VoiceStage({
             <icons.micOff size={size.fieldIcon} color={color.white} strokeWidth={stroke.icon} />
             <Text style={styles.mutedWords}>{firstName(person.name)}’s microphone is off</Text>
           </View>
-          {onAskUnmute ? <Button kind="onDark" icon={icons.micOn} label="Ask to unmute" onPress={onAskUnmute} testID="call-ask-unmute" /> : null}
+          {onAskUnmute ? <Button kind="onDark" icon={icons.micOn} label="Ask to unmute" onPress={onAskUnmute} style={styles.ask} testID="call-ask-unmute" /> : null}
         </View>
       ) : reconnecting ? null : (
         <View aria-hidden style={styles.waves}>
@@ -103,6 +103,7 @@ const styles = StyleSheet.create({
   waves: { height: size.touch - space.xs, flexDirection: "row", alignItems: "center", gap: space.xs + 1 },
   wave: { width: space.xs + 1, borderRadius: space.xs, backgroundColor: color.white },
   muted: { alignItems: "center", gap: space.lg },
+  ask: { alignSelf: "center" },
   line: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.sm },
   mutedWords: { ...text.workTitle, flexShrink: 1, color: color.white },
   weakWords: { ...text.meta, flexShrink: 1, color: color.onBarSub },

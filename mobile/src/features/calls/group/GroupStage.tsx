@@ -26,9 +26,10 @@ export type GroupStageProps = {
   trackOf?: (key: string) => TrackReferenceOrPlaceholder | undefined;
   shown?: ReadonlySet<string>; // the pictures that are received now
   facing?: "user" | "environment";
+  myName?: string; // for the initials on my own tile
 };
 
-export function GroupStage({ tiles, page, onPage, onTile, onOwnTile, trackOf, shown, facing }: GroupStageProps) {
+export function GroupStage({ tiles, page, onPage, onTile, onOwnTile, trackOf, shown, facing, myName }: GroupStageProps) {
   const { width } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
   const scroll = useRef<ScrollViewInstance>(null);
@@ -47,12 +48,15 @@ export function GroupStage({ tiles, page, onPage, onTile, onOwnTile, trackOf, sh
             <Tile
               key={tile.key}
               tile={tile}
+              myName={myName}
               trackRef={trackOf?.(tile.key)}
               shown={!!shown?.has(tile.key)}
               facing={facing}
               onPress={tile.person.local ? onOwnTile : () => onTile(tile)}
             />
           ))}
+          {/* The last of an odd number keeps the size of the others */}
+          {some.length > 2 && row.length === 1 ? <View style={styles.tile} /> : null}
         </View>
       ))}
     </View>
@@ -88,13 +92,14 @@ export function GroupStage({ tiles, page, onPage, onTile, onOwnTile, trackOf, sh
 
 type TileProps = {
   tile: GroupTile;
+  myName?: string;
   trackRef?: TrackReferenceOrPlaceholder;
   shown: boolean;
   facing?: "user" | "environment";
   onPress?: () => void;
 };
 
-function Tile({ tile, trackRef, shown, facing, onPress }: TileProps) {
+function Tile({ tile, myName, trackRef, shown, facing, onPress }: TileProps) {
   const { person, state } = tile;
   // The shared tile can say "ringing" by itself. Every other word stands in the corner above
   const word = state === "ringing" ? "" : STATE_WORD[state];
@@ -108,7 +113,7 @@ function Tile({ tile, trackRef, shown, facing, onPress }: TileProps) {
           person={person}
           trackRef={trackRef}
           shown={shown}
-          face={{ id: tile.userId || person.identity, name: person.source === "screen_share" ? person.label : person.name }}
+          face={{ id: tile.userId || person.identity, name: person.source === "screen_share" ? person.label : (person.local && myName) || person.name }}
           facing={facing}
           speaking={tile.speaking}
           pinned={tile.pinned}

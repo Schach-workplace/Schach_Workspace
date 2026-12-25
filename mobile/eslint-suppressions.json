@@ -35,54 +35,14 @@
       "count": 1
     }
   },
-  "src/Calls.tsx": {
-    "react-hooks/immutability": {
-      "count": 2
-    },
-    "react-hooks/refs": {
-      "count": 11
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 2
-    }
-  },
   "src/KnowledgeTabs.tsx": {
     "react-hooks/immutability": {
-      "count": 1
-    },
-    "react-hooks/preserve-manual-memoization": {
-      "count": 1
-    },
-    "react-hooks/refs": {
-      "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 3
-    }
-  },
-  "src/Media.tsx": {
-    "react-hooks/refs": {
       "count": 1
     }
   },
   "src/MeetingPrejoinSheet.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
-    }
-  },
-  "src/MeetingsSection.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 5
-    }
-  },
-  "src/MessageInteractions.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/NativeConversation.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 2
     }
   },
   "src/RoomMembership.tsx": {
@@ -100,22 +60,12 @@
       "count": 1
     }
   },
-  "src/ThreadSheets.tsx": {
-    "react-hooks/refs": {
-      "count": 1
-    }
-  },
   "src/calls/devices/NativeCallInterruptions.tsx": {
     "react-hooks/immutability": {
       "count": 1
     },
     "react-hooks/refs": {
       "count": 5
-    }
-  },
-  "src/calls/devices/NativeShareControl.tsx": {
-    "react-hooks/refs": {
-      "count": 4
     }
   },
   "src/calls/stage/useNativeStage.ts": {
@@ -150,14 +100,6 @@
     }
   },
   "src/notifications.ts": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/presence.tsx": {
-    "react-hooks/refs": {
-      "count": 1
-    },
     "react-hooks/set-state-in-effect": {
       "count": 1
     }

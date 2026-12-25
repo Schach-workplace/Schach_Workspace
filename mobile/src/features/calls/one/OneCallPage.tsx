@@ -192,6 +192,7 @@ export function OneCallPage({ person, facts, ringing, requests, tools, onEnd }: 
         video ? (
           <VideoStage
             person={person}
+            myName={w.session?.user.name}
             stage={stage}
             foreground={w.foreground}
             facing={room.facing}

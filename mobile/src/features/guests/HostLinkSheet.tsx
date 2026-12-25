@@ -347,7 +347,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: space.near,
   },
-  addressText: { ...text.label, color: color.ink, flexGrow: 1, flexShrink: 1, flexBasis: 160 },
+  addressText: { ...text.label, color: color.ink, flexGrow: 1, flexShrink: 1, flexBasis: 160, minWidth: 0 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: space.near },
   tile: { flexGrow: 1, flexBasis: 90 }, // three in a line; with large text the last one goes under
   line: { flexDirection: "row", gap: space.md },

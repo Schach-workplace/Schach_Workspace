@@ -2,6 +2,7 @@
 // M8-T10.2: how the small window of a running call looks and moves. CallMini.tsx gives it the call. LiveKit is not used
 // here, so the developer page /ui-gallery can show it.
 import { useMemo, useState, type ReactNode } from "react";
+// eslint-disable-next-line no-restricted-imports -- the whole small window is one touch area that also moves with the finger.
 import { Animated, PanResponder, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { nextCorner, snapCorner } from "../../../calls/stage/miniPlayerCorner";

@@ -23,6 +23,7 @@ import { notAvailableText } from "../../shell/accessRule";
 import { PageFrame } from "../../shell/PageFrame";
 import { useUnsavedForm } from "../../shell/unsavedForm";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
+import { zoneName } from "../../tasks/timeZones";
 import { momentWords } from "../meetingTimes";
 import { deviceTimeZone } from "../useMeetingCalendar";
 import { MAX_TITLE, planProblem, useWebinar, type WebinarPlan } from "./useWebinar";
@@ -224,7 +225,7 @@ function WebinarPage({ conversationId }: WebinarScreenProps) {
                   label="Time"
                   required
                   value={plan.time}
-                  help={`Your time, ${zone.replaceAll("_", " ")}`}
+                  help={`Your time, ${zoneName(zone)}`}
                   error={problemOf("time")}
                   onChange={(time) => change({ time })}
                 />

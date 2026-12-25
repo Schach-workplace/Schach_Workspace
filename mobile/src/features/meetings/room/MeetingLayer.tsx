@@ -189,6 +189,7 @@ export function MeetingLayer({
     trackOf: stage.trackOf,
     shown: stage.shown,
     facing: room.facing,
+    myName: people.myName,
     hands: new Set(rows.flatMap(({ hand, tile }) => (hand && tile ? [tile.key] : []))),
     onPressOf: (tile: GroupTile) => {
       if (tile.person.local) return room.video && own.camera ? () => void own.media.toggleCamera() : undefined;

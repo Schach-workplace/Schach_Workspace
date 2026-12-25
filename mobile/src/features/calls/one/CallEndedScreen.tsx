@@ -28,7 +28,7 @@ export function CallEndedScreen({ person, ending, talked, onCallAgain, starting 
   const result = callResult(ending, firstName(person.name), talked);
   const message = result.message ? onMessage : undefined;
   return (
-    <ScrollView testID="call-ended" contentContainerStyle={[styles.page, { paddingBottom: Math.max(bottom, space.xxl) }]}>
+    <ScrollView testID="call-ended" contentContainerStyle={[styles.page, { paddingBottom: Math.max(bottom, 34) }]}>
       <CallerCard
         kind="ended"
         person={person}

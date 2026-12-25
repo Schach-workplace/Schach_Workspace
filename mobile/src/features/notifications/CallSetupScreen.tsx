@@ -8,6 +8,7 @@ import { ListRow } from "../../ui/ListRow";
 import { Loading } from "../../ui/Loading";
 import { Notice, type NoticeProps } from "../../ui/Notice";
 import { color, size, space, stroke, text, tone } from "../../ui/theme";
+import { useTextSize } from "../../ui/useMotion";
 import { PageFrame } from "../shell/PageFrame";
 import { useCallReadiness, type Readiness, type ReadinessId, type ReadinessRow, type Verdict } from "./useCallReadiness";
 
@@ -105,6 +106,7 @@ export function CallSetupScreen() {
 
 function Checks({ readiness, onFix }: { readiness: Readiness; onFix: (row: ReadinessRow) => void }) {
   const { rows, verdict } = readiness;
+  const { large } = useTextSize();
   const offCount = rows.filter(({ state }) => state === "off").length;
   // Red asks the person to do something. When only the company can change it, nothing is red
   const quiet = verdict === "server";
@@ -118,18 +120,29 @@ function Checks({ readiness, onFix }: { readiness: Readiness; onFix: (row: Readi
         const { of, word } = STATE[row.state];
         const words = row.state === "off" ? off : second;
         const shade = quiet && row.state === "off" ? "grey" : of;
+        const state = <StateWord state={row.state} of={shade} />;
         return (
           <ListRow
             key={row.id}
             title={title}
-            second={words}
+            // Large words need the whole width, so the state goes under them
+            second={
+              large ? (
+                <View style={styles.under}>
+                  <Text style={styles.words}>{words}</Text>
+                  {state}
+                </View>
+              ) : (
+                words
+              )
+            }
             // The design draws this box 46 wide, with 14 above and below
             lead={
               <View style={styles.box}>
                 <IconBox icon={icon} of={shade} box={size.button} />
               </View>
             }
-            trail={<StateWord state={row.state} of={shade} />}
+            trail={large ? undefined : state}
             spokenLabel={`${title}, ${word}. ${words}`}
             onPress={row.state === "off" && !quiet ? () => onFix(row) : undefined}
             testID={`call-setup-${row.id}`}
@@ -167,6 +180,8 @@ const styles = StyleSheet.create({
   // The word ends 16 from the edge, an arrow would end at 12
   state: { flexDirection: "row", alignItems: "center", gap: space.snug, marginRight: space.xs },
   word: { ...text.label, flexShrink: 1 },
+  under: { flexShrink: 1, gap: space.xs },
+  words: { ...text.meta, color: color.sub },
   note: { ...text.note, color: color.sub, padding: space.lg },
   more: { paddingTop: 0 },
 });

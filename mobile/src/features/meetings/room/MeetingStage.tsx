@@ -44,6 +44,8 @@ export function MeetingStage({ tiles, source, page, onPage }: MeetingStageProps)
           {row.map((tile) => (
             <MeetingTile key={tile.key} tile={tile} source={source} style={styles.fill} />
           ))}
+          {/* The last of an odd number keeps the size of the others */}
+          {some.length > 2 && row.length === 1 ? <View style={styles.fill} /> : null}
         </View>
       ))}
     </View>

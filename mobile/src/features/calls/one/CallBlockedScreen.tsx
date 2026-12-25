@@ -36,7 +36,7 @@ export function CallBlockedScreen({ name, onCall, starting = false, onMessage, o
   }, []);
   const Sign = allowed ? icons.micOn : icons.micOff;
   return (
-    <ScrollView testID="call-blocked" contentContainerStyle={[styles.page, { paddingBottom: Math.max(bottom, space.xxl) }]}>
+    <ScrollView testID="call-blocked" contentContainerStyle={[styles.page, { paddingBottom: Math.max(bottom, 34) }]}>
       <View aria-hidden style={styles.circle}>
         <Sign size={size.floating} color={allowed ? color.ink : color.danger} strokeWidth={stroke.icon} />
       </View>
@@ -72,7 +72,7 @@ export function CallBlockedScreen({ name, onCall, starting = false, onMessage, o
           />
         )}
         {onMessage ? (
-          <Button kind="onDark" label="Send a message instead" onPress={onMessage} testID="call-message" />
+          <Button kind="onDark" icon={icons.chat} label="Send a message instead" onPress={onMessage} testID="call-message" />
         ) : (
           <Button kind="onDark" icon={icons.close} label="Close" onPress={onClose} testID="call-close" />
         )}

@@ -221,7 +221,7 @@ export function MeetingPeopleSheet({
 
 const styles = StyleSheet.create({
   notice: { paddingHorizontal: space.lg, paddingVertical: space.sm },
-  // At large text the buttons go under the name
+  // The buttons stand under the name
   waiting: {
     paddingTop: space.near,
     paddingHorizontal: space.lg,
@@ -234,7 +234,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     gap: space.near,
   },
-  person: { flexGrow: 1, flexShrink: 1, flexBasis: 130, flexDirection: "row", alignItems: "center", gap: space.near },
+  person: { flexGrow: 1, flexShrink: 1, flexBasis: "100%", flexDirection: "row", alignItems: "center", gap: space.md },
   words: { flex: 1, minWidth: 0 },
   name: { ...text.rowTitle, color: color.ink },
   second: { ...text.meta, color: color.sub },

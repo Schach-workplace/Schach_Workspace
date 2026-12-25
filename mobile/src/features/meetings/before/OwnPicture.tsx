@@ -3,9 +3,10 @@ import { CameraView } from "expo-camera";
 import { StyleSheet, Text, View } from "react-native";
 import { Avatar, type Person } from "../../../ui/Avatar";
 import { icons } from "../../../ui/icons";
-import { avatar, color, radius, size, space, stroke, text } from "../../../ui/theme";
+import { color, radius, size, space, stroke, text } from "../../../ui/theme";
 
 const HEIGHT = 212; // only this picture has this height
+const FACE = 88; // and only here the initials have this size
 
 export type OwnPictureProps = {
   person: Person;
@@ -29,7 +30,7 @@ export function OwnPicture({ person, camera, title, detail }: OwnPictureProps) {
   }
   return (
     <View style={[styles.box, styles.off]}>
-      <Avatar person={person} size={avatar.detail} on="call" decorative />
+      <Avatar person={person} size={FACE} on="call" decorative />
       <View style={styles.line}>
         <icons.cameraOff size={size.fieldIcon} color={color.white} strokeWidth={stroke.icon} />
         <Text style={styles.title}>{title}</Text>

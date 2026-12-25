@@ -13,6 +13,8 @@ import { CallTile } from "../parts/CallTile";
 export type VideoStageProps = {
   /** The other person, as the app knows them. */
   person: CallPerson;
+  /** For the initials on my own tile. */
+  myName?: string;
   /** useNativeStage() of this call. */
   stage: Pick<ReturnType<typeof useNativeStage>, "people" | "refs" | "video" | "signals">;
   /** false in the background: nothing is drawn. */
@@ -23,7 +25,7 @@ export type VideoStageProps = {
   onOwnCamera: () => void;
 };
 
-export function VideoStage({ person, stage, foreground, facing, reconnecting = false, onOwnCamera }: VideoStageProps) {
+export function VideoStage({ person, myName, stage, foreground, facing, reconnecting = false, onOwnCamera }: VideoStageProps) {
   const people = [...stage.people.values()];
   const own = people.find((one) => one.local && one.source === "camera");
   const other = people.find((one) => !one.local && one.source === "camera");
@@ -58,6 +60,7 @@ export function VideoStage({ person, stage, foreground, facing, reconnecting = f
       {own ? (
         <CallTile
           person={own}
+          face={{ id: own.identity, name: myName || own.name }}
           trackRef={stage.refs.get(own.key)}
           shown={shown(own.key)}
           facing={facing}

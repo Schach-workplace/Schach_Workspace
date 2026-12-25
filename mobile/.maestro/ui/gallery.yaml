@@ -18,7 +18,7 @@ tags: [ui, now]
 - assertVisible: 'Text size ${output.size}%, .*'
 
 # Every group, screen by screen to its end. The button there opens the next group
-- evalScript: '${output.groups = ["parts", "buttons", "fields", "rows", "messages", "bars", "calls", "colours", "icons"]}'
+- evalScript: '${output.groups = ["parts", "buttons", "fields", "rows", "messages", "bars", "calls", "call-screens", "chat", "colours", "icons"]}'
 - evalScript: '${output.at = 0}'
 - repeat:
     while:

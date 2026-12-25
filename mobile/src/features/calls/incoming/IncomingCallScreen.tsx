@@ -8,6 +8,7 @@ import { CallerCard } from "../../../ui/CallerCard";
 import { icons } from "../../../ui/icons";
 import { Notice } from "../../../ui/Notice";
 import { color, space, text } from "../../../ui/theme";
+import { useTextSize } from "../../../ui/useMotion";
 import { BrandMark } from "../../home/BrandMark";
 import { CallPage } from "../parts/CallSurface";
 import { firstName } from "../parts/callTime";
@@ -36,6 +37,7 @@ export function ringingWords({ kind, callerName, conversationName }: Invitation)
 
 export function IncomingCallScreen({ call, busy, error, onAnswer, onDecline, onReply, children }: IncomingCallScreenProps) {
   const { top, bottom } = useSafeAreaInsets();
+  const { large } = useTextSize();
   const group = !!call.conversationName;
   const what = call.kind === "video" ? "video call" : "voice call";
   const word = group ? "Join" : "Answer";
@@ -44,11 +46,11 @@ export function IncomingCallScreen({ call, busy, error, onAnswer, onDecline, onR
     <CallPage onBack={() => undefined}>
       <View
         testID="incoming-call"
-        style={[styles.page, { paddingTop: top + space.block, paddingBottom: Math.max(bottom + space.xs, space.xxl + space.near) }]}
+        style={[styles.page, { paddingTop: top + space.xxl + space.xxs, paddingBottom: Math.max(bottom + space.xs, space.xxl + space.near) }]}
       >
         {/* With large text the upper part scrolls, the buttons stay in view */}
         <ScrollView style={styles.fill} contentContainerStyle={styles.upper}>
-          <View style={styles.brand}>
+          <View style={[styles.brand, large && styles.largeBrand]}>
             <View style={styles.mark}>
               <BrandMark height={MARK.height} />
             </View>
@@ -74,7 +76,7 @@ export function IncomingCallScreen({ call, busy, error, onAnswer, onDecline, onR
               testID="incoming-reply"
             />
           ) : null}
-          <View style={styles.answers}>
+          <View style={[styles.answers, large && styles.largeAnswers]}>
             <AnswerButton
               icon={icons.leave}
               label="Decline"
@@ -87,7 +89,7 @@ export function IncomingCallScreen({ call, busy, error, onAnswer, onDecline, onR
             <AnswerButton
               answer
               icon={call.kind === "video" ? icons.cameraOn : icons.call}
-              label={busy === "answer" ? "Connecting…" : word}
+              label={busy === "answer" && !large ? "Connecting…" : word} // with large text the turning circle says it
               spokenLabel={busy === "answer" ? "Connecting" : `${word} ${what}`}
               busy={busy === "answer"}
               blocked={busy === "decline"}
@@ -113,6 +115,7 @@ const styles = StyleSheet.create({
     gap: space.near,
     marginBottom: space.xxl * 2 + space.xs, // 60 in the design
   },
+  largeBrand: { marginBottom: space.md }, // room for the name and the kind of call
   mark: { width: MARK.box, height: MARK.box, alignItems: "center", justifyContent: "center" },
   brandWord: { ...text.rowTitle, color: color.white },
   lower: { gap: space.xxl + space.xxs }, // 30 in the design
@@ -124,4 +127,5 @@ const styles = StyleSheet.create({
     gap: space.md,
     paddingHorizontal: space.block + space.xxs, // 26 in the design
   },
+  largeAnswers: { paddingHorizontal: 0 },
 });

@@ -13,6 +13,8 @@ export type TileSource = {
   trackOf: (key: string) => TrackReferenceOrPlaceholder | undefined;
   shown: ReadonlySet<string>;
   facing: "user" | "environment";
+  /** For the initials on my own tile. */
+  myName?: string;
   /** Tiles of people with a raised hand. */
   hands: ReadonlySet<string>;
   /** Left out for a tile that does nothing. */
@@ -41,7 +43,7 @@ export function MeetingTile({ tile, source, own = false, small = false, style }:
         person={person}
         trackRef={source.trackOf(key)}
         shown={source.shown.has(key)}
-        face={{ id, name: person.name }}
+        face={{ id, name: (person.local && source.myName) || person.name }}
         facing={source.facing}
         speaking={tile.speaking}
         pinned={tile.pinned}
