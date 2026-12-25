@@ -78,7 +78,7 @@ function CopyPage({ id, kind }: ReportCopyScreenProps) {
   const explainOffered = useExplainOffered();
   const copy = useReportCopy(id, kind);
   const { snapshot, file } = copy;
-  const [sheet, setSheet] = useState<"share" | "more" | "explain" | null>(null);
+  const [sheet, setSheet] = useState<"share" | "more" | "explain" | "older" | null>(null);
   const [height, setHeight] = useState(0);
   const time = snapshot ? periodWords(snapshot.request) : "";
 
@@ -140,7 +140,7 @@ function CopyPage({ id, kind }: ReportCopyScreenProps) {
             onLayout={snapshot ? ({ nativeEvent }) => setHeight(nativeEvent.layout.height) : undefined}
             style={!snapshot && height ? { minHeight: height } : undefined}
           >
-            {snapshot ? <Numbers copy={copy} snapshot={snapshot} /> : <Loading label="Checking the copy" />}
+            {snapshot ? <Numbers copy={copy} snapshot={snapshot} onChoose={() => setSheet("older")} /> : <Loading label="Checking the copy" />}
           </View>
         </>
       )}
@@ -156,6 +156,7 @@ function CopyPage({ id, kind }: ReportCopyScreenProps) {
         onShare={() => void share()}
         onClose={() => setSheet(null)}
       />
+      <OlderCopiesSheet copy={copy} open={sheet === "older" && !copy.refused} onClose={() => setSheet(null)} />
       <Sheet open={sheet === "more"} title="More" onClose={() => setSheet(null)}>
         <MenuRow
           icon={icons.askAi}
@@ -186,7 +187,9 @@ function CopyPage({ id, kind }: ReportCopyScreenProps) {
   );
 }
 
-function Numbers({ copy, snapshot }: { copy: ReportCopy; snapshot: HistoricalSnapshot }) {
+type NumbersProps = { copy: ReportCopy; snapshot: HistoricalSnapshot; onChoose: () => void };
+
+function Numbers({ copy, snapshot, onChoose }: NumbersProps) {
   const { work, company } = useWorkspace();
   const { large } = useTextSize();
   const { request, summary } = snapshot;
@@ -276,7 +279,7 @@ function Numbers({ copy, snapshot }: { copy: ReportCopy; snapshot: HistoricalSna
         </>
       ) : null}
 
-      <Compare copy={copy} />
+      <Compare copy={copy} onChoose={onChoose} />
       <TasksSheet
         list={copy.list}
         metric={copy.list.opened ? metric(copy.list.opened.code) : undefined}
@@ -290,11 +293,42 @@ function Numbers({ copy, snapshot }: { copy: ReportCopy; snapshot: HistoricalSna
   );
 }
 
-function Compare({ copy }: { copy: ReportCopy }) {
+const madeOn = (instant: string, zone: string) => `Made on ${momentWords(instant, zone)}`;
+
+/** Beside the numbers and not in them: they go away for a moment at every check, and this list must stay open. */
+function OlderCopiesSheet({ copy, open, onClose }: { copy: ReportCopy; open: boolean; onClose: () => void }) {
+  const { compare, zone } = copy;
+  return (
+    <Sheet open={open} title="Choose an older copy" onClose={onClose}>
+      {compare.choices.length ? (
+        <View accessibilityRole="radiogroup" accessibilityLabel="Older copies">
+          {compare.choices.map((one) => (
+            <RadioRow
+              key={one.id}
+              label={periodWords(one.request)}
+              detail={madeOn(one.generatedAt, zone)}
+              selected={one.id === compare.chosen?.id}
+              onPress={() => {
+                compare.choose(one);
+                onClose();
+              }}
+            />
+          ))}
+        </View>
+      ) : (
+        <View style={styles.around}>
+          <Text style={styles.quiet}>
+            Open an older copy with the same people, department and project first. Then you can choose it here.
+          </Text>
+        </View>
+      )}
+    </Sheet>
+  );
+}
+
+function Compare({ copy, onChoose }: { copy: ReportCopy; onChoose: () => void }) {
   const { compare, zone } = copy;
   const { chosen, answer } = compare;
-  const [open, setOpen] = useState(false);
-  const madeOn = (instant: string) => `Made on ${momentWords(instant, zone)}`;
   return (
     <>
       <SectionTitle title="Compare" />
@@ -303,8 +337,8 @@ function Compare({ copy }: { copy: ReportCopy }) {
           label="Compare with an older copy"
           placeholder="Choose a copy"
           icon={icons.copy}
-          value={chosen ? `${periodWords(chosen.request)}. ${madeOn(chosen.generatedAt)}` : undefined}
-          onPress={() => setOpen(true)}
+          value={chosen ? `${periodWords(chosen.request)}. ${madeOn(chosen.generatedAt, zone)}` : undefined}
+          onPress={onChoose}
         />
         {chosen && compare.gone ? (
           <Notice kind="red" text="The older copy is not available any more. Choose another one." />
@@ -336,30 +370,6 @@ function Compare({ copy }: { copy: ReportCopy }) {
           })}
         </View>
       ) : null}
-      <Sheet open={open} title="Choose an older copy" onClose={() => setOpen(false)}>
-        {compare.choices.length ? (
-          <View accessibilityRole="radiogroup" accessibilityLabel="Older copies">
-            {compare.choices.map((one) => (
-              <RadioRow
-                key={one.id}
-                label={periodWords(one.request)}
-                detail={madeOn(one.generatedAt)}
-                selected={one.id === chosen?.id}
-                onPress={() => {
-                  compare.choose(one);
-                  setOpen(false);
-                }}
-              />
-            ))}
-          </View>
-        ) : (
-          <View style={styles.around}>
-            <Text style={styles.quiet}>
-              Open an older copy with the same people, department and project first. Then you can choose it here.
-            </Text>
-          </View>
-        )}
-      </Sheet>
     </>
   );
 }

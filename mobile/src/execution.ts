@@ -29,22 +29,32 @@ export function useExecutionRead<T>(
   path: string,
   enabled = true,
   body?: unknown,
-  { paginate = true, refreshOnWorkspaceUpdate = true, readVersion = "" } = {},
+  {
+    paginate = true,
+    refreshOnWorkspaceUpdate = true,
+    readVersion = "",
+    // false: nothing is shown while the server checks the access again (a fixed copy of a report)
+    keepWhileReading = true,
+  } = {},
 ) {
   const w = useWorkspace();
   const [epoch, setEpoch] = useState(0);
   const bodyKey = JSON.stringify(body);
   const workspaceRead = refreshOnWorkspaceUpdate ? w.work : !!w.work;
-  const scope = [
+  // Who reads what, and with which rights. When this changes, nothing of before may stay.
+  const counts = [
+    w.recordEpoch,
+    refreshOnWorkspaceUpdate ? w.attentionEpoch : "",
+    refreshOnWorkspaceUpdate ? w.executionEpoch : "",
+  ].join(":");
+  const access = [
+    keepWhileReading ? "" : counts,
     client.endpoint,
     client.generation,
     w.company,
     w.session?.user.id,
     w.work?.readBasis,
     w.policyEpoch,
-    w.recordEpoch,
-    refreshOnWorkspaceUpdate ? w.attentionEpoch : "",
-    refreshOnWorkspaceUpdate ? w.executionEpoch : "",
     w.foreground,
     path,
     bodyKey,
@@ -52,8 +62,11 @@ export function useExecutionRead<T>(
     epoch,
     enabled,
   ].join(":");
+  // The company is read again every 15 seconds. Then the answer of before stays until the new one is here. Without that
+  // every page was empty for a moment, and an open list on it closed by itself.
+  const scope = [access, counts].join(":");
   const [loaded, setLoaded] = useState<{
-    scope: string;
+    access: string;
     data?: T;
     error?: string;
     denied?: boolean;
@@ -63,7 +76,7 @@ export function useExecutionRead<T>(
   const [previousScope, setPreviousScope] = useState(scope);
   if (previousScope !== scope) {
     setPreviousScope(scope);
-    setLoaded(undefined);
+    setLoaded((old) => (old?.access === access && old.data !== undefined ? old : undefined));
   }
   useEffect(() => {
     let alive = true;
@@ -105,7 +118,7 @@ export function useExecutionRead<T>(
           }
         }
         if (alive && generation === client.generation)
-          setLoaded({ scope, data });
+          setLoaded({ access, data });
       } catch (e) {
         const rawExpired =
           e instanceof NativeApiError &&
@@ -193,9 +206,10 @@ export function useExecutionRead<T>(
               "$milestone:" + milestone[1],
             );
         }
+        const noAnswer = e instanceof NativeApiError && e.status === 0;
         if (alive && generation === client.generation)
-          setLoaded({
-            scope,
+          setLoaded((old) => (noAnswer && old?.access === access && old.data !== undefined ? old : {
+            access,
             rawExpired,
             error:
               e instanceof NativeApiError
@@ -208,13 +222,14 @@ export function useExecutionRead<T>(
                   path.includes("/evidence-")) &&
                   e.status === 409 &&
                   e.code === "access_changed")),
-          });
+          }));
       }
     })();
     return () => {
       alive = false;
     };
   }, [
+    access,
     scope,
     bodyKey,
     w.company,
@@ -225,7 +240,7 @@ export function useExecutionRead<T>(
     path,
     paginate,
   ]);
-  const denied = loaded?.scope === scope && loaded.denied;
+  const denied = loaded?.access === access && loaded.denied;
   useEffect(() => {
     if (denied && !loaded?.rawExpired)
       clearAttemptsForSource(
@@ -236,7 +251,7 @@ export function useExecutionRead<T>(
       );
   }, [denied, loaded?.rawExpired, path, w.company, w.session?.user.id]);
   const current =
-    enabled && w.foreground && !!w.work && loaded?.scope === scope;
+    enabled && w.foreground && !!w.work && loaded?.access === access;
   return {
     data: current ? loaded.data : undefined,
     error: current ? loaded.error : undefined,

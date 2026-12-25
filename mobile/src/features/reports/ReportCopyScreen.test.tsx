@@ -64,7 +64,7 @@ vi.mock("react-native", async () => {
       visible ? createElement("section", { role: "dialog" }, children) : null,
     Platform: { ...web.Platform, OS: "android" },
     AccessibilityInfo: { addEventListener: () => ({ remove() {} }), isReduceMotionEnabled: async () => true },
-    Keyboard: { isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
+    Keyboard: { dismiss: () => {}, isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
   };
 });
 
@@ -161,6 +161,30 @@ it("hides the numbers while the server checks the same rights again, and after a
   expect(host.textContent).toContain("This is not available any more");
   expect(host.textContent).not.toContain("150");
   expect(host.textContent).not.toContain("Server words");
+});
+
+// Found on the emulator (25 December 2026): the list of older copies closed by itself after a few seconds
+it("keeps the list of older copies open during such a check, without any number, and closes it after a refusal", async () => {
+  answers["/snapshots/older"] = () => ({
+    snapshot: { ...snapshotOf(77, "older"), generatedAt: "2020-01-01T00:00:00Z" },
+  });
+  await show(<ReportCopyScreen key="older" id="older" kind="snapshot" />);
+  const page = <ReportCopyScreen key="snap" id="snap" kind="snapshot" />;
+  await show(page);
+  await press("Compare with an older copy, nothing chosen");
+  const list = () => host.querySelector('[role="dialog"]')?.textContent;
+  expect(list()).toContain("Made on");
+  let finish: (value: unknown) => void = () => {};
+  answers["/snapshots/snap"] = () => new Promise((resolve) => (finish = resolve));
+  env.w = { ...env.w, executionEpoch: 1 };
+  await show(page);
+  expect(host.textContent).not.toContain("150");
+  expect(list()).toContain("Made on");
+  await act(async () => {
+    finish(Promise.reject(new NativeApiError(409, "access_changed", "Server words")));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(list()).toBeUndefined();
 });
 
 it("drops the copy when the server says that it is not there", async () => {

@@ -20,6 +20,7 @@ export type CopyKind = "job" | "snapshot";
 type JobAnswer = { job: ExportJob; artifact: ReportArtifact | null };
 export type OpenNumber = { code: string; part: "contributing" | "numerator" | "denominator" };
 
+const STRICT = { keepWhileReading: false };
 const CHECK_AGAIN_MS = 4000; // while the server makes the file
 
 export type ReportCopy = ReturnType<typeof useReportCopy>;
@@ -29,7 +30,7 @@ export function useReportCopy(id: string, kind: CopyKind) {
   const zone = w.work?.company.timezone || "UTC";
   // In the memory of the app: the page goes away while the share sheet of the phone is open
   const [jobId, setJobId] = useRamInput(`$report-copy:${id}`, "job", kind === "job" ? id : "");
-  const job = useExecutionRead<JobAnswer>(`/reports/exports/${encodeURIComponent(jobId || "none")}`, !!jobId);
+  const job = useExecutionRead<JobAnswer>(`/reports/exports/${encodeURIComponent(jobId || "none")}`, !!jobId, undefined, STRICT);
 
   // The state of the file stays while it is read again, but only for the same person, company and rights
   const rights = [w.company, w.session?.user.id, w.work?.readBasis, w.policyEpoch, w.recordEpoch, jobId].join(":");
@@ -43,7 +44,7 @@ export function useReportCopy(id: string, kind: CopyKind) {
   if (!found && answer) setFound(answer.job.snapshotId);
   const snapshotId = found || answer?.job.snapshotId || "";
   const address = `/reports/history/snapshots/${encodeURIComponent(snapshotId || "none")}`;
-  const snap = useExecutionRead<{ snapshot: HistoricalSnapshot }>(address, !!snapshotId);
+  const snap = useExecutionRead<{ snapshot: HistoricalSnapshot }>(address, !!snapshotId, undefined, STRICT);
 
   const [opened, setOpened] = useState<OpenNumber | null>(null);
   const query = new URLSearchParams({
@@ -51,19 +52,27 @@ export function useReportCopy(id: string, kind: CopyKind) {
     membership: opened?.part ?? "contributing",
     limit: "100",
   });
-  const rows = useExecutionRead<HistoricalRows>(`${address}/rows?${query}`, !!opened && snap.ready);
+  const rows = useExecutionRead<HistoricalRows>(`${address}/rows?${query}`, !!opened && snap.ready, undefined, STRICT);
 
   const [older, setOlder] = useState<SeenCopy | null>(null);
-  const comparison = useExecutionRead<ReportComparison>("/reports/history/compare", !!older && snap.ready, {
-    leftSnapshotId: older?.id ?? "",
-    rightSnapshotId: snapshotId,
-  });
+  const comparison = useExecutionRead<ReportComparison>(
+    "/reports/history/compare",
+    !!older && snap.ready,
+    { leftSnapshotId: older?.id ?? "", rightSnapshotId: snapshotId },
+    STRICT,
+  );
 
   // An old file can be gone while its copy is still there: then a new file can be made
   const refused = !!(snap.denied || rows.denied || (job.denied && kind === "job"));
   const snapshot = live && !refused ? snap.data?.snapshot : undefined;
 
   const copies = useSeenCopies();
+  // Only dates, no numbers: the open list of older copies stays during a check with the same rights
+  const listed = snapshot ? olderCopies(copies.seen, snapshot) : null;
+  const listKey = listed && [rights, ...listed.map((one) => one.id)].join(":");
+  const [keptList, setKeptList] = useState<{ key: string; rights: string; choices: SeenCopy[] } | null>(null);
+  if (listed && listKey && keptList?.key !== listKey) setKeptList({ key: listKey, rights, choices: listed });
+  const choices = listed ?? (live && !refused && keptList?.rights === rights ? keptList.choices : []);
   const remember = useEffectEvent((one: HistoricalSnapshot) => copies.remember(one));
   useEffect(() => {
     if (snapshot) remember(snapshot);
@@ -186,7 +195,7 @@ export function useReportCopy(id: string, kind: CopyKind) {
       retry: rows.retry,
     },
     compare: {
-      choices: snapshot ? olderCopies(copies.seen, snapshot) : [],
+      choices,
       chosen: older,
       choose: setOlder,
       loading: comparison.loading,
