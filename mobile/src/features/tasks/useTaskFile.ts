@@ -121,7 +121,8 @@ export function useShareTasks() {
       const projects = await readProjects(company, current);
       if (!current()) return { shared: false };
       await shareTasks(tasks, directoryOf(work, projects), current);
-      return { shared: current() };
+      // The share page is another app, so the access is read again meanwhile. The file went out all the same
+      return { shared: alive.current };
     } catch (error) {
       return current() ? { shared: false, error } : { shared: false };
     } finally {

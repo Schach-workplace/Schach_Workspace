@@ -99,8 +99,9 @@ export function ReportExportSheet({ open, onClose, state, content }: ReportExpor
       if (kind === "table") await downloadPath(state.tablePath(tab), `workspace-report-${Date.now()}.csv`);
       else await shareReportPage(reportPageHtml(content), current);
       onClose();
-      // The phone does not tell whether the file was really sent
-      if (current()) say({ kind: "done", title: "File is ready", detail: content.time });
+      // The phone does not tell whether the file was really sent. The share page is another app, so the access is read
+      // again meanwhile: that must not hide the message
+      say({ kind: "done", title: "File is ready", detail: content.time });
     } catch {
       if (current()) setError("The file could not be made. Check your internet, then try again.");
     } finally {

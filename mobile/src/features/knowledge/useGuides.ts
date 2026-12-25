@@ -126,7 +126,8 @@ export function useShareGuide() {
       if (!current()) return { shared: false };
       if (article.version !== version) return { shared: false, changed: true };
       await shareDocument(GUIDE_FILE.name, knowledgeMarkdown(article), current, GUIDE_FILE.options);
-      return { shared: current() };
+      // The share page is another app, so the access is read again meanwhile. The file went out all the same
+      return { shared: true };
     } catch (error) {
       return current() ? { shared: false, error } : { shared: false };
     } finally {

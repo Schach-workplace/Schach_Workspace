@@ -41,7 +41,7 @@ export type MoreEntry = {
   group: MoreGroup;
   words: string; // more words that find it, also the names and groups of the old menu
   opens: MorePath | "switch-company" | "sign-out";
-  searchOnly?: true; // it has a tab of its own, so it gets no tile
+  searchOnly?: true; // its place is a tab, so it gets no tile
   always?: true; // it also works without company data
 };
 
@@ -78,11 +78,12 @@ const ENTRIES: readonly MoreEntry[] = [
     id: "review-list", title: "Requests to review", icon: "review", group: "My work", opens: "/task/review-list",
     words: "tasks that wait for a check approve approval",
   },
-  // Not in the drawing. Both stay until their work has a place in Chat (M8-T12) and in Team requests ("From chat")
+  // Calls start in a chat, so there is no tile (decision D-CALL-PAGE). The old word still leads there
   {
-    id: "calls", title: "Calls", icon: "history", group: "My work", opens: "/calls",
+    id: "calls", title: "Calls", icon: "history", group: "My work", opens: "/calls", searchOnly: true,
     words: "Start or join an audio or video call history Tools",
   },
+  // Not in the drawing. It stays until its work has a place in Team requests ("From chat")
   {
     id: "requests", title: "Requests from chat", icon: "message", group: "My work", opens: "/requests",
     words: "Requests to review Review incoming work and expense requests request intake Tools",

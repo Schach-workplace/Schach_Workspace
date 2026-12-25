@@ -164,6 +164,14 @@ it("shares exactly the given tasks, also for a viewer, and leaves no file behind
   expect(file.busy).toBe(false);
 });
 
+// Found on the phone (25 December 2026): the menu stayed open after the share page
+it("says that the file went out when the access was read again behind the share page", async () => {
+  env.share.mockImplementationOnce(async () => {
+    env.client.generation = 2;
+  });
+  expect(await share([task("1", "First")])).toEqual({ shared: true });
+});
+
 it("makes a formula in a title harmless", async () => {
   await share([task("1", "=HYPERLINK(1)")]);
   expect(env.sent).toContain("'=HYPERLINK(1)");

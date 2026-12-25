@@ -59,7 +59,7 @@ describe("the sections and the search", () => {
     expect(moreSections(see()).map(({ title, entries }) => [title, entries.map((entry) => entry.title)])).toEqual([
       ["My work", [
         "My tasks", "Meetings", "Calendar", "Calls on this phone", "Projects", "Goals", "Team requests",
-        "Requests to review", "Calls", "Requests from chat",
+        "Requests to review", "Requests from chat",
       ]],
       ["Company", [
         "KPIs", "Reports", "Finance", "People", "Workload", "Planning", "Knowledge", "Development", "Overview",
@@ -68,7 +68,7 @@ describe("the sections and the search", () => {
     ]);
   });
 
-  it.each(["All tasks", "Chat", "Inbox"])("finds %s, which has a tab and no tile", (title) => {
+  it.each(["All tasks", "Chat", "Inbox", "Calls"])("finds %s, which has its place in a tab and no tile", (title) => {
     expect(find("")).not.toContain(title);
     expect(find(title)).toContain(title);
   });
