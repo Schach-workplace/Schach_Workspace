@@ -124,11 +124,11 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 
 ## M1. Theme, font, icons and all shared components
 
-- [ ] **M1-T01** Packages, font and light mode
+- [x] **M1-T01** Packages, font and light mode
   - [x] M1-T01.1
   - [x] M1-T01.2
   - [x] M1-T01.3
-  - [ ] M1-T01.4
+  - [x] M1-T01.4
 - [x] **M1-T02** Correct the ready code of the skill
   - [x] M1-T02.1
   - [x] M1-T02.2
@@ -267,10 +267,10 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 - [ ] **M2-T13** Addresses for all new pages
   - [x] M2-T13.1
   - [ ] M2-T13.2
-- [ ] **M2-T14** Server: 30 days on the phone, and a line for each company
+- [x] **M2-T14** Server: 30 days on the phone, and a line for each company
   - [x] M2-T14.1
   - [x] M2-T14.2
-  - [ ] M2-T14.3 (all Go tests ran; the check of the web app and the app from before with the new server is open)
+  - [x] M2-T14.3 (the web app and the app from before were checked with the new server on 25 December) (one of 1,551 tests failed in the full run on SQLite and passed 3 times alone; see evidence/M12-T02)
 - [ ] **M2 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M3. Home, search, Ask AI
@@ -327,12 +327,12 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M3-T07.5
   - [ ] M3-T07.6
   - [x] M3-T07.7
-- [ ] **M3-T08** Server: search meetings, AI questions and AI history
+- [x] **M3-T08** Server: search meetings, AI questions and AI history
   - [x] M3-T08.1
   - [x] M3-T08.2
   - [x] M3-T08.3
   - [x] M3-T08.4
-  - [ ] M3-T08.5
+  - [x] M3-T08.5
 - [ ] **M3 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M4. Tasks and New task
@@ -422,13 +422,13 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M4-T11.5
   - [x] M4-T11.6 (written, not run: no phone)
   - [x] M4-T11.7
-- [ ] **M4-T12** Server: note for the review, history, safe second try
+- [x] **M4-T12** Server: note for the review, history, safe second try
   - [x] M4-T12.1
   - [x] M4-T12.2
   - [x] M4-T12.3
   - [x] M4-T12.4
   - [x] M4-T12.5
-  - [ ] M4-T12.6
+  - [x] M4-T12.6
 - [ ] **M4 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M5. Inbox, expenses, approvals
@@ -512,13 +512,13 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M5-T11.3
   - [ ] M5-T11.4
   - [x] M5-T11.5
-- [ ] **M5-T12** Server: Inbox number, amount, blocked task, pay this expense
+- [x] **M5-T12** Server: Inbox number, amount, blocked task, pay this expense
   - [x] M5-T12.1
   - [x] M5-T12.2
   - [x] M5-T12.3
   - [x] M5-T12.4
   - [x] M5-T12.5
-  - [ ] M5-T12.6
+  - [x] M5-T12.6
 - [ ] **M5 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M6. KPIs, goals, reports
@@ -582,11 +582,11 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M6-T08.4
   - [ ] M6-T08.5
   - [x] M6-T08.6
-- [ ] **M6-T09** Server: open tasks, weeks, and goal progress
+- [x] **M6-T09** Server: open tasks, weeks, and goal progress
   - [x] M6-T09.1
   - [x] M6-T09.2
   - [x] M6-T09.3
-  - [ ] M6-T09.4
+  - [x] M6-T09.4
 - [ ] **M6 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M7. Chat
@@ -1302,24 +1302,24 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M11-T32.3
   - [x] M11-T32.4
   - [ ] M11-T32.5
-- [ ] **M11-T33** Server: numbers, start date and milestones of projects, and requests
+- [x] **M11-T33** Server: numbers, start date and milestones of projects, and requests
   - [x] M11-T33.1
   - [x] M11-T33.2
   - [x] M11-T33.3
   - [x] M11-T33.4
   - [x] M11-T33.5
   - [x] M11-T33.6
-  - [ ] M11-T33.7
-- [ ] **M11-T34** Server: main chat of a project, and a project on a meeting
+  - [x] M11-T33.7
+- [x] **M11-T34** Server: main chat of a project, and a project on a meeting
   - [x] M11-T34.1
-  - [ ] M11-T34.2
-- [ ] **M11-T35** Server: guides, steps of a plan, company details, wrong password
+  - [x] M11-T34.2
+- [x] **M11-T35** Server: guides, steps of a plan, company details, wrong password
   - [x] M11-T35.1
   - [x] M11-T35.2
   - [x] M11-T35.3
   - [x] M11-T35.4
   - [x] M11-T35.5
-  - [ ] M11-T35.6
+  - [x] M11-T35.6
 - [ ] **M11 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M12. Delete everything left of the old UI
@@ -1332,7 +1332,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 - [ ] **M12-T02** Remove old packages, styles and pictures
   - [x] M12-T02.1
   - [x] M12-T02.2
-  - [ ] M12-T02.3
+  - [x] M12-T02.3 (M0 has no recorded size; nearest old builds in evidence/M12-T02)
 - [ ] **M12-T03** Clean up tests, flows and texts
   - [x] M12-T03.1 (open-module.yaml stays: 21 new flows use it, and it works with the new More page)
   - [x] M12-T03.2

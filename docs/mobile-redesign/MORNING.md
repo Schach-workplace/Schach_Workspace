@@ -1,49 +1,49 @@
 # Where the new app stands
 
-Evening of 24 December 2026. The full list is in [PROGRESS.md](PROGRESS.md).
+Noon of 25 December 2026. The full list is in [PROGRESS.md](PROGRESS.md).
 
 ## Short
 
-**Nearly all pages of the new app are written, M0 to M11.** That includes the 94 pages without a drawing, which I built in the same style, as you decided. **No milestone is finished yet:** each page is being compared with its drawing in a browser, and the calls, camera and notifications need your phone once at the end.
+**The new app is written, and the old pages are deleted.** What is left is one full test on your Android phone, and the repair of what it finds. iPhone waits for you.
 
 Everything is only on the branch `mobile-redesign` on this computer. Nothing was pushed or put on a real server.
 
-## Numbers at 23:44
+What works differently than in the old app: [DIFFERENCES.md](DIFFERENCES.md).
+
+## Numbers at noon
 
 | | Completed | In progress | Pending | Total |
 |---|---|---|---|---|
-| Milestones | 0 | 12 | 2 | 14 |
-| Tasks | 28 | 150 | 7 | 185 |
-| Subtasks | 687 | 281 | 59 | 1,027 |
+| Tasks | 67 | 114 | 4 | 185 |
+| Subtasks | 880 | 132 | 15 | 1,027 |
+
+Of the 67 completed tasks, 29 still get their phone test. Of the 114 in progress, 98 wait only for the phone test.
 
 ## Not done yet
 
 | What | Why |
 |---|---|
-| Comparing all states of the pages with the drawings | Running now. The main pages were compared and corrected already |
-| Everything on a phone: calls, camera, notifications, keyboard, back swipe, screen reader | One full test at the end, I ask you first |
-| Deleting the old pages (M12) | Comes after the pages are checked. One question first, see below |
+| Everything on a phone: calls, camera, notifications, keyboard, back swipe, screen reader | You connect the phone when you are ready |
+| Calls and meetings between two people | Needs two phones, or the phone and this computer |
+| Filled lists of recordings, transcripts and recaps, and the stage of a webinar | The test server has none of these |
 | iPhone | Waits for you (decision 15) |
 
 ## Test results
 
 | Check | Result |
 |---|---|
-| App tests | 3,660 of 3,660 passed on 24 December, 23:00, in the changed parts. One run of all tests together is still to come |
-| Types and lint | No errors at that time |
-| Server tests on PostgreSQL | 1,590 passed, 27 skipped, 6 failed in the big run. The 6 were repaired or run in the right setup, and passed on their own. All of them run again after the repair of the locks |
-| Website | All 14 pages open with the test server. Of 1,730 website tests, 14 failed in the big run and passed when they ran again |
-| Android call code | Compiles. Not tried on a phone |
-| Phone tests (Maestro) | Written, none has run |
+| App tests | 5,853 of 5,853 passed on 25 December, 11:38. One small correction after that: the 711 tests around it passed |
+| Types and lint | No errors |
+| Design check of the code | Clean. The 13 findings are colours in test data |
+| Pages in the browser after the old ones were deleted | All draw. About 45 states happen only once and could not be repeated |
+| Old app and website with the new server | 24 pages of the old app and all pages of the website open. The live connection does not work in the browser version, on a phone it is different |
+| Server tests on PostgreSQL | All passed, 6 of them only after a repair or when run again on their own |
+| Server tests on SQLite | 1,550 passed, 74 skipped, 1 failed. That one passed three times alone; the cause is not proven |
+| Store check | Not run: it needs `google-services.json` |
+| Android build | Built on 25 December, 12:10. 135 MB. Not yet on a phone |
+| Phone tests (Maestro) | 156 written, none has run |
 
-## Faults found and repaired in the server
-
-| Fault | State |
-|---|---|
-| A repeating task with a time of day could not be saved on the real type of database | Repaired, needs database step 127 |
-| Two people of one company do something at the same moment, and one reads "The operation could not be completed". Older than this branch, the website has it too | Being repaired |
-
-**For the real server later:** voice notes to text need the program `prlimit`. The normal server image (`Dockerfile`, part "standard") does not have it, the part "intelligence" does.
+**For the real server later:** the server needs database step 127. Voice notes to text need the program `prlimit`. The normal server image (`Dockerfile`, part "standard") does not have it, the part "intelligence" does.
 
 ## Choices I made for you
 
@@ -51,7 +51,7 @@ All can be changed later.
 
 | Choice |
 |---|
-| **Board and Focus** of the old task page are not in the new list. The old code is still there |
+| **Board and Focus** of the old task page are not in the new list. The old code is in the git history |
 | Home says "Late or blocked" when a blocked task is in the list. The drawing says only "Late work" |
 | Ask AI uses questions that the server already understands. They differ a little from the drawing. If AI is switched off, Ask AI is hidden |
 | "My team" in the filters means the people who report to the leader |
@@ -85,9 +85,11 @@ All can be changed later.
 
 None of them stops the work now.
 
-1. **AI help in a chat:** the old app gives the AI all loaded messages, the new one only the message you choose. Is one message enough? I need this before I delete the old chat.
+1. **Bring back?** A comment when you accept work, the question before a check is removed, the topic under the name of a channel, the reason why an automatic report failed.
 2. When somebody changes what a task depends on, the server replaces the whole list. Links to tasks that this person cannot see can get lost. Shall I repair that on the server?
-3. The store check needs `google-services.json`. Where should it come from?
+3. Calls and messages when the app is closed need `google-services.json`. Where should it come from?
+4. A new project has no start date in the form. Add it?
+5. With two people in a meeting: should the red button say "Leave" or "End"?
 
 ## How to open the new app on your phone
 
@@ -100,13 +102,8 @@ You need an Android phone, a USB cable and this computer. The app is built: `D:\
 4. Install the app and connect it to this computer:
    `$adb = 'D:\SchachMobileQA\android-sdk\platform-tools\adb.exe'`
    `& $adb install -r D:\wm\mobile\android\app\build\outputs\apk\debug\app-debug.apk`
-   `& $adb reverse tcp:8081 tcp:8081`
    `& $adb reverse tcp:18090 tcp:18090`
-5. Start the code server and leave the window open:
-   `cd mobile; $env:EXPO_PUBLIC_SERVER_URL='http://127.0.0.1:18090'; npx expo start --dev-client --port 8081`
-6. Open the new app **Workspace** on the phone. Your real app has the same name; the new one has version `1.0.0-qa`. Choose the server `http://127.0.0.1:8081`.
-7. Sign in as `founder@schach.demo`. The password for the test people is in `README.md` in the main folder.
-
-The first start takes a few minutes. Close other big programs first, because the computer ran out of memory once in the night.
+5. Open the new app **Workplace** on the phone. The app info shows version `1.0.0-qa`.
+6. Sign in as `founder@schach.demo`. The password for the test people is in `README.md` in the main folder.
 
 Or connect the phone and tell me. Then I do these steps and start with the open checks.
