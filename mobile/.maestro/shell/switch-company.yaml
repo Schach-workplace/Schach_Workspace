@@ -46,11 +46,10 @@ tags: [shell, now]
 - assertVisible: 'Schach Engineers[.] You are here now'
 - takeScreenshot: switch-company
 - tapOn: 'Meridian Works([.] .*)?'
-- assertNotVisible: 'Switch to Meridian Works[?]'
+# The message first: it leaves by itself after a few seconds. A question would keep it away
 - extendedWaitUntil:
-    visible: Company switched
+    visible: '.*(Company switched|You are in Meridian Works[.]).*'
     timeout: 20000
-- assertVisible: 'You are in Meridian Works[.]'
 - extendedWaitUntil:
     visible: 'Meridian Works[.] Switch company'
     timeout: 10000

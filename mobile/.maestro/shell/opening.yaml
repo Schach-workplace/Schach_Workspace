@@ -7,6 +7,8 @@
 appId: ${QA_APP_ID}
 name: The opening on the first start, the second start and without internet
 tags: [shell, now]
+onFlowComplete:
+  - evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
 ---
 - assertTrue:
     condition: '${typeof QA_SERVER_HOST === "string" && QA_SERVER_HOST === "127.0.0.1:18090"}'
@@ -50,15 +52,16 @@ tags: [shell, now]
 - launchApp
 # A development build first shows a list of servers
 - extendedWaitUntil:
-    visible: '(DEVELOPMENT SERVERS|Getting your work ready|No internet[.] Check your connection[.])'
+    visible: '(DEVELOPMENT SERVERS|Getting your work ready|We cannot reach Workplace.*)'
     timeout: 30000
 - runFlow:
     when:
       visible: DEVELOPMENT SERVERS
     commands:
       - openLink: ${QA_DEV_URL}
+# This phone has saved data, so Home opens with it and says so. Without saved data the picture itself says it
 - extendedWaitUntil:
-    visible: 'No internet[.] Check your connection[.]'
+    visible: '.*We cannot reach Workplace.*'
     timeout: 90000
 - takeScreenshot: opening-offline
 - evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
@@ -67,4 +70,6 @@ tags: [shell, now]
     visible:
       id: workspace-tab-home
     timeout: 20000
-- assertNotVisible: 'No internet[.] Check your connection[.]'
+- extendedWaitUntil:
+    notVisible: '.*We cannot reach Workplace.*'
+    timeout: 20000

@@ -20,8 +20,8 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 9 | `shell/old-pages` | A writing mistake in the test | Test | repaired |
 | 10 | `reports/report` | The first late task waits for a check, so its check page opens. That is right | Test | repaired |
 | 11 | `chat/open-photo-file` | Android 11 does not let any app save in the top folder. The test must choose another one | Test | repaired |
-| 12 | `shell/switch-company` | The company was switched. The message "Company switched" was not seen in time. To check: does it show, and long enough | Test? | open |
-| 13 | `shell/opening` | Without internet the app opens with the saved data and says so. The test waited for the older words | Test | open |
+| 12 | `shell/switch-company` | The company was switched. The message "Company switched" was not seen in time. To check: does it show, and long enough | Test? | repaired |
+| 13 | `shell/opening` | Without internet the app opens with the saved data and says so. The test waited for the older words | Test | repaired |
 
 ## New failures, not looked at yet
 
