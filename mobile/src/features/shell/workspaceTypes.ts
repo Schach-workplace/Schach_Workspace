@@ -181,7 +181,9 @@ export interface WorkDepartment {
 export interface WorkData {
   peopleBulkImportEnabled?: boolean;
   financeScope?: "none" | "personal" | "department" | "company";
+  /** Changes when the rights of this person can have changed. serverBasis changes with every person of the company. */
   readBasis?: string;
+  serverBasis?: string;
   tasks: WorkTask[];
   people: Person[];
   departments: WorkDepartment[];

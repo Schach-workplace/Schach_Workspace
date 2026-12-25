@@ -88,6 +88,8 @@ let title = "";
 let events: { eventId: string; conversationId: string; read: boolean; kind: string }[] = [];
 let companies: { id: string; name: string }[] = [];
 let basis = "";
+let role = "member";
+let people: { id: string; role: string; managerId: string; title: string }[] = [];
 /** The session answer waits for this: the time in which the access is checked. */
 let sessionGate: Promise<void> = Promise.resolve();
 let root: Root;
@@ -126,6 +128,8 @@ beforeEach(async () => {
   events = [];
   companies = [{ id: "c", name: "Company" }];
   basis = "basis";
+  role = "member";
+  people = [];
   sessionGate = Promise.resolve();
   reads = Promise.resolve();
   files.clear();
@@ -143,8 +147,8 @@ beforeEach(async () => {
     if (path.endsWith("/bootstrap"))
       return {
         readBasis: basis,
-        me: { id: "u", name: "User", role: "member" },
-        people: [],
+        me: { id: "u", name: "User", role },
+        people,
         tasks: [],
         expenses: [],
         company: { id: path.split("/")[2], timezone: "Asia/Kolkata" },
@@ -575,6 +579,7 @@ it("counts a change of the rights once, after the new data is there", async () =
   await nextPoll();
   expect(newPage.accessChange).toBe(0);
   basis = "another basis";
+  role = "viewer";
   title = "What I may see now";
   await nextPoll();
   expect(newPage.accessChange).toBe(1);
@@ -583,6 +588,52 @@ it("counts a change of the rights once, after the new data is there", async () =
   expect([...files.values()].join()).not.toContain("First title");
   await nextPoll();
   expect(newPage.accessChange).toBe(1);
+});
+
+// Found on the phone (25 December 2026): one new person in the company sent everybody to Home
+describe("the server says that somebody of the company changed", () => {
+  const worker = { id: "w", role: "member", managerId: "u", title: "Welder" };
+  const next = async () => {
+    basis += "+";
+    title = "Read again";
+    await nextPoll();
+  };
+  beforeEach(async () => {
+    people = [worker];
+    basis = "with the worker";
+    await nextPoll();
+  });
+
+  it.each([
+    ["a new person", () => [worker, { ...worker, id: "new" }]],
+    ["another job title", () => [{ ...worker, title: "Fitter" }]],
+    ["a person whom this one does not see", () => [worker]],
+  ])("stays on the page for %s, and reads the data again", async (_name, change) => {
+    const { accessChange, policyEpoch, work } = newPage;
+    const { generation } = client;
+    people = change();
+    await next();
+    expect(newPage.accessChange).toBe(accessChange);
+    expect(newPage.policyEpoch).toBe(policyEpoch);
+    expect(newPage.work?.readBasis).toBe(work?.readBasis);
+    expect(newPage.work?.serverBasis).toBe(basis);
+    expect(client.generation).toBe(generation);
+    expect(newPage.work?.tasks[0]?.title).toBe("Read again");
+    expect(newPage.work?.people).toHaveLength(people.length);
+  });
+
+  it.each([
+    ["the worker has another manager", () => (people = [{ ...worker, managerId: "x" }])],
+    ["the worker is gone", () => (people = [])],
+    ["the own role is another one", () => (role = "viewer")],
+  ])("goes to Home and says so when %s", async (_name, change) => {
+    const { accessChange, policyEpoch } = newPage;
+    change();
+    await next();
+    expect(newPage.accessChange).toBe(accessChange + 1);
+    expect(newPage.policyEpoch).toBeGreaterThan(policyEpoch);
+    expect(newPage.work?.readBasis).toBe(basis);
+  });
 });
 
 // M2-T07.1

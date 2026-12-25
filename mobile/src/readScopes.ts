@@ -10,6 +10,7 @@ import {
 
 interface NativeReadProjection {
   readBasis?: string;
+  serverBasis?: string;
   me: { role: string; departmentId: string; managerId?: string; memberAccessEpoch?: number };
   tasks: unknown[];
   expenses: unknown[];
@@ -20,13 +21,35 @@ export function sameNativeReadBasis(
 ): boolean {
   return (
     !!previous &&
-    previous.readBasis === next.readBasis &&
+    (previous.serverBasis ?? previous.readBasis) === (next.serverBasis ?? next.readBasis) &&
     previous.me.role === next.me.role &&
     previous.me.departmentId === next.me.departmentId &&
     previous.me.managerId === next.me.managerId &&
     previous.me.memberAccessEpoch === next.me.memberAccessEpoch
   );
 }
+type RightsPerson = { id: string; role: string; departmentId?: string; managerId?: string; memberAccessEpoch?: number; active?: boolean };
+type RightsData = {
+  me: RightsPerson & { companyPermissionEpoch?: number };
+  company: { timezone?: string };
+  people?: RightsPerson[];
+};
+/** Only what decides who may see what: no name, no email, no data. */
+export type Rights = { own: string; people: Map<string, string> };
+const personRights = ({ role, departmentId, managerId, memberAccessEpoch, active }: RightsPerson) =>
+  JSON.stringify([role, departmentId, managerId, memberAccessEpoch, active]);
+export const rightsOf = ({ me, company, people }: RightsData): Rights => ({
+  own: JSON.stringify([personRights(me), me.companyPermissionEpoch, company.timezone]),
+  people: new Map((people ?? []).map((person) => [person.id, personRights(person)])),
+});
+/**
+ * The basis of the server covers every person of the company, so it changes for everybody when one person is added or
+ * gets a new job title. True when nothing that this person sees can have become forbidden: the own rights and the rights
+ * of all people that they see are the same. The server sends everybody whom a manager or a head leads, so a change that
+ * is not in the list has nothing to do with this person. New people only add something.
+ */
+export const keepsRights = (before: Rights, now: Rights) =>
+  before.own === now.own && [...before.people].every(([id, rights]) => now.people.get(id) === rights);
 export function confirmedNativeWork<T extends NativeReadProjection>(
   previous: T | null,
   bootstrap: T,

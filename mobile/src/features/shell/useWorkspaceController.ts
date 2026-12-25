@@ -18,7 +18,10 @@ import * as SecureStore from "expo-secure-store";
 import {
   readWorkPages,
   nativeEventScope,
+  keepsRights,
+  rightsOf,
   sameNativeReadBasis,
+  type Rights,
   confirmedNativeWork,
 } from "../../readScopes";
 import { setCaptureContext, recoverCamera } from "../../capture";
@@ -136,6 +139,7 @@ export function useWorkspaceController() {
   // Content-free authorization fingerprint survives fetched-history background clearing.
   const confirmedBasis = useRef<string | null>(null);
   const confirmedActor = useRef<BusinessActorBasis | null>(null);
+  const confirmedRights = useRef<{ basis?: string; rights: Rights } | null>(null);
   const pendingRefresh = useRef<AbortController | null>(null);
   const currentScope = useRef({
     company,
@@ -240,6 +244,7 @@ export function useWorkspaceController() {
     resetConnectScope(reason);
     confirmedBasis.current = null;
     confirmedActor.current = null;
+    confirmedRights.current = null;
     sessionAuthorized.current = false;
     accessNoticeDue.current = false;
     setAuthorized(false);
@@ -384,10 +389,19 @@ export function useWorkspaceController() {
     try {
       // Reauthorize directory/role before displaying scoped lists. A changed role
       // cannot reuse the previous list projection.
-      const bootstrap = await read<WorkData>(
+      const answer = await read<WorkData>(
         `/companies/${company}/bootstrap`,
       );
       if (!current()) return;
+      // Somebody was added or changed, but not the rights of this person: the open page and its text stay
+      const rights = rightsOf(answer);
+      const known = confirmedRights.current;
+      const kept = !!known && keepsRights(known.rights, rights);
+      const bootstrap: WorkData = {
+        ...answer,
+        readBasis: kept ? known.basis : answer.readBasis,
+        serverBasis: answer.readBasis,
+      };
       const nextBasis = JSON.stringify([
         client.endpoint,
         company,
@@ -427,9 +441,14 @@ export function useWorkspaceController() {
       }
       confirmedBasis.current = nextBasis;
       confirmedActor.current = bootstrap.me;
+      confirmedRights.current = { basis: bootstrap.readBasis, rights };
       // Confirmed membership changes take effect before subsequent pages arrive.
       // A transport error before bootstrap confirmation preserves the last work.
-      setWork(confirmedNativeWork(accessChanged ? null : work, bootstrap));
+      setWork(
+        kept && work && work.readBasis === bootstrap.readBasis
+          ? { ...bootstrap, tasks: work.tasks, expenses: work.expenses }
+          : confirmedNativeWork(accessChanged ? null : work, bootstrap),
+      );
       const [chat, tasks, expenses, attention] = await Promise.all([
         conversationPages(signal),
         (scope === "finance" || scope === "attention") && sameRole

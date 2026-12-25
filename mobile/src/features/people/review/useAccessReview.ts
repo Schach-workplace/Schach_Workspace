@@ -69,7 +69,7 @@ export function useAccessReview() {
   const [confirmed, setConfirmed] = useState(false);
   const previewAction = usePeopleMutation("$people-review-preview");
   const action = usePeopleMutation("$people-review-complete");
-  const basis = usePeopleEditorBasis(w.work?.readBasis);
+  const basis = usePeopleEditorBasis(w.work?.serverBasis ?? w.work?.readBasis);
   const ready = context.ready && w.foreground;
   const presented = review?.basis === basis ? review.value : undefined;
   const current = ready ? presented : undefined;

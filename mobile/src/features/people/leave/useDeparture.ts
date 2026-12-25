@@ -49,7 +49,7 @@ export function useDeparture(userId: string) {
     ),
   );
   const previewAction = usePeopleMutation("$people-departure-preview:" + userId);
-  const basis = usePeopleEditorBasis(w.work?.readBasis);
+  const basis = usePeopleEditorBasis(w.work?.serverBasis ?? w.work?.readBasis);
   const ready = context.ready && w.foreground;
   const presented = view?.basis === basis ? view.value : undefined;
   const current = ready ? presented : undefined;
