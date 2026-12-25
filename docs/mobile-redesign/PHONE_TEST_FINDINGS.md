@@ -55,13 +55,18 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 44 | `chat/conversation` | First the app was still in the other company, then the test pressed Back and left the chat. The chat itself was right | Test | repaired |
 | 45 | `chat/offline` | **A chat link opened Home after a start without internet**, because the server failed faster than the saved data opened | App | repaired |
 | 46 | `chat/offline` | **An opened chat cannot be read after a restart without internet** (decision D-SHELL-01). The store is ready, but the chat page does not use it | App | open |
+| 47 | `chat/chat-settings` | **A test empties a field only when the cursor stands at its end** (Android sets it where the finger lands). The same step stood in 20 tests | Test | repaired, repeat |
+| 48 | `tasks/share-list` | After the share page the task menu stayed open again: the page is away meanwhile and forgets that it waited. Now the menu closes just before | App | repaired, needs the next build |
+| 49 | `chat/threads` | The test looked for the message box "inside" the answers page; the phone gives a flat list | Test | repaired, repeat |
+| 50 | `chat/send-later` | The answer "Message cancelled" was gone before the test looked | Test | repaired, repeat |
+| 51 | `tasks/create-all-fields` | All fields were saved. The page says "Needs 1 other task" and names it under Links; the test looked in the wrong place | Test | repaired, repeat |
+| 52 | `chat/threads (TalkBack)` | **On Android the screen reader also reads the chat behind a page that lies over it** (threads, details, forward, files and others): `accessibilityViewIsModal` works only on iPhone | App | repaired, needs the next build |
+| 53 | `tasks/create-template` | The message Task created was gone after 5 seconds, before the test looked. The emulator now uses the Android setting for 10 seconds | Test | repaired, repeat |
+| 54 | `alerts (found by the owner)` | Without the Firebase file the page of alerts showed the raw text of Google ("Default FirebaseApp is not initialized"). Now it says that alerts are not set up yet. Alerts themselves need google-services.json from the owner | App | repaired, needs the file and the next build |
 
 ## New failures, not looked at yet
 
 - 21:26 `more/find-page` (founder, emulator): Tap on id: sign-in-password... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-212239-M13-T02-find-page-390`
 - 21:45 `calls/ringing-cancel` (founder, emulator): Assert that id: sign-in-submit is not visible... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-214355-M13-T02-ringing-cancel-390`
-- 22:08 `chat/send-later` (founder, emulator): Assert that "Message cancelled.*" is visible... FAILED / Assertion is false: "Message cancelled.*" is visible. Run `20261225-220603-M13-T02-send-later-390`
-- 22:10 `tasks/share-list` (founder, emulator): Assert that id: workspace-task-list is visible... FAILED / Assertion is false: id: workspace-task-list is visible. Run `20261225-220852-M13-T02-share-list-390`
-- 22:15 `chat/threads` (founder, emulator): Tap on id: message-input, Child of: id: thread... FAILED / Element not found: Id matching regex: message-input, Child of: id: thread. Run `20261225-221348-M13-T02-threads-390`
-- 22:20 `chat/chat-settings` (founder, emulator): Assert that "Name is missing" is visible... FAILED / Assertion is false: "Name is missing" is visible. Run `20261225-221850-M13-T02-chat-settings-390`
-- 22:29 `tasks/create-all-fields` (founder, emulator): Scrolling DOWN until ".*Issue tower level 8 BOQ.*" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED / FAILED. Run `20261225-222251-M13-T02-create-all-fields-390`
+- 22:35 `tasks/edit` (founder, emulator): Assert that "Reviewer, Aditi Rao" is visible... FAILED / Assertion is false: "Reviewer, Aditi Rao" is visible. Run `20261225-223235-M13-T02-edit-390`
+- 22:40 `reports/saved` (founder, emulator): Assert that id: saved-report-name is visible... FAILED / Assertion is false: id: saved-report-name is visible. Run `20261225-223827-M13-T02-saved-390`

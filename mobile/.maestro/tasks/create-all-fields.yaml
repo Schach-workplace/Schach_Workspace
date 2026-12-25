@@ -259,10 +259,18 @@ tags: [tasks, now, android]
     element: '.*Call the site.*'
     direction: DOWN
 - scrollUntilVisible:
-    element: '.*Issue tower level 8 BOQ.*'
+    element: '.*Needs 1 other task.*'
     direction: DOWN
 - takeScreenshot: TaskDetail-all-fields-2
 - scrollUntilVisible:
     element: '.*Night work.*'
     direction: DOWN
 - takeScreenshot: TaskDetail-all-fields-3
+
+# The row says how many tasks are linked, the sheet says which
+- tapOn:
+    id: task-links
+- extendedWaitUntil:
+    visible: '.*Issue tower level 8 BOQ.*'
+    timeout: 15000
+- takeScreenshot: TaskDetail-all-fields-links
