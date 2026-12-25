@@ -83,7 +83,7 @@ tags: [finance, now, android]
     timeout: 20000
 - tapOn: 'What happened, .*'
 - scrollUntilVisible:
-    element: 'Paid, .* paid; .*'
+    element: 'Paid, .*Paid on .*'
     direction: DOWN
     timeout: 20000
 - takeScreenshot: Expense-paid

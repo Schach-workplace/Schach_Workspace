@@ -92,6 +92,11 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 81 | `meetings/calendar` | The test person has no meeting today. The founder has one | Test | repaired, repeat |
 | 82 | `planning/planning-check` | The project is called Phoenix Tower with Package A behind it. The test looked for the short name only | Test | repaired, repeat |
 | 83 | `finance/new-expense-states` | First run: the slow emulator took the tap for a long press, so the file was only marked (longer press set). Second run: the file was chosen, but the words "This file is too big" did not come. Most likely the lost message of finding 75 | Test | repaired with 75, needs the next build |
+| 84 | `projects/detail` | The project of a new task stands under More details. The test did not scroll there | Test | repaired, repeat |
+| 85 | `goals/list-and-form, milestones/milestone-review` | Done is also the state of a task in the list, so the test tapped a task and not the button | Test | repaired, repeat |
+| 86 | `projects/new` | The field says at once that the reviewer is missing, because saving was tried before. That is right; the test expected the words later | Test | repaired, repeat |
+| 87 | `finance/export` | The words File is ready did not come after sharing. Most likely the lost message of finding 75 | App | repaired with 75, needs the next build |
+| 88 | `finance/pay` | The payment is saved and stands in What happened. The test looked for older words | Test | repaired, repeat after a reset |
 
 ## New failures, not looked at yet
 
@@ -104,3 +109,5 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 02:22 `calls/no-internet` (founder, emulator): Assert that id: call-ringing is visible... FAILED / Assertion is false: id: call-ringing is visible. Run `20261226-022002-M13-T02-no-internet-390`
 - 03:43 `meetings/calendar` (founder, emulator): Assert that id: calendar-go-to is visible... FAILED / Assertion is false: id: calendar-go-to is visible. Run `20261226-034045-M13-T02-calendar-390`
 - 03:57 `finance/new-expense-states` (ananya, emulator): Assert that ".*This file is too big[.].*" is visible... FAILED / Assertion is false: ".*This file is too big[.].*" is visible. Run `20261226-035444-M13-T02-new-expense-states-390`
+- 04:04 `goals/list-and-form` (head, emulator): Scrolling DOWN until id: goal-value is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED / FAILED. Run `20261226-040055-M13-T02-list-and-form-390`
+- 04:07 `milestones/milestone-review` (head, emulator): Scrolling DOWN until "Reviewer, required.*/Who checks it[?]" is visible with speed 40, visibility percentage 100%, timeout 60000 ms, with centering enabled... FAILED / FAILED. Run `20261226-040412-M13-T02-milestone-review-390`

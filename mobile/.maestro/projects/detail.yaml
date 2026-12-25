@@ -87,9 +87,11 @@ tags: [projects, now, android]
 # A new task has this project already
 - tapOn:
     id: project-new-task
-- extendedWaitUntil:
-    visible: '.*Phoenix Tower.*'
-    timeout: 20000
+# The project stands under More details
+- scrollUntilVisible:
+    element: '.*Phoenix Tower.*'
+    direction: DOWN
+    timeout: 60000
 - takeScreenshot: ProjectDetail-new-task
 - back
 - extendedWaitUntil:
