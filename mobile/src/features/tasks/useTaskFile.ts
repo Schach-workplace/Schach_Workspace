@@ -30,7 +30,7 @@ import {
   type TaskImportRow,
 } from "../../taskCsvModel";
 import { companyDate } from "../../workDates";
-// Not from WorkspaceProvider: the old page and businessAttempts.ts use this name for the same data
+// Not from WorkspaceProvider: businessAttempts.ts uses this name for the same data
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkData } from "../shell/workspaceTypes";
 

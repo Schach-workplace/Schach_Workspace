@@ -1,4 +1,4 @@
-// M6-T02.3: the most important numbers of this month on one page. The old page Overview stays at /overview.
+// M6-T02.3: the most important numbers of this month on one page. The page Overview is at /overview.
 import { router, useIsFocused } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";

@@ -60,7 +60,6 @@ export function useChangePassword(onRequiredChange?: () => Promise<void>) {
   const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<PasswordErrors>({});
-  const [message, setMessage] = useState("");
   const [formError, setFormError] = useState("");
   const [unreachable, setUnreachable] = useState(false);
   const [done, setDone] = useState(false);
@@ -77,7 +76,6 @@ export function useChangePassword(onRequiredChange?: () => Promise<void>) {
     }
     pending.current = true;
     setBusy(true);
-    setMessage("");
     setFormError("");
     setUnreachable(false);
     try {
@@ -98,7 +96,6 @@ export function useChangePassword(onRequiredChange?: () => Promise<void>) {
       const code = error instanceof Error && "code" in error ? error.code : "";
       const text =
         error instanceof Error ? error.message : "Unable to change the password. Try again.";
-      setMessage(text);
       setUnreachable(code === "network");
       if (code === "invalid_password") setErrors({ current: passwordTexts.wrongCurrent });
       else setFormError(text);
@@ -123,8 +120,6 @@ export function useChangePassword(onRequiredChange?: () => Promise<void>) {
     errors,
     /** An error of the whole form, not of one field. */
     formError,
-    /** Words of the server, for the old page only. */
-    message,
     /** No answer at all: no internet, or a silent server. */
     unreachable,
     done,

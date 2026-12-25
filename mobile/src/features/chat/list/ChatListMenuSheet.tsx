@@ -11,7 +11,7 @@ export type ChatListMenuSheetProps = {
   onChoose: (tool: ChatListTool) => void;
 };
 
-// What the chat page can do beside the list. The last three open the old pages until they have a drawing.
+// What the chat page can do beside the list.
 export function ChatListMenuSheet({ open, onClose, scheduled, onChoose }: ChatListMenuSheetProps) {
   return (
     <Sheet open={open} title="More for chats" onClose={onClose}>

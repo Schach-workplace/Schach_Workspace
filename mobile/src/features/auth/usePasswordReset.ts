@@ -20,7 +20,6 @@ export function useResetLink({ server, initialEmail = "" }: {
   const [email, setEmail] = useState(initialEmail);
   const [busy, setBusy] = useState(false);
   const [emailError, setEmailError] = useState("");
-  const [message, setMessage] = useState("");
   const [formError, setFormError] = useState("");
   const [noInternet, setNoInternet] = useState(false);
   const [answer, setAnswer] = useState("");
@@ -33,7 +32,6 @@ export function useResetLink({ server, initialEmail = "" }: {
     if (!address) return;
     pending.current = true;
     setBusy(true);
-    setMessage("");
     setFormError("");
     setNoInternet(false);
     try {
@@ -48,7 +46,6 @@ export function useResetLink({ server, initialEmail = "" }: {
       );
     } catch (error) {
       const fallback = "Unable to send a reset link. Try again.";
-      setMessage(error instanceof Error ? error.message : fallback);
       if (error instanceof NativeApiError && error.code === "validation")
         setEmailError(error.message);
       else {
@@ -75,8 +72,6 @@ export function useResetLink({ server, initialEmail = "" }: {
     closeNoInternet: () => setNoInternet(false),
     sent: !!answer,
     sentText: resetTexts.sent,
-    /** Words of the server, for the old page only. */
-    message,
     answer,
   };
 }
@@ -93,7 +88,6 @@ export function useNewPassword({ server, initialLink = "" }: {
   const [done, setDone] = useState(false);
   const [linkStopped, setLinkStopped] = useState(false);
   const [errors, setErrors] = useState<PasswordErrors & { link?: string }>({});
-  const [message, setMessage] = useState("");
   const [formError, setFormError] = useState("");
   const [noInternet, setNoInternet] = useState(false);
   const pending = useRef(false);
@@ -104,7 +98,6 @@ export function useNewPassword({ server, initialLink = "" }: {
     const found: typeof errors = newPasswordErrors(password, repeat);
     if (!token) found.link = resetTexts.wholeLink;
     setErrors(found);
-    setMessage("");
     setFormError("");
     setNoInternet(false);
     if (Object.keys(found).length) return;
@@ -121,7 +114,6 @@ export function useNewPassword({ server, initialLink = "" }: {
       setDone(true);
     } catch (error) {
       const fallback = "Unable to change the password. Try again.";
-      setMessage(error instanceof NativeApiError ? error.message : fallback);
       if (error instanceof NativeApiError && error.code === "reset_link_invalid") {
         setLink("");
         setLinkStopped(true);
@@ -156,7 +148,5 @@ export function useNewPassword({ server, initialLink = "" }: {
     formError,
     noInternet,
     closeNoInternet: () => setNoInternet(false),
-    /** Words of the server, for the old page only. */
-    message,
   };
 }

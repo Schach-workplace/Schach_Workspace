@@ -97,7 +97,6 @@ it("puts a wrong password under its field and other errors above the button", as
   await submit();
   expect(hook.errors).toEqual({ current: passwordTexts.wrongCurrent });
   expect(hook.formError).toBe("");
-  expect(hook.message).toBe("Current password is incorrect.");
   await submit();
   expect(hook.errors).toEqual({});
   expect(hook.formError).toBe("No answer.");

@@ -256,7 +256,7 @@ describe("one thread", () => {
       scope: { serverOrigin: "s", companyId: "c", userId: "me", conversationId: "r" },
       tools: { company: "c", conversation: "r", me: "me", names: {}, onOptions, onView: vi.fn(), onLink: vi.fn(), onBoard: vi.fn() },
       ...more,
-    }) as unknown as NonNullable<ThreadSlotProps["chat"]>;
+    }) as unknown as ThreadSlotProps["chat"];
   const opened = { root: first, messages: [answer], hasOlder: false, olderCursor: "" };
 
   it("shows the first message, the answers and the message box of the thread", async () => {
@@ -299,8 +299,6 @@ describe("one thread", () => {
     const all = threads();
     await show(<ThreadSlot threads={all} names={{}} chat={chat({ startWithList: true })} />);
     expect(all.setListOpen).toHaveBeenCalledWith(true);
-    await show(<ThreadSlot threads={threads()} names={{}} />);
-    expect(host.textContent).toBe("");
   });
 });
 

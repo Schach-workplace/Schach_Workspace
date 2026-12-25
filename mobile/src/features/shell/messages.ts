@@ -1,5 +1,5 @@
-// M2-T03.1: the rules of the one message card. Old pages still call
-// useFeedback(message, tone); their three tones become the new kinds here.
+// M2-T03.1: the rules of the one message card. Logic that does not draw
+// calls useFeedback(message, tone); its three tones become the kinds here.
 // No look and no timer: the card reads this state and asks how long to stay.
 import type { FeedbackTone } from "../../feedback";
 
@@ -39,7 +39,7 @@ export function splitSentence(text: string): { title: string; detail?: string } 
 // Titles have no full stop ("Expense approved"); "Connecting again…" and "?" stay.
 const withoutStop = (text: string) => (text.endsWith(".") && !text.endsWith("..") ? text.slice(0, -1) : text);
 
-/** Turns a call of the old useFeedback into a new message; null for no text. */
+/** Turns a call of useFeedback into a message; null for no text. */
 export function fromFeedback(text: string, tone: FeedbackTone = "success"): AppMessage | null {
   const words = splitSentence(text);
   return words.title ? { kind: KIND_OF_TONE[tone], ...words } : null;

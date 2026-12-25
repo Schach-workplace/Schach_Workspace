@@ -1,4 +1,4 @@
-// M11-T09.1: the checks in front of People and of one person, as PeopleRoute makes them for the old pages.
+// M11-T09.1: the checks in front of People and of one person.
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { Fragment, useState, type ReactNode } from "react";
 import { Loading } from "../../ui/Loading";

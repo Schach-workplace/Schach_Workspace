@@ -1,5 +1,4 @@
 // M4-T05.1: reads one task, reads it again every 15 seconds, and saves changes with the check of the version.
-// The old page (mobile/src/TaskDetailScreen.tsx) and the new pages use the same hook.
 //
 // An answer that comes late for another task, company, person or right is dropped. Before every change the app
 // reads the task again: when its version is not the one on the screen, nothing is sent.

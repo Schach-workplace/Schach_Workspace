@@ -1,5 +1,5 @@
 // M9-T03.5: the words of the new meeting pages (G-MEET-D04). The words in shared/communication stay as they
-// are, because the web app and the old pages use them.
+// are, because the web app uses them.
 import type { LobbyMode } from "../../../../shared/communication/meetingLobby";
 import type {
   CallKind,

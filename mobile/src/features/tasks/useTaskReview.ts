@@ -1,5 +1,5 @@
-// M4-T09.1: the decision of the reviewer: accept the work, or send it back with a reason. Used by the old page
-// and by the review page. The version of the task goes with the decision, so nobody decides about work that they
+// M4-T09.1: the decision of the reviewer: accept the work, or send it back with a reason. Used by the
+// review page. The version of the task goes with the decision, so nobody decides about work that they
 // have not seen.
 import type { WorkTask } from "../shell/workspaceTypes";
 import { canReviewTask } from "./taskRights";

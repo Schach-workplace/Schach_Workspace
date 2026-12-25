@@ -1,5 +1,5 @@
 // M11-T20.1: the typed values of a new project, who and what can be chosen, and sending it. ProjectFormScreen.tsx uses
-// it, and the old form in ExecutionControls.tsx until that file goes. After a lost answer the same data goes out again
+// it. After a lost answer the same data goes out again
 // with the same key, so there are never two projects.
 // M11-T22.3: useProjectSettings is the same for a project that is there, moved out of ProjectScreen.tsx.
 import { useState } from "react";

@@ -90,7 +90,7 @@ export type CompanySave = {
   onSaved: () => void;
 };
 
-/** One action at a time. The caller gives its workspace, so that the old page and the new ones can use it. */
+/** One action at a time. The caller gives its workspace. */
 export function useCompany(w: Workspace) {
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);

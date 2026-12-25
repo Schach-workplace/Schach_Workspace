@@ -81,7 +81,7 @@ export function useWorkspaceController() {
   const [policyEpoch, setPolicyEpoch] = useState(0);
   const [session, setSession] = useState<Session | null>(null);
   const [company, setCompany] = useState("");
-  // Both kinds of errors, for the old pages. New pages show only actionError, as a red card
+  // Both kinds of errors, for the sign-in page. The other pages show only actionError, as a red card
   // (M2-T03.3); an error of the background reading is in the connection strip.
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");

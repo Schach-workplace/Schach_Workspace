@@ -36,11 +36,6 @@ export function useJoinInvitation({
   onSignIn: (email?: string, created?: boolean) => void;
   /** Signs the new person in. Without it, or when it fails, onSignIn is called. */
   signIn?: (email: string, password: string) => Promise<void>;
-  /**
-   * The new page: a complete link is checked at once, a name set by the
-   * company is used, the password is typed once, and missing internet is told
-   * apart. The old page does none of it. Goes away with it.
-   */
 }) {
   const [link, setLink] = useState(initialLink);
   const [reviewed, setReviewed] = useState<{ token: string; preview: Preview } | null>(null);
@@ -185,6 +180,5 @@ export function useJoinInvitation({
     formError,
     noInternet,
     closeNoInternet: () => setNoInternet(false),
-    /** Words of the server, for the old page only. */
   };
 }

@@ -10,7 +10,7 @@ import type {
 import { client } from "../../client";
 import { useExecutionGuard, useExecutionRead } from "../../execution";
 import { shareDocument } from "../../shareDocument";
-// Not from WorkspaceProvider: the old page and execution.ts use this name for the same data
+// Not from WorkspaceProvider: execution.ts uses this name for the same data
 import { useWorkspace } from "../shell/WorkspaceProvider";
 
 const READ_AGAIN_MS = 15000;

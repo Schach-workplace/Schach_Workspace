@@ -18,16 +18,11 @@ import { useShowChatPages } from "./chatPages";
 export type ThreadSlotProps = {
   threads: ReturnType<typeof useThread>;
   names: Record<string, string>;
-  // Without it the threads stand on the page of before
-  chat?: ThreadChat & { startWithList?: boolean }; // true: a forum channel opens with its topics
+  chat: ThreadChat & { startWithList?: boolean }; // true: a forum channel opens with its topics
 };
 
 // M7-T16: the threads of a chat and one open thread, as pages over the conversation
 export function ThreadSlot({ threads, names, chat }: ThreadSlotProps) {
-  return chat ? <ThreadPages threads={threads} names={names} chat={chat} /> : null;
-}
-
-function ThreadPages({ threads, names, chat }: Required<ThreadSlotProps>) {
   const { thread, closed, listOpen, setListOpen } = threads;
   const { conversation, tools } = chat;
   const forum = conversation.layout === "forum";

@@ -37,7 +37,7 @@ export type PublicationOptions = {
   w: Pick<ReturnType<typeof useWorkspace>, "company" | "session" | "work" | "refresh">;
   source: Message;
   conversation: Conversation;
-  /** One kind with its own frozen key and attempt. Without it the person chooses, as on the page of before. */
+  /** One kind with its own frozen key and attempt. Without it the person chooses. */
   only?: WorkKind;
   firstTitle?: string; // the title at the start. Without it the raw text of the message
   toMinor?: (amount: string) => number; // how the page writes an amount

@@ -1,4 +1,4 @@
-// M4-T06.3: the rules of a time entry. No look and no request, so the old page can use them too.
+// M4-T06.3: the rules of a time entry. No look and no request.
 import { taskEffort } from "../../../../shared/taskValidation";
 import { shiftDate } from "../../workDates";
 import type { WorkTask } from "../shell/workspaceTypes";

@@ -112,7 +112,7 @@ export function PageFrame({
 
   return (
     <>
-      {/* White signs of the phone on the charcoal bar. Old pages under this one keep theirs */}
+      {/* White signs of the phone on the charcoal bar. */}
       {focused ? <StatusBar style="light" /> : null}
       <LeaveForm />
       <Screen
@@ -249,7 +249,7 @@ export function PageWithTabs({ name, children }: { name: string; children: React
   if (page.key === "/" || !page.known || !page.bar) return children;
   return (
     <View style={styles.fill}>
-      {/* The bar holds the space of the home bar, so an old page must not add it again. Its sheets
+      {/* The bar holds the space of the home bar, so nothing inside may add it again. Its sheets
           cover the whole phone: they still need the real values. */}
       <SafeAreaProvider style={styles.fill}>
         <SafeAreaInsetsContext.Provider value={insets}>{children}</SafeAreaInsetsContext.Provider>

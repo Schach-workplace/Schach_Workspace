@@ -3,8 +3,7 @@ import type { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkTask } from "../shell/workspaceTypes";
 
 /**
- * What the task hooks need from the app data. They get it as an argument, so that the old page and the new
- * page can both use them.
+ * What the task hooks need from the app data. They get it as an argument.
  */
 export type TaskWorkspace = Pick<
   ReturnType<typeof useWorkspace>,

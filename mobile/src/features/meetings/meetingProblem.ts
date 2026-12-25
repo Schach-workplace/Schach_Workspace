@@ -12,7 +12,7 @@ export interface MeetingProblem {
   code?: string;
 }
 
-/** The sentence of the new pages (G-MEET-D04). The old pages show `text`. */
+/** The sentence that the pages show (G-MEET-D04). */
 export const problemWords = ({ code, text }: MeetingProblem) => meetingRefusalWords(code, text);
 
 export function problemOf(e: unknown, fallback: string): MeetingProblem {

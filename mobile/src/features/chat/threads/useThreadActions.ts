@@ -1,4 +1,4 @@
-// M7-T16.3: follow, mark as resolved, open again and the tags of one thread. The old page uses it too.
+// M7-T16.3: follow, mark as resolved, open again and the tags of one thread.
 // The server checks every right again.
 import { useState } from "react";
 import {

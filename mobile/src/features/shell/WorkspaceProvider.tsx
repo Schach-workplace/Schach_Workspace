@@ -1,8 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { useWorkspaceController } from "./useWorkspaceController";
 
-// The only context of the app data. Old pages reach it through Workspace.tsx,
-// new pages import it from here.
+// The only context of the app data. Every page imports it from here.
 const Context = createContext<ReturnType<typeof useWorkspaceController> | null>(null);
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const value = useWorkspaceController();
