@@ -3,6 +3,7 @@ import { Keyboard, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AppIcon } from "./icons";
 import { border, color, keepsSize, size, space, stroke, text } from "./theme";
+import { useTextSize } from "./useMotion";
 
 // True while the keyboard is up. It covers the home bar, so the space for the home bar is not needed then.
 export function useKeyboardOpen(): boolean {
@@ -31,12 +32,13 @@ export type ActionStripProps = {
 export function ActionStrip({ children, note, noteIcon: Icon, aboveTabs = false }: ActionStripProps) {
   const { bottom } = useSafeAreaInsets();
   const keyboardOpen = useKeyboardOpen();
+  const { scale } = useTextSize();
   return (
     <View
       style={[styles.strip, { paddingBottom: aboveTabs || keyboardOpen ? AROUND : Math.max(bottom, space.md) }]}
     >
       {note ? (
-        <View style={styles.note} accessibilityLiveRegion="polite">
+        <View style={[styles.note, { flexBasis: NOTE_WIDTH * Math.max(scale, 1) }]} accessibilityLiveRegion="polite">
           {Icon ? <Icon size={size.buttonIcon} color={color.sub} strokeWidth={stroke.icon} style={keepsSize} /> : null}
           <Text style={styles.noteText}>{note}</Text>
         </View>
@@ -47,6 +49,7 @@ export function ActionStrip({ children, note, noteIcon: Icon, aboveTabs = false 
 }
 
 const AROUND = space.sm + 1; // 9 in the design
+const NOTE_WIDTH = 90; // a note with less room than this gets its own line. It grows with the text
 
 const styles = StyleSheet.create({
   strip: {
@@ -60,8 +63,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: space.md,
   },
-  // 90: a shorter note than this goes on its own line
-  note: { flexGrow: 1, flexShrink: 1, flexBasis: 90, flexDirection: "row", alignItems: "center", gap: space.snug },
+  note: { flexGrow: 1, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: space.snug },
   noteText: { ...text.meta, color: color.sub, flexShrink: 1 },
   actions: {
     marginLeft: "auto",
