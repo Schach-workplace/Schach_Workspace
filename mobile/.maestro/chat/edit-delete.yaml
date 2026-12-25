@@ -21,15 +21,16 @@ tags: [chat, now, android]
     visible:
       id: message-box
     timeout: 20000
+# No typing mistake here: the keyboard of the phone would correct it
 - tapOn: 'Message .*'
-- inputText: "${'The slab is finishd ' + output.run}"
+- inputText: "${'The slab is late ' + output.run}"
 - tapOn: Send
 - extendedWaitUntil:
-    visible: "${'You: The slab is finishd ' + output.run + '.*'}"
+    visible: "${'You: The slab is late ' + output.run + '.*'}"
     timeout: 15000
 
 # Change it
-- longPressOn: "${'You: The slab is finishd ' + output.run + '.*'}"
+- longPressOn: "${'You: The slab is late ' + output.run + '.*'}"
 - tapOn:
     id: chat-more-actions
 - takeScreenshot: ChatSelect-more

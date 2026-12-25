@@ -76,6 +76,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 65 | `people/import` | The test tapped the symbol Preview the file in the file chooser of the phone, and the tab Photos instead of a photo. Also chat/attach-photo and chat/attach-file-too-big | Test | repaired, repeat |
 | 66 | `calls/no-internet` | After airplane mode the strip says for a moment No signal here. The tap did not land on Try again of the red card, most likely on the one of the strip, so no call began. The tests wait now until the strip is gone | Test | repaired, repeat |
 | 67 | `workload/week` | The page had loaded again by itself, so the tap on Try again hit a person. The test waits first now | Test | repaired, repeat |
+| 68 | `chat/edit-delete` | The keyboard of the phone corrected the typing mistake that the test looks for | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 
@@ -86,4 +87,3 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 00:45 `chat/attach-file-too-big` (founder, emulator): Assert that "Choose a file up to 25 MB" is visible... FAILED / Assertion is false: "Choose a file up to 25 MB" is visible. Run `20261226-004306-M13-T02-attach-file-too-big-390`
 - 00:50 `people/import` (founder, emulator): Scrolling DOWN until "${QA_FILE}" is visible with speed 40, visibility percentage 100%, timeout 15000 ms, with centering disabled... FAILED / Run flow when "people-bad[.]csv.*" is not visible... FAILED. Run `20261226-004842-M13-T02-import-390`
 - 00:54 `chat/attach-file-too-big` (founder, emulator): Scrolling DOWN until "${QA_FILE}" is visible with speed 40, visibility percentage 100%, timeout 15000 ms, with centering disabled... FAILED / Run flow when "large[.]pdf.*" is not visible... FAILED. Run `20261226-005252-M13-T02-attach-file-too-big-390`
-- 00:58 `chat/edit-delete` (founder, emulator): Assert that "${'You: The slab is finishd ' + output.run + '.*'}" is visible... FAILED / Assertion is false: "You: The slab is finishd 1798226824230.*" is visible. Run `20261226-005639-M13-T02-edit-delete-390`
