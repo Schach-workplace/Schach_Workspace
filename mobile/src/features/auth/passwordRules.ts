@@ -49,22 +49,6 @@ export function changePasswordErrors(
   return errors;
 }
 
-/** The one line of the old password form. Goes away with it. */
-export function changePasswordProblem(current: string, next: string, repeat: string) {
-  if (!current) return "Enter your current password.";
-  const problem = newPasswordProblem(next);
-  if (problem) return problem;
-  if (next !== repeat) return "The new passwords do not match.";
-  if (next === current) return "Choose a password you are not using now.";
-  return "";
-}
-
-/** The one line of the old reset and invitation pages. Goes away with them. */
-export function oldPasswordText(errors: PasswordErrors) {
-  if (errors.password === passwordTexts.tooLong) return "Use at most 256 UTF-8 bytes.";
-  return errors.password || (errors.repeat ? "The two passwords do not match." : "");
-}
-
 /**
  * Change the password with the current one. With onRequiredChange it is the
  * first password after a temporary one: the session is checked afterwards, and

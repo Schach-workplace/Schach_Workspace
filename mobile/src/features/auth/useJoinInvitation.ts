@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { workspaceLinkToken } from "../../../../shared/auth/workspaceLink";
 import { workspaceRoleLabels } from "../../../../shared/workspaceNavigation";
 import { client, NativeApiError } from "../../client";
-import { newPasswordErrors, passwordError, type PasswordErrors } from "./passwordRules";
+import { passwordError, type PasswordErrors } from "./passwordRules";
 import { describeFailure } from "./useSignIn";
 
 interface Preview {
@@ -29,7 +29,6 @@ export function useJoinInvitation({
   initialLink = "",
   onSignIn,
   signIn,
-  newPage = false,
 }: {
   server: string;
   initialLink?: string;
@@ -42,16 +41,13 @@ export function useJoinInvitation({
    * company is used, the password is typed once, and missing internet is told
    * apart. The old page does none of it. Goes away with it.
    */
-  newPage?: boolean;
 }) {
   const [link, setLink] = useState(initialLink);
   const [reviewed, setReviewed] = useState<{ token: string; preview: Preview } | null>(null);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
-  const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<PasswordErrors & { link?: string; name?: string }>({});
-  const [message, setMessage] = useState("");
   const [formError, setFormError] = useState("");
   const [noInternet, setNoInternet] = useState(false);
   const pending = useRef(false);
@@ -64,12 +60,10 @@ export function useJoinInvitation({
   }, []);
 
   const invitation = reviewed?.preview.invitation;
-  const fixedName = (newPage && invitation?.employeeName) || "";
+  const fixedName = invitation?.employeeName || "";
 
   function fieldErrors() {
-    const found: typeof errors = newPage
-      ? { password: passwordError(password) || undefined }
-      : newPasswordErrors(password, repeat);
+    const found: typeof errors = { password: passwordError(password) || undefined };
     if (!fixedName && !name.trim()) found.name = joinTexts.noName;
     return found;
   }
@@ -92,7 +86,6 @@ export function useJoinInvitation({
     );
     if (!mounted.current) return;
     setPassword("");
-    setRepeat("");
     if (signIn) {
       try {
         await signIn(result.email, typed);
@@ -111,7 +104,6 @@ export function useJoinInvitation({
     const token = reviewed?.token ?? workspaceLinkToken(typedLink, server, "invitation");
     const found = !token ? { link: joinTexts.wholeLink } : reviewed ? fieldErrors() : {};
     setErrors(found);
-    setMessage("");
     setFormError("");
     setNoInternet(false);
     if (Object.values(found).some(Boolean)) return;
@@ -122,8 +114,6 @@ export function useJoinInvitation({
       else await check(token);
     } catch (error) {
       if (!mounted.current) return;
-      setMessage((error as Error).message);
-      if (!newPage) return;
       const code = error instanceof NativeApiError ? error.code : "";
       if (reviewed && ["account_exists", "invitation_invalid"].includes(code)) {
         // Known account: the page asks to sign in. Dead link: it asks for a new one.
@@ -148,7 +138,7 @@ export function useJoinInvitation({
   const openSignIn = () => onSignIn(invitation?.email);
 
   const checkFirstLink = useEffectEvent(() => {
-    if (newPage && initialLink) void run(initialLink);
+    if (initialLink) void run(initialLink);
   });
   useEffect(() => {
     let open = true;
@@ -164,7 +154,7 @@ export function useJoinInvitation({
     link,
     setLink: (value: string) => {
       setLink(value);
-      if (newPage && !reviewed && workspaceLinkToken(value, server, "invitation")) void run(value);
+      if (!reviewed && workspaceLinkToken(value, server, "invitation")) void run(value);
     },
     /** The company card. Null until the server has checked the link. */
     card: invitation
@@ -184,8 +174,6 @@ export function useJoinInvitation({
     setName,
     password,
     setPassword,
-    repeat,
-    setRepeat,
     busy,
     /** Checks the link, then joins. A known account signs in instead. Sends once, however often it is pressed. */
     submit: async () => {
@@ -198,6 +186,5 @@ export function useJoinInvitation({
     noInternet,
     closeNoInternet: () => setNoInternet(false),
     /** Words of the server, for the old page only. */
-    message,
   };
 }

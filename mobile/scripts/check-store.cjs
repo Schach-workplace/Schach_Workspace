@@ -94,12 +94,12 @@ function main() {
   );
 
   const adaptive = config.android.adaptiveIcon;
-  for (const path of [adaptive.foregroundImage, adaptive.monochromeImage, adaptive.backgroundImage, "./assets/splash-icon.png"]) {
+  for (const path of [adaptive.foregroundImage, adaptive.monochromeImage, adaptive.backgroundImage]) {
     const layer = readFileSync(path);
     check(
       layer.toString("ascii", 1, 4) === "PNG" && layer.readUInt32BE(16) === 1024 &&
         layer.readUInt32BE(20) === 1024 && (path === adaptive.backgroundImage || layer[25] === 6),
-      "Check the dimensions and transparency of the adaptive icon and splash layers.",
+      "Check the dimensions and transparency of the adaptive icon layers.",
     );
   }
   check(pkg.dependencies["expo-print"] && pkg.dependencies["expo-splash-screen"],

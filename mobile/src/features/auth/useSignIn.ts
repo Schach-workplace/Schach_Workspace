@@ -25,12 +25,6 @@ export type SignInReason = "session_ended" | "server_not_told" | "account_ready"
 export type SignInField = "server" | "email" | "password" | "code";
 
 export interface SignInOptions {
-  /**
-   * The new page: every empty field gets its own error and nothing is sent,
-   * errors arrive in formError, and missing internet is told apart. The old
-   * page sends everything and shows workspace.error. Goes away with it.
-   */
-  newPage?: boolean;
   /** Why the app opened this page, when the app knows it. */
   reason?: SignInReason;
   /**
@@ -85,7 +79,7 @@ export async function describeFailure(error: unknown, fallback: string) {
 
 export function useSignIn(
   workspace: SignInWorkspace,
-  { newPage = false, reason: openedBecause, onLinkRefused }: SignInOptions = {},
+  { reason: openedBecause, onLinkRefused }: SignInOptions = {},
 ) {
   const { session, restoring, setError } = workspace;
   // Distribution builds sign in to the configured server; only development
@@ -217,12 +211,10 @@ export function useSignIn(
   /** Sends once, however often it is pressed. Also "Try again". */
   async function submit() {
     if (pending.current) return;
-    if (newPage) {
-      const missing = missingFields();
-      clearOwnErrors();
-      setFieldErrors(missing);
-      if (Object.keys(missing).length) return;
-    } else if (verification && !codeReady) return;
+    const missing = missingFields();
+    clearOwnErrors();
+    setFieldErrors(missing);
+    if (Object.keys(missing).length) return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -249,11 +241,9 @@ export function useSignIn(
           setCode("");
         }
       }
-      if (newPage) {
-        const failure = await describeFailure(error, "Unable to sign in.");
-        setFormError(failure.formError);
-        setNoInternet(failure.noInternet);
-      } else setError(error instanceof Error ? error.message : "Unable to sign in.");
+      const failure = await describeFailure(error, "Unable to sign in.");
+      setFormError(failure.formError);
+      setNoInternet(failure.noInternet);
     } finally {
       pending.current = false;
       setBusy(false);

@@ -21,7 +21,7 @@ export type ForgotScreenProps = {
 };
 
 export function ForgotScreen({ server, initialEmail, onBack, onHaveLink }: ForgotScreenProps) {
-  const form = useResetLink({ server, initialEmail, newPage: true });
+  const form = useResetLink({ server, initialEmail });
   const { busy, emailError, formError, noInternet, sent, sentText } = form;
   const say = useMessage();
   const email = useRef<TextInputInstance>(null);

@@ -61,7 +61,7 @@ function Probe({ workspace, options, onHook }: {
   useEffect(() => onHook(value));
   return null;
 }
-async function open(options: SignInOptions = { newPage: true }, workspace: Partial<SignInWorkspace> = {}) {
+async function open(options: SignInOptions = {}, workspace: Partial<SignInWorkspace> = {}) {
   root = createRoot(document.createElement("div"));
   await act(async () => root!.render(
     <Probe options={options} onHook={capture}
@@ -257,7 +257,7 @@ it("opens nothing for an old link and says why", async () => {
 it("asks a signed-in person to sign out before using a link", async () => {
   receiveLink("invitation");
   const onLinkRefused = vi.fn();
-  await open({ newPage: true, onLinkRefused }, { session: {} });
+  await open({ onLinkRefused }, { session: {} });
   expect(hook.page).toBe("sign_in");
   expect(hook.linkProblem).toBe(accessLinkTexts.signedIn);
   expect(onLinkRefused).toHaveBeenCalledTimes(1);
@@ -268,10 +268,10 @@ it("says why the page opened", async () => {
   await open();
   expect(hook.reasonText).toBe("");
   await act(async () => root?.unmount());
-  await open({ newPage: true, reason: "session_ended" });
+  await open({ reason: "session_ended" });
   expect(hook.reasonText).toBe(signInReasonTexts.session_ended);
   await act(async () => root?.unmount());
-  await open({ newPage: true }, {
+  await open({}, {
     error: "Signed out on this device. Workplace could not confirm server sign-out.",
   });
   expect(hook.reason).toBe("server_not_told");
@@ -300,13 +300,4 @@ it("lets only a development build change the configured server", async () => {
   await act(async () => hook.changeServer());
   expect(hook.showServerField).toBe(true);
   expect(hook.server).toBe("http://localhost:8080");
-});
-
-it("lets the old page send empty fields and shows its error through the workspace", async () => {
-  signIn.mockRejectedValueOnce(new Error("Fictional network failure"));
-  await open({});
-  await submit();
-  expect(signIn).toHaveBeenCalledWith(server, "", "", "", "");
-  expect(setError).toHaveBeenLastCalledWith("Fictional network failure");
-  expect(hook.formError).toBe("");
 });

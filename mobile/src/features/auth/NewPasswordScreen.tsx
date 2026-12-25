@@ -20,7 +20,7 @@ export type NewPasswordScreenProps = {
 };
 
 export function NewPasswordScreen({ server, initialLink, onSignIn }: NewPasswordScreenProps) {
-  const form = useNewPassword({ server, initialLink, newPage: true });
+  const form = useNewPassword({ server, initialLink });
   const { busy, done, errors, formError, noInternet } = form;
   const link = useRef<TextInputInstance>(null);
 

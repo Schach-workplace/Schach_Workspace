@@ -4,9 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   changePasswordErrors,
-  changePasswordProblem,
   newPasswordErrors,
-  oldPasswordText,
   passwordError,
   passwordTexts,
   useChangePassword,
@@ -75,14 +73,6 @@ it("gives one text under the field it is about", () => {
     password: passwordTexts.notNew,
   });
   expect(changePasswordErrors("old", "long-enough", "long-enough")).toEqual({});
-});
-
-it("keeps the words of the old pages", () => {
-  expect(changePasswordProblem("", "long-enough", "long-enough")).toBe("Enter your current password.");
-  expect(changePasswordProblem("old", "long-enough", "other")).toBe("The new passwords do not match.");
-  expect(oldPasswordText(newPasswordErrors("a".repeat(257), ""))).toBe("Use at most 256 UTF-8 bytes.");
-  expect(oldPasswordText(newPasswordErrors("long-enough", "other"))).toBe("The two passwords do not match.");
-  expect(oldPasswordText({})).toBe("");
 });
 
 it("sends a good password once and forgets it", async () => {

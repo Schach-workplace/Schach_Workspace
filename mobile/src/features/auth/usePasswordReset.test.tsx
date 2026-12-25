@@ -30,12 +30,12 @@ let choose: Choose;
 const captureAsk = (value: Ask) => { ask = value; };
 const captureChoose = (value: Choose) => { choose = value; };
 function AskProbe({ onHook }: { onHook: (value: Ask) => void }) {
-  const value = useResetLink({ server, newPage: true });
+  const value = useResetLink({ server });
   useEffect(() => onHook(value));
   return null;
 }
 function ChooseProbe({ link, onHook }: { link?: string; onHook: (value: Choose) => void }) {
-  const value = useNewPassword({ server, initialLink: link, newPage: true });
+  const value = useNewPassword({ server, initialLink: link });
   useEffect(() => onHook(value));
   return null;
 }

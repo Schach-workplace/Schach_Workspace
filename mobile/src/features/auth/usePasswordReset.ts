@@ -12,14 +12,11 @@ export const resetTexts = {
   oldLink: "This link does not work any more. Ask for a new one.",
 };
 
-/** newPage: tell missing internet apart. Goes away with the old pages. */
-type NewPage = { newPage?: boolean };
-
 /** Ask for a link by email. */
-export function useResetLink({ server, initialEmail = "", newPage = false }: {
+export function useResetLink({ server, initialEmail = "" }: {
   server: string;
   initialEmail?: string;
-} & NewPage) {
+}) {
   const [email, setEmail] = useState(initialEmail);
   const [busy, setBusy] = useState(false);
   const [emailError, setEmailError] = useState("");
@@ -54,7 +51,7 @@ export function useResetLink({ server, initialEmail = "", newPage = false }: {
       setMessage(error instanceof Error ? error.message : fallback);
       if (error instanceof NativeApiError && error.code === "validation")
         setEmailError(error.message);
-      else if (newPage) {
+      else {
         const failure = await describeFailure(error, fallback);
         setFormError(failure.formError);
         setNoInternet(failure.noInternet);
@@ -85,10 +82,10 @@ export function useResetLink({ server, initialEmail = "", newPage = false }: {
 }
 
 /** Choose a new password with the link from the email. */
-export function useNewPassword({ server, initialLink = "", newPage = false }: {
+export function useNewPassword({ server, initialLink = "" }: {
   server: string;
   initialLink?: string;
-} & NewPage) {
+}) {
   const [link, setLink] = useState(initialLink);
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -129,7 +126,7 @@ export function useNewPassword({ server, initialLink = "", newPage = false }: {
         setLink("");
         setLinkStopped(true);
         setErrors({ link: resetTexts.oldLink });
-      } else if (newPage) {
+      } else {
         const failure = await describeFailure(
           error instanceof NativeApiError ? error : undefined,
           fallback,

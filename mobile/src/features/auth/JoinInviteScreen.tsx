@@ -24,7 +24,7 @@ export type JoinInviteScreenProps = {
 };
 
 export function JoinInviteScreen({ server, initialLink, signIn, onSignIn, onBack }: JoinInviteScreenProps) {
-  const form = useJoinInvitation({ server, initialLink, signIn, onSignIn, newPage: true });
+  const form = useJoinInvitation({ server, initialLink, signIn, onSignIn });
   const { accountExists, busy, card, errors, fixedName, formError, noInternet } = form;
   const link = useRef<TextInputInstance>(null);
   const name = useRef<TextInputInstance>(null);

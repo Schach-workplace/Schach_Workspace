@@ -38,7 +38,7 @@ type Options = Partial<Parameters<typeof useJoinInvitation>[0]>;
 let hook: Hook;
 const capture = (value: Hook) => { hook = value; };
 function Probe({ options, onHook }: { options: Options; onHook: (value: Hook) => void }) {
-  const value = useJoinInvitation({ server, onSignIn, signIn, newPage: true, ...options });
+  const value = useJoinInvitation({ server, onSignIn, signIn, ...options });
   useEffect(() => onHook(value));
   return null;
 }
@@ -180,18 +180,4 @@ it("tells missing internet apart and keeps the link", async () => {
   expect(hook.noInternet).toBe(true);
   expect(hook.formError).toBe("");
   expect(hook.link).toBe(goodLink);
-});
-
-it("leaves the old page as it was: button to check, two passwords, back to sign in", async () => {
-  answer({ invitation, accountExists: false }, { email: "new@example.test" });
-  await open({ initialLink: goodLink, newPage: false, signIn: undefined });
-  expect(env.publicRequest).not.toHaveBeenCalled();
-  await submit();
-  await type("New Person", "new-password");
-  await submit();
-  expect(hook.errors.repeat).toBeTruthy();
-  expect(sent("/invitations/join")).toHaveLength(0);
-  await act(async () => hook.setRepeat("new-password"));
-  await submit();
-  expect(onSignIn).toHaveBeenCalledWith("new@example.test", true);
 });

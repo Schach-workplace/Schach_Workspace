@@ -61,7 +61,7 @@ let now = 0;
 function Page({ onForm }: { onForm: (value: SignIn) => void }) {
   const value = useSignIn(
     { session: null, restoring: false, error: "", setError: () => {}, signIn },
-    { newPage: true },
+    {},
   );
   useEffect(() => onForm(value));
   return value.page === "code" ? <TwoStepCodeScreen form={value} /> : <p>Sign-in page</p>;

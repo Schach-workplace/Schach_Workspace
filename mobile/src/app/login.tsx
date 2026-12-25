@@ -23,7 +23,6 @@ function LoginPages() {
   const w = useWorkspace();
   const feedback = useFeedback();
   const s = useSignIn(w, {
-    newPage: true,
     reason: w.signInReason ?? undefined,
     onLinkRefused: (text) => void feedback(text, "warning"),
   });

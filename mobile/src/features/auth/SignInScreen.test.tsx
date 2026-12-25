@@ -130,7 +130,7 @@ type PageProps = { workspace?: Partial<SignInWorkspace>; options?: SignInOptions
 function Page({ workspace, options, error }: PageProps) {
   const form = useSignIn(
     { session: null, restoring: false, error: "", setError: () => {}, signIn, ...workspace },
-    { newPage: true, ...options },
+    options,
   );
   return <SignInScreen form={form} error={error} />;
 }

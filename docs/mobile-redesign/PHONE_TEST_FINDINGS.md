@@ -60,3 +60,6 @@ The test goes on when something fails. Every failure is written here first. Afte
 
 - 21:26 `more/find-page` (founder, emulator): Tap on id: sign-in-password... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-212239-M13-T02-find-page-390`
 - 21:45 `calls/ringing-cancel` (founder, emulator): Assert that id: sign-in-submit is not visible... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-214355-M13-T02-ringing-cancel-390`
+- 22:08 `chat/send-later` (founder, emulator): Assert that "Message cancelled.*" is visible... FAILED / Assertion is false: "Message cancelled.*" is visible. Run `20261225-220603-M13-T02-send-later-390`
+- 22:10 `tasks/share-list` (founder, emulator): Assert that id: workspace-task-list is visible... FAILED / Assertion is false: id: workspace-task-list is visible. Run `20261225-220852-M13-T02-share-list-390`
+- 22:15 `chat/threads` (founder, emulator): Tap on id: message-input, Child of: id: thread... FAILED / Element not found: Id matching regex: message-input, Child of: id: thread. Run `20261225-221348-M13-T02-threads-390`
