@@ -1,15 +1,15 @@
 # E2E-TASK-12 (M4-T05.7): block a task with a reason, tick two checks fast, submit it and take it back.
 # Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: the task changes.
 # Needs QA_EMAIL (dev@schach.demo), QA_PASSWORD, QA_COMPANY (the ID), QA_TASK (the ID of SCH-1005, in progress, with
-# two open checks and a reviewer), QA_CHECK_1 and QA_CHECK_2 (the words of the checks) and QA_CHAT_TASK (the ID of a
-# task that was made from a chat message).
+# two open checks and a reviewer), QA_CHECK_1 and QA_CHECK_2 (the words of the checks).
+# From a task to the chat that it came from: tasks/from-chat.yaml.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 name: Tick, block and submit a task
 tags: [tasks, now, android]
 ---
 - assertTrue:
-    condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK === "string" && typeof QA_CHECK_1 === "string" && typeof QA_CHECK_2 === "string" && typeof QA_CHAT_TASK === "string"}'
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK === "string" && typeof QA_CHECK_1 === "string" && typeof QA_CHECK_2 === "string"}'
     label: The values of the test data are set
 - evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
 - runFlow: ../subflows/sign-in.yaml
@@ -99,23 +99,3 @@ tags: [tasks, now, android]
 - extendedWaitUntil:
     visible: 'Status: In progress'
     timeout: 15000
-
-# From the task to the chat it came from
-- openLink: '${output.app + "task/" + encodeURIComponent(QA_CHAT_TASK) + "?company=" + encodeURIComponent(QA_COMPANY)}'
-- extendedWaitUntil:
-    visible:
-      id: task-overview
-    timeout: 20000
-- scrollUntilVisible:
-    element:
-      id: task-from-chat
-    direction: DOWN
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: task-from-chat
-- extendedWaitUntil:
-    notVisible:
-      id: task-overview
-    timeout: 20000
-- takeScreenshot: TaskDetail-from-chat

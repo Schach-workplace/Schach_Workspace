@@ -50,11 +50,9 @@ tags: [projects, now, android]
     element: '${QA_OPEN_TASK + ".*"}'
     direction: DOWN
 - tapOn: '${QA_OPEN_TASK + ".*"}'
-# "Done" is also the state of a task in this list, so choose the button: the word stands inside it once more
+# "Done" is also the state of a task in this list, so choose the button by its ID
 - tapOn:
-    text: Done
-    containsDescendants:
-      - text: Done
+    id: task-choice-done
 - scrollUntilVisible:
     element: 'Reviewer, required.*|Who checks it[?]'
     direction: DOWN
@@ -103,11 +101,9 @@ tags: [projects, now, android]
     element: '${QA_OPEN_TASK + ".*"}'
     direction: DOWN
 - tapOn: '${QA_OPEN_TASK + ".*"}'
-# "Done" is also the state of a task in this list, so choose the button: the word stands inside it once more
+# "Done" is also the state of a task in this list, so choose the button by its ID
 - tapOn:
-    text: Done
-    containsDescendants:
-      - text: Done
+    id: task-choice-done
 - scrollUntilVisible:
     element: Tomorrow.*
     direction: DOWN

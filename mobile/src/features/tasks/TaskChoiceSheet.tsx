@@ -58,7 +58,7 @@ export function TaskChoiceSheet({
       open={open}
       title={title}
       onClose={onClose}
-      actions={multiple ? <Button label="Done" kind="primary" icon={icons.check} onPress={onClose} /> : undefined}
+      actions={multiple ? <Button testID="task-choice-done" label="Done" kind="primary" icon={icons.check} onPress={onClose} /> : undefined}
     >
       {intro ? <Text style={[styles.note, styles.intro]}>{intro}</Text> : null}
       {choices.length >= SEARCH_FROM ? (

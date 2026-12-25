@@ -25,7 +25,7 @@ it.each<[string, Partial<Data>]>([
   ["another head", { departments: [sales, { ...store, headId: "neha" }] }],
   ["no head any more", { departments: [{ ...sales, headId: "" }, store] }],
   ["another team of a project", { projects: [{ ...tower, memberIds: ["me"] }] }],
-  ["a new project with a team", { projects: [tower, { id: "new", memberIds: ["neha"] }] }],
+  ["another team and a new project", { projects: [{ ...tower, memberIds: ["me"] }, { id: "new", memberIds: ["neha"] }] }],
 ])("keeps the page of a founder after %s", (_name, more) => {
   expect(keepsRights(before, company(6, more))).toBe(true);
   // More than one step: something else changed too
@@ -42,4 +42,23 @@ it.each<[string, Partial<Data>]>([
   ["a department that is gone", { departments: [store] }],
 ])("closes the page when the step is not explained: %s", (_name, more) => {
   expect(keepsRights(before, company(6, more))).toBe(false);
+});
+
+// Found on the emulator (26 December 2026): a head of department made a project with a team, and the app went to Home
+it.each(["founder", "head", "manager", "member"])("keeps the page of a %s after a new project with a team", (role) => {
+  const mall = { id: "mall", memberIds: null };
+  const projects = [tower, mall, { id: "new", memberIds: ["me", "neha"] }];
+  const old = company(5, {}, role);
+  expect(keepsRights(old, company(6, { projects }, role))).toBe(true);
+  // More than one step: something else changed too
+  expect(keepsRights(old, company(7, { projects }, role))).toBe(false);
+});
+it.each<[string, Partial<Data>]>([
+  ["the new project has no team", { projects: [tower, { id: "mall" }, { id: "new" }] }],
+  ["another project is gone", { projects: [tower, { id: "new", memberIds: ["neha"] }] }],
+  ["another team changed too", { projects: [{ ...tower, memberIds: ["me"] }, { id: "mall" }, { id: "new", memberIds: ["neha"] }] }],
+  ["a person is gone", { people: [], projects: [tower, { id: "mall" }, { id: "new", memberIds: ["neha"] }] }],
+  ["a department has another head", { departments: [sales, { ...store, headId: "neha" }], projects: [tower, { id: "mall" }, { id: "new", memberIds: ["neha"] }] }],
+])("closes the page of a head when %s", (_name, more) => {
+  expect(keepsRights(company(5, {}, "head"), company(6, more, "head"))).toBe(false);
 });

@@ -93,10 +93,12 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 82 | `planning/planning-check` | The project is called Phoenix Tower with Package A behind it. The test looked for the short name only | Test | repaired, repeat |
 | 83 | `finance/new-expense-states` | First run: the slow emulator took the tap for a long press, so the file was only marked (longer press set). Second run: the file was chosen, but the words "This file is too big" did not come. Most likely the lost message of finding 75 | Test | repaired with 75, needs the next build |
 | 84 | `projects/detail` | The project of a new task stands under More details. The test did not scroll there | Test | repaired, repeat |
-| 85 | `goals/list-and-form, milestones/milestone-review` | Done is also the state of a task in the list, so the test tapped a task and not the button | Test | repaired, repeat |
+| 85 | `goals/list-and-form, milestones/milestone-review` | Done is also the state of a task in the list, so the test tapped a task and not the button | Test | repaired with an ID on the button, needs the next build |
 | 86 | `projects/new` | The field says at once that the reviewer is missing, because saving was tried before. That is right; the test expected the words later | Test | repaired, repeat |
 | 87 | `finance/export` | The words File is ready did not come after sharing. Most likely the lost message of finding 75 | App | repaired with 75, needs the next build |
 | 88 | `finance/pay` | The payment is saved and stands in What happened. The test looked for older words | Test | repaired, repeat after a reset |
+| 89 | `projects/new` | A head of department makes a project with a team: the project is saved, but the app jumps to Home and does not say Project created. A new project with a team only adds something, so the page stays now | App | repaired, needs the next build |
+| 90 | `tasks/status-submit` | Dev may not open the task of Kabir, and the app rightly refuses. The step from a task to its chat is its own test now, with Kabir | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 
@@ -111,3 +113,6 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 03:57 `finance/new-expense-states` (ananya, emulator): Assert that ".*This file is too big[.].*" is visible... FAILED / Assertion is false: ".*This file is too big[.].*" is visible. Run `20261226-035444-M13-T02-new-expense-states-390`
 - 04:04 `goals/list-and-form` (head, emulator): Scrolling DOWN until id: goal-value is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED / FAILED. Run `20261226-040055-M13-T02-list-and-form-390`
 - 04:07 `milestones/milestone-review` (head, emulator): Scrolling DOWN until "Reviewer, required.*/Who checks it[?]" is visible with speed 40, visibility percentage 100%, timeout 60000 ms, with centering enabled... FAILED / FAILED. Run `20261226-040412-M13-T02-milestone-review-390`
+- 04:26 `goals/list-and-form` (head, emulator): Tap on "Done", Contains descendants: ["Done"]... FAILED / Element not found: Text matching regex: Done, Contains descendants: "Done". Run `20261226-042333-M13-T02-list-and-form-390`
+- 04:29 `milestones/milestone-review` (head, emulator): Tap on "Done", Contains descendants: ["Done"]... FAILED / Element not found: Text matching regex: Done, Contains descendants: "Done". Run `20261226-042646-M13-T02-milestone-review-390`
+- 04:40 `tasks/submit-missing` (dev, emulator): Assert that "Waiting for .*Then you can submit this task[.].*" is visible... FAILED / Assertion is false: "Waiting for .*Then you can submit this task[.].*" is visible. Run `20261226-043924-M13-T02-submit-missing-390`

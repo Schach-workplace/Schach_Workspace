@@ -58,6 +58,9 @@ export const rightsOf = ({ me, company, people, departments, projects }: RightsD
 /** One is new with somebody in it, or has other people now. One that went away explains nothing. */
 const changedIn = (before: Map<string, string>, now: Map<string, string>) =>
   [...now].some(([id, who]) => (before.get(id) ?? "") !== who);
+/** Somebody is in a new one, and all that were there are as before. */
+const onlyAdded = (before: Map<string, string>, now: Map<string, string>) =>
+  [...now].some(([id, who]) => who !== "" && !before.has(id)) && [...before].every(([id, who]) => now.get(id) === who);
 /**
  * The basis of the server covers every person of the company, so it changes for everybody when one person is added or
  * gets a new job title. True when nothing that this person sees can have become forbidden: the own rights and the rights
@@ -68,15 +71,19 @@ const changedIn = (before: Map<string, string>, now: Map<string, string>) =>
  * team of a project, but also of private development plans and of articles with chosen readers. Founder, CEO and admin
  * see all work and get all people, whoever has which role. So for them one step is harmless when the lists show the
  * person, the department or the project that it belongs to. Every other step can hide something.
+ *
+ * Everybody else: one step is harmless only when it is a new project with a team, for example the one that this person
+ * just made. That adds something and hides nothing. A changed team can come with a new owner, so it does not count.
  */
 export function keepsRights(before: Rights, now: Rights): boolean {
   // A server that does not count the changes: nobody knows what changed, so nothing may stay
   if (now.epoch === undefined || before.own !== now.own) return false;
   const same = [...before.people].every(([id, rights]) => now.people.get(id) === rights);
   if (before.epoch === now.epoch) return same;
+  if (now.epoch !== (before.epoch ?? NaN) + 1) return false;
+  if (!now.seesAll) return same && !changedIn(before.heads, now.heads) && onlyAdded(before.teams, now.teams);
   const personChanged = !same || now.people.size !== before.people.size;
-  const explained = personChanged || changedIn(before.heads, now.heads) || changedIn(before.teams, now.teams);
-  return now.seesAll && explained && now.epoch === (before.epoch ?? NaN) + 1;
+  return personChanged || changedIn(before.heads, now.heads) || changedIn(before.teams, now.teams);
 }
 export function confirmedNativeWork<T extends NativeReadProjection>(
   previous: T | null,

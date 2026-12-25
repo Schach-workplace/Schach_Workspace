@@ -1,0 +1,31 @@
+# E2E-TASK-12 (M4-T05.7), second part: from a task to the chat that it was made from.
+# Needs QA_EMAIL (kabir@schach.demo, the owner of the task and a member of that chat), QA_PASSWORD, QA_COMPANY (the ID)
+# and QA_CHAT_TASK (the ID of a task that was made from a chat message). It changes no data.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: From a task to its chat
+tags: [tasks, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT_TASK === "string"}'
+    label: The values of the test data are set
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "task/" + encodeURIComponent(QA_CHAT_TASK) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: task-overview
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: task-from-chat
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: task-from-chat
+- extendedWaitUntil:
+    notVisible:
+      id: task-overview
+    timeout: 20000
+- takeScreenshot: TaskDetail-from-chat
