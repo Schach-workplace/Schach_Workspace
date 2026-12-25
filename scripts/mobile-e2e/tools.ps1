@@ -8,6 +8,8 @@ $script:DataDir = Join-Path $script:RepoRoot 'data\mobile-e2e'   # ignored by gi
 # Only for run.test.mjs: a folder with adb.mjs and maestro.mjs that play the phone. Never set it by hand.
 $script:TestDir = $env:MOBILE_E2E_TEST_DIR
 if ($script:TestDir) { $script:DataDir = $script:TestDir }
+# A second phone at the same time: MOBILE_LANE=2 gives its run an own lock and an own note of the old screen values.
+$script:Lane = if ($env:MOBILE_LANE -match '^[2-9]$') { "-$env:MOBILE_LANE" } else { '' }
 
 function Find-Maestro {
     $folders = @(
@@ -188,7 +190,7 @@ function Enter-RunLock {
     # Returns the lock, or $null if another run still has it after WaitSeconds.
     param([string]$Label, [int]$WaitSeconds)
     $null = New-Item -ItemType Directory -Force -Path $script:DataDir
-    $path = Join-Path $script:DataDir 'run.lock'
+    $path = Join-Path $script:DataDir "run$script:Lane.lock"
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     $told = $false
     while ($true) {

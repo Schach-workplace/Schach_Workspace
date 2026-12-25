@@ -28,7 +28,6 @@ tags: [chat, now, android]
 - extendedWaitUntil:
     visible: "${'You: Gate code is new ' + output.run + '.*'}"
     timeout: 15000
-- hideKeyboard
 
 # Save the first one with a reminder for tomorrow
 - longPressOn: "${'You: Call the crane ' + output.run + '.*'}"

@@ -19,7 +19,7 @@ onFlowComplete:
   - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 ---
 - assertTrue:
-    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && typeof QA_API === "string" && typeof QA_SECOND_TOKEN === "string" && QA_SERVER_HOST === "127.0.0.1:18090"}'
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && typeof QA_API === "string" && typeof QA_SECOND_TOKEN === "string" && QA_SERVER_HOST.startsWith("127.0.0.1:1809")}'
     label: The values of the test data are set
 - evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
 - evalScript: '${output.run = String(Date.now())}'

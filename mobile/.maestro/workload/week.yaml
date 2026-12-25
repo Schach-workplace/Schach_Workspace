@@ -10,15 +10,15 @@ name: Workload of one week
 tags: [workload, now, android]
 onFlowComplete:
   - setAirplaneMode: disabled
-  - evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 ---
 - assertTrue:
-    condition: '${QA_SERVER_HOST === "127.0.0.1:18090"}'
+    condition: '${QA_SERVER_HOST.startsWith("127.0.0.1:1809")}'
     label: Use the fault switch of the test server
 - assertTrue:
     condition: '${typeof QA_PERSON === "string" && QA_PERSON.length > 1 && typeof QA_DEPARTMENT === "string" && QA_DEPARTMENT.length > 1}'
     label: The person and the department are set
-- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - runFlow: ../subflows/sign-in.yaml
 - runFlow:
     file: ../subflows/open-module.yaml
@@ -108,7 +108,7 @@ onFlowComplete:
 
 # E2E-WORK-02: a week that is not on the phone, without internet
 - evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
-- evalScript: '${output.rule = http.post("http://127.0.0.1:18090/__test__/rules", output.cut).status}'
+- evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
 - assertTrue:
     condition: '${output.rule === 201}'
     label: The fault switch cuts the requests
@@ -124,7 +124,7 @@ onFlowComplete:
 - takeScreenshot: Workload-no-internet
 
 # On again. The page may already read by itself, then there is no Try again any more
-- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - setAirplaneMode: disabled
 - tapOn:
     text: Try again

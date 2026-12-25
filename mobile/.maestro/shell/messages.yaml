@@ -8,16 +8,16 @@ appId: ${QA_APP_ID}
 name: An action works and an action fails
 tags: [shell, now]
 onFlowComplete:
-  - evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 ---
 - assertTrue:
-    condition: '${typeof QA_SERVER_HOST === "string" && QA_SERVER_HOST === "127.0.0.1:18090"}'
+    condition: '${typeof QA_SERVER_HOST === "string" && QA_SERVER_HOST.startsWith("127.0.0.1:1809")}'
     label: Use the fault switch of the test server
 - assertTrue:
     condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK === "string"}'
     label: The IDs of the company and the task are set
 # A rule left by a run that was stopped would change this one
-- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - runFlow: ../subflows/sign-in.yaml
 - evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
 - openLink: '${output.app + "task/" + encodeURIComponent(QA_TASK) + "?company=" + encodeURIComponent(QA_COMPANY)}'
@@ -46,7 +46,7 @@ onFlowComplete:
 
 # It fails: the red card stays until the person answers it
 - evalScript: '${output.fail = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "PATCH"], ["path", "/tasks/"], ["action", "fail"], ["status", 500], ["times", 1]]))]])}'
-- evalScript: '${output.rule = http.post("http://127.0.0.1:18090/__test__/rules", output.fail).status}'
+- evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.fail).status}'
 - assertTrue:
     condition: '${output.rule === 201}'
     label: The fault switch refuses the next change

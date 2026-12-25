@@ -51,7 +51,6 @@ tags: [chat, now, android]
 - extendedWaitUntil:
     visible: "${'You: I send the drawing now ' + output.run + '.*'}"
     timeout: 15000
-- hideKeyboard
 - assertVisible: 'Return, Call with Aditi, You are still in this call'
 
 # The call did not stop

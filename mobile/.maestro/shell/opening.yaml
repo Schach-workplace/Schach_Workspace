@@ -8,13 +8,13 @@ appId: ${QA_APP_ID}
 name: The opening on the first start, the second start and without internet
 tags: [shell, now]
 onFlowComplete:
-  - evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 ---
 - assertTrue:
-    condition: '${typeof QA_SERVER_HOST === "string" && QA_SERVER_HOST === "127.0.0.1:18090"}'
+    condition: '${typeof QA_SERVER_HOST === "string" && QA_SERVER_HOST.startsWith("127.0.0.1:1809")}'
     label: Use the fault switch of the test server
 # A rule left by a run that was stopped would cut the sign-in
-- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 
 # First opening: no welcome page. Sign in shows only when the building is gone.
 - runFlow:
@@ -48,7 +48,7 @@ onFlowComplete:
 
 # Without internet
 - stopApp
-- evalScript: '${http.post("http://127.0.0.1:18090/__test__/rules", Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", "^/"], ["action", "refuse"], ["times", 1000]]))]]))}'
+- evalScript: '${http.post("http://" + QA_SERVER_HOST + "/__test__/rules", Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", "^/"], ["action", "refuse"], ["times", 1000]]))]]))}'
 - launchApp
 # A development build first shows a list of servers
 - extendedWaitUntil:
@@ -64,7 +64,7 @@ onFlowComplete:
     visible: '.*We cannot reach Workplace.*'
     timeout: 90000
 - takeScreenshot: opening-offline
-- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - tapOn: Try again
 - extendedWaitUntil:
     visible:

@@ -65,7 +65,7 @@ tags: [chat, now, android]
 - tapOn: 'Time, required, .*'
 - tapOn: "${'Hour ' + output.hour}"
 - tapOn: "${'Minutes ' + output.minutes}"
-- tapOn: "${'Morning or afternoon ' + output.half}"
+- tapOn: '${output.half}'
 - tapOn: 'Done, .*'
 - tapOn:
     id: schedule-save

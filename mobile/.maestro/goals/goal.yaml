@@ -60,12 +60,18 @@ tags: [goals, now, android]
 - takeScreenshot: Goal-past-results
 
 # A goal without a result: an honest text and no bar
-- openLink: '${output.app + "goals/" + encodeURIComponent(QA_EMPTY_GOAL) + "?company=" + encodeURIComponent(QA_COMPANY)}'
-- extendedWaitUntil:
-    visible:
-      id: goal-no-result
-    timeout: 20000
-- assertVisible: 'No result yet[.]'
-- assertNotVisible: '.*of the way.*'
-- assertNotVisible: 'Started at .*, now .*'
-- takeScreenshot: Goal-no-result
+# The server asks for a first result, so only goals of before can be without one. QA_EMPTY_GOAL=no leaves this part out;
+# GoalScreen.test.tsx and GoalsScreen.test.tsx check the text then
+- runFlow:
+    when:
+      true: '${QA_EMPTY_GOAL !== "no"}'
+    commands:
+      - openLink: '${output.app + "goals/" + encodeURIComponent(QA_EMPTY_GOAL) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+      - extendedWaitUntil:
+          visible:
+            id: goal-no-result
+          timeout: 20000
+      - assertVisible: 'No result yet[.]'
+      - assertNotVisible: '.*of the way.*'
+      - assertNotVisible: 'Started at .*, now .*'
+      - takeScreenshot: Goal-no-result

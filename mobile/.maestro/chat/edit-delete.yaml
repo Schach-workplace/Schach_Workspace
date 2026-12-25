@@ -27,7 +27,6 @@ tags: [chat, now, android]
 - extendedWaitUntil:
     visible: "${'You: The slab is finishd ' + output.run + '.*'}"
     timeout: 15000
-- hideKeyboard
 
 # Change it
 - longPressOn: "${'You: The slab is finishd ' + output.run + '.*'}"
@@ -50,7 +49,6 @@ tags: [chat, now, android]
 - assertTrue:
     condition: '${output.seen !== undefined && output.seen.revision === 2}'
     label: Aditi sees the changed message
-- hideKeyboard
 
 # Copy it
 - longPressOn: "${'You: The slab is finished ' + output.run + '.*'}"

@@ -31,7 +31,6 @@ tags: [chat, now, android]
 - extendedWaitUntil:
     visible: "${'You: Which bolts for the podium ' + output.run + '.*'}"
     timeout: 15000
-- hideKeyboard
 
 # Answer in the topic
 - longPressOn: "${'You: Which bolts for the podium ' + output.run + '.*'}"

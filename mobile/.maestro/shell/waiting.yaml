@@ -12,7 +12,7 @@ onFlowComplete:
   - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 ---
 - assertTrue:
-    condition: '${typeof QA_CONVERSATION === "string" && QA_CONVERSATION.length > 1 && QA_SERVER_HOST === "127.0.0.1:18090"}'
+    condition: '${typeof QA_CONVERSATION === "string" && QA_CONVERSATION.length > 1 && QA_SERVER_HOST.startsWith("127.0.0.1:1809")}'
     label: Supply the plain name of one fixture conversation and use the fault switch
 - runFlow: ../subflows/sign-in.yaml
 - evalScript: '${output.message = "Waiting test " + Date.now()}'

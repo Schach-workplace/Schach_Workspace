@@ -200,11 +200,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(line);
     if (values.log) appendFileSync(values.log, `${line}\n`);
   };
-  const { hostname, port } = new URL(PROXY_URL);
+  // A second phone at the same time gets a fault switch of its own: MOBILE_SWITCH_PORT=18092
+  const { hostname, port: usual } = new URL(PROXY_URL);
+  const port = /^1809\d$/.test(process.env.MOBILE_SWITCH_PORT ?? "") ? process.env.MOBILE_SWITCH_PORT : usual;
   const server = createProxy({ log });
   server.on("error", (error) => {
     log(`The fault switch cannot start: ${error.code ?? error.message}`);
     process.exit(1);
   });
-  server.listen(Number(port), hostname, () => log(`fault switch: ${PROXY_URL} -> ${SERVER_URL}`));
+  server.listen(Number(port), hostname, () => log(`fault switch: ${hostname}:${port} -> ${SERVER_URL}`));
 }

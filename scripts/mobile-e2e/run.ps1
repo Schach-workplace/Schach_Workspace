@@ -71,7 +71,11 @@ try {
     }
 
     foreach ($port in @($server.Port, $MetroPort)) {
-        $reverse = Invoke-Adb -Serial $serial -Arguments @('reverse', "tcp:$port", "tcp:$port")
+        # The app always asks port 18090 of the phone. A second phone has a fault switch of its own behind it
+        # (proxy.mjs with MOBILE_SWITCH_PORT), so that a rule for one phone never stops the other one.
+        $target = $port
+        if ($port -eq $server.Port) { $port = 18090 }
+        $reverse = Invoke-Adb -Serial $serial -Arguments @('reverse', "tcp:$port", "tcp:$target")
         if ($reverse.Code -ne 0) { throw (New-NotRun "the phone cannot reach port $port of this computer (adb reverse failed)") }
     }
 
@@ -102,6 +106,7 @@ try {
         $program = $script:JavaPath
         $arguments += '--enable-native-access=ALL-UNNAMED', '-classpath', "$($script:MaestroHome)\lib\*", 'maestro.cli.AppKt'
     }
+    if ($script:Lane) { $arguments += '--driver-host-port', "$(7001 + 10 * [int]$env:MOBILE_LANE)" }
     $arguments += '--platform', 'android', '--device', $serial, 'test', '--no-ansi'
     if ($KeepDriver) { $arguments += '--no-reinstall-driver' }
     $arguments += "--test-output-dir=$runDir", "--debug-output=$runDir"

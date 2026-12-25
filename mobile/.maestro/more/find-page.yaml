@@ -58,24 +58,46 @@ tags: [more, now, release, android]
             id: module-overview
           timeout: 10000
 
-      # Calls, and back
+      # Calls start in a chat: no tile, but the search knows the word and opens Chat
       - scrollUntilVisible:
           element:
-            id: module-calls
+            id: more-module-search
           direction: UP
-          centerElement: true
+      - assertNotVisible:
+          id: module-calls
+      - tapOn:
+          id: more-module-search
+      - inputText: calls
+      - hideKeyboard
+      - extendedWaitUntil:
+          visible:
+            id: module-calls
+          timeout: 5000
       - tapOn:
           id: module-calls
       - extendedWaitUntil:
           notVisible:
             id: module-calls
           timeout: 20000
-      - assertVisible: Calls
-      - back
       - extendedWaitUntil:
           visible:
-            id: module-calls
+            id: workspace-tab-connect
+            selected: true
           timeout: 10000
+      - tapOn:
+          id: workspace-tab-more
+      - extendedWaitUntil:
+          visible:
+            id: more-module-search
+          timeout: 10000
+      # The page can still hold the word
+      - runFlow:
+          when:
+            visible:
+              id: more-clear-search
+          commands:
+            - tapOn:
+                id: more-clear-search
 
       # Requests to review are the tasks that wait for a check
       - tapOn:

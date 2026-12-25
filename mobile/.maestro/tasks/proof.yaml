@@ -6,12 +6,12 @@ appId: ${QA_APP_ID}
 name: Open the proof
 tags: [tasks, release, android]
 onFlowComplete:
-  - evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+  - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 ---
 - assertTrue:
-    condition: '${QA_SERVER_HOST === "127.0.0.1:18090"}'
+    condition: '${QA_SERVER_HOST.startsWith("127.0.0.1:1809")}'
     label: Use the fault switch of the test server
-- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - assertTrue:
     condition: '${typeof QA_COMPANY === "string" && typeof QA_TASK === "string"}'
     label: The values of the test data are set
@@ -58,7 +58,7 @@ onFlowComplete:
 
 # No answer for the file
 - evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "GET"], ["path", "/attachments/"], ["action", "refuse"], ["times", 5]]))]])}'
-- evalScript: '${output.rule = http.post("http://127.0.0.1:18090/__test__/rules", output.body).status}'
+- evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.body).status}'
 - assertTrue:
     condition: '${output.rule === 201}'
     label: The fault switch has the rule
@@ -72,7 +72,7 @@ onFlowComplete:
     timeout: 30000
 - assertVisible: 'Check your connection[.]'
 - takeScreenshot: Proof-failed
-- evalScript: '${http.delete("http://127.0.0.1:18090/__test__/rules")}'
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - tapOn: 'Try again'
 - extendedWaitUntil:
     notVisible: 'Could not open the file'

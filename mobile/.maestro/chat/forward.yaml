@@ -36,7 +36,6 @@ tags: [chat, now, android]
 - extendedWaitUntil:
     visible: "${'You: Second part ' + output.run + '.*'}"
     timeout: 15000
-- hideKeyboard
 
 # The second one is chosen first: the order of the chat counts, not the order of the taps
 - longPressOn: "${'You: Second part ' + output.run + '.*'}"

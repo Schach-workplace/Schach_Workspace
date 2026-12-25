@@ -9,7 +9,7 @@ onFlowComplete:
   - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 ---
 - assertTrue:
-    condition: '${QA_SERVER_HOST === "127.0.0.1:18090"}'
+    condition: '${QA_SERVER_HOST.startsWith("127.0.0.1:1809")}'
     label: The app talks to the fault switch
 - runFlow: ../subflows/sign-in.yaml
 - tapOn:

@@ -13,7 +13,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'tools.ps1')
-$stateFile = Join-Path $script:DataDir 'screen-before.json'
+$stateFile = Join-Path $script:DataDir "screen-before$script:Lane.json"
 
 function Read-SavedScreen {
     if (-not (Test-Path -LiteralPath $stateFile)) { return $null }

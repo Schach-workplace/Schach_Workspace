@@ -88,7 +88,6 @@ tags: [chat, now, two-phones, android]
       - extendedWaitUntil:
           visible: "${'You: Good morning ' + QA_RUN + '.*(Sent|Received|Seen).*'}"
           timeout: 20000
-      - hideKeyboard
 
       - tapOn:
           id: message-attach
@@ -172,7 +171,6 @@ tags: [chat, now, two-phones, android]
           visible: "${'You: Answer to .*I come at ten ' + QA_RUN + '.*'}"
           timeout: 20000
       - takeScreenshot: TwoPeople-B-answered
-      - hideKeyboard
       - tapOn:
           id: chat-menu
       - tapOn:
