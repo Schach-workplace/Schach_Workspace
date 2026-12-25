@@ -118,13 +118,13 @@ describe("a budget", () => {
 
 it("a category needs a name of at most 120 letters", () => {
   const draft = categoryDraftOf(undefined);
-  expect(draft).toEqual({ name: "", color: "#64748B", active: true, receiptRequired: true });
+  expect(draft).toEqual({ name: "", color: "#64748B", active: true, receiptRequired: true }); // check-ui-ok: a colour of the test, not of a screen
   expect(categoryProblem(draft)).toMatchObject({ field: "name", missing: true });
   expect(categoryProblem({ ...draft, name: "x".repeat(121) })).toMatchObject({ missing: false });
   expect(categoryProblem({ ...draft, name: "Travel" })).toBeNull();
   expect(categoryFields({ ...draft, name: " Travel " }, { id: "k", name: "Trip", active: true, version: 2 })).toEqual({
     name: "Travel",
-    color: "#64748B",
+    color: "#64748B", // check-ui-ok: a colour of the test, not of a screen
     active: true,
     receiptRequired: true,
     version: 2,

@@ -84,7 +84,7 @@ const active = {
   notes: "",
   version: 3,
 };
-const travel = { id: "k1", name: "Travel", color: "#123456", active: true, receiptRequired: true, version: 2 };
+const travel = { id: "k1", name: "Travel", color: "#123456", active: true, receiptRequired: true, version: 2 }; // check-ui-ok: a colour of the test, not of a screen
 const refusal = (status: number, message = "") => Object.assign(new Error(message), { status });
 
 let root: Root;
@@ -275,7 +275,7 @@ describe("categories", () => {
     await press("Save category");
     expect(env.client.request).toHaveBeenCalledExactlyOnceWith("/companies/c/expense-categories", "POST", {
       name: "Tools",
-      color: "#14B8A6",
+      color: "#14B8A6", // check-ui-ok: a colour of the test, not of a screen
       active: true,
       receiptRequired: false,
     });
@@ -292,7 +292,7 @@ describe("categories", () => {
     expect(env.client.request.mock.calls[0]).toEqual([
       "/companies/c/expense-categories/k1",
       "PATCH",
-      { name: "Travel", color: "#123456", active: false, receiptRequired: true, version: 2 },
+      { name: "Travel", color: "#123456", active: false, receiptRequired: true, version: 2 }, // check-ui-ok: a colour of the test, not of a screen
     ]);
   });
 

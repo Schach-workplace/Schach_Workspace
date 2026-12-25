@@ -68,7 +68,7 @@ vi.mock("@expo-google-fonts/atkinson-hyperlegible-next/600SemiBold", () => ({ At
 vi.mock("@expo-google-fonts/atkinson-hyperlegible-next/700Bold", () => ({ AtkinsonHyperlegibleNext_700Bold: 4 }));
 vi.mock("@expo-google-fonts/atkinson-hyperlegible-next/800ExtraBold", () => ({ AtkinsonHyperlegibleNext_800ExtraBold: 5 }));
 vi.mock("./ui/theme", () => ({
-  color: { page: "#fff" },
+  color: { page: "#fff" }, // check-ui-ok: a colour of the test, not of a screen
   font: { regular: "r", medium: "m", semibold: "s", bold: "b", heavy: "h" },
 }));
 vi.mock("./ui/Message", () => ({

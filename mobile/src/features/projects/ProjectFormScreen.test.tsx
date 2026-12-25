@@ -81,7 +81,7 @@ vi.mock("react-native", async () => {
 const project = {
   id: "p1", companyId: "c", version: 7, name: "Phoenix Tower", description: "", ownerId: "arjun", departmentId: "eng",
   memberIds: ["meera"], taskOwnerPolicy: "actor", defaultTaskOwnerId: "", defaultReviewerId: "",
-  defaultRequiresApproval: false, startDate: "2026-11-02", dueDate: "2027-01-30", color: "#112233", status: "active",
+  defaultRequiresApproval: false, startDate: "2026-11-02", dueDate: "2027-01-30", color: "#112233", status: "active", // check-ui-ok: a colour of the test, not of a screen
 };
 const detailOf = (more: Record<string, unknown> = {}, canEdit = true) => ({
   project: { ...project, ...more },
@@ -201,7 +201,7 @@ describe("a new project", () => {
         "POST",
         {
           name: "Handover north", description: "", ownerId: "me", memberIds: ["meera"], departmentId: "eng",
-          dueDate: "2026-12-31", color: "#F97316", status: "active", taskOwnerPolicy: "fixed",
+          dueDate: "2026-12-31", color: "#F97316", status: "active", taskOwnerPolicy: "fixed", // check-ui-ok: a colour of the test, not of a screen
           defaultTaskOwnerId: "arjun", defaultReviewerId: "meera", defaultRequiresApproval: true,
           retryKey: expect.any(String),
         },
@@ -336,7 +336,7 @@ describe("a change of a project", () => {
     const [path, method, body] = env.save.mock.calls[0];
     expect([path, method]).toEqual(["/companies/c/projects/p1", "PATCH"]);
     expect(body).toMatchObject({
-      version: 7, name: "Phoenix north", status: "on_hold", memberIds: ["meera"], dueDate: "2027-01-30", color: "#112233",
+      version: 7, name: "Phoenix north", status: "on_hold", memberIds: ["meera"], dueDate: "2027-01-30", color: "#112233", // check-ui-ok: a colour of the test, not of a screen
     });
     // An older server does not know the start date, so it goes only when it was changed
     expect(body).not.toHaveProperty("startDate");

@@ -96,7 +96,7 @@ None of them stops the work now.
 You need an Android phone, a USB cable and this computer. The app is built: `D:\wm\mobile\android\app\build\outputs\apk\debug\app-debug.apk`.
 
 1. On the phone, allow USB debugging. Connect it and unlock it.
-2. Open PowerShell in `C:\Users\Nisha\Desktop\Schach\Schach_Workspace\.claude\worktrees\mobile-redesign`.
+2. Open PowerShell in the folder of this worktree.
 3. Start the test server:
    `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mobile-e2e\start-server.ps1 -OnePassword`
 4. Install the app and connect it to this computer:

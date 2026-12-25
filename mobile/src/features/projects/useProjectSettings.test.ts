@@ -30,7 +30,7 @@ vi.mock("../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
 const project = {
   id: "p", companyId: "c", version: 7, name: "Phoenix", description: "", ownerId: "me", departmentId: "", memberIds: [],
   taskOwnerPolicy: "actor", defaultTaskOwnerId: "", defaultReviewerId: "", defaultRequiresApproval: false,
-  startDate: "", dueDate: "", color: "#F97316", status: "active",
+  startDate: "", dueDate: "", color: "#F97316", status: "active", // check-ui-ok: a colour of the test, not of a screen
 } satisfies DatedProject;
 
 let form: Form;

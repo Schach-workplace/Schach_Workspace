@@ -74,7 +74,7 @@ vi.mock("react-native", async () => {
 });
 
 const company = {
-  id: "c", name: "North Works", slug: "north", industry: "Engineering", color: "#112233",
+  id: "c", name: "North Works", slug: "north", industry: "Engineering", color: "#112233", // check-ui-ok: a colour of the test, not of a screen
   timezone: "Asia/Kolkata", currency: "INR", fiscalYearStartMonth: 4, version: 3,
 };
 const refusal = (message: string, more: object) => Object.assign(new Error(message), more);
@@ -348,7 +348,7 @@ it("adds a company with all fields, without a logo", async () => {
   expect(note()).toContain("Ready to add");
   await press("company-save");
   expect(env.request).toHaveBeenCalledExactlyOnceWith("/companies", "POST", {
-    name: "South Works", slug: "south", industry: "", color: "#F97316", timezone: "Asia/Kolkata", currency: "INR",
+    name: "South Works", slug: "south", industry: "", color: "#F97316", timezone: "Asia/Kolkata", currency: "INR", // check-ui-ok: a colour of the test, not of a screen
     fiscalYearStartMonth: 4,
   });
   expect(said()).toEqual({ kind: "done", title: "Company added", detail: "Open it with Switch company." });

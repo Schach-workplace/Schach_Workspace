@@ -32,7 +32,7 @@ vi.mock("../../capture", () => ({
 }));
 
 const company = {
-  id: "c 1", name: "North Works", slug: "north", industry: "Engineering", color: "#112233",
+  id: "c 1", name: "North Works", slug: "north", industry: "Engineering", color: "#112233", // check-ui-ok: a colour of the test, not of a screen
   timezone: "Asia/Kolkata", currency: "INR", fiscalYearStartMonth: 4,
 };
 const refusal = (code: string, message: string) => Object.assign(new Error(message), { status: 409, code });
