@@ -82,6 +82,8 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 71 | `chat/threads` | The list Open is right. The test also saw the chat page behind it | Test | repaired, repeat |
 | 72 | `chat/offline` | The test opened the link 0.2 seconds after the start of the app, before the app could hear it. The link starts the app now | Test | repaired, repeat |
 | 73 | `people/departments` | Finding 61 is repaired: the page stays open. The test typed B into the middle of the name | Test | repaired, repeat |
+| 74 | `people/departments` | A link to the reporting lines did nothing while the page Departments was open already | App | repaired, needs the next build |
+| 75 | `chat/attach-file-too-big` | My step after choosing a file took 7 seconds, and the message about 25 MB was gone by then | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 
@@ -89,6 +91,4 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 21:45 `calls/ringing-cancel` (founder, emulator): Assert that id: sign-in-submit is not visible... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-214355-M13-T02-ringing-cancel-390`
 - 00:09 `reports/saved` (founder, emulator): Assert that id: saved-report-name is visible... FAILED / Assertion is false: id: saved-report-name is visible. Run `20261226-000652-M13-T02-saved-390`
 - 00:43 `chat/attach-photo` (founder, emulator): Tap on "(Add/Done/Select).*"... FAILED / Run flow when "Show roots" is not visible... FAILED. Run `20261226-004155-M13-T02-attach-photo-390`
-- 00:45 `chat/attach-file-too-big` (founder, emulator): Assert that "Choose a file up to 25 MB" is visible... FAILED / Assertion is false: "Choose a file up to 25 MB" is visible. Run `20261226-004306-M13-T02-attach-file-too-big-390`
 - 00:50 `people/import` (founder, emulator): Scrolling DOWN until "${QA_FILE}" is visible with speed 40, visibility percentage 100%, timeout 15000 ms, with centering disabled... FAILED / Run flow when "people-bad[.]csv.*" is not visible... FAILED. Run `20261226-004842-M13-T02-import-390`
-- 00:54 `chat/attach-file-too-big` (founder, emulator): Scrolling DOWN until "${QA_FILE}" is visible with speed 40, visibility percentage 100%, timeout 15000 ms, with centering disabled... FAILED / Run flow when "large[.]pdf.*" is not visible... FAILED. Run `20261226-005252-M13-T02-attach-file-too-big-390`

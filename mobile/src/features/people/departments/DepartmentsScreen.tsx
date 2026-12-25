@@ -33,6 +33,12 @@ export function DepartmentsScreen() {
   const list = useDepartments();
   const { work, leader, departments, rows, invited } = list;
   const [show, setShow] = useState<Show>(asked === "reporting" ? "reporting" : "departments");
+  // A link can come while the page is open already
+  const [followed, setFollowed] = useState(asked);
+  if (asked !== followed) {
+    setFollowed(asked);
+    if (asked) setShow(asked === "reporting" ? "reporting" : "departments");
+  }
   const [open, setOpen] = useState<string | null>(null); // the id, or "new"
   const department = departments.find(({ id }) => id === open);
 

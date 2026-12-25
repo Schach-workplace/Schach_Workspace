@@ -28,9 +28,4 @@ tags: [subflow]
           direction: DOWN
           timeout: 15000
 - tapOn: ${QA_FILE}
-# The chooser of the phone sometimes only marks the file, for example after a long tap on a slow phone
-- runFlow:
-    when:
-      visible: '1 selected'
-    commands:
-      - tapOn: Select
+# Nothing after the tap: each further look takes seconds, and a short message of the app would be gone
