@@ -42,6 +42,11 @@ tags: [people, now, android]
     visible: 'Head, .*'
     timeout: 20000
 - tapOn: 'Head, .*'
+# The list is long and stays open while the company is read again
+- scrollUntilVisible:
+    element: "${QA_HEAD_NAME + '.*'}"
+    centerElement: true
+    timeout: 30000
 - tapOn: "${QA_HEAD_NAME + '.*'}"
 - tapOn:
     id: department-save
