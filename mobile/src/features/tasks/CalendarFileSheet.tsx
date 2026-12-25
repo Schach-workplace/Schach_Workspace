@@ -81,7 +81,8 @@ export function CalendarFileSheet({
         throw Error("The deadlines changed. Check the new list, then tick the box again.");
       }
       await shareDocument(`workspace-deadlines-${from}.ics`, calendarExport(w.company, fresh.tasks), current);
-      if (current()) onClose();
+      // The share page is another app, so the access is read again meanwhile. The file went out all the same
+      onClose();
     } catch (failure) {
       if (!current()) return;
       setReviewed("");

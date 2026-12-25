@@ -88,6 +88,8 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 77 | `account/two-step` | The page is called My account now, so the arrow says Back to My account | Test | repaired, repeat |
 | 78 | `more/sign-out` | The second sign-in empties the app, so the question about alerts comes again. The test answers it now | Test | repaired, repeat |
 | 79 | `projects/planning-week` | The test person has no meeting in these seven days. The founder has one | Test | repaired, repeat |
+| 80 | `tasks/deadlines` | After sharing the calendar file or the bank file, the sheet stayed open. The app reads the access again when the person comes back, and that stopped the closing | App | repaired, needs the next build |
+| 81 | `meetings/calendar` | The test person has no meeting today. The founder has one | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 
@@ -98,3 +100,4 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 00:50 `people/import` (founder, emulator): Scrolling DOWN until "${QA_FILE}" is visible with speed 40, visibility percentage 100%, timeout 15000 ms, with centering disabled... FAILED / Run flow when "people-bad[.]csv.*" is not visible... FAILED. Run `20261226-004842-M13-T02-import-390`
 - 02:19 `chat/attach-file-too-big` (founder, emulator): Assert that "Choose a file up to 25 MB" is visible... FAILED / Assertion is false: "Choose a file up to 25 MB" is visible. Run `20261226-021806-M13-T02-attach-file-too-big-390`
 - 02:22 `calls/no-internet` (founder, emulator): Assert that id: call-ringing is visible... FAILED / Assertion is false: id: call-ringing is visible. Run `20261226-022002-M13-T02-no-internet-390`
+- 03:38 `finance/new-expense-states` (ananya, emulator): Assert that ".*This file is too big[.].*" is visible... FAILED / Assertion is false: ".*This file is too big[.].*" is visible. Run `20261226-033456-M13-T02-new-expense-states-390`

@@ -1,6 +1,6 @@
 # E2E-MEET-15 (M9-T08.6), now: the calendar as month and list, a day, a task, and the calendar file.
 # Android only: it looks at the share page of Android. It sends nothing and changes no data.
-# Needs QA_EMAIL (ananya@schach.demo), QA_PASSWORD and QA_COMPANY (the ID).
+# Needs QA_EMAIL (founder@schach.demo), QA_PASSWORD and QA_COMPANY (the ID).
 # The deadlines of the test data move with the day of the reset. In the first and last days of a month they can be
 # in another month, so start it between the 6th and the 25th.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.

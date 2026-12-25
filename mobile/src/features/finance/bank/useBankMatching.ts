@@ -204,7 +204,8 @@ export function useShareStatement(statement: StatementImport | undefined, onDone
         UTI: "public.comma-separated-values-text",
         dialogTitle: "Share the bank file",
       });
-      if (current()) onDone();
+      // The share page is another app, so the access is read again meanwhile. The file went out all the same
+      onDone();
     } catch {
       if (current()) setError("The file could not be shared. Try again.");
     } finally {

@@ -144,6 +144,18 @@ it.each(["current", "changed", "revoked", "failed"])(
   },
 );
 
+it("closes after sharing, also while the access is read again", async () => {
+  const close = vi.fn();
+  // Android: the share page is another app, so the guard says no when the person comes back
+  env.share.mockImplementation(async () => {
+    env.valid = false;
+  });
+  await show(file(close));
+  await press(byLabel(TICK));
+  await click("Share file");
+  expect(close).toHaveBeenCalledOnce();
+});
+
 it("takes the tick away when the list changes under it, and offers Try again for an incomplete list", async () => {
   await show(file());
   await press(byLabel(TICK));
