@@ -42,6 +42,9 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 31 | `meetings/edit-save` | The meeting was over when its turn came. The test runs right after the new data now | Test | repaired |
 | 32 | `more/find-page` | The installed app is older than the repair of number 3. To repeat after the new build | App | repaired |
 | 33 | `chat/open-photo-file` | The PDF lay under the card Huddle, so the tap opened nothing. The test brings it to the middle now | Test | repaired |
+| 34 | `search/search` | The sign-in page came later than the 30 seconds of the test, while the computer was busy. To repeat | Test | open |
+| 35 | `chat/attach-photo` | The folder is called Download on this phone (like number 30) | Test | repaired |
 
 ## New failures, not looked at yet
 
+- 20:50 `workload/week` (founder, emulator): Tap on id: sign-in-password... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-204435-M13-T02-week-390`

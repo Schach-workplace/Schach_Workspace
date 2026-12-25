@@ -49,7 +49,7 @@ tags: [chat, now, android]
     commands:
       - tapOn: Show roots
       - tapOn:
-          text: Downloads
+          text: 'Downloads?'
           index: 0
       - scrollUntilVisible:
           element: 'workplace-test-photo-2.*'
