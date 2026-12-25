@@ -41,6 +41,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 30 | `people/import` | This phone calls the folder Download, the other one Downloads. The test takes both now | Test | repaired |
 | 31 | `meetings/edit-save` | The meeting was over when its turn came. The test runs right after the new data now | Test | repaired |
 | 32 | `more/find-page` | The installed app is older than the repair of number 3. To repeat after the new build | App | repaired |
+| 33 | `chat/open-photo-file` | The PDF lay under the card Huddle, so the tap opened nothing. The test brings it to the middle now | Test | repaired |
 
 ## New failures, not looked at yet
 

@@ -71,6 +71,7 @@ tags: [chat, now, android]
     element:
       text: '.*PDF.*'
     direction: UP
+    centerElement: true
     timeout: 60000
 - tapOn: '.*PDF.*'
 - extendedWaitUntil:

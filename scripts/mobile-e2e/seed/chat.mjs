@@ -202,7 +202,7 @@ export async function seedMeetings({ step, founder }, group) {
     invite("soon", { title: "Lift plan for Monday", description: "Short talk about the crane.", localStart: localMinute(now + 10 * 60_000), durationMinutes: 60, reminderMinutes: 5 }),
   );
   const tomorrow = await step("meetings", "a meeting tomorrow", () =>
-    invite("tomorrow", { title: "Weekly site meeting", description: "Open points of the week.", localStart: `${day(1, now)}T11:00`, durationMinutes: 45, reminderMinutes: 15 }),
+    invite("tomorrow", { title: "Weekly site meeting", kind: "recurring", recurrence: { frequency: "weekly", interval: 1, count: 4 }, description: "Open points of the week.", localStart: `${day(1, now)}T11:00`, durationMinutes: 45, reminderMinutes: 15 }),
   );
   await step("meetings", "guest links: one that works and one that ended", async () => {
     if (!soon || !tomorrow) throw new Error("a meeting is missing");
