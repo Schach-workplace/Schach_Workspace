@@ -28,7 +28,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 17 | `chat/edit-delete` | The keyboard was closed already after Send, so the test went back to Home by mistake. The same step stood in five more tests | Test | repaired |
 | 18 | `chat/send-later` | The time page works. The test looked for older words of "am" and "pm" | Test | repaired |
 | 19 | `chat/forward` | Forwarding works, both chats got the messages. The message "This cannot be forwarded" left before the test tool looked: over Wi-Fi it is slow. The test runs on the emulator again | Test | to repeat |
+| 20 | `chat/chat-settings` | The question "Archive this chat?" is right. The test counted the button under the sheet too, and Android 11 does not list that one. The same step stood in five more tests | Test | repaired |
 
 ## New failures, not looked at yet
 
-- 19:59 `chat/chat-settings` (founder): Tap on "Archive chat", Index: 1... FAILED / Element not found: Text matching regex: Archive chat, Index: 1. Run `20261225-195635-M13-T02-chat-settings-390`

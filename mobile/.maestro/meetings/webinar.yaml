@@ -102,9 +102,10 @@ tags: [meetings, release, android]
 - extendedWaitUntil:
     visible: 'Cancel your place[?]'
     timeout: 10000
-- tapOn:
-    text: Cancel my place
-    index: 1
+- runFlow:
+    file: ../subflows/tap-in-sheet.yaml
+    env:
+      QA_LABEL: 'Cancel my place'
 - extendedWaitUntil:
     visible:
       id: webinar-sign-up

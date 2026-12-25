@@ -59,9 +59,10 @@ tags: [reports, now, android]
 - extendedWaitUntil:
     visible: Check what you share
     timeout: 5000
-- tapOn:
-    text: Share file
-    index: 1
+- runFlow:
+    file: ../subflows/tap-in-sheet.yaml
+    env:
+      QA_LABEL: 'Share file'
 - extendedWaitUntil:
     visible: '.*[.]csv.*'
     timeout: 30000

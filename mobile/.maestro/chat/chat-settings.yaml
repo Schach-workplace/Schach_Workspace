@@ -51,9 +51,10 @@ tags: [chat, now, android]
 - tapOn:
     id: chat-archive
 - takeScreenshot: ChatSettings-archive
-- tapOn:
-    text: Archive chat
-    index: 1
+- runFlow:
+    file: ../subflows/tap-in-sheet.yaml
+    env:
+      QA_LABEL: 'Archive chat'
 - extendedWaitUntil:
     visible: 'This chat is archived.*'
     timeout: 15000
@@ -69,9 +70,10 @@ tags: [chat, now, android]
 - openLink: ${output.settings}
 - tapOn:
     id: chat-archive
-- tapOn:
-    text: Open again
-    index: 1
+- runFlow:
+    file: ../subflows/tap-in-sheet.yaml
+    env:
+      QA_LABEL: 'Open again'
 - extendedWaitUntil:
     visible:
       id: chat-name

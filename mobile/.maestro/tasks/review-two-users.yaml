@@ -51,18 +51,20 @@ tags: [tasks, now, android]
 - tapOn:
     id: review-send-back
 - takeScreenshot: SendBack
-- tapOn:
-    text: Send back
-    index: 1
+- runFlow:
+    file: ../subflows/tap-in-sheet.yaml
+    env:
+      QA_LABEL: 'Send back'
 - extendedWaitUntil:
     visible: '.*Write a reason[.].*'
     timeout: 15000
 - tapOn: 'What should change[?].*'
 - inputText: 'Please add the report'
 - hideKeyboard
-- tapOn:
-    text: Send back
-    index: 1
+- runFlow:
+    file: ../subflows/tap-in-sheet.yaml
+    env:
+      QA_LABEL: 'Send back'
 - extendedWaitUntil:
     visible: 'Sent back.*'
     timeout: 15000

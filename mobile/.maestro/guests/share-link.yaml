@@ -86,9 +86,10 @@ tags: [guests, now, android]
     visible: 'Stop this link[?]'
     timeout: 10000
 - takeScreenshot: HostLink-stop
-- tapOn:
-    text: 'Stop this link'
-    index: 1
+- runFlow:
+    file: ../subflows/tap-in-sheet.yaml
+    env:
+      QA_LABEL: 'Stop this link'
 - extendedWaitUntil:
     visible: 'Link stopped.*'
     timeout: 15000

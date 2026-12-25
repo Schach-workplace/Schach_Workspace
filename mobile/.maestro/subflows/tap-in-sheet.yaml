@@ -1,0 +1,19 @@
+# Taps the button of an open sheet when the page under it has a button with the same words (QA_LABEL).
+# Newer phones list both buttons, and the one of the sheet comes last. Android 11 lists only the sheet.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Tap a button in a sheet
+tags: [subflow]
+---
+- tapOn:
+    text: ${QA_LABEL}
+    index: 1
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: sheet-head
+    commands:
+      - tapOn:
+          text: ${QA_LABEL}
+          optional: true

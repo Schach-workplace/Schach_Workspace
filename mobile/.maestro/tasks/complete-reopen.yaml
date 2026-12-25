@@ -41,9 +41,10 @@ tags: [tasks, release, android]
 - extendedWaitUntil:
     visible: 'Open this task again[?]'
     timeout: 15000
-- tapOn:
-    text: Open again
-    index: 1
+- runFlow:
+    file: ../subflows/tap-in-sheet.yaml
+    env:
+      QA_LABEL: 'Open again'
 - scrollUntilVisible:
     element:
       id: task-overview
