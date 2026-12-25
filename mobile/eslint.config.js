@@ -12,26 +12,6 @@ const RAW_PARTS = {
   Button: "Use Button from src/ui/Button.",
 };
 
-// The old look: files directly in src. They go away page by page.
-const OLD_FILES = {
-  ButtonCompat: "Use Button from src/ui/Button.",
-  ConnectUI: "Use Button, Avatar and Sheet from src/ui.",
-  DeadlinePicker: "Use DateChoice or TimeField from src/ui.",
-  FeedbackBanner: "Use useMessage from src/ui/Message, or Notice from src/ui inside a page.",
-  GluestackUI: "Use the parts from src/ui, and View and Text from react-native.",
-  InlinePicker: "Use SelectField with Sheet, or ChoiceSwitch, from src/ui.",
-  KeyboardFrame: "Use Screen from src/ui. It keeps the page above the keyboard.",
-  LoginFrame: "Use Screen from src/ui.",
-  MobileUI: "Use SectionTitle, Card, ListRow, FilterChip, StatusWord, ScreenState or Notice from src/ui.",
-  PasswordInput: "Use Field with secureTextEntry from src/ui.",
-  PersonPicker: "Use PersonPicker from src/ui.",
-  UIFrame: "Use Screen from src/ui.",
-  WorkspaceFrame: "Use Screen, TopBar and TabBar from src/ui.",
-  confirmAction: "Use ConfirmSheet from src/ui.",
-  "design/theme": "Use src/ui/theme.",
-  mobileTheme: "Use src/ui/theme.",
-};
-
 // Allowed exceptions. Every one needs a reason, and only the named part is allowed there.
 const EXCEPTIONS = [
   {
@@ -112,18 +92,12 @@ const EXCEPTIONS = [
 ];
 
 const onlySharedParts = (allow = []) => {
-  const denied = (list) => Object.entries(list).filter(([name]) => !allow.includes(name));
+  const denied = Object.entries(RAW_PARTS).filter(([name]) => !allow.includes(name));
   return {
     "no-restricted-imports": [
       "error",
       {
-        paths: denied(RAW_PARTS).map(([name, message]) => ({ name: "react-native", importNames: [name], message })),
-        // Only the file in src: "../../PersonPicker" is the old one, "../../ui/PersonPicker" the shared one
-        patterns: denied(OLD_FILES).map(([name, message]) => ({
-          regex: `^(?:\\.\\./)+${name}$`,
-          caseSensitive: true,
-          message,
-        })),
+        paths: denied.map(([name, message]) => ({ name: "react-native", importNames: [name], message })),
       },
     ],
   };

@@ -1,6 +1,0 @@
-@import "tailwindcss";
-@import "uniwind";
-
-@theme {
-  --color-workspace-muted: #4b5851;
-}

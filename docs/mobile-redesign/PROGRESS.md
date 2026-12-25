@@ -1330,12 +1330,12 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M12-T01.3 (feedback.ts stays as a small bridge: logic without a page of its own uses it to show a message)
   - [ ] M12-T01.4
 - [ ] **M12-T02** Remove old packages, styles and pictures
-  - [ ] M12-T02.1
-  - [ ] M12-T02.2
+  - [x] M12-T02.1
+  - [x] M12-T02.2
   - [ ] M12-T02.3
 - [ ] **M12-T03** Clean up tests, flows and texts
-  - [ ] M12-T03.1
-  - [ ] M12-T03.2
+  - [x] M12-T03.1 (open-module.yaml stays: 21 new flows use it, and it works with the new More page)
+  - [x] M12-T03.2
 - [ ] **M12 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
 
 ## M13. Full test on Android and iPhone
