@@ -855,7 +855,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
 - [ ] **M8-T17** Switch to the new call screens and delete the old ones
   - [x] M8-T17.1
   - [x] M8-T17.2
-  - [ ] M8-T17.3
+  - [x] M8-T17.3
   - [ ] M8-T17.4
   - [x] M8-T17.5
 - [ ] **M8 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures
@@ -997,7 +997,7 @@ Nothing here has passed. Each line waits for the phone, the owner or a person.
   - [x] M9-T19.1
   - [ ] M9-T19.2
   - [ ] M9-T19.3
-  - [ ] M9-T19.4
+  - [x] M9-T19.4
   - [ ] M9-T19.5
   - [x] M9-T19.6
 - [ ] **M9 finished:** checks green, reviewer PASS for the milestone, owner has seen the pictures

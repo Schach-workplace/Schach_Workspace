@@ -56,9 +56,8 @@ The old pages were deleted on 25 December 2026. Everything they could do is in t
 |---|---|
 | A build without the call part hid the call buttons | The buttons are there and say why a call does not work |
 | Without the right for captions the page was empty | It says "You cannot see these" |
-| Seven smaller points | See [evidence/M9-T19](evidence/M9-T19/README.md) |
+| Seven smaller points | See [evidence/M9-T19](evidence/M9-T19/old-functions.md), "What works differently" |
 
 ## Known small points, not repaired
 
 - A poll or question whose answer got lost can exist twice when you change the words before you send it again. The form now says so.
-- A check that is longer than 500 letters and not added yet is lost when you close "Edit task".
