@@ -111,7 +111,11 @@ export function useShareTasks() {
   const pending = useRef(false);
   const alive = useAlive();
 
-  async function share(tasks: TaskCsvTask[]): Promise<ShareTasksResult> {
+  /**
+   * The share page is another app. Meanwhile this page can go away and come back, and then it no longer knows that it
+   * waited. So `beforePage` runs just before: the menu closes there.
+   */
+  async function share(tasks: TaskCsvTask[], beforePage?: () => void): Promise<ShareTasksResult> {
     if (pending.current || !work) return { shared: false };
     pending.current = true;
     setBusy(true);
@@ -120,9 +124,9 @@ export function useShareTasks() {
     try {
       const projects = await readProjects(company, current);
       if (!current()) return { shared: false };
+      beforePage?.();
       await shareTasks(tasks, directoryOf(work, projects), current);
-      // The share page is another app, so the access is read again meanwhile. The file went out all the same
-      return { shared: alive.current };
+      return { shared: true };
     } catch (error) {
       return current() ? { shared: false, error } : { shared: false };
     } finally {

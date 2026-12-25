@@ -33,12 +33,10 @@ export function TaskToolsSheet({ open, onClose, tasks, canCreate }: TaskToolsShe
       say({ kind: "missing", title: "No tasks to share", detail: "The list is empty. Change the filters first." });
       return;
     }
-    const result = await share(tasks);
-    if (result.shared) {
-      onClose();
-      // The phone does not tell whether the file was really sent
-      say({ kind: "done", title: "File is ready", detail: `It has ${counted(tasks)}.` });
-    } else if (result.error)
+    const result = await share(tasks, onClose);
+    // The phone does not tell whether the file was really sent
+    if (result.shared) say({ kind: "done", title: "File is ready", detail: `It has ${counted(tasks)}.` });
+    else if (result.error)
       say(notSentMessage(result.error, { title: "List not shared", tryAgain: () => void shareList() }));
   }
 

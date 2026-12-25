@@ -121,7 +121,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   env.client.generation = 1;
   env.w = workspace();
-  env.share.mockResolvedValue({ shared: true });
+  env.share.mockImplementation(async (_tasks: unknown, beforePage?: () => void) => {
+    beforePage?.();
+    return { shared: true };
+  });
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -360,9 +363,24 @@ describe("more for tasks", () => {
     await press("Show tasks");
     await press("More for tasks");
     await press(shareRow("1 task"));
-    expect(env.share).toHaveBeenCalledWith([everyKind[1]]);
+    expect(env.share).toHaveBeenCalledWith([everyKind[1]], expect.any(Function));
     expect(said()).toMatchObject({ kind: "done", title: "File is ready", detail: "It has 1 task." });
     expect(host.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  // Found on the emulator: the page came back from the share page with the menu still open
+  it("closes the menu before the share page of the phone opens", async () => {
+    let menuAtShare: Element | null | undefined;
+    env.share.mockImplementation(async (_tasks: unknown, beforePage: () => void) => {
+      await act(async () => beforePage());
+      menuAtShare = host.querySelector('[role="dialog"]');
+      return { shared: true };
+    });
+    await show();
+    await press("More for tasks");
+    await press(shareRow("5 tasks"));
+    expect(menuAtShare).toBeNull();
+    expect(said()).toMatchObject({ kind: "done", title: "File is ready" });
   });
 
   it("leaves the closed group out", async () => {

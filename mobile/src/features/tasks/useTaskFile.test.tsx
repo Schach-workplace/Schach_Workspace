@@ -172,6 +172,16 @@ it("says that the file went out when the access was read again behind the share 
   expect(await share([task("1", "First")])).toEqual({ shared: true });
 });
 
+it("tells just before the share page opens, and not when nothing can be shared", async () => {
+  const beforePage = vi.fn(() => expect(env.share).not.toHaveBeenCalled());
+  await act(async () => void (await file.share([task("1", "First")], beforePage)));
+  expect(beforePage).toHaveBeenCalledTimes(1);
+  expect(env.share).toHaveBeenCalledTimes(1);
+  env.client.request.mockRejectedValueOnce(new Error("No answer"));
+  await act(async () => void (await file.share([task("1", "First")], beforePage)));
+  expect(beforePage).toHaveBeenCalledTimes(1);
+});
+
 it("makes a formula in a title harmless", async () => {
   await share([task("1", "=HYPERLINK(1)")]);
   expect(env.sent).toContain("'=HYPERLINK(1)");
