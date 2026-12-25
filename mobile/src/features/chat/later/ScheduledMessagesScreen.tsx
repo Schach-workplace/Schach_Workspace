@@ -8,6 +8,7 @@ import { Notice } from "../../../ui/Notice";
 import { Screen } from "../../../ui/Screen";
 import { ScreenState } from "../../../ui/ScreenState";
 import { space } from "../../../ui/theme";
+import { LeaveForm } from "../../shell/LeaveForm";
 import { NeedsInternet } from "../../shell/NeedsInternet";
 import { isOffline } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
@@ -36,6 +37,7 @@ export function ScheduledMessagesScreen({ onBack, onOpenChat }: ScheduledMessage
       offlineAware={strip ? { ...strip, savedAt: null } : false}
       testID="scheduled-messages"
     >
+      <LeaveForm />
       {shown.length ? (
         <>
           {error && !isOffline(strip) ? (

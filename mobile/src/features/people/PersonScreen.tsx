@@ -2,7 +2,6 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { RecordingConsentModal } from "../../RecordingConsent";
 import { workspaceRoleLabels } from "../../../../shared/workspaceNavigation";
 import { Avatar } from "../../ui/Avatar";
 import { FactRow } from "../../ui/FactRow";
@@ -19,6 +18,7 @@ import { TextButton } from "../../ui/TextButton";
 import { avatar, border, color, space, text } from "../../ui/theme";
 import { Tile } from "../../ui/Tile";
 import { useTextSize } from "../../ui/useMotion";
+import { ConsentSheet } from "../calls/incoming/ConsentSheet";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { mayEndAccess } from "./access/accessRules";
@@ -36,7 +36,7 @@ const FIRST_TASKS = 10;
 export function PersonScreen({ id }: PersonScreenProps) {
   const { large } = useTextSize();
   const { company, session, work } = useWorkspace();
-  const { ready, person, self, row, hours, tasks, contacts, start, busy, consentSheet, rights } = usePerson(id);
+  const { ready, person, self, row, hours, tasks, contacts, start, busy, consent, rights } = usePerson(id);
   const [allTasks, setAllTasks] = useState(false);
   const steps = useRowsInSteps(tasks); // after "Show all"
 
@@ -181,7 +181,7 @@ export function PersonScreen({ id }: PersonScreenProps) {
         </>
       ) : null}
 
-      <RecordingConsentModal sheet={consentSheet} />
+      <ConsentSheet {...consent} />
     </PageFrame>
   );
 }

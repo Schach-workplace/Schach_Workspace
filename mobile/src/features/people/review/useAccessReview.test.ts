@@ -14,7 +14,7 @@ vi.mock("../../shell/unsavedForm", () => ({ useUnsavedForm: () => env.sent }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react-native", () => ({ Platform: { OS: "android" }, StyleSheet: { create: (value: unknown) => value } }));
 vi.mock("../../../feedback", () => ({ useFeedback: () => () => {} }));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => env.w }));
+vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../../client", () => ({
   client: { endpoint: "https://test.invalid", generation: 1, request: env.request },
   NativeApiError: class extends Error {

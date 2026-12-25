@@ -1,5 +1,5 @@
 // M11-T10.2: the words of a department and of a group of people with the same manager.
-import type { WorkDepartment } from "../../../Workspace";
+import type { WorkDepartment } from "../../shell/workspaceTypes";
 import type { DirectoryRow } from "./useDepartments";
 
 export function headWords(

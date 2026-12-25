@@ -13,20 +13,6 @@ import {
 } from "../../../../shared/communication/offline";
 import type { AppMessage } from "./messages";
 
-// --- M2-T06.4: the words of MsgOffline and MsgOnline ------------------------
-
-export const offlineMessage: AppMessage = {
-  kind: "failed",
-  title: "You are offline",
-  detail: "Messages will send later.",
-};
-/** Only when useWaitingCount went down to 0 because the messages were sent. */
-export const onlineMessage: AppMessage = {
-  kind: "done",
-  title: "You are back online",
-  detail: "Waiting messages were sent.",
-};
-
 /** The grey card when no more messages can wait; null for every other error. */
 export function tooManyWaiting(error: unknown): AppMessage | null {
   return error instanceof OfflineQueueFullError

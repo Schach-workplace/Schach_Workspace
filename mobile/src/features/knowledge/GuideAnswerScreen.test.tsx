@@ -17,7 +17,7 @@ const env = vi.hoisted(() => ({
 vi.mock("expo-router", () => ({ useIsFocused: () => true }));
 vi.mock("../../client", () => ({ client: { generation: 1, request: vi.fn() } }));
 vi.mock("../../shareDocument", () => ({ shareDocument: vi.fn() }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
+vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../execution", () => ({
   useExecutionRead: (path: string, _enabled: boolean, body: unknown) => {
     if (path !== "/knowledge/answers") return env.list;

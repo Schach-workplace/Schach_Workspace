@@ -1,7 +1,7 @@
 import { lazy, Suspense, useSyncExternalStore, type ComponentType } from "react";
 import { isRunningInExpoGo } from "expo";
 import { Platform } from "react-native";
-import { useWorkspace } from "./Workspace";
+import { useWorkspace } from "./features/shell/WorkspaceProvider";
 import type { CallKind } from "./features/calls/engine/callTypes";
 import type { PrejoinResult } from "../../shared/communication/callMedia";
 import type { RecordingConsentAsk } from "./callRecordingClient";

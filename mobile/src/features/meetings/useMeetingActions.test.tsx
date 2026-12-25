@@ -194,3 +194,32 @@ it("invites only people of the chat who are not invited, and loads again when th
   await act(async () => get().refresh());
   expect(get()).toMatchObject({ problem: null, allowed: false, canSend: false });
 });
+
+it.each([99, 100])("invites 100 people at most, without the organizer: %i are invited already", async (already) => {
+  const meeting = {
+    id: "m",
+    conversationId: "room",
+    organizerId: "me",
+    title: "Weekly sync",
+    kind: "one_time",
+    state: "scheduled",
+    version: 4,
+    canManage: true,
+    invitees: [
+      { userId: "me", role: "organizer", response: "accepted" },
+      ...Array.from({ length: already }, (_, i) => ({ userId: `person-${i}`, role: "attendee", response: "needs_action" })),
+    ],
+  };
+  env.request.mockImplementation(async (path: string) =>
+    path.endsWith("/conversations/room") ? { members: [{ userId: "ada" }, { userId: "bob" }] } : meeting,
+  );
+  const get = await mount(() => useInvitePeople({ company: "co", meetingId: "m", conversationId: "room", onSaved }));
+  await act(async () => get().setChosen(["ada"]));
+  const allowed = already === 99;
+  expect(get()).toMatchObject({ existing: already, tooMany: !allowed, canSend: allowed });
+  await act(async () => get().setChosen(["ada", "bob"]));
+  expect(get()).toMatchObject({ tooMany: true, canSend: false });
+  env.request.mockClear();
+  await act(async () => get().submit());
+  expect(env.request).not.toHaveBeenCalled();
+});

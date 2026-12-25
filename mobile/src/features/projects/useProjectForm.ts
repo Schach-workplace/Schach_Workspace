@@ -13,7 +13,7 @@ import {
 import { useRamInput } from "../../ramInput";
 import { canAdmin, ownsScope } from "../../taskCollaboration";
 // Not from features/shell: the old sheet and its tests use this hook too
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../shell/WorkspaceProvider";
 import { useUnsavedForm } from "../shell/unsavedForm";
 import type { WorkData } from "../shell/workspaceTypes";
 import { isConflict, sentenceOf, statusOf } from "../tasks/taskErrors";

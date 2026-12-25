@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { randomUUID } from "expo-crypto";
 import { client } from "./client";
-import { useWorkspace } from "./Workspace";
+import { useWorkspace } from "./features/shell/WorkspaceProvider";
 import {
   readAttempt,
   subscribeAttempts,

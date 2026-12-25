@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { dailyWork, lateWork } from "./dailyWorkModel";
-import type { WorkData, WorkTask } from "../Workspace";
+import type { WorkData, WorkTask } from "../features/shell/workspaceTypes";
 
 const now = new Date("2026-12-22T19:00:00Z");
 const task = (id: string, changes: Partial<WorkTask> = {}) => ({

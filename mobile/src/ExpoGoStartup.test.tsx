@@ -59,9 +59,6 @@ vi.mock("./features/calls/engine/connectCall", () => ({
 vi.mock("./features/calls/one/startCall", () => ({ startCallWithCard: vi.fn() }));
 vi.mock("./features/calls/incoming/ConsentSheet", () => ({ ConsentSheet: () => null }));
 vi.mock("./features/calls/incoming/IncomingCallHost", () => ({ IncomingCallHost: () => null }));
-vi.mock("./features/shell/WorkspaceProvider", () => ({
-  useWorkspace: () => ({ company: "company", session: { user: { id: "person" }, companies: [{ id: "company" }] }, restoring: false }),
-}));
 vi.mock("./reportClient", () => ({ initializeReportTemps: async () => {} }));
 vi.mock("expo-font", () => ({ useFonts: () => env.fonts }));
 vi.mock("expo-splash-screen", () => ({ preventAutoHideAsync: async () => true, hide: env.hideSplash }));
@@ -71,6 +68,7 @@ vi.mock("@expo-google-fonts/atkinson-hyperlegible-next/600SemiBold", () => ({ At
 vi.mock("@expo-google-fonts/atkinson-hyperlegible-next/700Bold", () => ({ AtkinsonHyperlegibleNext_700Bold: 4 }));
 vi.mock("@expo-google-fonts/atkinson-hyperlegible-next/800ExtraBold", () => ({ AtkinsonHyperlegibleNext_800ExtraBold: 5 }));
 vi.mock("./ui/theme", () => ({
+  color: { page: "#fff" },
   font: { regular: "r", medium: "m", semibold: "s", bold: "b", heavy: "h" },
 }));
 vi.mock("./ui/Message", () => ({
@@ -115,12 +113,9 @@ vi.mock("./client", () => ({ client: env.client }));
 vi.mock("./features/auth/FirstPasswordScreen", () => ({
   FirstPasswordScreen: () => createElement("form", {}, "Choose your password"),
 }));
-vi.mock("./ConnectUI", () => ({
-  Action: ({ title }: any) => createElement("button", {}, title),
-  ui: {},
-}));
-vi.mock("./Workspace", () => ({
+vi.mock("./features/shell/WorkspaceProvider", () => ({
   useWorkspace: () => ({
+    company: "company",
     call: env.active ? { id: "call" } : null,
     session: env.signedIn ? { user: { id: "person" }, companies: [{ id: "company" }], passwordChangeRequired: env.locked } : null,
     restoring: false,
@@ -132,8 +127,6 @@ vi.mock("./Workspace", () => ({
   }),
   WorkspaceProvider: ({ children }: { children: ReactNode }) =>
     createElement("section", { "data-testid": "workspace" }, children),
-  Page: ({ children }: { children: ReactNode }) =>
-    createElement("main", {}, children),
 }));
 vi.mock("expo-router", () => ({
   Stack: Object.assign(() => createElement("div", {}, "Workspace routes"), {

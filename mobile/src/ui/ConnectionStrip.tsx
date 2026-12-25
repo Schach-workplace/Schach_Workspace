@@ -24,12 +24,13 @@ export type ConnectionStripProps = {
   server?: true; // with "off": the phone is connected, but Workplace does not answer
   workKept?: boolean; // something really waits on this phone
   onOpenKept?: () => void; // a tap on the words shows what waits
+  chat?: boolean; // in a chat: "Messages will wait."
 };
 
-const words = ({ state, server, savedAt, workKept }: ConnectionStripProps): StripText | null =>
+const words = ({ state, server, savedAt, workKept, chat }: ConnectionStripProps): StripText | null =>
   stripText(
     { kind: state, server },
-    { platform: Platform.OS === "ios" ? "ios" : "android", now: Date.now(), savedAt, workKept },
+    { platform: Platform.OS === "ios" ? "ios" : "android", now: Date.now(), savedAt, workKept, chat },
   );
 
 // Several pages lie on top of each other and each has its strip. What was said last is kept here,

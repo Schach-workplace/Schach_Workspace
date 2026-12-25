@@ -3,7 +3,7 @@ import { mergeExecutionPage } from "../../shared/business/pagination";
 import { useRamInput } from "./ramInput";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { client, NativeApiError } from "./client";
-import { useWorkspace } from "./Workspace";
+import { useWorkspace } from "./features/shell/WorkspaceProvider";
 import { useFeedback } from "./feedback";
 import {
   useBusinessAttempt,

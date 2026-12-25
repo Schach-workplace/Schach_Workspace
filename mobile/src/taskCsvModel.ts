@@ -4,7 +4,7 @@
 // clients: the same columns, validation messages, row numbers, formula-safe
 // quoting and the same `/tasks/import` row bodies. Keep them in sync.
 import { NativeApiError } from "./client";
-import type { WorkTask } from "./Workspace";
+import type { WorkTask } from "./features/shell/workspaceTypes";
 
 export interface TaskCsvPerson {
   id: string;

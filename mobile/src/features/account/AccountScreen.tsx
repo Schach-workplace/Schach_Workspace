@@ -1,5 +1,4 @@
-// M11-T05: My account. It only links: every setting has its own page. The pages that wait for their drawing get
-// `section`: until they are built, their address opens the old account page, which still has them (app/account.tsx).
+// M11-T05: My account. It only links: every setting has its own page.
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -99,8 +98,7 @@ function AccountPage() {
   const email = user?.email || me?.email;
   const role = me ? (workspaceRoleLabels[me.role] ?? me.role) : "";
 
-  const open = (pathname: RowPage, section?: "profile" | "security" | "notifications" | "devices") => () =>
-    router.push({ pathname, params: section ? { company: w.company, section } : { company: w.company } });
+  const open = (pathname: RowPage) => () => router.push({ pathname, params: { company: w.company } });
 
   return (
     <>
@@ -119,7 +117,7 @@ function AccountPage() {
               <TextButton
                 label="Change"
                 spokenLabel="Change email"
-                onPress={open("/account/email", "profile")}
+                onPress={open("/account/email")}
                 style={styles.change}
                 testID="account-change-email"
               />
@@ -150,7 +148,7 @@ function AccountPage() {
             title="Two-step sign-in"
             second={rows.twoStep}
             lead={<IconBox icon={icons.security} />}
-            onPress={open("/account/two-step", "security")}
+            onPress={open("/account/two-step")}
             testID="account-two-step"
           />
         )}
@@ -158,14 +156,14 @@ function AccountPage() {
           title="My devices"
           second="Where you are signed in"
           lead={<IconBox icon={icons.thisPhone} />}
-          onPress={open("/account/devices", "devices")}
+          onPress={open("/account/devices")}
           testID="account-devices"
         />
         <ListRow
           title="This phone"
           second="Calls, camera and microphone"
           lead={<IconBox icon={icons.thisPhone} />}
-          onPress={open("/call-setup", "notifications")}
+          onPress={open("/call-setup")}
           testID="account-this-phone"
         />
 
@@ -185,7 +183,7 @@ function AccountPage() {
           title="Notifications"
           second="Quiet hours, sounds and mentions"
           lead={<IconBox icon={icons.inbox} />}
-          onPress={open("/notification-settings", "notifications")}
+          onPress={open("/notification-settings")}
           testID="account-notifications"
         />
 

@@ -290,6 +290,9 @@ export const stroke = {
   tick: 3.5, // tick in its box
 } as const;
 
+// Style of an icon beside words. Without it a browser makes the icon narrower when the words are long
+export const keepsSize = { flexShrink: 0 } as const satisfies ViewStyle;
+
 export const border = {
   line: 1, // between rows
   button: 1.5, // edge of a button

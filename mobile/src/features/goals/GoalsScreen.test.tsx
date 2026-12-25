@@ -17,7 +17,6 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/useConnection", () => ({ useConnection: () => ({ strip: null, retry: async () => {} }) }));
 vi.mock("../shell/PageFrame", () => ({

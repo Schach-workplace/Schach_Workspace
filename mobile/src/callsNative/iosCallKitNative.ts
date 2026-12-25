@@ -50,11 +50,6 @@ export interface IosCallKitNative {
 let override: IosCallKitNative | null | undefined;
 let loaded: IosCallKitNative | null | undefined;
 
-/** Tests (and only tests) replace the native module. */
-export function setIosCallKitNativeForTests(native: IosCallKitNative | null | undefined) {
-  override = native;
-}
-
 export function iosCallKitNative(): IosCallKitNative | undefined {
   if (override !== undefined) return override ?? undefined;
   if (Platform.OS !== "ios") return undefined;

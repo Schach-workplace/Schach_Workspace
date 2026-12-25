@@ -3,7 +3,7 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { MilestoneFormScreen } from "../../features/milestones/MilestoneFormScreen";
 import { MilestoneScreen } from "../../features/milestones/MilestoneScreen";
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
 
 export default function Route() {
   const w = useWorkspace();

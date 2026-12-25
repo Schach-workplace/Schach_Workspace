@@ -44,19 +44,28 @@ export function LinkCards({ body, companyId, canOpenConversation, onOpenBoard }:
           ) : !canOpenConversation(link.conversationId) ? (
             <Notice kind="grey" icon={icons.lock} text={BOARD_LINK_DENIED_TEXT} />
           ) : link.kind === "export" ? (
-            <SavedFileCard target={link} download={download} />
+            <>
+              <SavedFileCard target={link} download={download} />
+              <BoardCard target={link} onOpen={onOpenBoard} />
+            </>
           ) : (
-            <FileRow
-              name="Board"
-              type="Whiteboard or notes"
-              onPress={() => onOpenBoard({ conversationId: link.conversationId, boardId: link.boardId })}
-              spokenLabel="Board. Open"
-              testID="link-board"
-            />
+            <BoardCard target={link} onOpen={onOpenBoard} />
           )}
         </View>
       ))}
     </View>
+  );
+}
+
+function BoardCard({ target: { conversationId, boardId }, onOpen }: { target: BoardTarget; onOpen: (target: BoardTarget) => void }) {
+  return (
+    <FileRow
+      name="Board"
+      type="Whiteboard or notes"
+      onPress={() => onOpen({ conversationId, boardId })}
+      spokenLabel="Board. Open"
+      testID="link-board"
+    />
   );
 }
 

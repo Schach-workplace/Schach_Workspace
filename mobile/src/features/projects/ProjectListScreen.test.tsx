@@ -23,7 +23,6 @@ vi.mock("../../client", () => ({
   },
 }));
 vi.mock("../../execution", () => ({ useExecutionRead: () => env.read }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/useConnection", () => ({
   useConnection: () => ({ strip: env.strip, retry: async () => {} }),

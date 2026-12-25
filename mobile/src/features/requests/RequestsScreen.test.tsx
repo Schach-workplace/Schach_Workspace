@@ -9,6 +9,7 @@ import { NativeApiError } from "../../client";
 import { keptForms } from "../shell/keepForm";
 import { tellRequestSent } from "./requestsSent";
 import { RequestsScreen, type RequestsView } from "./RequestsScreen";
+import { workOf } from "./RequestTimelineSheet";
 
 const env = vi.hoisted(() => ({
   w: {} as any,
@@ -27,7 +28,6 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/PageFrame", () => ({
   PageFrame: ({ floating, children }: any) => createElement("main", {}, children, floating),
@@ -176,6 +176,15 @@ describe("nothing is there", () => {
     await settle(() => finish(list));
     expect(host.textContent).not.toContain("Frame for hall 2");
   });
+});
+
+it("says how long a person has work already", () => {
+  const busy = { ...engineer, remainingHours: 12, nextDue: "2026-12-28", lastDue: "2027-01-20", overdue: 1 };
+  expect(workOf(busy, "2026-12-24")).toBe("2 open tasks, 12 hours left, next due 28 Dec, last due 20 Jan 2027, 1 late");
+  expect(workOf({ ...busy, lastDue: busy.nextDue, overdue: 0 }, "2026-12-24")).toBe(
+    "2 open tasks, 12 hours left, next due 28 Dec",
+  );
+  expect(workOf({ ...busy, openTasks: 0 }, "2026-12-24")).toBe("No open tasks");
 });
 
 describe("rows and buttons", () => {

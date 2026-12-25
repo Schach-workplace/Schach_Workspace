@@ -20,7 +20,6 @@ vi.mock("../../execution", () => ({
     return env.read;
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../meetings/useMeetingCalendar", () => ({
   useMeetingCalendar: (range: unknown) => {

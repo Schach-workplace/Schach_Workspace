@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 import { ReportCopyScreen } from "../../features/reports/ReportCopyScreen";
 import { PageFrame } from "../../features/shell/PageFrame";
 import { Loading } from "../../ui/Loading";
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
 
 export default function ReportRoute() {
   const w = useWorkspace();

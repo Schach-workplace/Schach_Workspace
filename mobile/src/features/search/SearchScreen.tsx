@@ -29,6 +29,7 @@ import type { StatusName } from "../../ui/StatusBox";
 import { StatusWord } from "../../ui/StatusWord";
 import { IconButton } from "../../ui/TopBar";
 import { border, color, size, space, text } from "../../ui/theme";
+import { AccessFailed } from "../shell/AccessFailed";
 import { NeedsInternet } from "../shell/NeedsInternet";
 import { isOffline } from "../shell/PageFrame";
 import { pageOf } from "../shell/tabs";
@@ -287,6 +288,8 @@ function SearchPage() {
             reason={connection.strip?.server ? "accessUnknown" : "nothingSaved"}
             onRetry={() => void connection.retry()}
           />
+        ) : w.accessFailure ? (
+          <AccessFailed failure={w.accessFailure} onRetry={() => void connection.retry()} />
         ) : (
           <Loading label="Checking your access" />
         )}

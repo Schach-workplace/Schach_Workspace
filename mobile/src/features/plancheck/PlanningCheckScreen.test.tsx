@@ -10,8 +10,8 @@ import { PlanningCheckScreen } from "./PlanningCheckScreen";
 const env = vi.hoisted(() => ({ w: {} as any, say: vi.fn(), push: vi.fn(), request: vi.fn() }));
 vi.mock("expo-router", () => ({ router: { push: env.push } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "key" }));
-vi.mock("../../IntelligenceLauncher", () => ({
-  IntelligenceSheet: ({ choices }: any) => createElement("p", {}, `Explains ${choices[0].source.id}`),
+vi.mock("../ai/localhelp/LocalHelp", () => ({
+  LocalHelp: ({ choices }: any) => createElement("p", {}, `Explains ${choices[0].source.id}`),
 }));
 vi.mock("../../client", () => ({
   client: { endpoint: "https://fixture.test", generation: 1, request: env.request },
@@ -21,7 +21,6 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/PageFrame", () => ({
   PageFrame: ({ title, actions = [], children }: any) =>
@@ -79,6 +78,7 @@ const planned = (id: string, title: string) => ({
 const mine = { id: "a", title: "Build panels", status: "todo", version: 1, ownerId: "me", createdBy: "me" };
 
 let summary: () => unknown;
+let explains: boolean;
 let root: Root;
 let host: HTMLElement;
 beforeEach(() => {
@@ -94,7 +94,9 @@ beforeEach(() => {
     },
   };
   summary = () => view;
+  explains = true;
   env.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/intelligence/capabilities")) return { operations: { report_explanation: explains } };
     if (path.includes("/planning/summary?")) return summary();
     if (path.includes("/planning/warnings?"))
       return {
@@ -138,7 +140,7 @@ const refusal = (status: number, code: string, words: string) => () => {
 
 it("shows the numbers, the sentences and the weeks of the project", async () => {
   await show();
-  expect(env.request.mock.calls[0][0]).toBe(
+  expect(env.request.mock.calls.find(([path]) => path.includes("/planning/summary?"))?.[0]).toBe(
     "/companies/c/planning/summary?from=2026-12-21&to=2027-02-14&ownerId=&departmentId=&projectId=p1",
   );
   for (const words of ["46 h", "Hall 2", "Paint panels has no date", "Meera Iyer has too much work in the week of 21 December"])
@@ -191,6 +193,31 @@ it("opens Move dates with the ticked tasks only, and has no tick for a task of s
       company: "c", tasks: "b,a", from: "2026-12-21", to: "2027-02-14", ownerId: "", departmentId: "", projectId: "p1",
     },
   });
+});
+
+it.each([
+  ["Show 2 tasks without a date", "undated"],
+  ["Show 1 task without hours", "zero_estimate"],
+])("opens the tasks behind a number: %s", async (label, category) => {
+  await show();
+  await press(label);
+  expect(env.request.mock.calls.map(([path]) => path).filter((path) => path.includes("/planning/tasks?"))).toEqual([
+    expect.stringContaining(`&projectionBasis=basis&category=${category}`),
+  ]);
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Build panels");
+});
+
+it("offers no tasks behind a number that is zero", async () => {
+  await show();
+  expect(find("Wrong dates, 0")).toBeDefined();
+  expect(find("Show 0 tasks")).toBeUndefined();
+});
+
+it("does not offer to explain the numbers when this server has no help with AI", async () => {
+  explains = false;
+  await show();
+  expect(host.textContent).toContain("Paint panels has no date");
+  expect(find("Explain these numbers")).toBeUndefined();
 });
 
 it("explains the numbers with the newest basis", async () => {

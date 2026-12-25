@@ -46,25 +46,34 @@ export function ChatBoardsScreen({ conversationId, name, boardId = "", onBack }:
     [company, userId, conversationId],
   );
   const [openId, setOpenId] = useState(boardId);
+  // Both stay while a board is open: back leads to the same list, and a list that this person lost says so
+  const [part, setPart] = useState<Part>("files");
+  const boards = useBoardList(room, part === "boards" && !openId);
   return (
     <View accessibilityViewIsModal style={styles.over}>
       {openId ? (
         // The board of a link was opened from the chat, so back goes there again
         <BoardPage key={openId} room={room} boardId={openId} onBack={openId === boardId ? onBack : () => setOpenId("")} />
       ) : (
-        <Lists room={room} name={name} onBoard={setOpenId} onBack={onBack} />
+        <Lists room={room} name={name} part={part} onPart={setPart} boards={boards} onBoard={setOpenId} onBack={onBack} />
       )}
     </View>
   );
 }
 
-type ListsProps = { room: KnowledgeRoom; name: string; onBoard: (id: string) => void; onBack: () => void };
+type ListsProps = {
+  room: KnowledgeRoom;
+  name: string;
+  part: Part;
+  onPart: (part: Part) => void;
+  boards: ReturnType<typeof useBoardList>;
+  onBoard: (id: string) => void;
+  onBack: () => void;
+};
 
-function Lists({ room, name, onBoard, onBack }: ListsProps) {
+function Lists({ room, name, part, onPart, boards, onBoard, onBack }: ListsProps) {
   useBackKey(onBack);
-  const [part, setPart] = useState<Part>("files");
   const [making, setMaking] = useState(false);
-  const boards = useBoardList(room, part === "boards");
   const mayMake =
     part === "boards" && boards.permissions.edit && (boards.boards?.length ?? 0) < BOARD_LIMITS.boardsPerRoom;
   return (
@@ -87,7 +96,7 @@ function Lists({ room, name, onBoard, onBack }: ListsProps) {
       testID="chat-boards"
     >
       <View style={styles.parts}>
-        <ChoiceSwitch label="Files or boards" options={PARTS} value={part} onChange={setPart} />
+        <ChoiceSwitch label="Files or boards" options={PARTS} value={part} onChange={onPart} />
       </View>
       {part === "files" ? (
         <FilesPart room={room} />

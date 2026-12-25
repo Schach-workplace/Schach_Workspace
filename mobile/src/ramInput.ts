@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import { client } from "./client";
-import { useWorkspace } from "./Workspace";
+import { useWorkspace } from "./features/shell/WorkspaceProvider";
 import {
   readDraft,
   writeDraft,

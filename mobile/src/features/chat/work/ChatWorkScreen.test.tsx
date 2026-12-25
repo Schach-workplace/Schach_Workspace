@@ -143,6 +143,43 @@ it("puts a project on top of the chat", async () => {
   expect(env.request).toHaveBeenCalledWith("/companies/c/conversations/room/tabs", "POST", { kind: "project", targetId: "p2" });
 });
 
+it("takes an own task off the top of the chat only after the question", async () => {
+  tabs = [
+    tab("own", { kind: "task", targetId: "t9", canRemove: true, task: { id: "t9", title: "Pour the slab", status: "todo" } }),
+    tab("other", { kind: "project", targetId: "p", project: { id: "p", name: "North hall", status: "active" } }),
+  ];
+  await show();
+  await press(button("Pour the slab"));
+  expect(env.push).toHaveBeenCalledWith({ pathname: "/task/[id]", params: { id: "t9", company: "c", conversationId: "room" } });
+  await press([...document.querySelectorAll<HTMLElement>('[role="button"]')].find((one) => one.textContent?.startsWith("North hall")));
+  expect(env.push).toHaveBeenLastCalledWith({ pathname: "/project/[id]", params: { id: "p", company: "c" } });
+  await press(button("Change what is on top"));
+  expect(button("Remove North hall")).toBeUndefined();
+  await press(button("Remove Pour the slab"));
+  expect(env.request.mock.calls.some(([, method]) => method === "DELETE")).toBe(false);
+  await press([...document.querySelectorAll<HTMLElement>('[role="button"]')].filter((one) => one.textContent === "Remove").at(-1));
+  expect(env.request).toHaveBeenCalledWith("/companies/c/conversations/room/tabs/own", "DELETE", undefined);
+});
+
+it("opens an expense of the chat for a person who may see money", async () => {
+  const { work } = env.w;
+  env.w.work = { ...work, financeScope: "own" };
+  const usual = env.request.getMockImplementation()!;
+  env.request.mockImplementation(async (path: string) =>
+    path.endsWith("/expense-links")
+      ? { expenses: [{ id: "e", title: "Paper", currency: "INR", status: "draft", amountMinor: 3210 }] }
+      : usual(path),
+  );
+  try {
+    await show();
+    expect(document.querySelector('[data-testid="chat-work-expense"]')?.getAttribute("aria-label")).toContain("₹32.10");
+    await press(document.querySelector<HTMLElement>('[data-testid="chat-work-expense"]'));
+    expect(env.push).toHaveBeenCalledWith({ pathname: "/expense/[id]", params: { id: "e", company: "c" } });
+  } finally {
+    env.w.work = work;
+  }
+});
+
 it("says when it did not load", async () => {
   env.request.mockRejectedValue(new Error("Server error"));
   await show();

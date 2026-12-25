@@ -237,8 +237,10 @@ const styles = StyleSheet.create({
     paddingTop: space.md,
     paddingBottom: space.snug,
   },
-  title: { ...text.sheetTitle, color: color.ink, flex: 1 },
+  // minWidth: a long word breaks, so that Close always stays on the sheet
+  title: { ...text.sheetTitle, color: color.ink, flex: 1, minWidth: 0 },
   close: {
+    flexShrink: 0,
     minHeight: size.floating, // 52 in the design
     paddingHorizontal: space.near,
     borderRadius: radius.field,

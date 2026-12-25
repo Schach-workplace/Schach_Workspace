@@ -43,7 +43,7 @@ vi.mock("../../../callsNative/activeCall", () => ({
   endNativeCallAudio: () => void env.steps.push("end phone call"),
   nativeCallOwnsAudio: (id?: string) => id === "owned",
 }));
-vi.mock("../../../callsNative/iosCallKitState", () => ({ iosCallKitOwnsAudio: () => env.kitOwnsAudio }));
+vi.mock("../../../callsNative/iosCallKitState", () => ({ iosCallKitOwnsAudio: (id?: string) => !!id && env.kitOwnsAudio }));
 
 const ready: PrejoinResult = { ok: true, blocking: "", audioOnly: false, warning: "" };
 const grant = (kind = "audio") => ({
@@ -123,11 +123,13 @@ it("gives the place back when the company changed after it was taken", async () 
   await expect(connectNativeCall("c", "phone", "call", "audio", ready, () => true)).resolves.toMatchObject({ token: "t" });
 });
 
-it("gives nothing back when the server refused the place", async () => {
+it("gives nothing back when the server refused the place, and stops the audio, also beside a call of CallKit (T031)", async () => {
+  env.kitOwnsAudio = true;
   env.join.mockRejectedValue(Object.assign(new Error("The call is full."), { status: 409 }));
   await expect(connectNativeCall("c", "phone", "call", "audio")).rejects.toMatchObject({ status: 409 });
   expect(givenBack()).toEqual([]);
   expect(env.steps).not.toContain("start audio");
+  expect(env.steps.filter((step) => step === "stop audio")).toHaveLength(1);
 });
 
 it("moves a call to this phone, and joins a stage, with their own requests", async () => {
@@ -174,4 +176,34 @@ it("starts a call from a chat with the given key, and stops when the chat was le
   });
   await expect(startNativeChatCall("c", "a", "phone", "audio", "key", () => here)).rejects.toThrow("The conversation changed during call setup.");
   expect(env.join).not.toHaveBeenCalled();
+});
+
+it("asks for consent before it joins a recorded call, also one that starts in a chat or is a stage (T044)", async () => {
+  const refused = Object.assign(new Error("Consent first."), { status: 409, code: "recording_consent_required" });
+  const view = { id: "rec", callId: "call", state: "recording", myConsent: "pending" };
+  env.client.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/recording")) return { recording: view, canRecord: false, available: true };
+    if (path.endsWith("/consent")) return { recording: { ...view, myConsent: "granted" } };
+    return { id: "call" };
+  });
+  const consents = () => env.client.request.mock.calls.filter(([path]) => String(path).endsWith("/consent")).map(([, , body]) => body);
+  const ask = vi.fn(async (): Promise<"granted" | "declined"> => "granted");
+  env.join.mockRejectedValueOnce(refused);
+  await expect(startNativeChatCall("c", "a", "phone", "audio", "key", () => true, ask)).resolves.toMatchObject({ token: "t" });
+  env.client.requestCall.mockRejectedValueOnce(refused);
+  await expect(connectNativeCall("c", "phone", "call", "audio", ready, undefined, "token", true, ask)).resolves.toMatchObject({ token: "t" });
+  expect(ask).toHaveBeenCalledTimes(2);
+  expect(consents()).toEqual([
+    { recordingId: "rec", decision: "granted" },
+    { recordingId: "rec", decision: "granted" },
+  ]);
+  // A no keeps the person out, with the reason
+  ask.mockResolvedValue("declined");
+  env.join.mockClear();
+  env.join.mockRejectedValueOnce(refused);
+  await expect(connectNativeCall("c", "phone", "call", "audio", ready, undefined, "token", false, ask)).rejects.toThrow(
+    "You cannot join this call while it is being recorded",
+  );
+  expect(env.join).toHaveBeenCalledOnce();
+  expect(consents().at(-1)).toEqual({ recordingId: "rec", decision: "declined" });
 });

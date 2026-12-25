@@ -7,7 +7,7 @@ const client = vi.hoisted(() => ({
   requestCallKit: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({})),
 }));
 vi.mock("../client", () => ({ client }));
-vi.mock("../Workspace", () => ({ useWorkspace: () => ({ restoring: true }) }));
+vi.mock("../features/shell/WorkspaceProvider", () => ({ useWorkspace: () => ({ restoring: true }) }));
 vi.mock("../realtime", () => ({ acquireRealtime: () => undefined }));
 // The consent sheet is UI; the join's consent step is tested through connectCallKitCall.
 vi.mock("../features/calls/engine/useRecordingConsent", () => ({ useRecordingConsent: () => ({ ask: async () => "dismissed", view: null, answer: () => {} }) }));

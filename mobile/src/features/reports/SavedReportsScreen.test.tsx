@@ -29,7 +29,6 @@ vi.mock("../../client", () => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("expo-router", () => ({ router: { push: env.push, back: env.back, canGoBack: () => true } }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/useConnection", () => ({ useConnection: () => ({ strip: null }) }));
 vi.mock("../shell/unsavedForm", () => ({
@@ -330,6 +329,44 @@ describe("the form", () => {
     expect(sent[1].body).toEqual(sent[0].body);
     expect(sent[2].body).toMatchObject({ expectedVersion: 3, configuration: { name: "Second name" } });
     expect(sent[2].body.retryKey).not.toBe(sent[0].body.retryKey);
+    expect(env.back).toHaveBeenCalledOnce();
+  });
+
+  it("sends the same days again after a lost answer, then the days that were chosen after it", async () => {
+    server.schedule = plan;
+    fail = (method) => {
+      if (method === "PATCH") throw new Error("Lost answer");
+    };
+    await show(form);
+    await press("Tuesday");
+    await press(SAVE);
+    expect(sent.map(({ path }) => path)).toEqual(["/reports/definitions/rd_1/schedule"]);
+    expect(host.textContent).toContain("We do not know yet if it worked.");
+    fail = null;
+    await press("Wednesday");
+    await press(SAVE);
+    expect(sent[0].body).toMatchObject({ weekdays: [1, 2], expectedDefinitionVersion: 2, expectedScheduleVersion: 1 });
+    expect(sent[1].body).toEqual(sent[0].body);
+    expect(sent[2].body).toMatchObject({ weekdays: [1, 2, 3], expectedDefinitionVersion: 3, expectedScheduleVersion: 2 });
+    expect(sent[2].body.retryKey).not.toBe(sent[0].body.retryKey);
+    expect(env.back).toHaveBeenCalledOnce();
+  });
+
+  it("makes one new report, also when the first answer was lost", async () => {
+    fail = (method) => {
+      if (method === "POST") throw new Error("Lost answer");
+    };
+    await show(newForm);
+    await type("Monday report");
+    await press(SAVE);
+    expect(host.textContent).toContain("We do not know yet if it worked.");
+    fail = null;
+    await press(SAVE);
+    expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "POST /reports/definitions",
+      "POST /reports/definitions",
+    ]);
+    expect(sent[1].body).toEqual(sent[0].body);
     expect(env.back).toHaveBeenCalledOnce();
   });
 

@@ -347,6 +347,15 @@ describe("Message", () => {
     expect(host.textContent).not.toContain("Kiran was not let in");
   });
 
+  it("keeps Undo and the cross in one line", async () => {
+    phone.reader = true;
+    await show(app());
+    tell({ kind: "refused", title: "Kiran was not let in", action: { label: "Undo", onPress: () => {} } });
+    await wait(0);
+    expect(find("Close message")).not.toBeNull();
+    expect(find("Close message")?.parentElement).toBe(find("Undo")?.parentElement);
+  });
+
   it("keeps a failure until the person acts, with Try again", async () => {
     const again = vi.fn();
     await show(app());

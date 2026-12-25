@@ -5,6 +5,8 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearAllBusinessAttempts } from "../../../../shared/business/attempts";
+import { CaptureOwner } from "../../captureOwner";
 import { keptForms } from "../shell/keepForm";
 import { decisionForm, ExpenseScreen } from "./ExpenseScreen";
 import { ReceiptScreen } from "./ReceiptScreen";
@@ -15,7 +17,9 @@ const env = vi.hoisted(() => ({
   expense: {} as any,
   events: [] as any[],
   explain: false,
-  waiting: { state: { file: null as any }, tell: () => {}, subscribe: (_tell: () => void) => () => {} },
+  owner: null as any, // holds the new receipt, also while the page is closed
+  append: vi.fn(async () => {}),
+  choose: vi.fn(),
   read: (() => {}) as () => void, // throws: the expense cannot be read
   send: (async () => ({})) as (method: string, body: any) => Promise<unknown>,
   request: vi.fn(),
@@ -35,16 +39,19 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Media", () => ({ default: { downloadPath: env.download } }));
-vi.mock("../../capture", () => ({ captureOwner: () => env.waiting }));
-vi.mock("../../CaptureControl", () => ({
-  default: ({ onUploaded }: any) => createElement("button", { "aria-label": "Old upload", onClick: onUploaded }),
+vi.mock("expo-crypto", () => ({ randomUUID: () => "key" }));
+vi.mock("expo-file-system", () => ({ File: class {}, Paths: {} }));
+vi.mock("expo-document-picker", () => ({}));
+vi.mock("expo-image-picker", () => ({}));
+vi.mock("../chat/logic/mediaDownload", () => ({ downloadPath: env.download }));
+vi.mock("../../capture", () => ({
+  captureOwner: () => env.owner,
+  appendCapture: env.append,
+  chooseCapture: env.choose,
+  captureImage: env.choose,
 }));
-vi.mock("../../ExpenseReceiptAssistance", () => ({
-  default: ({ expenseId, receiptId }: any) => createElement("p", {}, `Old reader ${expenseId} ${receiptId}`),
-}));
-vi.mock("../../IntelligenceLauncher", () => ({
-  IntelligenceSheet: ({ choices, operation }: any) => createElement("p", {}, `${operation} ${choices[0].source.kind}`),
+vi.mock("../ai/localhelp/LocalHelp", () => ({
+  LocalHelp: ({ choices, operation }: any) => createElement("p", {}, `${operation} ${choices[0].source.kind}`),
 }));
 vi.mock("../goals/useGoal", () => ({ useExplainOffered: () => env.explain }));
 vi.mock("../../ramInput", async () => {
@@ -122,6 +129,7 @@ const people = {
   sender: person("sender", "Ananya Nair", "manager"),
   viewer: person("viewer", "Dev Kulkarni", "viewer"),
 };
+const photo = { uri: "file:///photo.jpg", name: "photo.jpg", mime: "image/jpeg", size: 2048, delete: () => {} };
 const refusal = (status: number, code = "invalid", message = "No") => Object.assign(new Error(message), { status, code });
 
 let root: Root;
@@ -164,14 +172,11 @@ beforeEach(() => {
   env.strip = null;
   env.events = [];
   env.explain = false;
-  env.waiting = {
-    state: { file: null },
-    tell: () => {},
-    subscribe: (tell) => {
-      env.waiting.tell = tell;
-      return () => {};
-    },
-  };
+  clearAllBusinessAttempts();
+  env.owner = new CaptureOwner({
+    serverOrigin: "https://fixture.test", companyId: "c", userId: "founder", targetKind: "expense", targetId: "e",
+  });
+  env.choose.mockImplementation(async () => env.owner.select({ ...photo }));
   env.read = () => {};
   env.send = async () => ({});
   env.request.mockImplementation(async (_path: string, method = "GET", body?: unknown) => {
@@ -718,20 +723,23 @@ describe("the three dots", () => {
     await open();
     await press("More for this expense");
     await press("Add a receipt");
+    await press("Choose file");
+    expect(env.append).not.toHaveBeenCalled(); // only after the person looked at it
     const reads = env.request.mock.calls.length;
-    await press("Old upload");
+    await press("Add receipt");
+    expect(env.append).toHaveBeenCalledOnce();
+    expect(lastMessage()).toEqual({ kind: "done", title: "Receipt added", detail: "photo.jpg" });
     expect(env.w.refresh).toHaveBeenCalledWith("finance");
     expect(env.request.mock.calls.length).toBeGreaterThan(reads);
   });
 
   it("opens the photo that the camera brought back", async () => {
     await open();
-    expect(all("Old upload")).toEqual([]);
-    await settle(() => {
-      env.waiting.state = { file: { name: "photo.jpg" } };
-      env.waiting.tell();
-    });
-    expect(all("Old upload")).toHaveLength(1);
+    expect(all("Add receipt")).toEqual([]);
+    await settle(() => env.owner.select({ ...photo }));
+    expect(host.textContent).toContain("Add this photo?");
+    expect(all("Add receipt")).toHaveLength(1);
+    expect(env.append).not.toHaveBeenCalled();
   });
 
   it("reads a receipt, and explains the expense only when the server offers it", async () => {
@@ -739,10 +747,16 @@ describe("the three dots", () => {
     await press("More for this expense");
     expect(all("Explain this expense")).toEqual([]);
     await press("Read the receipt");
-    expect(host.textContent).toContain("Old reader e r1");
+    expect(sent()).toEqual([]);
+    env.send = async () => ({ id: "j1" });
+    await press("Read this receipt");
+    expect(sent()[0][0]).toBe("/companies/c/finance/receipt-extractions");
+    expect(env.router.push).toHaveBeenCalledWith({
+      pathname: "/finance/assistance", params: { company: "c", extraction: "j1" },
+    });
     env.explain = true;
     await open();
-    await press("Close");
+    await press("More for this expense");
     await press("Explain this expense");
     expect(host.textContent).toContain("report_explanation expense_fields");
   });

@@ -2,7 +2,7 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { CompanySettingsScreen } from "../features/company/CompanySettingsScreen";
 import { Loading } from "../ui/Loading";
-import { useWorkspace } from "../Workspace";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 
 export default function CompanySettingsRoute() {
   const w = useWorkspace();

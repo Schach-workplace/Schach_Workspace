@@ -17,6 +17,7 @@ const env = vi.hoisted(() => ({
   select: vi.fn(),
   read: vi.fn(),
   picker: vi.fn(),
+  hasPicker: true,
   request: vi.fn(),
 }));
 vi.mock("react-native", () => ({
@@ -27,7 +28,13 @@ vi.mock("react-native", () => ({
   },
 }));
 vi.mock("@livekit/react-native", () => ({
-  AudioSession: { getAudioOutputs: env.read, selectAudioOutput: env.select, showAudioRoutePicker: env.picker },
+  AudioSession: {
+    getAudioOutputs: env.read,
+    selectAudioOutput: env.select,
+    get showAudioRoutePicker() {
+      return env.hasPicker ? env.picker : undefined;
+    },
+  },
 }));
 vi.mock("../../../calls/devices/nativeCallMedia", () => ({
   loadNativeDevicePreferences: async () => {},
@@ -70,7 +77,7 @@ const inUse = () => routes.choices.find((choice) => choice.inUse)?.name;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(env, { platform: "android", outputs: ["speaker", "earpiece"], playing: undefined, owned: false, changed: [] });
+  Object.assign(env, { platform: "android", outputs: ["speaker", "earpiece"], playing: undefined, owned: false, hasPicker: true, changed: [] });
   env.read.mockImplementation(async () => env.outputs);
   env.select.mockResolvedValue(undefined);
   env.picker.mockResolvedValue(undefined);
@@ -124,6 +131,20 @@ it("keeps the old one when the phone refuses", async () => {
   expect(callDevicePreferences.get("server|me").route).toBeUndefined();
 });
 
+it("waits for Telecom, and does not touch the sound itself, until the phone has told its outputs", async () => {
+  env.owned = true;
+  const { native } = env;
+  env.native = { owned: true, current: "", available: [], muted: false };
+  await show();
+  expect(routes).toMatchObject({ loading: true, choices: [] });
+  expect(env.read).not.toHaveBeenCalled();
+  expect(env.select).not.toHaveBeenCalled();
+  env.native = native;
+  await show();
+  expect(inUse()).toBe("Phone at the ear");
+  expect(routes.loading).toBe(false);
+});
+
 it("leaves the sound to Telecom when Telecom runs the call", async () => {
   env.owned = true;
   await show();
@@ -148,4 +169,29 @@ it("has the system list on an iPhone, and shows what iOS chose without choosing 
   expect(env.select).not.toHaveBeenCalled();
   expect(await routes.openPicker!()).toBe(true);
   expect(env.picker).toHaveBeenCalledOnce();
+});
+
+it("on an iPhone keeps a headset in use, before the last choice, and follows iOS to the speaker and back", async () => {
+  Object.assign(env, { platform: "ios", outputs: ["default", "force_speaker"], playing: "bluetooth" });
+  callDevicePreferences.set("server|me", { route: "force_speaker" });
+  await show({ kind: "video" });
+  expect(env.select).toHaveBeenLastCalledWith("default");
+  expect(inUse()).toBe("Phone or headset");
+  env.select.mockClear();
+  env.playing = "speaker";
+  await outputsChange(env.outputs, { reason: "disconnected", port: "bluetooth" });
+  expect(inUse()).toBe("Speaker");
+  env.playing = "headset";
+  await outputsChange(env.outputs, { reason: "connected", port: "headset" });
+  expect(inUse()).toBe("Phone or headset");
+  expect(env.select).not.toHaveBeenCalled();
+});
+
+it("on an iPhone says so when the system list is missing or does not open", async () => {
+  Object.assign(env, { platform: "ios", outputs: ["default", "force_speaker"], hasPicker: false });
+  await show();
+  expect(await routes.openPicker!()).toBe(false);
+  env.hasPicker = true;
+  env.picker.mockRejectedValue(new Error("unavailable"));
+  expect(await routes.openPicker!()).toBe(false);
 });

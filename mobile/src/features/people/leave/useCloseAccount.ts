@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { client } from "../../../client";
 import { useExecutionGuard } from "../../../execution";
-import { useWorkspace } from "../../../Workspace";
+import { useWorkspace } from "../../shell/WorkspaceProvider";
 
 export const CLOSE_WORD = "OFFBOARD";
 

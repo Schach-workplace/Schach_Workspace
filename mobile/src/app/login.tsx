@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Redirect } from "expo-router";
-import { useWorkspace } from "../Workspace";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 import { ForgotScreen } from "../features/auth/ForgotScreen";
 import { JoinInviteScreen } from "../features/auth/JoinInviteScreen";
 import { NewPasswordScreen } from "../features/auth/NewPasswordScreen";

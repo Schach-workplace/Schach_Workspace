@@ -21,7 +21,7 @@ const env = vi.hoisted(() => ({
   },
 }));
 vi.mock("../../../client", () => ({ client: { endpoint: "https://test", generation: 1, request: env.request } }));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => env.w }));
+vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 
 let root: Root;

@@ -4,7 +4,7 @@
 import { useLayoutEffect, act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { WorkspaceProvider, useWorkspace } from "./Workspace";
+import { WorkspaceProvider, useWorkspace } from "./features/shell/WorkspaceProvider";
 import { client } from "./client";
 import { clearAllDrafts, readDraft, writeDraft } from "./conversationDrafts";
 import { offlineStore } from "../../shared/communication/offline";

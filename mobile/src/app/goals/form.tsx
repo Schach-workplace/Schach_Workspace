@@ -3,7 +3,7 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { GoalFormScreen } from "../../features/goals/GoalFormScreen";
 import { Loading } from "../../ui/Loading";
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
 
 export default function GoalFormRoute() {
   const w = useWorkspace();

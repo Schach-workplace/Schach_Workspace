@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { IntelligenceSheet } from "../../../IntelligenceLauncher";
 import { icons } from "../../../ui/icons";
 import { MenuRow } from "../../../ui/MenuRow";
 import { useMessage } from "../../../ui/Message";
+import { LocalHelp } from "../../ai/localhelp/LocalHelp";
 import type { LocalHelpChoice } from "../../ai/localhelp/useLocalHelp";
 import { useOfferedKinds } from "../../ai/localhelp/useOfferedKinds";
 import { splitSentence } from "../../shell/messages";
@@ -121,7 +121,7 @@ function Rows({ message, conversation, canWrite, canPin, onDone }: ToolActionsPr
           onClose={close}
         />
       ) : null}
-      {shown === "help" ? <IntelligenceSheet choices={choices} onClose={close} /> : null}
+      {shown === "help" ? <LocalHelp choices={choices} onClose={close} /> : null}
     </>
   );
 }

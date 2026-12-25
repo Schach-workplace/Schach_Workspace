@@ -26,7 +26,6 @@ vi.mock("../../client", () => ({
   },
 }));
 vi.mock("../../feedback", () => ({ useFeedback: () => () => {} }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 
 const NEW_YORK = "America/New_York";
@@ -186,6 +185,22 @@ describe("reading and changing", () => {
     env.request.mockRejectedValue(new NativeApiError(404, "not_found", "Not found"));
     await act(async () => one.reload());
     expect(one).toMatchObject({ request: null, status: "refused" });
+  });
+
+  it("keeps the request when it was given to a person and the next reading fails", async () => {
+    await show();
+    env.request.mockImplementation(async (path: string, method?: string) => {
+      if (method === "POST") return { task: { id: "t" } };
+      throw new NativeApiError(503, "away", "Server away");
+    });
+    const deadline = deadlineOf({ ...draft, date: "2026-10-12", time: "16:00" }, "Asia/Kolkata");
+    if (!("value" in deadline)) throw new Error("The time is right");
+    let result: unknown;
+    await act(async () => {
+      result = await one.assign(one.request!, draft, deadline.value);
+    });
+    expect(result).toEqual({ kind: "done" });
+    expect(one.request?.title).toBe("Drill");
   });
 
   it("ignores a late answer of another company", async () => {

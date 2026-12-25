@@ -1,7 +1,7 @@
 // M11-T32.1: new dates for several tasks in two steps. The preview changes nothing and shows the old and the new date.
 // The second step moves all tasks together or none: the server refuses it when the preview is too old or when a task
 // changed meanwhile. After a lost answer the same confirmation goes out again, so nothing moves twice.
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { PlanningFilters, PlanningView } from "../../../../shared/planning/types";
 import { client } from "../../client";
 import {
@@ -13,7 +13,7 @@ import {
   type ScheduleProposalView,
 } from "../../execution";
 import { useRamInput } from "../../ramInput";
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../shell/WorkspaceProvider";
 import { planningQuery } from "../plancheck/planningPeriod";
 import { useKept } from "../projects/useProject";
 import { useUnsavedForm } from "../shell/unsavedForm";
@@ -66,6 +66,15 @@ export function useSchedule(source: MoveSource, work: WorkData, tasks: readonly 
   const live = w.foreground ? w.work : null;
   const scope = live && shown.id ? [w.company, w.session?.user.id, w.policyEpoch, live.readBasis, shown.id].join(":") : "";
   const proposal = useKept(scope, read.data?.proposal, !!read.denied);
+  // Access lost: the typed reasons go away too. The page says it, and starts again without them
+  const forgetTyped = useEffectEvent(() => {
+    previewing.abandon();
+    applying.abandon();
+    retireDraft();
+  });
+  useEffect(() => {
+    if (read.denied) void Promise.resolve().then(() => forgetTyped());
+  }, [read.denied]);
   const [clock, setClock] = useState(() => Date.now());
   const ends = proposal ? Date.parse(proposal.expiresAt) : NaN;
   useEffect(() => {

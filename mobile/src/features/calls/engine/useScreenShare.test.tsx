@@ -12,8 +12,22 @@ const env = vi.hoisted(() => ({
   room: new Map<string, (event?: unknown) => void>(),
   told: vi.fn(),
   capture: true,
+  /** false: a build of the app without the phone's own module. */
+  module: true,
+  platform: "android",
+  pickerShow: vi.fn(async (_tag: unknown) => {}),
+  bridge: {} as { ScreenCapturePickerViewManager?: { show: (tag: unknown) => Promise<void> } },
 }));
-vi.mock("react-native", () => ({ Platform: { OS: "android" }, NativeModules: {}, findNodeHandle: () => 1 }));
+vi.mock("react-native", () => ({
+  Platform: {
+    get OS() {
+      return env.platform;
+    },
+  },
+  NativeModules: env.bridge,
+  findNodeHandle: () => 7,
+}));
+vi.mock("@livekit/react-native-webrtc", () => ({ ScreenCapturePickerView: () => null }));
 vi.mock("livekit-client", () => ({ Track: { Source: { ScreenShare: "screen_share" } } }));
 vi.mock("@livekit/react-native", () => {
   const room = {
@@ -25,8 +39,8 @@ vi.mock("@livekit/react-native", () => {
 });
 vi.mock("../../../calls/devices/nativeCallMedia", () => ({
   callMediaCall: env.told,
-  callMediaModule: () => ({ showShareNotice: () => undefined }),
-  nativeCallMediaCapabilities: () => ({ screenShare: env.capture }),
+  callMediaModule: () => (env.module ? { showShareNotice: () => undefined } : null),
+  nativeCallMediaCapabilities: () => (env.module ? { screenShare: env.capture } : {}),
   onCallMediaEvent: (event: string, listener: () => void) => {
     env.phone.set(event, listener);
     return () => env.phone.delete(event);
@@ -49,7 +63,9 @@ const show = (options: Partial<ScreenShareOptions> = {}) =>
 beforeEach(() => {
   env.setScreen.mockReset().mockResolvedValue(undefined);
   env.told.mockClear();
-  env.capture = true;
+  Object.assign(env, { capture: true, module: true, platform: "android" });
+  env.pickerShow.mockClear();
+  env.bridge.ScreenCapturePickerViewManager = { show: env.pickerShow };
   root = createRoot(document.createElement("div"));
 });
 afterEach(() => act(async () => root.unmount()));
@@ -67,6 +83,17 @@ it("waits for the permission, shares, and stops", async () => {
   await act(async () => share.controller.stop());
   expect(env.setScreen).toHaveBeenLastCalledWith(false);
   expect(share.state).toEqual({ status: "idle", notice: "" });
+});
+
+it("ends a running share when the call is left, and takes the notice of the phone away", async () => {
+  await show();
+  await act(async () => share.controller.start());
+  env.setScreen.mockClear();
+  env.told.mockClear();
+  await act(async () => root.unmount());
+  root = createRoot(document.createElement("div"));
+  expect(env.setScreen).toHaveBeenCalledWith(false);
+  expect(env.told).toHaveBeenCalledWith("hideShareNotice");
 });
 
 it("says that nothing was shared when the person refuses", async () => {
@@ -98,4 +125,93 @@ it("has no button without the right, and takes a running share back with the rig
   await show();
   expect(share.capability).toMatchObject({ visible: true, supported: false });
   expect(share.capability.limitation).not.toBe("");
+});
+
+it("still shares on an older Android build, and says how to stop there", async () => {
+  env.module = false;
+  await show({ publish: { sources: ["screen_share"] } });
+  expect(share.capability).toMatchObject({ visible: true, supported: true });
+  expect(share.guidance).toBe("To stop sharing, return to this call and tap Stop sharing.");
+});
+
+const phoneSays = (state: string) => act(async () => env.phone.get("onBroadcast")?.({ state }));
+const published = () => env.setScreen.mock.calls.filter(([on]) => on);
+/** On an iPhone the view that opens the question of the system is loaded first. */
+const showOnIPhone = async () => {
+  env.platform = "ios";
+  await show();
+  await act(async () => void (await vi.dynamicImportSettled()));
+  expect(share.pickerReady).toBe(true);
+};
+/** The answer comes later, so this does not wait for it. */
+const ask = () => act(async () => void share.controller.start());
+
+it("on an iPhone publishes only after the broadcast has started, and ends with it", async () => {
+  await showOnIPhone();
+  expect(share.Picker).not.toBeNull();
+  // The question is closed without an answer
+  await ask();
+  expect(env.pickerShow).toHaveBeenCalledWith(7);
+  expect(published()).toHaveLength(0);
+  await phoneSays("stopped");
+  expect(published()).toHaveLength(0);
+  expect(share.state).toEqual({ status: "idle", notice: SHARE_NOTICES.refused });
+  await ask();
+  await phoneSays("started");
+  expect(env.setScreen).toHaveBeenLastCalledWith(true, expect.objectContaining({ audio: false }), expect.anything());
+  expect(share.state.status).toBe("sharing");
+  // Stopped from the Control Center or the red sign of the phone
+  await phoneSays("stopped");
+  expect(env.setScreen).toHaveBeenLastCalledWith(false);
+  expect(share.state).toEqual({ status: "idle", notice: SHARE_NOTICES.ended });
+});
+
+it("on an iPhone says when the app has no broadcast part, or cannot open the question", async () => {
+  env.platform = "ios";
+  env.capture = false;
+  await show();
+  expect(share.capability).toMatchObject({ visible: true, supported: false });
+  expect(share.capability.limitation).toContain("needs the current Workspace app");
+  await act(async () => root.unmount());
+  root = createRoot(document.createElement("div"));
+  env.capture = true;
+  env.bridge.ScreenCapturePickerViewManager = undefined;
+  await show();
+  expect(share.pickerReady).toBe(false);
+  expect(share.guidance).toContain("broadcast is unavailable");
+  await ask();
+  expect(env.pickerShow).not.toHaveBeenCalled();
+  expect(published()).toHaveLength(0);
+});
+
+it("on an iPhone tells a late start apart from a refusal, and can be tried again", async () => {
+  await showOnIPhone();
+  vi.useFakeTimers();
+  try {
+    await ask();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(60_001)));
+    expect(share.state.status).toBe("idle");
+    expect(share.state.notice).toContain("did not start in time");
+    expect(share.pickerReady).toBe(true);
+    expect(published()).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("on an iPhone waits no longer, and publishes nothing, after the call is left", async () => {
+  await showOnIPhone();
+  vi.useFakeTimers();
+  try {
+    await ask();
+    expect(vi.getTimerCount()).toBe(1);
+    const started = env.phone.get("onBroadcast")!;
+    await act(async () => root.unmount());
+    root = createRoot(document.createElement("div"));
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => started({ state: "started" }));
+    expect(published()).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -13,6 +13,7 @@ import {
   type PolicyArea,
   type RetentionClass,
   type RetentionHold,
+  type RetentionRule,
 } from "../../../../../shared/communication/policy";
 import { canAdmin } from "../../../taskCollaboration";
 import { Button } from "../../../ui/Button";
@@ -72,6 +73,9 @@ const LINK_GUESTS: readonly { label: string; uses: number | null }[] = [
 const linkTime = (minutes: number | null) =>
   LINK_TIMES.find((one) => one.minutes === minutes)?.label ?? `${minutes?.toLocaleString("en-IN")} minutes`;
 const linkGuests = (uses: number | null) => LINK_GUESTS.find((one) => one.uses === uses)?.label ?? `${uses} guests`;
+/** "365 days", and "90 days, the default" when the company never set its own number. */
+const keptFor = ({ days, source }: RetentionRule) =>
+  source === "deployment" ? `${daysText(days)}, the default` : daysText(days);
 const withNow = (choices: RuleChoice[], now: string, change: SimpleChange) =>
   choices.some(({ label }) => label === now) ? choices : [...choices, { label: now, change }];
 
@@ -162,6 +166,7 @@ function Rules({ policy, rules }: { policy: ConnectPolicy; rules: ChatRules }) {
   const removed = policy.removedLast30Days.filter(({ count }) => count > 0);
   const place = (hold: RetentionHold) =>
     hold.scope === "company" ? "" : hold.hidden ? "A private chat you are not in" : (hold.title ?? "One chat");
+  const holdTitle = (hold: RetentionHold) => [hold.label, place(hold)].filter(Boolean).join(", ");
 
   const sheet = shown?.sheet;
   const round = shown?.round;
@@ -187,7 +192,7 @@ function Rules({ policy, rules }: { policy: ConnectPolicy; rules: ChatRules }) {
           <RuleRow
             key={kind}
             label={label}
-            value={daysText(policy.retention[kind].days)}
+            value={keptFor(policy.retention[kind])}
             testID={`rules-keep-${kind}`}
             onChange={can.retention ? () => show({ is: "keep", kind }) : undefined}
           />
@@ -254,7 +259,7 @@ function Rules({ policy, rules }: { policy: ConnectPolicy; rules: ChatRules }) {
       {holds.length ? (
         <View testID="rules-holds" style={styles.card}>
           {holds.map((hold) => {
-            const title = [hold.label, place(hold)].filter(Boolean).join(", ");
+            const title = holdTitle(hold);
             const person = work?.people.find(({ id }) => id === hold.placedBy)?.name ?? "An administrator";
             const facts = [hold.hidden ? "" : hold.reason, person, moment(hold.placedAt)].filter(Boolean).join(", ");
             return (
@@ -404,7 +409,12 @@ function Rules({ policy, rules }: { policy: ConnectPolicy; rules: ChatRules }) {
         <ConfirmSheet
           open={frame.open}
           title="End this hold?"
-          detail={rules.checked?.words ?? (rules.busy ? "We check what is deleted then." : undefined)}
+          detail={[
+            `${holdTitle(sheet.hold)}, since ${moment(sheet.hold.placedAt)}.`,
+            rules.checked?.words ?? (rules.busy ? "We check what is deleted then." : ""),
+          ]
+            .filter(Boolean)
+            .join(" ")}
           confirmLabel={rules.stale ? "Load again" : rules.checked ? "End hold" : "Check again"}
           confirmIcon={rules.checked ? icons.check : icons.retry}
           danger={!!rules.checked}

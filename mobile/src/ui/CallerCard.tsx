@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Animated, Easing, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
 import { Avatar } from "./Avatar";
 import { icons, type AppIcon } from "./icons";
-import { avatar, border, color, motion, size, space, stroke, text } from "./theme";
+import { avatar, border, color, keepsSize, motion,size, space, stroke, text } from "./theme";
 import { useReduceMotion } from "./useMotion";
 
 export type CallPerson = { id: string; name: string; photo?: ImageSourcePropType | null };
@@ -75,7 +75,7 @@ export function CallerCard({
           {person.name}
         </Text>
         <View style={styles.line}>
-          {Icon ? <Icon size={size.fieldIcon} color={color.messageDetail} strokeWidth={stroke.icon} /> : null}
+          {Icon ? <Icon size={size.fieldIcon} color={color.messageDetail} strokeWidth={stroke.icon} style={keepsSize} /> : null}
           <Text accessibilityLiveRegion="polite" style={styles.incomingState}>
             {state}
           </Text>
@@ -88,7 +88,7 @@ export function CallerCard({
     <View style={styles.card}>
       {detail ? (
         <View style={[styles.line, styles.ringingDetail]}>
-          {Icon ? <Icon size={size.buttonIcon} color={color.white} strokeWidth={stroke.icon} /> : null}
+          {Icon ? <Icon size={size.buttonIcon} color={color.white} strokeWidth={stroke.icon} style={keepsSize} /> : null}
           <Text style={styles.ringingDetailWords}>{detail}</Text>
         </View>
       ) : null}

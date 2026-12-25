@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useExecutionRead, type ExecutionProject } from "../../execution";
 // Not from features/shell: the old list and its tests use this hook too
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { ProjectCounts } from "./projectProgress";
 
 /** An older server does not send the numbers. */

@@ -9,7 +9,7 @@ import { NativeApiError } from "../../client";
 import { clearAllDrafts } from "../../conversationDrafts";
 import { useGoalForm, type GoalFields, type GoalSaved } from "./useGoalForm";
 
-const env = vi.hoisted(() => ({ w: {} as any, request: vi.fn() }));
+const env = vi.hoisted(() => ({ w: {} as any, request: vi.fn(), typed: false, letGo: vi.fn() }));
 vi.mock("../../client", () => ({
   client: { endpoint: "https://owned.test", generation: 1, request: env.request },
   NativeApiError: class extends Error {
@@ -19,8 +19,13 @@ vi.mock("../../client", () => ({
   },
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
-vi.mock("../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
+vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
+vi.mock("../shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    env.typed = typed;
+    return env.letGo;
+  },
+}));
 
 const goal: any = {
   id: "quality", version: 7, name: "Reduce rework", description: "Share of all parts.", ownerId: "vikram",
@@ -58,6 +63,7 @@ beforeEach(() => {
   clearAllDrafts();
   env.request.mockReset();
   env.request.mockResolvedValue({ id: "made" });
+  env.letGo.mockReset();
   env.w = {
     company: "co", session: { user: { id: "vikram" } }, foreground: true, refresh: vi.fn(async () => {}),
     work: { me: { id: "vikram", role: "founder", departmentId: "", managerId: "", memberAccessEpoch: 4 } },
@@ -116,8 +122,14 @@ describe("what is missing", () => {
 describe("a new goal", () => {
   it("sends the first result with it, and no short name when it is empty", async () => {
     await show();
+    expect(env.typed).toBe(false);
     await set(NEW);
+    // The page asks before it closes, until the words are sent
+    expect(env.typed).toBe(true);
+    expect(env.letGo).not.toHaveBeenCalled();
     await save();
+    expect(env.letGo).toHaveBeenCalled();
+    expect(env.typed).toBe(false);
     expect(answer).toEqual({ kind: "saved", id: "made" });
     expect(sent()).toEqual([
       {

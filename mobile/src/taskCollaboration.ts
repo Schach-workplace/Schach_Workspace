@@ -79,15 +79,3 @@ export function taskCollaborationRights(
   };
 }
 export const DEFAULT_NUDGE = "Please share a progress update on this task.";
-/** Same bounds the server enforces in backend/platform/collaboration.go. */
-export function timeEntryBody(hours: string, date: string, note: string) {
-  const value = Number(hours);
-  if (!hours.trim() || !Number.isFinite(value) || value <= 0 || value > 24)
-    throw Error("Enter more than 0 and at most 24 hours.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
-    throw Error("Enter the work date as YYYY-MM-DD.");
-  if (!note.trim()) throw Error("Describe the work completed.");
-  if (note.length > 4000)
-    throw Error("Keep the work note to 4,000 characters.");
-  return { hours: value, date, note };
-}

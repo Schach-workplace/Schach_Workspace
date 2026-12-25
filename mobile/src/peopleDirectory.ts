@@ -1,6 +1,6 @@
 import { workspaceRoleLabels } from "../../shared/workspaceNavigation";
 import type { Invitation } from "./invitationRules";
-import type { WorkData, WorkDepartment } from "./Workspace";
+import type { WorkData, WorkDepartment } from "./features/shell/workspaceTypes";
 
 export function invitationName(invitation: Invitation) {
   return [invitation.employeeName || invitation.email, invitation.employeeId,

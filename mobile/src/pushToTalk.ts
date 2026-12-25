@@ -1,7 +1,7 @@
 // Push-to-talk on the native client (Connect 2.0 T034.04). The capability
 // check and the controller are shared (shared/communication/huddles.ts); this
 // module is the one native input handler: a hold button drives press/release
-// (PushToTalkControls in Calls.tsx) and the app leaving the foreground
+// (HoldToTalk in features/calls/huddle) and the app leaving the foreground
 // releases a held press.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";

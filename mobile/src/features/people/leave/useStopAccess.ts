@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { businessAttemptGeneration } from "../../../businessAttempts";
 import { client } from "../../../client";
 import { usePeopleResult, type PeoplePerson } from "../../../people";
-import { useWorkspace } from "../../../Workspace";
+import { useWorkspace } from "../../shell/WorkspaceProvider";
 
 /** @param person as the server has the person now */
 export function useStopAccess(person: Pick<PeoplePerson, "id" | "membershipVersion"> | undefined) {

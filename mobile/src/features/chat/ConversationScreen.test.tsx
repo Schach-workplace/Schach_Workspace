@@ -3,6 +3,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EXTERNAL_CHANNEL_NOTICE } from "../../../../shared/communication/externalChannels";
 import { notAvailableText } from "../shell/accessRule";
 import type { Conversation, Message } from "../shell/workspaceTypes";
 import { ConversationScreen } from "./ConversationScreen";
@@ -36,10 +37,10 @@ vi.mock("../../client", () => ({ client: { endpoint: "https://fixture.test", gen
 vi.mock("./boards/LinkCard", () => ({ LinkCards: () => null }));
 vi.mock("../meetings/MeetingInviteCard", () => ({ MeetingInviteCard: () => null }));
 vi.mock("../../messageFormat", () => ({ useMessageFormat: () => undefined, useConnectCapabilities: () => env.capabilities }));
-vi.mock("../../RecordingConsent", () => ({
-  RecordingConsentModal: () => null,
-  useRecordingConsentPrompt: () => ({ ask: vi.fn(), sheet: null }),
+vi.mock("../calls/engine/useRecordingConsent", () => ({
+  useRecordingConsent: () => ({ ask: vi.fn(), view: null, answer: vi.fn() }),
 }));
+vi.mock("../calls/incoming/ConsentSheet", () => ({ ConsentSheet: () => null }));
 vi.mock("./later/useSchedule", () => ({ useScheduledMessages: () => ({ key: "k", rows: [] }) }));
 vi.mock("../../notifications", () => ({ loadRoomLevel: async () => env.level, saveRoomLevel: env.save }));
 vi.mock("../shell/PageFrame", () => ({ isOffline: (strip: unknown) => !!strip }));
@@ -103,7 +104,7 @@ vi.mock("./slots/ToolPages", () => ({ ToolPages: (props: any) => ((env.pages = p
 vi.mock("./slots/WorkPages", () => ({ WorkPages: () => null }));
 vi.mock("./work/chatPages", () => ({ openChatPage: env.openWork, closeChatPage: vi.fn(), useCanOpenChatPages: () => false }));
 vi.mock("./slots/ScheduledSlot", () => ({ ScheduledSlot: () => null }));
-vi.mock("../../IntelligenceLauncher", () => ({ IntelligenceSheet: () => null }));
+vi.mock("../ai/localhelp/LocalHelp", () => ({ LocalHelp: () => null }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("../../ui/copyText", () => ({ copyText: env.copy }));
 vi.mock("./slots/DetailsSlot", () => ({ DetailsSlot: ({ open }: any) => (open ? createElement("p", {}, "Details of the chat") : null) }));
@@ -357,6 +358,26 @@ describe("the pages over the chat", () => {
     expect(env.history.load).toHaveBeenCalled();
     await show({ ...open, permissions });
     expect(host.textContent).toContain("Message box");
+  });
+});
+
+describe("a channel that people from outside read", () => {
+  const outside: Conversation = { ...room, kind: "channel", externalShared: true };
+
+  it("warns above the message box, only here and only a person who can write", async () => {
+    await show(outside);
+    expect(host.textContent).toContain(EXTERNAL_CHANNEL_NOTICE);
+    await show(outside, { role: "viewer" });
+    expect(host.textContent).not.toContain(EXTERNAL_CHANNEL_NOTICE);
+    await show({ ...outside, externalShared: false });
+    expect(host.textContent).toContain("Message box");
+    expect(host.textContent).not.toContain(EXTERNAL_CHANNEL_NOTICE);
+  });
+
+  it("names a person from outside with the company", async () => {
+    const guest = { ...message, senderId: "xguest_1", external: { name: "Vera Vendor", organization: "Vendor Ltd" } };
+    await show(outside, { messages: [guest as Message] });
+    expect(env.list.tools.names.xguest_1).toContain("Vera Vendor");
   });
 });
 

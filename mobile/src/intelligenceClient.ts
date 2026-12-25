@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { client } from "./client";
 import { useExecutionRead } from "./execution";
-import { useWorkspace } from "./Workspace";
+import { useWorkspace } from "./features/shell/WorkspaceProvider";
 import type { IntelligenceJob } from "../../shared/intelligence/types";
 export * from "../../shared/intelligence/types";
 export const intelligenceRequest = <T>(

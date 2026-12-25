@@ -5,7 +5,7 @@ import { client } from "../../../client";
 import { useExecutionGuard } from "../../../execution";
 import { isLeader, type Invitation } from "../../../invitationRules";
 import { usePeopleRead } from "../../../people";
-import { useWorkspace } from "../../../Workspace";
+import { useWorkspace } from "../../shell/WorkspaceProvider";
 
 export type InviteFields = {
   email: string;

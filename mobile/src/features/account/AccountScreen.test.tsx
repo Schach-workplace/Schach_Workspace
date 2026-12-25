@@ -127,18 +127,18 @@ it("has no two-step row and no Change when the server does not allow them", asyn
 });
 
 it.each([
-  ["password", "/account/password", {}],
-  ["change-email", "/account/email", { section: "profile" }],
-  ["two-step", "/account/two-step", { section: "security" }],
-  ["devices", "/account/devices", { section: "devices" }],
-  ["this-phone", "/call-setup", { section: "notifications" }],
-  ["last-seen", "/last-seen", {}],
-  ["notifications", "/notification-settings", { section: "notifications" }],
-])("%s opens %s", async (id, pathname, params) => {
+  ["password", "/account/password"],
+  ["change-email", "/account/email"],
+  ["two-step", "/account/two-step"],
+  ["devices", "/account/devices"],
+  ["this-phone", "/call-setup"],
+  ["last-seen", "/last-seen"],
+  ["notifications", "/notification-settings"],
+])("%s opens %s", async (id, pathname) => {
   await show();
   await press(id);
   expect(env.push).toHaveBeenCalledTimes(1);
-  expect(env.push).toHaveBeenCalledWith({ pathname, params: { company: "c", ...params } });
+  expect(env.push).toHaveBeenCalledWith({ pathname, params: { company: "c" } });
 });
 
 it("says that settings did not load, keeps all rows and tries again", async () => {

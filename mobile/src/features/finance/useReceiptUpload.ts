@@ -145,7 +145,11 @@ const isNo = (error: unknown) => statusOf(error) >= 400 && statusOf(error) < 500
 
 type Receipt = NativeExpense["receipts"][number] & { size?: number; uploadedBy?: string };
 /** Is this photo with the expense now, and was it not there before the first try? */
-const hasReceipt = (receipts: readonly Receipt[], { file, known }: ReceiptPhoto, me: string) =>
+export const hasReceipt = (
+  receipts: readonly Receipt[],
+  { file, known }: { file: Pick<PreviewFile, "name" | "size">; known: readonly string[] | null },
+  me: string,
+) =>
   receipts.some(
     (one) =>
       !known?.includes(one.id) &&

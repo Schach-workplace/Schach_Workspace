@@ -233,7 +233,7 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
       <SessionRows conversation={conversation} />
       <WorkRows onMessage={onMessage} />
       <ThreadRows conversation={conversation.id} forum={conversation.layout === "forum"} />
-      <ToolRows conversation={conversation} />
+      <ToolRows conversation={conversation} people={members.length} />
       <ChatAdminRows conversation={conversation} role={members.find(({ userId }) => userId === me)?.role} />
 
       <View style={styles.last}>

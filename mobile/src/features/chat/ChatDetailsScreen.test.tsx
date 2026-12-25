@@ -46,7 +46,6 @@ vi.mock("./details/ChatSessions", () => ({
   ChatSessions: ({ onWebinar }: { onWebinar: () => void }) =>
     createElement("button", { "data-testid": "details-webinar", onClick: onWebinar }, "Sessions of today."),
 }));
-vi.mock("../../ReceiptSettings", () => env.tool("Receipts of today."));
 vi.mock("expo-router", () => ({ router: { push: env.push } }));
 vi.mock("./work/chatPages", () => ({ openChatPage: env.openPage, useCanOpenChatPages: () => true }));
 vi.mock("./slots/chatPages", () => ({ openChatPage: env.openTool, useChatPages: () => ({ canPin: false }) }));
@@ -109,13 +108,14 @@ afterEach(async () => {
   host.remove();
 });
 
-function show(mine: string, conversation = group, props: Partial<ChatDetailsScreenProps> = {}) {
+function show(mine: string, conversation = group, props: Partial<ChatDetailsScreenProps> = {}, more: object[] = []) {
   env.meta = {
     conversation,
     members: [
       { userId: "me", role: mine, epoch: 1 },
       { userId: "neha", role: mine === "owner" ? "moderator" : "owner", epoch: 1 },
       { userId: "dev", role: "viewer", epoch: 1 },
+      ...more,
     ],
     // The answer of the server counts, not what the list of chats said before
     permissions: { ...conversation.permissions, manage: ["owner", "moderator"].includes(mine), leave: conversation.kind !== "dm", joined: true },
@@ -292,12 +292,23 @@ describe("the parts of the old details sheet", () => {
   it("opens the receipts of a group, and threads, pinned messages and polls over the chat", async () => {
     await show("owner");
     await tap("details-receipts");
-    expect(host.textContent).toContain("Receipts of today.");
+    expect(host.textContent).toContain("Always on. People in private chats and in groups of up to 8 people can see when you have read");
+    expect(host.textContent).not.toContain("This chat has more people");
     for (const row of ["details-threads", "details-pinned", "details-requests"]) await tap(row);
     expect(env.openTool.mock.calls).toEqual([
       ["r", { kind: "threads" }],
       ["r", { kind: "pinned" }],
       ["r", { kind: "requests" }],
     ]);
+  });
+
+  it("says that a large group shows nobody who has read, and has no such row for a channel", async () => {
+    const more = Array.from({ length: 6 }, (_, index) => ({ userId: `p${index}`, role: "member", epoch: 1 }));
+    await show("owner", group, {}, more); // nine people
+    await tap("details-receipts");
+    expect(host.textContent).toContain("This chat has more people, so nobody sees it here.");
+    await act(async () => root.render(null));
+    await show("owner", { ...group, kind: "channel" } as Conversation);
+    expect(byId("details-receipts")).toBeNull();
   });
 });

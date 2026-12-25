@@ -6,7 +6,8 @@ import { useExecutionGuard, useExecutionRead } from "../../../execution";
 import { isLeader, type Invitation } from "../../../invitationRules";
 import { invitationName, peopleDirectory, plannedHead } from "../../../peopleDirectory";
 import { canAdmin } from "../../../taskCollaboration";
-import { useWorkspace, type WorkDepartment } from "../../../Workspace";
+import { useWorkspace } from "../../shell/WorkspaceProvider";
+import type { WorkDepartment } from "../../shell/workspaceTypes";
 import { useUnsavedForm } from "../../shell/unsavedForm";
 
 export type DirectoryRow = ReturnType<typeof peopleDirectory>["rows"][number];
@@ -28,27 +29,6 @@ export function reportingLines(rows: readonly DirectoryRow[]) {
 }
 
 type PlanPerson = { id: string; name: string; employeeId?: string; active: boolean; departmentId: string };
-
-export function planLabel(
-  department: WorkDepartment,
-  invitations: Invitation[],
-  people: readonly PlanPerson[],
-): string {
-  const candidate = plannedHead(department, invitations);
-  if (candidate) return invitationName(candidate);
-  const active =
-    !department.plannedHeadInvitationId &&
-    people.find(
-      (p) =>
-        p.active &&
-        p.departmentId === department.id &&
-        p.id === department.headId &&
-        p.employeeId === department.plannedHeadEmployeeId,
-    );
-  return active
-    ? `${active.name} · ${active.employeeId} · Active`
-    : `${department.plannedHeadEmployeeId} · Unavailable`;
-}
 
 export function useDepartments() {
   const w = useWorkspace();

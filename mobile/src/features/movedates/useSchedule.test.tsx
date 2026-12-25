@@ -13,7 +13,6 @@ import { useSchedule, type MoveAnswer, type MoveSource, type Schedule } from "./
 const env = vi.hoisted(() => ({ w: {} as any, request: vi.fn(), keys: 0 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => `key-${++env.keys}` }));
 vi.mock("expo-router", () => ({ usePreventRemove: () => () => {} }));
-vi.mock("../../confirmAction", () => ({ confirmAction: vi.fn() }));
 vi.mock("../../client", () => ({
   client: { endpoint: "https://fixture.test", generation: 1, request: env.request },
   NativeApiError: class extends Error {
@@ -22,7 +21,7 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
+vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 
 const task = (id: string, more = {}) => ({
   id, title: id.toUpperCase(), projectId: "p1", status: "todo", version: 3, ownerId: "me", createdBy: "me",
@@ -142,6 +141,56 @@ describe("the preview", () => {
     expect(sent.changes[1]).toMatchObject({ taskId: "b", dueDate: "2026-12-31", dueAt: "2026-12-31T10:30:00.000Z" });
   });
 
+  it("sends a date and a time that were chosen by hand together, in the time zone of the company", async () => {
+    await show();
+    await choose("a");
+    await act(async () => shown.change({ way: "dates" }));
+    const deadline = { ...shown.rows[0].deadline, dueDate: "2027-01-22", timed: true };
+    await act(async () => shown.edit("a", { deadline }));
+    expect(shown.problem).toBe("A date is missing");
+    await preview();
+    expect(posts("/preview")).toEqual([]);
+    await act(async () => shown.edit("a", { deadline: { ...deadline, time: "16:30" } }));
+    await preview();
+    expect(posts("/preview")[0].changes).toEqual([
+      expect.objectContaining({
+        taskId: "a", dueDate: "2027-01-22", deadlineMode: "timed", dueAt: "2027-01-22T11:00:00.000Z",
+        dueTimezone: "Asia/Kolkata", reason: "The hall is late",
+      }),
+    ]);
+  });
+
+  it("never sends a finished task, also when it was chosen before", async () => {
+    await show();
+    await choose("a", "b");
+    env.w = { ...env.w, work: { ...env.w.work, tasks: [tasks.a, task("b", { status: "done" })] } };
+    await show();
+    expect(shown.fixed.map(({ why }) => why)).toEqual(["Done"]);
+    await preview();
+    expect(posts("/preview")[0].changes.map(({ taskId }: { taskId: string }) => taskId)).toEqual(["a"]);
+  });
+
+  it("drops the preview and the typed reasons when the server refuses it", async () => {
+    await show();
+    await choose("a");
+    await preview();
+    expect(shown.proposal?.id).toBe("s1");
+    const answered = env.request.getMockImplementation()!;
+    env.request.mockImplementation(async (path: string, method?: string) => {
+      if (path.includes("/task-schedule/")) throw new NativeApiError(404, "not_found", "Not found");
+      return answered(path, method);
+    });
+    env.w = { ...env.w, executionEpoch: 1 };
+    await show();
+    expect(shown.proposal).toBeUndefined();
+    expect(shown.proposalDenied).toBe(true);
+    expect(shown.draft.edits).toEqual({});
+    await act(async () => shown.discard());
+    expect(shown.showing).toBe(false);
+    expect(shown.draft.edits).toEqual({});
+    expect(shown.rows).toEqual([]);
+  });
+
   it("names the tasks that the server does not move", async () => {
     await show();
     await choose("a", "b");
@@ -198,6 +247,24 @@ describe("the confirmation", () => {
     expect(posts("/apply")[0]).toMatchObject({ proposalId: "s1", expectedProposalVersion: 1 });
     expect(moved).toHaveBeenCalledOnce();
     expect(shown.typed).toBe(false);
+  });
+
+  it("still offers the same confirmation after the page was closed and opened again", async () => {
+    await show();
+    await choose("a");
+    await preview();
+    answers.apply = () => {
+      throw new NativeApiError(0, "network", "No answer");
+    };
+    await act(async () => void (await shown.apply(vi.fn())));
+    await act(async () => root.unmount());
+    root = createRoot(document.createElement("div"));
+    await show();
+    expect(shown.unknown).toBe(true);
+    answers.apply = () => ({ ids: ["a"] });
+    await act(async () => expect(await shown.apply(vi.fn())).toEqual({ kind: "ok" }));
+    expect(posts("/apply")).toHaveLength(2);
+    expect(posts("/apply")[1]).toEqual(posts("/apply")[0]);
   });
 
   it("knows when the preview is too old", async () => {

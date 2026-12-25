@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { Avatar } from "./Avatar";
 import { CallCircles, type CallPerson } from "./CallerCard";
 import { icons } from "./icons";
-import { avatar, border, color, motion, radius, size, space, stroke, text } from "./theme";
+import { avatar, border, color, keepsSize, motion,radius, size, space, stroke, text } from "./theme";
 import { useTextSize } from "./useMotion";
 
 // full: fills the place the screen gives. small: in the strip beside a shared screen.
@@ -93,8 +93,8 @@ export function VideoTile({
       </View>
       <View pointerEvents="none" style={styles.foot}>
         <View style={[styles.name, large && styles.nameLarge]}>
-          {ringing ? null : <Microphone size={size.metaIcon} color={color.white} strokeWidth={stroke.icon} />}
-          {weakNetwork ? <icons.noSignal size={size.metaIcon} color={color.white} strokeWidth={stroke.icon} /> : null}
+          {ringing ? null : <Microphone size={size.metaIcon} color={color.white} strokeWidth={stroke.icon} style={keepsSize} />}
+          {weakNetwork ? <icons.noSignal size={size.metaIcon} color={color.white} strokeWidth={stroke.icon} style={keepsSize} /> : null}
           <Text style={styles.nameWords}>{shown.filter(Boolean).join(", ")}</Text>
         </View>
       </View>

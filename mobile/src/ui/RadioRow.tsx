@@ -35,7 +35,7 @@ export function RadioRow({ label, detail, selected, onPress, multiple = false }:
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: size.menuRow, // 58 in the design
+    minHeight: size.menuRow - space.xxs, // 58 in the design
     paddingHorizontal: space.lg,
     paddingVertical: space.snug,
     borderTopWidth: border.line,

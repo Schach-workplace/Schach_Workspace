@@ -84,45 +84,6 @@ export function reportNotificationReceipt(
 
 const REFRESH_MS = 30_000;
 
-/**
- * The center of the signed-in user in `company`. `enabled` is the workspace's
- * foreground state, so returning to the app reloads it.
- */
-export function useNotificationCenter(company: string, userId: string, enabled: boolean) {
-  const [center, setCenter] = useState<NotificationCenter | null>(null);
-  const [error, setError] = useState("");
-  const generation = useRef(0);
-  const refresh = useCallback(async () => {
-    if (!enabled || !company || !userId) return;
-    const current = ++generation.current;
-    try {
-      const next = await loadNotificationCenter(company);
-      if (current !== generation.current) return;
-      setCenter(next);
-      setError("");
-      applyAppBadge(next.summary.total);
-      setRealtimeDnd(company, next.dnd.active);
-    } catch (e) {
-      if (current === generation.current) setError((e as Error).message);
-    }
-  }, [company, userId, enabled]);
-  useEffect(() => {
-    setCenter(null);
-    setError("");
-    if (!enabled || !company || !userId) return;
-    void refresh();
-    const timer = setInterval(() => void refresh(), REFRESH_MS);
-    const changed = () => void refresh();
-    changeListeners.add(changed);
-    return () => {
-      generation.current++;
-      clearInterval(timer);
-      changeListeners.delete(changed);
-    };
-  }, [company, userId, enabled, refresh]);
-  return { center, error, refresh };
-}
-
 const BADGE_REFRESH_MS = 60_000;
 
 /**

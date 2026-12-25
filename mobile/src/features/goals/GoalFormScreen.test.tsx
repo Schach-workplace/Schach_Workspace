@@ -29,9 +29,8 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
-vi.mock("../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
+vi.mock("../shell/unsavedForm", () => ({ useAsksItself: () => {}, useUnsavedForm: () => () => {} }));
 vi.mock("../shell/useConnection", () => ({ useConnection: () => ({ strip: env.strip, retry: async () => {} }) }));
 vi.mock("../shell/PageFrame", () => ({
   isOffline: (strip: any) => strip?.state === "off",

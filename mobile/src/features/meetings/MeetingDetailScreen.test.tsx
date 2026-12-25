@@ -212,6 +212,20 @@ describe("who sees what", () => {
     expect(find("Add to my calendar")).toBeDefined();
   });
 
+  it("lets a person change one date that a split series kept, but not the series", async () => {
+    asGuest();
+    meeting = { ...meeting, occurrences: [date("o1", "2026-12-24", { version: 5, overridden: true, canManageOccurrence: true })] };
+    await show();
+    for (const label of ["Edit", "Invite people"]) expect(find(label), label).toBeUndefined();
+    await press("More");
+    expect(find("Move this date")).toBeDefined();
+    for (const row of ["Give to another organizer", "Cancel meeting"]) expect(find(row), row).toBeUndefined();
+    await press("Cancel this date");
+    expect(changes()).toEqual([]);
+    await press("Cancel this date");
+    expect(changes()).toEqual([["/companies/c/meetings/m/cancel", "POST", { occurrenceId: "o1", expectedVersion: 5 }]]);
+  });
+
   it("opens the link sheet from a list only for the organizer", async () => {
     await show({ initialPanel: "link" });
     expect(opened()).toBe("link 2026-12-24T11:30:00Z");

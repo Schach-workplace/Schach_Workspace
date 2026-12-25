@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { client, companyNetworkMessage, NativeApiError } from "./client";
-import { useWorkspace } from "./Workspace";
+import { useWorkspace } from "./features/shell/WorkspaceProvider";
 import type { ReportQuestionCapabilities } from "./reportQuestions";
 
 export function useReportQuestionCapabilities(enabled = true) {

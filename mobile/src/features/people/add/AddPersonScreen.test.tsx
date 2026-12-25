@@ -35,9 +35,8 @@ vi.mock("../../../client", () => ({
   },
 }));
 vi.mock("../../../feedback", () => ({ useFeedback: () => () => {} }));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
-vi.mock("../../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
+vi.mock("../../shell/unsavedForm", () => ({ useAsksItself: () => {}, useUnsavedForm: () => () => {} }));
 vi.mock("../../shell/useConnection", () => ({ useConnection: () => ({ strip: null }) }));
 vi.mock("../../shell/PageFrame", () => ({
   isOffline: () => false,
@@ -225,7 +224,8 @@ it("shows every fact and every step of the first task from a real answer of the 
     "Fictional Reviewed Starter", "Reviewed starting task", "Complete the reviewed starting work", "Owner: Founder",
     "Reviewer: admin", "Project: Reviewed starting project", "The reviewer must accept the finished task.",
     "1. Read the complete starting handbook", "2. Confirm the independent review requirements",
-    "Private conversations require explicit owner invitations.",
+    "Private conversations require explicit owner invitations.", "Priority: High", "Time needed: 2.5 hours",
+    "Tags: starting, reviewed",
   ])
     expect(host.textContent).toContain(words);
   expect(host.textContent).toMatch(/Starts 11 Oct 2026/);

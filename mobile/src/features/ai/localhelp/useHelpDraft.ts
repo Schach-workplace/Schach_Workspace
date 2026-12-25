@@ -79,7 +79,7 @@ export function useHelpDraft({ jobId, index, kind, job, refused, onCreated }: He
   const form = "$intelligence-review:" + jobId + ":" + index;
   const access = "/intelligence/jobs/" + jobId + "/publication-access";
   const [kept, setKept, retireKept] = useRamInput<DraftFields>(form, "authored", EMPTY);
-  const mutation = useExecutionMutation(form, [access]);
+  const mutation = useExecutionMutation(form);
   const { attempt } = mutation;
   const unknown = attempt?.state === "unknown";
   const [error, setError] = useState("");
@@ -136,9 +136,10 @@ export function useHelpDraft({ jobId, index, kind, job, refused, onCreated }: He
     client.endpoint, client.generation, w.company, w.session?.user.id, w.work?.readBasis, w.policyEpoch, w.foreground,
     retirement, job && intelligenceReviewIdentity(job, index, kind), fields,
   ]);
-  const latest = useRef(basis);
+  // Counted, not compared: after a moment in the background the words are the same, but an answer of before is too old
+  const round = useRef(0);
   useLayoutEffect(() => {
-    latest.current = basis;
+    round.current++;
   }, [basis]);
   if (answer && !w.foreground) setAnswer(undefined);
   const preview = answer?.basis === basis ? answer.preview : undefined;
@@ -157,7 +158,10 @@ export function useHelpDraft({ jobId, index, kind, job, refused, onCreated }: He
     return () => clearInterval(timer);
   }, [unknown]);
 
-  const denied = unknown ? !!proof.denied : refused;
+  // This stays: the first try may have arrived, so nothing can be sent from this form any more
+  const [ended, setEnded] = useState(false);
+  if (unknown && proof.denied && !ended) setEnded(true);
+  const denied = ended || (!unknown && refused);
   const typed = JSON.stringify(kept) !== JSON.stringify(EMPTY);
   const sent = useUnsavedForm(typed && !denied);
   const forget = useEffectEvent(() => {
@@ -170,8 +174,8 @@ export function useHelpDraft({ jobId, index, kind, job, refused, onCreated }: He
 
   async function check() {
     if (!job || !candidate || missing || checking || attempt) return;
-    const asked = basis;
-    const current = () => alive.current && latest.current === asked;
+    const asked = round.current;
+    const current = () => alive.current && round.current === asked;
     setError("");
     setChecking(true);
     try {
@@ -183,7 +187,7 @@ export function useHelpDraft({ jobId, index, kind, job, refused, onCreated }: He
           ? plan.previewPayload
           : { ...plan.previewPayload, retryKey: "intelligence-review" },
       );
-      if (current()) setAnswer({ basis: asked, preview: next });
+      if (current()) setAnswer({ basis, preview: next });
     } catch (failure) {
       if (current()) setError((failure as Error).message);
     } finally {

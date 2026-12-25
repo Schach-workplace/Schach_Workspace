@@ -119,15 +119,14 @@ function Review({ extraction, work, onBack }: ReviewProps) {
   const { draft, rows, audience, unsure, busy, locked } = review;
   const [tried, setTried] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
-  const photo =
-    job.sourceKind === "intake"
-      ? {
-          uri: `${client.endpoint}/api/companies/${company}/finance/intakes/${job.sourceId}/download`,
-          headers: { Authorization: "Bearer " + client.token },
-        }
-      : null;
+  const file =
+    job.sourceKind === "intake" ? `finance/intakes/${job.sourceId}/download` : `expense-receipts/${job.sourceId}`;
+  const photo = {
+    uri: `${client.endpoint}/api/companies/${company}/${file}`,
+    headers: { Authorization: "Bearer " + client.token },
+  };
 
-  if (photo && photoOpen)
+  if (photoOpen)
     return (
       <PageFrame {...PAGE} title="Receipt" scroll={false} onBack={() => setPhotoOpen(false)}>
         {/* Only photos can be read, and the phone finds out the kind by itself */}
@@ -180,7 +179,7 @@ function Review({ extraction, work, onBack }: ReviewProps) {
             text="We do not know if the draft was made. The form is locked. Try again is safe: it never makes a second draft."
           />
         ) : null}
-        {photo ? <PhotoTile source={photo} spokenLabel="Receipt, open the photo" onPress={() => setPhotoOpen(true)} /> : null}
+        <PhotoTile source={photo} spokenLabel="Receipt, open the photo" onPress={() => setPhotoOpen(true)} />
         <View>
           <InsetTitle title="Found on the receipt" tight />
           <Text style={styles.intro}>These are suggestions. Compare each one with the photo.</Text>
@@ -200,10 +199,11 @@ function Review({ extraction, work, onBack }: ReviewProps) {
         <InsetTitle title="Your expense" tight />
         <View pointerEvents={locked ? "none" : "auto"} style={styles.fields}>
           <Fields review={review} work={work} currency={currency} tried={tried} />
-          {photo ? (
+          {review.canAttach ? (
             <Tick label="Add the receipt to the expense" on={review.attach} onChange={review.setAttach} />
           ) : null}
-          {photo && !review.attach ? (
+          {/* A draft that is changed has its receipt already */}
+          {!updates && !review.attach ? (
             <Field
               label="Why is there no receipt?"
               multiline
@@ -221,7 +221,7 @@ function Review({ extraction, work, onBack }: ReviewProps) {
         title={updates ? "Change this draft?" : "Make this draft?"}
         detail={
           audience.data
-            ? `${names.join(", ") || "Only you"} can see the expense${review.attach && photo ? " and the receipt" : ""}. It is not sent for approval yet.`
+            ? `${names.join(", ") || "Only you"} can see the expense${review.attach ? " and the receipt" : ""}. It is not sent for approval yet.`
             : "It is not sent for approval yet."
         }
         detailIcon={icons.people}

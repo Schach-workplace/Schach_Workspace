@@ -47,6 +47,7 @@ export function BoardsPart({ list, making, onMade, onOpen }: BoardsPartProps) {
   const secondOf = (board: Board) =>
     [
       board.kind === "notes" ? "Notes" : "Whiteboard",
+      `${board.elementCount} ${board.elementCount === 1 ? "item" : "items"}`,
       work?.people.find(({ id }) => id === (board.updatedBy || board.createdBy))?.name,
       dayWords(board.updatedAt, now),
     ]

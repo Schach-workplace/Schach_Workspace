@@ -1,4 +1,4 @@
-// M11-T27.1: the week, the filters and the reading of the workload, for the new page and for the old one.
+// M11-T27.1: the week, the filters and the reading of the workload.
 // The server decides what a person may see: a refusal is told, never worked around.
 import { useState } from "react";
 import type { PlanningPerson, PlanningView } from "../../../../shared/planning/types";

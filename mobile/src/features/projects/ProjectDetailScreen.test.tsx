@@ -28,7 +28,6 @@ vi.mock("../../client", () => ({
 vi.mock("../../execution", () => ({
   useExecutionRead: (path: string) => (path.endsWith("/milestones") ? env.milestones : env.project),
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../useReportQuestionCapabilities", () => ({ useReportQuestionCapabilities: () => env.ai }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/useConnection", () => ({

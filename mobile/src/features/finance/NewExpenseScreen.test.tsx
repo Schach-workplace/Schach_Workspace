@@ -61,7 +61,6 @@ vi.mock("../../client", () => ({
 }));
 vi.mock("../../capture", () => ({ appendCapture: env.append, companyFileIntent: () => ({}) }));
 vi.mock("../../feedback", () => ({ useFeedback: () => () => {} }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/useConnection", () => ({ useConnection: () => ({ strip: env.strip, retry: () => {} }) }));
 vi.mock("../shell/PageFrame", () => ({

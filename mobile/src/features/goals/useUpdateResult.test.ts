@@ -17,7 +17,7 @@ import {
   type UpdateResultInput,
 } from "./useUpdateResult";
 
-const env = vi.hoisted(() => ({ w: {} as any, request: vi.fn() }));
+const env = vi.hoisted(() => ({ w: {} as any, request: vi.fn(), typed: false, letGo: vi.fn() }));
 vi.mock("../../client", () => ({
   client: { endpoint: "https://owned.test", generation: 1, request: env.request },
   NativeApiError: class extends Error {
@@ -27,8 +27,13 @@ vi.mock("../../client", () => ({
   },
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
-vi.mock("../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
+vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
+vi.mock("../shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    env.typed = typed;
+    return env.letGo;
+  },
+}));
 
 const actor = { memberAccessEpoch: 4, role: "founder", departmentId: "", managerId: "" };
 const goal: any = { id: "quality", version: 7, current: 4.8, baseline: 8, target: 3, unit: "%", currentMeasurementId: "m2" };
@@ -131,8 +136,14 @@ describe("saving", () => {
   });
 
   it("sends the version, the moment and an exact zero, then forgets the typed words", async () => {
+    expect(env.typed).toBe(false);
     await fill("0", "  Nothing had to be done again ");
+    // The page asks before it closes, until the words are sent
+    expect(env.typed).toBe(true);
+    expect(env.letGo).not.toHaveBeenCalled();
     await run(() => form.save());
+    expect(env.letGo).toHaveBeenCalled();
+    expect(env.typed).toBe(false);
     expect(sent()).toEqual([
       {
         expectedVersion: 7, value: 0, effectiveAt: "2026-12-24T12:00:00.000Z", reason: "Nothing had to be done again",

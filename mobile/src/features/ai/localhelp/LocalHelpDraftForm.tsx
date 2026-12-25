@@ -193,7 +193,8 @@ export function LocalHelpDraftForm({ jobId, index, kind, job, refused, onBack, o
               value={fields.description}
               onChangeText={(description) => set({ description })}
             />
-            {form.inChat && form.messages.length > 1 ? choice("anchorMessageId") : null}
+            {/* One message or one part is no choice, but it must show when the kept one is not there any more */}
+            {form.inChat && (form.messages.length > 1 || !fields.anchorMessageId) ? choice("anchorMessageId") : null}
             {form.inChat && kind === "task" && fields.anchorMessageId ? (
               form.parts.failed ? (
                 <Notice
@@ -201,7 +202,7 @@ export function LocalHelpDraftForm({ jobId, index, kind, job, refused, onBack, o
                   text="The parts of the message did not load."
                   action={{ label: "Try again", onPress: form.parts.readAgain }}
                 />
-              ) : form.actions.length === 1 ? null : (
+              ) : form.actions.length === 1 && form.actions[0].id === fields.actionId ? null : (
                 choice("actionId")
               )
             ) : null}
@@ -264,7 +265,7 @@ export function LocalHelpDraftForm({ jobId, index, kind, job, refused, onBack, o
             {choice("departmentId")}
           </>
         )}
-        {preview && !unknown ? (
+        {preview && !missing && !unknown ? (
           <Card strong flush>
             <View style={styles.preview}>
               <Text style={styles.heading}>{existing ? "This work is there already" : "Who can see it"}</Text>

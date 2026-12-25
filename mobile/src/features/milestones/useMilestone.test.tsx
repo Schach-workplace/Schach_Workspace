@@ -22,9 +22,8 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../confirmAction", () => ({ confirmAction: vi.fn() }));
 vi.mock("expo-router", () => ({ usePreventRemove: () => () => {} }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
+vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 
 const milestone = {
   id: "m1", projectId: "p1", version: 4, criteriaVersion: 2, ownerId: "me", reviewerId: "rev", title: "Panels ready",
@@ -78,7 +77,9 @@ afterEach(() => act(async () => root.unmount()));
 const posts = () => env.request.mock.calls.filter(([, method]) => method === "POST");
 
 it("sends the statements and the versions of the tasks that were read", async () => {
+  expect(shown.typed).toBe(false);
   await act(async () => shown.write({ statements: { c1: " Tested on Monday. " } }));
+  expect(shown.typed).toBe(true);
   let check!: Awaited<ReturnType<MilestoneDecisions["checkTasks"]>>;
   await act(async () => void (check = await shown.checkTasks()));
   expect(check.kind).toBe("ready");

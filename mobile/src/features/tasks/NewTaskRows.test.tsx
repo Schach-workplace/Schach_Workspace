@@ -17,7 +17,6 @@ const env = vi.hoisted(() => ({
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("../../client", () => ({ client: env.client, NativeApiError: Error }));
 vi.mock("../../feedback", () => ({ useFeedback: () => () => {} }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../ui/icons", () => {
   const Icon = () => null;

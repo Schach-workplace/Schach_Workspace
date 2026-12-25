@@ -14,7 +14,7 @@ import { parseExactMoney } from "../../../../../shared/finance/money";
 import { useExecutionMutation, useExecutionRead } from "../../../execution";
 import { useRamInput } from "../../../ramInput";
 import { companyDate } from "../../../workDates";
-import { draftOf, expenseProblems, withoutCommas, type ExpenseProblem } from "../../expenses/expenseRules";
+import { draftOf, expenseProblems, hasMoneyRights, withoutCommas, type ExpenseProblem } from "../../expenses/expenseRules";
 import { notSentMessage } from "../../shell/keepForm";
 import { spokenMessage } from "../../shell/messages";
 import { useUnsavedForm } from "../../shell/unsavedForm";
@@ -265,7 +265,16 @@ export function useReceiptReview(extraction: ReadyExtraction, work: WorkData, on
   };
   const [typed, setTyped, retireTyped] = useRamInput(form, "fields", start);
   const [ticked, setTicked, retireTicked] = useRamInput<string[]>(form, "uncertainties", []);
-  const [attach, setAttach, retireAttach] = useRamInput(form, "copy", job.sourceKind === "intake");
+  // The receipt of an expense: only its sender and finance may put a copy with a new draft (the rule of the server)
+  const canAttach =
+    job.sourceKind === "intake" ||
+    (!job.targetExpenseId &&
+      (hasMoneyRights(work.me.role) ||
+        work.expenses.some(
+          ({ createdBy, receipts }) => createdBy === work.me.id && receipts.some(({ id }) => id === job.sourceId),
+        )));
+  const [wanted, setAttach, retireAttach] = useRamInput(form, "copy", job.sourceKind === "intake");
+  const attach = wanted && canAttach;
   const [review, setReview] = useState<Record<string, unknown> | undefined>(undefined);
   const [error, setError] = useState("");
   const accept = useExecutionMutation("$receipt-accept:" + job.id, [path]);
@@ -329,6 +338,7 @@ export function useReceiptReview(extraction: ReadyExtraction, work: WorkData, on
     problems,
     unticked,
     isTicked,
+    canAttach,
     attach,
     /** Sent, but no answer came. */
     unsure: !!attempt && !busy,

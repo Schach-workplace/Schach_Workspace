@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 import type { AppIcon } from "./icons";
-import { color, size, space, stroke, text, tone } from "./theme";
+import { color, keepsSize, size, space, stroke, text, tone } from "./theme";
 import { useTextSize } from "./useMotion";
 
 export type Fact = {
@@ -24,7 +24,7 @@ export function FactGrid({ facts }: FactGridProps) {
         <View key={line[0]?.label} style={styles.line}>
           {line.map(({ icon: Icon, label, value, late = false }) => (
             <View key={label} accessible accessibilityLabel={`${label}, ${value}`} style={styles.fact}>
-              <Icon size={size.fieldIcon} color={late ? tone.red[0] : color.sub} strokeWidth={stroke.icon} />
+              <Icon size={size.fieldIcon} color={late ? tone.red[0] : color.sub} strokeWidth={stroke.icon} style={keepsSize} />
               <View style={styles.words}>
                 <Text style={styles.label}>{label}</Text>
                 <Text style={[styles.value, late && styles.late]}>{value}</Text>

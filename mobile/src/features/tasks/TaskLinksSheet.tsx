@@ -13,6 +13,7 @@ import { Sheet } from "../../ui/Sheet";
 import { StatusBox } from "../../ui/StatusBox";
 import { StatusWord } from "../../ui/StatusWord";
 import { color, space, text } from "../../ui/theme";
+import { TaskBlockers } from "../inbox/TaskBlockers";
 import type { WorkTask } from "../shell/workspaceTypes";
 import { deadlineText, statusLookOf, statusWordOf } from "./taskDetailWords";
 import { answerLost, CHECK_CONNECTION, sentenceOf } from "./taskErrors";
@@ -103,6 +104,7 @@ export function TaskLinksSheet({ open, company, task, tasks, nameOf, zone, now, 
           <Text style={styles.note}>{LINKS_NOTE}</Text>
         </>
       )}
+      {open && answer ? <TaskBlockers taskId={task.id} /> : null}
     </Sheet>
   );
 }

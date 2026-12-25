@@ -124,6 +124,13 @@ it("shows a founder every rule with Change", async () => {
   expect(env.push).toHaveBeenCalledWith({ pathname: "/company/activity-record", params: { company: "c" } });
 });
 
+it("says when a number is the default and not a choice of the company", async () => {
+  env.policy.retention = { ...env.policy.retention, recordings: { days: 90, source: "deployment" } };
+  await open();
+  expect(find("rules-keep-recordings")?.getAttribute("aria-label")).toBe("Recordings, 90 days, the default, Change");
+  expect(find("rules-keep-messages")?.getAttribute("aria-label")).toBe("Messages, 365 days, Change");
+});
+
 it("shows a Company admin without the right the value and a reason, and no Activity record", async () => {
   as("admin");
   env.policy = { ...env.policy, role: "admin", can: { retention: false, guests: false, holds: false, exports: false } };
@@ -176,6 +183,7 @@ it("says neither the name nor the reason of a hold in a private chat", async () 
   expect(host.innerHTML).not.toContain("Private name");
   expect(host.innerHTML).not.toContain("Private reason");
   await press("rules-hold-end");
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Files, A private chat you are not in, since 20 Dec");
   expect(host.innerHTML).not.toContain("Private name");
   expect(host.innerHTML).not.toContain("Private reason");
 });
@@ -187,7 +195,9 @@ it("checks what is deleted, then ends the hold with a second tap", async () => {
   await open();
   expect(find("rules-hold")?.getAttribute("aria-label")).toBe("Everything, Audit, Aarav Sharma, 20 Dec, 3:30 pm");
   await press("rules-hold-end");
-  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Nothing is old enough to be deleted now.");
+  const question = host.querySelector('[role="dialog"]')?.textContent;
+  expect(question).toContain("Everything, since 20 Dec, 3:30 pm.");
+  expect(question).toContain("Nothing is old enough to be deleted now.");
   expect(writes()).toHaveLength(1);
   env.policy.holds = [];
   await pressLabel("End hold");

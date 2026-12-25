@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-// C-AI-04: Start says what is missing, the button hides without any kind of help, and an old page opens this sheet.
+// C-AI-04: Start says what is missing, nothing can start without any kind of help, and a page opens this sheet with
+// LocalHelp.
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearAllBusinessAttempts } from "../../../../../shared/business/attempts";
-import IntelligenceLauncher from "../../../IntelligenceLauncher";
+import { LocalHelp } from "./LocalHelp";
 import { LocalHelpSheet } from "./LocalHelpSheet";
 import type { LocalHelpChoice } from "./useLocalHelp";
 
@@ -26,10 +27,6 @@ vi.mock("../../../client", () => ({
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("expo-router", () => ({ router: { push: env.push } }));
 vi.mock("../../../feedback", () => ({ useFeedback: () => () => {} }));
-vi.mock("../../../ConnectUI", () => ({
-  Action: ({ title, onPress }: any) => createElement("button", { onClick: onPress }, title),
-}));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../shell/useConnection", () => ({ useConnection: () => ({ strip: env.strip, retry: async () => {} }) }));
 vi.mock("../../shell/PageFrame", () => ({ isOffline: (strip: { state: string } | null) => strip?.state === "off" }));
@@ -158,19 +155,16 @@ it("sends nothing without internet", async () => {
   expect(env.say).toHaveBeenCalledWith(expect.objectContaining({ kind: "failed", title: "No internet" }));
 });
 
-it("opens from the button of an old page", async () => {
-  await show(<IntelligenceLauncher choices={choices} label="Explain it" />);
-  expect(host.querySelector('[role="dialog"]')).toBeNull();
-  await press("Explain it");
+it("opens from a page, which loads the sheet only then", async () => {
+  await show(<LocalHelp choices={choices} onClose={onClose} />);
   await act(async () => {
     await vi.waitFor(() => expect(host.textContent).toContain("What it may read"));
   });
+  expect(host.textContent).toContain("Task details");
 });
 
-it("has no button and no Start on a server without AI help", async () => {
+it("has no Start on a server without AI help", async () => {
   operations = {};
-  await show(<IntelligenceLauncher choices={choices} />);
-  expect(host.querySelector("button")).toBeNull();
   await show();
   expect(host.textContent).toContain("AI help is not set up");
   expect(host.querySelector('[data-testid="local-help-start"]')).toBeNull();

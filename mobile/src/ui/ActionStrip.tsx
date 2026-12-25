@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Keyboard, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AppIcon } from "./icons";
-import { border, color, size, space, stroke, text } from "./theme";
+import { border, color, keepsSize, size, space, stroke, text } from "./theme";
 
 // True while the keyboard is up. It covers the home bar, so the space for the home bar is not needed then.
 export function useKeyboardOpen(): boolean {
@@ -37,7 +37,7 @@ export function ActionStrip({ children, note, noteIcon: Icon, aboveTabs = false 
     >
       {note ? (
         <View style={styles.note} accessibilityLiveRegion="polite">
-          {Icon ? <Icon size={size.buttonIcon} color={color.sub} strokeWidth={stroke.icon} /> : null}
+          {Icon ? <Icon size={size.buttonIcon} color={color.sub} strokeWidth={stroke.icon} style={keepsSize} /> : null}
           <Text style={styles.noteText}>{note}</Text>
         </View>
       ) : null}

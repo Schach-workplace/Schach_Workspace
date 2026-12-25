@@ -1,5 +1,4 @@
-// M11-T28.1: reading guides, finding one and sharing one as a file. Moved from KnowledgeScreen.tsx, which uses it too
-// until M11-T29.
+// M11-T28.1: reading guides, finding one and sharing one as a file.
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { knowledgeMarkdown } from "../../../../shared/knowledge/drafts";
 import type {
@@ -12,7 +11,7 @@ import { client } from "../../client";
 import { useExecutionGuard, useExecutionRead } from "../../execution";
 import { shareDocument } from "../../shareDocument";
 // Not from WorkspaceProvider: the old page and execution.ts use this name for the same data
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../shell/WorkspaceProvider";
 
 const READ_AGAIN_MS = 15000;
 

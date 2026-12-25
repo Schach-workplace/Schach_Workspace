@@ -54,8 +54,8 @@ vi.mock("../../execution", () => ({
   },
   useExecutionMutation: () => ({ busy: false, error: "", abandon: vi.fn(), execute: env.capture }),
 }));
-vi.mock("../../IntelligenceLauncher", () => ({
-  IntelligenceSheet: ({ choices, operation }: any) =>
+vi.mock("../ai/localhelp/LocalHelp", () => ({
+  LocalHelp: ({ choices, operation }: any) =>
     createElement("p", {}, `${operation}: ${choices.map((one: any) => `${one.label} ${one.source.id}`).join()}`),
 }));
 vi.mock("../../useReportQuestionCapabilities", () => ({ useReportQuestionCapabilities: () => env.ask }));

@@ -25,7 +25,7 @@ export function CallTopBar({ title, subtitle, onBack, people, onPeople, onChat, 
   return (
     <View style={styles.bar}>
       <View style={styles.title}>
-        <TopBar title={title} subtitle={subtitle} onBack={onBack} backLabel="Back to chat. The call keeps running" />
+        <TopBar call title={title} subtitle={subtitle} onBack={onBack} backLabel="Back to chat. The call keeps running" />
       </View>
       <View style={[styles.side, { paddingTop: top }]}>
         {onPeople ? (

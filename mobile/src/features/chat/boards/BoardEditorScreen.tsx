@@ -155,6 +155,10 @@ export function BoardEditorScreen(page: BoardViewProps) {
                   />
                 ))}
               </View>
+              {/* The sheet lies over the small picture, so the new place is said here */}
+              <Text accessibilityLiveRegion="polite" style={styles.place} testID="board-place">
+                {placeWords(current)}
+              </Text>
             </View>
             <Button
               label="Delete"
@@ -185,6 +189,11 @@ export function BoardEditorScreen(page: BoardViewProps) {
   );
 }
 
+function placeWords({ data: { x = 0, y = 0, w, h } }: BoardElement): string {
+  const place = `Place: ${x} across, ${y} down`;
+  return w === undefined || h === undefined ? place : `${place}. Size: ${w} by ${h}`;
+}
+
 /** An item from the web can have a colour of its own. */
 function coloursFor(own?: string): string[] {
   const all: string[] = [...BOARD_COLORS];
@@ -207,5 +216,6 @@ const styles = StyleSheet.create({
   form: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.fields },
   label: { ...text.label, color: color.ink, marginBottom: space.sm },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  place: { ...text.note, color: color.sub, marginTop: space.sm },
   start: { alignSelf: "flex-start" },
 });

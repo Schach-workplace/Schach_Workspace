@@ -56,7 +56,6 @@ vi.mock("../../capture", () => ({
   companyFileIntent: () => ({ captureEpoch: env.access }),
 }));
 vi.mock("../../feedback", () => ({ useFeedback: () => () => {} }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 
 type Stored = NativeExpense & { receipts: { id: string; fileName: string; size?: number; uploadedBy?: string }[] };

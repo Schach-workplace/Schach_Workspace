@@ -1,5 +1,5 @@
 // M3-T05.1: one talk with the AI: send, stop, follow-up question, a person named with @, and the source of
-// an answer. Used by the page Ask AI and by the old AiChatScreen.
+// an answer. Used by the page Ask AI.
 //
 // The talk is only in the memory of this component. Give the component a key that changes with the
 // company, the person, the access and the project: then the old talk and its late answers are gone.

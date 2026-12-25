@@ -38,6 +38,12 @@ describe("what is sent", () => {
     expect(change({ effort: "2,5" })).toEqual({ estimatedHours: 2.5 });
     expect(change({ dependencies: ["seen", "b"] })).toEqual({ dependencies: ["seen", "b"] });
   });
+  it("holds people, links and the progress as the server knows them", () => {
+    expect(change({ progress: "45" })).toEqual({ progress: 45 });
+    expect(change({ ownerId: "maker", projectId: "p", recurrence: "weekly", tags: ["Site"] })).toEqual({
+      ownerId: "maker", projectId: "p", recurrence: "weekly", tags: ["Site"],
+    });
+  });
   it("has the reason with a new deadline, and only then", () => {
     expect(change({ deadlineReason: "Not used" })).toEqual({});
     expect(change({ dueDate: "2026-12-28", deadlineReason: " The glass is late " })).toMatchObject({
@@ -73,6 +79,36 @@ describe("what is wrong", () => {
     expect(problems({ dueTime: "16:30", deadlineReason: "x", dueDate: "2026-12-28", recurrence: "weekly" })).toEqual([
       "recurrence",
     ]);
+  });
+});
+
+describe("the limits of the server", () => {
+  const checks = (count: number, text = "c") => Array.from({ length: count }, (_, i) => ({ id: `${i}`, text, done: false }));
+  const many = (count: number) => Array.from({ length: count }, (_, i) => `t${i}`);
+  // "क" is one character and three bytes
+  it("lets a value go that is just small enough", () => {
+    expect(
+      problems({
+        title: "क".repeat(240), description: "क".repeat(6666) + "ab", effort: "100000",
+        tags: [...many(29), "क".repeat(20)], checklist: checks(100, "क".repeat(166) + "xy"),
+        dueDate: "2026-12-28", deadlineReason: "a".repeat(4000),
+      }),
+    ).toEqual([]);
+  });
+  it.each<[string, Partial<EditTaskValues>]>([
+    ["title", { title: "a".repeat(241) }],
+    ["description", { description: "a".repeat(20_001) }],
+    ["tags", { tags: many(31) }],
+    ["tags", { tags: ["क".repeat(21)] }],
+    ["checklist", { checklist: checks(101) }],
+    ["checklist", { checklist: checks(1, "क".repeat(167)) }],
+    ["checklist", { checklist: checks(1, "  ") }],
+    ["effort", { effort: "100001" }],
+    ["effort", { effort: "-1" }],
+    ["effort", { effort: "abc" }],
+    ["deadlineReason", { dueDate: "2026-12-28", deadlineReason: "क".repeat(1334) }],
+  ])("stops one that is too much: %s", (field, more) => {
+    expect(problems(more)).toEqual([field]);
   });
 });
 

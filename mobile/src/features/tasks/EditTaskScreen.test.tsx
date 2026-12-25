@@ -31,7 +31,6 @@ vi.mock("../../client", () => ({
   NativeApiError: class extends Error {},
 }));
 vi.mock("../../feedback", () => ({ useFeedback: () => () => {} }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/useConnection", () => ({ useConnection: () => ({ strip: env.strip }) }));
 vi.mock("../shell/PageFrame", () => ({
@@ -255,4 +254,18 @@ it("keeps nothing after the access is gone", async () => {
   await show(null, "founder", { failure: Object.assign(new Error("x"), { status: 404 }) });
   expect(host.textContent).toContain("You cannot open this task");
   expect(keptForms.unsaved).toBe(false);
+});
+
+it("has the typed text again after the page was closed, but not for another person or company", async () => {
+  await show();
+  await write("Task title", "Check all panels");
+  await act(async () => root.render(null));
+  await show();
+  expect(title()).toBe("Check all panels");
+  expect(note()).toContain("1 change");
+  await act(async () => root.render(null));
+  keptForms.clear(); // what the change of company, person or rights does
+  await show();
+  expect(title()).toBe("Check the panels");
+  expect(note()).toContain("Nothing changed");
 });

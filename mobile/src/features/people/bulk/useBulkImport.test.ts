@@ -39,7 +39,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("../../../feedback", () => ({ useFeedback: () => () => {} }));
 vi.mock("../../../shareDocument", () => ({ shareDocument: env.share }));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => env.w }));
+vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../../client", () => ({
   client: { endpoint: "https://test.invalid", generation: 1, request: env.request },
   NativeApiError: class extends Error {

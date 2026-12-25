@@ -3,7 +3,7 @@ import { StyleSheet, Text, View, type HostInstance } from "react-native";
 import { Button } from "./Button";
 import { icons, type AppIcon } from "./icons";
 import { Sheet } from "./Sheet";
-import { color, size, space, stroke, text } from "./theme";
+import { color, keepsSize, size, space, stroke, text } from "./theme";
 
 export type ConfirmSheetProps = {
   open: boolean;
@@ -70,13 +70,13 @@ export function ConfirmSheet({
         {children}
         {detail ? (
           <View style={styles.line}>
-            {DetailIcon ? <DetailIcon size={size.icon} color={color.ink} strokeWidth={stroke.icon} /> : null}
+            {DetailIcon ? <DetailIcon size={size.icon} color={color.ink} strokeWidth={stroke.icon} style={keepsSize} /> : null}
             <Text style={styles.detail}>{detail}</Text>
           </View>
         ) : null}
         {final ? (
           <View style={styles.line}>
-            <Warning size={size.icon} color={color.ink} strokeWidth={stroke.icon} />
+            <Warning size={size.icon} color={color.ink} strokeWidth={stroke.icon} style={keepsSize} />
             <Text style={styles.final}>You cannot undo this.</Text>
           </View>
         ) : null}

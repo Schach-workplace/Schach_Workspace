@@ -3,7 +3,7 @@ import { usePressOnce } from "./Button";
 import type { Tone } from "./IconBox";
 import type { AppIcon } from "./icons";
 import { percentOf } from "./ProgressBar";
-import { color, radius, size, space, stroke, text, tone as tones } from "./theme";
+import { color, keepsSize, radius,size, space, stroke, text, tone as tones } from "./theme";
 import { useTextSize } from "./useMotion";
 
 export type BarRowProps = {
@@ -43,7 +43,7 @@ export function BarRow({
   const inside = (
     <>
       <View style={[styles.name, !large && styles.nameBeside]}>
-        {Icon ? <Icon size={size.metaIcon + space.xxs} color={ink} strokeWidth={stroke.icon} /> : null}
+        {Icon ? <Icon size={size.metaIcon + space.xxs} color={ink} strokeWidth={stroke.icon} style={keepsSize} /> : null}
         <Text style={[styles.label, small && styles.labelSmall]}>{label}</Text>
       </View>
       <View style={[styles.measure, !large && styles.measureBeside]}>

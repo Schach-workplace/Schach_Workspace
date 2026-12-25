@@ -1,6 +1,6 @@
 import { Redirect } from "expo-router";
 import { LastSeenScreen } from "../features/chat/lastseen/LastSeenScreen";
-import { useWorkspace } from "../Workspace";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 
 export default function Route() {
   const w = useWorkspace();

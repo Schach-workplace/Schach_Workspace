@@ -13,9 +13,6 @@ import { setNativeCallSurface, type NativeDismissReason } from "../../../shared/
 /** The capability this build declares when it registers its device. */
 export const ANDROID_TELECOM_DELIVERY = "android_telecom_v1";
 
-/** The headless JS task the native layer starts (validate, decline). */
-export const NATIVE_CALL_TASK = "SchachNativeCall";
-
 /** Audio endpoints as Telecom reports them (CallEndpointCompat types). */
 export type NativeAudioRoute = "earpiece" | "speaker" | "bluetooth" | "wired_headset" | "streaming";
 

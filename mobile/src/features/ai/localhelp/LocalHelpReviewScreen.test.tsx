@@ -14,6 +14,8 @@ const env = vi.hoisted(() => ({
   request: vi.fn(),
   push: vi.fn(),
   say: vi.fn(),
+  sent: vi.fn(),
+  typed: false,
 }));
 vi.mock("../../../client", () => ({
   client: { endpoint: "https://owned.test", generation: 1, request: env.request },
@@ -27,17 +29,25 @@ vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("expo-router", () => ({ router: { push: env.push, dismissTo: vi.fn() } }));
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../../feedback", () => ({ useFeedback: () => () => {} }));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
-vi.mock("../../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
+vi.mock("../../shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    env.typed = typed;
+    return env.sent;
+  },
+}));
 vi.mock("../../shell/useConnection", () => ({
   useConnection: () => ({ strip: null, retry: async () => {} }),
   openNetworkSettings: async () => {},
 }));
 vi.mock("../../shell/PageFrame", () => ({
   isOffline: () => false,
-  PageFrame: ({ title, subtitle, children, strip }: any) =>
-    createElement("main", {}, createElement("h1", {}, title), createElement("p", {}, subtitle), children, strip),
+  PageFrame: ({ title, subtitle, children, strip, onBack }: any) =>
+    createElement(
+      "main", {},
+      onBack ? createElement("button", { "aria-label": "Arrow back", onClick: onBack }) : null,
+      createElement("h1", {}, title), createElement("p", {}, subtitle), children, strip,
+    ),
 }));
 vi.mock("../../../ui/Message", () => ({ useMessage: () => env.say, MessageLayer: () => null }));
 vi.mock("react-native-safe-area-context", () => ({
@@ -220,6 +230,24 @@ it("does not open a source that is not allowed any more", async () => {
   expect(env.say).toHaveBeenCalledWith(expect.objectContaining({ title: "This record cannot be opened" }));
 });
 
+it("opens the exact record of a chat, and only while the server allows it", async () => {
+  answers["/intelligence/jobs/job"] = () => ({
+    ...summary,
+    sources: [
+      { sourceKey: "source", kind: "record", id: "record", parentId: "message", conversationId: "chat", label: "The poll" },
+    ],
+  });
+  await show();
+  await press("Open the source, The poll");
+  expect(sentTo("/conversations/chat/records/record")).toHaveLength(1);
+  const place = { pathname: "/chat/[id]", params: { company: "co", id: "chat", messageId: "message", recordId: "record" } };
+  expect(env.push).toHaveBeenCalledExactlyOnceWith(place);
+  answers["/conversations/chat/records/record"] = refuse(404, "Server words");
+  await press("Open the source, The poll");
+  expect(env.push).toHaveBeenCalledOnce();
+  expect(env.say).toHaveBeenLastCalledWith(expect.objectContaining({ title: "This record cannot be opened" }));
+});
+
 it("offers nothing to create from more than one private chat", async () => {
   answers["/intelligence/jobs/job"] = () => ({ ...drafts, publication: { allowed: false } });
   await show();
@@ -323,4 +351,226 @@ it("hides the result at once in the background and after a lost right, and forge
   await show();
   await press("Check and create, Order the steel");
   expect(title()?.value).toBe("Order the steel");
+});
+
+const later = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+it("keeps the typed words, the people and the tick while the result is read again", async () => {
+  await show();
+  await fillIn();
+  await go();
+  await press("I checked these fields");
+  const before = sentTo("/intelligence/jobs/job").length;
+  await later(16_000);
+  expect(sentTo("/intelligence/jobs/job").length).toBeGreaterThan(before);
+  expect(title()?.value).toBe("Order 4 tons of steel");
+  expect(host.textContent).toContain("Uma Shah, Bala Iyer");
+  await go();
+  expect(sentTo("/tasks")).toHaveLength(1);
+});
+
+it("drops a late check of a result that is another one now", async () => {
+  let arrive: (value: unknown) => void = () => {};
+  answers["/intelligence/jobs/job/task-preview"] = () => new Promise((resolve) => (arrive = resolve));
+  await show();
+  await fillIn();
+  await go();
+  answers["/intelligence/jobs/job"] = () => ({ ...drafts, resultHash: "other" });
+  await later(6000);
+  await act(async () => {
+    arrive({ audienceUserIds: ["actor", "reviewer"], notice: "", intelligenceReviewHash: "old" });
+    await vi.advanceTimersByTimeAsync(20);
+  });
+  expect(host.textContent).not.toContain("I checked these fields");
+  expect(sentTo("/tasks")).toHaveLength(0);
+});
+
+it.each([
+  ["a moment in the background", { foreground: false }, { foreground: true }],
+  ["another right", { policyEpoch: 1 }, {}],
+])("drops a late check after %s", async (_name, change, back) => {
+  let arrive: (value: unknown) => void = () => {};
+  answers["/intelligence/jobs/job/task-preview"] = () => new Promise((resolve) => (arrive = resolve));
+  await show();
+  await fillIn();
+  await go();
+  env.w = { ...env.w, ...change };
+  await show();
+  env.w = { ...env.w, ...back };
+  await show();
+  await act(async () => {
+    arrive({ audienceUserIds: ["actor", "reviewer"], notice: "", intelligenceReviewHash: "old" });
+    await vi.advanceTimersByTimeAsync(20);
+  });
+  expect(title()?.value).toBe("Order 4 tons of steel");
+  expect(host.textContent).not.toContain("I checked these fields");
+  expect(sentTo("/tasks")).toHaveLength(0);
+});
+
+/** Filled in, checked and ticked: sent. */
+async function createIt() {
+  await fillIn();
+  await go();
+  await press("I checked these fields");
+  await go();
+}
+
+it("knows when something is typed and not sent", async () => {
+  await show();
+  await press("Check and create, Order the steel");
+  expect(env.typed).toBe(false);
+  await press("Arrow back");
+  await fillIn();
+  expect(env.typed).toBe(true);
+  expect(env.sent).not.toHaveBeenCalled();
+  await go();
+  await press("I checked these fields");
+  await go();
+  expect(sentTo("/tasks")).toHaveLength(1);
+  expect(env.sent).toHaveBeenCalledOnce();
+});
+
+it("opens the task that is there already, and says so", async () => {
+  answers["/intelligence/jobs/job/task-preview"] = () => ({
+    audienceUserIds: ["actor"], notice: "", intelligenceReviewHash: "reviewed",
+    outcome: "existing", existingTaskId: "old", existingTaskTitle: "Steel for tower B",
+  });
+  answers["/tasks"] = () => ({ id: "old", outcome: "existing" });
+  await show();
+  await fillIn();
+  await go();
+  expect(host.textContent).toContain("This work is there already");
+  expect(host.textContent).toContain("Steel for tower B");
+  await press("I checked these fields");
+  await go();
+  expect(env.say).toHaveBeenLastCalledWith(expect.objectContaining({ title: "This work was there already" }));
+  expect(env.push).toHaveBeenCalledExactlyOnceWith({ pathname: "/task/[id]", params: { company: "co", id: "old" } });
+});
+
+it.each([401, 403, 404])(
+  "forgets the typed words and sends nothing more when the server refuses a lost request (%i)",
+  async (status) => {
+    answers["/tasks"] = () => {
+      throw new Error("transport");
+    };
+    await show();
+    await createIt();
+    expect(host.textContent).toContain("The answer did not arrive.");
+    answers["/intelligence/jobs/job/publication-access"] = refuse(status, "Server words");
+    answers["/tasks"] = () => ({ id: "second" });
+    await later(6000);
+    expect(host.textContent).toContain("You cannot use this suggestion");
+    expect(host.querySelector('[data-testid="local-help-create"]')).toBeNull();
+    expect(sentTo("/tasks")).toHaveLength(1);
+    await press("Back to the result");
+    await press("Check and create, Order the steel");
+    expect(title()?.value).toBe("Order the steel");
+    expect(sentTo("/tasks")).toHaveLength(1);
+  },
+);
+
+it.each([
+  [403, "expired", true],
+  [403, "access_changed", false],
+  [401, "expired", false],
+  [404, "expired", false],
+] as const)(
+  "takes the late answer after the result is gone only when it was too old: %i %s",
+  async (status, code, opens) => {
+    let arrive: (value: unknown) => void = () => {};
+    answers["/tasks"] = () => new Promise((resolve) => (arrive = resolve));
+    await show();
+    await createIt();
+    answers["/intelligence/jobs/job"] = () => {
+      throw new NativeApiError(status, code, "Server words");
+    };
+    await later(6000);
+    await act(async () => {
+      arrive({ id: "new" });
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(env.push).toHaveBeenCalledTimes(opens ? 1 : 0);
+    expect(sentTo("/tasks")).toHaveLength(1);
+    expect(host.textContent).not.toContain("Pour the slab");
+  },
+);
+
+it("sends a lost request again only after the server says that it may", async () => {
+  answers["/tasks"] = () => {
+    throw new Error("transport");
+  };
+  answers["/intelligence/jobs/job/publication-access"] = () => ({ current: false, committed: false });
+  await show();
+  await fillIn();
+  await go();
+  await press("I checked these fields");
+  await go();
+  await go();
+  expect(sentTo("/tasks")).toHaveLength(1);
+  expect(env.say).toHaveBeenLastCalledWith(expect.objectContaining({ title: "One moment" }));
+  answers["/intelligence/jobs/job/publication-access"] = () => ({ current: true, committed: false });
+  answers["/tasks"] = () => ({ id: "new" });
+  await later(6000);
+  await go();
+  expect(sentTo("/tasks")).toHaveLength(2);
+  expect(sentTo("/tasks")[1][2]).toEqual(sentTo("/tasks")[0][2]);
+});
+
+it("keeps another suggestion open when the answer for the first one comes late", async () => {
+  const [first] = drafts.result.candidates;
+  answers["/intelligence/jobs/job"] = () => ({
+    ...drafts,
+    result: { ...drafts.result, candidates: [first, { ...first, title: "Book the crane" }] },
+  });
+  let arrive: (value: unknown) => void = () => {};
+  answers["/tasks"] = () => new Promise((resolve) => (arrive = resolve));
+  await show();
+  await fillIn();
+  await go();
+  await press("I checked these fields");
+  await go();
+  expect(sentTo("/tasks")).toHaveLength(1);
+  await press("Arrow back");
+  await press("Check and create, Book the crane");
+  await act(async () => {
+    arrive({ id: "new" });
+    await vi.advanceTimersByTimeAsync(20);
+  });
+  expect(title()?.value).toBe("Book the crane");
+  expect(env.push).not.toHaveBeenCalled();
+  await press("Arrow back");
+  expect(host.textContent).toContain("Open the task");
+  expect(host.querySelector('[aria-label="Check and create, Book the crane"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="Check and create, Order the steel"]')).toBeNull();
+});
+
+it("asks for the part of a message again when the chosen one is not there any more", async () => {
+  answers["/intelligence/jobs/job"] = () => ({
+    ...drafts,
+    publication: { allowed: true, conversationId: "r", policyVersion: 1, sources: [{ messageId: "m1", revision: 3 }] },
+  });
+  const parts = "/conversations/r/work-actions?anchorMessageId=m1";
+  answers[parts] = () => ({
+    actions: [
+      { id: "a1", title: "Call the vendor", sourceRevision: 3 },
+      { id: "a2", title: "Words of before", sourceRevision: 2 },
+    ],
+  });
+  const part = () => host.querySelector('[aria-label^="Which part of it"]');
+  await show();
+  await press("Check and create, Order the steel");
+  await press("Which part of it");
+  expect(host.textContent).not.toContain("Words of before"); // of an older version of the message
+  await press("Call the vendor");
+  expect(part()?.getAttribute("aria-label")).toContain("Call the vendor");
+
+  answers[parts] = () => ({ actions: [] });
+  env.w = { ...env.w, recordEpoch: 1 };
+  await show();
+  expect(part()).not.toBeNull();
+  await go();
+  expect(env.say).toHaveBeenLastCalledWith(
+    expect.objectContaining({ kind: "missing", title: "The part of the message is missing" }),
+  );
+  expect(sentTo("/conversations/r/task-conversions/preview")).toHaveLength(0);
 });

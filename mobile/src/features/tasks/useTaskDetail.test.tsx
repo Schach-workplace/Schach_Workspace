@@ -102,6 +102,14 @@ describe("reading", () => {
     expect(shown.failure).toMatchObject({ status: 404 });
   });
 
+  it.each([401, 403])("clears the task when the server says no with %s", async (status) => {
+    await show();
+    env.client.request.mockRejectedValueOnce(failure(status));
+    await act(async () => shown.load());
+    expect(shown.task).toBeNull();
+    expect(shown.people).toEqual([]);
+  });
+
   it("clears the task after any failure on the old page", async () => {
     await show("t", false);
     env.client.request.mockRejectedValueOnce(failure(0));
@@ -209,6 +217,45 @@ describe("saving", () => {
     });
     expect(await save({ status: "done" })).toEqual({ kind: "nothing" });
     expect(sent()).toEqual([]);
+  });
+
+  it("sends a decision of the reviewer with the version", async () => {
+    await show();
+    await act(async () => {
+      await shown.act(shown.task!, { decision: "request_changes", comment: "Too dark" });
+    });
+    expect(sent()).toEqual([
+      ["/companies/c/tasks/t/review", "POST", { version: 1, decision: "request_changes", comment: "Too dark" }],
+    ]);
+  });
+
+  it("says nothing on another task when the change of the first one ends late", async () => {
+    let finish = () => {};
+    env.client.request.mockImplementation(async (path: string, method = "GET", body?: unknown) => {
+      if (path.includes("/tasks/other")) return { task: { ...copy(server), id: "other", title: "Other task" } };
+      if (method === "PATCH") await new Promise<void>((resolve) => (finish = () => resolve()));
+      return answer(path, method, body);
+    });
+    await show();
+    const committed = vi.fn();
+    let result: unknown;
+    let running = Promise.resolve();
+    await act(async () => {
+      running = shown.act(shown.task!, { status: "done" }, { committed }).then((value) => {
+        result = value;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(sent()).toHaveLength(1);
+    await show("other");
+    await act(async () => {
+      finish();
+      await running;
+    });
+    expect(result).toEqual({ kind: "nothing" });
+    expect(committed).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(shown.task?.title).toBe("Other task");
   });
 
   it("ignores a second tap while the first one runs", async () => {

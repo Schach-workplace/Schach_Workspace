@@ -2,7 +2,7 @@
 // &tasks=<id>,<id>&from=...&to=... with the filters of Check the plan (ownerId, departmentId, projectId).
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { MoveDatesScreen } from "../features/movedates/MoveDatesScreen";
-import { useWorkspace } from "../Workspace";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 
 export default function Route() {
   const w = useWorkspace();

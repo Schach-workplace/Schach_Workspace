@@ -1,11 +1,11 @@
 import { useHuddle } from "../../../huddle";
 import { icons } from "../../../ui/icons";
 import { MenuRow } from "../../../ui/MenuRow";
-import { VoiceRoomManager } from "../../../VoiceRoomManager";
+import { VoiceRoomSettings } from "./VoiceRoomSettings";
 
 export type ChatSessionsProps = { company: string; conversation: string; foreground: boolean; onWebinar: () => void };
 
-// The voice room and the webinar of a channel, from src/ConversationSessions.tsx. The webinar has its own page. No call has to be joined for them, and nothing of a call is loaded.
+// The voice room and the webinar of a channel. The webinar has its own page. No call has to be joined for them, and nothing of a call is loaded.
 export function ChatSessions({ company, conversation, foreground, onWebinar }: ChatSessionsProps) {
   const { state, reload } = useHuddle(company, conversation, foreground);
   if (!foreground || !state) return null;
@@ -13,7 +13,7 @@ export function ChatSessions({ company, conversation, foreground, onWebinar }: C
   return (
     <>
       {state.canManage ? (
-        <VoiceRoomManager
+        <VoiceRoomSettings
           key={JSON.stringify([room?.id, room?.version])}
           company={company}
           conversation={conversation}

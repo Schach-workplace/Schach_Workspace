@@ -1,7 +1,7 @@
 // M9-T08.7: Calendar (features/calendar/CalendarScreen.tsx).
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { CalendarScreen } from "../features/calendar/CalendarScreen";
-import { useWorkspace } from "../Workspace";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 
 export default function CalendarRoute() {
   const w = useWorkspace();

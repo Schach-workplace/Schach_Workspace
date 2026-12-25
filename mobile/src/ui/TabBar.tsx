@@ -2,7 +2,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { TABS, type TabId } from "../features/shell/tabs";
 import { icons, type AppIcon } from "./icons";
+import { browserFit } from "./textFit";
 import { color, radius, size, space, stroke, text } from "./theme";
+import { useTextSize } from "./useMotion";
 
 // The test names are older than this bar; the E2E flows use them.
 const TAB: Record<TabId, { icon: AppIcon; testID: string }> = {
@@ -22,9 +24,17 @@ export type TabBarProps = {
 // Each word has a fifth of the screen. MainLarge draws them at 21, that is 1.5 times;
 // larger words would break in the middle.
 const LARGEST_WORD = 1.5;
+// The number stays as it is, also in MainLarge: a larger badge would cover the bell. The tab says it aloud
+const LARGEST_COUNT = 1;
+
+const fitted = ({ fontSize, lineHeight }: { fontSize: number; lineHeight: number }, by: number) => ({
+  fontSize: fontSize * by,
+  lineHeight: lineHeight * by,
+});
 
 export function TabBar({ active, inboxCount = 0, onSelect }: TabBarProps) {
   const { bottom } = useSafeAreaInsets();
+  const { scale } = useTextSize();
   return (
     <View accessibilityRole="tablist" accessibilityLabel="Main" style={[styles.bar, { paddingBottom: bottom }]}>
       {TABS.map(({ id, label }) => {
@@ -50,7 +60,10 @@ export function TabBar({ active, inboxCount = 0, onSelect }: TabBarProps) {
               />
               {count > 0 ? (
                 <View style={styles.badge}>
-                  <Text maxFontSizeMultiplier={LARGEST_WORD} style={styles.count}>
+                  <Text
+                    maxFontSizeMultiplier={LARGEST_COUNT}
+                    style={[styles.count, fitted(text.count, browserFit(scale, LARGEST_COUNT))]}
+                  >
                     {count > 99 ? "99+" : String(count)}
                   </Text>
                 </View>
@@ -58,7 +71,11 @@ export function TabBar({ active, inboxCount = 0, onSelect }: TabBarProps) {
             </View>
             <Text
               maxFontSizeMultiplier={LARGEST_WORD}
-              style={[chosen ? text.tabActive : text.tab, { color: chosen ? color.onBar : color.onBarSub }]}
+              style={[
+                chosen ? text.tabActive : text.tab,
+                fitted(text.tab, browserFit(scale, LARGEST_WORD)), // both words are 14
+                { color: chosen ? color.onBar : color.onBarSub },
+              ]}
             >
               {label}
             </Text>

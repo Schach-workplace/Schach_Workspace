@@ -11,7 +11,7 @@ import { useExecutionMutation } from "../../../execution";
 const env = vi.hoisted(() => ({ w: {} as any, request: vi.fn() }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("../../../feedback", () => ({ useFeedback: () => () => {} }));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => env.w }));
+vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../../client", () => ({
   client: { endpoint: "https://test.invalid", generation: 1, request: env.request },
   NativeApiError: class extends Error {

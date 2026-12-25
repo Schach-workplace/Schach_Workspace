@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { icons } from "./icons";
-import { color, radius, size, space, stroke, text, tone } from "./theme";
+import { color, keepsSize, radius,size, space, stroke, text, tone } from "./theme";
 
 // checking: the phone has not answered yet. on: the microphone runs. blocked: the phone does not allow it.
 export type MicState = "checking" | "on" | "off" | "blocked";
@@ -33,7 +33,7 @@ export function MicLevel({ level, state }: MicLevelProps) {
   const tint = state === "blocked" ? tone.red[0] : color.ink;
   return (
     <View style={styles.row}>
-      <Icon size={size.icon} color={tint} strokeWidth={stroke.icon} />
+      <Icon size={size.icon} color={tint} strokeWidth={stroke.icon} style={keepsSize} />
       <Text accessibilityLiveRegion="polite" style={[styles.words, { color: tint }]}>
         {words}
       </Text>

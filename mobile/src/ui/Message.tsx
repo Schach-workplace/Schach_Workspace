@@ -38,7 +38,7 @@ import {
 } from "../features/shell/messages";
 import { usePressOnce } from "./Button";
 import { icons, type AppIcon } from "./icons";
-import { border, color, font, messageBadge, messageShadow, motion, radius, size, space, stroke, text } from "./theme";
+import { border, color, font, keepsSize, messageBadge, messageShadow, motion, radius, size, space, stroke, text } from "./theme";
 import { useReduceMotion } from "./useMotion";
 
 export type { AppMessage, MessageKind };
@@ -367,6 +367,8 @@ function Card({ message, closable, reduceMotion, maxHeight, onClose, hold }: Car
     action?.onPress();
   });
   const failed = kind === "failed";
+  const hasButton = !!action && !failed;
+  const hasClose = failed ? !action : closable;
   const Icon = ICON[kind];
   const Retry = icons.retry;
   const Close = icons.close;
@@ -377,7 +379,7 @@ function Card({ message, closable, reduceMotion, maxHeight, onClose, hold }: Car
       accessibilityLabel={action.label}
       style={({ pressed }) => [styles.button, styles.main, failed && styles.wide, pressed && styles.mainPressed]}
     >
-      {failed ? <Retry size={size.buttonIcon} color={color.onOrange} strokeWidth={stroke.icon} /> : null}
+      {failed ? <Retry size={size.buttonIcon} color={color.onOrange} strokeWidth={stroke.icon} style={keepsSize} /> : null}
       <Text style={styles.mainText}>{action.label}</Text>
     </Pressable>
   ) : null;
@@ -409,16 +411,20 @@ function Card({ message, closable, reduceMotion, maxHeight, onClose, hold }: Car
           <Text style={styles.title}>{title}</Text>
           {detail ? <Text style={styles.detail}>{detail}</Text> : null}
         </View>
-        {failed ? null : actionButton}
-        {(failed && !action) || (closable && !failed) ? (
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close message"
-            style={({ pressed }) => [styles.close, pressed && styles.quietPressed]}
-          >
-            <Close size={size.fieldIcon} color={color.white} strokeWidth={stroke.icon} />
-          </Pressable>
+        {hasButton || hasClose ? (
+          <View style={styles.ends}>
+            {hasButton ? actionButton : null}
+            {hasClose ? (
+              <Pressable
+                onPress={onClose}
+                accessibilityRole="button"
+                accessibilityLabel="Close message"
+                style={({ pressed }) => [styles.close, pressed && styles.quietPressed]}
+              >
+                <Close size={size.fieldIcon} color={color.white} strokeWidth={stroke.icon} />
+              </Pressable>
+            ) : null}
+          </View>
         ) : null}
         {failed && action ? (
           <View style={styles.row}>
@@ -489,7 +495,10 @@ const styles = StyleSheet.create({
   words: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
   title: { ...text.rowTitle, color: color.white },
   detail: { ...text.meta, color: color.messageDetail },
+  // The button and the close mark never part: at 390 they stand beside the words, else both go under them
+  ends: { maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: space.xs },
   close: {
+    flexShrink: 0,
     width: size.touch,
     height: size.button,
     borderRadius: radius.button,
@@ -508,7 +517,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: space.sm,
   },
-  main: { backgroundColor: color.orange },
+  main: { backgroundColor: color.orange, flexShrink: 1 },
   mainPressed: { backgroundColor: color.orangePressed },
   wide: { flexGrow: 1.3, flexBasis: 156 },
   quiet: { flexGrow: 1, flexBasis: 120, borderWidth: border.button, borderColor: color.onBarSub },

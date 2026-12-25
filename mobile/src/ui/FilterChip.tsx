@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text } from "react-native";
 import { icons, type AppIcon } from "./icons";
-import { border, color, radius, size, space, stroke, text } from "./theme";
+import { border, color, keepsSize, radius,size, space, stroke, text } from "./theme";
 
 export type FilterChipProps = {
   label: string; // "Late only", "Filters"
@@ -31,6 +31,7 @@ export function FilterChip({ label, icon, on, onPress, choice = "any", spokenLab
           size={one ? size.metaIcon : size.buttonIcon}
           color={on ? color.white : color.ink}
           strokeWidth={on ? stroke.strong : stroke.icon}
+          style={keepsSize}
         />
       ) : null}
       <Text style={[styles.label, on && styles.onLabel]}>{label}</Text>

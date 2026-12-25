@@ -11,6 +11,8 @@ import { BankMatchingScreen, type BankMatchingScreenProps } from "./BankMatching
 
 const env = vi.hoisted(() => ({
   w: {} as any,
+  typed: false, // the page asks before it closes
+  letGo: vi.fn(),
   server: {} as Record<string, (body: any, path: string) => unknown>,
   request: vi.fn(),
   csv: vi.fn(),
@@ -31,9 +33,13 @@ vi.mock("../../../client", () => ({
 }));
 vi.mock("../../../capture", () => ({}));
 vi.mock("../../../shareDocument", () => ({ shareDocument: env.share }));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
-vi.mock("../../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
+vi.mock("../../shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    env.typed = typed;
+    return env.letGo;
+  },
+}));
 vi.mock("../../shell/PageFrame", () => ({
   PageFrame: ({ title, actions = [], strip, children }: any) =>
     createElement(
@@ -239,11 +245,15 @@ it("sets a line aside with a reason", async () => {
   await press("No match");
   await press("Set aside");
   expect(text()).toContain("Write a reason of 12 characters or more.");
+  expect(env.typed).toBe(false);
   await write("Why does no expense belong to it?", "Paid by the owner");
+  expect(env.typed).toBe(true);
+  expect(env.letGo).not.toHaveBeenCalled();
   await press("Set aside");
   expect(sent("/reconciliation/rows/b1/dismiss")).toEqual([
     { expectedRowVersion: 5, suggestionBasis: "b1", reason: "Paid by the owner", retryKey: "key" },
   ]);
+  expect(env.letGo).toHaveBeenCalledOnce();
 });
 
 it("opens the line of a link, undoes its match and shows the history", async () => {
@@ -304,6 +314,20 @@ it("shares the file only after the tick, and never after the access changed", as
   await show({ importId: "imp1" });
   await settle(() => goOn());
   expect(env.share).toHaveBeenCalledTimes(1);
+});
+
+it("shows nothing of an open line when the bank lines are refused", async () => {
+  await show();
+  await press("Steel plates");
+  expect(text()).toContain("₹12,500.00");
+  env.server["GET /reconciliation"] = () => {
+    throw new NativeApiError(404, "not_found", "Not found");
+  };
+  env.w = { ...env.w, recordEpoch: 1 };
+  await show();
+  expect(text()).toContain("This is not available any more.");
+  expect(text()).not.toContain("Steel plates");
+  expect(text()).not.toContain("12,500.00");
 });
 
 it("says what to do without a bank file, and shows nothing without the right", async () => {

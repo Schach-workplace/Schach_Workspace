@@ -32,13 +32,19 @@ export function overlapWords(advisory: string, rows: readonly Pick<ProposalRow, 
   return `${nameOf(after)} starts before ${nameOf(before)} ends. Look at the order of these two.`;
 }
 
-/** Old and new date, and the start only when it moves too. */
-export function moveWords({ before, after }: Pick<ProposalRow, "before" | "after">, zone: string, now: Date): string[] {
+/** Old and new date, the start only when it moves too, and the first deadline when it was moved before. */
+export function moveWords(
+  { before, after, original }: Pick<ProposalRow, "before" | "after" | "original">,
+  zone: string,
+  now: Date,
+): string[] {
   const today = companyDate(now, zone);
   const day = (value?: string) => (value ? shortDay(value, today) : "no date");
   const lines = [`From ${deadlineText(before, zone, now) || "no date"} to ${deadlineText(after, zone, now) || "no date"}`];
   if ((before.startDate ?? "") !== (after.startDate ?? ""))
     lines.push(`Start from ${day(before.startDate)} to ${day(after.startDate)}`);
+  const first = deadlineText(original, zone, now);
+  if (first && first !== deadlineText(before, zone, now)) lines.push(`First deadline ${first}`);
   return lines;
 }
 

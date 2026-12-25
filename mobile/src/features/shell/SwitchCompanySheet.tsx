@@ -9,7 +9,7 @@ import { icons } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
 import { useMessage } from "../../ui/Message";
 import { Sheet } from "../../ui/Sheet";
-import { color, size, space, stroke, text } from "../../ui/theme";
+import { color, keepsSize, size, space, stroke, text } from "../../ui/theme";
 import { keptForms } from "./keepForm";
 import { tabHref } from "./tabs";
 import { useWorkspace } from "./WorkspaceProvider";
@@ -48,13 +48,12 @@ export function SwitchCompanySheet({ open, onClose }: SwitchCompanySheetProps) {
 
   return (
     <Sheet open={open} title="Switch company" onClose={onClose}>
-      {companies.map((one, index) => {
+      {companies.map((one) => {
         const here = one.id === company;
         const second = here ? "You are here now" : one.industry?.trim();
         return (
           <ListRow
             key={one.id}
-            first={index === 0}
             title={one.name}
             lead={<FirstLetter name={one.name} />}
             second={second}
@@ -98,7 +97,7 @@ function OpenMark() {
   const Check = icons.check;
   return (
     <View style={styles.open}>
-      <Check size={size.icon} color={color.ink} strokeWidth={stroke.tick} />
+      <Check size={size.icon} color={color.ink} strokeWidth={stroke.tick} style={keepsSize} />
       <Text style={styles.openWord}>Open</Text>
     </View>
   );

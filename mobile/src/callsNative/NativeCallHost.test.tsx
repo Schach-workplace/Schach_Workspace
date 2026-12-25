@@ -20,7 +20,7 @@ const h = vi.hoisted(() => {
   return s;
 });
 
-vi.mock("../Workspace", () => ({ useWorkspace: () => h.workspace }));
+vi.mock("../features/shell/WorkspaceProvider", () => ({ useWorkspace: () => h.workspace }));
 vi.mock("expo-router", () => ({ router: { push: (to: { pathname: string; params: object }) => void h.log.push(`open:${to.pathname}:${JSON.stringify(to.params)}`) } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "retry-key" }));
 vi.mock("../CallRuntime", () => ({

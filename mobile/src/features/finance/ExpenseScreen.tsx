@@ -724,6 +724,7 @@ function OpenExpense({ work, detail, page }: OpenExpenseProps) {
           page.reload();
           await w.refresh("finance");
         }}
+        onOld={page.reload}
         onCancel={() => ask("void")}
       >
         <ReasonSheet

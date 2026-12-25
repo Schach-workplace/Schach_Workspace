@@ -18,7 +18,6 @@ vi.mock("../../client", () => ({
   },
 }));
 vi.mock("../../shareDocument", () => ({ shareDocument: vi.fn() }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("./GuideFormScreen", () => ({ GuideFormScreen: () => null }));
 vi.mock("./GuideAnswerScreen", () => ({ GuideAnswerScreen: () => null }));

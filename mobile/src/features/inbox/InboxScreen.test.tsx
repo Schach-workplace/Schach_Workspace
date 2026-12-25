@@ -17,6 +17,8 @@ const env = vi.hoisted(() => ({
   center: vi.fn(),
   markRead: vi.fn(),
   setDnd: vi.fn(),
+  badge: vi.fn(),
+  quiet: vi.fn(),
   save: vi.fn(async () => {}),
   remove: vi.fn(async () => {}),
   fontScale: 1,
@@ -42,8 +44,8 @@ vi.mock("../../notifications", () => ({
   markNotificationsRead: env.markRead,
   setDnd: env.setDnd,
 }));
-vi.mock("../../realtime", () => ({ setRealtimeDnd: () => {} }));
-vi.mock("../../appBadge", () => ({ applyAppBadge: () => {} }));
+vi.mock("../../realtime", () => ({ setRealtimeDnd: env.quiet }));
+vi.mock("../../appBadge", () => ({ applyAppBadge: env.badge }));
 vi.mock("../../meetingLobbyNotice", () => ({ openActiveMeetingLobby: () => false }));
 vi.mock("../../ui/Message", () => ({ useMessage: () => env.say, MessageLayer: () => null }));
 vi.mock("../../ui/icons", () => {
@@ -261,6 +263,25 @@ describe("the list", () => {
     expect(rows()).toEqual([EXPENSE_ROW, LATE_ROW]);
   });
 
+  it("opens an update that is read already without telling the server again", async () => {
+    await show();
+    await press("All");
+    await press("Task approved, T-2 · Plan the store, Wed 23 Dec, 4:30 pm, Open");
+    expect(env.push).toHaveBeenLastCalledWith({ pathname: "/task/[id]", params: { company: "c", id: "t2" } });
+    expect(posts()).toEqual([]);
+    expect(env.markRead).not.toHaveBeenCalled();
+  });
+
+  it("drops an item with the next beat after the server took it away", async () => {
+    await show();
+    expect(rows()).toContain(EXPENSE_ROW);
+    server.items = () => ({ items: [late, putOff] });
+    env.w = { ...env.w, attentionEpoch: 1 };
+    await show();
+    expect(rows()).toEqual([LATE_ROW, COMMENT_ROW, REPLY_ROW]);
+    expect(tab()).toBe("3");
+  });
+
   it("keeps an update unread when the mark did not arrive", async () => {
     server.read = fails(500);
     await show();
@@ -307,6 +328,17 @@ describe("the number", () => {
     await show();
     expect(switchWords()).toEqual(["Unread 4", "All"]);
     expect(tab()).toBe("4");
+  });
+
+  it("gives the number of all companies to the app icon, and the pause of this company to its sounds", async () => {
+    env.center.mockResolvedValue({
+      items: [reply],
+      summary: { badge: 1, mentions: 0, total: 7 },
+      dnd: { enabled: true, active: true },
+    });
+    await show();
+    expect(env.badge).toHaveBeenLastCalledWith(7);
+    expect(env.quiet).toHaveBeenLastCalledWith("c", true);
   });
 
   it("counts updates that are not loaded yet, and older ones come with the scrolling", async () => {
@@ -414,6 +446,26 @@ describe("states", () => {
   });
 });
 
+describe("another company", () => {
+  it("never gets the older updates of the company before", async () => {
+    let answer: (page: unknown) => void = () => {};
+    server.unread = () => ({ items: [comment], snapshot: "s", nextCursor: "next" });
+    server.older = () => new Promise((resolve) => (answer = resolve));
+    await show();
+    act(() => void inboxStore.older("unread"));
+    await wait();
+    expect(env.request.mock.calls.some(([path]) => path.includes("cursor=next"))).toBe(true);
+
+    server.unread = () => ({ items: [], snapshot: "s2", nextCursor: "" });
+    env.w = workspace({ company: "d", work: { ...env.w.work, company: { id: "d", timezone: "Asia/Kolkata" }, notificationUnread: 0 } });
+    await show();
+    await act(async () => answer({ items: [{ ...comment, id: "w9", title: "Update requested" }], snapshot: "s", nextCursor: "" }));
+    await wait();
+    expect(rows()).toEqual([EXPENSE_ROW, LATE_ROW, REPLY_ROW]);
+    expect(host.textContent).not.toContain("Update requested");
+  });
+});
+
 describe("without internet", () => {
   const saved = (inbox: object) => ({
     home: { data: { company: { id: "c", timezone: "Asia/Kolkata" }, me: { id: "me", name: "Rohan Mehta" }, people: [] }, savedAt: 1, cut: false },
@@ -471,6 +523,18 @@ describe("Mark all read", () => {
     });
     expect(rows()).toEqual([EXPENSE_ROW, LATE_ROW]);
     expect(tab()).toBe("2");
+  });
+
+  it("works with a server that sends the updates with the work and has no pages", async () => {
+    const { notificationUnread: _unread, notificationTotal: _total, ...work } = env.w.work;
+    env.w = { ...env.w, work: { ...work, notifications: [approved, comment] } };
+    await show();
+    expect(rows()).toEqual([EXPENSE_ROW, LATE_ROW, COMMENT_ROW, REPLY_ROW]);
+    expect(tab()).toBe("4");
+    await press("Mark all read");
+    expect(posts()).toEqual([["/companies/c/notifications/read", { ids: [] }]]);
+    expect(said()).toMatchObject({ kind: "done", title: "Updates are read" });
+    expect(env.request.mock.calls.some(([path]) => path.includes("/notifications?"))).toBe(false);
   });
 
   it("leaves a meeting invitation, which needs an answer", async () => {

@@ -7,7 +7,6 @@ import { FlatList, StyleSheet, Text, View } from "react-native";
 import type { HistoricalMetric, HistoricalSnapshot } from "../../../../shared/reports/types";
 import { useExecutionRead } from "../../execution";
 import { FeedbackContext } from "../../feedback";
-import { IntelligenceSheet } from "../../IntelligenceLauncher";
 import { ChoiceSwitch } from "../../ui/ChoiceSwitch";
 import type { Tone } from "../../ui/IconBox";
 import { icons, type AppIcon } from "../../ui/icons";
@@ -25,6 +24,7 @@ import { Sheet } from "../../ui/Sheet";
 import { border, color, space, text } from "../../ui/theme";
 import { Tile } from "../../ui/Tile";
 import { useTextSize } from "../../ui/useMotion";
+import { LocalHelp } from "../ai/localhelp/LocalHelp";
 import { useExplainOffered } from "../goals/useGoal";
 import { notAvailableText } from "../shell/accessRule";
 import { PageFrame } from "../shell/PageFrame";
@@ -166,7 +166,7 @@ function CopyPage({ id, kind }: ReportCopyScreenProps) {
         />
       </Sheet>
       {sheet === "explain" ? (
-        <IntelligenceSheet
+        <LocalHelp
           operation="report_explanation"
           onClose={() => setSheet(null)}
           sourceRead={{ ready: !!snapshot, denied: copy.refused }}

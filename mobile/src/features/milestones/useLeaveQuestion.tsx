@@ -2,12 +2,14 @@
 import { usePreventRemove } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
+import { useAsksItself } from "../shell/unsavedForm";
 
 /**
  * @param typed something is typed and not sent
  * @param discard throws the typed words away
  */
 export function useLeaveQuestion(typed: boolean, discard: () => void): { freePage: () => void; question: ReactNode } {
+  useAsksItself();
   const [leaving, setLeaving] = useState<{ repeat: () => void } | null>(null);
   const freePage = usePreventRemove(typed, ({ repeat }) => setLeaving({ repeat }));
   return {

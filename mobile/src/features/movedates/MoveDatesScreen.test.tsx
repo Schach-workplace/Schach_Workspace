@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearAllBusinessAttempts } from "../../../../shared/business/attempts";
 import { clearAllDrafts } from "../../conversationDrafts";
 import { MoveDatesScreen } from "./MoveDatesScreen";
-import { overlapWords } from "./MovePreview";
+import { moveWords, overlapWords } from "./MovePreview";
 
 const env = vi.hoisted(() => ({
   w: {} as any,
@@ -25,7 +25,6 @@ vi.mock("expo-router", () => ({
   },
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => `key-${++env.keys}` }));
-vi.mock("../../confirmAction", () => ({ confirmAction: vi.fn() }));
 vi.mock("../../client", () => ({
   client: { endpoint: "https://fixture.test", generation: 1, request: env.request },
   NativeApiError: class extends Error {
@@ -34,7 +33,6 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/useConnection", () => ({ useConnection: () => ({ strip: null }) }));
 vi.mock("../shell/PageFrame", () => ({
@@ -188,6 +186,17 @@ it("offers a new preview when this one is too old", async () => {
   await press("Make a new preview");
   expect(posts("/preview")).toHaveLength(2);
   expect(posts("/apply")).toHaveLength(0);
+});
+
+it("says the first deadline only when the task was moved before", () => {
+  const words = (original: string) =>
+    moveWords(
+      { before: day("2026-12-28"), after: day("2026-12-31"), original: day(original) } as Parameters<typeof moveWords>[0],
+      "Asia/Kolkata",
+      new Date("2026-12-24T12:00:00Z"),
+    );
+  expect(words("2026-12-20")).toEqual(["From 28 Dec to 31 Dec", "First deadline 20 Dec"]);
+  expect(words("2026-12-28")).toEqual(["From 28 Dec to 31 Dec"]);
 });
 
 it("says a warning about the order with the names of the tasks", () => {

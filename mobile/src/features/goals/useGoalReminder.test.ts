@@ -8,7 +8,9 @@ import { NativeApiError } from "../../client";
 import { clearAllDrafts } from "../../conversationDrafts";
 import { reminderSentence, useGoalReminder } from "./useGoalReminder";
 
-const env = vi.hoisted(() => ({ w: {} as any, request: vi.fn(), read: vi.fn(), save: vi.fn() }));
+const env = vi.hoisted(() => ({
+  w: {} as any, request: vi.fn(), read: vi.fn(), save: vi.fn(), typed: false, letGo: vi.fn(),
+}));
 vi.mock("../../client", () => ({
   client: { endpoint: "https://owned.test", generation: 1, request: env.request },
   NativeApiError: class extends Error {
@@ -18,7 +20,13 @@ vi.mock("../../client", () => ({
   },
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
+vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
+vi.mock("../shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    env.typed = typed;
+    return env.letGo;
+  },
+}));
 vi.mock("../../ui/TimeField", () => ({ timeLabel: (time: string) => (time === "09:00" ? "9:00 am" : time) }));
 
 const preference = {
@@ -73,8 +81,14 @@ describe("the reminder", () => {
 
   it("sends only the fields that the server takes, with the reason of the app", async () => {
     expect(form.choice).toMatchObject({ enabled: false, weekday: 1 });
+    expect(env.typed).toBe(false);
     await run(() => form.set({ enabled: true, weekday: 5 }));
+    // The page asks before it closes, until the choice is sent
+    expect(env.typed).toBe(true);
+    expect(env.letGo).not.toHaveBeenCalled();
     await run(() => form.save());
+    expect(env.letGo).toHaveBeenCalled();
+    expect(env.typed).toBe(false);
     expect(sent()).toEqual([
       {
         expectedVersion: 3, enabled: true, cadence: "weekly", weekday: 5, monthDay: 1, localTime: "09:00",
@@ -125,5 +139,6 @@ describe("the reminder", () => {
     expect(form.denied).toBe(true);
     expect(form.known).toBe(false);
     expect(form.choice.enabled).toBe(false);
+    expect(env.typed).toBe(false);
   });
 });

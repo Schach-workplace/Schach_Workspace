@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Connect 2.0 T026 on mobile: the shared notification cases, the center
-// panel (DND, mark read, reason-only items), the room level and the badge.
+// Connect 2.0 T026 on mobile: the shared notification cases, the requests of
+// the center (read, pause), the room level and the badge.
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -52,20 +52,18 @@ vi.mock("./client", () => ({
     }),
   },
 }));
-const realtime = vi.hoisted(() => ({ dnd: [] as [string, boolean][] }));
-vi.mock("./realtime", () => ({
-  setRealtimeDnd: (company: string, dnd: boolean) => realtime.dnd.push([company, dnd]),
-}));
-vi.mock("./ConnectUI", () => ({
-  ui: {},
-  Action: ({ title, onPress, busy, selected }: { title: string; onPress: () => void; busy?: boolean; selected?: boolean }) =>
-    createElement("button", { onClick: onPress, disabled: busy, "aria-pressed": selected }, title),
-}));
+vi.mock("./realtime", () => ({ setRealtimeDnd: () => {} }));
 
-import { appBadge, shownAppBadge } from "./appBadge";
-import NotificationCenterPanel from "./NotificationCenterPanel";
-import { notificationsChanged, useAppBadgeSync } from "./notifications";
-import RoomNotificationSettings from "./RoomNotificationSettings";
+import { appBadge } from "./appBadge";
+import {
+  loadNotificationCenter,
+  loadRoomLevel,
+  markNotificationsRead,
+  notificationsChanged,
+  saveRoomLevel,
+  setDnd,
+  useAppBadgeSync,
+} from "./notifications";
 
 registerNotificationCases(it, expect);
 
@@ -92,71 +90,47 @@ afterEach(() => {
   state.level = null;
   state.roomStatus = 200;
   state.total = 3;
-  realtime.dnd = [];
   badges.length = 0;
 });
-const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text);
 
-it("shows reason-only items, sets the app badge and projects DND into presence", async () => {
-  const onOpen = vi.fn();
-  await mount(
-    createElement(NotificationCenterPanel, {
-      company: "c1",
-      userId: "u1",
-      enabled: true,
-      roomName: (id: string) => (id === "room-1" ? "Design" : undefined),
-      onOpen,
-    }),
-  );
+it("reads the center, marks everything read and pauses alerts with or without an end", async () => {
+  const center = await loadNotificationCenter("c1");
   expect(state.calls[0]).toMatchObject({ path: "/companies/c1/communication/notifications", method: "GET" });
+  expect(center.items).toEqual([
+    expect.objectContaining({ eventId: "event-1", conversationId: "room-1", reason: "mention", read: false }),
+  ]);
   // The icon shows the user's total across companies, not this company's 2.
-  expect(badges).toEqual([5]);
-  expect(shownAppBadge()).toBe(5);
-  expect(realtime.dnd).toEqual([["c1", false]]);
-  const item = [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Mentioned you in Design"))!;
-  await act(async () => item.click());
-  expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ eventId: "event-1" }));
+  expect(center.summary.total).toBe(5);
 
-  await act(async () => button("Pause until I resume")!.click());
-  expect(state.calls.some((c) => c.path === "/companies/c1/communication/notifications/dnd" && c.method === "PUT")).toBe(true);
-  expect(realtime.dnd.at(-1)).toEqual(["c1", true]);
-  expect(host.textContent).toContain("paused until you resume");
-  await act(async () => button("Mark all as read")!.click());
-  expect(state.calls).toContainEqual({
+  await markNotificationsRead("c1");
+  expect(state.calls.at(-1)).toEqual({
     path: "/companies/c1/communication/notifications/read",
     method: "POST",
     body: { all: true },
   });
+  await markNotificationsRead("c1", ["event-1"]);
+  expect(state.calls.at(-1)?.body).toEqual({ eventIds: ["event-1"] });
+
+  await expect(setDnd("c1", true)).resolves.toMatchObject({ enabled: true, active: true });
+  expect(state.calls.at(-1)).toEqual({
+    path: "/companies/c1/communication/notifications/dnd",
+    method: "PUT",
+    body: { enabled: true },
+  });
+  await setDnd("c1", true, "2026-12-16T12:00:00Z");
+  expect(state.calls.at(-1)?.body).toEqual({ enabled: true, until: "2026-12-16T12:00:00Z" });
 });
 
-it("loads nothing while the app is in the background", async () => {
-  await mount(
-    createElement(NotificationCenterPanel, {
-      company: "c1",
-      userId: "u1",
-      enabled: false,
-      roomName: () => undefined,
-      onOpen: vi.fn(),
-    }),
-  );
-  expect(state.calls).toEqual([]);
-});
-
-it("chooses a room level and hides it for a room that is no longer readable", async () => {
-  await mount(createElement(RoomNotificationSettings, { company: "c1", conversationId: "room-1" }));
-  expect(button("Default (All messages)")!.getAttribute("aria-pressed")).toBe("true");
-  await act(async () => button("Muted (personal mentions only)")!.click());
+it("reads and saves how loud one room is, and gives no level for a room that this person cannot read", async () => {
+  await expect(loadRoomLevel("c1", "room-1")).resolves.toMatchObject({ level: "all", explicit: false });
+  await expect(saveRoomLevel("c1", "room-1", "mute")).resolves.toMatchObject({ level: "mute", explicit: true });
   expect(state.calls.at(-1)).toEqual({
     path: "/companies/c1/conversations/room-1/notifications",
     method: "PUT",
     body: { level: "mute" },
   });
-  expect(button("Muted (personal mentions only)")!.getAttribute("aria-pressed")).toBe("true");
-  act(() => root?.unmount());
-  host.remove();
   state.roomStatus = 404;
-  await mount(createElement(RoomNotificationSettings, { company: "c1", conversationId: "room-1" }));
-  expect(host.textContent).toBe("");
+  await expect(loadRoomLevel("c1", "room-1")).rejects.toMatchObject({ status: 404 });
 });
 
 it("keeps the icon badge in sync from any screen: foreground, reads and new notifications", async () => {

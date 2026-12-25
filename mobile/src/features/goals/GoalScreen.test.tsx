@@ -29,7 +29,6 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
 vi.mock("../shell/useConnection", () => ({ useConnection: () => ({ strip: env.strip, retry: async () => {} }) }));
@@ -45,8 +44,8 @@ vi.mock("../shell/PageFrame", () => ({
       floating,
     ),
 }));
-vi.mock("../../IntelligenceLauncher", () => ({
-  IntelligenceSheet: ({ choices, operation }: any) =>
+vi.mock("../ai/localhelp/LocalHelp", () => ({
+  LocalHelp: ({ choices, operation }: any) =>
     createElement("p", {}, `${operation} ${choices.map((one: any) => one.source.kind).join(" ")}`),
 }));
 vi.mock("../../ui/Message", () => ({ useMessage: () => env.say, MessageLayer: () => null }));

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Image, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
+import { browserFit } from "./textFit";
 import { avatar, border, color, font, initialsSize, size } from "./theme";
+import { useTextSize } from "./useMotion";
 
 export type Person = { id: string; name: string; photo?: ImageSourcePropType | null };
 
@@ -29,11 +31,15 @@ const CALL_SIZES: readonly number[] = [
   avatar.call,
 ];
 
-// The circle does not grow with the text, so the letters stop before they touch its edge
-const LARGEST_LETTERS = 1.5;
+// The circle does not grow with the text, so the letters stop before they touch its edge.
+// At 1.25 two wide letters (MW) fill 86% of the circle, at 1.5 they would leave it
+const LARGEST_LETTERS = 1.25;
 
 export function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+  const all = name.trim().split(/\s+/).filter(Boolean);
+  // "Farah Khan (guest)" is FK: a word in brackets gives no letter, unless there is nothing else
+  const spoken = all.filter((word) => /^[\p{L}\p{N}]/u.test(word));
+  const words = spoken.length ? spoken : all;
   const ends = words.length > 1 ? [words[0], words[words.length - 1]] : words;
   return ends.map((word) => [...(word ?? "")][0]?.toLocaleUpperCase() ?? "").join("") || "?";
 }
@@ -43,11 +49,12 @@ export const photoKey = (photo: ImageSourcePropType) => JSON.stringify(photo);
 
 export function Avatar({ person, size: box = avatar.people, presence, on, decorative = false }: AvatarProps) {
   const [broken, setBroken] = useState<string | null>(null);
+  const { scale } = useTextSize();
   const look = LOOK[on ?? (CALL_SIZES.includes(box) ? "call" : "page")];
   const { name, photo } = person;
   const key = photo ? photoKey(photo) : null;
   const online = presence === "online";
-  const letters = initialsSize(box);
+  const letters = initialsSize(box) * browserFit(scale, LARGEST_LETTERS);
   // The dot sits on the edge of the circle, at half past four
   const corner = Math.round(box * 0.146 - size.presence / 2);
   const circle = { width: box, height: box, borderRadius: box / 2 };

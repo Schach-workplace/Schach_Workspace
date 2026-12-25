@@ -1,18 +1,17 @@
 // No drawing: follows the sheet More of a task
-// M5-T06.4: the three dots of an expense. Adding a receipt, reading a receipt and the explanation still use the parts of
-// before (reading a receipt until M5-T10). They open inside this sheet, because an iPhone does not open a second window
-// beside one that is closing.
+// M5-T06.4: the three dots of an expense: add a receipt, read a receipt, explain, cancel. They open inside this sheet,
+// because an iPhone does not open a second window beside one that is closing.
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { router } from "expo-router";
 import type { CaptureScope } from "../../capture";
-import CaptureControl from "../../CaptureControl";
-import ExpenseReceiptAssistance from "../../ExpenseReceiptAssistance";
-import { IntelligenceSheet } from "../../IntelligenceLauncher";
 import { icons } from "../../ui/icons";
 import { MenuRow } from "../../ui/MenuRow";
 import { Sheet } from "../../ui/Sheet";
-import { space } from "../../ui/theme";
+import { LocalHelp } from "../ai/localhelp/LocalHelp";
+import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { NativeExpense } from "../shell/workspaceTypes";
+import { AddReceiptSheet } from "./AddReceiptSheet";
+import { ReadSavedReceiptSheet } from "./receipts/ReadSavedReceiptSheet";
 
 export type ExpenseMore = "list" | "receipt" | "read" | "explain" | "void";
 
@@ -26,6 +25,7 @@ export type ExpenseMoreSheetProps = {
   canExplain: boolean; // only when the server offers it
   canCancel: boolean;
   onReceiptAdded: () => Promise<void>;
+  onOld: () => void; // the expense must be read again
   onCancel: () => void; // the page asks for the reason
   children?: ReactNode; // the sheet of the page that asks for the reason
 };
@@ -40,9 +40,11 @@ export function ExpenseMoreSheet({
   canExplain,
   canCancel,
   onReceiptAdded,
+  onOld,
   onCancel,
   children,
 }: ExpenseMoreSheetProps) {
+  const { company } = useWorkspace();
   const back = () => onShow("list");
   return (
     <Sheet open={shown !== null} title="More for this expense" onClose={() => onShow(null)}>
@@ -84,20 +86,28 @@ export function ExpenseMoreSheet({
         />
       ) : null}
 
-      <Sheet open={shown === "receipt" && canAddReceipt} title="Add a receipt" onClose={back}>
-        <View style={styles.old}>
-          <CaptureControl scope={scope} label="Receipt" onUploaded={onReceiptAdded} />
-        </View>
-      </Sheet>
-      <Sheet open={shown === "read" && canRead} title="Read the receipt" onClose={back}>
-        <View style={styles.old}>
-          {expense.receipts.map((receipt) => (
-            <ExpenseReceiptAssistance key={receipt.id} expenseId={expense.id} receiptId={receipt.id} />
-          ))}
-        </View>
-      </Sheet>
+      <AddReceiptSheet
+        open={shown === "receipt" && canAddReceipt}
+        scope={scope}
+        receipts={expense.receipts}
+        onAdded={() => {
+          onShow(null);
+          return onReceiptAdded();
+        }}
+        onClose={back}
+      />
+      <ReadSavedReceiptSheet
+        open={shown === "read" && canRead}
+        expense={expense}
+        onReading={(extraction) => {
+          onShow(null);
+          router.push({ pathname: "/finance/assistance", params: { company, extraction } });
+        }}
+        onOld={onOld}
+        onClose={back}
+      />
       {shown === "explain" && canExplain ? (
-        <IntelligenceSheet
+        <LocalHelp
           operation="report_explanation"
           onClose={back}
           choices={[
@@ -117,7 +127,3 @@ export function ExpenseMoreSheet({
     </Sheet>
   );
 }
-
-const styles = StyleSheet.create({
-  old: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.wide },
-});

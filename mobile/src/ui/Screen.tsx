@@ -17,7 +17,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeyboardOpen } from "./ActionStrip";
 import { ConnectionStrip, type ConnectionStripProps } from "./ConnectionStrip";
-import { FLOATING_SPACE } from "./FloatingButton";
+import { useFloatingSpace } from "./FloatingButton";
 import { ScrollEndProvider, useScrollEnd } from "./loadMore";
 import { TopBar, type TopBarProps } from "./TopBar";
 import { color, size, space } from "./theme";
@@ -60,7 +60,8 @@ export function Screen({
   // Whatever lies lowest keeps free of the home bar
   const homeBar = strip || tabBar || aboveTabs || keyboardOpen ? 0 : bottom;
   // Free space after the last thing on the page, so that nothing covers it
-  const under = homeBar + (floating ? FLOATING_SPACE : 0);
+  const floatingSpace = useFloatingSpace();
+  const under = homeBar + (floating ? floatingSpace : 0);
   return (
     <View style={styles.page} testID={testID}>
       {isValidElement(topBar) ? topBar : title ? <TopBar {...topBar} title={title} /> : null}

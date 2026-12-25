@@ -25,7 +25,6 @@ vi.mock("../../client", () => ({
   },
 }));
 vi.mock("../../feedback", () => ({ useFeedback: () => () => {} }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 
 const person = (id: string, role: string, departmentId: string, managerId = "") => ({

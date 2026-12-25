@@ -11,7 +11,7 @@ import {
   type TextInputProps,
 } from "react-native";
 import { icons, type AppIcon } from "./icons";
-import { border, color, radius, size, space, stroke, text, tone } from "./theme";
+import { border, color, keepsSize, radius,size, space, stroke, text, tone } from "./theme";
 
 export type FieldFrameProps = {
   label: string;
@@ -42,7 +42,7 @@ export function FieldFrame({ label, required, help, error, onDark, loose, childr
       <View accessibilityLiveRegion="polite" collapsable={false}>
         {error ? (
           <View accessibilityRole="alert" style={styles.error}>
-            <Mark size={size.buttonIcon} color={alarm} strokeWidth={stroke.icon} />
+            <Mark size={size.buttonIcon} color={alarm} strokeWidth={stroke.icon} style={keepsSize} />
             <Text style={[styles.errorText, { color: alarm }]}>{error}</Text>
           </View>
         ) : null}
@@ -98,7 +98,7 @@ export function Field({
           { borderColor: onDark && !error ? color.white : fieldEdge(error, focused) },
         ]}
       >
-        {Icon ? <Icon size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} /> : null}
+        {Icon ? <Icon size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} style={keepsSize} /> : null}
         <TextInput
           accessibilityHint={help}
           {...(secureTextEntry ? PASSWORD : null)}
@@ -125,7 +125,7 @@ export function Field({
             accessibilityLabel={shown ? "Hide password" : "Show password"}
             style={({ pressed }) => [styles.show, pressed && styles.pressed]}
           >
-            <Eye size={size.fieldIcon} color={color.ink} strokeWidth={stroke.icon} />
+            <Eye size={size.fieldIcon} color={color.ink} strokeWidth={stroke.icon} style={keepsSize} />
             <Text style={styles.showText}>{shown ? "Hide" : "Show"}</Text>
           </Pressable>
         ) : null}

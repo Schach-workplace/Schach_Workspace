@@ -21,7 +21,7 @@ vi.mock("expo-router", () => ({
   Redirect: () => createElement("span", {}, "Redirect"),
   router: { replace: vi.fn() },
 }));
-vi.mock("./Workspace", () => ({ useWorkspace: () => state.w }));
+vi.mock("./features/shell/WorkspaceProvider", () => ({ useWorkspace: () => state.w }));
 vi.mock("./features/chat/ConversationScreen", () => ({
   ConversationScreen: ({ messageId, recordId }: { messageId?: string; recordId?: string }) =>
     createElement("span", {}, `New chat page ${messageId ?? recordId ?? ""}`),

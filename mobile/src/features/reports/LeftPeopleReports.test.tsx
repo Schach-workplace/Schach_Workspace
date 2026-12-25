@@ -16,7 +16,6 @@ vi.mock("../../client", () => ({
   },
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../ui/Message", () => ({ useMessage: () => env.say, MessageLayer: () => null }));
 vi.mock("../../ui/icons", () => {

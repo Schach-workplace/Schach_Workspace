@@ -30,7 +30,6 @@ vi.mock("../../client", () => ({
   client: { generation: 1, endpoint: "https://x.test", request: env.request },
   NativeApiError: class extends Error {},
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../execution", () => ({
   useExecutionMutation: () => ({ attempt: env.attempt, busy: false, error: "", execute: env.execute, abandon: env.abandon }),
 }));
@@ -207,6 +206,20 @@ it("keeps what was typed when somebody else saved first", async () => {
   expect(valueOf("Task title")).toBe("Their title");
   await press("Save template");
   expect(env.execute.mock.lastCall![1]).toMatchObject({ name: "Mine", version: 4 });
+});
+
+it("takes the form and its text away when the template is refused", async () => {
+  env.request.mockResolvedValueOnce({ template: template("1") });
+  await show(<TemplateFormScreen id="1" kind="task" />);
+  await write("Name of the template", "Mine");
+  expect(keptForms.unsaved).toBe(true);
+  env.request.mockRejectedValue(Object.assign(new Error("x"), { status: 404 }));
+  env.execute.mockRejectedValueOnce(Object.assign(new Error("x"), { status: 409, code: "version_conflict" }));
+  await press("Save template");
+  expect(host.textContent).toContain("You cannot open this template");
+  expect(find("Name of the template")).toBeUndefined();
+  expect(host.textContent).not.toContain("Inspect");
+  expect(keptForms.unsaved).toBe(false);
 });
 
 it("keeps the text after a no of the server, and can send it as a new try", async () => {

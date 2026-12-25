@@ -1,7 +1,7 @@
 // M11-T23: Check the plan. /planning-check?company=..., with &project=<id> for the plan of one project.
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { PlanningCheckScreen } from "../features/plancheck/PlanningCheckScreen";
-import { useWorkspace } from "../Workspace";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 
 export default function Route() {
   const w = useWorkspace();

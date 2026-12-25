@@ -28,7 +28,7 @@ function vaultSet(name: string, value: string) {
 /** How long sign-out waits for the server before signing out locally. */
 export const logoutWaitMs = 5000;
 export const companyNetworkMessage =
-  "Could not reach Workspace. Check Wi-Fi or mobile data, then try again.";
+  "Could not reach Workplace. Check Wi-Fi or mobile data, then try again.";
 export interface Session {
   user: { id: string; name: string; email?: string; isPlatformAdmin?: boolean };
   passwordChangeRequired?: boolean;
@@ -157,7 +157,7 @@ export class NativeClient {
     const configured = this.configuredOrigin();
     if (configured && configured !== origin)
       throw new Error(
-        isStagingBuild() ? "Use the configured staging server." : "Open Expo Go with the Workspace server you want to use.",
+        isStagingBuild() ? "Use the configured staging server." : "Open Expo Go with the Workplace server you want to use.",
       );
     return origin;
   }

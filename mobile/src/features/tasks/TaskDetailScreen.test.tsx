@@ -21,9 +21,10 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock("expo-router", () => ({ router: env.router }));
 vi.mock("../../client", () => ({ client: { generation: 1, request: env.request } }));
-vi.mock("../../IntelligenceLauncher", () => ({
-  IntelligenceSheet: ({ choices }: any) => createElement("p", {}, `AI with ${choices.length} choices`),
+vi.mock("../ai/localhelp/LocalHelp", () => ({
+  LocalHelp: ({ choices }: any) => createElement("p", {}, `AI with ${choices.length} choices`),
 }));
+vi.mock("../inbox/TaskBlockers", () => ({ TaskBlockers: () => null }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/PageFrame", () => ({
   PageFrame: ({ title, subtitle, actions = [], strip, children }: any) =>
@@ -176,6 +177,13 @@ describe("the page", () => {
     expect(all("First deadline")).toHaveLength(0);
     expect(all("From chat")).toHaveLength(0);
     expect(all("AI help with this task")).toHaveLength(0);
+  });
+
+  it("counts the checks that are done", async () => {
+    const checks = [true, false, true, false].map((done, at) => ({ id: `${at}`, text: `Check ${at}`, done }));
+    await show({ checklist: checks, progress: 50 });
+    expect(all("Checklist, 2 of 4 done")).toHaveLength(1);
+    expect(all("Progress,")).toHaveLength(0);
   });
 
   it("shows a moved deadline with its reason, the chat it came from, and AI only when it is offered", async () => {

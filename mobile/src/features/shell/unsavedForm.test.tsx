@@ -4,12 +4,13 @@ import { act, useEffect, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { keptForms } from "./keepForm";
-import { HoldUnsavedForms, UnsavedFormPage, useUnsavedForm } from "./unsavedForm";
+import { LeaveForm } from "./LeaveForm";
+import { UnsavedFormPage, useAsksItself, useUnsavedForm } from "./unsavedForm";
 
 const env = vi.hoisted(() => ({
   blocked: false,
   leave: (_options: { repeat: () => void }) => {},
-  confirm: vi.fn(async () => false),
+  sheet: null as { leave: () => void; stay: () => void } | null,
 }));
 vi.mock("expo-router", () => ({
   usePreventRemove: (blocked: boolean, callback: typeof env.leave) => {
@@ -22,7 +23,12 @@ vi.mock("expo-router", () => ({
     }, [blocked, callback]);
   },
 }));
-vi.mock("../../confirmAction", () => ({ confirmAction: env.confirm }));
+vi.mock("../../ui/ConfirmSheet", () => ({
+  ConfirmSheet: ({ open, onConfirm, onClose }: { open: boolean; onConfirm: () => void; onClose: () => void }) => {
+    env.sheet = open ? { leave: onConfirm, stay: onClose } : null;
+    return null;
+  },
+}));
 
 let sent = () => {};
 function Form({ typed }: { typed: boolean }) {
@@ -41,7 +47,7 @@ const show = (...forms: boolean[]) =>
         {forms.map((typed, index) => (
           <Form key={index} typed={typed} />
         ))}
-        <HoldUnsavedForms />
+        <LeaveForm />
       </UnsavedFormPage>,
     ),
   );
@@ -58,7 +64,6 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
-  env.confirm.mockReset().mockResolvedValue(false);
   keptForms.clear();
 });
 
@@ -75,35 +80,54 @@ it("holds the page only while something is typed", async () => {
   expect(keptForms.unsaved).toBe(false);
 });
 
-it("stays on Cancel and closes on Leave", async () => {
+it("stays with Keep writing and closes on Leave", async () => {
   await show(true);
   expect(await close()).not.toHaveBeenCalled();
+  await act(async () => env.sheet!.stay());
+  expect(env.sheet).toBeNull();
   expect(env.blocked).toBe(true);
-  env.confirm.mockResolvedValue(true);
-  expect(await close()).toHaveBeenCalledOnce();
-  expect(env.confirm).toHaveBeenCalledTimes(2);
+  const repeat = await close();
+  await act(async () => env.sheet!.leave());
+  expect(repeat).toHaveBeenCalledOnce();
   expect(env.blocked).toBe(false);
+});
+
+it("leaves the question to a page that asks itself", async () => {
+  function Page() {
+    useAsksItself();
+    return <Form typed />;
+  }
+  await act(async () =>
+    root.render(
+      <UnsavedFormPage>
+        <Page />
+        <LeaveForm />
+      </UnsavedFormPage>,
+    ),
+  );
+  expect(env.blocked).toBe(false);
+  expect(keptForms.unsaved).toBe(true);
 });
 
 it("does not ask after the form was sent", async () => {
   await show(true);
   sent();
   expect(await close()).toHaveBeenCalledOnce();
-  expect(env.confirm).not.toHaveBeenCalled();
+  expect(env.sheet).toBeNull();
 });
 
 it("does not hold a page whose text was cleared with the access", async () => {
   await show(true);
   keptForms.clear();
   expect(await close()).toHaveBeenCalledOnce();
-  expect(env.confirm).not.toHaveBeenCalled();
+  expect(env.sheet).toBeNull();
 });
 
 it("asks while one of two forms is not sent", async () => {
   await show(true, true);
   sent();
   await close();
-  expect(env.confirm).toHaveBeenCalledOnce();
+  expect(env.sheet).not.toBeNull();
   await show(true, false);
   expect(env.blocked).toBe(true);
 });
@@ -120,7 +144,7 @@ it("still tells the company sheet about a form in a tab, which stays open", asyn
     root.render(
       <>
         <Form typed />
-        <HoldUnsavedForms />
+        <LeaveForm />
       </>,
     ),
   );

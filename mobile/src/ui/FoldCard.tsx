@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Card } from "./Card";
 import { icons } from "./icons";
-import { border, color, size, space, stroke, text } from "./theme";
+import { border, color, keepsSize, size, space, stroke, text } from "./theme";
 
 export type FoldCardProps = {
   title: string; // "More details"
@@ -28,7 +28,7 @@ export function FoldCard({ title, summary, open, onToggle, children }: FoldCardP
           <Text style={styles.title}>{title}</Text>
           {summary ? <Text style={styles.summary}>{summary}</Text> : null}
         </View>
-        <Arrow size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
+        <Arrow size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} style={keepsSize} />
       </Pressable>
       {open ? <View style={styles.content}>{children}</View> : null}
     </Card>

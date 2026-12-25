@@ -1,7 +1,7 @@
 import { useImperativeHandle, useRef, type Ref } from "react";
 import { Pressable, StyleSheet, TextInput, View, type TextInputInstance } from "react-native";
 import { icons } from "./icons";
-import { border, color, radius, size, space, stroke, text } from "./theme";
+import { border, color, keepsSize, radius,size, space, stroke, text } from "./theme";
 
 export type SearchFieldProps = {
   label: string; // spoken name, and the words in the empty field: "Find a person"
@@ -33,7 +33,7 @@ export function SearchField({
   const Clear = icons.close;
   return (
     <View style={[styles.box, onBar && styles.onBar]}>
-      <Search size={size.fieldIcon} color={onBar ? color.ink : color.sub} strokeWidth={stroke.icon} />
+      <Search size={size.fieldIcon} color={onBar ? color.ink : color.sub} strokeWidth={stroke.icon} style={keepsSize} />
       <TextInput
         ref={input}
         value={value}

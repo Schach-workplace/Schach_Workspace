@@ -180,6 +180,18 @@ describe("TabBar", () => {
     await show(<TabBar active="home" inboxCount={inboxCount} onSelect={() => {}} />);
     expect(byLabel(spoken).textContent).toBe(seen);
   });
+
+  it("stops the words at 1.5 times and the number at 1 time, also in a browser, which draws them at 2 times", async () => {
+    phone.os = "web";
+    phone.fontScale = 2;
+    await show(<TabBar active="home" inboxCount={8} onSelect={() => {}} />);
+    const sizeOf = (words: string) =>
+      [...byLabel("Inbox, 8 unread").querySelectorAll<HTMLElement>("*")].find(
+        (one) => !one.children.length && one.textContent === words,
+      )?.style.fontSize;
+    expect(sizeOf("Inbox")).toBe("10.5px");
+    expect(sizeOf("8")).toBe("7px");
+  });
 });
 
 describe("ConnectionStrip", () => {
@@ -261,6 +273,20 @@ describe("Screen", () => {
     );
     expect(find("Back to Home")).not.toBeNull();
     expect(host.textContent).toBe("TasksSlow networkPhotos may take longer.The listNew taskHomeTasksChatInboxMore");
+  });
+
+  it.each([
+    [1, 80],
+    [2, 131], // a button with two lines
+  ])("leaves room under the list for the floating button at text size %i", async (fontScale, room) => {
+    phone.fontScale = fontScale;
+    await show(
+      <Screen title="Goals" floating={<FloatingButton main={{ label: "New goal", icon: icons.add, onPress: () => {} }} />}>
+        <Text>The list</Text>
+      </Screen>,
+    );
+    const heights = [...host.querySelectorAll<HTMLElement>("*")].map((one) => one.style.height);
+    expect(heights).toContain(`${34 + room}px`); // 34: the home bar
   });
 
   it("takes an own top bar", async () => {

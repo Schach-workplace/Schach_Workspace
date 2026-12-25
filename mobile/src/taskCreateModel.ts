@@ -1,4 +1,4 @@
-import type { Person, WorkData } from "./Workspace";
+import type { Person, WorkData } from "./features/shell/workspaceTypes";
 import { pendingChecklistError, taskEffort, taskFieldsError, taskTags, taskTitleError } from "../../shared/taskValidation";
 import type { ProjectDetail, TaskTemplateView, TemplatePreview } from "../../shared/business/types";
 import { canRepeat, REPEAT_NEEDS_ALL_DAY } from "./features/tasks/taskRepeat";
@@ -158,29 +158,6 @@ export function taskCreatePayload(
     estimatedHours: taskEffort(draft.estimatedHours),
     tags: taskTags(draft.tags),
   };
-}
-
-/** What stops the old form of WorkScreen.tsx. The new form uses taskCreateProblems. */
-export function taskCreateHint(
-  draft: TaskCreateDraft,
-  deadline: ReturnType<typeof taskCreateDeadline>["value"],
-) {
-  const titleError = taskTitleError(draft.title);
-  if (titleError) return titleError;
-  if (!draft.ownerId) return "Choose an accountable owner.";
-  if (!deadline) return "Choose a valid deadline.";
-  if (draft.startDate) {
-    try {
-      workDeadline(draft.startDate, "", "UTC");
-    } catch {
-      return "Choose a valid start date.";
-    }
-    if (draft.startDate > draft.dueDate) return "The start date must be on or before the deadline.";
-  }
-  if ((draft.requiresApproval && !draft.reviewerId) || draft.reviewerId === draft.ownerId)
-    return "Choose a reviewer other than the owner.";
-  return taskFieldsError(taskCreatePayload(draft, deadline)) ||
-    pendingChecklistError(draft.criterion, draft.checklist.length);
 }
 
 /** The places of the form that can have an error, from top to bottom. */

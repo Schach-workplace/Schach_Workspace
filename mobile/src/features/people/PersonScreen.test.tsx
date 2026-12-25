@@ -16,10 +16,10 @@ vi.mock("expo-router", () => ({ router: { push: env.push, dismissTo: env.dismiss
 vi.mock("expo-crypto", () => ({ randomUUID: () => "key" }));
 vi.mock("../../client", () => ({ client: { generation: 1, request: vi.fn() } }));
 vi.mock("../../CallRuntime", () => ({ supportsNativeCalls: () => true, startChatCall: vi.fn() }));
-vi.mock("../../RecordingConsent", () => ({
-  useRecordingConsentPrompt: () => ({ ask: vi.fn(), sheet: null, dismiss() {} }),
-  RecordingConsentModal: () => null,
+vi.mock("../calls/engine/useRecordingConsent", () => ({
+  useRecordingConsent: () => ({ ask: vi.fn(), view: null, answer: vi.fn() }),
 }));
+vi.mock("../calls/incoming/ConsentSheet", () => ({ ConsentSheet: () => null }));
 vi.mock("../../execution", () => ({
   useExecutionRead: (path: string, enabled: boolean) =>
     !enabled

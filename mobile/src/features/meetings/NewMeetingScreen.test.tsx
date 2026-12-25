@@ -39,7 +39,7 @@ vi.mock("../../client", () => ({
   },
 }));
 vi.mock("../../shareDocument", () => ({ shareDocument: vi.fn() }));
-vi.mock("../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
+vi.mock("../shell/unsavedForm", () => ({ useAsksItself: () => {}, useUnsavedForm: () => () => {} }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/useConnection", () => ({ useConnection: () => ({ strip: env.strip, retry: () => {} }) }));
 vi.mock("../shell/PageFrame", () => ({

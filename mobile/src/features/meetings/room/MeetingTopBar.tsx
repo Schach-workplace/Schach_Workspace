@@ -25,7 +25,7 @@ export function MeetingTopBar({ title, subtitle, onBack, people, waiting, onPeop
   return (
     <View style={styles.bar}>
       <View style={styles.title}>
-        <TopBar title={title} subtitle={subtitle} onBack={onBack} backLabel="Back to chat. The meeting keeps running" />
+        <TopBar call title={title} subtitle={subtitle} onBack={onBack} backLabel="Back to chat. The meeting keeps running" />
       </View>
       <View style={[styles.side, { paddingTop: top }]}>
         <View style={styles.people}>

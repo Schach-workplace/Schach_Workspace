@@ -1,7 +1,8 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { usePressOnce } from "./Button";
 import type { AppIcon } from "./icons";
-import { border, color, floatingShadow, radius, size, space, stroke, text } from "./theme";
+import { border, color, floatingShadow, keepsSize, radius, size, space, stroke, text } from "./theme";
+import { useTextSize } from "./useMotion";
 
 export type FloatingAction = {
   label: string;
@@ -16,9 +17,17 @@ export type FloatingButtonProps = {
   second?: FloatingAction; // quiet white one, left of the main one
 };
 
-// Free space at the end of the list, so its last row is never under the button (80).
-// Screen adds it by itself. A page with its own list puts it in contentContainerStyle.
+// Free space at the end of the list, so its last row is never under the button (80), at normal text size.
 export const FLOATING_SPACE = size.floating + 2 * space.wide;
+
+// The same for the text size of the phone. With larger text the button is higher, and its words can need two lines.
+// Screen adds it by itself. A page with its own list puts it in contentContainerStyle.
+export function useFloatingSpace(): number {
+  const { scale } = useTextSize();
+  if (!(scale > 1)) return FLOATING_SPACE;
+  const twoLines = 2 * text.label.lineHeight * scale + 2 * space.sm + 2 * border.button;
+  return Math.ceil(Math.max(size.floating, twoLines)) + 2 * space.wide;
+}
 
 // The main action of a LIST page: New task, New chat, New meeting. Give it to <Screen floating>.
 export function FloatingButton({ main, second }: FloatingButtonProps) {
@@ -46,7 +55,7 @@ function Pill({ label, icon: Icon, onPress, spokenLabel, testID, quiet = false }
           : { backgroundColor: pressed ? color.orangePressed : color.orange, borderColor: color.orange },
       ]}
     >
-      <Icon size={size.buttonIcon} color={color.onOrange} strokeWidth={stroke.icon} />
+      <Icon size={size.buttonIcon} color={color.onOrange} strokeWidth={stroke.icon} style={keepsSize} />
       <Text style={styles.label}>{label}</Text>
     </Pressable>
   );

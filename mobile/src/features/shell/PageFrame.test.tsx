@@ -304,6 +304,27 @@ describe("connection and access", () => {
     await press("Try again");
     expect(env.retry).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ["failed", "We could not load your work"],
+    ["denied", "You cannot open this"],
+  ])("says that the first reading %s and does not wait forever", async (accessFailure, title) => {
+    env.w = workspace({ foreground: false, work: null, accessFailure });
+    await frame();
+    expect(host.textContent).toContain(title);
+    expect(find("Checking your access")).toBeNull();
+    expect(host.textContent).not.toContain("The list");
+    await press("Try again");
+    expect(env.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("speaks of the internet first when that is away too", async () => {
+    env.w = workspace({ foreground: false, work: null, accessFailure: "failed" });
+    env.strip = { state: "off" };
+    await frame();
+    expect(host.textContent).toContain("Tasks needs internet");
+    expect(host.textContent).not.toContain("We could not load your work");
+  });
 });
 
 describe("errors", () => {

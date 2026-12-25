@@ -20,7 +20,7 @@ const env = vi.hoisted(() => ({
     available: false,
   })),
 }));
-vi.mock("./Workspace", () => ({
+vi.mock("./features/shell/WorkspaceProvider", () => ({
   useWorkspace: () => ({
     session: env.session,
     restoring: false,

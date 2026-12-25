@@ -20,6 +20,7 @@ import { timeLabel } from "../../ui/TimeField";
 import { useClock } from "../home/useClock";
 import { isOffline, PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
+import { useAsksItself } from "../shell/unsavedForm";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkData } from "../shell/workspaceTypes";
 import { answerLost, directChat, makeDirectChat, makeGroupChat } from "./meetingChat";
@@ -222,6 +223,7 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
   }, [refusal, say]);
 
   // --- Leave ------------------------------------------------------------------------------------------------
+  useAsksItself();
   const [leaving, setLeaving] = useState<{ repeat: () => void } | null>(null);
   const freePage = usePreventRemove(meeting.changed && !made, ({ repeat }) => setLeaving({ repeat }));
   const left = useRef(false);

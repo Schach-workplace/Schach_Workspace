@@ -14,7 +14,7 @@ import {
 } from "../../../people";
 import { capacityValid, membershipForSubmission } from "../../../peopleCapacity";
 import { useRamInput } from "../../../ramInput";
-import { useWorkspace } from "../../../Workspace";
+import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { useUnsavedForm } from "../../shell/unsavedForm";
 import { saidNo } from "../access/accessRules";
 import { usePeopleContext } from "../access/usePeopleContext";

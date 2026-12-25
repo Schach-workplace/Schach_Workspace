@@ -4,7 +4,6 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { GoalDetail } from "../../../../shared/goals/types";
-import { IntelligenceSheet } from "../../IntelligenceLauncher";
 import { FactRow } from "../../ui/FactRow";
 import { FloatingButton } from "../../ui/FloatingButton";
 import { icons } from "../../ui/icons";
@@ -20,6 +19,7 @@ import { Sheet } from "../../ui/Sheet";
 import { TextButton } from "../../ui/TextButton";
 import { border, color, space, text } from "../../ui/theme";
 import type { TopBarAction } from "../../ui/TopBar";
+import { LocalHelp } from "../ai/localhelp/LocalHelp";
 import { splitSentence } from "../shell/messages";
 import { isOffline, PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
@@ -247,7 +247,7 @@ function OpenGoal({ work, detail, page }: OpenGoalProps) {
         />
       ) : null}
       {sheet === "explain" ? (
-        <IntelligenceSheet
+        <LocalHelp
           operation="report_explanation"
           onClose={() => setSheet(null)}
           choices={[

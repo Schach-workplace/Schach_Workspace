@@ -51,6 +51,24 @@ it("reads a saved template back without a change", () => {
   expect(templateChanged({ ...start, days: "8" }, start)).toBe(true);
 });
 
+it("changes only the name when only the name was typed", () => {
+  const defaults = {
+    title: "Delivery", description: "Review evidence", priority: "high", estimatedHours: 3.5, tags: ["delivery"],
+    status: "backlog", ownerPolicy: "actor", relativeDueDays: 2, checklist: ["Inspect"],
+  };
+  const saved = (more: object) =>
+    ({
+      id: "t", companyId: "c", version: 3, kind: "task", archived: false, name: "Delivery template", description: "Delivery",
+      scopeOwnerId: "me", scopeDepartmentId: "", defaults: { ...defaults, ...more },
+    }) as TaskTemplateView;
+  const renamed = (template: TaskTemplateView) =>
+    templateBody({ ...templateStart(template, first), name: "Renamed" }, "task");
+  expect(renamed(saved({}))).toMatchObject({ name: "Renamed", description: "Delivery", defaults });
+  // No deadline stays no deadline, and the same day stays the same day
+  expect(renamed(saved({ relativeDueDays: undefined })).defaults).not.toHaveProperty("relativeDueDays");
+  expect(renamed(saved({ relativeDueDays: 0 })).defaults.relativeDueDays).toBe(0);
+});
+
 it("keeps what was typed when somebody else was faster", () => {
   const before = values();
   const now = values({ name: "Their name", title: "Their title" });

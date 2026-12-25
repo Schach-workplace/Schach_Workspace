@@ -22,7 +22,6 @@ vi.mock("../../client", () => ({ client: { generation: 1, request: env.request }
 vi.mock("../../shareDocument", () => ({ shareDocument: env.shareDocument }));
 vi.mock("../../businessAttempts", () => ({ businessKey: () => "key" }));
 vi.mock("../tasks/useCreateTask", () => ({ TASK_FORM: "task/new" }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../execution", () => ({
   useExecutionRead: () => env.answer,
@@ -284,6 +283,16 @@ it("closes the form for good when the guide is refused", async () => {
   await show();
   expect(host.textContent).toContain("Look at the drawing.");
   expect(host.textContent).not.toContain("The form");
+});
+
+it("keeps the guide and the open form when the server is away", async () => {
+  give({}, { canEdit: true });
+  await show();
+  await press("Edit guide");
+  env.answer = { data: undefined, ready: false, denied: false, error: "Server away", loading: false, retry: env.retry };
+  await show();
+  expect(host.textContent).toContain("The form");
+  expect(host.textContent).not.toContain("We could not load this guide");
 });
 
 it("goes back to the list from a guide that is gone", async () => {

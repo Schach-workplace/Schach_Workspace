@@ -11,7 +11,7 @@ import {
   View,
 } from "react-native";
 import type { AppIcon } from "./icons";
-import { border, color, motion, noticeShadow, radius, size, space, stay, stroke, text } from "./theme";
+import { border, color, keepsSize, motion,noticeShadow, radius, size, space, stay, stroke, text } from "./theme";
 import { useReduceMotion, useTextSize } from "./useMotion";
 
 export type CallNoticeData = {
@@ -103,7 +103,7 @@ function Notice({ notice, reduceMotion }: { notice: CallNoticeData; reduceMotion
         {notice.busy && !reduceMotion ? (
           <ActivityIndicator size="small" color={color.white} />
         ) : (
-          <Icon size={size.fieldIcon} color={color.white} strokeWidth={stroke.icon} />
+          <Icon size={size.fieldIcon} color={color.white} strokeWidth={stroke.icon} style={keepsSize} />
         )}
         <Text style={styles.words}>{notice.text}</Text>
       </View>

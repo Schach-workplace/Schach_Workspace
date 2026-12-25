@@ -20,7 +20,7 @@ vi.mock("./client", () => ({
   },
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
-vi.mock("./Workspace", () => ({ useWorkspace: () => s.w }));
+vi.mock("./features/shell/WorkspaceProvider", () => ({ useWorkspace: () => s.w }));
 
 let root: Root, c: HTMLDivElement;
 type Hook = ReturnType<typeof useExecutionMutation>;

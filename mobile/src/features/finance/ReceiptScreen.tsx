@@ -5,7 +5,6 @@ import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { formatFileSize } from "../../../../shared/communication/channelFiles";
 import { client } from "../../client";
-import Media from "../../Media";
 import { ActionStrip } from "../../ui/ActionStrip";
 import { Button } from "../../ui/Button";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
@@ -14,6 +13,7 @@ import { icons } from "../../ui/icons";
 import { Loading } from "../../ui/Loading";
 import { useMessage } from "../../ui/Message";
 import { ScreenState } from "../../ui/ScreenState";
+import { downloadPath } from "../chat/logic/mediaDownload";
 import type { ExpenseDetail } from "../expenses/useExpense";
 import { useExpenseAction } from "../expenses/useExpenseAction";
 import { PageFrame } from "../shell/PageFrame";
@@ -80,7 +80,7 @@ function Receipts({ expense, receiptId, reload }: ReceiptsProps) {
     const generation = client.generation;
     sharing.current = true;
     try {
-      await Media.downloadPath(path, receipt.id);
+      await downloadPath(path, receipt.id);
     } catch {
       if (generation !== client.generation || !alive.current) return;
       say({

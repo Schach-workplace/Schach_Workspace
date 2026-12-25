@@ -3,13 +3,13 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { client } from "../../client";
-import Media from "../../Media";
 import { formatFileSize } from "../../../../shared/communication/channelFiles";
 import { FileView } from "../../ui/FileView";
 import { icons } from "../../ui/icons";
 import { Loading } from "../../ui/Loading";
 import { useMessage } from "../../ui/Message";
 import { ScreenState } from "../../ui/ScreenState";
+import { downloadPath } from "../chat/logic/mediaDownload";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { accessLost, CHECK_CONNECTION, failedMessage } from "./taskErrors";
@@ -127,7 +127,7 @@ function OneFile({ file, about, path }: { file: TaskFile; about: string; path: s
   async function open() {
     const generation = client.generation;
     try {
-      await Media.downloadPath(path, file.id);
+      await downloadPath(path, file.id);
     } catch (error) {
       if (generation === client.generation)
         say({ ...failedMessage(error, NOT_OPENED, () => void open()), detail: CHECK_CONNECTION });

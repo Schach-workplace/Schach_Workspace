@@ -25,13 +25,15 @@ import type { RequestPerson, WorkRequest } from "./useWorkRequests";
 /** The name of the changed timeline in the list of unsaved forms. */
 export const timelineForm = (company: string, id: string) => `requests/timeline:${company}:${id}`;
 
-/** "2 open tasks, 12 hours left, next due 25 Dec, 1 late" */
-export function workOf({ openTasks, remainingHours, nextDue, overdue }: RequestPerson, today: string): string {
+/** "2 open tasks, 12 hours left, next due 25 Dec, last due 20 Jan, 1 late" */
+export function workOf({ openTasks, remainingHours, nextDue, lastDue, overdue }: RequestPerson, today: string): string {
   if (!openTasks) return "No open tasks";
   return [
     `${openTasks} open ${openTasks === 1 ? "task" : "tasks"}`,
     `${hoursText(Math.round(remainingHours * 10) / 10)} left`,
     nextDue && `next due ${shortDay(nextDue, today)}`,
+    // Until then this person has work already
+    lastDue && lastDue !== nextDue && `last due ${shortDay(lastDue, today)}`,
     overdue > 0 && `${overdue} late`,
   ]
     .filter(Boolean)

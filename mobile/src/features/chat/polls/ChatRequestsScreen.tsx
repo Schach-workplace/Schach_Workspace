@@ -1,7 +1,6 @@
 // No drawing: follows Approvals
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { IntelligenceSheet } from "../../../IntelligenceLauncher";
 import { ChoiceSwitch } from "../../../ui/ChoiceSwitch";
 import { FloatingButton } from "../../../ui/FloatingButton";
 import { icons } from "../../../ui/icons";
@@ -10,6 +9,8 @@ import { Notice } from "../../../ui/Notice";
 import { Screen } from "../../../ui/Screen";
 import { ScreenState } from "../../../ui/ScreenState";
 import { space } from "../../../ui/theme";
+import { LocalHelp } from "../../ai/localhelp/LocalHelp";
+import { LeaveForm } from "../../shell/LeaveForm";
 import { NeedsInternet } from "../../shell/NeedsInternet";
 import { isOffline } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
@@ -90,6 +91,7 @@ export function ChatRequestsScreen(props: ChatRequestsScreenProps) {
       contentStyle={styles.page}
       testID="chat-requests"
     >
+      <LeaveForm />
       {recordId ? null : (
         <ChoiceSwitch label="Which ones" options={SHOWN} value={shown} onChange={setShown} />
       )}
@@ -129,7 +131,7 @@ export function ChatRequestsScreen(props: ChatRequestsScreenProps) {
         </View>
       )}
       {asking && records.length ? (
-        <IntelligenceSheet
+        <LocalHelp
           onClose={() => setAsking(false)}
           choices={records.flatMap((item) =>
             ["content", "content_responses"].map((selectedFieldSet) => ({

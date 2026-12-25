@@ -127,6 +127,7 @@ export function ChatRequestForm({ conversation, members, names, source, onSent, 
   }
 
   async function submit() {
+    if (source?.removed) return;
     setTried(true);
     if (problems.length) {
       say({ kind: "missing", title: problems[0].text });
@@ -162,7 +163,7 @@ export function ChatRequestForm({ conversation, members, names, source, onSent, 
       offlineAware={strip ? { ...strip, savedAt: null } : false}
       contentStyle={styles.page}
       strip={
-        <ActionStrip note={busy ? undefined : problems[0]?.text} noteIcon={icons.missing}>
+        <ActionStrip note={busy ? undefined : source?.removed ? "The message was removed" : problems[0]?.text} noteIcon={icons.missing}>
           <Button
             label="Send"
             icon={icons.send}
@@ -185,7 +186,9 @@ export function ChatRequestForm({ conversation, members, names, source, onSent, 
         />
         <Text style={styles.what}>{KINDS[kind].what}</Text>
       </View>
-      {source ? (
+      {source?.removed ? (
+        <Notice kind="red" text="The message was removed. Nothing can be sent about it any more." />
+      ) : source ? (
         <Card>
           <Text style={styles.what}>For this message</Text>
           <Text style={styles.source} numberOfLines={3}>

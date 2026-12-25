@@ -20,7 +20,7 @@ vi.mock("expo-router", () => ({
   Redirect: () => null,
   useLocalSearchParams: () => env.params,
 }));
-vi.mock("./Workspace", () => ({ Page: () => null, useWorkspace: () => env.w }));
+vi.mock("./features/shell/WorkspaceProvider", () => ({ Page: () => null, useWorkspace: () => env.w }));
 vi.mock("./features/chat/lastseen/LastSeenScreen", () => ({ LastSeenScreen: () => null }));
 vi.mock("./features/movedates/MoveDatesScreen", () => ({ MoveDatesScreen: () => null }));
 

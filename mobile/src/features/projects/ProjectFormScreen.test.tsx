@@ -39,9 +39,8 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
-vi.mock("../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
+vi.mock("../shell/unsavedForm", () => ({ useAsksItself: () => {}, useUnsavedForm: () => () => {} }));
 vi.mock("../shell/useConnection", () => ({
   useConnection: () => ({ strip: env.strip, retry: async () => {} }),
   openNetworkSettings: async () => {},
@@ -341,6 +340,8 @@ describe("a change of a project", () => {
     });
     // An older server does not know the start date, so it goes only when it was changed
     expect(body).not.toHaveProperty("startDate");
+    // The version alone protects a change of a project: the server takes no key and no other field here
+    for (const field of ["retryKey", "companyId", "id"]) expect(body).not.toHaveProperty(field);
     expect(said()).toMatchObject({ kind: "done", title: "Project saved" });
     expect(env.router.back).toHaveBeenCalledOnce();
   });

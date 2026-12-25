@@ -20,6 +20,13 @@ describe("the words of an activity", () => {
     expect(activityWords("work_request_declined", "Work request declined: Drawing.", "Arjun Shah").detail).toBe("Drawing.");
   });
 
+  it("says a change with words of people, and nothing twice", () => {
+    const { detail } = activityWords("task_updated", "Changed ownerId, status. Status: todo → in_review.", "Una");
+    expect(detail).toContain("Status changed from To do to In review.");
+    expect(detail).not.toContain("ownerId");
+    expect(activityWords("comment_added", "Added a comment.", "Una").detail).toBeUndefined();
+  });
+
   it("shows no date of the server and no code before a name", () => {
     expect(activityWords("recurrence_created", "Next daily occurrence of SCH-1039; deadline 2026-12-23.", "The app")).toEqual({
       title: "The app created a recurring task",

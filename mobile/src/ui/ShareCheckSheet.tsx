@@ -3,7 +3,7 @@ import { StyleSheet, Text, View, type HostInstance } from "react-native";
 import { Button } from "./Button";
 import { icons } from "./icons";
 import { Sheet } from "./Sheet";
-import { color, size, space, stroke, text } from "./theme";
+import { color, keepsSize, size, space, stroke, text } from "./theme";
 
 export type ShareCheckSheetProps = {
   open: boolean;
@@ -63,13 +63,13 @@ export function ShareCheckSheet({
         <Text style={styles.heading}>In the file</Text>
         {contents.map((line, at) => (
           <View key={`${at} ${line}`} style={styles.line}>
-            <Dot size={size.icon} color={color.sub} strokeWidth={stroke.icon} />
+            <Dot size={size.icon} color={color.sub} strokeWidth={stroke.icon} style={keepsSize} />
             <Text style={styles.text}>{line}</Text>
           </View>
         ))}
         {children}
         <View style={styles.line}>
-          <Warning size={size.icon} color={color.ink} strokeWidth={stroke.icon} />
+          <Warning size={size.icon} color={color.ink} strokeWidth={stroke.icon} style={keepsSize} />
           <Text style={styles.warning}>{detail}</Text>
         </View>
       </View>

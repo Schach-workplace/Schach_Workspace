@@ -18,7 +18,7 @@ import {
   templateDraft,
   type TaskCreateDraft,
 } from "./taskCreateModel";
-import type { WorkData } from "./Workspace";
+import type { WorkData } from "./features/shell/workspaceTypes";
 import type { ProjectDetail } from "./execution";
 
 const today = "2026-12-24";

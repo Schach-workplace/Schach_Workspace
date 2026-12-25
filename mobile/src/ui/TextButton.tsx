@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from "react-native";
 import { usePressOnce } from "./Button";
 import type { AppIcon } from "./icons";
-import { color, size, space, stroke, text } from "./theme";
+import { color, keepsSize, size, space, stroke, text } from "./theme";
 
 export type TextButtonProps = {
   label: string;
@@ -35,7 +35,7 @@ export function TextButton({
       testID={testID}
       style={({ pressed }) => [styles.button, pressed && styles.pressed, style]}
     >
-      {Icon ? <Icon size={size.buttonIcon} color={tint} strokeWidth={stroke.icon} /> : null}
+      {Icon ? <Icon size={size.buttonIcon} color={tint} strokeWidth={stroke.icon} style={keepsSize} /> : null}
       <Text style={[small ? text.metaStrong : text.label, styles.label, { color: tint }]}>{label}</Text>
     </Pressable>
   );

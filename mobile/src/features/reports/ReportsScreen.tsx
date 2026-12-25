@@ -3,7 +3,6 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { IntelligenceSheet } from "../../IntelligenceLauncher";
 import { supportedQuestionOptions } from "../../reportQuestions";
 import { BarRow } from "../../ui/BarRow";
 import { IconBox, type Tone } from "../../ui/IconBox";
@@ -19,6 +18,7 @@ import { border, color, size, space, text } from "../../ui/theme";
 import { Tile } from "../../ui/Tile";
 import { useTextSize } from "../../ui/useMotion";
 import { useReportQuestionCapabilities } from "../../useReportQuestionCapabilities";
+import { LocalHelp } from "../ai/localhelp/LocalHelp";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { KeepCopySheet } from "./KeepCopySheet";
@@ -303,7 +303,7 @@ function ReportsPage() {
         }}
       />
       {sheet === "explain" ? (
-        <IntelligenceSheet
+        <LocalHelp
           operation="report_explanation"
           onClose={closeSheet}
           sourceRead={{ ready: !!report, denied: problem?.kind === "refused" }}

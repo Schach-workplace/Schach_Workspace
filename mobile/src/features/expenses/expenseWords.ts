@@ -118,14 +118,6 @@ export function refusalWords(error: unknown): RefusalWords | null {
   return { text: said || LOAD_AGAIN };
 }
 
-/** No answer came to a decision. The app has read the expense again, or could not read it. */
-export const lostAnswerWords = {
-  unchanged: "The connection was lost. We read the expense again: nothing was changed. You can try again.",
-  changed: "The connection was lost, and this expense was changed in the meantime. Read it again before you decide.",
-  unknown:
-    "We do not know yet if this was saved. When you are online, press the button again: the app looks first and sends nothing twice.",
-} as const;
-
 /** The same sentences about the budget, for the page that knows it before the server says it (M5-T05). */
 export const budgetWords = {
   none: budgetReasons[0][1],

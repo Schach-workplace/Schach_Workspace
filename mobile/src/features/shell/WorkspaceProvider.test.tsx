@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
-// U-SHELL-01: old pages read the app data through Workspace.tsx, new pages from
-// the shell folder. Both must be one provider with one state.
+// U-SHELL-01: every page reads the app data from
+// one provider with one state.
 import { useLayoutEffect, act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import * as old from "../../Workspace";
 import { WorkspaceProvider, useWorkspace } from "./WorkspaceProvider";
 import { client, NativeApiError } from "../../client";
 import { clearAllDrafts } from "../../conversationDrafts";
@@ -67,12 +66,12 @@ vi.mock("react-native", () => ({
   ScrollView: ({ children }: any) => createElement("div", {}, children),
 }));
 
-let oldPage: ReturnType<typeof old.useWorkspace>;
+let otherPage: ReturnType<typeof useWorkspace>;
 let newPage: ReturnType<typeof useWorkspace>;
-function OldPage() {
-  const current = old.useWorkspace();
+function OtherPage() {
+  const current = useWorkspace();
   useLayoutEffect(() => {
-    oldPage = current;
+    otherPage = current;
   });
   return null;
 }
@@ -109,13 +108,12 @@ const vault: OfflineVault = {
 
 async function mount() {
   root = createRoot(document.createElement("div"));
-  // The app mounts the provider through the old path until M12.
   await act(async () =>
     root.render(
-      <old.WorkspaceProvider>
-        <OldPage />
+      <WorkspaceProvider>
+        <OtherPage />
         <NewPage />
-      </old.WorkspaceProvider>,
+      </WorkspaceProvider>,
     ),
   );
 }
@@ -173,17 +171,15 @@ afterEach(async () => {
   client.clearGeneration();
 });
 
-it("gives old and new pages one provider, the same data and the same updates", async () => {
-  expect(old.WorkspaceProvider).toBe(WorkspaceProvider);
-  expect(old.useWorkspace).toBe(useWorkspace);
+it("gives two pages the same data and the same updates", async () => {
   expect(newPage.work?.tasks[0]?.title).toBe("First title");
-  expect(newPage).toBe(oldPage);
+  expect(newPage).toBe(otherPage);
 
   await act(async () => newPage.select("room"));
-  expect(oldPage.selected).toBe("room");
-  await act(async () => oldPage.setError("Could not save."));
+  expect(otherPage.selected).toBe("room");
+  await act(async () => otherPage.setError("Could not save."));
   expect(newPage.error).toBe("Could not save.");
-  expect(newPage).toBe(oldPage);
+  expect(newPage).toBe(otherPage);
 });
 
 it("reads the data again every 15 seconds for both pages", async () => {
@@ -198,7 +194,7 @@ it("reads the data again every 15 seconds for both pages", async () => {
     await vi.advanceTimersByTimeAsync(1);
   });
   expect(bootstraps()).toBe(before + 1);
-  expect(oldPage.work?.tasks[0]?.title).toBe("Second title");
+  expect(otherPage.work?.tasks[0]?.title).toBe("Second title");
   expect(newPage.work?.tasks[0]?.title).toBe("Second title");
   expect(newPage.conversations[0]?.title).toBe("Second title");
 
@@ -208,31 +204,31 @@ it("reads the data again every 15 seconds for both pages", async () => {
   });
   expect(bootstraps()).toBe(before + 2);
   expect(newPage.work?.tasks[0]?.title).toBe("Third title");
-  expect(newPage).toBe(oldPage);
+  expect(newPage).toBe(otherPage);
 });
 
 it("reads all data again for both pages when a refresh finds a new event", async () => {
   const before = bootstraps();
-  const records = oldPage.recordEpoch;
+  const records = otherPage.recordEpoch;
   title = "Changed by another person";
   events = [{ eventId: "e1", conversationId: "room", read: false, kind: "work_linked" }];
   // An inbox-only refresh keeps the tasks. The work event in it asks for the rest.
-  await act(async () => oldPage.refresh("attention"));
+  await act(async () => otherPage.refresh("attention"));
   expect(bootstraps()).toBe(before + 2);
   expect(newPage.inbox.map((event) => event.eventId)).toEqual(["e1"]);
   expect(newPage.work?.tasks[0]?.title).toBe("Changed by another person");
   expect(newPage.recordEpoch).toBe(records + 1);
-  expect(newPage).toBe(oldPage);
+  expect(newPage).toBe(otherPage);
 
   // The same event does not count twice.
   await act(async () => newPage.refresh("attention"));
   expect(bootstraps()).toBe(before + 3);
-  expect(oldPage.recordEpoch).toBe(records + 1);
+  expect(otherPage.recordEpoch).toBe(records + 1);
 });
 
 it("keeps a running call and asks for the interrupted photo after Android returns to the app", async () => {
   const call = { token: "fixture", url: "wss://fixture.invalid", call: { id: "call", kind: "audio", version: 1 } };
-  await act(async () => oldPage.setCall(call));
+  await act(async () => otherPage.setCall(call));
   expect(newPage.call).toBe(call);
   await act(async () => env.state("background"));
   expect(newPage.work).toBeNull();
@@ -240,8 +236,8 @@ it("keeps a running call and asks for the interrupted photo after Android return
   expect(env.recovered).toBe(0);
   await act(async () => env.state("active"));
   await vi.waitFor(() => expect(env.recovered).toBe(1));
-  expect(oldPage.foreground).toBe(true);
-  expect(oldPage.call).toBe(call);
+  expect(otherPage.foreground).toBe(true);
+  expect(otherPage.call).toBe(call);
   expect(newPage.call).toBe(call);
 });
 
@@ -601,36 +597,91 @@ it("tells the sign-in page why it opened", async () => {
 // M2-T03.3
 it("keeps errors of actions apart from errors of the background reading", async () => {
   await act(async () => newPage.setError("Could not save."));
-  expect(oldPage.error).toBe("Could not save.");
+  expect(otherPage.error).toBe("Could not save.");
   expect(newPage.actionError).toBe("Could not save.");
   // The card has shown it. The old pages keep theirs until the person closes it.
   await act(async () => newPage.clearActionError());
   expect(newPage.actionError).toBe("");
-  expect(oldPage.error).toBe("Could not save.");
-  await act(async () => oldPage.setError(""));
+  expect(otherPage.error).toBe("Could not save.");
+  await act(async () => otherPage.setError(""));
 
   await act(async () => newPage.switchCompany("not-mine"));
   expect(newPage.actionError).toBe("Company unavailable.");
   // An old page closes its own error only if it is still that one.
-  await act(async () => oldPage.setError((current) => (current === "Company unavailable." ? "" : current)));
+  await act(async () => otherPage.setError((current) => (current === "Company unavailable." ? "" : current)));
   expect(newPage.actionError).toBe("");
-  expect(oldPage.error).toBe("");
+  expect(otherPage.error).toBe("");
 
   const answers = vi.mocked(client.request).getMockImplementation()!;
   vi.mocked(client.request).mockRejectedValue(new NativeApiError(0, "network", "No answer."));
   await nextPoll();
-  expect(oldPage.error).toBe("No answer.");
+  expect(otherPage.error).toBe("No answer.");
   expect(newPage.actionError).toBe("");
   await goTo("background");
   await goTo("active");
-  expect(oldPage.error).toBe("No answer.");
+  expect(otherPage.error).toBe("No answer.");
   expect(newPage.actionError).toBe("");
 
   vi.mocked(client.request).mockImplementation(answers);
   await nextPoll();
   await nextPoll();
-  expect(oldPage.error).toBe("");
+  expect(otherPage.error).toBe("");
   expect(newPage.actionError).toBe("");
+});
+
+/** The app starts and the server refuses one address with this status. */
+async function startWithRefused(end: string, status: number) {
+  await act(async () => root.unmount());
+  const answers = vi.mocked(client.request).getMockImplementation()!;
+  vi.mocked(client.request).mockImplementation(async (path: string, ...more) => {
+    if (path.split("?")[0].endsWith(end)) throw new NativeApiError(status, "refused", "Refused.");
+    return answers(path, ...more) as any;
+  });
+  await mount();
+  await settle();
+  return () => vi.mocked(client.request).mockImplementation(answers);
+}
+
+it.each([
+  ["/tasks", 500, "failed"],
+  ["/bootstrap", 500, "failed"],
+  ["/tasks", 403, "denied"],
+  ["/tasks", 404, "denied"],
+  ["/tasks", 0, null], // no answer: the connection strip tells it
+  ["/tasks", 503, null],
+])("tells why the first reading of %s with %i did not open the company", async (end, status, failure) => {
+  const answerAgain = await startWithRefused(end, status);
+  expect(newPage.session?.user.id).toBe("u");
+  expect(newPage.foreground).toBe(false);
+  expect(newPage.accessFailure).toBe(failure);
+
+  // Try again, still refused
+  await act(async () => newPage.retryCompanyAccess().catch(() => {}));
+  expect(newPage.accessFailure).toBe(failure);
+
+  answerAgain();
+  await act(async () => newPage.retryCompanyAccess());
+  expect(newPage.accessFailure).toBeNull();
+  expect(newPage.foreground).toBe(true);
+  expect(newPage.work?.tasks[0]?.title).toBe("First title");
+});
+
+it("does not hide the open data when a later reading fails", async () => {
+  const answers = vi.mocked(client.request).getMockImplementation()!;
+  vi.mocked(client.request).mockRejectedValue(new NativeApiError(500, "internal", "Server error."));
+  await nextPoll();
+  expect(newPage.foreground).toBe(true);
+  expect(newPage.accessFailure).toBeNull();
+  vi.mocked(client.request).mockImplementation(answers);
+});
+
+it("says that the access is gone when the client finds it out", async () => {
+  await act(async () => client.onPolicyChange?.(403));
+  expect(newPage.foreground).toBe(false);
+  expect(newPage.accessFailure).toBe("denied");
+  await nextPoll();
+  expect(newPage.accessFailure).toBeNull();
+  expect(newPage.foreground).toBe(true);
 });
 
 // The opening waits as long as there is a token with an error. A refused session must not look like no internet.

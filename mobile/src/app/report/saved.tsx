@@ -3,7 +3,7 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { SavedReportFormScreen } from "../../features/reports/SavedReportFormScreen";
 import { SavedReportsScreen } from "../../features/reports/SavedReportsScreen";
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
 
 export default function SavedReportsRoute() {
   const w = useWorkspace();

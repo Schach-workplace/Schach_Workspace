@@ -3,7 +3,7 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { ProjectFormScreen } from "../features/projects/ProjectFormScreen";
 import { Loading } from "../ui/Loading";
-import { useWorkspace } from "../Workspace";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 
 export default function ProjectFormRoute() {
   const w = useWorkspace();

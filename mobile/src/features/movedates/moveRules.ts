@@ -1,5 +1,4 @@
-// M11-T32.1: what is typed on the page Move dates, and what the server gets of it. The same rules as in
-// ExecutionControls.tsx (NativeSchedule). Pure.
+// M11-T32.1: what is typed on the page Move dates, and what the server gets of it. Pure.
 import type { ScheduleChange } from "../../../../shared/business/types";
 import { shiftDate } from "../../workDates";
 import { deadlineValue, readDeadline, type DeadlineRead, type DeadlineValue } from "../milestones/deadline";

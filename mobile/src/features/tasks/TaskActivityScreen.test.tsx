@@ -15,6 +15,7 @@ const env = vi.hoisted(() => ({
   strip: null as { state: string } | null,
   router: { push: vi.fn(), dismissTo: vi.fn() },
 }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "key" }));
 vi.mock("expo-router", () => ({ router: env.router }));
 vi.mock("../../client", () => ({ client: { generation: 1, request: env.request } }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
@@ -212,4 +213,18 @@ it("keeps nothing after the access is gone", async () => {
   await show(null, { failure: Object.assign(new Error("x"), { status: 403 }) } as object);
   expect(host.textContent).toContain("You cannot open this task");
   expect(keptForms.unsaved).toBe(false);
+});
+
+it("has the words again after the page was closed, but not for another person or company", async () => {
+  const words = () => (find("Write a comment") as HTMLTextAreaElement).value;
+  await show();
+  await write("Write a comment", "Looks good");
+  await act(async () => root.render(null));
+  await show();
+  expect(words()).toBe("Looks good");
+  await act(async () => root.render(null));
+  keptForms.clear(); // what the change of company, person or rights does
+  await show();
+  expect(words()).toBe("");
+  expect(env.request).not.toHaveBeenCalled();
 });

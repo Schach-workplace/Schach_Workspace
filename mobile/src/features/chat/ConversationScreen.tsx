@@ -9,7 +9,6 @@ import { navCacheKey, readNavCache, roomAllows } from "../../../../shared/commun
 import { client } from "../../client";
 import { readDraft, subscribeDraft } from "../../conversationDrafts";
 import { useConnectCapabilities, useMessageFormat } from "../../messageFormat";
-import { RecordingConsentModal, useRecordingConsentPrompt } from "../../RecordingConsent";
 import { copyText } from "../../ui/copyText";
 import { icons } from "../../ui/icons";
 import { Loading } from "../../ui/Loading";
@@ -19,7 +18,10 @@ import { Screen } from "../../ui/Screen";
 import { ScreenState } from "../../ui/ScreenState";
 import { color, space } from "../../ui/theme";
 import type { CallKind } from "../../../../shared/communication/meetings";
+import { useRecordingConsent } from "../calls/engine/useRecordingConsent";
+import { ConsentSheet } from "../calls/incoming/ConsentSheet";
 import { useChatCall } from "../calls/start/useChatCall";
+import { LeaveForm } from "../shell/LeaveForm";
 import { notAvailableText } from "../shell/accessRule";
 import { splitSentence } from "../shell/messages";
 import { NeedsInternet } from "../shell/NeedsInternet";
@@ -175,7 +177,7 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
     peerId: direct ? conversation?.peerId : undefined,
   });
   // T044: a recorded call asks for consent in this chat before joining
-  const consent = useRecordingConsentPrompt();
+  const consent = useRecordingConsent();
   const starting = useChatCall({
     w,
     name: title,
@@ -430,10 +432,11 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
   return (
     <>
       <StatusBar style="light" />
+      <LeaveForm />
       <Screen
         testID="conversation"
         scroll={false}
-        offlineAware={connection.strip ? { ...connection.strip, savedAt: null } : false}
+        offlineAware={connection.strip ? { ...connection.strip, savedAt: null, chat: true } : false}
         topBar={
           selectionBar && !inThread ? (
             selectionBar
@@ -712,7 +715,7 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
           ) : null}
         </>
       ) : null}
-      <RecordingConsentModal sheet={consent.sheet} />
+      <ConsentSheet view={consent.view} onAnswer={consent.answer} />
       <SwitchCompanySheet open={switching} onClose={() => setSwitching(false)} />
     </>
   );

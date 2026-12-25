@@ -31,7 +31,7 @@ import {
 } from "../../taskCsvModel";
 import { companyDate } from "../../workDates";
 // Not from WorkspaceProvider: the old page and businessAttempts.ts use this name for the same data
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkData } from "../shell/workspaceTypes";
 
 // Writes the CSV to a private per-share cache folder, hands that exact file to

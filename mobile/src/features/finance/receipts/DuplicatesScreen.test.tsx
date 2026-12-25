@@ -10,6 +10,8 @@ import { duplicateReason, DuplicatesScreen } from "./DuplicatesScreen";
 
 const env = vi.hoisted(() => ({
   w: {} as any,
+  typed: false, // the page asks before it closes
+  letGo: vi.fn(),
   server: {} as Record<string, (body?: any) => unknown>,
   request: vi.fn(),
   say: vi.fn(),
@@ -27,9 +29,13 @@ vi.mock("../../../client", () => ({
   },
 }));
 vi.mock("../../../capture", () => ({}));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
-vi.mock("../../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
+vi.mock("../../shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    env.typed = typed;
+    return env.letGo;
+  },
+}));
 vi.mock("../../shell/PageFrame", () => ({
   PageFrame: ({ title, strip, children }: any) => createElement("main", {}, createElement("h1", {}, title), children, strip),
 }));
@@ -158,9 +164,12 @@ it("needs a reason of 12 characters, and then goes back to the list", async () =
   await press("Not a duplicate");
   expect(sent("/p1/dismiss")).toEqual([]);
   await write("Why are they not the same?", "Two separate orders");
+  expect(env.typed).toBe(true);
+  expect(env.letGo).not.toHaveBeenCalled();
   env.server["GET /finance/duplicate-candidates"] = () => ({ items: [] });
   await press("Not a duplicate");
   expect(sent("/p1/dismiss")).toEqual([{ expectedVersion: 3, reason: "Two separate orders", retryKey: "key" }]);
+  expect(env.letGo).toHaveBeenCalledOnce();
   expect(env.say).toHaveBeenCalledWith(expect.objectContaining({ kind: "done", title: "Not a duplicate" }));
   expect(text()).toContain("Nothing found");
 });
@@ -174,6 +183,24 @@ it("says it when the pair is gone, and leads to the list", async () => {
   expect(text()).not.toContain("Steel plates");
   await press("Look at the list");
   expect(text()).toContain("Steel plates and Plates of steel");
+});
+
+it("forgets the typed reason when the pair is refused", async () => {
+  await show("p1");
+  await press("Not a duplicate");
+  await write("Why are they not the same?", "Two separate orders");
+  const works = env.server["GET /finance/duplicate-candidates/p1"];
+  env.server["GET /finance/duplicate-candidates/p1"] = () => {
+    throw new NativeApiError(404, "not_found", "Not found");
+  };
+  env.w = { ...env.w, recordEpoch: 1 };
+  await show("p1");
+  expect(text()).not.toContain("Two separate orders");
+  env.server["GET /finance/duplicate-candidates/p1"] = works;
+  env.w = { ...env.w, recordEpoch: 2 };
+  await show("p1");
+  if (!all("Why are they not the same?").length) await press("Not a duplicate");
+  expect((all("Why are they not the same?").at(-1) as HTMLTextAreaElement).value).toBe("");
 });
 
 it("checks one expense, and goes on with the rest of a large company", async () => {

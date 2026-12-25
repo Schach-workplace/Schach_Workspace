@@ -227,6 +227,24 @@ describe("Hand over", () => {
     expect(env.say).toHaveBeenCalledWith({ kind: "done", title: "Handed over to Aditi Rao" });
   });
 
+  it("keeps the person and the typed reason after closing", async () => {
+    const to = () => host.querySelector<HTMLElement>('[aria-label^="Hand over to"]')!;
+    await show();
+    await press(HAND);
+    await act(async () => to().click());
+    await wait();
+    await press("Aditi Rao");
+    await write("Why do you hand it over?", "Half a sentence");
+    await act(async () => root.render(null));
+    await show();
+    await press(HAND);
+    expect(to().getAttribute("aria-label")).toContain("Aditi Rao");
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Why do you hand it over?"]')!.value).toBe(
+      "Half a sentence",
+    );
+    expect(posts()).toEqual([]);
+  });
+
   it("says when nobody can take it over", async () => {
     served = { ...item, routePeople: [] };
     await show();

@@ -28,6 +28,7 @@ import { useOfflineQueue } from "../../offlineQueue";
 import { offlineStore, type OfflineNamespace } from "../../../../shared/communication/offline";
 import { capabilityKey, recallMessageCapabilities } from "../../../../shared/communication/messageCapabilities";
 import { configureSavedData, savedData, type SavedCopy, type SavedPage } from "./savedData";
+import { isAnswer } from "./connection";
 import { LastCompany, companyToOpen } from "./lastCompany";
 import type { SignInReason } from "../auth/useSignIn";
 import type { AppMessage } from "./messages";
@@ -49,6 +50,14 @@ export const accessChangedMessage: AppMessage = {
   kind: "info",
   title: "Your access changed",
   detail: "The app shows what you can see now.",
+};
+/** Why the company data is not there although the server answered: an error of the server, or no access. */
+export type AccessFailure = "failed" | "denied";
+/** null: there was no answer. The connection strip tells that, and the next try can solve it. */
+const accessFailureOf = (error: unknown): AccessFailure | null => {
+  const status = error instanceof NativeApiError ? error.status : 500;
+  if (!isAnswer(status)) return null;
+  return status === 403 || status === 404 ? "denied" : "failed";
 };
 /** Every 15 seconds would write the same data again and again. */
 const KEEP_EVERY_MS = 60_000;
@@ -96,6 +105,7 @@ export function useWorkspaceController() {
     AppState.currentState === "active",
   );
   const [authorized, setAuthorized] = useState(false);
+  const [accessFailure, setAccessFailure] = useState<AccessFailure | null>(null);
   const [restoring, setRestoring] = useState(true);
   const [call, setCall] = useState<CallConnection | null>(null);
   const [saved, setSaved] = useState<SavedWork | null>(null);
@@ -230,6 +240,7 @@ export function useWorkspaceController() {
     sessionAuthorized.current = false;
     accessNoticeDue.current = false;
     setAuthorized(false);
+    setAccessFailure(null);
     forgetSaved();
     client.clearGeneration();
     setConversations([]);
@@ -299,7 +310,7 @@ export function useWorkspaceController() {
         setSession(null);
         setCall(null);
         clearPrivate("logout");
-      }
+      } else setAccessFailure(accessFailureOf(e));
     }
   }
   /**
@@ -442,6 +453,7 @@ export function useWorkspaceController() {
       const fresh = { ...bootstrap, tasks, expenses };
       setWork(fresh);
       setAuthorized(true);
+      setAccessFailure(null);
       savedRun.current++;
       setSaved(null);
       setDataAt(Date.now());
@@ -470,7 +482,9 @@ export function useWorkspaceController() {
         await refresh("all");
       }
     } catch (error) {
-      if (current()) throw error;
+      if (!current()) return;
+      setAccessFailure(accessFailureOf(error));
+      throw error;
     } finally {
       if (pendingRefresh.current === controller) pendingRefresh.current = null;
       controller.abort();
@@ -504,6 +518,8 @@ export function useWorkspaceController() {
     client.onPolicyChange = (status, required) => {
       clearEvent(status === 401 ? "logout" : "denied");
       setPolicyEpoch((p) => p + 1);
+      // The refused answer itself is dropped with the old data, so refresh() cannot tell it
+      if (status !== 401 && !required) setAccessFailure("denied");
       if (required) {
         restoreSequence.current++;
         passwordRequired.current = true;
@@ -536,6 +552,7 @@ export function useWorkspaceController() {
         sessionAuthorized.current = false;
         client.clearGeneration();
         setAuthorized(false);
+        setAccessFailure(null);
         forgetSavedEvent();
         setConversations([]);
         setWork(null);
@@ -664,6 +681,7 @@ export function useWorkspaceController() {
   }
   async function retryCompanyAccess() {
     if (!currentScope.current.foreground || !session) return;
+    setAccessFailure(null); // "Try again" shows the check again
     if (!sessionAuthorized.current) await restore();
     // refresh checks that the captured actor and company are still current.
     await refresh();
@@ -710,6 +728,8 @@ export function useWorkspaceController() {
     // Only session navigation can use appActive. Company data stays behind foreground.
     appActive: foreground && !!session && !session.passwordChangeRequired,
     foreground: foreground && authorized,
+    /** The first reading of the company data failed: the page says it and has Try again. */
+    accessFailure: foreground && !authorized ? accessFailure : null,
     /** Saved data of this phone, only until the server has answered. */
     saved: foreground ? saved : null,
     /** When the data in `work` came from the server. */

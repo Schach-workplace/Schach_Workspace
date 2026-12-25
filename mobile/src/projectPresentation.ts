@@ -18,7 +18,3 @@ const milestoneStates = {
   in_review: { label: "In review", tone: "accent" },
   accepted: { label: "Accepted", tone: "success" },
 } as const;
-
-export function milestoneStatus(state: MilestoneView["state"]) {
-  return milestoneStates[state] ?? { label: "Unknown status", tone: "neutral" as const };
-}

@@ -93,7 +93,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: space.md,
   },
-  tight: { minHeight: size.row - space.xs, paddingVertical: space.near, paddingRight: space.wide },
+  // 68 together with the line below
+  tight: { minHeight: size.row - space.xs - border.line,paddingVertical: space.near, paddingRight: space.wide },
   tightWords: { gap: 0 },
   roomy: { paddingVertical: space.lg, paddingRight: space.lg },
   wide: { flex: 1 },

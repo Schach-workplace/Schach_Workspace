@@ -120,8 +120,10 @@ afterEach(async () => {
 
 it("has no New and no Delete for somebody who may only read", async () => {
   const server = fakeBoardServer("board", { edit: false, export: false });
+  let sent = 0;
   server.apply("bob", "k1", [{ op: "set", id: "s1", kind: "sticky", baseVersion: 0, data: { text: "Hello", x: 1, y: 1 } }]);
   env.answer = (method, path, body) => {
+    if (method !== "GET") sent++;
     if (path.endsWith("/files?limit=50")) return { status: 200, body: { files: [] } };
     if (path.endsWith("/boards")) return boards(false);
     if (path.endsWith("/exports")) return { status: 200, body: { exports: [] } };
@@ -144,6 +146,7 @@ it("has no New and no Delete for somebody who may only read", async () => {
   await until(() => !!byId("board-share"));
   expect(byId("board-delete")).toBeNull();
   expect(byId("board-files")).toBeNull();
+  expect(sent).toBe(0);
 });
 
 it("makes a board, and says when the title is missing", async () => {

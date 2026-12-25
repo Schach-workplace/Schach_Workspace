@@ -35,6 +35,7 @@ const env = vi.hoisted(() => ({
   feedback: vi.fn(() => true),
   stopNativeCall: vi.fn(),
   sound: new Map<string, number>(),
+  platform: "android",
   /** The media server answers. */
   connects: true,
   media: (_state: object) => {},
@@ -53,6 +54,17 @@ vi.mock("../../../client", () => ({
   },
 }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
+vi.mock("react-native", async () => {
+  const web = await vi.importActual<typeof import("react-native")>("react-native-web");
+  return {
+    ...web,
+    Platform: {
+      get OS() {
+        return env.platform;
+      },
+    },
+  };
+});
 vi.mock("livekit-client", () => ({ Track: { Source: { Camera: "camera", ScreenShare: "screen_share" } } }));
 vi.mock("@livekit/react-native", () => {
   const room = {
@@ -179,6 +191,7 @@ beforeEach(() => {
   env.requests = [];
   env.respond = () => ({});
   env.connects = true;
+  env.platform = "android";
   env.moderation = null;
   env.runModeration.mockClear();
   env.feedback.mockClear();
@@ -479,4 +492,17 @@ it("ends a meeting only after a yes, and closes when the host ended it", async (
   env.moderation = { ended: true, me: { canEndForAll: false } };
   await render({ ...start, call: { ...start.call, id: "guest" } });
   expect(setCall).toHaveBeenCalledExactlyOnceWith(null);
+});
+
+it("has push to talk only in a huddle or a voice room, on a phone that can do it, and never on a stage (T034)", async () => {
+  await render(connection("plain"));
+  expect(call.pushToTalk).toBe(false);
+  const room = (id: string, stage = false) => connection(id, { call: { id, kind: "audio", version: 1, conversationId: "a", mode: "voice_room", stage } });
+  await render(room("room"));
+  expect(call.pushToTalk).toBe(true);
+  await render(room("stage", true));
+  expect(call.pushToTalk).toBe(false);
+  env.platform = "windows";
+  await render(room("other"));
+  expect(call.pushToTalk).toBe(false);
 });

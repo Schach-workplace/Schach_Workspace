@@ -78,16 +78,6 @@ describe("lint rule for src/features", { timeout: 60_000 }, () => {
     expect(await lint(source, "src/features/example/Own.tsx")).toHaveLength(5);
   });
 
-  it("finds an old UI file, also from a deeper folder", async () => {
-    const source =
-      'import { Surface } from "../../MobileUI";\n' +
-      'import PersonPicker from "../../../PersonPicker";\n' +
-      "export const own = [Surface, PersonPicker];\n";
-    const found = await lint(source, "src/features/example/inner/Own.tsx");
-    expect(found.map(({ line }) => line)).toEqual([1, 2]);
-    expect(found[1]?.message).toContain("Use PersonPicker from src/ui.");
-  });
-
   it("allows the shared parts, and lets src/ui build them", async () => {
     expect(await lint(RIGHT, "src/features/example/Good.tsx")).toEqual([]);
     expect(await lint(WRONG, "src/ui/Own.tsx")).toEqual([]);

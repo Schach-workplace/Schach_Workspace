@@ -17,6 +17,8 @@ import { TabBar } from "../../ui/TabBar";
 import type { TopBarAction } from "../../ui/TopBar";
 import { useReportQuestionCapabilities } from "../../useReportQuestionCapabilities";
 import { aiIsOn } from "../ai/aiLinks";
+import { AccessFailed } from "./AccessFailed";
+import { LeaveForm } from "./LeaveForm";
 import { splitSentence } from "./messages";
 import { NeedsInternet } from "./NeedsInternet";
 import type { SavedPage } from "./savedData";
@@ -112,6 +114,7 @@ export function PageFrame({
     <>
       {/* White signs of the phone on the charcoal bar. Old pages under this one keep theirs */}
       {focused ? <StatusBar style="light" /> : null}
+      <LeaveForm />
       <Screen
         {...screen}
         title={title}
@@ -144,6 +147,8 @@ export function PageFrame({
             reason={connection.strip?.server ? "accessUnknown" : "nothingSaved"}
             onRetry={() => void connection.retry()}
           />
+        ) : w.accessFailure ? (
+          <AccessFailed failure={w.accessFailure} onRetry={() => void connection.retry()} />
         ) : (
           <Loading label="Checking your access" />
         )}

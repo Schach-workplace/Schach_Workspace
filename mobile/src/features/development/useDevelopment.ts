@@ -125,6 +125,8 @@ export function useDevelopmentPage(chosen: string, me: string) {
     detail,
     formPilots,
     catalogFailed: !!catalog.error && !catalog.denied && !formPilots.length,
+    /** The server gives this person no choices for a plan now. */
+    catalogDenied: !!catalog.denied,
     /** The person asked for a new reading, and the answer is not there yet. */
     asked,
     readAgain: () => {
@@ -139,7 +141,6 @@ export function useDevelopmentPage(chosen: string, me: string) {
 export type PlanFormOptions = {
   plan?: DevelopmentPlan; // without it: a new plan
   pilots: DevelopmentPilot[];
-  checking?: boolean; // the catalog is read again: nothing can be changed
   onCommitted?: (id: string) => void; // saved by the server. It also comes when the access changes with the mentor
   onSaved: (id: string) => void;
 };
@@ -148,7 +149,7 @@ export type PlanFormOptions = {
  * The typed plan stays in the memory of the app with the version that it started from. After an unknown result the
  * same plan, readers and key are sent again, or the person discards it.
  */
-export function usePlanForm({ plan: latestPlan, pilots, checking = false, onCommitted, onSaved }: PlanFormOptions) {
+export function usePlanForm({ plan: latestPlan, pilots, onCommitted, onSaved }: PlanFormOptions) {
   const form = "$growth:" + (latestPlan?.id ?? "new") + ":edit";
   const [authored, setAuthored, retireAuthored] = useRamInput<{
     source: DevelopmentPlan | undefined;
@@ -218,7 +219,7 @@ export function usePlanForm({ plan: latestPlan, pilots, checking = false, onComm
     pilot: pilots.find((p) => p.id === shown.pilot)!,
     shown,
     learning: attempt ? shown.learningActions.join("\n") : learning,
-    locked: action.busy || !!attempt || checking,
+    locked: action.busy || !!attempt,
     busy: action.busy,
     unknown: !!attempt, // sent, but no answer came
     confirmed,

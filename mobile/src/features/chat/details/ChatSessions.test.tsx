@@ -7,7 +7,7 @@ import { ChatSessions } from "./ChatSessions";
 
 const env = vi.hoisted(() => ({ state: null as object | null, onWebinar: vi.fn() }));
 vi.mock("../../../huddle", () => ({ useHuddle: () => ({ state: env.state, reload: vi.fn() }) }));
-vi.mock("../../../VoiceRoomManager", () => ({ VoiceRoomManager: () => "Set up the voice room." }));
+vi.mock("./VoiceRoomSettings", () => ({ VoiceRoomSettings: () => "Set up the voice room." }));
 vi.mock("../../../ui/icons", () => ({ icons: { meetings: () => null } }));
 vi.mock("react-native", () => vi.importActual("react-native-web"));
 

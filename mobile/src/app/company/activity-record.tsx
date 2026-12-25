@@ -3,7 +3,7 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { RecordExportsScreen } from "../../features/company/record/RecordExportsScreen";
 import { Loading } from "../../ui/Loading";
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
 
 export default function ActivityRecordRoute() {
   const w = useWorkspace();

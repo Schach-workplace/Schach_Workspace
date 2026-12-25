@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 import { GoalScreen } from "../../features/goals/GoalScreen";
 import { PageFrame } from "../../features/shell/PageFrame";
 import { Loading } from "../../ui/Loading";
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
 
 export default function GoalRoute() {
   const w = useWorkspace();

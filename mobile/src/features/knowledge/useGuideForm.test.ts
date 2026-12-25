@@ -11,8 +11,8 @@ import { clearAllDrafts } from "../../conversationDrafts";
 import { guideReaders } from "./guideWords";
 import { useGuideForm, useGuideReview } from "./useGuideForm";
 
-const env = vi.hoisted(() => ({ w: {} as Record<string, unknown>, request: vi.fn(), typed: false }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
+const env = vi.hoisted(() => ({ w: {} as Record<string, unknown>, request: vi.fn(), typed: false, sent: vi.fn() }));
+vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../feedback", () => ({ useFeedback: () => () => {} }));
 vi.mock("../../client", () => ({
   client: { endpoint: "https://fixture.test", generation: 1, request: env.request },
@@ -26,7 +26,7 @@ vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("../shell/unsavedForm", () => ({
   useUnsavedForm: (typed: boolean) => {
     env.typed = typed;
-    return () => {};
+    return env.sent;
   },
 }));
 
@@ -129,6 +129,7 @@ describe("writing a guide", () => {
     await run(() => form.save());
     expect(form).toMatchObject({ unknown: true, locked: true, busy: false });
     expect(committed).not.toHaveBeenCalled();
+    expect(env.sent).not.toHaveBeenCalled();
 
     // What is typed now does not change what goes out
     await run(() => form.set({ title: "Another title" }));
@@ -144,6 +145,7 @@ describe("writing a guide", () => {
     expect(committed).toHaveBeenCalledTimes(1);
     expect(committed).toHaveBeenCalledWith({ id: "k1", change: "saved" });
     expect(saved).toHaveBeenCalledWith("k1");
+    expect(env.sent).toHaveBeenCalledTimes(1);
     expect(form.shown.title).toBe("");
   });
 
@@ -223,6 +225,81 @@ describe("checking a guide", () => {
     await run(() => review.send());
     expect(sent()[1]).toEqual(sent()[0]);
     expect(committed).toHaveBeenCalledWith("publish");
+    expect(env.sent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a form that closes and opens again, while somebody else saved a newer version", () => {
+  const newer = { ...article, version: 4, title: "Their title", body: "1. Their step." };
+  const reopen = async (page: () => Promise<void>) => {
+    await act(async () => root.unmount());
+    root = createRoot(document.createElement("div"));
+    await page();
+  };
+
+  it.each(["send again", "discard"])("keeps the guide and its version, then: %s", async (way) => {
+    env.request.mockRejectedValueOnce(new Error("No answer"));
+    await openForm(article);
+    await run(() => form.set({ title: "My title" }));
+    await reopen(() => openForm(newer));
+    expect(form).toMatchObject({ changed: true, confirmed: false });
+    expect(form.shown).toMatchObject({ title: "My title", body: article.body });
+    await run(() => form.setConfirmed(true));
+    await run(() => form.save());
+    expect(sent()[0].body).toMatchObject({ title: "My title", expectedVersion: 3 });
+
+    await reopen(() => openForm(newer));
+    expect(form).toMatchObject({ unknown: true, locked: true });
+    expect(form.shown.title).toBe("My title");
+    if (way === "send again") {
+      await run(() => form.save());
+      expect(sent()).toHaveLength(2);
+      expect(sent()[1]).toEqual(sent()[0]);
+      expect(form.shown.title).toBe("Their title");
+      return;
+    }
+    await run(() => form.discard());
+    expect(sent()).toHaveLength(1);
+    expect(form).toMatchObject({ unknown: false, locked: false, changed: false });
+    expect(form.shown).toMatchObject({ title: "Their title", body: "1. Their step." });
+    await run(() => form.setConfirmed(true));
+    await run(() => form.save());
+    expect(sent()[1].body.expectedVersion).toBe(4);
+    expect(sent()[1].body.retryKey).not.toBe(sent()[0].body.retryKey);
+  });
+
+  it.each(["send again", "discard"])("keeps the decision and the text that was read, then: %s", async (way) => {
+    env.request.mockRejectedValueOnce(new Error("No answer"));
+    await openReview(article);
+    await run(() => review.set({ reason: "Add a photo." }));
+    await reopen(() => openReview(newer));
+    expect(review).toMatchObject({ changed: true, confirmed: false });
+    expect(review.article).toMatchObject({ version: 3, body: article.body });
+    await run(() => review.setConfirmed(true));
+    await run(() => review.send());
+    expect(sent()[0].body).toMatchObject({ reason: "Add a photo.", expectedVersion: 3 });
+
+    await reopen(() => openReview(newer));
+    expect(review).toMatchObject({ unknown: true, locked: true });
+    expect(review.article.version).toBe(3);
+    if (way === "send again") {
+      await run(() => review.send());
+      expect(sent()).toHaveLength(2);
+      expect(sent()[1]).toEqual(sent()[0]);
+      expect(review.shown.reason).toBe("");
+      expect(review.article.version).toBe(4);
+      return;
+    }
+    await run(() => review.discard());
+    expect(sent()).toHaveLength(1);
+    expect(review).toMatchObject({ unknown: false, locked: false, changed: false });
+    expect(review.shown.reason).toBe("");
+    expect(review.article.version).toBe(4);
+    await run(() => review.set({ reason: "Clear now." }));
+    await run(() => review.setConfirmed(true));
+    await run(() => review.send());
+    expect(sent()[1].body.expectedVersion).toBe(4);
+    expect(sent()[1].body.retryKey).not.toBe(sent()[0].body.retryKey);
   });
 });
 

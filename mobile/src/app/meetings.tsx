@@ -3,7 +3,7 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { AllRecordingsScreen } from "../features/meetings/list/AllRecordingsScreen";
 import { MeetingsScreen, seesAllRecordings } from "../features/meetings/list/MeetingsScreen";
-import { useWorkspace } from "../Workspace";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 
 export default function MeetingsRoute() {
   const w = useWorkspace();

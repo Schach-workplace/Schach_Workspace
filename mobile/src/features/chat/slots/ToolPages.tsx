@@ -59,7 +59,7 @@ export function ToolPages(props: ToolPagesProps) {
           conversation={conversation}
           members={members}
           names={names}
-          source={page.message}
+          source={messages.find(({ id }) => id === page.message?.id) ?? page.message}
           onSent={() => {
             setPage({ kind: "requests" });
             onSent();

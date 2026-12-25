@@ -3,7 +3,7 @@ import { StyleSheet, Text, TextInput, View, type TextInputInstance } from "react
 import { FINANCE_CURRENCIES, formatExactMoney } from "../../../shared/finance/money";
 import { FieldFrame, fieldEdge, spokenField } from "./Field";
 import { icons } from "./icons";
-import { border, color, radius, size, space, stroke, text } from "./theme";
+import { border, color, keepsSize, radius,size, space, stroke, text } from "./theme";
 
 // Digits, one point, at most two digits after it. Money is text here and never a floating point number.
 export function cleanAmount(typed: string): string {
@@ -66,7 +66,7 @@ export function AmountField({
     <FieldFrame label={label} required={required} help={help} error={error}>
       <View style={[styles.box, { borderColor: fieldEdge(error, focused) }]}>
         {currency === "INR" ? (
-          <Rupee size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
+          <Rupee size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} style={keepsSize} />
         ) : (
           <Text style={styles.sign}>{sign(currency)}</Text>
         )}

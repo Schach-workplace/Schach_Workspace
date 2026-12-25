@@ -2,7 +2,7 @@ import type { Ref } from "react";
 import { Pressable, StyleSheet, Text, type HostInstance } from "react-native";
 import { FieldFrame, fieldEdge, spokenField } from "./Field";
 import { icons, type AppIcon } from "./icons";
-import { border, color, radius, size, space, stroke, text } from "./theme";
+import { border, color, keepsSize, radius,size, space, stroke, text } from "./theme";
 
 export type SelectFieldProps = {
   label: string;
@@ -41,9 +41,9 @@ export function SelectField({
         accessibilityHint={spokenField("Opens the choices", help)}
         style={({ pressed }) => [styles.box, { borderColor: fieldEdge(error) }, pressed && styles.pressed]}
       >
-        {Icon ? <Icon size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} /> : null}
+        {Icon ? <Icon size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} style={keepsSize} /> : null}
         <Text style={value ? styles.value : styles.empty}>{value || placeholder}</Text>
-        <Down size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
+        <Down size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} style={keepsSize} />
       </Pressable>
     </FieldFrame>
   );

@@ -9,7 +9,7 @@ import { useKeyboardOpen } from "../../ui/ActionStrip";
 import { Loading } from "../../ui/Loading";
 import { TabBar } from "../../ui/TabBar";
 import { color } from "../../ui/theme";
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
 
 export const unstable_settings = { anchor: "home" };
 

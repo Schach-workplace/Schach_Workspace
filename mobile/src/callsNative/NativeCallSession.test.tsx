@@ -1,18 +1,16 @@
 // @vitest-environment happy-dom
-// Batch 2 integration (T030 x T032): exactly one owner of the audio route.
-// While Android Telecom owns the call's audio, the T032 AudioSession route
-// controls are never mounted (their effects would call selectAudioOutput and
-// fight Telecom); otherwise they render unchanged.
-import { act, createElement, useEffect } from "react";
+// T030: the room of a call and the phone (Android Telecom) know the same. Which part may choose the route of the
+// sound is checked in features/calls/sheets/useAudioRoutes.test.tsx.
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+const START = { owned: true, current: "earpiece", available: ["earpiece", "speaker", "bluetooth"], muted: false };
 const h = vi.hoisted(() => ({
   owner: null as string | null,
   audio: undefined as undefined | ((state: unknown) => void),
-  raw: { owned: true, current: "earpiece", available: ["earpiece", "speaker", "bluetooth"], muted: false } as unknown,
-  fallbackMounts: 0,
-  routes: [] as string[],
+  raw: {} as unknown,
+  reads: 0,
   said: [] as unknown[][],
   room: {
     remoteParticipants: new Map([["a", { name: "Aditi Rao" }]]),
@@ -32,13 +30,18 @@ vi.mock("./bridge", async (importActual) => {
   return {
     ...actual,
     nativeCalls: () => ({
-      audioState: async () => h.raw,
+      audioState: async () => {
+        h.reads++;
+        return h.raw;
+      },
       setCallActive: async () => {},
       updateCall: async (...said: unknown[]) => void h.said.push(said),
     }),
     onNativeAudio: (listener: (state: unknown) => void) => {
       h.audio = listener;
-      return () => {};
+      return () => {
+        h.audio = undefined;
+      };
     },
   };
 });
@@ -47,36 +50,34 @@ vi.mock("./activeCall", async (importActual) => {
   return {
     ...actual,
     nativeCallOwnsAudio: (callId?: string) => h.owner !== null && (callId === undefined || h.owner === callId),
-    requestNativeRoute: async (route: string) => void h.routes.push(route),
   };
 });
 vi.mock("@livekit/react-native", () => ({ useRoomContext: () => h.room, useLocalParticipant: () => ({ localParticipant: h.person }) }));
-vi.mock("../ConnectPresentation", () => ({
-  CallIconButton: ({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) =>
-    createElement("button", { "aria-label": label, "data-testid": testID, onClick: onPress }, label),
-}));
 
-import { NativeCallSession, TelecomAudioRoutes } from "./NativeCallSession";
+import { routeChoices } from "./activeCall";
+import { NativeCallSession, useNativeAudioState } from "./NativeCallSession";
 
-function Fallback() {
-  useEffect(() => {
-    h.fallbackMounts++;
-  }, []);
-  return createElement("span", {}, "session routes");
+/** The routes that a page can offer, the one in use with a star. */
+function Routes({ callId }: { callId: string }) {
+  const choices = routeChoices(useNativeAudioState(callId));
+  return createElement("p", {}, choices.map(({ route, selected }) => route + (selected ? "*" : "")).join(" "));
 }
 
 let root: Root;
 let container: HTMLElement;
 
-async function render(props: { callId: string; visible?: boolean }) {
-  await act(async () => root.render(createElement(TelecomAudioRoutes, { ...props, fallback: createElement(Fallback) })));
+async function render(callId: string) {
+  await act(async () => root.render(createElement(Routes, { callId })));
   await act(async () => await new Promise((r) => setTimeout(r, 5)));
 }
 
 beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   h.owner = null;
-  h.fallbackMounts = 0;
-  h.routes = [];
+  h.audio = undefined;
+  h.raw = START;
+  h.reads = 0;
+  h.person.isMicrophoneEnabled = true;
   container = document.createElement("div");
   root = createRoot(container);
 });
@@ -85,29 +86,33 @@ afterEach(() => {
   act(() => root.unmount());
 });
 
-it("renders the AudioSession route controls when Telecom does not own the call", async () => {
-  await render({ callId: "call_1" });
-  expect(container.textContent).toBe("session routes");
-  expect(h.fallbackMounts).toBe(1);
-  // Another call owned by Telecom does not take this call's routes.
+it("reads no routes of the phone when Telecom does not own this call", async () => {
+  await render("call_1");
+  // Another call owned by Telecom does not give its routes to this one.
   h.owner = "call_other";
-  await render({ callId: "call_1" });
-  expect(container.textContent).toBe("session routes");
+  await render("call_1");
+  expect(container.textContent).toBe("");
+  expect(h.reads).toBe(0);
+  expect(h.audio).toBeUndefined();
 });
 
-it("shows Telecom's endpoints and never mounts the AudioSession controls while Telecom owns the call", async () => {
+it("reads the routes of Telecom, follows a change, and stops with the page", async () => {
   h.owner = "call_1";
-  await render({ callId: "call_1" });
-  expect(h.fallbackMounts).toBe(0);
-  const labels = [...container.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
-  expect(labels).toContain("Use earpiece (in use)");
-  expect(labels.length).toBe(3);
-  await act(async () => (container.querySelector('[data-testid="call-route-speaker"]') as HTMLElement).click());
-  expect(h.routes).toEqual(["speaker"]);
-  // Hidden in the background; Telecom keeps following headsets itself.
-  await render({ callId: "call_1", visible: false });
-  expect(container.querySelectorAll("button").length).toBe(0);
-  expect(h.fallbackMounts).toBe(0);
+  await render("call_1");
+  expect(container.textContent!.split(" ").sort()).toEqual(["bluetooth", "earpiece*", "speaker"]);
+  await act(async () => h.audio?.({ ...START, current: "speaker", available: ["speaker", "earpiece"] }));
+  expect(container.textContent!.split(" ").sort()).toEqual(["earpiece", "speaker*"]);
+  await act(async () => root.render(null));
+  expect(h.audio).toBeUndefined();
+});
+
+it("has no route until the phone reports its endpoints", async () => {
+  h.owner = "call_1";
+  h.raw = { owned: false, current: "", available: [], muted: false };
+  await render("call_1");
+  expect(container.textContent).toBe("");
+  await act(async () => h.audio?.({ owned: true, current: "speaker", available: ["speaker", "earpiece"], muted: false }));
+  expect(container.textContent!.split(" ")).toHaveLength(2);
 });
 
 it("U-NOTIF-14: says the name and the microphone of the room to the locked page, and stops with the call", async () => {
@@ -122,14 +127,4 @@ it("U-NOTIF-14: says the name and the microphone of the room to the locked page,
   expect(h.said).toEqual([["call_1", "Aditi Rao", false, false], ["call_1", "Aditi Rao", true, false]]);
   await act(async () => root.render(null));
   expect([...h.room.listeners.values()].every((set) => set.size === 0)).toBe(true);
-});
-
-it("shows nothing (not the AudioSession controls) until the OS reports its endpoints", async () => {
-  h.owner = "call_1";
-  h.raw = { owned: false, current: "", available: [], muted: false };
-  await render({ callId: "call_1" });
-  expect(container.textContent).toBe("");
-  expect(h.fallbackMounts).toBe(0);
-  await act(async () => h.audio?.({ owned: true, current: "speaker", available: ["speaker", "earpiece"], muted: false }));
-  expect(container.querySelectorAll("button").length).toBe(2);
 });

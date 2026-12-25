@@ -6,6 +6,7 @@ import type { GoalReminderInput, GoalReminderPreference } from "../../../../shar
 import { useExecutionMutation, useExecutionRead } from "../../execution";
 import { useRamInput } from "../../ramInput";
 import { timeLabel } from "../../ui/TimeField";
+import { useUnsavedForm } from "../shell/unsavedForm";
 import { accessLost, answerLost, isConflict, sentenceOf, statusOf } from "../tasks/taskErrors";
 
 export const REMINDER_REASON = "Changed in the app";
@@ -53,6 +54,7 @@ export function useGoalReminder({ goalId, open, offline, onSaved }: ReminderInpu
   const read = useExecutionRead<{ preference: GoalReminderPreference }>(path, open);
   // null: nothing is chosen, so the sheet shows what the server has
   const [typed, setTyped, retire] = useRamInput<Typed | null>(form, "form", null);
+  const sent = useUnsavedForm(!!typed);
   const action = useExecutionMutation(form, [`/goals/${goalId}`]);
   const [kept, setKept] = useState<GoalReminderPreference | null>(null);
   const now = read.data?.preference;
@@ -101,6 +103,7 @@ export function useGoalReminder({ goalId, open, offline, onSaved }: ReminderInpu
       await action.execute(path, action.attempt?.payload ?? { ...payload }, "PATCH", () => {
         saved = true;
         retire();
+        sent();
         read.retry();
         onSaved(reminderSentence(choice));
       });

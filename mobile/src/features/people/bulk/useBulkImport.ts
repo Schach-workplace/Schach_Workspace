@@ -17,7 +17,7 @@ import { useExecutionGuard } from "../../../execution";
 import { isLeader } from "../../../invitationRules";
 import { usePeopleMutation, usePeopleResult } from "../../../people";
 import { shareDocument } from "../../../shareDocument";
-import { useWorkspace } from "../../../Workspace";
+import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { useUnsavedForm } from "../../shell/unsavedForm";
 
 export type BulkFile = PeopleImportFile | "workbook";

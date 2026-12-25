@@ -1,4 +1,3 @@
-import "../../global.css";
 import { initializeReportTemps } from "../reportClient";
 import { AtkinsonHyperlegibleNext_400Regular } from "@expo-google-fonts/atkinson-hyperlegible-next/400Regular";
 import { AtkinsonHyperlegibleNext_500Medium } from "@expo-google-fonts/atkinson-hyperlegible-next/500Medium";
@@ -8,23 +7,21 @@ import { AtkinsonHyperlegibleNext_800ExtraBold } from "@expo-google-fonts/atkins
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
-import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
-import { Box, GluestackUIProvider } from "../GluestackUI";
+import { View } from "react-native";
 import { router, Stack, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { WorkspaceProvider, useWorkspace } from "../Workspace";
-import { FeedbackProvider } from "../FeedbackBanner";
+import { WorkspaceProvider, useWorkspace } from "../features/shell/WorkspaceProvider";
 import { ActiveCall } from "../CallRuntime";
 import { IncomingCallHost } from "../features/calls/incoming/IncomingCallHost";
 import NativeCallHost from "../callsNative/NativeCallHost";
 import IosCallKitHost from "../callsNative/IosCallKitHost";
-import { colors } from "../mobileTheme";
 import { client } from "../client";
 import { FirstPasswordScreen } from "../features/auth/FirstPasswordScreen";
 import { homePieces } from "../features/home/homeParts";
 import { AskAlertsSheet } from "../features/notifications/AskAlertsSheet";
 import { useOpenChat } from "../features/notifications/usePush";
 import { useRememberOpened } from "../features/search/useRememberOpened";
+import { FeedbackProvider } from "../features/shell/FeedbackProvider";
 import { OpeningScreen } from "../features/shell/opening/OpeningScreen";
 import { splitSentence } from "../features/shell/messages";
 import { isOffline, PageWithTabs } from "../features/shell/PageFrame";
@@ -33,8 +30,8 @@ import { tabHref } from "../features/shell/tabs";
 import { UnsavedFormPage } from "../features/shell/unsavedForm";
 import { useConnection } from "../features/shell/useConnection";
 import { accessChangedMessage } from "../features/shell/useWorkspaceController";
-import { MessageLayer, MessageProvider, useMessage } from "../ui/Message";
-import { font } from "../ui/theme";
+import { MessageProvider, useMessage } from "../ui/Message";
+import { color, font } from "../ui/theme";
 
 export const unstable_settings = { anchor: "index" };
 
@@ -56,19 +53,17 @@ export default function Layout() {
   // Without the font the app still opens, with the letters of the phone
   const ready = fontsLoaded || !!fontError;
   return (
-    <GluestackUIProvider>
-      {/* The data begins to load at once and does not wait for the font */}
-      <WorkspaceProvider>{ready ? <WorkspaceRoutes /> : null}</WorkspaceProvider>
-    </GluestackUIProvider>
+    // The data begins to load at once and does not wait for the font
+    <WorkspaceProvider>{ready ? <WorkspaceRoutes /> : null}</WorkspaceProvider>
   );
 }
 
-/** One message card for old and new pages (M2-T03). */
+/** One message card for all pages (M2-T03). */
 function AppMessages({ scope, enabled, children }: { scope: string | null; enabled: boolean; children: ReactNode }) {
   // In the background and while the access is checked no message shows, and an old one goes away
   return (
     <MessageProvider scope={enabled ? scope : null}>
-      <OldMessages scope={scope} enabled={enabled}>{children}</OldMessages>
+      <Feedback scope={scope} enabled={enabled}>{children}</Feedback>
       <CompanySwitched />
       <AccessChanged />
       <AlertAnswered />
@@ -108,18 +103,8 @@ function AlertAnswered() {
   return null;
 }
 
-function OldMessages(props: { scope: string | null; enabled: boolean; children: ReactNode }) {
-  return <FeedbackProvider {...props} say={useMessage()} sheetLayer={<OldSheetMessages />} />;
-}
-
-/** The content of an old sheet already begins below the status bar. */
-function OldSheetMessages() {
-  const insets = useSafeAreaInsets();
-  return (
-    <SafeAreaInsetsContext.Provider value={{ ...insets, top: 0 }}>
-      <MessageLayer />
-    </SafeAreaInsetsContext.Provider>
-  );
+function Feedback(props: { scope: string | null; enabled: boolean; children: ReactNode }) {
+  return <FeedbackProvider {...props} say={useMessage()} />;
 }
 
 const pageLayout: ComponentProps<typeof Stack>["screenLayout"] = ({ route, children }) => (
@@ -169,7 +154,7 @@ function WorkspaceRoutes() {
   return (
     <AppMessages scope={scope} enabled={foreground}>
       <StatusBar style="auto" />
-      <Box style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <View style={{ flex: 1, backgroundColor: color.page }}>
         <Opening>
           {locked ? (
             <FirstPasswordScreen key={session?.user.id} onSaved={() => reloadSession()} />
@@ -177,7 +162,7 @@ function WorkspaceRoutes() {
             <Stack screenLayout={pageLayout} screenOptions={{ headerShown: false, gestureEnabled: true }} />
           )}
         </Opening>
-      </Box>
+      </View>
       {!locked && <>
         <ActiveCall />
         <IncomingCallHost />

@@ -3,7 +3,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import type { WorkDepartment } from "../../../Workspace";
+import type { WorkDepartment } from "../../shell/workspaceTypes";
 import { Avatar } from "../../../ui/Avatar";
 import { Button } from "../../../ui/Button";
 import { ConfirmSheet } from "../../../ui/ConfirmSheet";

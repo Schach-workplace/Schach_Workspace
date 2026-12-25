@@ -1,4 +1,4 @@
-// M11-T29.1: writing a guide and checking one. Moved out of KnowledgeScreen.tsx. The server decides: only the writer
+// M11-T29.1: writing a guide and checking one. The server decides: only the writer
 // changes a guide, only the named reviewer publishes it, and every change makes it a draft again.
 //
 // The typed text stays in the memory of the app with the version that it started from. After an unknown result the same

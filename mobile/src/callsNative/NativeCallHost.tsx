@@ -7,7 +7,7 @@ import { router } from "expo-router";
 import { useEffect, useRef } from "react";
 import { client } from "../client";
 import { answerNativeCall, startChatCall, supportsNativeCalls } from "../CallRuntime";
-import { useWorkspace } from "../Workspace";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 import { nativeCallMirror } from "../../../shared/communication/nativeCallMirror";
 import { dismissNative, nativeCalls, onNativeCallAction, onNativeCallPending, takePendingNativeActions, type NativeCallAction } from "./bridge";
 import { answerFromNative, validateNativeCall, type AnswerContext } from "./controller";

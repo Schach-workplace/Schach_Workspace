@@ -1,10 +1,10 @@
 // M11-T21.1: one milestone with its project, and the four decisions on it: send for review, approve, send back, open
-// again. The same rules as in ProjectScreen.tsx, which keeps its own copy until the new project page replaces it.
+// again.
 // The server decides who may do what (canEdit, canSubmit, canReview, canReopen); nothing is guessed here.
 import { client } from "../../client";
 import { useExecutionGuard, useExecutionMutation, useExecutionRead, type ProjectDetail } from "../../execution";
 import { useRamInput } from "../../ramInput";
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../shell/WorkspaceProvider";
 import { useKept } from "../projects/useProject";
 import { useUnsavedForm } from "../shell/unsavedForm";
 import type { WorkTask } from "../shell/workspaceTypes";

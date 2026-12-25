@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePressOnce } from "./Button";
 import { icons, type AppIcon } from "./icons";
-import { color, size, space, stroke, text } from "./theme";
+import { color, keepsSize, size, space, stroke, text } from "./theme";
 import { useTextSize } from "./useMotion";
 
 export type IconButtonProps = {
@@ -22,6 +22,7 @@ export type TopBarProps = {
   subtitle?: string; // code, place, "Online", "Last seen today at 4:02 pm"
   company?: { name: string; onPress?: () => void }; // second line of the main pages. onPress only with two companies or more
   large?: boolean; // main pages (Tasks, Chat, Inbox): title 26
+  call?: boolean; // a running call or meeting: title 18 on one line, as in a chat
   onBack?: () => void; // every page except Home and Sign in
   backLabel?: string; // "Back to Tasks", or "Go back without saving" on a form
   before?: ReactNode; // picture of the person in a chat, logo on Home
@@ -37,6 +38,7 @@ export function TopBar({
   subtitle,
   company,
   large = false,
+  call = false,
   onBack,
   backLabel = "Back",
   before,
@@ -47,14 +49,16 @@ export function TopBar({
   const { top } = useSafeAreaInsets();
   const textSize = useTextSize();
   const beside = before !== undefined && before !== null;
-  const titleStyle = beside ? text.cardTitle : large ? text.tabTitle : text.screenTitle;
+  const titleStyle = beside || call ? text.cardTitle : large ? text.tabTitle : text.screenTitle;
+  // Beside a picture or over a call the bar must stay low. The whole name stands in the details
+  const mostLines = beside || call ? 2 : undefined;
   const words = (
     <>
       {before}
       <View style={styles.names}>
         <Text
           accessibilityRole="header"
-          numberOfLines={textSize.large ? undefined : onTitle ? 1 : 2}
+          numberOfLines={textSize.large ? mostLines : onTitle || call ? 1 : 2}
           // InboxLarge draws this title at 39, that is 1.5 times. It is larger than all other text also then.
           // In a chat three icons stand beside the name: larger than 1.5 a name such as "Phoenix" breaks in two
           maxFontSizeMultiplier={large || beside ? 1.5 : undefined} // check-ui-ok
@@ -65,7 +69,7 @@ export function TopBar({
         {company ? (
           <CompanyLine {...company} />
         ) : subtitle ? (
-          <Text numberOfLines={textSize.large ? undefined : 1} style={[beside ? text.time : text.meta, styles.second]}>
+          <Text numberOfLines={textSize.large ? mostLines : 1} style={[beside ? text.time : text.meta, styles.second]}>
             {subtitle}
           </Text>
         ) : null}
@@ -73,7 +77,7 @@ export function TopBar({
     </>
   );
   return (
-    <View style={[styles.bar, large && styles.main, { paddingTop: top, paddingLeft: onBack ? space.xxs : beside ? space.lg : space.md }]}>
+    <View style={[styles.bar, large && styles.main, large && beside && styles.home, { paddingTop: top, paddingLeft: onBack ? space.xxs : beside ? space.lg : space.md }]}>
       {onBack ? <IconButton icon={icons.back} label={backLabel} onPress={onBack} back /> : null}
       {onTitle ? (
         <Pressable
@@ -106,7 +110,7 @@ function CompanyLine({ name, onPress }: { name: string; onPress?: () => void }) 
       style={({ pressed }) => [styles.company, pressed && styles.pressed]}
     >
       <Text style={[text.meta, styles.second, styles.companyName]}>{name}</Text>
-      <icons.chooseOne size={size.metaIcon} color={color.onBarSub} strokeWidth={stroke.icon} />
+      <icons.chooseOne size={size.metaIcon} color={color.onBarSub} strokeWidth={stroke.icon} style={keepsSize} />
     </Pressable>
   );
 }
@@ -144,6 +148,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   main: { paddingRight: space.sm, paddingBottom: size.topBarBottomMain },
+  home: { paddingBottom: size.topBarBottom, borderBottomWidth: 0 }, // 58 in the design, without the closing line
   words: { flex: 1, minWidth: 0, minHeight: size.topBar, flexDirection: "row", alignItems: "center", gap: space.sm },
   person: { gap: space.snug },
   names: { flex: 1, minWidth: 0, justifyContent: "center", paddingHorizontal: space.xs },

@@ -162,7 +162,7 @@ export function budgetSavedTitle(status: string, before: NativeBudget | undefine
 
 export const categoryDraftOf = (category: NativeExpenseCategory | undefined): CategoryDraft => ({
   name: category?.name ?? "",
-  color: category?.color ?? "#64748B",
+  color: category?.color ?? "#64748B", // check-ui-ok: a value for the server, not drawn
   receiptRequired: category?.receiptRequired ?? true,
   active: category?.active ?? true,
 });

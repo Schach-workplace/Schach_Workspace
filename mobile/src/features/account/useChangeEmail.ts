@@ -1,6 +1,6 @@
-// M11-T03.1: the logic of the email change, for the old view (AccountEmail) and the page ChangeEmail that waits for its
-// drawing. A code that is still waiting comes from the server, so it is there again after a restart. The password and
-// the code are only in this state: they are cleared after every answer and end with the page.
+// M11-T03.1: the logic of the email change, for the page ChangeEmail. A code that is still waiting comes from the
+// server, so it is there again after a restart. The password and the code are only in this state: they are cleared
+// after every answer and end with the page.
 import { useEffect, useRef, useState } from "react";
 import { client } from "../../client";
 import { passwordTexts } from "../auth/passwordRules";

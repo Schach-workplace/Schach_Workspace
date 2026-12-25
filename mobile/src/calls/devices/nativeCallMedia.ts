@@ -107,11 +107,6 @@ export function resetCallMediaChannelsForTest() {
   channels.clear();
 }
 
-/** For tests: the events with a native subscription now. */
-export function callMediaChannelsForTest() {
-  return [...channels.entries()].map(([event, channel]) => ({ event, listeners: channel.listeners.size }));
-}
-
 /** iOS: the output the system uses now (undefined on Android and older builds). */
 export function currentAudioOutput(): string | undefined {
   try {
@@ -169,8 +164,4 @@ let loaded: Promise<void> | undefined;
 export function loadNativeDevicePreferences(storage: DevicePreferenceStorage = secureDeviceStorage()) {
   loaded ??= callDevicePreferences.configure(storage);
   return loaded;
-}
-
-export function resetNativeDevicePreferencesForTest() {
-  loaded = undefined;
 }

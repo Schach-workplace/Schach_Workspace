@@ -1,7 +1,7 @@
 // T042 on mobile: joining a call where the server has the person, the main
 // room or a breakout room, and reading that place again.
 import { client } from "./client";
-import type { CallConnection } from "./Workspace";
+import type { CallConnection } from "./features/shell/workspaceTypes";
 import {
   breakoutPaths,
   joinCallPlace,

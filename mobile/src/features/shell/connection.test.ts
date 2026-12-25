@@ -166,6 +166,17 @@ describe("words and limits", () => {
     expect(stripText({ kind: "none" }, android)).toBeNull();
   });
 
+  it("says in a chat that messages wait, and no second line when the internet is back", () => {
+    const chat = { platform: "android", now, savedAt, chat: true } as const;
+    expect(stripText({ kind: "off" }, chat)).toEqual({
+      title: "No internet", detail: "Messages will wait.", action: { kind: "settings", label: "Settings" },
+    });
+    expect(stripText({ kind: "off", server: true }, chat)?.detail).toBe("Messages will wait.");
+    expect(stripText({ kind: "noSignal" }, chat)?.detail).toBe("Messages will wait.");
+    expect(stripText({ kind: "noSignal" }, { ...chat, workKept: true })?.detail).toBe("Your work is kept on this phone.");
+    expect(stripText({ kind: "back" }, chat)).toEqual({ title: "Back online" });
+  });
+
   it("has no Settings button on an iPhone", () => {
     expect(stripText({ kind: "off" }, { platform: "ios", now })).toEqual({ title: "No internet" });
   });

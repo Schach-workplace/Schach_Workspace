@@ -27,14 +27,13 @@ vi.mock("../../client", () => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("expo-router", () => ({ router: { push: env.push, dismissTo: vi.fn() } }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../reportClient", () => ({
   ReportTransfer: class {
     cancel = env.cancel;
     share = env.share;
   },
 }));
-vi.mock("../../IntelligenceLauncher", () => ({ IntelligenceSheet: () => null }));
+vi.mock("../ai/localhelp/LocalHelp", () => ({ LocalHelp: () => null }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/useConnection", () => ({ useConnection: () => ({ strip: null }) }));
 vi.mock("../shell/PageFrame", () => ({

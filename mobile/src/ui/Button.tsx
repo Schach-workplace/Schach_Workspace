@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from "react-native";
 import type { AppIcon } from "./icons";
-import { border, color, radius, size, space, stroke, text } from "./theme";
+import { border, color, keepsSize, radius,size, space, stroke, text } from "./theme";
 
 // primary: the ONE main action of a screen. dark: small action inside a row or card.
 // line: every other action on white. onDark: second action on charcoal. danger: cannot be undone.
@@ -65,7 +65,7 @@ export function Button({
   const mark = busy ? (
     <ActivityIndicator size="small" color={look.words} />
   ) : Icon ? (
-    <Icon size={size.buttonIcon} color={look.words} strokeWidth={stroke.icon} />
+    <Icon size={size.buttonIcon} color={look.words} strokeWidth={stroke.icon} style={keepsSize} />
   ) : null;
   return (
     <Pressable

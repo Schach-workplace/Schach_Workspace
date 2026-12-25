@@ -87,6 +87,19 @@ describe("rights of a task", () => {
     expect(taskRights(as("head"), task()).structure).toBe(true);
   });
 
+  it("lets everyone but a viewer comment, and only leaders and the reviewer ask for an update", () => {
+    const of = (id: string) => {
+      const { comment, nudge, logTime } = taskRights(as(id), task());
+      return [comment, nudge, logTime];
+    };
+    expect(of("owner")).toEqual([true, false, true]);
+    expect(of("reviewer")).toEqual([true, true, true]); // from another department
+    expect(of("helper")).toEqual([true, false, true]);
+    expect(of("other")).toEqual([true, false, false]);
+    expect(of("viewer")).toEqual([false, false, false]);
+    expect(of("founder")).toEqual([true, true, true]);
+  });
+
   it("lets nobody ask themselves for an update", () => {
     expect(taskRights(as("owner"), task()).nudge).toBe(false);
     expect(taskRights(as("reviewer"), task()).nudge).toBe(true);

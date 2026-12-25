@@ -1,14 +1,30 @@
 // @vitest-environment happy-dom
-// C-TASK-18: sharing the shown tasks as a table file. The import has its tests in TaskCsv.test.tsx,
-// which runs the same hook through the old page.
+// C-TASK-18: sharing the shown tasks as a table file, and the import of tasks from a file.
 import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { clearAllBusinessAttempts } from "../../../../shared/business/attempts";
 import type { TaskCsvTask } from "../../taskCsvModel";
-import { useShareTasks, type ShareTasksResult } from "./useTaskFile";
+import { useShareTasks, useTaskFile, type ShareTasksResult } from "./useTaskFile";
 
 const env = vi.hoisted(() => ({
+  // Like NativeApiError of client.ts
+  Refused: class extends Error {
+    constructor(
+      public status: number,
+      public code: string,
+      message: string,
+      public rows: { row: number; message: string }[] = [],
+    ) {
+      super(message);
+    }
+  },
   w: {} as Record<string, unknown>,
+  refresh: vi.fn(async () => {}),
+  projects: {} as Record<string, unknown>,
+  projectPaths: [] as string[],
+  pick: vi.fn(),
+  deleted: [] as string[],
   client: { request: vi.fn(), generation: 1, endpoint: "https://s.example" },
   files: {} as Record<string, string>,
   sent: "",
@@ -17,7 +33,7 @@ const env = vi.hoisted(() => ({
   shareAvailable: vi.fn(async () => true),
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid" }));
-vi.mock("expo-document-picker", () => ({}));
+vi.mock("expo-document-picker", () => ({ getDocumentAsync: env.pick }));
 vi.mock("expo-sharing", () => ({ shareAsync: env.share, isAvailableAsync: env.shareAvailable }));
 vi.mock("expo-file-system", () => {
   type Part = string | { uri: string };
@@ -42,12 +58,27 @@ vi.mock("expo-file-system", () => {
     write(text: string) {
       env.files[this.uri] = text;
     }
+    get exists() {
+      return this.uri in env.files;
+    }
+    async text() {
+      return env.files[this.uri];
+    }
+    delete() {
+      env.deleted.push(this.uri);
+      delete env.files[this.uri];
+    }
   }
   return { File, Directory, Paths: { cache: { uri: "cache:" } } };
 });
-vi.mock("../../client", () => ({ client: env.client, NativeApiError: class extends Error {} }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
-vi.mock("../../execution", () => ({ useExecutionRead: vi.fn() }));
+vi.mock("../../client", () => ({ client: env.client, NativeApiError: env.Refused }));
+vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
+vi.mock("../../execution", () => ({
+  useExecutionRead: (path: string, enabled: boolean) => {
+    if (enabled) env.projectPaths.push(path);
+    return env.projects;
+  },
+}));
 
 const task = (id: string, title: string): TaskCsvTask => ({
   id,
@@ -89,12 +120,23 @@ const share = async (tasks: TaskCsvTask[]) => {
 
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  clearAllBusinessAttempts();
   const me = { id: "me", name: "Meera", email: "me@x.co", role: "viewer", active: true, departmentId: "d1" };
-  Object.assign(env, { files: {}, sent: "", sentName: "" });
+  const head = { id: "head", name: "Head", email: "head@x.co", role: "head", active: true, departmentId: "d1" };
+  Object.assign(env, { files: {}, sent: "", sentName: "", deleted: [], projectPaths: [] });
+  env.projects = { ready: true, data: { projects: [{ id: "p1", name: "Launch", departmentId: "d1" }] } };
+  env.refresh.mockClear();
+  env.pick.mockReset();
   env.w = {
     company: "c",
     session: { user: { id: "me" } },
-    work: { me, company: { id: "c", timezone: "UTC" }, people: [me], departments: [{ id: "d1", name: "Design" }] },
+    refresh: env.refresh,
+    work: {
+      me,
+      company: { id: "c", timezone: "UTC" },
+      people: [me, head],
+      departments: [{ id: "d1", name: "Design", headId: "head" }],
+    },
   };
   env.client.generation = 1;
   env.client.request.mockReset().mockResolvedValue({ projects: [{ id: "p1", name: "Launch" }] });
@@ -165,4 +207,161 @@ it("makes one file for a double tap", async () => {
     await first;
   });
   expect(env.share).toHaveBeenCalledOnce();
+});
+
+// The import
+const HEADER = "Title,Owner email,Department,Due date";
+const TWO = `${HEADER}\nFirst,,,2026-10-20\nSecond,head@x.co,Design,2026-10-21\n`;
+const DONE = { ok: true, created: 2, ids: ["a", "b"] };
+let tasks: ReturnType<typeof useTaskFile>;
+function ImportProbe() {
+  const state = useTaskFile([]);
+  useLayoutEffect(() => {
+    tasks = state;
+  });
+  return null;
+}
+async function openImport(role = "member") {
+  (env.w.work as { me: { role: string } }).me.role = role;
+  await act(async () => root.render(<ImportProbe />));
+  env.client.request.mockReset();
+}
+async function choose(text: string, size = text.length) {
+  env.files["cache:/picked.csv"] = text;
+  env.pick.mockResolvedValueOnce({
+    canceled: false,
+    assets: [{ uri: "cache:/picked.csv", name: "tasks.csv", size }],
+  });
+  await act(async () => tasks.choose());
+}
+const confirmImport = () => act(async () => tasks.confirmImport());
+
+it("lets a viewer neither choose a file nor share the sample", async () => {
+  await openImport("viewer");
+  expect(tasks.editable).toBe(false);
+  await choose(TWO);
+  await act(async () => tasks.shareTemplate());
+  await confirmImport();
+  expect(env.pick).not.toHaveBeenCalled();
+  expect(env.share).not.toHaveBeenCalled();
+  expect(env.client.request).not.toHaveBeenCalled();
+});
+
+it("waits for the projects that this person may read", async () => {
+  env.projects = { ready: false, error: "Company access is unavailable.", denied: true };
+  await openImport();
+  expect(env.projectPaths).toContain("/projects");
+  expect(tasks.ready).toBe(false);
+  expect(tasks.projects.error).toBe("Company access is unavailable.");
+  await choose(TWO);
+  await act(async () => tasks.shareTemplate());
+  expect(env.pick).not.toHaveBeenCalled();
+  expect(env.share).not.toHaveBeenCalled();
+});
+
+it("shares the sample file and leaves no file behind", async () => {
+  await openImport();
+  await act(async () => tasks.shareTemplate());
+  expect(env.sentName).toBe("cache:/task-csv-uuid/workspace-task-template.csv");
+  expect(env.sent).toContain("Owner email");
+  expect(env.files).toEqual({});
+});
+
+it("shows the tasks of a file first and sends them only after the confirmation", async () => {
+  await openImport();
+  await choose(TWO);
+  expect(env.pick).toHaveBeenCalledWith(expect.objectContaining({ copyToCacheDirectory: true, multiple: false }));
+  expect(env.deleted).toContain("cache:/picked.csv"); // the copy of the picker
+  expect(tasks.rows.map(({ title }) => title)).toEqual(["First", "Second"]);
+  expect(env.client.request).not.toHaveBeenCalled();
+  env.client.request.mockResolvedValueOnce(DONE);
+  await confirmImport();
+  expect(env.client.request).toHaveBeenCalledOnce();
+  const [path, method, body] = env.client.request.mock.calls[0];
+  expect([path, method]).toEqual(["/companies/c/tasks/import", "POST"]);
+  expect(Object.keys(body).sort()).toEqual(["retryKey", "rows"]);
+  expect(body.retryKey).toBe("uuid");
+  expect(body.rows).toMatchObject([
+    { title: "First", ownerId: "me", reviewerId: "head", departmentId: "d1" },
+    { title: "Second", ownerId: "head", reviewerId: "", departmentId: "d1" },
+  ]);
+  expect(env.refresh).toHaveBeenCalledWith("tasks");
+  expect(tasks.notice).toBe("Imported 2 tasks.");
+  expect([tasks.rows, tasks.canImport]).toEqual([[], false]);
+});
+
+it("names the row that is wrong and refuses a large file", async () => {
+  await openImport();
+  await choose(`${HEADER}\nFirst,nobody@x.co,,2026-10-20\n`);
+  expect(tasks.error).toBe('Row 2: Owner email "nobody@x.co" is not an active person in this company.');
+  expect(tasks.canImport).toBe(false);
+  await choose(TWO, 2_000_001);
+  expect(tasks.error).toBe("Choose a CSV smaller than 2 MB.");
+  expect(tasks.canImport).toBe(false);
+  expect(env.files).toEqual({});
+});
+
+it("does nothing when no file was chosen", async () => {
+  await openImport();
+  env.pick.mockResolvedValueOnce({ canceled: true, assets: null });
+  await act(async () => tasks.choose());
+  expect([tasks.rows, tasks.error, tasks.canImport]).toEqual([[], "", false]);
+});
+
+it("shows the rows that the server refused and sends the same body and key again", async () => {
+  await openImport();
+  await choose(TWO);
+  env.client.request.mockRejectedValueOnce(
+    new env.Refused(422, "invalid_import", "No rows were imported.", [
+      { row: 2, message: "Reviewer is outside your scope." },
+    ]),
+  );
+  await confirmImport();
+  expect(tasks.error).toBe("No rows were imported.");
+  expect(tasks.rowErrors).toEqual(["Row 3: Reviewer is outside your scope."]);
+  expect(tasks.unanswered).toBe(true);
+  // Another file cannot take the place of an import that may exist
+  env.pick.mockClear();
+  await choose(`${HEADER}\nOther,,,2026-10-20\n`);
+  expect(env.pick).not.toHaveBeenCalled();
+  env.client.request.mockResolvedValueOnce(DONE);
+  await confirmImport();
+  const [first, second] = env.client.request.mock.calls;
+  expect(second).toEqual(first);
+  expect(tasks.notice).toBe("Imported 2 tasks.");
+  expect(tasks.unanswered).toBe(false);
+});
+
+it("forgets an import without an answer only when the person says so", async () => {
+  await openImport();
+  await choose(TWO);
+  env.client.request.mockRejectedValueOnce(new Error("Network request failed"));
+  await confirmImport();
+  expect(tasks.error).toBe("Network request failed");
+  expect(tasks.unanswered).toBe(true);
+  await act(async () => tasks.abandon());
+  expect([tasks.unanswered, tasks.rows, tasks.error]).toEqual([false, [], ""]);
+  await choose(`${HEADER}\nOther,,,2026-10-20\n`);
+  expect(tasks.rows.map(({ title }) => title)).toEqual(["Other"]);
+});
+
+it("keeps no import after a refusal of the rights", async () => {
+  await openImport();
+  await choose(TWO);
+  env.client.request.mockRejectedValueOnce(new env.Refused(403, "forbidden", "You may not do this."));
+  await confirmImport();
+  expect(tasks.error).toBe("You may not do this.");
+  expect(tasks.unanswered).toBe(false);
+});
+
+it("says nothing about an import that ends after the company changed", async () => {
+  await openImport();
+  await choose(TWO);
+  env.client.request.mockImplementationOnce(async () => {
+    env.client.generation++;
+    return DONE;
+  });
+  await confirmImport();
+  expect(tasks.notice).toBe("");
+  expect(env.refresh).not.toHaveBeenCalled();
 });

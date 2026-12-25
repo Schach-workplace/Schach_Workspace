@@ -11,6 +11,8 @@ import { icons } from "../../../ui/icons";
 import { Notice } from "../../../ui/Notice";
 import { color, space, text } from "../../../ui/theme";
 import { formatWorkDate } from "../../../workDates";
+import { statusWordOf } from "../../tasks/taskDetailWords";
+import { hoursText } from "../../tasks/timeRules";
 import { roleName } from "./AccessFields";
 
 export type CheckPartProps = {
@@ -25,6 +27,17 @@ export type CheckPartProps = {
 
 const words = (value: unknown) => (typeof value === "string" ? value : "");
 const day = (value: unknown) => (words(value) ? formatWorkDate(words(value)) : "");
+/** "Priority: High", "Status: ...", "Time needed: 2.5 hours", "Tags: ...". A usual status needs no words. */
+function plan({ priority, status, estimatedHours, tags }: Record<string, unknown>): string[] {
+  const level = words(priority);
+  const names = Array.isArray(tags) ? tags.filter((tag) => typeof tag === "string" && tag) : [];
+  return [
+    level && `Priority: ${level.charAt(0).toUpperCase()}${level.slice(1)}`,
+    words(status) && status !== "todo" ? `Status: ${statusWordOf(words(status))}` : "",
+    typeof estimatedHours === "number" && estimatedHours > 0 ? `Time needed: ${hoursText(estimatedHours)}` : "",
+    names.length ? `Tags: ${names.join(", ")}` : "",
+  ];
+}
 
 export function CheckPart({
   check,
@@ -81,6 +94,7 @@ export function CheckPart({
               : "",
             day(fields.startDate) && `Starts ${day(fields.startDate)}`,
             `Deadline: ${day(fields.dueAt) || day(fields.dueDate) || "none"}`,
+            ...plan(fields),
             fields.requiresApproval ? "The reviewer must accept the finished task." : "",
             Array.isArray(checklist) ? "" : "The steps could not be read. Check again.",
           ].map((line, at) =>

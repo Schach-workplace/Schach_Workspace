@@ -26,7 +26,6 @@ vi.mock("expo-router", () => ({
   },
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => `key-${++env.keys}` }));
-vi.mock("../../confirmAction", () => ({ confirmAction: vi.fn() }));
 vi.mock("../../client", () => ({
   client: { endpoint: "https://fixture.test", generation: 1, request: env.request },
   NativeApiError: class extends Error {
@@ -35,7 +34,6 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/useConnection", () => ({ useConnection: () => ({ strip: null }) }));
 vi.mock("../shell/PageFrame", () => ({
@@ -220,4 +218,57 @@ it("keeps the text after a refused save, and locks it after a lost answer", asyn
   const [, second, third] = sends();
   expect(third).toEqual(second);
   expect(env.router.back).toHaveBeenCalledOnce();
+});
+
+it("makes a milestone with its lines, tasks, people and date, and opens it", async () => {
+  await showNew();
+  await write("Title", "Signed handover");
+  await write("Line 1", "Inspect signed evidence");
+  await press("Tasks");
+  await press("Test panels");
+  await press("Done");
+  await press("Reviewer");
+  // Nobody checks the own work
+  expect(find("Meera Iyer")).toBeUndefined();
+  await press("Arjun Shah");
+  await press("Tomorrow");
+  await press("Save");
+  expect(sends()).toEqual([
+    [
+      "/companies/c/projects/p1/milestones",
+      "POST",
+      {
+        expectedProjectVersion: 11, ownerId: "me", reviewerId: "rev", title: "Signed handover", description: "",
+        criteria: [{ id: expect.any(String), text: "Inspect signed evidence" }], taskIds: ["t1"], dueDate: "2026-12-25",
+        deadlineMode: "all_day", dueAt: "", dueTimezone: "", retryKey: expect.any(String),
+      },
+    ],
+  ]);
+  expect(env.free).toHaveBeenCalled();
+  expect(env.router.replace).toHaveBeenCalledWith({ pathname: "/milestone/[id]", params: { company: "c", id: "m1" } });
+});
+
+it("keeps the search for a reviewer, and who is chosen, while the access is checked again", async () => {
+  const more = ["Asha", "Bela", "Chetan", "Dev", "Esha", "Farah", "Gita"].map((name) => ({
+    id: name, name, active: true, role: "member", departmentId: "",
+  }));
+  env.w.work.people.push(...more);
+  await showNew();
+  await press("Reviewer");
+  await press("Arjun Shah");
+  await press("Reviewer");
+  await write("Find a person", "Arj");
+  const search = find("Find a person") as HTMLInputElement;
+  search.focus();
+  let release!: (value: unknown) => void;
+  env.request.mockImplementation(() => new Promise((resolve) => (release = resolve)));
+  env.w = { ...env.w, executionEpoch: 1 };
+  await showNew();
+  expect(find("Find a person")).toBe(search);
+  expect(document.activeElement).toBe(search);
+  await settle(() => release(structuredClone(project)));
+  expect(find("Find a person")).toBe(search);
+  expect(search.value).toBe("Arj");
+  await press("Arjun Shah");
+  expect(find("Reviewer, required, Arjun Shah")).toBeTruthy();
 });

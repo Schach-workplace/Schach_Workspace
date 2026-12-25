@@ -17,7 +17,6 @@ vi.mock("../../client", () => ({ client: { generation: 1, request: vi.fn() } }))
 vi.mock("../../shareDocument", () => ({ shareDocument: vi.fn() }));
 vi.mock("../../businessAttempts", () => ({ businessKey: () => "key" }));
 vi.mock("../tasks/useCreateTask", () => ({ TASK_FORM: "task/new" }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../execution", () => ({
   useExecutionRead: (path: string) => env.answers[path.endsWith("&mine=true") ? "mine" : path.split("?")[0]],

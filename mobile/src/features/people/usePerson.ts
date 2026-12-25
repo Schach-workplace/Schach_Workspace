@@ -9,9 +9,9 @@ import { client } from "../../client";
 import { useExecutionRead } from "../../execution";
 import { grantableRoles, isLeader, type Invitation } from "../../invitationRules";
 import { peopleDirectory } from "../../peopleDirectory";
-import { useRecordingConsentPrompt } from "../../RecordingConsent";
 import { useMessage } from "../../ui/Message";
 import { companyDate, shiftDate } from "../../workDates";
+import { useRecordingConsent } from "../calls/engine/useRecordingConsent";
 import { isShownAsCard } from "../calls/one/callCards";
 import { firstName } from "../home/homeParts";
 import { notSentMessage } from "../shell/keepForm";
@@ -91,7 +91,7 @@ export function usePerson(id: string) {
     [work, person],
   );
 
-  const consent = useRecordingConsentPrompt();
+  const consent = useRecordingConsent();
   const [busy, setBusy] = useState<Contact | null>(null);
   const pending = useRef(false);
   const alive = useRef(true);
@@ -206,7 +206,8 @@ export function usePerson(id: string) {
     ] as Contact[],
     start: (what: Contact) => void start(what),
     busy,
-    consentSheet: consent.sheet,
+    /** The question of a recorded call before joining, for ConsentSheet. */
+    consent: { view: consent.view, onAnswer: consent.answer },
     /** What a leader may do with this person. The server checks every one again. */
     rights: {
       access: leader && mayGrant,

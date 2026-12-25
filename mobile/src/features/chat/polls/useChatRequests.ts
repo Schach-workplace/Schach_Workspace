@@ -1,5 +1,5 @@
 // M7-T18.3: the polls, questions, events and decisions of the open chat: reading, answering, changing.
-// The old page (Structured) uses it too. Nothing is shown from before a change of the rights.
+// Nothing is shown from before a change of the rights.
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { client } from "../../../client";
 import { isRefused, notAvailableText } from "../../shell/accessRule";

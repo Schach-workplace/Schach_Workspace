@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { usePressOnce } from "./Button";
 import type { AppIcon } from "./icons";
-import { color, size, space, stroke, text } from "./theme";
+import { color, keepsSize, size, space, stroke, text } from "./theme";
 
 export type CallLineProps = {
   icon: AppIcon; // icons.call, icons.cameraOn, icons.meetings
@@ -21,7 +21,7 @@ export function CallLine({ icon: Icon, title, text: second, actionLabel, onActio
       accessibilityLabel={[actionLabel, title, second].filter(Boolean).join(", ")}
       style={({ pressed }) => [styles.line, pressed && styles.pressed]}
     >
-      <Icon size={size.icon} color={color.onOrange} strokeWidth={stroke.icon} />
+      <Icon size={size.icon} color={color.onOrange} strokeWidth={stroke.icon} style={keepsSize} />
       <View style={styles.words}>
         <Text style={styles.title}>{title}</Text>
         {second ? <Text style={styles.second}>{second}</Text> : null}

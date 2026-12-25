@@ -11,7 +11,7 @@ import {
   type PeopleResult,
 } from "../../../people";
 import { useRamInput } from "../../../ramInput";
-import { useWorkspace } from "../../../Workspace";
+import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { isRefused, notAvailableText } from "../../shell/accessRule";
 import { useUnsavedForm } from "../../shell/unsavedForm";
 import { saidNo } from "../access/accessRules";

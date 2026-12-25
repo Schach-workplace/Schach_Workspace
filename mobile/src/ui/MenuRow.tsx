@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { usePressOnce } from "./Button";
 import type { AppIcon } from "./icons";
-import { border, color, size, space, stroke, text } from "./theme";
+import { border, color, keepsSize, size, space, stroke, text } from "./theme";
 
 export type MenuRowProps = {
   icon: AppIcon;
@@ -25,7 +25,7 @@ export function MenuRow({ icon: Icon, label, detail, onPress, danger = false, sp
       testID={testID}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
-      <Icon size={size.icon} color={ink} strokeWidth={stroke.icon} />
+      <Icon size={size.icon} color={ink} strokeWidth={stroke.icon} style={keepsSize} />
       <View style={styles.words}>
         <Text style={[text.rowTitle, { color: ink }]}>{label}</Text>
         {detail ? <Text style={styles.detail}>{detail}</Text> : null}

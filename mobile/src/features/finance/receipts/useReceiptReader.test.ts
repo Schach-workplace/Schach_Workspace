@@ -18,7 +18,6 @@ vi.mock("expo-crypto", () => ({ randomUUID: () => "key" }));
 vi.mock("expo-file-system", () => ({ File: class {} }));
 vi.mock("../../../client", () => ({ client: {}, NativeApiError: class extends Error {} }));
 vi.mock("../../../capture", () => ({}));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => ({}) }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => ({}) }));
 vi.mock("../../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
 

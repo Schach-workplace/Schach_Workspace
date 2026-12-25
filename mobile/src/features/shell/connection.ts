@@ -196,13 +196,19 @@ export interface StripFacts {
   savedAt?: number | null;
   /** Something really waits on this phone (messages, drafts). */
   workKept?: boolean;
+  /** The strip stands in a chat: there the messages count, not the age of the data. */
+  chat?: boolean;
 }
 
 const TRY_AGAIN = { kind: "tryAgain", label: "Try again" } as const;
 
 /** The exact words of the design screens Net*.html; null: no strip. */
 export function stripText(view: ConnectionView, facts: StripFacts): StripText | null {
-  const detail = facts.savedAt ? { detail: savedAtText(facts.savedAt, facts.now) } : {};
+  const detail = facts.chat
+    ? { detail: "Messages will wait." }
+    : facts.savedAt
+      ? { detail: savedAtText(facts.savedAt, facts.now) }
+      : {};
   // An iPhone lets an app open only its own settings page, so no button there.
   const settings = facts.platform === "android" ? { action: { kind: "settings", label: "Settings" } as const } : {};
   switch (view.kind) {
@@ -223,7 +229,7 @@ export function stripText(view: ConnectionView, facts: StripFacts): StripText | 
     case "trying":
       return { title: "Connecting again…" };
     case "back":
-      return { title: "Back online", detail: "Everything is up to date." };
+      return { title: "Back online", ...(facts.chat ? {} : { detail: "Everything is up to date." }) };
     case "none":
       return null;
   }

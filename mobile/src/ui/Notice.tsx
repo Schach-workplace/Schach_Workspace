@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { AccessibilityInfo, Platform, StyleSheet, Text, View } from "react-native";
 import { icons, type AppIcon } from "./icons";
-import { color, radius, size, space, stroke, text, tone } from "./theme";
+import { color, keepsSize, radius,size, space, stroke, text, tone } from "./theme";
 import { TextButton } from "./TextButton";
 
 export type NoticeKind = "grey" | "red" | "green";
@@ -30,7 +30,7 @@ export function Notice({ kind = "grey", icon, text: words, action }: NoticeProps
       accessibilityLiveRegion={wrong ? "assertive" : "polite"}
       style={[styles.box, { backgroundColor: fill }]}
     >
-      <Icon size={size.fieldIcon} color={ink} strokeWidth={stroke.icon} />
+      <Icon size={size.fieldIcon} color={ink} strokeWidth={stroke.icon} style={keepsSize} />
       <View style={styles.words}>
         <Text style={[styles.text, { color: ink }]}>{words}</Text>
         {action ? (

@@ -1,13 +1,17 @@
-import ReceiptSettings from "../../../ReceiptSettings";
+import { seenByEligible } from "../../../../../shared/communication/receipts";
 import { icons } from "../../../ui/icons";
 import type { Conversation } from "../../shell/workspaceTypes";
+import { ReceiptNote } from "../details/ReceiptNote";
 import { ToolRow } from "../details/ToolRow";
 import { openChatPage, useChatPages } from "./chatPages";
 
-export type ToolRowsProps = { conversation: Conversation };
+export type ToolRowsProps = {
+  conversation: Conversation;
+  people: number; // in this chat, with this person. 0 while they are not read
+};
 
 // M7-T18: saved and pinned messages, polls and decisions of the chat. The export has its row in ChatAdminRows
-export function ToolRows({ conversation }: ToolRowsProps) {
+export function ToolRows({ conversation, people }: ToolRowsProps) {
   const ready = !!useChatPages(conversation.id, "tools");
   return (
     <>
@@ -30,7 +34,7 @@ export function ToolRows({ conversation }: ToolRowsProps) {
       ) : null}
       {conversation.kind !== "channel" && !conversation.public ? (
         <ToolRow icon={icons.delivered} label="Who sees that I read" testID="details-receipts">
-          <ReceiptSettings />
+          <ReceiptNote tooLarge={people > 0 && !seenByEligible(conversation, people)} />
         </ToolRow>
       ) : null}
     </>

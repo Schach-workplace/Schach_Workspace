@@ -5,7 +5,7 @@ import { FlatList, RefreshControl, StyleSheet, View, type ListRenderItemInfo } f
 import { client } from "../../client";
 import { projectStatusOptions } from "../../projectPresentation";
 import { FilterChip } from "../../ui/FilterChip";
-import { FloatingButton, FLOATING_SPACE } from "../../ui/FloatingButton";
+import { FloatingButton, useFloatingSpace } from "../../ui/FloatingButton";
 import { icons } from "../../ui/icons";
 import { Loading } from "../../ui/Loading";
 import { useMessage } from "../../ui/Message";
@@ -45,6 +45,7 @@ function ProjectListPage({ page }: ProjectListScreenProps) {
   const { strip } = useConnection();
   const now = useClock(useIsFocused() && !!live);
   const say = useMessage();
+  const underButton = useFloatingSpace();
   const [openId, setOpenId] = useState("");
   const [searching, setSearching] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -185,7 +186,7 @@ function ProjectListPage({ page }: ProjectListScreenProps) {
         renderItem={renderItem}
         initialNumToRender={12}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.list, mayCreate && styles.underButton]}
+        contentContainerStyle={[styles.list, mayCreate && { paddingBottom: underButton }]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -254,7 +255,6 @@ function ProjectListPage({ page }: ProjectListScreenProps) {
 
 const styles = StyleSheet.create({
   list: { flexGrow: 1 }, // an empty state can stand in the middle
-  underButton: { paddingBottom: FLOATING_SPACE },
   head: { paddingVertical: space.wide, paddingHorizontal: space.lg, gap: space.near },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
 });

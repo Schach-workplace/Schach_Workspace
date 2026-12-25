@@ -13,7 +13,7 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("../../../client", () => ({ client: { request: env.request } }));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => ({ company: "c", work: { me: { role: "admin" } } }) }));
+vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => ({ company: "c", work: { me: { role: "admin" } } }) }));
 vi.mock("../../../execution", () => ({
   useExecutionRead: () => env.read,
   useExecutionMutation: vi.fn(),

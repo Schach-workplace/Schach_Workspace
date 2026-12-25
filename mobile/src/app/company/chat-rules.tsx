@@ -3,7 +3,7 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { ChatRulesScreen } from "../../features/company/rules/ChatRulesScreen";
 import { Loading } from "../../ui/Loading";
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
 
 export default function ChatRulesRoute() {
   const w = useWorkspace();

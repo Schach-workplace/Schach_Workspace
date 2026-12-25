@@ -81,3 +81,11 @@ it("has the old choice again after a failure", async () => {
   expect(env.say.mock.calls[0][0]).toMatchObject({ kind: "failed", title: "No connection" });
   expect(env.close).not.toHaveBeenCalled();
 });
+
+it("offers no choice for a chat that cannot be read any more", async () => {
+  env.load.mockRejectedValue(Object.assign(new Error("Not found"), { status: 404 }));
+  await show();
+  expect(rows()).toHaveLength(0);
+  expect(host.textContent).toContain("The alerts could not be read.");
+  expect(env.save).not.toHaveBeenCalled();
+});

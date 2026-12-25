@@ -2,8 +2,9 @@
 // C-FIN-06 and U-FIN-08: from the photo to the draft. Only an uncertain value has a tick, and without it no draft is made.
 // Also the cases of FinanceAssistanceScreen.test, FinanceIntakeOutcome.test and FinanceRefusedRecord.test for receipts.
 import { act, createElement, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAllBusinessAttempts } from "../../../../../shared/business/attempts";
 import { clearAllDrafts } from "../../../../../shared/communication/drafts";
 import { NativeApiError } from "../../../client";
@@ -30,6 +31,8 @@ const env = vi.hoisted(() => {
   };
   return {
     w: {} as any,
+    typed: false, // the page asks before it closes
+    letGo: vi.fn(),
     owner,
     server: {} as Record<string, (body?: any) => unknown>,
     request: vi.fn(),
@@ -42,6 +45,7 @@ const env = vi.hoisted(() => {
   };
 });
 vi.mock("expo-router", () => ({ router: env.router }));
+vi.mock("expo-image", () => ({ Image: ({ source }: any) => createElement("img", { src: source?.uri }) }));
 vi.mock("expo-crypto", () => ({
   randomUUID: () => "key",
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
@@ -73,9 +77,13 @@ vi.mock("../../../capture", () => ({
   chooseCapture: env.choose,
   captureImage: env.camera,
 }));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
-vi.mock("../../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
+vi.mock("../../shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    env.typed = typed;
+    return env.letGo;
+  },
+}));
 vi.mock("../../shell/PageFrame", () => ({
   PageFrame: ({ title, strip, children }: any) => createElement("main", {}, createElement("h1", {}, title), children, strip),
 }));
@@ -271,6 +279,35 @@ it("deletes the chosen file and announces nothing when the access changes meanwh
   expect(sent("/finance/intakes")).toEqual([]);
 });
 
+it("deletes the chosen file and announces nothing when the server says no to this person", async () => {
+  const file = photo();
+  env.choose.mockResolvedValue(file);
+  env.authorize.mockRejectedValue(new NativeApiError(403, "forbidden", "No"));
+  await show();
+  await press("Choose file");
+  expect(file.delete).toHaveBeenCalled();
+  expect(sent("/finance/intakes")).toEqual([]);
+});
+
+it("keeps the chosen file when the window of the phone puts the app in the background", async () => {
+  const file = photo();
+  intake = { ...intake, state: "reserved", version: 1 };
+  env.server["POST /finance/intakes"] = () => ({ id: "i1" });
+  env.choose.mockImplementation(async () => {
+    await Promise.resolve();
+    for (const foreground of [false, true]) {
+      env.w = { ...env.w, foreground };
+      flushSync(() => root.render(<FinanceHelperScreen />));
+    }
+    return file;
+  });
+  await show();
+  await press("Choose file");
+  await settle();
+  expect(sent("/finance/intakes")).toHaveLength(1);
+  expect(env.stage).toHaveBeenCalledWith("c", "i1", expect.objectContaining({ uri: "file:///p.jpg" }));
+});
+
 it("says that reading is switched off and offers the normal form", async () => {
   env.server["POST /finance/intakes"] = () => {
     throw new NativeApiError(422, "invalid", OFF);
@@ -353,6 +390,73 @@ it("makes a draft only after the uncertain value has its tick", async () => {
   expect(env.router.replace).toHaveBeenCalledWith({ pathname: "/expense/[id]", params: { id: "e9", company: "c" } });
 });
 
+describe("the receipt of an expense", () => {
+  const read = (part: object, receiptOf: string) => {
+    const saved = {
+      id: "e1", createdBy: receiptOf, departmentId: "d", categoryId: "cat", status: "draft", version: 2, title: "Plates",
+      vendor: "Sample Steel", amountMinor: 100, currency: "INR", expenseDate: "2026-12-21", receipts: [{ id: "x1" }],
+    };
+    env.w = { ...env.w, work: { ...env.w.work, expenses: [saved] } };
+    env.server["GET /finance/receipt-extractions/j1"] = () => ({
+      job: { ...job, sourceKind: "expense_receipt", sourceId: "x1", ...part }, result,
+    });
+  };
+  const fill = async () => {
+    await press("Use this, Vendor");
+    await press("Use this, Amount");
+    await press("Use this, Date");
+    await write("What was purchased?", "Steel plates");
+    await press("Category");
+    await press("Material");
+    await press("I checked this");
+  };
+
+  it("goes into the new draft only when the sender asks for it", async () => {
+    read({}, "me");
+    await show({ extraction: "j1" });
+    expect(host.innerHTML).toContain("/api/companies/c/expense-receipts/x1");
+    await fill();
+    // Without the copy the server wants to know why there is no receipt
+    expect(all("Why is there no receipt?")).toHaveLength(1);
+    await write("Why is there no receipt?", "It is with the first expense");
+    await press("Make a draft");
+    await press("Make the draft");
+    expect(sent("/finance/receipt-extractions/j1/accept")).toEqual([
+      expect.objectContaining({
+        sourceKind: "expense_receipt", sourceId: "x1", copyEvidence: false,
+        fields: expect.objectContaining({ receiptExceptionReason: "It is with the first expense" }),
+      }),
+    ]);
+  });
+
+  it("is copied after a tick", async () => {
+    read({}, "me");
+    await show({ extraction: "j1" });
+    await fill();
+    await press("Add the receipt to the expense");
+    expect(all("Why is there no receipt?")).toHaveLength(0);
+    await press("Make a draft");
+    await press("Make the draft");
+    expect(sent("/finance/receipt-extractions/j1/accept")).toEqual([
+      expect.objectContaining({
+        copyEvidence: true, fields: expect.objectContaining({ receiptExceptionReason: "" }),
+      }),
+    ]);
+  });
+
+  it.each([
+    ["somebody else who is not in finance", {}, "other", "manager", 0],
+    ["finance", {}, "other", "finance", 1],
+    ["a draft that has the receipt already", { targetExpenseId: "e1" }, "me", "manager", 0],
+  ])("offers the copy only to people who may do it: %s", async (_name, part, receiptOf, role, count) => {
+    read(part, receiptOf);
+    env.w = { ...env.w, work: { ...env.w.work, me: { ...env.w.work.me, role } } };
+    await show({ extraction: "j1" });
+    expect(text()).toContain("Found on the receipt");
+    expect(all("Add the receipt to the expense")).toHaveLength(count);
+  });
+});
+
 it("shows nothing of a reading that is not available any more, and forgets the typed words", async () => {
   await show({ extraction: "j1" });
   await write("What was purchased?", "Private words");
@@ -368,6 +472,31 @@ it("shows nothing of a reading that is not available any more, and forgets the t
   env.w = { ...env.w, recordEpoch: 2 };
   await show({ extraction: "j1" });
   expect((all("What was purchased?").at(-1) as HTMLInputElement).value).toBe("");
+});
+
+it("keeps the typed words while the server is away, and lets the page go only after the draft was made", async () => {
+  await show({ extraction: "j1" });
+  expect(env.typed).toBe(false);
+  await write("What was purchased?", "Steel plates");
+  expect(env.typed).toBe(true);
+  const works = env.server["GET /finance/receipt-extractions/j1"];
+  env.server["GET /finance/receipt-extractions/j1"] = () => {
+    throw new NativeApiError(503, "unavailable", "Server words");
+  };
+  env.w = { ...env.w, recordEpoch: 1 };
+  await show({ extraction: "j1" });
+  expect(text()).toContain("The file did not load");
+  expect(text()).not.toContain("Server words");
+  env.server["GET /finance/receipt-extractions/j1"] = works;
+  await press("Try again");
+  expect((all("What was purchased?").at(-1) as HTMLInputElement).value).toBe("Steel plates");
+  for (const label of ["Use this, Vendor", "Use this, Amount", "Use this, Date", "Category", "Material", "I checked this"])
+    await press(label);
+  await press("Make a draft");
+  expect(env.letGo).not.toHaveBeenCalled();
+  await press("Make the draft");
+  expect(env.letGo).toHaveBeenCalledOnce();
+  expect(env.letGo.mock.invocationCallOrder[0]).toBeLessThan(env.router.replace.mock.invocationCallOrder[0]);
 });
 
 it("lists what is not finished, and removes a file after one more question", async () => {

@@ -6,7 +6,7 @@ import { FilterChip } from "./FilterChip";
 import { icons } from "./icons";
 import { MonthGrid, dayLabel, weekdayName } from "./MonthGrid";
 import { Sheet } from "./Sheet";
-import { color, size, space, stroke, text } from "./theme";
+import { color, keepsSize, size, space, stroke, text } from "./theme";
 
 export type DateChoiceProps = {
   label: string;
@@ -93,7 +93,7 @@ export function DateChoice({
       </View>
       {value ? (
         <View ref={chosenLine} accessible accessibilityLiveRegion="polite" style={styles.chosen}>
-          <Chosen size={size.fieldIcon} color={color.ink} strokeWidth={stroke.icon} />
+          <Chosen size={size.fieldIcon} color={color.ink} strokeWidth={stroke.icon} style={keepsSize} />
           <Text style={styles.chosenText}>{spokenField(dayLabel(value), valueNote)}</Text>
         </View>
       ) : null}

@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { usePressOnce } from "./Button";
 import { IconBox, type Tone } from "./IconBox";
 import type { AppIcon } from "./icons";
-import { border, color, radius, size, space, stroke, text } from "./theme";
+import { border, color, keepsSize, radius,size, space, stroke, text } from "./theme";
 
 // number: a number with its name (KPIs). page: icon and word in one line (More).
 // action: icon above a word, something to do here (Add photo, Raise hand).
@@ -70,6 +70,7 @@ export function Tile({
             size={kind === "action" ? space.xxl : size.topBarIcon} // 28 and 25 in the design
             color={color.ink}
             strokeWidth={stroke.icon}
+            style={keepsSize}
           />
         ) : null}
         <View style={kind === "page" && styles.pageWords}>

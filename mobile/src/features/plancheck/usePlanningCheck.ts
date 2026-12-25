@@ -1,6 +1,5 @@
-// M11-T23.1: the numbers and the warnings of the plan, and the tasks behind one of them. The same reads as in
-// PlanningScreen.tsx, which keeps its own copy until the new planning page replaces it. The server decides what a person
-// may see.
+// M11-T23.1: the numbers and the warnings of the plan, and the tasks behind one of them. The server
+// decides what a person may see.
 import { useState } from "react";
 import type { PlanningDrill, PlanningTask, PlanningView, PlanningWarning } from "../../../../shared/planning/types";
 import { useExecutionRead } from "../../execution";

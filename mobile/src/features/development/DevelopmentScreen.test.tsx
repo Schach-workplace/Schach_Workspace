@@ -26,7 +26,6 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../feedback", () => ({ useFeedback: () => () => {} }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));

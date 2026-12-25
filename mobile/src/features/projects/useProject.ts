@@ -1,4 +1,4 @@
-// M11-T22.1: one project with its milestones, read from the server as ProjectScreen.tsx did.
+// M11-T22.1: one project with its milestones, read from the server.
 // Changing the project is useProjectSettings in useProjectForm.ts.
 import { useState } from "react";
 import {
@@ -7,24 +7,11 @@ import {
   type MilestoneView,
   type ProjectDetail,
 } from "../../execution";
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../shell/WorkspaceProvider";
 
 /** The start date is optional, and an older server does not send it. */
 export type DatedProject = ExecutionProject & { startDate?: string };
 export type DatedDetail = Omit<ProjectDetail, "project"> & { project: DatedProject };
-
-/** Only for the sheets of before (ProjectTools in ProjectScreen.tsx). No page opens them any more: they go together. */
-export type ProjectTool =
-  | { kind: "settings" | "moveDates" | "newMilestone" }
-  | { kind: "milestone"; id: string };
-export type ProjectToolsProps = {
-  tool: ProjectTool;
-  id: string; // the project
-  detail: DatedDetail | undefined; // the last answer of the server
-  ready: boolean; // the access to the project is sure now
-  onClose: () => void;
-  onDone: () => void; // something was saved
-};
 
 /**
  * The app reads again with every news. The last answer stays on the page meanwhile, for the same access only.

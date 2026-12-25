@@ -295,7 +295,7 @@ export function useActiveCall({ connection, breakouts, setPlaceLost }: ActiveCal
   // One owner of the sound for the whole call, also while it is small. The Sound sheet reads it from here.
   const sound = useAudioRoutes({ callId, kind: video ? "video" : connection.call.kind, scope: deviceScope, onNotice: setDeviceNotice });
   const chat = w.conversations.find((item) => item.id === connection.call.conversationId);
-  const name = chat ? conversationDisplayName(chat, w.work?.people ?? []) : "Workspace";
+  const name = chat ? conversationDisplayName(chat, w.work?.people ?? []) : "Workplace";
   const session = isSessionCall(connection.call);
   // T034: only managers end a session for everyone (the server says so in
   // canEnd); its first joiner does not own it.

@@ -5,6 +5,7 @@ import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { FlatList } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { messageReceipt } from "../../../../../shared/communication/receipts";
 import type { Conversation, Message } from "../../shell/workspaceTypes";
 import type { ConversationMember } from "./conversationRights";
 import { useReadPosition, useReceipts, type ListEntry } from "./useReceipts";
@@ -246,6 +247,14 @@ it("hides who has seen what after the access changed, until the server says it a
   history.conversation = { ...room, postingBlocked: true };
   await show();
   expect(receipts.receiptView).toBeNull();
+});
+
+it("shows no state when the server says that nobody may see it", async () => {
+  history.messages = [row(1, "me")];
+  env.client.requestReceipt.mockResolvedValue({ available: false, reason: "opted_out", members: [] });
+  await show();
+  expect(seenByReads()).toBe(1);
+  expect(messageReceipt(receipts.receiptView, 1)).toBeNull();
 });
 
 it("never asks in a channel, a public or a blocked chat, or without own messages", async () => {

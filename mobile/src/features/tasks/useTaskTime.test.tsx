@@ -145,6 +145,28 @@ describe("the sheet", () => {
     expect(labelled("Hours worked")?.getAttribute("aria-label")).toContain("More than 0, up to 24.");
   });
 
+  it("shows the reason of the server and keeps what was typed", async () => {
+    env.client.request.mockRejectedValueOnce(Object.assign(new Error("This task is archived."), { status: 422 }));
+    await open();
+    await type("Hours worked", "3");
+    await type("Note", "Fixed the props");
+    await press("Save time");
+    expect(host.textContent).toContain("This task is archived.");
+    expect((labelled("Hours worked") as HTMLInputElement).value).toBe("3");
+    expect((labelled("Note") as HTMLTextAreaElement).value).toBe("Fixed the props");
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("has the hours again after the page was closed, and sends nothing alone", async () => {
+    await open();
+    await type("Hours worked", "3");
+    await act(async () => root.render(null));
+    await open();
+    expect((labelled("Hours worked") as HTMLInputElement).value).toBe("3");
+    expect(env.client.request).not.toHaveBeenCalled();
+  });
+
   it("finds the entry after a lost answer and does not send it again", async () => {
     env.client.request.mockImplementationOnce(async (...call: Parameters<typeof store>) => {
       await store(...call);

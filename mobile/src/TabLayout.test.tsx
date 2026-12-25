@@ -33,7 +33,6 @@ const nav = vi.hoisted(() => ({
   go: vi.fn(),
 }));
 
-vi.mock("./Workspace", () => ({ useWorkspace: () => workspace }));
 // The number on the Inbox (useInboxCount) reads the real workspace and asks the server. Here the server
 // never answers, so the bar shows the number that came with the work.
 vi.mock("./features/shell/WorkspaceProvider", () => ({ useWorkspace: () => workspace }));

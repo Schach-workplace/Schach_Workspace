@@ -324,6 +324,10 @@ describe("Avatar", () => {
     ["Aditi Rao", "AR"],
     ["  neha   anil kapoor ", "NK"],
     ["Rohan", "R"],
+    ["Farah Khan (guest)", "FK"],
+    ["Asha (guest)", "A"],
+    ["रोहन मेहता", "रम"],
+    ["(?)", "("],
     ["", "?"],
   ])("makes the letters of %j", (name, letters) => {
     expect(initials(name)).toBe(letters);

@@ -63,10 +63,11 @@ function DevelopmentPage({
   };
   const tryAgain = { label: "Try again", icon: icons.retry, onPress: readAgain };
 
-  // A form of a plan that the server refuses goes away for good, also when the access comes back
+  // A form whose plan or choices the server refuses goes away for good, also when the access comes back
   const [refused, setRefused] = useState<DevelopmentForm | null>(null);
   const gone = plans.problem === "denied" || detail.problem === "denied";
-  if (form && form.kind !== "new" && form !== refused && gone) setRefused(form);
+  const formGone = form && ((form.kind !== "new" && gone) || (form.kind !== "feedback" && page.catalogDenied));
+  if (formGone && form !== refused) setRefused(form);
   const openForm = form === refused ? null : form;
   const editing = openForm?.kind === "edit" && openForm.plan === id && !!edit && !!plan;
   if ((openForm?.kind === "new" && canWrite) || editing)
@@ -204,6 +205,15 @@ function DevelopmentPage({
             kind="red"
             text="This may be old. The newest answer did not arrive."
             action={{ label: "Try again", onPress: readAgain }}
+          />
+        </View>
+      ) : null}
+      {writes && groups && page.catalogDenied ? (
+        <View style={styles.notice}>
+          <Notice
+            kind="red"
+            text="You cannot make or change a plan now. Your access may have changed."
+            action={{ label: "Try again", spokenLabel: "Load the list of skills again", onPress: readAgain }}
           />
         </View>
       ) : null}

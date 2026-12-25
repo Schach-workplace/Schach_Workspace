@@ -6,7 +6,7 @@ import type { DevelopmentForm } from "../features/development/useDevelopment";
 import { PageFrame } from "../features/shell/PageFrame";
 import { Loading } from "../ui/Loading";
 import { useMessage } from "../ui/Message";
-import { useWorkspace } from "../Workspace";
+import { useWorkspace } from "../features/shell/WorkspaceProvider";
 
 export default function DevelopmentRoute() {
   const w = useWorkspace();

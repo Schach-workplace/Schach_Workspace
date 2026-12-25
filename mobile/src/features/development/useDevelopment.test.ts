@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // U-KNOW-03: the plan form keeps the text and the limits, asks again after another mentor, and sends an unknown result
-// again with the same words and the same key. The forms of before are tested in GrowthScreen.test.tsx.
+// again with the same words and the same key.
 import { act, createElement, useLayoutEffect, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,8 +10,8 @@ import { clearAllDrafts } from "../../conversationDrafts";
 import { groupPlans, planFacts, readersWords } from "./developmentWords";
 import { MOST_SKILLS, MOST_STEPS, useMentorFeedback, usePlanForm } from "./useDevelopment";
 
-const env = vi.hoisted(() => ({ w: {} as Record<string, unknown>, request: vi.fn(), typed: false }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
+const env = vi.hoisted(() => ({ w: {} as Record<string, unknown>, request: vi.fn(), typed: false, sent: vi.fn() }));
+vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../feedback", () => ({ useFeedback: () => () => {} }));
 vi.mock("../../client", () => ({
   client: { endpoint: "https://fixture.test", generation: 1, request: env.request },
@@ -21,7 +21,7 @@ vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("../shell/unsavedForm", () => ({
   useUnsavedForm: (typed: boolean) => {
     env.typed = typed;
-    return () => {};
+    return env.sent;
   },
 }));
 
@@ -64,8 +64,8 @@ function PlanForm({ plan: opened }: { plan?: DevelopmentPlan }) {
   });
   return null;
 }
-function Feedback() {
-  const now = useMentorFeedback({ plan, onSaved: () => saved(), onCommitted: committed });
+function Feedback({ plan: opened = plan }: { plan?: DevelopmentPlan }) {
+  const now = useMentorFeedback({ plan: opened, onSaved: () => saved(), onCommitted: committed });
   useLayoutEffect(() => {
     feedback = now;
   });
@@ -129,6 +129,7 @@ describe("the plan form", () => {
     expect(bodies()[0].body).not.toHaveProperty("state");
     expect(committed).toHaveBeenCalledWith("p");
     expect(saved).toHaveBeenCalledWith("p");
+    expect(env.sent).toHaveBeenCalledTimes(1);
   });
 
   it("takes at most 12 skills and 20 steps, and the text stays", async () => {
@@ -222,7 +223,94 @@ describe("the feedback of the mentor", () => {
     ]);
     expect(committed).toHaveBeenCalledWith("p");
     expect(saved).toHaveBeenCalledTimes(1);
+    expect(env.sent).toHaveBeenCalledTimes(1);
     expect(feedback.shown).toEqual({ feedback: "", nextStep: "" });
+  });
+});
+
+describe("a form that closes and opens again, while the plan got a newer version", () => {
+  const newer = {
+    ...plan,
+    version: 4,
+    title: "Their title",
+    objective: "Their goal",
+    learningActions: ["Their step"],
+    mentorId: "priya",
+  };
+  const reopen = async (page: () => Promise<void>) => {
+    await act(async () => root.unmount());
+    await page();
+  };
+  const openFeedback = (opened: DevelopmentPlan) => open(createElement(Feedback, { plan: opened }));
+
+  it.each(["send again", "discard"])("keeps the plan and its version, then: %s", async (way) => {
+    env.request.mockRejectedValueOnce(new Error("No answer"));
+    await openPlan(plan);
+    await run(() => form.setLearning("My step\n"));
+    await reopen(() => openPlan(newer));
+    expect(form).toMatchObject({ changed: true, confirmed: false, learning: "My step\n" });
+    await run(() => form.toggleConfirmed());
+    await run(() => form.save());
+    expect(bodies()[0]).toMatchObject({
+      path: "/companies/co/growth/plans/p",
+      method: "PATCH",
+      body: { learningActions: ["My step"], objective: "Run two reviews", mentorId: "arjun", expectedVersion: 3 },
+    });
+
+    await reopen(() => openPlan(newer));
+    expect(form).toMatchObject({ unknown: true, locked: true, learning: "My step" });
+    if (way === "send again") {
+      await run(() => form.save());
+      expect(bodies()).toHaveLength(2);
+      expect(bodies()[1]).toEqual(bodies()[0]);
+      expect(form.learning).toBe("Their step");
+      return;
+    }
+    await run(() => form.discard());
+    expect(bodies()).toHaveLength(1);
+    expect(form).toMatchObject({ unknown: false, locked: false, changed: false, learning: "Their step" });
+    await run(() => form.toggleConfirmed());
+    await run(() => form.save());
+    expect(bodies()[1].body.expectedVersion).toBe(4);
+    expect(bodies()[1].body.retryKey).not.toBe(bodies()[0].body.retryKey);
+  });
+
+  it.each(["send again", "discard"])("keeps the feedback and the plan that was read, then: %s", async (way) => {
+    env.request.mockRejectedValueOnce(new Error("No answer"));
+    await openFeedback(plan);
+    expect(env.typed).toBe(false);
+    await run(() => feedback.set("feedback", "Clear questions"));
+    expect(env.typed).toBe(true);
+    await reopen(() => openFeedback(newer));
+    expect(feedback).toMatchObject({ changed: true, shown: { feedback: "Clear questions" } });
+    expect(feedback.plan).toMatchObject({ version: 3, objective: "Run two reviews", mentorId: "arjun" });
+    await run(() => feedback.set("nextStep", "Lead the next one"));
+    await run(() => feedback.send());
+    expect(bodies()[0]).toMatchObject({
+      path: "/companies/co/growth/plans/p/reviews",
+      body: { feedback: "Clear questions", expectedVersion: 3 },
+    });
+
+    await reopen(() => openFeedback(newer));
+    expect(feedback).toMatchObject({ unknown: true, locked: true });
+    expect(feedback.plan.version).toBe(3);
+    if (way === "send again") {
+      await run(() => feedback.send());
+      expect(bodies()).toHaveLength(2);
+      expect(bodies()[1]).toEqual(bodies()[0]);
+      expect(feedback.shown).toEqual({ feedback: "", nextStep: "" });
+      expect(feedback.plan.version).toBe(4);
+      return;
+    }
+    await run(() => feedback.discard());
+    expect(bodies()).toHaveLength(1);
+    expect(feedback).toMatchObject({ unknown: false, locked: false, shown: { feedback: "", nextStep: "" } });
+    expect(feedback.plan.version).toBe(4);
+    await run(() => feedback.set("feedback", "Better"));
+    await run(() => feedback.set("nextStep", "Go on"));
+    await run(() => feedback.send());
+    expect(bodies()[1].body.expectedVersion).toBe(4);
+    expect(bodies()[1].body.retryKey).not.toBe(bodies()[0].body.retryKey);
   });
 });
 

@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 // M11-T30.3 and .4: the form of a plan and the feedback of the mentor on the page Development, with the real hooks.
-// They also cover what GrowthScreen.test.tsx proved on the page of before.
 import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +21,6 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../feedback", () => ({ useFeedback: () => () => {} }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
@@ -93,6 +91,8 @@ const plan: DevelopmentPlan = {
 
 let plans: DevelopmentPlan[];
 let refused: boolean;
+let failing: number; // every reading gets this answer. 0: it works
+let catalog: () => unknown;
 let canReview: boolean;
 let writes: { path: string; method: string; body: any }[];
 let answers: (() => unknown)[]; // for the next writes; then it works
@@ -104,6 +104,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   plans = [];
   refused = false;
+  failing = 0;
+  catalog = () => ({ pilots });
   canReview = false;
   writes = [];
   answers = [];
@@ -112,7 +114,8 @@ beforeEach(() => {
       writes.push({ path, method, body });
       return (answers.shift() ?? (() => ({ id: "mine", version: 3 })))();
     }
-    if (path.endsWith("/growth/catalog")) return { pilots };
+    if (failing) throw new NativeApiError(failing, "code", "Server words");
+    if (path.endsWith("/growth/catalog")) return catalog();
     if (path.endsWith("/growth/plans")) return { plans };
     if (refused) throw new NativeApiError(404, "not_found", "Not found");
     return { plan: plans[0], reviews: [], canEdit: !canReview, canReview };
@@ -281,6 +284,45 @@ describe("the form of a plan", () => {
     expect(writes[0].body).toMatchObject({ state: "archived", title: "Lead a design review", expectedVersion: 2 });
   });
 
+  /** The access is checked again, so everything is read again. */
+  async function readAgain() {
+    env.w = { ...env.w, executionEpoch: (env.w.executionEpoch ?? 0) + 1 };
+    await show();
+  }
+
+  it("keeps the field and the words while the choices are read again", async () => {
+    await show();
+    await press("New plan");
+    await write("Title", "Keep me");
+    const field = find("Title");
+    let release: (value: unknown) => void = () => {};
+    catalog = () => new Promise((resolve) => (release = resolve));
+    await readAgain();
+    expect(find("Title")).toBe(field);
+    expect(valueOf("Title")).toBe("Keep me");
+    await act(async () => release({ pilots }));
+    await wait();
+    expect(find("Title")).toBe(field);
+    expect(valueOf("Title")).toBe("Keep me");
+  });
+
+  it("closes a new plan for good when the server refuses its choices, and says so", async () => {
+    await show();
+    await press("New plan");
+    await write("Title", "Typed title");
+    catalog = () => {
+      throw new NativeApiError(404, "not_found", "Not found");
+    };
+    await readAgain();
+    expect(find("Title")).toBeUndefined();
+    expect(words()).toContain("You cannot make or change a plan now.");
+    expect(find("New plan")).toBeUndefined();
+    catalog = () => ({ pilots });
+    await readAgain();
+    expect(find("Title")).toBeUndefined();
+    expect(find("New plan")).toBeDefined();
+  });
+
   it("closes for good when the server refuses the plan", async () => {
     plans = [plan];
     await show();
@@ -322,6 +364,22 @@ describe("the feedback of the mentor", () => {
       },
     ]);
     expect(env.committed).toHaveBeenCalledWith("mine");
+  });
+
+  it.each([
+    [403, false],
+    [503, true],
+  ])("after the answer %s to a later reading the open feedback stays: %s", async (status, stays) => {
+    await open();
+    await write("What I see", "Clear questions");
+    failing = status;
+    await wait(15_000);
+    expect(valueOf("What I see")).toBe(stays ? "Clear questions" : undefined);
+    expect(words().includes("Lead a design review")).toBe(stays);
+    failing = 0;
+    await wait(15_000);
+    expect(words()).toContain("Lead a design review");
+    expect(valueOf("What I see")).toBe(stays ? "Clear questions" : undefined);
   });
 
   it("says when the plan takes no feedback any more, and keeps the words", async () => {

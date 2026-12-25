@@ -3,7 +3,6 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { IntelligenceSheet } from "../../IntelligenceLauncher";
 import { taskPriorityLabel } from "../../taskPresentation";
 import { ActionStrip } from "../../ui/ActionStrip";
 import { Button } from "../../ui/Button";
@@ -20,6 +19,7 @@ import { border, color, radius, size, space, stroke, text } from "../../ui/theme
 import { Tick } from "../../ui/Tick";
 import { Tile } from "../../ui/Tile";
 import { companyDate } from "../../workDates";
+import { LocalHelp } from "../ai/localhelp/LocalHelp";
 import { keptForms } from "../shell/keepForm";
 import type { AppMessage } from "../shell/messages";
 import { PageFrame } from "../shell/PageFrame";
@@ -556,7 +556,7 @@ export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenPro
         onClose={close("links")}
       />
       {sheet === "ai" ? (
-        <IntelligenceSheet
+        <LocalHelp
           onClose={closeSheet}
           choices={[
             {

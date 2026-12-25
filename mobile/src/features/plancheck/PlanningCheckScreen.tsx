@@ -4,7 +4,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { IntelligenceSheet } from "../../IntelligenceLauncher";
+import type { PlanningDrill } from "../../../../shared/planning/types";
 import { BarRow } from "../../ui/BarRow";
 import { FactGrid } from "../../ui/FactGrid";
 import { IconBox } from "../../ui/IconBox";
@@ -16,6 +16,8 @@ import { ScreenState } from "../../ui/ScreenState";
 import { SectionTitle } from "../../ui/SectionTitle";
 import { TextButton } from "../../ui/TextButton";
 import { border, color, space, text } from "../../ui/theme";
+import { LocalHelp } from "../ai/localhelp/LocalHelp";
+import { useExplainOffered } from "../goals/useGoal";
 import { clockWords } from "../projects/planWords";
 import { periodWords } from "../reports/reportWeeks";
 import { PageFrame } from "../shell/PageFrame";
@@ -39,6 +41,7 @@ const hoursOf = (hours: number) => Math.round(hours * 10) / 10;
 function PlanningCheckPage({ project }: { project?: string }) {
   const { company, work } = useWorkspace();
   const plan = usePlanningCheck(project);
+  const canExplain = useExplainOffered();
   const { view, problem, warningsProblem, filters, zone, reload } = plan;
   const warnings = plan.warnings && onceEach(plan.warnings);
   const [now] = useState(() => new Date());
@@ -59,6 +62,13 @@ function PlanningCheckPage({ project }: { project?: string }) {
   ]
     .filter(Boolean)
     .join(", ");
+  const behind: { count: number; about: string; category: PlanningDrill["category"] }[] = view
+    ? [
+        { count: view.coverage.undated, about: "without a date", category: "undated" },
+        { count: view.coverage.recordedZeroEstimate, about: "without hours", category: "zero_estimate" },
+        { count: view.coverage.invalidInterval, about: "with wrong dates", category: "invalid" },
+      ]
+    : [];
   const most = Math.max(1, ...(view?.weeks ?? []).map((week) => Math.max(week.remainingHours, week.positiveCapacityHours)));
 
   return (
@@ -119,14 +129,28 @@ function PlanningCheckPage({ project }: { project?: string }) {
                 { icon: icons.missing, label: "Wrong dates", value: String(view.coverage.invalidInterval) },
               ]}
             />
-            <TextButton
-              small
-              icon={icons.askAi}
-              label="Explain these numbers"
-              testID="plan-explain"
-              style={styles.explain}
-              onPress={() => setExplaining(true)}
-            />
+            {behind
+              .filter(({ count }) => count > 0)
+              .map(({ count, about, category }) => (
+                <TextButton
+                  key={category}
+                  small
+                  label={`Show ${count === 1 ? "1 task" : `${count} tasks`} ${about}`}
+                  testID={`plan-${category}`}
+                  style={styles.explain}
+                  onPress={() => setOpen({ title: `Tasks ${about}`, drill: { category } })}
+                />
+              ))}
+            {canExplain ? (
+              <TextButton
+                small
+                icon={icons.askAi}
+                label="Explain these numbers"
+                testID="plan-explain"
+                style={styles.explain}
+                onPress={() => setExplaining(true)}
+              />
+            ) : null}
           </View>
 
           <SectionTitle title="What needs attention" />
@@ -237,8 +261,8 @@ function PlanningCheckPage({ project }: { project?: string }) {
           }}
         />
       ) : null}
-      {explaining && view ? (
-        <IntelligenceSheet
+      {explaining && canExplain && view ? (
+        <LocalHelp
           operation="report_explanation"
           onClose={() => setExplaining(false)}
           sourceRead={{ ready: true, denied: false }}

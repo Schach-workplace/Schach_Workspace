@@ -94,3 +94,24 @@ it("asks another person for an update, never oneself, and does not promise what 
   expect(await run(() => hook.askForUpdate("Hi", vi.fn()))).toBe(false);
   expect(posts()).toHaveLength(2);
 });
+
+it("sends one comment for a double tap", async () => {
+  let both: boolean[] = [];
+  await act(async () => {
+    both = await Promise.all([hook.comment("Hello", vi.fn()), hook.comment("Hello", vi.fn())]);
+  });
+  expect(both).toEqual([true, false]);
+  expect(posts()).toHaveLength(1);
+});
+
+it("changes nothing on the page when the answer comes after the company changed", async () => {
+  env.client.request.mockImplementationOnce(async () => {
+    env.client.generation++;
+    return {};
+  });
+  const done = vi.fn();
+  await run(() => hook.comment("Hello", done));
+  expect(done).not.toHaveBeenCalled();
+  expect(onChanged).not.toHaveBeenCalled();
+  expect(hook.error).toBe("");
+});

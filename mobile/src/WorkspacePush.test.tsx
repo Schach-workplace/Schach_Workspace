@@ -2,7 +2,7 @@
 import { useLayoutEffect, act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { WorkspaceProvider, Page, useWorkspace } from "./Workspace";
+import { WorkspaceProvider, useWorkspace } from "./features/shell/WorkspaceProvider";
 import { client } from "./client";
 const env = vi.hoisted(() => ({
   go: false,
@@ -122,7 +122,7 @@ function Probe() {
   useLayoutEffect(() => {
     w = current;
   });
-  return <Page>{null}</Page>;
+  return null;
 }
 const devices: any[] = [];
 let failPoll = false;
@@ -458,23 +458,16 @@ it("opens Inbox for unknown notification payloads", async () => {
   expect(env.push).toEqual([{ pathname: "/(tabs)/inbox", params: { view: "notifications" } }]);
   await act(async () => root.unmount());
 });
-it("error banner is dismissible, clears on company switch and after a recovered poll", async () => {
+it("an error can be closed, and it goes away with the company and after a poll that works again", async () => {
   vi.useFakeTimers();
   mockServer();
-  const { container, root } = await mount();
-  const alert = () => container.querySelector('[role="alert"]');
-  const selected = () =>
-    container
-      .querySelector('[aria-label$="Switch company"]')
-      ?.getAttribute("aria-label")?.split(", ")[0];
+  const { root } = await mount();
+  const alert = () => w.error || null;
+  const selected = () => w.session?.companies.find((one: { id: string }) => one.id === w.company)?.name;
   expect(selected()).toBe("Alpha");
   await act(async () => w.setError("Upload failed"));
-  expect(alert()?.textContent).toBe("Upload failed");
-  await act(async () =>
-    (
-      container.querySelector('[aria-label="Dismiss error"]') as HTMLElement
-    ).click(),
-  );
+  expect(alert()).toBe("Upload failed");
+  await act(async () => w.setError(""));
   expect(alert()).toBeNull();
   await act(async () => w.setError("Stale company error"));
   await act(async () => w.switchCompany("d"));
@@ -484,7 +477,7 @@ it("error banner is dismissible, clears on company switch and after a recovered 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(15000);
   });
-  expect(alert()?.textContent).toBe("Network unavailable");
+  expect(alert()).toBe("Network unavailable");
   failPoll = false;
   await act(async () => {
     await vi.advanceTimersByTimeAsync(15000);
@@ -495,6 +488,6 @@ it("error banner is dismissible, clears on company switch and after a recovered 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(15000);
   });
-  expect(alert()?.textContent).toBe("Microphone permission is required.");
+  expect(alert()).toBe("Microphone permission is required.");
   await act(async () => root.unmount());
 });

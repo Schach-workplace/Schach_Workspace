@@ -22,7 +22,9 @@ vi.mock("expo-router", () => ({ router: { push: env.push } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => `key-${++env.keys}` }));
 vi.mock("../../client", () => ({ client: env.client }));
 vi.mock("../../CallRuntime", () => ({ supportsNativeCalls: () => env.native, startChatCall: env.startCall }));
-vi.mock("../../RecordingConsent", () => ({ useRecordingConsentPrompt: () => ({ ask: env.ask, sheet: null, dismiss() {} }) }));
+vi.mock("../calls/engine/useRecordingConsent", () => ({
+  useRecordingConsent: () => ({ ask: env.ask, view: null, answer: vi.fn() }),
+}));
 vi.mock("../../ui/Message", () => ({ useMessage: () => env.say }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../execution", () => ({

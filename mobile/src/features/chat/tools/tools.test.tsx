@@ -19,7 +19,7 @@ import { NOT_SENT_REASONS, notSentWords, zoneChoices, zoneName } from "../later/
 import { ChatRequestCard } from "../polls/ChatRequestCard";
 import { ChatRequestForm } from "../polls/ChatRequestForm";
 import { ChatRequestsScreen } from "../polls/ChatRequestsScreen";
-import { draftProblems, resultOf, type RequestDraft } from "../polls/requests";
+import { draftProblems, draftRequest, resultOf, type RequestDraft } from "../polls/requests";
 import type { ChatAnswer, ChatRequest } from "../polls/useChatRequests";
 import { SavedMessagesScreen, type SavedInChat } from "../saved/SavedMessagesScreen";
 import { ToolActions } from "../slots/ToolActions";
@@ -28,14 +28,15 @@ import { ToolPages } from "../slots/ToolPages";
 const env = vi.hoisted(() => ({ say: vi.fn(), request: vi.fn(), strip: null as any, keys: 0, kinds: [] as string[], workspace: {} as any }));
 vi.mock("../../../client", () => ({ client: { endpoint: "https://fixture.test", generation: 1, request: env.request } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => `key-${++env.keys}` }));
-vi.mock("../../../IntelligenceLauncher", () => ({
-  IntelligenceSheet: ({ choices }: any) =>
+vi.mock("../../ai/localhelp/LocalHelp", () => ({
+  LocalHelp: ({ choices }: any) =>
     createElement("output", {}, JSON.stringify(choices.map(({ source }: any) => source))),
 }));
 vi.mock("../../ai/localhelp/useOfferedKinds", () => ({ useOfferedKinds: () => ({ kinds: env.kinds }) }));
 vi.mock("../../../ui/copyText", () => ({ copyText: vi.fn() }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.workspace }));
 vi.mock("../../shell/unsavedForm", () => ({ useUnsavedForm: () => () => undefined }));
+vi.mock("../../shell/LeaveForm", () => ({ LeaveForm: () => null }));
 vi.mock("../../shell/PageFrame", () => ({ isOffline: (strip: unknown) => !!strip }));
 vi.mock("../../shell/useConnection", () => ({
   useConnection: () => ({ strip: env.strip, retry: vi.fn() }),
@@ -294,6 +295,19 @@ describe("saved, pinned and mentions", () => {
     expect(env.say).toHaveBeenCalledWith({ kind: "done", title: "The reminder is away" });
   });
 
+  it("takes saved messages away when they may not be read any more", async () => {
+    const every = vi.spyOn(globalThis, "setInterval");
+    env.request.mockResolvedValueOnce({ messages: [message] });
+    await show(<SavedMessagesScreen onBack={vi.fn()} onOpen={vi.fn()} />);
+    expect(host.textContent).toContain("The gate is closed on Friday");
+    env.request.mockRejectedValue(new Error("You do not have access."));
+    // The list is read again every 15 seconds
+    await act(async () => (every.mock.calls.find(([, time]) => time === 15_000)![0] as () => void)());
+    expect(host.textContent).not.toContain("The gate is closed on Friday");
+    expect(host.textContent).toContain("You do not have access.");
+    every.mockRestore();
+  });
+
   it("shows only messages that name this person", async () => {
     env.request.mockResolvedValue({ messages: [] });
     const named = { ...message, id: "m2", body: "Please call me", mentionIds: ["me"] };
@@ -438,6 +452,38 @@ describe("polls and decisions", () => {
     expect(problems({ kind: "decision" })).toEqual(["Choose who decides"]);
     expect(problems({ day: "2026-12-24", time: "13:00" })).toEqual(["The end is in the past"]);
     expect(problems({ day: "2026-12-24", time: "14:00" })).toEqual([]);
+  });
+
+  it("sends the end as a moment in the zone of the company, and nothing without a day", () => {
+    const sent = (more: Partial<RequestDraft>) => draftRequest(draft(more), "Asia/Kolkata", { id: "m1", revision: 3 }, "k");
+    expect(sent({ day: "2030-01-02", time: "10:00" })).toMatchObject({
+      retryKey: "k", anchorMessageId: "m1", sourceRevision: 3, dueAt: "2030-01-02T04:30:00.000Z",
+    });
+    expect(sent({}).dueAt).toBe("");
+  });
+
+  it("sends nothing about a message that was removed while the form is open", async () => {
+    env.request.mockResolvedValue({ records: [], responses: [] });
+    const pages = (messages: Message[]) => (
+      <>
+        <ToolPages
+          conversation={room} members={members} names={{}} messages={messages} hasMore={false} olderBusy={false}
+          onOlder={vi.fn()} canWrite onGoTo={vi.fn()} onOpenChat={vi.fn()} onSent={vi.fn()}
+        />
+        <ToolActions message={message} conversation={room} canWrite onDone={vi.fn()} />
+      </>
+    );
+    await show(pages([message]));
+    await press("Poll or question");
+    expect(host.textContent).toContain("For this message");
+    await type("Question", "Which day?");
+    await type("Answer 1", "Monday");
+    await type("Answer 2", "Tuesday");
+    await show(pages([{ ...message, removed: true, body: "" }]));
+    expect(host.textContent).toContain("The message was removed. Nothing can be sent about it any more.");
+    expect((find("Question") as HTMLInputElement).value).toBe("Which day?");
+    await press("Send");
+    expect(posts()).toEqual([]);
   });
 
   const form = (onSent = vi.fn(), source: Message | null = null) =>

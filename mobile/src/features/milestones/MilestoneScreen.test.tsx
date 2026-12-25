@@ -12,7 +12,6 @@ import { MilestoneScreen } from "./MilestoneScreen";
 const env = vi.hoisted(() => ({ w: {} as any, say: vi.fn(), push: vi.fn(), request: vi.fn(), keys: 0 }));
 vi.mock("expo-router", () => ({ router: { push: env.push }, usePreventRemove: () => () => {} }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => `key-${++env.keys}` }));
-vi.mock("../../confirmAction", () => ({ confirmAction: vi.fn() }));
 vi.mock("../../client", () => ({
   client: { endpoint: "https://fixture.test", generation: 1, request: env.request },
   NativeApiError: class extends Error {
@@ -21,7 +20,6 @@ vi.mock("../../client", () => ({
     }
   },
 }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/useConnection", () => ({ useConnection: () => ({ strip: null }) }));
 vi.mock("../shell/PageFrame", () => ({
@@ -207,6 +205,60 @@ it("offers the same thing again after a lost answer", async () => {
   await press("Send again");
   expect(posts()).toHaveLength(2);
   expect(posts()[1]).toEqual(posts()[0]);
+});
+
+it("approves exactly what was sent for review, and changes nothing else", async () => {
+  milestone = { ...base, state: "in_review", canReview: true, submittedTasks: [{ taskId: "t1", version: 6 }] };
+  await show();
+  await press("Approve");
+  await press("Approve milestone");
+  expect(env.request.mock.calls.filter(([, method]) => method)).toEqual([
+    [
+      "/companies/c/project-milestones/m1/transition",
+      "POST",
+      {
+        action: "approve", version: 4, expectedProjectVersion: 11, criteriaVersion: 2,
+        tasks: [{ taskId: "t1", version: 6 }], note: "", retryKey: expect.any(String),
+      },
+    ],
+  ]);
+});
+
+it("still offers Send again when the server has the approval already, and sends the same", async () => {
+  milestone = { ...base, state: "in_review", canReview: true, submittedTasks: [{ taskId: "t1", version: 7 }] };
+  answer = () => {
+    milestone = { ...milestone, state: "accepted", canReview: false, version: 5 };
+    throw new Error("Lost committed response");
+  };
+  await show();
+  await press("Approve");
+  await press("Approve milestone");
+  env.w = { ...env.w, executionEpoch: 1 };
+  await show();
+  expect(buttons()).toEqual([]);
+  answer = () => ({ id: "m1" });
+  await press("Send again");
+  expect(posts()).toHaveLength(2);
+  expect(posts()[1]).toEqual(posts()[0]);
+});
+
+it.each([403, 404])("takes an open milestone away when the next read is refused (%i)", async (status) => {
+  milestone = { ...base, canSubmit: true };
+  await show();
+  await press("Send for review");
+  await write("Panels are tested", "Private words");
+  const answered = env.request.getMockImplementation()!;
+  env.request.mockRejectedValue(new NativeApiError(status, "refused", "Refused"));
+  env.w = { ...env.w, executionEpoch: 1 };
+  await show();
+  expect(host.textContent).toContain("You cannot open this milestone");
+  expect(host.textContent).not.toContain("Panels are tested");
+  expect(all("Panels are tested")).toHaveLength(0);
+  env.request.mockImplementation(answered);
+  env.w = { ...env.w, executionEpoch: 2 };
+  await show();
+  await press("Send for review");
+  expect((all("Panels are tested").at(-1) as HTMLTextAreaElement).value).toBe("");
 });
 
 it("says it when the milestone cannot be opened or did not load", async () => {

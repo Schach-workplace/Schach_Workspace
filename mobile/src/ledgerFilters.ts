@@ -1,4 +1,4 @@
-import type { NativeExpense } from "./Workspace";
+import type { NativeExpense } from "./features/shell/workspaceTypes";
 
 export type LedgerFilters = {
   personal: boolean;

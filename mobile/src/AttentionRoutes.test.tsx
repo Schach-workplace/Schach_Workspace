@@ -14,10 +14,6 @@ const env = vi.hoisted(() => ({
   company: "c",
   focused: true,
 }));
-vi.mock("./Workspace", () => ({
-  useWorkspace: () => env.w,
-  Page: ({ children }: any) => createElement("div", {}, children),
-}));
 vi.mock("./features/finance/ExpenseScreen", () => ({
   ExpenseScreen: ({ id }: any) => createElement("span", {}, "New expense page " + id),
 }));
@@ -46,10 +42,6 @@ vi.mock("./features/finance/FinanceScreen", () => ({ FinanceScreen: () => <span>
 vi.mock("./features/finance/receipts/FinanceHelperScreen", () => ({
   FinanceHelperScreen: () => <span>Finance assistance body</span>,
 }));
-vi.mock("./ExecutionControls", () => ({
-  NativeProjects: () => <span>Projects body</span>,
-}));
-vi.mock("./ConnectUI", () => ({ Action: () => null, ui: { row: {} } }));
 vi.mock("react-native", () => ({
   Text: ({ children }: any) => createElement("span", {}, children),
   View: ({ children }: any) => createElement("div", {}, children),

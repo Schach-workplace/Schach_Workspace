@@ -40,7 +40,7 @@ vi.mock("../../shell/PageFrame", () => ({
 // The page of saved messages takes only the short words from it; the rest reads files of the phone
 vi.mock("../MessageRow", () => ({ shortWords: ({ body }: { body: string }) => body }));
 vi.mock("../../../ui/copyText", () => ({ copyText: async () => true }));
-vi.mock("../../../IntelligenceLauncher", () => ({ IntelligenceSheet: () => null }));
+vi.mock("../../ai/localhelp/LocalHelp", () => ({ LocalHelp: () => null }));
 vi.mock("../../../ui/Message", () => ({ useMessage: () => env.say, MessageLayer: () => null }));
 vi.mock("../../../ui/icons", () => {
   const made: Record<string, unknown> = {};

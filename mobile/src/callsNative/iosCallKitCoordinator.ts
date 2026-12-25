@@ -11,7 +11,7 @@
 // - keeps CallKit in step with the app's own call (Leave, mute, outgoing
 //   calls) and registers, rotates and removes the PushKit VoIP token.
 // Everything platform-specific is injected, so it is unit-tested with fakes.
-import type { CallConnection } from "../Workspace";
+import type { CallConnection } from "../features/shell/workspaceTypes";
 import type { IosCallKitEventName, IosCallKitNative } from "./iosCallKitNative";
 import {
   CALLKIT_REVALIDATE_MS,

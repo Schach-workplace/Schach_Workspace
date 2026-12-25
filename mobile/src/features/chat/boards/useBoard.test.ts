@@ -3,7 +3,7 @@
 import { expect, it, vi } from "vitest";
 import { BoardReplica, draftGuard, type BoardTransport } from "../../../../../shared/communication/boards";
 import { fakeBoardServer } from "../../../../../shared/communication/boards.cases";
-import { boardNote, boardSaving, SAVING_WORDS, showText } from "./useBoard";
+import { boardNote, boardOverview, boardSaving, SAVING_WORDS, showText } from "./useBoard";
 
 vi.mock("react-native", () => ({ AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) }, Share: {} }));
 vi.mock("../../../client", () => ({ client: { endpoint: "https://test" } }));
@@ -74,4 +74,17 @@ it("has different words for every case", async () => {
   const { replica: other } = await opened();
   expect(boardNote(other, "This item was deleted.")).toEqual({ kind: "refused", text: "This item was deleted." });
   expect(new Set(Object.values(SAVING_WORDS)).size).toBe(Object.keys(SAVING_WORDS).length);
+});
+
+it("fits items far away into the small picture without moving them", () => {
+  const elements = [
+    { id: "left", kind: "rect", data: { x: -800, y: 12, w: 20, h: 40 } },
+    { id: "right", kind: "ellipse", data: { x: 2800, y: 12, w: 80, h: 80 } },
+  ] as Parameters<typeof boardOverview>[0];
+  const [left, right] = boardOverview(elements).map(({ style }) => style);
+  expect(parseFloat(left.left)).toBeGreaterThan(0);
+  expect(parseFloat(right.left)).toBeGreaterThan(parseFloat(left.left));
+  expect(left.top).toBe(right.top);
+  expect(parseFloat(right.left) + parseFloat(right.width)).toBeLessThan(100);
+  expect(elements[0].data.x).toBe(-800);
 });

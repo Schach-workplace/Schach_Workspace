@@ -58,7 +58,8 @@ export function LocalHelpReviewScreen({ jobId }: { jobId: string }) {
     if (!draft) return;
     const { kind, index } = draft;
     setMade((old) => ({ ...old, [index]: { kind, id } }));
-    setDraft(null);
+    // The answer can come late, while another suggestion is open: that one stays
+    setDraft((now) => (now && now.index === index && now.kind === kind ? null : now));
     if (!here) return;
     say(
       outcome === "existing"

@@ -7,7 +7,7 @@ import { PageFrame } from "../../features/shell/PageFrame";
 import { icons } from "../../ui/icons";
 import { Loading } from "../../ui/Loading";
 import { ScreenState } from "../../ui/ScreenState";
-import { useWorkspace } from "../../Workspace";
+import { useWorkspace } from "../../features/shell/WorkspaceProvider";
 
 export default function ConversationRoute() {
   const w = useWorkspace();

@@ -12,7 +12,7 @@ const env = vi.hoisted(() => ({
   tool: undefined as string | undefined,
   saved: null as Record<string, string> | null,
 }));
-vi.mock("./Workspace", () => ({ useWorkspace: () => env.w }));
+vi.mock("./features/shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("./features/shell/PageFrame", () => ({
   PageFrame: ({ children }: any) => createElement("main", {}, children),
 }));

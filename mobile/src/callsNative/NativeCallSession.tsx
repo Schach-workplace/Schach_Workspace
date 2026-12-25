@@ -1,15 +1,11 @@
 // T030: rendered inside the active call's LiveKitRoom. Binds the room to the
-// Telecom call (active, OS hang-up, OS mute) and shows the audio routes the
-// OS reports, when Telecom owns the call; renders the AudioSession route
-// controls otherwise.
-import { useEffect, useState, type ReactNode } from "react";
+// Telecom call (active, OS hang-up, OS mute) and reads the audio routes the
+// OS reports, when Telecom owns the call. The choice of the route is in
+// features/calls/sheets/useAudioRoutes.ts, which keeps one owner of the sound.
+import { useEffect, useState } from "react";
 import { useLocalParticipant, useRoomContext } from "@livekit/react-native";
-import { CallIconButton } from "../ConnectPresentation";
-import speakerIcon from "../../assets/tabs/speaker.png";
-import headphonesIcon from "../../assets/tabs/headphones.png";
-import phoneIcon from "../../assets/tabs/phone.png";
 import { nativeCalls, onNativeAudio, onNativeCallAction, parseNativeAudioState, type NativeAudioState } from "./bridge";
-import { bindNativeCallSession, nativeCallOwnsAudio, requestNativeRoute, routeChoices } from "./activeCall";
+import { bindNativeCallSession, nativeCallOwnsAudio } from "./activeCall";
 
 export function NativeCallSession({ callId, onHangUp }: { callId: string; onHangUp: () => void }) {
   const room = useRoomContext();
@@ -55,40 +51,4 @@ export function useNativeAudioState(callId: string): NativeAudioState {
     };
   }, [owned, callId]);
   return state;
-}
-
-const ICONS = { speaker: speakerIcon, earpiece: phoneIcon, bluetooth: headphonesIcon, wired_headset: headphonesIcon, streaming: speakerIcon };
-
-/**
- * Route controls. With Telecom: one button per endpoint the OS reports
- * (the current one is marked "in use"); a Bluetooth headset or a wired
- * headset appears and disappears as the OS reports it. Without Telecom:
- * `fallback`, the LiveKit AudioSession route controls (T032.01/.04).
- *
- * Integration (batch 2): exactly one owner of the route. While Telecom owns
- * the call's audio the fallback is never mounted, because its starting-route
- * and headset-following effects call AudioSession.selectAudioOutput, which
- * would fight Telecom's own routing; until the OS reports its endpoints
- * nothing is shown. `visible` hides the buttons (the app is in the
- * background); Telecom follows headsets itself.
- */
-export function TelecomAudioRoutes({ callId, fallback, visible = true }: { callId: string; fallback: ReactNode; visible?: boolean }) {
-  const state = useNativeAudioState(callId);
-  const choices = routeChoices(state);
-  if (!nativeCallOwnsAudio(callId)) return <>{fallback}</>;
-  if (!visible || !state.owned || choices.length === 0) return null;
-  return (
-    <>
-      {choices.map((choice) => (
-        <CallIconButton
-          key={choice.route}
-          label={choice.selected ? `${choice.label} (in use)` : choice.label}
-          icon={ICONS[choice.route]}
-          tone={choice.selected ? "answer" : "inCall"}
-          testID={`call-route-${choice.route}`}
-          onPress={() => void requestNativeRoute(choice.route)}
-        />
-      ))}
-    </>
-  );
 }

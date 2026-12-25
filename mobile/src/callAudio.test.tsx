@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // T041 fix round 1: voice notes and the call share the phone's one audio session.
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -9,7 +9,6 @@ const env = vi.hoisted(() => ({
   playing: false,
   recording: false,
   permission: undefined as undefined | (() => Promise<unknown>),
-  file: undefined as unknown,
   say: vi.fn(),
 }));
 vi.mock("expo-audio", () => ({
@@ -35,12 +34,7 @@ const recorder = {
 };
 vi.mock("expo-file-system", () => ({ File: class { uri = "file:///note.m4a"; size = 9; exists = true; delete() {} }, Paths: { cache: {} } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "id" }));
-vi.mock("expo-sharing", () => ({}));
-vi.mock("expo-document-picker", () => ({}));
-vi.mock("expo-image-picker", () => ({}));
 vi.mock("./client", () => ({ client: { generation: 1, endpoint: "https://s", userId: "u", token: "t" } }));
-vi.mock("./mediaUploads", () => ({ listenForUploadResume: () => {} }));
-vi.mock("./communicationReadiness", () => ({ useCommunicationReadiness: () => ({ readiness: undefined, admit: async () => true }) }));
 vi.mock("./features/chat/parts/VoiceWaveforms", () => ({ useVoiceWaveform: () => ({ duration: 4, bars: [1] }) }));
 vi.mock("./ui/Message", () => ({ useMessage: () => env.say }));
 vi.mock("./ui/icons", () => {
@@ -51,19 +45,15 @@ vi.mock("./ui/icons", () => {
     }),
   };
 });
-vi.mock("./RecordingVideo", () => ({ default: () => null }));
 vi.mock("react-native", async () => {
   const web = await vi.importActual<typeof import("react-native")>("react-native-web");
   return { ...web, Platform: { ...web.Platform, OS: "ios" } };
 });
-const plain = ({ title, onPress, disabled }: any) => createElement("button", { onClick: onPress, disabled }, title);
-vi.mock("./ButtonCompat", () => ({ Button: (props: any) => plain(props) }));
-vi.mock("./ConnectUI", () => ({ ui: {}, Action: (props: any) => plain(props) }));
 
 import { CALL_AUDIO_PLAY, CALL_AUDIO_RECORD, callHoldsAudio, holdCallAudio, releaseCallAudio } from "./callAudio";
+import { useVoiceRecorder } from "./features/chat/logic/useVoiceRecorder";
 import { VoiceNote } from "./features/chat/VoiceNote";
 import { splitSentence } from "./features/shell/messages";
-import Media from "./Media";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let container: HTMLDivElement;
@@ -85,10 +75,25 @@ const note = () =>
       }),
     ),
   );
-const media = () =>
-  act(async () =>
-    root.render(createElement(Media as any, { company: "c", conversation: "v", disabled: false, onSent: async () => {} })),
+// The recorder without a look: its problem and the kept note as words
+function Recorder() {
+  const [problem, setProblem] = useState("");
+  const [kept, setKept] = useState("");
+  const voice = useVoiceRecorder({
+    previewUri: kept || null,
+    admit: async () => true,
+    onRecorded: (file) => setKept(file.uri),
+    onProblem: setProblem,
+  });
+  return createElement(
+    "div",
+    {},
+    createElement("button", { onClick: () => void voice.toggle() }, "Record voice note"),
+    createElement("button", { onClick: voice.playPreview }, "Play preview"),
+    `${problem} Kept: ${kept}`,
   );
+}
+const recorderPage = () => act(async () => root.render(createElement(Recorder)));
 beforeEach(() => {
   Object.assign(env, { log: [], playing: false, recording: false, permission: async () => ({ granted: true }) });
   env.say.mockReset();
@@ -144,7 +149,7 @@ it("stops a playing note before the call's session starts, and does not resume i
 });
 
 it("records nothing during a call, even when the call starts at the permission question", async () => {
-  await media();
+  await recorderPage();
   await holdCallAudio();
   await press("Record voice note");
   expect(container.textContent).toContain(CALL_AUDIO_RECORD);
@@ -160,13 +165,13 @@ it("records nothing during a call, even when the call starts at the permission q
 });
 
 it("ends and keeps a recording when a call starts", async () => {
-  await media();
+  await recorderPage();
   await press("Record voice note");
   expect(env.log).toEqual(["mode:true", "record"]);
   await act(async () => holdCallAudio());
   expect(env.log.at(-1)).toBe("stop");
   expect(container.textContent).toContain("The voice note is kept.");
-  expect(container.textContent).toContain("Voice note.m4a");
+  expect(container.textContent).toContain("Kept: file:///note.m4a");
   // Its preview waits for the end of the call too.
   await press("Play preview");
   expect(env.log.at(-1)).toBe("stop");

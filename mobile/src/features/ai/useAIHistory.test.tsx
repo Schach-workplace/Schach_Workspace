@@ -11,7 +11,6 @@ const env = vi.hoisted(() => ({ w: {} as Record<string, unknown>, request: vi.fn
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react-native", () => ({ Platform: { OS: "android" }, StyleSheet: { create: (styles: unknown) => styles } }));
-vi.mock("../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../client", async (original) => ({
   ...(await original<typeof import("../../client")>()),
@@ -99,6 +98,28 @@ describe("reading", () => {
     await show();
     expect(history.status).toBe("ready");
     expect(history.jobs.map(({ jobId }) => jobId)).toEqual(["j_2", "j_1", "j_0"]);
+  });
+
+  it.each([
+    ["company", { company: "c_2" }],
+    ["person", { session: { user: { id: "u_2" } } }],
+  ])("drops a late page of requests after a change of the %s", async (_name, change) => {
+    let arrive: (value: unknown) => void = () => {};
+    const page = () => {
+      const { company, session } = env.w as { company: string; session: { user: { id: string } } };
+      return act(async () => root.render(<Probe key={`${company}:${session.user.id}`} onRender={(value) => { history = value; }} />));
+    };
+    answers[JOBS] = () => ({ jobs: [{ jobId: "j_1", state: "ready" }], cursor: "j_1" });
+    answers[`${JOBS}?cursor=j_1`] = () => new Promise((resolve) => (arrive = resolve));
+    await page();
+    expect(asked(`${JOBS}?cursor=j_1`)).toBe(1);
+    answers[JOBS] = () => ({ jobs: [], cursor: "" });
+    answers["/companies/c_2/intelligence/jobs"] = () => ({ jobs: [], cursor: "" });
+    answers["/companies/c_2/chat/history?limit=50"] = () => ({ entries: [], keptDays: 30 });
+    env.w = { ...env.w, ...change };
+    await page();
+    await act(async () => arrive({ jobs: [{ jobId: "j_0", state: "ready" }], cursor: "" }));
+    expect(history).toMatchObject({ status: "ready", jobs: [] });
   });
 
   it("adds the older questions, each one once, and tries again after a failure", async () => {

@@ -13,6 +13,8 @@ import { BankStatementScreen } from "./BankStatementScreen";
 
 const env = vi.hoisted(() => ({
   w: {} as any,
+  typed: false, // the page asks before it closes
+  letGo: vi.fn(),
   server: {} as Record<string, (body: any, path: string) => unknown>,
   request: vi.fn(),
   choose: vi.fn(),
@@ -48,9 +50,13 @@ vi.mock("../../../capture", () => ({
   financeFileIntent: () => ({}),
   chooseFinanceFile: env.choose,
 }));
-vi.mock("../../../Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
-vi.mock("../../shell/unsavedForm", () => ({ useUnsavedForm: () => () => {} }));
+vi.mock("../../shell/unsavedForm", () => ({
+  useUnsavedForm: (typed: boolean) => {
+    env.typed = typed;
+    return env.letGo;
+  },
+}));
 vi.mock("../../shell/PageFrame", () => ({
   PageFrame: ({ title, strip, children }: any) => createElement("main", {}, createElement("h1", {}, title), children, strip),
 }));
@@ -211,7 +217,9 @@ it("brings a file in only after the columns, the totals and the tick", async () 
   await press("Check the rows");
   expect(sent("/statement-previews")).toEqual([]);
   expect(text()).toContain("Choose a column.");
+  expect(env.typed).toBe(false);
   await fillColumns();
+  expect(env.typed).toBe(true);
   await press("Check the rows");
   expect(sent("/statement-previews")).toEqual([
     {
@@ -227,8 +235,10 @@ it("brings a file in only after the columns, the totals and the tick", async () 
   expect(sent("/statement-previews/p1/import")).toEqual([]);
   expect(text()).toContain("Tick this first, then bring the file in.");
   await press("I checked the columns and all rows");
+  expect(env.letGo).not.toHaveBeenCalled();
   await press("Bring in");
   expect(sent("/statement-previews/p1/import")).toEqual([{ expectedPreviewRevision: 2, retryKey: "key" }]);
+  expect(env.letGo).toHaveBeenCalledOnce();
   expect(env.router.replace).toHaveBeenCalledWith({
     pathname: "/finance/assistance", params: { company: "c", tool: "reconciliation", import: "imp1" },
   });
@@ -330,6 +340,25 @@ it("has the tick and the next page only under the last row, and counts all rows"
   expect(text()).toContain("Line 45.");
   expect(all("I checked the columns and all rows")).toHaveLength(1);
   expect(all("More rows")).toHaveLength(1);
+});
+
+it("forgets the chosen columns when the file is refused", async () => {
+  await show("i1");
+  await fillColumns();
+  const works = env.server["GET /finance/intakes/i1"];
+  env.server["GET /finance/intakes/i1"] = () => {
+    throw new NativeApiError(404, "not_found", "Not found");
+  };
+  env.w = { ...env.w, recordEpoch: 1 };
+  await show("i1");
+  expect(text()).toContain("This is not available any more.");
+  env.server["GET /finance/intakes/i1"] = works;
+  env.w = { ...env.w, recordEpoch: 2 };
+  await show("i1");
+  expect(env.typed).toBe(false);
+  await press("Check the rows");
+  expect(sent("/statement-previews")).toEqual([]);
+  expect(text()).toContain("Choose a column.");
 });
 
 it("shows nothing of a file that is not available any more", async () => {

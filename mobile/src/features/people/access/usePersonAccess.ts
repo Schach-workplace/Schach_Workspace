@@ -7,7 +7,7 @@ import { useExecutionGuard } from "../../../execution";
 import type { PeoplePerson } from "../../../people";
 import { capacityValid, membershipForSubmission, type CapacityDraft } from "../../../peopleCapacity";
 import { useRamInput } from "../../../ramInput";
-import { useWorkspace } from "../../../Workspace";
+import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { useUnsavedForm } from "../../shell/unsavedForm";
 import { usePeopleContext } from "./usePeopleContext";
 
