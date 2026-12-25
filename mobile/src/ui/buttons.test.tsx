@@ -3,7 +3,7 @@
 import { act, createElement, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ActionStrip } from "./ActionStrip";
+import { ActionStrip, noteGoesAbove } from "./ActionStrip";
 import { Button } from "./Button";
 import { ChoiceSwitch } from "./ChoiceSwitch";
 import { FilterChip } from "./FilterChip";
@@ -174,6 +174,14 @@ describe("ActionStrip", () => {
     expect(byLabel("Create task").getAttribute("aria-disabled")).not.toBe("true");
     await press("Create task");
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  // Found on the phone (25 December 2026): "No answer yet" was broken into "No ans wer yet"
+  it("puts the note above two wide buttons, and leaves it beside one", () => {
+    expect(noteGoesAbove(390, 292)).toBe(true);
+    expect(noteGoesAbove(390, 170)).toBe(false);
+    expect(noteGoesAbove(390, 170, 180)).toBe(true); // 200% text
+    expect(noteGoesAbove(0, 292)).toBe(false); // not measured yet
   });
 
   it("holds the space of the home bar, but not above the tab bar", async () => {

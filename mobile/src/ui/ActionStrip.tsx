@@ -33,23 +33,39 @@ export function ActionStrip({ children, note, noteIcon: Icon, aboveTabs = false 
   const { bottom } = useSafeAreaInsets();
   const keyboardOpen = useKeyboardOpen();
   const { scale } = useTextSize();
+  const noteWidth = NOTE_WIDTH * Math.max(scale, 1);
+  // The phone keeps a narrow note beside two buttons and breaks its words, so the strip measures by itself
+  const [room, setRoom] = useState(0);
+  const [taken, setTaken] = useState(0);
+  const under = !!note && noteGoesAbove(room, taken, noteWidth);
   return (
     <View
-      style={[styles.strip, { paddingBottom: aboveTabs || keyboardOpen ? AROUND : Math.max(bottom, space.md) }]}
+      onLayout={({ nativeEvent }) => setRoom(nativeEvent.layout.width)}
+      style={[
+        styles.strip,
+        under && styles.under,
+        { paddingBottom: aboveTabs || keyboardOpen ? AROUND : Math.max(bottom, space.md) },
+      ]}
     >
       {note ? (
-        <View style={[styles.note, { flexBasis: NOTE_WIDTH * Math.max(scale, 1) }]} accessibilityLiveRegion="polite">
+        <View style={[styles.note, !under && { flexBasis: noteWidth }]} accessibilityLiveRegion="polite">
           {Icon ? <Icon size={size.buttonIcon} color={color.sub} strokeWidth={stroke.icon} style={keepsSize} /> : null}
           <Text style={styles.noteText}>{note}</Text>
         </View>
       ) : null}
-      <View style={styles.actions}>{children}</View>
+      <View onLayout={({ nativeEvent }) => setTaken(nativeEvent.layout.width)} style={styles.actions}>
+        {children}
+      </View>
     </View>
   );
 }
 
 const AROUND = space.sm + 1; // 9 in the design
 const NOTE_WIDTH = 90; // a note with less room than this gets its own line. It grows with the text
+
+/** True when the buttons leave less than `needed` for the note. 0: not measured yet. */
+export const noteGoesAbove = (strip: number, buttons: number, needed = NOTE_WIDTH) =>
+  strip > 0 && buttons > 0 && strip - 2 * space.lg - space.md - buttons < needed;
 
 const styles = StyleSheet.create({
   strip: {
@@ -63,10 +79,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: space.md,
   },
+  under: { flexDirection: "column", flexWrap: "nowrap", alignItems: "stretch" }, // the note, and the buttons under it
   note: { flexGrow: 1, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: space.snug },
   noteText: { ...text.meta, color: color.sub, flexShrink: 1 },
   actions: {
-    marginLeft: "auto",
+    marginLeft: "auto", // it also keeps the width of the buttons when they are under the note
     maxWidth: "100%",
     flexDirection: "row",
     flexWrap: "wrap",
