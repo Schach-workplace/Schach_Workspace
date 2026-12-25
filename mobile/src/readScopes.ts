@@ -55,7 +55,8 @@ export const rightsOf = ({ me, company, people }: RightsData): Rights => ({
  * them one step is harmless when the list shows the person that it belongs to. Every other step can hide something.
  */
 export function keepsRights(before: Rights, now: Rights): boolean {
-  if (before.own !== now.own) return false;
+  // A server that does not count the changes: nobody knows what changed, so nothing may stay
+  if (now.epoch === undefined || before.own !== now.own) return false;
   const same = [...before.people].every(([id, rights]) => now.people.get(id) === rights);
   if (before.epoch === now.epoch) return same;
   const personChanged = !same || now.people.size !== before.people.size;
