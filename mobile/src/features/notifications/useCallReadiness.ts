@@ -7,6 +7,7 @@ import { useMessage } from "../../ui/Message";
 import { splitSentence } from "../shell/messages";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { alertPermission, allowAlerts } from "./allowAlerts";
+import { askSystem } from "../shell/systemQuestion";
 
 type Permission = { granted: boolean; canAskAgain: boolean } | null; // null: the phone gave no answer
 
@@ -129,8 +130,8 @@ export function useCallReadiness() {
       if (id === "alerts") {
         if ((await allowAlerts(w.registerDevice)) === "refused")
           say({ kind: "info", title: "Notifications are still off" });
-      } else if (id === "microphone") await (await import("expo-audio")).requestRecordingPermissionsAsync();
-      else if (id === "camera") await (await import("expo-image-picker")).requestCameraPermissionsAsync();
+      } else if (id === "microphone") await askSystem((await import("expo-audio")).requestRecordingPermissionsAsync);
+      else if (id === "camera") await askSystem((await import("expo-image-picker")).requestCameraPermissionsAsync);
     } catch (e) {
       say({
         kind: "failed",

@@ -19,6 +19,7 @@ import { notificationsChanged, reportNotificationReceipt, resolveNotificationTar
 import { checkShownAlerts, isDirectPress, parseOpenedAlert, runPressedButton, type DirectPress } from "./alertActions";
 import { makeAlertGroups } from "./alertGroups";
 import { alertData, iosAlertPress, setIosAlertButtons } from "./iosAlertButtons";
+import { askSystem } from "../shell/systemQuestion";
 
 /** M10-T09, M10-T11: this build asks the server for the words of an alert. */
 const PREVIEW_DELIVERY = "preview_v1";
@@ -98,7 +99,7 @@ export function usePush(options: PushOptions) {
       if (!current()) return;
       if (Platform.OS === "android") await makeAlertGroups(Notifications);
       if (!current()) return;
-      const permission = await Notifications.requestPermissionsAsync();
+      const permission = await askSystem(() => Notifications.requestPermissionsAsync());
       if (!current()) return;
       if (!permission.granted)
         throw new Error(
