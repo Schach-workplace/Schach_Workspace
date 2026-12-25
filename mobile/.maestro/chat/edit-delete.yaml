@@ -64,6 +64,11 @@ tags: [chat, now, android]
 - longPressOn: "${'You: The slab is finished ' + output.run + '.*'}"
 - tapOn:
     id: chat-more-actions
+# The last line of a long menu
+- scrollUntilVisible:
+    element:
+      id: chat-delete
+    direction: DOWN
 - tapOn:
     id: chat-delete
 - assertVisible: 'Delete this message[?]'

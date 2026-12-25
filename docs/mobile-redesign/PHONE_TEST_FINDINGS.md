@@ -77,6 +77,8 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 66 | `calls/no-internet` | After airplane mode the strip says for a moment No signal here. The tap did not land on Try again of the red card, most likely on the one of the strip, so no call began. The tests wait now until the strip is gone | Test | repaired, repeat |
 | 67 | `workload/week` | The page had loaded again by itself, so the tap on Try again hit a person. The test waits first now | Test | repaired, repeat |
 | 68 | `chat/edit-delete` | The keyboard of the phone corrected the typing mistake that the test looks for | Test | repaired, repeat |
+| 69 | `chat/threads` | The step that hides the keyboard went back and closed the answers page | Test | repaired, repeat |
+| 70 | `chat/edit-delete` | Delete is the last line of a long menu, and the test did not scroll. Changing and copying a message pass | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 

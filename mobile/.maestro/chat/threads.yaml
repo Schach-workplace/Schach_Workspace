@@ -51,7 +51,7 @@ tags: [chat, now, android]
 - extendedWaitUntil:
     visible: "${'You: M16 grade 8.8 ' + output.run + '.*'}"
     timeout: 15000
-- hideKeyboard
+# No hideKeyboard here: when the keyboard is away already, it goes back and closes the answers page
 - takeScreenshot: ThreadPage
 
 # Resolved
