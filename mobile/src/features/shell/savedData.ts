@@ -69,6 +69,8 @@ export interface SavedMessage {
   id: string; body: string; senderId: string; sequence: number; createdAt: string;
   conversationId?: string; clientMessageId?: string; format?: string; revision?: number;
   removed?: boolean; replyToId?: string; mentionIds?: string[]; mentionAll?: boolean;
+  /** Only for a person from outside the company, who is not in the list of people. */
+  senderName?: string;
   /** Set by this store: the message had photos or files, which are not saved. */
   filesLeftOut?: boolean;
 }
@@ -178,7 +180,7 @@ const PAGES: Record<SavedPage, FieldsShape> = {
   chat: {
     must: {
       rows: rows({ ...text("id body senderId createdAt"), ...number("sequence") }, {
-        ...text("conversationId clientMessageId format replyToId"),
+        ...text("conversationId clientMessageId format replyToId senderName"),
         ...number("revision"),
         ...flag("removed mentionAll filesLeftOut"),
         ...texts("mentionIds"),
@@ -492,6 +494,21 @@ export class SavedData {
     if (!scope || !this.vault) return Promise.resolve();
     return this.step(async () => {
       if (run === this.run) await this.drop(scope, (e) => e.page === page && e.id === id);
+    }, undefined);
+  }
+
+  /** True while the store belongs to this person in this company. */
+  isFor(companyId: string, userId: string) {
+    return this.scope?.companyId === companyId && this.scope.userId === userId;
+  }
+
+  /** Deletes the chats that are not in the list of the server any more. */
+  keepOnlyChats(ids: readonly string[]): Promise<void> {
+    const { scope, run } = this;
+    if (!scope || !this.vault) return Promise.resolve();
+    const open = new Set(ids);
+    return this.step(async () => {
+      if (run === this.run) await this.drop(scope, (e) => e.page === "chat" && !open.has(e.id));
     }, undefined);
   }
 

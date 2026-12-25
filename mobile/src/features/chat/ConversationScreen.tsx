@@ -46,6 +46,8 @@ import { useActivity } from "./logic/useActivity";
 import { useChatBack } from "./logic/useChatBack";
 import { useConversationHistory, useHistoryEvents } from "./logic/useConversationHistory";
 import { useConversationRealtime } from "./logic/useConversationRealtime";
+import { SavedMessages } from "./offline/SavedMessages";
+import { useKeepChat, useSavedChat } from "./offline/useSavedChat";
 import { useMessageJump } from "./logic/useMessageJump";
 import { useReadPosition, useReceipts } from "./logic/useReceipts";
 import { useSendMessage, type ScheduleTime } from "./logic/useSendMessage";
@@ -122,6 +124,8 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
   const position = useReadPosition<ChatEntry>(chat, target);
   const history = useConversationHistory({ chat, guard, position, onBoundary: () => w.invalidatePrivateViews() });
   const { conversation, members, mine, messages, calls, hasMore, olderBusy, error, draftScope } = history;
+  useKeepChat(chat, history);
+  const kept = useSavedChat(chat, !conversation && offline && error !== notAvailableText);
   const entries = useMemo(() => chatEntries(messages, calls, hasMore).reverse(), [messages, calls, hasMore]);
   const receipts = useReceipts<ChatEntry>({
     chat,
@@ -438,7 +442,7 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
       <Screen
         testID="conversation"
         scroll={false}
-        offlineAware={connection.strip ? { ...connection.strip, savedAt: null, chat: true } : false}
+        offlineAware={connection.strip ? { ...connection.strip, savedAt: kept?.savedAt ?? null, chat: !kept } : false}
         topBar={
           selectionBar && !inThread ? (
             selectionBar
@@ -594,6 +598,8 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
             detail="It was closed, or you are not in it any more."
             action={{ label: "Back to chats", onPress: () => router.replace("/(tabs)/chats") }}
           />
+        ) : offline && kept ? (
+          <SavedMessages copy={kept} me={userId} direct={listed?.kind === "dm"} names={names} offline />
         ) : offline ? (
           <NeedsInternet title="This chat needs internet" onRetry={history.reload} />
         ) : error ? (

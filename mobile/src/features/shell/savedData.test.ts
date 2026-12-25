@@ -223,6 +223,25 @@ describe("clearing", () => {
     expect(await store.read("chat", "c2")).not.toBeNull();
   });
 
+  it("forgets the chats that the server does not list any more", async () => {
+    const rows = [{ id: "m", body: "Words", senderId: "a", sequence: 1, createdAt: "2026-12-25T10:00:00Z" }];
+    await store.save("chat", { rows }, "stays");
+    await store.save("chat", { rows }, "left");
+    await store.save("tasks", { rows: [task("1")] });
+    await store.keepOnlyChats(["stays", "never opened"]);
+    const again = start();
+    await again.attach(scope);
+    expect((await again.read("chat", "stays"))?.data.rows[0].body).toBe("Words");
+    expect(await again.read("chat", "left")).toBeNull();
+    expect((await again.read("tasks"))?.data.rows).toHaveLength(1);
+  });
+  it("says for whom it is open", async () => {
+    expect(store.isFor(scope.companyId, scope.userId)).toBe(true);
+    expect(store.isFor("another", scope.userId)).toBe(false);
+    expect(store.isFor(scope.companyId, "another")).toBe(false);
+    await store.reset();
+    expect(store.isFor(scope.companyId, scope.userId)).toBe(false);
+  });
   it("tries again when the phone could not delete", async () => {
     await store.save("tasks", { rows: [task("1")] });
     wipeFails = true;

@@ -232,6 +232,7 @@ export function useWorkspaceController() {
     void savedData.save("home", data);
     void savedData.save("tasks", { rows: data.tasks });
     void savedData.save("chats", { rows });
+    void savedData.keepOnlyChats(rows.map(({ id }) => id));
   }
   // Drafts are cleared too when the access is lost: they can hold company data.
   // One refused page is not a loss: the client asks the server first

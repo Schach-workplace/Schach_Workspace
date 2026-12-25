@@ -3,6 +3,7 @@
 import { Redirect, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ConversationScreen } from "../../features/chat/ConversationScreen";
+import { SavedChatScreen } from "../../features/chat/offline/SavedChatScreen";
 import { PageFrame } from "../../features/shell/PageFrame";
 import { icons } from "../../ui/icons";
 import { Loading } from "../../ui/Loading";
@@ -45,6 +46,7 @@ export default function ConversationRoute() {
   if (!focused) return null;
   if (!w.session) return <Redirect href="/login" />;
   if (w.company !== params.company) return <Redirect href="/(tabs)/chats" />;
+  if (!w.foreground && w.saved && !w.accessFailure) return <SavedChatScreen key={w.company + ":" + params.id} id={params.id} />;
   if (!w.foreground || w.selected !== params.id)
     return (
       <PageFrame page="/chat/[id]" id={params.id} title="Chat" offlineTitle="This chat needs internet">

@@ -26,6 +26,9 @@ vi.mock("./features/chat/ConversationScreen", () => ({
   ConversationScreen: ({ messageId, recordId }: { messageId?: string; recordId?: string }) =>
     createElement("span", {}, `New chat page ${messageId ?? recordId ?? ""}`),
 }));
+vi.mock("./features/chat/offline/SavedChatScreen", () => ({
+  SavedChatScreen: ({ id }: { id: string }) => createElement("span", {}, `Saved chat ${id}`),
+}));
 vi.mock("./features/shell/PageFrame", () => ({
   PageFrame: ({ children }: { children: React.ReactNode }) => createElement("main", {}, children),
 }));
@@ -76,4 +79,22 @@ it.each([
   state.params = { ...state.params, ...more };
   await act(async () => root.render(createElement(ConversationRoute)));
   expect(host.textContent).toBe(words);
+});
+// D-SHELL-01: finding 46 of the phone tests
+it("shows the saved chat until the access is checked, then the real one", async () => {
+  state.w = { ...state.w, foreground: false, saved: { home: {} }, accessFailure: null };
+  await act(async () => root.render(createElement(ConversationRoute)));
+  expect(host.textContent).toBe("Saved chat chat-a");
+  expect(state.w.select).not.toHaveBeenCalled();
+  state.w = { ...state.w, foreground: true };
+  await act(async () => root.render(createElement(ConversationRoute)));
+  expect(host.textContent).toBe("New chat page ");
+});
+it.each([
+  ["nothing is saved", { saved: null }],
+  ["the server refused the access", { saved: { home: {} }, accessFailure: "denied" }],
+])("shows no saved chat when %s", async (_name, now) => {
+  state.w = { ...state.w, foreground: false, ...now };
+  await act(async () => root.render(createElement(ConversationRoute)));
+  expect(host.textContent).not.toContain("Saved chat");
 });

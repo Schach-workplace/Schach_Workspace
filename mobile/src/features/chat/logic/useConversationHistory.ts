@@ -18,6 +18,7 @@ import {
   type DraftScope,
 } from "../../../conversationDrafts";
 import { isRefused, notAvailableText } from "../../shell/accessRule";
+import { savedData } from "../../shell/savedData";
 import type { Conversation, Message } from "../../shell/workspaceTypes";
 import type { ConversationMember } from "./conversationRights";
 import type { OpenChat, SourceGuard } from "./useSourceGuard";
@@ -126,6 +127,7 @@ export function useConversationHistory({ chat, guard, position, onBoundary }: Hi
         old.historyFromSequence !== now.historyFromSequence)
     ) {
       clearConversationDrafts(company, userId, selected);
+      void savedData.remove("chat", selected);
       dropEngine();
       setMessages([]);
       setConversation(null);
@@ -203,6 +205,7 @@ export function useConversationHistory({ chat, guard, position, onBoundary }: Hi
   /** The room is refused or gone for this person: nothing of it stays (G-SHELL-C08). */
   function dropRoom() {
     clearConversationDrafts(company, userId, selected);
+    void savedData.remove("chat", selected);
     dropEngine();
     knownRef.current = null;
     resnapshotRef.current = "";
@@ -234,6 +237,7 @@ export function useConversationHistory({ chat, guard, position, onBoundary }: Hi
       // An authorization boundary (another user, session or company,
       // rejoin, access or policy change): clear, then snapshot now.
       clearConversationDrafts(company, userId, selected);
+      void savedData.remove("chat", selected);
       dropEngine();
       setConversation(null);
       setMessages([]);
