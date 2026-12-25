@@ -99,6 +99,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 88 | `finance/pay` | The payment is saved and stands in What happened. The test looked for older words | Test | repaired, repeat after a reset |
 | 89 | `projects/new` | A head of department makes a project with a team: the project is saved, but the app jumps to Home and does not say Project created. A new project with a team only adds something, so the page stays now | App | repaired, needs the next build |
 | 90 | `tasks/status-submit` | Dev may not open the task of Kabir, and the app rightly refuses. The step from a task to its chat is its own test now, with Kabir | Test | repaired, repeat |
+| 91 | `tasks/submit-missing` | A task without a reviewer is completed, not submitted, and the message says so. The test only knew submit | Test | repaired, repeat after a reset |
 
 ## New failures, not looked at yet
 
@@ -115,4 +116,3 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 04:07 `milestones/milestone-review` (head, emulator): Scrolling DOWN until "Reviewer, required.*/Who checks it[?]" is visible with speed 40, visibility percentage 100%, timeout 60000 ms, with centering enabled... FAILED / FAILED. Run `20261226-040412-M13-T02-milestone-review-390`
 - 04:26 `goals/list-and-form` (head, emulator): Tap on "Done", Contains descendants: ["Done"]... FAILED / Element not found: Text matching regex: Done, Contains descendants: "Done". Run `20261226-042333-M13-T02-list-and-form-390`
 - 04:29 `milestones/milestone-review` (head, emulator): Tap on "Done", Contains descendants: ["Done"]... FAILED / Element not found: Text matching regex: Done, Contains descendants: "Done". Run `20261226-042646-M13-T02-milestone-review-390`
-- 04:40 `tasks/submit-missing` (dev, emulator): Assert that "Waiting for .*Then you can submit this task[.].*" is visible... FAILED / Assertion is false: "Waiting for .*Then you can submit this task[.].*" is visible. Run `20261226-043924-M13-T02-submit-missing-390`
