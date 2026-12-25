@@ -34,6 +34,7 @@ const env = vi.hoisted(() => ({
   state: "active",
   categories: [] as string[],
   phone: [] as string[],
+  noToken: "",
 }));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => env.go }));
 vi.mock("expo-secure-store", () => ({ getItemAsync: async () => null, setItemAsync: async () => {} }));
@@ -101,7 +102,10 @@ vi.mock("expo-notifications", () => {
       env.asked++;
       return { granted: env.granted, canAskAgain: env.canAskAgain };
     },
-    getDevicePushTokenAsync: async () => ({ type: env.platform, data: "token-1" }),
+    getDevicePushTokenAsync: async () => {
+      if (env.noToken) throw new Error(env.noToken);
+      return { type: env.platform, data: "token-1" };
+    },
   };
 });
 
@@ -150,7 +154,7 @@ beforeEach(async () => {
   Object.assign(env, {
     go: false, platform: "android", granted: true, canAskAgain: true, resume: false, address: "/home", push: [],
     handler: null, removed: 0, last: null, asked: 0, remembered: [], native: undefined, opened: "", phone: [],
-    state: "active", categories: [],
+    state: "active", categories: [], noToken: "",
   });
   onButtonResult = undefined;
   env.channels.clear();
@@ -216,6 +220,17 @@ it("says how to switch alerts on when the phone says no", async () => {
   await show();
   await expect(push.registerDevice(true)).rejects.toThrow("Enable them in device Settings");
   expect(devices()).toHaveLength(1);
+  expect(env.remembered).toEqual([]);
+});
+
+// Found by the owner on 25 December 2026, in a build without the Firebase file
+it("explains in plain words why there are no alerts, and sends nothing to the server", async () => {
+  await show();
+  env.noToken = "Default FirebaseApp is not initialized in this process. Did you configure `googleServicesFile`?";
+  await expect(push.registerDevice(true)).rejects.toThrow(/^Alerts are not set up in this version of the app yet[.]/);
+  env.noToken = "java.io.IOException: SERVICE_NOT_AVAILABLE";
+  await expect(push.registerDevice(true)).rejects.toThrow(/^Your phone did not answer[.]/);
+  expect(devices()).toHaveLength(1); // only the sign-in, without a token
   expect(env.remembered).toEqual([]);
 });
 

@@ -60,6 +60,12 @@ function loadNotifications() {
   return loading;
 }
 
+/** The phone answers in words for developers ("Default FirebaseApp is not initialized"). Nobody else can use them. */
+const noTokenWords = (error: unknown) =>
+  /firebase|googleServicesFile|aps-environment/i.test(error instanceof Error ? error.message : "")
+    ? "Alerts are not set up in this version of the app yet. Everything else works."
+    : "Your phone did not answer. Check your internet, then try again.";
+
 export function usePush(options: PushOptions) {
   const { sessionId, answered, scope, passwordRequired, restored } = options;
   const expoGo = isRunningInExpoGo();
@@ -110,7 +116,9 @@ export function usePush(options: PushOptions) {
       // At every start of a person who has alerts on, so a new build brings its new words. Alerts work without buttons.
       if (Platform.OS === "ios") await setIosAlertButtons(Notifications).catch(() => {});
       if (!current()) return;
-      token = await Notifications.getDevicePushTokenAsync();
+      token = await Notifications.getDevicePushTokenAsync().catch((error: unknown) => {
+        throw new Error(noTokenWords(error));
+      });
     }
     if (!current()) return;
     const platform = Platform.OS === "ios" ? "ios" : "android";
