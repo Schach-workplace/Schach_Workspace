@@ -49,14 +49,14 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 38 | `calls/no-internet` | The first permission question loses the call (like number 1 of the app faults). Repaired in code. To repeat with the new build | App | repaired |
 | 39 | `company/chat-rules` | The rule was saved, but its short message was gone before the slow emulator looked. To repeat with the build for the emulator, after new data (the test needs another value than 1 day before) | Test | open |
 | 40 | `calls/ringing-cancel` | The call stays now after the permission question (number 3 is repaired). The test wanted Ringing, but the app says Calling until a phone of the other person rings | Test | repaired |
+| 41 | `people/access-review` | **After the founder stopped a person's access, the app went to Home instead of to the result.** The server raises one number for the whole company. The page stays now when the list shows the changed person | App | repaired |
+| 42 | `company/settings` | The new word was typed into the middle of the old one, because the cursor stood there | Test | open |
+| 43 | `chat/edit-delete` | The email was typed before the keyboard was open. Tried by hand: the app keeps the email. The test types it again now | Test | repaired |
+| 44 | `chat/conversation` | First the app was still in the other company, then the test pressed Back and left the chat. The chat itself was right | Test | repaired |
+| 45 | `chat/offline` | **A chat link opened Home after a start without internet**, because the server failed faster than the saved data opened | App | repaired |
+| 46 | `chat/offline` | **An opened chat cannot be read after a restart without internet** (decision D-SHELL-01). The store is ready, but the chat page does not use it | App | open |
 
 ## New failures, not looked at yet
 
 - 21:26 `more/find-page` (founder, emulator): Tap on id: sign-in-password... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-212239-M13-T02-find-page-390`
-- 21:43 `company/settings` (founder, emulator): Assert that "${'Industry, ' + output.industry}" is visible... FAILED / Run flow when true is true... FAILED. Run `20261225-214217-M13-T02-settings-390`
 - 21:45 `calls/ringing-cancel` (founder, emulator): Assert that id: sign-in-submit is not visible... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-214355-M13-T02-ringing-cancel-390`
-- 21:48 `people/access-review` (founder, emulator): Assert that id: review-details is visible... FAILED / Assertion is false: id: review-details is visible. Run `20261225-214632-M13-T02-access-review-390`
-- 21:54 `chat/conversation` (founder, emulator): Assert that id: message-box is visible... FAILED / Assertion is false: id: message-box is visible. Run `20261225-215324-M13-T02-conversation-390`
-- 21:55 `chat/edit-delete` (founder, emulator): Assert that id: sign-in-submit is not visible... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-215431-M13-T02-edit-delete-390`
-- 21:58 `chat/offline` (founder, emulator): Assert that "${'You: First ' + output.run + '.*'}" is visible... FAILED / Assertion is false: "You: First 1798215973595.*" is visible. Run `20261225-215550-M13-T02-offline-390`
-- 22:00 `chat/conversation` (founder, emulator): Warning: Assertion is false: "Message not sent.*" is not visible / Tap on id: chat-menu... FAILED. Run `20261225-215832-M13-T02-conversation-390`

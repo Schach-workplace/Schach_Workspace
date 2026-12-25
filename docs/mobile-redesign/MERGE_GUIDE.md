@@ -19,6 +19,17 @@ Pushing or merging does not change a server. The server changes only when you de
 | Use the image part "intelligence" of the `Dockerfile` | Only it has the program `prlimit`, and voice notes to text need that |
 | Do not use the demo people with their known password on a server that others can reach | Everybody can read that password in the repository |
 
+What the test server had on 25 December 2026 (read-only check):
+
+| Part | State | What it means |
+|---|---|---|
+| Database | Step 114 | Fits: the 13 new steps follow it |
+| Calls (`LIVEKIT_API_KEY`) | Empty | **No calls and no meetings until LiveKit runs there.** See `deploy/compose.livekit.yaml` |
+| Email (`SMTP_HOST`) | Empty | No invitations, no codes and no forgotten passwords by email |
+| Keys for new accounts | Missing | See the table above |
+| `prlimit` | Missing | See the table above |
+| Disk | 22 GB free of 199 GB | Enough for one update. Look again before each new image |
+
 Then deploy the server as always, and open `/api/health`.
 
 ## 3. The app for the phones
