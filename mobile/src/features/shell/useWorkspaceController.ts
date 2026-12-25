@@ -139,7 +139,7 @@ export function useWorkspaceController() {
   // Content-free authorization fingerprint survives fetched-history background clearing.
   const confirmedBasis = useRef<string | null>(null);
   const confirmedActor = useRef<BusinessActorBasis | null>(null);
-  const confirmedRights = useRef<{ basis?: string; rights: Rights } | null>(null);
+  const confirmedRights = useRef<{ basis?: string; server?: string; rights: Rights } | null>(null);
   const pendingRefresh = useRef<AbortController | null>(null);
   const currentScope = useRef({
     company,
@@ -396,7 +396,7 @@ export function useWorkspaceController() {
       // Somebody was added or changed, but not the rights of this person: the open page and its text stay
       const rights = rightsOf(answer);
       const known = confirmedRights.current;
-      const kept = !!known && keepsRights(known.rights, rights);
+      const kept = !!known && (known.server === answer.readBasis || keepsRights(known.rights, rights));
       const bootstrap: WorkData = {
         ...answer,
         readBasis: kept ? known.basis : answer.readBasis,
@@ -441,7 +441,7 @@ export function useWorkspaceController() {
       }
       confirmedBasis.current = nextBasis;
       confirmedActor.current = bootstrap.me;
-      confirmedRights.current = { basis: bootstrap.readBasis, rights };
+      confirmedRights.current = { basis: bootstrap.readBasis, server: answer.readBasis, rights };
       // Confirmed membership changes take effect before subsequent pages arrive.
       // A transport error before bootstrap confirmation preserves the last work.
       setWork(

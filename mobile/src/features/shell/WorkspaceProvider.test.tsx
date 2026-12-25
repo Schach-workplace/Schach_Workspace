@@ -89,6 +89,8 @@ let events: { eventId: string; conversationId: string; read: boolean; kind: stri
 let companies: { id: string; name: string }[] = [];
 let basis = "";
 let role = "member";
+/** The number of the company that goes up with each change of rights */
+let epoch = 1;
 let people: { id: string; role: string; managerId: string; title: string }[] = [];
 /** The session answer waits for this: the time in which the access is checked. */
 let sessionGate: Promise<void> = Promise.resolve();
@@ -129,6 +131,7 @@ beforeEach(async () => {
   companies = [{ id: "c", name: "Company" }];
   basis = "basis";
   role = "member";
+  epoch = 1;
   people = [];
   sessionGate = Promise.resolve();
   reads = Promise.resolve();
@@ -147,7 +150,7 @@ beforeEach(async () => {
     if (path.endsWith("/bootstrap"))
       return {
         readBasis: basis,
-        me: { id: "u", name: "User", role },
+        me: { id: "u", name: "User", role, companyPermissionEpoch: epoch },
         people,
         tasks: [],
         expenses: [],
@@ -633,6 +636,52 @@ describe("the server says that somebody of the company changed", () => {
     expect(newPage.accessChange).toBe(accessChange + 1);
     expect(newPage.policyEpoch).toBeGreaterThan(policyEpoch);
     expect(newPage.work?.readBasis).toBe(basis);
+  });
+
+  // Found on the emulator: the founder stopped the access of one person and landed on Home instead of on the result
+  describe("and the number of the company goes up", () => {
+    const start = async (own: string) => {
+      role = own;
+      await next();
+      return { accessChange: newPage.accessChange, readBasis: newPage.work?.readBasis };
+    };
+
+    it.each([
+      ["stopped the access of a person", () => (people = [])],
+      ["gave a person another role", () => (people = [{ ...worker, role: "manager" }])],
+      ["added a person", () => (people = [worker, { ...worker, id: "new" }])],
+    ])("keeps the page of a founder who %s", async (_name, change) => {
+      const before = await start("founder");
+      change();
+      epoch += 1;
+      await next();
+      expect(newPage.accessChange).toBe(before.accessChange);
+      expect(newPage.work?.readBasis).toBe(before.readBasis);
+      expect(newPage.work?.serverBasis).toBe(basis);
+      expect(newPage.work?.people).toHaveLength(people.length);
+    });
+
+    it.each([
+      ["no person changed: a private plan or article can be closed now", "founder", 1, () => {}],
+      ["there was one more change than the list shows", "founder", 2, () => (people = [])],
+      ["this one does not see the whole company", "member", 1, () => (people = [worker, { ...worker, id: "new" }])],
+    ])("goes to Home when %s", async (_name, own, steps, change) => {
+      const before = await start(own);
+      change();
+      epoch += steps;
+      await next();
+      expect(newPage.accessChange).toBe(before.accessChange + 1);
+      expect(newPage.work?.readBasis).toBe(basis);
+    });
+  });
+
+  it("stays when a person leaves the list and the server says that no right changed", async () => {
+    people = [worker, { ...worker, id: "new" }];
+    await next();
+    const { accessChange } = newPage;
+    people = [worker];
+    await nextPoll();
+    expect(newPage.accessChange).toBe(accessChange);
   });
 });
 
