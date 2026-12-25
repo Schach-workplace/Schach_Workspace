@@ -53,3 +53,10 @@ The test goes on when something fails. Every failure is written here first. Afte
 ## New failures, not looked at yet
 
 - 21:26 `more/find-page` (founder, emulator): Tap on id: sign-in-password... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-212239-M13-T02-find-page-390`
+- 21:43 `company/settings` (founder, emulator): Assert that "${'Industry, ' + output.industry}" is visible... FAILED / Run flow when true is true... FAILED. Run `20261225-214217-M13-T02-settings-390`
+- 21:45 `calls/ringing-cancel` (founder, emulator): Assert that id: sign-in-submit is not visible... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-214355-M13-T02-ringing-cancel-390`
+- 21:48 `people/access-review` (founder, emulator): Assert that id: review-details is visible... FAILED / Assertion is false: id: review-details is visible. Run `20261225-214632-M13-T02-access-review-390`
+- 21:54 `chat/conversation` (founder, emulator): Assert that id: message-box is visible... FAILED / Assertion is false: id: message-box is visible. Run `20261225-215324-M13-T02-conversation-390`
+- 21:55 `chat/edit-delete` (founder, emulator): Assert that id: sign-in-submit is not visible... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-215431-M13-T02-edit-delete-390`
+- 21:58 `chat/offline` (founder, emulator): Assert that "${'You: First ' + output.run + '.*'}" is visible... FAILED / Assertion is false: "You: First 1798215973595.*" is visible. Run `20261225-215550-M13-T02-offline-390`
+- 22:00 `chat/conversation` (founder, emulator): Warning: Assertion is false: "Message not sent.*" is not visible / Tap on id: chat-menu... FAILED. Run `20261225-215832-M13-T02-conversation-390`

@@ -103,8 +103,7 @@ onFlowComplete:
     text: "${'You: Only once ' + output.run + '.*'}"
     index: 1
 
-# E2E-CHAT-07
-- hideKeyboard
+# E2E-CHAT-07. The menu is above the keyboard. Hiding a keyboard that is already away would go back and leave the chat
 - tapOn:
     id: chat-menu
 - takeScreenshot: ConversationMenu

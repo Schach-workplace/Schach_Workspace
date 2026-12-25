@@ -562,8 +562,11 @@ export function useWorkspaceController() {
       .restore()
       .then(async () => {
         if (!client.token) return;
-        void showSavedEvent();
+        const saved = showSavedEvent().catch(() => {});
         await restoreEvent();
+        // Without internet the server fails faster than the locked store opens. A page that sees nobody signed in
+        // meanwhile goes to Sign in, and the chat of a tapped alert is lost.
+        if (client.token && !currentScope.current.sessionId) await saved;
       })
       .finally(() => setRestoring(false));
     const left = () => {

@@ -10,6 +10,14 @@ appId: ${QA_APP_ID}
 - tapOn:
     id: sign-in-email
 - inputText: ${QA_EMAIL}
+# On a busy computer the first keyboard opens late, and the typed words go nowhere
+- runFlow:
+    when:
+      notVisible: ${QA_EMAIL}
+    commands:
+      - tapOn:
+          id: sign-in-email
+      - inputText: ${QA_EMAIL}
 - tapOn:
     id: sign-in-password
 - inputText: ${QA_PASSWORD}

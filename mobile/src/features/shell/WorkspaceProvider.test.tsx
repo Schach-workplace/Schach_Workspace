@@ -480,6 +480,21 @@ it("shows the saved data after a start without internet and checks the access at
   expect(newPage.work?.tasks[0]?.title).toBe("Changed meanwhile");
 });
 
+// Found on the emulator: the chat of a link was lost, because every page goes to Sign in without a session
+it("still looks for the person while the saved data opens slower than the server fails", async () => {
+  serverAllows("device");
+  await nextPoll();
+  const slowPhone = gate();
+  reads = slowPhone.closed;
+  await startWithoutInternet();
+  expect(newPage.session).toBeNull();
+  expect(newPage.restoring).toBe(true);
+  slowPhone.open();
+  await settle();
+  expect(newPage.restoring).toBe(false);
+  expect(newPage.session?.user.id).toBe("u");
+});
+
 it("reads the data at once when the check behind the saved data is done", async () => {
   serverAllows("device");
   await nextPoll();
