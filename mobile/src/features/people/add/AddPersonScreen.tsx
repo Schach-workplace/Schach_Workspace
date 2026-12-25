@@ -28,7 +28,7 @@ import { AccessFields, hoursText, roleName } from "./AccessFields";
 import { CheckPart } from "./CheckPart";
 import { LeaderPage } from "./LeaderPage";
 import { StartTasksPart } from "./StartTasksPart";
-import { useAddPerson, type AddPersonAnswer } from "./useAddPerson";
+import { NO_NEW_ACCOUNTS, useAddPerson, type AddPersonAnswer } from "./useAddPerson";
 
 const PAGE = { page: "/people/onboard", title: "Add person", offlineTitle: "Add person needs internet" };
 const STEPS = ["Person", "Access", "First tasks", "Check"];
@@ -428,7 +428,8 @@ function AddPersonForm({ work }: { work: WorkData }) {
 }
 
 function refusalText(error: unknown): string {
-  const { status, message } = (error ?? {}) as { status?: unknown; message?: unknown };
+  const { status, code, message } = (error ?? {}) as { status?: unknown; code?: unknown; message?: unknown };
+  if (code === NO_NEW_ACCOUNTS) return "The server cannot make new accounts yet. Invite the person instead.";
   if (typeof status !== "number" || status === 0 || status >= 500) return "Check your internet, then try again.";
   if (status === 401 || status === 403 || status === 404) return "You cannot do this any more. Your access may have changed.";
   return (typeof message === "string" && message) || "Try again in a moment.";

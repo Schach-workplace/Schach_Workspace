@@ -32,6 +32,8 @@ export type AddPersonAnswer =
   | null;
 
 const partsOf = (error: unknown) => (error ?? {}) as { status?: unknown; code?: unknown };
+/** The operator did not set PEOPLE_CREDENTIAL_RETRY_KEYS_JSON (docs/PEOPLE_ADMINISTRATION.md). */
+export const NO_NEW_ACCOUNTS = "credential_retry_unavailable";
 const isOld = (error: unknown) => partsOf(error).status === 409 && partsOf(error).code === "version_conflict";
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "");
 
@@ -55,7 +57,7 @@ export function useAddPerson() {
       ...(t.projectId ? ["/projects/" + t.projectId] : []),
     ]),
   );
-  const basis = usePeopleEditorBasis(w.work?.readBasis);
+  const basis = usePeopleEditorBasis(w.work?.serverBasis ?? w.work?.readBasis);
   const ready = context.ready && w.foreground;
   const identityReady = !!draft.name.trim() && draft.email.includes("@");
   const presented = preview?.basis === basis ? preview.value : undefined;
@@ -173,6 +175,7 @@ export function useAddPerson() {
           }
         : undefined);
     if (!payload || action.busy) return null;
+    const again = !!action.attempt;
     let saved: PeopleResult | undefined;
     setError("");
     try {
@@ -190,9 +193,10 @@ export function useAddPerson() {
     } catch (e) {
       if (!saved) {
         setError(messageOf(e));
-        const { status } = partsOf(e);
-        // The server refused the data, so nothing was saved and there is nothing to repeat
-        if (status === 400 || status === 422) {
+        const { status, code } = partsOf(e);
+        // The server refused the data, so nothing was saved and there is nothing to repeat. The same is true for the
+        // first try on a server that cannot make new accounts
+        if (status === 400 || status === 422 || (!again && code === NO_NEW_ACCOUNTS)) {
           action.abandon();
           return { kind: "refused", error: e };
         }

@@ -129,6 +129,26 @@ it("repeats the same request with the same key after a lost answer, and clears t
   expect(env.typed).toBe(false);
 });
 
+it("says that nothing was saved when the server cannot make new accounts, but not after a lost answer", async () => {
+  await toTheCheck();
+  answers.apply = () => {
+    throw new NativeApiError(503, "credential_retry_unavailable", "Unavailable");
+  };
+  expect(await run(() => hook.apply())).toMatchObject({ kind: "refused" });
+  expect(hook.unknown).toBe(false);
+
+  await run(() => hook.inspect());
+  await change(() => hook.setPassword(PASSWORD));
+  const unavailable = answers.apply;
+  answers.apply = () => {
+    throw new NativeApiError(0, "network", "No answer");
+  };
+  expect(await run(() => hook.apply())).toMatchObject({ kind: "lost" });
+  answers.apply = unavailable;
+  expect(await run(() => hook.apply())).toMatchObject({ kind: "lost" });
+  expect(hook.unknown).toBe(true);
+});
+
 it("still has the same request after the page was closed and the access was read again", async () => {
   await toTheCheck();
   answers.apply = () => {

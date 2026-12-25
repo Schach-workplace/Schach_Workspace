@@ -90,6 +90,9 @@ services:
       PUBLIC_BASE_URL: http://127.0.0.1:18090
       MFA_ENCRYPTION_KEY: ${E2E_MFA_KEY:?Start with start-server.ps1}
       CONNECT_REPLAY_CURSOR_KEY: ${E2E_CURSOR_KEY:?Start with start-server.ps1}
+      # Without it nobody can be added with a new account
+      PEOPLE_CREDENTIAL_RETRY_ACTIVE_KEY_ID: e2e
+      PEOPLE_CREDENTIAL_RETRY_KEYS_JSON: '{"e2e":"${E2E_PEOPLE_KEY:?Start with start-server.ps1}"}'
       CONNECT_OFFLINE_STORAGE: device
       REPORT_QUESTIONS_ENABLED: "true"
       PEOPLE_BULK_IMPORT_ENABLED: "true"

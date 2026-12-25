@@ -69,7 +69,7 @@ function Get-ComposeArguments([string[]]$Arguments) {
 
 function Invoke-WithoutForeignSettings([scriptblock]$Work) {
     # Variables of this window win over the env file. So hide the ones that Compose would take, then put them back.
-    $names = '^(COMPOSE_.*|LIVEKIT_.*|RECORDING_.*|E2E_POSTGRES_PASSWORD|E2E_MFA_KEY|E2E_CURSOR_KEY)$'
+    $names = '^(COMPOSE_.*|LIVEKIT_.*|RECORDING_.*|E2E_POSTGRES_PASSWORD|E2E_MFA_KEY|E2E_CURSOR_KEY|E2E_PEOPLE_KEY)$'
     $hidden = @(Get-ChildItem Env: | Where-Object { $_.Name -match $names })
     try {
         foreach ($item in $hidden) { Remove-Item -LiteralPath "Env:$($item.Name)" }
@@ -133,7 +133,7 @@ function Find-LanAddress {
 function Save-Settings([bool]$Calls, [string]$LanAddress) {
     New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
     $values = Read-Settings
-    foreach ($name in 'E2E_POSTGRES_PASSWORD', 'E2E_MFA_KEY', 'E2E_CURSOR_KEY', 'LIVEKIT_API_SECRET') {
+    foreach ($name in 'E2E_POSTGRES_PASSWORD', 'E2E_MFA_KEY', 'E2E_CURSOR_KEY', 'E2E_PEOPLE_KEY', 'LIVEKIT_API_SECRET') {
         if (-not $values[$name]) { $values[$name] = New-Secret }
     }
     if (-not $values['LIVEKIT_API_KEY']) { $values['LIVEKIT_API_KEY'] = 'e2e' + (New-Secret 6) }
