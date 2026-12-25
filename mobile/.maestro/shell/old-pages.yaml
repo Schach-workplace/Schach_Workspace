@@ -6,7 +6,7 @@ tags: [shell, now, android]
 # Needs QA_EMAIL, QA_PASSWORD and QA_CONVERSATION, the exact name of one conversation the test account can open.
 # The words of a page that did not load: "did not load", "could not load", "needs internet".
 - assertTrue:
-    condition: '${typeof QA_CONVERSATION === "string" && /^[A-Za-z0-9 _-]{2,}$/.test(QA_CONVERSATION)}'
+    condition: '${typeof QA_CONVERSATION === "string" && QA_CONVERSATION.length > 1}'
     label: Supply the plain name of one fixture conversation
 - runFlow: ../subflows/sign-in.yaml
 

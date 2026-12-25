@@ -57,6 +57,9 @@ tags: [chat, now, android]
 - tapOn:
     id: chat-filters
 - tapOn: 'Person.*'
+- scrollUntilVisible:
+    element: 'Kabir Patel.*'
+    direction: DOWN
 - tapOn: 'Kabir Patel.*'
 - tapOn:
     id: chat-filters-show

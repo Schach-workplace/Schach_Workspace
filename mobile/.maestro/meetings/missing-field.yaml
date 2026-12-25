@@ -50,6 +50,12 @@ tags: [meetings, now, android]
 - tapOn: 'Minutes 00'
 - tapOn: 'am'
 - tapOn: 'Done, 12:00 am'
+# The keyboard of the title can come back and cover this part of the form
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Starts, .*'
+    direction: DOWN
+    centerElement: true
 - extendedWaitUntil:
     visible: '.*This time is over[.] Choose a later one[.].*'
     timeout: 10000

@@ -51,8 +51,8 @@ onFlowComplete:
     id: task-row
     index: 0
 - extendedWaitUntil:
-    visible:
-      id: task-overview
+    # A task that waits for a check opens its check page
+    visible: '(All details|Status: .*)'
     timeout: 20000
 - back
 - extendedWaitUntil:

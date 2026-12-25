@@ -21,11 +21,12 @@ tags: [tasks, now, android]
     timeout: 15000
 - tapOn:
     id: task-create
+# The message first: it leaves by itself after a few seconds
 - extendedWaitUntil:
-    visible: '.*Give the task a title[.].*'
+    visible: '.*2 things are missing.*'
     timeout: 10000
+- assertVisible: '.*Give the task a title[.].*'
 - assertVisible: 'Title is missing'
-- assertVisible: '.*2 things are missing.*'
 - takeScreenshot: NewTaskErrors
 - tapOn:
     id: task-title

@@ -11,6 +11,16 @@ The test goes on when something fails. Every failure is written here first. Afte
 |---|---|---|---|---|
 | 1 | `shell/tabs` | The test looked for the round button Calendar on Home. Only people who can only read have it. The others use the link beside "Your day" | Test | repaired |
 | 2 | `more/find-page` | More, then Calls: the page Chat opens, not a page Calls. To check: is this right or a wrong link | App? | open |
+| 3 | `calls/ringing-cancel` | **The first call after installing does nothing.** Android asks for the microphone, the person allows it, and the call is lost without a message. While the question of Android is on the screen, the app throws away its page and its requests. A second tap works. The same can happen with the first voice note, video call and meeting | App | open |
+| 4 | `tasks/share-list` | After the share page of the phone was closed, the menu "More for tasks" is still open. To check: right, or should it close | App? | open |
+| 5 | `tasks/create-missing` | "2 things are missing" leaves by itself after some seconds. The test looked too late | Test | repaired |
+| 6 | `chat/list-search` | Kabir Patel stands further down in the list of people. The test did not scroll | Test | repaired |
+| 7 | `meetings/missing-field` | The keyboard covered "This time is over" | Test | repaired |
+| 8 | `goals/goal` | The goal of the test has a result. A goal without one is needed in the test data | Test | open |
+| 9 | `shell/old-pages` | A writing mistake in the test | Test | repaired |
+| 10 | `reports/report` | The first late task waits for a check, so its check page opens. That is right | Test | repaired |
+| 11 | `chat/open-photo-file` | Android 11 does not let any app save in the top folder. The test must choose another one | Test | repaired |
 
 ## New failures, not looked at yet
 
+- 19:18 `shell/switch-company` (founder): Assert that "Company switched" is visible... FAILED / Assertion is false: "Company switched" is visible. Run `20261225-191612-M13-T02-switch-company-390`

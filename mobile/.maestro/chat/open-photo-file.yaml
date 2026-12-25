@@ -43,6 +43,15 @@ tags: [chat, now, android]
 - extendedWaitUntil:
     visible: '(?i)use this folder'
     timeout: 15000
+# Android 11 does not give the top folder to any app
+- runFlow:
+    when:
+      visible: 'Can.t use this folder'
+    commands:
+      - tapOn: Documents
+      - extendedWaitUntil:
+          notVisible: 'Can.t use this folder'
+          timeout: 10000
 - tapOn: '(?i)use this folder'
 - tapOn:
     text: '(?i)allow'
