@@ -5,8 +5,10 @@ gradle.beforeProject { project ->
     if (project.path == ':app') {
         project.pluginManager.withPlugin('com.android.application') {
             project.extensions.getByName('androidComponents').finalizeDsl { android ->
-                android.buildTypes.getByName('debug').applicationIdSuffix = '.qa'
-                android.buildTypes.getByName('debug').versionNameSuffix = '-qa'
+                ['debug', 'release'].each { name ->
+                    android.buildTypes.getByName(name).applicationIdSuffix = '.qa'
+                    android.buildTypes.getByName(name).versionNameSuffix = '-qa'
+                }
             }
         }
     }

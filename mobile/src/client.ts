@@ -140,7 +140,9 @@ export class NativeClient {
     const u = new URL(endpoint);
     if (
       u.protocol !== "https:" &&
-      !(typeof __DEV__ !== "undefined" && __DEV__ && u.protocol === "http:")
+      !(typeof __DEV__ !== "undefined" && __DEV__ && u.protocol === "http:") &&
+      // The test build of scripts/mobile-e2e: release code with a test server on this phone's own address (adb reverse)
+      !(process.env.EXPO_PUBLIC_QA_BUILD === "1" && u.protocol === "http:" && u.hostname === "127.0.0.1")
     )
       throw new Error("A secure company server is required.");
     if (u.username || u.password || u.search || u.hash || u.pathname !== "/")

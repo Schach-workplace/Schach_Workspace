@@ -24,6 +24,13 @@ function main() {
     "Expected store distribution, remote build numbers and an Android bundle.",
   );
 
+  // The test build may talk to 127.0.0.1 without https (src/client.ts). The app for the store never.
+  check(
+    !process.env.EXPO_PUBLIC_QA_BUILD &&
+      !Object.values(profiles.build).some((profile) => profile.env?.EXPO_PUBLIC_QA_BUILD),
+    "EXPO_PUBLIC_QA_BUILD belongs only to the local test build.",
+  );
+
   // Only take the Firebase path from the local developer file. Do not let
   // development origins override the EAS production profile.
   const file =

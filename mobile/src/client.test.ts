@@ -169,6 +169,15 @@ describe("native authorization boundary", () => {
     await c.restore();
     expect(c.token).toBe("local-session");
   });
+  it("lets only the local test build use http, and only to this phone's own address", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("reached the network")));
+    const own = "http://127.0.0.1:18090";
+    await expect(new NativeClient().login(own, "a", "b")).rejects.toThrow("secure");
+    vi.stubEnv("EXPO_PUBLIC_QA_BUILD", "1");
+    await expect(new NativeClient().login(own, "a", "b")).rejects.not.toThrow("secure");
+    for (const other of ["http://workspace.example.in", "http://192.168.1.9:8080", "http://127.0.0.1.example.in"])
+      await expect(new NativeClient().login(other, "a", "b")).rejects.toThrow("secure");
+  });
   it("keeps bearer credentials out of URLs and requires HTTPS in release", async () => {
     const c = new NativeClient();
     await expect(

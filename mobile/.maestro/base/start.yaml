@@ -20,6 +20,7 @@ tags: [base, now]
           clearState: true
           permissions:
             all: deny
+            android.permission.ACCESS_LOCAL_NETWORK: allow # asked by Android 17, and calls in the Wi-Fi need it
 - runFlow:
     when:
       true: '${typeof QA_CLEAR_STATE !== "string" || QA_CLEAR_STATE !== "true"}'
@@ -27,6 +28,7 @@ tags: [base, now]
       - launchApp:
           permissions:
             all: deny
+            android.permission.ACCESS_LOCAL_NETWORK: allow # asked by Android 17, and calls in the Wi-Fi need it
 - extendedWaitUntil:
     visible: '(Don.t allow|DEVELOPMENT SERVERS|Get Started|Sign in to Workplace|Sign in|Home|Home, .*)'
     timeout: 90000 # over Wi-Fi the development build loads its code slowly

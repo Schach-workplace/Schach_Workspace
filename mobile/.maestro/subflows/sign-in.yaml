@@ -18,10 +18,11 @@ appId: ${QA_APP_ID}
     when:
       true: '${typeof QA_SIGNED_IN !== "string" || QA_SIGNED_IN !== "yes"}'
     file: sign-in-fresh.yaml
+# The question about alerts can come before the tab bar was seen, and it covers the page
 - extendedWaitUntil:
     visible:
-      id: workspace-tab-home
-    timeout: 20000
+      id: (workspace-tab-home|ask-alerts-later)
+    timeout: 30000
 # The question about alerts comes once, a few seconds after the first sign-in on a phone
 - runFlow:
     when:

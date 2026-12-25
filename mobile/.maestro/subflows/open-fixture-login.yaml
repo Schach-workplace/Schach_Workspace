@@ -13,7 +13,7 @@ appId: ${QA_APP_ID}
     env:
       QA_CLEAR_STATE: "true"
 - extendedWaitUntil:
-    visible: Sign in to Workspace
+    visible: Sign in to Workplace
     timeout: 20000
 # The app must show the test server before a password is typed. This part stands below the first view.
 - scrollUntilVisible:
@@ -31,5 +31,5 @@ appId: ${QA_APP_ID}
 - assertVisible:
     text: "${'(Staging · )?https?://' + QA_SERVER_HOST.split('.').join('[.]') + '/?( · Use fictional accounts only[.])?'}"
 - scrollUntilVisible:
-    element: Sign in to Workspace
+    element: Sign in to Workplace
     direction: UP

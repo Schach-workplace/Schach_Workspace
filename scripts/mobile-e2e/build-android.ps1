@@ -4,10 +4,13 @@
 #   -FromCommit takes the last commit and not the open files (helpers may be in the middle of a change)
 #   -Standalone the app has its code inside and no page of the Expo launcher: it starts at once, without Metro.
 #               The best build for flows, above all over Wi-Fi. After each code change it must be built again.
+#   -Release    built like the app for the store: release code, no developer tools. Its code is inside too.
+#               The last tests before a launch use this one. Only it and nothing else may talk to 127.0.0.1 on http.
 # The app id is com.schachengineers.workspace.qa, so the real app on the phone stays as it is.
 # The server address in the build is the fault switch on this computer (adb reverse), never the real server.
 # Exit codes: 0 fine, 1 stopped. Windows PowerShell 5.1, ASCII only.
-param([switch]$CopyOnly, [switch]$FromCommit, [switch]$Standalone)
+param([switch]$CopyOnly, [switch]$FromCommit, [switch]$Standalone, [switch]$Release)
+if ($Release) { $Standalone = $true }
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'tools.ps1')
 Initialize-MobileTools
@@ -46,6 +49,7 @@ foreach ($folder in 'mobile', 'shared') {
 
 Write-Host '2/3 Android project'
 $env:EXPO_PUBLIC_SERVER_URL = 'http://127.0.0.1:18090'
+$env:EXPO_PUBLIC_QA_BUILD = '1'
 $env:EXPO_NO_TELEMETRY = '1'
 $env:CI = '1'
 $env:GRADLE_USER_HOME = 'D:\SchachMobileQA\gradle-cache'
@@ -62,7 +66,14 @@ try {
     if ($LASTEXITCODE -ne 0) { Stop-Build 'the Android project was not made' }
     if ($CopyOnly) { Write-Host 'Only copied, as asked.'; exit 0 }
 
-    if ($Standalone) {
+    $kind = 'Debug'
+    if ($Release) {
+        $kind = 'Release'
+        $manifest = "$target\mobile\android\app\src\release"
+        $null = New-Item -ItemType Directory -Force -Path $manifest
+        Set-Content -LiteralPath "$manifest\AndroidManifest.xml" -Encoding ASCII -Value '<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"><application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic" /></manifest>'
+    }
+    elseif ($Standalone) {
         $null = New-Item -ItemType Directory -Force -Path $inside
         # A development bundle: only that one accepts the test server on http.
         & node node_modules\expo\bin\cli export:embed --platform android --dev true --minify false --bytecode --entry-file index.ts --bundle-output "$inside\index.android.bundle" --assets-dest "$target\mobile\android\app\src\debug\res"
@@ -71,11 +82,12 @@ try {
 
     Write-Host '3/3 Build (the first time takes long)'
     Set-Location android
-    & .\gradlew.bat app:assembleDebug --init-script "$PSScriptRoot\qa-build.init.gradle" -PreactNativeArchitectures=arm64-v8a --max-workers=4 --build-cache --console=plain
+    & .\gradlew.bat "app:assemble$kind" --init-script "$PSScriptRoot\qa-build.init.gradle" -PreactNativeArchitectures=arm64-v8a --max-workers=4 --build-cache --console=plain
     if ($LASTEXITCODE -ne 0) { Stop-Build 'the build failed, see the lines above' }
 }
 finally { Pop-Location }
-$apk = "$target\mobile\android\app\build\outputs\apk\debug\app-debug.apk"
+$name = $(if ($Release) { 'release' } else { 'debug' })
+$apk = "$target\mobile\android\app\build\outputs\apk\$name\app-$name.apk"
 Write-Host "Ready: $apk"
 Write-Host 'Install: adb install -r <file>, then adb reverse tcp:8081 tcp:8081 and adb reverse tcp:18090 tcp:18090'
 exit 0
