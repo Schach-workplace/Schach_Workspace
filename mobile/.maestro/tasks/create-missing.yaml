@@ -40,6 +40,7 @@ tags: [tasks, now, android]
 - assertVisible: 'Check the red text'
 - tapOn:
     id: task-title
+    point: '92%,50%'
 - eraseText: 245
 - inputText: 'Check the bolts'
 - hideKeyboard

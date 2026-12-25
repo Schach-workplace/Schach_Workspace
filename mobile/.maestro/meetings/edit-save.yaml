@@ -31,6 +31,7 @@ tags: [meetings, now, android]
 # The title is missing: the form stays and says it
 - tapOn:
     id: meeting-title
+    point: '92%,50%'
 - eraseText: 200
 - hideKeyboard
 - tapOn:
@@ -52,6 +53,7 @@ tags: [meetings, now, android]
     timeout: 60000
 - tapOn:
     id: meeting-about
+    point: '92%,50%'
 - eraseText: 300
 - inputText: ${output.about}
 - hideKeyboard

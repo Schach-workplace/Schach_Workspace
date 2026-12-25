@@ -41,6 +41,7 @@ tags: [meetings, before-release, android]
     timeout: 60000
 - tapOn:
     id: meeting-every
+    point: '92%,50%'
 - eraseText: 2
 - inputText: '2'
 - hideKeyboard
@@ -53,6 +54,7 @@ tags: [meetings, before-release, android]
     timeout: 60000
 - tapOn:
     id: meeting-count
+    point: '92%,50%'
 - eraseText: 3
 - inputText: '6'
 - hideKeyboard

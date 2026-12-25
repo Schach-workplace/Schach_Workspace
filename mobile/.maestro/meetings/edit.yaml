@@ -30,6 +30,7 @@ tags: [meetings, before-release, android]
 - takeScreenshot: EditMeeting
 - tapOn:
     id: meeting-title
+    point: '92%,50%'
 - eraseText: 100
 - inputText: 'Site walk, block B'
 - hideKeyboard

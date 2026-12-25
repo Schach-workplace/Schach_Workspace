@@ -31,6 +31,7 @@ tags: [tasks, now, android]
 # Title, priority, reviewer, tags
 - tapOn:
     id: task-title
+    point: '92%,50%'
 - eraseText: 240
 - inputText: ${output.title}
 - hideKeyboard

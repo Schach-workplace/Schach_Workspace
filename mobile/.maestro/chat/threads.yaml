@@ -42,20 +42,14 @@ tags: [chat, now, android]
     visible:
       id: thread
     timeout: 15000
+# Both message boxes lie at the same place, and the answers page is above
 - tapOn:
     id: message-input
-    childOf:
-      id: thread
 - inputText: "${'M16 grade 8.8 ' + output.run}"
 - tapOn:
     id: message-main
-    childOf:
-      id: thread
 - extendedWaitUntil:
-    visible:
-      text: "${'.*M16 grade 8.8 ' + output.run + '.*'}"
-      childOf:
-        id: thread
+    visible: "${'You: M16 grade 8.8 ' + output.run + '.*'}"
     timeout: 15000
 - hideKeyboard
 - takeScreenshot: ThreadPage

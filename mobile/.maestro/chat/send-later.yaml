@@ -43,7 +43,10 @@ tags: [chat, now, android]
 - tapOn: Open the messages for later
 - takeScreenshot: ScheduledMessages
 - tapOn: "${'Cancel Never sent ' + output.run}"
-- tapOn: Do not send
+# The answer stays for five seconds, so the test does not wait until the page is quiet
+- tapOn:
+    text: Do not send
+    waitToSettleTimeoutMs: 100
 - extendedWaitUntil:
     visible: 'Message cancelled.*'
     timeout: 15000

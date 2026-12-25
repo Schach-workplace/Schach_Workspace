@@ -311,6 +311,7 @@ tags: [knowledge, now, android]
     timeout: 15000
 - tapOn:
     id: guides-question
+    point: '92%,50%'
 - eraseText
 - inputText: Should we raise the salary of the driver
 - hideKeyboard

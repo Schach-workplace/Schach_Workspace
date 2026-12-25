@@ -56,6 +56,7 @@ onFlowComplete:
           direction: DOWN
       - tapOn:
           id: company-industry
+          point: '92%,50%'
       - eraseText: 160
       - inputText: ${output.industry}
       - hideKeyboard
@@ -80,6 +81,7 @@ onFlowComplete:
           timeout: 15000
       - tapOn:
           id: company-name
+          point: '92%,50%'
       - eraseText: 120
       - hideKeyboard
       - assertVisible: Type the name of the company.
@@ -114,6 +116,7 @@ onFlowComplete:
           direction: DOWN
       - tapOn:
           id: company-industry
+          point: '92%,50%'
       - eraseText: 160
       - inputText: ${output.later}
       - hideKeyboard

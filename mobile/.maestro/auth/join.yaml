@@ -34,6 +34,7 @@ tags: [auth, now]
 - assertVisible: 'Paste the whole link from your invitation[.]'
 - tapOn:
     id: join-link
+    point: '92%,50%'
 - eraseText: 80
 
 # ---- An old link ----
@@ -48,6 +49,7 @@ tags: [auth, now]
       - takeScreenshot: JoinInvite-old-link
       - tapOn:
           id: join-link
+          point: '92%,50%'
       - eraseText: 200
 
 # ---- The link of a known person ----

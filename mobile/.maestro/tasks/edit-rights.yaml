@@ -82,6 +82,7 @@ tags: [tasks, release, android]
     direction: DOWN
 - tapOn:
     id: task-hours
+    point: '92%,50%'
 - eraseText: 10
 - inputText: '3.5'
 - hideKeyboard

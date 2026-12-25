@@ -25,6 +25,7 @@ tags: [chat, before-release, android]
 - tapOn: ${QA_PROJECT_NAME}
 - tapOn:
     id: space-name
+    point: '92%,50%'
 - eraseText: 80
 - inputText: "${'E2E space ' + output.run}"
 - hideKeyboard

@@ -39,6 +39,7 @@ tags: [ai, smoke]
 # Words that fit one question
 - tapOn:
     id: report-question-words
+    point: '92%,50%'
 - eraseText: 40
 - inputText: 'Which tasks are pending?'
 - hideKeyboard

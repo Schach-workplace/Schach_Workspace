@@ -53,6 +53,7 @@ tags: [goals, now, android]
     timeout: 10000
 - tapOn:
     id: result-value
+    point: '92%,50%'
 - eraseText: 10
 - inputText: '4.2'
 - hideKeyboard
@@ -170,10 +171,12 @@ tags: [goals, now, android]
           timeout: 10000
       - tapOn:
           id: result-value
+          point: '92%,50%'
       - eraseText: 10
       - inputText: '3.9'
       - tapOn:
           id: result-reason
+          point: '92%,50%'
       - eraseText: 60
       - inputText: 'With a task as proof'
       - hideKeyboard
@@ -235,6 +238,7 @@ tags: [goals, now, android]
           timeout: 10000
       - tapOn:
           id: result-value
+          point: '92%,50%'
       - eraseText: 10
       - inputText: '4.3'
       - tapOn:

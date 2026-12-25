@@ -88,6 +88,7 @@ onFlowComplete:
     label: The fault switch takes the internet away from the notes
 - tapOn:
     id: board-text
+    point: '92%,50%'
 - eraseText: 40
 - inputText: Crane at two
 - hideKeyboard

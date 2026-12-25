@@ -105,6 +105,7 @@ tags: [auth, now]
       # Correct both
       - tapOn:
           id: new-password-link
+          point: '92%,50%'
       - eraseText: 80
       - inputText: ${QA_RESET_LINK}
       - hideKeyboard
@@ -114,6 +115,7 @@ tags: [auth, now]
           direction: DOWN
       - tapOn:
           id: new-password-repeat
+          point: '92%,50%'
       - eraseText: 80
       - inputText: ${QA_NEW_PASSWORD}
       - hideKeyboard

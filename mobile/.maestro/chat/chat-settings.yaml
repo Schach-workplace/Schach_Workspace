@@ -23,6 +23,7 @@ tags: [chat, now, android]
 - takeScreenshot: ChatSettings
 - tapOn:
     id: chat-name
+    point: '92%,50%'
 - eraseText: 120
 - assertVisible: Name is missing
 - inputText: "${'E2E name ' + output.run}"

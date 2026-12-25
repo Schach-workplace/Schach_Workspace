@@ -38,6 +38,7 @@ tags: [projects, now, android]
     timeout: 60000
 - tapOn:
     id: move-days
+    point: '92%,50%'
 - eraseText: 3
 - inputText: '3'
 - hideKeyboard

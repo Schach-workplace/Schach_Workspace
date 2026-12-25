@@ -28,6 +28,7 @@ onFlowComplete:
 - takeScreenshot: LogTime
 - tapOn:
     id: log-time-hours
+    point: '92%,50%'
 - eraseText
 - inputText: '0'
 - hideKeyboard
@@ -38,6 +39,7 @@ onFlowComplete:
     timeout: 15000
 - tapOn:
     id: log-time-hours
+    point: '92%,50%'
 - eraseText
 - inputText: '25'
 - hideKeyboard
@@ -49,6 +51,7 @@ onFlowComplete:
 - takeScreenshot: LogTime-wrong
 - tapOn:
     id: log-time-hours
+    point: '92%,50%'
 - eraseText
 - inputText: '2,5'
 - hideKeyboard

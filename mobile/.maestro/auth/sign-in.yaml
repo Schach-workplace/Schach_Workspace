@@ -73,6 +73,7 @@ tags: [auth, now]
 - assertVisible: Hide password
 - tapOn:
     id: sign-in-password
+    point: '92%,50%'
 - eraseText: 80
 - inputText: ${QA_PASSWORD}
 - pressKey: Enter

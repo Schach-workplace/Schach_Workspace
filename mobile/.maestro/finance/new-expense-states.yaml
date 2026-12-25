@@ -142,6 +142,7 @@ onFlowComplete:
     timeout: 60000
 - tapOn:
     id: expense-invoice
+    point: '92%,50%'
 - eraseText: 10
 - hideKeyboard
 - scrollUntilVisible:

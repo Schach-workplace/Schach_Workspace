@@ -144,6 +144,7 @@ tags: [goals, now, android]
           direction: DOWN
       - tapOn:
           id: goal-unit
+          point: '92%,50%'
       - eraseText: 10
       - inputText: 'drawings'
       - hideKeyboard
