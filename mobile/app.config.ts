@@ -99,6 +99,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     },
   },
   android: {
+    // Behind all pages. Before the first page is drawn, the phone shows this and not its own grey
+    backgroundColor: "#222527",
     ...(accessHost ? { intentFilters: [{
       action: "VIEW", autoVerify: true, category: ["BROWSABLE", "DEFAULT"],
       data: [{ scheme: "https", host: accessHost, path: "/access-link" }],

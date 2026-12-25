@@ -9,14 +9,16 @@ The idea: the building that goes up is the same picture as on Home, so the openi
 2. **Animation**: the first React screen draws the same mark in the same place, hides the system splash, then plays. Use Reanimated (or the project's animation library). Only move, fade and scale; do not animate layout.
 
 ## When it plays
-- Full, 3 seconds: first opening of the day. It runs **while** data loads; it is never added waiting time. A tap ends it.
-- Short, under 1 second: opened again the same day. The mark goes from the middle straight to its place on Home.
+- Full, about 6 seconds: **at every start** (owner's decision of 25 December 2026; the drawing had 3 seconds, once a day). The data loads meanwhile. A building that has begun to go up is always finished: it goes up in 4 seconds, stands for 0.7 seconds, and moves to Home in about 1.1 seconds. A tap ends it.
+- Short, under 1 second: only when `FULL_ONCE_A_DAY` in `openingRule.ts` is true. The mark goes from the middle straight to its place on Home.
 - Not signed in: the logo stays where Sign in shows it, the building fades, the form appears.
 - Opened from a call, a message or a notification: no opening at all.
 - Loading takes longer than the animation: "Getting your work ready" replaces the safety line and the panel swings gently on the crane (1.3 degrees each way, 2.2 s). After 10 seconds without internet: "No internet. Check your connection." and Try again.
 - Reduce motion: the finished picture, no movement.
 
 ## Timeline (milliseconds, design screen 390 x 844)
+The times below are those of the drawing. The app plays them slower: `BUILDING_MS` and `LEAVE_PACE` in `timeline.ts`.
+
 Ease `A` = cubic-bezier(.2,.8,.2,1), `B` = cubic-bezier(.6,0,.2,1).
 
 | Part | File | Starts | Lasts | From |

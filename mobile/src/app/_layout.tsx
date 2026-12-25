@@ -35,8 +35,7 @@ import { color, font } from "../ui/theme";
 
 export const unstable_settings = { anchor: "index" };
 
-// The splash stays until the opening has drawn the same picture. Called here, because in a component it can be too late.
-void SplashScreen.preventAutoHideAsync().catch(() => {});
+// The splash stays until the opening has drawn the same picture (src/keepSplash.ts, the first line of the app).
 
 export default function Layout() {
   useEffect(() => {

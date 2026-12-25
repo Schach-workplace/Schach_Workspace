@@ -6,7 +6,7 @@ import { Text } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OPENING_DAY_KEY, openingDay } from "./openingRule";
 import { OpeningScreen, type OpeningScreenProps } from "./OpeningScreen";
-import { FULL_TIMES, SHORT_TIMES, TO_SIGN_IN } from "./timeline";
+import { BUILDING_HOLD_MS, BUILDING_MS, FULL_TIMES, LEAVE_PACE, SHORT_TIMES, TO_HOME, TO_SIGN_IN } from "./timeline";
 
 const phone = vi.hoisted(() => ({
   stored: new Map<string, string>(),
@@ -38,7 +38,7 @@ vi.mock("react-native-svg", () => {
     LinearGradient: part, Path: part, Rect: part, Stop: part,
   };
 });
-// Every movement is at its end at once: these tests are about what is there and when it goes away.
+// The clocks run with the time of the test, so that the opening leaves when the building really stands.
 vi.mock("react-native-reanimated", async () => {
   const { useRef } = await import("react");
   const { View } = await import("react-native");
@@ -48,14 +48,36 @@ vi.mock("react-native-reanimated", async () => {
     Easing: { linear: undefined, bezier: () => undefined, bezierFn: () => (part: number) => part },
     useAnimatedStyle: (style: () => unknown) => style(),
     useSharedValue: (start: number) => {
-      const value = useRef(start);
-      return useRef({ get: () => value.current, set: (next: number) => void (value.current = next) }).current;
+      const run = useRef({ from: start, to: start, since: 0, lasts: 0 });
+      const get = () => {
+        const { from, to, since, lasts } = run.current;
+        return lasts ? from + (to - from) * Math.min(1, (Date.now() - since) / lasts) : to;
+      };
+      return useRef({
+        get,
+        set: (next: number | { to: number; lasts: number }) => {
+          const { to, lasts } = typeof next === "number" ? { to: next, lasts: 0 } : next;
+          run.current = { from: get(), to, since: Date.now(), lasts };
+        },
+      }).current;
+    },
+    useFrameCallback: (draw: (frame: { timeSincePreviousFrame: number }) => void) => {
+      const latest = useRef(draw);
+      latest.current = draw;
+      const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+      return useRef({
+        setActive: (on: boolean) => {
+          clearInterval(timer.current);
+          if (on) timer.current = setInterval(() => latest.current({ timeSincePreviousFrame: 10 }), 10);
+        },
+      }).current;
     },
     withRepeat: (value: number) => value,
     withSequence: (...values: number[]) => values[values.length - 1],
-    withTiming: (value: number) => value,
+    withTiming: (to: number, how?: { duration?: number }) => ({ to, lasts: how?.duration ?? 0 }),
   };
 });
+vi.mock("react-native-worklets", () => ({ scheduleOnRN: (tell: () => void) => tell() }));
 vi.mock("react-native", async () => {
   const web = await vi.importActual<typeof import("react-native")>("react-native-web");
   return {
@@ -115,6 +137,8 @@ async function pass(ms: number) {
     if (!left) return;
   }
 }
+/** Ten calm pictures of 10 ms, and then the building goes up. */
+const STANDS = 100 + BUILDING_MS;
 /** Opens the app and lets the phone answer its questions; the clock of the opening stands at 0. */
 async function open(next: Partial<typeof props> = {}) {
   await change(next);
@@ -136,9 +160,9 @@ describe("the full opening", () => {
     expect(host.textContent).toContain("Home");
     await open();
     expect(building()).toBe(true);
-    await pass(FULL_TIMES.end - 1);
+    await pass(STANDS + BUILDING_HOLD_MS + (TO_HOME.home.start + TO_HOME.home.length) * LEAVE_PACE - 20);
     expect(isOpen()).toBe(true);
-    await pass(1);
+    await pass(40);
     expect(isOpen()).toBe(false);
     expect(host.textContent).toBe("Home");
   });
@@ -147,14 +171,14 @@ describe("the full opening", () => {
   it("ends with the first picture of Home", async () => {
     const homePicture = (pieces: number) => host.querySelector(`[data-testid="home-picture-mivan-${pieces}"]`);
     await open({ pieces: { fixed: 4, next: true } });
-    await pass(FULL_TIMES.leave - 10);
+    await pass(STANDS + BUILDING_HOLD_MS - 20);
     expect(homePicture(4)).toBeNull();
-    await pass(20);
+    await pass(40);
     expect(homePicture(4)).not.toBeNull();
     expect(homePicture(4)?.closest('[aria-hidden="true"]')).not.toBeNull();
   });
 
-  it("is remembered, so the next one of the day is short", async () => {
+  it("is remembered, for an app that plays it once a day", async () => {
     await open();
     expect(phone.stored.get(OPENING_DAY_KEY)).toBe(openingDay(NOW));
   });
@@ -179,9 +203,9 @@ describe("the full opening", () => {
 
   it("goes to Sign in when nobody is signed in", async () => {
     await open({ signedIn: false, ready: false });
-    await pass(FULL_TIMES.leave + TO_SIGN_IN.form.start + TO_SIGN_IN.form.length - 1);
+    await pass(STANDS + BUILDING_HOLD_MS + (TO_SIGN_IN.form.start + TO_SIGN_IN.form.length) * LEAVE_PACE - 20);
     expect(isOpen()).toBe(true);
-    await pass(1);
+    await pass(40);
     expect(isOpen()).toBe(false);
   });
 
@@ -196,7 +220,7 @@ describe("the short opening", () => {
   beforeEach(() => void phone.stored.set(OPENING_DAY_KEY, openingDay(NOW)));
 
   it("shows only the mark, for less than a second", async () => {
-    await open();
+    await open({ onceADay: true });
     expect(isOpen()).toBe(true);
     expect(building()).toBe(false);
     await pass(SHORT_TIMES.end);
@@ -204,7 +228,7 @@ describe("the short opening", () => {
   });
 
   it("builds the picture only when loading is slow", async () => {
-    await open({ ready: false });
+    await open({ onceADay: true, ready: false });
     await pass(FULL_TIMES.ready);
     expect(building()).toBe(true);
     expect(host.textContent).toContain(SLOW);
@@ -214,13 +238,13 @@ describe("the short opening", () => {
 describe("slow and no internet", () => {
   it("says so only when the animation is over, and leaves when the data comes", async () => {
     await open({ ready: false });
-    await pass(FULL_TIMES.ready - 1);
+    await pass(STANDS - 20);
     expect(host.textContent).not.toContain(SLOW);
-    await pass(1);
+    await pass(40);
     expect(host.textContent).toContain(SLOW);
     expect(find(SKIP)).toBeNull();
     await change({ ready: true });
-    await pass(FULL_TIMES.end);
+    await pass(STANDS + BUILDING_HOLD_MS);
     expect(isOpen()).toBe(false);
   });
 

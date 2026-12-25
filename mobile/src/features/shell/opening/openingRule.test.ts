@@ -20,21 +20,42 @@ const step = (facts: Partial<OpeningFacts>) => {
 
 describe("full, short or none", () => {
   it("is full once a day and short after that", () => {
-    expect(openingFor({ now: morning, lastFullDay: null, openedBy: "icon" })).toBe("full");
+    expect(openingFor({ now: morning, lastFullDay: null, openedBy: "icon", onceADay: true })).toBe("full");
     const lastFullDay = openingDay(morning);
     expect(lastFullDay).toBe("2026-12-23");
-    expect(openingFor({ now: new Date(2026, 11, 23, 23, 59), lastFullDay, openedBy: "icon" })).toBe("short");
-    expect(openingFor({ now: new Date(2026, 11, 24, 0, 0), lastFullDay, openedBy: "icon" })).toBe("full");
+    expect(openingFor({ now: new Date(2026, 11, 23, 23, 59), lastFullDay, openedBy: "icon", onceADay: true })).toBe("short");
+    expect(openingFor({ now: new Date(2026, 11, 24, 0, 0), lastFullDay, openedBy: "icon", onceADay: true })).toBe("full");
+  });
+
+  it("is full at every start when it is not kept for the first one of the day", () => {
+    expect(openingFor({ now: morning, lastFullDay: openingDay(morning), openedBy: "icon", onceADay: false })).toBe("full");
   });
 
   it("is none after a notification, a call or a link", () => {
     for (const openedBy of ["notification", "call", "link"] as const)
-      expect(openingFor({ now: morning, lastFullDay: null, openedBy })).toBe("none");
+      expect(openingFor({ now: morning, lastFullDay: null, openedBy, onceADay: true })).toBe("none");
     expect(step({ opening: "none" })).toBe("done");
   });
 });
 
 describe("leaving", () => {
+  it("finishes the building before it leaves, also when the phone drew it late", () => {
+    expect(step({ ready: true, elapsed: 9000, building: "goingUp" })).toBe("play");
+    expect(step({ ready: true, elapsed: 9000, building: 699 })).toBe("play");
+    expect(step({ ready: true, elapsed: 9000, building: 700 })).toBe("toHome");
+    expect(step({ signedIn: false, elapsed: 9000, building: "goingUp" })).toBe("play");
+    expect(step({ elapsed: 9000, building: "goingUp" })).toBe("play");
+    const facts: OpeningFacts = { opening: "full", elapsed: 2450, building: "goingUp", loadingFor: 2450, signedIn: true, ready: true, offline: false };
+    expect(nextOpeningChange(facts)).toBe(7550); // the end of going up is told, only the ten seconds count
+    expect(nextOpeningChange({ ...facts, building: 100 })).toBe(600);
+  });
+
+  it("finishes a building that began because loading was slow", () => {
+    expect(step({ opening: "short", ready: true, elapsed: 2600, building: "goingUp" })).toBe("slow");
+    expect(step({ opening: "short", ready: true, elapsed: 6900, building: 700 })).toBe("toHome");
+    expect(step({ opening: "short", ready: true, elapsed: 2600, building: "goingUp", tapped: true })).toBe("done");
+  });
+
   it("runs to its end and then goes to Home", () => {
     expect(step({ ready: true, elapsed: 2449 })).toBe("play");
     expect(step({ ready: true, elapsed: 2450 })).toBe("toHome");

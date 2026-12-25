@@ -19,12 +19,14 @@ import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
+  useFrameCallback,
   useSharedValue,
   withRepeat,
   withTiming,
   type SharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
 import Svg, { Path, Rect } from "react-native-svg";
 import { BEND, BuildingPicture, FRONT_PIECES, partOf } from "../../../ui/BuildingPicture";
 import { Button } from "../../../ui/Button";
@@ -34,6 +36,7 @@ import { BrandMark } from "../../home/BrandMark";
 import type { Pieces } from "../../home/monthNumber";
 import { pictureView, ProductPicture, PRODUCTS } from "../../home/ProductPicture";
 import {
+  FULL_ONCE_A_DAY,
   nextOpeningChange,
   OPENING_DAY_KEY,
   openingDay,
@@ -43,11 +46,14 @@ import {
   openingWords,
   type OpenedBy,
   type Opening,
+  type OpeningFacts,
   type OpeningStep,
 } from "./openingRule";
 import {
+  BUILDING_MS,
   FRAME,
   FULL_TIMES,
+  LEAVE_PACE,
   LETTERS,
   MARK,
   OPENING_SCALE,
@@ -65,6 +71,15 @@ if (!isRunningInExpoGo()) SplashScreen.setOptions({ duration: 0, fade: false });
 const ANSWER_MS = 500;
 /** After a tap the building stands at once. */
 const TAP_MS = 200;
+/**
+ * A busy phone draws no pictures for a while. The building then waits instead of jumping on: one picture never counts
+ * for more than this. It begins when the phone has drawn some pictures in a row in time, or after a while anyway.
+ */
+const FRAME_MS = 34;
+const CALM_FRAMES = 10;
+const CALM_WAIT_MS = 2500;
+/** The app never waits longer than this for the building, whatever happens. */
+const BUILDING_LIMIT_MS = 15_000;
 /** The building of the opening: ten panels, and the orange one is next. */
 const DRAWN_PIECES: Pieces = { fixed: FRONT_PIECES, next: true };
 
@@ -82,6 +97,7 @@ export type OpeningScreenProps = {
   /** The pieces that Home shows for this person (homePieces in features/home/homeParts.ts). */
   pieces?: Pieces;
   onTryAgain: () => void;
+  onceADay?: boolean;
   /** The app. It is there from the first moment, so it loads at the same time. */
   children: ReactNode;
 };
@@ -136,14 +152,14 @@ async function rememberDay(day: string) {
 
 type Plan = { opening: Opening; reduceMotion: boolean };
 
-async function makePlan(): Promise<Plan> {
+async function makePlan(onceADay: boolean): Promise<Plan> {
   const now = new Date();
   const [day, openedBy, reduceMotion] = await Promise.all([
     within(lastFullDay, null),
     whatOpenedTheApp(),
     within(() => AccessibilityInfo.isReduceMotionEnabled(), true), // no answer: keep still
   ]);
-  const opening = openingFor({ now, lastFullDay: day, openedBy });
+  const opening = openingFor({ now, lastFullDay: day, openedBy, onceADay });
   if (opening === "full") void rememberDay(openingDay(now)).catch(() => undefined);
   return { opening, reduceMotion };
 }
@@ -163,6 +179,7 @@ function Picture({
   interrupted = false,
   pieces = DRAWN_PIECES,
   onTryAgain,
+  onceADay = FULL_ONCE_A_DAY,
   onDone,
 }: Omit<OpeningScreenProps, "children"> & { onDone: () => void }) {
   const insets = useSafeAreaInsets();
@@ -175,6 +192,7 @@ function Picture({
   const [step, setStep] = useState<OpeningStep>("play");
   const [words, setWords] = useState<string | null>(null);
   const [slow, setSlow] = useState(false); // it was slow once, so the building stands on the screen
+  const [stoodAt, setStoodAt] = useState<number | null>(null); // since then the building is complete
   const [tapped, setTapped] = useState(false);
   const [tries, setTries] = useState(0);
   const startedAt = useRef(0);
@@ -190,7 +208,7 @@ function Picture({
   useEffect(() => {
     let live = true;
     loadingFrom.current = Date.now();
-    void makePlan().then((made) => {
+    void makePlan(onceADay).then((made) => {
       if (!live) return;
       startedAt.current = Date.now();
       setPlan(made);
@@ -203,10 +221,11 @@ function Picture({
   // Which step it is now, and when to look again
   const look = useEffectEvent((made: Plan): number | null => {
     const now = Date.now();
-    const facts = {
+    const facts: OpeningFacts = {
       opening: made.opening,
       reduceMotion: made.reduceMotion,
       elapsed: now - startedAt.current,
+      building: !building ? null : stoodAt === null ? "goingUp" : now - stoodAt,
       loadingFor: now - loadingFrom.current,
       signedIn,
       ready,
@@ -230,7 +249,7 @@ function Picture({
     };
     run();
     return () => clearTimeout(timer);
-  }, [plan, leaving, signedIn, ready, offline, noServer, tapped, tries]);
+  }, [plan, leaving, signedIn, ready, offline, noServer, tapped, tries, building, stoodAt]);
 
   const over = step === "done" || interrupted;
   useEffect(() => {
@@ -239,10 +258,36 @@ function Picture({
 
   // The building goes up. A short opening builds it only when loading is slow.
   const still = plan?.reduceMotion ?? false;
+  const stands = () => setStoodAt((at) => at ?? Date.now());
+  const calm = useSharedValue(0);
+  const waited = useSharedValue(0);
+  const frames = useFrameCallback(({ timeSincePreviousFrame }) => {
+    const past = timeSincePreviousFrame ?? 0;
+    if (calm.get() < CALM_FRAMES && waited.get() < CALM_WAIT_MS) {
+      calm.set(past > 0 && past <= FRAME_MS ? calm.get() + 1 : 0);
+      waited.set(waited.get() + past);
+      return;
+    }
+    const before = clock.get();
+    if (before >= FULL_TIMES.ready) return;
+    const next = Math.min(FULL_TIMES.ready, before + (Math.min(past, FRAME_MS) * FULL_TIMES.ready) / BUILDING_MS);
+    clock.set(next);
+    if (next === FULL_TIMES.ready) scheduleOnRN(stands);
+  }, false);
+  const run = useEffectEvent((on: boolean) => frames.setActive(on));
   useEffect(() => {
     if (!building) return;
-    const duration = tapped ? TAP_MS : FULL_TIMES.ready;
-    clock.set(still ? FULL_TIMES.ready : withTiming(FULL_TIMES.ready, { duration, easing: Easing.linear }));
+    if (still || tapped) {
+      clock.set(still ? FULL_TIMES.ready : withTiming(FULL_TIMES.ready, { duration: TAP_MS, easing: Easing.linear }));
+    } else run(true);
+    const limit = setTimeout(
+      () => setStoodAt((at) => at ?? Date.now()),
+      still ? 0 : tapped ? TAP_MS : BUILDING_LIMIT_MS,
+    );
+    return () => {
+      run(false);
+      clearTimeout(limit);
+    };
   }, [building, still, tapped, clock]);
 
   // The last part
@@ -250,13 +295,14 @@ function Picture({
     if (!isLeaving(step)) return;
     const last = step === "toSignIn" ? TO_SIGN_IN.form : building ? TO_HOME.home : SHORT_TO_HOME.home;
     const length = last.start + last.length;
-    leave.set(withTiming(length, { duration: length, easing: Easing.linear }));
+    const duration = building ? length * LEAVE_PACE : length;
+    leave.set(withTiming(length, { duration, easing: Easing.linear }));
     if (step === "toSignIn" && !building) {
       // A short opening has not drawn the logo yet: now it goes to its place on Sign in.
       clock.set(MARK.start);
       clock.set(withTiming(MARK.start + length, { duration: length, easing: Easing.linear }));
     }
-    const timer = setTimeout(() => done(), length);
+    const timer = setTimeout(() => done(), duration);
     return () => clearTimeout(timer);
   }, [step, building, clock, leave]);
 

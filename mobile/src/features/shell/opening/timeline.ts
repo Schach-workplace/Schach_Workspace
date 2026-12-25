@@ -19,6 +19,14 @@ export type Curve = keyof typeof CURVES;
 
 /** Milliseconds from the first picture. */
 export const FULL_TIMES = { ready: 2100, leave: 2450, homeAppears: 2950, end: 3210 } as const;
+/**
+ * The owner wants to see the building go up calmly (25 December 2026). FULL_TIMES and all parts keep the times of the
+ * drawing; the clock that plays them runs slower. Real milliseconds: the building goes up, and then it stands.
+ */
+export const BUILDING_MS = 4000;
+export const BUILDING_HOLD_MS = 700;
+/** The way to Home takes this many times longer than drawn. */
+export const LEAVE_PACE = 1.5;
 export const SHORT_TIMES = { leave: 250, homeAppears: 700, end: 960 } as const;
 
 export interface Move { start: number; length: number; curve: Curve }
