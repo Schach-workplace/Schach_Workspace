@@ -74,7 +74,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 63 | `people/access-review` | Imran Qureshi was already without access from an earlier run, so Stop access is not offered | Test | repeat after the reset of the test data |
 | 64 | `people/import` | The file chooser of the phone only marked the file and waited for Select | Test | repaired, repeat |
 | 65 | `people/import` | The test tapped the symbol Preview the file in the file chooser of the phone, and the tab Photos instead of a photo. Also chat/attach-photo and chat/attach-file-too-big | Test | repaired, repeat |
-| 66 | `calls/no-internet` | After airplane mode the strip says for a moment No signal here. The test tapped Try again too early, and the app rightly said offline again. The tests wait now until the strip is gone | Test | repaired, repeat |
+| 66 | `calls/no-internet` | After airplane mode the strip says for a moment No signal here. The tap did not land on Try again of the red card, most likely on the one of the strip, so no call began. The tests wait now until the strip is gone | Test | repaired, repeat |
 | 67 | `workload/week` | The page had loaded again by itself, so the tap on Try again hit a person. The test waits first now | Test | repaired, repeat |
 
 ## New failures, not looked at yet
