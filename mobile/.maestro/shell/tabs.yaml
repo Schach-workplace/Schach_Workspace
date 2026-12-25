@@ -83,13 +83,13 @@ tags: [shell, now, android]
     timeout: 10000
 
 # An inner page has the tab bar too
+# (the link beside "Your day"; the round button Calendar is only there for a person who can only read)
 - scrollUntilVisible:
     element:
-      id: home-shortcut-calendar
+      text: Calendar
     direction: DOWN
     centerElement: true
-- tapOn:
-    id: home-shortcut-calendar
+- tapOn: Calendar
 - extendedWaitUntil:
     visible:
       id: calendar-go-to
