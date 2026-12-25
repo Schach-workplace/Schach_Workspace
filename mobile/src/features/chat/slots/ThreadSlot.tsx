@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
 import { DEFAULT_THREAD_FILTER, threadClosedText, type ThreadFilter } from "../../../../../shared/communication/threads";
 import { client } from "../../../client";
 import { icons } from "../../../ui/icons";
 import { Loading } from "../../../ui/Loading";
 import { Screen } from "../../../ui/Screen";
 import { ScreenState } from "../../../ui/ScreenState";
+import { OverPage } from "../../../ui/OverPage";
 import { splitSentence } from "../../shell/messages";
 import type { Message } from "../../shell/workspaceTypes";
 import type { useThread } from "../logic/useThread";
@@ -109,9 +109,9 @@ export function ThreadSlot({ threads, names, chat }: ThreadSlotProps) {
     />
   ) : null;
   return page ? (
-    <View accessibilityViewIsModal style={styles.over}>
+    <OverPage>
       {page}
-    </View>
+    </OverPage>
   ) : null;
 }
 
@@ -128,5 +128,3 @@ function StatePage({ title, onBack, children }: { title: string; onBack: () => v
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({ over: { ...StyleSheet.absoluteFill } });

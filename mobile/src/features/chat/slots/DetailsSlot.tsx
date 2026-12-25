@@ -1,5 +1,4 @@
 import { router } from "expo-router";
-import { StyleSheet, View } from "react-native";
 import { conversationDisplayName } from "../../../../../shared/communication/identity";
 import type { CallKind } from "../../../../../shared/communication/meetings";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
@@ -7,6 +6,7 @@ import type { Conversation } from "../../shell/workspaceTypes";
 import { ChatDetailsScreen } from "../ChatDetailsScreen";
 import { usePeerPresence } from "../details/usePeerPresence";
 import { useBackKey } from "../viewer/useBackKey";
+import { OverPage } from "../../../ui/OverPage";
 
 export type DetailsSlotProps = {
   open: boolean;
@@ -29,7 +29,7 @@ function Details({ conversation, onChanged, onClose, onCall, onMessage }: Omit<D
   const search = () =>
     router.replace({ pathname: "/(tabs)/chats", params: { company: w.company, room: conversation.id } });
   return (
-    <View accessibilityViewIsModal style={styles.over}>
+    <OverPage>
       <ChatDetailsScreen
         conversation={conversation}
         name={conversationDisplayName(conversation, w.work?.people ?? [])}
@@ -55,8 +55,6 @@ function Details({ conversation, onChanged, onClose, onCall, onMessage }: Omit<D
         }}
         onLastSeen={() => router.push("/last-seen")}
       />
-    </View>
+    </OverPage>
   );
 }
-
-const styles = StyleSheet.create({ over: { ...StyleSheet.absoluteFill } });

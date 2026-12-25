@@ -25,6 +25,7 @@ import { Sheet } from "../../../ui/Sheet";
 import { StatusBox, statusLook } from "../../../ui/StatusBox";
 import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
+import { OverPage } from "../../../ui/OverPage";
 import { expenseStatusName } from "../../expenses/expenseWords";
 import { notAvailableText } from "../../shell/accessRule";
 import { NeedsInternet } from "../../shell/NeedsInternet";
@@ -107,7 +108,7 @@ export function ChatWorkScreen({ conversation, name, onMessage, onBack }: ChatWo
   const gone = tabError === notAvailableText || error === notAvailableText;
   const nothing = !tabs.length && !rows.length && !tabError && !error;
   return (
-    <View accessibilityViewIsModal style={styles.over}>
+    <OverPage>
       <Screen title="Tasks and projects" topBar={{ subtitle: name, onBack, backLabel: "Back" }} testID="chat-work">
         {gone ? (
           <ScreenState icon={icons.lock} title="Not available to you" detail={notAvailableText} />
@@ -258,7 +259,7 @@ export function ChatWorkScreen({ conversation, name, onMessage, onBack }: ChatWo
         }}
         onClose={() => setRemoving(null)}
       />
-    </View>
+    </OverPage>
   );
 }
 
@@ -291,7 +292,6 @@ function Expenses({ company, conversation }: { company: string; conversation: st
 }
 
 const styles = StyleSheet.create({
-  over: { ...StyleSheet.absoluteFill },
   notice: { padding: space.lg },
   words: { ...text.note, color: color.sub, paddingHorizontal: space.lg, paddingVertical: space.md },
   quiet: { ...text.meta, color: color.sub },

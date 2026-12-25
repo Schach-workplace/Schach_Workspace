@@ -9,6 +9,7 @@ import { icons } from "../../../ui/icons";
 import { ListRow } from "../../../ui/ListRow";
 import { useMessage } from "../../../ui/Message";
 import { Notice } from "../../../ui/Notice";
+import { OverPage } from "../../../ui/OverPage";
 import { Screen } from "../../../ui/Screen";
 import { ScreenState } from "../../../ui/ScreenState";
 import { SearchField } from "../../../ui/SearchField";
@@ -99,7 +100,7 @@ export function ForwardScreen({ conversation, messages, words, onBack, onSent }:
   });
 
   return (
-    <View accessibilityViewIsModal style={styles.over}>
+    <OverPage>
       <Screen
         testID="forward-page"
         title="Forward to"
@@ -179,7 +180,7 @@ export function ForwardScreen({ conversation, messages, words, onBack, onSent }:
           }}
         />
       </Screen>
-    </View>
+    </OverPage>
   );
 }
 
@@ -187,7 +188,6 @@ const CIRCLE = 32; // the round tick of a chosen chat in the design
 const BAR_END = space.xl + space.xs; // 24 in the design
 
 const styles = StyleSheet.create({
-  over: { ...StyleSheet.absoluteFill },
   list: { flexGrow: 1 },
   search: { padding: space.lg },
   above: { paddingHorizontal: space.md, paddingBottom: space.sm, backgroundColor: color.page },

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 import type { StructuredMember } from "../../../../../shared/communication/structuredPeople";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { Conversation, Message } from "../../shell/workspaceTypes";
@@ -8,6 +7,7 @@ import { ChatRequestForm } from "../polls/ChatRequestForm";
 import { ChatRequestsScreen } from "../polls/ChatRequestsScreen";
 import { SavedMessagesScreen } from "../saved/SavedMessagesScreen";
 import { useShowChatPages, type ChatPage } from "./chatPages";
+import { OverPage } from "../../../ui/OverPage";
 
 export type ToolPagesProps = {
   conversation: Conversation;
@@ -53,7 +53,7 @@ export function ToolPages(props: ToolPagesProps) {
     onGoTo(messageId);
   };
   return (
-    <View accessibilityViewIsModal style={styles.over}>
+    <OverPage>
       {page.kind === "request" ? (
         <ChatRequestForm
           conversation={conversation}
@@ -89,8 +89,6 @@ export function ToolPages(props: ToolPagesProps) {
           }}
         />
       ) : null}
-    </View>
+    </OverPage>
   );
 }
-
-const styles = StyleSheet.create({ over: { ...StyleSheet.absoluteFill } });

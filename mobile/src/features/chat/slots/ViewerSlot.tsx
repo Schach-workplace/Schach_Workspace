@@ -1,10 +1,10 @@
-import { StyleSheet, View } from "react-native";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { Message } from "../../shell/workspaceTypes";
 import { FileScreen } from "../viewer/FileScreen";
 import { openedFile } from "../viewer/openedFile";
 import { PhotoScreen } from "../viewer/PhotoScreen";
 import { chatKey, useSaveResult } from "../viewer/saveResult";
+import { OverPage } from "../../../ui/OverPage";
 
 export type ViewerSlotProps = {
   company: string;
@@ -47,10 +47,8 @@ export function ViewerSlot({ company, conversation, shown, onClose, names, onRep
     onForward: leaveFor(onForward),
   };
   return (
-    <View key={`${message.id} ${mediaId}`} accessibilityViewIsModal style={styles.over}>
+    <OverPage key={`${message.id} ${mediaId}`}>
       {openedFile(message, mediaId).kind === "file" ? <FileScreen {...page} /> : <PhotoScreen {...page} name={name} />}
-    </View>
+    </OverPage>
   );
 }
-
-const styles = StyleSheet.create({ over: { ...StyleSheet.absoluteFill } });

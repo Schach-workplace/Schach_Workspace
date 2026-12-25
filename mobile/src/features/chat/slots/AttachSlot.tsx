@@ -1,8 +1,9 @@
 // M7-T08: photos, the camera and files in a chat. The page has three places for them:
 // AttachSlot above the message box, AttachPanelSlot under it, AttachPages over the whole conversation.
-import { ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet } from "react-native";
 import { Notice } from "../../../ui/Notice";
 import { space } from "../../../ui/theme";
+import { OverPage } from "../../../ui/OverPage";
 import { AttachPanel } from "../attach/AttachPanel";
 import { CameraScreen } from "../attach/CameraScreen";
 import { ParcelBubble } from "../attach/ParcelBubble";
@@ -111,7 +112,7 @@ export function AttachPages({ company, conversation, open, onClose }: Omit<Attac
   }
   if (page === "camera")
     return (
-      <View accessibilityViewIsModal style={styles.over}>
+      <OverPage>
         <CameraScreen
           onPhoto={async (uri) => {
             await attach.addPhoto(uri); // opens the preview
@@ -123,11 +124,11 @@ export function AttachPages({ company, conversation, open, onClose }: Omit<Attac
           }}
           onClose={closeCamera}
         />
-      </View>
+      </OverPage>
     );
   if (page !== "preview" || !attach.chosen.length) return null;
   return (
-    <View accessibilityViewIsModal style={styles.over}>
+    <OverPage>
       <PreviewScreen
         files={attach.chosen}
         caption={attach.caption}
@@ -138,12 +139,11 @@ export function AttachPages({ company, conversation, open, onClose }: Omit<Attac
         onSend={() => void attach.sendChosen()}
         onBack={() => attach.openPage(null)}
       />
-    </View>
+    </OverPage>
   );
 }
 
 const styles = StyleSheet.create({
   parcels: { flexGrow: 0, maxHeight: 280 },
   parcelsInside: { paddingBottom: space.md },
-  over: { ...StyleSheet.absoluteFill },
 });

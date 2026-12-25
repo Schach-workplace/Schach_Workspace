@@ -6,6 +6,7 @@ import { BOARD_LIMITS } from "../../../../../shared/communication/boards";
 import { client } from "../../../client";
 import { ChoiceSwitch } from "../../../ui/ChoiceSwitch";
 import { FloatingButton } from "../../../ui/FloatingButton";
+import { OverPage } from "../../../ui/OverPage";
 import { icons } from "../../../ui/icons";
 import { Screen } from "../../../ui/Screen";
 import { space } from "../../../ui/theme";
@@ -50,14 +51,14 @@ export function ChatBoardsScreen({ conversationId, name, boardId = "", onBack }:
   const [part, setPart] = useState<Part>("files");
   const boards = useBoardList(room, part === "boards" && !openId);
   return (
-    <View accessibilityViewIsModal style={styles.over}>
+    <OverPage>
       {openId ? (
         // The board of a link was opened from the chat, so back goes there again
         <BoardPage key={openId} room={room} boardId={openId} onBack={openId === boardId ? onBack : () => setOpenId("")} />
       ) : (
         <Lists room={room} name={name} part={part} onPart={setPart} boards={boards} onBoard={setOpenId} onBack={onBack} />
       )}
-    </View>
+    </OverPage>
   );
 }
 
@@ -108,6 +109,5 @@ function Lists({ room, name, part, onPart, boards, onBoard, onBack }: ListsProps
 }
 
 const styles = StyleSheet.create({
-  over: { ...StyleSheet.absoluteFill },
   parts: { padding: space.lg },
 });

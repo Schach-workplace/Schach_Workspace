@@ -16,6 +16,7 @@ import { Notice } from "../../../ui/Notice";
 import { ScreenState } from "../../../ui/ScreenState";
 import { SearchField } from "../../../ui/SearchField";
 import { color, space, text } from "../../../ui/theme";
+import { BasePage, OverPage, OverPages } from "../../../ui/OverPage";
 import { isOffline, PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWaitingNotices } from "../../shell/useWaitingItems";
@@ -243,7 +244,8 @@ function ChatListPage({ room, onOpenSpaces }: ChatListScreenProps) {
   );
 
   return (
-    <>
+    <OverPages>
+      <BasePage>
     <PageFrame
       page="/chats"
       title="Chat"
@@ -314,21 +316,21 @@ function ChatListPage({ room, onOpenSpaces }: ChatListScreenProps) {
         />
       ) : null}
     </PageFrame>
+      </BasePage>
       {tool === "saved" || tool === "scheduled" ? (
-        <View accessibilityViewIsModal style={styles.over}>
+        <OverPage>
           {tool === "saved" ? (
             <SavedMessagesScreen onBack={() => setTool("")} onOpen={open} />
           ) : (
             <ScheduledMessagesScreen onBack={() => setTool("")} onOpenChat={open} />
           )}
-        </View>
+        </OverPage>
       ) : null}
-    </>
+    </OverPages>
   );
 }
 
 const styles = StyleSheet.create({
-  over: { ...StyleSheet.absoluteFill }, // a page over the list
   fill: { flex: 1 },
   list: { flexGrow: 1 }, // an empty state can stand in the middle
   head: { paddingTop: space.wide, paddingHorizontal: space.lg, paddingBottom: space.md, gap: space.md },

@@ -17,6 +17,7 @@ import { Notice } from "../../ui/Notice";
 import { Screen } from "../../ui/Screen";
 import { ScreenState } from "../../ui/ScreenState";
 import { color, space } from "../../ui/theme";
+import { BasePage, OverPages } from "../../ui/OverPage";
 import type { CallKind } from "../../../../shared/communication/meetings";
 import { useRecordingConsent } from "../calls/engine/useRecordingConsent";
 import { ConsentSheet } from "../calls/incoming/ConsentSheet";
@@ -430,9 +431,10 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
   const attachOpen = panel === "emoji" ? null : panel;
 
   return (
-    <>
+    <OverPages>
       <StatusBar style="light" />
       <LeaveForm />
+      <BasePage>
       <Screen
         testID="conversation"
         scroll={false}
@@ -605,6 +607,7 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
           <Loading label="Opening the chat" />
         )}
       </Screen>
+      </BasePage>
 
       {conversation ? (
         <>
@@ -717,7 +720,7 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
       ) : null}
       <ConsentSheet view={consent.view} onAnswer={consent.answer} />
       <SwitchCompanySheet open={switching} onClose={() => setSwitching(false)} />
-    </>
+    </OverPages>
   );
 }
 

@@ -1,12 +1,12 @@
 // No drawing: follows NewTask
 // M7-T19.2: makes a task, a request or an expense out of a message, as a page over the conversation.
 import { useState, type ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
 import { ChoiceSwitch } from "../../../ui/ChoiceSwitch";
 import { icons } from "../../../ui/icons";
 import { Loading } from "../../../ui/Loading";
 import { Screen } from "../../../ui/Screen";
 import { ScreenState } from "../../../ui/ScreenState";
+import { OverPage } from "../../../ui/OverPage";
 import { allowedDepartments, canWriteExpense } from "../../expenses/expenseRules";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { Conversation, Message, WorkData } from "../../shell/workspaceTypes";
@@ -42,7 +42,7 @@ export function MessageToWorkScreen({ conversation, message, first = "task", onB
   const blocked =
     conversation.archived || conversation.postingBlocked || conversation.permissions?.post === false;
   return (
-    <View accessibilityViewIsModal style={styles.over}>
+    <OverPage>
       {work && kind && !message.removed && !blocked ? (
         <WorkForm
           key={kind}
@@ -72,7 +72,7 @@ export function MessageToWorkScreen({ conversation, message, first = "task", onB
           )}
         </NoForm>
       )}
-    </View>
+    </OverPage>
   );
 }
 
@@ -84,5 +84,3 @@ function NoForm({ children, onBack }: { children: ReactNode; onBack: () => void 
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({ over: { ...StyleSheet.absoluteFill } });
