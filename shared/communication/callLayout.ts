@@ -283,7 +283,10 @@ export function stageTiles<Ref extends StageRefLike>(refs: readonly Ref[], scree
 
 /** Up to two letters for a tile without video. */
 export function initials(name: string) {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+  const all = name.trim().split(/\s+/).filter(Boolean);
+  // "Farah Khan (guest)" is FK: a word in brackets gives no letter, unless there is nothing else
+  const spoken = all.filter((word) => /^[\p{L}\p{N}]/u.test(word));
+  const words = spoken.length ? spoken : all;
   const letters = words.length > 1 ? [words[0], words[words.length - 1]] : words;
   return letters.map((word) => [...word][0].toLocaleUpperCase()).join("") || "?";
 }

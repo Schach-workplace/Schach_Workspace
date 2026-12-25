@@ -113,6 +113,10 @@ export function guestAnswerFor(e: unknown): GuestAnswerKey {
   return e.status >= 502 && e.status <= 504 ? 'serviceDown' : 'unknown';
 }
 
+/** The words on the page: those of the server, unless it broke or gave none. The guest never reads "Request failed (500)." */
+export const guestErrorWords = (e: unknown, fallback: string) =>
+  e instanceof GuestRequestError && e.code !== 'request_failed' && e.status !== 500 ? e.message : fallback;
+
 /** Refusals of the call that end by themselves: the page waits and tries again. */
 export type GuestWait = '' | 'host' | 'ready' | 'network';
 const WAITS: Record<string, GuestWait> = {

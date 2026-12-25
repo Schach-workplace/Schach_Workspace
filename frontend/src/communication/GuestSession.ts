@@ -21,7 +21,7 @@ import {
 import { guestLivePaths, meetingLiveErrorText, parseMeetingLiveView, type MeetingLiveTransport } from '../../../shared/communication/meetingLive';
 import { moderationPaths } from '../../../shared/communication/meetingModeration';
 import { createRejoinBudget, disconnectMayRejoin, type RestoreAction } from '../../../shared/communication/callPermissions';
-import { guestAnswerFor, guestWaitFor, type GuestAnswerKey, type GuestWait } from './GuestAnswers';
+import { guestAnswerFor, guestErrorWords as errorText, guestWaitFor, type GuestAnswerKey, type GuestWait } from './GuestAnswers';
 
 export type GuestPhase = 'loading' | 'join' | 'lobby' | 'call' | 'answer';
 export type GuestMediaChoice = { audio: boolean; video: boolean };
@@ -41,7 +41,6 @@ export const GUEST_NO_ANSWER_MS = 5 * 60_000;
 const OFFLINE_POLL_MS = 10_000;
 const PREVIEW_ANSWER = { too_early: 'early', locked: 'locked', full: 'full' } as const;
 
-const errorText = (e: unknown, fallback: string) => (e instanceof GuestRequestError ? e.message : fallback);
 /** Answers that keep the page the guest is on, with a message on it. */
 const staysOnPage = (key: GuestAnswerKey) => key === 'offline' || key === 'unknown';
 

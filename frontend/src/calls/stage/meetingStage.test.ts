@@ -12,3 +12,10 @@ it('uses the installed LiveKit SDK event names', () => {
   for (const events of [speakers.SPEAKER_ROOM_EVENTS, video.VIDEO_ROOM_EVENTS, video.QUALITY_ROOM_EVENTS])
     for (const [name, value] of Object.entries(events)) expect(RoomEvent[name as keyof typeof RoomEvent]).toBe(value);
 });
+
+it('takes the letters of a guest from the name, not from the word in brackets', () => {
+  expect(layout.initials('Farah Khan (guest)')).toBe('FK');
+  expect(layout.initials('Asha (guest)')).toBe('A');
+  expect(layout.initials('Rohan Mehta')).toBe('RM');
+  expect(layout.initials('')).toBe('?');
+});

@@ -1,7 +1,7 @@
 // U-GUEST-04: every answer of the server has one page, unknown ones the general page.
 import { describe, expect, it } from 'vitest';
 import { GuestRequestError, type GuestEnded } from '../../../shared/communication/meetingGuests';
-import { GUEST_ANSWERS, guestAnswerFor, guestDeviceProblem, guestEarlyText, guestMeetingTime, guestWaitFor } from './GuestAnswers';
+import { GUEST_ANSWERS, guestAnswerFor, guestDeviceProblem, guestEarlyText, guestErrorWords, guestMeetingTime, guestWaitFor } from './GuestAnswers';
 
 const refusal = (code: string, status = 409, ended: GuestEnded | null = null) => new GuestRequestError('server text', status, code, ended);
 const ended = (reason: GuestEnded['reason'], blocked = false): GuestEnded => ({ reason, canAskAgain: false, blocked });
@@ -44,6 +44,15 @@ describe('from an answer of the server to a page', () => {
   it('shows Blocked after the second no, whatever the last reason was', () => {
     expect(guestAnswerFor(refusal('guest_session_ended', 401, ended('rejected', true)))).toBe('blocked');
     expect(guestAnswerFor(refusal('guest_session_ended', 401, ended('removed', true)))).toBe('blocked');
+  });
+
+  it('never shows the raw text of a broken server', () => {
+    const say = (code: string, status: number, message: string) => guestErrorWords(new GuestRequestError(message, status, code), 'That did not work. Try again.');
+    expect(say('request_failed', 500, 'Request failed (500).')).toBe('That did not work. Try again.');
+    expect(say('request_failed', 418, 'Request failed (418).')).toBe('That did not work. Try again.');
+    expect(say('internal', 500, 'sql: no rows')).toBe('That did not work. Try again.');
+    expect(say('guest_not_waiting', 409, 'You are not waiting.')).toBe('You are not waiting.');
+    expect(guestErrorWords(new Error('x'), 'Try again.')).toBe('Try again.');
   });
 
   it('gives an unknown answer the general page', () => {
