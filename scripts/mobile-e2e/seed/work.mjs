@@ -161,3 +161,56 @@ export async function seedWork({ step, as, founder, idOf }) {
     });
   });
 }
+
+/** What the phone flows of round 3 need (mobile/.maestro/full-run.md). */
+export async function seedFlowWork({ step, as, founder }) {
+  const createTask = async (key, fields) =>
+    (await founder.post(`${C}/tasks`, { priority: "medium", status: "todo", departmentId: "d-eng", retryKey: `e2e-${key}`, ...fields })).id;
+
+  await step("flows", "two tasks without a date", async () => [
+    await createTask("no-date-1", { title: "Choose the paint for the doors", ownerId: "u-member", projectId: "p-phoenix", estimatedHours: 2 }),
+    await createTask("no-date-2", { title: "Measure the stair railings", ownerId: "u-kabir", projectId: "p-phoenix", estimatedHours: 3 }),
+  ]);
+  await step("flows", "a task with two open checks and a reviewer", () =>
+    createTask("two-checks", {
+      title: "Close the cash book of the week",
+      ownerId: "u-dev",
+      reviewerId: "u-priya",
+      departmentId: "d-fin",
+      projectId: "p-finance",
+      status: "in_progress",
+      dueDate: day(3),
+      estimatedHours: 2,
+      requiresApproval: true,
+      checklist: list("Count the cash", "Add the paper receipts"),
+    }),
+  );
+  await step("flows", "a task with one open check that waits for another task", () =>
+    createTask("one-check", {
+      title: "Send the tax report",
+      ownerId: "u-dev",
+      departmentId: "d-fin",
+      projectId: "p-finance",
+      dueDate: day(5),
+      estimatedHours: 1,
+      checklist: list("Check the totals"),
+      dependencies: ["t-005"],
+    }),
+  );
+  await step("flows", "a guide with six steps for the site", async () => {
+    const sana = await as("sana");
+    const steps = ["Check the ground.", "Set the base plates.", "Fix the first frames.", "Add the guard rails.", "Hang the green tag.", "Call the site manager."];
+    const guide = await sana.post(`${C}/knowledge`, {
+      retryKey: "e2e-guide-scaffold",
+      title: "Build a scaffold safely",
+      body: steps.map((text, index) => `${index + 1}. ${text}`).join("\n"),
+      pilot: "field",
+      reviewerId: "u-founder",
+      audience: "company",
+      readerIds: [],
+      reviewDueDate: day(120),
+    });
+    await founder.post(`${C}/knowledge/${guide.id}/review`, { retryKey: "e2e-guide-scaffold-review", expectedVersion: guide.version, decision: "publish", reason: "Clear and complete." });
+    return guide.id;
+  });
+}

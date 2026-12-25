@@ -17,7 +17,7 @@ import { requestPasswordMail, seedPeople } from "./seed/people.mjs";
 import { ADDED_PEOPLE, BASE_PEOPLE } from "./seed/plan.mjs";
 import { addedPassword, demoPassword, Progress, readJson } from "./seed/store.mjs";
 import { totp } from "./seed/totp.mjs";
-import { seedWork } from "./seed/work.mjs";
+import { seedFlowWork, seedWork } from "./seed/work.mjs";
 
 const ADMIN_EMAIL = ADDED_PEOPLE.find((person) => person.key === "admin").email;
 const groupStep = (done) => Object.entries(done).find(([key]) => key.startsWith("chat: a group"))?.[1];
@@ -109,6 +109,7 @@ export async function main(argv = process.argv.slice(2)) {
     console.log("Chat");
     await seedChat(ctx);
     await seedFlowChats(ctx);
+    await seedFlowWork(ctx);
   }
   console.log("Meetings");
   const group = groupStep(progress.state.done);
