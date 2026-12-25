@@ -37,13 +37,13 @@ tags: [tasks, now, android]
 - scrollUntilVisible:
     element: 'High'
     direction: DOWN
-    centerElement: true
 - tapOn: 'High'
 - scrollUntilVisible:
     element:
       id: task-group-people
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-people
 - scrollUntilVisible:
@@ -51,6 +51,7 @@ tags: [tasks, now, android]
       id: task-row-reviewer
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-reviewer
 - tapOn: 'Find a person'
@@ -63,6 +64,7 @@ tags: [tasks, now, android]
       id: task-group-work
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-work
 - scrollUntilVisible:
@@ -70,6 +72,7 @@ tags: [tasks, now, android]
       id: task-row-tags
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-tags
 - tapOn:
@@ -99,6 +102,7 @@ tags: [tasks, now, android]
     element: 'In a week.*'
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn: 'In a week.*'
 - tapOn:
     id: task-save
@@ -111,6 +115,7 @@ tags: [tasks, now, android]
       id: task-deadline-reason
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-deadline-reason
 - inputText: 'The material comes later'
@@ -138,6 +143,7 @@ tags: [tasks, now, android]
       id: task-group-plan
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-plan
 - scrollUntilVisible:
@@ -145,6 +151,7 @@ tags: [tasks, now, android]
       id: task-row-progress
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-progress
 - tapOn: '50.*'

@@ -41,6 +41,7 @@ tags: [goals, now, android]
     element: '${QA_GOAL_TASK + ".*"}'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: '${QA_GOAL_TASK + ".*"}'
 - extendedWaitUntil:
     notVisible:

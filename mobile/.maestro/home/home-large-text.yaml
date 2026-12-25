@@ -24,12 +24,14 @@ tags: [home, large-text, before-release]
       id: home-shortcut-projects
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: MainLarge-2
 - scrollUntilVisible:
     element:
       id: home-needs-open
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: MainLarge-3
 - scrollUntilVisible:
     element:

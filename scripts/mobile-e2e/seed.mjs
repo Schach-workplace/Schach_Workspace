@@ -3,6 +3,7 @@
 //
 //   node scripts/mobile-e2e/seed.mjs              all parts
 //   node scripts/mobile-e2e/seed.mjs --meetings   only new meetings and guest links (after a reset)
+//   node scripts/mobile-e2e/seed.mjs --no-meetings   only what is missing, and no new meetings
 //   node scripts/mobile-e2e/seed.mjs --mfa-code   shows the current six numbers of the two-step person
 //   --server http://127.0.0.1:18080               other addresses than this computer are refused
 //
@@ -17,6 +18,7 @@ import { requestPasswordMail, seedPeople } from "./seed/people.mjs";
 import { ADDED_PEOPLE, BASE_PEOPLE } from "./seed/plan.mjs";
 import { addedPassword, demoPassword, Progress, readJson } from "./seed/store.mjs";
 import { totp } from "./seed/totp.mjs";
+import { seedTogether } from "./seed/together.mjs";
 import { seedFlowWork, seedWork } from "./seed/work.mjs";
 
 const ADMIN_EMAIL = ADDED_PEOPLE.find((person) => person.key === "admin").email;
@@ -39,7 +41,7 @@ function makeLog() {
 export async function main(argv = process.argv.slice(2)) {
   const { values } = parseArgs({
     args: argv,
-    options: { server: { type: "string", default: SERVER_URL }, meetings: { type: "boolean" }, "mfa-code": { type: "boolean" } },
+    options: { server: { type: "string", default: SERVER_URL }, meetings: { type: "boolean" }, "no-meetings": { type: "boolean" }, "mfa-code": { type: "boolean" } },
   });
   if (values["mfa-code"]) {
     const saved = readJson("mfa.json");
@@ -110,11 +112,15 @@ export async function main(argv = process.argv.slice(2)) {
     await seedChat(ctx);
     await seedFlowChats(ctx);
     await seedFlowWork(ctx);
+    await seedTogether(ctx);
   }
-  console.log("Meetings");
-  const group = groupStep(progress.state.done);
-  if (group) await seedMeetings(ctx, group);
-  else log.failed("meetings", "the group chat is missing");
+  // Each time new meetings are made, so --no-meetings only adds what is missing
+  if (!values["no-meetings"]) {
+    console.log("Meetings");
+    const group = groupStep(progress.state.done);
+    if (group) await seedMeetings(ctx, group);
+    else log.failed("meetings", "the group chat is missing");
+  }
 
   if (log.failures.length > 0) {
     console.log(`\n${log.failures.length} item(s) failed, see above. All people are there. Run the seed again to try only the failed items.`);

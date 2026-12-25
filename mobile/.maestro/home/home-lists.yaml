@@ -26,6 +26,7 @@ onFlowComplete:
       id: home-needs-open
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: Main-needs
 - tapOn:
     id: home-needs-open
@@ -55,6 +56,7 @@ onFlowComplete:
       id: home-join
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertVisible: '.*In [0-9]+ minutes?.*'
 - takeScreenshot: Main-day
 
@@ -64,6 +66,7 @@ onFlowComplete:
       id: home-late-all
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertVisible:
     id: home-late
     text: '.*(late|Blocked).*'
@@ -89,6 +92,7 @@ onFlowComplete:
       id: home-workload
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - scrollUntilVisible:
     element: '.*too much work'
     direction: DOWN
@@ -116,6 +120,7 @@ onFlowComplete:
       id: home-my-tasks
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertNotVisible: Your team this week
 - scrollUntilVisible:
     element:

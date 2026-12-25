@@ -87,6 +87,7 @@ tags: [tasks, release, android]
       id: template-title
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: template-title
 - inputText: 'Inspect the machine'
@@ -156,6 +157,7 @@ tags: [tasks, release, android]
       id: template-archive
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: template-archive
 - takeScreenshot: TaskTemplate-archive

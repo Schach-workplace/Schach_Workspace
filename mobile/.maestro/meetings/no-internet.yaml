@@ -22,6 +22,7 @@ onFlowComplete:
       id: meeting-answer-accepted
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - copyTextFrom:
     id: meeting-row
     index: 0

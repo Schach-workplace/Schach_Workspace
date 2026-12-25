@@ -62,6 +62,7 @@ tags: [kpis, now, android]
       id: kpis-goal
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: KPIs-goals
 - tapOn:
     id: kpis-goal

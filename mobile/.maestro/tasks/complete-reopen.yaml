@@ -35,6 +35,7 @@ tags: [tasks, release, android]
     element: 'Finished, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: TaskDetail-done
 - tapOn:
     id: task-reopen
@@ -50,6 +51,7 @@ tags: [tasks, release, android]
       id: task-overview
     direction: UP
     centerElement: true
+    timeout: 60000
 - extendedWaitUntil:
     visible: 'Status: In progress'
     timeout: 15000

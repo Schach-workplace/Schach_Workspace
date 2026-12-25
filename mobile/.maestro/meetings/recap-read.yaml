@@ -39,6 +39,7 @@ tags: [meetings, now, android]
     element: "${'Make a task: ' + QA_RECAP_STEP}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${'Make a task: ' + QA_RECAP_STEP}"
 - extendedWaitUntil:
     visible: Who can see the task

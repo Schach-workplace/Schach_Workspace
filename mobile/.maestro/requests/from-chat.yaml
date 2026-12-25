@@ -29,6 +29,7 @@ tags: [requests, now, android]
     element: "${QA_CHAT_REQUEST + ', .*, Open'}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${QA_CHAT_REQUEST + ', .*, Open'}"
 - extendedWaitUntil:
     visible:

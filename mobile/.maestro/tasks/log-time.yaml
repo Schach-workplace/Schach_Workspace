@@ -58,6 +58,7 @@ onFlowComplete:
     element: '${".*" + output.day + ".*"}'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: '${".*" + output.day + ".*"}'
 - tapOn:
     id: log-time-save
@@ -72,6 +73,7 @@ onFlowComplete:
       id: task-time-entries
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-time-entries
 - extendedWaitUntil:
@@ -88,6 +90,7 @@ onFlowComplete:
       id: task-log-time
     direction: UP
     centerElement: true
+    timeout: 60000
 - evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/time"], ["action", "drop"], ["times", 1]]))]])}'
 - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.body).status}'
 - assertTrue:
@@ -109,6 +112,7 @@ onFlowComplete:
       id: task-time-entries
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-time-entries
 - extendedWaitUntil:

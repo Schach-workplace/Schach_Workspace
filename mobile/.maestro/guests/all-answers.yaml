@@ -166,6 +166,7 @@ tags: [guests, meetings, before-release, android]
       id: meeting-guests
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: meeting-guests
 - extendedWaitUntil:

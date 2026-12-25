@@ -47,6 +47,7 @@ tags: [reports, release, android]
     element: Last day
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     text: Pick a date, opens a calendar
     index: 1

@@ -20,6 +20,7 @@ onFlowComplete:
       id: module-notification-settings
     direction: DOWN
     centerElement: true
+    timeout: 60000
 
 - evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
 - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'

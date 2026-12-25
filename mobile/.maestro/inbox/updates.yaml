@@ -23,6 +23,7 @@ tags: [inbox, now, android]
     element: 'Your work request was declined, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Your work request was declined, .*'
 - scrollUntilVisible:
     element: '.*New colour for the crane model.*'
@@ -45,6 +46,7 @@ tags: [inbox, now, android]
     element: '(Task assigned|New comment|Update requested|Changes requested|Task approved|.* marked a task as Blocked), .*, Open'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     text: '(Task assigned|New comment|Update requested|Changes requested|Task approved|.* marked a task as Blocked), .*, Open'
     index: 0

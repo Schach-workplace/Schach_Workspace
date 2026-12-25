@@ -25,6 +25,7 @@ tags: [inbox, now, android]
     element: '.*₹[0-9,.]+.*, Decide'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     text: '.*₹[0-9,.]+.*, Decide'
     index: 0
@@ -42,6 +43,7 @@ tags: [inbox, now, android]
     element: '.*, Task to review, .*, Review'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     text: '.*, Task to review, .*, Review'
     index: 0

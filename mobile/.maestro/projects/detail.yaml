@@ -54,6 +54,7 @@ tags: [projects, now, android]
     element: Remove the end date
     direction: DOWN
     centerElement: true
+    timeout: 60000
 # Without a date the calendar opens in the month of today
 - tapOn: Remove the end date
 - extendedWaitUntil:

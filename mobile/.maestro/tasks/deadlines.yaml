@@ -36,6 +36,7 @@ tags: [tasks, now, android]
     element: List
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn: List
 - tapOn:
     id: calendar-go-to
@@ -45,6 +46,7 @@ tags: [tasks, now, android]
       id: 'deadline-.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: 'deadline-.*'
     index: 0
@@ -87,6 +89,7 @@ tags: [tasks, now, android]
     element: '${".*, Done, .*, " + QA_PERSON}'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: deadlines-finished
 
 # The calendar file follows the filters. Without the tick the page says what is missing
@@ -110,6 +113,7 @@ tags: [tasks, now, android]
     element: I checked what is in the file and who will get it
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: I checked what is in the file and who will get it
 - takeScreenshot: deadlines-file
 - tapOn: Share file

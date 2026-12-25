@@ -32,6 +32,7 @@ tags: [projects, now, android]
     element: 'Line 1.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Line 1, required.*'
 - inputText: The panels are tested
 - hideKeyboard
@@ -39,6 +40,7 @@ tags: [projects, now, android]
     element: 'Tasks, required.*|Choose the tasks'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Tasks, required.*|Choose the tasks'
 - scrollUntilVisible:
     element: '${QA_DONE_TASK + ".*"}'
@@ -53,12 +55,14 @@ tags: [projects, now, android]
     element: 'Reviewer, required.*|Who checks it[?]'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Reviewer, required.*|Who checks it[?]'
 - tapOn: 'Aditi.*'
 - scrollUntilVisible:
     element: In a week.*
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: In a week.*
 - assertVisible: Ready to save
 - takeScreenshot: Milestone-form
@@ -89,6 +93,7 @@ tags: [projects, now, android]
     element: 'Tasks, required.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Tasks, required.*'
 - scrollUntilVisible:
     element: '${QA_OPEN_TASK + ".*"}'
@@ -99,6 +104,7 @@ tags: [projects, now, android]
     element: Tomorrow.*
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: Tomorrow.*
 - assertVisible: Reason is missing
 - scrollUntilVisible:
@@ -106,6 +112,7 @@ tags: [projects, now, android]
       id: milestone-date-reason
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: milestone-date-reason
 - inputText: The customer comes earlier

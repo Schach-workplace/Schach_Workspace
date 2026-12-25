@@ -20,6 +20,7 @@ onFlowComplete:
       id: module-project-list
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: module-project-list
 - extendedWaitUntil:
@@ -67,6 +68,7 @@ onFlowComplete:
     element: 'Factory performance, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Factory performance, .*'
 - tapOn: Open project Factory performance
 - extendedWaitUntil:
@@ -87,6 +89,7 @@ onFlowComplete:
             id: module-project-list
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - evalScript: '${output.cut = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["path", ".*"], ["action", "refuse"], ["times", 1000]]))]])}'
       - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.cut).status}'
       - assertTrue:

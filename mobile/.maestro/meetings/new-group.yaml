@@ -38,11 +38,13 @@ tags: [meetings, now, android]
     element: 'Tomorrow, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Tomorrow, .*'
 - scrollUntilVisible:
     element: 'Meeting chat, required, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Meeting chat, required, .*'
 - extendedWaitUntil:
     visible: 'All chosen people are in these chats[.]'

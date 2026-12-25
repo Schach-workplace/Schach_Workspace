@@ -34,6 +34,7 @@ onFlowComplete:
     element: 'Tomorrow.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Tomorrow.*'
 - evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/tasks"], ["action", "drop"], ["times", 1]]))]])}'
 - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.body).status}'

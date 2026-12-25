@@ -25,11 +25,13 @@ tags: [chat, now, android]
     element: 'Neha.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Neha.*'
 - scrollUntilVisible:
     element: 'Vikram Desai.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Vikram Desai.*'
 - assertVisible: 3 people chosen
 - tapOn:

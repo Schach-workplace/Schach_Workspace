@@ -83,22 +83,26 @@ tags: [finance, now, android]
           element: 'Use this, Vendor .*'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn: 'Use this, Vendor .*'
       - scrollUntilVisible:
           element: 'Use this, Amount .*'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn: 'Use this, Amount .*'
       - scrollUntilVisible:
           element: 'Use this, Date .*'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn: 'Use this, Date .*'
       - scrollUntilVisible:
           element:
             id: receipt-title
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn:
           id: receipt-title
       - inputText: Material from a receipt
@@ -107,6 +111,7 @@ tags: [finance, now, android]
           element: 'Category, required.*'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn: 'Category, required.*'
       - tapOn: 'Travel.*'
 
@@ -121,6 +126,7 @@ tags: [finance, now, android]
           element: 'I checked this: .*'
           direction: UP
           centerElement: true
+          timeout: 60000
       - assertVisible: 'Tick this first, then make the draft[.]'
       - takeScreenshot: ReadReceipt-tick
       - tapOn: 'I checked this: .*'

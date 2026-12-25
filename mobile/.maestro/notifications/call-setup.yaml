@@ -14,6 +14,7 @@ tags: [notifications, release, android]
       id: module-call-setup
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: module-call-setup
 - extendedWaitUntil:

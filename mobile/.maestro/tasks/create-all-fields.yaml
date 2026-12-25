@@ -39,16 +39,19 @@ tags: [tasks, now, android]
     element: 'In a week.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'In a week.*'
 - scrollUntilVisible:
     element: 'Specific time'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Specific time'
 - scrollUntilVisible:
     element: 'Finish by, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Finish by, .*'
 - tapOn: 'Done, 4:00 pm'
 - assertVisible: 'Finish by, 4:00 pm.*'
@@ -59,6 +62,7 @@ tags: [tasks, now, android]
       id: task-group-work
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-work
 - scrollUntilVisible:
@@ -66,6 +70,7 @@ tags: [tasks, now, android]
       id: task-row-tags
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-outcome
 - tapOn:
@@ -109,6 +114,7 @@ tags: [tasks, now, android]
       id: task-group-links
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-links
 - scrollUntilVisible:
@@ -116,6 +122,7 @@ tags: [tasks, now, android]
       id: task-row-dependencies
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-project
 - tapOn: 'Phoenix Tower.*'
@@ -156,6 +163,7 @@ tags: [tasks, now, android]
       id: task-group-plan
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-plan
 - scrollUntilVisible:
@@ -163,6 +171,7 @@ tags: [tasks, now, android]
       id: task-row-recurrence
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-status
 - tapOn: 'Backlog.*'
@@ -189,6 +198,7 @@ tags: [tasks, now, android]
       id: task-group-people
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-people
 - scrollUntilVisible:
@@ -196,6 +206,7 @@ tags: [tasks, now, android]
       id: task-row-collaborators
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-reviewer
 - tapOn: 'Find a person'

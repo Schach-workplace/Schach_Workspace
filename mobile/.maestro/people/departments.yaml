@@ -36,6 +36,8 @@ tags: [people, now, android]
     id: department-name
 - inputText: ${output.name}
 - hideKeyboard
+# The sheet moves down when the keyboard goes
+- waitForAnimationToEnd
 - extendedWaitUntil:
     visible: 'Head, .*'
     timeout: 20000

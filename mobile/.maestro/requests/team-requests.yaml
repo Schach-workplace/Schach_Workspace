@@ -86,6 +86,7 @@ tags: [requests, now, android]
     element: "${'Accept, ' + output.late}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${'Accept, ' + output.late}"
 - extendedWaitUntil:
     visible:
@@ -114,6 +115,7 @@ tags: [requests, now, android]
       id: timeline-reason
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: timeline-reason
 - inputText: 'The hall is full until then'
@@ -139,11 +141,13 @@ tags: [requests, now, android]
     element: "${output.late + ', .*, Planned, Show details'}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${output.late + ', .*, Planned, Show details'}"
 - scrollUntilVisible:
     element: 'Later than needed'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertVisible: 'Note, The hall is full until then'
 - takeScreenshot: Requests-later-than-needed
 

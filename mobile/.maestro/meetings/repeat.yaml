@@ -22,11 +22,13 @@ tags: [meetings, before-release, android]
     element: 'Repeats'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Repeats'
 - scrollUntilVisible:
     element: 'Starts, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Starts, .*'
 - tapOn: 'Hour 11'
 - tapOn: 'pm'
@@ -36,6 +38,7 @@ tags: [meetings, before-release, android]
       id: meeting-every
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: meeting-every
 - eraseText: 2
@@ -47,6 +50,7 @@ tags: [meetings, before-release, android]
       id: meeting-count
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: meeting-count
 - eraseText: 3
@@ -59,6 +63,7 @@ tags: [meetings, before-release, android]
     element: 'Time zone, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Time zone, .*'
 - tapOn: 'Find a city'
 - inputText: 'London'

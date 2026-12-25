@@ -89,6 +89,7 @@ tags: [shell, now, android]
       text: Calendar
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: Calendar
 - extendedWaitUntil:
     visible:

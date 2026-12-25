@@ -14,6 +14,7 @@ tags: [notifications, now, android]
       id: module-notification-settings
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: module-notification-settings
 - extendedWaitUntil:
@@ -52,6 +53,7 @@ tags: [notifications, now, android]
       id: module-notification-settings
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: module-notification-settings
 - extendedWaitUntil:

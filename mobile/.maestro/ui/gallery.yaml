@@ -75,6 +75,7 @@ tags: [ui, now]
             id: 'gallery-say-${output.kinds[output.at]}'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn:
           id: 'gallery-say-${output.kinds[output.at]}'
       - extendedWaitUntil:

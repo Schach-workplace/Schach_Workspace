@@ -47,6 +47,7 @@ tags: [finance, before-release, android]
     element: 'Pick a date, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     text: 'Pick a date, .*'
     index: 0
@@ -62,6 +63,7 @@ tags: [finance, before-release, android]
     element: 'Ends, required.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     text: 'Pick a date, .*'
     below: 'Ends .*'
@@ -70,6 +72,7 @@ tags: [finance, before-release, android]
     element: 'Amount in rupees, required.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Amount in rupees, required.*'
 - inputText: '50000'
 - hideKeyboard
@@ -77,6 +80,7 @@ tags: [finance, before-release, android]
     element: 'Draft, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Draft, .*'
 - extendedWaitUntil:
     visible: Ready to save
@@ -97,11 +101,13 @@ tags: [finance, before-release, android]
     element: "${output.budget + ', Draft, .*'}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${output.budget + ', Draft, .*'}"
 - scrollUntilVisible:
     element: 'Active, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Active, .*'
 - tapOn:
     id: budget-save
@@ -125,6 +131,7 @@ tags: [finance, before-release, android]
     element: 'Pick a date, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     text: 'Pick a date, .*'
     index: 0
@@ -139,6 +146,7 @@ tags: [finance, before-release, android]
     element: 'Ends, required.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     text: 'Pick a date, .*'
     below: 'Ends .*'
@@ -147,6 +155,7 @@ tags: [finance, before-release, android]
     element: 'Amount in rupees, required.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Amount in rupees, required.*'
 - inputText: '100'
 - hideKeyboard
@@ -167,6 +176,7 @@ tags: [finance, before-release, android]
     element: "${output.budget + ', Active, .*'}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${output.budget + ', Active, .*'}"
 - extendedWaitUntil:
     visible: The department and the days are fixed after the start.
@@ -175,6 +185,7 @@ tags: [finance, before-release, android]
     element: 'Closed, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Closed, .*'
 - extendedWaitUntil:
     visible: Reason is missing
@@ -184,6 +195,7 @@ tags: [finance, before-release, android]
       id: budget-reason
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: budget-reason
 - inputText: The test is finished
@@ -228,6 +240,7 @@ tags: [finance, before-release, android]
     element: "${output.off + ', .*'}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${output.off + ', .*'}"
 - tapOn: 'Can be used, .*'
 - tapOn:
@@ -246,6 +259,7 @@ tags: [finance, before-release, android]
     element: 'Category, required.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Category, required.*'
 - scrollUntilVisible:
     element: "${output.used + '.*'}"

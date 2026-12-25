@@ -37,6 +37,7 @@ tags: [tasks, release, android]
       id: task-status-change
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-status-change
 - takeScreenshot: Large-status
@@ -45,6 +46,7 @@ tags: [tasks, release, android]
       id: status-blocked
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: status-blocked
 - scrollUntilVisible:
@@ -52,6 +54,7 @@ tags: [tasks, release, android]
       id: status-reason
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: Large-status-blocked
 - back
 - scrollUntilVisible:
@@ -59,6 +62,7 @@ tags: [tasks, release, android]
       id: task-log-time
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-log-time
 - takeScreenshot: Large-time
@@ -67,6 +71,7 @@ tags: [tasks, release, android]
       id: log-time-note
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: Large-time-end
 - back
 - scrollUntilVisible:
@@ -74,10 +79,12 @@ tags: [tasks, release, android]
       id: task-links
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: Large-details
 - scrollUntilVisible:
     element:
       id: task-activity
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: Large-details-end

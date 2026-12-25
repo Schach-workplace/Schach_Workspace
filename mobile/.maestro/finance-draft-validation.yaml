@@ -25,6 +25,7 @@ tags: [finance, validation]
       id: expense-title
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: expense-title
 - inputText: Maestro fictional draft

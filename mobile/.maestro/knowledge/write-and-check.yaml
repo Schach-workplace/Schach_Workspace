@@ -46,6 +46,7 @@ tags: [knowledge, now, android]
       id: guide-body
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: guide-body
 - inputText: '1. Look at the hook.'
@@ -56,6 +57,7 @@ tags: [knowledge, now, android]
     element: 'Who checks it, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Who checks it, .*'
 - scrollUntilVisible:
     element: ${QA_REVIEWER}
@@ -65,16 +67,19 @@ tags: [knowledge, now, android]
     element: 'In a week, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'In a week, .*'
 - scrollUntilVisible:
     element: 'Everybody in the company'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Everybody in the company'
 - scrollUntilVisible:
     element: 'I looked who can read it'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertVisible: '.*Then everybody in the company can read it.*'
 - tapOn: 'I looked who can read it'
 - assertNotVisible: '.*Publish.*'
@@ -187,6 +192,7 @@ tags: [knowledge, now, android]
     element: 'I looked who can read it'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'I looked who can read it'
 - tapOn:
     id: guide-save
@@ -339,6 +345,7 @@ tags: [knowledge, now, android]
       id: guide-archive
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: guide-archive
 - extendedWaitUntil:

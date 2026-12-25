@@ -40,11 +40,13 @@ tags: [meetings, now, android]
     element: 'Today, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Today, .*'
 - scrollUntilVisible:
     element: 'Starts, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Starts, .*'
 - tapOn: 'Hour 12'
 - tapOn: 'Minutes 00'
@@ -56,6 +58,7 @@ tags: [meetings, now, android]
     element: 'Starts, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - extendedWaitUntil:
     visible: '.*This time is over[.] Choose a later one[.].*'
     timeout: 10000

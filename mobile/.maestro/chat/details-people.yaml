@@ -33,6 +33,7 @@ tags: [chat, now, two-users, android]
       text: "${QA_MEMBER_NAME + '.*'}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${QA_MEMBER_NAME + '.*'}"
 - tapOn:
     id: person-role
@@ -50,6 +51,7 @@ tags: [chat, now, two-users, android]
       text: "${QA_REMOVED_NAME + '.*'}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${QA_REMOVED_NAME + '.*'}"
 - tapOn:
     id: person-remove

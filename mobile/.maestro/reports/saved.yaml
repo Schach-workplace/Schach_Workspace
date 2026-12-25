@@ -49,6 +49,7 @@ tags: [reports, now, android]
     element: Who gets it, required, .*
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: Who gets it, required, .*
 - scrollUntilVisible:
     element: Aditi Rao
@@ -63,6 +64,8 @@ tags: [reports, now, android]
     timeout: 20000
 
 # Send it on Mondays at 9:00 am: the choice that a new one starts with
+# The form still slides away when the row can be read already
+- waitForAnimationToEnd
 - tapOn: QA Monday report[.] On[.] Last week
 - extendedWaitUntil:
     visible:
@@ -72,6 +75,7 @@ tags: [reports, now, android]
     element: Send it automatically, .*
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: Send it automatically, .*
 - scrollUntilVisible:
     element: Time of day
@@ -91,6 +95,7 @@ tags: [reports, now, android]
       id: saved-report-make
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: saved-report-make
 - extendedWaitUntil:
@@ -104,6 +109,7 @@ tags: [reports, now, android]
       id: saved-report-pause
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: saved-report-pause
 - tapOn: Pause report

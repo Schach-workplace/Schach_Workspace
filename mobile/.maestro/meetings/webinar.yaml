@@ -43,6 +43,7 @@ tags: [meetings, release, android]
       id: webinar-question
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: webinar-question
 - inputText: ${output.question}
@@ -75,6 +76,7 @@ tags: [meetings, release, android]
     element: "${'Mark answered: ' + output.question}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${'Mark answered: ' + output.question}"
 - extendedWaitUntil:
     visible: '.*, Answered'

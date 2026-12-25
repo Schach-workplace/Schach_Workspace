@@ -30,6 +30,17 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 19 | `chat/forward` | Forwarding works, both chats got the messages. The message "This cannot be forwarded" left before the test tool looked: over Wi-Fi it is slow. The test runs on the emulator again | Test | to repeat |
 | 20 | `chat/chat-settings` | The question "Archive this chat?" is right. The test counted the button under the sheet too, and Android 11 does not list that one. The same step stood in five more tests | Test | repaired |
 | 21 | `chat/group-create` | The list of people is longer than the screen. The test did not scroll | Test | repaired |
+| 22 | `tasks/create-all-fields` | **When anybody in the company is added or changed, every person who has the app open is sent to Home with "Your access changed"**, although nothing changed for them, and an open form can lose its text. It happened on both devices when test people were added at 20:06. The task itself was saved with all 13 fields | App | open |
+| 23 | `tasks/create-template` | The same moment as number 22: the open list of templates closed and Home came. To repeat | App | open |
+| 24 | `tasks/edit` | The choice High was on the screen. The test wanted it in the middle, and the page cannot scroll that far | Test | repaired |
+| 25 | `reports/saved` | The row was tapped while the form was still sliding away. The test waits now. If it fails again, it is a fault of the app | Test | repaired |
+| 26 | `people/departments` | The sheet was still moving down after the keyboard closed, so the tap on Head missed. The test waits now | Test | repaired |
+| 27 | `reports/copy` | The choice Compare with an older copy was on the screen. The test wanted it in the middle, and it is the last thing of the page | Test | repaired |
+| 28 | `ai/local-help` | The row AI help was on the screen. The tool tried to bring the last row of the page to the middle until its 20 seconds were over. All 303 places like this were looked at, and those without an own limit have 60 seconds now | Test | repaired |
+| 29 | `people/add-person` | **The app said "We do not know if it worked" although nothing was saved.** The server had no key for new accounts (PEOPLE_CREDENTIAL_RETRY_KEYS_JSON). The app says now "Nothing was saved … Invite the person instead", and the test server gets the key with the next new data. **The real server and the server for the branch test need this key too** | App | repaired |
+| 30 | `people/import` | This phone calls the folder Download, the other one Downloads. The test takes both now | Test | repaired |
+| 31 | `meetings/edit-save` | The meeting was over when its turn came. The test runs right after the new data now | Test | repaired |
+| 32 | `more/find-page` | The installed app is older than the repair of number 3. To repeat after the new build | App | repaired |
 
 ## New failures, not looked at yet
 

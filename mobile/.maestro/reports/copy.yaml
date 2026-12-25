@@ -75,9 +75,8 @@ tags: [reports, now, android]
 
 # Before, now and the difference
 - scrollUntilVisible:
-    element: Compare with an older copy.*
+    element: Compare with an older copy, .*
     direction: DOWN
-    centerElement: true
 - tapOn: Compare with an older copy, .*
 - tapOn:
     text: '.*Made on .*'

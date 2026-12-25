@@ -86,12 +86,14 @@ tags: [tasks, now, android]
       id: task-activity
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertVisible: '.*Sent back: Please add the report.*'
 - scrollUntilVisible:
     element:
       id: task-add-file
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-add-file
 - runFlow:

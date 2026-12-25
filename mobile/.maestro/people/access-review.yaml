@@ -34,11 +34,13 @@ tags: [people, now, android]
     element: 'Stop access, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Stop access, .*'
 - scrollUntilVisible:
     element: 'Add a reason for .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Add a reason for .*'
 - tapOn:
     id: review-person-reason

@@ -34,6 +34,7 @@ tags: [inbox, now, android]
           element: '${"More for " + QA_EXPENSE_TITLE}'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn: '${"More for " + QA_EXPENSE_TITLE}'
       - extendedWaitUntil:
           visible:
@@ -89,6 +90,7 @@ tags: [inbox, now, android]
           element: '${"More for " + QA_OTHER_TITLE}'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn: '${"More for " + QA_OTHER_TITLE}'
       - extendedWaitUntil:
           visible:
@@ -128,6 +130,7 @@ tags: [inbox, now, android]
     element: '${"More for " + QA_EXPENSE_TITLE}'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: '${"More for " + QA_EXPENSE_TITLE}'
 - extendedWaitUntil:
     visible:

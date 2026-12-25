@@ -33,6 +33,7 @@ tags: [people, release, android]
     element: 'Role, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Role, .*'
 - tapOn: Manager
 - takeScreenshot: Preset-form

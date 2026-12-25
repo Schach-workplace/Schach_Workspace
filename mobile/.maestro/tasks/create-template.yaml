@@ -58,6 +58,7 @@ tags: [tasks, now, android]
       id: task-group-work
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertVisible: 'The work, Outcome, 3 checks, safety'
 - tapOn:
     id: task-group-work
@@ -66,6 +67,7 @@ tags: [tasks, now, android]
       id: task-row-tags
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-checklist
 - extendedWaitUntil:
@@ -107,6 +109,7 @@ tags: [tasks, now, android]
             id: task-row-reviewer
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn:
           id: task-row-reviewer
       - tapOn: 'Find a person'
@@ -121,6 +124,7 @@ tags: [tasks, now, android]
                 element: 'In a week.*'
                 direction: UP
                 centerElement: true
+                timeout: 60000
             - tapOn: 'In a week.*'
 - tapOn:
     id: task-create

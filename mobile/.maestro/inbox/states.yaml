@@ -32,6 +32,7 @@ onFlowComplete:
     element: Updates from chats and calls could not be loaded.
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: Inbox-part-failed
 - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - tapOn: 'Try again. Updates from chats and calls could not be loaded.'

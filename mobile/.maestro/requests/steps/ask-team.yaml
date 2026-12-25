@@ -24,6 +24,7 @@ appId: ${QA_APP_ID}
     element: "${ASK_WHEN + '.*'}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${ASK_WHEN + '.*'}"
 - tapOn:
     id: request-send

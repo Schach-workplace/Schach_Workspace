@@ -160,6 +160,7 @@ tags: [finance, release, android]
     element: "${QA_PAID_EXPENSE + '.*'}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${QA_PAID_EXPENSE + '.*'}"
 - tapOn:
     id: bank-match

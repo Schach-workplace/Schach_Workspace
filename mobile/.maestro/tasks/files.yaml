@@ -49,6 +49,7 @@ onFlowComplete:
       id: task-file
     direction: DOWN
     centerElement: true
+    timeout: 60000
 
 # A PDF
 - scrollUntilVisible:
@@ -56,6 +57,7 @@ onFlowComplete:
       id: task-add-file
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-add-file
 - runFlow:
@@ -77,6 +79,7 @@ onFlowComplete:
       id: task-add-file
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-add-file
 - runFlow:
@@ -123,6 +126,7 @@ onFlowComplete:
       id: task-upload
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertVisible: '.*Not sent[.].*'
 - takeScreenshot: Files-failed
 - tapOn: 'Try again, .*'

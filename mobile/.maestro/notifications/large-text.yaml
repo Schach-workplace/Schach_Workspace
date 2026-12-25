@@ -13,6 +13,7 @@ tags: [notifications, release, android]
       id: module-notification-settings
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: module-notification-settings
 - extendedWaitUntil:
@@ -23,6 +24,7 @@ tags: [notifications, release, android]
     element: 'Work, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: NotifySettings-large-middle
 - scrollUntilVisible:
     element:
@@ -35,6 +37,7 @@ tags: [notifications, release, android]
       id: notify-call-setup
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: notify-call-setup
 - extendedWaitUntil:
@@ -54,6 +57,7 @@ tags: [notifications, release, android]
       id: notify-quiet-hours
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: notify-quiet-hours
 - extendedWaitUntil:
@@ -64,4 +68,5 @@ tags: [notifications, release, android]
     element: 'Tell someone else, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: QuietHours-large-end

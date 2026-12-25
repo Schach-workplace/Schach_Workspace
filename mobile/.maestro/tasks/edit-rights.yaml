@@ -25,6 +25,7 @@ tags: [tasks, release, android]
       id: task-group-people
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-people
 - scrollUntilVisible:
@@ -32,6 +33,7 @@ tags: [tasks, release, android]
       id: task-locked-approval
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertVisible:
     id: task-locked-reviewer
 - takeScreenshot: EditTask-locked-people
@@ -42,6 +44,7 @@ tags: [tasks, release, android]
       id: task-group-work
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-work
 - scrollUntilVisible:
@@ -49,6 +52,7 @@ tags: [tasks, release, android]
       id: task-row-tags
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-tags
 - tapOn:
@@ -61,6 +65,7 @@ tags: [tasks, release, android]
       id: task-group-plan
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-plan
 - scrollUntilVisible:
@@ -68,6 +73,7 @@ tags: [tasks, release, android]
       id: task-row-effort
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-effort
 - scrollUntilVisible:

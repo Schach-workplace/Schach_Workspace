@@ -45,6 +45,7 @@ tags: [more, now, release, android]
             id: module-overview
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn:
           id: module-overview
       - extendedWaitUntil:
@@ -119,6 +120,7 @@ tags: [more, now, release, android]
             id: module-finance
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn:
           id: module-finance
       - extendedWaitUntil:

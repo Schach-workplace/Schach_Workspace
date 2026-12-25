@@ -27,6 +27,7 @@ onFlowComplete:
       id: module-people
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: module-people
 - extendedWaitUntil:

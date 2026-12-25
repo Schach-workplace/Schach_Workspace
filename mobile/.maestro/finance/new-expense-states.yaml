@@ -52,6 +52,7 @@ onFlowComplete:
     element: 'Amount in rupees, required.*'
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn: 'Amount in rupees, required.*'
 - inputText: '0'
 - hideKeyboard
@@ -63,6 +64,7 @@ onFlowComplete:
       id: expense-choose-file
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: expense-choose-file
 - runFlow:
@@ -89,6 +91,7 @@ onFlowComplete:
       id: expense-vendor
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: expense-vendor
 - inputText: SafeWorks
@@ -97,11 +100,13 @@ onFlowComplete:
     element: 'Yesterday, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Yesterday, .*'
 - scrollUntilVisible:
     element: 'Category, required.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Category, required.*'
 - tapOn: 'Travel.*'
 - scrollUntilVisible:
@@ -109,6 +114,7 @@ onFlowComplete:
       id: expense-invoice
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: expense-invoice
 - inputText: INV-1
@@ -133,6 +139,7 @@ onFlowComplete:
       id: expense-invoice
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: expense-invoice
 - eraseText: 10
@@ -142,6 +149,7 @@ onFlowComplete:
       id: expense-choose-file
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: expense-choose-file
 - runFlow:
@@ -195,3 +203,4 @@ onFlowComplete:
       id: expense-receipt
     direction: DOWN
     centerElement: true
+    timeout: 60000

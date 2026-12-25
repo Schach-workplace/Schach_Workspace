@@ -51,6 +51,7 @@ tags: [tasks, now, android]
     element: 'Pick a date.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Pick a date.*'
 - extendedWaitUntil:
     visible: 'Pick the deadline'

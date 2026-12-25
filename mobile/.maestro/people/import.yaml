@@ -30,6 +30,7 @@ tags: [people, now, android]
       id: import-choose-employees
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: import-choose-employees
 - runFlow:
@@ -58,6 +59,7 @@ tags: [people, now, android]
       id: import-choose-employees
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: import-choose-employees
 - runFlow:

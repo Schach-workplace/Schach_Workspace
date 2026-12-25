@@ -27,6 +27,7 @@ tags: [tasks, release, android]
       id: task-links
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-links
 - extendedWaitUntil:

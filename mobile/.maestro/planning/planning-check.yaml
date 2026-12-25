@@ -34,6 +34,7 @@ tags: [projects, now, android]
     element: 'Project, All projects'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Project, All projects'
 - scrollUntilVisible:
     element: ${QA_PROJECT_NAME}

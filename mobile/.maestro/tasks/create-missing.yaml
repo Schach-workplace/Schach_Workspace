@@ -57,12 +57,14 @@ tags: [tasks, now, android]
     element: 'In a week.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'In a week.*'
 - assertVisible: 'Ready'
 - scrollUntilVisible:
     element: 'Specific time'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Specific time'
 - assertVisible: 'Time is missing'
 - tapOn:

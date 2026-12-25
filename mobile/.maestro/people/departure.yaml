@@ -26,6 +26,7 @@ tags: [people, now, android]
       id: person-leaves
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: person-leaves
 - extendedWaitUntil:
@@ -48,6 +49,7 @@ tags: [people, now, android]
     element: 'New person, required, nothing chosen.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'New person, required, nothing chosen.*'
 - tapOn: "${QA_NEXT_NAME + '.*'}"
 - scrollUntilVisible:
@@ -55,6 +57,7 @@ tags: [people, now, android]
       id: handover-nobody
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: handover-nobody
 - tapOn:
@@ -88,6 +91,7 @@ tags: [people, now, android]
       id: departure-stop
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertNotVisible:
     id: close-account
 - tapOn:

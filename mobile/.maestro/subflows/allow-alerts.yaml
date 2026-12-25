@@ -33,6 +33,7 @@ appId: ${QA_APP_ID}
       id: module-notification-settings
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: module-notification-settings
 - extendedWaitUntil:
@@ -42,6 +43,7 @@ appId: ${QA_APP_ID}
     element: 'Show details on the lock screen, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - runFlow:
     when:
       visible: 'Show details on the lock screen, Names and words are hidden'

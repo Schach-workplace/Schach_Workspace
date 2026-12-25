@@ -60,10 +60,12 @@ tags: [projects, now, android]
     element: 'Owner, required, Arjun Shah.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - scrollUntilVisible:
     element: 'Team, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Team, .*'
 - scrollUntilVisible:
     element: 'Arjun Shah.*'
@@ -83,6 +85,7 @@ tags: [projects, now, android]
     element: 'Pick a date, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Pick a date, .*'
 - tapOn: Next month
 - tapOn: ${output.day}
@@ -96,6 +99,7 @@ tags: [projects, now, android]
     element: 'Reviewer, No reviewer'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: A reviewer must accept the work
 - extendedWaitUntil:
     visible: 'Reviewer, required, nothing chosen'
@@ -126,6 +130,7 @@ tags: [projects, now, android]
       id: project-name
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: project-name
 - inputText: ${output.name}

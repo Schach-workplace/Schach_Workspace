@@ -70,6 +70,7 @@ tags: [people, now, android]
     element: 'Today, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Today, .*'
 - takeScreenshot: AddPerson-tasks
 - tapOn:
@@ -83,6 +84,7 @@ tags: [people, now, android]
       id: add-password
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: add-password
 - inputText: ${QA_FIRST_PASSWORD}

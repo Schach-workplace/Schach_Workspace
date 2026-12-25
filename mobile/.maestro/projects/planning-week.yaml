@@ -15,6 +15,7 @@ tags: [projects, now, android]
       id: module-planning
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: module-planning
 - extendedWaitUntil:
@@ -30,6 +31,7 @@ tags: [projects, now, android]
       id: planning-meeting
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: planning-meeting
     index: 0
@@ -47,6 +49,7 @@ tags: [projects, now, android]
     element: '.*, Blocked, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: Planning-blocked
 - tapOn:
     text: '.*, Blocked, .*'

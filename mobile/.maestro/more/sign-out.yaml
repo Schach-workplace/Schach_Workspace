@@ -18,6 +18,7 @@ onFlowComplete:
       id: module-sign-out
     direction: DOWN
     centerElement: true
+    timeout: 60000
 
 # The person stays
 - tapOn:
@@ -75,6 +76,7 @@ onFlowComplete:
       id: module-sign-out
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: module-sign-out
 - extendedWaitUntil:

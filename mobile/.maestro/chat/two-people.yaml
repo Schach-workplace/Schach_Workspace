@@ -157,6 +157,7 @@ tags: [chat, now, two-phones, android]
           element: "${'.*: Good morning ' + QA_RUN + '.*'}"
           direction: UP
           centerElement: true
+          timeout: 60000
       - longPressOn: "${'.*: Good morning ' + QA_RUN + '.*'}"
       - tapOn: React with thumbs up
       - extendedWaitUntil:
@@ -194,6 +195,7 @@ tags: [chat, now, two-phones, android]
           element: "${'You: Good morning ' + QA_RUN + '.*'}"
           direction: UP
           centerElement: true
+          timeout: 60000
       - longPressOn: "${'You: Good morning ' + QA_RUN + '.*'}"
       - extendedWaitUntil:
           visible: 'Reactions: 👍 1.*'
@@ -235,6 +237,7 @@ tags: [chat, now, two-phones, android]
           element: '.*: Voice note.*'
           direction: UP
           centerElement: true
+          timeout: 60000
       - assertVisible:
           text: '.*: site[.]pdf.*'
           below: '.*: Voice note.*'
@@ -243,6 +246,7 @@ tags: [chat, now, two-phones, android]
           element: "${'.*: Photo.*Slab from above ' + QA_RUN + '.*'}"
           direction: UP
           centerElement: true
+          timeout: 60000
       - assertNotVisible:
           text: "${'.*: Photo.*Slab from above ' + QA_RUN + '.*'}"
           index: 1
@@ -250,6 +254,7 @@ tags: [chat, now, two-phones, android]
           element: "${'.*: Good morning ' + QA_RUN + '.*'}"
           direction: UP
           centerElement: true
+          timeout: 60000
       - assertNotVisible:
           text: "${'.*: Good morning ' + QA_RUN + '.*'}"
           index: 1

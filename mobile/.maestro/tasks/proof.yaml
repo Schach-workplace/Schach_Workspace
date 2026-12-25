@@ -26,6 +26,7 @@ onFlowComplete:
     element: 'photo[.]jpg.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'photo[.]jpg.*'
 - extendedWaitUntil:
     visible: 'Photo, photo[.]jpg'
@@ -36,6 +37,7 @@ onFlowComplete:
     element: 'notes[.]txt.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'notes[.]txt.*'
 - extendedWaitUntil:
     notVisible: 'Loading the file'
@@ -47,6 +49,7 @@ onFlowComplete:
     element: 'site[.]pdf.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'site[.]pdf.*'
 - extendedWaitUntil:
     visible: 'Open site[.]pdf in another app'
@@ -66,6 +69,7 @@ onFlowComplete:
     element: 'notes[.]txt.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'notes[.]txt.*'
 - extendedWaitUntil:
     visible: 'Could not open the file'

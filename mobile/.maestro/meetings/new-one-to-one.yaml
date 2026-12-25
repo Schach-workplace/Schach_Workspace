@@ -30,6 +30,7 @@ tags: [meetings, before-release, android]
     element: 'Now'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Now'
 - assertVisible: 'Starts now, 30 min'
 - takeScreenshot: NewMeeting-one-now

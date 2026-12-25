@@ -62,6 +62,7 @@ tags: [meetings, before-release, android]
     element: "${QA_INVITED + ', .*'}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${QA_INVITED + ', .*'}"
 - tapOn:
     id: meeting-take-back

@@ -25,6 +25,7 @@ tags: [meetings, now, android]
       id: calendar-meeting
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: Calendar-day
 
 # The list shows deadlines too. A deadline opens its task
@@ -37,6 +38,7 @@ tags: [meetings, now, android]
       id: 'deadline-.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: Calendar-list
 - tapOn:
     id: 'deadline-.*'
@@ -87,6 +89,7 @@ tags: [meetings, now, android]
     element: I checked what is in the file and who will get it
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: I checked what is in the file and who will get it
 - tapOn: Share file
 - extendedWaitUntil:

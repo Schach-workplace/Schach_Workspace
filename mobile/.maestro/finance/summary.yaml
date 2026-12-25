@@ -56,6 +56,7 @@ tags: [finance, now, android]
     element: 'Year, .*'
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn: 'Year, .*'
 - tapOn: "${output.lastYear + ', .*'}"
 - extendedWaitUntil:
@@ -72,6 +73,7 @@ tags: [finance, now, android]
     element: 'People & Admin, .* approved or paid'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'People & Admin, .* approved or paid'
 - scrollUntilVisible:
     element: 'Department, People & Admin'
@@ -82,6 +84,7 @@ tags: [finance, now, android]
     element: Show all departments
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: Show all departments
 - scrollUntilVisible:
     element: 'Department, All departments'

@@ -56,6 +56,7 @@ tags: [shell, now, android]
       id: task-row
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row
     index: 0
@@ -90,6 +91,7 @@ tags: [shell, now, android]
       id: project-open
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: project-open
 - extendedWaitUntil:

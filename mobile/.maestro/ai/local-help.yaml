@@ -26,6 +26,7 @@ tags: [ai, now, android]
       id: task-ai
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-ai
 - extendedWaitUntil:
@@ -57,6 +58,7 @@ tags: [ai, now, android]
       id: task-ai
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-ai
 - extendedWaitUntil:
@@ -100,6 +102,7 @@ tags: [ai, now, android]
     element: 'In a week.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'In a week.*'
 - tapOn:
     id: local-help-create

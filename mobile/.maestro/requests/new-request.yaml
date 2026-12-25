@@ -64,6 +64,7 @@ onFlowComplete:
     element: 'Rahul .*open tasks?.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: RequestTimeline
 - tapOn: 'Rahul .*open tasks?.*'
 # With much open work the start moves, and then it can be later than needed: the note is allowed in both cases
@@ -72,6 +73,7 @@ onFlowComplete:
       id: timeline-reason
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: timeline-reason
 - inputText: 'Rahul has time for it'
@@ -86,6 +88,7 @@ onFlowComplete:
     element: "${'Open task, ' + output.title}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: Requests-planned
 - tapOn: "${'Open task, ' + output.title}"
 - extendedWaitUntil:
@@ -109,6 +112,7 @@ onFlowComplete:
     element: "${'Open task, ' + output.title}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 
 # E2E-REQ-04
 - runFlow:

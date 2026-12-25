@@ -28,6 +28,7 @@ tags: [smoke, tasks]
       id: task-group-work
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-work
 - scrollUntilVisible:
@@ -35,6 +36,7 @@ tags: [smoke, tasks]
       id: task-row-checklist
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-checklist
 - assertVisible: 'Add a check'

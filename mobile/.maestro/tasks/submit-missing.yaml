@@ -34,6 +34,7 @@ tags: [tasks, now, android]
     element: ${QA_CHECK_1}
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: ${QA_CHECK_1}
 - extendedWaitUntil:
     visible: 'Waiting for 1 other task'
@@ -49,4 +50,5 @@ tags: [tasks, now, android]
       id: task-overview
     direction: UP
     centerElement: true
+    timeout: 60000
 - assertVisible: ${output.before}

@@ -17,6 +17,7 @@ tags: [notifications, now, android]
       id: module-notification-settings
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: module-notification-settings
 - scrollUntilVisible:
@@ -24,6 +25,7 @@ tags: [notifications, now, android]
       id: notify-quiet-hours
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: notify-quiet-hours
 - extendedWaitUntil:
@@ -38,6 +40,7 @@ tags: [notifications, now, android]
     element: 'Work alerts only in working time, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Work alerts only in working time, .*'
 - assertVisible: 'One day is missing'
 - tapOn:
@@ -48,23 +51,27 @@ tags: [notifications, now, android]
     element: Monday
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: Monday
 
 - scrollUntilVisible:
     element: 'Tell someone else, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Tell someone else, .*'
 - scrollUntilVisible:
     element: 'After.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'After.*'
 - tapOn: 4 hours
 - scrollUntilVisible:
     element: 'Who.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Who.*'
 - tapOn: "${QA_PERSON + '.*'}"
 - assertVisible: 'Not saved yet'

@@ -55,6 +55,7 @@ tags: [finance, now, android]
       id: expense-vendor
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: expense-vendor
 - inputText: Sample Safety Academy
@@ -63,6 +64,7 @@ tags: [finance, now, android]
     element: 'Pick a date, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Pick a date, .*'
 - runFlow:
     when:
@@ -78,6 +80,7 @@ tags: [finance, now, android]
     element: 'Category, required.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertNotVisible: 'Department, required, nothing chosen.*'
 - tapOn: 'Category, required.*'
 - tapOn: 'Travel.*'
@@ -128,6 +131,7 @@ tags: [finance, now, android]
       id: expense-receipt
     direction: DOWN
     centerElement: true
+    timeout: 60000
 
 # E2E-FIN-03
 - runFlow:
@@ -151,12 +155,14 @@ tags: [finance, now, android]
           element: 'More details, .*'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn: 'More details, .*'
       - scrollUntilVisible:
           element:
             id: expense-purpose
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn:
           id: expense-purpose
       - inputText: Yearly training of the site team
@@ -166,6 +172,7 @@ tags: [finance, now, android]
           element: 'Project, .*'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn: 'Project, .*'
       - tapOn:
           below: No project
@@ -173,6 +180,7 @@ tags: [finance, now, android]
           element: 'Task, .*'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn: 'Task, .*'
       - tapOn:
           below: No task
@@ -182,6 +190,7 @@ tags: [finance, now, android]
             id: expense-vendor
           direction: UP
           centerElement: true
+          timeout: 60000
       - tapOn:
           id: expense-vendor
       - inputText: Sample Safety Academy
@@ -190,11 +199,13 @@ tags: [finance, now, android]
           element: 'Yesterday, .*'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn: 'Yesterday, .*'
       - scrollUntilVisible:
           element: 'Category, required.*'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn: 'Category, required.*'
       - tapOn: 'Travel.*'
       - tapOn:

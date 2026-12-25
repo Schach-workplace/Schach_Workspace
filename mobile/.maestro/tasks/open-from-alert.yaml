@@ -21,6 +21,7 @@ tags: [tasks, release, android]
     element: "${'.*' + QA_ALERT + '.*'}"
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: "${'.*' + QA_ALERT + '.*'}"
 - extendedWaitUntil:
     visible:
@@ -53,6 +54,7 @@ tags: [tasks, release, android]
     element: '.*Task to review.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: '.*Task to review.*'
 - extendedWaitUntil:
     visible:

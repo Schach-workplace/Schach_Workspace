@@ -14,7 +14,7 @@ tags: [subflow]
     commands:
       - tapOn: Show roots
       - tapOn:
-          text: Downloads
+          text: 'Downloads?'
           index: 0
       - scrollUntilVisible:
           element: ${QA_FILE}

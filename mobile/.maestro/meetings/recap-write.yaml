@@ -74,6 +74,7 @@ tags: [meetings, release, android]
           element: 'Remove point 1'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - runFlow:
           when:
             visible: Remove point 2
@@ -89,12 +90,14 @@ tags: [meetings, release, android]
                 element: 'Who, required, nothing chosen.*'
                 direction: DOWN
                 centerElement: true
+                timeout: 60000
             - tapOn: 'Who, required, nothing chosen.*'
             - tapOn: "${QA_READER_NAME}"
       - scrollUntilVisible:
           element: 'People, .*'
           direction: DOWN
           centerElement: true
+          timeout: 60000
       - tapOn: 'People, .*'
       - tapOn: "${QA_READER_NAME}"
       - tapOn: Done

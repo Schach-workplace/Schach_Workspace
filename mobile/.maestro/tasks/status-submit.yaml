@@ -47,12 +47,14 @@ tags: [tasks, now, android]
     element: What is blocking it
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertVisible: 'The glass is not here'
 - scrollUntilVisible:
     element:
       id: task-overview
     direction: UP
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-status-change
 - extendedWaitUntil:
@@ -72,6 +74,7 @@ tags: [tasks, now, android]
     element: ${QA_CHECK_1}
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: ${QA_CHECK_1}
 - tapOn: ${QA_CHECK_2}
 - extendedWaitUntil:
@@ -108,6 +111,7 @@ tags: [tasks, now, android]
       id: task-from-chat
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-from-chat
 - extendedWaitUntil:

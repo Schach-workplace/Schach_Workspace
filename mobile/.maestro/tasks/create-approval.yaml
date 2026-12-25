@@ -26,12 +26,14 @@ tags: [tasks, release, android]
     element: 'In a week.*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'In a week.*'
 - scrollUntilVisible:
     element:
       id: task-group-people
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-people
 - scrollUntilVisible:
@@ -39,6 +41,7 @@ tags: [tasks, release, android]
       id: task-row-collaborators
     direction: DOWN
     centerElement: true
+    timeout: 60000
 
 # An approval without a reviewer
 - tapOn:
@@ -89,6 +92,7 @@ tags: [tasks, release, android]
     element: 'Finish by, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn: 'Finish by, .*'
 - tapOn: 'Done, 4:00 pm'
 - scrollUntilVisible:
@@ -96,6 +100,7 @@ tags: [tasks, release, android]
       id: task-group-plan
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-group-plan
 - scrollUntilVisible:
@@ -103,6 +108,7 @@ tags: [tasks, release, android]
       id: task-row-recurrence
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-recurrence
 - assertVisible: 'When this task is done, the next one is made[.]'

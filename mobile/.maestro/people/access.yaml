@@ -25,6 +25,7 @@ tags: [people, now, android]
       id: person-access
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: person-access
 - extendedWaitUntil:
@@ -69,6 +70,7 @@ tags: [people, now, android]
       id: access-password-link
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: access-password-link
 - tapOn: Send link

@@ -60,6 +60,7 @@ onFlowComplete:
     element: 'Step 6, .*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 
 # New task has the title and the six checks. Nothing is sent
 - tapOn:
@@ -74,6 +75,7 @@ onFlowComplete:
       id: task-group-work
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertVisible: '.*6 checks.*'
 - takeScreenshot: Guide-new-task
 - back

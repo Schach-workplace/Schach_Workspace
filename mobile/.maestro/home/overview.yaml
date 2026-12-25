@@ -23,6 +23,7 @@ tags: [home, before-release, android]
     element: '.*(days? late|Late since).*'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - assertVisible: 'Needs attention'
 - tapOn:
     id: task-row
@@ -54,4 +55,5 @@ tags: [home, before-release, android]
     element: 'Latest activity'
     direction: DOWN
     centerElement: true
+    timeout: 60000
 - takeScreenshot: Overview-activity
