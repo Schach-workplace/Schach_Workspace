@@ -63,10 +63,12 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 52 | `chat/threads (TalkBack)` | **On Android the screen reader also reads the chat behind a page that lies over it** (threads, details, forward, files and others): `accessibilityViewIsModal` works only on iPhone | App | repaired, needs the next build |
 | 53 | `tasks/create-template` | The message Task created was gone after 5 seconds, before the test looked. The emulator now uses the Android setting for 10 seconds | Test | repaired, repeat |
 | 54 | `alerts (found by the owner)` | Without the Firebase file the page of alerts showed the raw text of Google ("Default FirebaseApp is not initialized"). Now it says that alerts are not set up yet. Alerts themselves need google-services.json from the owner | App | repaired, needs the file and the next build |
+| 55 | `people/departments` | **An open list closed by itself after a few seconds.** The company is read every 15 seconds, and at every reading the pages forgot their data for a moment. Now the answer of before stays until the new one is here, and goes away at once when the person, the company or the rights change | App | repaired, needs the next build |
+| 56 | `reports/copy` | The same fault: the list of older copies closed. A report copy still hides its numbers during such a check (a rule of the plan), only the list of dates stays open | App | repaired, needs the next build |
+| 57 | `reports/saved` | The same fault: the row was away for a moment when it was tapped | App | repaired, needs the next build |
+| 58 | `tasks/edit` | After choosing a person the keyboard came back and covered the choice, because the title still had the cursor. Now a sheet takes the cursor away when it opens | App | repaired, needs the next build |
 
 ## New failures, not looked at yet
 
 - 21:26 `more/find-page` (founder, emulator): Tap on id: sign-in-password... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-212239-M13-T02-find-page-390`
 - 21:45 `calls/ringing-cancel` (founder, emulator): Assert that id: sign-in-submit is not visible... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-214355-M13-T02-ringing-cancel-390`
-- 22:35 `tasks/edit` (founder, emulator): Assert that "Reviewer, Aditi Rao" is visible... FAILED / Assertion is false: "Reviewer, Aditi Rao" is visible. Run `20261225-223235-M13-T02-edit-390`
-- 22:40 `reports/saved` (founder, emulator): Assert that id: saved-report-name is visible... FAILED / Assertion is false: id: saved-report-name is visible. Run `20261225-223827-M13-T02-saved-390`
