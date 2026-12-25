@@ -58,8 +58,8 @@ export async function seedMoney({ step, as, founder }) {
     return id;
   });
 
-  await step("money", "a goal with eight weeks of history", async () => {
-    const values = [9.8, 9.1, 8.7, 8.9, 7.6, 7.0, 6.4, 5.9];
+  await step("money", "a goal with twelve weeks of history and a task", async () => {
+    const values = [9.8, 9.6, 9.7, 9.3, 9.1, 8.7, 8.9, 8.1, 7.6, 7.0, 6.4, 5.9];
     const moment = (index) => daysAgo((values.length - 1 - index) * 7 + 1);
     const created = await founder.post(`${C}/goals`, {
       retryKey: "e2e-goal",
@@ -71,7 +71,7 @@ export async function seedMoney({ step, as, founder }) {
       baseline: 10,
       target: 4,
       dueDate: day(90),
-      taskIds: [],
+      taskIds: ["t-005"],
       initialMeasurement: { value: values[0], effectiveAt: moment(0), reason: "First count" },
     });
     let version = created.goalVersion;

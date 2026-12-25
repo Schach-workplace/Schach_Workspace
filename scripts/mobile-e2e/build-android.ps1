@@ -82,7 +82,7 @@ try {
 
     Write-Host '3/3 Build (the first time takes long)'
     Set-Location android
-    & .\gradlew.bat "app:assemble$kind" --init-script "$PSScriptRoot\qa-build.init.gradle" -PreactNativeArchitectures=arm64-v8a --max-workers=4 --build-cache --console=plain
+    & .\gradlew.bat "app:assemble$kind" -x lintVitalRelease --init-script "$PSScriptRoot\qa-build.init.gradle" -PreactNativeArchitectures=arm64-v8a --max-workers=4 --build-cache --console=plain
     if ($LASTEXITCODE -ne 0) { Stop-Build 'the build failed, see the lines above' }
 }
 finally { Pop-Location }

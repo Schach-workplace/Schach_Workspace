@@ -179,6 +179,7 @@ The values (`QA_*`) and the test data that is still missing are in `docs/mobile-
 | 7 | `meetings/detail.yaml` | organizer, invited person |
 | 8 | `guests/share-link.yaml` | organizer |
 | 9 | `meetings/new-group.yaml` | organizer |
+| 9b | `meetings/edit.yaml` | organizer |
 | 10 | `meetings/cancel-move.yaml` | organizer, invited person. After 7 and 8, because the meeting is cancelled |
 | 11 | `people/access.yaml` | founder, Company admin. Test mail |
 | 12 | `people/invite.yaml` | founder, new person. Test mail |

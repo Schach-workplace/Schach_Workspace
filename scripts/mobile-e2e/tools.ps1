@@ -84,6 +84,8 @@ function Get-MobilePhone {
     foreach ($line in $list.Lines) {
         if ($line -match '^(\S+)\t(.+)$') { $found += [pscustomobject]@{ Serial = $Matches[1]; State = $Matches[2].Trim() } }
     }
+    # With two phones, or one phone on USB and Wi-Fi: MOBILE_SERIAL says which one this run uses.
+    if ($env:MOBILE_SERIAL) { $found = @($found | Where-Object { $_.Serial -eq $env:MOBILE_SERIAL }) }
     if ($found.Count -eq 0) { return New-Result 'none' 'no phone is connected over USB' '' }
     if ($found.Count -gt 1) { return New-Result 'more-than-one' "$($found.Count) devices are connected, only one is allowed" '' }
     $serial = $found[0].Serial
