@@ -61,9 +61,11 @@ try {
     $installed = Invoke-Adb -Serial $serial -Arguments @('shell', 'pm', 'path', $AppId)
     if (-not ($installed.Lines -match '^package:')) { throw (New-NotRun "$AppId is not on the phone. This script never installs apps") }
     if ($AppId -notlike '*.staging') {
-        # The store app has the same name. Flows clear the data of the app, so only a debug build is allowed.
-        $flags = Invoke-Adb -Serial $serial -Arguments @('shell', "dumpsys package $AppId | grep -E 'lags=\['")
-        if (-not ($flags.Lines -match '\bDEBUGGABLE\b')) { throw (New-NotRun "$AppId on the phone is not a development build. It could be the real app of the owner, so it is not touched") }
+        # The store app has the same name. Flows clear the data of the app, so only a debug build is allowed, or the
+        # release build of build-android.ps1: its id ends with .qa and its version with -qa, the store app has neither.
+        $flags = Invoke-Adb -Serial $serial -Arguments @('shell', "dumpsys package $AppId | grep -E 'lags=\[|versionName='")
+        $ownRelease = $AppId.EndsWith('.workspace.qa') -and ($flags.Lines -match '^\s*versionName=\S+-qa$')
+        if (-not ($flags.Lines -match '\bDEBUGGABLE\b') -and -not $ownRelease) { throw (New-NotRun "$AppId on the phone is not a development build. It could be the real app of the owner, so it is not touched") }
         if (-not (Test-LocalPort $MetroPort)) { Write-Host "Note: Metro does not answer on port $MetroPort. A development build needs it." }
     }
 

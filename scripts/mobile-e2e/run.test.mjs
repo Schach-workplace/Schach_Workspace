@@ -33,7 +33,7 @@ else if (line === "shell settings get system font_scale") console.log(String(pho
 else if (line === "shell settings delete system font_scale") save({ font: null });
 else if ((found = /^shell settings put system font_scale ([\\d.]+)$/.exec(line))) save({ font: found[1] });
 else if (line.startsWith("shell pm path ")) console.log("package:/data/app/base.apk");
-else if (line.startsWith("shell dumpsys package ")) console.log("    flags=[ " + (phone.debuggable ? "DEBUGGABLE " : "") + "HAS_CODE ]");
+else if (line.startsWith("shell dumpsys package ")) console.log("    flags=[ " + (phone.debuggable ? "DEBUGGABLE " : "") + "HAS_CODE ]\\n    versionName=" + (phone.version ?? "1.0.0"));
 else if (!/^reverse tcp:\\d+ tcp:\\d+$/.test(line)) process.exit(9);
 `;
 
@@ -108,6 +108,7 @@ test("without a usable phone it says NOT RUN and ends with 3", options, async ()
     [{ locked: true }, /NOT RUN: the phone is locked/],
     [{ devices: [["FAKE0001", "device"], ["FAKE0002", "device"]] }, /NOT RUN: 2 devices/],
     [{ debuggable: false }, /NOT RUN: .* is not a development build/],
+    [{ debuggable: false, version: "1.0.0-qa.5" }, /NOT RUN: .* is not a development build/],
   ];
   await Promise.all(cases.map(async ([change, message]) => {
     const folder = setup({ ...READY, ...change });
@@ -132,6 +133,12 @@ test("sets the screen for the flow and puts the old values back", options, async
   assert.deepEqual(phoneOf(folder), READY);
   assert.equal(existsSync(join(folder, "screen-before.json")), false);
   assert.doesNotMatch(readFileSync(join(folder, "adb.log"), "utf8"), /install|pm clear|force-stop/);
+});
+
+test("takes the release build of build-android.ps1, whose version ends with -qa", options, async () => {
+  const folder = setup({ ...READY, debuggable: false, version: "1.0.0-qa" });
+  const { code, text } = await run(folder).done;
+  assert.equal(code, 0, text);
 });
 
 test("a failed flow ends with 1, and a phone without own values gets none", options, async () => {
