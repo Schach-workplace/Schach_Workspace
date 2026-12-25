@@ -64,6 +64,27 @@ describe("company", () => {
     expect(showMessage(inB, "B", { kind: "done", title: "Company switched" }).now?.title).toBe("Company switched");
   });
 
+  it("keeps what is said during the check of the access, for the same scope only", () => {
+    const missing = { kind: "missing", title: "Choose a file up to 25 MB" } as const;
+    const checking = showMessage(changeMessageScope(noMessages("A"), null), "A", missing, 1000);
+    expect(checking.now).toBeNull();
+    const back = changeMessageScope(checking, "A", 3000);
+    expect(back.now).toMatchObject(missing);
+    // Once: it does not come back after the next check
+    expect(changeMessageScope(changeMessageScope(back, null), "A").now).toBeNull();
+    // Another person, company or access never sees it, not even later
+    const other = changeMessageScope(checking, "B", 3000);
+    expect(other.now).toBeNull();
+    expect(changeMessageScope(changeMessageScope(other, null), "A", 4000).now).toBeNull();
+  });
+
+  it("drops old news after a long time away, but not a failure", () => {
+    const away = changeMessageScope(noMessages("A"), null);
+    expect(changeMessageScope(showMessage(away, "A", done, 1000), "A", 60_000).now).toBeNull();
+    const failed = { kind: "failed", title: "Not saved" } as const;
+    expect(changeMessageScope(showMessage(away, "A", failed, 1000), "A", 60_000).now).toMatchObject(failed);
+  });
+
   it("shows nothing when nobody is signed in", () => {
     expect(showMessage(noMessages(), null, done).now).toBeNull();
   });

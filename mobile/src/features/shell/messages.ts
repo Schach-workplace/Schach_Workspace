@@ -68,22 +68,38 @@ export interface MessageState {
   scope: string | null;
   now: ShownMessage | null;
   lastId: number;
+  /** Said while nothing may show. It waits until the same scope is confirmed again. */
+  later?: { owner: string; at: number; message: AppMessage };
 }
+/** After a longer time away the news is old. Only a failure still needs the person then. */
+const LATER_MOST = 30_000;
 
 export const noMessages = (scope: string | null = null): MessageState => ({ scope, now: null, lastId: 0 });
 
 /** A new company, person or access: the old message goes away. */
-export function changeMessageScope(state: MessageState, scope: string | null): MessageState {
-  return scope === state.scope ? state : { ...state, scope, now: null };
+export function changeMessageScope(state: MessageState, scope: string | null, at = Date.now()): MessageState {
+  if (scope === state.scope) return state;
+  const { later, lastId } = state;
+  const next: MessageState = { scope, now: null, lastId };
+  if (scope === null || later?.owner !== scope) return next;
+  return later.message.kind === "failed" || at - later.at <= LATER_MOST ? showMessage(next, scope, later.message) : next;
 }
 
 /**
  * Shows a message. `owner` is the scope the page had when its work started, so
  * a late answer of the old company never shows in the new one: then the same
- * state comes back.
+ * state comes back. The page of the phone for files closes while the access is
+ * still checked (scope null): what is said then waits.
  */
-export function showMessage(state: MessageState, owner: string | null, message: AppMessage): MessageState {
-  if (owner === null || owner !== state.scope || !message.title.trim()) return state;
+export function showMessage(
+  state: MessageState,
+  owner: string | null,
+  message: AppMessage,
+  at = Date.now(),
+): MessageState {
+  if (owner === null || !message.title.trim()) return state;
+  if (state.scope === null) return { ...state, later: { owner, at, message } };
+  if (owner !== state.scope) return state;
   const id = state.lastId + 1;
   return { ...state, lastId: id, now: { ...message, id } };
 }

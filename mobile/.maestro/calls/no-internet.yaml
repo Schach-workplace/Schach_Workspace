@@ -59,7 +59,10 @@ onFlowComplete:
 - extendedWaitUntil:
     notVisible: '(No internet|No signal here|Wi-Fi has no internet|We cannot reach Workplace|Connecting again).*'
     timeout: 60000
-- tapOn: Try again
+# The one of the red card: the chat below has its own Try again for a moment
+- tapOn:
+    text: Try again
+    rightOf: Not now
 - runFlow:
     when:
       visible: 'While using the app'

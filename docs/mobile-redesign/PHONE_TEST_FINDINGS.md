@@ -74,7 +74,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 63 | `people/access-review` | Imran Qureshi was already without access from an earlier run, so Stop access is not offered | Test | repeat after the reset of the test data |
 | 64 | `people/import` | The file chooser of the phone only marked the file and waited for Select | Test | repaired, repeat |
 | 65 | `people/import` | The test tapped the symbol Preview the file in the file chooser of the phone, and the tab Photos instead of a photo. Also chat/attach-photo and chat/attach-file-too-big | Test | repaired, repeat |
-| 66 | `calls/no-internet` | After airplane mode the strip says for a moment No signal here. The tap did not land on Try again of the red card, most likely on the one of the strip, so no call began. The tests wait now until the strip is gone | Test | repaired, repeat |
+| 66 | `calls/no-internet` | When the internet is back, the chat shows its own Try again for a moment under the red card. The test tapped that one, so no call began. It taps the one of the card now | Test | repaired, repeat |
 | 67 | `workload/week` | The page had loaded again by itself, so the tap on Try again hit a person. The test waits first now | Test | repaired, repeat |
 | 68 | `chat/edit-delete` | The keyboard of the phone corrected the typing mistake that the test looks for | Test | repaired, repeat |
 | 69 | `chat/threads` | The step that hides the keyboard went back and closed the answers page | Test | repaired, repeat |
@@ -83,7 +83,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 72 | `chat/offline` | The test opened the link 0.2 seconds after the start of the app, before the app could hear it. The link starts the app now | Test | repaired, repeat |
 | 73 | `people/departments` | Finding 61 is repaired: the page stays open. The test typed B into the middle of the name | Test | repaired, repeat |
 | 74 | `people/departments` | A link to the reporting lines did nothing while the page Departments was open already | App | repaired, needs the next build |
-| 75 | `chat/attach-file-too-big` | My step after choosing a file took 7 seconds, and the message about 25 MB was gone by then | Test | repaired, repeat |
+| 75 | `chat/attach-file-too-big` | **After a page of the phone (files, photos, camera) a message could be lost.** The app checks the access again when the person comes back, and what was said in that moment was thrown away. So a file over 25 MB got no answer at all. The message waits now until the same person, company and access are confirmed | App | repaired, needs the next build |
 
 ## New failures, not looked at yet
 
@@ -92,3 +92,5 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 00:09 `reports/saved` (founder, emulator): Assert that id: saved-report-name is visible... FAILED / Assertion is false: id: saved-report-name is visible. Run `20261226-000652-M13-T02-saved-390`
 - 00:43 `chat/attach-photo` (founder, emulator): Tap on "(Add/Done/Select).*"... FAILED / Run flow when "Show roots" is not visible... FAILED. Run `20261226-004155-M13-T02-attach-photo-390`
 - 00:50 `people/import` (founder, emulator): Scrolling DOWN until "${QA_FILE}" is visible with speed 40, visibility percentage 100%, timeout 15000 ms, with centering disabled... FAILED / Run flow when "people-bad[.]csv.*" is not visible... FAILED. Run `20261226-004842-M13-T02-import-390`
+- 02:19 `chat/attach-file-too-big` (founder, emulator): Assert that "Choose a file up to 25 MB" is visible... FAILED / Assertion is false: "Choose a file up to 25 MB" is visible. Run `20261226-021806-M13-T02-attach-file-too-big-390`
+- 02:22 `calls/no-internet` (founder, emulator): Assert that id: call-ringing is visible... FAILED / Assertion is false: id: call-ringing is visible. Run `20261226-022002-M13-T02-no-internet-390`
