@@ -259,8 +259,11 @@ it('retries a failed access check when the browser comes back online', async () 
   mount(devices());
   await screen.findByText('Offline');
   online = true;
-  window.dispatchEvent(new Event('online'));
-  const button = await screen.findByRole('button', { name: 'Join now' });
+  // "Offline" can stand on the page a moment before the page listens, so one early signal could get lost
+  const button = await waitFor(() => {
+    window.dispatchEvent(new Event('online'));
+    return screen.getByRole('button', { name: 'Join now' });
+  });
   await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
   expect(screen.queryByText('Offline')).toBeNull();
 });
