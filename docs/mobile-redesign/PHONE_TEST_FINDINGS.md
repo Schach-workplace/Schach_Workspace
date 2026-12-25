@@ -29,6 +29,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 18 | `chat/send-later` | The time page works. The test looked for older words of "am" and "pm" | Test | repaired |
 | 19 | `chat/forward` | Forwarding works, both chats got the messages. The message "This cannot be forwarded" left before the test tool looked: over Wi-Fi it is slow. The test runs on the emulator again | Test | to repeat |
 | 20 | `chat/chat-settings` | The question "Archive this chat?" is right. The test counted the button under the sheet too, and Android 11 does not list that one. The same step stood in five more tests | Test | repaired |
+| 21 | `chat/group-create` | The list of people is longer than the screen. The test did not scroll | Test | repaired |
 
 ## New failures, not looked at yet
 

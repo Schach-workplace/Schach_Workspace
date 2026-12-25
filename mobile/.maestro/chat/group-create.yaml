@@ -19,9 +19,18 @@ tags: [chat, now, android]
     visible: Group
     timeout: 15000
 - tapOn: Group
-- tapOn: 'Vikram Desai.*'
+# The list goes from A to Z and is longer than the screen
 - tapOn: 'Aditi Rao.*'
+- scrollUntilVisible:
+    element: 'Neha.*'
+    direction: DOWN
+    centerElement: true
 - tapOn: 'Neha.*'
+- scrollUntilVisible:
+    element: 'Vikram Desai.*'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Vikram Desai.*'
 - assertVisible: 3 people chosen
 - tapOn:
     id: group-create
