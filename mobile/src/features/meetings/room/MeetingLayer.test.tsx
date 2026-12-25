@@ -373,6 +373,43 @@ it("keeps the notices away from the shared screen, and takes the place only afte
   expect(given.start).toHaveBeenCalledWith("rohan");
 });
 
+it("shows the pinned person in the full place and over the whole phone, and everyone again after Unpin", async () => {
+  await draw();
+  expect(one("call-pinned")).toBeNull();
+  env.tiles = [tile("neha", { pinned: true }), tile("rohan"), tile("me")];
+  env.room.window.view = { page: 1 };
+  await draw();
+  const large = one("call-pinned");
+  expect(large?.querySelectorAll('[data-testid="meeting-tile"]')).toHaveLength(1);
+  expect(large?.querySelector('[data-testid="meeting-tile"]')?.getAttribute("aria-label")).toContain("neha");
+  expect(large?.querySelector('[data-testid="meeting-tile-me"]')).not.toBeNull();
+  // Only the first page is received
+  expect(env.room.window.dispatch).toHaveBeenCalledWith({ type: "page", page: 0 });
+  await press("call-pinned-open-full");
+  expect(one("call-pinned-full")).not.toBeNull();
+  expect(one("call-end")).toBeNull();
+  expect(text()).not.toContain("Podium drawings review");
+  await press("call-pinned-leave-full");
+  expect(text()).toContain("Podium drawings review");
+  await press("call-unpin");
+  expect(env.room.window.dispatch).toHaveBeenCalledWith({ type: "pin", key: "neha:camera" });
+});
+
+it("shows the pinned person before a shared screen, and leaves full screen when the pin is gone", async () => {
+  env.tiles = [screenOf("rohan"), tile("neha", { pinned: true }), tile("rohan"), tile("me")];
+  await draw();
+  expect(one("call-pinned")).not.toBeNull();
+  expect(one("meeting-presenting-other")).toBeNull();
+  await press("call-pinned-open-full");
+  env.tiles = [tile("rohan"), tile("me")];
+  await draw();
+  expect(one("call-pinned-full")).toBeNull();
+  expect(text()).toContain("Podium drawings review");
+  env.tiles = [screenOf("rohan"), tile("neha"), tile("rohan"), tile("me")];
+  await draw();
+  expect(one("meeting-presenting-other")).not.toBeNull();
+});
+
 it("has no Present instead and no Ask on an old server", async () => {
   env.tiles = [screenOf("rohan"), ...env.tiles];
   given = presenter({ oneAtATime: false });

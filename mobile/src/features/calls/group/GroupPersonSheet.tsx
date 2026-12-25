@@ -27,7 +27,7 @@ export function GroupPersonSheet({ tile, onClose, onPin, onMessage, onAskUnmute 
         <MenuRow
           icon={icons.fullScreen}
           label={pinned ? "Unpin" : "Pin"}
-          detail={pinned ? "The tile goes back between the others" : "Always the first tile, only for you"}
+          detail={pinned ? "Shows everyone again" : "Shows this person large, only for you"}
           onPress={choose(() => onPin(key))}
           testID="call-pin"
         />

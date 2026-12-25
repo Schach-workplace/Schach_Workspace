@@ -39,6 +39,7 @@ import { MeetingToolSheets, type MeetingSheet, type MeetingToolSheetsProps } fro
 import { MeetingTopBar } from "./MeetingTopBar";
 import { MuteAllSheet } from "./MuteAllSheet";
 import { hostActions, PersonActionsSheet } from "./PersonActionsSheet";
+import { PinnedLayer, pinnedPerson } from "./PinnedLayer";
 import { PresentingLayer } from "./PresentingLayer";
 import { PresentQuestion } from "./PresentQuestion";
 import { SmallTiles } from "./SmallTiles";
@@ -143,14 +144,16 @@ export function MeetingLayer({
 
   const other = !presenter.presenting && shared ? shared : null;
   const presenterName = presenter.otherId ? people.nameOf(presenter.otherId) : (other?.person.name ?? "");
-  const presenting = presenter.presenting || !!other;
-  if (full && !other) setFull(false);
-  // The shared screen is on the first page, and only what is on the page is received
+  // Who I pinned comes before the screen of somebody else: "Unpin" brings the screen back
+  const pinned = presenter.presenting ? undefined : pinnedPerson(stage.tiles);
+  const presenting = !pinned && (presenter.presenting || !!other);
+  if (full && !other && !pinned) setFull(false);
+  // The large picture is on the first page, and only what is on the page is received
   const { page } = place.view;
   const { dispatch } = place;
   useEffect(() => {
-    if (presenting && page) dispatch({ type: "page", page: 0 });
-  }, [presenting, page, dispatch]);
+    if ((presenting || pinned) && page) dispatch({ type: "page", page: 0 });
+  }, [presenting, pinned, page, dispatch]);
 
   const pinnable = (row: PersonRow) => !!row.tile && !row.you && faces.length > 2;
   const messageable = (row: PersonRow) => !!row.userId && !row.you;
@@ -296,14 +299,23 @@ export function MeetingLayer({
               onFull={setFull}
             />
           ) : null}
-          <View style={[styles.stage, presenting && styles.below, presenting && large && styles.belowLarge, full && styles.hidden]}>
-            {presenting ? (
+          <View style={[styles.stage, presenting && styles.below, presenting && large && styles.belowLarge, full && !pinned && styles.hidden]}>
+            {pinned ? (
+              <PinnedLayer
+                tile={pinned}
+                mine={faces.find(({ person }) => person.local)}
+                source={source}
+                full={full}
+                onFull={setFull}
+                onUnpin={() => dispatch({ type: "pin", key: pinned.key })}
+              />
+            ) : presenting ? (
               <SmallTiles tiles={faces} source={source} />
             ) : (
               <MeetingStage tiles={faces} source={source} page={stage.page} onPage={(next) => dispatch({ type: "page", page: next })} />
             )}
             {/* Always the same one, so that nothing is told twice. In full screen and in the chat the notices wait */}
-            <CallNotice notices={full || inChat ? [] : notices} low={presenting || faces.length !== 2} />
+            <CallNotice notices={full || inChat ? [] : notices} low={presenting || !!pinned || faces.length !== 2} />
           </View>
           {/* Sound. More of a meeting has its own sheet */}
           <CallToolPanel open={recordingAsks ? "" : panel} onClose={() => setPanel("")} />

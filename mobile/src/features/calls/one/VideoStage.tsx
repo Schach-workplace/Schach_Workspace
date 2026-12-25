@@ -5,7 +5,8 @@ import { qualityIndicator } from "../../../../../shared/communication/callVideo"
 import type { useNativeStage } from "../../../calls/stage/useNativeStage";
 import type { CallPerson } from "../../../ui/CallerCard";
 import { icons } from "../../../ui/icons";
-import { avatar, color, size, space, stroke, text } from "../../../ui/theme";
+import { avatar, color, radius, size, space, stroke, text } from "../../../ui/theme";
+import { IconButton } from "../../../ui/TopBar";
 import { VideoTile } from "../../../ui/VideoTile";
 import { firstName } from "../parts/callTime";
 import { CallTile } from "../parts/CallTile";
@@ -23,9 +24,11 @@ export type VideoStageProps = {
   /** My own connection is lost and comes back. */
   reconnecting?: boolean;
   onOwnCamera: () => void;
+  /** Opens the shared screen of the other person over the whole phone. */
+  onFullScreen?: () => void;
 };
 
-export function VideoStage({ person, myName, stage, foreground, facing, reconnecting = false, onOwnCamera }: VideoStageProps) {
+export function VideoStage({ person, myName, stage, foreground, facing, reconnecting = false, onOwnCamera, onFullScreen }: VideoStageProps) {
   const people = [...stage.people.values()];
   const own = people.find((one) => one.local && one.source === "camera");
   const other = people.find((one) => !one.local && one.source === "camera");
@@ -57,6 +60,11 @@ export function VideoStage({ person, myName, stage, foreground, facing, reconnec
           </View>
         ) : null}
       </View>
+      {screen && onFullScreen ? (
+        <View style={styles.full}>
+          <IconButton icon={icons.fullScreen} label="Full screen" onPress={onFullScreen} testID="video-full" />
+        </View>
+      ) : null}
       {own ? (
         <CallTile
           person={own}
@@ -80,6 +88,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   weak: { opacity: 0.45 },
   own: { position: "absolute", top: space.md, right: space.md },
+  full: { position: "absolute", top: space.md, left: space.md, borderRadius: radius.tile, backgroundColor: color.notice },
   // Under the initials, which stand in the middle of the tile
   off: {
     position: "absolute",

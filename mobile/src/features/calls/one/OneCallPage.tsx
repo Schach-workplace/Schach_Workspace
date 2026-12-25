@@ -1,12 +1,15 @@
 // M8-T04 to T06: everything a call between two shows while it is on the full page: first that it rings, then
 // the call. It is drawn inside <RunningCallSurface>, so it does not exist while the call is small.
 import { useState } from "react";
-import { Linking, StyleSheet } from "react-native";
+import { Linking, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { VideoTrack, isTrackReference } from "@livekit/react-native";
 import { qualityIndicator } from "../../../../../shared/communication/callVideo";
 import { useNativeStage } from "../../../calls/stage/useNativeStage";
 import { CallNotice } from "../../../ui/CallNotice";
 import type { CallPerson } from "../../../ui/CallerCard";
+import { color } from "../../../ui/theme";
+import { PresentingLayer } from "../../meetings/room/PresentingLayer";
 import { PresentQuestion } from "../../meetings/room/PresentQuestion";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { useCallRoom } from "../engine/callRoomContext";
@@ -66,6 +69,11 @@ export function OneCallPage({ person, facts, ringing, requests, tools, onEnd }: 
   const presents =
     people.some((one) => !one.local && one.source === "screen_share" && one.hasVideo) ||
     (!!person.id && facts?.presenterId === person.id);
+  const screen = people.find((one) => !one.local && one.source === "screen_share" && one.hasVideo);
+  // The screen of the other person over the whole phone
+  const [full, setFull] = useState(false);
+  const { top } = useSafeAreaInsets();
+  if (full && !screen) setFull(false);
   const muted = !!other?.micOff;
   const may = (source: string) => !publish || publish.sources.includes(source);
   const warning = connection.prejoin?.warning ?? "";
@@ -176,6 +184,23 @@ export function OneCallPage({ person, facts, ringing, requests, tools, onEnd }: 
       />
     );
   }
+  if (full && screen)
+    return (
+      <View style={styles.full}>
+        {/* There is no bar here, and the red sign stays */}
+        <View style={tools.recording.recording ? { paddingTop: top } : undefined}>
+          <RecordingLine recording={tools.recording} />
+        </View>
+        <PresentingLayer
+          presenter={{ name: person.name, trackRef: w.foreground ? stage.refs.get(screen.key) : undefined }}
+          watchers={0}
+          onStop={() => {}}
+          stopping={false}
+          full
+          onFull={setFull}
+        />
+      </View>
+    );
   return (
     <CallScreen
       title={person.name}
@@ -198,6 +223,7 @@ export function OneCallPage({ person, facts, ringing, requests, tools, onEnd }: 
             facing={room.facing}
             reconnecting={reconnecting}
             onOwnCamera={() => void media.toggleCamera()}
+            onFullScreen={() => setFull(true)}
           />
         ) : (
           <VoiceStage
@@ -217,3 +243,5 @@ export function OneCallPage({ person, facts, ringing, requests, tools, onEnd }: 
     />
   );
 }
+
+const styles = StyleSheet.create({ full: { flex: 1, backgroundColor: color.bar } });

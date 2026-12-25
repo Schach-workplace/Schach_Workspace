@@ -1,10 +1,16 @@
 // M8-T08: the page of a running group call, inside <RunningCallSurface> (see GroupCall.tsx). It does not exist while
 // the call is small. A voice call has the same tiles with the letters of the names.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CallNotice } from "../../../ui/CallNotice";
 import { color } from "../../../ui/theme";
+import { useTextSize } from "../../../ui/useMotion";
+import type { TileSource } from "../../meetings/room/MeetingTile";
+import { PinnedLayer, pinnedPerson } from "../../meetings/room/PinnedLayer";
+import { PresentingLayer } from "../../meetings/room/PresentingLayer";
 import { PresentQuestion } from "../../meetings/room/PresentQuestion";
+import { SmallTiles } from "../../meetings/room/SmallTiles";
 import { StageSheet } from "../../meetings/webinar/StageSheet";
 import type { StageState } from "../../meetings/webinar/useStage";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
@@ -30,6 +36,9 @@ import { LeaveCallSheet, useLeaveCall } from "./LeaveCallSheet";
 import { useDirectChat } from "./useDirectChat";
 import type { GroupPeople } from "./useGroupPeople";
 import { useGroupStage } from "./useGroupStage";
+
+/** The hands are a tool of the meeting. */
+const NO_HANDS: ReadonlySet<string> = new Set();
 
 export type GroupCallScreenProps = {
   group: GroupPeople;
@@ -59,6 +68,9 @@ export function GroupCallScreen({ group, requests, tools, stageState }: GroupCal
   const [told, setTold] = useState("");
   const [asksInstead, setAsksInstead] = useState(false);
   const [large, setLarge] = useState(false);
+  const [full, setFull] = useState(false);
+  const { top } = useSafeAreaInsets();
+  const { large: largeText } = useTextSize();
   const [lastSpeaker, setLastSpeaker] = useState("");
   const [cameraWorked, setCameraWorked] = useState(false);
   if (media.cameraOn && !cameraWorked) setCameraWorked(true);
@@ -123,48 +135,101 @@ export function GroupCallScreen({ group, requests, tools, stageState }: GroupCal
   };
   const only = large ? largeTile(stage.tiles, lastSpeaker) : undefined;
 
+  // Who I pinned comes before the screen of somebody else: "Unpin" brings the screen back
+  const pinned = pinnedPerson(stage.tiles);
+  const screen = pinned ? undefined : stage.tiles.find(({ person }) => person.source === "screen_share" && !person.local);
+  const focus = !!pinned || !!screen;
+  if (full && !focus) setFull(false);
+  // The large picture is on the first page, and only what is on the page is received
+  const { page } = place.view;
+  const { dispatch } = place;
+  useEffect(() => {
+    if (focus && page) dispatch({ type: "page", page: 0 });
+  }, [focus, page, dispatch]);
+  const faces = stage.tiles.filter(({ person }) => person.source === "camera");
+  const ownTile = mayShow ? () => void media.toggleCamera() : undefined;
+  const source: TileSource = {
+    trackOf: stage.trackOf,
+    shown: stage.shown,
+    facing: room.facing,
+    myName,
+    hands: NO_HANDS,
+    onPressOf: ({ key, person }) => (person.local ? ownTile : () => setChosen(key)),
+  };
+
   return (
     <View testID="group-call" style={styles.page}>
-      <CallTopBar
-        title={room.name}
-        subtitle={line}
-        onBack={() => place.setMinimized(true)}
-        people={stage.inCall}
-        onPeople={toPeople}
-        onChat={toChat}
-        news={news}
-      />
-      <RecordingLine recording={tools.recording} />
-      <View style={styles.stage}>
-        <GroupStage
-          tiles={only ? [only] : stage.tiles}
-          page={only ? 0 : stage.page}
-          onPage={(page) => place.dispatch({ type: "page", page })}
-          onTile={({ key }) => setChosen(key)}
-          onOwnTile={mayShow ? () => void media.toggleCamera() : undefined}
-          trackOf={stage.trackOf}
-          shown={stage.shown}
-          facing={room.facing}
-          myName={myName}
+      {full ? null : (
+        <CallTopBar
+          title={room.name}
+          subtitle={line}
+          onBack={() => place.setMinimized(true)}
+          people={stage.inCall}
+          onPeople={toPeople}
+          onChat={toChat}
+          news={news}
         />
-        <CallNotice notices={notices} low />
+      )}
+      {/* In full screen there is no bar, and the red sign stays */}
+      <View style={full && tools.recording.recording ? { paddingTop: top } : undefined}>
+        <RecordingLine recording={tools.recording} />
+      </View>
+      {screen ? (
+        <PresentingLayer
+          presenter={{ name: screen.person.name, trackRef: stage.trackOf(screen.key) }}
+          watchers={0}
+          onStop={() => {}}
+          stopping={false}
+          full={full}
+          onFull={setFull}
+        />
+      ) : null}
+      <View style={[styles.stage, !!screen && (largeText ? styles.belowLarge : styles.below), full && !pinned && styles.hidden]}>
+        {pinned ? (
+          <PinnedLayer
+            tile={pinned}
+            mine={faces.find(({ person }) => person.local)}
+            source={source}
+            full={full}
+            onFull={setFull}
+            onUnpin={() => dispatch({ type: "pin", key: pinned.key })}
+          />
+        ) : screen ? (
+          <SmallTiles tiles={faces} source={source} />
+        ) : (
+          <GroupStage
+            tiles={only ? [only] : stage.tiles}
+            page={only ? 0 : stage.page}
+            onPage={(page) => place.dispatch({ type: "page", page })}
+            onTile={({ key }) => setChosen(key)}
+            onOwnTile={ownTile}
+            trackOf={stage.trackOf}
+            shown={stage.shown}
+            facing={room.facing}
+            myName={myName}
+          />
+        )}
+        {/* In full screen the notices wait */}
+        <CallNotice notices={full ? [] : notices} low />
       </View>
       <CaptionLines captions={tools.captions} />
-      <CallControls
-        group
-        media={media}
-        microphone={may("microphone")}
-        camera={mayShow}
-        onTurnOnVideo={turnOnVideo && (() => void turnOnVideo())}
-        turningOnVideo={requests.turning}
-        share={requests.mayPresent ? present : undefined}
-        otherPresents={stage.otherPresents || !!instead}
-        onPresentInstead={instead ? () => setAsksInstead(true) : undefined}
-        onCannotPresent={setTold}
-        onSound={toPanel("sound")}
-        onMore={toPanel("more")}
-        onEnd={leaving.press}
-      />
+      {full ? null : (
+        <CallControls
+          group
+          media={media}
+          microphone={may("microphone")}
+          camera={mayShow}
+          onTurnOnVideo={turnOnVideo && (() => void turnOnVideo())}
+          turningOnVideo={requests.turning}
+          share={requests.mayPresent ? present : undefined}
+          otherPresents={stage.otherPresents || !!instead}
+          onPresentInstead={instead ? () => setAsksInstead(true) : undefined}
+          onCannotPresent={setTold}
+          onSound={toPanel("sound")}
+          onMore={toPanel("more")}
+          onEnd={leaving.press}
+        />
+      )}
       <CallToolSheets
         open={panel}
         onClose={() => setPanel("")}
@@ -232,4 +297,8 @@ export function GroupCallScreen({ group, requests, tools, stageState }: GroupCal
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.bar },
   stage: { flex: 1 },
+  // A notice always finds its place over the small tiles
+  below: { minHeight: 90 },
+  belowLarge: { minHeight: 182 },
+  hidden: { display: "none" },
 });

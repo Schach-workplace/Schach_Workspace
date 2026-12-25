@@ -96,7 +96,7 @@ export function PersonActionsSheet({
         <MenuRow
           icon={icons.fullScreen}
           label={tile?.pinned ? "Unpin" : "Pin"}
-          detail={tile?.pinned ? "The tile goes back between the others" : "Always the first tile, only for you"}
+          detail={tile?.pinned ? "Shows everyone again" : "Shows this person large, only for you"}
           onPress={onPin}
           testID="person-pin"
         />

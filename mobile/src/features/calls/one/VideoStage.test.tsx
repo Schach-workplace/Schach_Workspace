@@ -121,6 +121,15 @@ describe("the pictures", () => {
     expect(tile("video-other").querySelector("video")?.getAttribute("data-fit")).toBe("contain");
   });
 
+  it("opens a shared screen in full, and has no such button for a camera", async () => {
+    const onFullScreen = vi.fn();
+    await show(video(stageOf([one("aditi"), me()]), { onFullScreen }));
+    expect(host.querySelector('[data-testid="video-full"]')).toBeNull();
+    await show(video(stageOf([one("aditi"), one("screen", { source: "screen_share", identity: "aditi" }), me()]), { onFullScreen }));
+    await act(async () => tile("video-full").click());
+    expect(onFullScreen).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the size of the picture with and without a notice", async () => {
     const stage = video(stageOf([one("aditi"), me()]));
     const page = (notices: { id: string; icon: never; text: string }[]) => (

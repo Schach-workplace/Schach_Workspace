@@ -57,7 +57,8 @@ Voice, video, one to one, group. States: calling, ringing, talking, weak network
 - Video fills the space above the controls. Your own picture is small at the top right. Camera off: initials in a circle, never a black box.
 - Notices float over the lower part of the video, one at a time, 5 seconds: your microphone is off (Turn on), your camera is off, the other microphone is off (Ask), people wait to join (See), asking to record (Cancel), recording (Stop). Weak network stays while it lasts. After that the state stays visible as a small sign: the white button, the crossed microphone on the picture, "Recording" with a red dot in the top bar, an orange dot on People.
 - Group: tiles in two columns, white edge around who speaks. Tap a person: mute, ask to present, message; the host also co-host and remove.
-- Present: anyone can, one at a time. Zoom, full screen, "Present instead".
+- Present: anyone can, one at a time. Zoom, full screen, "Present instead". A shared screen is large by itself in every call.
+- Pin (owner's decision, 25 December 2026): the pinned person fills the place above the controls, my own picture stays small, only for me. "Full screen" uses the whole phone, "Unpin" shows everyone again. A pin comes before a shared screen.
 - Record: it starts at once and everyone is told (owner's decision, 24 December 2026). The sheet of RecordingConsent is a notice: "This call is being recorded", who can watch, when it is deleted, OK and Leave. Everyone sees it, also guests and people who join later. The red Recording sign stays while it records. Live captions are different: they still ask for consent, and Decline and Consent look equal.
 - Leaving with unsaved notes asks first. A group host can leave or end it for everyone.
 - After the call: Call again, Send a message.
