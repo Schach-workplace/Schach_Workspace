@@ -69,8 +69,9 @@ tags: [people, now, android]
 - extendedWaitUntil:
     visible: Department saved
     timeout: 20000
+# The tap sets the cursor anywhere in the name, so B may stand in the middle
 - scrollUntilVisible:
-    element: "${output.name + ' B, .*'}"
+    element: "${'(?=.* B)' + output.name.split('').join('( B)?') + '( B)?, .*'}"
     direction: DOWN
 
 - openLink: '${output.app + "people/departments?show=reporting&company=" + encodeURIComponent(QA_COMPANY)}'

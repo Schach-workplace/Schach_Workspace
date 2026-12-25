@@ -49,9 +49,8 @@ onFlowComplete:
 - takeScreenshot: Conversation-waiting
 
 # The app is closed and opened: both still wait
+# The link starts the app, like a tap on a message on the lock screen
 - stopApp
-- launchApp:
-    appId: ${QA_APP_ID}
 - openLink: ${output.chat}
 - extendedWaitUntil:
     visible: "${'You: First ' + output.run + '.*'}"

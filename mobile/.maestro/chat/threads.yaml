@@ -72,14 +72,15 @@ tags: [chat, now, android]
 - extendedWaitUntil:
     visible: "${'Which bolts for the podium ' + output.run + '.*'}"
     timeout: 20000
+# Only the line of the list: the chat page behind it has the same words
 - tapOn:
     id: threads-open
 - extendedWaitUntil:
-    notVisible: "${'Which bolts for the podium ' + output.run + '.*'}"
+    notVisible: "${'Which bolts for the podium ' + output.run + '[.] From You, .*'}"
     timeout: 15000
 - tapOn:
     id: threads-resolved
 - extendedWaitUntil:
-    visible: "${'Which bolts for the podium ' + output.run + '.*'}"
+    visible: "${'Which bolts for the podium ' + output.run + '[.] From You, .*'}"
     timeout: 15000
 - takeScreenshot: ThreadList-resolved

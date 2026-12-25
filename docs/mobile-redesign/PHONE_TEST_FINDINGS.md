@@ -79,6 +79,9 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 68 | `chat/edit-delete` | The keyboard of the phone corrected the typing mistake that the test looks for | Test | repaired, repeat |
 | 69 | `chat/threads` | The step that hides the keyboard went back and closed the answers page | Test | repaired, repeat |
 | 70 | `chat/edit-delete` | Delete is the last line of a long menu, and the test did not scroll. Changing and copying a message pass | Test | repaired, repeat |
+| 71 | `chat/threads` | The list Open is right. The test also saw the chat page behind it | Test | repaired, repeat |
+| 72 | `chat/offline` | The test opened the link 0.2 seconds after the start of the app, before the app could hear it. The link starts the app now | Test | repaired, repeat |
+| 73 | `people/departments` | Finding 61 is repaired: the page stays open. The test typed B into the middle of the name | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 
