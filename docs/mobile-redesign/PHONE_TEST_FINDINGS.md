@@ -91,7 +91,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 80 | `tasks/deadlines` | After sharing the calendar file or the bank file, the sheet stayed open. The app reads the access again when the person comes back, and that stopped the closing | App | repaired, needs the next build |
 | 81 | `meetings/calendar` | The test person has no meeting today. The founder has one | Test | repaired, repeat |
 | 82 | `planning/planning-check` | The project is called Phoenix Tower with Package A behind it. The test looked for the short name only | Test | repaired, repeat |
-| 83 | `finance/new-expense-states` | The slow emulator took the tap for a long press, so the file was only marked. The emulator needs a longer press now | Test | repaired, repeat |
+| 83 | `finance/new-expense-states` | First run: the slow emulator took the tap for a long press, so the file was only marked (longer press set). Second run: the file was chosen, but the words "This file is too big" did not come. Most likely the lost message of finding 75 | Test | repaired with 75, needs the next build |
 
 ## New failures, not looked at yet
 
@@ -103,3 +103,4 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 02:19 `chat/attach-file-too-big` (founder, emulator): Assert that "Choose a file up to 25 MB" is visible... FAILED / Assertion is false: "Choose a file up to 25 MB" is visible. Run `20261226-021806-M13-T02-attach-file-too-big-390`
 - 02:22 `calls/no-internet` (founder, emulator): Assert that id: call-ringing is visible... FAILED / Assertion is false: id: call-ringing is visible. Run `20261226-022002-M13-T02-no-internet-390`
 - 03:43 `meetings/calendar` (founder, emulator): Assert that id: calendar-go-to is visible... FAILED / Assertion is false: id: calendar-go-to is visible. Run `20261226-034045-M13-T02-calendar-390`
+- 03:57 `finance/new-expense-states` (ananya, emulator): Assert that ".*This file is too big[.].*" is visible... FAILED / Assertion is false: ".*This file is too big[.].*" is visible. Run `20261226-035444-M13-T02-new-expense-states-390`
