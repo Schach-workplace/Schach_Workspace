@@ -24,6 +24,7 @@ import { keptForms } from "../shell/keepForm";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { NativeExpense } from "../shell/workspaceTypes";
 import type { PreparedExpense, SendGoal } from "./useExpenseDraft";
+import { askSystem } from "../shell/systemQuestion";
 
 export type SendStep = "saving" | "uploading" | "sending";
 
@@ -182,7 +183,7 @@ type Picked = { uri: string; name: string; mime?: string };
 
 /** null: the person went back. "off": the phone does not give the camera to the app. */
 async function takePhoto(): Promise<Picked | null | "off"> {
-  const permission = await ImagePicker.requestCameraPermissionsAsync();
+  const permission = await askSystem(() => ImagePicker.requestCameraPermissionsAsync());
   if (!permission.granted) return "off";
   const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.9, allowsEditing: false });
   if (result.canceled) return null;

@@ -3,7 +3,7 @@
 // one provider with one state.
 import { useLayoutEffect, act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { describe, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkspaceProvider, useWorkspace } from "./WorkspaceProvider";
 import { client, NativeApiError } from "../../client";
 import { clearAllDrafts } from "../../conversationDrafts";
@@ -14,6 +14,7 @@ import {
   rememberMessageCapabilities,
 } from "../../../../shared/communication/messageCapabilities";
 import { SAVED_DATA_DAYS_MS, savedData } from "./savedData";
+import { askSystem } from "./systemQuestion";
 
 const env = vi.hoisted(() => ({
   state: (_s: string) => {},
@@ -328,6 +329,70 @@ it("does not open anything when the answer of restore() comes after the app went
   await settle();
   expect(newPage.session).toBeNull();
   expect(newPage.company).toBe("");
+});
+
+// Found on the phone (25 December 2026): the first call after installing was lost while Android asked for the microphone
+describe("a permission question of the phone lies over the app", () => {
+  const askPhone = () => {
+    const answer = gate();
+    let result = "";
+    const asked = askSystem(async () => {
+      await answer.closed;
+      return "allowed";
+    }).then((value) => void (result = value));
+    return { answer, asked, result: () => result };
+  };
+
+  it("keeps the page and its requests, so that the call can start", async () => {
+    await nextPoll();
+    const work = newPage.work;
+    const { generation } = client;
+    const question = askPhone();
+    await goTo("background");
+    expect(newPage.foreground).toBe(true);
+    question.answer.open();
+    await act(async () => question.asked);
+    expect(question.result()).toBe("allowed");
+    await goTo("active");
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(client.generation).toBe(generation);
+    expect(newPage.foreground).toBe(true);
+    expect(work).not.toBeNull();
+    expect(newPage.work?.company.id).toBe(work?.company.id);
+  });
+
+  it("clears everything when the person went to another app during the question", async () => {
+    await nextPoll();
+    const { generation } = client;
+    const question = askPhone();
+    await goTo("background");
+    question.answer.open();
+    await act(async () => question.asked);
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(newPage.foreground).toBe(false);
+    expect(newPage.work).toBeNull();
+    expect(client.generation).toBeGreaterThan(generation);
+  });
+
+  it("checks the access again when the question stood there for more than a minute", async () => {
+    await nextPoll();
+    const { generation } = client;
+    const question = askPhone();
+    await goTo("background");
+    vi.setSystemTime(Date.now() + 61_000);
+    await goTo("active");
+    expect(client.generation).toBeGreaterThan(generation);
+    expect(newPage.foreground).toBe(true);
+    question.answer.open();
+    await act(async () => question.asked);
+  });
+
+  it("clears everything as before when no question is open", async () => {
+    await nextPoll();
+    await goTo("background");
+    expect(newPage.foreground).toBe(false);
+    expect(newPage.work).toBeNull();
+  });
 });
 
 // C-SHELL-04 (M2-T05.4): saved data at once, the access checked behind it.

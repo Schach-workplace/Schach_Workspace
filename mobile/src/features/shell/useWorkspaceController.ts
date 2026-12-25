@@ -32,6 +32,7 @@ import { isAnswer } from "./connection";
 import { LastCompany, companyToOpen } from "./lastCompany";
 import type { SignInReason } from "../auth/useSignIn";
 import type { AppMessage } from "./messages";
+import { isSystemAsking, onSystemAnswer } from "./systemQuestion";
 import { usePush, type AlertButtonResult } from "../notifications/usePush";
 import type {
   CallConnection,
@@ -61,6 +62,8 @@ const accessFailureOf = (error: unknown): AccessFailure | null => {
 };
 /** Every 15 seconds would write the same data again and again. */
 const KEEP_EVERY_MS = 60_000;
+const COVER_GRACE_MS = 1500; // after the answer the phone needs a moment to bring the app back
+const COVER_LIMIT_MS = 60_000; // longer than this, the access is checked again
 // SecureStore is loaded here already, so the start does not wait for an import.
 const lastCompany = new LastCompany({
   get: (key) => SecureStore.getItemAsync(key),
@@ -544,20 +547,49 @@ export function useWorkspaceController() {
         await restoreEvent();
       })
       .finally(() => setRestoring(false));
+    const left = () => {
+      currentScope.current.foreground = false;
+      setForeground(false);
+      restoreSequence.current++;
+      sessionAuthorized.current = false;
+      client.clearGeneration();
+      setAuthorized(false);
+      setAccessFailure(null);
+      forgetSavedEvent();
+      setConversations([]);
+      setWork(null);
+      setInbox([]);
+    };
+    // When a permission question came over the app. The person is still here, so the page stays
+    let coveredAt = 0;
+    let coverTimer: ReturnType<typeof setTimeout> | undefined;
+    const stopAnswer = onSystemAnswer(() => {
+      clearTimeout(coverTimer);
+      // Answered, but the app does not come back: the person went to another app during the question
+      if (coveredAt)
+        coverTimer = setTimeout(() => {
+          if (!coveredAt) return;
+          coveredAt = 0;
+          left();
+        }, COVER_GRACE_MS);
+    });
     const subscription = AppState.addEventListener("change", (state) => {
-      currentScope.current.foreground = state === "active";
-      setForeground(state === "active");
-      if (state !== "active") {
-        restoreSequence.current++;
-        sessionAuthorized.current = false;
-        client.clearGeneration();
-        setAuthorized(false);
-        setAccessFailure(null);
-        forgetSavedEvent();
-        setConversations([]);
-        setWork(null);
-        setInbox([]);
-      } else if (client.token) {
+      if (state !== "active" && isSystemAsking()) {
+        coveredAt ||= Date.now();
+        return;
+      }
+      if (state === "active" && coveredAt) {
+        const away = Date.now() - coveredAt;
+        coveredAt = 0;
+        clearTimeout(coverTimer);
+        if (away <= COVER_LIMIT_MS) return;
+        left();
+      }
+      if (state !== "active") left();
+      else {
+        currentScope.current.foreground = true;
+        setForeground(true);
+        if (!client.token) return;
         void showSavedEvent();
         void restoreEvent()
           .then(() => refreshEvent())
@@ -571,6 +603,8 @@ export function useWorkspaceController() {
     return () => {
       client.onPolicyChange = undefined;
       client.openCompany = () => "";
+      stopAnswer();
+      clearTimeout(coverTimer);
       subscription.remove();
     };
   }, [forgetDevice]);

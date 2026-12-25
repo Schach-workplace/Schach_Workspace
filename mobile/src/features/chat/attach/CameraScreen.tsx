@@ -8,6 +8,7 @@ import { useMessage } from "../../../ui/Message";
 import { PermissionCard } from "../../../ui/PermissionCard";
 import { border, color, radius, size, space, stroke } from "../../../ui/theme";
 import { useBackKey } from "../viewer/useBackKey";
+import { askSystem } from "../../shell/systemQuestion";
 
 export type CameraScreenProps = {
   onPhoto: (uri: string) => Promise<void> | void;
@@ -32,7 +33,7 @@ export function CameraScreen({ onPhoto, onPhotos, onClose }: CameraScreenProps) 
   const [asked, setAsked] = useState(false);
   const mayAsk = !!permission && !permission.granted && permission.canAskAgain && !asked;
   const askOnce = useEffectEvent(() => {
-    void ask()
+    void askSystem(ask)
       .catch(() => undefined)
       .then(() => setAsked(true));
   });

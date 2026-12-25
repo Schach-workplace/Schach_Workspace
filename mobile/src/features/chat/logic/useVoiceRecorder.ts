@@ -12,6 +12,7 @@ import { File } from "expo-file-system";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { CALL_AUDIO_PLAY, CALL_AUDIO_RECORD, callHoldsAudio, stopForCall } from "../../../callAudio";
 import { client } from "../../../client";
+import { askSystem } from "../../shell/systemQuestion";
 
 /** Told together with `denied`: the new page shows a card for the settings instead. */
 export const MICROPHONE_DENIED = "Microphone access is disabled.";
@@ -65,7 +66,7 @@ export function useVoiceRecorder({ previewUri, admit, onRecorded, onProblem }: V
     setDenied(false);
     requireAudio();
     if (!(await admit())) return;
-    const permission = await AudioModule.requestRecordingPermissionsAsync();
+    const permission = await askSystem(() => AudioModule.requestRecordingPermissionsAsync());
     current();
     if (!permission.granted) {
       setDenied(true);

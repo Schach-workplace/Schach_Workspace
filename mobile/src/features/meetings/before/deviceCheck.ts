@@ -4,6 +4,7 @@ import { getRecordingPermissionsAsync } from "expo-audio";
 import { Camera } from "expo-camera";
 import type { MeetingCallKind, PrejoinDevices, PrejoinResult } from "../../../../../shared/communication/meetingLobby";
 import { nativePrejoinDevices } from "../../../prejoinDevices";
+import { askSystem } from "../../shell/systemQuestion";
 
 export interface JoinCheck extends PrejoinResult {
   /** The phone does not allow it. Joining without it is possible. */
@@ -28,7 +29,7 @@ async function check(kind: MeetingCallKind): Promise<JoinCheck> {
     if ((await getRecordingPermissionsAsync()).granted) return result;
     if (kind === "audio") return { ...result, microphone: "blocked" };
     // The engine asks for the camera only after the microphone was allowed
-    const { granted } = await Camera.requestCameraPermissionsAsync();
+    const { granted } = await askSystem(() => Camera.requestCameraPermissionsAsync());
     return { ...result, microphone: "blocked", audioOnly: !granted, ...(granted ? {} : { camera: "blocked" }) };
   } catch {
     return result;

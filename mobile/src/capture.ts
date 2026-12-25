@@ -10,6 +10,7 @@ import {
   type PreviewFile,
 } from "./captureOwner";
 import { chatMediaMaxBytes, chatMediaSizeMessage } from "../../shared/communication/media";
+import { askSystem } from "./features/shell/systemQuestion";
 export type { CaptureScope, PreviewFile } from "./captureOwner";
 const owners = new Map<string, CaptureOwner>();
 let epoch = 0;
@@ -177,7 +178,7 @@ export async function captureImage(scope: CaptureScope) {
       throw Error(
         "This canonical reservation is already bound. Open its existing intake flow.",
       );
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    const permission = await askSystem(() => ImagePicker.requestCameraPermissionsAsync());
     if (!permission.granted)
       throw Error(
         permission.canAskAgain

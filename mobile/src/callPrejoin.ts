@@ -8,6 +8,7 @@ import {
   type PrejoinResult,
   type ProbePeerConnection,
 } from "../../shared/communication/callMedia";
+import { askSystem } from "./features/shell/systemQuestion";
 
 type Permission = { granted: boolean; canAskAgain?: boolean };
 
@@ -45,8 +46,8 @@ async function online(): Promise<boolean | null> {
 }
 
 const defaults: NativePrejoinDeps = {
-  microphone: requestRecordingPermissionsAsync,
-  camera: ImagePicker.requestCameraPermissionsAsync,
+  microphone: () => askSystem(requestRecordingPermissionsAsync),
+  camera: () => askSystem(ImagePicker.requestCameraPermissionsAsync),
   videoInputs,
   online,
   platform: () => (Platform.OS === "ios" ? "ios" : "android"),
