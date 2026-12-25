@@ -117,6 +117,7 @@ export function EditTaskForm({
   const { large } = useTextSize();
   const [sheet, setSheet] = useState<RowField | "progress" | "zone" | null>(null);
   const [criterion, setCriterion] = useState(""); // a check that is written but not added
+  const [openCheck, setOpenCheck] = useState(""); // why that check could not be added on closing
   const [wantsTime, setWantsTime] = useState(false); // tapped while the task repeats
   const close = () => setSheet(null);
 
@@ -404,10 +405,11 @@ export function EditTaskForm({
       <ChecklistSheet
         open={sheet === "checklist"}
         canRename
-        problem={errors.checklist}
+        problem={openCheck || errors.checklist}
         checklist={values.checklist}
         criterion={criterion}
         onChange={(change) => {
+          setOpenCheck("");
           if (change.criterion !== undefined) setCriterion(change.criterion);
           if (change.checklist) onChange({ checklist: change.checklist });
         }}
@@ -416,6 +418,10 @@ export function EditTaskForm({
           if (canAddChecklistItem(criterion, values.checklist.length)) {
             onChange({ checklist: [...values.checklist, { id: businessKey(), text: criterion.trim(), done: false }] });
             setCriterion("");
+          } else if (criterion.trim()) {
+            // Too long or one too many: the page stays, or Save would leave the words out without a word
+            setOpenCheck("This check is not added yet. Make it shorter or clear it.");
+            return;
           }
           close();
         }}

@@ -45,8 +45,8 @@ vi.mock("../../ui/icons", () => {
   return { icons: new Proxy({}, { get: () => Icon }) };
 });
 vi.mock("../../ui/Sheet", () => ({
-  Sheet: ({ open, title, children, actions }: any) =>
-    open ? createElement("section", { role: "dialog", "aria-label": `Sheet ${title}` }, children, actions) : null,
+  Sheet: ({ open, title, children, actions, onClose }: any) =>
+    open ? createElement("section", { role: "dialog", "aria-label": `Sheet ${title}` }, children, actions, createElement("button", { "aria-label": `Close ${title}`, onClick: onClose })) : null,
 }));
 vi.mock("../../ui/useMotion", () => ({
   useTextSize: () => ({ scale: 1, large: false }),
@@ -191,6 +191,19 @@ it("renames and removes a check, and keeps the tick", async () => {
   await press("Done");
   await press("Save changes");
   expect(save.mock.calls[0][1]).toEqual({ checklist: [{ id: "a", text: "Count them all", done: true }] });
+});
+
+it("stays on the checklist when a written check is too long to be added", async () => {
+  await show(task({ checklist: [] }));
+  await press("The work");
+  await press("Checklist");
+  await write("Add a check", "a".repeat(501));
+  await press("Close Checklist");
+  expect(host.textContent).toContain("This check is not added yet. Make it shorter or clear it.");
+  await write("Add a check", "Count");
+  await press("Close Checklist");
+  await press("Save changes");
+  expect(save.mock.calls[0][1].checklist).toMatchObject([{ text: "Count", done: false }]);
 });
 
 it("keeps what was typed when somebody else changed the task, shows the rest new, and saves again", async () => {
