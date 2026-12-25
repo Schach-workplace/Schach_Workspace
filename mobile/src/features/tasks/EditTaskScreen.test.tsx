@@ -203,7 +203,7 @@ it("stays on the checklist when a written check is too long to be added", async 
   await write("Add a check", "Count");
   await press("Close Checklist");
   await press("Save changes");
-  expect(save.mock.calls[0][1].checklist).toMatchObject([{ text: "Count", done: false }]);
+  expect(save.mock.calls[0][1]).toMatchObject({ checklist: [{ text: "Count", done: false }] });
 });
 
 it("keeps what was typed when somebody else changed the task, shows the rest new, and saves again", async () => {
