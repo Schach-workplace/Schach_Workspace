@@ -156,6 +156,13 @@ it("says that a file is gone, and opens one that is there", async () => {
   expect(host.textContent).toContain("File is no longer available");
 });
 
+it("shows the name of a document that came with words, and the words too", async () => {
+  const file = message({ body: "Please check see-plan.pdf", mediaIds: ["f1"], documents: [{ id: "f1", fileName: "drawings.pdf", size: 2048 }] });
+  await show({ entries: [file] });
+  expect(host.textContent).toContain("drawings.pdf");
+  expect(host.textContent).toContain("Please check see-plan.pdf");
+});
+
 it("marks the chosen messages, and a tap on a file then chooses it", async () => {
   const file = message({ body: "drawings.pdf", mediaIds: ["f1"] });
   await show({ entries: [message({ id: "m2", sequence: 2 }), file], tools: { ...tools, chosen: ["m2"] } });

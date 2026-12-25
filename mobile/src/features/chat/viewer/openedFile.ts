@@ -3,9 +3,6 @@ import { attachmentUnavailable } from "../../../../../shared/communication/media
 import type { Message } from "../../shell/workspaceTypes";
 import { clockWords, dayWords } from "../logic/chatTime";
 
-/** M7-T03: the server sends name and size of a document. An older server does not. */
-type WithDocuments = Message & { documents?: { id: string; fileName: string; size?: number }[] };
-
 export type OpenedFile = { id: string; name: string; bytes?: number; kind: "photo" | "video" | "file"; gone: boolean };
 
 export function openedFile(message: Message, id: string): OpenedFile {
@@ -15,7 +12,7 @@ export function openedFile(message: Message, id: string): OpenedFile {
   const recording = message.recordings?.find((one) => one.id === id);
   if (recording)
     return { id, name: recording.fileName, bytes: recording.size, kind: recording.kind === "video" ? "video" : "file", gone };
-  const document = (message as WithDocuments).documents?.find((one) => one.id === id);
+  const document = message.documents?.find((one) => one.id === id);
   if (document) return { id, name: document.fileName, bytes: document.size, kind: "file", gone };
   // Before that, a document alone has its name as the words of the message
   const alone = message.mediaIds?.length === 1 && /^[^\n]+\.[a-z0-9]{2,5}$/i.test(message.body);

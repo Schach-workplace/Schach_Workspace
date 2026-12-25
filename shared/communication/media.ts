@@ -1,5 +1,7 @@
 export type MessageImage = { id: string; fileName: string };
 export type MessageRecording = MessageImage & { kind: "audio" | "video"; size?: number };
+/** Every other file. An older server does not send this list. */
+export type MessageDocument = MessageImage & { size?: number };
 
 export function chatMediaBody(
   body: string,

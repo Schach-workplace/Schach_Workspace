@@ -3,7 +3,7 @@ import type { MessageForward } from "../../../../shared/communication/scheduling
 import type { BreakoutPlace } from "../../../../shared/communication/breakouts";
 import type { CallRecordingView } from "../../../../shared/communication/callRecording";
 import type { ExternalAuthor } from "../../../../shared/communication/externalChannels";
-import type { MessageImage, MessageRecording } from "../../../../shared/communication/media";
+import type { MessageImage, MessageRecording, MessageDocument } from "../../../../shared/communication/media";
 import type { RoomPermissions } from "../../../../shared/communication/spaces";
 export interface Conversation {
   peerId?: string;
@@ -60,6 +60,7 @@ export interface Message {
   mediaIds: string[];
   images?: MessageImage[];
   recordings?: MessageRecording[];
+  documents?: MessageDocument[];
   unavailableMediaIds?: string[];
   replyToId: string;
   createdAt: string;

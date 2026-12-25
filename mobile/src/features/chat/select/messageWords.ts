@@ -4,7 +4,8 @@ import type { Message } from "../../shell/workspaceTypes";
 
 /** A document alone: the server sends its name as the words of the message. */
 export const documentName = (m: Message) =>
-  m.mediaIds?.length === 1 && !m.images?.length && !m.recordings?.length && /^[^\n]+\.[a-z0-9]{2,5}$/i.test(m.body)
+  m.mediaIds?.length === 1 && !m.images?.length && !m.recordings?.length &&
+  (m.documents?.length ? m.documents[0].fileName === m.body : /^[^\n]+\.[a-z0-9]{2,5}$/i.test(m.body))
     ? m.body
     : "";
 

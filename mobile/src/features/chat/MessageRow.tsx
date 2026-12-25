@@ -185,8 +185,9 @@ function Bubbles({ message: m, follows, tools: t }: MessageRowProps) {
       : frame;
     const image = m.images?.find((file) => file.id === id);
     const recording = m.recordings?.find((file) => file.id === id);
+    const document = m.documents?.find((file) => file.id === id);
     if (attachmentUnavailable(m, id))
-      rows.push(<FileBubble key={id} {...part} fileName={(image ?? recording)?.fileName ?? (fileName || "File")} file="gone" />);
+      rows.push(<FileBubble key={id} {...part} fileName={(image ?? recording ?? document)?.fileName ?? (fileName || "File")} file="gone" />);
     else if (image)
       rows.push(
         <ChatPhoto
@@ -219,8 +220,8 @@ function Bubbles({ message: m, follows, tools: t }: MessageRowProps) {
         <FileBubble
           key={id}
           {...part}
-          fileName={recording?.fileName ?? (fileName || "File")}
-          bytes={recording?.size}
+          fileName={(recording ?? document)?.fileName ?? (fileName || "File")}
+          bytes={(recording ?? document)?.size}
           onOpen={() => view(id)}
         />,
       );

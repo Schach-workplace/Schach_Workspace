@@ -1,5 +1,5 @@
 /** Opaque cursor transport; stream event sequences are never message sequences. */
-import type { MessageImage, MessageRecording } from "./media";
+import type { MessageDocument, MessageImage, MessageRecording } from "./media";
 
 export interface HistoryMessage {
   id: string;
@@ -11,6 +11,7 @@ export interface HistoryMessage {
   mediaIds?: string[];
   images?: MessageImage[];
   recordings?: MessageRecording[];
+  documents?: MessageDocument[];
   mentionIds?: string[];
   mentionAll?: boolean;
 }
@@ -153,6 +154,7 @@ function tombstone<M extends HistoryMessage>(m: M, bump = 0): M {
     mediaIds: [],
     images: [],
     recordings: [],
+    documents: [],
     mentionIds: [],
     mentionAll: false,
   };
