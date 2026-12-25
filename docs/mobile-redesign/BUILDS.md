@@ -22,6 +22,7 @@ Calls, push messages and the new font need a real app build. Expo Go is not enou
 - **Both apps can look alike.** The new app is called Workplace. The test build shows the version `1.0.0-qa` in the app info.
 - **No real server.** The build only knows `127.0.0.1:18090`. On the phone that is this computer over USB.
 - **Short folder.** The build runs in `D:\wm`, because long paths break the C++ parts on Windows. It is a copy. Change nothing there. It needs about 8 GB, and 15 GB must stay free.
+- **For the last tests:** `build-android.ps1 -Release` makes the app like the one for the store, with its code inside. Add `-Emulator` for the Android emulator of the computer. It comes out as `apk\release\app-release.apk`.
 - A new build is only needed when packages, `app.config.ts`, `plugins/` or `modules/` change. All other changes come from the code server.
 
 ## iPhone

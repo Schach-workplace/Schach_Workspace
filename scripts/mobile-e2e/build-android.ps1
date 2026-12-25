@@ -6,10 +6,12 @@
 #               The best build for flows, above all over Wi-Fi. After each code change it must be built again.
 #   -Release    built like the app for the store: release code, no developer tools. Its code is inside too.
 #               The last tests before a launch use this one. Only it and nothing else may talk to 127.0.0.1 on http.
+#   -Emulator   for the Android emulator of a computer (x86_64). Phones cannot install it. The build for phones also
+#               starts on the emulator, but it is translated there, and that is slow.
 # The app id is com.schachengineers.workspace.qa, so the real app on the phone stays as it is.
 # The server address in the build is the fault switch on this computer (adb reverse), never the real server.
 # Exit codes: 0 fine, 1 stopped. Windows PowerShell 5.1, ASCII only.
-param([switch]$CopyOnly, [switch]$FromCommit, [switch]$Standalone, [switch]$Release)
+param([switch]$CopyOnly, [switch]$FromCommit, [switch]$Standalone, [switch]$Release, [switch]$Emulator)
 if ($Release) { $Standalone = $true }
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'tools.ps1')
@@ -67,6 +69,7 @@ try {
     if ($CopyOnly) { Write-Host 'Only copied, as asked.'; exit 0 }
 
     $kind = 'Debug'
+    $processor = $(if ($Emulator) { 'x86_64' } else { 'arm64-v8a' })
     if ($Release) {
         $kind = 'Release'
         $manifest = "$target\mobile\android\app\src\release"
@@ -82,7 +85,7 @@ try {
 
     Write-Host '3/3 Build (the first time takes long)'
     Set-Location android
-    & .\gradlew.bat "app:assemble$kind" -x lintVitalRelease --init-script "$PSScriptRoot\qa-build.init.gradle" -PreactNativeArchitectures=arm64-v8a --max-workers=4 --build-cache --console=plain
+    & .\gradlew.bat "app:assemble$kind" -x lintVitalRelease --init-script "$PSScriptRoot\qa-build.init.gradle" "-PreactNativeArchitectures=$processor" --max-workers=4 --build-cache --console=plain
     if ($LASTEXITCODE -ne 0) { Stop-Build 'the build failed, see the lines above' }
 }
 finally { Pop-Location }

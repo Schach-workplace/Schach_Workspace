@@ -44,7 +44,9 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 33 | `chat/open-photo-file` | The PDF lay under the card Huddle, so the tap opened nothing. The test brings it to the middle now | Test | repaired |
 | 34 | `search/search` | The sign-in page came later than the 30 seconds of the test, while the computer was busy. To repeat | Test | open |
 | 35 | `chat/attach-photo` | The folder is called Download on this phone (like number 30) | Test | repaired |
+| 36 | `chat/attach-file-too-big` | Stopped by me when the realme was disconnected. To repeat on the emulator | Test | open |
+| 37 | `workload/week` | The emulator itself stood still (System UI is not responding): it has to translate the app for phones. A build for the emulator follows | Test | repaired |
+| 38 | `calls/no-internet` | The first permission question loses the call (like number 1 of the app faults). Repaired in code. To repeat with the new build | App | repaired |
 
 ## New failures, not looked at yet
 
-- 20:50 `workload/week` (founder, emulator): Tap on id: sign-in-password... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-204435-M13-T02-week-390`
