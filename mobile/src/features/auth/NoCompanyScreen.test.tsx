@@ -46,7 +46,7 @@ vi.mock("react-native", async () => {
   return {
     ...web,
     Platform: { ...web.Platform, OS: "android" },
-    Keyboard: { isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
+    Keyboard: { dismiss: () => {}, isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
   };
 });
 

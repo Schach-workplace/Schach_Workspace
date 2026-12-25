@@ -3,6 +3,7 @@ import {
   AccessibilityInfo,
   Animated,
   Easing,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -73,6 +74,12 @@ export function Sheet({
   const heading = useRef<HostInstance>(null);
   const finger = useRef({ x: 0, y: 0, time: 0 });
   const close = usePressOnce(onClose, busy || !open);
+
+  // A field behind the sheet gives up the cursor. Otherwise Android opens the keyboard again after the sheet closes, over
+  // the thing that was just chosen.
+  useEffect(() => {
+    if (open) Keyboard.dismiss();
+  }, [open]);
 
   useEffect(() => {
     if (!shown) {

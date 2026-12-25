@@ -69,7 +69,7 @@ vi.mock("react-native", async () => {
     ...web,
     Image: ({ accessibilityLabel, source }: any) => createElement("img", { alt: accessibilityLabel, src: source.uri }),
     Platform: { ...web.Platform, OS: "android" },
-    Keyboard: { isVisible: () => false, addListener: () => ({ remove() {} }) },
+    Keyboard: { dismiss: () => {}, isVisible: () => false, addListener: () => ({ remove() {} }) },
   };
 });
 

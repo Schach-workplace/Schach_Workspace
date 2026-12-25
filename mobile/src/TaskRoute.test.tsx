@@ -81,7 +81,7 @@ vi.mock("react-native", async () => {
       isReduceMotionEnabled: async () => true,
       announceForAccessibility: () => {},
     },
-    Keyboard: { isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
+    Keyboard: { dismiss: () => {}, isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
   };
 });
 vi.mock("expo-router", () => ({

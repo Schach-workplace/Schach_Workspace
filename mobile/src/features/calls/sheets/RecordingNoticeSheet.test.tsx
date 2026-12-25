@@ -18,7 +18,7 @@ vi.mock("react-native", async () => {
       isReduceMotionEnabled: async () => true,
       announceForAccessibility: () => {},
     },
-    Keyboard: { isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
+    Keyboard: { dismiss: () => {}, isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
     useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: env.fontScale }),
   };
 });

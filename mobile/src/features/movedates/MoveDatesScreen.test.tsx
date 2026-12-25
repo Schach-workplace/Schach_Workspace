@@ -59,7 +59,7 @@ vi.mock("react-native", async () => {
       visible ? createElement("section", { role: "dialog" }, children) : null,
     Platform: { ...web.Platform, OS: "android" },
     AccessibilityInfo: { addEventListener: () => ({ remove() {} }), isReduceMotionEnabled: async () => true },
-    Keyboard: { isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
+    Keyboard: { dismiss: () => {}, isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
   };
 });
 

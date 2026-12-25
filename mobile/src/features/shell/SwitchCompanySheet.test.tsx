@@ -50,7 +50,7 @@ vi.mock("react-native", async () => {
       addEventListener: () => ({ remove() {} }),
       isReduceMotionEnabled: async () => true,
     },
-    Keyboard: { isVisible: () => false, addListener: () => ({ remove() {} }) },
+    Keyboard: { dismiss: () => {}, isVisible: () => false, addListener: () => ({ remove() {} }) },
   };
 });
 

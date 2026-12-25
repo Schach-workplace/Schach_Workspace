@@ -19,6 +19,7 @@ const phone = vi.hoisted(() => ({
   reader: false,
   announce: vi.fn(),
   focus: vi.fn(),
+  noCursor: vi.fn(),
   back: undefined as (() => void) | undefined,
   views: {} as Record<string, unknown>,
 }));
@@ -56,6 +57,7 @@ vi.mock("react-native", async () => {
     ...web,
     Modal,
     View,
+    Keyboard: { ...web.Keyboard, dismiss: phone.noCursor },
     Platform: {
       ...web.Platform,
       get OS() {
@@ -151,6 +153,16 @@ describe("Sheet", () => {
     await wait(1000);
     await act(async () => phone.back?.());
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  // Found on the emulator: the keyboard came back over the person who was just chosen
+  it("takes the cursor out of the field behind it when it opens, and only then", async () => {
+    phone.noCursor.mockClear();
+    await show(<Sheet open={false} title="Reviewer" onClose={vi.fn()} />);
+    expect(phone.noCursor).not.toHaveBeenCalled();
+    await show(<Sheet open title="Reviewer" onClose={vi.fn()} />);
+    await show(<Sheet open title="Reviewer" onClose={vi.fn()} />);
+    expect(phone.noCursor).toHaveBeenCalledTimes(1);
   });
 
   it("closes once, also when two ways come together", async () => {

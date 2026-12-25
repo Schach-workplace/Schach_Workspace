@@ -80,7 +80,7 @@ vi.mock("react-native", async () => {
         return { remove: () => void phone.back.splice(phone.back.indexOf(listener), 1) };
       },
     },
-    Keyboard: {
+    Keyboard: { dismiss: () => {},
       isVisible: () => false,
       addListener: (name: string, listener: () => void) => {
         phone.keyboard.set(name, listener);

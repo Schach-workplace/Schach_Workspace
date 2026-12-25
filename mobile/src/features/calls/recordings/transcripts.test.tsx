@@ -56,7 +56,7 @@ vi.mock("react-native", async () => {
       isReduceMotionEnabled: async () => true,
       announceForAccessibility: () => {},
     },
-    Keyboard: { isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
+    Keyboard: { dismiss: () => {}, isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
   };
 });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

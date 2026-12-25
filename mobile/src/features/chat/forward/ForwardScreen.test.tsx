@@ -34,7 +34,7 @@ vi.mock("react-native", async () => {
   return {
     ...web,
     BackHandler: { addEventListener: () => ({ remove() {} }) },
-    Keyboard: { isVisible: () => false, addListener: () => ({ remove() {} }) },
+    Keyboard: { dismiss: () => {}, isVisible: () => false, addListener: () => ({ remove() {} }) },
     FlatList: ({ data, renderItem, ListHeaderComponent, ListEmptyComponent }: any) =>
       createElement(
         "div", {}, ListHeaderComponent,

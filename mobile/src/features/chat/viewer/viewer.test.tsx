@@ -37,7 +37,7 @@ vi.mock("react-native", async () => {
       announceForAccessibility: () => {},
     },
     BackHandler: { addEventListener: () => ({ remove() {} }) },
-    Keyboard: { isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
+    Keyboard: { dismiss: () => {}, isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
   };
 });
 vi.mock("../../../ui/icons", () => {

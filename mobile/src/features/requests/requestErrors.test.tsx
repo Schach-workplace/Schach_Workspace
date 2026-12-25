@@ -48,7 +48,7 @@ vi.mock("react-native", async () => {
     RefreshControl: ({ children }: any) => createElement("div", {}, children),
     Platform: { ...web.Platform, OS: "android" },
     AccessibilityInfo: { addEventListener: () => ({ remove() {} }), isReduceMotionEnabled: async () => true },
-    Keyboard: { isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
+    Keyboard: { dismiss: () => {}, isVisible: () => false, metrics: () => undefined, addListener: () => ({ remove() {} }) },
   };
 });
 
