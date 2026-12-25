@@ -7,6 +7,7 @@ import { nativeClientHeaders } from "./clientInfo";
 import { configuredServer, expoGoServerPinned, isStagingBuild } from "./serverConfig";
 import { AccessRule, provenLoss, type LossReason, type RefusalResult } from "./features/shell/accessRule";
 import { readLimit } from "./features/shell/connection";
+import { multipartFile } from "./multipart";
 
 /**
  * T031: on iOS the session is stored readable after the first unlock (this
@@ -744,18 +745,20 @@ export class NativeClient {
     this.requests.add(abort);
     try {
       const { fetch: send } = await import("expo/fetch");
+      // The file can hold anything, so the line between the parts is random
+      const boundary = "----Workplace" + Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10)).join("");
+      const { body, contentType } = await multipartFile(file, name, boundary);
       if (abort.signal.aborted || endpoint !== this.endpoint || token !== this.token)
         throw Error("Company changed during evidence upload.");
-      const form = new FormData();
-      form.append("file", file, name);
       const response = await send(endpoint + "/api" + path, {
         method,
         signal: abort.signal,
         headers: {
           Accept: "application/json",
           Authorization: "Bearer " + token,
+          "Content-Type": contentType,
         },
-        body: form,
+        body,
       });
       const value = (await response.json().catch(() => ({}))) as {
         error?: { code?: string; message?: string };

@@ -73,6 +73,12 @@ onFlowComplete:
     visible: 'File added.*'
     timeout: 30000
 
+# The file keeps its own name, not the name of the private copy in the app
+- scrollUntilVisible:
+    element: 'site[.]pdf.*'
+    direction: DOWN
+    timeout: 60000
+
 # Not a ZIP file, and nothing over 10 MB. The file page of Android may not offer the ZIP file at all
 - scrollUntilVisible:
     element:
@@ -104,8 +110,8 @@ onFlowComplete:
 - assertNotVisible:
     id: task-file-send
 
-# No answer: the file stays, and Try again sends it once
-- evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/attachments"], ["action", "refuse"], ["times", 1]]))]])}'
+# No answer: the file stays, and Try again sends it once. Android itself tries a broken line a second time, so two
+- evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/attachments"], ["action", "refuse"], ["times", 2]]))]])}'
 - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.body).status}'
 - assertTrue:
     condition: '${output.rule === 201}'

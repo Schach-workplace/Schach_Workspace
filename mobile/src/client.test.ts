@@ -463,7 +463,7 @@ it("exposes status/code while retaining a recoverable transport scope", async ()
   });
   expect(c.generation).toBe(before);
 });
-it("sends additive evidence as multipart file with bearer auth and no JSON content type", async () => {
+it("sends additive evidence as multipart file with bearer auth and its own name", async () => {
   const c = new NativeClient();
   c.endpoint = "https://workspace.example.in";
   c.token = "private-token";
@@ -471,16 +471,19 @@ it("sends additive evidence as multipart file with bearer auth and no JSON conte
     .fn()
     .mockResolvedValue({ ok: true, json: async () => ({ id: "evidence" }) });
   vi.doMock("expo/fetch", () => ({ fetch: send }));
-  await c.appendFile(
-    "/companies/c/tasks/t/attachments",
-    new Blob(["evidence"], { type: "text/plain" }),
-    "note.txt",
-  );
+  // A file of the phone has the name of our private copy. Expo sent that one (found on 26 December 2026)
+  const file = Object.assign(new Blob(["evidence"], { type: "text/plain" }), { name: "schach-capture-1.txt" });
+  await c.appendFile("/companies/c/tasks/t/attachments", file, 'Größe "Tor 2".txt');
   const options = send.mock.calls[0][1];
   expect(options.headers.Authorization).toBe("Bearer private-token");
-  expect(options.headers["Content-Type"]).toBeUndefined();
-  expect(options.body.get("file").name).toBe("note.txt");
-  expect(await options.body.get("file").text()).toBe("evidence");
+  expect(options.headers["Content-Type"]).toMatch(/^multipart\/form-data; boundary=----Workplace\w+$/);
+  const answer = new Response(options.body, { headers: { "Content-Type": options.headers["Content-Type"] } });
+  const form = (await answer.formData()) as unknown as Map<string, File>;
+  const sent = form.get("file")!;
+  expect([...form.keys()]).toEqual(["file"]);
+  expect(sent.name).toBe('Größe "Tor 2".txt');
+  expect(sent.type).toBe("text/plain");
+  expect(await sent.text()).toBe("evidence");
   expect(send.mock.calls[0][0]).not.toContain("private-token");
   send.mockClear();
   const pending = [
