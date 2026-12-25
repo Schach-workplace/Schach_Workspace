@@ -82,9 +82,9 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 71 | `chat/threads` | The list Open is right. The test also saw the chat page behind it | Test | repaired, repeat |
 | 72 | `chat/offline` | The test opened the link 0.2 seconds after the start of the app, before the app could hear it. The link starts the app now | Test | repaired, repeat |
 | 73 | `people/departments` | Finding 61 is repaired: the page stays open. The test typed B into the middle of the name | Test | repaired, repeat |
-| 74 | `people/departments` | A link to the reporting lines did nothing while the page Departments was open already | App | repaired, needs the next build |
-| 75 | `chat/attach-file-too-big` | **After a page of the phone (files, photos, camera) a message could be lost.** The app checks the access again when the person comes back, and what was said in that moment was thrown away. So a file over 25 MB got no answer at all. The message waits now until the same person, company and access are confirmed | App | repaired, needs the next build |
-| 76 | `inbox/updates` | Your work request was declined opened the list For us, but the own request stands under From us, so the person saw an empty page | App | repaired, needs the next build |
+| 74 | `people/departments` | A link to the reporting lines did nothing while the page Departments was open already | App | repaired, proven on the emulator at 05:15 |
+| 75 | `chat/attach-file-too-big` | **After a page of the phone (files, photos, camera) a message could be lost.** The app checks the access again when the person comes back, and what was said in that moment was thrown away. So a file over 25 MB got no answer at all. The message waits now until the same person, company and access are confirmed | App | repaired, proven on the emulator at 05:15 |
+| 76 | `inbox/updates` | Your work request was declined opened the list For us, but the own request stands under From us, so the person saw an empty page | App | repaired, proven on the emulator at 05:15 |
 | 77 | `account/two-step` | The page is called My account now, so the arrow says Back to My account | Test | repaired, repeat |
 | 78 | `more/sign-out` | The second sign-in empties the app, so the question about alerts comes again. The test answers it now | Test | repaired, repeat |
 | 79 | `projects/planning-week` | The test person has no meeting in these seven days. The founder has one | Test | repaired, repeat |
@@ -103,6 +103,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 92 | `tasks/files` | A file on a task and a receipt of an expense got the name of the private copy in the app (schach-capture-... .pdf), not their own name. Expo ignores the name that is given. The upload writes the name itself now | App | repaired, proven on the emulator at 05:06 (site.pdf) |
 | 93 | `tasks/files` | Android itself sends a broken upload once more, so Not sent did not appear, and the file arrived once. The line stays broken until Try again now | Test | repaired, repeat |
 | 94 | `tasks/files` | The camera gives a photo a long random number as its name. People see Photo.jpg now | App | repaired, needs the next build |
+| 95 | `inbox/updates` | New tasks stand under Needs you now, and this person has no other news about a task. The head of department has some | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 
@@ -119,4 +120,3 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 04:07 `milestones/milestone-review` (head, emulator): Scrolling DOWN until "Reviewer, required.*/Who checks it[?]" is visible with speed 40, visibility percentage 100%, timeout 60000 ms, with centering enabled... FAILED / FAILED. Run `20261226-040412-M13-T02-milestone-review-390`
 - 04:26 `goals/list-and-form` (head, emulator): Tap on "Done", Contains descendants: ["Done"]... FAILED / Element not found: Text matching regex: Done, Contains descendants: "Done". Run `20261226-042333-M13-T02-list-and-form-390`
 - 04:29 `milestones/milestone-review` (head, emulator): Tap on "Done", Contains descendants: ["Done"]... FAILED / Element not found: Text matching regex: Done, Contains descendants: "Done". Run `20261226-042646-M13-T02-milestone-review-390`
-- 05:15 `inbox/updates` (member, emulator): Scrolling DOWN until "(Task assigned/New comment/Update requested/Changes requested/Task approved/.* marked a task as Blocked), .*, Open" is visible with speed 40, visibility percentage 100%, timeout  / FAILED. Run `20261226-051141-M13-T02-updates-390`

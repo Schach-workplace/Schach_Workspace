@@ -1,5 +1,5 @@
 # E2E-INBOX-02 (M5-T01.6, now): open updates, and mark all as read. E2E-INBOX-03 (before release): pause alerts.
-# Needs QA_EMAIL (member@schach.demo) and QA_PASSWORD, directly after a reset. The first part signs in as
+# Needs QA_EMAIL (head@schach.demo, who has news about a blocked task) and QA_PASSWORD, directly after a reset. The first part signs in as
 # neha@schach.demo, whose work request was declined: start the test server with -OnePassword.
 # The plan wants 120 updates for the scrolling. The test data has fewer, so the flow only goes to the end of the list.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
