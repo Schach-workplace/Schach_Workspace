@@ -11,7 +11,10 @@
 # The app id is com.schachengineers.workspace.qa, so the real app on the phone stays as it is.
 # The server address in the build is the fault switch on this computer (adb reverse), never the real server.
 # Exit codes: 0 fine, 1 stopped. Windows PowerShell 5.1, ASCII only.
-param([switch]$CopyOnly, [switch]$FromCommit, [switch]$Standalone, [switch]$Release, [switch]$Emulator)
+param([switch]$CopyOnly, [switch]$FromCommit, [switch]$Standalone, [switch]$Release, [switch]$Emulator, [string]$Staging)
+# -Staging https://address: the app for the phones of the team, for the test server at that address. Own app id
+# (com.schachengineers.workspace.staging), HTTPS only. mobile\src\stagingOrigin.js refuses the real server.
+if ($Staging) { $Release = $true }
 if ($Release) { $Standalone = $true }
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'tools.ps1')
@@ -50,8 +53,23 @@ foreach ($folder in 'mobile', 'shared') {
 }
 
 Write-Host '2/3 Android project'
-$env:EXPO_PUBLIC_SERVER_URL = 'http://127.0.0.1:18090'
-$env:EXPO_PUBLIC_QA_BUILD = '1'
+if ($Staging) {
+    $env:EXPO_PUBLIC_STAGING_BUILD = '1'
+    $env:EXPO_PUBLIC_STAGING_SERVER_URL = $Staging
+    $env:EXPO_PUBLIC_SERVER_URL = $null
+    $env:EXPO_PUBLIC_QA_BUILD = $null
+    # Its own cache of made code, because the address is inside that code. The common cache stays untouched.
+    $own = 'D:\SchachMobileQA\staging-temp'
+    $null = New-Item -ItemType Directory -Force -Path $own
+    $env:TEMP = $own
+    $env:TMP = $own
+}
+else {
+    $env:EXPO_PUBLIC_STAGING_BUILD = $null
+    $env:EXPO_PUBLIC_STAGING_SERVER_URL = $null
+    $env:EXPO_PUBLIC_SERVER_URL = 'http://127.0.0.1:18090'
+    $env:EXPO_PUBLIC_QA_BUILD = '1'
+}
 $env:EXPO_NO_TELEMETRY = '1'
 $env:CI = '1'
 $env:GRADLE_USER_HOME = 'D:\SchachMobileQA\gradle-cache'
@@ -73,8 +91,13 @@ try {
     if ($Release) {
         $kind = 'Release'
         $manifest = "$target\mobile\android\app\src\release"
+        # The address is inside the code of the app: never take code that was made for the other server
+        foreach ($old in "$target\mobile\android\app\build\generated\assets", "$target\mobile\android\app\build\intermediates\assets") {
+            if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+        }
         $null = New-Item -ItemType Directory -Force -Path $manifest
-        Set-Content -LiteralPath "$manifest\AndroidManifest.xml" -Encoding ASCII -Value '<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"><application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic" /></manifest>'
+        if ($Staging) { Remove-Item -LiteralPath "$manifest\AndroidManifest.xml" -Force -ErrorAction SilentlyContinue }
+        else { Set-Content -LiteralPath "$manifest\AndroidManifest.xml" -Encoding ASCII -Value '<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"><application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic" /></manifest>' }
     }
     elseif ($Standalone) {
         $null = New-Item -ItemType Directory -Force -Path $inside

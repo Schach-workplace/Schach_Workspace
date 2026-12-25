@@ -1,8 +1,10 @@
 // Only for the test build on drive D (build-android.ps1). Not part of the app.
 // Own app id, so that the test build never replaces the real Workspace app on the phone.
 // Short folder for the C++ parts, because long paths break on Windows.
+// The app for the test server of the team has its own id already (EXPO_PUBLIC_STAGING_BUILD, app.config.ts).
+def staging = System.getenv('EXPO_PUBLIC_STAGING_BUILD') == '1'
 gradle.beforeProject { project ->
-    if (project.path == ':app') {
+    if (project.path == ':app' && !staging) {
         project.pluginManager.withPlugin('com.android.application') {
             project.extensions.getByName('androidComponents').finalizeDsl { android ->
                 ['debug', 'release'].each { name ->
