@@ -58,7 +58,10 @@ onFlowComplete:
     centerElement: true
 - tapOn:
     id: task-add-file
-- tapOn: '.*site[.]pdf.*'
+- runFlow:
+    file: ../subflows/choose-file.yaml
+    env:
+      QA_FILE: '.*site[.]pdf.*'
 - extendedWaitUntil:
     visible: 'Send this file[?]'
     timeout: 30000
@@ -76,7 +79,10 @@ onFlowComplete:
     centerElement: true
 - tapOn:
     id: task-add-file
-- tapOn: '.*large[.]pdf.*'
+- runFlow:
+    file: ../subflows/choose-file.yaml
+    env:
+      QA_FILE: '.*large[.]pdf.*'
 - extendedWaitUntil:
     visible: '.*larger than 10 MB.*'
     timeout: 30000
@@ -103,7 +109,10 @@ onFlowComplete:
     label: The fault switch has the rule
 - tapOn:
     id: task-add-file
-- tapOn: '.*site[.]pdf.*'
+- runFlow:
+    file: ../subflows/choose-file.yaml
+    env:
+      QA_FILE: '.*site[.]pdf.*'
 - extendedWaitUntil:
     visible: 'Send this file[?]'
     timeout: 30000

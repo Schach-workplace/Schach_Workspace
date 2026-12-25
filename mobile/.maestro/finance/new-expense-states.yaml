@@ -65,7 +65,10 @@ onFlowComplete:
     centerElement: true
 - tapOn:
     id: expense-choose-file
-- tapOn: '.*large[.]pdf.*'
+- runFlow:
+    file: ../subflows/choose-file.yaml
+    env:
+      QA_FILE: '.*large[.]pdf.*'
 - extendedWaitUntil:
     visible: '.*This file is too big[.].*'
     timeout: 30000
@@ -141,7 +144,10 @@ onFlowComplete:
     centerElement: true
 - tapOn:
     id: expense-choose-file
-- tapOn: '.*receipt[.]jpg.*'
+- runFlow:
+    file: ../subflows/choose-file.yaml
+    env:
+      QA_FILE: '.*receipt[.]jpg.*'
 - extendedWaitUntil:
     visible: 'Receipt photo added.*'
     timeout: 30000

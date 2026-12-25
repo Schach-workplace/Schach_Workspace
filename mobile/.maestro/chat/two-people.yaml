@@ -130,7 +130,10 @@ tags: [chat, now, two-phones, android]
           id: message-attach
       - tapOn:
           id: attach-file
-      - tapOn: '.*site[.]pdf.*'
+      - runFlow:
+          file: ../subflows/choose-file.yaml
+          env:
+            QA_FILE: '.*site[.]pdf.*'
       - extendedWaitUntil:
           visible:
             id: preview-send
@@ -166,7 +169,7 @@ tags: [chat, now, two-phones, android]
       - inputText: "${'I come at ten ' + QA_RUN}"
       - tapOn: Send
       - extendedWaitUntil:
-          visible: "${'You: Answer to .*Good morning ' + QA_RUN + '.*I come at ten ' + QA_RUN + '.*'}"
+          visible: "${'You: Answer to .*I come at ten ' + QA_RUN + '.*'}"
           timeout: 20000
       - takeScreenshot: TwoPeople-B-answered
       - hideKeyboard

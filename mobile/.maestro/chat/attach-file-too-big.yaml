@@ -24,7 +24,10 @@ tags: [chat, now, android]
     id: message-attach
 - tapOn:
     id: attach-file
-- tapOn: '.*large[.]pdf.*'
+- runFlow:
+    file: ../subflows/choose-file.yaml
+    env:
+      QA_FILE: '.*large[.]pdf.*'
 - extendedWaitUntil:
     visible: Choose a file up to 25 MB
     timeout: 30000
@@ -37,7 +40,10 @@ tags: [chat, now, android]
     id: message-attach
 - tapOn:
     id: attach-file
-- tapOn: '.*rates[.]xlsx.*'
+- runFlow:
+    file: ../subflows/choose-file.yaml
+    env:
+      QA_FILE: '.*rates[.]xlsx.*'
 - extendedWaitUntil:
     visible: Excel files cannot be sent yet
     timeout: 30000
@@ -48,7 +54,10 @@ tags: [chat, now, android]
     id: message-attach
 - tapOn:
     id: attach-file
-- tapOn: '.*site[.]pdf.*'
+- runFlow:
+    file: ../subflows/choose-file.yaml
+    env:
+      QA_FILE: '.*site[.]pdf.*'
 - extendedWaitUntil:
     visible:
       id: preview-send

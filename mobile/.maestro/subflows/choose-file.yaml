@@ -1,0 +1,23 @@
+# Chooses one file of the folder Downloads on the file page of Android. QA_FILE is a pattern for its name.
+# Newer phones show the file at once. Android 11 opens "Recent", and there the way goes through the menu.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: Choose a file of the phone
+tags: [subflow]
+---
+- extendedWaitUntil:
+    visible: '(Show roots|Recent|Recent files|Downloads?|.*[.](pdf|jpg|csv|xlsx|zip).*)'
+    timeout: 15000
+- runFlow:
+    when:
+      notVisible: ${QA_FILE}
+    commands:
+      - tapOn: Show roots
+      - tapOn:
+          text: Downloads
+          index: 0
+      - scrollUntilVisible:
+          element: ${QA_FILE}
+          direction: DOWN
+          timeout: 15000
+- tapOn: ${QA_FILE}

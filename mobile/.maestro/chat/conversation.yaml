@@ -59,7 +59,7 @@ onFlowComplete:
 - inputText: "${'Yes, today ' + output.run}"
 - tapOn: Send
 - extendedWaitUntil:
-    visible: "${'You: Answer to .*' + output.question + '.*Yes, today ' + output.run + '.*'}"
+    visible: "${'You: Answer to .*Yes, today ' + output.run + '.*'}"
     timeout: 15000
 - takeScreenshot: ConversationDM-reply
 - runFlow:

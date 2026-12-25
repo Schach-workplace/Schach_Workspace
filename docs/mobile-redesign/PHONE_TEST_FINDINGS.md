@@ -22,6 +22,9 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 11 | `chat/open-photo-file` | Android 11 does not let any app save in the top folder. The test must choose another one | Test | repaired |
 | 12 | `shell/switch-company` | The company was switched. The message "Company switched" was not seen in time. To check: does it show, and long enough | Test? | repaired |
 | 13 | `shell/opening` | Without internet the app opens with the saved data and says so. The test waited for the older words | Test | repaired |
+| 14 | `chat/voice-note` | The first voice note was lost after "Allow". The same fault as number 3 | App | repaired |
+| 15 | `chat/attach-photo`, `chat/attach-file-too-big` | Android 11 has another page for files and photos. The test did not know the way | Test | repaired |
+| 16 | `chat/conversation` | The answer was sent. The test expected the question twice in the words for the screen reader | Test | repaired |
 
 ## New failures, not looked at yet
 
