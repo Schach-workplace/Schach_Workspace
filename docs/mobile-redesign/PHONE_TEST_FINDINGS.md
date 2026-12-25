@@ -10,7 +10,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | No. | Test | What happened | Kind | State |
 |---|---|---|---|---|
 | 1 | `shell/tabs` | The test looked for the round button Calendar on Home. Only people who can only read have it. The others use the link beside "Your day" | Test | repaired |
-| 2 | `more/find-page` | The entry "Calls" opened Chat. Calls start in a chat (decision D-CALL-PAGE), so the entry has no tile any more. The search still finds the word and opens Chat | App | repaired |
+| 2 | `more/find-page` | The entry "Calls" opened Chat. Calls start in a chat (decision D-CALL-PAGE), so the entry has no tile any more. The search still finds the word and opens Chat | App | repaired, passed again on 25 Dec |
 | 3 | `calls/ringing-cancel` | **The first call after installing does nothing.** Android asks for the microphone, the person allows it, and the call is lost without a message. While the question of Android is on the screen, the app throws away its page and its requests. A second tap works. The same can happen with the first voice note, video call and meeting | App | repaired |
 | 4 | `tasks/share-list` | After the share page the menu stayed open and no message came: the app read the access again meanwhile and took the file as not shared. The same in Knowledge and Reports | App | repaired |
 | 5 | `tasks/create-missing` | "2 things are missing" leaves by itself after some seconds. The test looked too late | Test | repaired |
@@ -22,7 +22,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 11 | `chat/open-photo-file` | Android 11 does not let any app save in the top folder. The test must choose another one | Test | repaired |
 | 12 | `shell/switch-company` | The company was switched. The message "Company switched" was not seen in time. To check: does it show, and long enough | Test? | repaired |
 | 13 | `shell/opening` | Without internet the app opens with the saved data and says so. The test waited for the older words | Test | repaired |
-| 14 | `chat/voice-note` | The first voice note was lost after "Allow". The same fault as number 3 | App | repaired |
+| 14 | `chat/voice-note` | The first voice note was lost after "Allow". The same fault as number 3 | App | repaired, passed again on 25 Dec |
 | 15 | `chat/attach-photo`, `chat/attach-file-too-big` | Android 11 has another page for files and photos. The test did not know the way | Test | repaired |
 | 16 | `chat/conversation` | The answer was sent. The test expected the question twice in the words for the screen reader | Test | repaired |
 | 17 | `chat/edit-delete` | The keyboard was closed already after Send, so the test went back to Home by mistake. The same step stood in five more tests | Test | repaired |
@@ -40,7 +40,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 29 | `people/add-person` | **The app said "We do not know if it worked" although nothing was saved.** The server had no key for new accounts (PEOPLE_CREDENTIAL_RETRY_KEYS_JSON). The app says now "Nothing was saved … Invite the person instead", and the test server gets the key with the next new data. **The real server and the server for the branch test need this key too** | App | repaired |
 | 30 | `people/import` | This phone calls the folder Download, the other one Downloads. The test takes both now | Test | repaired |
 | 31 | `meetings/edit-save` | The meeting was over when its turn came. The test runs right after the new data now | Test | repaired |
-| 32 | `more/find-page` | The installed app is older than the repair of number 3. To repeat after the new build | App | repaired |
+| 32 | `more/find-page` | The installed app is older than the repair of number 3. To repeat after the new build | App | repaired, passed again on 25 Dec |
 | 33 | `chat/open-photo-file` | The PDF lay under the card Huddle, so the tap opened nothing. The test brings it to the middle now | Test | repaired |
 | 34 | `search/search` | The sign-in page came later than the 30 seconds of the test, while the computer was busy. To repeat | Test | open |
 | 35 | `chat/attach-photo` | The folder is called Download on this phone (like number 30) | Test | repaired |
@@ -48,6 +48,8 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 37 | `workload/week` | The emulator itself stood still (System UI is not responding): it has to translate the app for phones. A build for the emulator follows | Test | repaired |
 | 38 | `calls/no-internet` | The first permission question loses the call (like number 1 of the app faults). Repaired in code. To repeat with the new build | App | repaired |
 | 39 | `company/chat-rules` | The rule was saved, but its short message was gone before the slow emulator looked. To repeat with the build for the emulator, after new data (the test needs another value than 1 day before) | Test | open |
+| 40 | `calls/ringing-cancel` | The call stays now after the permission question (number 3 is repaired). The test wanted Ringing, but the app says Calling until a phone of the other person rings | Test | repaired |
 
 ## New failures, not looked at yet
 
+- 21:26 `more/find-page` (founder, emulator): Tap on id: sign-in-password... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-212239-M13-T02-find-page-390`

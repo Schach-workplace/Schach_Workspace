@@ -24,6 +24,7 @@ Then deploy the server as always, and open `/api/health`.
 ## 3. The app for the phones
 
 - The address of the server is fixed inside each app build. So the phones need a build for the address of the test server. It must begin with `https://`.
+- The test server is `https://test.work.schachengineers.com`. The address without `test.` is the live server: a test build refuses it.
 - The build `staging` is made for this. It is called `com.schachengineers.workspace.staging` and stays beside the real app.
 - Never use the build `preview` for tests. It talks to the real server.
 - Alerts while the app is closed need the file `google-services.json` for this app. Without it everything else works.

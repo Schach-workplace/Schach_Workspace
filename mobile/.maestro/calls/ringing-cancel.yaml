@@ -28,8 +28,9 @@ tags: [calls, now, android]
       visible: 'While using the app'
     commands:
       - tapOn: 'While using the app'
+# "Calling" until a phone of hers tells that it rings. The server is asked below
 - extendedWaitUntil:
-    visible: Ringing
+    visible: '(Calling|Ringing).*'
     timeout: 20000
 - takeScreenshot: CallRinging
 - evalScript: '${output.before = http.get(output.incoming, Object.fromEntries([["headers", output.headers]])).body}'
