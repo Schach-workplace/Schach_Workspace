@@ -33,42 +33,47 @@ tags: [base, now]
     visible: '(Don.t allow|DEVELOPMENT SERVERS|Get Started|Sign in to Workplace|Sign in|Home|Home, .*)'
     timeout: 90000 # over Wi-Fi the development build loads its code slowly
 # Since Android 17 the launcher of the development build asks for devices nearby. The real app has no launcher.
+# The questions of a development build. The release build (run.ps1 sets QA_RELEASE) opens the app directly
 - runFlow:
     when:
-      visible: Don.t allow
+      true: '${typeof QA_RELEASE !== "string" || QA_RELEASE !== "yes"}'
     commands:
-      - tapOn: Don.t allow
+      - runFlow:
+          when:
+            visible: Don.t allow
+          commands:
+            - tapOn: Don.t allow
+            - extendedWaitUntil:
+                visible: '(DEVELOPMENT SERVERS|Get Started|Sign in to Workplace|Sign in|Home|Home, .*)'
+                timeout: 90000
+      # A development build first shows a list of servers. The link opens the app from Metro.
+      - runFlow:
+          when:
+            visible: DEVELOPMENT SERVERS
+          commands:
+            - openLink: ${QA_DEV_URL}
+            - extendedWaitUntil:
+                notVisible: DEVELOPMENT SERVERS
+                timeout: 30000
       - extendedWaitUntil:
-          visible: '(DEVELOPMENT SERVERS|Get Started|Sign in to Workplace|Sign in|Home|Home, .*)'
+          visible: '(Get Started|Sign in to Workplace|Sign in|Home|Home, .*)'
           timeout: 90000
-# A development build first shows a list of servers. The link opens the app from Metro.
-- runFlow:
-    when:
-      visible: DEVELOPMENT SERVERS
-    commands:
-      - openLink: ${QA_DEV_URL}
-      - extendedWaitUntil:
-          notVisible: DEVELOPMENT SERVERS
-          timeout: 30000
-- extendedWaitUntil:
-    visible: '(Get Started|Sign in to Workplace|Sign in|Home|Home, .*)'
-    timeout: 90000
-# After its data was cleared, a development build opens its own menu over the app, a moment after the first page.
-# The real app has no such menu.
-- runFlow:
-    when:
-      true: '${typeof QA_CLEAR_STATE === "string" && QA_CLEAR_STATE === "true"}'
-    commands:
-      - extendedWaitUntil:
-          visible: Toggle performance monitor
-          timeout: 8000
-          optional: true
-- runFlow:
-    when:
-      visible: Toggle performance monitor
-    commands:
-      - back
-      - extendedWaitUntil:
-          notVisible: Toggle performance monitor
-          timeout: 10000
+      # After its data was cleared, a development build opens its own menu over the app, a moment after the first page.
+      # The real app has no such menu.
+      - runFlow:
+          when:
+            true: '${typeof QA_CLEAR_STATE === "string" && QA_CLEAR_STATE === "true"}'
+          commands:
+            - extendedWaitUntil:
+                visible: Toggle performance monitor
+                timeout: 8000
+                optional: true
+      - runFlow:
+          when:
+            visible: Toggle performance monitor
+          commands:
+            - back
+            - extendedWaitUntil:
+                notVisible: Toggle performance monitor
+                timeout: 10000
 - takeScreenshot: start
