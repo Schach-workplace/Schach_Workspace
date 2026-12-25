@@ -100,8 +100,9 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 89 | `projects/new` | A head of department makes a project with a team: the project is saved, but the app jumps to Home and does not say Project created. A new project with a team only adds something, so the page stays now | App | repaired, needs the next build |
 | 90 | `tasks/status-submit` | Dev may not open the task of Kabir, and the app rightly refuses. The step from a task to its chat is its own test now, with Kabir | Test | repaired, repeat |
 | 91 | `tasks/submit-missing` | A task without a reviewer is completed, not submitted, and the message says so. The test only knew submit | Test | repaired, repeat after a reset |
-| 92 | `tasks/files` | A file on a task and a receipt of an expense got the name of the private copy in the app (schach-capture-... .pdf), not their own name. Expo ignores the name that is given. The upload writes the name itself now | App | repaired, needs the next build |
-| 93 | `tasks/files` | Android itself sends a broken upload once more, so Not sent did not appear, and the file arrived once. The test breaks the line twice now | Test | repaired, needs the next build |
+| 92 | `tasks/files` | A file on a task and a receipt of an expense got the name of the private copy in the app (schach-capture-... .pdf), not their own name. Expo ignores the name that is given. The upload writes the name itself now | App | repaired, proven on the emulator at 05:06 (site.pdf) |
+| 93 | `tasks/files` | Android itself sends a broken upload once more, so Not sent did not appear, and the file arrived once. The line stays broken until Try again now | Test | repaired, repeat |
+| 94 | `tasks/files` | The camera gives a photo a long random number as its name. People see Photo.jpg now | App | repaired, needs the next build |
 
 ## New failures, not looked at yet
 
@@ -118,3 +119,4 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 04:07 `milestones/milestone-review` (head, emulator): Scrolling DOWN until "Reviewer, required.*/Who checks it[?]" is visible with speed 40, visibility percentage 100%, timeout 60000 ms, with centering enabled... FAILED / FAILED. Run `20261226-040412-M13-T02-milestone-review-390`
 - 04:26 `goals/list-and-form` (head, emulator): Tap on "Done", Contains descendants: ["Done"]... FAILED / Element not found: Text matching regex: Done, Contains descendants: "Done". Run `20261226-042333-M13-T02-list-and-form-390`
 - 04:29 `milestones/milestone-review` (head, emulator): Tap on "Done", Contains descendants: ["Done"]... FAILED / Element not found: Text matching regex: Done, Contains descendants: "Done". Run `20261226-042646-M13-T02-milestone-review-390`
+- 05:15 `inbox/updates` (member, emulator): Scrolling DOWN until "(Task assigned/New comment/Update requested/Changes requested/Task approved/.* marked a task as Blocked), .*, Open" is visible with speed 40, visibility percentage 100%, timeout  / FAILED. Run `20261226-051141-M13-T02-updates-390`

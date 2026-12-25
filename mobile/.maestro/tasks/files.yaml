@@ -110,8 +110,9 @@ onFlowComplete:
 - assertNotVisible:
     id: task-file-send
 
-# No answer: the file stays, and Try again sends it once. Android itself tries a broken line a second time, so two
-- evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/attachments"], ["action", "refuse"], ["times", 2]]))]])}'
+# No answer: the file stays, and Try again sends it once. Android itself tries a broken line up to three times,
+# so the line stays broken until Try again
+- evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/attachments"], ["action", "refuse"], ["times", 1000]]))]])}'
 - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.body).status}'
 - assertTrue:
     condition: '${output.rule === 201}'
@@ -135,6 +136,7 @@ onFlowComplete:
     timeout: 60000
 - assertVisible: '.*Not sent[.].*'
 - takeScreenshot: Files-failed
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - tapOn: 'Try again, .*'
 - extendedWaitUntil:
     visible: 'File added.*'

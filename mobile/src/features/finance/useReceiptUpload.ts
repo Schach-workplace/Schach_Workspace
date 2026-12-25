@@ -17,6 +17,7 @@ import { beginAttempt, businessKey, clearAttemptScope, readAttempt, retireAttemp
 import { appendCapture, companyFileIntent, type CaptureScope, type PreviewFile } from "../../capture";
 import { CaptureOwner } from "../../captureOwner";
 import { client } from "../../client";
+import { photoName } from "../../photoName";
 import { refusalWords, type RefusalWords } from "../expenses/expenseWords";
 import { readExpense } from "../expenses/useExpense";
 import { isRefused } from "../shell/accessRule";
@@ -190,7 +191,7 @@ async function takePhoto(): Promise<Picked | null | "off"> {
   const [asset] = result.assets;
   return {
     uri: asset.uri,
-    name: asset.fileName ?? (asset.uri.toLowerCase().endsWith(".png") ? "Photo.png" : "Photo.jpg"),
+    name: photoName(asset),
     mime: asset.mimeType,
   };
 }

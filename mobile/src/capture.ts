@@ -11,6 +11,7 @@ import {
 } from "./captureOwner";
 import { chatMediaMaxBytes, chatMediaSizeMessage } from "../../shared/communication/media";
 import { askSystem } from "./features/shell/systemQuestion";
+import { photoName } from "./photoName";
 export type { CaptureScope, PreviewFile } from "./captureOwner";
 const owners = new Map<string, CaptureOwner>();
 let epoch = 0;
@@ -102,10 +103,7 @@ async function adopt(
   cameraReservation = false,
 ): Promise<PreviewFile> {
   const name =
-    asset.fileName ??
-    asset.name ??
-    (asset.type === "video" ? "Video.mp4" :
-      asset.uri.toLowerCase().endsWith(".png") ? "Photo.png" : "Photo.jpg");
+    asset.fileName || !asset.name ? photoName(asset) : asset.name;
   const ext = name.toLowerCase().split(".").at(-1);
   const hintedMime = asset.mimeType === "application/octet-stream" ||
     (scope.targetKind === "chat" && asset.mimeType === "application/ogg")

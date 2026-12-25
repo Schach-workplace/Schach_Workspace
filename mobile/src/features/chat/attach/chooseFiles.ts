@@ -6,6 +6,7 @@ import { File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
 import { attachmentKind, chatMediaMaxBytes, type AttachmentTransfer } from "../../../../../shared/communication/media";
+import { photoName } from "../../../photoName";
 
 export const MAX_FILES = 10; // in one message, as the server allows
 /** D-CHAT-06 is open: a server that takes Excel does not tell the app so. Until then the person hears it here. */
@@ -93,9 +94,7 @@ export async function pickPhotos(room: number): Promise<Picked[]> {
   if (result.canceled) return [];
   return result.assets.map((asset) => ({
     uri: asset.uri,
-    name:
-      asset.fileName ??
-      (asset.type === "video" ? "Video.mp4" : asset.uri.toLowerCase().endsWith(".png") ? "Photo.png" : "Photo.jpg"),
+    name: photoName(asset),
     mime: asset.mimeType,
     size: asset.fileSize,
   }));
