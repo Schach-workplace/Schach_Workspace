@@ -21,11 +21,11 @@ import { SectionTitle } from "../../../ui/SectionTitle";
 import { StatusWord } from "../../../ui/StatusWord";
 import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
-import { formatWorkDate } from "../../../workDates";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
 import { isOffline, PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
+import { deadlineText } from "../../tasks/taskDetailWords";
 import { changeLines, changeWords } from "../access/accessWords";
 import { ReviewPersonCard } from "./ReviewPersonCard";
 import { ReviewDetails } from "./ReviewDetails";
@@ -413,7 +413,10 @@ function DecisionCard({ decision, lists }: { decision: ReviewDecision; lists: Pe
 
 function EarlierReviews({ history }: { history: AccessReviewState["history"] }) {
   const { company, work } = useWorkspace();
-  const items: AccessReviewView[] = history.data?.items ?? [];
+  // The newest first: the server gives no order by date
+  const dateOf = (one: AccessReviewView) => Date.parse(one.completedAt || one.createdAt) || 0;
+  const items = [...(history.data?.items ?? [])].sort((a, b) => dateOf(b) - dateOf(a));
+  const zone = work?.company.timezone || "Asia/Kolkata";
   return (
     <View>
       <SectionTitle title="Earlier reviews" />
@@ -425,7 +428,7 @@ function EarlierReviews({ history }: { history: AccessReviewState["history"] }) 
             <>
               <StatusWord of={reviewStatus[item.state]} withIcon />
               <Text style={styles.note}>
-                {formatWorkDate(item.completedAt || item.createdAt, work?.company.timezone)}
+                {deadlineText({ deadlineMode: "timed", dueAt: item.completedAt || item.createdAt }, zone, new Date())}
               </Text>
             </>
           }

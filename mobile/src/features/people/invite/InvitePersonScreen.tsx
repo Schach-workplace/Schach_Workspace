@@ -18,13 +18,13 @@ import { Notice } from "../../../ui/Notice";
 import { ScreenState } from "../../../ui/ScreenState";
 import { StatusWord } from "../../../ui/StatusWord";
 import { border, color, space, text } from "../../../ui/theme";
-import { formatWorkDate } from "../../../workDates";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
 import { isOffline, PageFrame } from "../../shell/PageFrame";
 import { useUnsavedForm } from "../../shell/unsavedForm";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { WorkData } from "../../shell/workspaceTypes";
+import { deadlineText } from "../../tasks/taskDetailWords";
 import { AccessFields, hoursText, roleName } from "../add/AccessFields";
 import { LeaderPage } from "../add/LeaderPage";
 import { inviteErrorText, useInvitations, type InviteAnswer, type InviteFields } from "./useInvitations";
@@ -284,7 +284,7 @@ function SentInvitation({ id, work }: { id: string; work: WorkData }) {
     { icon: icons.time, label: "Hours a week", value: capacityHours === undefined ? "" : String(capacityHours) },
     { icon: icons.tag, label: "Employee ID", value: employeeId },
     { icon: icons.invite, label: "Invited by", value: invitedByName },
-    { icon: icons.date, label: expired ? "Ended" : "Works until", value: formatWorkDate(expiresAt, zone) },
+    { icon: icons.date, label: expired ? "Ended" : "Works until", value: deadlineText({ deadlineMode: "timed", dueAt: expiresAt }, zone, new Date()) },
   ];
 
   return (
@@ -368,7 +368,7 @@ const styles = StyleSheet.create({
   form: { padding: space.lg, paddingBottom: space.xxl, gap: space.fields },
   intro: { ...text.longText, color: color.sub },
   top: { padding: space.lg, gap: space.snug, alignItems: "flex-start" },
-  name: { ...text.detailName, color: color.ink },
+  name: { ...text.detailName, color: color.ink, maxWidth: "100%" }, // a long email breaks into two lines
   notice: { paddingHorizontal: space.lg, paddingBottom: space.lg },
   facts: { borderTopWidth: border.line, borderTopColor: color.line },
 });

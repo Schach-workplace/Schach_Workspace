@@ -13,6 +13,7 @@ import { Notice } from "../../ui/Notice";
 import { ScreenState } from "../../ui/ScreenState";
 import { Sheet } from "../../ui/Sheet";
 import { space } from "../../ui/theme";
+import { firstName } from "../home/homeParts";
 import { notAvailableText } from "../shell/accessRule";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
@@ -170,7 +171,7 @@ function DevelopmentPage({
 
   const old = groups && (plans.problem === "failed" || (shown && detail.problem === "failed"));
   const strip = shown?.canReview ? (
-    <ActionStrip aboveTabs note={`${nameOf(shown.plan.ownerId)} can read it`} noteIcon={icons.info}>
+    <ActionStrip aboveTabs note={`${firstName(nameOf(shown.plan.ownerId))} can read it`} noteIcon={icons.info}>
       <Button
         kind="primary"
         label="Write feedback"
@@ -246,7 +247,7 @@ function DevelopmentPage({
       ) : null}
       {openForm?.kind === "feedback" && openForm.plan === id && shown ? (
         <MentorFeedbackSheet
-          key={id}
+          key={`feedback-${id}`}
           plan={shown.plan}
           person={nameOf(shown.plan.ownerId)}
           open={shown.canReview}

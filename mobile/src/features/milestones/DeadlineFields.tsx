@@ -47,12 +47,15 @@ export function DeadlineFields({ label, required, value, read, onChange, company
         sheetTitle={`Pick the ${label.toLowerCase()}`}
         error={errorAt("date")}
       />
-      <OnOff
-        label="Set a time"
-        icon={icons.time}
-        value={timed}
-        onChange={(on) => onChange({ timed: on, time: on ? time || "16:00" : time, instant: "" })}
-      />
+      <Card flush>
+        <OnOff
+          inCard
+          label="Set a time"
+          icon={icons.time}
+          value={timed}
+          onChange={(on) => onChange({ timed: on, time: on ? time || "16:00" : time, instant: "" })}
+        />
+      </Card>
       {timed ? (
         <View style={[styles.time, large && styles.stacked]}>
           <View style={large ? undefined : styles.clock}>

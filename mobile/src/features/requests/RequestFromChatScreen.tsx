@@ -130,7 +130,14 @@ export function RequestFromChatScreen({ id }: { id: string }) {
             note={assigns ? "Nobody has it yet" : finishes ? undefined : request.state === "open" ? "Waiting for the team" : "The task is not done yet"}
             noteIcon={icons.info}
           >
-            <Button label="Cancel request" icon={icons.close} testID="intake-cancel" onPress={() => ask("cancelled")} />
+            {/* Short, so that both buttons stand in one line */}
+            <Button
+              label="Cancel"
+              spokenLabel="Cancel request"
+              icon={icons.close}
+              testID="intake-cancel"
+              onPress={() => ask("cancelled")}
+            />
             {assigns ? (
               <Button
                 label="Give to a person"

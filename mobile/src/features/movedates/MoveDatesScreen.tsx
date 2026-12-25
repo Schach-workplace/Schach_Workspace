@@ -257,6 +257,7 @@ function MoveDatesPage({ source, work }: { source: MoveSource; work: WorkData })
 
           {fixed.length ? (
             <View style={styles.fixed}>
+              <Notice text={`${count(fixed.length)} cannot be moved.`} />
               <TextButton
                 small
                 label={showFixed ? "Hide them" : "Show them"}
@@ -265,7 +266,6 @@ function MoveDatesPage({ source, work }: { source: MoveSource; work: WorkData })
                 style={styles.fixedButton}
                 onPress={() => setShowFixed(!showFixed)}
               />
-              <Notice text={`${count(fixed.length)} cannot be moved.`} />
             </View>
           ) : null}
           {showFixed

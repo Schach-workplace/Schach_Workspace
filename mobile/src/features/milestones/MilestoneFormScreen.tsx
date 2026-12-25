@@ -310,6 +310,7 @@ function MilestoneFormPage({
                     label="Remove"
                     spokenLabel={`Remove line ${index + 1}`}
                     icon={icons.remove}
+                    style={styles.remove}
                     onPress={() => form.removeLine(id)}
                   />
                 ) : null}
@@ -445,5 +446,6 @@ const styles = StyleSheet.create({
   heading: { ...text.section, color: color.ink },
   help: { ...text.note, color: color.sub },
   oneLine: { gap: space.xs },
+  remove: { alignSelf: "flex-start" },
   people: { gap: space.snug },
 });

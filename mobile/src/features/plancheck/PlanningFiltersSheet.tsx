@@ -95,7 +95,7 @@ export function PlanningFiltersSheet({
           max={shiftDate(draft.from, MOST_DAYS - 1)}
           value={draft.to}
           onChange={(to) => set({ to })}
-          help={`At most ${MOST_DAYS} days after each other.`}
+          help={`The plan can show ${MOST_DAYS} days at most.`}
         />
         <PersonPicker
           label="Person"

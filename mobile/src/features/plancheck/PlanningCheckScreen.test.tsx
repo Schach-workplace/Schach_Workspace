@@ -161,7 +161,7 @@ it("asks for a shorter time when there are too many tasks", async () => {
   await show();
   expect(host.textContent).toContain("Choose a shorter time");
   await press("Change the time");
-  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("At most 84 days");
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("The plan can show 84 days at most");
 });
 
 it("shows nothing of the plan after a refusal", async () => {

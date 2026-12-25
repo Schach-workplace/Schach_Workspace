@@ -18,6 +18,7 @@ import { StatusWord } from "../../ui/StatusWord";
 import { TextButton } from "../../ui/TextButton";
 import { avatar, border, color, space, text } from "../../ui/theme";
 import { Tile } from "../../ui/Tile";
+import { useTextSize } from "../../ui/useMotion";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { mayEndAccess } from "./access/accessRules";
@@ -33,6 +34,7 @@ const CONTACT: Record<Contact, { label: string; icon: AppIcon; busy: string; spo
 const FIRST_TASKS = 10;
 
 export function PersonScreen({ id }: PersonScreenProps) {
+  const { large } = useTextSize();
   const { company, session, work } = useWorkspace();
   const { ready, person, self, row, hours, tasks, contacts, start, busy, consentSheet, rights } = usePerson(id);
   const [allTasks, setAllTasks] = useState(false);
@@ -107,7 +109,7 @@ export function PersonScreen({ id }: PersonScreenProps) {
                 icon={icon}
                 label={busy === what ? busyLabel : label}
                 spokenLabel={busy === what ? busyLabel : spoken(name)}
-                style={styles.contact}
+                style={[styles.contact, large && styles.wideContact]}
                 testID={`person-${what}`}
                 onPress={() => start(what)}
               />
@@ -195,7 +197,7 @@ const styles = StyleSheet.create({
     borderBottomColor: color.line,
   },
   name: { ...text.detailName, color: color.ink, textAlign: "center", marginTop: space.md },
-  title: { ...text.body, color: color.sub, textAlign: "center" },
+  title: { ...text.longText, color: color.sub, textAlign: "center", marginTop: space.xxs },
   status: { marginTop: space.snug },
   contacts: {
     paddingVertical: space.wide,
@@ -204,7 +206,8 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: space.near,
   },
-  contact: { flexGrow: 1, flexBasis: 90 }, // three in a line; with large text the last one goes under
+  contact: { flexGrow: 1, flexBasis: 90 }, // three in a line
+  wideContact: { flexBasis: 130 }, // with large text two in a line, the last one goes under
   facts: { borderTopWidth: border.line, borderTopColor: color.line },
   apart: { marginTop: space.wide },
   more: { paddingHorizontal: space.lg, alignItems: "flex-start" },

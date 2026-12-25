@@ -53,7 +53,7 @@ export function PersonAccessScreen({ id }: PersonAccessScreenProps) {
         <ScreenState
           icon={icons.lock}
           title="You cannot change this access"
-          detail="Only a company leader can, and only for somebody up to the own role."
+          detail="Only a company leader can, and not for a person with a higher role."
         />
       ) : (
         <Loading label="Loading the person" />

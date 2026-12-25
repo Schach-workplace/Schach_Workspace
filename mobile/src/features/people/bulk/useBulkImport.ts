@@ -54,7 +54,8 @@ export function importErrorText(error: unknown): string {
   }
   if (status === 429) return "You checked or imported too often. Try again in 15 minutes.";
   if (typeof status === "number" && (status === 0 || status >= 500)) return "Check your internet, then try again.";
-  return (typeof message === "string" && message) || "It did not work. Try again.";
+  // An error of the phone itself has no code: its words are not for people
+  return typeof message === "string" && message && (code || status) ? message : "It did not work. Try again.";
 }
 
 export function useBulkImport() {

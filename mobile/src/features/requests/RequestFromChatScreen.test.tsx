@@ -140,10 +140,10 @@ it("shows the whole text with 200% text, and no buttons to a Viewer", async () =
 
 it("gives the buttons only to people who may use them", async () => {
   await show();
-  expect(strip()).toEqual(["Cancel request", "Give to a person"]);
+  expect(strip()).toEqual(["Cancel", "Give to a person"]);
   as("member", "meera", "eng"); // the person who asked
   await show();
-  expect(strip()).toEqual(["Cancel request"]);
+  expect(strip()).toEqual(["Cancel"]);
   as("member", "rahul");
   await show();
   expect(strip()).toEqual([]);
@@ -176,7 +176,7 @@ it("can be done only when its task is done, and opens the task", async () => {
   await show();
   expect(host.textContent).toContain("With a person");
   expect(host.textContent).toContain("The task is not done yet");
-  expect(strip()).toEqual(["Cancel request"]);
+  expect(strip()).toEqual(["Cancel"]);
   await press("Open task");
   expect(env.push).toHaveBeenCalledWith({ pathname: "/task/[id]", params: { company: "c", id: "t1" } });
 

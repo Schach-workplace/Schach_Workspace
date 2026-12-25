@@ -68,7 +68,7 @@ export function MoveTaskCard({ row, zone, now, tried, onEdit, onReasonForAll }: 
           error={tried ? problems.reason : undefined}
         />
         {onReasonForAll && reason.trim() ? (
-          <TextButton small label="Use this reason for all" onPress={onReasonForAll} />
+          <TextButton small label="Use this reason for all" style={styles.link} onPress={onReasonForAll} />
         ) : null}
       </View>
     </Card>
@@ -76,6 +76,7 @@ export function MoveTaskCard({ row, zone, now, tried, onEdit, onReasonForAll }: 
 }
 
 const styles = StyleSheet.create({
+  link: { alignSelf: "flex-start" },
   card: { gap: space.lg },
   top: { gap: space.xs },
   title: { ...text.rowTitle, color: color.ink },

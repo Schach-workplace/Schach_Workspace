@@ -11,9 +11,9 @@ import { ScreenState } from "../../../ui/ScreenState";
 import { SectionTitle } from "../../../ui/SectionTitle";
 import { StatusWord } from "../../../ui/StatusWord";
 import { color, space, text } from "../../../ui/theme";
-import { formatWorkDate } from "../../../workDates";
 import { PageFrame } from "../../shell/PageFrame";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
+import { deadlineText } from "../../tasks/taskDetailWords";
 import { fieldLines } from "../access/accessWords";
 import { decisionWords, reviewStatus } from "./reviewWords";
 
@@ -72,7 +72,11 @@ export function ReviewDetails({ id }: ReviewDetailsProps) {
             check
             icon={icons.date}
             label={review.completedAt ? "Finished" : "Started"}
-            value={formatWorkDate(review.completedAt || review.createdAt, work.company.timezone)}
+            value={deadlineText(
+              { deadlineMode: "timed", dueAt: review.completedAt || review.createdAt },
+              work.company.timezone || "Asia/Kolkata",
+              new Date(),
+            )}
           />
           <SectionTitle title="Decisions" />
           {(review.decisions ?? []).map((decision, index) => (

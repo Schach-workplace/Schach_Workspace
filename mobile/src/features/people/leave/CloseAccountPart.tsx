@@ -34,7 +34,7 @@ export function CloseAccountPart({ userId, name, mayGoOn, onClosed }: CloseAccou
       ) : (
         <>
           <Text style={styles.words}>
-            {`${name} cannot sign in any more, in no company. Open work and group chats are not handed over: do that first.`}
+            {`${name} cannot sign in to any company any more. Open work and group chats are not handed over: do that first.`}
           </Text>
           <Field
             label={`Type ${CLOSE_WORD}`}

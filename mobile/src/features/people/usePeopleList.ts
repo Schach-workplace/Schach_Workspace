@@ -68,7 +68,7 @@ export function usePeopleList() {
         (!filters.status || row.status.toLowerCase() === filters.status) &&
         row.search.includes(term),
     )
-    .sort((a, b) => place(a) - place(b) || a.name.localeCompare(b.name))
+    .sort((a, b) => place(a) - place(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
     .map((row) => {
       // Two people with one name need something that tells them apart
       const twin = (names.get(row.name.toLowerCase()) ?? 0) > 1 ? row.employeeId || row.email : "";
