@@ -54,7 +54,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 43 | `chat/edit-delete` | The email was typed before the keyboard was open. Tried by hand: the app keeps the email. The test types it again now | Test | repaired |
 | 44 | `chat/conversation` | First the app was still in the other company, then the test pressed Back and left the chat. The chat itself was right | Test | repaired |
 | 45 | `chat/offline` | **A chat link opened Home after a start without internet**, because the server failed faster than the saved data opened | App | repaired |
-| 46 | `chat/offline` | **An opened chat cannot be read after a restart without internet** (decision D-SHELL-01). The store is ready, but the chat page does not use it | App | open |
+| 46 | `chat/offline` | **An opened chat cannot be read after a restart without internet** (decision D-SHELL-01). The store is ready, but the chat page does not use it | App | repaired, needs the next build |
 | 47 | `chat/chat-settings` | **A test empties a field only when the cursor stands at its end** (Android sets it where the finger lands). The same step stood in 20 tests | Test | repaired, repeat |
 | 48 | `tasks/share-list` | After the share page the task menu stayed open again: the page is away meanwhile and forgets that it waited. Now the menu closes just before | App | repaired, needs the next build |
 | 49 | `chat/threads` | The test looked for the message box "inside" the answers page; the phone gives a flat list | Test | repaired, repeat |
