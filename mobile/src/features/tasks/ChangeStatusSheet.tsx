@@ -186,7 +186,14 @@ function Mark({ on }: { on: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  reason: { paddingTop: space.wide, paddingHorizontal: space.lg, paddingBottom: space.lg, backgroundColor: color.soft },
+  // One grey area with the row above: it covers the line of that row
+  reason: {
+    marginTop: -border.line,
+    paddingTop: space.wide,
+    paddingHorizontal: space.lg,
+    paddingBottom: space.lg,
+    backgroundColor: color.soft,
+  },
   note: {
     paddingTop: space.md,
     paddingHorizontal: space.lg,
@@ -197,6 +204,7 @@ const styles = StyleSheet.create({
   noteText: { ...text.note, color: color.sub, flex: 1 },
   question: { ...text.longText, color: color.ink, paddingHorizontal: space.lg, paddingBottom: space.xl },
   mark: {
+    marginRight: space.xs, // 16 from the edge, the row itself has 12
     width: size.radio,
     height: size.radio,
     borderRadius: radius.pill,

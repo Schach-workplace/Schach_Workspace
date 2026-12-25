@@ -205,7 +205,7 @@ function ActivityPage({ form, task, work, detail, links }: ActivityPageProps) {
             <ScreenState
               icon={icons.message}
               title="No comments yet"
-              detail={rights.comment ? "Share an update or ask a question." : "Nobody wrote something here."}
+              detail={rights.comment ? "Share an update or ask a question." : "Nobody has written anything here."}
             />
           )}
           {rights.comment ? (

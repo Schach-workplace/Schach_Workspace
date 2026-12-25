@@ -42,6 +42,11 @@ type LocalHelp = {
   onStarted: (jobId: string) => void;
 };
 
+/** The server writes "no end" as the year 1: the proof of a task never ends by itself. */
+const isOver = (expiresAt: string) => {
+  const end = Date.parse(expiresAt);
+  return end > 0 && end <= Date.now();
+};
 const same = (a: LocalHelpChoice, b: LocalHelpChoice) => selectionIdentity(a.source) === selectionIdentity(b.source);
 
 /** Give the sheet a key with company, person and access. */
@@ -203,7 +208,7 @@ export function useLocalHelp({ choices, operation, sourceRead, onStarted }: Loca
       if (enqueue.busy) return;
       if (attempt?.state === "unknown") return void send(attempt.payload);
       if (missing || !proof || !kind) return;
-      if (Date.parse(proof.expiresAt) <= Date.now()) {
+      if (isOver(proof.expiresAt)) {
         setError("The records are checked once more. Then press Start again.");
         retry();
         return;

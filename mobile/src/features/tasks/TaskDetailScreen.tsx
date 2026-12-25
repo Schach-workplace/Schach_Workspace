@@ -391,6 +391,7 @@ export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenPro
               spokenLabel={`Status: ${statusWordOf(task.status)}. Change`}
               testID="task-status-change"
               onPress={() => setSheet("status")}
+              style={styles.change}
             />
           ) : null}
         </View>
@@ -596,10 +597,12 @@ const styles = StyleSheet.create({
     borderColor: color.control,
     borderRadius: radius.field,
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: space.md,
   },
-  statusWords: { flex: 1, minWidth: 0 },
+  statusWords: { flexGrow: 1, flexShrink: 1, flexBasis: 130, minWidth: 0 }, // with large text Change goes under it
+  change: { marginLeft: "auto" },
   small: { ...text.meta, color: color.sub },
   word: { ...text.cardTitle, color: color.ink },
   notice: { paddingTop: space.wide, paddingHorizontal: space.lg },

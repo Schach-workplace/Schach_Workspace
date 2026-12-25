@@ -38,7 +38,7 @@ import { PageFrame, type PageFrameProps } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkDepartment } from "../shell/workspaceTypes";
-import { aiIsOn, destinationLink, suggestedQuestions, type DestinationLink } from "./aiLinks";
+import { aiIsOn, destinationLink, sourceWords, suggestedQuestions, type DestinationLink } from "./aiLinks";
 import { ALL_WORK, ProjectChoiceSheet } from "./ProjectChoiceSheet";
 import { SourceSheet } from "./SourceSheet";
 import { QUESTION_LIMIT, useAskAI, type Answer, type AskProblem, type AskAIOptions } from "./useAskAI";
@@ -438,8 +438,8 @@ function Reply({ reply, company, onSource, onOpen }: ReplyProps) {
               key={taskId}
               first={index === 0}
               title={label}
-              second={detail}
-              spokenLabel={["Source: " + label, detail].filter(Boolean).join(", ")}
+              second={sourceWords(detail)}
+              spokenLabel={["Source: " + label, sourceWords(detail)].filter(Boolean).join(", ")}
               onPress={() => onSource(taskId)}
             />
           ))}

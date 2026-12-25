@@ -40,6 +40,7 @@ export function YourDay({ list, onCalendar, onOpen, onJoin }: YourDayProps) {
               meeting={meeting}
               first={i === 0}
               last={i === rows.length - 1}
+              clockWidth={rows.some(({ clock }) => clock.length > 4) ? CLOCK_WIDTH_LONG : CLOCK_WIDTH}
               onOpen={() => onOpen(meeting)}
               onJoin={() => onJoin(meeting)}
             />
@@ -53,9 +54,16 @@ export function YourDay({ list, onCalendar, onOpen, onJoin }: YourDayProps) {
   );
 }
 
-type MeetingRowProps = { meeting: DayMeeting; first: boolean; last: boolean; onOpen: () => void; onJoin: () => void };
+type MeetingRowProps = {
+  meeting: DayMeeting;
+  first: boolean;
+  last: boolean;
+  clockWidth: number;
+  onOpen: () => void;
+  onJoin: () => void;
+};
 
-function MeetingRow({ meeting, first, last, onOpen, onJoin }: MeetingRowProps) {
+function MeetingRow({ meeting, first, last, clockWidth, onOpen, onJoin }: MeetingRowProps) {
   const { scale, large } = useTextSize();
   const { title, clock, half, when, join } = meeting;
   const below = large && join;
@@ -67,7 +75,7 @@ function MeetingRow({ meeting, first, last, onOpen, onJoin }: MeetingRowProps) {
         style={[styles.meeting, !below && styles.wide]}
         testID="home-meeting"
       >
-        <View style={{ width: CLOCK_WIDTH * Math.max(1, scale) }}>
+        <View style={{ width: clockWidth * Math.max(1, scale) }}>
           <Text style={styles.clock}>{clock}</Text>
           <Text style={styles.half}>{half}</Text>
         </View>
@@ -95,7 +103,8 @@ function MeetingRow({ meeting, first, last, onOpen, onJoin }: MeetingRowProps) {
   );
 }
 
-const CLOCK_WIDTH = 42;
+const CLOCK_WIDTH = 42; // "4:30"
+const CLOCK_WIDTH_LONG = 54; // "11:30": the same for all rows, so that the dots stay on one line
 const ROW = 76;
 const DOT = 16;
 

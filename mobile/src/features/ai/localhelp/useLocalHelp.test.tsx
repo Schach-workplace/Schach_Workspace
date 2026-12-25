@@ -32,6 +32,7 @@ let root: Root;
 let host: HTMLElement;
 let operations: Record<string, boolean>;
 let answer: () => Promise<unknown>; // to the request that starts it
+let expiresAt: string; // of the proof
 
 function Probe() {
   env.seen(useLocalHelp({ choices: CHOICES, operation: "summary", onStarted: env.started }));
@@ -57,6 +58,7 @@ beforeEach(async () => {
   clearAllBusinessAttempts();
   operations = { summary: true, action_draft: true, transcript: true, report_explanation: true };
   answer = async () => ({ jobId: "job" });
+  expiresAt = new Date(Date.now() + 600_000).toISOString();
   env.w = {
     company: "co",
     session: { user: { id: "actor" } },
@@ -73,7 +75,7 @@ beforeEach(async () => {
         policyVersion: "policy",
         sources: [],
         notice: "",
-        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        expiresAt,
       };
     return answer();
   });
@@ -117,6 +119,22 @@ it("sends nothing before a record and a tick, and then exactly what was agreed",
     optIn: { accepted: true, policyVersion: "policy" },
   });
   expect(env.started).toHaveBeenCalledWith("job");
+});
+
+it("starts for a task, whose proof has no end", async () => {
+  expiresAt = "0001-01-01T00:00:00Z"; // so the server writes "no end"
+  await chooseAndAgree();
+  await run(() => help().start());
+  expect(jobs()).toHaveLength(1);
+  expect(env.started).toHaveBeenCalledWith("job");
+});
+
+it("checks a proof that is over once more and sends nothing", async () => {
+  expiresAt = new Date(Date.now() - 1000).toISOString();
+  await chooseAndAgree();
+  await run(() => help().start());
+  expect(jobs()).toHaveLength(0);
+  expect(help().error).toContain("checked once more");
 });
 
 it("asks for the tick again after another choice, another right or a pause", async () => {

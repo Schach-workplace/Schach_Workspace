@@ -1,7 +1,7 @@
 // U-AI-04: the pages that an answer opens, and the questions that Ask AI offers.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { aiIsOn, destinationLink, suggestedQuestions } from "./aiLinks";
+import { aiIsOn, destinationLink, sourceWords, suggestedQuestions } from "./aiLinks";
 
 describe("pages of an answer", () => {
   it.each([
@@ -81,6 +81,17 @@ describe("suggested questions", () => {
     expect(questions).toContain(people);
     for (const question of questions) if (question !== people) expect(project).toContain(plain(question));
   });
+});
+
+it("writes a source in the words of the app", () => {
+  expect(sourceWords("todo · Owner: Dev Kulkarni · Reviewer: Priya Menon · Due: 2026-12-20")).toBe(
+    "To do · Owner: Dev Kulkarni · Reviewer: Priya Menon · Due: Sun 20 Dec 2026",
+  );
+  expect(sourceWords("in review · Owner: Isha Bhat · Due: 2026-12-22 16:00 (Asia/Kolkata)")).toBe(
+    "In review · Owner: Isha Bhat · Due: Tue 22 Dec 2026 16:00 (Asia/Kolkata)",
+  );
+  expect(sourceWords("unrecorded · Owner: unrecorded")).toBe("unrecorded · Owner: unrecorded");
+  expect(sourceWords("")).toBe("");
 });
 
 it("says that AI is on only when the server says so", () => {

@@ -1,6 +1,8 @@
 // M3-T05.1 and .2: the questions that Ask AI offers, and the pages that an answer can open.
 import type { Href } from "expo-router";
 import type { ReportQuestionCapabilities } from "../../reportQuestions";
+import { taskStatus } from "../../taskPresentation";
+import { dayLabel } from "../../ui/dayNames";
 
 /** The server has AI switched on. undefined: it did not say so yet. */
 export const aiIsOn = (found?: ReportQuestionCapabilities): boolean =>
@@ -56,6 +58,17 @@ export function destinationLink(destination: Destination, company: string): Dest
     tab: path.startsWith("/(tabs)/"),
     href: { pathname: path, params: { company } } as Href,
   };
+}
+
+/**
+ * The line of a source in the words of the app. The server writes "todo · Owner: Dev Kulkarni · Due: 2026-12-20"
+ * (source in backend/platform/project_chat.go); the app says "To do" and "Sun 20 Dec 2026".
+ */
+export function sourceWords(detail = ""): string {
+  const [status, ...facts] = detail.split(" · ");
+  return [taskStatus(status.toLowerCase().replaceAll(" ", "_")).label, ...facts]
+    .join(" · ")
+    .replace(/Due: (\d{4}-\d{2}-\d{2})/, (_, day: string) => `Due: ${dayLabel(day)}`);
 }
 
 // The server answers from a fixed list of questions (backend/platform/workspace_chat.go and

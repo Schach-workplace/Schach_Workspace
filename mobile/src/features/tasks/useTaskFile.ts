@@ -202,7 +202,12 @@ export function useTaskFile(tasks: TaskCsvTask[]) {
       const file = new File(asset.uri);
       try {
         if ((asset.size ?? 0) > maxTaskCsvBytes) throw new Error("Choose a CSV smaller than 2 MB.");
-        const text = await file.text();
+        let text = "";
+        try {
+          text = await file.text();
+        } catch {
+          throw new Error("This file could not be read. Choose it again.");
+        }
         if (!current()) return;
         setRows(parseTaskCSV(text, directory));
       } finally {

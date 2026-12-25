@@ -45,9 +45,10 @@ export function mayManageTemplate(work: WorkData, ownerId: string, departmentId:
   return ownsScope(work, ownerId) && (!departmentId || departmentId === me.departmentId);
 }
 
-/** People for the shared list: the own name says "(you)", the detail tells two equal names apart. */
+/** People for the shared list: the own name comes first and says "(you)", the detail tells two equal names apart. */
 export function asChoices(work: WorkData, people: readonly Person[]): PickPerson[] {
-  return people.map(({ id, name, title, departmentId }) => ({
+  const own = people.filter(({ id }) => id === work.me.id);
+  return [...own, ...people.filter(({ id }) => id !== work.me.id)].map(({ id, name, title, departmentId }) => ({
     id,
     name: id === work.me.id ? `${name} (you)` : name,
     detail: title || work.departments?.find((department) => department.id === departmentId)?.name,
