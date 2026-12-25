@@ -119,7 +119,7 @@ type VoIPPush struct {
 	Kind           string // ring: audio or video
 	CallerName     string // ring: display name for CallKit
 	GroupName      string // ring: the group, or a general name; empty between two people
-	Reason        string // cancel: voipCancel*
+	Reason         string // cancel: voipCancel*
 	ExpiresAt      time.Time
 }
 

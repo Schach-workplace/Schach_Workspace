@@ -185,7 +185,7 @@ func (s *Server) developmentList(w http.ResponseWriter, r *http.Request) error {
 	for i := range rows {
 		rows[i].LearningDone = carryLearningDone(rows[i].LearningActions, rows[i].LearningDone, rows[i].LearningActions)
 	}
-	return respond(w, 200, map[string]any{"plans": rows,"hasMore": more, "cursor": cursor})
+	return respond(w, 200, map[string]any{"plans": rows, "hasMore": more, "cursor": cursor})
 }
 func (s *Server) developmentDetail(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)

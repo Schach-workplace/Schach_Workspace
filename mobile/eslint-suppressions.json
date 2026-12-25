@@ -38,11 +38,6 @@
       "count": 1
     }
   },
-  "src/notifications.ts": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/pushToTalk.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
