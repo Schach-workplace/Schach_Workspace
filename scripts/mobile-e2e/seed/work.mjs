@@ -197,6 +197,9 @@ export async function seedFlowWork({ step, as, founder }) {
       dependencies: ["t-005"],
     }),
   );
+  await step("flows", "a task without files, with a person who helps", () =>
+    createTask("helper", { title: "Photograph the finished formwork", ownerId: "u-kabir", collaborators: ["u-isha"], projectId: "p-phoenix", dueDate: day(4), estimatedHours: 1 }),
+  );
   await step("flows", "a guide with six steps for the site", async () => {
     const sana = await as("sana");
     const steps = ["Check the ground.", "Set the base plates.", "Fix the first frames.", "Add the guard rails.", "Hang the green tag.", "Call the site manager."];

@@ -58,6 +58,13 @@ export async function seedMoney({ step, as, founder }) {
     return id;
   });
 
+  // The phone flow finance/new-expense-states enters the same invoice again. A draft, so that no list of open claims changes.
+  await step("flows", "an expense with the invoice INV-1 of SafeWorks", async () => {
+    const sameer = await as("sameer");
+    const fields = { retryKey: "e2e-safeworks", projectId: "", taskId: "", description: "", departmentId: "d-sales", categoryId: CATEGORY.travel, title: "Safety nets", vendor: "SafeWorks", invoiceNumber: "INV-1" };
+    return (await sameer.post(`${C}/expenses`, { ...fields, expenseDate: day(-3), amountMinor: 96_000, receiptExceptionReason: "The paper receipt is in the office." })).id;
+  });
+
   await step("money", "a goal with twelve weeks of history and a task", async () => {
     const values = [9.8, 9.6, 9.7, 9.3, 9.1, 8.7, 8.9, 8.1, 7.6, 7.0, 6.4, 5.9];
     const moment = (index) => daysAgo((values.length - 1 - index) * 7 + 1);
