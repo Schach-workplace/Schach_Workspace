@@ -36,7 +36,7 @@ tags: [people, now, android]
 - runFlow:
     file: ../subflows/choose-file.yaml
     env:
-      QA_FILE: '.*people-bad[.]csv.*'
+      QA_FILE: 'people-bad[.]csv.*'
 - extendedWaitUntil:
     visible: 'people-bad[.]csv, .*'
     timeout: 20000
@@ -65,7 +65,7 @@ tags: [people, now, android]
 - runFlow:
     file: ../subflows/choose-file.yaml
     env:
-      QA_FILE: '.*people-good[.]csv.*'
+      QA_FILE: 'people-good[.]csv.*'
 - extendedWaitUntil:
     visible: 'people-good[.]csv, .*'
     timeout: 20000

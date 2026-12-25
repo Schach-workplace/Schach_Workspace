@@ -73,9 +73,12 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 62 | `people/add-person` | My local server ran without the key for new accounts. The app says so correctly | Test | server gets the key, repeat |
 | 63 | `people/access-review` | Imran Qureshi was already without access from an earlier run, so Stop access is not offered | Test | repeat after the reset of the test data |
 | 64 | `people/import` | The file chooser of the phone only marked the file and waited for Select | Test | repaired, repeat |
+| 65 | `people/import` | The test tapped the symbol Preview the file in the file chooser of the phone, and the tab Photos instead of a photo. Also chat/attach-photo and chat/attach-file-too-big | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 
 - 21:26 `more/find-page` (founder, emulator): Tap on id: sign-in-password... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-212239-M13-T02-find-page-390`
 - 21:45 `calls/ringing-cancel` (founder, emulator): Assert that id: sign-in-submit is not visible... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261225-214355-M13-T02-ringing-cancel-390`
 - 00:09 `reports/saved` (founder, emulator): Assert that id: saved-report-name is visible... FAILED / Assertion is false: id: saved-report-name is visible. Run `20261226-000652-M13-T02-saved-390`
+- 00:43 `chat/attach-photo` (founder, emulator): Tap on "(Add/Done/Select).*"... FAILED / Run flow when "Show roots" is not visible... FAILED. Run `20261226-004155-M13-T02-attach-photo-390`
+- 00:45 `chat/attach-file-too-big` (founder, emulator): Assert that "Choose a file up to 25 MB" is visible... FAILED / Assertion is false: "Choose a file up to 25 MB" is visible. Run `20261226-004306-M13-T02-attach-file-too-big-390`

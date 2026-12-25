@@ -94,7 +94,7 @@ tags: [chat, now, two-phones, android]
       - tapOn:
           id: attach-photos
       - tapOn:
-          text: '.*(Photo taken|Photo).*'
+          text: 'Photo taken.*'
           index: 0
       - tapOn: '(Add|Done|Select).*'
       - extendedWaitUntil:
@@ -132,7 +132,7 @@ tags: [chat, now, two-phones, android]
       - runFlow:
           file: ../subflows/choose-file.yaml
           env:
-            QA_FILE: '.*site[.]pdf.*'
+            QA_FILE: 'site[.]pdf.*'
       - extendedWaitUntil:
           visible:
             id: preview-send

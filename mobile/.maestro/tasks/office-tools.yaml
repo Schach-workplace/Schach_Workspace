@@ -30,7 +30,7 @@ tags: [tasks, release, android]
 - runFlow:
     file: ../subflows/choose-file.yaml
     env:
-      QA_FILE: '.*tasks-wrong[.]csv.*'
+      QA_FILE: 'tasks-wrong[.]csv.*'
 - extendedWaitUntil:
     visible: '.*Row 3.*'
     timeout: 20000
@@ -43,7 +43,7 @@ tags: [tasks, release, android]
 - runFlow:
     file: ../subflows/choose-file.yaml
     env:
-      QA_FILE: '.*tasks-good[.]csv.*'
+      QA_FILE: 'tasks-good[.]csv.*'
 - extendedWaitUntil:
     visible: '2 tasks in this file'
     timeout: 20000

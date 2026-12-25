@@ -29,17 +29,17 @@ tags: [chat, now, android]
 
 # The photo page of Android
 - extendedWaitUntil:
-    visible: '(Show roots|.*(Photo taken|Photo).*)'
+    visible: '(Show roots|Photo taken.*)'
     timeout: 15000
 - runFlow:
     when:
       notVisible: Show roots
     commands:
       - tapOn:
-          text: '.*(Photo taken|Photo).*'
+          text: 'Photo taken.*'
           index: 0
       - tapOn:
-          text: '.*(Photo taken|Photo).*'
+          text: 'Photo taken.*'
           index: 1
       - tapOn: '(Add|Done|Select).*'
 # Android 11 has no photo page: the file page, a long press for the first photo, a tap for the second

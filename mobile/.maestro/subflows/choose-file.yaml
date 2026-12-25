@@ -1,6 +1,8 @@
 # Chooses one file of the folder Downloads on the file page of Android. QA_FILE is a pattern for its name.
 # Newer phones show the file at once. Android 11 opens "Recent", and there the way goes through the menu.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+# QA_FILE begins with the name of the file. With .* in front it also finds the small symbol "Preview the file ...",
+# and that one opens the file instead of choosing it.
 appId: ${QA_APP_ID}
 name: Choose a file of the phone
 tags: [subflow]
