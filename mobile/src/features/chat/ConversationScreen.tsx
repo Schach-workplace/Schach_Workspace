@@ -598,8 +598,15 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
             detail="It was closed, or you are not in it any more."
             action={{ label: "Back to chats", onPress: () => router.replace("/(tabs)/chats") }}
           />
-        ) : offline && kept ? (
-          <SavedMessages copy={kept} me={userId} direct={listed?.kind === "dm"} names={names} offline />
+        ) : offline && (kept || waits) ? (
+          <SavedMessages
+            copy={kept ?? null}
+            me={userId}
+            direct={listed?.kind === "dm"}
+            names={names}
+            after={<WaitingMessages scope={draftScope} box={false} />}
+            offline
+          />
         ) : offline ? (
           <NeedsInternet title="This chat needs internet" onRetry={history.reload} />
         ) : error ? (

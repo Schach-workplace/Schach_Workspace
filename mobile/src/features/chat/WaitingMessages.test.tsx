@@ -112,3 +112,12 @@ it("tells once how many waiting messages were sent", async () => {
   act(() => env.delivered!({ conversationId: "r" }));
   expect(env.say.mock.calls).toEqual([[{ kind: "done", title: "2 waiting messages sent" }]]);
 });
+
+it("offers no Edit on a page without a message box", async () => {
+  env.waiting.items = [row({})];
+  for (const box of [true, false]) {
+    await act(async () => root.render(createElement(WaitingMessages, { key: String(box), scope, box })));
+    await act(async () => host.querySelector<HTMLElement>('[data-testid="chat-waiting"] [role="button"], [data-testid="chat-waiting"][role="button"]')!.click());
+    expect(host.querySelector('[role="dialog"]')!.textContent!.includes("Edit")).toBe(box);
+  }
+});

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
 import { messageMentionTargets, messagePreview } from "../../../../../shared/communication/richText";
 import { client } from "../../../client";
@@ -11,18 +12,19 @@ import { DayChip } from "../parts/DayChip";
 import { MessageText } from "../parts/MessageText";
 
 export type SavedMessagesProps = {
-  copy: SavedCopy<"chat">;
+  copy: SavedCopy<"chat"> | null; // null: nothing of this chat is kept, only my own messages wait
   me: string;
   direct: boolean; // a chat between two people
   names: Record<string, string>;
+  after?: ReactNode; // my messages that still wait
   offline: boolean; // false: the server is just checking the access
 };
 
 const NOTHING = () => {};
 
 // The kept messages of a chat, only for reading. No photo, no file and no button that needs the server
-export function SavedMessages({ copy, me, direct, names, offline }: SavedMessagesProps) {
-  const rows = [...copy.data.rows].reverse(); // newest first, because the list stands upside down
+export function SavedMessages({ copy, me, direct, names, after, offline }: SavedMessagesProps) {
+  const rows = [...(copy?.data.rows ?? [])].reverse(); // newest first, because the list stands upside down
   const now = new Date();
   const nameOf = (one: SavedMessage) => one.senderName ?? names[one.senderId] ?? "Company member";
   return (
@@ -39,7 +41,8 @@ export function SavedMessages({ copy, me, direct, names, offline }: SavedMessage
         style={styles.fill}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
-        ListFooterComponent={copy.cut ? <Text style={styles.first}>Older messages need internet.</Text> : undefined}
+        ListHeaderComponent={<>{after}</>}
+        ListFooterComponent={!copy || copy.cut ? <Text style={styles.first}>Older messages need internet.</Text> : undefined}
         renderItem={({ item, index }) => {
           const before = rows[index + 1];
           const newDay = !before || dayKey(before.createdAt) !== dayKey(item.createdAt);

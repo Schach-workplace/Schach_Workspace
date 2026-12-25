@@ -13,11 +13,11 @@ vi.mock("../../../client", () => ({ client: { endpoint: "https://fixture.test" }
 vi.mock("../../../ui/icons", () => ({ icons: new Proxy({}, { get: () => () => null }) }));
 vi.mock("react-native", async () => {
   const web = await vi.importActual<typeof import("react-native")>("react-native-web");
-  type ListProps = { data: any[]; renderItem: (row: any) => ReactNode; ListFooterComponent?: ReactNode };
+  type ListProps = { data: any[]; renderItem: (row: any) => ReactNode; ListHeaderComponent?: ReactNode; ListFooterComponent?: ReactNode };
   return {
     ...web,
-    FlatList: ({ data, renderItem, ListFooterComponent }: ListProps) =>
-      createElement("ul", {}, ...data.map((item, index) => createElement("li", { key: item.id }, renderItem({ item, index }))), ListFooterComponent),
+    FlatList: ({ data, renderItem, ListHeaderComponent, ListFooterComponent }: ListProps) =>
+      createElement("ul", {}, ListHeaderComponent, ...data.map((item, index) => createElement("li", { key: item.id }, renderItem({ item, index }))), ListFooterComponent),
   };
 });
 
@@ -127,4 +127,12 @@ it("shows names, days and what is missing, and offers nothing that needs the ser
   expect(host.textContent!.indexOf("Words 5")).toBeLessThan(host.textContent!.indexOf("Words 1"));
   await show(page(false));
   expect(host.textContent).not.toContain("To write, you need internet.");
+});
+
+it("shows my waiting messages also when nothing else of the chat is kept", async () => {
+  await show(
+    <SavedMessages copy={null} me="me" direct names={{}} offline after={createElement("p", {}, "Still waiting")} />,
+  );
+  expect(host.textContent).toContain("Still waiting");
+  expect(host.textContent).toContain("Older messages need internet.");
 });

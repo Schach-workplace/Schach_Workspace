@@ -27,7 +27,7 @@ import {
 import { setCaptureContext, recoverCamera } from "../../capture";
 import { resetConnectScope, type ScopeResetReason } from "../../scope";
 import { client, NativeApiError, type Session } from "../../client";
-import { useOfflineQueue } from "../../offlineQueue";
+import { configureNativeOfflineStore, useOfflineQueue } from "../../offlineQueue";
 import { offlineStore, type OfflineNamespace } from "../../../../shared/communication/offline";
 import { capabilityKey, recallMessageCapabilities } from "../../../../shared/communication/messageCapabilities";
 import { configureSavedData, savedData, type SavedCopy, type SavedPage } from "./savedData";
@@ -211,6 +211,11 @@ export function useWorkspaceController() {
         setCompany(last.companyId);
         setRestoring(false);
       }
+      // What waits to be sent is shown too. Only reading: the queue starts after the check of the access.
+      const waitsFor = last;
+      void configureNativeOfflineStore().then(() => {
+        if (run === savedRun.current) void offlineStore.attach(waitsFor);
+      });
     }
     setSaved({ home, tasks, inbox, calendar, chats });
   }

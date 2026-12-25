@@ -11,14 +11,17 @@ import { clockWords } from "./logic/chatTime";
 import { Bubble, type BubbleState } from "./parts/Bubble";
 import { MessageText } from "./parts/MessageText";
 
-export type WaitingMessagesProps = { scope: DraftScope };
+export type WaitingMessagesProps = {
+  scope: DraftScope;
+  box?: boolean; // false: the page has no message box, so nothing can go back into it
+};
 
 const stateOf = (item: WaitingItem): BubbleState =>
   item.failed ? "notSent" : item.words.startsWith("Sending") ? "sending" : "waiting";
 
 // My messages that the server does not have yet, after the last message of the chat. A tap says why one
 // waits and what can be done with it
-export function WaitingMessages({ scope }: WaitingMessagesProps) {
+export function WaitingMessages({ scope, box = true }: WaitingMessagesProps) {
   const { conversationId } = scope;
   const waiting = useWaitingItems(conversationId);
   const draft = useSyncExternalStore(subscribeDraft, () => readDraft(scope));
@@ -70,7 +73,7 @@ export function WaitingMessages({ scope }: WaitingMessagesProps) {
           />
         ) : null}
         {item?.canRetry ? <MenuRow icon={icons.retry} label="Try again" onPress={act(waiting.retry)} /> : null}
-        {item?.canEdit ? (
+        {box && item?.canEdit ? (
           <MenuRow
             icon={icons.edit}
             label="Edit"

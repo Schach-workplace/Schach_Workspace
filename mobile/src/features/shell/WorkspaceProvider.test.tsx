@@ -13,6 +13,7 @@ import {
   clearMessageCapabilities,
   rememberMessageCapabilities,
 } from "../../../../shared/communication/messageCapabilities";
+import { offlineStore } from "../../../../shared/communication/offline";
 import { SAVED_DATA_DAYS_MS, savedData } from "./savedData";
 import { askSystem } from "./systemQuestion";
 
@@ -461,7 +462,11 @@ it("shows the saved data after a start without internet and checks the access at
   serverAllows("device");
   await nextPoll();
   vi.mocked(client.request).mockClear();
+  const attach = vi.spyOn(offlineStore, "attach");
   await startWithoutInternet();
+  // The messages that wait are readable again too (finding 46)
+  await vi.waitFor(() => expect(attach).toHaveBeenCalled());
+  expect(attach.mock.calls[0][0]).toMatchObject({ serverOrigin: client.endpoint, companyId: "c", userId: "u" });
   expect(newPage.session).toEqual({ user: { id: "u", name: "User" }, companies: [{ id: "c", name: "" }] });
   expect(newPage.company).toBe("c");
   expect(newPage.restoring).toBe(false);
@@ -543,7 +548,9 @@ it("shows no saved data of another session after a start without internet", asyn
   serverAllows("device");
   await nextPoll();
   client.token = "another token";
+  const attach = vi.spyOn(offlineStore, "attach");
   await startWithoutInternet();
+  expect(attach).not.toHaveBeenCalled();
   expect(newPage.session).toBeNull();
   expect(newPage.saved).toBeNull();
 });

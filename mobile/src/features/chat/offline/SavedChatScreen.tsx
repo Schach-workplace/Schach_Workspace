@@ -1,14 +1,17 @@
 import { StatusBar } from "expo-status-bar";
 import { conversationDisplayName, conversationParticipantNames } from "../../../../../shared/communication/identity";
+import { client } from "../../../client";
 import { Loading } from "../../../ui/Loading";
 import { Screen } from "../../../ui/Screen";
 import { isOffline } from "../../shell/PageFrame";
 import { NeedsInternet } from "../../shell/NeedsInternet";
 import { useConnection } from "../../shell/useConnection";
+import { useWaitingItems } from "../../shell/useWaitingItems";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { ConversationTopBar } from "../ConversationTopBar";
 import { chatPicture } from "../list/chatPicture";
 import { useChatBack } from "../logic/useChatBack";
+import { WaitingMessages } from "../WaitingMessages";
 import { SavedMessages } from "./SavedMessages";
 import { useSavedChat } from "./useSavedChat";
 
@@ -21,6 +24,7 @@ export function SavedChatScreen({ id }: { id: string }) {
   const offline = isOffline(connection.strip);
   const userId = w.session?.user.id ?? "";
   const copy = useSavedChat({ company: w.company, conversation: id, userId }, true);
+  const waits = useWaitingItems(id).items.length > 0;
   const people = w.saved?.home.data.people ?? [];
   const chat = w.saved?.chats?.data.rows.find((one) => one.id === id);
   return (
@@ -44,12 +48,18 @@ export function SavedChatScreen({ id }: { id: string }) {
           />
         }
       >
-        {copy ? (
+        {copy || (waits && copy === null) ? (
           <SavedMessages
             copy={copy}
             me={userId}
             direct={chat?.kind === "dm"}
             names={conversationParticipantNames(chat, people)}
+            after={
+              <WaitingMessages
+                scope={{ serverOrigin: client.endpoint, companyId: w.company, userId, conversationId: id }}
+                box={false}
+              />
+            }
             offline={offline}
           />
         ) : copy === null && offline ? (
