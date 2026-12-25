@@ -38,8 +38,8 @@ func endGuestForGood(tx *gorm.DB, g ConnectMeetingGuest, reason string, now time
 }
 
 // finalizeGuestDenial persists the guest's denial, if it still has one, in
-// its own transaction (room, then guest, as revokeMeetingGuestGrant locks).
-// It reports whether the guest was ended.
+// its own transaction (company reference, then room and guest, as
+// revokeMeetingGuestGrant locks them). It reports whether the guest was ended.
 func (s *Server) finalizeGuestDenial(ctx context.Context, guestID string) (bool, error) {
 	ended := false
 	// T040: an ended guest's raised hand is lowered in this commit; its hands
@@ -49,6 +49,9 @@ func (s *Server) finalizeGuestDenial(ctx context.Context, guestID string) (bool,
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var g ConnectMeetingGuest
 		if e := tx.Where("id=?", guestID).Limit(1).Find(&g).Error; e != nil || g.ID == "" {
+			return e
+		}
+		if e := lockCompanyReference(tx, g.CompanyID); e != nil {
 			return e
 		}
 		var c Conversation

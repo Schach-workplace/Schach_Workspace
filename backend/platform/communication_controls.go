@@ -66,7 +66,7 @@ func (s *Server) pinCommunicationMessage(w http.ResponseWriter, r *http.Request)
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.canManage() || !a.canPost() {
 			return denied()
 		}
@@ -98,7 +98,7 @@ func (s *Server) pinCommunicationMessage(w http.ResponseWriter, r *http.Request)
 }
 func (s *Server) listCommunicationPins(w http.ResponseWriter, r *http.Request) error {
 	rows := []Message{}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if e := tx.Table("messages m").Select("m.*").Joins("JOIN communication_pins p ON p.company_id=m.company_id AND p.message_id=m.id").Where("m.company_id=? AND m.conversation_id=? AND m.sequence>=? AND m.removed=?", a.CompanyID, a.Conversation.ID, a.HistoryFromSequence, false).Order("p.created_at DESC").Limit(100).Find(&rows).Error; e != nil {
 			return e
 		}

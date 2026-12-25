@@ -71,12 +71,12 @@ func receiptOutOfRange() error {
 }
 
 // withCommunicationReceipt is the receipt write boundary: the same session,
-// company and room checks as withCommunicationTransaction, but the room row is
+// company and room checks as withChatTransaction, but the room row is
 // share-locked. Membership changes and sequence allocation (which lock it for
 // update) are fenced exactly, while receipts in the same room never queue
 // behind each other.
 func (s *Server) withCommunicationReceipt(r *http.Request, fn func(*gorm.DB, *conversationScope) error) error {
-	return s.communicationTransactionLocked(r, nil, false, "SHARE", fn)
+	return s.chatTransactionLocked(r, nil, "SHARE", fn)
 }
 
 // receiptRoom decides whether the room shows receipts at all (T017.03).

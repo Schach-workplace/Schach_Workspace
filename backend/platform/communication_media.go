@@ -261,7 +261,7 @@ func (s *Server) reserveMedia(w http.ResponseWriter, r *http.Request) error {
 		return invalid("Choose a safe filename and SHA-256 hash.")
 	}
 	id := newID("med")
-	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e = s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.canPost() {
 			return denied()
 		}
@@ -376,7 +376,7 @@ func (s *Server) uploadMedia(w http.ResponseWriter, r *http.Request) error {
 	// while the body arrives. Bytes then stream straight into a quarantine file
 	// that the store only commits after size, SHA-256 and type verify.
 	var reserved CommunicationMedia
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.canPost() {
 			return denied()
 		}
@@ -413,7 +413,7 @@ func (s *Server) uploadMedia(w http.ResponseWriter, r *http.Request) error {
 		}
 		return e
 	}
-	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e = s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.canPost() {
 			return denied()
 		}
@@ -451,7 +451,7 @@ func (s *Server) finalizeMedia(w http.ResponseWriter, r *http.Request) error {
 	// Scanning occurs without holding authorization locks. Its result is committed
 	// only after session, company and conversation access are checked again.
 	var candidate CommunicationMedia
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		m, e := s.media(tx, a, r.PathValue("mid"))
 		if e != nil {
 			return e

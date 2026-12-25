@@ -427,7 +427,15 @@ func (s *Server) declineMyInvitation(w http.ResponseWriter, r *http.Request) err
 		return e
 	}
 	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
-		var inv CompanyInvitation
+		// The company reference comes before the invitation row, as in every
+		// invitation write of the company.
+		var at, inv CompanyInvitation
+		if e := tx.Select("company_id").First(&at, "id=? AND email=?", r.PathValue("id"), strings.ToLower(u.Email)).Error; e != nil {
+			return missing()
+		}
+		if e := lockCompanyReference(tx, at.CompanyID); e != nil {
+			return e
+		}
 		if e := lockCommunicationRow(tx, "UPDATE").First(&inv, "id=? AND email=?", r.PathValue("id"), strings.ToLower(u.Email)).Error; e != nil {
 			return missing()
 		}

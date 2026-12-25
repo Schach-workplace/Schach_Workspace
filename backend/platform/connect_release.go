@@ -390,8 +390,9 @@ func (s *Server) releaseAuthorize(r *http.Request) error {
 
 // releaseOperator runs fn for a platform administrator only, re-fencing the
 // session and account inside the transaction (a demoted operator or a
-// revoked session cannot race a change in).
-func (s *Server) releaseOperator(r *http.Request, fn func(tx *gorm.DB, u User) error) error {
+// revoked session cannot race a change in). companies names the tenants fn
+// writes a row about: their reference is taken before the session and user.
+func (s *Server) releaseOperator(r *http.Request, fn func(tx *gorm.DB, u User) error, companies ...string) error {
 	u, _, e := s.authenticate(r)
 	if e != nil {
 		return e
@@ -403,6 +404,11 @@ func (s *Server) releaseOperator(r *http.Request, fn func(tx *gorm.DB, u User) e
 		raw, e := sessionToken(r)
 		if e != nil {
 			return e
+		}
+		for _, cid := range companies {
+			if e := lockCompanyReference(tx, cid); e != nil {
+				return e
+			}
 		}
 		var session SessionRecord
 		if e := lockCommunicationRow(tx, "SHARE").First(&session, "token_hash=?", hashToken(raw)).Error; e != nil {
@@ -688,7 +694,7 @@ func (s *Server) releaseSetTenant(w http.ResponseWriter, r *http.Request) error 
 			return e
 		}
 		return releaseAudit(tx, u.ID, "connect:release_tenant_changed", map[string]any{"companyId": tenantID, "before": before, "after": input.Mode, "reviewRef": input.ReviewRef, "evidence": evidence.Status})
-	})
+	}, tenantID)
 	if e != nil {
 		return e
 	}

@@ -216,6 +216,9 @@ func (s *Server) confirmEmailChange(w http.ResponseWriter, r *http.Request) erro
 	var verificationError error
 	tooManyCodes := &apiError{429, "email_code_attempts_exceeded", "Too many incorrect codes. Request a new verification code.", nil}
 	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		if e := lockAccountCompanies(tx, u.ID); e != nil {
+			return e
+		}
 		current, sessions, e := lockAccountWriter(tx, u.ID, hash)
 		if e != nil {
 			return e

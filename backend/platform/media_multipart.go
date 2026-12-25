@@ -121,6 +121,9 @@ func (s *Server) openMediaUpload(ctx context.Context, store ObjectStore, m Commu
 	row := CommunicationMediaUpload{MediaID: m.ID, CompanyID: m.CompanyID, ConversationID: m.ConversationID, UserID: m.UserID, Backend: store.Backend(), BackendUploadID: handle, PartSize: s.opts.MediaPartBytes, PartCount: mediaPartCount(m.Size, s.opts.MediaPartBytes), State: "open", CreatedAt: now, UpdatedAt: now}
 	created := false
 	e = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if e := lockCompanyReference(tx, m.CompanyID); e != nil {
+			return e
+		}
 		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
 		if result.Error != nil {
 			return result.Error
@@ -487,6 +490,9 @@ func (s *Server) resetMediaUpload(ctx context.Context, store ObjectStore, m Comm
 	}
 	_ = store.AbortMultipart(ctx, m.ID, session.BackendUploadID)
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if e := lockCompanyReference(tx, m.CompanyID); e != nil {
+			return e
+		}
 		if e := tx.Where("media_id=? AND company_id=?", m.ID, m.CompanyID).Delete(&CommunicationMediaPart{}).Error; e != nil {
 			return e
 		}
@@ -514,6 +520,9 @@ func (s *Server) purgeRevokedUpload(ctx context.Context, m CommunicationMedia, c
 	purged := false
 	var session CommunicationMediaUpload
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if e := lockCompanyReference(tx, m.CompanyID); e != nil {
+			return e
+		}
 		update := tx.Model(&CommunicationMedia{}).Where("company_id=? AND id=? AND user_id=? AND message_id=? AND state IN ?", m.CompanyID, m.ID, m.UserID, "", []string{"reserved", "uploaded", "rejected"}).Update("state", "purged")
 		if update.Error != nil || update.RowsAffected == 0 {
 			return update.Error

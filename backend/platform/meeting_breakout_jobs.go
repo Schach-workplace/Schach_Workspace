@@ -46,11 +46,14 @@ func (s *Server) RunMeetingBreakouts(ctx context.Context, now time.Time) (int, e
 	return revoked + closed + changed, errors.Join(e1, e2, e3)
 }
 
-// withBreakoutSet runs fn on the set under the meeting's room row lock and
-// wakes the members it returns.
+// withBreakoutSet runs fn on the set under the company reference and the
+// meeting's room row lock and wakes the members it returns.
 func (s *Server) withBreakoutSet(ctx context.Context, b ConnectBreakoutSet, fn func(*gorm.DB, *ConnectBreakoutSet) ([]string, error)) error {
 	var users []string
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if e := lockCompanyReference(tx, b.CompanyID); e != nil {
+			return e
+		}
 		var c Conversation
 		if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", b.CompanyID, b.ConversationID).Error; e != nil {
 			return e

@@ -1229,8 +1229,9 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Lock order, the same as every meeting write (T038, and the hooks
 		// that end an occurrence's guests, endOccurrenceGuests): the
-		// meeting's room (it orders a redemption with every lobby decision
-		// and lets it notify the host), the occurrence (which serializes
+		// company reference (for the audit row), the meeting's room (it
+		// orders a redemption with every lobby decision and lets it notify
+		// the host), the occurrence (which serializes
 		// every redemption of the occurrence, whatever the link, so the per
 		// occurrence guest limit holds), then the link (read again under its
 		// lock), then a replaced guest session.
@@ -1240,6 +1241,24 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 				return guestLinkUnavailable()
 			}
 			return e
+		}
+		companies := []string{link.CompanyID}
+		if previousHash != "" {
+			// The replaced session may belong to a meeting of another company,
+			// and its end is audited there.
+			var old ConnectMeetingGuest
+			if e := tx.Select("company_id").Where("session_hash=?", previousHash).Limit(1).Find(&old).Error; e != nil {
+				return e
+			}
+			if old.CompanyID != "" && old.CompanyID != link.CompanyID {
+				companies = append(companies, old.CompanyID)
+			}
+		}
+		sort.Strings(companies)
+		for _, cid := range companies {
+			if e := lockCompanyReference(tx, cid); e != nil {
+				return e
+			}
 		}
 		var room Conversation
 		if e := lockCommunicationRow(tx, "UPDATE").First(&room, "company_id=? AND id=?", link.CompanyID, link.ConversationID).Error; e != nil {
@@ -1386,9 +1405,9 @@ func (s *Server) withMeetingGuestRead(r *http.Request, fn func(*gorm.DB, *guestC
 }
 
 // withMeetingGuestWrite is the guest write boundary, in the communication
-// lock order: the organizer's membership (share), the room row (update), then
-// the guest row (update). So a guest write is serialized with every host
-// action and membership change in the room.
+// lock order: the company reference, the organizer's membership (share), the
+// room row (update), then the guest row (update). So a guest write is
+// serialized with every host action and membership change in the room.
 func (s *Server) withMeetingGuestWrite(r *http.Request, fn func(*gorm.DB, *guestContext) error) error {
 	hash, e := guestSessionHash(r)
 	if e != nil {
@@ -1405,6 +1424,9 @@ func (s *Server) withMeetingGuestWrite(r *http.Request, fn func(*gorm.DB, *guest
 			return e
 		}
 		noteRequestGuest(r.Context(), g.CompanyID, g.ID)
+		if e := lockCompanyReference(tx, g.CompanyID); e != nil {
+			return e
+		}
 		var m ConnectMeeting
 		if e := tx.First(&m, "company_id=? AND id=?", g.CompanyID, g.MeetingID).Error; e != nil {
 			return e

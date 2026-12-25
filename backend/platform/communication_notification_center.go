@@ -239,7 +239,7 @@ func (s *Server) markNotificationsRead(w http.ResponseWriter, r *http.Request) e
 		return invalid("Choose up to 100 notifications, or all of them.")
 	}
 	var marked int64
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		q := tx.Model(&CommunicationInbox{}).Where("company_id=? AND user_id=? AND read=? AND membership_epoch=?", a.CompanyID, a.UserID, false, a.AccessEpoch)
 		if !input.All {
 			q = q.Where("event_id IN ?", input.EventIDs)
@@ -392,7 +392,7 @@ func (s *Server) notificationReceipt(w http.ResponseWriter, r *http.Request) err
 	if e != nil {
 		return e
 	}
-	e = s.communicationTransactionLocked(r, nil, false, "SHARE", func(tx *gorm.DB, a *conversationScope) error {
+	e = s.chatTransactionLocked(r, nil, "SHARE", func(tx *gorm.DB, a *conversationScope) error {
 		if event.MessageSequence != 0 && event.MessageSequence < a.HistoryFromSequence || !a.receivesNotifications() {
 			return missing()
 		}

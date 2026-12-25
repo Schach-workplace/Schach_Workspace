@@ -959,7 +959,7 @@ func (s *Server) followThread(w http.ResponseWriter, r *http.Request) error {
 		return invalid("Choose whether to follow this thread.")
 	}
 	var summary ThreadSummary
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		root, e := topicRoot(tx, a, r.PathValue("mid"))
 		if e != nil {
 			return e
@@ -1006,7 +1006,7 @@ func (s *Server) readThread(w http.ResponseWriter, r *http.Request) error {
 		return invalid("Send the sequence of the newest reply you have seen.")
 	}
 	var summary ThreadSummary
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		root, e := topicRoot(tx, a, r.PathValue("mid"))
 		if e != nil {
 			return e

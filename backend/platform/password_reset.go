@@ -212,6 +212,9 @@ func (s *Server) confirmPasswordReset(w http.ResponseWriter, r *http.Request) er
 			}
 			return e
 		}
+		if e := lockAccountCompanies(tx, t.UserID); e != nil {
+			return e
+		}
 		u, sessions, e := lockAccountWriter(tx, t.UserID, "")
 		if e != nil {
 			return e

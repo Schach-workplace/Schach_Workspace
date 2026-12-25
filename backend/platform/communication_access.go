@@ -115,17 +115,55 @@ func lockCommunicationRow(tx *gorm.DB, strength string) *gorm.DB {
 	return tx
 }
 
-// Lock order: optional business company -> session -> sorted company memberships
-// -> conversation -> dependent records. Chat never obtains the business lock.
+// Lock order: company -> session -> sorted company memberships -> users ->
+// conversation -> dependent records.
 //
-// withCommunicationTransaction is the write boundary. It share-locks only the
-// session and the membership/user rows of the actor and the named participants
-// (not the whole company directory), then takes the room row lock, which fences
-// sequence/event allocation and membership changes until commit. Callers must
-// not perform socket writes or provider/storage IO inside fn: collect what to
-// send and do it after this returns (T013.04).
+// Business writes take the company row FOR UPDATE (lockCompany) and then every
+// membership. A communication write takes it KEY SHARE (lockCompanyReference),
+// first of all: its audit row and many of its records name the company in a
+// foreign key, and that check needs the company row. Taken only at the insert,
+// after the membership and room locks, it deadlocks with a business write that
+// holds the company and waits for one of those rows. A transaction that holds
+// KEY SHARE must never call lockCompany: two of them would wait for each other.
+//
+// Plain chat (withChatTransaction) inserts no row that names the company, so
+// it takes no company lock and never waits for a business write that holds
+// only the company row.
+
+// lockCompanyReference takes, up front, the company lock that the foreign keys
+// of the transaction's later inserts take. Call it before any other row lock.
+// Holders do not exclude each other; only lockCompany waits for them and they
+// for it. Other databases have no row locks, so there it does nothing.
+func lockCompanyReference(tx *gorm.DB, cid string) error {
+	if tx.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return lockAutomationCompany(tx, cid)
+}
+
+// withCommunicationTransaction is the write boundary. It takes the company
+// reference, share-locks only the session and the membership/user rows of the
+// actor and the named participants (not the whole company directory), then
+// takes the room row lock, which fences sequence/event allocation and
+// membership changes until commit. Callers must not perform socket writes or
+// provider/storage IO inside fn: collect what to send and do it after this
+// returns (T013.04).
 func (s *Server) withCommunicationTransaction(r *http.Request, extraUsers []string, fn func(*gorm.DB, *conversationScope) error) error {
 	return s.communicationTransaction(r, extraUsers, false, fn)
+}
+
+// withChatTransaction is the write boundary of everyday chat (messages,
+// reactions, receipts, pins, uploads), without the company lock. fn must not
+// insert a row with a foreign key to companies: no audit or connectAudit, no
+// notification, conversation, task or board row. Such a write belongs in
+// withCommunicationTransaction.
+func (s *Server) withChatTransaction(r *http.Request, extraUsers []string, fn func(*gorm.DB, *conversationScope) error) error {
+	return s.chatTransactionLocked(r, extraUsers, "UPDATE", fn)
+}
+
+// chatTransactionLocked is withChatTransaction with the room row lock strength.
+func (s *Server) chatTransactionLocked(r *http.Request, extraUsers []string, roomLock string, fn func(*gorm.DB, *conversationScope) error) error {
+	return s.communicationTransactionFenced(r, extraUsers, false, roomLock, nil, fn)
 }
 
 // withCommunicationRead runs the same fail-closed session, company, user and
@@ -143,13 +181,20 @@ func (s *Server) communicationTransaction(r *http.Request, extraUsers []string, 
 
 // communicationTransactionLocked is communicationTransaction with the room
 // row lock strength of a write ("UPDATE" for allocation and membership
-// changes, "SHARE" for receipts, T017).
+// changes, "SHARE" for writers that do not exclude each other, T017). A write
+// takes the company reference first, also for an external guest.
 func (s *Server) communicationTransactionLocked(r *http.Request, extraUsers []string, readOnly bool, roomLock string, fn func(*gorm.DB, *conversationScope) error) error {
-	return s.communicationTransactionFenced(r, extraUsers, readOnly, roomLock, nil, fn)
+	if readOnly {
+		return s.communicationTransactionFenced(r, extraUsers, true, roomLock, nil, fn)
+	}
+	if externalRequest(r) {
+		return s.externalTransaction(r, false, roomLock, lockCompanyReference, fn)
+	}
+	return s.communicationTransactionFenced(r, extraUsers, false, roomLock, lockCompanyReference, fn)
 }
 
 // communicationTransactionFenced also takes fence, when given, before every
-// other lock: the optional business company lock of the lock order (T050).
+// other lock: the company lock of the lock order (T050).
 func (s *Server) communicationTransactionFenced(r *http.Request, extraUsers []string, readOnly bool, roomLock string, fence func(*gorm.DB, string) error, fn func(*gorm.DB, *conversationScope) error) error {
 	if externalRequest(r) {
 		// T052: an external guest surface. Its grant is the authority, never
@@ -158,7 +203,7 @@ func (s *Server) communicationTransactionFenced(r *http.Request, extraUsers []st
 		if fence != nil {
 			return missing()
 		}
-		return s.externalTransaction(r, readOnly, roomLock, fn)
+		return s.externalTransaction(r, readOnly, roomLock, nil, fn)
 	}
 	u, hash, e := s.authenticate(r)
 	if e != nil {

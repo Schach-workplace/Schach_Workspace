@@ -112,7 +112,8 @@ func (s *Server) admitRun(tx *gorm.DB, wf *ConnectWorkflow, v ConnectWorkflowVer
 // runs, versions, effects and audit rows lock their parents too, so parents
 // are locked up front, never after a child. KEY SHARE is the lock those
 // foreign keys take: it waits for the FOR UPDATE fences (task engine, flag
-// changes, room writes) and never for another automation.
+// changes, People writes) and never for another automation. Every audited
+// room write takes the same company lock (lockCompanyReference).
 func lockAutomationCompany(tx *gorm.DB, cid string) error {
 	return lockCommunicationRow(tx, "KEY SHARE").Select("id").Where("id=?", cid).Find(&[]Company{}).Error
 }

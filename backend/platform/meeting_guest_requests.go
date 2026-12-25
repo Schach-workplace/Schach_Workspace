@@ -373,7 +373,11 @@ func (s *Server) askAgainAsGuest(w http.ResponseWriter, r *http.Request) error {
 		if isLiveGuest(g) {
 			return nil
 		}
-		// The lock order of a redemption: room, occurrence, link, guest.
+		// The lock order of a redemption: company reference, room,
+		// occurrence, link, guest.
+		if e := lockCompanyReference(tx, g.CompanyID); e != nil {
+			return e
+		}
 		var room Conversation
 		if e := lockCommunicationRow(tx, "UPDATE").First(&room, "company_id=? AND id=?", g.CompanyID, g.ConversationID).Error; e != nil {
 			return e

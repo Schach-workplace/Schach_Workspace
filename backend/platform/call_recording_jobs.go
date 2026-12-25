@@ -56,14 +56,17 @@ var (
 	recordingStorageOperations = []string{"ingest", "discard"}
 )
 
-// withRecordingLocked runs fn under the room, call and recording row locks
-// (the lock order of every room writer).
+// withRecordingLocked runs fn under the company reference and the room, call
+// and recording row locks (the lock order of every room writer).
 func (s *Server) withRecordingLocked(ctx context.Context, id string, fn func(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, rec *ConnectCallRecording) error) error {
 	var row ConnectCallRecording
 	if e := s.db.WithContext(ctx).First(&row, "id=?", id).Error; e != nil {
 		return e
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if e := lockCompanyReference(tx, row.CompanyID); e != nil {
+			return e
+		}
 		var conv Conversation
 		if e := lockCommunicationRow(tx, "UPDATE").First(&conv, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
 			return e
@@ -1025,6 +1028,9 @@ func (s *Server) applyEgressWebhook(tx *gorm.DB, body []byte, event string, now 
 	if e := tx.First(&found, "egress_id=?", info.id()).Error; e == gorm.ErrRecordNotFound {
 		return s.strayEgressEvent(tx, *info, event, now)
 	} else if e != nil {
+		return "", "", e
+	}
+	if e := lockCompanyReference(tx, found.CompanyID); e != nil {
 		return "", "", e
 	}
 	var conv Conversation

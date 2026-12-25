@@ -487,7 +487,7 @@ func externalScope(g ConnectExternalGuest, c Conversation) *conversationScope {
 // lockExternalGrant takes the locks of a grant write in the communication
 // lock order: sponsor membership and user (share), the room row, the grant
 // row. So a guest write, a revocation and a membership change of the sponsor
-// are serialized.
+// are serialized. A caller that audits takes lockCompanyReference first.
 func lockExternalGrant(tx *gorm.DB, g *ConnectExternalGuest, roomLock string) (Conversation, error) {
 	var c Conversation
 	var members []Membership
@@ -558,6 +558,9 @@ func (s *Server) finalizeExternalDenial(ctx context.Context, id string, now time
 	var uploads []CommunicationMedia
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if e := tx.First(&g, "id=?", id).Error; e != nil {
+			return e
+		}
+		if e := lockCompanyReference(tx, g.CompanyID); e != nil {
 			return e
 		}
 		c, e := lockExternalGrant(tx, &g, "UPDATE")
@@ -657,8 +660,9 @@ func externalSnapshot(db *gorm.DB) []*sql.TxOptions {
 
 // externalTransaction is the guest form of communicationTransactionLocked: it
 // authorizes the external cookie against a live grant and runs fn in that one
-// room. A denial of a live grant is persisted, so it is final.
-func (s *Server) externalTransaction(r *http.Request, readOnly bool, roomLock string, fn func(*gorm.DB, *conversationScope) error) error {
+// room. A denial of a live grant is persisted, so it is final. fence, when
+// given, takes the company lock before every other lock.
+func (s *Server) externalTransaction(r *http.Request, readOnly bool, roomLock string, fence func(*gorm.DB, string) error, fn func(*gorm.DB, *conversationScope) error) error {
 	hash, e := externalSessionHash(r)
 	if e != nil {
 		return e
@@ -676,6 +680,11 @@ func (s *Server) externalTransaction(r *http.Request, readOnly bool, roomLock st
 		}
 		if g.ID == "" {
 			return externalSessionEnded()
+		}
+		if fence != nil {
+			if e := fence(tx, g.CompanyID); e != nil {
+				return e
+			}
 		}
 		var c Conversation
 		var e error

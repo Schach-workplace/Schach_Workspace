@@ -350,7 +350,7 @@ func (s *Server) communicationInbox(w http.ResponseWriter, r *http.Request) erro
 		CreatedAt string `json:"createdAt"`
 		MessageID string `json:"messageId,omitempty"`
 	}{}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		// The same authority as the notification center and badge (T026).
 		query := notificationInboxScope(tx, a.CompanyID, a.UserID).Select("i.*, e.kind AS kind, e.created_at AS created_at, e.message_id AS message_id")
 		if e := query.Order("e.created_at DESC,e.id").Limit(100).Scan(&rows).Error; e != nil {

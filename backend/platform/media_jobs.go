@@ -43,6 +43,9 @@ func (s *Server) RunMediaCleanup(ctx context.Context) (int, error) {
 		// recorded and skipped, never aborting the batch (T014.01).
 		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
 		e := s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
+			if e := lockCompanyReference(tx, row.CompanyID); e != nil {
+				return e
+			}
 			var c Conversation
 			if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
 				return e

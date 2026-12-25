@@ -577,7 +577,7 @@ func (s *Server) ackCommunicationInbox(w http.ResponseWriter, r *http.Request) e
 		return missing()
 	}
 	r.SetPathValue("id", event.ConversationID)
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if event.MessageSequence != 0 && event.MessageSequence < a.HistoryFromSequence {
 			return missing()
 		}

@@ -379,11 +379,15 @@ func (s *Server) purgeRetentionRoom(ctx context.Context, src retentionSource, ro
 }
 
 // purgeRetentionItem re-decides under the room lock and purges one row. Lock
-// order: room, then company policy (shared; a change of the company policy or
-// a company-wide hold takes it for update).
+// order: company reference (a first policy row names the company), room, then
+// company policy (shared; a change of the company policy or a company-wide
+// hold takes it for update).
 func (s *Server) purgeRetentionItem(ctx context.Context, src retentionSource, item retentionItem, now time.Time) (bool, error) {
 	purged := false
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if e := lockCompanyReference(tx, item.CompanyID); e != nil {
+			return e
+		}
 		var c Conversation
 		if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", item.CompanyID, item.ConversationID).Error; e != nil {
 			return e

@@ -398,6 +398,9 @@ func (s *Server) RunMeetingRecapMaintenance(ctx context.Context, limit int) (int
 		item, cancel := context.WithTimeout(ctx, communicationJobItemDeadline)
 		ended := false
 		e := s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
+			if e := lockCompanyReference(tx, row.CompanyID); e != nil {
+				return e
+			}
 			if e := lockRecapCall(tx, row.CompanyID, row.ConversationID, row.CallID); e != nil {
 				return e
 			}

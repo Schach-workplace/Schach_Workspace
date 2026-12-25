@@ -39,7 +39,7 @@ func (s *Server) saveCommunicationMessage(w http.ResponseWriter, r *http.Request
 		}
 		input.RemindAt = instant.UTC().Format(time.RFC3339)
 	}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		m, e := scopedMessage(tx, a, r.PathValue("mid"))
 		if e != nil {
 			return e
@@ -105,7 +105,7 @@ func (s *Server) reactCommunication(w http.ResponseWriter, r *http.Request) erro
 		return invalid("Choose an available reaction.")
 	}
 	input.Emoji = emoji
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomReact) {
 			return denied()
 		}

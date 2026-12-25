@@ -123,8 +123,26 @@ func revokeSessionCapabilitiesLocked(tx *gorm.DB, uid string, hashes []string, s
 	return nil
 }
 
+// lockAccountCompanies takes the company references of an account write that
+// leaves an activity row in every company of the person, in company order (as
+// globalOffboard locks them). A People write holds the company and waits for the
+// user row, so the company comes before lockAccountWriter.
+func lockAccountCompanies(tx *gorm.DB, uid string) error {
+	var memberships []Membership
+	if e := tx.Select("company_id").Where("user_id=?", uid).Order("company_id").Find(&memberships).Error; e != nil {
+		return e
+	}
+	for _, m := range memberships {
+		if e := lockCompanyReference(tx, m.CompanyID); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 // Account-only writers take the entire captured session set before User UPDATE.
-// They never acquire existing company/membership locks after this point.
+// They never acquire existing company/membership locks after this point: those
+// that audit call lockAccountCompanies first.
 func lockAccountWriter(tx *gorm.DB, uid, currentHash string) (User, []SessionRecord, error) {
 	var sessions []SessionRecord
 	if e := lockCommunicationRow(tx, "UPDATE").Where("user_id=?", uid).Order("token_hash").Find(&sessions).Error; e != nil {

@@ -299,6 +299,9 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 		// recorded and skipped, never aborting the batch (T014.01).
 		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
 		e := s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
+			if e := lockCompanyReference(tx, row.CompanyID); e != nil {
+				return e
+			}
 			var conv Conversation
 			if e := lockCommunicationRow(tx, "UPDATE").First(&conv, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
 				return e
@@ -426,6 +429,9 @@ func (s *Server) RunCallParticipantExpiry(ctx context.Context, now time.Time) (i
 		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
 		moved := 0
 		e := s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
+			if e := lockCompanyReference(tx, row.CompanyID); e != nil {
+				return e
+			}
 			var conv Conversation
 			if e := lockCommunicationRow(tx, "UPDATE").First(&conv, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
 				return e
@@ -571,6 +577,9 @@ func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, erro
 		ended := false
 		item, cancel = context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
 		e = s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
+			if e := lockCompanyReference(tx, row.CompanyID); e != nil {
+				return e
+			}
 			var conv Conversation
 			if e := lockCommunicationRow(tx, "UPDATE").First(&conv, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
 				return e

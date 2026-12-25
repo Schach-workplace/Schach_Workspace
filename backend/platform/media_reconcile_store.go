@@ -52,6 +52,9 @@ func (s *Server) abortUploadSession(ctx context.Context, session CommunicationMe
 		}
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if e := lockCompanyReference(tx, session.CompanyID); e != nil {
+			return e
+		}
 		if e := discardUploadRows(tx, CommunicationMedia{ID: session.MediaID, CompanyID: session.CompanyID}); e != nil {
 			return e
 		}
@@ -375,6 +378,9 @@ func (p *MediaReconcilePlan) applyAll(ctx context.Context, s *Server, inventory 
 		for _, id := range ids {
 			cid := p.companies[id]
 			e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				if e := lockCompanyReference(tx, cid); e != nil {
+					return e
+				}
 				update := tx.Model(&CommunicationMedia{}).Where("company_id = ? AND id = ? AND state = ?", cid, id, from).Update("state", to)
 				if update.Error != nil || update.RowsAffected == 0 {
 					return update.Error

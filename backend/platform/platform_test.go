@@ -48,7 +48,16 @@ func testDatabase(t *testing.T) *gorm.DB {
 				raw, _ := db.DB()
 				_ = raw.Close()
 			}
-			if e := admin.Exec("DROP SCHEMA " + schema + " CASCADE").Error; e != nil {
+			// A background read that the test started can still hold a table while
+			// the schema goes: PostgreSQL then stops one of the two. Only this
+			// removal is tried again, never anything that the test checks.
+			var e error
+			for try := 0; try < 5; try++ {
+				if e = admin.Exec("DROP SCHEMA IF EXISTS " + schema + " CASCADE").Error; e == nil || !strings.Contains(e.Error(), "40P01") {
+					break
+				}
+			}
+			if e != nil {
 				t.Errorf("remove owned test schema: %v", e)
 			}
 			raw, _ := admin.DB()

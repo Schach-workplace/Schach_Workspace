@@ -172,5 +172,8 @@ func (s *Server) strayEgressEvent(tx *gorm.DB, info liveKitEgressInfo, event str
 	} else if e != nil {
 		return "", "", e
 	}
+	if e := lockCompanyReference(tx, call.CompanyID); e != nil {
+		return "", "", e
+	}
 	return "stray_egress", call.ID, strayEgressSeen(tx, call, info.id(), now)
 }

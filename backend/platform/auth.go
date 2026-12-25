@@ -354,6 +354,9 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		if e := lockAccountCompanies(tx, u.ID); e != nil {
+			return e
+		}
 		current, sessions, e := lockAccountWriter(tx, u.ID, token)
 		if e != nil {
 			return e
@@ -461,6 +464,9 @@ func RecoverAccount(db *gorm.DB, email, newPassword string, resetMFA bool, reaso
 			if e == gorm.ErrRecordNotFound {
 				return invalid("No account exists with this email. No account was created.")
 			}
+			return e
+		}
+		if e := lockAccountCompanies(tx, candidate.ID); e != nil {
 			return e
 		}
 		u, sessions, e := lockAccountWriter(tx, candidate.ID, "")

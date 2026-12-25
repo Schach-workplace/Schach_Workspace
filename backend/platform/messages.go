@@ -236,7 +236,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	var result Message
-	e := s.withCommunicationTransaction(r, input.MentionIDs, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, input.MentionIDs, func(tx *gorm.DB, a *conversationScope) error {
 		var e error
 		result, _, e = s.postMessage(tx, a, outgoingMessage{Input: input, Hash: payloadHash(input)})
 		return e
@@ -399,7 +399,7 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	var result Message
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		action := roomSend
 		if input.Removed {
 			action = roomRemoveOwn

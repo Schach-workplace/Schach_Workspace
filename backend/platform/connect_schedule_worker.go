@@ -117,6 +117,9 @@ func (s *Server) RunScheduledMessagePurge(ctx context.Context, now time.Time) (i
 		n := 0
 		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
 		e := s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
+			if e := lockCompanyReference(tx, key.company); e != nil {
+				return e
+			}
 			var c []Conversation
 			if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND id=?", key.company, key.conversation).Limit(1).Find(&c).Error; e != nil {
 				return e
@@ -184,8 +187,9 @@ func isMentionRejection(api *apiError) bool {
 var scheduledDispatchHook func(tx *gorm.DB, id string)
 
 // dispatchScheduledMessage posts one claimed row if it is still due, pending,
-// leased by token and allowed. Lock order matches the send path: sender and
-// mentioned memberships and users (share), the room (update), then the row.
+// leased by token and allowed. Lock order matches every audited room write:
+// the company reference, sender and mentioned memberships and users (share),
+// the room (update), then the row.
 func (s *Server) dispatchScheduledMessage(ctx context.Context, id, token string, now time.Time) (bool, error) {
 	var posted *conversationScope
 	var version int64
@@ -198,6 +202,9 @@ func (s *Server) dispatchScheduledMessage(ctx context.Context, id, token string,
 		mentions := append([]string{}, row.MentionIDs...)
 		ids := append([]string{row.SenderID}, mentions...)
 		sort.Strings(ids)
+		if e := lockCompanyReference(tx, row.CompanyID); e != nil {
+			return e
+		}
 		var members []Membership
 		if e := lockCommunicationRow(tx, "SHARE").Where("company_id = ? AND user_id IN ?", row.CompanyID, ids).Order("user_id").Find(&members).Error; e != nil {
 			return e
@@ -323,14 +330,27 @@ func (s *Server) dispatchScheduledMessage(ctx context.Context, id, token string,
 	return false, s.retryScheduledMessage(ctx, id, token, e, now)
 }
 
+// lockScheduledForAudit locks a row whose change is audited: the company
+// reference first (a row never changes its company), then the row.
+func lockScheduledForAudit(tx *gorm.DB, id string) (ConnectScheduledMessage, error) {
+	var at, row ConnectScheduledMessage
+	if e := tx.Select("company_id").First(&at, "id = ?", id).Error; e != nil {
+		return row, e
+	}
+	if e := lockCompanyReference(tx, at.CompanyID); e != nil {
+		return row, e
+	}
+	return row, lockCommunicationRow(tx, "UPDATE").First(&row, "id = ?", id).Error
+}
+
 // failScheduledMessage records a permanent failure, unless the row changed
 // since the verdict (an edit or cancel won; the next run decides again).
 func (s *Server) failScheduledMessage(ctx context.Context, id, token string, version int64, reason string, now time.Time) error {
 	finish, cancel := workerFinishContext(ctx)
 	defer cancel()
 	return s.db.WithContext(finish).Transaction(func(tx *gorm.DB) error {
-		var row ConnectScheduledMessage
-		if e := lockCommunicationRow(tx, "UPDATE").First(&row, "id = ?", id).Error; e != nil {
+		row, e := lockScheduledForAudit(tx, id)
+		if e != nil {
 			return e
 		}
 		if row.Status != scheduleScheduled || row.LeaseToken != token {
@@ -356,8 +376,8 @@ func (s *Server) retryScheduledMessage(ctx context.Context, id, token string, fa
 	defer cancel()
 	class := workerErrorClass(failure, "failed")
 	e := s.db.WithContext(finish).Transaction(func(tx *gorm.DB) error {
-		var row ConnectScheduledMessage
-		if e := lockCommunicationRow(tx, "UPDATE").First(&row, "id = ?", id).Error; e != nil {
+		row, e := lockScheduledForAudit(tx, id)
+		if e != nil {
 			return e
 		}
 		if row.Status != scheduleScheduled || row.LeaseToken != token {

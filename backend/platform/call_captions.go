@@ -172,14 +172,17 @@ func endCallCaptionsLocked(tx *gorm.DB, scope *conversationScope, call Communica
 	return appendCommunicationEventWithCall(tx, scope, eventCallCaptionsChanged, "", 0, call.ID)
 }
 
-// withCaptionsLocked runs fn under the room, call and session row locks (the
-// lock order of every room writer).
+// withCaptionsLocked runs fn under the company reference and the room, call and
+// session row locks (the lock order of every room writer).
 func (s *Server) withCaptionsLocked(ctx context.Context, id string, fn func(tx *gorm.DB, scope *conversationScope, call CommunicationCall, session *ConnectCaptionSession) error) error {
 	var row ConnectCaptionSession
 	if e := s.db.WithContext(ctx).First(&row, "id=?", id).Error; e != nil {
 		return e
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if e := lockCompanyReference(tx, row.CompanyID); e != nil {
+			return e
+		}
 		var conv Conversation
 		if e := lockCommunicationRow(tx, "UPDATE").First(&conv, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
 			return e

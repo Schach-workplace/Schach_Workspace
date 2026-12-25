@@ -1162,6 +1162,9 @@ func (s *Server) RunMeetingHandSweep(ctx context.Context) (int, error) {
 			var o ConnectMeetingOccurrence
 			n := 0
 			e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				if e := lockCompanyReference(tx, k.CompanyID); e != nil {
+					return e
+				}
 				var c Conversation
 				if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", k.CompanyID, k.ConversationID).Error; e != nil {
 					return e

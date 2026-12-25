@@ -45,6 +45,9 @@ func (s *Server) withExternalInvitation(r *http.Request, token string, fn func(*
 		if g.ID == "" {
 			return externalInviteUnavailable()
 		}
+		if e := lockCompanyReference(tx, g.CompanyID); e != nil {
+			return e
+		}
 		c, e := lockExternalGrant(tx, &g, "UPDATE")
 		if e != nil {
 			return e
@@ -134,7 +137,7 @@ func (s *Server) acceptExternalInvitation(w http.ResponseWriter, r *http.Request
 	}
 	// One browser, one channel: a second invitation never replaces a working
 	// session silently.
-	if e := s.externalTransaction(r, true, "", func(*gorm.DB, *conversationScope) error { return nil }); e == nil {
+	if e := s.externalTransaction(r, true, "", nil, func(*gorm.DB, *conversationScope) error { return nil }); e == nil {
 		return &apiError{409, "external_session_active", "This browser already has a shared channel open. Leave it first, or open this link in another browser.", nil}
 	} else if !isAPIRefusal(e) {
 		return e
@@ -477,7 +480,7 @@ func (s *Server) sendExternalMessage(w http.ResponseWriter, r *http.Request) err
 		send.MediaIDs = []string{}
 	}
 	var out []externalMessage
-	if e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	if e := s.withChatTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if send.ReplyToID != "" {
 			// A guest cannot reply into a thread it cannot see.
 			if notices, e := noticeIDs(tx, []string{send.ReplyToID}); e != nil || notices[send.ReplyToID] {
