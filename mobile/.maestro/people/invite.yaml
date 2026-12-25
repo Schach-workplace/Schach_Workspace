@@ -101,7 +101,7 @@ tags: [people, now, android]
       id: workspace-tab-home
     timeout: 30000
 
-- runFlow: ../subflows/sign-in-fresh.yaml
+- runFlow: ../subflows/sign-in.yaml
 - extendedWaitUntil:
     visible:
       id: workspace-tab-home

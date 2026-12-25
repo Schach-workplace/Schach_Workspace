@@ -42,7 +42,7 @@ tags: [account, now]
 - takeScreenshot: TwoStep-wrong-password
 
 # Leave it: two-step sign-in stays off
-- tapOn: Back to Account
+- tapOn: Back to My account
 - extendedWaitUntil:
     visible:
       id: account-two-step

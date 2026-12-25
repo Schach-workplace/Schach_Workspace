@@ -85,6 +85,9 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 74 | `people/departments` | A link to the reporting lines did nothing while the page Departments was open already | App | repaired, needs the next build |
 | 75 | `chat/attach-file-too-big` | **After a page of the phone (files, photos, camera) a message could be lost.** The app checks the access again when the person comes back, and what was said in that moment was thrown away. So a file over 25 MB got no answer at all. The message waits now until the same person, company and access are confirmed | App | repaired, needs the next build |
 | 76 | `inbox/updates` | Your work request was declined opened the list For us, but the own request stands under From us, so the person saw an empty page | App | repaired, needs the next build |
+| 77 | `account/two-step` | The page is called My account now, so the arrow says Back to My account | Test | repaired, repeat |
+| 78 | `more/sign-out` | The second sign-in empties the app, so the question about alerts comes again. The test answers it now | Test | repaired, repeat |
+| 79 | `projects/planning-week` | The test person has no meeting in these seven days. The founder has one | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 

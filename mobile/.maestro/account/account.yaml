@@ -34,7 +34,7 @@ onFlowComplete:
       id: change-password-submit
     timeout: 10000
 - takeScreenshot: Account-change-password
-- tapOn: Back to Account
+- tapOn: Back to My account
 - extendedWaitUntil:
     visible:
       id: account-password

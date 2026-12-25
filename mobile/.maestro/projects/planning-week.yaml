@@ -1,5 +1,5 @@
 # E2E-PROJ-09 (M11-T24.5), now: the next seven days, a meeting and a blocked task from there, and Check the plan.
-# It changes no data. Needs QA_EMAIL (ananya@schach.demo) and QA_PASSWORD, and the test data of today, with a meeting and
+# It changes no data. Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD, and the test data of today, with a meeting and
 # a blocked task in the next seven days that this person may see.
 # For very large text start the same flow with run.ps1 ... -Font 2.0, then look at the pictures.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.

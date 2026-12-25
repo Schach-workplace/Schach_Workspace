@@ -51,7 +51,8 @@ onFlowComplete:
 - assertNotVisible: 'You are signed out on this phone[.].*'
 
 # Again without internet: the phone signs out and says that the server was not told
-- runFlow: ../subflows/sign-in-fresh.yaml
+# It empties the app, so the question about alerts comes again. sign-in.yaml answers it
+- runFlow: ../subflows/sign-in.yaml
 - extendedWaitUntil:
     visible:
       id: workspace-tab-home

@@ -19,7 +19,7 @@ tags: [smoke, account]
     visible:
       id: change-password-submit
     timeout: 10000
-- tapOn: Back to Account
+- tapOn: Back to My account
 - scrollUntilVisible:
     element:
       id: account-two-step
