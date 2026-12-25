@@ -32,9 +32,9 @@ import { ReasonSheet } from "../../../ui/ReasonSheet";
 import { SectionTitle } from "../../../ui/SectionTitle";
 import { TextButton } from "../../../ui/TextButton";
 import { avatar, color, space, text } from "../../../ui/theme";
-import { deadlineLocalTime, formatWorkDate } from "../../../workDates";
 import { isOffline, PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
+import { sendTimeWords } from "../later/times";
 import { LinkOnceSheet } from "./LinkOnceSheet";
 import { NoRight, RoomState } from "./RoomState";
 import { failedMessage, isConflict, useSend } from "./sending";
@@ -212,7 +212,7 @@ function Invitations({ room }: PartProps) {
             key={one.id}
             first={!index}
             title={invitedName(one)}
-            second={`Ends ${formatWorkDate(one.expiresAt, timeZone)}, ${deadlineLocalTime(one.expiresAt, timeZone)}`}
+            second={`Ends ${sendTimeWords(one.expiresAt, timeZone, new Date())}`}
             lead={<Avatar decorative person={{ id: one.inviteeId, name: invitedName(one) }} size={avatar.row} />}
             end={
               <TextButton
@@ -362,7 +362,7 @@ function Bans({ room }: PartProps) {
             key={one.userId}
             first={!index}
             title={bannedName(one)}
-            second={[one.reason || "No reason written", formatWorkDate(one.createdAt, timeZone)].join(" · ")}
+            second={[one.reason || "No reason written", sendTimeWords(one.createdAt, timeZone, new Date())].join(" · ")}
             lead={<Avatar decorative person={{ id: one.userId, name: bannedName(one) }} size={avatar.row} />}
             end={
               <TextButton

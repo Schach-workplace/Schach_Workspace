@@ -75,7 +75,7 @@ export function ThreadListScreen(props: ThreadListScreenProps) {
       <ListRow
         first={first}
         title={words}
-        lead={<Avatar person={{ id: root.senderId, name }} size={avatar.row} decorative />}
+        lead={<Avatar person={{ id: root.senderId, name: names[root.senderId] ?? name }} size={avatar.row} decorative />}
         second={
           <>
             <Meta icon={icons.message}>{`${name}, ${answersWords(item.replyCount)}`}</Meta>

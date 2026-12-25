@@ -67,7 +67,7 @@ export function NotesEditorScreen(page: BoardViewProps) {
               if (style === "todo")
                 return (
                   <View key={line.id} style={styles.todo}>
-                    <View style={styles.wide}>
+                    <View style={styles.tick}>
                       <Tick
                         label={words || EMPTY}
                         on={!!line.data.checked}
@@ -193,6 +193,7 @@ function LineView({ line, number }: { line: BoardElement; number: number }) {
 const styles = StyleSheet.create({
   page: { padding: space.lg, gap: space.md, backgroundColor: color.card },
   wide: { flex: 1, minWidth: 0 },
+  tick: { flex: 1, minWidth: 0, marginBottom: -border.line }, // its line lies on the line of the row
   todo: {
     flexDirection: "row",
     alignItems: "center",

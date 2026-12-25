@@ -86,6 +86,7 @@ export function ScheduleSheet({ message, row, onSubmit, onClose }: ScheduleSheet
       error={error || undefined}
       actions={
         <Button
+          kind="primary"
           label={row ? "Save" : "Schedule"}
           icon={row ? icons.check : icons.sendLater}
           busy={busy}

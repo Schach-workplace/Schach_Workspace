@@ -32,11 +32,11 @@ import { RadioRow } from "../../../ui/RadioRow";
 import { ScreenState } from "../../../ui/ScreenState";
 import { color, space, text } from "../../../ui/theme";
 import { Tick } from "../../../ui/Tick";
-import { deadlineLocalTime, formatWorkDate } from "../../../workDates";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
 import { isOffline, PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import type { Message } from "../../shell/workspaceTypes";
+import { sendTimeWords } from "../later/times";
 import { conversationRights } from "../logic/conversationRights";
 import { NoRight, RoomState } from "./RoomState";
 import { failedMessage, isConflict, useSend } from "./sending";
@@ -243,7 +243,7 @@ function ExportPage({ room }: { room: ReadyRoom }) {
       label={(chatMediaBody(item.body, item) || "Message with attachment").slice(0, 140)}
       detail={[
         automatedLabel(item.automation) || names[item.senderId] || "Somebody",
-        `${formatWorkDate(item.createdAt, timeZone)}, ${deadlineLocalTime(item.createdAt, timeZone)}`,
+        sendTimeWords(item.createdAt, timeZone, new Date()),
         changed.includes(item.id) ? "Changed, choose it again" : "",
       ]
         .filter(Boolean)

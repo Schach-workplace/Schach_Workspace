@@ -73,6 +73,7 @@ export function RemindSheet({ onRemind, onClose }: RemindSheetProps) {
       actions={
         picking ? (
           <Button
+            kind="primary"
             label="Set the reminder"
             icon={icons.remindMe}
             busy={busy}

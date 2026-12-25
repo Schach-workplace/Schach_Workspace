@@ -2,11 +2,10 @@ import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { retentionNotice, roomRetentionPath, type RoomRetention } from "../../../../../shared/communication/policy";
 import { client } from "../../../client";
-import { RetentionEditor } from "../../../RetentionEditor";
 import { SectionTitle } from "../../../ui/SectionTitle";
-import { Sheet } from "../../../ui/Sheet";
 import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
+import { KeepDaysSheet } from "./KeepDaysSheet";
 
 export type KeptForProps = { company: string; conversation: string };
 
@@ -45,17 +44,19 @@ export function KeptFor({ company, conversation }: KeptForProps) {
       <Text style={styles.words}>{retentionNotice({ ...view, onHold: false })}</Text>
       {view.onHold ? <Text style={[styles.words, styles.paused]}>Automatic deletion is paused.</Text> : null}
       <View style={styles.end} />
-      <Sheet open={editing} title="Kept for" onClose={() => setEditing(false)}>
-        <View style={styles.editor}>
-          {/* The editor of before, until company settings get their new page (M11) */}
-          <RetentionEditor<RoomRetention>
-            key={view.version}
-            path={path}
-            view={view}
-            onSaved={(next) => setKnown({ path, view: next })}
-          />
-        </View>
-      </Sheet>
+      {editing ? (
+        <KeepDaysSheet
+          key={view.version}
+          open
+          path={path}
+          view={view}
+          onSaved={(next) => {
+            setKnown({ path, view: next });
+            setEditing(false);
+          }}
+          onClose={() => setEditing(false)}
+        />
+      ) : null}
     </>
   );
 }
@@ -64,5 +65,4 @@ const styles = StyleSheet.create({
   words: { ...text.note, color: color.sub, paddingHorizontal: space.lg },
   paused: { ...text.noteStrong, color: color.ink, paddingTop: space.sm },
   end: { height: space.block },
-  editor: { paddingHorizontal: space.lg, paddingBottom: space.xl },
 });

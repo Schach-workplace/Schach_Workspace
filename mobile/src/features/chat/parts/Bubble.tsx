@@ -28,6 +28,7 @@ export type BubbleProps = {
   quote?: Omit<ReplyQuoteProps, "own" | "silent">; // the first message, when this is an answer
   bare?: boolean; // without a bubble around it, for big emoji
   controls?: boolean; // the content has its own buttons (voice note, meeting card), so it is not one big button
+  chosen?: boolean; // selected by a long press: an orange edge
   follows?: boolean; // right after another message of the same person
   onPress?: () => void; // what a tap does. Without it a tap opens the options
   onOptions?: () => void; // reply, forward, copy and so on. A long press always opens them
@@ -92,6 +93,7 @@ export function Bubble({
   quote,
   bare = false,
   controls = false,
+  chosen = false,
   follows = false,
   onPress,
   onOptions,
@@ -192,6 +194,7 @@ export function Bubble({
     styles.bubble,
     own ? styles.own : styles.other,
     plain && styles.bare,
+    chosen && styles.chosen,
     { maxWidth: large ? ("100%" as const) : WIDEST },
   ];
   const single = controls && !removed ? { accessible: false } : { accessible: true, ...spoken };
@@ -238,6 +241,7 @@ const styles = StyleSheet.create({
   other: { backgroundColor: color.card, borderColor: color.line, borderBottomLeftRadius: radius.bubbleCorner },
   own: { backgroundColor: color.ink, borderColor: color.ink, borderBottomRightRadius: radius.bubbleCorner },
   bare: { backgroundColor: "transparent", borderColor: "transparent" },
+  chosen: { borderColor: color.orange },
   pressed: { backgroundColor: color.soft },
   pressedOwn: { backgroundColor: color.barRaised },
   pressedBare: { opacity: 0.7 },

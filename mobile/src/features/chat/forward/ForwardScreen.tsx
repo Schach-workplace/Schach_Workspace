@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { FlatList, StyleSheet, View } from "react-native";
+import { FlatList, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { conversationDisplayName } from "../../../../../shared/communication/identity";
 import { EXTERNAL_FORWARD_CONFIRM, forwardDestinations } from "../../../../../shared/communication/scheduling";
-import { ActionStrip } from "../../../ui/ActionStrip";
+import { useKeyboardOpen } from "../../../ui/ActionStrip";
 import { Button } from "../../../ui/Button";
 import { icons } from "../../../ui/icons";
 import { ListRow } from "../../../ui/ListRow";
@@ -11,7 +12,7 @@ import { Notice } from "../../../ui/Notice";
 import { Screen } from "../../../ui/Screen";
 import { ScreenState } from "../../../ui/ScreenState";
 import { SearchField } from "../../../ui/SearchField";
-import { color, radius, size, space, stroke } from "../../../ui/theme";
+import { color, radius, size, space, stroke, text } from "../../../ui/theme";
 import { Tick } from "../../../ui/Tick";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { Conversation, Message } from "../../shell/workspaceTypes";
@@ -36,6 +37,8 @@ export function ForwardScreen({ conversation, messages, words, onBack, onSent }:
   const w = useWorkspace();
   const say = useMessage();
   useBackKey(onBack);
+  const { bottom } = useSafeAreaInsets();
+  const keyboardOpen = useKeyboardOpen();
   const forward = useForward({ company: w.company, conversation, messages });
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState<ForwardChat[]>([]);
@@ -110,13 +113,12 @@ export function ForwardScreen({ conversation, messages, words, onBack, onSent }:
               </View>
             ) : null}
             {outside ? <Tick label={EXTERNAL_FORWARD_CONFIRM} on={agreed} onChange={setAgreed} /> : null}
-            <ActionStrip
-              note={
-                chosen.length
+            <View style={[styles.bar, { paddingBottom: keyboardOpen ? space.md : Math.max(bottom, BAR_END) }]}>
+              <Text style={styles.count} accessibilityLiveRegion="polite">
+                {chosen.length
                   ? `${chosen.length} ${chosen.length === 1 ? "chat" : "chats"} chosen${outside && !agreed ? ", tick is missing" : ""}`
-                  : "No chat chosen"
-              }
-            >
+                  : "No chat chosen"}
+              </Text>
               <Button
                 kind="primary"
                 label="Send"
@@ -126,7 +128,7 @@ export function ForwardScreen({ conversation, messages, words, onBack, onSent }:
                 onPress={() => void send()}
                 testID="forward-send"
               />
-            </ActionStrip>
+            </View>
           </View>
         }
       >
@@ -182,12 +184,23 @@ export function ForwardScreen({ conversation, messages, words, onBack, onSent }:
 }
 
 const CIRCLE = 32; // the round tick of a chosen chat in the design
+const BAR_END = space.xl + space.xs; // 24 in the design
 
 const styles = StyleSheet.create({
   over: { ...StyleSheet.absoluteFill },
   list: { flexGrow: 1 },
   search: { padding: space.lg },
   above: { paddingHorizontal: space.md, paddingBottom: space.sm, backgroundColor: color.page },
+  bar: {
+    flexDirection: "row",
+    flexWrap: "wrap", // large text moves the button under the words
+    alignItems: "center",
+    gap: space.md,
+    paddingTop: space.md,
+    paddingHorizontal: space.lg,
+    backgroundColor: color.bar,
+  },
+  count: { ...text.rowTitle, flexGrow: 1, flexShrink: 1, flexBasis: 90, color: color.onBar },
   // Empty it keeps the place of the tick, so that names do not move
   circle: { width: CIRCLE, height: CIRCLE, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
   chosen: { backgroundColor: color.ink },

@@ -1,11 +1,10 @@
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { attachmentUnavailable, chatMediaBody } from "../../../../shared/communication/media";
 import { messageReceipt, type ReceiptsView } from "../../../../shared/communication/receipts";
 import { messageMentionTargets, messagePreview } from "../../../../shared/communication/richText";
 import { forwardSourceText, omittedAttachmentsText } from "../../../../shared/communication/scheduling";
 import { client } from "../../client";
-import { border, color, radius } from "../../ui/theme";
 import { MeetingInviteCard } from "../meetings/MeetingInviteCard";
 import type { Message, WorkTask } from "../shell/workspaceTypes";
 import { LinkCards, type LinkCardsProps } from "./boards/LinkCard";
@@ -76,7 +75,7 @@ export function MessageRow(props: MessageRowProps) {
   const { message, tools } = props;
   const chosen = !!tools.chosen?.includes(message.id);
   return (
-    <View style={chosen && styles.chosen} testID={chosen ? "chat-chosen" : undefined}>
+    <View testID={chosen ? "chat-chosen" : undefined}>
       <Bubbles {...props} />
       {tools.onThread ? (
         <ThreadLine
@@ -123,6 +122,7 @@ function Bubbles({ message: m, follows, tools: t }: MessageRowProps) {
         }
       : undefined,
     follows,
+    chosen: !!t.chosen?.includes(m.id),
     onOptions: m.removed ? undefined : () => t.onOptions(m),
     testID: `chat-message-${m.id}`,
   };
@@ -227,8 +227,3 @@ function Bubbles({ message: m, follows, tools: t }: MessageRowProps) {
   }
   return rows;
 }
-
-const styles = StyleSheet.create({
-  // The edge lies outside, so that the message does not move
-  chosen: { margin: -border.control, borderWidth: border.control, borderColor: color.orange, borderRadius: radius.card },
-});

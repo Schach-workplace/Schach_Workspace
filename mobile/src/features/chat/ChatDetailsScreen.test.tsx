@@ -39,7 +39,6 @@ const env = vi.hoisted(() => ({
 vi.mock("../../client", () => ({ client: { request: env.request }, NativeApiError: class extends Error {} }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../notifications", () => ({ loadRoomLevel: async () => ({ level: "all", explicit: true }), saveRoomLevel: vi.fn() }));
-vi.mock("../../RetentionEditor", () => ({ RetentionEditor: () => null }));
 // The tools of today
 vi.mock("../calls/recordings/RecordingsList", () => ({ RecordingsList: () => "Recordings of today." }));
 vi.mock("../calls/recordings/TranscriptsList", () => ({ TranscriptsList: () => "Transcripts of today." }));

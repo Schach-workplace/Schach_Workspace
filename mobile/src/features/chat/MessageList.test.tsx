@@ -89,6 +89,8 @@ it("has a friendly text in an empty chat", async () => {
   await show({ canWrite: false });
   expect(host.textContent).not.toContain("Say hello");
   expect(host.textContent).toContain("No messages yet");
+  await show({ waits: true });
+  expect(host.textContent).not.toContain("No messages yet");
 });
 
 it("tells people who joined later why the chat starts here, at its real start", async () => {

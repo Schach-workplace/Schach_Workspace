@@ -31,11 +31,11 @@ import { SectionTitle } from "../../../ui/SectionTitle";
 import { StatusBox, type StatusName } from "../../../ui/StatusBox";
 import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
-import { formatWorkDate } from "../../../workDates";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
 import { isRefused } from "../../shell/accessRule";
 import { isOffline, PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
+import { sendTimeWords } from "../later/times";
 import { LinkOnceSheet } from "./LinkOnceSheet";
 import { RoomState } from "./RoomState";
 import { failedMessage, useSend } from "./sending";
@@ -267,7 +267,7 @@ function GuestsPage({ room }: { room: ReadyRoom }) {
         {list.guests.length ? (
           steps.rows.map((guest, index) => {
             const { of, word } = LOOK[guest.state];
-            const until = guest.expiresAt && guest.state !== "ended" ? `until ${formatWorkDate(guest.expiresAt, timeZone)}` : "";
+            const until = guest.expiresAt && guest.state !== "ended" ? `until ${sendTimeWords(guest.expiresAt, timeZone, new Date())}` : "";
             const second = [guest.organization, [word, until].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
             return (
               <ListRow

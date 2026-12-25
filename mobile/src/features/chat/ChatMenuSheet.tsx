@@ -112,5 +112,5 @@ export function ChatMenuSheet({ open, onClose, company, conversation, ...rows }:
 }
 
 const styles = StyleSheet.create({
-  hint: { ...text.note, color: color.sub, paddingBottom: space.sm },
+  hint: { ...text.note, color: color.sub, paddingHorizontal: space.lg, paddingBottom: space.sm },
 });

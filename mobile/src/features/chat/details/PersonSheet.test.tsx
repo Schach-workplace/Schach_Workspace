@@ -20,7 +20,6 @@ vi.mock("../../../client", () => ({
   NativeApiError: class extends Error {},
 }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => ({}) }));
-vi.mock("../../../RetentionEditor", () => ({ RetentionEditor: () => createElement("p", {}, "Editor of today") }));
 vi.mock("../../../notifications", () => ({
   loadRoomLevel: async () => ({ level: "implicit", explicit: false }),
   saveRoomLevel: env.save,
@@ -192,11 +191,18 @@ describe("KeptFor", () => {
   });
 
   it("has a line for paused deletion, and Change for who may change it", async () => {
-    Object.assign(env.retention, { onHold: true, canEdit: true });
+    Object.assign(env.retention, {
+      onHold: true,
+      canEdit: true,
+      companyDefault: env.retention.retention,
+      overrides: { messageRetentionDays: null, fileRetentionDays: null, recordingRetentionDays: null },
+      limits: { messages: 730, files: 365, recordings: 365 },
+    });
     await show(<KeptFor company="c" conversation="r" />);
     expect(host.textContent).toContain("Automatic deletion is paused.");
     await press("Change how long this chat is kept");
-    expect(host.textContent).toContain("Editor of today");
+    expect(host.textContent).toContain("Messages (days)");
+    expect(host.textContent).toContain("Empty: 365 days. The most is 730 days.");
   });
 
   it("shows nothing when the server does not say it", async () => {

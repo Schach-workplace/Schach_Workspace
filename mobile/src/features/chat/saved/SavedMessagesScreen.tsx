@@ -1,5 +1,5 @@
 // No drawing: follows Chats
-import { useState, type ReactNode } from "react";
+import { useState, type ReactElement } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 import { conversationDisplayName } from "../../../../../shared/communication/identity";
 import { Avatar } from "../../../ui/Avatar";
@@ -97,7 +97,7 @@ export function SavedMessagesScreen({ chat, start = "saved", onBack, onOpen }: S
     }
   }
 
-  const empty = (): ReactNode => {
+  const empty = (): ReactElement => {
     if (kind === "mentions")
       return (
         <ScreenState
@@ -169,7 +169,7 @@ export function SavedMessagesScreen({ chat, start = "saved", onBack, onOpen }: S
             </View>
           ) : undefined
         }
-        ListEmptyComponent={<>{empty()}</>}
+        ListEmptyComponent={empty()}
         ListFooterComponent={
           chat?.hasMore && kind === "mentions" && rows.length ? (
             <View style={styles.choice}>
@@ -192,7 +192,7 @@ export function SavedMessagesScreen({ chat, start = "saved", onBack, onOpen }: S
           const reminder = reminders[item.id];
           const remind = reminder
             ? Date.parse(reminder) > now.getTime()
-              ? `Reminder ${whenWords(reminder, phoneZone(), now)}`
+              ? `Reminder: ${whenWords(reminder, phoneZone(), now)}`
               : "Reminder is over"
             : "";
           const changes = kind === "saved" || (kind === "pinned" && !!chat?.canPin);

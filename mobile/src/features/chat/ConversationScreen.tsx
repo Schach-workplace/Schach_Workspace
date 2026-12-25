@@ -1,11 +1,13 @@
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { StyleSheet, View } from "react-native";
 import { EXTERNAL_CHANNEL_NOTICE, withExternalNames } from "../../../../shared/communication/externalChannels";
 import { conversationDisplayName, conversationParticipantNames } from "../../../../shared/communication/identity";
+import { offlineStore } from "../../../../shared/communication/offline";
 import { navCacheKey, readNavCache, roomAllows } from "../../../../shared/communication/spaces";
 import { client } from "../../client";
+import { readDraft, subscribeDraft } from "../../conversationDrafts";
 import { useConnectCapabilities, useMessageFormat } from "../../messageFormat";
 import { RecordingConsentModal, useRecordingConsentPrompt } from "../../RecordingConsent";
 import { copyText } from "../../ui/copyText";
@@ -139,6 +141,15 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
   const sender = useSendMessage({ chat, guard, history, thread: threads, scheduleKey: schedules.key });
   useConversationRealtime({ chat, history, onReceipts: receipts.refresh });
   useSentNotice(w.selected);
+  const waits = useSyncExternalStore(
+    (changed) => offlineStore.subscribe(changed),
+    () => offlineStore.items(w.selected).some((one) => !one.threadRootId),
+  );
+  // The message box keeps a refused message; it stands in the chat too
+  const refused = useSyncExternalStore(subscribeDraft, () => {
+    const draft = readDraft(draftScope);
+    return !!draft.error && !!draft.pendingPayload;
+  });
 
   const { readOnly, reason, canMentionAll, forwardable } = conversationRights({
     conversation,
@@ -568,6 +579,7 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
                   <TypingBubble typists={activity.typists} />
                 </>
               }
+              waits={waits || refused}
             />
           </>
         ) : error === notAvailableText ? (

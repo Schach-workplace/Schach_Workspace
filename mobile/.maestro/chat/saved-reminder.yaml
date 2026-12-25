@@ -78,7 +78,7 @@ tags: [chat, now, android]
 - assertNotVisible: "${'Gate code is new ' + output.run + ', from You.*'}"
 - tapOn: Saved
 - extendedWaitUntil:
-    visible: "${'Call the crane ' + output.run + ', from You.*Reminder Tomorrow.*'}"
+    visible: "${'Call the crane ' + output.run + ', from You.*Reminder: Tomorrow.*'}"
     timeout: 15000
 - takeScreenshot: SavedMessages
 

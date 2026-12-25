@@ -285,7 +285,7 @@ describe("saved, pinned and mentions", () => {
     const onOpen = vi.fn();
     env.request.mockResolvedValue({ messages: [message], reminders: { m1: "2026-12-25T03:30:00Z" } });
     await show(<SavedMessagesScreen onBack={vi.fn()} onOpen={onOpen} />);
-    expect(host.textContent).toContain("Reminder ");
+    expect(host.textContent).toContain("Reminder: ");
     await press("The gate is closed on Friday, from Aditi Rao");
     expect(onOpen).toHaveBeenCalledWith("r", "m1");
     await press("Change: The gate is closed");

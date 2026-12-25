@@ -162,13 +162,17 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
       {direct ? (
         <>
           <SectionTitle title="Last seen" />
-          <ListRow
-            first
-            title={seenWords(presence, new Date())}
-            lead={<icons.time size={size.icon} color={color.ink} strokeWidth={stroke.icon} />}
-            testID="details-last-seen"
+          <View style={styles.lastSeen} testID="details-last-seen">
+            <icons.time size={size.icon} color={color.ink} strokeWidth={stroke.icon} />
+            <Text style={styles.lastSeenWords}>{seenWords(presence, new Date())}</Text>
+          </View>
+          <ToolRow
+            icon={icons.review}
+            label="Who can see yours"
+            look="tight"
+            onPress={onLastSeen}
+            testID="details-who-sees"
           />
-          <ToolRow icon={icons.review} label="Who can see yours" onPress={onLastSeen} testID="details-who-sees" />
         </>
       ) : (
         <>
@@ -367,6 +371,18 @@ const styles = StyleSheet.create({
   wideTile: { flexGrow: 1, flexBasis: "45%" },
   notice: { padding: space.lg },
   everyone: { paddingHorizontal: space.lg, alignItems: "flex-start" },
+  lastSeen: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    paddingVertical: space.wide,
+    paddingHorizontal: space.lg,
+    backgroundColor: color.card,
+    borderTopWidth: border.line,
+    borderBottomWidth: border.line,
+    borderColor: color.line,
+  },
+  lastSeenWords: { ...text.rowTitle, flex: 1, color: color.ink },
   role: { ...text.metaSemi, color: color.sub, textAlign: "right" },
   last: { marginTop: space.block, marginBottom: space.block, borderBottomWidth: border.line, borderBottomColor: color.line },
 });

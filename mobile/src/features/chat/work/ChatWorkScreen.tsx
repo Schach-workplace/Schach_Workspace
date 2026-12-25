@@ -188,7 +188,9 @@ export function ChatWorkScreen({ conversation, name, onMessage, onBack }: ChatWo
             ))}
             {!rows.length && !error ? (
               <Text style={styles.words}>
-                {nothing ? "None yet. Long press a message, then Create a task." : "None yet."}
+                {nothing && conversation.permissions?.post !== false
+                  ? "None yet. Long press a message, then Create a task."
+                  : "None yet."}
               </Text>
             ) : null}
             {w.foreground && work && work.financeScope !== "none" ? (

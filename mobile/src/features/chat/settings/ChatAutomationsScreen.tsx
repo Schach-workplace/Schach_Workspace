@@ -26,9 +26,9 @@ import { Sheet } from "../../../ui/Sheet";
 import { StatusBox } from "../../../ui/StatusBox";
 import { StatusWord } from "../../../ui/StatusWord";
 import { color, space, text } from "../../../ui/theme";
-import { deadlineLocalTime, formatWorkDate } from "../../../workDates";
 import { isOffline, PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
+import { sendTimeWords } from "../later/times";
 import { RoomState } from "./RoomState";
 import { failedMessage, useSend } from "./sending";
 import { runLook, runReason, useAutomations, whenThen, whoSees } from "./useAutomations";
@@ -243,7 +243,7 @@ function AutomationSheet({ room, automation, one, onChange, onChanged, onClose }
                 <ListRow
                   key={run.id}
                   first={!index}
-                  title={`${formatWorkDate(run.createdAt, timeZone)}, ${deadlineLocalTime(run.createdAt, timeZone)}`}
+                  title={sendTimeWords(run.createdAt, timeZone, new Date())}
                   second={
                     <View style={styles.run}>
                       <StatusWord of={runLook(run)} withIcon />

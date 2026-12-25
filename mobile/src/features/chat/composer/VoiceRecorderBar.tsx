@@ -79,21 +79,27 @@ function Recording({ voice }: VoiceRecorderBarProps) {
     setWave({ from: now, bars: now.isRecording ? [...wave.bars.slice(1), barHeight(now.metering)] : wave.bars });
   const seconds = now.durationMillis / 1000;
   const { paused } = voice;
+  const time = (
+    <Text
+      accessibilityRole="timer"
+      accessibilityLabel={`${paused ? "Paused" : "Recording"}, ${spokenLength(seconds)}`}
+      style={styles.time}
+      testID="voice-time"
+    >
+      {recordingTime(seconds)}
+    </Text>
+  );
   return (
     <Pill>
       {paused ? null : <View style={styles.dot} />}
-      <Text
-        accessibilityRole="timer"
-        accessibilityLabel={`${paused ? "Paused" : "Recording"}, ${spokenLength(seconds)}`}
-        style={styles.time}
-        testID="voice-time"
-      >
-        {recordingTime(seconds)}
-      </Text>
+      {paused ? null : time}
       {paused ? (
-        <Text accessibilityLiveRegion="polite" style={styles.words}>
-          Paused
-        </Text>
+        <View style={styles.paused}>
+          {time}
+          <Text accessibilityLiveRegion="polite" style={styles.pausedWord}>
+            Paused
+          </Text>
+        </View>
       ) : (
         <View aria-hidden style={styles.wave} testID="voice-wave">
           {(reduceMotion ? SILENCE : wave.bars).map((height, at) => (
@@ -163,7 +169,10 @@ const styles = StyleSheet.create({
   },
   dot: { width: size.unread, height: size.unread, borderRadius: size.unread / 2, backgroundColor: color.recording },
   // 38: the bars do not jump when the time gets wider
-  time: { ...text.rowTitle, minWidth: 38, color: color.onBar },
+  time: { ...text.rowTitle, minWidth: 38, flexShrink: 0, color: color.onBar },
+  // Large text moves the word under the time
+  paused: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.near },
+  pausedWord: { ...text.meta, color: color.onBar },
   words: { ...text.meta, flex: 1, color: color.onBar, paddingVertical: space.xs },
   wave: {
     flex: 1,

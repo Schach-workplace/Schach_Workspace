@@ -33,6 +33,7 @@ export type MessageListProps = {
     onRecap: (call: ChatCall) => void;
   };
   after?: ReactNode; // after the newest message: what waits, who types
+  waits?: boolean; // my first message waits: the chat does not say "No messages yet" above it
 };
 
 const senderOf = (entry: ChatEntry) => (isChatCall(entry) ? entry.createdBy : entry.senderId);
@@ -54,6 +55,7 @@ export function MessageList({
   scrolling,
   call,
   after,
+  waits,
 }: MessageListProps) {
   const filled = entries.length > 0;
   const now = new Date();
@@ -81,7 +83,7 @@ export function MessageList({
         keyExtractor={(entry) => entry.id}
         testID="chat-messages"
         style={styles.fill}
-        contentContainerStyle={[styles.content, !filled && styles.empty]}
+        contentContainerStyle={[styles.content, !filled && styles.empty, !filled && waits && styles.waits]}
         maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 70 }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -95,12 +97,16 @@ export function MessageList({
         ListEmptyComponent={
           <View style={styles.hello}>
             {start}
-            <Text accessibilityRole="header" style={styles.helloTitle}>
-              No messages yet
-            </Text>
-            <Text style={styles.helloText}>
-              {canWrite ? "Say hello. Your first message starts the chat." : "New messages will show here."}
-            </Text>
+            {waits ? null : (
+              <>
+                <Text accessibilityRole="header" style={styles.helloTitle}>
+                  No messages yet
+                </Text>
+                <Text style={styles.helloText}>
+                  {canWrite ? "Say hello. Your first message starts the chat." : "New messages will show here."}
+                </Text>
+              </>
+            )}
           </View>
         }
         renderItem={({ item, index }) => {
@@ -151,6 +157,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { paddingVertical: space.md, paddingHorizontal: space.near },
   empty: { flexGrow: 1, justifyContent: "center" },
+  waits: { justifyContent: "flex-end" },
   older: { alignSelf: "center" },
   first: { ...text.meta, color: color.sub, textAlign: "center", padding: space.md },
   hello: { alignItems: "center", gap: space.snug, padding: space.xl },
