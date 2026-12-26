@@ -60,7 +60,7 @@ tags: [finance, before-release, android]
 - tapOn: ${output.first}
 # The last day opens in the month of the first day. Only one date can be picked there: today is too early
 - scrollUntilVisible:
-    element: 'Ends, required.*'
+    element: 'Ends.*required.*'
     direction: DOWN
     centerElement: true
     timeout: 60000
@@ -143,7 +143,7 @@ tags: [finance, before-release, android]
       - evalScript: '${output.step = output.step + 1}'
 - tapOn: ${output.first}
 - scrollUntilVisible:
-    element: 'Ends, required.*'
+    element: 'Ends.*required.*'
     direction: DOWN
     centerElement: true
     timeout: 60000

@@ -108,6 +108,18 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 97 | `finance/new-expense-states` | The card says Saved as a draft and The receipt is not uploaded yet in two lines. The test looked for one | Test | proven on the emulator at 06:08 |
 | 98 | `tasks/conflict` | The message lies over Change for a few seconds, and the test tapped the message. It waits now | Test | proven on the emulator at 06:11 |
 | 99 | `home/home-lists` | Join on Home needs a meeting that starts in 10 minutes, so this test must run directly after a reset. The reset was 3 hours old | Test | repeat directly after the reset |
+| 100 | `tasks/office-tools` | Import tasks: the chosen file was dropped without a word, because the file chooser is another app and the access was read again | App | repaired, needs the next build |
+| 101 | `knowledge/write-and-check` | An employee saved a guide and the app went to Home. Each saved guide counts as a change of rights in the company. The app now knows its own save | App | repaired, needs the next build |
+| 102 | `chat/details-people` | After a changed role the page with the people of the chat closed and the answer was lost. The app now knows its own change | App | repaired, needs the next build |
+| 103 | `guests/share-link` | After sharing the new guest link with another app its sheet closed, and nobody could see the address again. It stays now until the sheet is closed | App | repaired, needs the next build |
+| 104 | `finance/budgets` | The test looked for the spoken words of a field, but the page has the visible ones | Test | repaired, repeat |
+| 105 | `finance/decide-states` | Earlier tests used up the budget, so the app rightly asks for a reason. The test writes one now | Test | repaired, repeat |
+| 106 | `inbox/item-actions` | The test did not find the three dots of the expense | Test | open: look at the page |
+| 107 | `meetings/new-group` | The people are far down in the list. The test scrolls now | Test | repaired, repeat |
+| 108 | `people/invite` | The test tapped the heading Join a company in place of the button Join | Test | repaired, repeat |
+| 109 | `people/departure` | The founder of the test data is the platform admin and rightly sees one part more. The test uses the CEO now | Test | repaired, repeat |
+| 110 | `tasks/submit-missing` | The message has two lines and the test looked for one | Test | repaired, repeat |
+| 111 | `calls/voice-call` | The other person of the test answered before the test looked for Ringing, and did not confirm End call. Both corrected | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 
@@ -124,3 +136,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 04:26 `goals/list-and-form` (head, emulator): Tap on "Done", Contains descendants: ["Done"]... FAILED / Element not found: Text matching regex: Done, Contains descendants: "Done". Run `20261226-042333-M13-T02-list-and-form-390`
 - 04:29 `milestones/milestone-review` (head, emulator): Tap on "Done", Contains descendants: ["Done"]... FAILED / Element not found: Text matching regex: Done, Contains descendants: "Done". Run `20261226-042646-M13-T02-milestone-review-390`
 - 05:33 `finance/export` (finance, emulator): Assert that "File is ready.*" is visible... FAILED / Assertion is false: "File is ready.*" is visible. Run `20261226-053137-M13-T02-export-390`
+- 07:51 `home/home-lists` (founder, emulator): Assert that id: task-list-late is visible... FAILED / Assertion is false: id: task-list-late is visible. Run `20261226-074929-M13-T02-home-lists-390`
+- 09:52 `home/home-lists` (founder, emulator): Assert that id: task-list-late is visible... FAILED / Assertion is false: id: task-list-late is visible. Run `20261226-095026-M13-T02-home-lists-390`
+- 09:58 `calls/video-call` (founder, emulator): Assert that id: call-ringing is visible... FAILED / Assertion is false: id: call-ringing is visible. Run `20261226-095557-M13-T02-video-call-390`
+- 10:01 `calls/call-ends` (founder, emulator): Assert that "Aditi ended the call" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-095831-M13-T02-call-ends-390`

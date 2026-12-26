@@ -124,6 +124,13 @@ onFlowComplete:
     visible: 'Approve this expense[?]'
     timeout: 10000
 - takeScreenshot: Approve-sheet
+# The budget of the department can be used up by the expenses that were approved before. Then a reason is needed
+- runFlow:
+    when:
+      visible: 'Why do you approve it.*'
+    commands:
+      - tapOn: 'Why do you approve it.*required.*'
+      - inputText: 'The training is needed'
 - evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/transition"], ["action", "fail"], ["status", 409], ["body", Object.fromEntries([["error", Object.fromEntries([["code", "version_conflict"], ["message", "The record changed."]])]])], ["times", 1]]))]])}'
 - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.body).status}'
 - assertTrue:

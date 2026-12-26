@@ -2,6 +2,7 @@
 //   node scripts/mobile-e2e/partner.mjs ceo answer wait:20 mic:off wait:5 mic:on hangup
 //   node scripts/mobile-e2e/partner.mjs manager open:<chat ID> join wait:60 leave
 // The first word is a person of the test data (the part before @schach.demo). Then the steps, one after the other:
+//   rings                 waits until a call rings here (rings:400 waits up to 400 seconds)
 //   answer, decline       waits for a call and takes or declines it (answer:90 waits up to 90 seconds)
 //   open:<chat ID>        opens a chat          page:<address after #/>  opens another page
 //   join                  joins the running call of the open chat
@@ -78,7 +79,15 @@ const DO = {
   mic: toggle(/^microphone$/i),
   cam: toggle(/^(camera|turn on video|video)$/i),
   present: toggle(/(share|present|stop sharing).*screen|^present$|^stop (sharing|presenting)/i),
-  hangup: async () => button(/^(end call|leave|hang up)/i).click(),
+  hangup: async () => {
+    await button(/^(end call|leave|hang up)/i).click();
+    // The website asks once more: "End call?"
+    const sure = page.getByRole("dialog").getByRole("button", { name: /^(end call|end for everyone|leave call)$/i });
+    await sure.click({ timeout: 5000 }).catch(() => {});
+    await page.getByRole("group", { name: "In-call controls" }).waitFor({ state: "hidden", timeout: 15_000 });
+  },
+  // The call rings here. With "wait" before "answer" it rings for some seconds
+  rings: async (seconds = "120") => page.locator(".connect-incoming-answer").waitFor({ timeout: seconds * 1000 }),
   click: async (name) => button(new RegExp(name, "i")).click(),
   see: async (text) => page.getByText(new RegExp(text, "i")).first().waitFor({ timeout: 90_000 }),
   gone: async (text) => page.getByText(new RegExp(text, "i")).first().waitFor({ state: "hidden", timeout: 90_000 }),

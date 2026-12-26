@@ -26,8 +26,20 @@ tags: [meetings, now, android]
     timeout: 15000
 - takeScreenshot: NewMeeting-empty
 - tapOn: 'People, required, .*'
+- scrollUntilVisible:
+    element: "${QA_PERSON_1 + '.*'}"
+    direction: DOWN
+    timeout: 60000
 - tapOn: "${QA_PERSON_1 + '.*'}"
+- scrollUntilVisible:
+    element: "${QA_PERSON_2 + '.*'}"
+    direction: DOWN
+    timeout: 60000
 - tapOn: "${QA_PERSON_2 + '.*'}"
+- scrollUntilVisible:
+    element: "${QA_PERSON_3 + '.*'}"
+    direction: DOWN
+    timeout: 60000
 - tapOn: "${QA_PERSON_3 + '.*'}"
 - tapOn: 'Done'
 - tapOn:

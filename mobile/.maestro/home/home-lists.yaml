@@ -72,17 +72,37 @@ onFlowComplete:
     text: '.*(late|Blocked).*'
     index: 0
 - takeScreenshot: Main-late
+# With a blocked task that is not late in the list too, the link is "See all tasks" and opens every task
+- evalScript: '${output.mixed = false}'
+- runFlow:
+    when:
+      visible: 'See all tasks'
+    commands:
+      - evalScript: '${output.mixed = true}'
 - tapOn:
     id: home-late-all
 - extendedWaitUntil:
     visible:
       id: workspace-task-list
     timeout: 15000
-- extendedWaitUntil:
-    visible:
-      id: task-list-late
-      checked: true
-    timeout: 10000
+- runFlow:
+    when:
+      true: '${!output.mixed}'
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: task-list-late
+            checked: true
+          timeout: 10000
+- runFlow:
+    when:
+      true: '${output.mixed}'
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: 'All,? [0-9]+.*'
+            checked: true
+          timeout: 10000
 - tapOn:
     id: workspace-tab-home
 

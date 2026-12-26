@@ -95,7 +95,10 @@ tags: [people, now, android]
     visible:
       id: no-company-invitation
     timeout: 20000
-- tapOn: 'Join.*'
+# The heading says "Join a company"
+- tapOn:
+    text: 'Join.*'
+    below: 'Last day.*'
 - extendedWaitUntil:
     visible:
       id: workspace-tab-home

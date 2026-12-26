@@ -42,7 +42,7 @@ tags: [tasks, now, android]
 - tapOn:
     id: task-finish
 - extendedWaitUntil:
-    visible: 'Waiting for .*Then you can (submit|complete) this task[.].*'
+    visible: '.*Then you can (submit|complete) this task[.].*'
     timeout: 15000
 - takeScreenshot: MsgWaiting
 - scrollUntilVisible:
