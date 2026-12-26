@@ -38,6 +38,12 @@ tags: [chat, now, android]
 - takeScreenshot: ChatVoiceInCall
 
 # A voice note waits until the call is over
+# Calls of other tests can stand below the voice note
+- scrollUntilVisible:
+    element: 'Play voice note from Aditi.*'
+    direction: UP
+    speed: 60
+    timeout: 60000
 - tapOn: 'Play voice note from Aditi.*'
 - extendedWaitUntil:
     visible: '.*You can play voice notes after the call.*'

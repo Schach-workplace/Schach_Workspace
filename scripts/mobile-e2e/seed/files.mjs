@@ -29,6 +29,26 @@ export function makePng(width = 640, height = 400) {
 }
 
 /** One page with some lines of plain text. */
+/** A quiet tone as a WAV file (8000 Hz, 16 bit, one channel): a voice note. */
+export function makeWav(seconds = 4) {
+  const samples = 8000 * seconds;
+  const wav = Buffer.alloc(44 + samples * 2);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + samples * 2, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(16000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(samples * 2, 40);
+  for (let i = 0; i < samples; i += 1) wav.writeInt16LE(Math.round(4000 * Math.sin((i * 2 * Math.PI * 220) / 8000)), 44 + i * 2);
+  return wav;
+}
+
 export function makePdf(lines) {
   const safe = (line) => line.replace(/[^\x20-\x7e]/g, "").replace(/[\\()]/g, "\\$&");
   const text = `BT /F1 16 Tf 60 780 Td 24 TL ${lines.map((line) => `(${safe(line)}) Tj T*`).join(" ")} ET`;

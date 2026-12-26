@@ -126,12 +126,25 @@ tags: [tasks, release, android]
     timeout: 20000
 - tapOn:
     id: task-template
-- tapOn: 'Find a template'
-- inputText: ${output.name}
-- hideKeyboard
-- tapOn:
-    text: ${output.name}
-    index: 1
+# The search field is there only in a long list. With it the name stands twice: in the field and in the list
+- extendedWaitUntil:
+    visible: 'No template'
+    timeout: 10000
+- runFlow:
+    when:
+      visible: 'Find a template'
+    commands:
+      - tapOn: 'Find a template'
+      - inputText: ${output.name}
+      - hideKeyboard
+      - tapOn:
+          text: ${output.name}
+          index: 1
+- runFlow:
+    when:
+      visible: 'No template'
+    commands:
+      - tapOn: ${output.name}
 - extendedWaitUntil:
     visible: 'Inspect the machine'
     timeout: 20000

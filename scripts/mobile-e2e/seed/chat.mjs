@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { COMPANIES } from "../guard.mjs";
 import { ApiError } from "./client.mjs";
 import { day, localMinute, ZONE } from "./dates.mjs";
-import { makePdf, makePng } from "./files.mjs";
+import { makePdf, makePng, makeWav } from "./files.mjs";
 import { writeJson } from "./store.mjs";
 
 const C = `/companies/${COMPANIES.schach}`;
@@ -88,6 +88,12 @@ export async function seedChat({ step, as, founder, log }) {
     await send(founder, id, "news-1", "The new hall opens next month. Thank you all for the hard work.");
     await send(ceo, id, "news-2", "The canteen is closed on Friday.");
     return id;
+  });
+
+  await step("chat", "a voice note from Aditi", async () => {
+    const { id } = await founder.post(`${C}/conversations`, { kind: "dm", title: "", public: false, participantIds: ["u-ceo"] });
+    const note = await upload(ceo, id, "voice-note", "Voice note.wav", makeWav(), log);
+    await send(ceo, id, "voice-note-message", "Voice note", { mediaIds: [note] });
   });
 
   if (!group) {

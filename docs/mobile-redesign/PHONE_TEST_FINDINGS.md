@@ -129,6 +129,9 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 118 | `chat/list-search` | New test groups pushed Phoenix site team below the edge. The test scrolls to it now | Test | repaired, to repeat |
 | 119 | `calls/voice-call` | Both people hear each other. The buttons Video and Present are in a voice call since the change to video was built, and the design shows them. The test still expected them to be hidden | Test | repaired, to repeat |
 | 120 | `calls/video-call` | Sound and picture arrive. The second person answered before the test had looked at the ringing page. They wait 30 seconds now | Test | repaired, to repeat |
+| 121 | `tasks/office-tools` | With the new build the file arrives and 2 tasks are imported: finding 114 is proven. Then the test looked for the search field of the templates, which is only there in a long list | Test | repaired, to repeat |
+| 122 | `chat/chat-in-call` | The chat had no voice note from Aditi. The demo data makes one now, and the test scrolls up to it | Test | repaired, to repeat |
+| 123 | `chat/chat-in-call` | The page of the running call came back by itself 16 seconds after Back to chat. No touch and no new connection in the log. The emulator was very slow | App | open: look whether it happens again |
 
 ## New failures, not looked at yet
 
@@ -148,3 +151,5 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 07:51 `home/home-lists` (founder, emulator): Assert that id: task-list-late is visible... FAILED / Assertion is false: id: task-list-late is visible. Run `20261226-074929-M13-T02-home-lists-390`
 - 09:52 `home/home-lists` (founder, emulator): Assert that id: task-list-late is visible... FAILED / Assertion is false: id: task-list-late is visible. Run `20261226-095026-M13-T02-home-lists-390`
 - 10:01 `calls/call-ends` (founder, emulator): Assert that "Aditi ended the call" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-095831-M13-T02-call-ends-390`
+- 11:46 `calls/voice-to-video` (founder, emulator): Assert that "(Don.t allow/DEVELOPMENT SERVERS/Get Started/Sign in to Workplace/Sign in/Home/Home, .*)" is visible... FAILED / Run ../base/start.yaml... FAILED. Run `20261226-114357-M13-T02-voice-to-video-390`
+- 11:48 `calls/small-window` (founder, emulator): Assert that "(Don.t allow/DEVELOPMENT SERVERS/Get Started/Sign in to Workplace/Sign in/Home/Home, .*)" is visible... FAILED / Run ../base/start.yaml... FAILED. Run `20261226-114621-M13-T02-small-window-390`
