@@ -144,6 +144,8 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 133 | `calls/small-window` | The message about an unknown link never showed: Android pauses the app when a link opens, the access is checked again and messages of before are dropped | App | repaired: said after the check, waits for the next build |
 | 134 | `calls/tools` | The virtual phone has no ear speaker, so the list of sounds has one row | Test | repaired, to repeat |
 | 135 | `calls/group-call` | The step for the second permission took 40 seconds, because a video moves behind the question. The calling was over then | Test | repaired, to repeat |
+| 136 | `calls/voice-to-video` | The website says asks you to turn on your microphone, the second person waited for the word unmute | Test | repaired, to repeat |
+| 137 | `calls/tools` | The server on this computer has captions, the test was started without them | Test | repaired, to repeat |
 
 ## New failures, not looked at yet
 
@@ -164,5 +166,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 09:52 `home/home-lists` (founder, emulator): Assert that id: task-list-late is visible... FAILED / Assertion is false: id: task-list-late is visible. Run `20261226-095026-M13-T02-home-lists-390`
 - 10:01 `calls/call-ends` (founder, emulator): Assert that "Aditi ended the call" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-095831-M13-T02-call-ends-390`
 - 12:18 `calls/video-call` (founder, emulator): Assert that "Your camera is off[.] Aditi sees your initials[.]" is visible... FAILED / Assertion is false: "Your camera is off[.] Aditi sees your initials[.]" is visible. Run `20261226-121538-M13-T02-video-call-390`
-- 12:54 `calls/voice-to-video` (founder, emulator): Assert that "Aditi was asked a moment ago[.]" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-125115-M13-T02-voice-to-video-390`
-- 13:15 `calls/voice-to-video` (founder, emulator): Assert that id: call-ask-unmute is not visible... FAILED / Run flow when true is true... FAILED. Run `20261226-131311-M13-T02-voice-to-video-390`
+- 13:28 `calls/voice-to-video` (founder, emulator): Assert that "Aditi was asked a moment ago[.]" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-132620-M13-T02-voice-to-video-390`
+- 13:37 `calls/video-call` (founder, emulator): Assert that "Aditi Rao, .*camera on.*" is visible... FAILED / Assertion is false: "Aditi Rao, .*camera on.*" is visible. Run `20261226-133421-M13-T02-video-call-390`
+- 13:49 `calls/incoming` (founder, emulator): Assert that id: call-ended is visible... FAILED / Assertion is false: id: call-ended is visible. Run `20261226-134612-M13-T02-incoming-390`
+- 13:52 `calls/voice-room` (founder, emulator): Two people are in the room... FAILED / Assertion is false: false is true. Run `20261226-134949-M13-T02-voice-room-390`
