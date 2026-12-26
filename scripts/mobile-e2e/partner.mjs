@@ -139,6 +139,8 @@ const DO = {
     if (!(await box.isVisible())) await button(/^(meeting chat|chat)$/i).click();
     await box.fill(text);
     await box.press("Enter");
+    // In the chat of a meeting Enter is a new line, and only the button sends
+    if (await box.inputValue().catch(() => "")) await button(/^send/i).click();
   },
   // "knock:Name=one" takes the link of the one to one meeting that the runner made
   knock: async (words) => {

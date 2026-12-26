@@ -42,8 +42,13 @@ tags: [calls, now, android]
 - takeScreenshot: CallBlocked
 - tapOn:
     id: call-settings
-- tapOn: 'Permissions|App permissions'
-- tapOn: Microphone
+# The settings of the phone can still stand on the page of the microphone from the last time
+- runFlow:
+    when:
+      notVisible: 'Allow only while using the app'
+    commands:
+      - tapOn: 'Permissions|App permissions'
+      - tapOn: Microphone
 - tapOn: 'Allow only while using the app'
 - launchApp:
     stopApp: false
