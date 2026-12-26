@@ -86,8 +86,11 @@ tags: [inbox, now, android]
     when:
       true: '${typeof QA_ALL === "string" && QA_ALL === "yes" && typeof QA_OTHER_TITLE === "string"}'
     commands:
+      # The test data holds two expenses with this title: one is removed, the other must stay
       - scrollUntilVisible:
-          element: '${"More for " + QA_OTHER_TITLE}'
+          element:
+            text: '${"More for " + QA_OTHER_TITLE}'
+            index: 1
           direction: DOWN
           centerElement: true
           timeout: 60000
@@ -113,7 +116,12 @@ tags: [inbox, now, android]
       - extendedWaitUntil:
           visible: 'Removed from your Inbox.*'
           timeout: 15000
-      - assertNotVisible: '${QA_OTHER_TITLE + ", .*, Decide"}'
+      - extendedWaitUntil:
+          notVisible:
+            text: '${QA_OTHER_TITLE + ", .*, Decide"}'
+            index: 1
+          timeout: 15000
+      - assertVisible: '${QA_OTHER_TITLE + ", .*, Decide"}'
       # Nothing was decided: the expense still waits
       - evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
       - openLink: '${output.app + "expense/" + encodeURIComponent(QA_OTHER_EXPENSE) + "?company=" + encodeURIComponent(QA_COMPANY)}'

@@ -15,8 +15,15 @@ tags: [meetings, now, android]
 # The emoji stands on my tile and goes away
 - tapOn:
     id: call-more
-- tapOn: 'React: Applause'
-- tapOn: Close
+# It stays for 4 seconds, and the video never stands still: do not wait for a still picture
+- tapOn:
+    text: 'React: Applause'
+    waitToSettleTimeoutMs: 50
+    retryTapIfNoChange: false
+- tapOn:
+    text: Close
+    waitToSettleTimeoutMs: 50
+    retryTapIfNoChange: false
 - extendedWaitUntil:
     visible: 'You: Applause'
     timeout: 4000
