@@ -111,8 +111,10 @@ const DO = {
     await box.fill(text);
     await box.press("Enter");
   },
-  knock: async (name) => {
-    await page.goto("/" + readJson("guest-links.json").works.split("/").slice(3).join("/"));
+  // "knock:Name=one" takes the link of the one to one meeting that the runner made
+  knock: async (words) => {
+    const [name, link = "works"] = words.split("=");
+    await page.goto("/" + readJson("guest-links.json")[link].split("/").slice(3).join("/"));
     await page.getByRole("textbox", { name: /name/i }).fill(name);
     await button(/^ask to join$/i).click();
   },
