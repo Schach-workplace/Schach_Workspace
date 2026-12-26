@@ -1,0 +1,124 @@
+# The help center, every kind of page: topics, a list, a long article with its folds, a related answer, an article of
+# the website only, a search without an answer, and reading without internet. It changes no data.
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. Also with run.ps1 -Width 360 -Font 2.0: a person compares the
+# pictures, nothing is cut off or covered.
+appId: ${QA_APP_ID}
+name: Read through the help
+tags: [help, now, android]
+onFlowComplete:
+  - setAirplaneMode: disabled
+---
+- runFlow: ../subflows/sign-in.yaml
+- runFlow:
+    file: ../subflows/open-module.yaml
+    env:
+      QA_MODULE: Help
+- extendedWaitUntil:
+    visible: Topics
+    timeout: 15000
+- takeScreenshot: HelpAll-topics
+- scrollUntilVisible:
+    element:
+      id: help-topic-problems
+    direction: DOWN
+- takeScreenshot: HelpAll-topics-end
+
+# A topic and a long article
+- scrollUntilVisible:
+    element:
+      id: help-topic-meetings
+    direction: UP
+- tapOn:
+    id: help-topic-meetings
+- extendedWaitUntil:
+    visible:
+      id: help-plan-a-meeting
+    timeout: 5000
+- takeScreenshot: HelpAll-list
+- scrollUntilVisible:
+    element:
+      id: help-share-a-guest-link
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: help-share-a-guest-link
+- extendedWaitUntil:
+    visible: Where it is
+    timeout: 5000
+- takeScreenshot: HelpAll-article
+- scrollUntilVisible:
+    element: How to do it
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: HelpAll-steps
+- scrollUntilVisible:
+    element: If it does not work
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: HelpAll-problems
+- scrollUntilVisible:
+    element: On the website.*
+    direction: DOWN
+    centerElement: true
+- tapOn: On the website.*
+- waitForAnimationToEnd
+- takeScreenshot: HelpAll-website
+- scrollUntilVisible:
+    element:
+      id: help-let-guests-in
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: help-let-guests-in
+- extendedWaitUntil:
+    visible: Where it is
+    timeout: 5000
+
+# Back goes one page at a time
+- back
+- extendedWaitUntil:
+    visible:
+      id: help-let-guests-in
+    timeout: 5000
+- back
+- scrollUntilVisible:
+    element:
+      id: help-join-as-a-guest
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: help-join-as-a-guest
+- extendedWaitUntil:
+    visible: 'You do this on the website, not in the app[.]'
+    timeout: 5000
+- takeScreenshot: HelpAll-website-only
+- back
+- back
+
+# No answer
+- scrollUntilVisible:
+    element: 'What do you want to do\?.*'
+    direction: UP
+- tapOn: 'What do you want to do\?.*'
+- inputText: 'zzqx'
+- extendedWaitUntil:
+    visible: No answer found
+    timeout: 5000
+- takeScreenshot: HelpAll-no-answer
+- eraseText: 10
+
+# Without internet every article can still be read
+- setAirplaneMode: enabled
+- inputText: 'internet'
+- extendedWaitUntil:
+    visible:
+      id: help-work-without-internet
+    timeout: 5000
+- hideKeyboard
+- tapOn:
+    id: help-work-without-internet
+- extendedWaitUntil:
+    visible: Where it is
+    timeout: 5000
+- takeScreenshot: HelpAll-no-internet
+- setAirplaneMode: disabled
