@@ -2,9 +2,10 @@
 // never covers it. No LiveKit in here: a call that only rings, and the card after a call, use it too.
 // <CallOutlet /> must stand somewhere in the app; CallHost.tsx has one.
 import type { ReactNode } from "react";
-import { Modal, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { CallOutletContent } from "../../../calls/stage/callOutlet";
+import { AppModal } from "../../../ui/AppModal";
 import { MessageLayer } from "../../../ui/Message";
 import { color } from "../../../ui/theme";
 
@@ -25,13 +26,13 @@ export function CallSurface({ onBack, children }: CallSurfaceProps) {
 /** The page itself, for a caller that draws in the outlet on its own. */
 export function CallPage({ onBack, children }: CallSurfaceProps) {
   return (
-    <Modal visible animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onBack}>
+    <AppModal animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onBack}>
       <StatusBar style="light" />
       <View accessibilityViewIsModal style={styles.page}>
         {children}
         <MessageLayer />
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 

@@ -60,11 +60,6 @@ const EXCEPTIONS = [
     reason: "A photo on black has its own bar and its own tap to zoom.",
   },
   {
-    file: "src/features/calls/parts/CallSurface.tsx",
-    allow: ["Modal"],
-    reason: "A call lies over every page of the app, also over an open sheet.",
-  },
-  {
     file: "src/features/calls/incoming/AnswerButton.tsx",
     allow: ["Pressable"],
     reason: "The big round button to answer a call is drawn only there.",

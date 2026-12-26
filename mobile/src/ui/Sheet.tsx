@@ -5,7 +5,6 @@ import {
   Easing,
   Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -19,6 +18,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CallOutlet } from "../calls/stage/callOutlet";
 import { ActionStrip } from "./ActionStrip";
+import { AppModal } from "./AppModal";
 import { usePressOnce } from "./Button";
 import { icons } from "./icons";
 import { ScrollEndProvider, useScrollEnd } from "./loadMore";
@@ -130,7 +130,7 @@ export function Sheet({
   const rise = place.interpolate({ inputRange: [0, 1], outputRange: [height, 0] });
   const Close = icons.close;
   return (
-    <Modal
+    <AppModal
       visible={shown}
       transparent
       animationType="none"
@@ -220,7 +220,7 @@ export function Sheet({
       {shown ? <CallOutlet sheet /> : null}
       {/* A message that comes together with closing belongs to the page under it */}
       {open ? <MessageLayer /> : null}
-    </Modal>
+    </AppModal>
   );
 }
 
