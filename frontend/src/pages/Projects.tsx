@@ -120,7 +120,7 @@ export default function Projects({
                 <h2>{project.name}</h2>
                 <p>{project.description || 'No project description yet.'}</p>
               </div>
-              {canManage(data) && (
+              {current.data?.canEdit && (
                 <Button
                   variant="secondary"
                   size="workspace"

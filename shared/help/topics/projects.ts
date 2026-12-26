@@ -124,7 +124,7 @@ export const projectsHelp: readonly HelpArticle[] = [
         answer: "Load the newest version, then make your change again. In the app tap Load the newest version.",
       },
       {
-        problem: "I see Edit on the website, but it does not save.",
+        problem: "I do not see Edit in a project.",
         answer: "Heads can change only projects of the own department, managers only projects of the own people. Ask the owner of the project or an admin.",
       },
     ],
