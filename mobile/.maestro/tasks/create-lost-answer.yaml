@@ -36,7 +36,7 @@ onFlowComplete:
     centerElement: true
     timeout: 60000
 - tapOn: 'Tomorrow.*'
-- evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/tasks"], ["action", "drop"], ["times", 1]]))]])}'
+- evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/tasks"], ["action", "drop"], ["times", 50]]))]])}'
 - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.body).status}'
 - assertTrue:
     condition: '${output.rule === 201}'
@@ -53,6 +53,8 @@ onFlowComplete:
     element: '.*The form is locked[.].*'
     direction: UP
 - assertVisible: "${'.*' + output.title + '.*'}"
+# The network part of Android asks again by itself, with the same key. So every answer is lost until here
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - tapOn:
     id: task-try-again
 - extendedWaitUntil:

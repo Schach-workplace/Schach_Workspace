@@ -120,8 +120,7 @@ onFlowComplete:
 - tapOn:
     id: home-workload
 - extendedWaitUntil:
-    visible:
-      id: workload-week
+    visible: This week, .* left
     timeout: 15000
 - assertNotVisible:
     id: home-workload

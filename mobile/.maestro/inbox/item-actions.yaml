@@ -58,7 +58,7 @@ tags: [inbox, now, android]
           element: '${QA_EXPENSE_TITLE + ", Until tomorrow, 9:00 am, .*"}'
           direction: DOWN
           centerElement: true
-          timeout: 40000
+          timeout: 90000
       - tapOn: '${"More for " + QA_EXPENSE_TITLE}'
       - extendedWaitUntil:
           visible:

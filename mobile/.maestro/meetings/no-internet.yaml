@@ -54,7 +54,10 @@ onFlowComplete:
 - extendedWaitUntil:
     notVisible: '(No internet|No signal here|Wi-Fi has no internet|We cannot reach Workplace|Connecting again).*'
     timeout: 30000
-- tapOn: Try again
+# The one of the message: the page below has its own Try again
+- tapOn:
+    text: Try again
+    rightOf: Not now
 - extendedWaitUntil:
     visible: You said yes.*
     timeout: 20000
