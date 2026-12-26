@@ -29,7 +29,7 @@ tags: [finance, release, android]
     visible:
       id: duplicate-pair
     timeout: 30000
-- assertVisible: 'Same vendor, amount and date[.].*'
+- assertVisible: '(Same vendor|The same receipt file|Almost the same invoice number).*' # the data holds a pair of each kind
 - takeScreenshot: Duplicate
 - scrollUntilVisible:
     element:

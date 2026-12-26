@@ -45,7 +45,9 @@ tags: [tasks, release, android]
     timeout: 20000
 - assertVisible: "${'.*' + QA_WAITING_TITLE + '.*'}"
 - pressKey: back
-- extendedWaitUntil:
-    visible:
+# A covered page shows nothing private, so it starts at its top again
+- scrollUntilVisible:
+    element:
       id: task-links
-    timeout: 20000
+    direction: DOWN
+    timeout: 60000

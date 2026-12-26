@@ -66,9 +66,10 @@ tags: [chat, now, two-phones, android]
     commands:
       - tapOn:
           id: workspace-tab-inbox
-      - extendedWaitUntil:
-          visible: '(.* mentioned you|You were mentioned in .*).*'
-          timeout: 30000
+      - scrollUntilVisible: # the things that need an answer stand above it
+          element: '(.* mentioned you|You were mentioned in .*).*'
+          direction: DOWN
+          timeout: 60000
       - takeScreenshot: TwoPeople-inbox
 
 - openLink: ${output.chat}

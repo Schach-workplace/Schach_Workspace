@@ -28,6 +28,32 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { SERVER_URL } from "./guard.mjs";
 import { demoPassword, FOLDER, readJson } from "./seed/store.mjs";
+import fs from "node:fs";
+import { tmpdir } from "node:os";
+
+/** The beep of the browser is too short to count as speaking. This sound has syllables, as a voice has. */
+function talkFile() {
+  const file = path.join(tmpdir(), "workplace-e2e-talk.wav");
+  if (fs.existsSync(file)) return file;
+  const rate = 48000;
+  const count = rate * 10;
+  const data = Buffer.alloc(44 + count * 2);
+  data.write("RIFF", 0); data.writeUInt32LE(36 + count * 2, 4); data.write("WAVEfmt ", 8);
+  data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22); data.writeUInt32LE(rate, 24);
+  data.writeUInt32LE(rate * 2, 28); data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34);
+  data.write("data", 36); data.writeUInt32LE(count * 2, 40);
+  let phase = 0;
+  for (let at = 0; at < count; at++) {
+    const time = at / rate;
+    phase += (2 * Math.PI * (140 + 25 * Math.sin(2 * Math.PI * 0.7 * time))) / rate;
+    let wave = 0;
+    for (let tone = 1; tone <= 14; tone++) wave += Math.sin(phase * tone) / tone;
+    const syllable = 0.25 + 0.75 * Math.sin(Math.PI * 4 * time) ** 2;
+    data.writeInt16LE(Math.round(9000 * wave * syllable), 44 + at * 2);
+  }
+  fs.writeFileSync(file, data);
+  return file;
+}
 
 const [who, ...steps] = process.argv.slice(2);
 if (!/^[a-z]+$/.test(who ?? "") || !steps.length) {
@@ -54,7 +80,7 @@ const { chromium } = browserPackage();
 const browser = await chromium.launch({
   channel: "chrome",
   headless: process.env.PARTNER_SHOW !== "yes",
-  args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--auto-select-desktop-capture-source=Entire screen", "--autoplay-policy=no-user-gesture-required"],
+  args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${talkFile()}`, "--auto-select-desktop-capture-source=Entire screen", "--autoplay-policy=no-user-gesture-required"],
 });
 const context = await browser.newContext({ baseURL: SERVER_URL, viewport: { width: 1280, height: 800 }, permissions: ["camera", "microphone", "notifications"] });
 const page = await context.newPage();
