@@ -339,3 +339,12 @@ The test goes on when something fails. Every failure is written here first. Afte
 
 - 186 confirmed: a chat link 0.3, 0.8, 1.5, 2.5 and 4 seconds after the app start opened the chat every time.
 - 190: six calls answered with "Reply with a message", no window stayed. The fault was rare before, so this supports the repair but does not prove it alone.
+- 00:01 `meetings/chat-in-meeting` (founder, emulator): Assert that id: meeting-chat-news is visible... FAILED / Assertion is false: id: meeting-chat-news is visible. Run `20261226-235550-M13-T02-chat-in-meeting-390`
+- 00:05 `meetings/recording` (founder, emulator): Assert that id: meeting-layer is visible... FAILED / Run steps/join.yaml... FAILED. Run `20261227-000111-M13-T02-recording-390`
+- 00:07 `meetings/polls` (founder, emulator): Tap on id: tool-polls... FAILED / Element not found: Id matching regex: tool-polls. Run `20261227-000512-M13-T02-polls-390`
+- 00:15 `meetings/chat-in-meeting` (founder, emulator): Assert that id: meeting-chat-news is visible... FAILED / Assertion is false: id: meeting-chat-news is visible. Run `20261227-000941-M13-T02-chat-in-meeting-390`
+- 188 confirmed: "Welcome to the meeting" was stored right two times (23:58, 00:12).
+- 189 confirmed by the picture (00:04): the notice came again after joining again. The test looked for the page behind it, corrected.
+- 193 **Meeting tools: the buttons jumped while tapping reactions fast** (`meetings/polls`, 00:07). The red text "Too many reactions" pushed them up, and the next tap opened People. Repaired: the text stands above the reactions now. Needs the next app version.
+- `meetings/chat-in-meeting`, 00:01 and 00:15: the guest of the test never opened the chat on the website. Corrected. The chat page did not close by itself.
+- PASS `meetings/invite-card` (00:09).

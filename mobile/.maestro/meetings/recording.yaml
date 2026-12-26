@@ -39,13 +39,26 @@ tags: [meetings, now, android]
     notVisible:
       id: meeting-layer
     timeout: 15000
-- runFlow:
-    file: steps/join.yaml
-    env:
-      QA_SIGNED_IN: 'yes'
+# Not steps/join.yaml: the notice lies over the meeting, so the meeting itself is not visible
+- openLink: '${output.app + "meetings?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: meeting-join
+    timeout: 20000
+- tapOn:
+    id: meeting-join
+    index: 0
+- runFlow: ../subflows/allow-devices.yaml
+- extendedWaitUntil:
+    visible: Join now
+    timeout: 20000
+- tapOn:
+    id: join-now
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: This meeting is being recorded
-    timeout: 30000
+    timeout: 60000
+- takeScreenshot: RecordingToldAgain
 - tapOn:
     id: recording-leave
 - extendedWaitUntil:

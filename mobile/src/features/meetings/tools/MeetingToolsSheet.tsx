@@ -102,7 +102,13 @@ export function MeetingToolsSheet({
   ];
 
   return (
-    <Sheet open={open} title="Meeting tools" onClose={close} error={live.problem || undefined}>
+    <Sheet open={open} title="Meeting tools" onClose={close}>
+      {/* Above the reactions: the sheet grows upwards, so no button moves under a finger that taps fast */}
+      {live.problem ? (
+        <View style={styles.notice}>
+          <Notice kind="red" text={live.problem} />
+        </View>
+      ) : null}
       {live.canAct ? <ReactionRow onReact={(emoji) => void live.react(emoji)} /> : null}
       {live.loadError ? (
         <View style={styles.notice}>
