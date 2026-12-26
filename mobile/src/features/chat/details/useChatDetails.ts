@@ -7,6 +7,7 @@ import { client, NativeApiError } from "../../../client";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { Conversation } from "../../shell/workspaceTypes";
 import type { ConversationMember } from "../logic/conversationRights";
+import { watchChatStep } from "../logic/ownChatSteps";
 
 export type ChatRole = "owner" | "moderator" | "member" | "viewer";
 
@@ -87,9 +88,12 @@ export function useChatDetails(given: Conversation, onChanged: () => Promise<voi
       setRevision((now) => now + 1);
     }
   }
-  const change = (body: object) => act(() => client.request(root, "PATCH", { expectedVersion: conversation.version, ...body }));
+  // The open chat keeps this page after a change that this person made
+  const own = <T,>(version: number, sent: Promise<T>) => watchChatStep(`${root}:${me}`, version, sent);
+  const change = (body: object) =>
+    act(() => own(conversation.version, client.request(root, "PATCH", { expectedVersion: conversation.version, ...body })));
   const setMember = (expectedVersion: number, userId: string, role: string, active: boolean) =>
-    client.request(`${root}/members`, "POST", { expectedVersion, userId, active, role });
+    own(expectedVersion, client.request(`${root}/members`, "POST", { expectedVersion, userId, active, role }));
 
   return {
     company: w.company,

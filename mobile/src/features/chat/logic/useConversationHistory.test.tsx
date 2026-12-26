@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearAllDrafts, readDraft, writeDraft } from "../../../conversationDrafts";
 import type { Message } from "../../shell/workspaceTypes";
+import { watchChatStep } from "./ownChatSteps";
 import { useConversationHistory, useHistoryEvents, type LoadedHistory } from "./useConversationHistory";
 import { useSourceGuard, type OpenChat, type SourceGuard } from "./useSourceGuard";
 
@@ -24,6 +25,7 @@ const onBoundary = vi.fn();
 const events = { sourcesChanged: vi.fn(), applied: vi.fn(), roomClosed: vi.fn() };
 const server = {
   epoch: 1,
+  version: 1,
   permissions: undefined as object | undefined,
   rows: [] as Message[],
   older: [] as Message[],
@@ -72,7 +74,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   Object.assign(server, {
-    epoch: 1, permissions: undefined, rows: [row(9), row(10)], older: [row(7), row(8)], events: [], resolved: [],
+    epoch: 1, version: 1, permissions: undefined, rows: [row(9), row(10)], older: [row(7), row(8)], events: [], resolved: [],
     failures: { room: [], sync: [] },
   });
   env.client.request.mockImplementation(async (path: string) => {
@@ -87,7 +89,7 @@ beforeEach(async () => {
       return { messages: server.rows, cursor: "older", eventsCursor: "events", hasMore: server.older.length > 0 };
     if (server.failures.room.length) throw server.failures.room.shift();
     return {
-      conversation: { id: path.split("/").at(-1), title: "Site", kind: "group", public: false, archived: false, version: 1, forwarding: "deny" },
+      conversation: { id: path.split("/").at(-1), title: "Site", kind: "group", public: false, archived: false, version: server.version, forwarding: "deny" },
       members: [{ userId: "me", role: "member", epoch: server.epoch }],
       ...(server.permissions && { permissions: server.permissions }),
     };
@@ -159,6 +161,32 @@ it("loads again after an outdated position and keeps the draft", async () => {
   expect(history.error).toBe("");
   expect(readDraft(scope).body).toBe("keep me");
   expect(onBoundary).not.toHaveBeenCalled();
+});
+
+// Found on the emulator (26 December 2026): "Moderator" was chosen, and the page of the chat's people closed
+it("keeps the page and the typed text after a change that this person made", async () => {
+  await reload();
+  writeDraft(scope, { body: "keep me" });
+  await watchChatStep("/companies/c/conversations/chat:me", 1, Promise.resolve());
+  server.version = 2;
+  server.rows = [row(10), row(11)];
+  await reload();
+  expect(onBoundary).not.toHaveBeenCalled();
+  expect(readDraft(scope).body).toBe("keep me");
+  expect(ids()).toEqual(["m10", "m11"]);
+  // The next change is not from this person
+  server.version = 3;
+  await reload();
+  expect(onBoundary).toHaveBeenCalledOnce();
+  expect(readDraft(scope).body).toBe("");
+});
+
+it("starts again when the own rights changed, whoever changed the chat", async () => {
+  await reload();
+  await watchChatStep("/companies/c/conversations/chat:me", 1, Promise.resolve());
+  Object.assign(server, { version: 2, epoch: 2 });
+  await reload();
+  expect(onBoundary).toHaveBeenCalledOnce();
 });
 
 it("clears the chat when the access changed, loads it once more, and does not loop", async () => {

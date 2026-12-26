@@ -21,6 +21,7 @@ import { isRefused, notAvailableText } from "../../shell/accessRule";
 import { savedData } from "../../shell/savedData";
 import type { Conversation, Message } from "../../shell/workspaceTypes";
 import type { ConversationMember } from "./conversationRights";
+import { areOwnChatSteps } from "./ownChatSteps";
 import type { OpenChat, SourceGuard } from "./useSourceGuard";
 
 /** One call of the chat, shown between the messages. */
@@ -119,13 +120,18 @@ export function useConversationHistory({ chat, guard, position, onBoundary }: Hi
       historyFromSequence: me?.historyFromSequence ?? 0,
     };
     const old = knownRef.current;
-    if (
-      old &&
-      (old.epoch !== now.epoch ||
-        old.role !== now.role ||
-        old.version !== now.version ||
-        old.historyFromSequence !== now.historyFromSequence)
-    ) {
+    const policyKey = JSON.stringify([fresh.version, me?.epoch, me?.role, me?.historyFromSequence]);
+    const sameRights =
+      !!old && old.epoch === now.epoch && old.role === now.role && old.historyFromSequence === now.historyFromSequence;
+    if (sameRights && old.version !== now.version && (await areOwnChatSteps(`${root}:${userId}`, old.version, now.version))) {
+      if (!valid()) return;
+      // This person changed the chat and has the same rights in it. The messages are read again for the new version,
+      // and the open page and the typed text stay
+      dropEngine();
+      writeReplayCheckpoint(draftScope, "", null);
+      writeHistoryPosition(draftScope, { policyKey });
+    } else if (old && (!sameRights || old.version !== now.version)) {
+      if (!valid()) return;
       clearConversationDrafts(company, userId, selected);
       void savedData.remove("chat", selected);
       dropEngine();
@@ -134,7 +140,6 @@ export function useConversationHistory({ chat, guard, position, onBoundary }: Hi
       onBoundary();
       return;
     }
-    const policyKey = JSON.stringify([fresh.version, me?.epoch, me?.role, me?.historyFromSequence]);
     const savedPosition = readHistoryPosition(draftScope);
     if (savedPosition?.policyKey && savedPosition.policyKey !== policyKey)
       clearConversationDrafts(company, userId, selected);
