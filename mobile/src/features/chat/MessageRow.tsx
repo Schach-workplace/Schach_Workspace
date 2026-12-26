@@ -16,6 +16,7 @@ import { FileBubble } from "./parts/FileBubble";
 import { linkActions, MessageText, type LinkTarget } from "./parts/MessageText";
 import { TaskButton } from "./parts/TaskButton";
 import { documentName } from "./select/messageWords";
+import { ReactionSign } from "./parts/ReactionSign";
 import { ThreadLine } from "./threads/ThreadLine";
 import { VoiceNote } from "./VoiceNote";
 
@@ -167,22 +168,39 @@ function Bubbles({ message: m, follows, tools: t }: MessageRowProps) {
     />
   ) : null;
   const actions = body ? linkActions(body, m.format, links) : undefined;
+  // Under the last bubble of the message. A tap opens the options, where I can react too
+  const signs = m.reactions?.length ? (
+    <ReactionSign
+      reactions={m.reactions.map(({ emoji, count, reacted }) => ({ emoji, count, mine: reacted }))}
+      onPress={() => t.onOptions(m)}
+    />
+  ) : null;
+  const under = (last: boolean, more: ReactNode = null) =>
+    last && signs ? (
+      <>
+        {signs}
+        {more}
+      </>
+    ) : (
+      (more ?? undefined)
+    );
 
   // One photo keeps its words under it
   const single = media.length === 1 && m.images?.some(({ id }) => id === media[0]) && !attachmentUnavailable(m, media[0]);
   const rows: ReactNode[] = [];
   if (body && !single)
     rows.push(
-      <Bubble key="text" {...frame} words={shortWords(m, t.names)} bare={isBigEmoji(body)} actions={actions} after={extras}>
+      <Bubble key="text" {...frame} words={shortWords(m, t.names)} bare={isBigEmoji(body)} actions={actions} after={under(!media.length, extras)}>
         {text}
       </Bubble>,
     );
   const view = (id: string) => (t.chosen?.length ? t.onOptions(m) : t.onView(m, id));
   for (const id of media) {
     const later = rows.length > 0;
+    const last = id === media.at(-1);
     const part: BubbleFrameProps = later
-      ? { ...frame, showName: false, quote: undefined, forwarded: undefined, automated: false, guest: false, follows: true, testID: undefined }
-      : frame;
+      ? { ...frame, showName: false, quote: undefined, forwarded: undefined, automated: false, guest: false, follows: true, testID: undefined, after: under(last) }
+      : { ...frame, after: under(last) };
     const image = m.images?.find((file) => file.id === id);
     const recording = m.recordings?.find((file) => file.id === id);
     const document = m.documents?.find((file) => file.id === id);
@@ -199,7 +217,7 @@ function Bubbles({ message: m, follows, tools: t }: MessageRowProps) {
           caption={single ? text : undefined}
           captionWords={single && body ? shortWords(m, t.names) : undefined}
           actions={single ? actions : undefined}
-          after={single ? extras : undefined}
+          after={under(last, single ? extras : null)}
           onOpen={() => view(id)}
         />,
       );

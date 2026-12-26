@@ -189,3 +189,14 @@ it("never calls back while no call can start, and marks the message of a link", 
   expect(base.call.onOpen).not.toHaveBeenCalled();
   expect(host.querySelector('[data-testid="chat-marked"]')?.textContent).toContain("Hello");
 });
+
+it("shows who reacted under the last bubble, and a tap opens the options", async () => {
+  const onOptions = vi.fn();
+  const reacted = message({ reactions: [{ emoji: "\u{1F44D}", count: 3, reacted: true }, { emoji: "\u{1F389}", count: 1, reacted: false }] });
+  await show({ entries: [reacted, message({ id: "m2", sequence: 2 })], tools: { ...tools, onOptions } });
+  const signs = host.querySelectorAll<HTMLElement>('[aria-label^="Reactions: "]');
+  expect(signs).toHaveLength(1);
+  expect(signs[0].getAttribute("aria-label")).toBe("Reactions: \u{1F44D} 3, also from you, \u{1F389} 1");
+  await act(async () => signs[0].click());
+  expect(onOptions).toHaveBeenCalledWith(reacted);
+});

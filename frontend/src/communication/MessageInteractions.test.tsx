@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import MessageInteractions from './MessageInteractions';
+import MessageSigns from './MessageSigns';
 import DailyTools from './DailyTools';
 
 afterEach(cleanup);
@@ -192,4 +193,25 @@ it('pins with the revision returned by the server, not the stale prop', async ()
   await act(async () => {});
   await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Pin message/ })));
   expect(api.calls).toContainEqual(['/conversations/c/messages/m1/pin', { pinned: true, expectedRevision: 5 }, 'POST']);
+});
+
+it('shows the reactions under a message, and a press adds or takes back my own', async () => {
+  const onReact = vi.fn(async () => {});
+  const reactions = [
+    { emoji: '👍', count: 3, reacted: false },
+    { emoji: '🙏', count: 1, reacted: true },
+    { emoji: '🎉', count: 0, reacted: false },
+  ];
+  const { rerender } = render(<MessageSigns reactions={reactions} canReact onReact={onReact} />);
+  expect(screen.getAllByRole('button')).toHaveLength(2);
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Thumbs up/ })));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /🙏/ })));
+  expect(onReact.mock.calls).toEqual([['👍', true], ['🙏', false]]);
+  onReact.mockRejectedValueOnce(new Error('No connection.'));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Thumbs up/ })));
+  expect(screen.getByRole('alert').textContent).toBe('No connection.');
+  rerender(<MessageSigns reactions={reactions} canReact={false} onReact={onReact} />);
+  expect((screen.getByRole('button', { name: /^Thumbs up/ }) as HTMLButtonElement).disabled).toBe(true);
+  rerender(<MessageSigns canReact onReact={onReact} />);
+  expect(screen.queryByRole('group')).toBeNull();
 });

@@ -131,6 +131,7 @@ import WorkflowTools from './WorkflowTools';
 import Structured from './Structured';
 import MediaComposer from './MediaComposer';
 import MessageInteractions from './MessageInteractions';
+import MessageSigns from './MessageSigns';
 import ConversationExport from './ConversationExport';
 // T019: spaces, categories, favorites and the collapsible navigation.
 import ConnectNav from './ConnectNav';
@@ -1778,6 +1779,15 @@ function ConnectView({
                                       companyId={workspace.companyId}
                                       canOpenConversation={canOpenConversation}
                                       onOpenBoard={openKnowledgeBoard}
+                                    />
+                                  )}
+                                  {!m.removed && (
+                                    <MessageSigns
+                                      reactions={m.reactions}
+                                      canReact={canReact}
+                                      onReact={(emoji, active) =>
+                                        chat.command(`/conversations/${m.conversationId}/messages/${m.id}/reactions`, { emoji, active })
+                                      }
                                     />
                                   )}
                                   {receipt && m.sequence === lastOwnSequence && (

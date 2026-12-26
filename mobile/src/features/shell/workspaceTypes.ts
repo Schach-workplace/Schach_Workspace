@@ -53,6 +53,8 @@ export interface Message {
   automation?: MessageAutomation;
   /** T052: the author is an external guest, not a company member. */
   external?: ExternalAuthor;
+  /** Who reacted with what, counted. Older servers send nothing. */
+  reactions?: readonly { emoji: string; count: number; reacted: boolean }[];
   sequence: number;
   revision: number;
   removed: boolean;

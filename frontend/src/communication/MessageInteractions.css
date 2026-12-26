@@ -33,3 +33,37 @@
   color: #b42318;
   font-size: 12px;
 }
+.connect-message-signs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.connect-message-signs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.connect-message-signs button[aria-pressed='true'] {
+  border-color: #b4490b;
+  color: #b4490b;
+  font-weight: 600;
+}
+.connect-message-signs p {
+  flex-basis: 100%;
+  color: #b42318;
+  font-size: 13px;
+}
+@media (pointer: coarse) {
+  .connect-message-signs button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
