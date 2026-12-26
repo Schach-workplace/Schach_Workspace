@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { communicationRequest, streamURL } from './api';
 import type { Conversation, Member, Message } from './types';
 import { ApiError } from '../data/api';
+import { watchAway } from '../data/away';
 import {
   ConversationHistory,
   authorizedSource,
@@ -64,25 +65,35 @@ export function useCommunication(company: string, user: string, enabled = true, 
     ids: [] as string[],
     versions: {} as Record<string, number>,
   });
-  useEffect(() => {
-    const visibility = () => {
-      if (document.visibilityState === 'hidden') {
-        generation.current++;
-        listGeneration.current++;
-        for (const request of commands.current) request.abort();
-        engine.current?.dispose();
-        engine.current = null;
-        setConversations([]);
-        setMessages([]);
-        setConversation(null);
-        setMembers([]);
-        setConnected(false);
-      }
-      setForeground(document.visibilityState !== 'hidden');
-    };
-    document.addEventListener('visibilitychange', visibility);
-    return () => document.removeEventListener('visibilitychange', visibility);
-  }, [key]);
+  // Hidden for the whole limit, or opened in a hidden tab: nothing of the company may show.
+  const away = useRef(!foreground);
+  const resume = useRef(() => {});
+  useEffect(
+    () =>
+      watchAway({
+        left: () => {
+          away.current = true;
+          generation.current++;
+          listGeneration.current++;
+          for (const request of commands.current) request.abort();
+          engine.current?.dispose();
+          engine.current = null;
+          setConversations([]);
+          setMessages([]);
+          setConversation(null);
+          setMembers([]);
+          setConnected(false);
+          setForeground(false);
+        },
+        // After a short absence the page stands as it was. The chat asks for its access and for news behind it.
+        back: (cleared) => {
+          away.current = false;
+          setForeground(true);
+          if (!cleared) resume.current();
+        },
+      }),
+    [key],
+  );
   // T017.04: counters that move when another device of this user read
   // something (readSync) or when receipts this user may see changed.
   const [readSync, setReadSync] = useState(0);
@@ -134,6 +145,7 @@ export function useCommunication(company: string, user: string, enabled = true, 
   }, [key, enabled, company, user]);
   const syncRef = useRef<() => Promise<void>>(async () => {});
   const refresh = useCallback(async () => syncRef.current(), []);
+  const refreshListLatest = useRef<() => Promise<void>>(async () => {});
   // T024: a queued send the server just stored appears in the open room.
   useEffect(
     () =>
@@ -190,6 +202,8 @@ export function useCommunication(company: string, user: string, enabled = true, 
     // One immediate re-snapshot after a replay rejection (T016.04); local to
     // this effect run, so each room and remount gets its own.
     let resnapshot = false;
+    // The history of this run holds a first answer. Hiding the tab can cut the first load short.
+    let loaded = false;
     let lane: Promise<void> = Promise.resolve();
     let pending: Promise<void> | null = null;
     const active = () =>
@@ -207,6 +221,9 @@ export function useCommunication(company: string, user: string, enabled = true, 
     setChangedSources({ revision: 0, ids: [], versions: {} });
     if (!enabled || !foreground || !selected) {
       syncRef.current = async () => {};
+      resume.current = () => {
+        if (enabled && foreground) void refreshListLatest.current().catch(() => {});
+      };
       return () => {
         disposed = true;
         abort.abort();
@@ -303,7 +320,12 @@ export function useCommunication(company: string, user: string, enabled = true, 
         const meta = await check();
         if (!meta || !active()) return;
         let h = engine.current;
+        if (h && !loaded) {
+          h.dispose();
+          h = null;
+        }
         if (!h) {
+          loaded = false;
           h = create();
           const saved = fixed ? null : readReplayCheckpoint<HistoryCheckpoint<Message>>(draftScope, policy);
           if (saved) await h.resume(saved);
@@ -315,6 +337,7 @@ export function useCommunication(company: string, user: string, enabled = true, 
           }
           await h.sync();
         }
+        loaded = true;
         if (!active()) return;
         if (!fixed) writeReplayCheckpoint(draftScope, policy, h.checkpoint());
         resnapshot = false;
@@ -432,6 +455,9 @@ export function useCommunication(company: string, user: string, enabled = true, 
         } catch {}
       };
       socket.onclose = (e) => {
+        if (disposed) return;
+        socket = undefined;
+        // Hidden: the return connects again.
         if (!active()) return;
         setConnected(false);
         if (e.code === 1008) {
@@ -478,8 +504,22 @@ export function useCommunication(company: string, user: string, enabled = true, 
       }
     }
     const poll = setInterval(() => void schedule(), 15000);
+    // Back after a short absence. What the connection told meanwhile was left alone, so its state is read again.
+    resume.current = () => {
+      if (!active()) return;
+      if (!lease) {
+        if (!socket && typeof WebSocket !== 'undefined') {
+          clearTimeout(reconnect);
+          connect();
+        }
+      } else if (lease.connection.status === 'unavailable') fallback();
+      else setConnected(lease.connection.status === 'open');
+      void schedule();
+      void refreshListLatest.current().catch(() => {});
+    };
     return () => {
       disposed = true;
+      resume.current = () => {};
       abort.abort();
       clearInterval(poll);
       if (reconnect) clearTimeout(reconnect);
@@ -519,7 +559,8 @@ export function useCommunication(company: string, user: string, enabled = true, 
       if (canonical && canonical.conversationId === selected)
         await engine.current?.merge([canonical]);
       if (method !== 'GET' && !path.endsWith('/read')) await refresh();
-      if (!stillCurrent() || !inForeground())
+      // Sent, then another tab for a moment: the answer still counts.
+      if (!stillCurrent() || away.current)
         throw Error('Company or conversation changed.');
       return result;
     } catch (e) {
@@ -569,6 +610,7 @@ export function useCommunication(company: string, user: string, enabled = true, 
     setListCursor(v.cursor);
     setListHasMore(v.hasMore);
   };
+  refreshListLatest.current = refreshList;
   const loadMoreConversations = async () => {
     if (fixed) return;
     const current = listGeneration.current;

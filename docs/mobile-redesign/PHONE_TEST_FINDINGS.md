@@ -228,7 +228,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 167 Website: words that are hard to understand, such as "Relative all-day deadline offset", "Template owner policy", "Signed day offset". Open.
 - 168 App, `meetings/invite-card` (ceo): the private chat said "You cannot open this chat" after a link, but the server gives it to this person. Repeat with the new build; when it comes again, look at the first requests after sign-in. Open.
 - 18:49 `account/change-password` (member, emulator): Scrolling UP until id: change-password-current is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED / FAILED. Run `20261226-184538-M13-T02-change-password-390`
-- 169 Website, project: Edit shows to every head and manager, and the server refuses it for projects of others. The app hides it. When it is repaired, take the problem out of the help article `change-a-project`. Open.
+- 169 Website, project: Edit shows to every head and manager, and the server refuses it for projects of others. The app hides it. Repaired: the button follows the answer of the server.
 - 170 Website: the project form has no start date, and the end of a milestone and of a goal are not required, but in the app they are. Open, small.
 - 171 App, calendar: with a project filter the file cannot be shared, and the website has no such filter. Open, small.
 - 172 Website, goal reminder: the weekday is a number from 1 to 7. The app has the names of the days. Open.
@@ -247,3 +247,4 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 18:59 `auth/join` (harish@example.test, emulator): Assert that "You already have an account[.] Sign in to answer[.]" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-185755-M13-T02-join-390`
 - 19:01 `auth/no-company` (harish@example.test, emulator): Assert that "Invitation declined" is visible... FAILED / Assertion is false: "Invitation declined" is visible. Run `20261226-185941-M13-T02-no-company-390`
 - 183 `auth/no-company`: after Decline the card is gone, but the message "Invitation declined" was not seen in 15 seconds. Cause open; record it on the new build.
+- 184 Website, expense tools: a chosen receipt or statement was thrown away, and its upload stopped, when the person looked at another tab. Repaired: only after 5 minutes. The confirmations before an export still have to be given again; that is on purpose.

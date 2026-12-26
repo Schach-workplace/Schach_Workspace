@@ -7,6 +7,7 @@ import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select'
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../store';
 import { useExecutionInput } from '../data/executionInput';
+import { watchAway } from '../data/away';
 import {
   useExecutionRead,
   useExecutionMutation,
@@ -53,16 +54,17 @@ function Intake({
   current.current = scope;
   const abort = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
-    const hide = () => {
-      if (document.visibilityState === 'hidden') {
+    // A look at another tab keeps the chosen file and its upload
+    const stop = watchAway({
+      left: () => {
         abort.current?.abort();
         setFile(undefined);
-      }
-    };
-    document.addEventListener('visibilitychange', hide);
+      },
+      back: () => {},
+    });
     return () => {
       abort.current?.abort();
-      document.removeEventListener('visibilitychange', hide);
+      stop();
     };
   }, [scope]);
   async function upload() {
@@ -304,13 +306,7 @@ export default function FinanceAssistance({
   // A deep link may name any tool; only tools the current role may use are honoured.
   const tools = ['receipt', 'duplicates', ...(authority ? ['statement', 'reconciliation'] : [])];
   const tab = tools.includes(requestedTool) ? requestedTool : 'receipt';
-  useEffect(() => {
-    const hide = () => {
-      if (document.visibilityState === 'hidden') setFile(undefined);
-    };
-    document.addEventListener('visibilitychange', hide);
-    return () => document.removeEventListener('visibilitychange', hide);
-  }, []);
+  useEffect(() => watchAway({ left: () => setFile(undefined), back: () => {} }), []);
   async function reserve() {
     try {
       if (m.attempt) {

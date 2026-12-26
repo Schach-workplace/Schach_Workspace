@@ -23,6 +23,7 @@ vi.mock('../data/execution', async (original) => ({
   },
 }));
 import FinanceAssistance from './FinanceAssistance';
+import { AWAY_LIMIT_MS } from '../../../shared/awayTime';
 const ok = (data: unknown) => ({ ready: true, loading: false, data, error: null, retry: vi.fn() });
 function store(role: string, mode = 'api') {
   h.store = {
@@ -179,4 +180,34 @@ it('offers a download of the owner’s clean private intake only', async () => {
   });
   render(<FinanceAssistance onCreated={() => {}} initialIntake="in1" />);
   expect(screen.queryByRole('button', { name: 'Download staged file' })).toBeNull();
+});
+
+it('keeps the chosen file while the person looks at another tab, and forgets it after the limit', () => {
+  vi.useFakeTimers();
+  let state = 'visible';
+  const seen = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state as any);
+  const turn = (to: string) => {
+    state = to;
+    fireEvent(document, new Event('visibilitychange'));
+  };
+  try {
+    store('finance');
+    h.reads = { '/finance/intakes': ok({ items: [] }), '/finance/receipt-extractions': ok({ items: [] }) };
+    window.location.hash = '#finance?tool=statement';
+    render(<FinanceAssistance onCreated={() => {}} />);
+    const reserve = () => screen.getByRole('button', { name: 'Reserve private file' }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText(/UTF-8 bank CSV/), { target: { files: [new File(['a'], 'bank.csv')] } });
+    expect(reserve().disabled).toBe(false);
+    turn('hidden');
+    React.act(() => void vi.advanceTimersByTime(20_000));
+    turn('visible');
+    expect(reserve().disabled).toBe(false);
+    turn('hidden');
+    React.act(() => void vi.advanceTimersByTime(AWAY_LIMIT_MS));
+    turn('visible');
+    expect(reserve().disabled).toBe(true);
+  } finally {
+    seen.mockRestore();
+    vi.useRealTimers();
+  }
 });
