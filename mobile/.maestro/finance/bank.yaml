@@ -138,23 +138,36 @@ tags: [finance, release, android]
 - back
 
 # Match the line from the Inbox with a reason
-- openLink: '${output.app + "inbox?company=" + encodeURIComponent(QA_COMPANY)}'
-- scrollUntilVisible:
-    element: '.*Match a bank line.*'
-    direction: DOWN
-    timeout: 60000
-- tapOn: '.*Match a bank line.*'
-- runFlow:
-    when:
-      visible:
-        id: inbox-item-open
+# All lines have the same words in the Inbox, so open one after the other until it is the right one
+- evalScript: '${output.row = -1}'
+- repeat:
+    times: 5
+    while:
+      notVisible: "${'.*' + QA_BANK_LINE + '.*'}"
     commands:
+      - evalScript: '${output.row = output.row + 1}'
+      - openLink: '${output.app + "inbox?company=" + encodeURIComponent(QA_COMPANY)}'
+      - scrollUntilVisible:
+          element:
+            text: '.*Match a bank line.*'
+            index: ${output.row}
+          direction: DOWN
+          timeout: 60000
       - tapOn:
-          id: inbox-item-open
-- extendedWaitUntil:
-    visible:
-      id: bank-line-page
-    timeout: 30000
+          text: '.*Match a bank line.*'
+          index: ${output.row}
+      - runFlow:
+          when:
+            visible:
+              id: inbox-item-open
+          commands:
+            - tapOn:
+                id: inbox-item-open
+      - extendedWaitUntil:
+          visible:
+            id: bank-line-page
+          timeout: 30000
+      - waitForAnimationToEnd
 - assertVisible: "${'.*' + QA_BANK_LINE + '.*'}"
 - scrollUntilVisible:
     element: "${QA_PAID_EXPENSE + '.*'}"

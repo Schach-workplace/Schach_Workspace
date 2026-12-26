@@ -104,6 +104,12 @@ tags: [knowledge, now, android]
     timeout: 20000
 - tapOn:
     id: guides-search
+# The field opens with the cursor in it. Letters that come before that are lost
+- extendedWaitUntil:
+    visible:
+      text: 'Search guides'
+      focused: true
+    timeout: 10000
 - inputText: ${output.title}
 - hideKeyboard
 - extendedWaitUntil:
