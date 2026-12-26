@@ -57,7 +57,7 @@ onFlowComplete:
     direction: DOWN
     centerElement: true
     timeout: 60000
-- assertVisible: '.*In [0-9]+ minutes?.*'
+- assertVisible: '.*(Now|In [0-9]+ minutes?).*' # it can have started while other tests ran
 - takeScreenshot: Main-day
 
 # Late work. See all opens Tasks with the filter Late only

@@ -78,7 +78,6 @@ tags: [knowledge, now, android]
 - scrollUntilVisible:
     element: 'I looked who can read it'
     direction: DOWN
-    centerElement: true
     timeout: 60000
 - assertVisible: '.*Then everybody in the company can read it.*'
 - tapOn: 'I looked who can read it'
