@@ -16,6 +16,7 @@ import {
   type GuestLink,
   type MeetingGuest,
 } from "../../../../shared/communication/meetingGuests";
+import { clearDraft, readDraft, writeDraft, type DraftScope } from "../../../../shared/communication/drafts";
 import { client, NativeApiError } from "../../client";
 import { useMeetingPoll } from "../../useMeetingPoll";
 import { isRefused, notAvailableText } from "../shell/accessRule";
@@ -51,6 +52,23 @@ export interface GuestLinksOptions {
   reconnecting?: boolean;
 }
 
+type Issued = { link: GuestLink; url: string; given: boolean };
+type Place = Pick<GuestLinksOptions, "company" | "meetingId" | "occurrenceId">;
+// Sharing opens another app, so the page of the meeting goes and comes back. The server never gives the address again.
+// It stays in the memory of the app, never in its storage, until the sheet is closed or the person signs out
+const issuedScope = ({ company, meetingId, occurrenceId }: Place): DraftScope => ({
+  serverOrigin: client.endpoint,
+  companyId: company,
+  userId: "",
+  conversationId: "guest-link:" + meetingId,
+  threadRootId: "input:" + occurrenceId,
+});
+/** The new link of this date whose sheet was not closed yet. */
+export function keptGuestLink(place: Place): Issued | null {
+  const { body } = readDraft(issuedScope(place));
+  return body ? (JSON.parse(body) as Issued) : null;
+}
+
 export function useGuestLinks({ company, meetingId, occurrenceId, withLinks, reconnecting = false }: GuestLinksOptions) {
   const [older, setOlder] = useState<MeetingGuest[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -75,7 +93,15 @@ export function useGuestLinks({ company, meetingId, occurrenceId, withLinks, rec
   const sent = useUnsavedForm(typed);
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
-  const [issued, setIssued] = useState<{ link: GuestLink; url: string; given: boolean } | null>(null);
+  const [issued, setIssued] = useState<Issued | null>(() =>
+    withLinks ? keptGuestLink({ company, meetingId, occurrenceId }) : null,
+  );
+  useEffect(() => {
+    if (!withLinks) return;
+    const scope = issuedScope({ company, meetingId, occurrenceId });
+    if (issued) writeDraft(scope, { body: JSON.stringify(issued) });
+    else clearDraft(scope);
+  }, [issued, withLinks, company, meetingId, occurrenceId]);
 
   if (denied && (older.length || cursor !== null)) {
     setOlder([]);
@@ -170,6 +196,8 @@ export function useGuestLinks({ company, meetingId, occurrenceId, withLinks, rec
     markGiven: () => setIssued((now) => now && { ...now, given: true }),
     /** Shows the form for one more link. The address of the last one is gone then. */
     startAnother: () => setIssued(null),
+    /** The sheet closes: from now on nobody can see the address again. */
+    forgetIssued: () => clearDraft(issuedScope({ company, meetingId, occurrenceId })),
     issue: () => {
       if (guestLinkProblem(uses, label)) return Promise.resolve(false);
       return act("issue", async () => {

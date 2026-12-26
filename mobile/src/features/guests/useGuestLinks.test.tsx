@@ -3,6 +3,7 @@
 // MeetingGuestsSheet.test.tsx.
 import { act, createElement, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { clearAllDrafts } from "../../../../shared/communication/drafts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NativeApiError } from "../../client";
 import { shareAddress, useGuestLinks } from "./useGuestLinks";
@@ -80,6 +81,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  clearAllDrafts();
   vi.useRealTimers();
 });
 

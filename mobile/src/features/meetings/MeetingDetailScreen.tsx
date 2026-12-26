@@ -33,6 +33,7 @@ import { Tile } from "../../ui/Tile";
 import { RecordingsList } from "../calls/recordings/RecordingsList";
 import { GuestListSheet } from "../guests/GuestListSheet";
 import { HostLinkSheet } from "../guests/HostLinkSheet";
+import { keptGuestLink } from "../guests/useGuestLinks";
 import { useClock } from "../home/useClock";
 import type { AppMessage } from "../shell/messages";
 import { PageFrame } from "../shell/PageFrame";
@@ -182,7 +183,10 @@ function MeetingPage({ page, view, meeting, date, now, otherDate, initialPanel, 
 
   const [sheet, setSheet] = useState<OpenSheet | null>(() => {
     if (initialPanel === "lobby") return !cancelled && !ended ? "people" : null;
-    return initialPanel === "link" && meeting.canManage && !cancelled && !ended ? "link" : null;
+    if (!meeting.canManage || cancelled || ended) return null;
+    // Back from the app that got the new guest link: its sheet is still open
+    const shared = !!keptGuestLink({ company, meetingId: meeting.id, occurrenceId: date.id });
+    return initialPanel === "link" || shared ? "link" : null;
   });
   const [takeBack, setTakeBack] = useState(""); // the person whose invitation is looked at
   const [sure, setSure] = useState(false);

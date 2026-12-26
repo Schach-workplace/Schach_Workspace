@@ -84,10 +84,14 @@ function Links({
     const day = momentWords(at, zone, now);
     return at === end ? `Until the meeting ends: ${day}` : `Until ${day.replace(/^T(oday|omorrow)/, (word) => word.toLowerCase())}`;
   };
+  const close = () => {
+    guest.forgetIssued();
+    onClose();
+  };
   // Nobody can see the address again, so it never goes without a word
   const leave = (to: "close" | "another") => {
     if (issued && !issued.given) setLeaving(to);
-    else if (to === "close") onClose();
+    else if (to === "close") close();
     else guest.startAnother();
   };
 
@@ -316,7 +320,7 @@ function Links({
         onClose={() => setLeaving(null)}
         onConfirm={() => {
           setLeaving(null);
-          if (leaving === "close") onClose();
+          if (leaving === "close") close();
           else guest.startAnother();
         }}
       />

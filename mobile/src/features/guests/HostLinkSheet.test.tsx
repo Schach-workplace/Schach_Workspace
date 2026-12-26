@@ -2,6 +2,7 @@
 // C-GUEST-03: make, copy, share and stop a link. The address is never lost without a word.
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { clearAllDrafts } from "../../../../shared/communication/drafts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stopWords } from "./guestWords";
 import { HostLinkSheet, type HostLinkSheetProps } from "./HostLinkSheet";
@@ -110,6 +111,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  clearAllDrafts();
   host.remove();
   vi.useRealTimers();
 });
@@ -148,6 +150,26 @@ it("asks before an address that nobody has goes away", async () => {
   expect(env.openURL).toHaveBeenCalledWith(expect.stringContaining("mailto:?subject=Review"));
   await press("Close");
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+// Found on the emulator (26 December 2026): the share page of the phone is another app. The page of the meeting went
+// and came back, and the address of the new link was lost
+it("still has the address after the page went and came back, until the sheet is closed", async () => {
+  const again = async () => {
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await show();
+  };
+  await show();
+  await press("Make a link");
+  await again();
+  expect(host.textContent).toContain(address);
+  await press("Copy");
+  await press("Close");
+  expect(onClose).toHaveBeenCalledOnce();
+  await again();
+  expect(host.textContent).not.toContain(address);
+  expect(all("Make a link")).toHaveLength(1);
 });
 
 it("refuses a long name before sending", async () => {
