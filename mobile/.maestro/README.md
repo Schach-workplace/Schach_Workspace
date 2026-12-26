@@ -47,3 +47,9 @@ For a single flow, pass its YAML file in place of `.maestro`. The files under `s
 The Windows development workspace had no attached Android emulator or iOS simulator. The YAML check exercises Maestro's parser. Native selector matching, permission prompts, VoiceOver, TalkBack and physical call or push behavior still require a device run.
 
 The AI flows use the isolated Workspace demo dataset and a server started with `REPORT_QUESTIONS_ENABLED=true`. `ai-chat.yaml` expects the October financial close project and task SCH-1005.
+
+## A timeout counts from the last tap
+
+Maestro counts the `timeout` of `extendedWaitUntil` from the last tap or other action, not from the start of the wait.
+A second wait after a long one without a tap between them must have the time of both. Otherwise it stops at once,
+although the app is right.

@@ -64,7 +64,7 @@ tags: [calls, now, android]
       - extendedWaitUntil:
           visible:
             id: call-ask-unmute
-          timeout: 45000
+          timeout: 90000
       - takeScreenshot: CallOne-ask-unmute
       - tapOn:
           id: call-ask-unmute

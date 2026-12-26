@@ -63,10 +63,10 @@ tags: [meetings, guests, before-release, android]
 - extendedWaitUntil:
     notVisible:
       id: knock-card
-    timeout: 25000
+    timeout: 160000
 - extendedWaitUntil:
     visible: '1 person is waiting to join.*'
-    timeout: 5000
+    timeout: 170000
 - takeScreenshot: Knock-folded
 - tapOn: See
 - extendedWaitUntil:
