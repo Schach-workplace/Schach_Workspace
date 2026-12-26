@@ -2,7 +2,7 @@
 // C-UI-07: call parts: state word, spoken action, the queue of notices, a notice does not move the video.
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallControl } from "./CallControl";
 import { CallNotice, noticeQueue, type CallNoticeData } from "./CallNotice";
@@ -36,6 +36,7 @@ vi.mock("react-native", async () => {
       addEventListener: () => ({ remove() {} }),
       isReduceMotionEnabled: async () => true,
       announceForAccessibility: () => undefined,
+      getRecommendedTimeoutMillis: async (time: number) => time * 2,
     },
   };
 });
@@ -174,6 +175,20 @@ describe("CallNotice", () => {
     expect(place().textContent).toBe("About mic");
     await wait(5000);
     expect(place().textContent).toBe("");
+  });
+
+  it("stays longer on Android when the person asked for more time in the settings of the phone", async () => {
+    const system = Platform.OS;
+    Platform.OS = "android";
+    try {
+      await show(<CallNotice notices={[notice("mic")]} />);
+      await wait(9999);
+      expect(place().textContent).toBe("About mic");
+      await wait(1);
+      expect(place().textContent).toBe("");
+    } finally {
+      Platform.OS = system;
+    }
   });
 
   it("does not start the 5 seconds again when the call screen draws again", async () => {

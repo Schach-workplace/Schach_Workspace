@@ -54,6 +54,8 @@ const CALL_ROUTES: readonly [string, RegExp][] = [
   // T042: where the person is in a meeting's call (404: no meeting's call).
   ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}/breakouts$`)],
   ["POST", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}/(answer|decline|participant|token|renew|handoff)$`)],
+  // M8-T16: asked by a tap of the person in the call
+  ["POST", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}/(kind|present|ask-unmute)$`)],
 ];
 
 /** T030: the (method, path) pairs requestCall accepts; no dot segments. */

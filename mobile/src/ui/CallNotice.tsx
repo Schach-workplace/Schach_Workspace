@@ -52,8 +52,19 @@ export function CallNotice({ notices, low = false }: CallNoticeProps) {
 
   useEffect(() => {
     if (!id || stays) return;
-    const timer = setTimeout(() => setGone((ids) => [...ids, id]), stay.callNotice);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let live = true;
+    const start = (wait: number) => {
+      if (live) timer = setTimeout(() => setGone((ids) => [...ids, id]), wait);
+    };
+    // Android: "Time to take action" in the settings of the phone, as in Message.tsx
+    if (Platform.OS === "android")
+      AccessibilityInfo.getRecommendedTimeoutMillis(stay.callNotice).then(start, () => start(stay.callNotice));
+    else start(stay.callNotice);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
   }, [id, stays]);
 
   // iPhones know no live region

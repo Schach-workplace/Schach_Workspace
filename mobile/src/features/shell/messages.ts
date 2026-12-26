@@ -14,6 +14,13 @@ export interface AppMessage {
   action?: { label: string; onPress: () => void };
 }
 
+/** app/+not-found.tsx: a link led to no page of the app. */
+export const unknownAddressMessage: AppMessage = {
+  kind: "info",
+  title: "This link has no page in the app",
+  detail: "It may be old or not complete.",
+};
+
 const KIND_OF_TONE: Record<FeedbackTone, MessageKind> = {
   success: "done",
   // The design has no warning: it is the grey information card.

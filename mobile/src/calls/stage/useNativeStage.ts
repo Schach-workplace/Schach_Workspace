@@ -119,8 +119,10 @@ export function useNativeStage({
     previous: previous.current,
   });
   const { layout, video } = model;
+  // useTracks() starts empty each time the call opens. Nobody is gone then: the pin and the order of the tiles wait
+  const seen = refs.length > 0;
   useEffect(() => {
-    previous.current = layout;
+    if (seen) previous.current = layout;
   });
   const wanted = video.subscribe && [...video.subscribe].sort().join("\n");
   useEffect(() => {
@@ -128,8 +130,8 @@ export function useNativeStage({
     else session.current?.want(new Set(wanted ? wanted.split("\n") : []));
   }, [wanted, room]);
   useEffect(() => {
-    if (layout.pinLost) dispatch({ type: "pin_lost" });
-  }, [layout.pinLost, dispatch]);
+    if (seen && layout.pinLost) dispatch({ type: "pin_lost" });
+  }, [seen, layout.pinLost, dispatch]);
   const self = room?.localParticipant?.identity;
   return { ...model, signals, width, height, ownQuality: self ? signals.quality.get(self) : undefined };
 }

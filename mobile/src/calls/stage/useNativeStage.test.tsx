@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // T041: what a phone receives and shows in a call, in a room with 25 or 50 people: on the page of the call, in the
 // small card, and in the tiles of a group. The rules themselves are checked in meetingStage.test.ts.
-import { act, createElement, StrictMode, useLayoutEffect } from "react";
+import { act, createElement, StrictMode, useEffect, useLayoutEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { syntheticMeeting, type SyntheticMeeting } from "../../../../shared/communication/callCapacity.fixture";
@@ -13,9 +13,12 @@ import { useCallWindow, useNativeStage } from "./useNativeStage";
 const env = vi.hoisted(() => ({ meeting: undefined as any, trackOptions: undefined as unknown }));
 vi.mock("@livekit/react-native", () => ({
   isTrackReference: (ref: { publication?: unknown }) => !!ref.publication,
+  // As in the library: empty at the first drawing, the tracks come with the first effect
   useTracks: (_sources: unknown, options: unknown) => {
     env.trackOptions = options;
-    return env.meeting.refs();
+    const [read, setRead] = useState(false);
+    useEffect(() => setRead(true), []);
+    return read ? env.meeting.refs() : [];
   },
   useRoomContext: () => env.meeting.room,
 }));
@@ -191,4 +194,15 @@ it("snaps the card to the nearest corner and goes round all four", () => {
   let corner = nextCorner("top-right");
   for (let i = 0; i < 4; i++, corner = nextCorner(corner)) seen.add(corner);
   expect(seen.size).toBe(4);
+});
+
+// Phone finding 126: useTracks() starts empty, and the pin was taken away each time the call came back
+it.each(["page", "group"] as const)("keeps the pinned person when the %s opens again", async (show) => {
+  await draw(show);
+  const pinned = show === "group" ? keys()[7]! : one.layout.order[7]!;
+  await act(async () => place.dispatch({ type: "pin", key: pinned }));
+  await draw("nothing");
+  await draw(show);
+  expect(place.view.pinned).toBe(pinned);
+  expect(place.view.notice).toBe("");
 });

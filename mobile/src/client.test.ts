@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CALL_REQUEST_TIMEOUT_MS, NativeClient, callRoute, companyNetworkMessage, logoutWaitMs, type ServerContact } from "./client";
 import { READ_LIMIT_MS } from "./features/shell/connection";
@@ -706,10 +708,32 @@ describe("T030 native call requests", () => {
     await expect(d.requestCall("/companies/co/conversations/x")).rejects.toThrow("Choose a call path.");
   });
   // T030 fix round 2: (method, path) pairs, no dot segments, bounded in time.
+  // Phone finding 125: the tests of the pages replace the client, so an address that is missing in its list shows only here
+  it("accepts every address that the app gives to requestCall", () => {
+    const src = import.meta.dirname;
+    const found: string[] = [];
+    for (const name of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+      if (!/\.tsx?$/.test(name) || name.includes(".test.")) continue;
+      const text = readFileSync(join(src, name), "utf8");
+      const path = /const path = `([^`]+)`/.exec(text)?.[1] ?? "";
+      const sent = (address: string) => address.replace("${path}", path).replace(/\$\{[^}]+\}/g, "x");
+      for (const [, address, named, method = "GET"] of text.matchAll(
+        /requestCall(?:<.*>)?\(\s*(?:`([^`]+)`|(path))(?:,\s*"([A-Z]+)")?/g,
+      )) {
+        const full = sent(named ? path : address!).replace(/^x\/calls/, "/companies/x/calls");
+        // connectCall.ts chooses the last word itself: "answer" or "token", see the next test
+        if (full.includes("/calls/") && !full.endsWith("/calls/x/x")) found.push(`${method} ${full}`);
+      }
+    }
+    for (const action of ["kind", "present", "ask-unmute", "renew", "token"])
+      expect(found).toContain(`POST /companies/x/calls/x/${action}`);
+    const refused = found.filter((one) => !callRoute(one.split(" ")[0]!, one.split(" ")[1]!));
+    expect(refused).toEqual([]);
+  });
   it("accepts only the call routes with their method and no dot segments", () => {
     expect(callRoute("GET", "/companies/co/calls/incoming")).toBe(true);
     expect(callRoute("GET", "/companies/co/calls/call-1")).toBe(true);
-    for (const action of ["answer", "decline", "participant", "token", "renew", "handoff"])
+    for (const action of ["answer", "decline", "participant", "token", "renew", "handoff", "kind", "present", "ask-unmute"])
       expect(callRoute("POST", `/companies/co/calls/call-1/${action}`)).toBe(true);
     expect(callRoute("POST", "/companies/co/calls/incoming")).toBe(false);
     expect(callRoute("GET", "/companies/co/calls/call-1/renew")).toBe(false);

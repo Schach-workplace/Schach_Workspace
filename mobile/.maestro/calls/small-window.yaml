@@ -62,12 +62,19 @@ tags: [calls, now, android]
 - hideKeyboard
 
 # The list of tasks: the window is not over the floating button
-- openLink: '${output.app + "tasks?" + output.company}'
+- openLink: '${output.app + "work?" + output.company}'
 - extendedWaitUntil:
     visible:
       id: call-mini
     timeout: 15000
 - takeScreenshot: CallMini-list
+# An address without a page keeps the page and the call
+- openLink: '${output.app + "no-such-page?" + output.company}'
+- extendedWaitUntil:
+    visible: 'This link has no page in the app.*'
+    timeout: 10000
+- assertVisible:
+    id: call-mini
 
 # The microphone, and back to the full call
 - tapOn:

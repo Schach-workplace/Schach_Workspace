@@ -77,15 +77,19 @@ export function useGroupStage({ window: place, media, people, nameOf }: Pick<Cal
     previous: memory.current,
   });
   const { layout, video } = model;
-  useEffect(() => remember(layout));
+  // useTracks() starts empty each time the page opens. Nobody is gone then: the pin and the order of the tiles wait
+  const seen = refs.length > 0;
+  useEffect(() => {
+    if (seen) remember(layout);
+  });
   const wanted = video.subscribe && [...video.subscribe].sort().join("\n");
   useEffect(() => {
     if (wanted === undefined) session.current?.hold();
     else session.current?.want(new Set(wanted ? wanted.split("\n") : []));
   }, [wanted, room]);
   useEffect(() => {
-    if (layout.pinLost) dispatch({ type: "pin_lost" });
-  }, [layout.pinLost, dispatch]);
+    if (seen && layout.pinLost) dispatch({ type: "pin_lost" });
+  }, [seen, layout.pinLost, dispatch]);
 
   const tiles = layout.order.flatMap((key): GroupTile[] => {
     const person = model.people.get(key);
