@@ -334,3 +334,8 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 23:42 `meetings/new-one-to-one` (founder, emulator): Assert that ".*Join.*" is visible... FAILED / Assertion is false: ".*Join.*" is visible. Run `20261226-233948-M13-T02-new-one-to-one-390`
 - `meetings/new-one-to-one`, 23:41: a fault of the test. The meeting started, and the phone asked for the microphone. The test answers now. Repeat.
 - `chat/viewer-read-only`, 23:39: the app was right (read only, no calls), the group of the test had no message. One is there now. Repeat.
+
+**27 December, app `emulator-1227-a` (built 23:49 from `8b0443ef`), emulator**
+
+- 186 confirmed: a chat link 0.3, 0.8, 1.5, 2.5 and 4 seconds after the app start opened the chat every time.
+- 190: six calls answered with "Reply with a message", no window stayed. The fault was rare before, so this supports the repair but does not prove it alone.
