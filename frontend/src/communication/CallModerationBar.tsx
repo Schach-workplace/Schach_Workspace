@@ -2,7 +2,7 @@
 // way out the server allows (they lift it themselves). Rendered inside the
 // LiveKitRoom: after "Unmute me" the microphone goes back on as soon as the
 // call provider allows it.
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalParticipant, useLocalParticipantPermissions } from '@livekit/components-react';
 import { Button } from '@/components/ui/button';
 import { useMeetingModeration } from './useMeetingModeration';
@@ -81,6 +81,38 @@ export function OwnMediaNotices({
   );
 }
 
+/** A host asks this person to present. Nothing is shown to others before the browser has asked what to share. */
+function PresentRequest({ onAnswer }: { onAnswer: () => void }) {
+  const { localParticipant, isScreenShareEnabled } = useLocalParticipant();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (isScreenShareEnabled) onAnswer();
+  }, [isScreenShareEnabled, onAnswer]);
+  async function present() {
+    setError('');
+    try {
+      await localParticipant.setScreenShareEnabled(true);
+      onAnswer();
+    } catch {
+      setError('Your screen is not shared. Choose a screen or a window to present.');
+    }
+  }
+  return (
+    <div className="call-moderation" role="alert">
+      <p className="guest-meeting-moderation">
+        A host asks you to present.{' '}
+        <Button className="button button-primary" onClick={() => void present()}>
+          Present
+        </Button>{' '}
+        <Button className="button button-secondary" onClick={onAnswer}>
+          Not now
+        </Button>
+      </p>
+      {error && <p className="connect-error">{error}</p>}
+    </div>
+  );
+}
+
 /** For members: put inside the LiveKitRoom of a meeting call. */
 export function CallModerationBar({
   company,
@@ -95,10 +127,15 @@ export function CallModerationBar({
   userId: string;
   onEndPermission?: (allowed: boolean) => void;
 }) {
-  const { state, busy, notice, run } = useMeetingModeration(company, meetingId, occurrenceId, userId);
+  const { state, busy, notice, run, shareAsked, answerShare } = useMeetingModeration(company, meetingId, occurrenceId, userId);
   const canEnd = state?.me.canEndForAll === true;
   useEffect(() => {
     onEndPermission?.(canEnd);
   }, [canEnd, onEndPermission]);
-  return <OwnMediaNotices me={state?.me} busy={!!busy} error={notice} restore={(action) => run(action, action)} />;
+  return (
+    <>
+      <OwnMediaNotices me={state?.me} busy={!!busy} error={notice} restore={(action) => run(action, action)} />
+      {shareAsked && <PresentRequest onAnswer={answerShare} />}
+    </>
+  );
 }

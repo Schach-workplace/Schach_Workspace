@@ -7,13 +7,25 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   request: vi.fn(),
   permissions: { canPublish: true, canPublishSources: [1] } as { canPublish: boolean; canPublishSources: number[] },
-  participant: { setMicrophoneEnabled: vi.fn(async () => {}), setCameraEnabled: vi.fn(async () => {}) },
+  frame: undefined as undefined | ((frame: object) => void),
+  participant: { setScreenShareEnabled: vi.fn(async () => {}), setMicrophoneEnabled: vi.fn(async () => {}), setCameraEnabled: vi.fn(async () => {}) },
 }));
 vi.mock('@livekit/components-react', () => ({
   useLocalParticipantPermissions: () => h.permissions,
   useLocalParticipant: () => ({ localParticipant: h.participant }),
 }));
 vi.mock('../data/api', () => ({ ApiError: class extends Error {}, request: (...args: unknown[]) => h.request(...args) }));
+vi.mock('./realtime', () => ({
+  acquireRealtime: () => ({
+    connection: {
+      onModeration: (listener: (frame: object) => void) => {
+        h.frame = listener;
+        return () => undefined;
+      },
+    },
+    release: () => undefined,
+  }),
+}));
 import { CallModerationBar } from './CallModerationBar';
 
 const view = (me: object) => ({ meetingId: 'm', occurrenceId: 'o', me: { role: 'participant', ...me }, participants: [] });
@@ -70,4 +82,23 @@ it('shows the audio lock without a button, and nothing to people who are free', 
   const { container } = render(bar);
   await waitFor(() => expect(h.request).toHaveBeenCalled());
   expect(container.textContent).toBe('');
+});
+
+it('asks a person whom a host wants to present, and shares only after their own click', async () => {
+  h.request.mockResolvedValue(view({}));
+  render(bar);
+  const ask = () => act(async () => h.frame!({ meetingId: 'm', occurrenceId: 'o', action: 'share_requested' }));
+  await act(async () => h.frame!({ meetingId: 'other', occurrenceId: 'o', action: 'share_requested' }));
+  expect(screen.queryByRole('button', { name: 'Present' })).toBeNull();
+  await ask();
+  fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+  expect(screen.queryByText(/A host asks you to present/)).toBeNull();
+  expect(h.participant.setScreenShareEnabled).not.toHaveBeenCalled();
+  await ask();
+  h.participant.setScreenShareEnabled.mockRejectedValueOnce(new Error('NotAllowedError'));
+  fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+  expect(await screen.findByText(/Your screen is not shared/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+  await waitFor(() => expect(screen.queryByText(/A host asks you to present/)).toBeNull());
+  expect(h.participant.setScreenShareEnabled).toHaveBeenLastCalledWith(true);
 });

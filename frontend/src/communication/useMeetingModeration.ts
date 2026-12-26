@@ -25,6 +25,7 @@ export function useMeetingModeration(company: string, meetingId: string, occurre
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [told, setTold] = useState('');
+  const [shareAsked, setShareAsked] = useState(false); // a host asks this person to present
   const path = moderationPaths.state(company, meetingId, occurrenceId);
 
   const load = useCallback(async () => {
@@ -46,6 +47,7 @@ export function useMeetingModeration(company: string, meetingId: string, occurre
     const stop = lease.connection.onModeration((m) => {
       if (m.meetingId !== meetingId || m.occurrenceId !== occurrenceId) return;
       setTold(moderationNoticeText(m.action));
+      if (m.action === 'share_requested') setShareAsked(true);
       void load();
     });
     return () => {
@@ -53,6 +55,8 @@ export function useMeetingModeration(company: string, meetingId: string, occurre
       lease.release();
     };
   }, [company, userId, meetingId, occurrenceId, load]);
+
+  const answerShare = useCallback(() => setShareAsked(false), []);
 
   /** Runs one action; true when the server accepted it. */
   async function run(key: string, action: ModerationAction, options: Parameters<typeof moderationRequest>[1] = {}) {
@@ -70,5 +74,5 @@ export function useMeetingModeration(company: string, meetingId: string, occurre
       setBusy('');
     }
   }
-  return { state, busy, notice, told, run };
+  return { state, busy, notice, told, run, shareAsked, answerShare };
 }
