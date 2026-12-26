@@ -821,8 +821,9 @@ export default function CallRoom({
   reportMedia.current = onMedia;
   const onLocalMedia = useCallback((next: CallMedia) => reportMedia.current?.(next), []);
   const video = connection.call.kind === 'video' || (connectPresentation && answer?.call?.kind === 'video');
-  // Only in ordinary calls, and only from a server that knows the requests.
-  const requests = connectPresentation && company && answer?.can ? { company, answer } : undefined;
+  // In ordinary calls and meetings, and only from a server that knows the
+  // requests. A stage and a voice room have rules of their own.
+  const requests = compact && company && answer?.can ? { company, answer } : undefined;
   const otherPresents = !!requests?.answer.presenterId && requests.answer.presenterId !== userId;
   // T034: a huddle or voice room session rings nobody and belongs to the
   // room: it never shows Ringing, and only the server's canEnd offers End.

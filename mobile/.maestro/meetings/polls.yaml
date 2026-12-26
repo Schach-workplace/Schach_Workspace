@@ -20,10 +20,7 @@ tags: [meetings, now, android]
     text: 'React: Applause'
     waitToSettleTimeoutMs: 50
     retryTapIfNoChange: false
-- tapOn:
-    text: Close
-    waitToSettleTimeoutMs: 50
-    retryTapIfNoChange: false
+- pressKey: back # closes the sheet, faster than looking for Close
 - extendedWaitUntil:
     visible: 'You: Applause'
     timeout: 4000

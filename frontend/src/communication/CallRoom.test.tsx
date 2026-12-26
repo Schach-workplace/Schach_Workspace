@@ -553,6 +553,43 @@ it.each([401, 403, 404, 410, 200])('rechecks active meeting access on foreground
   expect(report.mock.calls.filter(([, body]) => body.event === 'left')).toHaveLength(0);
 });
 
+// The app offers Present instead only when the server knows who presents.
+it('tells the server in a meeting too who presents, and offers Present instead', async () => {
+  let presenterId = '';
+  const asked = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: RequestInit) => {
+    if (String(url).endsWith('/calls/call/present')) {
+      asked(JSON.parse(String(init?.body)));
+      return Response.json({ presenterId: 'carol' });
+    }
+    return String(url).endsWith('/calls/call')
+      ? Response.json({ call: { ...call, kind: 'video' }, can: { present: true }, publish: { sources: ['microphone', 'camera', 'screen_share'] }, presenterId })
+      : Response.json({});
+  }));
+  const page = () => (
+    <CallRoom
+      company="co"
+      connection={{ ...connection, call: { ...call, kind: 'video' }, meeting: { meetingId: 'meeting', occurrenceId: 'occurrence' } }}
+      name="Planning review"
+      userId="carol"
+      onClose={vi.fn()}
+      endCall={vi.fn()}
+      report={vi.fn()}
+    />
+  );
+  const first = render(page());
+  await act(async () => roomProps.onConnected?.());
+  await act(async () => {});
+  await act(async () => room.emit('localTrackPublished', { source: 'screen_share' }));
+  expect(asked).toHaveBeenCalledExactlyOnceWith({ action: 'start' });
+  first.unmount();
+
+  presenterId = 'asha';
+  render(page());
+  await act(async () => roomProps.onConnected?.());
+  expect(await screen.findByRole('button', { name: 'Present instead' })).toBeTruthy();
+});
+
 // T029.01/.03: the grant's ICE routes and the adaptive, audio-first room setup.
 it('joins audio first with adaptive stream and the grant relay routes; dynacast and codec preference off by default', () => {
   const rtc = {
