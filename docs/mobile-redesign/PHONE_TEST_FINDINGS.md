@@ -104,9 +104,10 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 93 | `tasks/files` | Android itself sends a broken upload once more, so Not sent did not appear, and the file arrived once. The line stays broken until Try again now | Test | proven on the emulator at 05:24 |
 | 94 | `tasks/files` | The camera gives a photo a long random number as its name. People see Photo.jpg now | App | repaired, needs the next build |
 | 95 | `inbox/updates` | New tasks stand under Needs you now, and this person has no other news about a task. The head of department has some | Test | proven on the emulator at 05:21 |
-| 96 | `finance/new-expense-states` | Every category needs a receipt, so the app rightly stops before sending. The test adds the receipt first now, and keeps the line broken until Try again | Test | repaired, repeat |
-| 97 | `finance/new-expense-states` | The card says Saved as a draft and The receipt is not uploaded yet in two lines. The test looked for one | Test | repaired, repeat |
-| 98 | `tasks/conflict` | The message lies over Change for a few seconds, and the test tapped the message. It waits now | Test | repaired, repeat |
+| 96 | `finance/new-expense-states` | Every category needs a receipt, so the app rightly stops before sending. The test adds the receipt first now, and keeps the line broken until Try again | Test | proven on the emulator at 06:08 |
+| 97 | `finance/new-expense-states` | The card says Saved as a draft and The receipt is not uploaded yet in two lines. The test looked for one | Test | proven on the emulator at 06:08 |
+| 98 | `tasks/conflict` | The message lies over Change for a few seconds, and the test tapped the message. It waits now | Test | proven on the emulator at 06:11 |
+| 99 | `home/home-lists` | Join on Home needs a meeting that starts in 10 minutes, so this test must run directly after a reset. The reset was 3 hours old | Test | repeat directly after the reset |
 
 ## New failures, not looked at yet
 
