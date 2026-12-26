@@ -33,7 +33,10 @@ vi.mock("../../../client", () => ({ client: { endpoint: "https://test", generati
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../../execution", () => ({ useExecutionRead: () => ({}), useExecutionMutation: () => ({}) }));
 vi.mock("./SplitTasks", () => ({ SplitTasks: () => null }));
-vi.mock("expo-router", () => ({ router: { push: env.push } }));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return { router: { push: env.push }, useFocusEffect: (fn: () => void) => useEffect(fn, [fn]) };
+});
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 44, right: 0, bottom: 26, left: 0 }),

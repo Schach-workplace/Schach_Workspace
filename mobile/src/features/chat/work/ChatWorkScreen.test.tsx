@@ -30,7 +30,10 @@ vi.mock("../../../client", () => ({ client: { endpoint: "https://test", generati
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../shell/useConnection", () => ({ useConnection: () => ({}) }));
 vi.mock("../../shell/PageFrame", () => ({ isOffline: () => false }));
-vi.mock("expo-router", () => ({ router: { push: env.push } }));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return { router: { push: env.push }, useFocusEffect: (fn: () => void) => useEffect(fn, [fn]) };
+});
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 44, right: 0, bottom: 26, left: 0 }),
 }));

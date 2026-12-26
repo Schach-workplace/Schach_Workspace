@@ -17,6 +17,10 @@ const env = vi.hoisted(() => ({
   written: vi.fn(async () => {}),
   say: vi.fn(),
 }));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return { useFocusEffect: (fn: () => void) => useEffect(fn, [fn]) };
+});
 vi.mock("../../../client", () => ({ client: env.client }));
 vi.mock("../../../ui/Message", () => ({ useMessage: () => env.say }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "id" }));

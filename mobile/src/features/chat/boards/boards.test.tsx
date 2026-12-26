@@ -33,6 +33,10 @@ async function answer(method: string, path: string, body?: unknown): Promise<Kno
   if (env.server && /\/boards\/[^/]+/.test(path)) return env.server.transport("alice")(method as "GET", path, body);
   return { status: 404, body: { error: { code: "not_found" } } };
 }
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return { useFocusEffect: (fn: () => void) => useEffect(fn, [fn]) };
+});
 vi.mock("../../../client", () => ({
   client: {
     endpoint: "https://test",

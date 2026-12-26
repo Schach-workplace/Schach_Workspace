@@ -18,6 +18,10 @@ const env = vi.hoisted(() => ({
   deleted: [] as string[],
   client: { endpoint: "https://test", userId: "u", generation: 0 },
 }));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return { useFocusEffect: (fn: () => void) => useEffect(fn, [fn]) };
+});
 vi.mock("../../../client", () => ({
   client: Object.assign(env.client, { request: env.request, upload: vi.fn(), putMediaPart: vi.fn() }),
 }));

@@ -26,6 +26,10 @@ import { ToolActions } from "../slots/ToolActions";
 import { ToolPages } from "../slots/ToolPages";
 
 const env = vi.hoisted(() => ({ say: vi.fn(), request: vi.fn(), strip: null as any, keys: 0, kinds: [] as string[], workspace: {} as any }));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return { useFocusEffect: (fn: () => void) => useEffect(fn, [fn]) };
+});
 vi.mock("../../../client", () => ({ client: { endpoint: "https://fixture.test", generation: 1, request: env.request } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => `key-${++env.keys}` }));
 vi.mock("../../ai/localhelp/LocalHelp", () => ({

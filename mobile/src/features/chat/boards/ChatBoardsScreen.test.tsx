@@ -14,6 +14,10 @@ const env = vi.hoisted(() => ({
   answer: (() => undefined) as (method: string, path: string, body: unknown) => Answer | undefined,
   downloads: [] as string[],
 }));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return { useFocusEffect: (fn: () => void) => useEffect(fn, [fn]) };
+});
 vi.mock("../../../client", () => ({
   client: {
     endpoint: "https://test",

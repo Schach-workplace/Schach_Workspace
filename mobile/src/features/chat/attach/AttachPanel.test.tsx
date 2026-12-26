@@ -14,6 +14,10 @@ const env = vi.hoisted(() => ({
   take: vi.fn(),
   settings: vi.fn(),
 }));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return { useFocusEffect: (fn: () => void) => useEffect(fn, [fn]) };
+});
 vi.mock("expo-camera", async () => {
   const { useEffect, useImperativeHandle } = await import("react");
   return {

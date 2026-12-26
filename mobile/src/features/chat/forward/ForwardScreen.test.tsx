@@ -8,6 +8,10 @@ import { ForwardScreen } from "./ForwardScreen";
 import { whyNoForward } from "./forwardWords";
 
 const env = vi.hoisted(() => ({ w: {} as any, say: vi.fn(), request: vi.fn(), key: 0 }));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return { useFocusEffect: (fn: () => void) => useEffect(fn, [fn]) };
+});
 vi.mock("expo-crypto", () => ({ randomUUID: () => `key-${++env.key}` }));
 vi.mock("../../../client", () => ({ client: { request: env.request } }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
