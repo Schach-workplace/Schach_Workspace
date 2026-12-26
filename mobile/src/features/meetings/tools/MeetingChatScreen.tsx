@@ -19,6 +19,7 @@ import { ScreenState } from "../../../ui/ScreenState";
 import { Sheet } from "../../../ui/Sheet";
 import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
+import { useOwnText } from "../../../ui/useOwnText";
 import { BarButton } from "../../chat/composer/BarButton";
 import { MessageField } from "../../chat/composer/MessageField";
 import { ReadOnlyLine } from "../../chat/composer/ReadOnlyLine";
@@ -56,6 +57,10 @@ export function MeetingChatScreen({ live, title, onBack, onGroupChat, connection
   const [chosen, setChosen] = useState<MeetingChatLine | null>(null);
   const [removing, setRemoving] = useState<MeetingChatLine | null>(null);
   const { view, chat, problem } = live;
+  const typed = useOwnText(live.draft, (words) => {
+    live.setDraft(words);
+    if (problem) live.clearProblem();
+  });
   const now = new Date();
   const newestFirst = [...chat].reverse();
   const onLinkFailed = () => say({ kind: "failed", title: "The link did not open", detail: "Your phone has no app for it." });
@@ -76,13 +81,9 @@ export function MeetingChatScreen({ live, title, onBack, onGroupChat, connection
       <View style={[styles.bar, { paddingBottom: keyboardOpen ? space.sm : Math.max(bottom, space.block) }]}>
         <MessageField
           spokenLabel="Message to everyone in the meeting"
-          value={live.draft}
+          {...typed}
           editable
           emojiOpen={false}
-          onChangeText={(words) => {
-            live.setDraft(words);
-            if (problem) live.clearProblem();
-          }}
           onSelectionChange={() => {}}
           onFocus={() => {}}
         />

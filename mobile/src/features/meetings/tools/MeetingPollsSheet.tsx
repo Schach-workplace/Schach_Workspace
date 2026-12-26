@@ -11,7 +11,6 @@ import {
 import { BarRow } from "../../../ui/BarRow";
 import { Button } from "../../../ui/Button";
 import { ConfirmSheet } from "../../../ui/ConfirmSheet";
-import { Field } from "../../../ui/Field";
 import { icons } from "../../../ui/icons";
 import { Loading } from "../../../ui/Loading";
 import { useMessage } from "../../../ui/Message";
@@ -23,6 +22,7 @@ import { SectionTitle } from "../../../ui/SectionTitle";
 import { Sheet } from "../../../ui/Sheet";
 import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
+import { CallField } from "../../calls/parts/CallField";
 import { POLL_OPTIONS_MAX, type MeetingLive } from "./useMeetingLive";
 
 export type MeetingPollsSheetProps = { open: boolean; onClose: () => void; live: MeetingLive };
@@ -86,7 +86,7 @@ export function MeetingPollsSheet({ open, onClose, live }: MeetingPollsSheetProp
     >
       {form ? (
         <View style={styles.form}>
-          <Field
+          <CallField
             label="Question"
             required
             multiline
@@ -96,7 +96,7 @@ export function MeetingPollsSheet({ open, onClose, live }: MeetingPollsSheetProp
             onChangeText={live.setQuestion}
           />
           {live.options.map((option, index) => (
-            <Field
+            <CallField
               key={index}
               label={`Option ${index + 1}`}
               required={index < 2}
