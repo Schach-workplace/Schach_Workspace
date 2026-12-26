@@ -1,5 +1,6 @@
 # M7-T11.7, before release. E2E-CHAT-16: the chat list without internet. E2E-CHAT-15: the empty list.
-# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. It signs in as nora@schach.demo too, with the same password:
+# Needs QA_EMAIL (founder@schach.demo) and QA_PASSWORD. It signs in as avni@meridian.demo too (a company without chats;
+# in Schach Engineers everybody sees the open channels), with the same password:
 # start the test server with -OnePassword. The test server must answer offlineStorage "device".
 # The phone reaches the test server through the USB cable, also in airplane mode, so the fault switch
 # (docs/mobile-redesign/TEST_DATA.md) cuts the requests. QA_SERVER_HOST must be the fault switch, 127.0.0.1:18090.
@@ -58,7 +59,7 @@ onFlowComplete:
 - runFlow:
     file: ../subflows/sign-in.yaml
     env:
-      QA_EMAIL: nora@schach.demo
+      QA_EMAIL: avni@meridian.demo
 - tapOn:
     id: workspace-tab-connect
 - extendedWaitUntil:
