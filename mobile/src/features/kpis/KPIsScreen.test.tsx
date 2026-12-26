@@ -328,6 +328,18 @@ describe("share as PDF", () => {
     expect(host.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  // Android: the share page is another app. The app gives up its access meanwhile, so the client is a new one afterwards
+  it("says that the file is ready, also when the access was given up behind the share page", async () => {
+    env.shareFile.mockImplementationOnce(async () => {
+      env.client.generation++;
+    });
+    await show();
+    await press("Share as PDF");
+    await press(TICK);
+    await press("Share");
+    expect(said()).toMatchObject({ kind: "done", title: "File is ready" });
+  });
+
   it("wants a new tick when the numbers changed", async () => {
     await show();
     await press("Share as PDF");

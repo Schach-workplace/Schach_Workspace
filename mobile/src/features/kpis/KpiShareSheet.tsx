@@ -45,8 +45,9 @@ export function KpiShareSheet({ open, onClose, content, goals }: KpiShareSheetPr
     try {
       await shareReportPage(kpiPageHtml(content), current);
       onClose();
-      // The phone does not tell whether the file was really sent
-      if (current()) say({ kind: "done", title: "File is ready", detail: content.time });
+      // The phone does not tell whether the file was really sent. The share page is another app, so the access is read
+      // again meanwhile: that must not hide the message
+      say({ kind: "done", title: "File is ready", detail: content.time });
     } catch {
       if (current()) setError("The file could not be made. Try again.");
     } finally {

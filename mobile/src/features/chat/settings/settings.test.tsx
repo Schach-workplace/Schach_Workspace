@@ -667,6 +667,26 @@ describe("export", () => {
     await vi.waitFor(() => expect(env.router.back).toHaveBeenCalledOnce());
   });
 
+  // Android: the share page is another app, and the access is read again meanwhile. That can close this page
+  it("says that the copy is made, also when the page closed behind the share page", async () => {
+    await ready();
+    let back = () => {};
+    env.share.mockImplementationOnce(() => new Promise<void>((resolve) => (back = resolve)));
+    await press("Export messages");
+    await press("Export");
+    await vi.waitFor(() => expect(env.share).toHaveBeenCalledOnce());
+    await show(<p>Another page</p>);
+    await act(async () => back());
+    expect(env.say).toHaveBeenCalledWith(expect.objectContaining({ kind: "done", title: "Copy made" }));
+    expect(env.router.back).not.toHaveBeenCalled();
+    // The next export is a new one
+    await ready();
+    await press("Export messages");
+    await press("Export");
+    await vi.waitFor(() => expect(env.share).toHaveBeenCalledTimes(2));
+    expect(keys()).toEqual(["key-1", "key-2"]);
+  });
+
   it("locks the page after no answer, and sends the same export once more", async () => {
     await ready();
     env.request.mockRejectedValueOnce(refusal(0, "network"));

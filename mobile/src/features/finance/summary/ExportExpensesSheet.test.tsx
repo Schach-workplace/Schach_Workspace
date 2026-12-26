@@ -138,6 +138,19 @@ it("shares the short list only after the tick", async () => {
   expect(said()).toMatchObject({ kind: "done", title: "File is ready" });
 });
 
+// Android: the share page is another app. The app gives up its access meanwhile, so the client is a new one afterwards
+it("says that the file is ready, also when the access was given up behind the share page", async () => {
+  env.client.request.mockResolvedValue({ rows: [shortRow(expense)] });
+  env.share.mockImplementation(async () => {
+    env.client.generation++;
+  });
+  await show([expense]);
+  await press(TICK);
+  await press("Share file");
+  expect(env.close).toHaveBeenCalledOnce();
+  expect(said()).toMatchObject({ kind: "done", title: "File is ready" });
+});
+
 it("says that the short list can take only 100", async () => {
   await show(many(101));
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("The short list can take only 100 expenses.");

@@ -190,8 +190,11 @@ function ExportPage({ room }: { room: ReadyRoom }) {
       });
       return true;
     });
-    if (!answer || !live.current.mounted) return;
+    if (!answer) return;
+    // The share page is another app, so this page can be closed meanwhile. The copy went out all the same
+    const here = live.current.mounted;
     if (!answer.ok) {
+      if (!here) return;
       setLost(noAnswer(answer.error));
       if (isConflict(answer.error)) {
         await Promise.all([room.reload(), history.refresh()]);
@@ -204,9 +207,10 @@ function ExportPage({ room }: { room: ReadyRoom }) {
       return;
     }
     rememberExportRetryKey(root, null); // the next export is a new one
-    setLost(false);
+    if (here) setLost(false);
     if (!answer.value) return;
     say({ kind: "done", title: "Copy made", detail: `${counted} of ${conversation.title}` });
+    if (!here) return;
     freePage();
     if (router.canGoBack()) router.back();
     else router.dismissTo({ pathname: "/chat/[id]", params: { id: conversation.id, company: room.company } });

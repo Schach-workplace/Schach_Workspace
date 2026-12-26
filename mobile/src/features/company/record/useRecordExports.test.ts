@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordProblems, useRecordExports } from "./useRecordExports";
 
 const env = vi.hoisted(() => ({
-  request: vi.fn(), csv: vi.fn(), share: vi.fn(), canShare: true, keys: 0, typed: false, sent: vi.fn(),
+  client: { generation: 1 }, request: vi.fn(), csv: vi.fn(), share: vi.fn(), canShare: true, keys: 0, typed: false, sent: vi.fn(),
 }));
-vi.mock("../../../client", () => ({ client: { generation: 1, request: env.request, requestAuditCsv: env.csv } }));
+vi.mock("../../../client", () => ({ client: Object.assign(env.client, { request: env.request, requestAuditCsv: env.csv }) }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => `key${++env.keys}` }));
 vi.mock("expo-sharing", () => ({ isAvailableAsync: async () => env.canShare }));
 vi.mock("../../../shareDocument", () => ({ shareDocument: env.share }));
@@ -142,6 +142,22 @@ describe("the file", () => {
     expect(await run(() => record.share(row))).toBe(false);
     expect(env.csv).not.toHaveBeenCalled();
     expect(record.error).toBe("Sharing is unavailable on this device.");
+  });
+
+  // Android: the share page is another app. The app gives up its access meanwhile, so the client is a new one afterwards
+  it("is shared, also when the access was given up behind the share page", async () => {
+    env.share.mockImplementationOnce(async () => {
+      env.client.generation++;
+    });
+    expect(await run(() => record.share(row))).toBe(true);
+  });
+  it("is not shared when another company opened before", async () => {
+    env.csv.mockImplementationOnce(async () => {
+      env.client.generation++;
+      return new Uint8Array([1]);
+    });
+    expect(await run(() => record.share(row))).toBe(false);
+    expect(env.share).not.toHaveBeenCalled();
   });
 
   it("loads the file once, opens the share window and reads the list again", async () => {

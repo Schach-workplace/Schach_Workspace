@@ -88,22 +88,23 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 77 | `account/two-step` | The page is called My account now, so the arrow says Back to My account | Test | repaired, repeat |
 | 78 | `more/sign-out` | The second sign-in empties the app, so the question about alerts comes again. The test answers it now | Test | repaired, repeat |
 | 79 | `projects/planning-week` | The test person has no meeting in these seven days. The founder has one | Test | repaired, repeat |
-| 80 | `tasks/deadlines` | After sharing the calendar file or the bank file, the sheet stayed open. The app reads the access again when the person comes back, and that stopped the closing | App | repaired, needs the next build |
+| 80 | `tasks/deadlines` | After sharing the calendar file or the bank file, the sheet stayed open. The app reads the access again when the person comes back, and that stopped the closing | App | repaired, calendar file proven on the emulator at 05:18, bank file not yet |
 | 81 | `meetings/calendar` | The test person has no meeting today. The founder has one | Test | repaired, repeat |
 | 82 | `planning/planning-check` | The project is called Phoenix Tower with Package A behind it. The test looked for the short name only | Test | repaired, repeat |
-| 83 | `finance/new-expense-states` | First run: the slow emulator took the tap for a long press, so the file was only marked (longer press set). Second run: the file was chosen, but the words "This file is too big" did not come. Most likely the lost message of finding 75 | Test | repaired with 75, needs the next build |
+| 83 | `finance/new-expense-states` | First run: the slow emulator took the tap for a long press, so the file was only marked (longer press set). Second run: the file was chosen, but the words "This file is too big" did not come. Most likely the lost message of finding 75 | Test | proven on the emulator at 05:30 |
 | 84 | `projects/detail` | The project of a new task stands under More details. The test did not scroll there | Test | repaired, repeat |
-| 85 | `goals/list-and-form, milestones/milestone-review` | Done is also the state of a task in the list, so the test tapped a task and not the button | Test | repaired with an ID on the button, needs the next build |
+| 85 | `goals/list-and-form, milestones/milestone-review` | Done is also the state of a task in the list, so the test tapped a task and not the button | Test | repaired with an ID on the button, goals proven at 05:37, milestones not yet |
 | 86 | `projects/new` | The field says at once that the reviewer is missing, because saving was tried before. That is right; the test expected the words later | Test | repaired, repeat |
-| 87 | `finance/export` | The words File is ready did not come after sharing. Most likely the lost message of finding 75 | App | repaired with 75, needs the next build |
+| 87 | `finance/export` | The words File is ready did not come after sharing. Not the lost message of finding 75: behind the share page the app gives up its access, and expenses, KPIs, the record of the company and the chat export took that for another person and said nothing | App | repaired in all four places, needs the next build |
 | 88 | `finance/pay` | The payment is saved and stands in What happened. The test looked for older words | Test | repaired, repeat after a reset |
 | 89 | `projects/new` | A head of department makes a project with a team: the project is saved, but the app jumps to Home and does not say Project created. A new project with a team only adds something, so the page stays now | App | repaired, needs the next build |
 | 90 | `tasks/status-submit` | Dev may not open the task of Kabir, and the app rightly refuses. The step from a task to its chat is its own test now, with Kabir | Test | repaired, repeat |
 | 91 | `tasks/submit-missing` | A task without a reviewer is completed, not submitted, and the message says so. The test only knew submit | Test | repaired, repeat after a reset |
 | 92 | `tasks/files` | A file on a task and a receipt of an expense got the name of the private copy in the app (schach-capture-... .pdf), not their own name. Expo ignores the name that is given. The upload writes the name itself now | App | repaired, proven on the emulator at 05:06 (site.pdf) |
-| 93 | `tasks/files` | Android itself sends a broken upload once more, so Not sent did not appear, and the file arrived once. The line stays broken until Try again now | Test | repaired, repeat |
+| 93 | `tasks/files` | Android itself sends a broken upload once more, so Not sent did not appear, and the file arrived once. The line stays broken until Try again now | Test | proven on the emulator at 05:24 |
 | 94 | `tasks/files` | The camera gives a photo a long random number as its name. People see Photo.jpg now | App | repaired, needs the next build |
-| 95 | `inbox/updates` | New tasks stand under Needs you now, and this person has no other news about a task. The head of department has some | Test | repaired, repeat |
+| 95 | `inbox/updates` | New tasks stand under Needs you now, and this person has no other news about a task. The head of department has some | Test | proven on the emulator at 05:21 |
+| 96 | `finance/new-expense-states` | Every category needs a receipt, so the app rightly stops before sending. The test adds the receipt first now, and keeps the line broken until Try again | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 
@@ -115,8 +116,8 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 02:19 `chat/attach-file-too-big` (founder, emulator): Assert that "Choose a file up to 25 MB" is visible... FAILED / Assertion is false: "Choose a file up to 25 MB" is visible. Run `20261226-021806-M13-T02-attach-file-too-big-390`
 - 02:22 `calls/no-internet` (founder, emulator): Assert that id: call-ringing is visible... FAILED / Assertion is false: id: call-ringing is visible. Run `20261226-022002-M13-T02-no-internet-390`
 - 03:43 `meetings/calendar` (founder, emulator): Assert that id: calendar-go-to is visible... FAILED / Assertion is false: id: calendar-go-to is visible. Run `20261226-034045-M13-T02-calendar-390`
-- 03:57 `finance/new-expense-states` (ananya, emulator): Assert that ".*This file is too big[.].*" is visible... FAILED / Assertion is false: ".*This file is too big[.].*" is visible. Run `20261226-035444-M13-T02-new-expense-states-390`
 - 04:04 `goals/list-and-form` (head, emulator): Scrolling DOWN until id: goal-value is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED / FAILED. Run `20261226-040055-M13-T02-list-and-form-390`
 - 04:07 `milestones/milestone-review` (head, emulator): Scrolling DOWN until "Reviewer, required.*/Who checks it[?]" is visible with speed 40, visibility percentage 100%, timeout 60000 ms, with centering enabled... FAILED / FAILED. Run `20261226-040412-M13-T02-milestone-review-390`
 - 04:26 `goals/list-and-form` (head, emulator): Tap on "Done", Contains descendants: ["Done"]... FAILED / Element not found: Text matching regex: Done, Contains descendants: "Done". Run `20261226-042333-M13-T02-list-and-form-390`
 - 04:29 `milestones/milestone-review` (head, emulator): Tap on "Done", Contains descendants: ["Done"]... FAILED / Element not found: Text matching regex: Done, Contains descendants: "Done". Run `20261226-042646-M13-T02-milestone-review-390`
+- 05:33 `finance/export` (finance, emulator): Assert that "File is ready.*" is visible... FAILED / Assertion is false: "File is ready.*" is visible. Run `20261226-053137-M13-T02-export-390`

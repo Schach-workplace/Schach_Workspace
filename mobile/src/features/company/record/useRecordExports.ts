@@ -46,20 +46,24 @@ export async function onceKey(
   return attempt.current?.retryKey;
 }
 
-/** Each download counts, so the phone is asked first if it can share at all. onUsed: a download may be used now. */
-export async function shareExport(company: string, id: string, current: () => boolean, onUsed: () => void) {
+/**
+ * Each download counts, so the phone is asked first if it can share at all. onUsed: a download may be used now.
+ * true: the share page was open. It is another app, so afterwards `current` says no, also for the same person.
+ */
+export async function shareExport(company: string, id: string, current: () => boolean, onUsed: () => void): Promise<boolean> {
   const [sharing, { shareDocument }] = await Promise.all([import("expo-sharing"), import("../../../shareDocument")]);
-  if (!current()) return;
+  if (!current()) return false;
   if (!(await sharing.isAvailableAsync())) throw Error("Sharing is unavailable on this device.");
-  if (!current()) return;
+  if (!current()) return false;
   try {
     const bytes = await client.requestAuditCsv(company, id);
-    if (current())
-      await shareDocument("connect-audit.csv", bytes, current, {
-        mimeType: "text/csv",
-        UTI: "public.comma-separated-values-text",
-        dialogTitle: "Share redacted audit log",
-      });
+    if (!current()) return false;
+    await shareDocument("connect-audit.csv", bytes, current, {
+      mimeType: "text/csv",
+      UTI: "public.comma-separated-values-text",
+      dialogTitle: "Share redacted audit log",
+    });
+    return true;
   } finally {
     if (current()) onUsed();
   }
@@ -207,6 +211,12 @@ export function useRecordExports(company: string, allowed: boolean, live: boolea
         await client.request(`${path}/${encodeURIComponent(row.id)}/${decision}`, "POST", {});
         if (current()) reload();
       }),
-    share: (row: AuditExport) => act((current) => shareExport(company, row.id, current, reload)),
+    share: async (row: AuditExport) => {
+      let shared = false;
+      await act(async (current) => {
+        shared = await shareExport(company, row.id, current, reload);
+      });
+      return shared;
+    },
   };
 }

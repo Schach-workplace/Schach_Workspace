@@ -77,7 +77,29 @@ onFlowComplete:
 - takeScreenshot: NewExpense-large-file
 - assertVisible: 'Add the receipt.*'
 
+# Every category of the test data needs a receipt
+- scrollUntilVisible:
+    element:
+      id: expense-choose-file
+    direction: UP
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: expense-choose-file
+- runFlow:
+    file: ../subflows/choose-file.yaml
+    env:
+      QA_FILE: 'receipt[.]jpg.*'
+- extendedWaitUntil:
+    visible: 'Receipt photo added.*'
+    timeout: 30000
+
 # An invoice number that is used
+- scrollUntilVisible:
+    element: 'Amount in rupees, required.*'
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
 - tapOn: 'Amount in rupees, required.*'
 - eraseText: 10
 - inputText: '700'
@@ -133,7 +155,8 @@ onFlowComplete:
 - takeScreenshot: NewExpense-invoice-used
 - assertNotVisible: 'Expense sent.*'
 
-# E2E-FIN-08: the same form, now with a receipt whose first upload does not arrive
+# E2E-FIN-08: the same form without the used number. The upload of the receipt does not arrive. Android itself tries a
+# broken line up to three times, so the line stays broken until Try again
 - scrollUntilVisible:
     element:
       id: expense-invoice
@@ -145,22 +168,7 @@ onFlowComplete:
     point: '92%,50%'
 - eraseText: 10
 - hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: expense-choose-file
-    direction: UP
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: expense-choose-file
-- runFlow:
-    file: ../subflows/choose-file.yaml
-    env:
-      QA_FILE: 'receipt[.]jpg.*'
-- extendedWaitUntil:
-    visible: 'Receipt photo added.*'
-    timeout: 30000
-- evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/receipts"], ["action", "refuse"], ["times", 1]]))]])}'
+- evalScript: '${output.body = Object.fromEntries([["body", JSON.stringify(Object.fromEntries([["method", "POST"], ["path", "/receipts"], ["action", "refuse"], ["times", 1000]]))]])}'
 - evalScript: '${output.rule = http.post("http://" + QA_SERVER_HOST + "/__test__/rules", output.body).status}'
 - assertTrue:
     condition: '${output.rule === 201}'
@@ -178,6 +186,7 @@ onFlowComplete:
     timeout: 60000
 - takeScreenshot: MsgUpload-failed
 - assertNotVisible: 'Expense sent.*'
+- evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - tapOn: 'Try again.*'
 - extendedWaitUntil:
     visible: 'Expense sent.*'

@@ -103,8 +103,9 @@ export function useExpenseExport({ open, kind, rows, filters }: {
       } catch {
         return valid() ? "refusedByPhone" : null;
       }
-      // The share window can put the app in the background for a moment: that is no other person
-      return generation === client.generation ? "shared" : null;
+      // Android: the share page is another app, so the app gives up its access and asks for it again. The file went out
+      // all the same. The message card itself shows nothing to another person
+      return "shared";
     } catch (error) {
       return valid() ? answerOf(error) : null;
     } finally {
