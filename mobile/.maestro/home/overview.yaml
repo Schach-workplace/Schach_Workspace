@@ -22,7 +22,6 @@ tags: [home, before-release, android]
 - scrollUntilVisible:
     element: '.*(days? late|Late since).*'
     direction: DOWN
-    centerElement: true
     timeout: 60000
 - assertVisible: 'Needs attention'
 - tapOn:
