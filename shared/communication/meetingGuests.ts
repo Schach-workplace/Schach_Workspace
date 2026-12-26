@@ -17,6 +17,8 @@ export type GuestLinkState = "active" | "revoked" | "expired" | "used_up";
 
 export const GUEST_INVITE_PREFIX = "cmg_";
 export const MAX_GUEST_LINK_USES = 50;
+/** A new link works for a small group. The host still lets every guest in. */
+export const DEFAULT_GUEST_LINK_USES = 10;
 export const MAX_GUEST_LINK_LABEL = 80;
 export const MAX_GUEST_DISPLAY_NAME = 60;
 export const MAX_GUEST_COMPANY = 80;

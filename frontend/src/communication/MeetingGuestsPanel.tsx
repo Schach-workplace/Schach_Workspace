@@ -4,7 +4,7 @@
 // (the minimal admission T038 builds on). A new link's URL is shown once,
 // here, and never stored by the client.
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Copy, Link2, Share2 } from 'lucide-react';
+import { Link2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,7 +12,9 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { SelectOption, WorkspaceSelect } from '@/components/ui/workspace-select';
 import { ApiError, request } from '../data/api';
+import { GuestLinkBox } from './MeetingGuestLink';
 import {
+  DEFAULT_GUEST_LINK_USES,
   GUEST_LINK_EXPIRY_CHOICES,
   MAX_GUEST_LINK_USES,
   guestErrorText,
@@ -72,13 +74,11 @@ function MeetingGuestsPanelContent({
   const [links, setLinks] = useState<GuestLink[]>([]);
   const [issued, setIssued] = useState<IssuedGuestLink | null>(null);
   const issuedDetails = issued && (links.find((link) => link.id === issued.link.id) ?? issued.link);
-  const [uses, setUses] = useState(1);
+  const [uses, setUses] = useState(DEFAULT_GUEST_LINK_USES);
   const [expiry, setExpiry] = useState<number | null>(null);
   const [label, setLabel] = useState('');
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
-  const [copyStatus, setCopyStatus] = useState('');
-  const linkField = useRef<HTMLInputElement>(null);
   const issuedBox = useRef<HTMLDivElement>(null);
   const fieldId = useId();
 
@@ -107,10 +107,7 @@ function MeetingGuestsPanelContent({
 
   useEffect(() => {
     if (!issued) return;
-    const clear = () => {
-      setIssued(null);
-      setCopyStatus('');
-    };
+    const clear = () => setIssued(null);
     if (!guestLinkShareable(issued.link, links)) {
       clear();
       return;
@@ -152,7 +149,6 @@ function MeetingGuestsPanelContent({
       if (!out) throw new Error('The link could not be read.');
       setIssued(out);
       setLabel('');
-      setCopyStatus('');
     });
   }
 
@@ -166,27 +162,6 @@ function MeetingGuestsPanelContent({
   }
 
   const live = guests.filter((g) => g.state === 'waiting' || g.state === 'admitted');
-  async function copyLink() {
-    if (!issued || !guestLinkShareable(issued.link, links)) return;
-    try {
-      await navigator.clipboard.writeText(issued.url);
-      setCopyStatus('Link copied.');
-    } catch {
-      linkField.current?.focus();
-      linkField.current?.select();
-      setCopyStatus('Link selected. Copy it with your keyboard.');
-    }
-  }
-  async function shareLink() {
-    if (!issued || !guestLinkShareable(issued.link, links)) return;
-    try {
-      await navigator.share({ title: 'Join a Workspace meeting', url: issued.url });
-      setCopyStatus('Link shared.');
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') return;
-      await copyLink();
-    }
-  }
   return (
     <div className="meeting-guests">
       {notice && (
@@ -271,41 +246,46 @@ function MeetingGuestsPanelContent({
               if (!busy) void issue();
             }}
           >
-            <Field>
-              <FieldLabel htmlFor={fieldId + '-uses'}>Uses</FieldLabel>
-              <Input
-                id={fieldId + '-uses'}
-                type="number"
-                min={1}
-                max={MAX_GUEST_LINK_USES}
-                value={uses}
-                onChange={(e) => setUses(Number(e.target.value))}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor={fieldId + '-expires'}>Expires</FieldLabel>
-              <WorkspaceSelect
-                id={fieldId + '-expires'}
-                value={expiry === null ? '' : String(expiry)}
-                onValueChange={(value) => setExpiry(value === '' ? null : Number(value))}
-              >
-                {GUEST_LINK_EXPIRY_CHOICES.map((m) => (
-                  <SelectOption key={String(m)} value={m === null ? '' : String(m)}>
-                    {expiryLabel(m)}
-                  </SelectOption>
-                ))}
-              </WorkspaceSelect>
-            </Field>
-            <Field className="meeting-guest-link-label">
-              <FieldLabel htmlFor={fieldId + '-label'}>Label (optional)</FieldLabel>
-              <Input
-                id={fieldId + '-label'}
-                value={label}
-                maxLength={80}
-                placeholder="e.g. Supplier"
-                onChange={(e) => setLabel(e.target.value)}
-              />
-            </Field>
+            <details className="meeting-guest-link-more">
+              <summary>More options</summary>
+              <div>
+                <Field>
+                  <FieldLabel htmlFor={fieldId + '-uses'}>Uses</FieldLabel>
+                  <Input
+                    id={fieldId + '-uses'}
+                    type="number"
+                    min={1}
+                    max={MAX_GUEST_LINK_USES}
+                    value={uses}
+                    onChange={(e) => setUses(Number(e.target.value))}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={fieldId + '-expires'}>Expires</FieldLabel>
+                  <WorkspaceSelect
+                    id={fieldId + '-expires'}
+                    value={expiry === null ? '' : String(expiry)}
+                    onValueChange={(value) => setExpiry(value === '' ? null : Number(value))}
+                  >
+                    {GUEST_LINK_EXPIRY_CHOICES.map((m) => (
+                      <SelectOption key={String(m)} value={m === null ? '' : String(m)}>
+                        {expiryLabel(m)}
+                      </SelectOption>
+                    ))}
+                  </WorkspaceSelect>
+                </Field>
+                <Field className="meeting-guest-link-label">
+                  <FieldLabel htmlFor={fieldId + '-label'}>Label (optional)</FieldLabel>
+                  <Input
+                    id={fieldId + '-label'}
+                    value={label}
+                    maxLength={80}
+                    placeholder="e.g. Supplier"
+                    onChange={(e) => setLabel(e.target.value)}
+                  />
+                </Field>
+              </div>
+            </details>
             <Button
               type="submit"
               className="meeting-guest-link-submit"
@@ -317,29 +297,7 @@ function MeetingGuestsPanelContent({
             </Button>
           </FieldGroup>
           {issued && issuedDetails && guestLinkShareable(issued.link, links) && (
-            <div ref={issuedBox} className="meeting-guests-issued">
-              <p role="status">{copyStatus || 'Copy this link now. It’s shown only once.'}</p>
-              <p>Expires {new Date(issuedDetails.expiresAt).toLocaleString()} · {issuedDetails.maxUses - issuedDetails.useCount} {issuedDetails.maxUses - issuedDetails.useCount === 1 ? 'guest can' : 'guests can'} still use this link.</p>
-              <div className="meeting-guest-copy">
-                <Input
-                  ref={linkField}
-                  readOnly
-                  aria-label="Guest link"
-                  value={issued.url}
-                  onFocus={(e) => e.target.select()}
-                />
-                <Button type="button" variant="outline" onClick={() => void copyLink()}>
-                  <Copy data-icon="inline-start" aria-hidden="true" />
-                  Copy link
-                </Button>
-                {typeof navigator.share === 'function' && (
-                  <Button type="button" variant="default" onClick={() => void shareLink()}>
-                    <Share2 data-icon="inline-start" aria-hidden="true" />
-                    Share link
-                  </Button>
-                )}
-              </div>
-            </div>
+            <GuestLinkBox key={issued.link.id} issued={issued} details={issuedDetails} boxRef={issuedBox} />
           )}
           {links.length > 0 && (
             <ul aria-label="Guest links">
@@ -366,10 +324,7 @@ function MeetingGuestsPanelContent({
                             method: 'POST',
                             body: {},
                           });
-                          if (issued?.link.id === l.id) {
-                            setIssued(null);
-                            setCopyStatus('');
-                          }
+                          if (issued?.link.id === l.id) setIssued(null);
                         })
                       }
                     >

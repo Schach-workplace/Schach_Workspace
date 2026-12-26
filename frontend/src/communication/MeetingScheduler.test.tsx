@@ -496,6 +496,31 @@ it('takes the group that these people have, and makes one when there is none', a
   expect(posted()[0]).toEqual(['conversations', { kind: 'group', title: 'Alice, Dev', public: false, participantIds: ['alice', 'dev'] }]);
 });
 
+it('gives the guest link right after planning, and the plan is finished with Done', async () => {
+  const onScheduled = await planWith('Alice');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'People outside the company can join' }));
+  await schedule();
+  const link = (await screen.findByRole('textbox', { name: 'Guest link' })) as HTMLInputElement;
+  expect(link.value).toContain('https://app.example/#/meet?invite=');
+  expect(posted().filter(([path]) => path === 'meetings')).toHaveLength(1);
+  expect(posted().filter(([path]) => path === 'guest-links')).toEqual([
+    ['guest-links', { occurrenceId: expect.any(String), maxUses: 10 }],
+  ]);
+  const words = encodeURIComponent(link.value);
+  expect(screen.getByRole('link', { name: 'WhatsApp' }).getAttribute('href')).toContain(words);
+  expect(screen.getByRole('link', { name: 'Email' }).getAttribute('href')).toContain(words);
+  expect(onScheduled).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  expect(onScheduled).toHaveBeenCalledOnce();
+});
+
+it('gets a guest link from the meeting with one press', async () => {
+  agenda(Date.parse('2027-03-01T00:00:00Z'));
+  fireEvent.click(screen.getByRole('button', { name: 'Get guest link' }));
+  expect(((await screen.findByRole('textbox', { name: 'Guest link' })) as HTMLInputElement).value).toContain('invite=');
+  expect(posted()).toEqual([['guest-links', { occurrenceId: 'occ-2', maxUses: 10 }]]);
+});
+
 it('says who is missing, and who is not in a conversation that was chosen', async () => {
   await planWith();
   await schedule();
@@ -549,7 +574,7 @@ it('creates a guest link for the selected recurring occurrence and preserves it 
   expect(api.calls.find((c) => c.path.endsWith('/guest-links') && c.method === 'POST')).toEqual({
     path: '/companies/company-1/meetings/meet-1/guest-links',
     method: 'POST',
-    body: { occurrenceId: 'occ-2', maxUses: 1 },
+    body: { occurrenceId: 'occ-2', maxUses: 10 },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Members' }));
   expect(screen.getByRole('button', { name: 'Peer' }).getAttribute('aria-pressed')).toBe('true');

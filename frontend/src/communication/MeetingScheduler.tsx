@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { DialogClose } from '@/components/ui/dialog';
-import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field';
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { SelectOption, WorkspaceSelect } from '@/components/ui/workspace-select';
@@ -22,6 +22,7 @@ import { ApiError, request } from '../data/api';
 import { Modal } from '../components/UI';
 import { ConnectModal, ConnectPeoplePicker, toggleConnectMember } from './ConnectModal';
 import { MeetingGuestsPanel } from './MeetingGuestsPanel';
+import { NewGuestLink } from './MeetingGuestLink';
 import { MemberMeetingLivePanel } from './MemberMeetingLivePanel';
 import { MeetingLobbyPanel } from './MeetingLobbyPanel';
 import { MeetingJoinDialog } from './MeetingJoinDialog';
@@ -222,6 +223,7 @@ export function MeetingAgenda({
   const [editing, setEditing] = useState<Editing>(null);
   // T037: the occurrence whose guests (lobby and links) are open.
   const [guestsFor, setGuestsFor] = useState<MeetingOccurrence | null>(null);
+  const [linkFor, setLinkFor] = useState<MeetingOccurrence | null>(null);
   // T040: the occurrence whose meeting chat, hands and polls are open.
   const [liveFor, setLiveFor] = useState<MeetingOccurrence | null>(null);
   // T038: the occurrence being joined (prejoin and lobby), and the one whose
@@ -331,6 +333,11 @@ export function MeetingAgenda({
                       <Button className="button button-primary" disabled={!!busy} onClick={() => setJoining(o)}>
                         {o.callKind === 'audio' ? <Phone size={16} aria-hidden="true" /> : <Video size={16} aria-hidden="true" />}
                         {o.canManage && !o.callId ? (o.callKind === 'audio' ? 'Start voice meeting' : 'Start meeting') : (o.callKind === 'audio' ? 'Join voice meeting' : 'Join meeting')}
+                      </Button>
+                    )}
+                    {canManage && (
+                      <Button {...secondary} onClick={() => setLinkFor(o)}>
+                        <Link2 size={16} aria-hidden="true" /> Get guest link
                       </Button>
                     )}
                     <CollapsibleTrigger asChild>
@@ -508,6 +515,11 @@ export function MeetingAgenda({
       {lobbyFor && (
         <ConnectModal wide title={`Lobby · ${lobbyFor.title ?? 'Meeting'}`} description="Review who is waiting and manage admission for this meeting." onClose={() => setLobbyFor(null)}>
           <MeetingLobbyPanel company={company} meetingId={lobbyFor.meetingId} occurrenceId={lobbyFor.id} names={names} />
+        </ConnectModal>
+      )}
+      {linkFor && (
+        <ConnectModal title="Guest link" description={[linkFor.title ?? 'Meeting', occurrenceLabel(linkFor, zone)].filter(Boolean).join(', ')} onClose={() => setLinkFor(null)}>
+          <NewGuestLink key={linkFor.id} company={company} meetingId={linkFor.meetingId} occurrenceId={linkFor.id} title={linkFor.title} />
         </ConnectModal>
       )}
       {guestsFor && (
@@ -1291,6 +1303,8 @@ export function ScheduleMeetingDialog({
   const [memberRetry, setMemberRetry] = useState(0);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
+  const [withGuests, setWithGuests] = useState(false);
+  const [planned, setPlanned] = useState<Meeting | null>(null); // made, and its guest link is shown
   const formId = useId();
   const problemNotice = useRef<HTMLDivElement>(null);
   const set = (patch: Partial<MeetingForm>) => setForm((f) => ({ ...f, ...patch }));
@@ -1347,6 +1361,10 @@ export function ScheduleMeetingDialog({
       );
       if (!meeting) throw new Error('The meeting could not be loaded after saving. Try again.');
       forgetMeetingDraft(draftKey);
+      if (withGuests && meeting.occurrences[0]) {
+        setPlanned(meeting);
+        return;
+      }
       onScheduled(meeting);
       onClose();
     } catch (e) {
@@ -1355,8 +1373,35 @@ export function ScheduleMeetingDialog({
       setBusy(false);
     }
   }
+  if (planned) {
+    const [first] = planned.occurrences;
+    const done = () => {
+      onScheduled(planned);
+      onClose();
+    };
+    return (
+      <ConnectModal
+        key="planned"
+        wide
+        title={planned.kind === 'instant' ? 'Meeting is ready' : 'Meeting scheduled'}
+        description={[planned.title, occurrenceLabel(first, zone)].filter(Boolean).join(', ')}
+        onClose={done}
+        footer={
+          <div className="connect-modal-actions">
+            <Button type="button" variant="outline" onClick={done}>{planned.kind === 'instant' ? 'Go to the meeting' : 'Done'}</Button>
+          </div>
+        }
+      >
+        <NewGuestLink company={company} meetingId={planned.id} occurrenceId={first.id} title={planned.title} />
+        {planned.kind === 'recurring' && (
+          <p className="meeting-meta">This link is for the first date only. For another date, use Get guest link on that date.</p>
+        )}
+      </ConnectModal>
+    );
+  }
   return (
     <ConnectModal
+      key="form"
       wide
       title="Schedule meeting"
       description="Invitations and meeting changes are delivered in Connect."
@@ -1436,6 +1481,13 @@ export function ScheduleMeetingDialog({
             />
           </Field>
         </FieldGroup>
+        <Field orientation="horizontal">
+          <Checkbox id={formId + '-guests'} disabled={busy} checked={withGuests} onCheckedChange={(on) => setWithGuests(on === true)} aria-describedby={formId + '-guests-hint'} />
+          <FieldContent>
+            <FieldLabel htmlFor={formId + '-guests'}>People outside the company can join</FieldLabel>
+            <FieldDescription id={formId + '-guests-hint'}>You get a link to send right after this. You let each guest in.</FieldDescription>
+          </FieldContent>
+        </Field>
         <Field>
           <FieldLabel htmlFor={formId + '-description'}>Description (optional)</FieldLabel>
           <Textarea id={formId + '-description'} rows={2} disabled={busy} value={form.description} onChange={(e) => set({ description: e.target.value })} />

@@ -18,6 +18,8 @@ vi.mock('../data/api', () => ({
   request: (...args: unknown[]) => request(...args),
 }));
 
+import { StrictMode } from 'react';
+import { NewGuestLink } from './MeetingGuestLink';
 import { MeetingGuestsPanel } from './MeetingGuestsPanel';
 
 const INVITE = 'cmg_' + 'ab'.repeat(32);
@@ -125,6 +127,16 @@ it('keeps newly issued links visible when unrelated history changes and can page
   expect(await screen.findByText('Earlier guest')).toBeTruthy();
   expect(screen.getByText('Sam')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy();
+});
+
+it('keeps the failure and tries again, and makes only one link', async () => {
+  request.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ link, token: INVITE, url: `https://app.example/#/meet?invite=${INVITE}` });
+  render(<StrictMode><NewGuestLink company="c1" meetingId="m1" occurrenceId="o1" title="Slab pour" /></StrictMode>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  await screen.findByLabelText('Guest link');
+  expect(screen.queryByRole('alert')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy link' })));
+  expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(2);
 });
 
 it('refuses an out-of-range use count before asking the server', async () => {
