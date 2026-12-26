@@ -81,7 +81,8 @@ export function useCallRecording(company: string, callId: string, conversationId
   return { status, show, refresh };
 }
 
-// The notice is shown once for each recording. The page of the call can close and open again meanwhile.
+// The notice is shown once for each recording and each visit: who leaves and joins again is told again. The page of the
+// call can close and open again meanwhile.
 const told = new Set<string>();
 const KEEP = 50;
 const remember = (id: string) => {
@@ -93,7 +94,13 @@ const capturing = (view: CallRecordingView | null): view is CallRecordingView =>
   !!view && (view.state === "requested" || view.state === "recording");
 
 /** Everything a page of a call needs about its recording. */
-export function useRecordingTools(company: string, callId: string, conversationId: string | undefined, initial: unknown) {
+export function useRecordingTools(
+  company: string,
+  callId: string,
+  conversationId: string | undefined,
+  initial: unknown,
+  visit = "", // a new one each time the person joins
+) {
   const { status, show, refresh } = useCallRecording(company, callId, conversationId, initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -140,11 +147,11 @@ export function useRecordingTools(company: string, callId: string, conversationI
     /** I agreed to such a recording and can take that back. */
     withdraw: recordingCanWithdraw(view) ? () => run(() => answerRecordingConsent(company, callId, view.id, "declined")) : undefined,
     /** "This call is being recorded", until the person has read it. Also for people who join later. */
-    notice: capturing(view) && !told.has(view.id) ? view : null,
+    notice: capturing(view) && !told.has(`${visit}:${view.id}`) ? view : null,
     noticeRead: () => {
       if (!view) return;
-      remember(view.id);
-      setTold(view.id);
+      remember(`${visit}:${view.id}`);
+      setTold(`${visit}:${view.id}`);
     },
   };
 }

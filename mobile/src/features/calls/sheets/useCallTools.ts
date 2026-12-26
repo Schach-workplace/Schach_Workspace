@@ -8,7 +8,7 @@ export type CallTools = ReturnType<typeof useCallTools>;
 
 export function useCallTools({ company, connection }: Pick<CallRoomState, "company" | "connection">) {
   const { id, conversationId } = connection.call;
-  const recording = useRecordingTools(company, id, conversationId, connection.recording);
+  const recording = useRecordingTools(company, id, conversationId, connection.recording, connection.participant?.reservationId);
   const captions = useCallCaptions(company, id, conversationId);
   return { recording, captions };
 }

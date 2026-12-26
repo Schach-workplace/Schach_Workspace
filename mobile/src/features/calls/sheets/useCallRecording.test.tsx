@@ -36,8 +36,9 @@ const view = (more: Partial<CallRecordingView> = {}): CallRecordingView => ({
 });
 let root: Root;
 let tools: RecordingTools;
+let visit = "first";
 function Probe({ call }: { call: string }) {
-  const value = useRecordingTools("c", call, "r", null);
+  const value = useRecordingTools("c", call, "r", null, visit);
   useLayoutEffect(() => {
     tools = value;
   });
@@ -103,6 +104,18 @@ it("tells everyone once for each recording, also a person who joins late", async
   await again();
   await show({ recording: view({ id: "second" }) });
   expect(tools.notice?.id).toBe("second");
+});
+
+it("tells a person again who left and joined again", async () => {
+  await show({ recording: view({ id: "same" }) });
+  await act(async () => tools.noticeRead());
+  expect(tools.notice).toBeNull();
+  await again();
+  visit = "next";
+  await show({ recording: view({ id: "same" }) });
+  expect(tools.notice?.id).toBe("same");
+  await act(async () => tools.noticeRead());
+  expect(tools.notice).toBeNull();
 });
 
 it("shows a recording also when no live signal came", async () => {
