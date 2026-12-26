@@ -39,12 +39,17 @@ tags: [calls, now, android]
     id: call-sound
 - assertVisible: 'Speaker, In use'
 - takeScreenshot: CallSound
-- tapOn: 'Phone at the ear.*'
-- tapOn:
-    id: call-sound
-- extendedWaitUntil:
-    visible: 'Phone at the ear, In use'
-    timeout: 5000
+# A virtual phone has only the speaker. A real phone also has the ear
+- runFlow:
+    when:
+      visible: 'Phone at the ear.*'
+    commands:
+      - tapOn: 'Phone at the ear.*'
+      - tapOn:
+          id: call-sound
+      - extendedWaitUntil:
+          visible: 'Phone at the ear, In use'
+          timeout: 5000
 - tapOn: Close
 
 # The other camera. The other people see it in their browsers

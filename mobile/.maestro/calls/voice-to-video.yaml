@@ -68,11 +68,13 @@ tags: [calls, now, android]
       - takeScreenshot: CallOne-ask-unmute
       - tapOn:
           id: call-ask-unmute
+          waitToSettleTimeoutMs: 500
       - extendedWaitUntil:
           visible: 'Aditi is asked to turn on the microphone[.]'
           timeout: 5000
       - tapOn:
           id: call-ask-unmute
+          waitToSettleTimeoutMs: 500
       - extendedWaitUntil:
           visible: 'Aditi was asked a moment ago[.]'
           timeout: 5000

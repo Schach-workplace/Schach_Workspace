@@ -14,4 +14,6 @@ appId: ${QA_APP_ID}
           when:
             visible: 'While using the app'
           commands:
-            - tapOn: 'While using the app'
+            - tapOn:
+                text: 'While using the app'
+                waitToSettleTimeoutMs: 500 # a video is behind it already, that picture never stands still

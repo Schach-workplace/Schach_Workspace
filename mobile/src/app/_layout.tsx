@@ -27,6 +27,7 @@ import { splitSentence } from "../features/shell/messages";
 import { isOffline, PageWithTabs } from "../features/shell/PageFrame";
 import { CompanySwitched } from "../features/shell/SwitchCompanySheet";
 import { tabHref } from "../features/shell/tabs";
+import { UnknownAddressTold } from "../features/shell/unknownAddress";
 import { UnsavedFormPage } from "../features/shell/unsavedForm";
 import { useConnection } from "../features/shell/useConnection";
 import { accessChangedMessage } from "../features/shell/useWorkspaceController";
@@ -66,6 +67,7 @@ function AppMessages({ scope, enabled, children }: { scope: string | null; enabl
       <CompanySwitched />
       <AccessChanged />
       <AlertAnswered />
+      <UnknownAddressTold />
     </MessageProvider>
   );
 }
