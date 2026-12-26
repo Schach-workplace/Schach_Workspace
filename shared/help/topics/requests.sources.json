@@ -1,0 +1,22 @@
+{
+  "ask-another-team-for-work": {
+    "web": ["frontend/src/pages/WorkRequests.tsx"],
+    "app": ["mobile/src/features/requests/RequestsScreen.tsx", "mobile/src/features/requests/RequestFormScreen.tsx"]
+  },
+  "follow-my-requests": {
+    "web": ["frontend/src/pages/WorkRequests.tsx"],
+    "app": ["mobile/src/features/requests/RequestsScreen.tsx", "mobile/src/features/requests/RequestRow.tsx"]
+  },
+  "answer-a-request": {
+    "web": ["frontend/src/pages/WorkRequests.tsx"],
+    "app": ["mobile/src/features/requests/RequestsScreen.tsx", "mobile/src/features/requests/RequestRow.tsx", "mobile/src/features/requests/RequestTimelineSheet.tsx"]
+  },
+  "make-a-request-from-a-message": {
+    "web": ["frontend/src/communication/Connect.tsx", "frontend/src/communication/WorkflowTools.tsx"],
+    "app": ["mobile/src/features/chat/select/SelectionBar.tsx", "mobile/src/features/chat/slots/WorkActions.tsx", "mobile/src/features/chat/work/MessageToWorkScreen.tsx", "mobile/src/features/chat/work/WorkForm.tsx"]
+  },
+  "handle-a-request-from-chat": {
+    "web": ["frontend/src/communication/Connect.tsx", "frontend/src/communication/WorkflowTools.tsx"],
+    "app": ["mobile/src/features/requests/ChatRequestsList.tsx", "mobile/src/features/requests/RequestFromChatScreen.tsx", "mobile/src/features/requests/AssignRequestSheet.tsx"]
+  }
+}

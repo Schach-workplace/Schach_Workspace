@@ -1,0 +1,148 @@
+{
+  "call-one-person": {
+    "web": [
+      "frontend/src/communication/Calls.tsx",
+      "frontend/src/communication/CallRoom.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/ConversationTopBar.tsx",
+      "mobile/src/ui/EndCall.tsx",
+      "mobile/src/features/calls/one/CallBlockedScreen.tsx"
+    ]
+  },
+  "call-a-group": {
+    "web": [
+      "frontend/src/communication/Calls.tsx",
+      "frontend/src/communication/CallRoom.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/ConversationTopBar.tsx",
+      "mobile/src/ui/EndCall.tsx",
+      "mobile/src/features/calls/parts/CallControls.tsx",
+      "mobile/src/features/calls/sheets/CallToolsSheet.tsx"
+    ]
+  },
+  "answer-or-decline-a-call": {
+    "web": [
+      "frontend/src/communication/IncomingCallHost.tsx"
+    ],
+    "app": [
+      "mobile/src/features/calls/incoming/IncomingCallScreen.tsx"
+    ]
+  },
+  "use-the-controls-in-a-call": {
+    "web": [
+      "frontend/src/communication/Calls.tsx",
+      "frontend/src/communication/CallRoom.tsx",
+      "frontend/src/calls/devices/CallDeviceControls.tsx",
+      "frontend/src/communication/CallRequests.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/ConversationTopBar.tsx",
+      "mobile/src/features/calls/parts/CallControls.tsx",
+      "mobile/src/features/calls/sheets/CallToolsSheet.tsx"
+    ]
+  },
+  "pin-a-person-or-screen": {
+    "web": [
+      "frontend/src/communication/Calls.tsx",
+      "frontend/src/calls/devices/CallStage.tsx",
+      "frontend/src/calls/stage/StageTile.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/ConversationTopBar.tsx",
+      "mobile/src/features/calls/group/GroupPersonSheet.tsx",
+      "mobile/src/features/meetings/room/PinnedLayer.tsx",
+      "mobile/src/features/meetings/room/PresentingLayer.tsx"
+    ]
+  },
+  "present-my-screen": {
+    "web": [
+      "frontend/src/communication/Calls.tsx",
+      "frontend/src/calls/devices/CallShareControl.tsx",
+      "shared/communication/callScreenShare.ts",
+      "frontend/src/communication/CallModerationBar.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/ConversationTopBar.tsx",
+      "mobile/src/features/calls/parts/CallControls.tsx",
+      "mobile/src/features/meetings/room/PresentingLayer.tsx",
+      "mobile/src/features/meetings/room/PresentQuestion.tsx"
+    ]
+  },
+  "keep-a-call-in-a-small-window": {
+    "app": [
+      "mobile/src/features/calls/parts/CallTopBar.tsx",
+      "mobile/src/features/calls/mini/CallMiniCard.tsx"
+    ]
+  },
+  "talk-in-a-voice-room": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/Huddle.tsx",
+      "frontend/src/communication/CallRoom.tsx"
+    ],
+    "app": [
+      "mobile/src/features/calls/huddle/VoiceRoomCard.tsx",
+      "mobile/src/features/calls/huddle/roomWords.ts",
+      "mobile/src/features/calls/parts/CallControls.tsx",
+      "mobile/src/features/calls/sheets/CallToolsSheet.tsx",
+      "mobile/src/ui/EndCall.tsx"
+    ]
+  },
+  "set-up-a-voice-room": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/Huddle.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/details/SessionRows.tsx",
+      "mobile/src/features/chat/details/VoiceRoomSettings.tsx"
+    ]
+  },
+  "record-a-call": {
+    "web": [
+      "frontend/src/communication/Calls.tsx",
+      "frontend/src/communication/CallRecordingControls.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/ConversationTopBar.tsx",
+      "mobile/src/features/calls/sheets/CallToolsSheet.tsx",
+      "mobile/src/features/calls/sheets/RecordingNoticeSheet.tsx"
+    ]
+  },
+  "watch-a-recording": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/CallRecordings.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/details/SessionRows.tsx",
+      "mobile/src/features/calls/recordings/RecordingsList.tsx"
+    ]
+  },
+  "turn-on-live-captions": {
+    "web": [
+      "frontend/src/communication/Calls.tsx",
+      "frontend/src/communication/CallCaptions.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/ConversationTopBar.tsx",
+      "mobile/src/features/calls/sheets/CallToolsSheet.tsx",
+      "mobile/src/features/calls/sheets/CaptionSheets.tsx"
+    ]
+  },
+  "find-missed-calls": {
+    "web": [
+      "frontend/src/communication/Calls.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/parts/CallLine.tsx"
+    ]
+  },
+  "make-this-phone-ring-for-calls": {
+    "app": [
+      "mobile/src/features/notifications/CallSetupScreen.tsx"
+    ]
+  }
+}

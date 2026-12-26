@@ -232,3 +232,17 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 170 Website: the project form has no start date, and the end of a milestone and of a goal are not required, but in the app they are. Open, small.
 - 171 App, calendar: with a project filter the file cannot be shared, and the website has no such filter. Open, small.
 - 172 Website, goal reminder: the weekday is a number from 1 to 7. The app has the names of the days. Open.
+- 173 Chat, website and app: reactions do not show under a message, only after its options are opened. Repaired: they stand under the message on both sides.
+- 174 Website: "Transfer ownership" of a chat happens at once, without a question. The app asks first. Open.
+- 175 Website, chat: these are only in the app: rename a chat, change the role of a member, delete messages of others as owner or moderator, take a message out of the saved ones, attach several files at once, a poll without a message. Open.
+- 18:55 `auth/sign-in` (founder, emulator): Assert that id: workspace-tab-home is visible... FAILED / Assertion is false: id: workspace-tab-home is visible. Run `20261226-185258-M13-T02-sign-in-390`
+- 18:57 `auth/sign-in-no-internet` (founder, emulator): Assert that id: workspace-tab-home is visible... FAILED / Assertion is false: id: workspace-tab-home is visible. Run `20261226-185531-M13-T02-sign-in-no-internet-390`
+- 176 Website, receipt reading: it offers PDF, but the server reads only PNG and JPEG, so a PDF always fails. Open.
+- 177 Possible security gap: "Registered devices" / "My devices" shows phones, and only browsers that joined a call. Another signed-in browser cannot be seen or signed out there (changing the password does it). Open, important.
+- 178 Server, iPhone calls (`call_voip.go`): switching off "Messages" seems to stop calls from ringing too. Look at it with the iPhone build. Open.
+- 179 Website, task: "Load latest version" throws typed changes away without a question. Open.
+- 180 Website, guide review: it needs 10 letters of reason; the server and the app take any reason. Open, small.
+- 181 Names: "Workspace" on the website and "Workplace" in the app; Snooze / Remind me later, Void / Cancelled, Changes requested / Rejected, Local assistance / AI help, Audit exports / Activity record. One word for one thing would help. The owner decides.
+- 182 Website, search at the top: it finds only tasks. The app also finds people, projects, chats and messages. Open.
+- 18:59 `auth/join` (harish@example.test, emulator): Assert that "You already have an account[.] Sign in to answer[.]" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-185755-M13-T02-join-390`
+- 19:01 `auth/no-company` (harish@example.test, emulator): Assert that "Invitation declined" is visible... FAILED / Assertion is false: "Invitation declined" is visible. Run `20261226-185941-M13-T02-no-company-390`

@@ -1,0 +1,53 @@
+{
+  "see-how-a-goal-is-going": {
+    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/MeasuredGoals.tsx", "frontend/src/components/GoalHistory.tsx"],
+    "app": ["mobile/src/features/goals/GoalsScreen.tsx", "mobile/src/features/goals/GoalScreen.tsx", "mobile/src/features/goals/PastResults.tsx"]
+  },
+  "create-a-goal": {
+    "web": ["frontend/src/components/MeasuredGoals.tsx", "frontend/src/components/GoalMetadataForm.tsx"],
+    "app": ["mobile/src/features/goals/GoalsScreen.tsx", "mobile/src/features/goals/GoalFormScreen.tsx"]
+  },
+  "change-a-goal": {
+    "web": ["frontend/src/components/MeasuredGoals.tsx", "frontend/src/components/GoalMetadataForm.tsx"],
+    "app": ["mobile/src/features/goals/GoalScreen.tsx", "mobile/src/features/goals/GoalFormScreen.tsx"]
+  },
+  "update-the-result-of-a-goal": {
+    "web": ["frontend/src/components/MeasuredGoals.tsx", "frontend/src/components/GoalMeasurementForm.tsx", "frontend/src/components/GoalEvidencePicker.tsx"],
+    "app": ["mobile/src/features/goals/GoalScreen.tsx", "mobile/src/features/goals/UpdateResultSheet.tsx", "mobile/src/features/goals/ProofSheet.tsx"]
+  },
+  "correct-a-goal-result": {
+    "web": ["frontend/src/components/MeasuredGoals.tsx", "frontend/src/components/GoalHistory.tsx", "frontend/src/components/GoalMeasurementForm.tsx"],
+    "app": ["mobile/src/features/goals/PastResults.tsx", "mobile/src/features/goals/UpdateResultSheet.tsx"]
+  },
+  "remind-me-to-update-a-goal": {
+    "web": ["frontend/src/components/MeasuredGoals.tsx", "frontend/src/components/GoalReminderPreferences.tsx"],
+    "app": ["mobile/src/features/goals/GoalScreen.tsx", "mobile/src/features/goals/GoalReminderSheet.tsx"]
+  },
+  "see-the-kpis": {
+    "app": ["mobile/src/features/kpis/KPIsScreen.tsx", "mobile/src/features/kpis/kpiNumbers.ts", "mobile/src/features/kpis/KpiShareSheet.tsx", "mobile/src/ui/ShareCheckSheet.tsx"]
+  },
+  "read-the-reports": {
+    "web": ["frontend/src/pages/GoalsReports.tsx"],
+    "app": ["mobile/src/features/reports/ReportsScreen.tsx", "mobile/src/features/reports/ReportFiltersSheet.tsx", "mobile/src/features/reports/useReport.ts"]
+  },
+  "export-a-report": {
+    "web": ["frontend/src/pages/GoalsReports.tsx"],
+    "app": ["mobile/src/features/reports/ReportsScreen.tsx", "mobile/src/features/reports/ReportExportSheet.tsx", "mobile/src/ui/ShareCheckSheet.tsx"]
+  },
+  "keep-a-copy-of-a-report": {
+    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/HistoricalReports.tsx"],
+    "app": ["mobile/src/features/reports/ReportsScreen.tsx", "mobile/src/features/reports/KeepCopySheet.tsx", "mobile/src/features/reports/ReportCopyScreen.tsx", "mobile/src/features/reports/copyWords.ts"]
+  },
+  "get-a-report-automatically": {
+    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/SavedReports.tsx"],
+    "app": ["mobile/src/features/reports/ReportsScreen.tsx", "mobile/src/features/reports/SavedReportsScreen.tsx", "mobile/src/features/reports/SavedReportFormScreen.tsx", "mobile/src/features/reports/savedWords.ts"]
+  },
+  "change-or-stop-a-saved-report": {
+    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/SavedReports.tsx", "frontend/src/components/OrphanReports.tsx"],
+    "app": ["mobile/src/features/reports/ReportsScreen.tsx", "mobile/src/features/reports/SavedReportFormScreen.tsx", "mobile/src/features/reports/LeftPeopleReports.tsx"]
+  },
+  "ask-about-tasks": {
+    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/ReportQuestions.tsx"],
+    "app": ["mobile/src/features/reports/ReportsScreen.tsx", "mobile/src/features/reports/ReportQuestionsScreen.tsx", "mobile/src/features/reports/questionWords.ts"]
+  }
+}

@@ -1,0 +1,51 @@
+# The help center: find an article by words, read it, open its page, and read help without internet. It changes no data.
+# Needs QA_EMAIL (any person who is not a viewer) and QA_PASSWORD. QA_OFFLINE=yes also checks it in airplane mode.
+appId: ${QA_APP_ID}
+name: Find an answer in the help
+tags: [help, now, android]
+onFlowComplete:
+  - runFlow:
+      when:
+        true: '${typeof QA_OFFLINE === "string" && QA_OFFLINE === "yes"}'
+      commands:
+        - setAirplaneMode: disabled
+---
+- runFlow: ../subflows/sign-in.yaml
+- runFlow:
+    file: ../subflows/open-module.yaml
+    env:
+      QA_MODULE: Help
+- extendedWaitUntil:
+    visible:
+      id: help-topic-start
+    timeout: 15000
+- takeScreenshot: Help
+- tapOn: 'What do you want to do\?.*'
+- inputText: 'plan meeting'
+- extendedWaitUntil:
+    visible:
+      id: help-plan-a-meeting
+    timeout: 5000
+- hideKeyboard
+- tapOn:
+    id: help-plan-a-meeting
+- extendedWaitUntil:
+    visible: 'Where it is'
+    timeout: 5000
+- takeScreenshot: HelpArticle
+- runFlow:
+    when:
+      true: '${typeof QA_OFFLINE === "string" && QA_OFFLINE === "yes"}'
+    commands:
+      - setAirplaneMode: enabled
+      - assertVisible: 'Where it is'
+      - setAirplaneMode: disabled
+- scrollUntilVisible:
+    element:
+      id: help-open
+    direction: DOWN
+- tapOn:
+    id: help-open
+- extendedWaitUntil:
+    visible: 'New meeting.*'
+    timeout: 15000

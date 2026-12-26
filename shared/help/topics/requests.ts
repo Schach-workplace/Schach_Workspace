@@ -1,0 +1,195 @@
+import type { HelpArticle } from "../types";
+
+export const requestsHelp: readonly HelpArticle[] = [
+  {
+    id: "ask-another-team-for-work",
+    topic: "requests",
+    title: "Ask another team for work",
+    summary: "Send a request to another department, for example for a drawing or for material. That team says who does it and when it is ready.",
+    words: ["request", "other department", "team", "need", "help", "drawing", "material", "order work"],
+    who: "Everybody except viewers.",
+    web: {
+      where: ["Requests", "Request work"],
+      open: "requests",
+      steps: [
+        "Open **Requests** in the menu on the left and press **Request work**.",
+        "Choose the **Team that should do it**.",
+        "Write in **What do you need?** what the team should do. Add sizes, amounts and the place in **Details (optional)**.",
+        "Choose the date in **Needed by (optional)**.",
+        "Press **Send request**.",
+      ],
+    },
+    app: {
+      where: ["More", "Team requests", "Ask a team"],
+      open: "/team-requests",
+      steps: [
+        "Open **More**, then **Team requests**, and press **Ask a team**.",
+        "Choose the team in **Which team**.",
+        "Write in **What do you need?** what the team should do. Add sizes, amounts and the place in **Details**.",
+        "Choose the day in **Needed by**. Leave it empty when any day is fine.",
+        "Choose the **Project** when the work belongs to one, and press **Send request**.",
+      ],
+    },
+    tips: [
+      "The head of that department gets a notice. When it has no head, the founder, the CEO and the admins get it.",
+      "Your date is a wish. The team sets the real date from the work that it already has.",
+    ],
+    problems: [
+      { problem: "There is no other team to choose.", answer: "The company has no other department yet. Ask an admin to add one." },
+    ],
+    related: ["follow-my-requests", "make-a-request-from-a-message", "create-a-task"],
+  },
+  {
+    id: "follow-my-requests",
+    topic: "requests",
+    title: "See the answer to my request, or withdraw it",
+    summary: "See who does the work, when it starts and when it is ready. While nobody has answered, you can take the request back.",
+    words: ["status", "answer", "declined", "withdraw", "cancel request", "waiting", "planned", "scheduled"],
+    web: {
+      where: ["Requests", "Your requests"],
+      open: "requests",
+      steps: [
+        "Open **Requests** and look under **Your requests**.",
+        "**Waiting for a timeline** means that the team has not answered yet. After the answer you see who does the work and the dates.",
+        "Press **Open task** on an answered request to see the work itself.",
+        "To take a request back, press **Withdraw** and then **Withdraw request**.",
+      ],
+    },
+    app: {
+      where: ["More", "Team requests"],
+      open: "/team-requests",
+      steps: [
+        "Open **More**, then **Team requests**, and choose **From us**.",
+        "Press a request to see who does it, the start and the day when it is ready.",
+        "Press **Open task** to see the work itself.",
+        "To take a request back, press **Withdraw** and then **Withdraw request**.",
+      ],
+    },
+    tips: [
+      "You get a notice when the team accepts or declines.",
+      "When the work comes later than you need it, or the team declines, you can read the reason in the request.",
+      "Often you are the reviewer of the finished work. Then it waits for you in your reviews.",
+    ],
+    problems: [
+      { problem: "I cannot withdraw a request.", answer: "The team has already answered. Talk to the person who does the work, or write a comment on the task." },
+    ],
+    related: ["ask-another-team-for-work", "review-a-task"],
+  },
+  {
+    id: "answer-a-request",
+    topic: "requests",
+    title: "Accept or decline a request to my team",
+    summary: "Choose who does the work and when it is ready. A task is made for that person at once. Or decline and say why.",
+    words: ["accept", "decline", "reject", "timeline", "plan", "assign", "incoming", "head of department"],
+    who: "The head of the department that is asked, and the founder, CEO and admins.",
+    web: {
+      where: ["Requests", "Set timeline"],
+      open: "requests",
+      steps: [
+        "Open **Requests** and look under **For your team**.",
+        "Press **Set timeline**.",
+        "Choose the person under **Who does it**. You see how much open work each person has.",
+        "Check the **Start date**, the **Delivery date** and the **Effort (hours)**.",
+        "Press **Commit timeline**.",
+        "To say no, press **Decline** instead, write the reason and press **Decline request**.",
+      ],
+    },
+    app: {
+      where: ["More", "Team requests", "Accept"],
+      open: "/team-requests",
+      steps: [
+        "Open **More**, then **Team requests**, and choose **For us**.",
+        "Press **Accept** at the request.",
+        "Choose the person under **Who does it**. You see how much open work each person has.",
+        "Check **Start**, **Ready by** and **Hours of work**.",
+        "Press **Accept and make task**.",
+        "To say no, press **Decline** instead, write the reason and press **Decline request**.",
+      ],
+    },
+    tips: [
+      "The person who asked and the person who does the work get a notice.",
+      "If you leave it on, the person who asked checks the finished work before it is Done.",
+      "When it is ready later than needed, you must say why. The person who asked reads your reason.",
+    ],
+    problems: [
+      { problem: "There is nobody to choose.", answer: "Your department has no active people who can do the work. Ask an admin to add people, or decline the request." },
+      { problem: "Somebody already answered this request.", answer: "Another leader was faster, or the request was withdrawn. The list shows it as it is now." },
+    ],
+    related: ["follow-my-requests", "change-the-owner-of-a-task", "handle-a-request-from-chat"],
+  },
+  {
+    id: "make-a-request-from-a-message",
+    topic: "requests",
+    title: "Make a request from a chat message",
+    summary: "When somebody asks for work in a chat, send it to the team that should do it. Then it is not forgotten.",
+    words: ["chat", "message", "intake", "publish", "convert", "turn into work"],
+    who: "Everybody who can write in the chat, except viewers.",
+    web: {
+      where: ["Connect"],
+      open: "connect",
+      steps: [
+        "Open **Connect** and open the chat.",
+        "Press the three dots at the message and then **Publish request / expense draft**.",
+        "In **Publish as** leave **Operational intake request**.",
+        "Check the **Published title** and the **Selected summary / excerpt**. Choose the **Responsible department**.",
+        "Press **Preview publication** to see who can read it.",
+        "Tick **I reviewed the selected publication and work audience** and press **Publish selected record**.",
+      ],
+    },
+    app: {
+      where: ["Chat", "More actions", "Make a request or an expense"],
+      open: "/(tabs)/chats",
+      steps: [
+        "Press **Chat** below and open the chat.",
+        "Hold the message, press **More actions** and then **Make a request or an expense**.",
+        "Leave **Request** chosen. Check the **Title** and choose the **Team that should do it**.",
+        "Press **Check** to see who can read it.",
+        "Tick **I checked the title and who will see it** and press **Send request**.",
+      ],
+    },
+    tips: [
+      "The other team does not see your chat. It sees only the title and the text that you write.",
+      "These requests are in the list of requests from chat, not under the requests that you send from the Requests page.",
+    ],
+    related: ["handle-a-request-from-chat", "make-a-task-from-a-message", "ask-another-team-for-work"],
+  },
+  {
+    id: "handle-a-request-from-chat",
+    topic: "requests",
+    title: "Handle a request that came from chat",
+    summary: "Give the request to a person. It becomes a task. When the task is done, close the request.",
+    words: ["intake", "queue", "requests from chat", "assign", "resolve", "close", "cancel"],
+    who: "The head of the department that is asked, and the founder, CEO and admins. The person who made the request can also close or cancel it.",
+    web: {
+      where: ["Connect", "Conversation actions", "Published work"],
+      open: "connect",
+      steps: [
+        "Open **Connect** and open any chat. Press **Conversation actions** and then **Published work**.",
+        "Go down to **Authorized intake queue**. All requests that you may see are here.",
+        "Choose the **Task owner**, the **Independent reviewer** and the **Task due date**.",
+        "Press **Assign through task workflow**.",
+        "When the task is Done, press **Resolve after task acceptance**, write the result in **Intake outcome reason** and press **Confirm intake** (the button also says resolved).",
+        "If the work is not needed, press **Cancel with reason**, write why and press **Confirm intake** (the button also says cancelled).",
+      ],
+    },
+    app: {
+      where: ["More", "Requests from chat"],
+      open: "/requests",
+      steps: [
+        "Open **More** and press **Requests from chat**. Open a request.",
+        "Press **Give to a person**.",
+        "Choose the **Accountable owner**, the **Reviewer** and the **Deadline**, and press **Make task**.",
+        "When the task is Done, open the request, press **Mark as done** and write the result.",
+        "If the work is not needed, press **Cancel**, write why and press **Cancel request**.",
+      ],
+    },
+    tips: [
+      "When you cancel a request that already has a task, the task stays.",
+      "You do not see the chat that the request came from.",
+    ],
+    problems: [
+      { problem: "I cannot mark a request as done.", answer: "Its task is not Done yet. When the task needs a review, the reviewer must accept it first." },
+    ],
+    related: ["make-a-request-from-a-message", "answer-a-request", "review-a-task"],
+  },
+];

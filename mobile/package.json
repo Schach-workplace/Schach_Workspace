@@ -65,6 +65,7 @@
     "check:store": "node scripts/check-store.cjs",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
+    "check:help": "node ../scripts/help/check.mjs",
     "check:ui": "node ../.claude/skills/workplace-mobile-ui/scripts/check-ui.mjs src",
     "test": "vitest run",
     "export": "expo export --platform android --platform ios",

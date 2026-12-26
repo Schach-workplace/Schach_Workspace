@@ -1,0 +1,726 @@
+{
+  "add-a-file-to-a-task": {
+    "web": "ab788ab0c10517d5",
+    "app": "f755d4689683c35d"
+  },
+  "add-a-milestone": {
+    "web": "c378a7fad29077e6",
+    "app": "8605c7540a9fdd93"
+  },
+  "add-a-person": {
+    "web": "b5189ee6e2ffcb5d",
+    "app": "74c7d48ab3b83269"
+  },
+  "add-many-people-at-once": {
+    "web": "dc52d72af15f6734",
+    "app": "e99122f1d8633d97"
+  },
+  "add-or-remove-people-in-a-chat": {
+    "web": "c663fd22ba0b4521",
+    "app": "803fed0cbadc515e"
+  },
+  "answer-a-meeting-invitation": {
+    "web": "ebdadfe4775ca03f",
+    "app": "aeb515ccda3d23a3"
+  },
+  "answer-a-message-in-a-chat": {
+    "web": "80b1d97c72eaab0e",
+    "app": "03f983dcdbfe0c4f"
+  },
+  "answer-a-request": {
+    "web": "22584b8a02db0e63",
+    "app": "93419c0b66ca54a2"
+  },
+  "answer-company-invitation": {
+    "web": "b56e730dde547573",
+    "app": "c5d2b509a0223630"
+  },
+  "answer-or-decline-a-call": {
+    "web": "528c0eb9e811e9c0",
+    "app": "096f8fcfa1b3cae2"
+  },
+  "approve-an-expense": {
+    "web": "8b066ec11a22e6b7",
+    "app": "92e0053b32f14ed4"
+  },
+  "ask-a-poll-in-a-chat": {
+    "web": "afde27e422a3875b",
+    "app": "026c13e9aedf9225"
+  },
+  "ask-about-tasks": {
+    "web": "ac74a2411d7c7db7",
+    "app": "27acf12e90a771b1"
+  },
+  "ask-ai-a-question": {
+    "web": "6a0e9178f03c4945",
+    "app": "c45caef9ec8c3f32"
+  },
+  "ask-another-team-for-work": {
+    "web": "22584b8a02db0e63",
+    "app": "6e0943cad49953db"
+  },
+  "ask-the-guides": {
+    "web": "9129fff730f2542f",
+    "app": "8d3e803f3c459ce6"
+  },
+  "be-reminded-later": {
+    "web": "bb574527220bb7c0",
+    "app": "c6d675fa4ea4b8c4"
+  },
+  "block-a-person": {
+    "web": "f8d78840bc648a16",
+    "app": "37a552b7152f4013"
+  },
+  "bring-in-a-bank-statement": {
+    "web": "02269a6bdabda422",
+    "app": "e3b071063f7fe51d"
+  },
+  "call-a-group": {
+    "web": "98076b7ecaf57779",
+    "app": "56bcf04368a50024"
+  },
+  "call-one-person": {
+    "web": "98076b7ecaf57779",
+    "app": "57a0474ba45b1044"
+  },
+  "cancel-an-expense": {
+    "web": "8b066ec11a22e6b7",
+    "app": "f9d0b9bec74c5b08"
+  },
+  "change-a-deadline": {
+    "web": "4eacf73710512431",
+    "app": "095332f12ff24023"
+  },
+  "change-a-goal": {
+    "web": "4688b7a0569e9b4f",
+    "app": "89a2a9037d56c594"
+  },
+  "change-a-milestone": {
+    "web": "c378a7fad29077e6",
+    "app": "7588604701d219aa"
+  },
+  "change-a-project": {
+    "web": "1db471cc67daa25d",
+    "app": "577135f3d4a6403b"
+  },
+  "change-chat-settings": {
+    "web": "972ab39fe72a4292",
+    "app": "94f4cc5eadaec22c"
+  },
+  "change-company-details": {
+    "web": "3eb8c2163d6350c8",
+    "app": "a075e30cde3a8046"
+  },
+  "change-my-email": {
+    "web": "ea33204da8d05456",
+    "app": "06477688f7334797"
+  },
+  "change-my-password": {
+    "web": "b40d38b56016f79b",
+    "app": "6d3291f89651ce5c"
+  },
+  "change-or-cancel-a-meeting": {
+    "web": "51d45c469bbb099e",
+    "app": "e55c3a1e9b474fc8"
+  },
+  "change-or-delete-a-message": {
+    "web": "438d45f7104e9f3d",
+    "app": "96061f9a962ba1e2"
+  },
+  "change-or-stop-a-saved-report": {
+    "web": "52725d8b0c6ff24f",
+    "app": "4b12ef89354d5c51"
+  },
+  "change-role-or-department": {
+    "web": "10b4af911daafbac",
+    "app": "43302aef38031a6b"
+  },
+  "change-the-owner-of-a-task": {
+    "web": "4eacf73710512431",
+    "app": "81214c1a9b171f2c"
+  },
+  "change-the-status-of-a-task": {
+    "web": "d8a300215610b45c",
+    "app": "933c395f84802a89"
+  },
+  "check-a-company-guide": {
+    "web": "9129fff730f2542f",
+    "app": "9a46c9d8a9c7afd6"
+  },
+  "check-before-joining-a-meeting": {
+    "web": "30291b0f721296e2",
+    "app": "893769c1b81719af"
+  },
+  "check-possible-duplicates": {
+    "web": "972cf7c8899daf15",
+    "app": "ab97f12497ee5476"
+  },
+  "check-the-plan": {
+    "web": "e880c678e468e4d3",
+    "app": "2aa76ba41f436335"
+  },
+  "choose-first-password": {
+    "web": "f55bbe9350dfe7ba",
+    "app": "8b987cc01b3f1f6c"
+  },
+  "choose-my-notifications": {
+    "web": "21bb1d6e5eda8a41",
+    "app": "e3c20c723d7776be"
+  },
+  "choose-who-leads-a-chat": {
+    "web": "f8d78840bc648a16",
+    "app": "04995d22591cd1ed"
+  },
+  "correct-a-goal-result": {
+    "web": "e50009fd9d269c77",
+    "app": "9f25c9b293e5243c"
+  },
+  "correct-an-expense": {
+    "web": "8b0f1b4989972af4",
+    "app": "025078447dd1fa2d"
+  },
+  "create-a-goal": {
+    "web": "4688b7a0569e9b4f",
+    "app": "160cebc7b0ab0d0e"
+  },
+  "create-a-project": {
+    "web": "1db471cc67daa25d",
+    "app": "9a56547d38466d3f"
+  },
+  "create-a-task": {
+    "web": "28593545bfb373d2",
+    "app": "cf005e0d0044015f"
+  },
+  "export-a-chat": {
+    "web": "cb3b602635f959e5",
+    "app": "ff50a3ba31f42da0"
+  },
+  "export-a-report": {
+    "web": "09196002c3bb4645",
+    "app": "111f6bddf2a4f414"
+  },
+  "export-expenses": {
+    "web": "59de03fd31132933",
+    "app": "0a3c822965f5ae95"
+  },
+  "export-the-calendar": {
+    "web": "23cbeaad85fb4e45",
+    "app": "430fda78fa291064"
+  },
+  "find-a-chat-or-message": {
+    "web": "e510c69b8b253f7e",
+    "app": "429222c8e2550cf1"
+  },
+  "find-a-colleague": {
+    "web": "cc9f802d16094b2c",
+    "app": "abccb0c12ac925b6"
+  },
+  "find-a-project": {
+    "web": "0fadf46eee9c2e8d",
+    "app": "573c8ecb7ab22c34"
+  },
+  "find-a-task": {
+    "web": "074cdd1e0e056ab5",
+    "app": "13d222f413c5dc91"
+  },
+  "find-missed-calls": {
+    "web": "b0f32f544b4218ab",
+    "app": "804fb39fd509b78b"
+  },
+  "find-missing-notifications": {
+    "web": "74b2edaab7cc9e5b",
+    "app": "e3c20c723d7776be"
+  },
+  "find-my-tasks": {
+    "web": "074cdd1e0e056ab5",
+    "app": "5f699d9e7227cd1c"
+  },
+  "find-your-way": {
+    "web": "3880be389a88aa8d",
+    "app": "3ad837c17304a007"
+  },
+  "fix-a-guest-link": {
+    "web": "06a3c13c32baac1a",
+    "app": "042f27d564ccbbc4"
+  },
+  "fix-a-phone-that-does-not-ring": {
+    "app": "32b11872e0ccbcb0"
+  },
+  "fix-microphone-camera-and-sound": {
+    "web": "0e235ed039964a1d",
+    "app": "8c31903d7a2ab5bd"
+  },
+  "follow-my-expense": {
+    "web": "8b066ec11a22e6b7",
+    "app": "970399214a8e89cd"
+  },
+  "follow-my-requests": {
+    "web": "22584b8a02db0e63",
+    "app": "9065fd649b0aa529"
+  },
+  "forward-a-message": {
+    "web": "ab42e25700ab1a1a",
+    "app": "3342fa910afd40bd"
+  },
+  "get-a-report-automatically": {
+    "web": "aa7f4349a9ce052d",
+    "app": "3852508d09deb31c"
+  },
+  "get-ai-help-with-chosen-records": {
+    "web": "6e31a41f67793fa1",
+    "app": "b74fc533f8560c04"
+  },
+  "get-the-activity-record": {
+    "web": "51d9e246b6313131",
+    "app": "d94eef93bdd1495d"
+  },
+  "give-feedback-as-a-mentor": {
+    "web": "706ded26d8701765",
+    "app": "7350074e86e036f2"
+  },
+  "hand-in-an-expense": {
+    "web": "22a8138a02479b04",
+    "app": "9bbdaab9ef4f06e3"
+  },
+  "hand-over-an-inbox-item": {
+    "web": "bb574527220bb7c0",
+    "app": "7e25eab221bbb244"
+  },
+  "hand-over-when-a-person-leaves": {
+    "web": "7652c48c3e2578e9",
+    "app": "f960a1fab3f56339"
+  },
+  "handle-a-request-from-chat": {
+    "web": "d7d144e962b1f81d",
+    "app": "77f13ca16020617b"
+  },
+  "hold-a-webinar": {
+    "web": "805a152d3408eb63",
+    "app": "c896e65f83d3216e"
+  },
+  "import-tasks-from-a-file": {
+    "web": "074cdd1e0e056ab5",
+    "app": "a814a1d4018281bc"
+  },
+  "invite-a-person-by-email": {
+    "web": "00750f6e30e13294",
+    "app": "7226bdd4857642cf"
+  },
+  "invite-a-person-to-a-chat": {
+    "web": "f1edf040dcbc756c",
+    "app": "c7be01597f8f3cb9"
+  },
+  "invite-an-outside-person-to-a-channel": {
+    "web": "7a72aba433ac91df",
+    "app": "99d6e46cd0595a58"
+  },
+  "invite-more-people": {
+    "web": "51d45c469bbb099e",
+    "app": "16b1590534b8e2f2"
+  },
+  "join-as-a-guest": {
+    "web": "e6522ec74994fb6a"
+  },
+  "join-with-an-invitation": {
+    "web": "b56e730dde547573",
+    "app": "d9c2239d9ede6ef3"
+  },
+  "keep-a-call-in-a-small-window": {
+    "app": "35195033b2da775b"
+  },
+  "keep-a-copy-of-a-report": {
+    "web": "b020e8367cb8b519",
+    "app": "1743d7ac9b39af47"
+  },
+  "lead-a-meeting": {
+    "web": "a72ea0fd8e9f9c68",
+    "app": "e0b7da14bc7371fb"
+  },
+  "let-guests-in": {
+    "web": "405b8c73e41e4afa",
+    "app": "6f0cfbe9f713e727"
+  },
+  "link-tasks": {
+    "web": "bf6cd3c63041e0a8",
+    "app": "18b857d4475e51f7"
+  },
+  "log-time-on-a-task": {
+    "web": "ab788ab0c10517d5",
+    "app": "5bc172b42a25ace5"
+  },
+  "make-a-development-plan": {
+    "web": "706ded26d8701765",
+    "app": "97a44a73b1339798"
+  },
+  "make-a-group-or-channel": {
+    "web": "add5723256044e3d",
+    "app": "8cb9836a3b93d64d"
+  },
+  "make-a-request-from-a-message": {
+    "web": "d7d144e962b1f81d",
+    "app": "9239282670a3f5dc"
+  },
+  "make-a-task-from-a-message": {
+    "web": "18dce1ab837b72fc",
+    "app": "2f366c64437b3185"
+  },
+  "make-a-task-template": {
+    "web": "28ff3aec5fa64406",
+    "app": "bb1b5df8941f1357"
+  },
+  "make-this-phone-ring-for-calls": {
+    "app": "c9de2f3fe6816f34"
+  },
+  "manage-departments": {
+    "web": "10b4af911daafbac",
+    "app": "a5e53ac2b4d37b7d"
+  },
+  "manage-expense-categories": {
+    "web": "c7c198503194dce5",
+    "app": "3b13501fa0604270"
+  },
+  "mark-an-expense-as-paid": {
+    "web": "8b066ec11a22e6b7",
+    "app": "1faabac02ea59dd4"
+  },
+  "match-bank-lines": {
+    "web": "8ddd7d2344cdc4a6",
+    "app": "7a6e2c01b0c6f9c6"
+  },
+  "mention-a-person-in-a-chat": {
+    "web": "6a5a64bf207c25c6",
+    "app": "2dd246bb006c316d"
+  },
+  "move-a-call-to-this-device": {
+    "web": "63e49ea46e131f95",
+    "app": "f51d21d9c229baaf"
+  },
+  "move-a-meeting-to-this-device": {
+    "web": "30291b0f721296e2",
+    "app": "893769c1b81719af"
+  },
+  "move-dates-of-many-tasks": {
+    "web": "6057cc643ceb4d4c",
+    "app": "5157902268495399"
+  },
+  "move-dates-of-tasks": {
+    "web": "6057cc643ceb4d4c",
+    "app": "ab8f65dae3b2de12"
+  },
+  "mute-a-chat": {
+    "web": "f0e3209efbc04791",
+    "app": "e69ea40672e9f7e7"
+  },
+  "open-a-page-without-access": {
+    "web": "eae2bf812b351d5a",
+    "app": "a8a01b75f97cb8ce"
+  },
+  "open-a-task-again": {
+    "web": "7b91af8d806b7485",
+    "app": "c82f26b540ae9f10"
+  },
+  "open-files-and-boards-of-a-chat": {
+    "web": "a9319bddb54694e3",
+    "app": "cda5812411c2b103"
+  },
+  "pause-my-alerts": {
+    "web": "74b2edaab7cc9e5b",
+    "app": "eabbbd1a9bc4f9af"
+  },
+  "pin-a-person-or-screen": {
+    "web": "4cd55774dfd47c73",
+    "app": "c1ac11dc04f42e12"
+  },
+  "plan-a-meeting": {
+    "web": "dccfd957bfb5482c",
+    "app": "40a0840777fef36f"
+  },
+  "prepare-my-phone-for-calls": {
+    "app": "c9de2f3fe6816f34"
+  },
+  "prepare-presets-for-new-people": {
+    "web": "9a8227f4cf5c9ba6",
+    "app": "39ef142b15fd299d"
+  },
+  "present-my-screen": {
+    "web": "d3161ef1bd727cf4",
+    "app": "587007903c27c803"
+  },
+  "raise-your-hand-write-and-vote": {
+    "web": "e0b45f280e021134",
+    "app": "ee2b2f78d3c26206"
+  },
+  "react-to-a-message": {
+    "web": "068296a4fbb595b6",
+    "app": "d0c03f2a16ea61c3"
+  },
+  "read-a-company-guide": {
+    "web": "9129fff730f2542f",
+    "app": "5f0e6296efc06fa3"
+  },
+  "read-a-receipt": {
+    "web": "507e6c7c1382793e",
+    "app": "0a92add4eae6a294"
+  },
+  "read-my-inbox": {
+    "web": "5691dfefd5e846d3",
+    "app": "3744f5773d3d6dc4"
+  },
+  "read-the-overview": {
+    "web": "ca5e880f100e6d3a",
+    "app": "0e1dc3159bb7e535"
+  },
+  "read-the-reports": {
+    "web": "09196002c3bb4645",
+    "app": "431bf1b944abbce3"
+  },
+  "record-a-call": {
+    "web": "7e0c5910384d973c",
+    "app": "89f18c27ce76277f"
+  },
+  "record-a-meeting": {
+    "web": "e1587420f50c42b0",
+    "app": "c60c2de154e844a7"
+  },
+  "remind-me-to-update-a-goal": {
+    "web": "0dde789d51e84ce1",
+    "app": "58aae17b93158dd0"
+  },
+  "repeat-a-meeting": {
+    "web": "dccfd957bfb5482c",
+    "app": "a08c3fd98c3fa0b2"
+  },
+  "repeat-a-task": {
+    "web": "28593545bfb373d2",
+    "app": "765b01e21191a45c"
+  },
+  "reset-forgotten-password": {
+    "web": "ac33fa637b5eec5b",
+    "app": "9aa92eda3d00d7d1"
+  },
+  "review-a-milestone": {
+    "web": "c378a7fad29077e6",
+    "app": "3b8bb3ef6496d049"
+  },
+  "review-a-task": {
+    "web": "b39b773f42b5e745",
+    "app": "0f97ce15a3179bd2"
+  },
+  "review-who-has-access": {
+    "web": "73ea146a4c5ff8aa",
+    "app": "e6725a85d9a3e889"
+  },
+  "save-a-chat-message": {
+    "web": "0d8412661341ef5c",
+    "app": "93548eebf304b1cf"
+  },
+  "save-again-when-it-failed": {
+    "web": "4eacf73710512431",
+    "app": "6bd5792b00e02eb7"
+  },
+  "search-everything": {
+    "web": "906e21a09c54f32d",
+    "app": "831320a15f9c8b66"
+  },
+  "see-deadlines-in-the-calendar": {
+    "web": "19e62c938feb446d",
+    "app": "668d358ab8c848de"
+  },
+  "see-how-a-goal-is-going": {
+    "web": "cc9c7dedb1779b48",
+    "app": "4db6275e20e6c002"
+  },
+  "see-how-a-project-is-going": {
+    "web": "865bfbba429e29ee",
+    "app": "978cae3c7863963c"
+  },
+  "see-how-long-a-chat-is-kept": {
+    "web": "9d514fbef792f04d",
+    "app": "5de19614c8b2497e"
+  },
+  "see-my-day": {
+    "app": "e57023073a652c0c"
+  },
+  "see-the-company-overview": {
+    "web": "ca5e880f100e6d3a",
+    "app": "0e1dc3159bb7e535"
+  },
+  "see-the-kpis": {
+    "app": "a95fd3253988c393"
+  },
+  "see-the-money-of-a-department": {
+    "web": "c617b3d494c95314",
+    "app": "cd21b58336ed8bd1"
+  },
+  "see-the-next-seven-days": {
+    "app": "9b2244b15ff6e051"
+  },
+  "see-who-has-too-much-work": {
+    "web": "e880c678e468e4d3",
+    "app": "1b75d4d53ae890a5"
+  },
+  "see-who-read-a-message": {
+    "web": "2536012d6a68ad44",
+    "app": "a1b404cfc4117df3"
+  },
+  "see-who-sees-my-last-seen": {
+    "web": "fa412d40512f948a",
+    "app": "c8b11596a3e98ef0"
+  },
+  "send-a-chat-message": {
+    "web": "c083ffc107c49f56",
+    "app": "7be8bc97e1c85c6f"
+  },
+  "send-a-message-later": {
+    "web": "e18bfd93eb85f4da",
+    "app": "0c5a02c4abd7f4f9"
+  },
+  "send-a-milestone-for-review": {
+    "web": "c378a7fad29077e6",
+    "app": "d95642d511be823b"
+  },
+  "send-a-password-link": {
+    "web": "6799590c1ebdb06b",
+    "app": "a62da40f2ddab22b"
+  },
+  "send-a-photo-or-file-in-a-chat": {
+    "web": "18727ee07856a38a",
+    "app": "9c63a61d253b3e12"
+  },
+  "send-a-voice-note": {
+    "web": "18727ee07856a38a",
+    "app": "a65ebcedd9262642"
+  },
+  "send-waiting-messages": {
+    "web": "2147590573917f27",
+    "app": "9ca104d733145a70"
+  },
+  "set-a-department-budget": {
+    "web": "c7c198503194dce5",
+    "app": "ec4edf364dae0c35"
+  },
+  "set-chat-and-guest-rules": {
+    "web": "87224020ea68ea08",
+    "app": "9bcd6fdd6463a536"
+  },
+  "set-quiet-hours": {
+    "web": "ed77c01e9dd51d86",
+    "app": "7dd4d698f3c1dbc0"
+  },
+  "set-up-a-voice-room": {
+    "web": "a2b089ced6dc1202",
+    "app": "7732d0d3546e0c81"
+  },
+  "share-a-guest-link": {
+    "web": "0b884b7c516668de",
+    "app": "042f27d564ccbbc4"
+  },
+  "sign-in-to-workplace": {
+    "web": "906e21a09c54f32d",
+    "app": "eafedcfcd83fe33e"
+  },
+  "sign-in-with-a-code": {
+    "web": "906e21a09c54f32d",
+    "app": "15ec0d80a7ec2c91"
+  },
+  "sign-out": {
+    "web": "01d687bb308b52d2",
+    "app": "87376dbfbf60e6ed"
+  },
+  "sign-out-a-lost-device": {
+    "web": "036498988657e206",
+    "app": "45caff971bf866ce"
+  },
+  "split-into-small-groups": {
+    "web": "6b12b2a98e3951f6",
+    "app": "81a79f441ea8f95e"
+  },
+  "start-a-meeting-now": {
+    "web": "dccfd957bfb5482c",
+    "app": "c6158ad2e1c97ee4"
+  },
+  "start-a-private-chat": {
+    "web": "23980a416c2cb660",
+    "app": "99fa80f1e8407086"
+  },
+  "stop-a-guest-link": {
+    "web": "f56a97877f76aec1",
+    "app": "042f27d564ccbbc4"
+  },
+  "submit-a-task-for-review": {
+    "web": "7ab90ece16d18d14",
+    "app": "0e0638ad9f4207ff"
+  },
+  "switch-company": {
+    "web": "906e21a09c54f32d",
+    "app": "e182ff1a5b272808"
+  },
+  "take-notes-in-a-meeting": {
+    "web": "f43ef43bcbb9ade0",
+    "app": "7d62bd398e6d576e"
+  },
+  "talk-in-a-voice-room": {
+    "web": "6a7f2b5cede08587",
+    "app": "ebc921e984bf2217"
+  },
+  "tell-someone-when-i-do-not-answer": {
+    "web": "ed77c01e9dd51d86",
+    "app": "7dd4d698f3c1dbc0"
+  },
+  "turn-next-steps-into-tasks": {
+    "web": "50de5e7a3ed11441",
+    "app": "d8dca37b8749080e"
+  },
+  "turn-on-live-captions": {
+    "web": "e022586bee8b0e42",
+    "app": "ba3ac280d5b155ad"
+  },
+  "turn-on-two-step": {
+    "web": "1a2d9cc8ffd3886f",
+    "app": "eee75632d751a9d4"
+  },
+  "understand-the-roles": {
+    "web": "b40d38b56016f79b",
+    "app": "74ff1c28c3e4f735"
+  },
+  "update-the-result-of-a-goal": {
+    "web": "92f4477afb38c58d",
+    "app": "6c460a9cb01d49f2"
+  },
+  "use-a-task-template": {
+    "web": "28ff3aec5fa64406",
+    "app": "561bdfcbac1e90ba"
+  },
+  "use-the-controls-in-a-call": {
+    "web": "c2de581eb5d58742",
+    "app": "a3b0d37cf0024019"
+  },
+  "use-topics-in-a-channel": {
+    "web": "a509a01634869f8a",
+    "app": "8b53cc43c1f5f9b8"
+  },
+  "watch-a-recording": {
+    "web": "226983ce0736ad72",
+    "app": "648733378c44512c"
+  },
+  "work-with-a-checklist": {
+    "web": "fd954f8487a4a443",
+    "app": "33a93ac26d2752ee"
+  },
+  "work-without-internet": {
+    "web": "2147590573917f27",
+    "app": "0f604b3c593e4c8a"
+  },
+  "write-a-comment-on-a-task": {
+    "web": "ab788ab0c10517d5",
+    "app": "18c95e307f82b038"
+  },
+  "write-a-company-guide": {
+    "web": "9129fff730f2542f",
+    "app": "dbf1616e531a127f"
+  },
+  "write-a-recap": {
+    "web": "50de5e7a3ed11441",
+    "app": "68aee4aefb860c73"
+  }
+}

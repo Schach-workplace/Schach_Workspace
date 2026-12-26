@@ -41,6 +41,7 @@ export type PageFrameProps = Pick<
   onBack?: () => void; // a form with changes asks first. For the arrow and the Android back key
   saved?: Exclude<SavedPage, "chat">; // the page can show this saved data while the access is checked
   offlineTitle?: string; // "KPIs need internet"
+  always?: boolean; // it shows nothing of the company, such as Help: also without internet and before the check
 };
 
 // Pages in the tab layout without a tab of their own
@@ -57,6 +58,7 @@ export function PageFrame({
   onBack,
   saved,
   offlineTitle = `${title} needs internet`,
+  always = false,
   children,
   scroll = true,
   contentStyle,
@@ -82,7 +84,7 @@ export function PageFrame({
   // Company data shows only while the access is sure, or as the saved copy. After that the page
   // stays behind the check, so that typed text is still there.
   const scope = w.company + ":" + w.session?.user.id;
-  const visible = w.foreground || (!!saved && !!w.saved?.[saved]);
+  const visible = always || w.foreground || (!!saved && !!w.saved?.[saved]);
   const [openedScope, setOpenedScope] = useState("");
   if (visible && openedScope !== scope) setOpenedScope(scope);
   const opened = openedScope === scope;

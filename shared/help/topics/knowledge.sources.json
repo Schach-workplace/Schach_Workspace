@@ -1,0 +1,34 @@
+{
+  "read-a-company-guide": {
+    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/KnowledgeHub.tsx"],
+    "app": ["mobile/src/features/knowledge/KnowledgeListScreen.tsx", "mobile/src/features/knowledge/GuideScreen.tsx"]
+  },
+  "write-a-company-guide": {
+    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/KnowledgeHub.tsx"],
+    "app": ["mobile/src/features/knowledge/KnowledgeListScreen.tsx", "mobile/src/features/knowledge/GuideFormScreen.tsx"]
+  },
+  "check-a-company-guide": {
+    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/KnowledgeHub.tsx"],
+    "app": ["mobile/src/features/knowledge/KnowledgeListScreen.tsx", "mobile/src/features/knowledge/GuideScreen.tsx", "mobile/src/features/knowledge/GuideReviewSheet.tsx"]
+  },
+  "ask-the-guides": {
+    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/KnowledgeHub.tsx"],
+    "app": ["mobile/src/features/knowledge/KnowledgeListScreen.tsx", "mobile/src/features/knowledge/GuideAnswerScreen.tsx"]
+  },
+  "make-a-development-plan": {
+    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/GrowthHub.tsx"],
+    "app": ["mobile/src/features/development/DevelopmentScreen.tsx", "mobile/src/features/development/DevelopmentFormScreen.tsx"]
+  },
+  "give-feedback-as-a-mentor": {
+    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/GrowthHub.tsx"],
+    "app": ["mobile/src/features/development/DevelopmentScreen.tsx", "mobile/src/features/development/MentorFeedbackSheet.tsx"]
+  },
+  "ask-ai-a-question": {
+    "web": ["frontend/src/components/ProjectChat.tsx"],
+    "app": ["mobile/src/features/shell/PageFrame.tsx", "mobile/src/features/ai/AskAIScreen.tsx", "mobile/src/features/ai/ProjectChoiceSheet.tsx"]
+  },
+  "get-ai-help-with-chosen-records": {
+    "web": ["frontend/src/components/IntelligenceLauncher.tsx", "frontend/src/components/IntelligencePanel.tsx", "frontend/src/components/IntelligenceResult.tsx", "frontend/src/components/IntelligenceDraftReview.tsx"],
+    "app": ["mobile/src/features/tasks/TaskDetailScreen.tsx", "mobile/src/features/ai/localhelp/LocalHelpSheet.tsx", "mobile/src/features/ai/localhelp/LocalHelpReviewScreen.tsx", "mobile/src/features/ai/localhelp/LocalHelpDraftForm.tsx"]
+  }
+}

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { border, color, radius, size, space, text } from "../../ui/theme";
 import type { GuidePart } from "./guideSteps";
@@ -12,18 +13,29 @@ export function GuideText({ parts }: GuideTextProps) {
         {part.text}
       </Text>
     ) : (
-      <View
-        key={at}
-        accessible
-        accessibilityLabel={`Step ${part.number}, ${part.text}`}
-        style={[styles.step, parts[at - 1]?.kind !== "step" && styles.first]}
-      >
-        <View style={styles.circle}>
-          <Text style={styles.number}>{part.number}</Text>
-        </View>
-        <Text style={styles.words}>{part.text}</Text>
-      </View>
+      <StepRow key={at} number={part.number} spoken={part.text} first={parts[at - 1]?.kind !== "step"}>
+        {part.text}
+      </StepRow>
     ),
+  );
+}
+
+export type StepRowProps = {
+  number: number | string;
+  spoken: string; // the words of the step, for the screen reader
+  first?: boolean; // the first step has a line above it
+  children: ReactNode; // words, also with bold parts
+};
+
+/** One step: a white row with its number. */
+export function StepRow({ number, spoken, first = false, children }: StepRowProps) {
+  return (
+    <View accessible accessibilityLabel={`Step ${number}, ${spoken}`} style={[styles.step, first && styles.first]}>
+      <View style={styles.circle}>
+        <Text style={styles.number}>{number}</Text>
+      </View>
+      <Text style={styles.words}>{children}</Text>
+    </View>
   );
 }
 

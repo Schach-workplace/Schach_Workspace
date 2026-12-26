@@ -127,7 +127,8 @@
   }
   .topbar .breadcrumbs,
   .topbar .topbar-avatar,
-  .topbar .topbar-actions .assist-button {
+  .topbar .topbar-actions .assist-button,
+  .topbar .topbar-actions .help-button {
     display: none;
   }
   .mobile-sidebar .nav-item.mobile-assistance {

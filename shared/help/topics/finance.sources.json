@@ -1,0 +1,164 @@
+{
+  "hand-in-an-expense": {
+    "web": [
+      "frontend/src/pages/Finance.tsx",
+      "frontend/src/components/FinanceForms.tsx",
+      "frontend/src/components/FinanceDetail.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/FinanceScreen.tsx",
+      "mobile/src/features/finance/NewExpenseScreen.tsx",
+      "mobile/src/features/finance/ReceiptCard.tsx",
+      "mobile/src/features/finance/CheckExpenseSheet.tsx"
+    ]
+  },
+  "follow-my-expense": {
+    "web": [
+      "frontend/src/pages/Finance.tsx",
+      "frontend/src/components/FinanceDetail.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/FinanceScreen.tsx",
+      "mobile/src/features/finance/FinanceFiltersSheet.tsx",
+      "mobile/src/features/finance/ExpenseScreen.tsx"
+    ]
+  },
+  "correct-an-expense": {
+    "web": [
+      "frontend/src/pages/Finance.tsx",
+      "frontend/src/components/FinanceDetail.tsx",
+      "frontend/src/components/FinanceForms.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/ExpenseScreen.tsx",
+      "mobile/src/features/finance/NewExpenseScreen.tsx",
+      "mobile/src/features/finance/CheckExpenseSheet.tsx"
+    ]
+  },
+  "cancel-an-expense": {
+    "web": [
+      "frontend/src/pages/Finance.tsx",
+      "frontend/src/components/FinanceDetail.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/ExpenseScreen.tsx",
+      "mobile/src/features/finance/ExpenseMoreSheet.tsx"
+    ]
+  },
+  "approve-an-expense": {
+    "web": [
+      "frontend/src/pages/Finance.tsx",
+      "frontend/src/components/FinanceDetail.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/FinanceScreen.tsx",
+      "mobile/src/features/finance/ExpenseScreen.tsx",
+      "mobile/src/features/finance/ApproveSheet.tsx",
+      "mobile/src/features/finance/RejectSheet.tsx"
+    ]
+  },
+  "mark-an-expense-as-paid": {
+    "web": [
+      "frontend/src/pages/Finance.tsx",
+      "frontend/src/components/FinanceDetail.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/FinanceScreen.tsx",
+      "mobile/src/features/finance/ExpenseScreen.tsx",
+      "mobile/src/features/finance/RecordPaymentSheet.tsx"
+    ]
+  },
+  "see-the-money-of-a-department": {
+    "web": [
+      "frontend/src/pages/Finance.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/FinanceScreen.tsx",
+      "mobile/src/features/finance/FinanceToolsSheet.tsx",
+      "mobile/src/features/finance/summary/MoneySummaryScreen.tsx",
+      "mobile/src/features/finance/summary/FinanceHistoryScreen.tsx"
+    ]
+  },
+  "set-a-department-budget": {
+    "web": [
+      "frontend/src/pages/Finance.tsx",
+      "frontend/src/components/FinanceForms.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/FinanceScreen.tsx",
+      "mobile/src/features/finance/FinanceToolsSheet.tsx",
+      "mobile/src/features/finance/summary/MoneySummaryScreen.tsx",
+      "mobile/src/features/finance/summary/BudgetFormScreen.tsx"
+    ]
+  },
+  "manage-expense-categories": {
+    "web": [
+      "frontend/src/pages/Finance.tsx",
+      "frontend/src/components/FinanceForms.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/FinanceToolsSheet.tsx",
+      "mobile/src/features/finance/FinanceScreen.tsx",
+      "mobile/src/features/finance/summary/CategoriesScreen.tsx",
+      "mobile/src/features/finance/summary/CategorySheet.tsx"
+    ]
+  },
+  "read-a-receipt": {
+    "web": [
+      "frontend/src/components/FinanceAssistance.tsx",
+      "frontend/src/components/ReceiptExtractionReview.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/FinanceScreen.tsx",
+      "mobile/src/features/finance/FinanceToolsSheet.tsx",
+      "mobile/src/features/finance/receipts/ReceiptReaderScreen.tsx",
+      "mobile/src/features/finance/receipts/ReceiptResult.tsx",
+      "mobile/src/features/finance/receipts/useReceiptReader.ts",
+      "mobile/src/features/finance/ExpenseScreen.tsx",
+      "mobile/src/features/finance/ExpenseMoreSheet.tsx"
+    ]
+  },
+  "check-possible-duplicates": {
+    "web": [
+      "frontend/src/components/FinanceAssistance.tsx",
+      "frontend/src/components/FinanceDuplicateReview.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/FinanceScreen.tsx",
+      "mobile/src/features/finance/FinanceToolsSheet.tsx",
+      "mobile/src/features/finance/receipts/DuplicatesScreen.tsx"
+    ]
+  },
+  "bring-in-a-bank-statement": {
+    "web": [
+      "frontend/src/components/FinanceAssistance.tsx",
+      "frontend/src/components/StatementImportReview.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/FinanceScreen.tsx",
+      "mobile/src/features/finance/FinanceToolsSheet.tsx",
+      "mobile/src/features/finance/bank/BankStatementScreen.tsx"
+    ]
+  },
+  "match-bank-lines": {
+    "web": [
+      "frontend/src/components/FinanceAssistance.tsx",
+      "frontend/src/components/FinanceReconciliation.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/FinanceScreen.tsx",
+      "mobile/src/features/finance/FinanceToolsSheet.tsx",
+      "mobile/src/features/finance/bank/BankMatchingScreen.tsx"
+    ]
+  },
+  "export-expenses": {
+    "web": [
+      "frontend/src/pages/Finance.tsx",
+      "frontend/src/components/ExpenseExport.tsx"
+    ],
+    "app": [
+      "mobile/src/features/finance/FinanceScreen.tsx",
+      "mobile/src/features/finance/summary/ExportExpensesSheet.tsx"
+    ]
+  }
+}

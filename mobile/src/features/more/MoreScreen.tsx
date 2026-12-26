@@ -42,7 +42,7 @@ function MorePage() {
 
   const open = ({ opens }: MoreEntry) => {
     if (opens === "switch-company" || opens === "sign-out") setSheet(opens);
-    else if (opens === "/account") router.push("/account");
+    else if (opens === "/account" || opens === "/help") router.push(opens);
     else
       router.push({
         pathname: opens,

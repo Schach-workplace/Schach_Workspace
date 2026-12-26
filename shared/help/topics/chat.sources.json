@@ -1,0 +1,318 @@
+{
+  "start-a-private-chat": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/NewConversation.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/list/ChatListScreen.tsx",
+      "mobile/src/features/chat/newchat/NewChatScreen.tsx",
+      "mobile/src/features/chat/composer/MessageBox.tsx"
+    ]
+  },
+  "make-a-group-or-channel": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/NewConversation.tsx",
+      "shared/communication/spaces.ts"
+    ],
+    "app": [
+      "mobile/src/features/chat/list/ChatListScreen.tsx",
+      "mobile/src/features/chat/list/ChatListMenuSheet.tsx",
+      "mobile/src/features/chat/newchat/NewChatScreen.tsx",
+      "mobile/src/features/chat/newgroup/NewGroupScreen.tsx",
+      "mobile/src/features/chat/channels/NewChannelScreen.tsx",
+      "mobile/src/features/chat/settings/ChatAdminRows.tsx"
+    ]
+  },
+  "find-a-chat-or-message": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/DailyTools.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/list/ChatListScreen.tsx",
+      "mobile/src/features/chat/list/MessageFiltersSheet.tsx",
+      "mobile/src/features/chat/ConversationTopBar.tsx",
+      "mobile/src/features/chat/ChatMenuSheet.tsx"
+    ]
+  },
+  "send-a-chat-message": {
+    "web": [
+      "frontend/src/communication/Composer.tsx",
+      "frontend/src/communication/RichComposerTools.tsx",
+      "frontend/src/communication/QueuedMessages.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/composer/MessageBox.tsx",
+      "mobile/src/features/chat/composer/MessageField.tsx",
+      "mobile/src/features/chat/composer/FormatRow.tsx",
+      "mobile/src/features/chat/attach/tiles.ts",
+      "mobile/src/features/chat/WaitingMessages.tsx"
+    ]
+  },
+  "mention-a-person-in-a-chat": {
+    "web": [
+      "frontend/src/communication/Composer.tsx",
+      "frontend/src/communication/Connect.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/composer/MentionList.tsx",
+      "mobile/src/features/chat/composer/MessageBox.tsx",
+      "mobile/src/features/chat/slots/ToolRows.tsx",
+      "mobile/src/features/chat/saved/SavedMessagesScreen.tsx"
+    ]
+  },
+  "send-a-photo-or-file-in-a-chat": {
+    "web": [
+      "frontend/src/communication/Composer.tsx",
+      "frontend/src/communication/MediaComposer.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/composer/MessageField.tsx",
+      "mobile/src/features/chat/attach/tiles.ts",
+      "mobile/src/features/chat/attach/PreviewScreen.tsx",
+      "mobile/src/features/chat/attach/chooseFiles.ts",
+      "mobile/src/features/chat/viewer/ViewerBar.tsx"
+    ]
+  },
+  "send-a-voice-note": {
+    "web": [
+      "frontend/src/communication/Composer.tsx",
+      "frontend/src/communication/MediaComposer.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/composer/MessageBox.tsx",
+      "mobile/src/features/chat/composer/VoiceRecorderBar.tsx",
+      "mobile/src/features/chat/composer/MicrophoneOffSheet.tsx"
+    ]
+  },
+  "answer-a-message-in-a-chat": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/Composer.tsx",
+      "frontend/src/communication/ThreadControls.tsx",
+      "shared/communication/threads.ts"
+    ],
+    "app": [
+      "mobile/src/features/chat/select/SelectionBar.tsx",
+      "mobile/src/features/chat/select/MoreActionsSheet.tsx",
+      "mobile/src/features/chat/composer/MessageBox.tsx",
+      "mobile/src/features/chat/threads/ThreadStatus.tsx",
+      "mobile/src/features/chat/slots/ThreadRows.tsx"
+    ]
+  },
+  "react-to-a-message": {
+    "web": [
+      "frontend/src/communication/MessageInteractions.tsx",
+      "frontend/src/communication/MessageSigns.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/emoji/MessageReactions.tsx"
+    ]
+  },
+  "forward-a-message": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/ForwardDialog.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/select/SelectionBar.tsx",
+      "mobile/src/features/chat/select/MoreActionsSheet.tsx",
+      "mobile/src/features/chat/forward/ForwardScreen.tsx"
+    ]
+  },
+  "change-or-delete-a-message": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/MessageEditDialog.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/select/SelectionBar.tsx",
+      "mobile/src/features/chat/select/MoreActionsSheet.tsx",
+      "mobile/src/features/chat/composer/MessageBox.tsx"
+    ]
+  },
+  "save-a-chat-message": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/MessageInteractions.tsx",
+      "frontend/src/communication/DailyTools.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/select/SelectionBar.tsx",
+      "mobile/src/features/chat/slots/ToolActions.tsx",
+      "mobile/src/features/chat/saved/RemindSheet.tsx",
+      "mobile/src/features/chat/list/ChatListMenuSheet.tsx",
+      "mobile/src/features/chat/slots/ToolRows.tsx",
+      "mobile/src/features/chat/saved/SavedMessagesScreen.tsx"
+    ]
+  },
+  "send-a-message-later": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/Composer.tsx",
+      "frontend/src/communication/ScheduledMessages.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/composer/MessageField.tsx",
+      "mobile/src/features/chat/attach/tiles.ts",
+      "mobile/src/features/chat/later/ScheduleSheet.tsx",
+      "mobile/src/features/chat/list/ChatListMenuSheet.tsx",
+      "mobile/src/features/chat/later/ScheduledCards.tsx"
+    ]
+  },
+  "ask-a-poll-in-a-chat": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/Structured.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/composer/MessageField.tsx",
+      "mobile/src/features/chat/attach/tiles.ts",
+      "mobile/src/features/chat/polls/requests.ts",
+      "mobile/src/features/chat/polls/ChatRequestForm.tsx",
+      "mobile/src/features/chat/slots/ToolRows.tsx"
+    ]
+  },
+  "see-who-read-a-message": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/ReceiptSettings.tsx",
+      "shared/communication/receipts.ts"
+    ],
+    "app": [
+      "mobile/src/features/chat/select/SelectionBar.tsx",
+      "mobile/src/features/chat/select/MoreActionsSheet.tsx",
+      "mobile/src/features/chat/select/SeenByList.tsx"
+    ]
+  },
+  "mute-a-chat": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/RoomNotificationSettings.tsx",
+      "shared/communication/notifications.ts"
+    ],
+    "app": [
+      "mobile/src/features/chat/ConversationTopBar.tsx",
+      "mobile/src/features/chat/ChatMenuSheet.tsx",
+      "mobile/src/features/chat/settings/ChatAdminRows.tsx"
+    ]
+  },
+  "add-or-remove-people-in-a-chat": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/ConversationSettings.tsx",
+      "frontend/src/communication/RoomMembership.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/ChatDetailsScreen.tsx",
+      "mobile/src/features/chat/details/AddPeopleSheet.tsx",
+      "mobile/src/features/chat/details/PersonSheet.tsx",
+      "mobile/src/features/chat/details/LeaveChatSheet.tsx"
+    ]
+  },
+  "choose-who-leads-a-chat": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/ConversationSettings.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/ChatDetailsScreen.tsx",
+      "mobile/src/features/chat/details/PersonSheet.tsx"
+    ]
+  },
+  "invite-a-person-to-a-chat": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/RoomMembership.tsx",
+      "frontend/src/communication/RoomInvitations.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/settings/ChatAdminRows.tsx",
+      "mobile/src/features/chat/settings/ChatAccessScreen.tsx",
+      "mobile/src/features/chat/settings/LinkOnceSheet.tsx",
+      "mobile/src/features/chat/list/InvitationCard.tsx",
+      "mobile/src/features/chat/list/ChatListMenuSheet.tsx",
+      "mobile/src/features/chat/channels/JoinChannel.tsx"
+    ]
+  },
+  "invite-an-outside-person-to-a-channel": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/ExternalGuests.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/settings/ChatAdminRows.tsx",
+      "mobile/src/features/chat/settings/ChatGuestsScreen.tsx",
+      "mobile/src/features/chat/settings/LinkOnceSheet.tsx"
+    ]
+  },
+  "change-chat-settings": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/ChannelDetails.tsx",
+      "frontend/src/communication/ConversationSettings.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/settings/ChatAdminRows.tsx",
+      "mobile/src/features/chat/settings/ChatSettingsScreen.tsx"
+    ]
+  },
+  "use-topics-in-a-channel": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/ChannelDetails.tsx",
+      "frontend/src/communication/ThreadControls.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/settings/ChatAdminRows.tsx",
+      "mobile/src/features/chat/settings/ChatSettingsScreen.tsx",
+      "mobile/src/features/chat/channels/ChannelSettingsParts.tsx",
+      "mobile/src/features/chat/slots/ThreadRows.tsx",
+      "mobile/src/features/chat/threads/ThreadStatus.tsx"
+    ]
+  },
+  "open-files-and-boards-of-a-chat": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/KnowledgeTabs.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/details/SessionRows.tsx",
+      "mobile/src/features/chat/boards/ChatBoardsScreen.tsx",
+      "mobile/src/features/chat/boards/FilesPart.tsx",
+      "mobile/src/features/chat/boards/BoardsPart.tsx"
+    ]
+  },
+  "block-a-person": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/ConversationSettings.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/ChatDetailsScreen.tsx"
+    ]
+  },
+  "see-how-long-a-chat-is-kept": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/RetentionEditor.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/details/KeptFor.tsx",
+      "mobile/src/features/chat/details/KeepDaysSheet.tsx"
+    ]
+  },
+  "export-a-chat": {
+    "web": [
+      "frontend/src/communication/Connect.tsx",
+      "frontend/src/communication/ConversationExport.tsx"
+    ],
+    "app": [
+      "mobile/src/features/chat/settings/ChatAdminRows.tsx",
+      "mobile/src/features/chat/settings/ChatSettingsScreen.tsx",
+      "mobile/src/features/chat/settings/ChatExportScreen.tsx"
+    ]
+  }
+}

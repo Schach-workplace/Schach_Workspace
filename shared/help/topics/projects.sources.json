@@ -1,0 +1,57 @@
+{
+  "find-a-project": {
+    "web": ["frontend/src/pages/Projects.tsx"],
+    "app": ["mobile/src/features/projects/ProjectListScreen.tsx", "mobile/src/features/projects/ProjectRow.tsx", "mobile/src/projectPresentation.ts"]
+  },
+  "create-a-project": {
+    "web": ["frontend/src/pages/Projects.tsx", "frontend/src/components/EntityForm.tsx"],
+    "app": ["mobile/src/features/projects/ProjectListScreen.tsx", "mobile/src/features/projects/ProjectFormScreen.tsx"]
+  },
+  "change-a-project": {
+    "web": ["frontend/src/pages/Projects.tsx", "frontend/src/components/EntityForm.tsx"],
+    "app": ["mobile/src/features/projects/ProjectRow.tsx", "mobile/src/features/projects/ProjectDetailScreen.tsx", "mobile/src/features/projects/ProjectFormScreen.tsx", "mobile/src/projectPresentation.ts"]
+  },
+  "see-how-a-project-is-going": {
+    "web": ["frontend/src/pages/Projects.tsx", "frontend/src/components/ProjectMilestones.tsx"],
+    "app": ["mobile/src/features/projects/ProjectRow.tsx", "mobile/src/features/projects/ProjectDetailScreen.tsx"]
+  },
+  "add-a-milestone": {
+    "web": ["frontend/src/components/ProjectMilestones.tsx"],
+    "app": ["mobile/src/features/projects/ProjectRow.tsx", "mobile/src/features/projects/ProjectDetailScreen.tsx", "mobile/src/features/milestones/MilestoneFormScreen.tsx", "mobile/src/features/milestones/DeadlineFields.tsx"]
+  },
+  "change-a-milestone": {
+    "web": ["frontend/src/components/ProjectMilestones.tsx"],
+    "app": ["mobile/src/features/projects/ProjectRow.tsx", "mobile/src/features/milestones/MilestoneScreen.tsx", "mobile/src/features/milestones/MilestoneFormScreen.tsx"]
+  },
+  "send-a-milestone-for-review": {
+    "web": ["frontend/src/components/ProjectMilestones.tsx"],
+    "app": ["mobile/src/features/projects/ProjectRow.tsx", "mobile/src/features/milestones/MilestoneScreen.tsx", "mobile/src/features/milestones/SendMilestoneSheet.tsx"]
+  },
+  "review-a-milestone": {
+    "web": ["frontend/src/components/ProjectMilestones.tsx"],
+    "app": ["mobile/src/features/projects/ProjectRow.tsx", "mobile/src/features/milestones/MilestoneScreen.tsx"]
+  },
+  "see-deadlines-in-the-calendar": {
+    "web": ["frontend/src/pages/CalendarWorkload.tsx"],
+    "app": ["mobile/src/features/calendar/CalendarScreen.tsx", "mobile/src/features/tasks/DeadlineFiltersSheet.tsx"]
+  },
+  "export-the-calendar": {
+    "web": ["frontend/src/components/CalendarExport.tsx"],
+    "app": ["mobile/src/features/calendar/CalendarScreen.tsx", "mobile/src/features/tasks/CalendarFileSheet.tsx"]
+  },
+  "see-the-next-seven-days": {
+    "app": ["mobile/src/features/projects/PlanningWeekScreen.tsx"]
+  },
+  "see-who-has-too-much-work": {
+    "web": ["frontend/src/components/PlanningView.tsx"],
+    "app": ["mobile/src/features/workload/WorkloadScreen.tsx", "mobile/src/features/workload/WorkloadFiltersSheet.tsx", "mobile/src/features/workload/WorkloadPersonSheet.tsx"]
+  },
+  "check-the-plan": {
+    "web": ["frontend/src/components/PlanningView.tsx"],
+    "app": ["mobile/src/features/projects/PlanningWeekScreen.tsx", "mobile/src/features/plancheck/PlanningCheckScreen.tsx", "mobile/src/features/plancheck/PlanningFiltersSheet.tsx", "mobile/src/features/plancheck/PlanningTasksSheet.tsx"]
+  },
+  "move-dates-of-tasks": {
+    "web": ["frontend/src/pages/Projects.tsx", "frontend/src/components/ScheduleReview.tsx"],
+    "app": ["mobile/src/features/projects/ProjectRow.tsx", "mobile/src/features/projects/ProjectDetailScreen.tsx", "mobile/src/features/movedates/MoveDatesScreen.tsx", "mobile/src/features/movedates/MoveTaskCard.tsx"]
+  }
+}

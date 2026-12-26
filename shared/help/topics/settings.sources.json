@@ -1,0 +1,53 @@
+{
+  "read-my-inbox": {
+    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/AttentionInbox.tsx"],
+    "app": ["mobile/src/features/inbox/InboxScreen.tsx"]
+  },
+  "be-reminded-later": {
+    "web": ["frontend/src/components/AttentionInbox.tsx"],
+    "app": ["mobile/src/features/inbox/InboxItemSheet.tsx"]
+  },
+  "hand-over-an-inbox-item": {
+    "web": ["frontend/src/components/AttentionInbox.tsx"],
+    "app": ["mobile/src/features/inbox/InboxItemSheet.tsx", "mobile/src/features/inbox/HandOverSheet.tsx"]
+  },
+  "choose-my-notifications": {
+    "web": ["frontend/src/communication/NotificationCenter.tsx"],
+    "app": ["mobile/src/features/notifications/settings/NotifySettingsScreen.tsx"]
+  },
+  "pause-my-alerts": {
+    "web": ["frontend/src/communication/Connect.tsx", "frontend/src/communication/NotificationCenter.tsx"],
+    "app": ["mobile/src/features/notifications/settings/NotifySettingsScreen.tsx", "mobile/src/features/inbox/PauseAlertsSheet.tsx"]
+  },
+  "set-quiet-hours": {
+    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/AttentionPreferences.tsx"],
+    "app": ["mobile/src/features/notifications/settings/QuietHoursScreen.tsx"]
+  },
+  "tell-someone-when-i-do-not-answer": {
+    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/AttentionPreferences.tsx"],
+    "app": ["mobile/src/features/notifications/settings/QuietHoursScreen.tsx"]
+  },
+  "prepare-my-phone-for-calls": {
+    "app": ["mobile/src/features/notifications/CallSetupScreen.tsx"]
+  },
+  "see-who-sees-my-last-seen": {
+    "web": ["frontend/src/communication/Connect.tsx", "frontend/src/communication/LastSeenSettings.tsx"],
+    "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/chat/lastseen/LastSeenScreen.tsx"]
+  },
+  "change-my-password": {
+    "web": ["frontend/src/pages/InboxSettings.tsx"],
+    "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/account/ChangePasswordScreen.tsx"]
+  },
+  "change-my-email": {
+    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/AccountEmailSettings.tsx"],
+    "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/account/security/ChangeEmailScreen.tsx"]
+  },
+  "turn-on-two-step": {
+    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/AuthenticatorSettings.tsx"],
+    "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/account/security/TwoStepScreen.tsx"]
+  },
+  "sign-out-a-lost-device": {
+    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/DeviceSessions.tsx"],
+    "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/account/security/DevicesScreen.tsx"]
+  }
+}

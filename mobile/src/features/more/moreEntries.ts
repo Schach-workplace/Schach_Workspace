@@ -17,6 +17,7 @@ export type MorePath =
   | "/finance"
   | "/goals"
   | "/growth"
+  | "/help"
   | "/intelligence/[id]"
   | "/knowledge"
   | "/kpis"
@@ -151,6 +152,11 @@ const ENTRIES: readonly MoreEntry[] = [
   {
     id: "company-settings", title: "Company settings", icon: "place", group: "Settings", opens: "/company-settings",
     words: "Company details, branding, financial year and workflow Tools",
+  },
+  // Not in the drawing (owner, 26 December 2026)
+  {
+    id: "help", title: "Help", icon: "question", group: "Settings", opens: "/help", always: true,
+    words: "how to guide support learn instructions where find control problem question",
   },
   {
     id: "switch-company", title: "Switch company", icon: "switchCompany", group: "Settings", opens: "switch-company",

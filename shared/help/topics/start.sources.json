@@ -1,0 +1,49 @@
+{
+  "sign-in-to-workplace": {
+    "web": ["frontend/src/App.tsx"],
+    "app": ["mobile/src/features/auth/SignInScreen.tsx"]
+  },
+  "reset-forgotten-password": {
+    "web": ["frontend/src/components/PasswordReset.tsx"],
+    "app": ["mobile/src/features/auth/SignInScreen.tsx", "mobile/src/features/auth/ForgotScreen.tsx", "mobile/src/features/auth/NewPasswordScreen.tsx", "mobile/src/features/auth/NewPasswordForm.tsx"]
+  },
+  "choose-first-password": {
+    "web": ["frontend/src/components/InitialPasswordDialog.tsx"],
+    "app": ["mobile/src/features/auth/FirstPasswordScreen.tsx", "mobile/src/features/auth/NewPasswordForm.tsx"]
+  },
+  "join-with-an-invitation": {
+    "web": ["frontend/src/components/Invitations.tsx"],
+    "app": ["mobile/src/features/auth/SignInScreen.tsx", "mobile/src/features/auth/JoinInviteScreen.tsx"]
+  },
+  "answer-company-invitation": {
+    "web": ["frontend/src/components/Invitations.tsx"],
+    "app": ["mobile/src/features/inbox/InboxScreen.tsx", "mobile/src/features/inbox/InvitationSheet.tsx", "mobile/src/features/auth/NoCompanyScreen.tsx"]
+  },
+  "sign-in-with-a-code": {
+    "web": ["frontend/src/App.tsx"],
+    "app": ["mobile/src/features/auth/TwoStepCodeScreen.tsx"]
+  },
+  "find-your-way": {
+    "web": ["frontend/src/App.tsx", "shared/workspaceNavigation.ts"],
+    "app": ["mobile/src/features/more/MoreScreen.tsx"]
+  },
+  "see-my-day": {
+    "app": ["mobile/src/features/home/HomeScreen.tsx", "mobile/src/features/home/HomeHero.tsx", "mobile/src/features/home/HomeShortcuts.tsx", "mobile/src/features/home/NeedsYouNow.tsx", "mobile/src/features/home/YourDay.tsx"]
+  },
+  "read-the-overview": {
+    "web": ["frontend/src/pages/Overview.tsx"],
+    "app": ["mobile/src/features/overview/OverviewScreen.tsx"]
+  },
+  "search-everything": {
+    "web": ["frontend/src/App.tsx"],
+    "app": ["mobile/src/features/shell/PageFrame.tsx", "mobile/src/features/search/SearchScreen.tsx", "mobile/src/features/search/SearchGroup.tsx"]
+  },
+  "switch-company": {
+    "web": ["frontend/src/App.tsx"],
+    "app": ["mobile/src/features/shell/SwitchCompanySheet.tsx"]
+  },
+  "sign-out": {
+    "web": ["frontend/src/App.tsx", "shared/auth/confirmation.ts"],
+    "app": ["mobile/src/features/more/SignOutSheet.tsx"]
+  }
+}

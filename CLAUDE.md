@@ -16,3 +16,11 @@ Before any work on the mobile frontend (screens, components, styles, icons, word
 - A screen is done only after a visual check: take a screenshot of the app at 390 points wide with the same example data on a test server, and compare it side by side with the picture. Sizes and spacing must be within 1 point. Fix every difference, or write down why it must stay.
 - Then check 360 wide and 200% text. There the layout must adapt and nothing may be cut off.
 - If the design and the skill differ, follow the order in docs/mobile-design/README.md and tell me.
+
+## Help center: change it with the code
+
+The website and the app have one help center (articles in `shared/help/topics/`, rules in `shared/help/README.md`). The owner wants it to be right after every change.
+
+- When you change a screen, a word, a flow, a right or a limit on the website, in the app or on the server, correct the articles in the same commit. New function: new article. Removed function: remove its article.
+- Run `node scripts/help/check.mjs` before you say that the work is done. It names the articles whose screens changed. Read each one beside the new code, correct it, then run `node scripts/help/check.mjs seen <id>`. Never run `seen` for an article that you did not read.
+- The check sees only words. When the behaviour changes and the words stay, search `shared/help/topics/` for the articles about it yourself.

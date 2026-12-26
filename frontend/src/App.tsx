@@ -15,6 +15,7 @@ import {
   useNavigateWorkspaceHash,
 } from './components/DialogHistory';
 const Connect = lazy(() => import('./communication/Connect'));
+const HelpCenter = lazy(() => import('./pages/HelpCenter'));
 import IncomingCallHost from './communication/IncomingCallHost';
 import { WorkspaceCallHostProvider } from './communication/WorkspaceCallHost';
 import { useNotificationCenter } from './communication/notifications';
@@ -25,13 +26,13 @@ import * as Dialog from '@/components/ui/dialog';
 import {
   ArrowRight,
   Bell,
+  CircleHelp,
   Building2,
   CalendarDays,
   ChartNoAxesCombined,
   Check,
   ChevronDown,
   ChevronRight,
-  CircleHelp,
   ClipboardList,
   Command,
   Eye,
@@ -112,6 +113,7 @@ const navigation = [
   { id: 'people' as View, label: 'People', icon: Building2, group: 'management' },
   { id: 'inbox' as View, label: 'Inbox', icon: Bell, group: 'tools' },
   { id: 'settings' as View, label: 'Settings', icon: Settings, group: 'tools' },
+  { id: 'help' as View, label: 'Help', icon: CircleHelp, group: 'tools' },
 ];
 const quickIcons = {
   home: LayoutDashboard,
@@ -169,6 +171,10 @@ const headings: Record<View, { title: string; description: string }> = {
   inbox: {
     title: 'Inbox',
     description: 'The updates that need you, without another status meeting.',
+  },
+  help: {
+    title: 'Help center',
+    description: 'Where everything is and how to do it, on the website and in the app.',
   },
   settings: {
     title: 'Workspace settings',
@@ -1071,6 +1077,15 @@ function WorkspaceApp() {
             )}
             <Button
               type="button"
+              className="icon-button help-button"
+              aria-label="Help for this page"
+              data-tooltip="Help for this page"
+              onClick={() => navigateHash(view === 'help' ? 'help' : `help?page=${view}`)}
+            >
+              <CircleHelp size={18} aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
               className="icon-button assist-button"
               aria-label="Local assistance history"
               aria-haspopup="dialog"
@@ -1220,6 +1235,11 @@ function WorkspaceApp() {
             <InboxPage key={`${data.company.id}:${data.me.id}:${data.readBasis ?? ''}`} onTask={openTask} onExpense={openExpense} />
           )}
           {view === 'settings' && <SettingsPage />}
+          {view === 'help' && (
+            <AsyncView label="Help">
+              <HelpCenter pages={navItems} onOpen={navigate} />
+            </AsyncView>
+          )}
           {view !== 'connect' && (
             <footer className="workspace-footer">
               <span>Workspace</span>

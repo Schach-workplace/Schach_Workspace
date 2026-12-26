@@ -18,6 +18,7 @@ export type View =
   | 'people'
   | 'requests'
   | 'inbox'
+  | 'help'
   | 'settings';
 export interface Company {
   companyPermissionEpoch: number;

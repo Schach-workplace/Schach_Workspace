@@ -295,6 +295,14 @@ describe("connection and access", () => {
     expect(host.textContent).not.toContain("needs internet");
   });
 
+  it("shows a page that has nothing of the company also without internet", async () => {
+    env.w = workspace({ foreground: false, work: null });
+    env.strip = { state: "off" };
+    await frame({ page: "/help", title: "Help", always: true });
+    expect(host.textContent).toContain("The list");
+    expect(host.textContent).not.toContain("needs internet");
+  });
+
   it("asks for internet on a page without saved data", async () => {
     env.w = workspace({ foreground: false, work: null, saved: { tasks: { data: {}, savedAt: 1 }, inbox: null } });
     env.strip = { state: "off" };

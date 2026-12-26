@@ -152,7 +152,7 @@ describe("without company data", () => {
     expect(host.textContent).toContain("First Works");
     expect(host.textContent).toContain("The pages of your company show here after your access is checked.");
     expect(headers()).toEqual(["Settings"]);
-    expect(tiles()).toEqual(["My account", "Notifications", "Switch company", "AI history", "Sign out"]);
+    expect(tiles()).toEqual(["My account", "Notifications", "Help", "Switch company", "AI history", "Sign out"]);
     await press("Try again. Check your access");
     expect(env.retry).toHaveBeenCalledTimes(1);
     await press("Back to Home");

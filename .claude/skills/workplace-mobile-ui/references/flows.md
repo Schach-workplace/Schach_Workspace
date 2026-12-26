@@ -75,6 +75,9 @@ Pictures: `HostLink.jpg`, `HostKnock.jpg`, `Guest*.jpg`.
 - Approve: "Kiran is joining", then "Kiran joined"; guests start muted and are marked as guest. Reject: "Kiran was not let in", with Undo. A guest may ask one more time; after the second no the link is closed for them.
 - Guests see clear pages for: waiting, rejected, blocked, host does not answer, removed, too early, meeting locked, link stopped.
 
+## Help
+Not in the drawing (owner, 26 December 2026). More has the tile Help. The page has a search field "What do you want to do?" and the topics as rows with an icon. A topic lists its articles. An article: one or two sentences, who can do it, "Where it is" (the way through the menu), numbered steps as in a guide with the names of the controls in bold, "Open this page" (outlined, only when the person has the page), "Good to know", "If it does not work", the way on the website folded, "See also". What only the website can do says so. Help also opens without internet. The articles are in `shared/help` and must change together with the screens.
+
 ## App closed or phone locked
 Pictures: `AndroidLock*.jpg`, `iPhoneLock*.jpg`, `*Banner*.jpg`, `CallRules.jpg`.
 

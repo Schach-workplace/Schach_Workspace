@@ -44,7 +44,7 @@ describe("the pages of More", () => {
 
   it("has only settings of the person without company data, also with a known role", () => {
     expect(see({ ready: false }).map(({ title }) => title)).toEqual([
-      "My account", "Notifications", "Switch company", "AI history", "Sign out",
+      "My account", "Notifications", "Help", "Switch company", "AI history", "Sign out",
     ]);
   });
 
@@ -64,7 +64,7 @@ describe("the sections and the search", () => {
       ["Company", [
         "KPIs", "Reports", "Finance", "People", "Workload", "Planning", "Knowledge", "Development", "Overview",
       ]],
-      ["Settings", ["My account", "Notifications", "Company settings", "Switch company", "AI history", "Sign out"]],
+      ["Settings", ["My account", "Notifications", "Company settings", "Help", "Switch company", "AI history", "Sign out"]],
     ]);
   });
 
