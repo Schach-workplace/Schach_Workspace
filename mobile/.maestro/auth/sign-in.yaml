@@ -82,6 +82,15 @@ tags: [auth, now]
 - eraseText: 20
 - inputText: ${QA_PASSWORD}
 - pressKey: Enter
+# The app asks once about notifications, over Home
+- extendedWaitUntil:
+    visible: '(Hear calls and messages|Good (morning|afternoon|evening).*)'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: Hear calls and messages
+    commands:
+      - tapOn: Not now
 - extendedWaitUntil:
     visible:
       id: workspace-tab-home

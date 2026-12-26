@@ -246,3 +246,4 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 182 Website, search at the top: it finds only tasks. The app also finds people, projects, chats and messages. Open.
 - 18:59 `auth/join` (harish@example.test, emulator): Assert that "You already have an account[.] Sign in to answer[.]" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-185755-M13-T02-join-390`
 - 19:01 `auth/no-company` (harish@example.test, emulator): Assert that "Invitation declined" is visible... FAILED / Assertion is false: "Invitation declined" is visible. Run `20261226-185941-M13-T02-no-company-390`
+- 183 `auth/no-company`: after Decline the card is gone, but the message "Invitation declined" was not seen in 15 seconds. Cause open; record it on the new build.

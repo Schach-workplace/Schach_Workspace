@@ -56,6 +56,15 @@ onFlowComplete:
     timeout: 30000
 - setAirplaneMode: disabled
 - tapOn: Try again
+# The app asks once about notifications, over Home
+- extendedWaitUntil:
+    visible: '(Hear calls and messages|Good (morning|afternoon|evening).*)'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: Hear calls and messages
+    commands:
+      - tapOn: Not now
 - extendedWaitUntil:
     visible:
       id: workspace-tab-home

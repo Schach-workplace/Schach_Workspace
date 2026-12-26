@@ -36,6 +36,11 @@ tags: [auth, now]
     id: join-link
     point: '92%,50%'
 - eraseText: 80
+# The first tap can put the cursor before the last letters
+- tapOn:
+    id: join-link
+    point: '92%,50%'
+- eraseText: 80
 
 # ---- An old link ----
 - runFlow:
@@ -47,6 +52,11 @@ tags: [auth, now]
           visible: 'This invitation has expired, was withdrawn or was already answered[.].*'
           timeout: 15000
       - takeScreenshot: JoinInvite-old-link
+      - tapOn:
+          id: join-link
+          point: '92%,50%'
+      - eraseText: 200
+      # The first tap can put the cursor before the last letters
       - tapOn:
           id: join-link
           point: '92%,50%'
