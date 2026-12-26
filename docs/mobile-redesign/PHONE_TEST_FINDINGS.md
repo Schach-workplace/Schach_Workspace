@@ -146,6 +146,12 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 135 | `calls/group-call` | The step for the second permission took 40 seconds, because a video moves behind the question. The calling was over then | Test | repaired, to repeat |
 | 136 | `calls/voice-to-video` | The website says asks you to turn on your microphone, the second person waited for the word unmute | Test | repaired, to repeat |
 | 137 | `calls/tools` | The server on this computer has captions, the test was started without them | Test | repaired, to repeat |
+| 138 | `meetings/recording` | Both recordings of the local test server failed (egress_failed): the recorder could not start its browser within its time (websocket url timeout), the computer was short of memory. Not proven on a free computer | Server | Open: repeat with a free computer, and check that the host is told when a recording fails |
+| 139 | `meetings/recording` | The test expects the notice again after joining again. The app was right: the only person left, so the call and the recording had ended (14:33:51) | Test | Open: a second person must stay in the meeting (partner) |
+| 140 | `tasks/log-time` | The test typed 25 instead of 2.5, and the app refused it correctly (up to 24 hours) | Test | Open: type the number so that the point arrives, and check the field |
+| 141 | `meetings/viewer` | The page says This meeting is not available. The test waits for the words not available any more | Test | Open: compare with the agreed wording, then correct the test |
+| 142 | `chat/viewer-read-only` | The chat of the viewer has no messages, so the test finds none to press | Test | Open: the test data need a message that the viewer may see |
+| 143 | `meetings/new-one-to-one` | The installed app is older than the one form (0104eff1) | Test | Waits for the next app build |
 
 ## New failures, not looked at yet
 
@@ -175,7 +181,6 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 14:12 `chat/two-people` (founder, emulator): Assert that "${'.*: .*Please look at the slab ' + QA_RUN + '.*'}" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-140924-M13-T02-two-people-390`
 - 14:19 `home/home-lists` (founder, emulator): Assert that id: workload-week is visible... FAILED / Assertion is false: id: workload-week is visible. Run `20261226-141741-M13-T02-home-lists-390`
 - 14:21 `meetings/list` (admin, emulator): Assert that id: meeting-row is visible... FAILED / Assertion is false: id: meeting-row is visible. Run `20261226-141957-M13-T02-list-390`
-- 14:35 `meetings/recording` (founder, emulator): Assert that "This meeting is being recorded" is visible... FAILED / Assertion is false: "This meeting is being recorded" is visible. Run `20261226-143140-M13-T02-recording-390`
 - 14:37 `home/overview` (founder, emulator): Assert that "Needs attention" is visible... FAILED / Assertion is false: "Needs attention" is visible. Run `20261226-143528-M13-T02-overview-390`
 - 14:40 `reports/questions` (founder, emulator): Assert that id: task-overview is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-143801-M13-T02-questions-390`
 - 14:47 `tasks/create-approval` (founder, emulator): Assert that "Recurrence, Weekly.*" is visible... FAILED / Assertion is false: "Recurrence, Weekly.*" is visible. Run `20261226-144426-M13-T02-create-approval-390`
@@ -184,4 +189,4 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 14:58 `finance/read-receipt` (ananya, emulator): Assert that id: receipt-result is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-145455-M13-T02-read-receipt-390`
 - 15:00 `finance/duplicates` (finance, emulator): Assert that "Same vendor, amount and date[.].*" is visible... FAILED / Assertion is false: "Same vendor, amount and date[.].*" is visible. Run `20261226-145825-M13-T02-duplicates-390`
 - 15:02 `tasks/complete-reopen` (member, emulator): Assert that id: status-cancelled is visible... FAILED / Assertion is false: id: status-cancelled is visible. Run `20261226-150022-M13-T02-complete-reopen-390`
-- 15:18 `tasks/log-time` (dev, emulator): Assert that "Time saved.*2.5 hours.*" is visible... FAILED / Assertion is false: "Time saved.*2.5 hours.*" is visible. Run `20261226-151526-M13-T02-log-time-390`
+- 15:41 `people/person` (founder, emulator): Assert that "${'.*' + QA_TEXT + '.*'}" is visible... FAILED / Assertion is false: ".*Hello 1798274854.*" is visible. Run `20261226-153915-M13-T02-person-390`
