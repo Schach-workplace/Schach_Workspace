@@ -207,3 +207,28 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 16:38 `home/home-large-text` (founder, emulator): Scrolling DOWN until id: home-join is visible with speed 40, visibility percentage 100%, timeout 40000 ms, with centering enabled... FAILED / FAILED. Run `20261226-163655-M13-T02-home-large-text-390-large`
 - 16:44 `tasks/large-text` (founder, emulator): Assert that id: task-overview is visible... FAILED / Assertion is false: id: task-overview is visible. Run `20261226-164249-M13-T02-large-text-390-large`
 - 17:44 `meetings/polls` (founder, emulator): Assert that id: meeting-one-to-one is visible... FAILED / Assertion is false: id: meeting-one-to-one is visible. Run `20261226-174204-M13-T02-polls-390`
+- 18:06 `meetings/ask-to-present` (founder, emulator): Assert that id: meeting-presenting-other is visible... FAILED / Assertion is false: id: meeting-presenting-other is visible. Run `20261226-180327-M13-T02-ask-to-present-390`
+- 18:10 `meetings/small-groups` (founder, emulator): Assert that ".*3 people.*" is visible... FAILED / Assertion is false: ".*3 people.*" is visible. Run `20261226-180641-M13-T02-small-groups-390`
+- 18:18 `meetings/waiting-room` (founder, emulator): Assert that "1 person is waiting to join" is visible... FAILED / Assertion is false: "1 person is waiting to join" is visible. Run `20261226-181405-M13-T02-waiting-room-390`
+- 18:21 `meetings/invite-card` (ceo, emulator): Assert that id: meeting-card is visible... FAILED / Assertion is false: id: meeting-card is visible. Run `20261226-181938-M13-T02-invite-card-390`
+- 18:26 `auth/sign-in` (founder, emulator): Assert that id: workspace-tab-home is visible... FAILED / Assertion is false: id: workspace-tab-home is visible. Run `20261226-182441-M13-T02-sign-in-390`
+- 18:33 `auth/sign-in-no-internet` (founder, emulator): Assert that id: workspace-tab-home is visible... FAILED / Assertion is false: id: workspace-tab-home is visible. Run `20261226-183130-M13-T02-sign-in-no-internet-390`
+- 18:36 `auth/join` (harish@example.test, emulator): The links are links of the test server... FAILED / Assertion is false: false is true. Run `20261226-183528-M13-T02-join-390`
+- 18:38 `auth/no-company` (harish@example.test, emulator): Assert that "Invitation declined" is visible... FAILED / Assertion is false: "Invitation declined" is visible. Run `20261226-183618-M13-T02-no-company-390`
+- 18:43 `auth/forgot` (member, emulator): QA_RESET_LINK is a link of the test server... FAILED / Assertion is false: false is true. Run `20261226-184244-M13-T02-forgot-390`
+
+## Found while the help center was written (26 December 2026, read in the code, not tried)
+
+- 161 Website, meeting: a person who is asked to present only sees a notice for a moment, without a button. The app asks with "Present" and "Not now". Repaired: the website asks too.
+- 162 Website, task from a message and "Authorized intake queue": the list of owners has people whom the server then refuses. Open.
+- 163 Website: a finished task still has Upload, and the server refuses the file. Open.
+- 164 Website: a repeating task with a time can be filled in and fails only when it is sent. Open.
+- 165 Website: "Resolve after task acceptance" shows before there is a finished task, and to people without the right. Open.
+- 166 Import of tasks: an empty "Estimated hours" becomes 1 hour, and the limit is 10,000 hours (100,000 in the form). Open.
+- 167 Website: words that are hard to understand, such as "Relative all-day deadline offset", "Template owner policy", "Signed day offset". Open.
+- 168 App, `meetings/invite-card` (ceo): the private chat said "You cannot open this chat" after a link, but the server gives it to this person. Repeat with the new build; when it comes again, look at the first requests after sign-in. Open.
+- 18:49 `account/change-password` (member, emulator): Scrolling UP until id: change-password-current is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED / FAILED. Run `20261226-184538-M13-T02-change-password-390`
+- 169 Website, project: Edit shows to every head and manager, and the server refuses it for projects of others. The app hides it. When it is repaired, take the problem out of the help article `change-a-project`. Open.
+- 170 Website: the project form has no start date, and the end of a milestone and of a goal are not required, but in the app they are. Open, small.
+- 171 App, calendar: with a project filter the file cannot be shared, and the website has no such filter. Open, small.
+- 172 Website, goal reminder: the weekday is a number from 1 to 7. The app has the names of the days. Open.
