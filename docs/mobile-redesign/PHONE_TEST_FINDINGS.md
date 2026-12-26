@@ -93,11 +93,11 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 82 | `planning/planning-check` | The project is called Phoenix Tower with Package A behind it. The test looked for the short name only | Test | repaired, repeat |
 | 83 | `finance/new-expense-states` | First run: the slow emulator took the tap for a long press, so the file was only marked (longer press set). Second run: the file was chosen, but the words "This file is too big" did not come. Most likely the lost message of finding 75 | Test | proven on the emulator at 05:30 |
 | 84 | `projects/detail` | The project of a new task stands under More details. The test did not scroll there | Test | repaired, repeat |
-| 85 | `goals/list-and-form, milestones/milestone-review` | Done is also the state of a task in the list, so the test tapped a task and not the button | Test | repaired with an ID on the button, goals proven at 05:37, milestones not yet |
-| 86 | `projects/new` | The field says at once that the reviewer is missing, because saving was tried before. That is right; the test expected the words later | Test | repaired, repeat |
+| 85 | `goals/list-and-form, milestones/milestone-review` | Done is also the state of a task in the list, so the test tapped a task and not the button | Test | repaired with an ID on the button, goals proven at 05:37, milestones at 05:43 |
+| 86 | `projects/new` | The field says at once that the reviewer is missing, because saving was tried before. That is right; the test expected the words later | Test | proven on the emulator at 05:52 |
 | 87 | `finance/export` | The words File is ready did not come after sharing. Not the lost message of finding 75: behind the share page the app gives up its access, and expenses, KPIs, the record of the company and the chat export took that for another person and said nothing | App | repaired in all four places, needs the next build |
 | 88 | `finance/pay` | The payment is saved and stands in What happened. The test looked for older words | Test | repaired, repeat after a reset |
-| 89 | `projects/new` | A head of department makes a project with a team: the project is saved, but the app jumps to Home and does not say Project created. A new project with a team only adds something, so the page stays now | App | repaired, needs the next build |
+| 89 | `projects/new` | A head of department makes a project with a team: the project is saved, but the app jumps to Home and does not say Project created. A new project with a team only adds something, so the page stays now | App | repaired, proven on the emulator at 05:52 |
 | 90 | `tasks/status-submit` | Dev may not open the task of Kabir, and the app rightly refuses. The step from a task to its chat is its own test now, with Kabir | Test | repaired, repeat |
 | 91 | `tasks/submit-missing` | A task without a reviewer is completed, not submitted, and the message says so. The test only knew submit | Test | repaired, repeat after a reset |
 | 92 | `tasks/files` | A file on a task and a receipt of an expense got the name of the private copy in the app (schach-capture-... .pdf), not their own name. Expo ignores the name that is given. The upload writes the name itself now | App | repaired, proven on the emulator at 05:06 (site.pdf) |
@@ -105,6 +105,8 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 94 | `tasks/files` | The camera gives a photo a long random number as its name. People see Photo.jpg now | App | repaired, needs the next build |
 | 95 | `inbox/updates` | New tasks stand under Needs you now, and this person has no other news about a task. The head of department has some | Test | proven on the emulator at 05:21 |
 | 96 | `finance/new-expense-states` | Every category needs a receipt, so the app rightly stops before sending. The test adds the receipt first now, and keeps the line broken until Try again | Test | repaired, repeat |
+| 97 | `finance/new-expense-states` | The card says Saved as a draft and The receipt is not uploaded yet in two lines. The test looked for one | Test | repaired, repeat |
+| 98 | `tasks/conflict` | The message lies over Change for a few seconds, and the test tapped the message. It waits now | Test | repaired, repeat |
 
 ## New failures, not looked at yet
 

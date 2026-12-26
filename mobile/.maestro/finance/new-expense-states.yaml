@@ -182,8 +182,9 @@ onFlowComplete:
 - tapOn:
     id: expense-send
 - extendedWaitUntil:
-    visible: '.*Saved as a draft[.].*The receipt is not uploaded yet[.].*'
+    visible: 'Saved as a draft.*'
     timeout: 60000
+- assertVisible: '.*The receipt is not uploaded yet[.]'
 - takeScreenshot: MsgUpload-failed
 - assertNotVisible: 'Expense sent.*'
 - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'

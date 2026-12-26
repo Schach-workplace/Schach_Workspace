@@ -44,6 +44,10 @@ onFlowComplete:
     timeout: 15000
 - takeScreenshot: MsgChanged
 - assertNotVisible: 'Status: Backlog'
+# The message lies over "Change" for a few seconds
+- extendedWaitUntil:
+    notVisible: 'Someone changed this task.*'
+    timeout: 25000
 - tapOn:
     id: task-status-change
 - extendedWaitUntil:
