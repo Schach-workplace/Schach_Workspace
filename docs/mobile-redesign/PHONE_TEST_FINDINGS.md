@@ -127,6 +127,8 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 116 | `meetings/new-group` | The list of people is sorted by name, and my names were not. The test only scrolls down | Test | repaired, to repeat |
 | 117 | `people/departure` | A stopped person without an invitation cannot sign in again: This account has no active company membership. The test expected the page Join a company, which only a phone that is still open shows | Test | repaired, to repeat |
 | 118 | `chat/list-search` | New test groups pushed Phoenix site team below the edge. The test scrolls to it now | Test | repaired, to repeat |
+| 119 | `calls/voice-call` | Both people hear each other. The buttons Video and Present are in a voice call since the change to video was built, and the design shows them. The test still expected them to be hidden | Test | repaired, to repeat |
+| 120 | `calls/video-call` | Sound and picture arrive. The second person answered before the test had looked at the ringing page. They wait 30 seconds now | Test | repaired, to repeat |
 
 ## New failures, not looked at yet
 
@@ -145,5 +147,4 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 05:33 `finance/export` (finance, emulator): Assert that "File is ready.*" is visible... FAILED / Assertion is false: "File is ready.*" is visible. Run `20261226-053137-M13-T02-export-390`
 - 07:51 `home/home-lists` (founder, emulator): Assert that id: task-list-late is visible... FAILED / Assertion is false: id: task-list-late is visible. Run `20261226-074929-M13-T02-home-lists-390`
 - 09:52 `home/home-lists` (founder, emulator): Assert that id: task-list-late is visible... FAILED / Assertion is false: id: task-list-late is visible. Run `20261226-095026-M13-T02-home-lists-390`
-- 09:58 `calls/video-call` (founder, emulator): Assert that id: call-ringing is visible... FAILED / Assertion is false: id: call-ringing is visible. Run `20261226-095557-M13-T02-video-call-390`
 - 10:01 `calls/call-ends` (founder, emulator): Assert that "Aditi ended the call" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-095831-M13-T02-call-ends-390`

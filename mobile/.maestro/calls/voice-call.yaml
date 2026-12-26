@@ -42,9 +42,10 @@ tags: [calls, now, android]
     timeout: 45000
 - takeScreenshot: CallOne
 - assertVisible: 'People in the call, 2'
-- assertNotVisible:
+# A voice call can become a video call, see voice-to-video.yaml
+- assertVisible:
     id: call-camera
-- assertNotVisible:
+- assertVisible:
     id: call-present
 - tapOn: 'Mic on[.] Turn microphone off'
 - extendedWaitUntil:
