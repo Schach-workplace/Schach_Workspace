@@ -162,6 +162,10 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 151 | `tasks/create-approval` | Weekly and Change to all day made the choice, but the sheet stayed open. Every other choice closes it | App | Repaired, automatic tests pass. Repeat with the next build |
 | 152 | `tasks/complete-reopen` | Change was pressed while the sheet before it was still closing | Test | Test corrected, repeat with the next build |
 | 153 | `reports/questions` | The first task waits for a decision, so its review page opened, which the test did not expect | Test | Test corrected, repeat with the next build |
+| 154 | `meetings/polls` | Not the busy computer: Kabir could not join. The website said This call was answered on another of your devices and Join now stayed locked, because the browser of the test before was cut off while he was in the same meeting. Same in meetings/knock-approve (17:29). A person can meet this after a crash | App | Open: offer to join here instead on the check page of the website, as calls already do; check the app too |
+| 155 | `meetings/knock-approve` | The host approved the guest, Gopal is joining came, but the guest was never inside | Test | Open: cause not known yet |
+| 156 | `meetings/chat-in-meeting` | The guest never came in, so no message of the guest and no sign for a new message | Test | Open: same as knock-approve |
+| 157 | `meetings/present` | After Start now the words You are presenting to 1 person did not come | App | Open: cause not known yet |
 
 ## New failures, not looked at yet
 
@@ -200,4 +204,3 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 16:38 `home/home-large-text` (founder, emulator): Scrolling DOWN until id: home-join is visible with speed 40, visibility percentage 100%, timeout 40000 ms, with centering enabled... FAILED / FAILED. Run `20261226-163655-M13-T02-home-large-text-390-large`
 - 16:44 `tasks/large-text` (founder, emulator): Assert that id: task-overview is visible... FAILED / Assertion is false: id: task-overview is visible. Run `20261226-164249-M13-T02-large-text-390-large`
 - 17:09 `meetings/two-people` (founder, emulator): Assert that ".*, speaking, mic on.*/.*, speaking, .*" is visible... FAILED / Assertion is false: ".*, speaking, mic on.*/.*, speaking, .*" is visible. Run `20261226-170635-M13-T02-two-people-390`
-- 17:12 `meetings/polls` (founder, emulator): Assert that id: meeting-one-to-one is visible... FAILED / Assertion is false: id: meeting-one-to-one is visible. Run `20261226-170936-M13-T02-polls-390`
