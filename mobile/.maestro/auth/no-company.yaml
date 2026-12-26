@@ -39,6 +39,7 @@ tags: [auth, now]
 - tapOn:
     text: Decline
     below: 'You cannot join with this invitation any more[.].*'
+    waitToSettleTimeoutMs: 500 # the message goes away after some seconds
 - extendedWaitUntil:
     visible: Invitation declined
     timeout: 15000

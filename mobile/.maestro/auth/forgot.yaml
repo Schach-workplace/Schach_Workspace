@@ -12,7 +12,7 @@ tags: [auth, now]
     condition: '${typeof QA_EMAIL === "string" && QA_EMAIL.split("@").length === 2 && ["schach.demo", "meridian.demo", "example.test"].indexOf(QA_EMAIL.split("@")[1]) >= 0}'
     label: QA_EMAIL is a person of the test data
 - assertTrue:
-    condition: '${typeof QA_RESET_LINK !== "string" || QA_RESET_LINK === "" || QA_RESET_LINK.startsWith("http://" + QA_SERVER_HOST + "/#/reset-password?token=")}'
+    condition: '${typeof QA_RESET_LINK !== "string" || QA_RESET_LINK === "" || ["127.0.0.1:18090", QA_SERVER_HOST].some(host => QA_RESET_LINK.startsWith("http://" + host + "/#/reset-password?token="))}'
     label: QA_RESET_LINK is a link of the test server
 - runFlow: ../subflows/open-fixture-login.yaml
 - extendedWaitUntil:

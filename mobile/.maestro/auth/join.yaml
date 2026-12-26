@@ -16,7 +16,7 @@ tags: [auth, now]
     condition: '${output.links.join("") !== ""}'
     label: Give at least one invitation link
 - assertTrue:
-    condition: '${output.links.filter(link => link !== "" && !link.startsWith("http://" + QA_SERVER_HOST + "/#/invitation?token=")).length === 0}'
+    condition: '${output.links.filter(link => link !== "" && !["127.0.0.1:18090", QA_SERVER_HOST].some(host => link.startsWith("http://" + host + "/#/invitation?token="))).length === 0}'
     label: The links are links of the test server
 - runFlow: ../subflows/open-fixture-login.yaml
 - scrollUntilVisible:

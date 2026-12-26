@@ -75,6 +75,11 @@ tags: [auth, now]
     id: sign-in-password
     point: '92%,50%'
 - eraseText: 80
+# When the words change to dots or back, the first tap can put the cursor before the last letters
+- tapOn:
+    id: sign-in-password
+    point: '92%,50%'
+- eraseText: 20
 - inputText: ${QA_PASSWORD}
 - pressKey: Enter
 - extendedWaitUntil:
