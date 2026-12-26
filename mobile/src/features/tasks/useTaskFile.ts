@@ -5,7 +5,7 @@ import { randomUUID } from "expo-crypto";
 import * as DocumentPicker from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { mergeExecutionPage } from "../../../../shared/business/pagination";
 import {
   beginAttempt,
@@ -155,6 +155,10 @@ export function useTaskFile(tasks: TaskCsvTask[]) {
   const alive = useAlive();
   const directory =
     w.work && projects.ready && projects.data ? directoryOf(w.work, projects.data.projects) : undefined;
+  const scope = useRef("");
+  useLayoutEffect(() => {
+    scope.current = JSON.stringify(business.scope);
+  });
 
   // Each async step is bound to the account/company generation it started in.
   async function guarded(step: (current: () => boolean) => Promise<void>) {
@@ -185,7 +189,8 @@ export function useTaskFile(tasks: TaskCsvTask[]) {
     guarded(async (current) => {
       if (!directory) return;
       await shareTasks(tasks, directory, current);
-      if (current()) setNotice(`Exported ${tasks.length} tasks.`);
+      // The share page is another app too. The file went out all the same
+      if (alive.current) setNotice(`Exported ${tasks.length} tasks.`);
     });
   const shareTemplate = () =>
     guarded(async (current) => {
@@ -193,19 +198,24 @@ export function useTaskFile(tasks: TaskCsvTask[]) {
       await shareCsv("workspace-task-template.csv", createTaskCSVTemplate(directory), current);
     });
   const choose = () =>
-    guarded(async (current) => {
+    guarded(async () => {
       // Asked anew: an import that was refused can be given up in the same tap
       if (!directory || !editable || readAttempt(business.scope)) return;
       setRows([]);
+      // The file chooser is another app, so the access is read again meanwhile. The same person in the same company
+      // still gets the file. The server checks each row before it adds anything
+      const mine = JSON.stringify(business.scope);
+      const same = () => alive.current && scope.current === mine;
       const picked = await DocumentPicker.getDocumentAsync({
         type: ["text/csv", "text/comma-separated-values", "application/csv", "text/plain"],
         copyToCacheDirectory: true,
         multiple: false,
       });
-      if (picked.canceled || !current()) return;
+      if (picked.canceled) return;
       const asset = picked.assets[0];
       const file = new File(asset.uri);
       try {
+        if (!same()) return;
         if ((asset.size ?? 0) > maxTaskCsvBytes) throw new Error("Choose a CSV smaller than 2 MB.");
         let text = "";
         try {
@@ -213,7 +223,7 @@ export function useTaskFile(tasks: TaskCsvTask[]) {
         } catch {
           throw new Error("This file could not be read. Choose it again.");
         }
-        if (!current()) return;
+        if (!same()) return;
         setRows(parseTaskCSV(text, directory));
       } finally {
         // Remove the picker's private cache copy once it has been read.

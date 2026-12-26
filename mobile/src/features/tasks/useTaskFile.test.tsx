@@ -285,6 +285,34 @@ it("shares the sample file and leaves no file behind", async () => {
   expect(env.files).toEqual({});
 });
 
+// Found on the emulator (26 December 2026): the file chooser is another app, so the access was read again, and the
+// chosen file was dropped without a word
+it("takes the chosen file although the access was read again meanwhile", async () => {
+  await openImport();
+  env.files["cache:/picked.csv"] = TWO;
+  env.pick.mockImplementationOnce(async () => {
+    env.client.generation += 1;
+    return { canceled: false, assets: [{ uri: "cache:/picked.csv", name: "tasks.csv", size: TWO.length }] };
+  });
+  await act(async () => tasks.choose());
+  expect(tasks.rows.map(({ title }) => title)).toEqual(["First", "Second"]);
+});
+
+it("drops the chosen file when another company is open meanwhile", async () => {
+  await openImport();
+  const company = env.w.company;
+  env.files["cache:/picked.csv"] = TWO;
+  let pick = (_: unknown) => {};
+  env.pick.mockReturnValueOnce(new Promise((done) => (pick = done)));
+  await act(async () => void tasks.choose());
+  env.w.company = "other";
+  await act(async () => root.render(<ImportProbe />));
+  await act(async () => pick({ canceled: false, assets: [{ uri: "cache:/picked.csv", name: "tasks.csv", size: TWO.length }] }));
+  expect(tasks.rows).toEqual([]);
+  expect(env.deleted).toContain("cache:/picked.csv");
+  env.w.company = company;
+});
+
 it("shows the tasks of a file first and sends them only after the confirmation", async () => {
   await openImport();
   await choose(TWO);
