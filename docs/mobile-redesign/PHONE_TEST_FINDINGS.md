@@ -138,6 +138,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 127 | `calls/group-call` | My camera stayed off after going to the chat and back to the call | App | open: being looked at |
 | 128 | `calls/voice-call` | The notices of a call did not follow Time to take action in the settings of Android | App | repaired, waits for the next build |
 | 129 | `calls/tools` | The start of a video call asks for the microphone and the camera. The test answered only once | Test | repaired, to repeat |
+| 130 | `calls/camera-returns` | Correction to 127: the emulator has only a back camera, and the library starts a paused camera again only when a camera on the wanted side is there. Phones with a front camera are not hit. A device with one camera only would see a technical text | Test | emulator gets a front camera, new test camera-returns repeats it |
 
 ## New failures, not looked at yet
 

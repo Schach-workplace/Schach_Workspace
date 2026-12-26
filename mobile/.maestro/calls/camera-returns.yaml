@@ -1,0 +1,53 @@
+# E2E-CALL-02 (M8-T05), now: my camera goes off and on again, by its button and when I go to the chat and come back.
+# Phone finding 127. Start it with scripts/mobile-e2e/run.ps1.
+# Needs LiveKit on the test server, QA_EMAIL (founder@schach.demo), QA_PASSWORD, QA_COMPANY and QA_CHAT (the direct
+# chat with Aditi Rao). QA_SECOND_CALLS=yes: Aditi (ceo@schach.demo) answers in a browser.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: My camera comes back
+tags: [calls, now, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_CHAT === "string" && QA_SECOND_CALLS === "yes"}'
+    label: The values of the test data are set, and the second person is ready
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- runFlow: ../subflows/sign-in.yaml
+- openLink: '${output.app + "chat/" + encodeURIComponent(QA_CHAT) + "?company=" + encodeURIComponent(QA_COMPANY)}'
+- extendedWaitUntil:
+    visible:
+      id: chat-video-call
+    timeout: 20000
+- tapOn:
+    id: chat-video-call
+- runFlow: ../subflows/allow-devices.yaml
+- extendedWaitUntil:
+    visible: '[0-9]+:[0-9][0-9], video call'
+    timeout: 60000
+- extendedWaitUntil:
+    visible: 'Video on[.] Turn camera off'
+    timeout: 15000
+
+# The button
+- tapOn:
+    id: call-camera
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible: 'Video off[.] Turn .*'
+    timeout: 10000
+- tapOn:
+    id: call-camera
+    waitToSettleTimeoutMs: 500
+- takeScreenshot: Camera-on-again
+- extendedWaitUntil:
+    visible: 'Video on[.] Turn camera off'
+    timeout: 15000
+
+# To the chat and back: the camera pauses there and comes back by itself
+- tapOn: 'Back to chat[.] The call keeps running'
+- tapOn: 'Return, .*You are still in this call'
+- extendedWaitUntil:
+    visible: 'Video on[.] Turn camera off'
+    timeout: 20000
+- takeScreenshot: Camera-after-chat
+- tapOn:
+    id: call-end
