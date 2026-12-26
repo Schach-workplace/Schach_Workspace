@@ -120,6 +120,8 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 109 | `people/departure` | The founder of the test data is the platform admin and rightly sees one part more. The test uses the CEO now | Test | repaired, repeat |
 | 110 | `tasks/submit-missing` | The message has two lines and the test looked for one | Test | repaired, repeat |
 | 111 | `calls/voice-call` | The other person of the test answered before the test looked for Ringing, and did not confirm End call. Both corrected | Test | repaired, repeat |
+| 112 | `inbox/item-actions` | The expense of the first demo data has no entry under Needs your answer, because it is written straight into the database. A new expense, sent the normal way, is in the test data now | Test | repaired, to repeat |
+| 113 | `knowledge/write-and-check` | The test tapped the middle of the steps, so step 3 was written into line 2. It taps the end now. Before that, saving, checking, sending back and asking the guides passed, so 101 is proven | Test | repaired, to repeat |
 
 ## New failures, not looked at yet
 

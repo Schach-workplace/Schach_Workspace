@@ -10,11 +10,14 @@ export class ApiError extends Error {
   }
 }
 
-async function call(base, method, path, { token, body, raw } = {}) {
+async function call(base, method, path, { token, body, raw, form } = {}) {
   const headers = { Accept: "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   let payload;
-  if (raw) {
+  if (form) {
+    // fetch writes the header with the border between the parts
+    payload = form;
+  } else if (raw) {
     headers["Content-Type"] = "application/octet-stream";
     payload = raw;
   } else if (body !== undefined) {

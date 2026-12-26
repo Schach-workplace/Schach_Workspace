@@ -5,18 +5,29 @@
 //   rings                 waits until a call rings here (rings:400 waits up to 400 seconds)
 //   answer, decline       waits for a call and takes or declines it (answer:90 waits up to 90 seconds)
 //   open:<chat ID>        opens a chat          page:<address after #/>  opens another page
+//   meet:<title>          joins the meeting with this title, from the calendar (first the next one of today)
+//   hand                  raises or lowers the hand in a meeting
+//   write:<text>          writes into the chat of a meeting that is open on the right
 //   join                  joins the running call of the open chat
+//   phone:<name>          waits until this person is in the meeting too (up to 10 minutes)
+//   screen:on|off         waits until another person shares a screen, or stopped
+//   vote:<answer>         answers the poll of a meeting as soon as it is there
+//   when:<name>           clicks a button as soon as it is there (up to 10 minutes)
+//   await:<text>          waits for a text (up to 10 minutes)
 //   mic:on|off cam:on|off present:on|off        the buttons of the call
 //   hangup                ends or leaves the call
 //   click:<name>          a button by its name  see:<text>  waits for a text      gone:<text>  waits until it is away
 //   wait:<seconds>        does nothing          shot:<name>  a picture into data/mobile-e2e/partner
+// A guest without an account: the first word is "guest", then
+//   knock:<name>          opens the working guest link of the test data and asks to join
+//   again                 asks once more after a refusal
 // Only the test server on this computer. Needs Chrome, and the package playwright-core (or its folder in QA_PLAYWRIGHT).
 // Exit codes: 0 all steps done, 1 a step failed (with a picture), 2 wrong use.
 import { mkdirSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { SERVER_URL } from "./guard.mjs";
-import { demoPassword, FOLDER } from "./seed/store.mjs";
+import { demoPassword, FOLDER, readJson } from "./seed/store.mjs";
 
 const [who, ...steps] = process.argv.slice(2);
 if (!/^[a-z]+$/.test(who ?? "") || !steps.length) {
@@ -76,6 +87,32 @@ const DO = {
     await button(/^join/i).click({ timeout: 120_000 });
     await inCall();
   },
+  meet: async (title) => {
+    await page.goto("/#/calendar");
+    await page.reload();
+    await button(new RegExp(title, "i")).click();
+    await button(/^join meeting$/i).click();
+    // The check of microphone and camera comes first. Its button has the same name or "Join now" or "Ask to join"
+    await page.getByRole("button", { name: /^(join now|join meeting|ask to join)$/i }).last().click();
+    // Not inside yet when the host must let this person in
+  },
+  inside: async (seconds = "120") => button(/^leave meeting$/i).waitFor({ timeout: seconds * 1000 }),
+  hand: async () => {
+    if (!(await button(/^(raise|lower) hand/i).isVisible())) await button(/^hands, reactions/i).click();
+    await button(/^(raise|lower) hand/i).click();
+  },
+  write: async (text) => {
+    const box = page.getByRole("textbox", { name: /message/i }).last();
+    if (!(await box.isVisible())) await button(/^(meeting chat|chat)$/i).click();
+    await box.fill(text);
+    await box.press("Enter");
+  },
+  knock: async (name) => {
+    await page.goto("/" + readJson("guest-links.json").works.split("/").slice(3).join("/"));
+    await page.getByRole("textbox", { name: /name/i }).fill(name);
+    await button(/^ask to join$/i).click();
+  },
+  again: async () => button(/^ask again|^ask to join/i).click({ timeout: 600_000 }),
   mic: toggle(/^microphone$/i),
   cam: toggle(/^(camera|turn on video|video)$/i),
   present: toggle(/(share|present|stop sharing).*screen|^present$|^stop (sharing|presenting)/i),
@@ -89,6 +126,12 @@ const DO = {
   // The call rings here. With "wait" before "answer" it rings for some seconds
   rings: async (seconds = "120") => page.locator(".connect-incoming-answer").waitFor({ timeout: seconds * 1000 }),
   click: async (name) => button(new RegExp(name, "i")).click(),
+  // The phone needs some minutes until it is there
+  when: async (name) => page.getByRole("button", { name: new RegExp(name, "i") }).first().click({ timeout: 600_000 }),
+  await: async (text) => page.getByText(new RegExp(text, "i")).first().waitFor({ timeout: 600_000 }),
+  phone: async (name) => button(new RegExp(`^pin ${name}`, "i")).waitFor({ timeout: 600_000 }),
+  screen: async (state) => button(/^pin (?!your).*screen$/i).waitFor({ state: state === "off" ? "hidden" : "visible", timeout: 600_000 }),
+  vote: async (answer) => page.getByRole("radio", { name: new RegExp(`^${answer}`, "i") }).first().click({ timeout: 600_000 }),
   see: async (text) => page.getByText(new RegExp(text, "i")).first().waitFor({ timeout: 90_000 }),
   gone: async (text) => page.getByText(new RegExp(text, "i")).first().waitFor({ state: "hidden", timeout: 90_000 }),
   wait: async (seconds) => page.waitForTimeout(seconds * 1000),
@@ -101,11 +144,14 @@ const DO = {
 
 let result = 0;
 try {
-  const answer = await context.request.post("/api/auth/login", { data: { email: `${who}@schach.demo`, password: demoPassword() }, headers: { Origin: SERVER_URL } });
-  if (!answer.ok()) throw new Error(`the sign-in was refused (${answer.status()})`);
-  await page.goto("/");
-  await page.waitForLoadState("networkidle").catch(() => {});
-  say("is signed in");
+  // A guest has no account
+  const answer = who === "guest" ? null : await context.request.post("/api/auth/login", { data: { email: `${who}@schach.demo`, password: demoPassword() }, headers: { Origin: SERVER_URL } });
+  if (answer && !answer.ok()) throw new Error(`the sign-in was refused (${answer.status()})`);
+  if (answer) {
+    await page.goto("/");
+    await page.waitForLoadState("networkidle").catch(() => {});
+    say("is signed in");
+  }
   for (const step of steps) {
     const [name, ...rest] = step.split(":");
     if (!DO[name]) throw new Error(`unknown step ${name}`);

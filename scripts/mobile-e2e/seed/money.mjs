@@ -80,6 +80,22 @@ export async function seedMoney({ step, as, founder }) {
     }),
   );
 
+  // The expenses of the first demo data are written into the database without an entry in "Needs your answer".
+  // The test of the actions in the Inbox needs one with a title of its own, sent the normal way
+  await step("flows", "an expense for the actions in the Inbox", async () =>
+    submitted(await as("sameer"), {
+      retryKey: "e2e-inbox-expense",
+      departmentId: "d-sales",
+      categoryId: CATEGORY.travel,
+      title: "Parking at the customer in Thane",
+      vendor: "Thane Parking",
+      invoiceNumber: "TP-5120",
+      expenseDate: day(-1),
+      amountMinor: 42_000,
+      receiptExceptionReason: "The machine had no paper for the receipt.",
+    }),
+  );
+
   await step("money", "a goal with twelve weeks of history and a task", async () => {
     const values = [9.8, 9.6, 9.7, 9.3, 9.1, 8.7, 8.9, 8.1, 7.6, 7.0, 6.4, 5.9];
     const moment = (index) => daysAgo((values.length - 1 - index) * 7 + 1);

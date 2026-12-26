@@ -18,6 +18,7 @@ import { requestPasswordMail, seedPeople } from "./seed/people.mjs";
 import { ADDED_PEOPLE, BASE_PEOPLE } from "./seed/plan.mjs";
 import { addedPassword, demoPassword, Progress, readJson } from "./seed/store.mjs";
 import { totp } from "./seed/totp.mjs";
+import { seedRelease } from "./seed/release.mjs";
 import { seedTogether } from "./seed/together.mjs";
 import { seedFlowWork, seedWork } from "./seed/work.mjs";
 
@@ -113,6 +114,7 @@ export async function main(argv = process.argv.slice(2)) {
     await seedFlowChats(ctx);
     await seedFlowWork(ctx);
     await seedTogether(ctx);
+    await seedRelease(ctx);
   }
   // Each time new meetings are made, so --no-meetings only adds what is missing
   if (!values["no-meetings"]) {

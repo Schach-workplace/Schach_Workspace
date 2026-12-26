@@ -183,10 +183,13 @@ tags: [knowledge, now, android]
     visible:
       id: guide-body
     timeout: 15000
+# The low right corner: a tap in the middle puts the cursor into the second line
 - tapOn:
     id: guide-body
+    point: '95%,92%'
 - pressKey: Enter
 - inputText: '3. The driver tests the brake.'
+- assertVisible: '1[.] Look at the hook[.]\n2[.] Test the brake before the first load[.]\n3[.] The driver tests the brake[.]'
 - hideKeyboard
 - scrollUntilVisible:
     element: 'I looked who can read it'
