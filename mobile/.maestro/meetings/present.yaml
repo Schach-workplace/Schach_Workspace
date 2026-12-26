@@ -31,7 +31,9 @@ tags: [meetings, now, android]
 - tapOn:
     text: 'Share entire screen|Entire screen'
     optional: true
-- tapOn: 'Start now|Start|Share screen|Next'
+- tapOn:
+    text: 'Start now|Start|Share screen|Next'
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: You are presenting to 1 person
     timeout: 20000
@@ -92,7 +94,9 @@ tags: [meetings, now, android]
 - tapOn:
     text: 'Share entire screen|Entire screen'
     optional: true
-- tapOn: 'Start now|Start|Share screen|Next'
+- tapOn:
+    text: 'Start now|Start|Share screen|Next'
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: You are presenting to 1 person
     timeout: 20000

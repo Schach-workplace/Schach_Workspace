@@ -22,8 +22,10 @@ appId: ${QA_APP_ID}
 - extendedWaitUntil:
     visible: Join now
     timeout: 20000
+# The video never stands still, so do not wait for a still picture
 - tapOn:
     id: join-now
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible:
       id: meeting-layer
