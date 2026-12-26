@@ -29,13 +29,13 @@ tags: [calls, now, android]
     timeout: 20000
 - takeScreenshot: VideoRinging
 
-# E2E-CALL-02
+# E2E-CALL-02. Maestro counts a timeout from the last tap, so each wait after another one needs more
 - extendedWaitUntil:
     visible: '[0-9]+:[0-9][0-9], video call'
     timeout: 45000
 - extendedWaitUntil:
     visible: 'Aditi Rao, .*camera on.*'
-    timeout: 20000
+    timeout: 90000
 - takeScreenshot: VideoOne
 # A video never stands still, and the notice stays only for some seconds
 - tapOn:
@@ -54,14 +54,14 @@ tags: [calls, now, android]
 # Aditi turns her camera off, on again, and then her microphone off
 - extendedWaitUntil:
     visible: 'Aditi’s camera is off'
-    timeout: 45000
+    timeout: 90000
 - takeScreenshot: VideoPeerCameraOff
 - extendedWaitUntil:
     visible: 'Aditi Rao, .*camera on.*'
-    timeout: 45000
+    timeout: 150000
 - extendedWaitUntil:
     visible: 'Aditi’s microphone is off[.]'
-    timeout: 45000
+    timeout: 210000
 - takeScreenshot: VideoPeerMuted
 
 # E2E-CALL-13

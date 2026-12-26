@@ -55,10 +55,11 @@ tags: [inbox, now, android]
       - assertNotVisible: '${QA_EXPENSE_TITLE + ", .*, Decide"}'
       - tapOn: All
       - scrollUntilVisible:
+          # "Later" stands below all updates, far down the list
           element: '${QA_EXPENSE_TITLE + ", Until tomorrow, 9:00 am, .*"}'
           direction: DOWN
-          centerElement: true
-          timeout: 90000
+          speed: 70
+          timeout: 240000
       - tapOn: '${"More for " + QA_EXPENSE_TITLE}'
       - extendedWaitUntil:
           visible:
@@ -72,7 +73,8 @@ tags: [inbox, now, android]
       - scrollUntilVisible:
           element: 'Unread [0-9]+'
           direction: UP
-          timeout: 40000
+          speed: 70
+          timeout: 120000
       - tapOn: 'Unread [0-9]+'
       - extendedWaitUntil:
           visible: '${"Unread " + output.before}'

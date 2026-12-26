@@ -25,7 +25,7 @@ tags: [calls, now, android]
     timeout: 60000
 - extendedWaitUntil:
     visible: 'Video on[.] Turn camera off'
-    timeout: 15000
+    timeout: 75000
 
 # The button
 - tapOn:
