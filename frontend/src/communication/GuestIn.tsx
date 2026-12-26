@@ -20,6 +20,7 @@ import { ConnectionState, Track } from 'livekit-client';
 import { Check, Ellipsis, Hand, Mic, MicOff, MonitorUp, PhoneOff, TriangleAlert, Video, VideoOff, type LucideIcon } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { callDropReason } from '../../../shared/communication/callReconnect';
 import { initials } from '../../../shared/communication/callLayout';
 import { mayPublishNow, ownRestrictions, tokenMayPublish } from '../../../shared/communication/callPermissions';
 import { isGuestIdentity, type GuestCallConnection } from '../../../shared/communication/meetingGuests';
@@ -271,7 +272,7 @@ export function GuestIn({ guest, connection, handUp, toggleHand, devicesSlot, mo
         data-lk-theme="default"
         className="guest-call-room"
         onConnected={() => guest.setConnected(true)}
-        onDisconnected={(reason) => guest.disconnected(connection, reason)}
+        onDisconnected={(reason) => guest.disconnected(connection, callDropReason(reason, reconnecting))}
         onError={guest.failed}
       >
         <RoomAudioRenderer />

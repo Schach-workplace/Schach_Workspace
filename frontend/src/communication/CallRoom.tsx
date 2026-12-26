@@ -38,6 +38,7 @@ import { usePushToTalk, usePushToTalkKeyboard, usePushToTalkState, webPushToTalk
 import { deviceMicrophoneSwitch, type MicrophoneRoomLike } from '../calls/devices/microphoneSwitch';
 import {
   CALL_DISCONNECT_REASON,
+  callDropReason,
   bindNativeCallBridge,
   callMovedAway,
   callReconnectMessage,
@@ -1052,7 +1053,8 @@ export default function CallRoom({
           setRenewing(false);
           reconnectorRef.current?.connected();
         }}
-        onDisconnected={(reason) => {
+        onDisconnected={(given) => {
+          let reason: number | undefined = given;
           // A failed join stays on screen with its explanation until Leave.
           if (failedRef.current || reconnectEndRef.current || closing.current || awaitingRef.current) return;
           if (connectPresentation && (reason === CALL_DISCONNECT_REASON.ROOM_DELETED || reason === CALL_DISCONNECT_REASON.ROOM_CLOSED)) {
@@ -1077,6 +1079,8 @@ export default function CallRoom({
             resumeFrozenCall.current();
             return;
           }
+          // Not the person: LiveKit's own goodbye while it reconnected.
+          reason = callDropReason(reason, mediaState.reconnecting);
           // T043: on a stage the token path comes first: it re-admits a
           // lapsed seat (a new reservation) and never evicts another tab of
           // this browser (rejoinOf), which a renewal of the device would.

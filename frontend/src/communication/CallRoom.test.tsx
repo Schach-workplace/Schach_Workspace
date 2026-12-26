@@ -703,6 +703,28 @@ it('renews the grant on the same reservation after a provider drop and reconnect
   expect(onClose).not.toHaveBeenCalled();
 });
 
+it('stays in the call when LiveKit itself said goodbye while it reconnected', async () => {
+  const renew = vi.fn().mockResolvedValue({ ...connection, token: 'jwt-2' });
+  const onClose = vi.fn();
+  render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      name="Alice"
+      userId="carol"
+      onClose={onClose}
+      endCall={vi.fn()}
+      report={vi.fn().mockResolvedValue({})}
+      renew={renew}
+    />,
+  );
+  await screen.findByRole('status');
+  act(() => room.emit('reconnecting'));
+  act(() => roomProps.onDisconnected(1)); // CLIENT_INITIATED
+  await waitFor(() => expect(roomProps.token).toBe('jwt-2'));
+  expect(renew).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
 it('ends quietly when the call moved to another device', async () => {
   const report = vi.fn().mockResolvedValue({});
   const renew = vi.fn().mockRejectedValue(new ApiError('This call moved to another of your devices.', 410, 'handed_off'));

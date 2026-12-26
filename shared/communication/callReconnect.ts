@@ -45,6 +45,16 @@ export type CallDisconnectAction =
   | { action: "end" }
   | { action: "renew"; cause: CallRenewalCause };
 
+/**
+ * The reason of a drop. To build a lost connection again, LiveKit first says
+ * goodbye to the server itself. On a slow phone the answer to that ends the
+ * repair with "client initiated", although nobody left. That is a lost
+ * connection without a reason, not the person's own leave.
+ */
+export function callDropReason(reason: number | undefined, reconnecting: boolean): number | undefined {
+  return reconnecting && reason === CALL_DISCONNECT_REASON.CLIENT_INITIATED ? undefined : reason;
+}
+
 /** What a provider disconnect means for this device. */
 export function callDisconnectAction(reason?: number): CallDisconnectAction {
   const r = CALL_DISCONNECT_REASON;

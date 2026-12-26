@@ -269,6 +269,22 @@ it("comes back after a drop in the same place, with the microphone as it was", a
   expect(setCall).not.toHaveBeenCalled();
 });
 
+it("stays in the call when LiveKit itself said goodbye while it reconnected", async () => {
+  const media = { connected: true, remoteMedia: true, reconnecting: false, failure: "", notice: "" };
+  await render(connection("goodbye"));
+  env.respond = (path) => (path.endsWith("/renew") ? connection("goodbye", { token: "second" }) : {});
+  await act(async () => env.media({ ...media, reconnecting: true }));
+  await act(async () => live().onDisconnected(1));
+  await wait(500);
+  expect(sent("/renew")).toHaveLength(1);
+  expect(live()).toMatchObject({ token: "second", connect: true });
+  expect(setCall).not.toHaveBeenCalled();
+  // The same word without a reconnect is a real leave
+  await act(async () => env.media(media));
+  await act(async () => live().onDisconnected(1));
+  expect(setCall).toHaveBeenCalledExactlyOnceWith(null);
+});
+
 it("gives up after 30 seconds and says why", async () => {
   await render(connection("lost"));
   env.respond = (path) => {

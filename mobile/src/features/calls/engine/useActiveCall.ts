@@ -10,6 +10,7 @@ import type { CallMediaSession, CallMediaState } from "../../../../../shared/com
 import { createRejoinBudget, disconnectMayRejoin, parseCallMeeting, tokenMayPublish } from "../../../../../shared/communication/callPermissions";
 import {
   CALL_DISCONNECT_REASON,
+  callDropReason,
   bindNativeCallBridge,
   callMovedAway,
   callReconnectMessage,
@@ -434,7 +435,7 @@ export function useActiveCall({ connection, breakouts, setPlaceLost }: ActiveCal
   // @livekit/react-native types the handler without arguments; the
   // shared useLiveKitRoom passes the provider's DisconnectReason.
   const onDisconnected = (...args: unknown[]) => {
-    const reason = typeof args[0] === "number" ? args[0] : undefined;
+    const reason = callDropReason(typeof args[0] === "number" ? args[0] : undefined, mediaState.reconnecting);
     // A failed join stays on screen with its explanation until Leave.
     if (now.current.failed || reconnectEndRef.current || closing.current || awaitingRef.current || left.current === callId) return;
     // T042: a move is under way; in a breakout room the place decides

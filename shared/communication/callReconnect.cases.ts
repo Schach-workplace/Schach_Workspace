@@ -11,6 +11,7 @@ export function registerCallReconnectCases(
     NOOP_NATIVE_CALL_BRIDGE,
     bindNativeCallBridge,
     callDisconnectAction,
+    callDropReason,
     callMovedAway,
     callReconnectMessage,
     callRenewalDelay,
@@ -77,6 +78,13 @@ export function registerCallReconnectCases(
   }
   const apiError = (status: number, code = "") => Object.assign(new Error(code || String(status)), { status, code });
   const errorInfo = (e: any) => ({ status: e?.status, code: e?.code });
+
+  it("takes a leave that LiveKit sent itself while it reconnected for a lost connection", () => {
+    expect(callDropReason(R.CLIENT_INITIATED, true)).toBeUndefined();
+    expect(callDisconnectAction(callDropReason(R.CLIENT_INITIATED, true))).toEqual({ action: "renew", cause: "unknown" });
+    expect(callDropReason(R.CLIENT_INITIATED, false)).toBe(R.CLIENT_INITIATED);
+    for (const reason of [R.ROOM_DELETED, R.PARTICIPANT_REMOVED, R.SIGNAL_CLOSE, undefined]) expect(callDropReason(reason, true)).toBe(reason);
+  });
 
   it("maps provider disconnect reasons to a local leave, an end or a renewal cause", () => {
     expect(callDisconnectAction(R.CLIENT_INITIATED)).toEqual({ action: "local" });
