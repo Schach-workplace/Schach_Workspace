@@ -17,6 +17,7 @@
 //   mic:on|off cam:on|off present:on|off        the buttons of the call
 //   hangup                ends or leaves the call
 //   click:<name>          a button by its name  see:<text>  waits for a text      gone:<text>  waits until it is away
+//   item:<name>           an entry of the open menu
 //   wait:<seconds>        does nothing          shot:<name>  a picture into data/mobile-e2e/partner
 // A guest without an account: the first word is "guest", then
 //   knock:<name>          opens the working guest link of the test data and asks to join
@@ -160,6 +161,7 @@ const DO = {
   // The call rings here. With "wait" before "answer" it rings for some seconds
   rings: async (seconds = "120") => page.locator(".connect-incoming-answer").waitFor({ timeout: seconds * 1000 }),
   click: async (name) => button(new RegExp(name, "i")).click(),
+  item: async (name) => page.getByRole("menuitem", { name: new RegExp(name, "i") }).or(button(new RegExp(name, "i"))).first().click(),
   // The phone needs some minutes until it is there
   when: async (name) => page.getByRole("button", { name: new RegExp(name, "i") }).first().click({ timeout: 600_000 }),
   await: async (text) => page.getByText(new RegExp(text, "i")).first().waitFor({ timeout: 600_000 }),

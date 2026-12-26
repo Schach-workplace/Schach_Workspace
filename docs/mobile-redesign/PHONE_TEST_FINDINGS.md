@@ -348,3 +348,9 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 193 **Meeting tools: the buttons jumped while tapping reactions fast** (`meetings/polls`, 00:07). The red text "Too many reactions" pushed them up, and the next tap opened People. Repaired: the text stands above the reactions now. Needs the next app version.
 - `meetings/chat-in-meeting`, 00:01 and 00:15: the guest of the test never opened the chat on the website. Corrected. The chat page did not close by itself.
 - PASS `meetings/invite-card` (00:09).
+- 00:27 `meetings/chat-in-meeting` (founder, emulator): Assert that id: meeting-chat-news is visible... FAILED / Assertion is false: id: meeting-chat-news is visible. Run `20261227-002247-M13-T02-chat-in-meeting-390`
+- 00:32 `calls/voice-room` (founder, emulator): Two people are in the room... FAILED / Assertion is false: false is true. Run `20261227-003159-M13-T02-voice-room-390`
+- 00:35 `calls/mic-blocked` (founder, emulator): Assert that "Ringing" is visible... FAILED / Assertion is false: "Ringing" is visible. Run `20261227-003245-M13-T02-mic-blocked-390`
+- PASS on the new version: `calls/incoming` (00:19), `meetings/recording` (00:23, with the notice after joining again), `calls/video-call` (00:31).
+- 192 confirmed by the picture (00:34): "Could not call Aditi Rao" is gone while the call runs. The test waited for "Ringing", but nobody was signed in as Aditi, so "Calling" was right. A second person is signed in now.
+- `calls/voice-room` and `meetings/chat-in-meeting`: faults of the second person's steps (the voice room of the website is under Conversation actions, Call tools; the guest wrote while the chat was still open). Corrected.
