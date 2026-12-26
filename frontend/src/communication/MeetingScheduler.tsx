@@ -1338,8 +1338,8 @@ export function ScheduleMeetingDialog({
     if (busy) return;
     if (outside.length || waiting) return;
     const issue =
-      !chosenRoom && !form.inviteeIds.length
-        ? 'Choose at least one person.'
+      !chosenRoom && !form.inviteeIds.length && !withGuests
+        ? 'Choose at least one person, or let people outside the company join.'
         : meetingScheduleProblem({ ...form, conversationId: chosenRoom || 'from-people' });
     if (issue) {
       setProblem(issue);
@@ -1454,7 +1454,7 @@ export function ScheduleMeetingDialog({
             <WorkspaceSelect
               multiple
               id={formId + '-invite'}
-              placeholder="Choose people"
+              placeholder={withGuests ? 'Only guests from outside' : 'Choose people'}
               aria-label="People"
               disabled={busy}
               value={form.inviteeIds}
@@ -1538,14 +1538,14 @@ export function ScheduleMeetingDialog({
               set({ conversationId });
             }}
           >
-            <SelectOption value="">{roomList ? 'Conversation with only these people' : 'Loading conversations…'}</SelectOption>
+            <SelectOption value="">{!roomList ? 'Loading conversations…' : withGuests && !form.inviteeIds.length ? 'Your own conversation for meetings with guests' : 'Conversation with only these people'}</SelectOption>
             {(roomList?.rooms ?? []).map((room) => (
               <SelectOption key={room.id} value={room.id}>
                 {rooms.get(room.id)}
               </SelectOption>
             ))}
           </WorkspaceSelect>
-          <FieldDescription>If these people have no conversation yet, it is made with the meeting.</FieldDescription>
+          <FieldDescription>If there is no conversation yet, it is made with the meeting. Guests never see it.</FieldDescription>
         </Field>
         {chosenRoom && !memberResult && <FieldDescription role="status">Loading conversation members…</FieldDescription>}
         {memberResult?.failed && (

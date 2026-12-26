@@ -1,6 +1,7 @@
 // Owner, 26 December 2026: a meeting is planned with people, and nobody chooses "one to one or group". Every meeting
 // still belongs to one chat, and only people of this chat can be invited (G-MEET-D02). With one person it is the private
-// chat, with more people the chat with exactly these people. Both are made when they are missing.
+// chat, with more people the chat with exactly these people. Both are made when they are missing. A meeting with only
+// guests from outside belongs to a chat of its organizer alone, because guests never see a chat of the company.
 import type { MeetingRoom } from "./meetings";
 
 export interface MeetingApi {
@@ -15,6 +16,9 @@ interface RoomMember {
 
 const AT_ONCE = 6; // a company can have many chats: they are read in small steps
 const TITLE_BYTES = 110; // the server takes 120
+
+/** The chat of the meetings that somebody has only with guests. Nobody else is in it. */
+export const GUEST_MEETINGS_CHAT = "Meetings with guests";
 
 const conversations = (company: string) => `/companies/${encodeURIComponent(company)}/conversations`;
 
@@ -72,7 +76,8 @@ export function groupTitle(names: readonly string[]): string {
 }
 
 /**
- * The chat for a meeting with exactly these people and me. It is made when there is none. The list is read again each
+ * The chat for a meeting with exactly these people and me; with nobody it is my own chat for meetings with guests. It
+ * is made when there is none. The list is read again each
  * time, so a chat whose answer got lost is found, and people do not get two.
  */
 export async function chatForPeople(
@@ -86,11 +91,11 @@ export async function chatForPeople(
   if (ids.length === 1) return make({ kind: "dm", public: false, participantIds: ids });
   const { conversations: now = [] } = await api.request<{ conversations?: MeetingRoom[] }>(conversations(company));
   const known = new Map<string, readonly string[]>();
-  const groups = now.filter((one) => one.kind === "group" && !one.public);
+  // Without people the name counts too: another chat in which I am alone can have messages of people who left
+  const title = ids.length ? groupTitle(people.map(({ name }) => name)) : GUEST_MEETINGS_CHAT;
+  const groups = now.filter((one) => one.kind === "group" && !one.public && (ids.length || one.title === title));
   const [same] = (await chatsWithAll(api, company, groups, ids, known)).filter(
     (id) => known.get(id)?.length === ids.length + 1,
   );
-  return (
-    same ?? make({ kind: "group", title: groupTitle(people.map(({ name }) => name)), public: false, participantIds: ids })
-  );
+  return same ?? make({ kind: "group", title, public: false, participantIds: ids });
 }

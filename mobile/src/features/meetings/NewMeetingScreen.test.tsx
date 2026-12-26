@@ -210,10 +210,38 @@ describe("with several people", () => {
     expect(env.router.back).toHaveBeenCalledOnce();
   });
 
+  it("needs nobody of the company when guests can join, and then opens the link", async () => {
+    await show();
+    await type("Meeting title", "Offer for the client");
+    expect(note()).toContain("People are missing");
+    await press("Guests can join");
+    expect(note()).not.toContain("missing");
+    await press("Schedule meeting", 2);
+    expect(sent()).toEqual([
+      ["/companies/c/conversations", { kind: "group", title: "Meetings with guests", public: false, participantIds: [] }],
+      ["/companies/c/meetings", expect.objectContaining({ conversationId: "made", inviteeIds: [] })],
+    ]);
+    expect(said()).toMatchObject({ kind: "done", detail: "Now share the link with your guests." });
+    expect(env.router.replace).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/meeting/[id]",
+      params: { company: "c", id: "m", occurrence: "o17", panel: "link" },
+    });
+    expect(env.router.back).not.toHaveBeenCalled();
+  });
+
+  it("lets colleagues and guests come to the same meeting", async () => {
+    await show();
+    await choose("Aditi Rao");
+    await press("Guests can join");
+    await press("Schedule meeting");
+    expect(sent()).toEqual([["/companies/c/meetings", expect.objectContaining({ conversationId: "aditi-dm", inviteeIds: ["aditi"] })]]);
+    expect(env.router.replace).toHaveBeenCalledOnce();
+  });
+
   it("sends nothing while something is missing or the time is over", async () => {
     await show();
     await press("Schedule meeting");
-    expect(said()).toMatchObject({ kind: "missing", title: "2 things are missing or wrong", detail: "Choose at least one person." });
+    expect(said()).toMatchObject({ kind: "missing", title: "2 things are missing or wrong", detail: "Choose at least one person, or let guests join." });
     await choose("Aditi Rao");
     await type("Meeting title", "Slab pour planning");
     await press("Starts");

@@ -514,6 +514,19 @@ it('gives the guest link right after planning, and the plan is finished with Don
   expect(onScheduled).toHaveBeenCalledOnce();
 });
 
+it('needs nobody of the company when people from outside can join', async () => {
+  await planWith();
+  await schedule();
+  expect(posted()).toEqual([]);
+  expect(screen.getByText('Choose at least one person, or let people outside the company join.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'People outside the company can join' }));
+  await schedule();
+  expect(await screen.findByRole('textbox', { name: 'Guest link' })).toBeTruthy();
+  expect(posted().map(([path]) => path)).toEqual(['conversations', 'meetings', 'guest-links']);
+  expect(posted()[0][1]).toEqual({ kind: 'group', title: 'Meetings with guests', public: false, participantIds: [] });
+  expect(posted()[1][1]).toMatchObject({ conversationId: 'made', inviteeIds: [] });
+});
+
 it('gets a guest link from the meeting with one press', async () => {
   agenda(Date.parse('2027-03-01T00:00:00Z'));
   fireEvent.click(screen.getByRole('button', { name: 'Get guest link' }));
@@ -524,7 +537,7 @@ it('gets a guest link from the meeting with one press', async () => {
 it('says who is missing, and who is not in a conversation that was chosen', async () => {
   await planWith();
   await schedule();
-  expect(screen.getByText('Choose at least one person.')).toBeTruthy();
+  expect(screen.getByText('Choose at least one person, or let people outside the company join.')).toBeTruthy();
   await pick('Dev');
   const room = screen.getByRole('combobox', { name: 'Conversation' });
   chooseOption(room, 'room-1');

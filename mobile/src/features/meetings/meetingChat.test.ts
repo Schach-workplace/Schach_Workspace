@@ -85,6 +85,19 @@ it("takes the group chat with exactly these people, never one with others in it 
   expect(await chatForPeople("c", [aditi, neha])).toBe("new");
 });
 
+it("has one chat of my own for meetings with only guests, and never another chat in which I am alone", async () => {
+  members.alone = [{ userId: "me" }];
+  members.old = [{ userId: "me" }, { userId: "aditi" }];
+  server([
+    { id: "alone", kind: "group", title: "Phoenix Tower" },
+    { id: "old", kind: "group", title: "Meetings with guests" },
+  ]);
+  expect(await chatForPeople("c", [])).toBe("new");
+  expect(posts()).toEqual([[CHATS, "POST", { kind: "group", title: "Meetings with guests", public: false, participantIds: [] }]]);
+  server([{ id: "alone", kind: "group", title: "Meetings with guests" }]);
+  expect(await chatForPeople("c", [])).toBe("alone");
+});
+
 it("does not make a second chat when only the answer was lost", async () => {
   server([{ id: "design", kind: "channel", title: "Design" }]);
   env.request.mockResolvedValueOnce({ conversations: [] }).mockRejectedValueOnce(new Error("Connection lost"));

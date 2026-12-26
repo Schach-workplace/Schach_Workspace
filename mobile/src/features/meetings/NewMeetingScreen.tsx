@@ -6,6 +6,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { wallTimeIn, type Meeting, type MeetingForm, type MeetingKind } from "../../../../shared/communication/meetings";
 import { ActionStrip } from "../../ui/ActionStrip";
 import { Button } from "../../ui/Button";
+import { Card } from "../../ui/Card";
 import { ChoiceSwitch } from "../../ui/ChoiceSwitch";
 import { ConfirmSheet } from "../../ui/ConfirmSheet";
 import { icons } from "../../ui/icons";
@@ -13,6 +14,7 @@ import { Loading } from "../../ui/Loading";
 import { useMessage } from "../../ui/Message";
 import { dayLabel } from "../../ui/MonthGrid";
 import { Notice } from "../../ui/Notice";
+import { OnOff } from "../../ui/OnOff";
 import { PersonPicker } from "../../ui/PersonPicker";
 import { ScreenState } from "../../ui/ScreenState";
 import { color, space, text } from "../../ui/theme";
@@ -94,6 +96,7 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
     };
   });
   const [made, setMade] = useState<Meeting | null>(null);
+  const [guests, setGuests] = useState(false); // people from outside the company can come, also only they
   const meeting = useMeetingForm({
     company,
     userId: me,
@@ -102,7 +105,11 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
     date: wallTimeIn(now, phoneZone).slice(0, 10),
     start,
     onScheduled: (saved) => {
-      if (saved.kind !== "instant") say({ kind: "done", title: "Meeting scheduled", detail: "All invited people are told." });
+      if (saved.kind !== "instant") say({
+          kind: "done",
+          title: "Meeting scheduled",
+          detail: guests ? "Now share the link with your guests." : "All invited people are told.",
+        });
       setMade(saved);
     },
   });
@@ -130,8 +137,13 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
 
   // --- What is missing or wrong -----------------------------------------------------------------------------
   const issues = meetingIssues(form, now);
-  if (!form.inviteeIds.length)
-    issues.unshift({ field: "people", note: "People are missing", error: "Choose at least one person.", missing: true });
+  if (!form.inviteeIds.length && !guests)
+    issues.unshift({
+      field: "people",
+      note: "People are missing",
+      error: "Choose at least one person, or let guests join.",
+      missing: true,
+    });
   const noChat = !form.conversationId || (!!rooms && !meeting.labels.has(form.conversationId));
   if (meeting.roomError || roster.error)
     issues.push({ field: "chat", note: "The chats did not load", error: CHAT_FAILED, missing: true });
@@ -159,7 +171,7 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
   const [chatBusy, setChatBusy] = useState(false);
   const loading =
     (!!form.conversationId && roster.loading) ||
-    ((!!form.conversationId || !!form.inviteeIds.length) && !rooms && !meeting.roomError);
+    ((!!form.conversationId || !!form.inviteeIds.length || guests) && !rooms && !meeting.roomError);
   const busy = meeting.busy || chatBusy || !!made;
 
   async function send() {
@@ -212,14 +224,19 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
     if (!made || left.current) return;
     left.current = true;
     freePage();
-    if (made.kind === "instant")
+    if (guests)
+      router.replace({
+        pathname: "/meeting/[id]",
+        params: { company, id: made.id, occurrence: made.occurrences[0]?.id ?? "", panel: "link" },
+      });
+    else if (made.kind === "instant")
       router.replace({
         pathname: "/meeting/[id]",
         params: { company, id: made.id, occurrence: made.occurrences[0]?.id ?? "", panel: "join" },
       });
     else if (router.canGoBack()) router.back();
     else router.dismissTo({ pathname: "/meetings", params: { company } });
-  }, [made, freePage, company]);
+  }, [made, freePage, company, guests]);
 
   const instant = form.kind === "instant";
   const summary = instant
@@ -273,18 +290,29 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
             phoneZone={phoneZone}
             companyZone={work.company.timezone || phoneZone}
             people={
-              <PersonPicker
-                label="People"
-                required
-                multiple
-                people={people}
-                value={form.inviteeIds}
-                onChange={choose}
-                placeholder="Add people"
-                icon={icons.invite}
-                help={one ? "The meeting belongs to your private chat with this person." : undefined}
-                error={errors.people}
-              />
+              <View style={styles.chat}>
+                <PersonPicker
+                  label="People"
+                  required={!guests}
+                  multiple
+                  people={people}
+                  value={form.inviteeIds}
+                  onChange={choose}
+                  placeholder={guests ? "Only guests" : "Add people"}
+                  icon={icons.invite}
+                  help={one ? "The meeting belongs to your private chat with this person." : undefined}
+                  error={errors.people}
+                />
+                <Card>
+                  <OnOff
+                    inCard
+                    label="Guests can join"
+                    detail="People from outside the company. You share a link and let each guest in."
+                    value={guests}
+                    onChange={setGuests}
+                  />
+                </Card>
+              </View>
             }
             when={
               <View>
