@@ -124,6 +124,9 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 113 | `knowledge/write-and-check` | The test tapped the middle of the steps, so step 3 was written into line 2. It taps the end now. Before that, saving, checking, sending back and asking the guides passed, so 101 is proven | Test | repaired, to repeat |
 | 114 | `tasks/office-tools` | The import still lost the chosen file, so the repair of 100 was not enough: TaskGate took the whole page away while the file chooser was open. The page of the import stays under the check now, new test TaskGate.test.tsx | App | repaired, waits for the next build |
 | 115 | `server/log` | A request that the browser cancels itself is written into the log of the server as ERROR internal_error, without its address. Nobody sees a wrong answer, but a real fault is hard to find between them | Server | open, small |
+| 116 | `meetings/new-group` | The list of people is sorted by name, and my names were not. The test only scrolls down | Test | repaired, to repeat |
+| 117 | `people/departure` | A stopped person without an invitation cannot sign in again: This account has no active company membership. The test expected the page Join a company, which only a phone that is still open shows | Test | repaired, to repeat |
+| 118 | `chat/list-search` | New test groups pushed Phoenix site team below the edge. The test scrolls to it now | Test | repaired, to repeat |
 
 ## New failures, not looked at yet
 

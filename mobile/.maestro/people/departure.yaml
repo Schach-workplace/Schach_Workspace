@@ -102,7 +102,9 @@ tags: [people, now, android]
 - extendedWaitUntil:
     visible: '.*Access stopped.*'
     timeout: 20000
-# The shared sign-in waits for Home, and this person has no company any more
+# The person was signed out everywhere. A new sign-in is refused: without a company only somebody with an invitation may
+# sign in. A second phone that is still open shows the page without a company; that needs two phones.
+# The shared sign-in waits for Home, so it is not used here
 - runFlow: ../subflows/open-fixture-login.yaml
 - extendedWaitUntil:
     visible:
@@ -116,6 +118,6 @@ tags: [people, now, android]
 - inputText: ${QA_PASSWORD}
 - pressKey: Enter
 - extendedWaitUntil:
-    visible: Join a company
+    visible: 'This account has no active company membership.*'
     timeout: 20000
 - takeScreenshot: Departure-person-without-company

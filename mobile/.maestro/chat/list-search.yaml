@@ -82,8 +82,9 @@ tags: [chat, now, android]
     timeout: 10000
 - assertNotVisible: 'Phoenix site team.*'
 - tapOn: Groups
-- extendedWaitUntil:
-    visible: 'Phoenix site team.*'
-    timeout: 10000
+- scrollUntilVisible:
+    element: 'Phoenix site team.*'
+    direction: DOWN
+    timeout: 30000
 - assertNotVisible: 'Aditi Rao.*'
 - takeScreenshot: Chats-groups
