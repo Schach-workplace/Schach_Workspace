@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../store';
 import { request, ApiError } from './api';
+import { useAwayRead } from './away';
 import { readPages } from './readScopes';
 import { demoAttentionRead, demoAttentionDetail } from './demo';
 import type { AttentionView } from '../types';
@@ -12,24 +12,22 @@ export function useAttention({
 }: { state?: string; decisionsOnly?: boolean; sourceTaskId?: string } = {}) {
   const store = useWorkspace();
   const queryClient = useQueryClient();
-  const [foreground, setForeground] = useState(document.visibilityState !== 'hidden');
   const user = store.session?.user.id ?? store.data?.me.id ?? '';
   const company = store.companyId ?? store.data?.company.id ?? '';
   const prefix = ['workspace', store.mode, user, company, 'attention'];
-  useEffect(() => {
-    const changed = () => {
-      const active = document.visibilityState !== 'hidden';
-      setForeground(active);
-      if (!active) {
-        void queryClient.cancelQueries({ queryKey: prefix });
-        queryClient.removeQueries({ queryKey: prefix });
-      } else void queryClient.invalidateQueries({ queryKey: prefix });
-    };
-    document.addEventListener('visibilitychange', changed);
-    return () => document.removeEventListener('visibilitychange', changed);
-  }, [queryClient, store.mode, user, company]);
+  const queryKey = [...prefix, store.data?.readBasis, state, decisionsOnly, sourceTaskId];
+  const { foreground, quiet } = useAwayRead({
+    scope: JSON.stringify(queryKey),
+    busy: queryClient.isFetching({ queryKey, exact: true }) > 0,
+    clear: () => {
+      void queryClient.cancelQueries({ queryKey: prefix });
+      queryClient.removeQueries({ queryKey: prefix });
+    },
+    load: () => void queryClient.invalidateQueries({ queryKey: prefix }),
+    recheck: () => queryClient.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false }),
+  });
   const query = useQuery({
-    queryKey: [...prefix, store.data?.readBasis, state, decisionsOnly, sourceTaskId],
+    queryKey,
     enabled: !!store.data && foreground,
     staleTime: 0,
     retry: false,
@@ -42,14 +40,12 @@ export function useAttention({
             signal,
           ),
   });
+  const reading = query.isFetching && !quiet;
+  const ready = foreground && !!store.data && query.isFetchedAfterMount && !reading && !query.error;
   return {
-    items:
-      foreground && store.data && query.isFetchedAfterMount && !query.isFetching && !query.error
-        ? (query.data ?? [])
-        : [],
-    ready:
-      foreground && !!store.data && query.isFetchedAfterMount && !query.isFetching && !query.error,
-    loading: foreground && !!store.data && (query.isPending || query.isFetching),
+    items: ready ? (query.data ?? []) : [],
+    ready,
+    loading: foreground && !!store.data && (query.isPending || reading),
     error: query.error,
     denied: query.error instanceof ApiError && [401, 403, 404].includes(query.error.status),
     retry: () => query.refetch(),

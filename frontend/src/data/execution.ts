@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, type QueryFilters } from '@tanstack/react-query';
 import { useWorkspace } from '../store';
 import { ApiError, request } from './api';
+import { useAwayRead } from './away';
 import { readDemoWorkspace, readDemoPeopleWorkflow } from './demo';
 import {
   useBusinessAttempt,
@@ -130,7 +131,6 @@ export function useExecutionRead<T>(
 ) {
   const store = useWorkspace();
   const queryClient = useQueryClient();
-  const [foreground, setForeground] = useState(document.visibilityState !== 'hidden');
   const user = store.session?.user.id ?? store.data?.me.id ?? '';
   const company = store.companyId ?? store.data?.company.id ?? '';
   const prefix = ['workspace', store.mode, user, company, 'execution'];
@@ -144,25 +144,26 @@ export function useExecutionRead<T>(
     ...(projectId ? [projectListed] : []),
     ...(body === undefined ? [] : [JSON.stringify(body)]),
   ];
+  const clearOnLeave: QueryFilters = {
+    queryKey: prefix,
+    predicate: (query) => !query.meta?.projectListed,
+  };
+  const { foreground, quiet } = useAwayRead({
+    scope: JSON.stringify(queryKey),
+    busy: store.authorizing || queryClient.isFetching({ queryKey, exact: true }) > 0,
+    clear: () => {
+      void queryClient.cancelQueries({ queryKey: prefix });
+      queryClient.removeQueries(clearOnLeave);
+    },
+    load: () => void queryClient.invalidateQueries(clearOnLeave),
+    recheck: () => queryClient.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false }),
+  });
   useEffect(() => {
-    const clearOnHide: QueryFilters = {
-      queryKey: prefix,
-      predicate: (query) => !query.meta?.projectListed,
-    };
-    const changed = () => {
-      const visible = document.visibilityState !== 'hidden';
-      setForeground(visible);
-      if (!visible) {
-        void queryClient.cancelQueries({ queryKey: prefix });
-        queryClient.removeQueries(clearOnHide);
-      } else void queryClient.invalidateQueries(clearOnHide);
-    };
     const event = (e: Event) => {
       const h = (e as CustomEvent).detail;
       if (!h || (h.company === company && h.user === user))
         void queryClient.invalidateQueries({ queryKey: prefix });
     };
-    document.addEventListener('visibilitychange', changed);
     const stale = (e: Event) => {
       const h = (e as CustomEvent).detail;
       if (!h || h.company === company) void queryClient.invalidateQueries({ queryKey: prefix });
@@ -170,7 +171,6 @@ export function useExecutionRead<T>(
     window.addEventListener('schach-work-event', event);
     window.addEventListener('schach-execution-stale', stale);
     return () => {
-      document.removeEventListener('visibilitychange', changed);
       window.removeEventListener('schach-work-event', event);
       window.removeEventListener('schach-execution-stale', stale);
     };
@@ -186,8 +186,10 @@ export function useExecutionRead<T>(
   const invalidated = queryClient.getQueryState(queryKey)?.isInvalidated === true;
   // Ordinary views can keep a previously authorized GET visible while polling.
   // A new or invalidated scope still requires a fresh read.
-  const checkingAccess =
-    keepVisibleDuringRefresh && body === undefined
+  // After a short absence every view stays while the same access is asked again.
+  const checkingAccess = quiet
+    ? (store.reauthorizing ?? false) || invalidated
+    : keepVisibleDuringRefresh && body === undefined
       ? (store.reauthorizing ?? store.authorizing) || invalidated
       : store.authorizing || query.isFetching || (!!projectId && invalidated);
   const ready =
