@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   fail: '' as string,
   invitation: null as unknown,
   duplicateNames: false,
+  rooms: [] as object[],
 }));
 vi.mock('./webDevice', () => ({ registerWebDevice: async () => 'test-device' }));
 vi.mock('./realtime', () => ({ acquireRealtime: () => null }));
@@ -34,7 +35,9 @@ vi.mock('../data/api', () => {
       api.calls.push({ path, method: options.method, body: options.body });
       if (api.fail && path.endsWith(api.fail)) throw new ApiError('stale', 409, 'version_conflict');
       if (path.endsWith('/meeting-invitation')) return api.invitation;
-      if (path.endsWith('/conversations')) return { conversations: [{ id: 'room-1', kind: 'group', title: 'Team' }] };
+      if (path.endsWith('/conversations') && options.method === 'POST') return { id: 'made' };
+      if (path.endsWith('/conversations')) return { conversations: api.rooms };
+      if (path.endsWith('/meetings') && options.method === 'POST') return { ...meetingDetail(), ...(options.body as object) };
       if (path.includes('/meetings?'))
         return {
           from: '2027-03-01',
@@ -132,6 +135,7 @@ function occurrence(over: Partial<MeetingOccurrence> = {}): MeetingOccurrence {
 beforeEach(() => {
   clearMeetingDrafts();
   api.duplicateNames = false;
+  api.rooms = [{ id: 'room-1', kind: 'group', title: 'Team' }];
   api.calls = [];
   api.fail = '';
   api.invitation = null;
@@ -447,6 +451,80 @@ it('labels duplicate names distinctly in the roster and repeats the transfer tar
   expect(await screen.findByText('Transfer ownership to Sam · SCH-B?')).toBeTruthy();
 });
 
+// Owner, 26 December 2026: one form, and nobody chooses a conversation
+const PEOPLE = [{ id: 'owner', name: 'Owner' }, { id: 'alice', name: 'Alice' }, { id: 'peer', name: 'Peer' }, { id: 'dev', name: 'Dev' }, { id: 'left', name: 'Left', active: false }];
+async function planWith(...names: string[]) {
+  const onScheduled = vi.fn();
+  render(<ScheduleMeetingDialog company="company-1" userId="owner" people={PEOPLE} zone="UTC" date="2099-03-01" onClose={vi.fn()} onScheduled={onScheduled} />);
+  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Slab pour' } });
+  await pick(...names);
+  return onScheduled;
+}
+async function pick(...names: string[]) {
+  fireEvent.click(screen.getByLabelText('People'));
+  for (const name of names) fireEvent.click(await screen.findByRole('checkbox', { name }));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+}
+const posted = () => api.calls.filter(({ method }) => method === 'POST').map(({ path, body }) => [path.split('/').at(-1), body]);
+const schedule = async () => {
+  await act(async () => {
+    fireEvent.submit(document.querySelector('form.meeting-schedule-form')!);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+};
+
+it('plans with one person in the private conversation', async () => {
+  const onScheduled = await planWith('Alice');
+  expect(screen.queryByRole('checkbox', { name: 'Left' })).toBeNull();
+  await schedule();
+  expect(posted()).toEqual([
+    ['conversations', { kind: 'dm', public: false, participantIds: ['alice'] }],
+    ['meetings', expect.objectContaining({ conversationId: 'made', inviteeIds: ['alice'], title: 'Slab pour' })],
+  ]);
+  expect(onScheduled).toHaveBeenCalledOnce();
+});
+
+it('takes the group that these people have, and makes one when there is none', async () => {
+  const first = await planWith('Alice', 'Peer');
+  await schedule();
+  expect(posted()).toEqual([['meetings', expect.objectContaining({ conversationId: 'room-1', inviteeIds: ['alice', 'peer'] })]]);
+  expect(first).toHaveBeenCalledOnce();
+  cleanup();
+  api.calls = [];
+  await planWith('Alice', 'Dev');
+  await schedule();
+  expect(posted()[0]).toEqual(['conversations', { kind: 'group', title: 'Alice, Dev', public: false, participantIds: ['alice', 'dev'] }]);
+});
+
+it('says who is missing, and who is not in a conversation that was chosen', async () => {
+  await planWith();
+  await schedule();
+  expect(screen.getByText('Choose at least one person.')).toBeTruthy();
+  await pick('Dev');
+  const room = screen.getByRole('combobox', { name: 'Conversation' });
+  chooseOption(room, 'room-1');
+  expect(await screen.findByText('Not in this conversation: Dev.')).toBeTruthy();
+  await schedule();
+  expect(posted()).toEqual([]);
+  fireEvent.click(screen.getByRole('button', { name: 'Use a conversation with only these people' }));
+  await schedule();
+  expect(posted().at(-1)).toEqual(['meetings', expect.objectContaining({ conversationId: 'made', inviteeIds: ['dev'] })]);
+});
+
+it('keeps the same key and conversation for a second try, and looks again when the people change', async () => {
+  await planWith('Alice');
+  api.fail = '/meetings';
+  await schedule();
+  await schedule();
+  const tries = posted().filter(([path]) => path === 'meetings').map(([, body]) => body as { retryKey: string; conversationId: string });
+  expect(tries).toHaveLength(2);
+  expect(tries[1]).toEqual(tries[0]);
+  expect(posted().filter(([path]) => path === 'conversations')).toHaveLength(1);
+  await pick('Peer');
+  await schedule();
+  expect(posted().at(-1)).toEqual(['meetings', expect.objectContaining({ conversationId: 'room-1', inviteeIds: ['alice', 'peer'] })]);
+});
+
 it('restores an unsent scheduling draft after closing the dialog', async () => {
   const props = { company: 'company-1', userId: 'owner', zone: 'UTC', date: '2027-03-01', onClose: vi.fn(), onScheduled: vi.fn() };
   const first = render(<ScheduleMeetingDialog {...props} />);
@@ -581,9 +659,6 @@ it('preserves an until-date rule and allows saving the description', async () =>
 it('shows meeting capacity and in-app invitation policy while planning', async () => {
   render(<ScheduleMeetingDialog company="company-1" userId="owner" zone="UTC" date="2027-03-01" capacity={1} onClose={vi.fn()} onScheduled={vi.fn()} />);
   expect(screen.getByText('Invitations and meeting changes are delivered in Connect.')).toBeTruthy();
-  const room = screen.getByRole('combobox', { name: 'Conversation' });
-  await waitFor(() => expect((room as HTMLButtonElement).disabled).toBe(false));
-  chooseOption(room, 'room-1');
   expect(await screen.findByText(/The room has 1 seat/)).toBeTruthy();
   expect(await screen.findByLabelText('Meeting type')).toBeTruthy();
 });

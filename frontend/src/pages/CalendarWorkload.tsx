@@ -385,6 +385,7 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
         <ScheduleMeetingDialog
           company={companyId ?? ''}
           userId={userId}
+          people={data.people}
           zone={meetingZone}
           date={selected}
           capacity={meetings.calendar?.capacity}

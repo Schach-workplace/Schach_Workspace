@@ -30,6 +30,7 @@ import type { PrejoinDevices } from '../../../shared/communication/meetingLobby'
 import { MeetingBreakouts } from './BreakoutManager';
 import { MeetingModerationPanel } from './MeetingModerationPanel';
 import { OccurrenceCallRecordings } from './CallRecordings';
+import { chatForPeople, type MeetingApi } from '../../../shared/communication/meetingPeople';
 import { moderationPaths } from '../../../shared/communication/meetingModeration';
 import type { RecapPerson } from './MeetingRecap';
 import './MeetingDialogs.css';
@@ -175,7 +176,7 @@ const responses: MeetingResponse[] = ['accepted', 'tentative', 'declined'];
 
 type Editing = { kind: 'edit' | 'move' | 'invite' | 'roster' | 'transfer' | 'takeover' | 'cancelDate' | 'cancelSeries' | 'seriesRsvp'; occurrence: MeetingOccurrence } | null;
 
-type AgendaPerson = RecapPerson & { employeeId?: string };
+type AgendaPerson = RecapPerson & { employeeId?: string; active?: boolean };
 
 function agendaMeetings(occurrences: MeetingOccurrence[], now: number) {
   return occurrences.map((occurrence) => {
@@ -1255,9 +1256,16 @@ export function MeetingReminderDialog({
   );
 }
 
+const meetingApi: MeetingApi = {
+  request: (path, method, body) => request(path, { method, body }),
+  isRefused: (error) => error instanceof ApiError && [403, 404].includes(error.status),
+};
+
+/** One form for one person or many (owner, 26 December 2026). Nobody has to choose a conversation. */
 export function ScheduleMeetingDialog({
   company,
   userId,
+  people = [],
   zone,
   date,
   onClose,
@@ -1266,6 +1274,7 @@ export function ScheduleMeetingDialog({
 }: {
   company: string;
   userId: string;
+  people?: readonly AgendaPerson[];
   zone: string;
   date: string;
   onClose: () => void;
@@ -1277,7 +1286,7 @@ export function ScheduleMeetingDialog({
   const [restored, setRestored] = useState(() => !!recallMeetingDraft(draftKey));
   const initial = useRef(form);
   const [roomList, setRoomList] = useState<{ rooms: MeetingRoom[]; failed: boolean }>();
-  const [pendingRoom, setPendingRoom] = useState<string | null>(null);
+  const [found, setFound] = useState(''); // the conversation that was found or made for these people
   const [roomRetry, setRoomRetry] = useState(0);
   const [memberRetry, setMemberRetry] = useState(0);
   const [problem, setProblem] = useState('');
@@ -1285,11 +1294,14 @@ export function ScheduleMeetingDialog({
   const formId = useId();
   const problemNotice = useRef<HTMLDivElement>(null);
   const set = (patch: Partial<MeetingForm>) => setForm((f) => ({ ...f, ...patch }));
-  const memberResult = useRoomMembers(company, form.conversationId, userId, memberRetry);
-  const members = memberResult?.members ?? [];
-  const labels = meetingPersonLabels(members.map((member) => ({ id: member.userId, name: member.displayName || 'Member' })));
   const rooms = meetingRoomLabels(roomList?.rooms ?? []);
-  const unavailable = memberResult && !memberResult.failed && form.inviteeIds.some((id) => !labels.has(id));
+  // Only a conversation that the person chose. Without one it follows from the people.
+  const chosenRoom = form.conversationId !== found && rooms.has(form.conversationId) ? form.conversationId : '';
+  const memberResult = useRoomMembers(company, chosenRoom, userId, memberRetry);
+  const labels = meetingPersonLabels(people.filter((person) => person.id !== userId && person.active !== false));
+  const isMember = (id: string) => !!memberResult?.members.some((member) => member.userId === id);
+  const outside = memberResult && !memberResult.failed ? form.inviteeIds.filter((id) => !isMember(id)) : [];
+  const waiting = !!chosenRoom && (!memberResult || memberResult.failed);
   useEffect(() => {
     const controller = new AbortController();
     void request<{ conversations?: MeetingRoom[] }>(`/companies/${encodeURIComponent(company)}/conversations`, {
@@ -1310,8 +1322,11 @@ export function ScheduleMeetingDialog({
   }, [problem]);
   async function submit() {
     if (busy) return;
-    if (pendingRoom !== null || unavailable || !rooms.has(form.conversationId)) return;
-    const issue = meetingScheduleProblem(form) || (!memberResult || memberResult.failed ? 'Load conversation members before scheduling.' : '');
+    if (outside.length || waiting) return;
+    const issue =
+      !chosenRoom && !form.inviteeIds.length
+        ? 'Choose at least one person.'
+        : meetingScheduleProblem({ ...form, conversationId: chosenRoom || 'from-people' });
     if (issue) {
       setProblem(issue);
       return;
@@ -1319,9 +1334,16 @@ export function ScheduleMeetingDialog({
     setBusy(true);
     setProblem('');
     try {
-      const retryKey = meetingRetryKey(draftKey, form, () => crypto.randomUUID());
+      const conversationId =
+        chosenRoom ||
+        found ||
+        (await chatForPeople(meetingApi, company, form.inviteeIds.map((id) => ({ id, name: labels.get(id) ?? 'Member' }))));
+      if (!chosenRoom) setFound(conversationId);
+      const final = { ...form, conversationId };
+      setForm(final);
+      const retryKey = meetingRetryKey(draftKey, final, () => crypto.randomUUID());
       const meeting = parseMeeting(
-        await request<unknown>(meetingPaths.create(company), { method: 'POST', body: { ...meetingRequest(form), retryKey } }),
+        await request<unknown>(meetingPaths.create(company), { method: 'POST', body: { ...meetingRequest(final), retryKey } }),
       );
       if (!meeting) throw new Error('The meeting could not be loaded after saving. Try again.');
       forgetMeetingDraft(draftKey);
@@ -1348,7 +1370,7 @@ export function ScheduleMeetingDialog({
           <DialogClose asChild>
             <Button type="button" variant="outline" disabled={busy}>Cancel</Button>
           </DialogClose>
-          <Button type="submit" form={formId} variant="default" disabled={busy || pendingRoom !== null || unavailable || !rooms.has(form.conversationId) || !memberResult || memberResult.failed}>
+          <Button type="submit" form={formId} variant="default" disabled={busy || !!outside.length || waiting}>
             {busy ? 'Saving…' : form.kind === 'instant' ? 'Start meeting' : 'Schedule'}
           </Button>
         </div>
@@ -1371,7 +1393,7 @@ export function ScheduleMeetingDialog({
             const fresh = emptyMeetingForm(zone, date);
             initial.current = fresh;
             setForm(fresh);
-            setPendingRoom(null);
+            setFound('');
             setRestored(false);
             setProblem('');
           }}>Discard draft</Button>
@@ -1383,30 +1405,25 @@ export function ScheduleMeetingDialog({
         )}
         <FieldGroup className="meeting-schedule-main">
           <Field>
-            <FieldLabel htmlFor={formId + '-room'}>Conversation</FieldLabel>
+            <FieldLabel htmlFor={formId + '-invite'}>People</FieldLabel>
             <WorkspaceSelect
-              id={formId + '-room'}
-              disabled={busy || !roomList?.rooms.length}
-              value={form.conversationId}
-              onValueChange={(conversationId) => {
-                setPendingRoom(null);
-                if (conversationId === form.conversationId) return;
-                if (form.inviteeIds.length) setPendingRoom(conversationId);
-                else set({ conversationId });
+              multiple
+              id={formId + '-invite'}
+              placeholder="Choose people"
+              aria-label="People"
+              disabled={busy}
+              value={form.inviteeIds}
+              onValueChange={(inviteeIds) => {
+                // Other people get another conversation, but not one that the person chose
+                const conversationId = chosenRoom;
+                setFound('');
+                set({ inviteeIds, conversationId });
               }}
             >
-              <SelectOption value="">{roomList ? 'Choose a conversation' : 'Loading conversations…'}</SelectOption>
-              {(roomList?.rooms ?? []).map((room) => (
-                <SelectOption key={room.id} value={room.id}>
-                  {rooms.get(room.id)}
-                </SelectOption>
+              {[...labels].map(([id, name]) => (
+                <SelectOption key={id} value={id}>{name}</SelectOption>
               ))}
             </WorkspaceSelect>
-            {pendingRoom !== null && <Alert>
-              <AlertDescription>Changing to {rooms.get(pendingRoom) || 'no conversation'} will clear {form.inviteeIds.length} selected invitees.</AlertDescription>
-              <Button type="button" variant="outline" onClick={() => { set({ conversationId: pendingRoom, inviteeIds: [] }); setPendingRoom(null); }}>Change conversation</Button>
-              <Button type="button" variant="outline" onClick={() => setPendingRoom(null)}>Keep current conversation</Button>
-            </Alert>}
           </Field>
           <Field>
             <FieldLabel htmlFor={formId + '-title'}>Title</FieldLabel>
@@ -1431,9 +1448,6 @@ export function ScheduleMeetingDialog({
               setRoomRetry((retry) => retry + 1);
             }}>Retry</Button>
           </Alert>
-        )}
-        {roomList && !roomList.failed && roomList.rooms.length === 0 && (
-          <FieldDescription>Start a conversation in Connect to schedule a meeting.</FieldDescription>
         )}
         <FieldSet className="meeting-fieldset">
           <FieldLegend variant="label">When</FieldLegend>
@@ -1460,34 +1474,38 @@ export function ScheduleMeetingDialog({
           </WorkspaceSelect>
         </Field>
         <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === 'recurring'} disabled={busy} />
-        {form.conversationId && !memberResult && <FieldDescription role="status">Loading conversation members…</FieldDescription>}
+        <Field>
+          <FieldLabel htmlFor={formId + '-room'}>Conversation <span className="text-muted-foreground">(optional)</span></FieldLabel>
+          <WorkspaceSelect
+            id={formId + '-room'}
+            aria-label="Conversation"
+            disabled={busy || !roomList}
+            value={chosenRoom}
+            onValueChange={(conversationId) => {
+              setFound('');
+              set({ conversationId });
+            }}
+          >
+            <SelectOption value="">{roomList ? 'Conversation with only these people' : 'Loading conversations…'}</SelectOption>
+            {(roomList?.rooms ?? []).map((room) => (
+              <SelectOption key={room.id} value={room.id}>
+                {rooms.get(room.id)}
+              </SelectOption>
+            ))}
+          </WorkspaceSelect>
+          <FieldDescription>If these people have no conversation yet, it is made with the meeting.</FieldDescription>
+        </Field>
+        {chosenRoom && !memberResult && <FieldDescription role="status">Loading conversation members…</FieldDescription>}
         {memberResult?.failed && (
           <Alert variant="destructive" className="meeting-load-message">
             <AlertDescription>Conversation members could not be loaded.</AlertDescription>
             <Button type="button" variant="outline" onClick={() => setMemberRetry((retry) => retry + 1)}>Retry</Button>
           </Alert>
         )}
-        {members.length > 0 && (
-          <Field>
-            <FieldLabel htmlFor={formId + '-invite'}>Invite people <span className="text-muted-foreground">(optional)</span></FieldLabel>
-            <WorkspaceSelect
-              multiple
-              id={formId + '-invite'}
-              placeholder="Choose invitees"
-              aria-label="Invite people"
-              disabled={busy}
-              value={form.inviteeIds}
-              onValueChange={(inviteeIds) => set({ inviteeIds })}
-            >
-              {members.map((member) => (
-                <SelectOption key={member.userId} value={member.userId}>{labels.get(member.userId)}</SelectOption>
-              ))}
-            </WorkspaceSelect>
-          </Field>
-        )}
-        {unavailable && <Alert>
-          <AlertDescription>Some selected invitees are no longer members of this conversation.</AlertDescription>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => set({ inviteeIds: form.inviteeIds.filter((id) => labels.has(id)) })}>Remove unavailable invitees</Button>
+        {outside.length > 0 && <Alert>
+          <AlertDescription>Not in this conversation: {outside.map((id) => labels.get(id) ?? 'a former member').join(', ')}.</AlertDescription>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => set({ conversationId: '' })}>Use a conversation with only these people</Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => set({ inviteeIds: form.inviteeIds.filter(isMember) })}>Remove them from the meeting</Button>
         </Alert>}
         <CapacityNote invitees={form.inviteeIds.length} capacity={capacity} />
       </FieldGroup>
