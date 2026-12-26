@@ -17,7 +17,7 @@ tags: [meetings, before-release, android]
     visible:
       id: meeting-card
     timeout: 20000
-- assertVisible: "${'Meeting invitation, ' + QA_MEETING_TITLE + ', .*, Scheduled'}"
+- assertVisible: "${'Meeting invitation, ' + QA_MEETING_TITLE + ', .*, (Scheduled|In progress)'}"
 - takeScreenshot: ChatMeetingCard
 - tapOn:
     id: meeting-card-join

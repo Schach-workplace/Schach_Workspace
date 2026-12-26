@@ -10,6 +10,23 @@ tags: [meetings, now, android]
     condition: '${typeof QA_GUEST_TEXT === "string"}'
     label: The words of the guest are set
 - runFlow: steps/join.yaml
+# The guest waits outside until the host lets them in. A guest of an earlier test can still wait there too
+- tapOn:
+    id: meeting-people
+- extendedWaitUntil:
+    visible:
+      id: meeting-approve
+    timeout: 60000
+- repeat:
+    times: 5
+    while:
+      visible:
+        id: meeting-approve
+    commands:
+      - tapOn:
+          id: meeting-approve
+          index: 0
+- tapOn: Close
 - tapOn:
     id: meeting-chat
 - extendedWaitUntil:

@@ -30,13 +30,12 @@ tags: [meetings, now, android]
     timeout: 10000
 - tapOn:
     id: call-more
-- repeat:
-    times: 12
-    commands:
-      - tapOn:
-          text: 'React: Applause'
-          retryTapIfNoChange: false
-          waitToSettleTimeoutMs: 100
+- tapOn: # one after the other without looking in between, or they are too slow for the limit
+    text: 'React: Applause'
+    repeat: 14
+    delay: 60
+    retryTapIfNoChange: false
+    waitToSettleTimeoutMs: 100
 - extendedWaitUntil:
     visible: '.*Wait a few seconds.*'
     timeout: 5000
