@@ -24,6 +24,7 @@ import {
   type Rights,
   confirmedNativeWork,
 } from "../../readScopes";
+import { isOwnStep } from "../../ownRightsStep";
 import { setCaptureContext, recoverCamera } from "../../capture";
 import { resetConnectScope, type ScopeResetReason } from "../../scope";
 import { client, NativeApiError, type Session } from "../../client";
@@ -395,14 +396,17 @@ export function useWorkspaceController() {
     try {
       // Reauthorize directory/role before displaying scoped lists. A changed role
       // cannot reuse the previous list projection.
+      const readAt = Date.now();
       const answer = await read<WorkData>(
         `/companies/${company}/bootstrap`,
       );
       if (!current()) return;
       // Somebody was added or changed, but not the rights of this person: the open page and its text stay
       const rights = rightsOf(answer);
+      const own = await isOwnStep(`${company}:${userId}`, confirmedRights.current?.rights.epoch, rights.epoch, readAt);
+      if (!current()) return;
       const known = confirmedRights.current;
-      const kept = !!known && (known.server === answer.readBasis || keepsRights(known.rights, rights));
+      const kept = !!known && (known.server === answer.readBasis || keepsRights(known.rights, rights, own));
       const bootstrap: WorkData = {
         ...answer,
         readBasis: kept ? known.basis : answer.readBasis,

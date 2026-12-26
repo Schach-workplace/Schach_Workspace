@@ -74,13 +74,16 @@ const onlyAdded = (before: Map<string, string>, now: Map<string, string>) =>
  *
  * Everybody else: one step is harmless only when it is a new project with a team, for example the one that this person
  * just made. That adds something and hides nothing. A changed team can come with a new owner, so it does not count.
+ *
+ * @param own the one step is a save of this person that changes none of these lists, see ownRightsStep.ts
  */
-export function keepsRights(before: Rights, now: Rights): boolean {
+export function keepsRights(before: Rights, now: Rights, own = false): boolean {
   // A server that does not count the changes: nobody knows what changed, so nothing may stay
   if (now.epoch === undefined || before.own !== now.own) return false;
   const same = [...before.people].every(([id, rights]) => now.people.get(id) === rights);
   if (before.epoch === now.epoch) return same;
   if (now.epoch !== (before.epoch ?? NaN) + 1) return false;
+  if (own) return same;
   if (!now.seesAll) return same && !changedIn(before.heads, now.heads) && onlyAdded(before.teams, now.teams);
   const personChanged = !same || now.people.size !== before.people.size;
   return personChanged || changedIn(before.heads, now.heads) || changedIn(before.teams, now.teams);

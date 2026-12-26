@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { client, NativeApiError } from "./client";
 import { useWorkspace } from "./features/shell/WorkspaceProvider";
 import { useFeedback } from "./feedback";
+import { watchOwnStep } from "./ownRightsStep";
 import {
   useBusinessAttempt,
   beginAttempt,
@@ -326,10 +327,15 @@ export function useExecutionMutation(formId: string, sources: string[] = []) {
             w.work.me,
           )
         : undefined;
-      const result = await client.request<T>(
-        `/companies/${w.company}${path}`,
-        method,
-        attempt ? { ...attempt.payload, retryKey: attempt.retryKey } : payload,
+      const result = await watchOwnStep(
+        `${w.company}:${w.session?.user.id}`,
+        path,
+        w.work.me.companyPermissionEpoch,
+        client.request<T>(
+          `/companies/${w.company}${path}`,
+          method,
+          attempt ? { ...attempt.payload, retryKey: attempt.retryKey } : payload,
+        ),
       );
       if (!currentACK())
         throw Error("Access changed. Open the current workspace.");

@@ -62,3 +62,11 @@ it.each<[string, Partial<Data>]>([
 ])("closes the page of a head when %s", (_name, more) => {
   expect(keepsRights(company(5, {}, "head"), company(6, more, "head"))).toBe(false);
 });
+
+// Found on the emulator (26 December 2026): an employee saved a guide, and the app went to Home
+it.each(["founder", "manager", "member"])("keeps the page of a %s when the one step is the own save", (role) => {
+  const old = company(5, {}, role);
+  expect(keepsRights(old, company(6, {}, role), true)).toBe(true);
+  expect(keepsRights(old, company(7, {}, role), true)).toBe(false);
+  expect(keepsRights(old, company(6, { people: [] }, role), true)).toBe(false);
+});
