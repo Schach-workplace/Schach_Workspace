@@ -49,7 +49,8 @@ function ImportPage() {
   const [asking, setAsking] = useState(false);
   const { rows, rowErrors, error, busy, unanswered, projects } = file;
 
-  if (!file.editable)
+  // Without the data the role is not known: the access is checked again, and PageFrame covers the page
+  if (work && !file.editable)
     return (
       <PageFrame {...PAGE}>
         <ScreenState

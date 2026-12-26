@@ -59,6 +59,10 @@ const browser = await chromium.launch({
 const context = await browser.newContext({ baseURL: SERVER_URL, viewport: { width: 1280, height: 800 }, permissions: ["camera", "microphone", "notifications"] });
 const page = await context.newPage();
 page.setDefaultTimeout(20_000);
+// A failure inside the server is told with its address, because the log of the server does not say it
+page.on("response", (response) => {
+  if (response.status() >= 500) console.log(new Date().toLocaleTimeString("en-GB"), who, `SERVER ${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`);
+});
 
 const button = (name) => page.getByRole("button", { name }).first();
 // One button for on and off. It tells its state, so a step never turns the wrong way.

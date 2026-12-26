@@ -122,6 +122,8 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 111 | `calls/voice-call` | The other person of the test answered before the test looked for Ringing, and did not confirm End call. Both corrected | Test | repaired, repeat |
 | 112 | `inbox/item-actions` | The expense of the first demo data has no entry under Needs your answer, because it is written straight into the database. A new expense, sent the normal way, is in the test data now | Test | repaired, to repeat |
 | 113 | `knowledge/write-and-check` | The test tapped the middle of the steps, so step 3 was written into line 2. It taps the end now. Before that, saving, checking, sending back and asking the guides passed, so 101 is proven | Test | repaired, to repeat |
+| 114 | `tasks/office-tools` | The import still lost the chosen file, so the repair of 100 was not enough: TaskGate took the whole page away while the file chooser was open. The page of the import stays under the check now, new test TaskGate.test.tsx | App | repaired, waits for the next build |
+| 115 | `server/log` | A request that the browser cancels itself is written into the log of the server as ERROR internal_error, without its address. Nobody sees a wrong answer, but a real fault is hard to find between them | Server | open, small |
 
 ## New failures, not looked at yet
 
