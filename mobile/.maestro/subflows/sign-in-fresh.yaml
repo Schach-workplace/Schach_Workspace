@@ -18,6 +18,17 @@ appId: ${QA_APP_ID}
       - tapOn:
           id: sign-in-email
       - inputText: ${QA_EMAIL}
+# With very large text the keyboard covers the password
+- runFlow:
+    when:
+      notVisible:
+        id: sign-in-password
+    commands:
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: sign-in-password
+          direction: DOWN
 - tapOn:
     id: sign-in-password
 - inputText: ${QA_PASSWORD}
