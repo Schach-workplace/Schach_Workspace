@@ -26,7 +26,8 @@ import { SectionTitle } from "../../../ui/SectionTitle";
 import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { roleName } from "../add/AccessFields";
@@ -130,7 +131,7 @@ function ImportForm() {
   const { freePage, question } = useLeaveQuestion(form.typed && !unknown, form.discard);
 
   function mayStart() {
-    if (isOffline(strip)) say({ kind: "failed", title: "No internet", detail: "Your files stay here." });
+    if (phoneOffline(strip)) say({ kind: "failed", title: "No internet", detail: "Your files stay here." });
     else if (!form.ready) say({ kind: "info", title: "We are checking your access", detail: "Try again in a moment." });
     else return true;
     return false;

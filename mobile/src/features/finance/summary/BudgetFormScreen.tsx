@@ -22,7 +22,8 @@ import { space } from "../../../ui/theme";
 import { hasMoneyRights } from "../../expenses/expenseRules";
 import { notAvailableText } from "../../shell/accessRule";
 import { keptForms } from "../../shell/keepForm";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { WorkData } from "../../shell/workspaceTypes";
@@ -171,7 +172,7 @@ function BudgetPage({ work, budgetId, onLoadAgain }: { work: WorkData; budgetId?
       say({ kind: "missing", title: budgetNote(problems), detail: first.text });
       return;
     }
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "Not saved yet", detail: "You are offline. Try again when you have internet." });
       return;
     }

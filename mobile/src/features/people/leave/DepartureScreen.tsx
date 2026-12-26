@@ -17,7 +17,8 @@ import { ScreenState } from "../../../ui/ScreenState";
 import { color, space, text } from "../../../ui/theme";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
 import { notAvailableText } from "../../shell/accessRule";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { mayEndAccess, refusalText } from "../access/accessRules";
@@ -114,7 +115,7 @@ function useMayGoOn() {
   const { strip } = useConnection();
   const say = useMessage();
   return () => {
-    if (!isOffline(strip)) return true;
+    if (!phoneOffline(strip)) return true;
     say({ kind: "failed", title: "No internet", detail: "Your choices stay here. Try again when you are online." });
     return false;
   };

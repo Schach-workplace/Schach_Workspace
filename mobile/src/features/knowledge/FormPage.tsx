@@ -10,7 +10,8 @@ import { useMessage } from "../../ui/Message";
 import { Notice } from "../../ui/Notice";
 import { TextButton } from "../../ui/TextButton";
 import { space } from "../../ui/theme";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 
 export type FormPageControl = {
@@ -62,7 +63,7 @@ export function FormPage({
       say({ kind: "missing", title: noteOf(problems) ?? "", detail: problems[0].text });
       return;
     }
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "Not saved yet", detail: "Your text is kept. Try again when you have internet." });
       return;
     }

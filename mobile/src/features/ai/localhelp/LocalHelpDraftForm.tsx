@@ -20,7 +20,8 @@ import { SelectField } from "../../../ui/SelectField";
 import { color, space, text } from "../../../ui/theme";
 import { Tick } from "../../../ui/Tick";
 import { companyDate } from "../../../workDates";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { TaskChoiceSheet, type TaskChoice } from "../../tasks/TaskChoiceSheet";
@@ -90,7 +91,7 @@ export function LocalHelpDraftForm({ jobId, index, kind, job, refused, onBack, o
             : "The tick is missing";
 
   function press() {
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "No internet", detail: "Nothing was sent. What you typed stays here." });
     } else if (unknown) {
       if (form.canTryAgain) form.create();

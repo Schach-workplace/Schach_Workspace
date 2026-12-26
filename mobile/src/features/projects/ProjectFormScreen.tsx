@@ -24,6 +24,7 @@ import { TextButton } from "../../ui/TextButton";
 import { color, space, text } from "../../ui/theme";
 import { useLeaveQuestion } from "../milestones/useLeaveQuestion";
 import { NeedsInternet } from "../shell/NeedsInternet";
+import { phoneOffline } from "../shell/connection";
 import { isOffline, PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
@@ -289,7 +290,7 @@ function ProjectFormPage({ work, fresh, form, edit }: ProjectFormPageProps) {
       say({ kind: "missing", title: "Somebody changed this project", detail: "Look at the red box above first." });
       return;
     }
-    if (isOffline(connection)) {
+    if (phoneOffline(connection)) {
       say({ kind: "failed", title: "No internet", detail: "Your text stays here. Try again when you are online." });
       return;
     }

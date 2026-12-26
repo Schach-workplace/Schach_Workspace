@@ -37,7 +37,8 @@ import {
 import { useExpense } from "../expenses/useExpense";
 import { notAvailableText } from "../shell/accessRule";
 import { keptForms } from "../shell/keepForm";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { tabHref } from "../shell/tabs";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
@@ -269,7 +270,7 @@ function ExpensePage({ work, expense, onLoadAgain }: ExpensePageProps) {
       showMissing(goal, prepared.problems);
       return;
     }
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "Not saved yet", detail: "Keep the app open or try again." });
       return;
     }

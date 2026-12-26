@@ -19,7 +19,8 @@ import { SelectField } from "../../../ui/SelectField";
 import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { WorkData } from "../../shell/workspaceTypes";
@@ -92,7 +93,7 @@ function AddPersonForm({ work }: { work: WorkData }) {
     else say({ kind: "failed", title: "Nothing was saved", detail: refusalText(answer.error) });
   }
   function maySend() {
-    if (isOffline(strip)) say({ kind: "failed", title: "No internet", detail: "What you wrote stays here." });
+    if (phoneOffline(strip)) say({ kind: "failed", title: "No internet", detail: "What you wrote stays here." });
     else if (!form.ready) say({ kind: "info", title: "We are checking your access", detail: "Try again in a moment." });
     else return true;
     return false;

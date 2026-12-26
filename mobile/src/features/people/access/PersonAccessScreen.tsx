@@ -20,7 +20,8 @@ import { color, space, text } from "../../../ui/theme";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
 import { notAvailableText } from "../../shell/accessRule";
 import { notSentMessage } from "../../shell/keepForm";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { CHANGED_MEANWHILE, mayChangeAccess, mayEndAccess, refusalText, rolesFor } from "./accessRules";
@@ -123,7 +124,7 @@ function AccessForm({ person, me }: { person: PeoplePerson; me: Who }) {
       say({ kind: "missing", title: missing });
       return;
     }
-    if (isOffline(connection)) {
+    if (phoneOffline(connection)) {
       say({ kind: "failed", title: "No internet", detail: "Your text stays here. Try again when you are online." });
       return;
     }

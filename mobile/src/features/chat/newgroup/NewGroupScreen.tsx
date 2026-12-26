@@ -17,7 +17,8 @@ import { ScreenState } from "../../../ui/ScreenState";
 import { SearchField } from "../../../ui/SearchField";
 import { color, space, text } from "../../../ui/theme";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { useNewChat } from "../logic/useNewChat";
@@ -74,7 +75,7 @@ function NewGroupPage({ head }: NewGroupScreenProps) {
       say({ kind: "missing", ...missing });
       return;
     }
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "Group not made", detail: "You are offline. Try again when you have internet." });
       return;
     }

@@ -20,7 +20,8 @@ import { border, color, space } from "../../../ui/theme";
 import { TimeField } from "../../../ui/TimeField";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
 import { NeedsInternet } from "../../shell/NeedsInternet";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useUnsavedForm } from "../../shell/unsavedForm";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
@@ -46,7 +47,7 @@ export function waitWords(minutes: number): string {
 function QuietHoursPage() {
   const w = useWorkspace();
   const { strip } = useConnection();
-  const offline = isOffline(strip);
+  const offline = phoneOffline(strip);
   const say = useMessage();
   const page = useQuietHours(() => !offline);
   const { draft, set, dirty, behind, busy } = page;

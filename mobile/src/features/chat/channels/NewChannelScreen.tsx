@@ -19,7 +19,8 @@ import { RadioRow } from "../../../ui/RadioRow";
 import { ScreenState } from "../../../ui/ScreenState";
 import { space } from "../../../ui/theme";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { useNewChat } from "../logic/useNewChat";
@@ -87,7 +88,7 @@ function NewChannelPage({ spaceId, categoryId }: NewChannelScreenProps) {
       say({ kind: "missing", ...problem });
       return;
     }
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "Channel not made", detail: "You are offline. Try again when you have internet." });
       return;
     }

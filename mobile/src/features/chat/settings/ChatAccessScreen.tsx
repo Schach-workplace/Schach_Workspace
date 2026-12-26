@@ -32,7 +32,8 @@ import { ReasonSheet } from "../../../ui/ReasonSheet";
 import { SectionTitle } from "../../../ui/SectionTitle";
 import { TextButton } from "../../../ui/TextButton";
 import { avatar, color, space, text } from "../../../ui/theme";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { sendTimeWords } from "../later/times";
 import { LinkOnceSheet } from "./LinkOnceSheet";
@@ -111,7 +112,7 @@ function useOnline() {
   const { strip } = useConnection();
   const say = useMessage();
   return (title: string) => {
-    if (!isOffline(strip)) return true;
+    if (!phoneOffline(strip)) return true;
     say({ kind: "failed", title, detail: "You are offline. Try again when you have internet." });
     return false;
   };

@@ -24,6 +24,7 @@ import { color, space, text } from "../../ui/theme";
 import { TimeField } from "../../ui/TimeField";
 import { companyDate } from "../../workDates";
 import { useLeaveQuestion } from "../milestones/useLeaveQuestion";
+import { phoneOffline } from "../shell/connection";
 import { isOffline, PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
@@ -171,7 +172,7 @@ function GoalFormPage({ title, fresh, reload, work, goal }: GoalFormPageProps) {
       say({ kind: "missing", title: "Someone changed this goal", detail: "Look at the red box above first." });
       return;
     }
-    if (isOffline(connection)) {
+    if (phoneOffline(connection)) {
       say({ kind: "failed", title: "No internet", detail: "What you wrote stays here. Try again when you are online." });
       return;
     }

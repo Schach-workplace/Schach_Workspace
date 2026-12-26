@@ -161,6 +161,15 @@ function cause(s: ConnectionState): ConnectionView {
   return { kind: "off", server: true };
 }
 
+/**
+ * May something be sent? Only the phone itself without internet stops it. After one lost answer the strip says
+ * "We cannot reach Workplace", but then only a new try can show whether it works again.
+ */
+export const phoneOffline = (strip: { state: StripKind; server?: true } | null) => {
+  if (!strip || strip.server) return false;
+  return ["off", "noSignal", "wifiNoInternet"].includes(strip.state);
+};
+
 const showsTrying = (s: ConnectionState, now: number) =>
   s.trying || (s.tryingAt !== null && now - s.tryingAt < TRYING_AT_LEAST_MS);
 

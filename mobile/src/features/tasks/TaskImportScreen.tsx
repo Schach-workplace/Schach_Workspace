@@ -16,7 +16,8 @@ import { ScreenState } from "../../ui/ScreenState";
 import { SectionTitle } from "../../ui/SectionTitle";
 import { TextButton } from "../../ui/TextButton";
 import { color, space, text } from "../../ui/theme";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { ErrorLine } from "./TaskFormParts";
@@ -75,7 +76,7 @@ function ImportPage() {
       say({ kind: "missing", title: "No file to import", detail: "Choose a file first." });
       return;
     }
-    if (isOffline(connection)) {
+    if (phoneOffline(connection)) {
       say({ kind: "failed", title: "No internet", detail: "Your file stays here. Try again when you are online." });
       return;
     }

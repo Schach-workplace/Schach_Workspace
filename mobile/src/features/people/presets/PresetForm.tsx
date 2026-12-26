@@ -20,7 +20,8 @@ import { StatusWord } from "../../../ui/StatusWord";
 import { color, space, text } from "../../../ui/theme";
 import { Tick } from "../../../ui/Tick";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { WorkData } from "../../shell/workspaceTypes";
@@ -56,7 +57,7 @@ export function PresetForm({ presetId, work }: PresetFormProps) {
   }
   /** While an answer is missing, the same data goes out again. */
   async function send(next: Partial<PeoplePreset>, done: string) {
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "No internet", detail: "Your text stays here." });
       return;
     }

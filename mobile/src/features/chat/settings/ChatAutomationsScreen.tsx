@@ -26,7 +26,8 @@ import { Sheet } from "../../../ui/Sheet";
 import { StatusBox } from "../../../ui/StatusBox";
 import { StatusWord } from "../../../ui/StatusWord";
 import { color, space, text } from "../../../ui/theme";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { sendTimeWords } from "../later/times";
 import { RoomState } from "./RoomState";
@@ -173,7 +174,7 @@ function AutomationSheet({ room, automation, one, onChange, onChanged, onClose }
   }
   async function turn() {
     const title = active ? "Not paused" : "Not started";
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title, detail: "You are offline. Try again when you have internet." });
       return;
     }

@@ -19,7 +19,8 @@ import { timeLabel } from "../../../ui/TimeField";
 import { HOME_ZONE } from "../../home/homeParts";
 import { untilWords } from "../../inbox/inboxModel";
 import { NeedsInternet } from "../../shell/NeedsInternet";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { useCallReadiness, type Readiness } from "../useCallReadiness";
@@ -35,7 +36,7 @@ export function NotifySettingsScreen() {
 function NotifySettingsPage() {
   const w = useWorkspace();
   const { strip } = useConnection();
-  const offline = isOffline(strip);
+  const offline = phoneOffline(strip);
   const page = useNotifySettings(() => !offline);
   const { readiness, turnOn, openSettings } = useCallReadiness();
   const companies = w.session?.companies ?? [];

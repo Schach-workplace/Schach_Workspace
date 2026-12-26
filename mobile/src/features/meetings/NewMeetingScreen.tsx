@@ -18,7 +18,8 @@ import { ScreenState } from "../../ui/ScreenState";
 import { color, space, text } from "../../ui/theme";
 import { timeLabel } from "../../ui/TimeField";
 import { useClock } from "../home/useClock";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useAsksItself } from "../shell/unsavedForm";
 import { useWorkspace } from "../shell/WorkspaceProvider";
@@ -163,7 +164,7 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
 
   async function send() {
     if (show()) return;
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "No internet", detail: "Your text stays here. Try again when you are online." });
       return;
     }

@@ -33,7 +33,8 @@ import { ScreenState } from "../../../ui/ScreenState";
 import { color, space, text } from "../../../ui/theme";
 import { Tick } from "../../../ui/Tick";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import type { Message } from "../../shell/workspaceTypes";
 import { sendTimeWords } from "../later/times";
@@ -157,7 +158,7 @@ function ExportPage({ room }: { room: ReadyRoom }) {
     if (problem) {
       setTried(true);
       say({ kind: "missing", ...problem });
-    } else if (isOffline(strip))
+    } else if (phoneOffline(strip))
       say({ kind: "failed", title: "Not exported", detail: "You are offline. Try again when you have internet." });
     else setAsking(true);
   }

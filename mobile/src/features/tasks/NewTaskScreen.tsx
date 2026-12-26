@@ -24,7 +24,8 @@ import { ScreenState } from "../../ui/ScreenState";
 import { TextButton } from "../../ui/TextButton";
 import { size, space } from "../../ui/theme";
 import { useReduceMotion } from "../../ui/useMotion";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { keptForms } from "../shell/keepForm";
 import { tabHref } from "../shell/tabs";
 import { useConnection } from "../shell/useConnection";
@@ -166,7 +167,7 @@ function NewTaskPage({ work, project, prefilled, onPrefilled }: NewTaskPageProps
       showFirst();
       return;
     }
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "No internet", detail: "Your text stays here. Try again when you are online." });
       return;
     }

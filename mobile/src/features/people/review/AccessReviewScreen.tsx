@@ -22,7 +22,8 @@ import { StatusWord } from "../../../ui/StatusWord";
 import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { deadlineText } from "../../tasks/taskDetailWords";
@@ -99,7 +100,7 @@ function ReviewPage() {
 
   /** False: it says why nothing can be sent now. */
   function mayGoOn() {
-    if (isOffline(connection)) {
+    if (phoneOffline(connection)) {
       say({ kind: "failed", title: "No internet", detail: "Your decisions stay here. Try again when you are online." });
       return false;
     }

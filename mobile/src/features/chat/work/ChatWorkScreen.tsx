@@ -29,7 +29,7 @@ import { OverPage } from "../../../ui/OverPage";
 import { expenseStatusName } from "../../expenses/expenseWords";
 import { notAvailableText } from "../../shell/accessRule";
 import { NeedsInternet } from "../../shell/NeedsInternet";
-import { isOffline } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { Conversation } from "../../shell/workspaceTypes";
@@ -57,7 +57,7 @@ export function ChatWorkScreen({ conversation, name, onMessage, onBack }: ChatWo
   const { company, work } = w;
   const { id } = conversation;
   const say = useMessage();
-  const offline = isOffline(useConnection().strip);
+  const offline = phoneOffline(useConnection().strip);
   const { tabs, tabError, rows, error, loading, rowKey, canPin, change, reload } = useChatWork(w, id);
   const [sheet, setSheet] = useState<"change" | "project" | "task" | null>(null);
   const [removing, setRemoving] = useState<RoomTab | null>(null);

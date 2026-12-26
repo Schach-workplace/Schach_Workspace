@@ -16,7 +16,7 @@ import { Sheet } from "../../../ui/Sheet";
 import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
 import { Tick } from "../../../ui/Tick";
-import { isOffline } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { MOST_RECORDS, useLocalHelp, type LocalHelpChoice, type SourceRead } from "./useLocalHelp";
@@ -57,7 +57,7 @@ function HelpSheet({ choices, operation = "summary", sourceRead, onClose }: Loca
   const { status, missing, unknown, busy } = help;
 
   function start() {
-    if (isOffline(strip))
+    if (phoneOffline(strip))
       say({ kind: "failed", title: "No internet", detail: "Nothing was sent. Start it when you are online." });
     else if (missing && !unknown) say({ kind: "missing", ...missing });
     else help.start();

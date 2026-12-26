@@ -17,7 +17,8 @@ import { ScreenState } from "../../ui/ScreenState";
 import { TextButton } from "../../ui/TextButton";
 import { space } from "../../ui/theme";
 import { keptForms } from "../shell/keepForm";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkData } from "../shell/workspaceTypes";
@@ -223,7 +224,7 @@ function TemplatePage({ form, template, kind, work, title, onRead }: TemplatePag
     goBack(company, kind);
   }
   const offline = () => {
-    if (!isOffline(strip)) return false;
+    if (!phoneOffline(strip)) return false;
     say({ kind: "failed", title: "No internet", detail: "Your text stays here. Try again when you are online." });
     return true;
   };

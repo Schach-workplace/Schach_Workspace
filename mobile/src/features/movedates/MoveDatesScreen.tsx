@@ -20,7 +20,8 @@ import { TextButton } from "../../ui/TextButton";
 import { Tick } from "../../ui/Tick";
 import { border, color, space } from "../../ui/theme";
 import { useLeaveQuestion } from "../milestones/useLeaveQuestion";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkData } from "../shell/workspaceTypes";
@@ -80,7 +81,7 @@ function MoveDatesPage({ source, work }: { source: MoveSource; work: WorkData })
   const dayProblem = tried && shiftOf(draft) === null ? `Write a whole number from 1 to ${MOST_SHIFT}.` : undefined;
 
   const offline = () => {
-    if (!isOffline(connection)) return false;
+    if (!phoneOffline(connection)) return false;
     say({ kind: "failed", title: "No internet", detail: "Nothing was moved. Try again when you are online." });
     return true;
   };

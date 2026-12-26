@@ -18,7 +18,8 @@ import { OnOff } from "../../../ui/OnOff";
 import { RadioRow } from "../../../ui/RadioRow";
 import { space } from "../../../ui/theme";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { ForumFields, PlaceFields } from "../channels/ChannelSettingsParts";
@@ -106,7 +107,7 @@ function SettingsPage({ room, changedByOthers, onAgain }: SettingsPageProps) {
     );
 
   function offline(title: string) {
-    if (!isOffline(strip)) return false;
+    if (!phoneOffline(strip)) return false;
     say({ kind: "failed", title, detail: "You are offline. Try again when you have internet." });
     return true;
   }

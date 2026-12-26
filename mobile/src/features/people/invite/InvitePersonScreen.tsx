@@ -19,7 +19,8 @@ import { ScreenState } from "../../../ui/ScreenState";
 import { StatusWord } from "../../../ui/StatusWord";
 import { border, color, space, text } from "../../../ui/theme";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useUnsavedForm } from "../../shell/unsavedForm";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
@@ -117,7 +118,7 @@ function NewInvitation({ work }: { work: WorkData }) {
       say({ kind: "missing", title: note, detail: emailError ?? hoursText });
       return;
     }
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "No internet", detail: "Nothing was sent. Your text stays here." });
       return;
     }
@@ -263,7 +264,7 @@ function SentInvitation({ id, work }: { id: string; work: WorkData }) {
   const zone = work.company.timezone || "Asia/Kolkata";
 
   async function start(what: () => Promise<InviteAnswer>) {
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "No internet", detail: "Nothing was changed. Try again when you are online." });
       return;
     }

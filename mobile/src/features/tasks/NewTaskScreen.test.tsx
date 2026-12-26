@@ -13,7 +13,7 @@ const env = vi.hoisted(() => ({
   client: { endpoint: "https://work.example.test", generation: 1, request: vi.fn() },
   w: {} as any,
   say: vi.fn(),
-  strip: null as { state: string } | null,
+  strip: null as { state: string; server?: true } | null,
   large: false,
   router: { back: vi.fn(), canGoBack: vi.fn(() => true), dismissTo: vi.fn() },
   held: false,
@@ -337,6 +337,20 @@ describe("the task was not sent", () => {
     // The card can still be there. A late tap sends nothing
     await act(async () => env.say.mock.calls[0][0].action.onPress());
     expect(posts()).toHaveLength(2);
+  });
+
+  it("sends Try again when only the server gave no answer", async () => {
+    env.client.request.mockRejectedValueOnce(new NativeApiError(0, "network", "No answer."));
+    await show();
+    await fillIn();
+    await press("Create task");
+    // Three seconds later the strip says "We cannot reach Workplace". The phone itself is online
+    env.strip = { state: "off", server: true };
+    await show();
+    await press("Try again");
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]).toEqual(posts()[0]);
+    expect(said()).toMatchObject({ kind: "done", title: "Task created" });
   });
 
   it("asks before a new start, and keeps the words for it", async () => {

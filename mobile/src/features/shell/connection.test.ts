@@ -6,6 +6,7 @@ import {
   isAnswer,
   newConnection,
   nextChange,
+  phoneOffline,
   readLimit,
   savedAtText,
   stripText,
@@ -205,5 +206,25 @@ describe("the person was in another app", () => {
   it("still shows trouble that the person had seen before", () => {
     const s = run("android", phone(0, nothing), awake(60_000, 50_000));
     expect(title(s, 60_000)).toBe("No internet");
+  });
+});
+
+describe("may something be sent", () => {
+  const off = (s: ConnectionState, now: number) => {
+    const { kind, server } = connectionView(s, now);
+    return phoneOffline(kind === "none" ? null : { state: kind, server });
+  };
+  it("stops only when the phone itself has no internet", () => {
+    expect(off(run("android", phone(0, nothing)), 5000)).toBe(true);
+    expect(off(run("android", phone(0, deadWifi), noAnswer(0)), 5000)).toBe(true);
+  });
+  it("lets the person try again when only the server gave no answer", () => {
+    const lost = run("android", phone(0, wifi), noAnswer(0));
+    expect(title(lost, 5000)).toBe("We cannot reach Workplace");
+    expect(off(lost, 5000)).toBe(false);
+  });
+  it("does not stop on a slow network, on a new try or without a strip", () => {
+    for (const state of ["slow", "trying", "back", "none"] as const) expect(phoneOffline({ state })).toBe(false);
+    expect(phoneOffline(null)).toBe(false);
   });
 });

@@ -12,7 +12,8 @@ import { ScreenState } from "../../ui/ScreenState";
 import { space } from "../../ui/theme";
 import { companyDate, DeadlineChoiceError, workDeadline } from "../../workDates";
 import { keptForms } from "../shell/keepForm";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkData, WorkTask } from "../shell/workspaceTypes";
@@ -218,7 +219,7 @@ function EditTaskPage({ form, task, work, detail }: PartProps & { form: string }
       showFirst();
       return;
     }
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "No internet", detail: "Your text stays here. Try again when you are online." });
       return;
     }

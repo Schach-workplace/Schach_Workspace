@@ -17,7 +17,8 @@ import { TextButton } from "../../ui/TextButton";
 import { space } from "../../ui/theme";
 import { companyDate } from "../../workDates";
 import { HOME_ZONE } from "../home/homeParts";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { TaskChoiceSheet } from "../tasks/TaskChoiceSheet";
@@ -35,7 +36,7 @@ function RequestFormPage() {
   const { company, work } = useWorkspace();
   const { strip } = useConnection();
   const say = useMessage();
-  const form = useRequestForm(() => !isOffline(strip));
+  const form = useRequestForm(() => !phoneOffline(strip));
   const { draft, set, busy } = form;
   const list = useRequestTeams();
   // The list is read again after a trip to the background. The form stays then

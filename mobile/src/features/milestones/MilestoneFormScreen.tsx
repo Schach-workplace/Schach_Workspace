@@ -20,7 +20,8 @@ import { SelectField } from "../../ui/SelectField";
 import { TextButton } from "../../ui/TextButton";
 import { color, space, text } from "../../ui/theme";
 import { useProject } from "../projects/useProject";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkData } from "../shell/workspaceTypes";
@@ -195,7 +196,7 @@ function MilestoneFormPage({
       say({ kind: "missing", title: "Somebody changed this milestone", detail: "Look at the red box above first." });
       return;
     }
-    if (isOffline(connection)) {
+    if (phoneOffline(connection)) {
       say({ kind: "failed", title: "No internet", detail: "Your text stays here. Try again when you are online." });
       return;
     }

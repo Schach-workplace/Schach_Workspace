@@ -20,7 +20,7 @@ import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
 import { TimeField } from "../../../ui/TimeField";
 import { companyDate, shiftDate } from "../../../workDates";
-import { isOffline } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
 import { answerLost } from "../../tasks/taskErrors";
 import { useUnsavedForm } from "../../shell/unsavedForm";
 import { useConnection } from "../../shell/useConnection";
@@ -134,7 +134,7 @@ export function ChatRequestForm({ conversation, members, names, source, onSent, 
       say({ kind: "missing", title: problems[0].text });
       return;
     }
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "No internet", detail: "Your text stays here. Try again when you are online." });
       return;
     }

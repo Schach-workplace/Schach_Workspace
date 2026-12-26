@@ -33,7 +33,8 @@ import { ScreenState } from "../../../ui/ScreenState";
 import { TextButton } from "../../../ui/TextButton";
 import { space } from "../../../ui/theme";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import type { Person } from "../../shell/workspaceTypes";
 import { TaskChoiceSheet } from "../../tasks/TaskChoiceSheet";
@@ -153,7 +154,7 @@ function FormPage({ room, automation, one, changedByOthers, onConflict }: FormPa
     if (problem) {
       setTried(true);
       say({ kind: "missing", title: problem.note, detail: problem.text });
-    } else if (isOffline(strip))
+    } else if (phoneOffline(strip))
       say({ kind: "failed", title: "Not saved yet", detail: "You are offline. Try again when you have internet." });
     else setAsking(true);
   }

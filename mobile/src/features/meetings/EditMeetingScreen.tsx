@@ -14,7 +14,8 @@ import { ScreenState } from "../../ui/ScreenState";
 import { space } from "../../ui/theme";
 import { useClock } from "../home/useClock";
 import { useLeaveQuestion } from "../milestones/useLeaveQuestion";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { MeetingFields } from "./MeetingFields";
@@ -88,7 +89,7 @@ export function EditMeetingScreen({ meetingId }: { meetingId: string }) {
 
   async function save() {
     if (show()) return;
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "No internet", detail: "Your text stays here. Try again when you are online." });
       return;
     }

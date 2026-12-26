@@ -29,7 +29,8 @@ import { SelectField } from "../../../ui/SelectField";
 import { space as gap } from "../../../ui/theme";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
 import { notAvailableText } from "../../shell/accessRule";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { TaskChoiceSheet } from "../../tasks/TaskChoiceSheet";
@@ -115,7 +116,7 @@ function useOnline() {
   const { strip } = useConnection();
   const say = useMessage();
   return (title: string) => {
-    if (!isOffline(strip)) return true;
+    if (!phoneOffline(strip)) return true;
     say({ kind: "failed", title, detail: "You are offline. Try again when you have internet." });
     return false;
   };

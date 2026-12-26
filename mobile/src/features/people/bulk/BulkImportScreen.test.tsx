@@ -32,9 +32,8 @@ vi.mock("../../../feedback", () => ({ useFeedback: () => () => {} }));
 vi.mock("../../../client", () => ({ client: {}, NativeApiError: class extends Error {} }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../shell/unsavedForm", () => ({ useAsksItself: () => {}, useUnsavedForm: () => () => {} }));
-vi.mock("../../shell/useConnection", () => ({ useConnection: () => ({ strip: null }) }));
+vi.mock("../../shell/useConnection", () => ({ useConnection: () => ({ strip: env.offline ? { state: "off" } : null }) }));
 vi.mock("../../shell/PageFrame", () => ({
-  isOffline: () => env.offline,
   PageFrame: ({ children, strip }: { children: ReactNode; strip?: ReactNode }) => (
     <main>
       {children}

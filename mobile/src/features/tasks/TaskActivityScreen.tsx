@@ -17,7 +17,8 @@ import { Sheet } from "../../ui/Sheet";
 import { avatar, border, color, space, text } from "../../ui/theme";
 import { Timeline } from "../../ui/Timeline";
 import { keptForms } from "../shell/keepForm";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkData, WorkTask } from "../shell/workspaceTypes";
@@ -99,7 +100,7 @@ function ActivityPage({ form, task, work, detail, links }: ActivityPageProps) {
     else keptForms.drop(form);
   }
   const offline = () => {
-    if (!isOffline(connection)) return false;
+    if (!phoneOffline(connection)) return false;
     say({ kind: "failed", title: "No internet", detail: "Your text stays here. Try again when you are online." });
     return true;
   };

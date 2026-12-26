@@ -23,7 +23,8 @@ import { StatusBox } from "../../ui/StatusBox";
 import { Timeline } from "../../ui/Timeline";
 import { border, color, size, space, stroke, text, tone } from "../../ui/theme";
 import type { TopBarAction } from "../../ui/TopBar";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { deadlineText, statusLookOf, statusWordOf } from "../tasks/taskDetailWords";
@@ -120,7 +121,7 @@ function MilestonePage({ milestone, decisions }: { milestone: DatedMilestone; de
     setSheet(name);
   };
   const offline = () => {
-    if (!isOffline(connection)) return false;
+    if (!phoneOffline(connection)) return false;
     if (sheet) setFailure(NO_INTERNET);
     else say({ kind: "failed", title: "No internet", detail: "Try again when you are online." });
     return true;

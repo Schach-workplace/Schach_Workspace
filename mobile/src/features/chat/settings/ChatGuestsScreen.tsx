@@ -33,7 +33,8 @@ import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
 import { useLeaveQuestion } from "../../milestones/useLeaveQuestion";
 import { isRefused } from "../../shell/accessRule";
-import { isOffline, PageFrame } from "../../shell/PageFrame";
+import { phoneOffline } from "../../shell/connection";
+import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
 import { sendTimeWords } from "../later/times";
 import { LinkOnceSheet } from "./LinkOnceSheet";
@@ -127,7 +128,7 @@ function GuestsPage({ room }: { room: ReadyRoom }) {
   };
 
   function online(title: string) {
-    if (!isOffline(strip)) return true;
+    if (!phoneOffline(strip)) return true;
     say({ kind: "failed", title, detail: "You are offline. Try again when you have internet." });
     return false;
   }

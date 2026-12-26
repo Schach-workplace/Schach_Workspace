@@ -20,7 +20,8 @@ import { SelectField } from "../../ui/SelectField";
 import { TextButton } from "../../ui/TextButton";
 import { border, color, radius, size, space, text } from "../../ui/theme";
 import { keptForms, notSentMessage } from "../shell/keepForm";
-import { isOffline, PageFrame } from "../shell/PageFrame";
+import { phoneOffline } from "../shell/connection";
+import { PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkData } from "../shell/workspaceTypes";
@@ -229,7 +230,7 @@ function CompanyForm({ form, title, adding, work, logo }: CompanyFormProps) {
       say({ kind: "missing", title: wrongNote, detail: problems[wrong] });
       return;
     }
-    if (isOffline(strip)) {
+    if (phoneOffline(strip)) {
       say({ kind: "failed", title: "No internet", detail: "Your text stays here. Try again when you are online." });
       return;
     }
