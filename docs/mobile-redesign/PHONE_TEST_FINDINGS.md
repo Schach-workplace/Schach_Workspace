@@ -135,11 +135,15 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 124 | `calls/voice-to-video` | Ask to unmute, Video in a voice call and Present did nothing: the list of allowed call addresses in client.ts had none of the three, and the tests of the pages replace the client | App | repaired with a test that reads every requestCall of the app, waits for the next build |
 | 125 | `calls/small-window` | An address without a page opened the black page of the router outside of the app: a running call and typed text were lost | App | repaired: the app stays where it was and says it, waits for the next build |
 | 126 | `calls/group-call` | The pinned person was lost each time the call page opened again, because the list of tracks starts empty. The large picture could change too | App | repaired, waits for the next build |
-| 127 | `calls/group-call` | My camera stayed off after going to the chat and back to the call | App | open: being looked at |
+| 127 | `calls/group-call` | My camera stayed off after going to the chat and back to the call | App | done: it was the emulator, see 130. camera-returns passed 26 Dec 12:47 |
 | 128 | `calls/voice-call` | The notices of a call did not follow Time to take action in the settings of Android | App | repaired, waits for the next build |
 | 129 | `calls/tools` | The start of a video call asks for the microphone and the camera. The test answered only once | Test | repaired, to repeat |
-| 130 | `calls/camera-returns` | Correction to 127: the emulator has only a back camera, and the library starts a paused camera again only when a camera on the wanted side is there. Phones with a front camera are not hit. A device with one camera only would see a technical text | Test | emulator gets a front camera, new test camera-returns repeats it |
-| 131 | `chat/chat-in-call` | After sending while older messages were on the screen, the chat stayed there and counted my own message as new | App | repaired: the list goes to my own message, waits for the next build |
+| 130 | `calls/camera-returns` | Correction to 127: the emulator has only a back camera, and the library starts a paused camera again only when a camera on the wanted side is there. Phones with a front camera are not hit. A device with one camera only would see a technical text | Test | done: the emulator has a front camera, camera-returns passed 26 Dec 12:47 |
+| 131 | `chat/chat-in-call` | After sending while older messages were on the screen, the chat stayed there and counted my own message as new | App | repaired: the list goes to my own message, passed 26 Dec 13:13 |
+| 132 | `chat/chat-in-call` | Once in all runs of 26 Dec (12:50) the whole chat was taken away and built again several times within 25 seconds during a call on the very busy emulator: the keyboard closed and typed text was lost. The server had sent no order for it and the repeat passed | App | open: cause not found, watched in the next runs |
+| 133 | `calls/small-window` | The message about an unknown link never showed: Android pauses the app when a link opens, the access is checked again and messages of before are dropped | App | repaired: said after the check, waits for the next build |
+| 134 | `calls/tools` | The virtual phone has no ear speaker, so the list of sounds has one row | Test | repaired, to repeat |
+| 135 | `calls/group-call` | The step for the second permission took 40 seconds, because a video moves behind the question. The calling was over then | Test | repaired, to repeat |
 
 ## New failures, not looked at yet
 
@@ -160,3 +164,5 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 09:52 `home/home-lists` (founder, emulator): Assert that id: task-list-late is visible... FAILED / Assertion is false: id: task-list-late is visible. Run `20261226-095026-M13-T02-home-lists-390`
 - 10:01 `calls/call-ends` (founder, emulator): Assert that "Aditi ended the call" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-095831-M13-T02-call-ends-390`
 - 12:18 `calls/video-call` (founder, emulator): Assert that "Your camera is off[.] Aditi sees your initials[.]" is visible... FAILED / Assertion is false: "Your camera is off[.] Aditi sees your initials[.]" is visible. Run `20261226-121538-M13-T02-video-call-390`
+- 12:54 `calls/voice-to-video` (founder, emulator): Assert that "Aditi was asked a moment ago[.]" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-125115-M13-T02-voice-to-video-390`
+- 13:15 `calls/voice-to-video` (founder, emulator): Assert that id: call-ask-unmute is not visible... FAILED / Run flow when true is true... FAILED. Run `20261226-131311-M13-T02-voice-to-video-390`
