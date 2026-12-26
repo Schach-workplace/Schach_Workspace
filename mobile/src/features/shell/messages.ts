@@ -12,6 +12,8 @@ export interface AppMessage {
   detail?: string;
   /** Undo or Try again. */
   action?: { label: string; onPress: () => void };
+  /** What it is about. When that has worked after all, the card is taken back (useTakeBack). */
+  about?: "call";
 }
 
 /** app/+not-found.tsx: a link led to no page of the app. */

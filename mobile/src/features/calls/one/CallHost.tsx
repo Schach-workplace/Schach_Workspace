@@ -5,6 +5,7 @@ import { parseCallMeeting } from "../../../../../shared/communication/callPermis
 import { conversationDisplayName } from "../../../../../shared/communication/identity";
 import { CallOutlet } from "../../../calls/stage/callOutlet";
 import type { CallPerson } from "../../../ui/CallerCard";
+import { useTakeBack } from "../../../ui/Message";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { CallConnection } from "../../shell/workspaceTypes";
 import { CallRoom } from "../engine/CallRoom";
@@ -104,6 +105,12 @@ export function CallHost() {
   useEffect(() => () => showCallCard(null), [scope]);
 
   const card = useCallCard();
+  // A call runs, or has a page that says what is wrong: an older "Could not call" is not true any more
+  const takeBack = useTakeBack();
+  const settled = !!callId || !!card;
+  useEffect(() => {
+    if (settled) takeBack("call");
+  }, [settled, takeBack]);
   return (
     <>
       {meeting ? (

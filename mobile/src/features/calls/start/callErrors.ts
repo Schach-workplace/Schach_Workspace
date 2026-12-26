@@ -101,6 +101,7 @@ export function callErrorText(error: unknown): string {
 export function callFailedMessage(title: string, error: unknown, again?: () => void): AppMessage {
   return {
     kind: "failed",
+    about: "call",
     title,
     detail: callErrorText(error),
     ...(again && !FINAL.has(reason(error)) ? { action: { label: "Try again", onPress: again } } : {}),

@@ -316,3 +316,6 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 190 `calls/incoming`, 23:03: after "answer with a message" the chat stayed dark for 17 seconds or more and could not be used. The emulator was very slow then. Look whether it comes again. Open.
 - 191 `calls/video-call`, 22:45: 7 seconds after the answer the camera of the other person was not there yet. Repeat with more time. Open.
 - PASS `meetings/polls` (22:50).
+- 23:12 `inbox/item-actions` (founder, emulator): Scrolling DOWN until "${QA_EXPENSE_TITLE + ", Until tomorrow, 9:00 am, .*"}" is visible with speed 40, visibility percentage 100%, timeout 90000 ms, with centering enabled... FAILED / Run flow when true is true... FAILED. Run `20261226-230908-M13-T02-item-actions-390`
+- 192 **"Could not call Aditi Rao" stayed on the screen while the call was ringing** (`calls/mic-blocked`, 23:07). The first try failed because the microphone was blocked; after allowing it the call worked, but the old red card stayed. Repaired: the card about a call is taken back when a call runs or has its own page (`useTakeBack` in `Message.tsx`, used in `CallHost.tsx`). Needs the next app version, then repeat.
+- `calls/voice-room`, 23:04: a fault of the test (wrong search words for the second person), corrected. Repeat.

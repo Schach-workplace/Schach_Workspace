@@ -35,6 +35,8 @@ vi.mock("./CallBlockedScreen", () => ({ CallBlockedScreen: () => "blocked" }));
 vi.mock("./callTrace", () => ({ completeTrace: async (trace: object) => trace, traceEnding: () => env.ending }));
 vi.mock("./useCallAgain", () => ({ useCallAgain: () => ({ start: vi.fn(), starting: false, consent: { view: null, onAnswer: vi.fn() } }) }));
 vi.mock("./useOpenChat", () => ({ useOpenChat: () => vi.fn() }));
+const takeBack = vi.hoisted(() => vi.fn());
+vi.mock("../../../ui/Message", () => ({ useTakeBack: () => takeBack }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const chats = [
@@ -63,6 +65,14 @@ beforeEach(() => {
   root = createRoot(host);
 });
 afterEach(() => act(async () => root.unmount()));
+
+it("takes an old Could not call back as soon as a call runs", async () => {
+  takeBack.mockClear();
+  await show(null);
+  expect(takeBack).not.toHaveBeenCalled();
+  await show(connection("direct"));
+  expect(takeBack).toHaveBeenCalledExactlyOnceWith("call");
+});
 
 it("has a page for two people and tiles for a group", async () => {
   await show(null);

@@ -80,12 +80,24 @@ export function closeMessage(queue: MessageQueue, id: number): MessageQueue {
   return { state: { ...hideMessage(queue.state, id), now: next }, waiting: queue.waiting.slice(0, -1) };
 }
 
+// "Could not call Aditi" is wrong as soon as Aditi's phone rings: it goes away without an answer
+export function takeBackMessages(queue: MessageQueue, about: AppMessage["about"]): MessageQueue {
+  const waiting = queue.waiting.filter((one) => one.about !== about);
+  const { now } = queue.state;
+  if (now && now.about === about) return closeMessage({ ...queue, waiting }, now.id);
+  return waiting.length === queue.waiting.length ? queue : { ...queue, waiting };
+}
+
 export type SayMessage = (message: AppMessage) => void;
 
 const SayContext = createContext<SayMessage>(() => {});
 
 // const say = useMessage(); say({ kind: "done", title: "Task created" })
 export const useMessage = () => useContext(SayContext);
+
+type TakeBack = (about: NonNullable<AppMessage["about"]>) => void;
+const TakeBackContext = createContext<TakeBack>(() => {});
+export const useTakeBack = () => useContext(TakeBackContext);
 
 // Points between the safe area and the card, and free space that the card never covers at the bottom
 export type MessageSpace = { top?: number; bottom?: number };
@@ -156,6 +168,7 @@ export function MessageProvider({ children, scope = "app" }: MessageProviderProp
 
   const say = useCallback<SayMessage>((message) => setQueue((old) => addMessage(old, scope, message)), [scope]);
   const close = useCallback((id: number) => setQueue((old) => closeMessage(old, id)), []);
+  const takeBack = useCallback<TakeBack>((about) => setQueue((old) => takeBackMessages(old, about)), []);
   const hold = useCallback(
     (id: number, on: boolean) => setHeldId((old) => (on ? id : old === id ? null : old)),
     [],
@@ -206,12 +219,14 @@ export function MessageProvider({ children, scope = "app" }: MessageProviderProp
   );
   return (
     <SayContext.Provider value={say}>
-      <RegisterContext.Provider value={register}>
-        <LayersContext.Provider value={layers}>
-          {children}
-          {sheets.length === 0 ? <Layer layers={layers} /> : null}
-        </LayersContext.Provider>
-      </RegisterContext.Provider>
+      <TakeBackContext.Provider value={takeBack}>
+        <RegisterContext.Provider value={register}>
+          <LayersContext.Provider value={layers}>
+            {children}
+            {sheets.length === 0 ? <Layer layers={layers} /> : null}
+          </LayersContext.Provider>
+        </RegisterContext.Provider>
+      </TakeBackContext.Provider>
     </SayContext.Provider>
   );
 }
