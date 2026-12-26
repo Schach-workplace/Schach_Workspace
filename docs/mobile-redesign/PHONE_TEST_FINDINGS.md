@@ -170,3 +170,4 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 13:37 `calls/video-call` (founder, emulator): Assert that "Aditi Rao, .*camera on.*" is visible... FAILED / Assertion is false: "Aditi Rao, .*camera on.*" is visible. Run `20261226-133421-M13-T02-video-call-390`
 - 13:49 `calls/incoming` (founder, emulator): Assert that id: call-ended is visible... FAILED / Assertion is false: id: call-ended is visible. Run `20261226-134612-M13-T02-incoming-390`
 - 13:52 `calls/voice-room` (founder, emulator): Two people are in the room... FAILED / Assertion is false: false is true. Run `20261226-134949-M13-T02-voice-room-390`
+- 13:57 `calls/mic-blocked` (founder, emulator): Tap on id: chat-audio-call... FAILED / Run flow when id: call-ringing is not visible... FAILED. Run `20261226-135222-M13-T02-mic-blocked-390`
