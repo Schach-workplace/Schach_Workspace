@@ -235,6 +235,14 @@ describe("Plan and effort", () => {
     expect(sheet()).toBeNull();
   });
 
+  it("stays open when the deadline changes before a choice", async () => {
+    await act(async () => form.update({ dueDate: "2026-12-30", deadlineMode: "timed", wallTime: "16:00" }));
+    await press("Recurrence, Does not repeat");
+    await press("Change to all day");
+    expect(form.draft).toMatchObject({ recurrence: "none", deadlineMode: "all_day" });
+    expect(sheet()).not.toBeNull();
+  });
+
   it("changes a specific time only after a clear yes", async () => {
     await act(async () => form.update({ dueDate: "2026-12-30", deadlineMode: "timed", wallTime: "16:00" }));
     await press("Recurrence, Does not repeat");
@@ -243,6 +251,8 @@ describe("Plan and effort", () => {
     expect(form.draft).toMatchObject({ recurrence: "none", deadlineMode: "timed" });
     await press("Change to all day");
     expect(form.draft).toMatchObject({ recurrence: "weekly", deadlineMode: "all_day" });
+    // The choice is made, so the sheet closes as after every other choice
+    expect(sheet()).toBeNull();
   });
 });
 

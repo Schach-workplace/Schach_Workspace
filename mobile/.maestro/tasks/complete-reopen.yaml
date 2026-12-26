@@ -67,6 +67,8 @@ tags: [tasks, release, android]
 - extendedWaitUntil:
     visible: 'Status: Backlog'
     timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
 - tapOn:
     id: task-status-change
 - extendedWaitUntil:

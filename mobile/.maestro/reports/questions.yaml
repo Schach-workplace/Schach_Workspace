@@ -62,9 +62,10 @@ tags: [reports, now, android]
       - tapOn:
           id: task-row
           index: 0
+      # A task that waits for my decision opens its review page
       - extendedWaitUntil:
           visible:
-            id: task-overview
+            id: (task-overview|review-accept)
           timeout: 20000
       - back
       - extendedWaitUntil:

@@ -22,7 +22,10 @@ tags: [tasks, release, android]
     direction: DOWN
     centerElement: true
     timeout: 60000
-- tapOn: "${'.*' + QA_ALERT + '.*'}"
+# The three dots of the row have the title in their label too
+- tapOn:
+    id: inbox-row
+    text: "${'.*' + QA_ALERT + '.*'}"
 - extendedWaitUntil:
     visible:
       id: task-overview

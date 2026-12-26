@@ -40,7 +40,7 @@ tags: [people, release, android]
 - inputText: ${QA_TEXT}
 - tapOn:
     id: message-main
-- hideKeyboard
+# No hideKeyboard here: without an open keyboard it goes back and leaves the chat
 - extendedWaitUntil:
     visible: "${'.*' + QA_TEXT + '.*'}"
     timeout: 15000

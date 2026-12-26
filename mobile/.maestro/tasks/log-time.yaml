@@ -63,8 +63,10 @@ onFlowComplete:
     centerElement: true
     timeout: 60000
 - tapOn: '${".*" + output.day + ".*"}'
+# The message goes after some seconds, so do not wait for a still picture first
 - tapOn:
     id: log-time-save
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: 'Time saved.*2.5 hours.*'
     timeout: 15000
@@ -105,8 +107,10 @@ onFlowComplete:
     id: log-time-hours
 - inputText: '1'
 - hideKeyboard
+# The message goes after some seconds, so do not wait for a still picture first
 - tapOn:
     id: log-time-save
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: 'Time saved.*1 hour.*'
     timeout: 60000

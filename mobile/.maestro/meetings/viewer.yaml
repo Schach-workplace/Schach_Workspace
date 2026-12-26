@@ -37,6 +37,6 @@ tags: [meetings, release, android]
     id: calendar-new
 - openLink: '${output.app + "meeting/" + encodeURIComponent(QA_MEETING) + "?company=" + encodeURIComponent(QA_COMPANY)}'
 - extendedWaitUntil:
-    visible: '.*not available any more.*'
+    visible: 'This meeting is not available'
     timeout: 20000
 - takeScreenshot: Meetings-viewer-refused

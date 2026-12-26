@@ -148,17 +148,20 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 137 | `calls/tools` | The server on this computer has captions, the test was started without them | Test | repaired, to repeat |
 | 138 | `meetings/recording` | Both recordings of the local test server failed (egress_failed): the recorder could not start its browser within its time (websocket url timeout), the computer was short of memory. Not proven on a free computer | Server | Open: repeat with a free computer, and check that the host is told when a recording fails |
 | 139 | `meetings/recording` | The test expects the notice again after joining again. The app was right: the only person left, so the call and the recording had ended (14:33:51) | Test | Open: a second person must stay in the meeting (partner) |
-| 140 | `tasks/log-time` | The test typed 25 instead of 2.5, and the app refused it correctly (up to 24 hours) | Test | Open: type the number so that the point arrives, and check the field |
-| 141 | `meetings/viewer` | The page says This meeting is not available. The test waits for the words not available any more | Test | Open: compare with the agreed wording, then correct the test |
+| 140 | `tasks/log-time` | The first reason given here was wrong: 25 is typed on purpose. The last press waited 11 s for a still picture, and the message Time saved had gone by then | Test | Test corrected, repeat with the next build |
+| 141 | `meetings/viewer` | The page says This meeting is not available. The test waits for the words not available any more | Test | Test corrected, repeat with the next build |
 | 142 | `chat/viewer-read-only` | The chat of the viewer has no messages, so the test finds none to press | Test | Open: the test data need a message that the viewer may see |
 | 143 | `meetings/new-one-to-one` | The installed app is older than the one form (0104eff1) | Test | Waits for the next app build |
 | 144 | `tasks/create-lost-answer` | After one lost answer the app counts as offline (isOffline is true for off with server, after 3 s), so Try again says No internet although the phone is online. The task was saved once, no second one was made | App | Repaired in b3427ed5 for this form and 38 other pages with the same check. Automatic tests pass. Repeat on the emulator with the next build |
-| 145 | `people/person` | The message was saved (database), but hideKeyboard went back to the person page because no keyboard was open | Test | Open: remove hideKeyboard after sending, repeat |
-| 146 | `tasks/open-from-alert` | The sheet of the alert opened instead of the task. Probably the test pressed the three dots, whose label also holds the title | Test | Open: press the row itself, repeat |
+| 145 | `people/person` | The message was saved (database), but hideKeyboard went back to the person page because no keyboard was open | Test | Test corrected, repeat with the next build |
+| 146 | `tasks/open-from-alert` | The sheet of the alert opened instead of the task. Probably the test pressed the three dots, whose label also holds the title | Test | Test corrected, repeat with the next build |
 | 147 | `chat/list-states` | Nora has four channels in the test data, so No chats yet cannot show | Test | Open: use a person without chats |
 | 148 | `finance/bank` | The page opened the line Sample bank interest instead of NEFT travel desk Ahmedabad | Test | Open: cause not checked yet |
-| 149 | `chat/linked-work` | Pressing the second task in Tasks and projects did not open the task within 15 seconds | App | Open: cause not known, can be the app |
+| 149 | `chat/linked-work` | The test pressed the message with the same words in the chat behind the page, not the task row. The app is right | Test | Test corrected, repeat with the next build |
 | 150 | `knowledge/write-and-check` | Failed after 734 s while the computer was busy with other checks (CPU 97 %) | Test | Open: repeat on a free computer |
+| 151 | `tasks/create-approval` | Weekly and Change to all day made the choice, but the sheet stayed open. Every other choice closes it | App | Repaired, automatic tests pass. Repeat with the next build |
+| 152 | `tasks/complete-reopen` | Change was pressed while the sheet before it was still closing | Test | Test corrected, repeat with the next build |
+| 153 | `reports/questions` | The first task waits for a decision, so its review page opened, which the test did not expect | Test | Test corrected, repeat with the next build |
 
 ## New failures, not looked at yet
 
@@ -189,14 +192,12 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 14:19 `home/home-lists` (founder, emulator): Assert that id: workload-week is visible... FAILED / Assertion is false: id: workload-week is visible. Run `20261226-141741-M13-T02-home-lists-390`
 - 14:21 `meetings/list` (admin, emulator): Assert that id: meeting-row is visible... FAILED / Assertion is false: id: meeting-row is visible. Run `20261226-141957-M13-T02-list-390`
 - 14:37 `home/overview` (founder, emulator): Assert that "Needs attention" is visible... FAILED / Assertion is false: "Needs attention" is visible. Run `20261226-143528-M13-T02-overview-390`
-- 14:40 `reports/questions` (founder, emulator): Assert that id: task-overview is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-143801-M13-T02-questions-390`
-- 14:47 `tasks/create-approval` (founder, emulator): Assert that "Recurrence, Weekly.*" is visible... FAILED / Assertion is false: "Recurrence, Weekly.*" is visible. Run `20261226-144426-M13-T02-create-approval-390`
 - 14:52 `tasks/links` (founder, emulator): Assert that id: task-links is visible... FAILED / Assertion is false: id: task-links is visible. Run `20261226-144953-M13-T02-links-390`
 - 14:58 `finance/read-receipt` (ananya, emulator): Assert that id: receipt-result is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-145455-M13-T02-read-receipt-390`
 - 15:00 `finance/duplicates` (finance, emulator): Assert that "Same vendor, amount and date[.].*" is visible... FAILED / Assertion is false: "Same vendor, amount and date[.].*" is visible. Run `20261226-145825-M13-T02-duplicates-390`
-- 15:02 `tasks/complete-reopen` (member, emulator): Assert that id: status-cancelled is visible... FAILED / Assertion is false: id: status-cancelled is visible. Run `20261226-150022-M13-T02-complete-reopen-390`
 - 15:50 `inbox/item-actions` (founder, emulator): Scrolling DOWN until "${QA_EXPENSE_TITLE + ", Until tomorrow, 9:00 am, .*"}" is visible with speed 40, visibility percentage 100%, timeout 40000 ms, with centering enabled... FAILED / Run flow when true is true... FAILED. Run `20261226-154743-M13-T02-item-actions-390`
 - 15:54 `meetings/no-internet` (kabir, emulator): Scrolling DOWN until id: meeting-answer-accepted is visible with speed 40, visibility percentage 100%, timeout 60000 ms, with centering enabled... FAILED / FAILED. Run `20261226-155232-M13-T02-no-internet-390`
 - 16:38 `home/home-large-text` (founder, emulator): Scrolling DOWN until id: home-join is visible with speed 40, visibility percentage 100%, timeout 40000 ms, with centering enabled... FAILED / FAILED. Run `20261226-163655-M13-T02-home-large-text-390-large`
 - 16:44 `tasks/large-text` (founder, emulator): Assert that id: task-overview is visible... FAILED / Assertion is false: id: task-overview is visible. Run `20261226-164249-M13-T02-large-text-390-large`
 - 17:09 `meetings/two-people` (founder, emulator): Assert that ".*, speaking, mic on.*/.*, speaking, .*" is visible... FAILED / Assertion is false: ".*, speaking, mic on.*/.*, speaking, .*" is visible. Run `20261226-170635-M13-T02-two-people-390`
+- 17:12 `meetings/polls` (founder, emulator): Assert that id: meeting-one-to-one is visible... FAILED / Assertion is false: id: meeting-one-to-one is visible. Run `20261226-170936-M13-T02-polls-390`

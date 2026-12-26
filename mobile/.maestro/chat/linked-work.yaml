@@ -39,7 +39,10 @@ tags: [chat, release, android]
 - scrollUntilVisible:
     element: "${QA_TASK_TWO + '.*'}"
 - takeScreenshot: ChatWork
-- tapOn: "${QA_TASK_TWO + '.*'}"
+# The message with the same words stands in the chat behind this page, so the row counts
+- tapOn:
+    id: task-row
+    text: "${QA_TASK_TWO + '.*'}"
 - extendedWaitUntil:
     notVisible:
       id: chat-work

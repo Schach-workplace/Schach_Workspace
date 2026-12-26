@@ -37,7 +37,8 @@ export function RepeatSheet({ open, recurrence, deadlineMode, dueDate, onChange,
               label: "Change to all day",
               onPress: () => {
                 onChange({ deadlineMode: "all_day", ...(wanted ? { recurrence: wanted } : {}) });
-                setWanted("");
+                // With a choice it is done. Without one the person still has to choose
+                if (wanted) close();
               },
             }}
           />
