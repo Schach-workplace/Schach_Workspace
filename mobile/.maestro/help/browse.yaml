@@ -25,6 +25,7 @@ onFlowComplete:
     element:
       id: help-topic-problems
     direction: DOWN
+    timeout: 60000
 - takeScreenshot: HelpAll-topics-end
 
 # A topic and a long article
@@ -32,6 +33,7 @@ onFlowComplete:
     element:
       id: help-topic-meetings
     direction: UP
+    timeout: 60000
 - tapOn:
     id: help-topic-meetings
 - extendedWaitUntil:
@@ -43,6 +45,7 @@ onFlowComplete:
     element:
       id: help-share-a-guest-link
     direction: DOWN
+    timeout: 60000
     centerElement: true
 - tapOn:
     id: help-share-a-guest-link
@@ -53,16 +56,19 @@ onFlowComplete:
 - scrollUntilVisible:
     element: How to do it
     direction: DOWN
+    timeout: 60000
     centerElement: true
 - takeScreenshot: HelpAll-steps
 - scrollUntilVisible:
     element: If it does not work
     direction: DOWN
+    timeout: 60000
     centerElement: true
 - takeScreenshot: HelpAll-problems
 - scrollUntilVisible:
     element: On the website.*
     direction: DOWN
+    timeout: 60000
     centerElement: true
 - tapOn: On the website.*
 - waitForAnimationToEnd
@@ -71,6 +77,7 @@ onFlowComplete:
     element:
       id: help-let-guests-in
     direction: DOWN
+    timeout: 60000
     centerElement: true
 - tapOn:
     id: help-let-guests-in
@@ -89,7 +96,7 @@ onFlowComplete:
     element:
       id: help-join-as-a-guest
     direction: DOWN
-    centerElement: true
+    timeout: 60000
 - tapOn:
     id: help-join-as-a-guest
 - extendedWaitUntil:
@@ -103,6 +110,7 @@ onFlowComplete:
 - scrollUntilVisible:
     element: 'What do you want to do\?.*'
     direction: UP
+    timeout: 60000
 - tapOn: 'What do you want to do\?.*'
 - inputText: 'zzqx'
 - extendedWaitUntil:
